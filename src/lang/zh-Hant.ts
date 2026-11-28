@@ -3704,6 +3704,11 @@ export const languageChineseTraditional = {
     "systemRoleReplacement": "system 身分替代值",
     "seperateParameters": "獨立參數設定",
     "seperateParametersEnabled": "啟用獨立參數設定",
+    "taskParamModes": {
+        "sameAsMain": "與主模型相同",
+        "own": "獨立設定",
+        "byModelNote": "已開啟「依模型分別設定參數」。只要下方任一任務設為「獨立設定」，主模型、長期記憶、情緒立繪和翻譯器就會使用為其執行模型儲存的參數，無論各自設為哪種模式；其他僅在設為「獨立設定」時才使用。若請求所用的模型沒有儲存參數，請求將失敗。首次將任務設為「獨立設定」時會自動開啟此項。",
+    },
     "summarizationPrompt": "摘要提示詞",
     "reSummarizationPrompt": "重新摘要提示詞",
     "translatorPrompt": "翻譯提示詞",

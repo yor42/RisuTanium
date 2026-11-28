@@ -3658,6 +3658,11 @@ export const languageChinese = {
     "systemRoleReplacement": "替换系统角色",
     "seperateParameters": "分离参数",
     "seperateParametersEnabled": "激活分离参数",
+    "taskParamModes": {
+        "sameAsMain": "与主模型相同",
+        "own": "独立设置",
+        "byModelNote": "已开启“按模型分离参数”。只要下方任一任务设为“独立设置”，主模型、长期记忆、表情立绘和翻译器就会使用为其所运行模型保存的参数，无论它们各自设为哪种模式；其他仅在设为“独立设置”时才使用。如果请求所用的模型没有保存参数，请求将失败。首次把任务设为“独立设置”时会自动开启此项。",
+    },
     "summarizationPrompt": "摘要提示词",
     "reSummarizationPrompt": "重新摘要提示词",
     "translatorPrompt": "翻译提示词",

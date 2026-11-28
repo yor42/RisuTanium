@@ -3797,6 +3797,11 @@ export const languageJapanese = {
     systemRoleReplacement: "システムロール置換",
     seperateParameters: "パラメータ分離",
     seperateParametersEnabled: "パラメータ分離を有効化",
+    taskParamModes: {
+        sameAsMain: "メインと同じ",
+        own: "個別",
+        byModelNote: "「モデル別にパラメータを分離」がオンです。下のいずれかのタスクが「個別」に設定されている間、メインモデル、長期メモリ、感情画像、翻訳は、設定されているモードに関係なく、実行されるモデル用に保存されたパラメータを使用します。その他は「個別」に設定されている場合のみ使用します。モデルに保存されたパラメータがない場合、リクエストは失敗します。最初のタスクを「個別」にすると、これがオンになります。",
+    },
     summarizationPrompt: "要約プロンプト",
     reSummarizationPrompt: "再要約プロンプト",
     translatorPrompt: "翻訳プロンプト",

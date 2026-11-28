@@ -3658,6 +3658,11 @@ export const languageVietnamese = {
     "systemRoleReplacement": "Thay thế vai trò hệ thống",
     "seperateParameters": "Tham số riêng biệt",
     "seperateParametersEnabled": "Bật tham số riêng biệt",
+    "taskParamModes": {
+        "sameAsMain": "Giống mô hình chính",
+        "own": "Riêng",
+        "byModelNote": "“Tách Tham số theo Mô hình” đang bật. Khi có bất kỳ tác vụ nào bên dưới được đặt là “Riêng”, mô hình chính, Bộ nhớ dài hạn, Hình ảnh cảm xúc và Người phiên dịch dùng tham số đã lưu cho mô hình mà chúng chạy, bất kể chế độ nào; Người khác chỉ dùng khi được đặt là “Riêng”. Yêu cầu sẽ thất bại nếu mô hình của nó chưa lưu tham số. Đặt tác vụ đầu tiên là “Riêng” sẽ bật tùy chọn này.",
+    },
     "summarizationPrompt": "Lời nhắc tóm tắt",
     "reSummarizationPrompt": "Lời nhắc tóm tắt lại",
     "translatorPrompt": "Lời nhắc dịch",
