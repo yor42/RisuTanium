@@ -14,8 +14,11 @@ export interface JudgeWorkerLike {
     terminate(): void
     addEventListener(type: 'message' | 'messageerror' | 'error', listener: (event: Event) => void): void
 }
-/** One sheet to judge as `area`; `label` names its verdict in the answer. */
-export interface JudgeJob { label: string; area: AppliedArea; text: string }
+/**
+ * One sheet to judge as `area`; `label` names its verdict in the answer. `context` is a closed literal set by the apply core alone: `light` on a popups job reads
+ * the sheet over the light host. It carries no author text, and no other value or area is acceptable on either side of the channel.
+ */
+export interface JudgeJob { label: string; area: AppliedArea; text: string; context?: 'light' }
 export interface JudgeRequest { id: number; jobs: readonly JudgeJob[] }
 /** One verdict per requested label. */
 export type JudgeResults = Readonly<Record<string, AreaSheetJudgement>>
@@ -213,7 +216,12 @@ function markJudgeReady(spawnedAt: number, readyAt: unknown): void {
     } catch { }
 }
 
-/** Null when the list is acceptable: at most 16 jobs, unique non-empty string labels, string text, an applied area. */
+/** True for a job's `context` the protocol allows: absent, or exactly `light` on a popups job. */
+function contextAllowed(context: unknown, area: unknown): boolean {
+    return context === undefined || (context === 'light' && area === 'popups')
+}
+
+/** Null when the list is acceptable: at most 16 jobs, unique non-empty string labels, string text, an applied area, and no context but `light` on popups. */
 function jobsProblem(list: readonly JudgeJob[]): string | null {
     if (list.length > MAX_JUDGE_JOBS) {
         return `a judge request carries at most ${MAX_JUDGE_JOBS} jobs`
@@ -226,6 +234,9 @@ function jobsProblem(list: readonly JudgeJob[]): string | null {
         labels.add(job.label)
         if (typeof job.text !== 'string' || !(APPLIED_AREAS as readonly string[]).includes(job.area)) {
             return 'a judge job needs string text and an applied area'
+        }
+        if (!contextAllowed(job.context, job.area)) {
+            return 'a judge job may carry no context but light on a popups job'
         }
     }
     return null
@@ -344,7 +355,7 @@ export function openJudgeSession(options: { spawn?: () => JudgeWorkerLike; timeo
                 mark: first ? 'risu:judge:first' : 'risu:judge:next', startedAt: first ? spawnedAt : performance.now(),
                 areas: new Map(list.map((job) => [job.label, job.area])),
             })
-            const request: JudgeRequest = { id, jobs: list.map((job) => ({ label: job.label, area: job.area, text: job.text })) }
+            const request: JudgeRequest = { id, jobs: list.map((job) => (job.context === undefined ? { label: job.label, area: job.area, text: job.text } : { label: job.label, area: job.area, text: job.text, context: job.context })) }
             try {
                 worker.postMessage(request)
             } catch (error) {
@@ -398,6 +409,10 @@ export function judgeSessionOverForTests(judge: PackJudge): JudgeSession {
         }
         const entries: Array<[string, AreaSheetJudgement]> = []
         for (const job of list) {
+            // The seam judges through `judge`, which has no way to carry a context: a job that has one cannot be answered truthfully, so it is refused.
+            if (job.context !== undefined) {
+                throw new JudgeProtocolError('the judge seam cannot carry a job context')
+            }
             const judged = await judge({ [job.area]: job.text })
             const verdict = judged?.areas?.[job.area]
             if (verdict === undefined) {
