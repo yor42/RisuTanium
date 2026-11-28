@@ -330,6 +330,34 @@ describe('the tabs', () => {
         expect(tabsOf().map((tab) => tab.tabIndex)).toEqual([-1, 0])
         expect(rowsOf()).toHaveLength(1)
     })
+
+    // The state attribute is "true" on the selected tab only and absent elsewhere, never empty or "false"; aria-selected and tabindex are untouched.
+    test('V-4: only the selected tab carries data-selected="true", after a click and after arrows, with its ARIA unchanged', () => {
+        reg(ALPHA, 'reply')
+        const root = mountBar('phone')
+        openDialog(root)
+        const selectedOf = () => tabsOf().map((tab) => tab.getAttribute('data-selected'))
+        const ariaOf = () => tabsOf().map((tab) => tab.getAttribute('aria-selected'))
+
+        expect(selectedOf()).toEqual(['true', null])
+        expect(ariaOf()).toEqual(['true', 'false'])
+        expect(tabsOf().map((tab) => tab.tabIndex)).toEqual([0, -1])
+        expect(tabsOf().map((tab) => tab.matches('[data-part="home-task-tab"][data-selected="true"]'))).toEqual([true, false])
+
+        selectTab(1)
+        expect(selectedOf()).toEqual([null, 'true'])
+        expect(ariaOf()).toEqual(['false', 'true'])
+        expect(tabsOf().map((tab) => tab.tabIndex)).toEqual([-1, 0])
+        expect(tabsOf().map((tab) => tab.matches('[data-part="home-task-tab"][data-selected]'))).toEqual([false, true])
+
+        key(tabsOf()[1], 'ArrowRight')
+        expect(selectedOf()).toEqual(['true', null])
+        expect(ariaOf()).toEqual(['true', 'false'])
+        key(tabsOf()[0], 'ArrowLeft')
+        expect(selectedOf()).toEqual([null, 'true'])
+        expect(ariaOf()).toEqual(['false', 'true'])
+        expect(tabsOf().map((tab) => tab.tabIndex)).toEqual([-1, 0])
+    })
 })
 
 describe('the Background tab', () => {

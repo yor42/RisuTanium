@@ -89,6 +89,7 @@
                         data-part="settings-index-entry"
                         data-page={page.id}
                         aria-current={selected === page.id ? 'page' : undefined}
+                        data-current={selected === page.id ? 'true' : undefined}
                         onclick={() => onselect(page.id)}
                         onkeydown={(event) => onkeydown(event, at)}
                     >

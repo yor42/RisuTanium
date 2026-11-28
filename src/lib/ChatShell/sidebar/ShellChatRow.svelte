@@ -195,6 +195,7 @@
             aria-setsize={setsize}
             aria-selected={open}
             aria-current={open ? "page" : undefined}
+            data-current={open ? 'true' : undefined}
             onclick={onRowClick}
             oncontextmenu={onContextMenu}
             onkeydown={onRowKeydown}

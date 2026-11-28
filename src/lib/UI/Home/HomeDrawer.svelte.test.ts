@@ -410,6 +410,23 @@ describe('HomeDrawer', () => {
         expect(document.activeElement).toBe(itemsOf()[0])
     })
 
+    // The state attribute follows aria-current on the drawer items and is "true" or absent; the settings button is a critical part and carries none.
+    test('V-4: the current drawer item carries data-current="true" beside aria-current, and the settings button carries no state attribute', () => {
+        const root = mountShellAt(360)
+        openDrawer(root)
+
+        const current = itemsOf().filter((item) => item.getAttribute('aria-current') === 'page')
+        expect(current.map((item) => item.textContent?.trim())).toEqual([language.home])
+        expect(itemsOf().filter((item) => item.getAttribute('data-current') !== null).map((item) => item.textContent?.trim())).toEqual([language.home])
+        expect(itemNamed(language.home)!.getAttribute('data-current')).toBe('true')
+        expect(itemNamed(language.home)!.matches('[data-part="home-drawer-item"][data-current]')).toBe(true)
+        expect(itemNamed(language.character)!.hasAttribute('data-current')).toBe(false)
+        expect(itemNamed(language.settings)!.getAttribute('data-part')).toBe('home-drawer-settings')
+        expect(itemNamed(language.settings)!.hasAttribute('data-current')).toBe(false)
+        expect(itemNamed(language.settings)!.hasAttribute('data-selected')).toBe(false)
+        expect(itemsOf().some((item) => item.hasAttribute('data-selected'))).toBe(false)
+    })
+
     // Class guard only: jsdom has no layout, so this cannot measure a rendered size. The real 44 px
     // touch targets (DD-213) are a device check.
     test('T-B1c: the menu button, the drawer close button and the drawer items carry the 44 px target classes', () => {

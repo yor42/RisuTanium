@@ -372,6 +372,32 @@ describe('6 legacy hostile lists are still rejected', () => {
     })
 })
 
+// ---- 8 state attributes (#654 V-4): compatibility guards, they pass before and after the markup change because the engine is unchanged
+describe('8 state attribute selectors', () => {
+    const NOT_ALLOWED = /not allowed in a pack selector/
+    const PROTECTED = /names the protected part/
+    it('home: a selected task tab is styled through [data-selected="true"]', () => {
+        expectAccepted(lint('home', '[data-part="home-task-tab"][data-selected="true"]{box-shadow:inset 0 3px 0 #4da6ff}', 'v4 home selected'))
+    })
+    it('chat: the open row is styled through the bare [data-current]', () => {
+        expectAccepted(lint('chat', '[data-part="chat-row"][data-current]{border-color:#4da6ff}', 'v4 chat current'))
+    })
+    it('home: the ARIA and tabindex forms stay refused on the task tab', () => {
+        expectRejected(lint('home', '[data-part="home-task-tab"][aria-selected="true"]{box-shadow:inset 0 3px 0 #4da6ff}', 'v4 aria-selected'), NOT_ALLOWED)
+        expectRejected(lint('home', '[data-part="home-task-tab"][tabindex="0"]{box-shadow:inset 0 3px 0 #4da6ff}', 'v4 tabindex'), NOT_ALLOWED)
+    })
+    it('chat: the ARIA and tabindex forms stay refused on the row', () => {
+        expectRejected(lint('chat', '[data-part="chat-row"][aria-current="page"]{border-color:#4da6ff}', 'v4 aria-current'), NOT_ALLOWED)
+        expectRejected(lint('chat', '[data-part="chat-row"][tabindex="0"]{border-color:#4da6ff}', 'v4 tabindex'), NOT_ALLOWED)
+    })
+    it('settings: the critical Display entry cannot be selected by a state attribute', () => {
+        expectRejected(lint('settings', '[data-part="settings-index-display"][data-current]{border-color:#fff}', 'v4 display'), PROTECTED)
+    })
+    it('chat: a state attribute with no part is refused by Rule SCOPE (MC-1586)', () => {
+        expectRejected(lint('chat', '[data-selected]{color:#000}', 'v4 no part'), SCOPE_NO_PART)
+    })
+})
+
 // Every row above that is flagged through a note only (its reason is a contrast, readability or layout finding), measured on this change. A refusal turned into a note or a note turned back into a refusal moves it.
 describe('7 census of the rows flagged by a note only', () => {
     it('counts the rows whose reason is a note and no refusal', () => { expect(notedOnly).toBe(283) })

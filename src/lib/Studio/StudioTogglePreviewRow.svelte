@@ -46,7 +46,7 @@
     data-key={row.key}
     data-kind={row.kind}
     data-on={on ? '' : undefined}
-    data-current={current ? '' : undefined}
+    data-current={current ? 'true' : undefined}
     title={language.studioTgPreviewKeyTip(row.key)}
     class={`flex flex-col gap-1 rounded-md border px-2 py-1 ${current ? 'border-selected' : 'border-transparent'}`}
     onfocusin={onfocus}

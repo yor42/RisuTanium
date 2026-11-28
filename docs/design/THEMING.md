@@ -95,6 +95,27 @@ Status 2026-11-24 (#438, MC-4162). Every statement was read from `src/ts/themePa
 - **Selection colour:** Deep Nexus uses an accent-tint text selection, the one deliberate change to the default look ([DD-156](DECISIONS.md)).
 - **Origin Navy** uses upstream's default scheme colours, adjusted for AA ([DD-150](DECISIONS.md), Settings DS-076). Banana Cocoa puts own-message actions beside the bubble on hover input and above it on touch ([DD-152](DECISIONS.md)).
 
+## State attributes a pack may select
+
+A pack styles the state of an item through a `data-*` attribute on the item's part, for example `[data-part="home-task-tab"][data-selected]`. Two names exist, and both are booleans:
+
+- `data-current` marks the one item the user is in: the open chat row, the selected settings entry, the current drawer destination, the preview row the sheet is on.
+- `data-selected` marks the chosen item inside a control: the active task tab, the active Display segment, the selected Studio tree row.
+
+Value rule for every listed attribute: absent when the state does not hold and `"true"` when it holds, never empty and never `"false"`. Write the bare `[data-current]`; `[data-current="true"]` matches the same elements. A later enum such as the Home mockup's `data-current="rp|hybrid|utility"` takes another name. `data-on` and `data-open` are reserved: no part lists them yet, and no value shape is committed for them.
+
+| Part | Attribute | Meaning |
+|---|---|---|
+| `chat-row` | `data-current` | the chat the character has open |
+| `settings-index-entry` | `data-current` | the settings page that is open |
+| `home-drawer-item` | `data-current` | the drawer destination the user is on |
+| `home-task-tab` | `data-selected` | the active tab of the Tasks dialog |
+| `studio-segment` | `data-selected` | the active segment of the character Display form |
+| `studio-row` | `data-selected` | the selected row of the Studio tree, the item open in the editor (the Studio audit also names it `data-selected`); a "more" row never carries it |
+| `studio-tg-preview-row` | `data-current` | the toggle preview row of the open owner |
+
+Only the listed part and attribute pairs are a stable surface; every other `data-*` the validator accepts is internal and may change or disappear. For these parts this table supersedes the mockup audits. The settings Display entry and the drawer settings button are critical parts and never carry a state attribute. Option and picker rows (the settings picker row and switcher option, the home picker and switcher) are classed when a later slice lists them. The chat row takes `data-current`, not `data-selected`: a mockup rule written for a `chat-list-row` moves to `chat-row[data-current]`. `[aria-*]` and `[tabindex]` selectors stay refused.
+
 ## Colours that need !important
 
 On every part of the reach tier (item 4 of the install rule above: the chat parts in `REACH_CHAT` and the Studio parts in `STUDIO_REACH`), write a text colour or a fill with `!important`. The app's own styles for these controls can outrank a plain pack rule. Neither the install check nor the reference lint refuses a plain one: it is accepted, but it may not paint, and it adds no contrast pair to judge (MC-2314; the refusal of MC-2370 was removed with the permissive validator, #560):
