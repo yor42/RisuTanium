@@ -3659,6 +3659,11 @@ export const languageKorean = {
     "systemRoleReplacement": "시스템 역할 교체",
     "seperateParameters": "파라미터 분리",
     "seperateParametersEnabled": "파라미터 분리 활성화",
+    "taskParamModes": {
+        "sameAsMain": "메인과 동일",
+        "own": "개별",
+        "byModelNote": "「모델별로 매개변수 분리」가 켜져 있습니다. 아래 작업 중 하나라도 '개별'로 설정되어 있는 동안에는 메인 모델, 장기기억, 감정 이미지, 번역기가 설정된 모드와 관계없이 실행되는 모델에 저장된 매개변수를 사용하며, 기타는 '개별'로 설정된 경우에만 사용합니다. 요청한 모델에 저장된 매개변수가 없으면 요청이 실패합니다. 첫 번째 작업을 '개별'로 설정하면 이 기능이 켜집니다.",
+    },
     "summarizationPrompt": "요약 프롬프트",
     "reSummarizationPrompt": "재요약 프롬프트",
     "translatorPrompt": "번역 프롬프트",

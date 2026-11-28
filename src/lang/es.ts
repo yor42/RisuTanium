@@ -3660,6 +3660,11 @@ export const languageSpanish = {
     "systemRoleReplacement": "Reemplazo de Rol del Sistema",
     "seperateParameters": "Parámetros Separados",
     "seperateParametersEnabled": "Habilitar Parámetros Separados",
+    "taskParamModes": {
+        "sameAsMain": "Igual que el principal",
+        "own": "Propios",
+        "byModelNote": "«Parámetros Separados por Modelo» está activado. Mientras alguna de las tareas siguientes esté en «Propios», el modelo principal, Memoria a Largo Plazo, Imágenes de Emoción y Traductor usan los parámetros guardados para el modelo en el que se ejecutan, sea cual sea su modo; Otros solo los usa cuando está en «Propios». Una solicitud falla si su modelo no tiene parámetros guardados. Al poner la primera tarea en «Propios» se activa esta opción.",
+    },
     "summarizationPrompt": "Prompt de Resumen",
     "reSummarizationPrompt": "Prompt de Re-Resumen",
     "translatorPrompt": "Prompt de Traducción",

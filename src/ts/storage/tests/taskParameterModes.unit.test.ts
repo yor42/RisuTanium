@@ -3,7 +3,7 @@
  * pre-change base (the module is new); each is a mutant-checked assertion of the stated rule.
  */
 import { describe, expect, test } from 'vitest'
-import { effectiveTaskModes, setAllTaskModes, setTaskMode, TASK_KEYS, TASK_MODES_KEY, withoutTaskModes, type TaskModeRecord } from '../taskParameterModes'
+import { effectiveTaskModes, mainValuesAsBlock, setAllTaskModes, setTaskMode, TASK_KEYS, TASK_MODES_KEY, withoutTaskModes, type MainValueFields, type TaskModeRecord } from '../taskParameterModes'
 
 const SAME = { memory: 'same', emotion: 'same', translate: 'same', otherAx: 'same' }
 const OWN = { memory: 'own', emotion: 'own', translate: 'own', otherAx: 'own' }
@@ -163,5 +163,81 @@ describe('withoutTaskModes', () => {
 
     test('a non-object record is returned as it is', () => {
         expect(withoutTaskModes(null as unknown as object)).toBeNull()
+    })
+})
+
+describe('S2-U1 setTaskMode copyIntoEmpty', () => {
+    const MAIN: MainValueFields = { temperature: 70, top_k: 40, thinkingTokens: undefined, top_p: undefined }
+    type Full = TaskModeRecord & MainValueFields
+
+    function full(block: unknown, flag = false): Full {
+        const r = record(flag) as Full
+        Object.assign(r, MAIN)
+        ;(r.seperateParameters as Record<string, unknown>).translate = block
+        return r
+    }
+
+    test('an empty block (missing, non-object or without members) is replaced by a copy of the main values', () => {
+        for (const empty of [undefined, 'x', null, ['a'], {}]) {
+            const r = full(empty)
+            setTaskMode(r, 'translate', 'own', { copyIntoEmpty: 'working' })
+            expect(r.seperateParameters?.translate).toEqual({ temperature: 70, top_k: 40 })
+            expect(r.seperateParametersEnabled).toBe(true)
+        }
+    })
+
+    test('a non-empty block is kept as the same object', () => {
+        const block = { temperature: 1 }
+        const r = full(block)
+        setTaskMode(r, 'translate', 'own', { copyIntoEmpty: 'working' })
+        expect(r.seperateParameters?.translate).toBe(block)
+    })
+
+    test('same and a call without the option never copy', () => {
+        const same = full({})
+        setTaskMode(same, 'translate', 'same', { copyIntoEmpty: 'working' })
+        expect(same.seperateParameters?.translate).toEqual({})
+        const noOption = full({})
+        setTaskMode(noOption, 'translate', 'own')
+        expect(noOption.seperateParameters?.translate).toEqual({})
+    })
+
+    test('the copy is a new object each time, never the record\'s own block or a shared reference', () => {
+        const a = full({})
+        const b = full({})
+        setTaskMode(a, 'translate', 'own', { copyIntoEmpty: 'working' })
+        setTaskMode(b, 'translate', 'own', { copyIntoEmpty: 'working' })
+        expect(a.seperateParameters?.translate).not.toBe(b.seperateParameters?.translate)
+        const first = a.seperateParameters?.translate
+        setTaskMode(a, 'emotion', 'own', { copyIntoEmpty: 'working' })
+        expect(a.seperateParameters?.emotion).not.toBe(first)
+        expect(a.seperateParameters?.emotion).toEqual(first)
+    })
+
+    test('the working source keeps an absent top_p absent; the slot source applies its constant fallback', () => {
+        const w = full({})
+        setTaskMode(w, 'translate', 'own', { copyIntoEmpty: 'working' })
+        expect(Object.hasOwn(w.seperateParameters?.translate ?? {}, 'top_p')).toBe(false)
+        const s = full({})
+        setTaskMode(s, 'translate', 'own', { copyIntoEmpty: 'slot' })
+        expect(s.seperateParameters?.translate).toEqual(mainValuesAsBlock(s, 'slot'))
+        expect(s.seperateParameters?.translate?.top_p).toBe(1)
+    })
+
+    test('the copy lands in the container that survives: a record without one gets it first, copy included', () => {
+        const r: Full = { temperature: 70 }
+        setTaskMode(r, 'memory', 'own', { copyIntoEmpty: 'working' })
+        expect(r.seperateParameters).toEqual({ memory: { temperature: 70 }, emotion: {}, translate: {}, otherAx: {}, overrides: {}, taskModes: { memory: 'own', emotion: 'same', translate: 'same', otherAx: 'same' } })
+        expect(r.seperateParametersEnabled).toBe(true)
+    })
+
+    test('the flag is derived and an unreadable mode is replaced, copy or not', () => {
+        const r = full({}, true)
+        ;(r.seperateParameters as Record<string, unknown>)[TASK_MODES_KEY] = { memory: 'auto', emotion: 'same', translate: 'own', otherAx: 'own' }
+        setTaskMode(r, 'emotion', 'own', { copyIntoEmpty: 'working' })
+        expect(r.seperateParameters?.taskModes).toEqual(OWN)
+        setTaskMode(r, 'memory', 'same', { copyIntoEmpty: 'working' })
+        expect(r.seperateParameters?.taskModes).toEqual({ ...OWN, memory: 'same' })
+        expect(r.seperateParametersEnabled).toBe(true)
     })
 })

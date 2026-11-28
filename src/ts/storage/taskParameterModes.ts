@@ -66,10 +66,21 @@ function store(record: TaskModeRecord, next: TaskModes) {
 
 /**
  * Sets one task's mode. All four readable values are taken from the effective view and written, so an unreadable member is
- * replaced; the flag is set to "some task is own" in the same step.
+ * replaced; the flag is set to "some task is own" in the same step. With `copyIntoEmpty`, setting a task to `own` whose
+ * block is empty (missing, not an object, or without members) first stores a new block of the record's main values, read as
+ * that source; a non-empty block is kept as it is and `same` never copies.
  */
-export function setTaskMode(record: TaskModeRecord, task: TaskKey, mode: TaskMode): void {
-    store(record, { ...effectiveTaskModes(record), [task]: mode })
+export function setTaskMode(record: TaskModeRecord & MainValueFields, task: TaskKey, mode: TaskMode, options?: { copyIntoEmpty?: TaskCopySource }): void {
+    const next = { ...effectiveTaskModes(record), [task]: mode }
+    if (mode === 'own' && options?.copyIntoEmpty) {
+        // The container is created first: a copy written before it exists would be replaced by the empty members.
+        const container = containerOf(record)
+        const existing: unknown = container[task]
+        if (!isPlainObject(existing) || Object.keys(existing).length === 0) {
+            container[task] = mainValuesAsBlock(record, options.copyIntoEmpty)
+        }
+    }
+    store(record, next)
 }
 
 /** Sets all four modes and the flag in one step. */
