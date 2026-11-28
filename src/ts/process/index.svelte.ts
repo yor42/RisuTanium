@@ -2,7 +2,8 @@ import { get, type Readable } from "svelte/store";
 import { type character, type groupChat, type ChatAltMemory, type MessageGenerationInfo, type Chat, type MessagePresetInfo, changeToPreset, type Message, type StreamingDisplayOptimizationMode } from "../storage/database.svelte";
 import { DBState } from '../stores.svelte';
 import { CharEmotion, selectedCharID } from "../stores.svelte";
-import { ChatTokenizer, tokenize, tokenizeNum } from "../tokenizer";
+import { ChatTokenizer, tokenize } from "../tokenizer";
+import { emotionClassifierInput, emotionClassifierSchema, parseEmotionAnswer, recentEmotionHint } from "./emotionClassifier";
 import { language } from "../../lang";
 import { fillLang } from "../../lang/fill";
 import { alertError, alertToast } from "../alert";
@@ -3705,6 +3706,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
 
     if(!currentChar.inlayViewScreen){
         if(currentChar.viewScreen === 'emotion' && (!emoChanged) && (abortSignal.aborted === false)){
+          // The classifier runs in its own closure so every outcome falls through to the stage-4 timing and the
+          // generation info below instead of returning past them.
+          const classified = await (async () => {
+            const classifierInput = emotionClassifierInput(result)
 
             let currentEmotion = currentChar.emotionImages
             let emotionList = currentEmotion.map((a) => {
@@ -3724,7 +3729,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 const hypaProcesser = new HypaProcesser()
                 const searchRaced = await raceAbort(abortSignal, async () => {
                     await hypaProcesser.addText(emotionList.map((v) => 'emotion:' + v))
-                    return await hypaProcesser.similaritySearchScored(result)
+                    return await hypaProcesser.similaritySearchScored(classifierInput)
                 }, { label: 'The emotion embedding search' })
                 if(!searchRaced.settled){
                     return false
@@ -3779,33 +3784,17 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 return array
             }
 
-            let emobias:{[key:number]:number} = {}
-
-            for(const emo of emotionList){
-                const tokens = await tokenizeNum(emo)
-                for(const token of tokens){
-                    emobias[token] = 10
-                }
+            if(emotionList.length === 0){
+                // No label to choose from: an empty enum would be refused by a strict provider.
+                return true
             }
 
-            for(let i =0;i<tempEmotion.length;i++){
-                const emo = tempEmotion[i]
-
-                const tokens = await tokenizeNum(emo[0])
-                const modifier = 20 - ((tempEmotion.length - (i + 1)) * (20/4))
-
-                for(const token of tokens){
-                    emobias[token] -= modifier
-                    if(emobias[token] < -100){
-                        emobias[token] = -100
-                    }
-                }
-            }        
+            const recentHint = recentEmotionHint(tempEmotion.map((emo) => emo[0]))
 
             const promptbody:OpenAIChat[] = [
                 {
                     role:'system',
-                    content: `${DBState.db.emotionPrompt2 || "From the list below, choose a word that best represents a character's outfit description, action, or emotion in their dialogue. Prioritize selecting words related to outfit first, then action, and lastly emotion. Print out the chosen word."}\n\n list: ${shuffleArray(emotionList).join(', ')} \noutput only one word.`
+                    content: `${DBState.db.emotionPrompt2 || "From the list below, choose a word that best represents a character's outfit description, action, or emotion in their dialogue. Prioritize selecting words related to outfit first, then action, and lastly emotion. Print out the chosen word."}\n\n list: ${shuffleArray(emotionList).join(', ')}${recentHint}\noutput only one word.`
                 },
                 {
                     role: 'user',
@@ -3817,16 +3806,21 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 },
                 {
                     role: 'user',
-                    content: result
+                    content: classifierInput
                 },
             ]
 
             const rq = await requestChatData({
                 formated: promptbody,
-                bias: emobias,
+                bias: {},
                 currentChar: currentChar,
                 maxTokens: 30,
                 subject,
+                // The label set is the only output, so no MCP tool list rides along, and the label schema replaces
+                // the chat's global JSON schema for this request.
+                tools: [],
+                schema: emotionClassifierSchema(emotionList),
+                extractJson: 'emotion',
             }, 'emotion', abortSignal)
 
             if(rq.type === 'fail'){
@@ -3848,7 +3842,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                     return a[0]
                 })
                 try {
-                    const emotion:string = rq.result.replace(/ |\n/g,'').trim().toLocaleLowerCase()
+                    const emotion:string = parseEmotionAnswer(rq.result, emotionList)
                     let emotionSelected = false
                     for(const emo of currentEmotion){
                         if(emo[0] === emotion){
@@ -3887,8 +3881,10 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
             }
             
             return true
-
-
+          })()
+          if(!classified){
+              return false
+          }
         }
         else if(currentChar.viewScreen === 'imggen'){
             if(chatProcessIndex !== -1){
