@@ -15,6 +15,7 @@
   --home-edge: #6272a4;
   --home-edge-strong: #4b5563;
   --home-danger: #ff5555;
+  --home-on-edge: #f8f8f2;
 }
 
 /* The page canvas under the landing is the body's scheme background; the base repaints it so the pinned text is never drawn on a

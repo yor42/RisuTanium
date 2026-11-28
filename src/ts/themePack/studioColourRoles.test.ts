@@ -14,6 +14,7 @@ import { COLOUR_READY_AREAS } from './colourReady'
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
 const posix = (file: string): string => path.relative(root, file).split(path.sep).join('/')
+const LIGHT_DECLARERS: ReadonlySet<string> = new Set(['src/styles/studio-light-base.css', 'src/ts/themePack/lightBase.ts'])
 
 /** Tailwind scheme name and the Studio role that replaces it inside Studio. */
 const ROLES = [
@@ -74,6 +75,8 @@ describe('H-7.1 role tokens', () => {
                 const full = path.join(dir, entry.name)
                 if (entry.isDirectory()) { if (entry.name !== 'node_modules') stack.push(full); continue }
                 if (!/\.(css|svelte|ts)$/.test(entry.name) || /\.test\.|studio-roles\.css$|studio-pack-base\.css$/.test(entry.name)) continue
+                // the light base and its pins in lightBase.ts are the only other declarers: the light twin of the pack base
+                if (LIGHT_DECLARERS.has(posix(full))) continue
                 if (decl.test(readFileSync(full, 'utf8'))) offenders.push(posix(full))
             }
         }

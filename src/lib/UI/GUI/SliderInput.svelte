@@ -9,7 +9,7 @@
     onchange
 > -->
 
-<div class="w-full flex" class:mb-4={marginBottom}>
+<div class="w-full flex" class:mb-4={marginBottom} data-settings-scheme-host>
   {#if ids.srOnly}
     <span id={ids.nameId} class="sr-only">{label}</span>
   {/if}
