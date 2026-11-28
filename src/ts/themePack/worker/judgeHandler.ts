@@ -27,6 +27,8 @@ interface JudgeJobInput {
     readonly label: string
     readonly area: string
     readonly text: string
+    /** Closed: only `light`, and only on a popups job; anything else makes the whole request malformed. */
+    readonly context?: 'light'
 }
 
 interface JudgeInput {
@@ -42,7 +44,7 @@ function isAppliedArea(area: string): area is AppliedArea {
     return (APPLIED_AREAS as readonly string[]).includes(area)
 }
 
-/** Narrows a request message: a safe-integer id and at most 16 jobs, each a unique non-empty label with a string area and text. */
+/** Narrows a request message: a safe-integer id and at most 16 jobs, each a unique non-empty label with a string area and text, and no context but `light` on a popups job. */
 function readRequest(message: unknown): JudgeInput | null {
     if (!isRecord(message)) {
         return null
@@ -57,12 +59,15 @@ function readRequest(message: unknown): JudgeInput | null {
         if (!isRecord(job)) {
             return null
         }
-        const { label, area, text } = job
+        const { label, area, text, context } = job
         if (typeof label !== 'string' || label === '' || labels.has(label) || typeof area !== 'string' || typeof text !== 'string') {
             return null
         }
+        if (context !== undefined && !(context === 'light' && area === 'popups')) {
+            return null
+        }
         labels.add(label)
-        read.push({ label, area, text })
+        read.push(context === 'light' ? { label, area, text, context: 'light' } : { label, area, text })
     }
     return { id, jobs: read }
 }
@@ -81,7 +86,7 @@ export function handleJudgeRequest(message: unknown): JudgeResponse {
                 const cold = !judgedAreas.has(job.area)
                 judgedAreas.add(job.area)
                 const start = performance.now()
-                entries.push([job.label, judgeAreaSheet(job.area, job.text, undefined, job.area)])
+                entries.push([job.label, judgeAreaSheet(job.area, job.text, undefined, job.area, job.context)])
                 timings.push([job.label, { ms: performance.now() - start, cold }])
             }
         }

@@ -4211,6 +4211,7 @@ export const languageChineseTraditional = {
     "backupPresetLocksConfirm": (ids: readonly string[]) => `.bin 備份中沒有存放預設集欄位鎖定（${ids.join(', ')}）的位置，因此此備份不會包含它們。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
     "backupTaskParametersReplacedBlock": "已替換的區塊",
     "backupTaskParametersConfirm": (names: readonly string[], total: number) => `上游 RisuAI 沒有各任務參數模式，因此 .bin 備份會把每個設為「與主參數相同」的任務寫成預設集主參數值的副本，替換已儲存的不同區塊，並省略上游無法為該任務保存的主參數值。預設集 / 任務 / 參數：\n\n${names.join('\n')}${total > names.length ? `\n……另有 ${total - names.length} 項` : ''}\n\n此裝置會保持所有內容不變，.rtb 備份則會保留這些模式。是否按這些變更建立備份？如果拒絕，則不會建立備份檔案。目前尚未寫入任何內容。`,
+    "presetExportTaskParametersConfirm": (names: readonly string[], total: number) => `上游 RisuAI 沒有各任務參數模式，因此預設集檔案會把每個設為「與主參數相同」的任務寫成預設集主參數值的副本，替換已儲存的不同區塊，並省略上游無法為該任務保存的主參數值。預設集 / 任務 / 參數：\n\n${names.join('\n')}${total > names.length ? `\n……另有 ${total - names.length} 項` : ''}\n\n此裝置會保持所有內容不變。是否按這些變更匯出？如果拒絕，則不會建立檔案。目前尚未寫入任何內容。`,
     "backupUsageStatsConfirm": ".bin 備份中沒有存放使用統計或您輸入的模型價格的位置，因此此備份不會包含它們。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？",
     "backupSaveWait": "正在儲存本機備份...",
     "backupSavePartialWait": "正在儲存部分本機備份...",

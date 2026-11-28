@@ -218,6 +218,42 @@ describe('parity with the reference: area lints, engine lint and sheet report', 
         expect(fuzzed).toBeGreaterThan(300)
     })
 
+    // The surface roles Home and Studio let a pack set: the reference settable lists, pairs and opaque lists must name the same roles as the app registries, or a sheet that sets one is judged differently.
+    const ROLE_SHEETS: readonly { area: ThemeArea, names: string, readable: string, lowFg: string }[] = [
+        { area: 'home', names: 'fg fg-2 canvas surface surface-raised edge edge-strong on-edge selected danger',
+            readable: ':root{--home-fg:#f5f5f5;--home-fg-2:#b8b8c4;--home-canvas:#101018;--home-surface:#1a1a24;--home-surface-raised:#242430;--home-edge:#6272a4;--home-edge-strong:#8090c0;--home-on-edge:#ffffff;--home-selected:#44475a;--home-danger:#ff6b6b}',
+            lowFg: ':root{--home-fg:#2a2a34;--home-canvas:#101018;--home-surface:#1a1a24;--home-surface-raised:#242430;--home-selected:#44475a;--home-edge:#6272a4;--home-on-edge:#6a7ab0}' },
+        { area: 'studio', names: 'fg fg-2 canvas surface surface-raised edge edge-strong selected danger',
+            readable: ':root{--studio-fg:#f5f5f5;--studio-fg-2:#b8b8c4;--studio-canvas:#101018;--studio-surface:#1a1a24;--studio-surface-raised:#242430;--studio-edge:#6272a4;--studio-edge-strong:#8090c0;--studio-selected:#44475a;--studio-danger:#ff6b6b}',
+            lowFg: ':root{--studio-fg:#2a2a34;--studio-canvas:#101018;--studio-surface:#1a1a24;--studio-surface-raised:#242430;--studio-selected:#44475a}' },
+        { area: 'settings', names: 'canvas panel raised selected hover focus on-selected text text-2 swatch swatch-2 border-strong border-subtle danger danger-fill',
+            readable: ':root{--settings-canvas:#101018;--settings-panel:#1a1a24;--settings-raised:#242430;--settings-selected:#44475a;--settings-hover:#2e2e3c;--settings-focus:#8090c0;--settings-on-selected:#ffffff;--settings-text:#f5f5f5;--settings-text-2:#b8b8c4;--settings-swatch:#f5f5f5;--settings-swatch-2:#b8b8c4;--settings-border-strong:#6272a4;--settings-border-subtle:#4b5563;--settings-danger:#ff6b6b;--settings-danger-fill:#c0392b}',
+            lowFg: ':root{--settings-text:#2a2a34;--settings-canvas:#101018;--settings-panel:#1a1a24;--settings-raised:#242430;--settings-hover:#2e2e3c;--settings-selected:#44475a;--settings-on-selected:#4a4a5a;--settings-danger:#302030}' },
+    ]
+    for (const { area, names, readable, lowFg } of ROLE_SHEETS) {
+        it(`the ${area} area lint and the reference agree on a sheet that sets every surface role (${names.split(' ').length} names)`, () => {
+            const expected = lib.LINT[area](readable, `${area} roles`)
+            expect(expected.ok, 'the reference accepts readable role values').toBe(true)
+            expect(AREA_LINT[area](readable, `${area} roles`)).toEqual(expected)
+            // each role is also accepted alone, so a name missing from one list is named by the failing case
+            for (const n of names.split(' ')) {
+                const one = `:root{--${area}-${n}:#f5f5f5}`
+                expect(AREA_LINT[area](one, n), `${area} --${area}-${n}`).toEqual(lib.LINT[area](one, n))
+            }
+            // an unreadable foreground over the fills: the pair findings (errors and notes, in order) are the same
+            const low = lib.LINT[area](lowFg, `${area} low`)
+            expect(AREA_LINT[area](lowFg, `${area} low`)).toEqual(low)
+            expect((low.errors.length + (low.notes?.length ?? 0)), `${area} low-contrast role sheet reports a finding`).toBeGreaterThan(0)
+            // a fill a pair names must resolve to alpha 1: a translucent one is judged the same by both lints
+            for (const fill of ['canvas', 'selected']) {
+                const glass = `${readable}:root{--${area}-${fill}:rgba(68,71,90,0.5)}`
+                const g = lib.LINT[area](glass, `${area} ${fill} glass`)
+                expect(AREA_LINT[area](glass, `${area} ${fill} glass`)).toEqual(g)
+                expect(g.errors.length + (g.notes?.length ?? 0), `${area} a translucent ${fill} reports a finding`).toBeGreaterThan(0)
+            }
+        })
+    }
+
     // The comparisons above are whole-result `toEqual`s, so a result that carries notes is compared with its notes; this proves the corpus makes the comparison non-vacuous.
     it('some corpus result carries notes in both the engine and the reference, and each note carries a kind', () => {
         let noted = 0

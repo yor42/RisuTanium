@@ -97,6 +97,7 @@
   --home-fg: var(--risu-theme-textcolor); --home-fg-2: var(--risu-theme-textcolor2);                         /* the surface roles the landing's markup reads (H-7.1): each defaults to the scheme role of the same Tailwind name */
   --home-canvas: var(--risu-theme-bgcolor); --home-surface: var(--risu-theme-darkbg); --home-surface-raised: var(--risu-theme-darkbutton);
   --home-selected: var(--risu-theme-selected); --home-edge: var(--risu-theme-borderc); --home-edge-strong: var(--risu-theme-darkborderc); --home-danger: var(--risu-theme-draculared);
+  --home-on-edge: var(--risu-theme-textcolor);   /* the glyph on the add-character button's edge-coloured fill (non-text 3:1 against --home-edge) */
 
   /* the shared names Home's parts read, now from the scheme (the exception to DD-145 above) */
   --nexus-canvas: var(--risu-theme-bgcolor);

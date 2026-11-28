@@ -1787,6 +1787,113 @@ describe('S3c-B the popups overlays (MC-3009, MC-3126, MC-3247, MC-3660)', () =>
         expect(overlayOf('shape').getAttribute('media')).toBe('not all')
     })
 
+    // J2b: the popups light proof over a light host (MC-5115). Every row runs on the real client and handler (`judgeRig`): the seam cannot carry the context.
+    describe('J2b the popups light proof and the withhold', () => {
+        /** A light chat sheet whose colours the validator accepts alone and against the light base (the chat light base proof passes). */
+        const LIGHT_CHAT = ':root { --nexus-canvas: #fafafa; --color-surface-sheet: #ffffff; --color-surface-toast: #ffffff; --nexus-text: #000000; --nexus-text-secondary: #1a1d24; --nexus-text-muted: #000000; --nexus-ring: #102a60; --nexus-accent-rgb: 16 42 96; --nexus-accent: rgb(var(--nexus-accent-rgb)); --nexus-danger-rgb: 138 0 24; --nexus-danger: rgb(var(--nexus-danger-rgb)); --danger: #6a0012; --color-on-accent: #ffffff; --color-scheme: light; }\n'
+        const DARK_PANEL = '[data-part="pattern-alert-panel"]{background:#202020 !important;border-radius:6px}'
+        const LIGHT_PANEL = '[data-part="pattern-alert-panel"]{background:#ffffff;border-radius:6px}'
+        const COLOUR_DECLARATION = /(^|[;{}\s])(background|color)[a-z-]*\s*:/
+        const lightPack = (popups: string, modes: readonly string[] = ['light'], extra: Readonly<Record<string, PackFile>> = {}): Uint8Array => zipPack({
+            'manifest.json': manifestText({ modes }), 'chat.css': LIGHT_CHAT, 'popups.css': popups, ...extra,
+        })
+        const posted = (rig: JudgeRig, label: string): { label: string; area: string; text: string; context?: 'light' } | undefined => rig.posts.flatMap((request) => [...request.jobs]).find((job) => job.label === label)
+        /** The commit and gate the driver runs, with chat shown in colour mode. */
+        function showChat(prepared: Extract<Prepared, { ok: true }>): void {
+            installThemePackGate(() => false)
+            declareSurface('chat')
+            flushSync()
+            commitWithPopups(prepared, true)
+        }
+
+        // On the pre-J2b base this row fails at its vacuity check (the light proof is never asked); T31r, T31m and the refused-verdict row show the defect itself.
+        it('T31 (new-rule guard): a failed popups light proof gives the shape text in the colour slot, with no colour declaration', async () => {
+            const rig = judgeRig()
+            const prepared = accepted(await prepareArchive(lightPack(DARK_PANEL), rig))
+            expect(chatElementOf(prepared).base, 'the chat light proof passed').toBe('light')
+            expect(posted(rig, 'popups#light')?.context, 'the light proof was asked').toBe('light')
+            expect(prepared.popups?.shapeText).toContain('border-radius')
+            expect(prepared.popups?.colourText).toBe(prepared.popups?.shapeText)
+            expect(prepared.popups?.colourText).not.toMatch(COLOUR_DECLARATION)
+        })
+
+        it('T31r (reproducer): the colour overlay that is on over the light chat holds the shape and no colour', async () => {
+            const prepared = accepted(await prepareArchive(lightPack(DARK_PANEL)))
+            showChat(prepared)
+            expect(document.documentElement.getAttribute(BASE)).toBe('light')
+            const colour = overlayOf('colour')
+            expect(colour.getAttribute('media')).toBe('all')
+            expect(colour.textContent).toContain('border-radius')
+            expect(colour.textContent).not.toMatch(COLOUR_DECLARATION)
+            expect(popupsOverlays().filter((element) => element.getAttribute('media') === 'all')).toEqual([colour])
+        })
+
+        it('T31n (new-rule guard): a failed popups light proof on a colour-only sheet, whose shape text is empty, applies nothing', async () => {
+            // A roles sheet and a panel colour sheet both leave selectors with no declaration once the colours are stripped, so the shape slot judges ok yet yields no text.
+            for (const sheet of [':root{--overlay-surface:#202020}', '[data-part="pattern-alert-panel"]{background:#202020 !important}']) {
+                const rig = judgeRig()
+                const prepared = accepted(await prepareArchive(lightPack(sheet), rig))
+                expect(chatElementOf(prepared).base, 'the chat light proof passed').toBe('light')
+                expect(posted(rig, 'popups#light')?.context, 'the light proof was asked').toBe('light')
+                expect(prepared.popups, sheet).toBeNull()
+            }
+        })
+
+        it('T31m (reproducer): an image only the withheld popups colours name is never minted', async () => {
+            const panel = DARK_PANEL + '[data-part="toast-text"]{background-image:url(images/p.png);border-radius:4px}'
+            const prepared = accepted(await prepareArchive(lightPack(panel, ['light'], { 'images/p.png': PNG_1X1 })))
+            expect(prepared.ok).toBe(true)
+            expect(prepared.popups?.shapeText).toContain('border-radius')
+            expect(chatElementOf(prepared).base).toBe('light')
+            expect(blobs.minted).toHaveLength(0)
+        })
+
+        it('T31b (guard, passes before and after): a pack labelled dark keeps its popups colours and asks no light proof', async () => {
+            const rig = judgeRig()
+            const prepared = accepted(await prepareArchive(lightPack(DARK_PANEL, ['dark']), rig))
+            expect(posted(rig, 'popups#light')).toBeUndefined()
+            expect(prepared.popups?.colourText).toContain('background')
+            expect(prepared.popups?.shapeText).not.toContain('background')
+        })
+
+        it('T31c (positive control): light-compatible popups colours keep colour over the light chat, and the proof was asked and the host was light', async () => {
+            const rig = judgeRig()
+            const prepared = accepted(await prepareArchive(lightPack(LIGHT_PANEL), rig))
+            expect(chatElementOf(prepared).base).toBe('light')
+            expect(posted(rig, 'popups#light')?.context).toBe('light')
+            expect(prepared.popups?.colourText).toContain('background')
+            showChat(prepared)
+            expect(document.documentElement.getAttribute(BASE)).toBe('light')
+            expect(overlayOf('colour').textContent).toContain('background')
+        })
+
+        it('T31c: a refused popups#light verdict counts as a failed proof', async () => {
+            const refusedLight = (response: JudgeResponse): JudgeResponse => response.ok
+                ? { ...response, results: Object.fromEntries(Object.entries(response.results).map(([label, judgement]) => [label, label === 'popups#light' ? { ...judgement, result: { ...judgement.result, ok: false } } : judgement])) }
+                : response
+            const prepared = accepted(await prepareArchive(lightPack(LIGHT_PANEL), judgeRig({ rewrite: refusedLight })))
+            expect(chatElementOf(prepared).base).toBe('light')
+            expect(prepared.popups?.colourText).toBe(prepared.popups?.shapeText)
+            expect(prepared.popups?.colourText).not.toMatch(COLOUR_DECLARATION)
+        })
+
+        it('T31c: a dark chat host never withholds, whatever the popups proof says', async () => {
+            const darkChat = ':root { --nexus-canvas: #101018; --nexus-text: #f0f0f0; --color-scheme: dark; }\n'
+            const bytes = zipPack({ 'manifest.json': manifestText({ modes: ['light'] }), 'chat.css': darkChat, 'popups.css': LIGHT_PANEL.replace('#ffffff', '#202020') })
+            const prepared = accepted(await prepareArchive(bytes))
+            expect(chatElementOf(prepared).base).toBe('dark')
+            expect(prepared.popups?.colourText).toContain('background')
+        })
+
+        it('T37: only the popups#light job carries a context, and the other jobs are posted unchanged', async () => {
+            const rig = judgeRig()
+            accepted(await prepareArchive(lightPack(DARK_PANEL), rig))
+            const jobs = rig.posts.flatMap((request) => [...request.jobs])
+            expect(jobs.filter((job) => Object.hasOwn(job, 'context')).map((job) => [job.label, job.area, job.context])).toEqual([['popups#light', 'popups', 'light']])
+            expect(jobs.map((job) => job.label)).toEqual(expect.arrayContaining(['chat#light', 'popups#shape', 'popups#light']))
+        })
+    })
+
     // The screen-only condition in syncThemePackMedia's base step is redundant with an overlay's null base, so this test pins the
     // outcome (no base attribute or tone from an overlay), not that condition: dropping the condition alone survives.
     it('G-5 (acceptance): an overlay that is on never sets the base attribute or the base tone', async () => {

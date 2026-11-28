@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { COLOUR_AREA_SPECS } from './colourAreas'
 import { SCREEN_AREAS } from './intake'
-import { LIGHT_BASE_JUDGE_PREFIX } from './lightBase'
+import { AREA_LIGHT_JUDGE_PREFIX, LIGHT_BASE_JUDGE_PREFIX } from './lightBase'
 import { COLOUR_READY_AREAS } from './colourReady'
 
 describe('the per-area colour spec table (T1, guard)', () => {
@@ -12,9 +12,9 @@ describe('the per-area colour spec table (T1, guard)', () => {
         }
     })
 
-    test('only chat has a light proof prefix and decides the default scheme', () => {
+    test('every area has its own light proof prefix, and only chat decides the default scheme', () => {
         for (const area of SCREEN_AREAS) {
-            expect(COLOUR_AREA_SPECS[area].lightProofPrefix).toBe(area === 'chat' ? LIGHT_BASE_JUDGE_PREFIX : null)
+            expect(COLOUR_AREA_SPECS[area].lightProofPrefix).toBe(area === 'chat' ? LIGHT_BASE_JUDGE_PREFIX : AREA_LIGHT_JUDGE_PREFIX[area])
             expect(COLOUR_AREA_SPECS[area].defaultScheme).toBe(area === 'chat')
         }
     })

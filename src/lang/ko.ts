@@ -4165,6 +4165,7 @@ export const languageKorean = {
     "backupPresetLocksConfirm": (ids: readonly string[]) => `.bin 백업에는 프리셋 필드 잠금(${ids.join(', ')})을 담을 자리가 없어서, 이 백업에서는 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
     "backupTaskParametersReplacedBlock": "교체된 블록",
     "backupTaskParametersConfirm": (names: readonly string[], total: number) => `업스트림 RisuAI에는 작업별 매개변수 모드가 없어서, .bin 백업은 '메인과 동일'로 설정된 각 작업을 프리셋 메인 값의 사본으로 기록하고, 저장된 블록이 다르면 교체하며, 업스트림이 그 작업에 담을 수 없는 메인 값은 빼요. 프리셋 / 작업 / 매개변수:\n\n${names.join('\n')}${total > names.length ? `\n...외 ${total - names.length}개` : ''}\n\n이 기기에는 모든 것이 그대로 남아 있고, .rtb 백업에는 모드가 유지돼요. 이렇게 바뀐 상태로 백업을 만들까요? 거절하면 백업 파일은 만들어지지 않아요. 아직 아무것도 기록되지 않았어요.`,
+    "presetExportTaskParametersConfirm": (names: readonly string[], total: number) => `업스트림 RisuAI에는 작업별 매개변수 모드가 없어서, 프리셋 파일은 '메인과 동일'로 설정된 각 작업을 프리셋 메인 값의 사본으로 기록하고, 저장된 블록이 다르면 교체하며, 업스트림이 그 작업에 담을 수 없는 메인 값은 빼요. 프리셋 / 작업 / 매개변수:\n\n${names.join('\n')}${total > names.length ? `\n...외 ${total - names.length}개` : ''}\n\n이 기기에는 모든 것이 그대로 남아 있어요. 이렇게 바뀐 상태로 내보낼까요? 거절하면 파일은 만들어지지 않아요. 아직 아무것도 기록되지 않았어요.`,
     "backupUsageStatsConfirm": ".bin 백업에는 사용 통계와 직접 입력한 모델 가격을 담을 자리가 없어서, 이 백업에서는 둘 다 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?",
     "backupSaveWait": "로컬 백업 저장 중...",
     "backupSavePartialWait": "부분 로컬 백업 저장 중...",

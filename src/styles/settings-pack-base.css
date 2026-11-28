@@ -22,3 +22,36 @@
     --settings-danger: #ff5555;
     --settings-danger-fill: #ff5555;
 }
+
+/* The scheme-drawn controls inside the Settings shell (MC-5114). The shared form controls and the legacy views draw with scheme
+   utilities (bg-darkbutton, text-textcolor, ...), which read the user's scheme, not the pack canvas the shell paints. A host
+   re-declares the scheme: its own background and color-scheme, and the shell roles back to their scheme aliases, so a utility inside it
+   keeps the contrast it has with the user's scheme on a surface of that scheme. The shell scope keeps a host inside a popup over Settings
+   on the overlay roles. Everything but `color` is unlayered so a pack's custom property on the critical theme-pack row cannot re-point a
+   role; `color` sits in `@layer base` so a utility on the host element itself (text-draculared, text-textcolor2) still wins over it.
+   A host carries no scheme background of its own, so the unlayered background never replaces a control's fill. */
+:root:where([data-theme-pack-base][data-theme-pack-area="settings"]) [data-part="settings-shell"] :is([data-settings-scheme-host],[data-part="theme-pack-row"]) {
+    background-color: var(--risu-theme-bgcolor);
+    color-scheme: var(--risu-theme-role-color-scheme, dark);
+    --settings-canvas: var(--risu-theme-bgcolor);
+    --settings-panel: var(--risu-theme-darkbg);
+    --settings-raised: var(--risu-theme-darkbutton);
+    --settings-selected: var(--risu-theme-selected);
+    --settings-hover: var(--risu-theme-selected);
+    --settings-focus: var(--risu-theme-selected);
+    --settings-on-selected: var(--risu-theme-textcolor);
+    --settings-text: var(--risu-theme-textcolor);
+    --settings-text-2: var(--risu-theme-textcolor2);
+    --settings-swatch: var(--risu-theme-textcolor);
+    --settings-swatch-2: var(--risu-theme-textcolor2);
+    --settings-border-strong: var(--risu-theme-borderc);
+    --settings-border-subtle: var(--risu-theme-darkborderc);
+    --settings-danger: var(--risu-theme-draculared);
+    --settings-danger-fill: var(--risu-theme-draculared);
+}
+
+@layer base {
+    :root:where([data-theme-pack-base][data-theme-pack-area="settings"]) [data-part="settings-shell"] :is([data-settings-scheme-host],[data-part="theme-pack-row"]) {
+        color: var(--risu-theme-textcolor);
+    }
+}

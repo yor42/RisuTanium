@@ -5,7 +5,8 @@
 // The overlay vocabulary: `modal-*` (backdrop root `modal-<id>`, frame, header, title, body, controls, action, field, footer, close, row, list, text), `memory-progress*`
 // and `save-status-*`. A critical subtree never uses `modal-*`, because a name under a critical root is critical everywhere; the save-problem buttons
 // of SavePopupIcon are critical roots named `save-status-alert`.
-import { lintPack, type LintResult, type RegistryInput } from '../engine'
+import { lintPack, type ContrastPair, type LintResult, type RegistryInput, type TokenMap } from '../engine'
+import { tokenFile } from '../tokens'
 
 /** Critical by name: the dialog frame and the toast live regions hold or announce critical content but carry no marker themselves. */
 export const POPUPS_NAMED_CRITICAL: string[] = ['pattern-layer', 'pattern-scrim', 'pattern-dialog', 'pattern-dialog-announce', 'toast-live-polite', 'toast-live-assertive']
@@ -101,13 +102,33 @@ export const POPUPS_CRITICAL: string[] = [...new Set([...POPUPS_NAMED_CRITICAL, 
 // The parts a pack may style freely: every literal part that is neither critical nor reach.
 export const POPUPS_SAFE: string[] = POPUPS_PARTS.filter((name) => !POPUPS_CRITICAL.includes(name) && !POPUPS_REACH.includes(name))
 
+/** The only custom properties a popups stylesheet may set, and only in `:root` or `html` rules: the colour roles of the overlay host (overlay-roles.css). */
+export const POPUPS_OVERLAY_ROLES: readonly string[] = ['--overlay-fg', '--overlay-fg-2', '--overlay-canvas', '--overlay-surface', '--overlay-surface-raised', '--overlay-selected', '--overlay-edge', '--overlay-edge-strong', '--overlay-danger']
+
+// The roles' defaults: the first :root block of overlay-tokens.css, which is the dark overlay base.
+const POPUPS_TOKENS: TokenMap = (() => {
+    const tokens: TokenMap = new Map()
+    const root = /:root\s*\{([^}]*)\}/.exec(tokenFile('popups/overlay-tokens.css'))
+    for (const m of (root ? root[1] : '').matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) tokens.set(m[1], m[2].trim())
+    return tokens
+})()
+
+// The text role on every surface the overlay host paints, and the danger role on the canvas and the surface; --overlay-fg-2 and the two edge roles carry no pair.
+const POPUPS_PAIRS: ContrastPair[] = [
+    ...['--overlay-canvas', '--overlay-surface', '--overlay-surface-raised', '--overlay-selected'].map((bg): ContrastPair => ['--overlay-fg', bg, 4.5, `the popups text on ${bg}`]),
+    ...['--overlay-canvas', '--overlay-surface'].map((bg): ContrastPair => ['--overlay-danger', bg, 4.5, `the popups danger mark on ${bg}`]),
+]
+
 /**
- * The registry the applied popups area is judged under. It declares no tokens, minimums, maximums or surfaces: popups.css sets no tokens (Rule SCOPE
- * refuses every custom property there), and effective() adds chat's critical and escape-route names, so a popups sheet can never name them.
- * A stylesheet whose `:root` or `html` entry sets `color-scheme` to light or dark is still admitted; the colour overlay then carries
+ * The registry the applied popups area is judged under. It declares no minimums, maximums or surfaces: popups.css sets only the nine overlay roles (Rule SCOPE
+ * refuses every other custom property there), and effective() adds chat's critical and escape-route names, so a popups sheet can never name them.
+ * The roles are settable with their pairs, and the surface roles must resolve opaque. A stylesheet whose `:root` or `html` entry sets `color-scheme` to light or dark is still admitted; the colour overlay then carries
  * that declaration (known limitation).
  */
-export const POPUPS_REGISTRY: RegistryInput = { critical: POPUPS_CRITICAL, safe: POPUPS_SAFE, reach: POPUPS_REACH, controls: POPUPS_REACH, strictSafe: true, partRequired: true }
+export const POPUPS_REGISTRY: RegistryInput = {
+    critical: POPUPS_CRITICAL, safe: POPUPS_SAFE, reach: POPUPS_REACH, controls: POPUPS_REACH, strictSafe: true, partRequired: true,
+    tokens: POPUPS_TOKENS, settable: [...POPUPS_OVERLAY_ROLES], pairs: POPUPS_PAIRS, opaque: ['--overlay-canvas', '--overlay-surface', '--overlay-surface-raised', '--overlay-selected'],
+}
 
 export const lintPopups = (css: string, name = ''): LintResult => lintPack(css, name, POPUPS_REGISTRY)
 

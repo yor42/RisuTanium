@@ -34,6 +34,7 @@
 <label 
     class={"relative flex items-center gap-2 cursor-pointer" + (className ? " " + className : "") + (grayText ? " text-textcolor2" : " text-textcolor")}
     class:mr-2={margin}
+    data-settings-scheme-host
 >
     {#if reverse}
         <span>{name} {@render children?.()}</span>

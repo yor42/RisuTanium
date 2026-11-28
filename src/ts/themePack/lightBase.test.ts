@@ -12,14 +12,18 @@
  * that reads the muted text passes only with the base first.
  */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { allowedTokenNames } from './appThemeNames'
 import { BUILTIN_PACKS } from './builtins'
 import { BUILTIN_ROWS, builtinSheetForTests } from './fixtures/bundledPacks'
 import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet, judgePackSheets, type PackSheetsJudgement } from './index'
 import type { PackJudge } from './intake'
 import { judgeSessionOverForTests } from './judgeClient'
-import { LIGHT_BASE_JUDGE_PREFIX, wantsLightBase } from './lightBase'
+import { AREA_LIGHT_DECLARATIONS, AREA_LIGHT_JUDGE_PREFIX, AREA_LIGHT_PINS, LIGHT_BASE_JUDGE_PREFIX, POPUPS_LIGHT_TOKENS, POPUPS_OVERLAY_LIGHT_PINS, wantsLightBase } from './lightBase'
+import { POPUPS_OVERLAY_ROLES, POPUPS_REGISTRY } from './registries/popups'
+import { handleJudgeRequest } from './worker/judgeHandler'
 import { preparePackSheet, type Prepared } from './apply'
 import { manifestText, zipPack } from './fixtures/packBuilder'
 import { chatElementOf } from './fixtures/packCommit'
@@ -119,6 +123,77 @@ describe('the judge prefix', () => {
             const whole = judgeAreaSheet('chat', `${LIGHT_BASE_JUDGE_PREFIX}\n${canonical}`, undefined, 'chat')
             expect(whole.result.ok, pack.id).toBe(true)
         }
+    })
+})
+
+describe('the area light bases (J2a)', () => {
+    const AREAS = ['home', 'settings', 'studio'] as const
+    const entriesOf = (text: string): string[] => [...text.matchAll(/^\s*(--[\w-]+:[^;\n]+);?\s*$/gm)].map((m) => m[1].trim())
+    const nameOf = (entry: string): string => entry.slice(0, entry.indexOf(':'))
+    const baseEntries = entriesOf(LIGHT_BASE_JUDGE_PREFIX)
+
+    test.each(AREAS)('T39 (new pin): %s declarations are the chat base names the area reads, then the pins; the css holds the pins', (area) => {
+        const pins = AREA_LIGHT_PINS[area]
+        const allowed = allowedTokenNames(area)
+        const expected = [...baseEntries.filter((entry) => allowed.has(nameOf(entry))), ...pins]
+        const actual = [...AREA_LIGHT_DECLARATIONS[area]]
+        expect(actual, `AREA_LIGHT_DECLARATIONS.${area} must be:\n${JSON.stringify(expected, null, 4)}`).toEqual(expected)
+        expect(entriesOf(AREA_LIGHT_JUDGE_PREFIX[area])).toEqual(expected)
+        for (const pin of pins) {
+            expect(allowed.has(nameOf(pin)), `${nameOf(pin)} is settable in ${area}`).toBe(true)
+            expect(pin, 'an opaque hex, or a channel triplet for an -rgb token').toMatch(/^--[\w-]+: (#[0-9a-f]{6}|\d{1,3} \d{1,3} \d{1,3})$/)
+        }
+        const css = readFileSync(`src/styles/${area}-light-base.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+        expect(entriesOf(css)).toEqual([...pins])
+        expect(css).toContain(`:root:where([data-theme-pack-base="light"][data-theme-pack-area="${area}"])`)
+    })
+
+    test.each(AREAS)('T38 (guard): the %s prefix alone is accepted by that area with no note', (area) => {
+        const alone = judgeAreaSheet(area, AREA_LIGHT_JUDGE_PREFIX[area], undefined, area)
+        expect(alone.result.errors).toEqual([])
+        expect(alone.result.ok).toBe(true)
+        expect(alone.result.notes).toBeUndefined()
+    })
+})
+
+describe('the popups light tokens (J2b)', () => {
+    const entriesOf = (text: string): string[] => [...text.matchAll(/^\s*(--[\w-]+:[^;\n]+);?\s*$/gm)].map((m) => m[1].trim())
+    const pairOf = (entry: string): [string, string] => [entry.slice(0, entry.indexOf(':')), entry.slice(entry.indexOf(':') + 1).trim()]
+    const baseEntries = entriesOf(LIGHT_BASE_JUDGE_PREFIX)
+    const stripped = (path: string): string => readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+
+    test('T39p (new pin): the tokens are the chat base names the popups validator reads, then the nine overlay pins', () => {
+        const allowed = allowedTokenNames('popups')
+        const expected = [...baseEntries.filter((entry) => allowed.has(pairOf(entry)[0])).map(pairOf), ...POPUPS_OVERLAY_LIGHT_PINS]
+        expect([...POPUPS_LIGHT_TOKENS], `POPUPS_LIGHT_TOKENS must be:\n${JSON.stringify(expected.slice(0, expected.length - POPUPS_OVERLAY_LIGHT_PINS.length), null, 4)}`).toEqual(expected)
+        expect(POPUPS_OVERLAY_LIGHT_PINS.map(([name]) => name)).toEqual([...POPUPS_OVERLAY_ROLES])
+    })
+
+    test('T30L (new pin): the css light block holds the nine pins, opaque hexes, and every pair passes on them', () => {
+        const css = stripped('src/styles/overlay-pack-base.css')
+        const light = /:root:where\(\[data-theme-pack-base="light"\]\)\s*\{([^}]*)\}/.exec(css)
+        expect(light).not.toBeNull()
+        expect(entriesOf(light![1]).map(pairOf)).toEqual([...POPUPS_OVERLAY_LIGHT_PINS])
+        for (const [name, value] of POPUPS_OVERLAY_LIGHT_PINS) expect(value, name).toMatch(/^#[0-9a-f]{6}$/)
+        const value = (name: string): number[] => parseConcrete(POPUPS_OVERLAY_LIGHT_PINS.find(([n]) => n === name)![1])!
+        for (const [fg, bg, ratio] of POPUPS_REGISTRY.pairs ?? []) expect(cr(value(fg), value(bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(ratio)
+    })
+
+    test('T30L: a light context with an empty sheet is accepted with no note; the dark default for a light-surface sheet gives a note', () => {
+        const light = handleJudgeRequest({ id: 1, jobs: [{ label: 'popups#light', area: 'popups', text: '', context: 'light' }] })
+        expect(light.ok && light.results['popups#light'].result.ok).toBe(true)
+        expect(light.ok && light.results['popups#light'].result.notes).toBeUndefined()
+    })
+
+    test('T30Lc (new rule): a light surface under the dark defaults is a contrast note; with the light context it is none', () => {
+        const sheet = ':root{--overlay-surface:#ffffff}'
+        const notesOf = (context: 'light' | undefined): string[] => {
+            const judged = judgeAreaSheet('popups', sheet, undefined, 'popups', context)
+            expect(judged.result.ok).toBe(true)
+            return (judged.result.notes ?? []).filter((note) => note.rule === 'contrast').map((note) => note.prop)
+        }
+        expect(notesOf(undefined)).toContain('--overlay-fg')
+        expect(notesOf('light')).toEqual([])
     })
 })
 

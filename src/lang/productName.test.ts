@@ -89,6 +89,7 @@ const UPSTREAM_WORDING_KEYS = ['realmDesc', 'risupresetDesc', 'risuMDesc', 'save
 const UPSTREAM_NAMING_KEYS = [
     'backupUpstreamOversizeConfirm',
     'backupTaskParametersConfirm',
+    'presetExportTaskParametersConfirm',
     'backupSizesUncheckedConfirm',
     'staleAccountProfileNotice',
     'upstreamAgreementPromptBefore',

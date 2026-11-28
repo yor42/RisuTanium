@@ -44,7 +44,7 @@
 </script>
 
 {#if shown}
-    <div class="flex flex-col relative" class:rounded-md={arrived} class:ring-2={arrived} class:ring-(--settings-focus)={arrived} data-setting-row={id} data-dimmed={dimmed ? 'true' : undefined} data-arrived={arrived ? 'true' : undefined} data-changed={changed ? 'true' : undefined}>
+    <div class="flex flex-col relative" class:rounded-md={arrived} class:ring-2={arrived} class:ring-(--settings-focus)={arrived} data-setting-row={id} data-settings-scheme-host={item ? '' : undefined} data-dimmed={dimmed ? 'true' : undefined} data-arrived={arrived ? 'true' : undefined} data-changed={changed ? 'true' : undefined}>
         {#if changed}
             <span class="absolute -left-3 top-3 size-2 rounded-full bg-(--settings-selected) border border-(--settings-border-strong)" role="img" aria-label={language.settingsShellChangedFromDefault} title={language.settingsShellChangedFromDefault} data-part="settings-row-dot"></span>
         {/if}
