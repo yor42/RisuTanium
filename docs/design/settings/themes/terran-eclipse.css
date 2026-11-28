@@ -1,0 +1,92 @@
+/* TERRAN ECLIPSE for Settings: square console panels. Colours are the fifteen --settings-* roles the shell reads, plus the shared
+   names the shell's search field, back button and shared controls read (the same values as chat.css, DD-145). The index is a stack
+   of boxed square cells, section headings carry a white start bar, the header is a bulkhead strip. One loud gesture: the Holo Cyan
+   edge glow on the focused search field. Settings colours are held until Settings is colour-ready; the shape applies now. Dark
+   only. Barlow Condensed: OFL 1.1, fonts/OFL.txt. */
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+
+:root {
+  --pack-label: "pack-barlow-condensed", system-ui, sans-serif;
+
+  /* Settings roles (src/styles/settings-roles.css) */
+  --settings-canvas: #1e2125;
+  --settings-panel: #191c1f;
+  --settings-raised: #2a2f35;
+  --settings-selected: #263a52;
+  --settings-hover: #30353c;
+  --settings-focus: #5ce1ff;
+  --settings-on-selected: #e8ecf0;
+  --settings-text: #e8ecf0;
+  --settings-text-2: #b9c1ca;
+  --settings-swatch: #e8ecf0;
+  --settings-swatch-2: #b9c1ca;
+  --settings-border-strong: #707984;
+  --settings-border-subtle: #343a41;
+  --settings-danger: #ff8082;
+  --settings-danger-fill: #c4373b;
+
+  /* shared names, the same values as chat.css (DD-145) */
+  --nexus-canvas: #1e2125;
+  --nexus-canvas-bloom: transparent;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(255 255 255 / 0.05);
+  --nexus-surface-raised: rgb(255 255 255 / 0.09);
+  --nexus-surface-flat: #24282d;
+  --nexus-edge: rgb(255 255 255 / 0.1);
+  --nexus-edge-strong: rgb(255 255 255 / 0.42);
+  --nexus-field-border: var(--nexus-edge-strong);
+  --nexus-text: #e8ecf0;
+  --nexus-text-secondary: #b9c1ca;
+  --nexus-text-muted: #a0aab5;
+  --nexus-accent-rgb: 77 166 255;
+  --nexus-ring: #5ce1ff;
+  --nexus-core-from: #1d6fd0;
+  --nexus-core-to: #1a5cb0;
+  --nexus-warm: #ffb38a;
+  --nexus-warm-from: #ffb38a;
+  --nexus-warm-to: #ffd2b5;
+  --nexus-danger-rgb: 255 128 130;
+  --nexus-overlay-rgb: 255 255 255;
+  --alpha-switch-off: 0.44;
+  --color-surface-sheet: #191c1f;
+  --color-surface-toast: #2a2f35;
+  --color-warning: #ffc23d;
+  --color-success: #7fe0b0;
+  --color-placeholder: #a0aab5;
+  --color-link: #4da6ff;
+  --settings-scrim-rgb: 10 12 14;
+
+  /* shape */
+  --radius-sheet: 2px;
+  --radius-control: 0px;
+  --radius-popup: 2px;
+  --settings-radius-dialog: 2px;
+}
+
+/* ---- type ---- */
+[data-part="settings-page-heading"] { font-family: var(--pack-label); font-weight: 600; font-size: 22px; letter-spacing: 0.3px; }
+[data-part="settings-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
+[data-part="settings-section-heading"] { font-family: var(--pack-label); font-weight: 600; font-size: 17px; letter-spacing: 0.3px; border-left: 3px solid #e8ecf0; padding-left: 8px; }
+
+/* ---- the header: a bulkhead strip ---- */
+[data-part="settings-header"] { background-color: #16181b !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); }
+
+/* ---- the index: boxed square cells stacked with a small gap ---- */
+[data-part="settings-index-entry"] { font-family: var(--pack-label); font-weight: 500; font-size: 16px; border-radius: 0; border: 1px solid rgb(255 255 255 / 0.12); margin-bottom: 4px; }
+
+/* ---- the search field: the one loud gesture; the focus ring is the pack's own outline ---- */
+[data-part="settings-search-input"] { border-radius: 0; transition: box-shadow 180ms ease-out, border-color 180ms ease-out; }
+[data-part="settings-search-input"]:focus-within { border-color: #5ce1ff; outline: 2px solid #5ce1ff; outline-offset: 0px; box-shadow: 0 0 16px rgb(92 225 255 / 0.35), inset 0 0 10px rgb(92 225 255 / 0.1); }
+[data-part="settings-search-input"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 0px; }
+
+/* ---- keyboard focus ---- */
+[data-part="settings-back"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="settings-index-entry"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-part="settings-search-input"] { transition: box-shadow 1ms linear, border-color 1ms linear; }
+}
+@media (forced-colors: active) {
+  [data-part="settings-search-input"]:focus-within { border-color: Highlight; outline-color: Highlight; }
+}

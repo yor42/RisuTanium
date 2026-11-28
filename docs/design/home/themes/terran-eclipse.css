@@ -1,0 +1,112 @@
+/* TERRAN ECLIPSE for Home: square console panels on frosted graphite, in Home's own roles (the nine --home-* names plus the
+   shared names). Cards carry a short drop shadow, the lead story and dialogs a Signal Blue top line, dialogs a dark title
+   band, section headings a white start bar, tabs hairline separators, drawer items square cells. One loud gesture: the Holo Cyan
+   edge glow on the library tile that holds focus. Home colours are held until Home is colour-ready; the shape applies now. Dark only. Barlow Condensed: OFL 1.1, fonts/OFL.txt. */
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+
+:root {
+  --pack-label: "pack-barlow-condensed", system-ui, sans-serif;
+  --pack-shadow: 0 2px 6px rgb(0 0 0 / 0.55);
+
+  /* Home roles (src/styles/home-roles.css) */
+  --home-fg: #e8ecf0;
+  --home-fg-2: #b9c1ca;
+  --home-canvas: #1e2125;
+  --home-surface: #191c1f;
+  --home-surface-raised: #2a2f35;
+  --home-selected: #263a52;
+  --home-edge: #707984;
+  --home-edge-strong: #343a41;
+  --home-danger: #ff8082;
+  --home-on-edge: #e8ecf0;
+
+  /* shared names, the same values as chat.css (DD-145) */
+  --nexus-canvas: #1e2125;
+  --nexus-canvas-bloom: transparent;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(255 255 255 / 0.05);
+  --nexus-surface-raised: rgb(255 255 255 / 0.09);
+  --nexus-surface-flat: #24282d;
+  --nexus-edge: rgb(255 255 255 / 0.1);
+  --nexus-edge-strong: rgb(255 255 255 / 0.42);
+  --nexus-field-border: var(--nexus-edge-strong);
+  --color-placeholder: #a0aab5;
+  --nexus-text: #e8ecf0;
+  --nexus-text-secondary: #b9c1ca;
+  --nexus-text-muted: #a0aab5;
+  --nexus-accent-rgb: 77 166 255;
+  --nexus-accent: rgb(var(--nexus-accent-rgb));
+  --nexus-ring: #5ce1ff;
+  --nexus-core-from: #1d6fd0;
+  --nexus-core-to: #1a5cb0;
+  --nexus-warm: #ffb38a;
+  --nexus-warm-from: #ffb38a;
+  --nexus-warm-to: #ffd2b5;
+  --nexus-danger-rgb: 255 128 130;
+  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-network-node: 120 132 146;
+  --nexus-network-link: 77 166 255;
+  --color-surface-sheet: #191c1f;
+  --color-surface-toast: #2a2f35;
+  --radius-field: 0px;
+  --radius-sheet: 2px;
+
+  /* Home-only tokens (home/home-tokens.css) */
+  --home-ring-rgb: 92 225 255;
+  --home-warm-rgb: 255 179 138;
+  --home-warm-bloom-rgb: 255 179 138;
+  --home-bloom-alpha-rp: 0; --home-bloom-alpha-hybrid: 0; --home-bloom-alpha-utility: 0;
+  --home-success-rgb: 127 224 176;
+  --home-warning-rgb: 255 194 61;
+  --home-scrim-rgb: 10 12 14;
+  --home-composer-bg: #191c1f;
+  --home-on-accent: #0b1420;
+  --home-control-radius: 0px;
+  --home-card-radius: 2px;
+  --home-dialog-radius: 2px;
+}
+
+/* ---- type ---- */
+[data-part="home-greeting"] { font-family: var(--pack-label); font-weight: 600; letter-spacing: 0.3px; }
+[data-part="home-story-name"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; }
+[data-part="home-run-title"] { font-family: var(--pack-label); font-weight: 500; font-size: 15px; }
+[data-part="home-task-tab"] { font-family: var(--pack-label); font-weight: 500; font-size: 15px; }
+[data-part="home-story-time"] { font-family: var(--pack-label); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* the one uppercase label on this screen */
+[data-part="home-eyebrow"] { font-family: var(--pack-label); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; }
+
+/* ---- the top bar: frosted graphite; the drawer items are square cells ---- */
+[data-part="home-topbar"] { background-color: rgb(30 33 37 / 0.9) !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); backdrop-filter: blur(12px); }
+[data-part="home-drawer-item"] { border-radius: 0; border: 1px solid rgb(255 255 255 / 0.12); }
+
+/* ---- cards: the lead story with a Signal Blue top line, tiles with a hairline and a shadow ---- */
+[data-part="home-story"] { border-radius: 2px; border-top: 3px solid #4da6ff; box-shadow: var(--pack-shadow); }
+[data-part="library-tile"] { border-radius: 2px; border: 1px solid rgb(255 255 255 / 0.1); box-shadow: var(--pack-shadow); transition: box-shadow 180ms ease-out, border-color 180ms ease-out; }
+[data-part="home-shelf-section"] { border-left: 3px solid #e8ecf0; padding-left: 8px; }
+
+/* ---- tabs: square, split by hairlines ---- */
+[data-part="home-task-tab"] { border-radius: 0; border-right: 1px solid rgb(255 255 255 / 0.18); }
+
+/* ---- dialogs: a Signal Blue top line and a bulkhead title strip ---- */
+[data-part="home-dialog"] { border-top: 3px solid #4da6ff; border-radius: 2px; }
+[data-part="home-dialog-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; background-color: #16181b; padding: 8px 12px; }
+
+/* ---- the library tile that holds focus: the one loud gesture; the focus ring is the pack's own outline ---- */
+[data-part="library-tile"]:focus-within { border-color: #5ce1ff; outline: 2px solid #5ce1ff; outline-offset: 0px; box-shadow: 0 0 16px rgb(92 225 255 / 0.35), inset 0 0 10px rgb(92 225 255 / 0.1); }
+
+/* ---- keyboard focus ---- */
+[data-part="home-drawer-item"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="home-menu-button"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="home-tasks-button"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="home-task-tab"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-part="home-topbar"] { background-color: #1e2125 !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-part="library-tile"] { transition: box-shadow 1ms linear, border-color 1ms linear; }
+}
+@media (forced-colors: active) {
+  [data-part="library-tile"]:focus-within { border-color: Highlight; outline-color: Highlight; }
+}

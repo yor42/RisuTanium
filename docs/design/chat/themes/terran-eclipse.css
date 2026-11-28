@@ -1,0 +1,173 @@
+/* TERRAN ECLIPSE for chat: square console panels on frosted graphite. Every message is a card: a dark bulkhead title strip (the
+   name row) over a faint glass body, a hairline edge, two-pixel corners and a short drop shadow. Controls, rows and fields are
+   square; only avatars are round, each in a Signal Blue ring. Section titles carry a white start bar, the status row a blue lead bar,
+   opening surfaces a blue top line. One loud gesture: the Holo Cyan edge glow on the focused composer field. Dark only.
+   Labels and titles in Barlow Condensed (OFL 1.1, fonts/OFL.txt); message text keeps the reader's own font, and Korean falls back
+   to the system UI font. Critical parts are never named; they take the tokens. DOM order never changes. */
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+
+:root {
+  --color-scheme: dark;
+
+  /* pack-local helpers (DD-258) */
+  --pack-bulkhead: #16181b;
+  --pack-frost: rgb(30 33 37 / 0.9);
+  --pack-shadow: 0 2px 6px rgb(0 0 0 / 0.55);
+  --pack-label: "pack-barlow-condensed", system-ui, sans-serif;
+
+  /* canvas and surfaces */
+  --nexus-canvas: #1e2125;
+  --nexus-canvas-bloom: transparent;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(255 255 255 / 0.05);
+  --nexus-surface-raised: rgb(255 255 255 / 0.09);
+  --nexus-surface-flat: #24282d;
+  --nexus-edge: rgb(255 255 255 / 0.1);
+  --nexus-edge-strong: rgb(255 255 255 / 0.42);
+  --nexus-field-border: var(--nexus-edge-strong);
+  --nexus-overlay-rgb: 255 255 255;
+  --nexus-shade-rgb: 0 0 0;
+  --color-surface-sheet: #191c1f;
+  --color-surface-bar: #16181b;
+  --color-surface-toast: #2a2f35;
+  --color-surface-kbd: #14161a;
+  --color-key: #2a2f35;
+
+  /* text */
+  --nexus-text: #e8ecf0;
+  --nexus-text-secondary: #b9c1ca;
+  --nexus-text-muted: #a0aab5;
+  --color-placeholder: #a0aab5;
+
+  /* Signal Blue for structure, Holo Cyan for focus */
+  --nexus-accent-rgb: 77 166 255;
+  --nexus-accent: rgb(var(--nexus-accent-rgb));
+  --nexus-ring: #5ce1ff;
+  --nexus-core-from: #1d6fd0;
+  --nexus-core-to: #1a5cb0;
+  --color-on-brand: #ffffff;
+  --color-on-accent: #0b1420;
+  --color-on-avatar: #0b1420;
+  --nexus-warm: #ffb38a;
+  --nexus-warm-from: #ffb38a;
+  --nexus-warm-to: #ffd2b5;
+  --nexus-danger-rgb: 255 128 130;
+  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-warning-rgb: 255 194 61;
+  --color-warning: rgb(var(--nexus-warning-rgb));
+
+  /* what the channels do not give */
+  --color-shimmer: rgb(255 255 255 / 0.12);
+  --color-code-bg-inline: rgb(0 0 0 / 0.28);
+  --color-code-bg: rgb(0 0 0 / 0.34);
+  --color-syntax-keyword: #9ecbff;
+  --color-hit: #ffc23d;
+  --color-hit-rgb: 255 194 61;
+  --color-hit-bg: rgb(var(--color-hit-rgb) / 0.26);
+
+  /* group speakers and scope tags */
+  --chat-speaker-0: #ffb38a; --chat-speaker-1: #8ec5ff; --chat-speaker-2: #7fe0b0; --chat-speaker-3: #ffd27a; --chat-speaker-4: #c6adff; --chat-speaker-5: #ff9fb5; --chat-speaker-6: #7fe6f5; --chat-speaker-7: #e0b3ff;
+  --color-scope-character-text: #c6adff;
+  --color-scope-character-edge: #8a63ff;
+  --color-scope-character-rgb: 138 99 255;
+  --color-scope-all-text: #ffd27a;
+  --color-scope-all-edge: #ffb347;
+  --color-scope-all-rgb: 255 179 71;
+
+  /* the message card paints its own body, so the bubble itself stays clear */
+  --color-bubble-char: transparent;
+  --color-bubble-char-text: #e8ecf0;
+  --color-bubble-user: transparent;
+  --color-bubble-user-text: #e8ecf0;
+
+  /* corners by rank: controls, rows and fields square; cards, sheets and popups 2; avatars keep the user's choice */
+  --radius-bubble: 0px;
+  --radius-bubble-tail: 0px;
+  --radius-field: 0px;
+  --radius-control: 0px;
+  --radius-popup: 2px;
+  --radius-sheet: 2px;
+  --message-gap: 14px;
+
+  /* decoration hooks */
+  --caret-color: #5ce1ff;
+  --selection-bg: rgb(77 166 255 / 0.32);
+}
+
+/* ---- type: condensed labels and titles; prose stays in the reader's font ---- */
+[data-part="chat-header-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; line-height: 1.2; letter-spacing: 0.3px; }
+[data-part="chat-sidebar-heading"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
+[data-part="chat-message-name"] { font-family: var(--pack-label); font-weight: 600; font-size: 15px; letter-spacing: 0.2px; }
+[data-part="chat-row-name"] { font-family: var(--pack-label); font-weight: 500; font-size: 15px; }
+[data-part="chat-row-time"] { font-family: var(--pack-label); font-weight: 500; }
+
+/* ---- the header: frosted graphite; back and menu are square bulkhead cells with a drop shadow ---- */
+[data-part="chat-header"] { background-color: var(--pack-frost) !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); backdrop-filter: blur(12px); }
+[data-part="chat-header-back"] { background-color: #16181b !important; border-right: 1px solid rgb(255 255 255 / 0.18); border-radius: 0; box-shadow: var(--pack-shadow); }
+[data-part="chat-header-menu"] { background-color: #16181b !important; border-radius: 0; box-shadow: var(--pack-shadow); }
+
+/* ---- messages: a card per message, title strip over glass body ---- */
+[data-part="chat-message"] { padding: 0 0 8px 0 !important; max-width: 760px; background-color: rgb(255 255 255 / 0.035); border: 1px solid rgb(255 255 255 / 0.1); border-radius: 2px; box-shadow: var(--pack-shadow); }
+[data-part="chat-message"][data-role="user"] { background-color: rgb(77 166 255 / 0.1); border-left: 3px solid #4da6ff; }
+[data-part="chat-message-name-row"] { background-color: #16181b; padding: 6px 12px; border-bottom: 1px solid rgb(255 255 255 / 0.1); }
+/* the card's own padding is cleared so the strip runs flush across its top; the body takes the strip's 12 px inline padding (so the
+   name and the text line up) and a bottom padding, and the children below it sit 12 px in from the card edges */
+[data-part="chat-message-body"] { padding: 6px 12px 10px 12px !important; }
+[data-part="chat-generate-reply"] { margin-left: 12px; margin-right: 12px; }
+[data-part="chat-status-row"] { margin-left: 12px; margin-right: 12px; }
+[data-part="chat-message-stop-tts"] { margin-left: 12px; margin-right: 12px; }
+[data-part="chat-message-delete-pending"] { margin-left: 12px; margin-right: 12px; }
+[data-part="chat-message-render-failed"] { margin-left: 12px; margin-right: 12px; }
+[data-part="chat-message-interrupted"] { margin-left: 12px; margin-right: 12px; }
+[data-part="chat-message-memory-limit"] { margin-left: 12px; margin-right: 12px; }
+/* avatars: a ring frame; the shape follows the user's round-icon setting */
+[data-part="chat-message-avatar"] { box-shadow: 0 0 0 2px #4da6ff; }
+/* a bookmarked message: an amber corner tag before the name */
+[data-part="chat-message"][data-bookmarked] [data-part="chat-message-name-row"]::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; clip-path: polygon(0 0, 100% 0, 0 100%); background-color: #ffc23d; }
+/* a message hidden from the AI: an angled red hatch band after the name */
+[data-part="chat-message"][data-hidden] [data-part="chat-message-name-row"]::after { content: ""; display: inline-block; width: 36px; height: 8px; margin-left: 8px; background-image: repeating-linear-gradient(135deg, #ff8082 0 3px, rgb(255 128 130 / 0) 3px 6px); }
+
+/* ---- lists: stacked square cells with hairline separators ---- */
+[data-part="chat-row"] { border-radius: 0; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
+[data-part="plus-chip"] { border-radius: 0; }
+
+/* ---- surfaces that open over the chat: a Signal Blue top line, a bulkhead title strip, a white start bar on titles ---- */
+[data-part="chat-sheet"] { border-top: 3px solid #4da6ff; }
+[data-part="chat-sheet-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; border-left: 3px solid #e8ecf0; padding-left: 8px; }
+[data-part="more-header"] { background-color: #16181b; border-top: 3px solid #4da6ff; }
+[data-part="toggles-titlebar"] { background-color: #16181b; border-top: 3px solid #4da6ff; }
+
+/* ---- status: a Signal Blue lead bar (the toasts are popups parts, styled in popups.css) ---- */
+[data-part="chat-status-row"] { border-left: 3px solid #4da6ff; }
+
+/* ---- the composer: square field, square primary button; the one loud gesture is the glow while the field holds focus ---- */
+[data-part="chat-composer"] { border-top: 1px solid rgb(255 255 255 / 0.1); }
+[data-part="chat-send"] { border-radius: 0; box-shadow: var(--pack-shadow); }
+[data-part="chat-composer-input"] { border: 1px solid rgb(255 255 255 / 0.42); border-radius: 0; transition: box-shadow 180ms ease-out, border-color 180ms ease-out; }
+/* the focus ring is the pack's own outline, so the browser's default ring never paints over the glow; it also survives forced colours, where shadows are dropped */
+[data-part="chat-composer-input"]:focus-within { border-color: #5ce1ff; outline: 2px solid #5ce1ff; outline-offset: 0px; box-shadow: 0 0 16px rgb(92 225 255 / 0.35), inset 0 0 10px rgb(92 225 255 / 0.1); }
+[data-part="chat-composer-input"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 0px; }
+
+/* ---- the scrim under a sheet: the app's dim plus a faint scanline tile (images/scanline.png, generated for this pack) ---- */
+[data-part="chat-sheet-scrim"] { background-image: url("images/scanline.png"); background-repeat: repeat; background-size: 4px 4px; }
+
+/* ---- keyboard focus: Holo Cyan, never removed ---- */
+[data-part="chat-send"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="chat-header-back"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="chat-header-menu"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="chat-composer-plus"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+
+/* ---- reduced transparency: the frosted surfaces turn solid ---- */
+@media (prefers-reduced-transparency: reduce) {
+  [data-part="chat-header"] { background-color: #1e2125 !important; }
+}
+/* ---- reduced motion: the glow appears without a fade ---- */
+@media (prefers-reduced-motion: reduce) {
+  [data-part="chat-composer-input"] { transition: box-shadow 1ms linear, border-color 1ms linear; }
+}
+/* ---- forced colours: the system draws the edges ---- */
+@media (forced-colors: active) {
+  [data-part="chat-composer-input"]:focus-within { border-color: Highlight; outline-color: Highlight; }
+  [data-part="chat-message"] { border: 1px solid CanvasText; }
+}

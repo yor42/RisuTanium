@@ -1,0 +1,82 @@
+/* TERRAN ECLIPSE for Studio: square console panels. Colours are the nine --studio-* roles Studio's scheme utilities read, plus
+   the shared names and Studio-only channels its token file derives tints and on-colours from (the same values as chat.css,
+   DD-145). Form sections are cards with a bulkhead title strip and a short drop shadow, segments are square and split by
+   hairlines, the header is frosted graphite. One loud gesture: the Holo Cyan edge glow on the focused search field. Studio
+   colours are held until Studio is colour-ready; the shape applies now. Dark only. Barlow Condensed: OFL 1.1, fonts/OFL.txt. */
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+
+:root {
+  --pack-label: "pack-barlow-condensed", system-ui, sans-serif;
+
+  /* Studio roles (src/styles/studio-roles.css); the four fills are opaque */
+  --studio-fg: #e8ecf0;
+  --studio-fg-2: #b9c1ca;
+  --studio-canvas: #1e2125;
+  --studio-surface: #191c1f;
+  --studio-surface-raised: #2a2f35;
+  --studio-selected: #263a52;
+  --studio-edge: #707984;
+  --studio-edge-strong: #343a41;
+  --studio-danger: #ff8c8e;
+
+  /* shared names studio-tokens.css derives from, the same values as chat.css (DD-145) */
+  --nexus-canvas: #1e2125;
+  --nexus-accent-rgb: 77 166 255;
+  --nexus-warm: #ffb38a;
+  --nexus-danger-rgb: 255 140 142;
+  --nexus-overlay-rgb: 255 255 255;
+  --nexus-warning-rgb: 255 194 61;
+  --radius-sheet: 2px;
+
+  /* Studio-only channels, on-colours and syntax (studio-tokens.css); no role covers them */
+  --studio-ok-rgb: 127 224 176;
+  --studio-info-rgb: 198 173 255;
+  --studio-ring-rgb: 92 225 255;
+  --studio-warm-rgb: 255 179 138;
+  --studio-canvas-rgb: 30 33 37;
+  --studio-sheet-rgb: 25 28 31;
+  --studio-muted-rgb: 148 158 170;
+  --studio-well-rgb: 20 22 26;
+  --studio-on-accent: #0b1420;
+  --studio-on-danger: #0b1420;
+  --studio-on-warning: #0b1420;
+  --studio-knob: #e8ecf0;
+  --studio-syn-keyword: #9ecbff;
+  --studio-syn-argument: #5ce1ff;
+  --studio-syn-string: #ffd27a;
+  --studio-diff-del: #ffb3b4;
+  --studio-diff-add: #9ff0c6;
+}
+
+/* ---- type ---- */
+[data-part="studio-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
+
+/* ---- form sections: cards with a bulkhead title strip ---- */
+[data-part="studio-form-section"] { border-radius: 2px; border: 1px solid rgb(255 255 255 / 0.1); box-shadow: 0 2px 6px rgb(0 0 0 / 0.55); }
+[data-part="studio-form-section-header"] { font-family: var(--pack-label); font-weight: 600; font-size: 17px; letter-spacing: 0.3px; background-color: #16181b; padding: 8px 12px; }
+
+/* ---- segments: square, split by hairlines ---- */
+[data-part="studio-segment"] { font-family: var(--pack-label); font-weight: 500; font-size: 15px; border-radius: 0; border-right: 1px solid rgb(255 255 255 / 0.18); }
+
+/* ---- the header: frosted graphite where it floats over the form ---- */
+[data-part="studio-header"] { background-color: rgb(30 33 37 / 0.9) !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); backdrop-filter: blur(12px); }
+
+/* ---- the search field: the one loud gesture; the focus ring is the pack's own outline ---- */
+[data-part="studio-search-input"] { border-radius: 0; transition: box-shadow 180ms ease-out, border-color 180ms ease-out; }
+[data-part="studio-search-input"]:focus-within { border-color: #5ce1ff; outline: 2px solid #5ce1ff; outline-offset: 0px; box-shadow: 0 0 16px rgb(92 225 255 / 0.35), inset 0 0 10px rgb(92 225 255 / 0.1); }
+[data-part="studio-search-input"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 0px; }
+
+/* ---- keyboard focus ---- */
+[data-part="studio-back"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="studio-segment"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-part="studio-header"] { background-color: #1e2125 !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-part="studio-search-input"] { transition: box-shadow 1ms linear, border-color 1ms linear; }
+}
+@media (forced-colors: active) {
+  [data-part="studio-search-input"]:focus-within { border-color: Highlight; outline-color: Highlight; }
+}

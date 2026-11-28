@@ -9,7 +9,7 @@ import { BUILTIN_PACKS, builtinPackById } from './builtins'
 import { cr, parseHexColour, type Rgba } from './colour'
 import { decls } from './csslit'
 import { BUILTIN_ROWS, builtinArchiveBytesForTests, builtinSheetForTests } from './fixtures/bundledPacks'
-import { judgeAreaSheet, judgePackSheets, preprocessCss, THEME_AREAS, type ThemeArea } from './index'
+import { judgeAreaSheet, judgePackSheets, preprocessCss, THEME_AREAS, type JudgedArea } from './index'
 import { intakePackBytes, type PackJudge, type VerifiedPack } from './intake'
 import { deriveTileColours } from './tileColours'
 
@@ -117,7 +117,7 @@ const NEW_BUILTINS = [
     { slug: 'office-sheet', name: 'Office Sheet', index: 3, mainColor: '#1a55ba', secondaryColor: '#f3f4f6' },
 ] as const
 
-function docsSheet(area: ThemeArea, slug: string): string {
+function docsSheet(area: JudgedArea, slug: string): string {
     return readFileSync(new URL(`../../../docs/design/${area}/themes/${slug}.css`, import.meta.url), 'utf8')
 }
 
