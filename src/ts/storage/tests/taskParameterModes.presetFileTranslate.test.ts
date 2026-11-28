@@ -6,8 +6,8 @@
  * `same` gets a block that is a copy of the preset's main values, the key is absent, and a flag-off preset is untouched.
  *
  * Driven against the REAL `database.svelte.ts` and `presetBundle.ts`; the module mocks cover only their other imports, as
- * in `taskParameterModes.presetFiles.test.ts`. No pre-export warning is asserted for a preset file: no confirm path exists
- * for one, and the entries a future confirm would show are the ones `translateTaskParameters` returns.
+ * in `taskParameterModes.presetFiles.test.ts`. The confirm that names what the translation loses is covered in
+ * `presetExportConfirm.test.ts`.
  *
  * Titles: `reproducer` fails on the pre-change base (it keeps the dormant blocks); `guard` passes before and after.
  */
@@ -39,6 +39,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 
 vi.mock(import('src/ts/alert'), () => ({
     alertNormal: vi.fn(),
+    alertConfirm: vi.fn(async () => true),
 }) as unknown as typeof import('src/ts/alert'))
 
 vi.mock(import('src/ts/gui/colorscheme'), () => ({

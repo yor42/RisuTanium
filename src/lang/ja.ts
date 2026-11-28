@@ -4303,6 +4303,7 @@ export const languageJapanese = {
     backupPresetLocksConfirm: (ids: readonly string[]) => `.bin バックアップにはプリセットのフィールドロック（${ids.join(', ')}）を保存する場所がないため、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
     backupTaskParametersReplacedBlock: "置き換えたブロック",
     backupTaskParametersConfirm: (names: readonly string[], total: number) => `アップストリームの RisuAI にはタスク別パラメータのモードがないため、.bin バックアップでは、「メインと同じ」に設定された各タスクをプリセットのメイン値のコピーとして書き込み、内容が異なる保存済みブロックを置き換え、アップストリームがそのタスクで保持できないメイン値を除外します。プリセット / タスク / パラメータ：\n\n${names.join('\n')}${total > names.length ? `\n…ほか ${total - names.length} 件` : ''}\n\nこの端末ではすべてそのまま保持され、.rtb バックアップではモードも保持されます。これらの変更を加えてバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。`,
+    presetExportTaskParametersConfirm: (names: readonly string[], total: number) => `アップストリームの RisuAI にはタスク別パラメータのモードがないため、プリセットファイルでは、「メインと同じ」に設定された各タスクをプリセットのメイン値のコピーとして書き込み、内容が異なる保存済みブロックを置き換え、アップストリームがそのタスクで保持できないメイン値を除外します。プリセット / タスク / パラメータ：\n\n${names.join('\n')}${total > names.length ? `\n…ほか ${total - names.length} 件` : ''}\n\nこの端末ではすべてそのまま保持されます。これらの変更を加えてエクスポートしますか？拒否した場合、ファイルは作成されません。まだ何も書き込まれていません。`,
     backupUsageStatsConfirm: ".bin バックアップには使用統計や入力したモデル価格を保存する場所がないため、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？",
     backupSaveWait: "ローカルバックアップを保存中…",
     backupSavePartialWait: "部分ローカルバックアップを保存中…",

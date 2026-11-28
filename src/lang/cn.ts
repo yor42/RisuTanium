@@ -4161,6 +4161,7 @@ export const languageChinese = {
     "backupPresetLocksConfirm": (ids: readonly string[]) => `.bin 备份中没有存放预设字段锁定（${ids.join(', ')}）的位置，因此此备份不会包含它们。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
     "backupTaskParametersReplacedBlock": "已替换的块",
     "backupTaskParametersConfirm": (names: readonly string[], total: number) => `上游 RisuAI 没有各任务参数模式，因此 .bin 备份会把每个设为“与主参数相同”的任务写成预设主参数值的副本，替换已存储的不同块，并省略上游无法为该任务保存的主参数值。预设 / 任务 / 参数：\n\n${names.join('\n')}${total > names.length ? `\n……另有 ${total - names.length} 项` : ''}\n\n此设备会保持所有内容不变，.rtb 备份会保留这些模式。是否按这些更改创建备份？如果拒绝，则不会创建备份文件。目前尚未写入任何内容。`,
+    "presetExportTaskParametersConfirm": (names: readonly string[], total: number) => `上游 RisuAI 没有各任务参数模式，因此预设文件会把每个设为“与主参数相同”的任务写成预设主参数值的副本，替换已存储的不同块，并省略上游无法为该任务保存的主参数值。预设 / 任务 / 参数：\n\n${names.join('\n')}${total > names.length ? `\n……另有 ${total - names.length} 项` : ''}\n\n此设备会保持所有内容不变。是否按这些更改导出？如果拒绝，则不会创建文件。目前尚未写入任何内容。`,
     "backupUsageStatsConfirm": ".bin 备份中没有存放使用统计或您输入的模型价格的位置，因此此备份不会包含它们。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？",
     "backupSaveWait": "正在保存本地备份...",
     "backupSavePartialWait": "正在保存部分本地备份...",
