@@ -143,7 +143,7 @@
                     type="button"
                     data-part="home-drawer-item"
                     aria-current={item.current ? 'page' : undefined}
-                    class="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-start hover:bg-selected/50 {item.current ? 'bg-selected/30 text-textcolor' : 'text-textcolor2'}"
+                    class="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-start hover:bg-selected/50 {item.current ? 'home-drawer-current bg-selected/30 text-textcolor' : 'text-textcolor2'}"
                     onclick={() => choose(item)}
                 >
                     {#if item.icon}

@@ -103,6 +103,8 @@ export const STUDIO_MAXIMUMS: Record<string, string | number> = {
 export const STUDIO_SETTABLE: RegExp[] = [/^--studio-(?:[a-z0-9-]+-rgb|[a-z0-9-]+-bg|on-(?:accent|danger|warning)|knob|lt-hl-\d+|diff-(?:add|del)|syn-[a-z]+)$/,
     // the nine surface roles Studio's markup reads (studio-roles.css); the base (studio-pack-base.css) gives an unset one a judged value
     /^--studio-(?:fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/,
+    // the selected tree row's fill and its text (a pair of their own, not the hover-shared --studio-selected); the base pins both
+    /^--studio-(?:row-current|on-row-current)$/,
     /^--studio-(?:header-height|tree-width|side-width|splitter-width|tree-head-height|tree-row-height(?:-fine|-owner|-owner-fine)?|tab-height|dialog-width|menu-width|search-width|toast-max-width|content-max-width|gutter-width|code-card-min-height|code-min-height|skip-hidden-offset|size-touch(?:-sm|-lg)?|radius-row|radius-card)$/]
 // DD-260: ceilings for the Studio size role tokens that have no other (px; the sheet-height rule judges the sum)
 for (const [n, v] of Object.entries({ '--studio-splitter-width': '24px', '--studio-tree-head-height': '96px', '--studio-tree-row-height': '96px', '--studio-tree-row-height-fine': '96px', '--studio-tree-row-height-owner': '120px', '--studio-tree-row-height-owner-fine': '120px',
@@ -126,8 +128,10 @@ STUDIO_PAIRS.push(['--nexus-text', '--studio-canvas-rgb', 4.5, 'the canvas veil'
 // the surface roles: the foreground role on each fill it is drawn over, and the danger role as text on the two flat fills (--studio-fg-2 and the edges carry no pair; the base lifts --studio-fg-2 itself)
 for (const fill of ['canvas', 'surface', 'surface-raised', 'selected']) STUDIO_PAIRS.push(['--studio-fg', `--studio-${fill}`, 4.5, `the ${fill} role`])
 for (const fill of ['canvas', 'surface']) STUDIO_PAIRS.push(['--studio-danger', `--studio-${fill}`, 4.5, `the ${fill} role`])
+// the selected tree row: its own text on its own fill, so a pack can paint a saturated row without the primary text having to read on it
+STUDIO_PAIRS.push(['--studio-on-row-current', '--studio-row-current', 4.5, 'the selected tree row'])
 // the fills a role pair names must resolve to alpha 1
-export const STUDIO_OPAQUE: string[] = ['--studio-canvas', '--studio-surface', '--studio-surface-raised', '--studio-selected']
+export const STUDIO_OPAQUE: string[] = ['--studio-canvas', '--studio-surface', '--studio-surface-raised', '--studio-selected', '--studio-row-current', '--studio-on-row-current']
 // DD-260 / DD-256 geometry models, calibrated against rendered pages at 360x640 touch. The ancestry is the real DOM ancestry: shell > body > main > form-host > (form > risky section | tgb-banners > carry-over | tgb-merged > section > alert),
 // shell > sheet-root > the sheet, shell > toast-box > the Undo toast. A sheet has max-height 86% and its .studio-critical-content scrolls, so the rule judges the room left for the scroller (fixed: grab bar and title).
 export const STUDIO_CHAINS: GeometryChain[] = [{ name: 'the form chain (studio-shell > studio-body > studio-main > studio-form-host > studio-form)', parts: ['studio-shell', 'studio-body', 'studio-main', 'studio-form-host', 'studio-form'], defaults: { 'studio-form-host': 24 } }, { name: 'the banner chain (studio-form-host > studio-tgb-banners)', parts: ['studio-shell', 'studio-body', 'studio-main', 'studio-form-host', 'studio-tgb-banners'], defaults: { 'studio-form-host': 24 } }, { name: 'the merged-section chain (studio-form-host > studio-tgb-merged > studio-tgb-merged-section)', parts: ['studio-shell', 'studio-body', 'studio-main', 'studio-form-host', 'studio-tgb-merged', 'studio-tgb-merged-section'], defaults: { 'studio-form-host': 24, 'studio-tgb-merged-section': 18 } }, { name: 'the sheet root', parts: ['studio-sheet-root'] }, { name: 'the toast box', parts: ['studio-toast-box'] }]

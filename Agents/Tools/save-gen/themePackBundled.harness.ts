@@ -3,9 +3,19 @@
  * Scratch White and Office Sheet: each archive holds a manifest and, for each area its SPECS row names, the docs sheet of
  * docs/design/<area>/themes (preprocessed to LF, as preprocessCss does), plus the fonts and extra files that row names. Built with the shared builder src/ts/themePack/fixtures/packBuilder.ts (fflate
  * zipSync, deflate level 9, a local-field DOS time so the bytes are the same in every time zone, fixed entry order).
+ * A spec may also name a popups sheet (docs/design/popups/themes/<slug>.css, written last among the sheets) but never alone: a pack
+ * with no screen area is refused at intake (MC-3123), so such a spec throws.
+ *
+ * Extra files (spec.files) come from one of two sources. A repository-relative string is read from the checkout, as it always was,
+ * and must stay inside it (a `..` escape throws). A file outside the checkout is an absolute path and must carry a pin,
+ * `{ path, size, sha256 }`: the harness reads the bytes and throws unless the byte length and the SHA-256 both match, so a swapped
+ * or truncated file never reaches an archive. An absolute string with no pin, or a pin whose path is not absolute, throws.
  *
  * Writes only through `writeGoldenFile` (exclusive create, refused under any repository) and only when
- * THEMEPACK_BUNDLED_GENERATE=1, so a run of the whole save-gen folder generates nothing. The archives are copied into
+ * THEMEPACK_BUNDLED_GENERATE=1, so a run of the whole save-gen folder generates nothing. The run has two phases: every spec is built
+ * and checked first (reads, pins, determinism), and only then is the output directory chosen and the files written, so a failure in
+ * the first phase writes no file and creates no directory. Before the first write the harness also checks that no target file
+ * already exists in the output directory; if one does it throws and writes nothing. The archives are copied into
  * src/ts/themePack/bundled/ by hand, and the size and SHA-256 this harness prints are written by hand into
  * src/ts/themePack/builtins.ts and src/ts/themePack/bundled/README.md.
  *
@@ -14,7 +24,8 @@
  *   node node_modules/vitest/vitest.mjs run --config Agents/Tools/vitest.harness.config.ts Agents/Tools/save-gen/themePackBundled.harness.ts
  */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { goldenOutDir, writeGoldenFile } from 'src/ts/drive/tests/rtb/goldenOut'
 import { zipPack } from 'src/ts/themePack/fixtures/packBuilder'
@@ -22,6 +33,15 @@ import { zipPack } from 'src/ts/themePack/fixtures/packBuilder'
 const GENERATE = process.env.THEMEPACK_BUNDLED_GENERATE === '1'
 /** The repository root: the run command starts there. */
 const ROOT = `${process.cwd().replace(/\\/g, '/')}/`
+
+/** A file outside the checkout, by absolute path, with the size and SHA-256 its bytes must have. */
+interface PinnedSource {
+    readonly path: string
+    readonly size: number
+    readonly sha256: string
+}
+/** A repository-relative path (read from the checkout), or an absolute path with its pin. */
+type FileSource = string | PinnedSource
 
 interface BundledSpec {
     readonly slug: string
@@ -31,12 +51,12 @@ interface BundledSpec {
     readonly areas: readonly BundledArea[]
     /** Manifest `fonts` entries, as data. */
     readonly fonts?: readonly Record<string, unknown>[]
-    /** Extra archive entries (fonts, images) as repository-relative source paths keyed by archive path, written after the sheets. */
-    readonly files?: Readonly<Record<string, string>>
+    /** Extra archive entries (fonts, images) keyed by archive path, written after the sheets. */
+    readonly files?: Readonly<Record<string, FileSource>>
 }
 
-/** The area sheets in archive entry order. */
-const AREA_ORDER = ['chat', 'settings', 'studio', 'home'] as const
+/** The area sheets in archive entry order; popups goes last and cannot stand alone. */
+const AREA_ORDER = ['chat', 'settings', 'studio', 'home', 'popups'] as const
 type BundledArea = (typeof AREA_ORDER)[number]
 
 const SPECS: readonly BundledSpec[] = [
@@ -48,15 +68,45 @@ const SPECS: readonly BundledSpec[] = [
 
 /** The same input-stream preprocessing as preprocessCss in src/ts/themePack/index.ts, kept local so the harness does not load the validator. */
 function preprocess(css: string): string {
-    return css.replace(/\r\n|\r|\f/g, '\n').replace(/\u0000/g, '\ufffd')
+    return css.replace(/\r\n|\r|\f/g, '\n').replace(/\u0000/g, '�')
 }
 
 function sha256(bytes: Uint8Array): string {
     return createHash('sha256').update(bytes).digest('hex')
 }
 
+/** The bytes of one extra file: a relative string from inside the checkout, or a pinned absolute path whose size and SHA-256 must match. */
+function readSource(archivePath: string, source: FileSource): Uint8Array {
+    if (typeof source === 'string') {
+        if (path.isAbsolute(source)) {
+            throw new Error(`${archivePath}: the absolute source ${source} needs a pin { path, size, sha256 }`)
+        }
+        const resolved = path.resolve(ROOT, source)
+        const inside = path.relative(path.resolve(ROOT), resolved)
+        if (inside === '' || /^\.\.(?:[\\/]|$)/.test(inside) || path.isAbsolute(inside)) {
+            throw new Error(`${archivePath}: the source ${source} resolves outside the checkout; name a file outside it by an absolute pinned path`)
+        }
+        return new Uint8Array(readFileSync(`${ROOT}${source}`))
+    }
+    if (!path.isAbsolute(source.path)) {
+        throw new Error(`${archivePath}: the pin's path ${source.path} is not absolute`)
+    }
+    const bytes = new Uint8Array(readFileSync(source.path))
+    if (bytes.length !== source.size) {
+        throw new Error(`${archivePath}: ${source.path} is ${bytes.length} bytes, the pin says ${source.size}`)
+    }
+    const actual = sha256(bytes)
+    if (actual !== source.sha256) {
+        throw new Error(`${archivePath}: ${source.path} has sha256 ${actual}, the pin says ${source.sha256}`)
+    }
+    return bytes
+}
+
 /** Entry order: manifest.json, the area sheets in AREA_ORDER, then the extra files. Each sheet is the preprocessed docs sheet, so the working tree's CRLF never reaches the pack. */
 function buildPack(spec: BundledSpec): Uint8Array {
+    if (!spec.areas.some((area) => area !== 'popups')) {
+        throw new Error(`${spec.slug}: a pack with no screen area is refused at intake (a popups sheet cannot stand alone)`)
+    }
     const manifest = {
         kind: 'risutheme',
         format: 1,
@@ -74,16 +124,27 @@ function buildPack(spec: BundledSpec): Uint8Array {
         expect(sheet.includes('\r'), `${spec.slug} ${area} still holds a CR`).toBe(false)
         entries[`${area}.css`] = sheet
     }
-    for (const [archivePath, source] of Object.entries(spec.files ?? {})) entries[archivePath] = new Uint8Array(readFileSync(`${ROOT}${source}`))
+    for (const [archivePath, source] of Object.entries(spec.files ?? {})) entries[archivePath] = readSource(archivePath, source)
     return zipPack(entries)
 }
 
 describe.skipIf(!GENERATE)('bundled built-in theme pack generation (THEMEPACK_BUNDLED_GENERATE=1)', () => {
     test('writes one .risutheme archive per SPECS row', () => {
-        const dir = goldenOutDir()
-        for (const spec of SPECS) {
+        // Phase 1: build and check every spec; a throw here has written nothing and created no directory.
+        const built = SPECS.map((spec) => {
             const bytes = buildPack(spec)
             expect(buildPack(spec), `${spec.slug} is not deterministic`).toEqual(bytes)
+            return { spec, bytes }
+        })
+        // Phase 2: choose the directory, refuse an existing target before the first write, then write.
+        const dir = goldenOutDir()
+        for (const { spec } of built) {
+            const target = path.join(dir, `${spec.slug}.risutheme`)
+            if (existsSync(target)) {
+                throw new Error(`${target} already exists; nothing was written`)
+            }
+        }
+        for (const { spec, bytes } of built) {
             const file = writeGoldenFile(dir, `${spec.slug}.risutheme`, bytes)
             process.stdout.write(`pack file: ${file}\n`)
             process.stdout.write(`pack ${spec.slug} size: ${bytes.length} bytes\n`)

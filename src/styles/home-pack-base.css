@@ -16,6 +16,18 @@
   --home-edge-strong: #4b5563;
   --home-danger: #ff5555;
   --home-on-edge: #f8f8f2;
+  --home-drawer-current: color-mix(in srgb, #44475a 30%, #282a36);
+  --home-on-drawer-current: #f8f8f2;
+}
+
+/* The current drawer item paints its own judged pair while a pack base is on, whichever base (dark and light alike). The fill is
+   opaque by the judge's opaque check and by the pins, so the painted colour is the judged one, except a pack value that reads a
+   --risu-theme-* name, a gap the judge has in every non-chat area. The whole selector sits in :where() and no layer, so it has
+   specificity 0 and still beats the utilities (they are in @layer utilities), including the hover fills; a pack part rule on the
+   item wins over it. With no base this rule never matches, so the item paints bg-selected/30 as before. */
+:where(:root[data-theme-pack-base][data-theme-pack-area="home"] .home-drawer-current) {
+  background-color: var(--home-drawer-current);
+  color: var(--home-on-drawer-current);
 }
 
 /* The page canvas under the landing is the body's scheme background; the base repaints it so the pinned text is never drawn on a

@@ -6,6 +6,7 @@
  * R rows are reproducers against the chat-only engine: they fail at the base on the assertions named in their labels.
  */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { flushSync } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JudgeResponse } from './worker/judgeHandler'
@@ -342,5 +343,59 @@ describe('the gate names the area of the ready element that is on', () => {
         flushSync()
         expect(rootAttr(BASE)).toBeNull()
         expect(rootAttr(AREA)).toBeNull()
+    })
+})
+
+describe('the light proof leaves out the pins a sheet sets itself (c2)', () => {
+    const office = (area: 'home' | 'settings' | 'studio'): string => readFileSync(`docs/design/${area}/themes/office-sheet.css`, 'utf8')
+    const withRootLines = (css: string, lines: string): string => css.replace(/:root\s*\{/, `:root {\n  ${lines}`)
+    const lightBaseOf = async (area: 'home' | 'settings' | 'studio', sheet: string, rig: JudgeRig = judgeRig()): Promise<string | null | undefined> => {
+        ready.add(area)
+        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, [`${area}.css`]: sheet }, ['light']), rig))
+        return elementOf(prepared, area)?.base
+    }
+
+    it('D2 (reproducer; judge level demonstrated at the base, apply level designed): a settings sheet with its own selected fill and on-colour takes the light base', async () => {
+        const sheet = withRootLines(office('settings'), '--settings-selected: #1a55ba; --settings-on-selected: #ffffff;')
+        expect(await lightBaseOf('settings', sheet)).toBe('light')
+    })
+
+    it('D3 (reproducer; same standing): an Office home sheet that sets its own canvas takes the light base', async () => {
+        expect(await lightBaseOf('home', office('home'))).toBe('light')
+    })
+
+    it('D4 (reproducer; same standing): an Office studio sheet that sets its own danger channel and canvas takes the light base', async () => {
+        const sheet = withRootLines(office('studio'), '--nexus-danger-rgb: 160 30 20; --nexus-danger: rgb(var(--nexus-danger-rgb)); --nexus-canvas: #e3e5e8;')
+        expect(await lightBaseOf('studio', sheet)).toBe('light')
+    })
+
+    it('RC2 (reproducer; the roles are refused at the base so neither sheet qualifies; apply level designed): Office home and studio sheets with the blue current-item pair take the light base on both areas', async () => {
+        ready.add('home')
+        ready.add('studio')
+        const home = withRootLines(office('home'), '--home-drawer-current: #1a55ba; --home-on-drawer-current: #ffffff;')
+        const studio = withRootLines(office('studio'), '--studio-row-current: #1a55ba; --studio-on-row-current: #ffffff;')
+        const rig = judgeRig()
+        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': home, 'studio.css': studio }, ['light']), rig))
+        expect(elementOf(prepared, 'home')?.base).toBe('light')
+        expect(elementOf(prepared, 'studio')?.base).toBe('light')
+    })
+
+    it('D2g (guard, kills M2): a pin the sheet leaves unset still applies and is judged: a selected fill with no on-colour keeps the dark base', async () => {
+        expect(await lightBaseOf('settings', ':root{--settings-selected:#1a55ba}')).toBe('dark')
+    })
+
+    it('D2h (guard, passes before and after): a dark value in a second :root block still keeps the dark base', async () => {
+        const sheet = `${withRootLines(office('settings'), '--settings-selected: #1a55ba; --settings-on-selected: #ffffff;')}\n:root{--settings-selected:#e3e5ee}\n`
+        expect(await lightBaseOf('settings', sheet)).toBe('dark')
+    })
+
+    it('D2i: the job text of the light proof is the pins the sheet does not set, then the sheet', async () => {
+        const rig = judgeRig()
+        await lightBaseOf('settings', ':root{--settings-selected:#1a55ba;--settings-on-selected:#ffffff}', rig)
+        const job = rig.posts.flatMap((post) => post.jobs).find((candidate) => candidate.label === 'settings#light')
+        expect(job).toBeDefined()
+        expect(job?.text).not.toMatch(/^\s*--settings-selected: #e3e5ee/m)
+        expect(job?.text).toMatch(/^\s*--settings-hover: #e3e5ee/m)
+        expect(job?.text).toMatch(/--settings-selected:\s*#1a55ba/)
     })
 })

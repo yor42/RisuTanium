@@ -5,7 +5,7 @@
 // area the base stays inert; a pack's own :root still wins over the base.
 import { afterEach, describe, expect, test } from 'vitest'
 import { cr, parseConcrete } from '../../ts/themePack/colour'
-import { CascadeModel, compileAppStyles, compileRules, readRepoFile as read, type ModelSheet } from './cascadeModel'
+import { CascadeModel, classCandidates, compileAppStyles, compileRules, readRepoFile as read, type ModelSheet } from './cascadeModel'
 
 const model = (packCss = ''): CascadeModel => new CascadeModel(compileRules([
     { name: 'home-tokens', css: read('src/styles/home-tokens.css') },
@@ -148,5 +148,97 @@ describe('Home add-character glyph (TH2, TH3)', () => {
         const { model, glyph, button } = await glyphModel('')
         expect(model.painted(glyph).color).toBe(model.painted(button).color)
         expect(model.painted(glyph).color).toBe('#3b3e44ff')
+    })
+})
+
+// The current drawer item (MC-5117): with no pack base it paints today's bg-selected/30 and text-textcolor, hovered or not; while a
+// pack base is on, the item paints the pack's pair (or the base's pins) whichever base, and a pack part rule on it still wins. The
+// classes are read from the component and the utilities are compiled Tailwind, so the reader's win over them is the shipped one.
+describe('Home current drawer item (C1-C6)', () => {
+    const itemSource = /data-part="home-drawer-item"[\s\S]*?class="([^"{]*)\{item\.current \? '([^']*)'/.exec(read('src/lib/UI/Home/HomeDrawer.svelte'))
+    const staticClasses = (itemSource?.[1] ?? '').trim()
+    const currentClasses = itemSource?.[2] ?? ''
+    const TODAY = currentClasses.split(/\s+/).filter((name) => name !== 'home-drawer-current').join(' ')
+    const SCHEME: Readonly<Record<string, string>> = { textcolor: '#f8f8f2', textcolor2: '#b8bfd0', bgcolor: '#282a36', darkbg: '#21222c', darkbutton: '#374151', selected: '#44475a', borderc: '#6272a4', darkborderc: '#4b5563', draculared: '#ff5555' }
+
+    function setBase(base: string | null, area: string | null): void {
+        const root = document.documentElement
+        for (const [name, value] of Object.entries(SCHEME)) root.style.setProperty(`--risu-theme-${name}`, value)
+        if (base !== null) root.setAttribute('data-theme-pack-base', base)
+        if (area !== null) root.setAttribute('data-theme-pack-area', area)
+    }
+
+    async function paint(classes: string, packCss: string, hover: boolean, attrs = ''): Promise<{ background: string, colour: string }> {
+        document.body.innerHTML = `<div class="home-root"><button id="b" ${attrs} class="${classes}"></button></div>`
+        const item = document.getElementById('b') as HTMLElement
+        const tailwind = await compileAppStyles(classCandidates(classes))
+        const files = [...read('src/lib/UI/Home/HomeShell.svelte').matchAll(/^\s*import\s+'\.\.\/\.\.\/\.\.\/(styles\/[^']+\.css)'\s*$/gm)].map((m) => `src/${m[1]}`)
+        const sheets: ModelSheet[] = [tailwind, ...files.map((file) => ({ name: file, css: read(file) })), { name: 'pack', css: packCss }]
+        const painted = new CascadeModel(compileRules(sheets), hover ? { hovered: item, hoverMedia: true } : {}).painted(item)
+        return { background: painted['background-color'] ?? '', colour: painted.color }
+    }
+    const PACK = ':root{--home-drawer-current:#1a55ba;--home-on-drawer-current:#ffffff}'
+
+    test('the component carries the classes this block reads', () => {
+        expect(staticClasses).toContain('hover:bg-selected/50')
+        expect(currentClasses.split(/\s+/)).toEqual(expect.arrayContaining(['home-drawer-current', 'bg-selected/30', 'text-textcolor']))
+    })
+
+    test.each([false, true])('C1 (guard, passes before and after; hovered=%s): with no pack the marked item paints exactly what the same classes without the marker paint', async (hover) => {
+        setBase(null, null)
+        const marked = await paint(`${staticClasses} ${currentClasses}`, '', hover)
+        const today = await paint(`${staticClasses} ${TODAY}`, '', hover)
+        expect(marked).toEqual(today)
+        expect(marked.background).not.toBe('')
+        expect(marked.background).not.toBe('#00000000')
+    })
+
+    test.each([false, true])('C2 (reproducer; fails at the base: it paints the selected/30 value; hovered=%s): under the dark base a pack that sets the pair paints the pair', async (hover) => {
+        setBase('', 'home')
+        const painted = await paint(`${staticClasses} ${currentClasses}`, PACK, hover)
+        expect(painted).toEqual({ background: '#1a55baff', colour: '#ffffffff' })
+    })
+
+    test.each([false, true])('C2b: and under the light base (hovered=%s)', async (hover) => {
+        setBase('light', 'home')
+        const painted = await paint(`${staticClasses} ${currentClasses}`, PACK, hover)
+        expect(painted).toEqual({ background: '#1a55baff', colour: '#ffffffff' })
+    })
+
+    test('C3 (reproducer; fails at the base): a pack that sets neither role gets the pins, dark and light, opaque', async () => {
+        setBase('', 'home')
+        expect(await paint(`${staticClasses} ${currentClasses}`, '', false)).toEqual({ background: '#303341ff', colour: '#f8f8f2ff' })
+        document.documentElement.setAttribute('data-theme-pack-base', 'dark')
+        expect(await paint(`${staticClasses} ${currentClasses}`, '', true)).toEqual({ background: '#303341ff', colour: '#f8f8f2ff' })
+        document.documentElement.setAttribute('data-theme-pack-base', 'light')
+        expect(await paint(`${staticClasses} ${currentClasses}`, '', false)).toEqual({ background: '#f0f2f7ff', colour: '#1c2140ff' })
+    })
+
+    test('C4 (guard, passes before and after): a pack part rule on the item still wins over the reader', async () => {
+        setBase('', 'home')
+        const painted = await paint(`${staticClasses} ${currentClasses}`, `${PACK}[data-part="home-drawer-item"]{background-color:#123456}`, false, 'data-part="home-drawer-item"')
+        expect(painted.background).toBe('#123456ff')
+    })
+
+    test('C5 (kills M24): an area attribute with no base leaves the item on today\'s paint', async () => {
+        setBase(null, 'home')
+        const marked = await paint(`${staticClasses} ${currentClasses}`, PACK, false)
+        expect(marked).toEqual(await paint(`${staticClasses} ${TODAY}`, '', false))
+    })
+
+    test('C6 (kills M25): a base that belongs to another area leaves the item on today\'s paint, hovered or not', async () => {
+        for (const hover of [false, true]) {
+            setBase('', 'chat')
+            const marked = await paint(`${staticClasses} ${currentClasses}`, PACK, hover)
+            expect(marked).toEqual(await paint(`${staticClasses} ${TODAY}`, '', hover))
+        }
+    })
+
+    test('C7: an unmarked item (not the current one) is never repainted by the reader', async () => {
+        setBase('', 'home')
+        const other = `${staticClasses} text-textcolor2`
+        const withPack = await paint(other, PACK, false)
+        setBase(null, null)
+        expect(withPack).toEqual(await paint(other, '', false))
     })
 })

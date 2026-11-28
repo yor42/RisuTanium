@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet } from './index'
 import { COLOUR_READY_AREAS } from './colourReady'
 
@@ -56,6 +57,14 @@ describe('H-7.1 role tokens', () => {
     it('the registry gives the add-button glyph role the scheme text colour, so a pack with no home sheet judges against the text it already shows (A16g)', () => {
         expect(registry.get('--home-on-edge')).toBe('var(--risu-theme-textcolor)')
         expect(app.has('--home-on-edge'), 'no app default: the glyph falls back to the inherited colour').toBe(false)
+    })
+    it('K1: the registry gives the current drawer item its fill (today\'s selected/30 over the panel, as one opaque colour) and its text, and the app declares neither', () => {
+        expect(registry.get('--home-drawer-current')).toBe('color-mix(in srgb, var(--risu-theme-selected) 30%, var(--risu-theme-bgcolor))')
+        expect(registry.get('--home-on-drawer-current')).toBe('var(--risu-theme-textcolor)')
+        for (const name of ['--home-drawer-current', '--home-on-drawer-current']) {
+            expect(app.has(name), `no app default for ${name}: no reader matches without a base`).toBe(false)
+            expect(read('src/styles/home-tokens.css'), name).not.toContain(`${name}:`)
+        }
     })
     it('home-roles.css re-points exactly the nine scheme names at their roles, on the landing root only', () => {
         const map = declarations(rolesCss, '.home-root')
@@ -119,9 +128,9 @@ describe('H-7.2 every scheme name the landing reads has a role behind it', () =>
 })
 
 describe('H-7.3 base block', () => {
-    it('is area-qualified, declares exactly the nine roles and the on-edge glyph role, and pins the registry reference scheme', () => {
+    it('is area-qualified, declares exactly the nine roles, the on-edge glyph role and the current-item pair, and pins the registry reference scheme', () => {
         const base = declarations(baseCss, BASE_SELECTOR)
-        expect([...base.keys()].sort()).toEqual([...ROLES.map((r) => r.role), '--home-on-edge'].sort())
+        expect([...base.keys()].sort()).toEqual([...ROLES.map((r) => r.role), '--home-on-edge', '--home-drawer-current', '--home-on-drawer-current'].sort())
         expect(base.get('--home-on-edge')).toBe('#f8f8f2')
         const scheme = declarations(registryTokens, ':root')
         for (const { scheme: name, role } of ROLES) {
@@ -178,5 +187,79 @@ describe('judge: the Home roles are settable and the primary text is paired', ()
     })
     it('a Home role that is not listed stays refused', () => {
         expect(judgeAreaSheet('home', sheet('--home-bogus-colour: #fff;')).result.ok).toBe(false)
+    })
+})
+
+describe('c3: the current drawer item pair (MC-5117)', () => {
+    const sheet = (decls: string): string => `:root { ${decls} }`
+    const FILL = '--home-drawer-current'
+    const TEXT = '--home-on-drawer-current'
+    const notesOf = (css: string) => judgeAreaSheet('home', css).result.notes ?? []
+    const scheme = declarations(registryTokens, ':root')
+    const rgbOf = (value: string): number[] => {
+        const parsed = parseConcrete(value)
+        if (parsed === null) throw new Error(`unparsable ${value}`)
+        return parsed
+    }
+    const resolved = (value: string): number[] => rgbOf(value.replace(/var\(--risu-theme-([a-z0-9]+)\)/g, (_m, name: string) => scheme.get(`--risu-theme-${name}`) as string))
+
+    it('RC1 (reproducer; refused at the base as not pack-settable): Office blue with white text is accepted with no note', () => {
+        const judged = judgeAreaSheet('home', sheet(`${FILL}: #1a55ba; ${TEXT}: #ffffff;`))
+        expect(judged.result.errors).toEqual([])
+        expect(judged.result.ok).toBe(true)
+        expect(judged.result.notes).toBeUndefined()
+    })
+
+    it('RC3: the dark pins, as a sheet, give no note, and a sheet that sets neither name gives no note on them', () => {
+        const pins = judgeAreaSheet('home', sheet(`${FILL}: color-mix(in srgb, #44475a 30%, #282a36); ${TEXT}: #f8f8f2;`))
+        expect(pins.result.ok).toBe(true)
+        expect(pins.result.notes).toBeUndefined()
+        expect(notesOf(sheet('--home-fg: #f8f8f2;')).filter((note) => note.prop === FILL || note.prop === TEXT)).toEqual([])
+    })
+
+    it('RC4 (reproducer; refused at the base, so no note): an on-colour equal to the fill is a contrast note on the on-colour', () => {
+        const notes = notesOf(sheet(`${FILL}: #1a55ba; ${TEXT}: #1a55ba;`))
+        expect(notes.some((note) => note.rule === 'contrast' && note.prop === TEXT), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC5 (reproducer; refused at the base): a translucent fill is a readability note on the fill', () => {
+        const notes = notesOf(sheet(`${FILL}: rgb(26 85 186 / 0.3); ${TEXT}: #ffffff;`))
+        expect(notes.some((note) => note.rule === 'readability' && note.prop === FILL), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC6 (reproducer; refused at the base): a fill alone is judged against the default on-colour', () => {
+        const notes = notesOf(sheet(`${FILL}: #ffffff;`))
+        expect(notes.some((note) => note.rule === 'contrast' && note.prop === TEXT), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC5b: a translucent on-colour is a readability note on the on-colour (the on-colours stay in the opaque list)', () => {
+        const notes = notesOf(sheet(`${FILL}: #1a55ba; ${TEXT}: rgb(255 255 255 / 0.5);`))
+        expect(notes.some((note) => note.rule === 'readability' && note.prop === TEXT), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC7 (new-rule guard): a name that only looks like the roles stays refused', () => {
+        for (const name of [`${FILL}-bg`, `${FILL}-2`, `${TEXT}-2`, '--home-on-drawer', '--home-drawer-current-text']) {
+            expect(judgeAreaSheet('home', sheet(`${name}: #ffffff;`)).result.ok, name).toBe(false)
+        }
+    })
+
+    it('K1: each dark pin is the registry default over the reference scheme, to the rounded byte, and the dark pair reads 4.5:1', () => {
+        const base = declarations(baseCss, BASE_SELECTOR)
+        for (const name of [FILL, TEXT]) {
+            const pin = resolved(base.get(name) as string)
+            const def = resolved(scheme.get(name) as string)
+            expect(pin.slice(0, 3).map(Math.round), name).toEqual(def.slice(0, 3).map(Math.round))
+            expect(pin[3] ?? 1, `${name} is opaque`).toBe(1)
+        }
+        expect(cr(resolved(base.get(TEXT) as string), resolved(base.get(FILL) as string))).toBeGreaterThanOrEqual(4.5)
+    })
+
+    it('K1: the light pins are the light base values the current paint was, and the light pair reads 4.5:1', () => {
+        const light = declarations(read('src/styles/home-light-base.css'), ':root:where([data-theme-pack-base="light"][data-theme-pack-area="home"])')
+        const selected = rgbOf(light.get('--home-selected') as string)
+        const canvas = rgbOf(light.get('--home-canvas') as string)
+        const mix = [0, 1, 2].map((i) => Math.round(0.3 * selected[i] + 0.7 * canvas[i]))
+        expect(rgbOf(light.get(FILL) as string).slice(0, 3)).toEqual(mix)
+        expect(cr(rgbOf(light.get(TEXT) as string), rgbOf(light.get(FILL) as string))).toBeGreaterThanOrEqual(4.5)
     })
 })

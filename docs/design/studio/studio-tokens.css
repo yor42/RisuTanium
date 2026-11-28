@@ -328,6 +328,7 @@
   --studio-fg: var(--risu-theme-textcolor); --studio-fg-2: var(--risu-theme-textcolor2);
   --studio-canvas: var(--risu-theme-bgcolor); --studio-surface: var(--risu-theme-darkbg); --studio-surface-raised: var(--risu-theme-darkbutton);
   --studio-selected: var(--risu-theme-selected); --studio-edge: var(--risu-theme-borderc); --studio-edge-strong: var(--risu-theme-darkborderc); --studio-danger: var(--risu-theme-draculared);
+  --studio-row-current: var(--risu-theme-selected); --studio-on-row-current: var(--risu-theme-textcolor);   /* the selected tree row's fill and its text (4.5:1 pair; H-7.18) */
 
   /* ---- the colour scheme (the app's nine names; the reference values a role is judged against, the upstream defaultColorScheme) ---- */
   --risu-theme-bgcolor: #282a36;

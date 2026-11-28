@@ -66,6 +66,7 @@ import { setStudioEnabled } from '../../ts/studio/studioSwitch.svelte'
 import { studioOpen } from '../../ts/studio/studioOpen'
 import StudioScreen from './StudioScreen.svelte'
 import StudioTree from './StudioTree.svelte'
+import TreeRow from './TreeRow.svelte'
 
 class ResizeObserverStub {
     constructor(private readonly callback: ResizeObserverCallback) {}
@@ -584,5 +585,34 @@ describe('the Manage presets entry', () => {
         const setSize = Number(row('a:presetList')?.getAttribute('aria-setsize'))
         expect(row('o:preset:0')?.getAttribute('aria-posinset')).toBe('2')
         expect(row('o:preset:0')?.getAttribute('aria-setsize')).toBe(String(setSize))
+    })
+})
+
+describe('the selected-row marker for the pack pair (c3, MK2)', () => {
+    const mountRow = (rowKind: 'owner' | 'item' | 'more', selected: boolean): HTMLElement => {
+        const host = document.createElement('div')
+        document.body.appendChild(host)
+        hosts.push(host)
+        apps.push(mount(TreeRow, { target: host, props: { id: `r:${rowKind}:${selected}`, rowKind, level: 1, setSize: 1, posInSet: 1, expandable: false, expanded: false, selected, tabbable: false, label: 'Row', detail: '3', tags: ['t'], onactivate: () => {}, onfocus: () => {} } }))
+        flushSync()
+        return host.querySelector('[data-part="studio-row"]') as HTMLElement
+    }
+
+    test.each([['owner', true], ['owner', false], ['item', true], ['item', false], ['more', true], ['more', false]] as const)('MK2 (new-rule guard): a %s row selected=%s carries the marker exactly when it carries bg-selected', (rowKind, selected) => {
+        const element = mountRow(rowKind, selected)
+        expect(element.classList.contains('bg-selected')).toBe(selected)
+        expect(element.classList.contains('studio-row-current')).toBe(selected)
+    })
+
+    test('MK2: in the mounted tree the marker is on exactly the rows that carry bg-selected', () => {
+        openStudio(ownerTarget, null)
+        show(StudioTree)
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-part="studio-row"]'))
+        expect(rows.length).toBeGreaterThan(1)
+        for (const element of rows) {
+            expect(element.classList.contains('studio-row-current'), element.dataset.rowId).toBe(element.classList.contains('bg-selected'))
+        }
+        expect(rows.some((element) => element.classList.contains('studio-row-current'))).toBe(true)
+        expect(rows.some((element) => !element.classList.contains('studio-row-current'))).toBe(true)
     })
 })

@@ -104,7 +104,8 @@ import { DBState, SafeModeStore } from '../stores.svelte'
 import { PACK_SCHEME_NAME, updateTextThemeAndCSS } from '../gui/colorscheme'
 import { builtinSheetForTests } from './fixtures/bundledPacks'
 import { judgeAreaSheet } from './index'
-import { LIGHT_BASE_JUDGE_PREFIX } from './lightBase'
+import { lightProofText } from './colourAreas'
+import { LIGHT_BASE_DECLARATIONS } from './lightBase'
 import { shapeOnlySheet } from './shapeMode'
 import { handleJudgeRequest } from './worker/judgeHandler'
 import { installThemePack, removeThemePackAt, setActiveThemePack, type InstallRequest } from './install'
@@ -1029,7 +1030,7 @@ describe('S4-0 one judge worker per apply', () => {
         const jobsOf = (post: unknown): unknown => (post as { jobs?: unknown }).jobs
         expect(jobsOf(channel.posts[0])).toEqual([{ label: 'chat', area: 'chat', text: scratchWhiteSheet }])
         expect(jobsOf(channel.posts[1])).toEqual([
-            { label: 'chat#light', area: 'chat', text: `${LIGHT_BASE_JUDGE_PREFIX}\n${canonical}` },
+            { label: 'chat#light', area: 'chat', text: lightProofText(LIGHT_BASE_DECLARATIONS, canonical) },
             { label: 'chat#shape', area: 'chat', text: shape },
         ])
     })

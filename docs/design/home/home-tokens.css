@@ -98,6 +98,8 @@
   --home-canvas: var(--risu-theme-bgcolor); --home-surface: var(--risu-theme-darkbg); --home-surface-raised: var(--risu-theme-darkbutton);
   --home-selected: var(--risu-theme-selected); --home-edge: var(--risu-theme-borderc); --home-edge-strong: var(--risu-theme-darkborderc); --home-danger: var(--risu-theme-draculared);
   --home-on-edge: var(--risu-theme-textcolor);   /* the glyph on the add-character button's edge-coloured fill (non-text 3:1 against --home-edge) */
+  --home-drawer-current: color-mix(in srgb, var(--risu-theme-selected) 30%, var(--risu-theme-bgcolor));   /* the current drawer item's fill: today's selected/30 over the panel, as one opaque colour (H-7.18) */
+  --home-on-drawer-current: var(--risu-theme-textcolor);   /* the text on it (4.5:1 against --home-drawer-current) */
 
   /* the shared names Home's parts read, now from the scheme (the exception to DD-145 above) */
   --nexus-canvas: var(--risu-theme-bgcolor);

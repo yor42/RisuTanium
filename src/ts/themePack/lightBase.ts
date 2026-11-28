@@ -6,7 +6,7 @@
 //
 // The `--pattern-*` labels of the stylesheet are left out: a pack may not set them, so a sheet that names them is refused
 // whole. They are CSS-only and need no judgement of their own.
-const LIGHT_BASE_DECLARATIONS: readonly string[] = [
+export const LIGHT_BASE_DECLARATIONS: readonly string[] = [
     '--nexus-canvas: #f6f7fb',
     '--nexus-canvas-bloom: transparent',
     '--nexus-canvas-warm: transparent',
@@ -87,6 +87,8 @@ export const AREA_LIGHT_PINS: Readonly<Record<LightArea, readonly string[]>> = {
         '--home-danger: #b3263c',
         '--home-on-accent: #ffffff',
         '--home-on-edge: #ffffff',
+        '--home-drawer-current: #f0f2f7',
+        '--home-on-drawer-current: #1c2140',
     ],
     settings: [
         '--settings-canvas: #f6f7fb',
@@ -124,6 +126,8 @@ export const AREA_LIGHT_PINS: Readonly<Record<LightArea, readonly string[]>> = {
         '--studio-warm-rgb: 122 59 18',
         '--studio-canvas-rgb: 246 247 251',
         '--studio-sheet-rgb: 255 255 255',
+        '--studio-row-current: #e3e5ee',
+        '--studio-on-row-current: #1c2140',
     ],
 }
 
