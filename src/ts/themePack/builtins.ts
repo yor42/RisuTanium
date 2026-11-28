@@ -38,8 +38,8 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     },
     {
         id: 'builtin:banana-cocoa', slug: 'banana-cocoa', name: 'Banana Cocoa', version: '1.0.0', license: 'GPL-3.0',
-        attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#6b3f18', secondaryColor: '#b2c7da',
-        archive: { url: bananaCocoaUrl, size: 3515, sha256: 'faed96bba8aa6d34a9bd61fe6ff8ec55485021e4112756cb9fc850966b072cab' },
+        attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#ffe14d', secondaryColor: '#bccedd',
+        archive: { url: bananaCocoaUrl, size: 175437, sha256: '59b9429f9e9ccb802fadc00c66a32ff7f54f9383120dc8c906ce8cb2671f0691' },
     },
     {
         id: 'builtin:scratch-white', slug: 'scratch-white', name: 'Scratch White', version: '1.0.0', license: 'GPL-3.0',

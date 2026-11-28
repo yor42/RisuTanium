@@ -1,133 +1,114 @@
-/* BANANA COCOA for Settings, a rough acceptance probe of the theming contract (THEMING.md, DD-142): light pastel, card-style index and rows.
-   Cream canvas, cocoa text and accent, banana yellow for the selected item. The Settings screen has no chat layout, so the rearrangement is the shell and the rows: the screen is a padded sheet with a
-   floating header, the index a stack of rounded cards (the current one yellow), every settings row its own card with a gap, section titles yellow pills.
-   Tokens first; part CSS only where a layout has to move, and only with what a pack install accepts (checks/th/packlint, DD-149, DD-155): [data-*] selectors, :hover, and declarations on the allowlist
-   (colours, borders, radii, shadows, bounded spacing). Everything that needs display or overflow is a role token of the screen instead: --settings-rows-gap, --settings-rows-overflow,
-   --settings-row-last-border-width, --settings-row-ring-radius, --settings-section-title-width. Critical parts (data-part-critical: dialogs and their backdrop, the failed-save retry, the failed row and chip,
-   the Undo toast after a delete, the fix banner, the chat error card) are never named by a rule below. DOM order is never changed.
-   Each colour is stated once (DD-146): the accent, danger, overlay and shade channels. Loaded by ?theme=banana-cocoa (theme.js). Not a finished pack. */
+/* BANANA COCOA, Settings sheet. Same palette as the chat sheet: banana #FFE14D, cocoa ink #3B2A20, white #FFFFFF, rail #F0F0EE, accent #6B4A35, muted #4F4239, hairline #E2E2DF.
+   Invariants: the page and index are the rail grey, cards and rows are white with a hairline; the primary button is banana with ink text;
+   the persona portrait is a squircle (radius 38 percent); section titles are sentence case with no letter-spacing; no gradients, no decorative shadows, no motion.
+   Settings colours are stated through the fifteen --settings-* roles; the shared tokens below cover what the roles do not reach. The current index entry takes banana through --settings-selected (the app marks it with aria-current).
+   Critical parts (dialogs, the failed-save retry, the mode repair banner, the instant-remove caution, hotkey conflicts) are never named; they take the tokens. */
+@font-face { font-family: "pack-gowun"; src: url("fonts/GowunDodum-Regular-subset.woff2") format("woff2"); font-display: swap; }
+
 :root {
-  --nexus-field-border: var(--nexus-edge-strong);   /* already 3:1 in this pack; stated so the default look's DS-077 value does not move it */
+  color-scheme: light;
   --color-scheme: light;
 
-  /* pack-local tokens (read only by the part rules below) */
-  --pack-banana: #fee500;
-  --pack-cream: #fff3c4;
-  --pack-cocoa: #3b2a1e;
-  --pack-card: #ffffff;
-  --pack-field-edge: rgb(91 62 36 / 0.65);   /* slice 5b: the border of the preset select and the model list, 3:1 on the tinted ground */
-  --pack-gap: var(--space-5);                   /* between cards */
-  --pack-pad: var(--space-10);                  /* around the sheet */
+  /* Settings roles (the fifteen names the Settings shell reads) */
+  --settings-canvas: #F0F0EE;
+  --settings-panel: #FFFFFF;
+  --settings-raised: #ECECE9;
+  --settings-selected: #FFE14D;
+  --settings-hover: #ECECE9;
+  --settings-focus: #6B4A35;
+  --settings-on-selected: #3B2A20;
+  --settings-text: #3B2A20;
+  --settings-text-2: #4F4239;
+  --settings-swatch: #3B2A20;
+  --settings-swatch-2: #4F4239;
+  --settings-border-strong: #665B53;
+  --settings-border-subtle: #E2E2DF;
+  --settings-danger: #9B1C1C;
+  --settings-danger-fill: #9B1C1C;
 
   /* canvas and surfaces */
-  --nexus-canvas: #fff3c4;
-  --nexus-canvas-bloom: #fff8dc;
+  --nexus-canvas: #F0F0EE;
+  --nexus-canvas-bloom: transparent;
   --nexus-canvas-warm: transparent;
-  --nexus-surface: rgb(255 255 255 / 0.7);
-  --nexus-surface-raised: rgb(254 229 0 / 0.3);
-  --nexus-surface-flat: #fffdf3;
-  --nexus-edge: rgb(91 62 36 / 0.16);
-  --nexus-edge-strong: rgb(91 62 36 / 0.55);
-  --panel: #fff3c4;
-  --settings-canvas-rgb: 255 243 196;
-  --settings-scrim-rgb: 59 42 30;
-  --color-surface-sheet: #ffffff;
-  --color-surface-toast: #fff7c2;
-  --color-surface-menu: #ffffff;
-  --color-surface-drag: #fffdf3;
-  --color-surface-selbar: #fff8dc;
-  --color-surface-demo: #fffdf3;
-  --color-chip-hover: #ffe680;
-  --color-option-bg: #ffffff;
-  --color-option-text: #3b2a1e;
-  --settings-surface-opaque: #fffbed;         /* what the glass becomes in low power and with reduced transparency */
-  --settings-surface-raised-opaque: #fff0a0;
+  --nexus-surface: #FFFFFF;
+  --nexus-surface-raised: #ECECE9;
+  --nexus-surface-flat: #FFFFFF;
+  --nexus-edge: #E2E2DF;
+  --nexus-edge-strong: #665B53;
+  --nexus-field-border: #665B53;
+  --color-surface-sheet: #FFFFFF;
+  --color-surface-toast: #FFFFFF;
+  --color-surface-menu: #FFFFFF;
+  --color-surface-drag: #FFFFFF;
+  --color-surface-selbar: #FFF6C2;
+  --color-surface-demo: #FFFFFF;
+  --color-chip-hover: #F5D53A;
+  --color-option-bg: #FFFFFF;
+  --color-option-text: #3B2A20;
+  --panel: #F0F0EE;
+  --settings-canvas-rgb: 240 240 238;
+  --settings-scrim-rgb: 59 42 32;
+  --settings-surface-opaque: #FFFFFF;             /* what the glass becomes in low power and with reduced transparency */
+  --settings-surface-raised-opaque: #ECECE9;
 
-  /* text */
-  --nexus-text: #3b2a1e;
-  --nexus-text-secondary: #5a4636;
-  --nexus-text-muted: #6b5646;
-  --color-placeholder: #6b5646;
-  --color-link: #8a4b12;
+  /* text: cocoa ink replaces black */
+  --nexus-text: #3B2A20;
+  --nexus-text-secondary: #4F4239;
+  --nexus-text-muted: #4F4239;
+  --color-placeholder: #4F4239;
+  --color-link: #6B4A35;
 
-  /* the channels, once each: cocoa for the accent, red, cocoa-brown for glass tints and shadows */
-  --nexus-accent-rgb: 138 75 18;
-  --nexus-danger-rgb: 198 40 40;
-  --nexus-overlay-rgb: 91 62 36;
-  --nexus-shade-rgb: 91 62 36;
-  --nexus-ring: #3a2412;
-  --nexus-core-from: #fee500;
-  --nexus-core-to: #ffd400;
-  --nexus-warm: #6b4a1a;
-  --nexus-warm-from: #fff0a0;
-  --nexus-warm-to: #ffd84a;
-  --color-on-avatar: #3a2f1a;
-  --color-on-accent: #ffffff;
-  --color-warning: #8a5a00;
-  --nexus-warning-rgb: 138 90 0;                /* the channel the pattern's caution and skipped-list edges read (patterns/README adoption step 4); same colour as --color-warning */
-  --pattern-on-accent: #ffffff;                 /* label of a confirm button on the accent (4.5:1) */
-  --pattern-on-danger: #ffffff;                 /* label of a danger button on the danger fill (4.5:1) */
-  --color-success: #1b7a43;
-  --alpha-switch-off: 0.6;                    /* the off track needs 3:1 against a white card (WCAG 1.4.11) */
-  --alpha-text-dim: 0.92;                     /* dim text on the yellow search highlight keeps 4.5:1 */
+  /* accent and channels */
+  --nexus-accent-rgb: 107 74 53;
+  --nexus-danger-rgb: 155 28 28;
+  --nexus-overlay-rgb: 59 42 32;
+  --nexus-shade-rgb: 59 42 32;
+  --nexus-ring: #6B4A35;
+  --nexus-core-from: #FFE14D;
+  --nexus-core-to: #FFE14D;
+  --nexus-warm: #4F4239;
+  --nexus-warm-from: #FFE14D;
+  --nexus-warm-to: #FFE14D;
+  --color-on-avatar: #3B2A20;
+  --color-on-accent: #FFFFFF;
+  --color-warning: #7A5200;
+  --nexus-warning-rgb: 122 82 0;
+  --pattern-on-accent: #FFFFFF;
+  --pattern-on-danger: #FFFFFF;
+  --color-success: #17693C;
+  --alpha-switch-off: 0.6;                        /* the off track needs 3:1 against a white card */
+  --alpha-text-dim: 0.92;
   --alpha-text-dim-strong: 0.95;
-  --color-accent-tint-mark-soft: rgb(254 229 0 / 0.5);       /* the search highlight is banana yellow, not the accent */
-  --color-accent-tint-mark: rgb(254 229 0 / 0.75);
+  --color-accent-tint-mark-soft: rgb(255 225 77 / 0.5);
+  --color-accent-tint-mark: rgb(255 225 77 / 0.75);
 
-  /* corners and strokes */
-  --radius-control: 14px;
-  --radius-field: 14px;
-  --radius-card: 18px;
-  --radius-sheet: 20px;
-  --radius-search: 22px;
-  --icon-stroke: 1.75px;                      /* lighter icon strokes */
-
-  /* the roles the part rules below could not reach: opened here as tokens */
-  --settings-rows-gap: var(--pack-gap);                         /* rows are separate cards */
-  --settings-rows-overflow: visible;
-  --settings-row-last-border-width: 1px;                      /* every card keeps its border */
-  --settings-row-ring-radius: var(--radius-9);
-  --settings-section-title-width: fit-content;                /* a pill, not a bar */
+  /* corners and strokes: quiet */
+  --radius-control: 10px;
+  --radius-field: 12px;
+  --radius-card: 14px;
+  --radius-sheet: 16px;
+  --radius-search: 20px;
+  --icon-stroke: 1.75px;
+  --settings-rows-gap: var(--space-7);
   --settings-section-gap: var(--space-16);
 }
 
-/* ---- the shell: a padded sheet, a floating header, the index and the page as separate areas ---- */
-[data-part="settings-shell"] { padding: 0 var(--pack-pad) var(--pack-pad); gap: var(--pack-gap); }
-[data-part="settings-header"] { margin-top: var(--pack-pad); border: 1px solid var(--nexus-edge); border-radius: var(--radius-13); background: var(--pack-card); }
-[data-part="settings-body"] { column-gap: var(--pack-pad); }
-[data-part="settings-page"] { border-radius: var(--radius-card); }
+/* ---- chrome type: Gowun Dodum for headers, section titles and buttons; sentence case, no tracking ---- */
+[data-part="settings-title"], [data-part="settings-page-heading"], [data-part="settings-section-heading"], [data-part="settings-index-entry"], [data-part="settings-back"],
+[data-part="settings-connection-name"], [data-part="settings-connection-save"], [data-part="settings-row-jump"] { font-family: "pack-gowun", ui-sans-serif, system-ui, sans-serif; text-transform: none; letter-spacing: 0; }
 
-/* ---- the index: a stack of rounded cards, the current one banana yellow ---- */
-[data-part="settings-index"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-card); }
-[data-part="settings-index-item"] { margin-bottom: var(--pack-gap); }
-[data-part="settings-index-link"] { background: var(--nexus-surface-flat); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); }
-[data-part="settings-index-item"][data-current] > [data-part="settings-index-link"] { background: var(--pack-banana); color: var(--pack-cocoa); border-color: var(--nexus-edge-strong); box-shadow: none; }
-[data-part="settings-index-foot"] { border-radius: 0 0 var(--radius-card) var(--radius-card); }
+/* ---- the shell: the header is the white panel with a hairline (roles); the index is the rail grey ---- */
+[data-part="settings-index"] { background: #F0F0EE; border-right: 1px solid #E2E2DF; }
 
-/* ---- rows: every row is its own card; changed rows get a banana edge; hover darkens the border ---- */
-[data-part="settings-rows"] { border: 0; background: none; border-radius: 0; }
-[data-part="settings-row"], [data-part="settings-toggle-row"], [data-part="settings-model-row"], [data-part="settings-connection-card"], [data-part="settings-list-item"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); }
-[data-part="settings-row"][data-changed], [data-part="settings-toggle-row"][data-changed] { border-color: var(--pack-banana); background: var(--nexus-surface-flat); }
-[data-part="settings-row"]:hover, [data-part="settings-toggle-row"]:hover { border-color: var(--nexus-edge-strong); }
-/* slice 4 (parameters): each group, the 고급 group and the preview are cards like the rows; a row inside keeps the hairline between rows; the changed rows carry the banana dot; the warning is not touched */
-[data-part="settings-param-group"], [data-part="settings-param-advanced"], [data-part="settings-param-preview"], [data-part="settings-service-group"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); margin-bottom: var(--pack-gap); }
-[data-part="settings-param-header"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); margin-bottom: var(--pack-gap); }
-[data-part="settings-param-row"][data-changed] { background: var(--nexus-surface-flat); }
-[data-part="settings-task-mode"] { background: var(--nexus-surface-flat); }
-[data-part="settings-section-title"] { margin-bottom: var(--space-8); padding: var(--space-1) var(--space-8); border-radius: var(--radius-pill); background: var(--pack-banana); color: var(--pack-cocoa); }
+/* ---- cards and rows: white, hairline, no shadow; the cards and the chip read the panel and border roles, so only the corner and the hotkey row's own ground are stated ---- */
+[data-part="settings-connection-card"], [data-part="settings-persona-card"], [data-part="settings-mode-row"] { border-radius: 14px; }
+[data-part="settings-hotkey-row"] { background: #FFFFFF; border: 1px solid #E2E2DF; border-radius: 14px; }
+[data-part="settings-row-hint"], [data-part="settings-row-ends"] { color: #4F4239; }
+[data-part="settings-device-chip"] { background: #F0F0EE; }
 
-/* slice 5a (단축키, 페르소나, 확장): the shortcut rows and the plugin argument rows are cards like the settings rows; the persona editor, the plugin and module lists and the where-block are white cards; the selected persona card and a changed row carry the banana edge. No rule names a critical part (the chord, the conflict warning, the access line, the badge, the active mark ...). */
-[data-part="settings-hotkey-row"], [data-part="settings-plugin-arg"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); }
-[data-part="settings-hotkey-row"][data-changed], [data-part="settings-plugin-arg"][data-changed] { border-color: var(--pack-banana); background: var(--nexus-surface-flat); }
-[data-part="settings-persona-card"], [data-part="settings-plugin-list"], [data-part="settings-module-list"], [data-part="settings-module-where"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); }
-[data-part="settings-persona-card"][data-selected] { border-color: var(--pack-banana); background: var(--nexus-surface-flat); }
-[data-part="settings-persona-editor"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); padding: var(--space-10); }
-/* slice 5b (대화 기능, 번역, 임베딩): the radio option cards, the service and voice lists, the prompt view, the cache block and the link card are white cards like the rows; the chosen option carries the banana edge. No rule names a critical part (the legacy mark, the missing connection, the test result, the guard, the reason of a dimmed row). */
-[data-part="settings-choice"], [data-part="settings-service-list"], [data-part="settings-voice-list"], [data-part="settings-prompt-view"], [data-part="settings-cache-block"], [data-part="settings-link-card"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); }
-[data-part="settings-choice"][data-current] { border-color: var(--pack-banana); background: var(--nexus-surface-flat); }
-/* slice 5b: the preset select and the model list sit on the tinted raised ground, where --nexus-edge-strong (alpha 0.55) falls to 2.86:1; their border is darker here only. Earlier slices keep the shared field border. */
-[data-part="settings-preset-bar"] [data-part="settings-button"], [data-part="settings-model-list"] { border-color: var(--pack-field-edge); }
-/* slice 5c-1 (화면·읽기, 입력·접근성): the theme cards, the swatches, the position cards, the colour fields, the background block, the sidebar list and the quote boxes are white cards like the rows; the chosen card carries the banana edge. No rule names a critical part (the repair banner, the mode boxes and button and status, the notification status, the instant-remove caution, the reason lines). Pack-private helpers only (DD-258). */
-[data-part="settings-theme-card"], [data-part="settings-swatch"], [data-part="settings-position-option"], [data-part="settings-color-field"], [data-part="settings-bg-file"], [data-part="settings-sidebar-list"], [data-part="settings-quote-boxes"] { background: var(--pack-card); border: 1px solid var(--nexus-edge); border-radius: var(--radius-9); }
-[data-part="settings-color-field"], [data-part="settings-bg-file"], [data-part="settings-sidebar-list"], [data-part="settings-quote-boxes"] { padding: var(--pack-gap) var(--pack-pad); }
-[data-part="settings-theme-card"][data-current], [data-part="settings-swatch"][data-current], [data-part="settings-position-option"][data-current] { border-color: var(--pack-banana); background: var(--nexus-surface-flat); }
+/* ---- squircle avatar ---- */
+[data-part="settings-persona-portrait"] { border-radius: 38%; }
+
+/* ---- primary buttons: banana with ink text ---- */
+[data-part="settings-connection-save"] { background: #FFE14D; color: #3B2A20; border: 1px solid #E2E2DF; border-radius: 10px; }
+[data-part="settings-connection-save"]:hover { background: #F5D53A; }

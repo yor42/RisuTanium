@@ -18,8 +18,6 @@ import { resetPageStorageModeForTests } from '../storage/pageStorageMode'
 import {
     fakeFont, manifestText, PLAIN_CHAT_SHEET, PNG_1X1, validPackFiles, zipPack, type PackFile,
 } from './fixtures/packBuilder'
-import bananaCocoaChat from '../../../docs/design/chat/themes/banana-cocoa.css?raw'
-import originNavyStudio from '../../../docs/design/studio/themes/origin-navy.css?raw'
 
 //#region module mocks
 
@@ -102,7 +100,7 @@ vi.mock('./worker/spawnJudgeWorker', async () => {
 
 import { DBState, SafeModeStore } from '../stores.svelte'
 import { PACK_SCHEME_NAME, updateTextThemeAndCSS } from '../gui/colorscheme'
-import { builtinSheetForTests } from './fixtures/bundledPacks'
+import { BUILTIN_ROWS, builtinSheetForTests } from './fixtures/bundledPacks'
 import { judgeAreaSheet } from './index'
 import { LIGHT_BASE_JUDGE_PREFIX } from './lightBase'
 import { shapeOnlySheet } from './shapeMode'
@@ -227,6 +225,15 @@ function resetDocument(): void {
 
 function packElements(): HTMLStyleElement[] {
     return [...document.querySelectorAll<HTMLStyleElement>('style[data-theme-pack]')]
+}
+
+/** One committed element per area the bundled archive carries, whatever the shipped pack holds today. */
+function builtinElementCount(slug: string): number {
+    const row = BUILTIN_ROWS.find((candidate) => candidate.slug === slug)
+    if (row === undefined) {
+        throw new Error(`no bundled row for ${slug}`)
+    }
+    return row.areas.length
 }
 
 function status() {
@@ -430,15 +437,16 @@ describe('T3D-1 boot', () => {
         flushSync()
         expect(status().phase).toBe('pending')
         await until(() => status().phase === 'applied', 'the boot apply')
-        const [element] = packElements()
-        expect(packElements()).toHaveLength(1)
+        const applied = packElements()
+        const [element] = applied
+        expect(applied).toHaveLength(builtinElementCount('banana-cocoa'))
         expect(element.getAttribute('media')).toBe('all')
         expect(status()).toMatchObject({ activeId: 'builtin:banana-cocoa', phase: 'applied', empty: false })
         const spawns = channel.spawns
         startThemePackApply()
         await macroTicks(3)
         expect(channel.spawns).toBe(spawns)
-        expect(packElements()).toEqual([element])
+        expect(packElements()).toEqual(applied)
         expect(status().phase).toBe('applied')
     })
 })
@@ -454,19 +462,20 @@ describe('T3D-2 callers', () => {
         expect('activeThemePack' in DBState.db).toBe(false)
         DBState.db.activeThemePack = 'builtin:banana-cocoa'
         await until(() => status().phase === 'applied', 'the first key addition')
-        expect(packElements()).toHaveLength(1)
+        expect(packElements()).toHaveLength(builtinElementCount('banana-cocoa'))
 
         // One apply is one session: one worker whatever the number of judgements, so each apply here adds one spawn.
         setActiveThemePack('builtin:origin-navy')
         await until(() => status().phase === 'applied' && status().activeId === 'builtin:origin-navy' && channel.spawns === 2, 'the setActiveThemePack apply')
-        expect(packElements()).toHaveLength(1)
+        expect(packElements()).toHaveLength(builtinElementCount('origin-navy'))
         expect(packElements()[0].getAttribute('media')).toBe('all')
 
         const outcome = await installThemePack(installRequestOf(PACK_A, 'Pack A', 'rec-a', [FONT_A]))
         expect(outcome.ok).toBe(true)
         await until(() => status().phase === 'applied' && status().activeId === 'rec-a' && channel.spawns === 3, 'the install apply')
         expect(packElements()).toHaveLength(1)
-        expect(packElements()[0].textContent).toContain('blob:http://localhost/1')
+        // The earlier built-in's font blob came first, so the installed pack holds the last blob minted.
+        expect(packElements()[0].textContent).toContain(blobs.minted[blobs.minted.length - 1])
         expect(world.reads).toHaveLength(2)
 
         const [{ index, entry }] = listThemePacks(DBState.db.themePacks)
@@ -877,7 +886,7 @@ describe('T3D-12 the re-check before commit', () => {
     })
 })
 
-describe('T3G-7 a {chat Banana Cocoa, studio Origin Navy} pack', () => {
+describe('T3G-7 a {chat, studio} pack', () => {
     const MANIFEST = {
         kind: 'risutheme', format: 1, id: 'risutanium.mixed', name: 'Mixed', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], fonts: [],
@@ -886,8 +895,8 @@ describe('T3G-7 a {chat Banana Cocoa, studio Origin Navy} pack', () => {
     function mixedPack(): Uint8Array {
         return zipPack({
             'manifest.json': `${JSON.stringify(MANIFEST, null, 2)}\n`,
-            'chat.css': bananaCocoaChat.replace(/\r\n/g, '\n'),
-            'studio.css': originNavyStudio.replace(/\r\n/g, '\n'),
+            'chat.css': PLAIN_CHAT_SHEET,
+            'studio.css': '[data-part="studio-asset-row"]{opacity:1}',
         })
     }
 

@@ -54,27 +54,26 @@
         <rect x="74" y="80" width="16" height="12" rx="4" fill="url(#{sendId})" />
         <path d="M78.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#8be9fd" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
     {:else if slug === 'banana-cocoa'}
-        <rect width="96" height="96" fill="#b2c7da" data-part="tile-ground" />
-        <path d="M7 8.5l3.5-3.5M7 8.5l3.5 3.5" fill="none" stroke="#191919" stroke-width="1.4" stroke-linecap="round" />
-        <rect x="15" y="7" width="26" height="3" rx="1.5" fill="#191919" />
-        <circle cx="82" cy="8.5" r="2.6" fill="none" stroke="#191919" stroke-width="1.2" />
-        <path d="M84 10.5l2 2" stroke="#191919" stroke-width="1.2" stroke-linecap="round" />
-        <rect x="5" y="20" width="12" height="12" rx="4.5" fill="#fff0a0" />
-        <circle cx="9.3" cy="25" r="0.9" fill="#3a2f1a" />
-        <circle cx="12.7" cy="25" r="0.9" fill="#3a2f1a" />
-        <path d="M9 28q2 1.4 4 0" fill="none" stroke="#3a2f1a" stroke-width="0.9" stroke-linecap="round" />
-        <rect x="20" y="19" width="14" height="2.4" rx="1.2" fill="#3c4650" />
-        <!-- The first bubble of a run has one small corner as its tail: top left for the character, top right for the user. -->
-        <path d="M22 24h40a7 7 0 0 1 7 7v1a7 7 0 0 1-7 7h-41a1 1 0 0 1-1-1v-12a2 2 0 0 1 2-2z" fill="#ffffff" />
-        <rect x="25" y="29.8" width="38" height="2.4" rx="1.2" fill="#191919" />
-        <rect x="20" y="42" width="34" height="11" rx="5.5" fill="#ffffff" />
-        <rect x="25" y="46.3" width="22" height="2.4" rx="1.2" fill="#191919" />
-        <path d="M51 57h37a2 2 0 0 1 2 2v9a1 1 0 0 1-1 1h-38a6 6 0 0 1-6-6v0a6 6 0 0 1 6-6z" fill="#fee500" />
-        <rect x="51" y="61.8" width="32" height="2.4" rx="1.2" fill="#191919" />
-        <rect y="76" width="96" height="20" fill="#ffffff" />
-        <rect x="6" y="80" width="64" height="12" rx="6" fill="#f6f7f9" stroke="rgb(0 0 0 / 0.12)" stroke-width="0.8" />
-        <rect x="74" y="80" width="16" height="12" rx="6" fill="#fee500" />
-        <path d="M78.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#191919" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <rect width="96" height="96" fill="#bccedd" data-part="tile-ground" />
+        <path d="M7 8.5l3.5-3.5M7 8.5l3.5 3.5" fill="none" stroke="#3B2A20" stroke-width="1.4" stroke-linecap="round" />
+        <rect x="15" y="7" width="26" height="3" rx="1.5" fill="#3B2A20" />
+        <circle cx="82" cy="8.5" r="2.6" fill="none" stroke="#3B2A20" stroke-width="1.2" />
+        <path d="M84 10.5l2 2" stroke="#3B2A20" stroke-width="1.2" stroke-linecap="round" />
+        <!-- The partner's squircle avatar sits above its bubble, beside the name line. -->
+        <rect x="6" y="17" width="10" height="10" rx="3.8" fill="#FFFFFF" />
+        <circle cx="9.6" cy="21.4" r="0.8" fill="#3B2A20" />
+        <circle cx="12.4" cy="21.4" r="0.8" fill="#3B2A20" />
+        <rect x="19" y="20.4" width="14" height="2.4" rx="1.2" fill="#3B2A20" />
+        <!-- The first bubble of a run has one small corner as its tail: top left for the partner, top right for the user. -->
+        <path d="M10 31h44a7 7 0 0 1 7 7v1a7 7 0 0 1-7 7h-43a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z" fill="#FFFFFF" />
+        <rect x="14" y="36.8" width="36" height="2.4" rx="1.2" fill="#3B2A20" />
+        <rect x="14" y="41.2" width="22" height="2.4" rx="1.2" fill="#3B2A20" />
+        <path d="M46 55h42a2 2 0 0 1 2 2v6a7 7 0 0 1-7 7h-37a7 7 0 0 1-7-7v0a7 7 0 0 1 7-7z" fill="#FFE14D" />
+        <rect x="50" y="61.8" width="32" height="2.4" rx="1.2" fill="#3B2A20" />
+        <rect y="76" width="96" height="20" fill="#FFFFFF" />
+        <rect x="6" y="80" width="64" height="12" rx="6" fill="#F0F0EE" stroke="rgb(59 42 32 / 0.2)" stroke-width="0.8" />
+        <rect x="74" y="80" width="16" height="12" rx="6" fill="#FFE14D" />
+        <path d="M78.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#3B2A20" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
     {:else if slug === 'scratch-white'}
         <rect width="96" height="96" fill="#fdfdfa" data-part="tile-ground" />
         <rect width="96" height="15" fill="#f6f6f1" />

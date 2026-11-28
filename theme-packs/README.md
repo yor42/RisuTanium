@@ -44,4 +44,8 @@ node node_modules/vitest/vitest.mjs run --config Agents/Tools/vitest.harness.con
 
 Run only that one file: a run of the whole `Agents/Tools/save-gen/` folder rewrites other goldens.
 
+## Font sources of a bundled built-in
+
+`theme-packs/sources/banana-cocoa/` holds what the bundled Banana Cocoa archive (`src/ts/themePack/bundled/banana-cocoa.risutheme`) carries as `fonts/GowunDodum-Regular-subset.woff2` and `fonts/OFL.txt`: the Gowun Dodum subset (`GowunDodum-Subset.woff2`), its licence text (`OFL.txt`) and `subset.py`, which names the original file's URL, size and SHA-256 and reproduces the subset. Licence: SIL Open Font License 1.1, Copyright 2021 The Gowun Dodum Project Authors (https://github.com/yangheeryu/Gowun-Dodum), no Reserved Font Name declared. The committed file is a modified version (a subset of 2,350 KS X 1001 Hangul syllables plus Latin and punctuation, converted to WOFF2), and the archive's licence entry says so (MC-5120). The harness `themePackBundled.harness.ts` reads these three paths; nothing in `src` imports them.
+
 These downloadable packs are separate from the bundled built-ins. The steps for adding a bundled built-in pack (docs sheets, the `themePackBundled.harness.ts` row, `builtins.ts`, the `BUILTIN_ROWS` data row) are in `docs/design/THEMING.md`, "Adding a built-in pack".
