@@ -9,7 +9,7 @@ Measurement harness for #976: how well do the emotion-image classifiers pick a l
 | `C2-submodel` | The app's `emotionProcesser === 'submodel'` call: the default prompt, the shuffled label list, the one-shot `happy` example, the whole reply as input, `max_tokens` 30, and the app's output parse (exact match, then first label contained in the output, then `neutral`, else no change). |
 | `C1-embedding` | The `'embedding'` path: embed `emotion:<label>` and the whole reply, cosine, top-1. `--history` adds the app's recency penalty over the last five picks. |
 | `constrained-lastN` | A cheap call over the last N sentences with a JSON-schema `enum` output (`response_format`), N from `--last-n` (default 2). `--constrained-mode none` drops the schema to measure a provider that cannot take one. |
-| `decision-lastN` | Microsoft Decision-1 / TypeSafe Jev through OpenRouter. Needs a maintainer-supplied key; skipped otherwise. See "Decision leg". |
+| `decision-lastN` | Microsoft Decision-1.1 / TypeSafe Jev 1.14 through OpenRouter's Decisions API. Needs `OPENROUTER_API_KEY` and `--spend-ok`; a dry run otherwise. See "Decision leg". |
 
 Dataset (`dataset.mjs`, 190 items, seed 1337): label sets `basic7` (7 labels, 7 languages: en, ko, ja, es, fr, de, zh), `custom6` (outfit/action labels `blush, sleepy, cooking, battle, swimming, crying_hard`; en, ko, ja) and `goemo28` (28 GoEmotions-style labels; en). Each label has a `clean` item (a neutral lead sentence, then the cue) and a `shift` item (a cue of a different label first, then the target cue). Gold is the emotion of the last cue, so `shift` is where reading the whole reply and reading only its tail disagree. Per-language and per-kind accuracy are in the JSON.
 
@@ -32,9 +32,14 @@ Options: `--sets basic7,custom6,goemo28`, `--langs en,ko`, `--limit N` (per set)
 
 Keys are read from the named environment variable at request time and are never printed, written to the report or logged. The harness refuses RisuAI/Realm hosts.
 
-## Decision leg (needs a key; not run)
+## Decision leg (OpenRouter Decisions API; needs a key)
 
-`--methods decision --decision-url <url> --decision-model <id> --decision-key-env <ENV NAME>` runs the hosted decision models over the same items. Without the URL and a non-empty key in that variable the leg is reported as skipped. **The request shape in `lib.mjs` (`decision`) is a placeholder** written without a key and without confirming the provider's dedicated decisions call (it is not chat completions); whoever supplies the key must check it against the provider's documentation first, and no number from this leg is valid until then.
+`--methods decision` calls `POST https://openrouter.ai/api/alpha/decisions` with one `choice` question whose `criteria` are the label set (shape verified 2026-11-29 against OpenRouter's Decisions guide; answers carry `choice`, `probabilities`, `confidence`, and `usage.cost` is the exact credit charge). Default models: `microsoft/microsoft-decision-1.1` and `typesafe/jev-1.14` (both listed at $0.042 per 1M input tokens, $0 output); `--decision-models a,b` overrides.
+
+- The key is read only from `process.env.OPENROUTER_API_KEY`, at request time; it is never printed, logged or written to the report. With the variable unset the leg refuses to run.
+- Spend guard: the default is a **dry run** that prints the request count and an upper-bound cost and skips the leg. `--spend-ok` is required to send anything, and `--max-requests N` (default 400) is a hard cap on calls; a plan over the cap is skipped, and the call counter stops a run at the cap. Texts are the synthetic corpus only.
+- The report adds `reportedUsdPerTurn` (OpenRouter's own `usage.cost`) beside the price-derived `usdPerTurn`.
+- Models only accept the question key `emotion` in this harness; some models restrict key characters, which this key satisfies.
 
 ## Hardware
 

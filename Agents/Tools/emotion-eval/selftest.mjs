@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { startMock } from './mock-server.mjs'
 import { evaluate, markdown } from './run.mjs'
 import { makeDataset } from './dataset.mjs'
-import { c2Parse, lastSentences, percentile, assertAllowedUrl } from './lib.mjs'
+import { c2Parse, lastSentences, percentile, assertAllowedUrl, decisionPlan } from './lib.mjs'
 
 const d = makeDataset()
 assert.equal(d.length, 190)
@@ -33,7 +33,21 @@ try {
   assert.equal(r['C1-embedding | custom6'].n, 36)
   assert.ok(r['C2-submodel | basic7'].usdPerTurn > 0)
   assert.ok(r['C2-submodel | basic7'].p95ms >= r['C2-submodel | basic7'].p50ms)
-  assert.ok(rep.skipped['decision-last1'], 'decision leg is skipped without a key')
+  const dryKey = Object.keys(rep.skipped).find((k) => k.startsWith('decision['))
+  assert.ok(dryKey && /dry run/.test(rep.skipped[dryKey]), 'decision leg is a dry run unless --spend-ok')
+  assert.ok(rep.decisionPlan.requests === 190 * 2 * 2)
+  assert.ok(rep.decisionPlan.estUsdUpperBound < 0.5)
+  const base = { baseUrl: mock.url, model: 'mock', methods: ['decision'], sets: ['basic7'], lastN: [2], decisionUrl: `${mock.url.replace(/\/v1$/, '')}/decisions`, decisionModels: ['mock/decision'] }
+  delete process.env.OPENROUTER_API_KEY
+  await assert.rejects(() => evaluate({ ...base, spendOk: true }), /OPENROUTER_API_KEY is not set/)
+  process.env.OPENROUTER_API_KEY = 'test-key-not-real'
+  const live = await evaluate({ ...base, spendOk: true })
+  const dr = live.results['decision[mock/decision]-last2 | basic7']
+  assert.equal(dr.n, 98); assert.equal(dr.accuracy, 1); assert.ok(dr.reportedUsdPerTurn > 0)
+  assert.ok(!JSON.stringify(live).includes('test-key-not-real'), 'key never reaches the report')
+  const capped = await evaluate({ ...base, spendOk: true, maxRequests: 10 })
+  assert.match(Object.values(capped.skipped)[0], /over --max-requests 10/)
+  delete process.env.OPENROUTER_API_KEY
   assert.ok(!JSON.stringify(rep).includes('Bearer'))
   console.log(markdown(rep))
 } finally { await mock.close() }

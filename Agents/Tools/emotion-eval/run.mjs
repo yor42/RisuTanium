@@ -6,7 +6,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { makeDataset, LABEL_SETS } from './dataset.mjs'
-import { assertAllowedUrl, c1, c2, constrained, decision, decisionLegReady, summarize } from './lib.mjs'
+import { assertAllowedUrl, c1, c2, constrained, decision, decisionPlan, DECISION_KEY_ENV, DECISION_MODELS, summarize } from './lib.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
@@ -37,7 +37,7 @@ export async function evaluate(opts) {
     baseUrl: opts.baseUrl, model: opts.model, keyEnv: opts.keyEnv, timeoutMs: opts.timeoutMs ?? 60000,
     temperature: opts.temperature, constrainedMode: opts.constrainedMode ?? 'schema', constrainedMaxTokens: opts.constrainedMaxTokens,
     embedUrl: opts.embedUrl, embedModel: opts.embedModel, embedKeyEnv: opts.embedKeyEnv, embedQueryPrefix: opts.embedQueryPrefix, embedDocPrefix: opts.embedDocPrefix,
-    decisionUrl: opts.decisionUrl, decisionModel: opts.decisionModel, decisionKeyEnv: opts.decisionKeyEnv,
+    decisionUrl: opts.decisionUrl,
   }
   for (const u of [cfg.baseUrl, cfg.embedUrl]) if (u) assertAllowedUrl(u)
   const sets = opts.sets ?? Object.keys(LABEL_SETS)
@@ -50,13 +50,22 @@ export async function evaluate(opts) {
     methods.push({ name: 'C1-embedding', needs: 'embedUrl', run: (it, labels) => c1(cfg, it, labels, state) })
   }
   if (opts.methods.includes('constrained')) for (const n of lastN) methods.push({ name: `constrained-last${n}`, needs: 'baseUrl', run: (it, labels) => constrained(cfg, it, labels, n) })
-  if (opts.methods.includes('decision')) for (const n of lastN) methods.push({ name: `decision-last${n}`, needs: 'decisionKey', run: (it, labels) => decision(cfg, it, labels, n) })
+  const decisionModels = opts.decisionModels ?? DECISION_MODELS
+  const maxRequests = opts.maxRequests ?? 400
+  let spent = 0
+  if (opts.methods.includes('decision')) for (const model of decisionModels) for (const n of lastN) methods.push({ name: `decision[${model}]-last${n}`, needs: 'decisionKey', run: (it, labels) => { if (++spent > maxRequests) throw new Error(`--max-requests ${maxRequests} reached`); return decision(cfg, it, labels, n, model) } })
 
   const report = { generatedAt: new Date().toISOString(), hardware: hardware(), seed: opts.seed ?? 1337, price: opts.price ?? null, config: { ...cfg, keyEnv: cfg.keyEnv ? '(env var name only)' : '', baseUrl: bare(cfg.baseUrl), embedUrl: bare(cfg.embedUrl), decisionUrl: bare(cfg.decisionUrl) }, results: {}, skipped: {} }
   for (const m of methods) {
     if (m.needs === 'baseUrl' && !cfg.baseUrl) { report.skipped[m.name] = 'no --base-url'; continue }
     if (m.needs === 'embedUrl' && !cfg.embedUrl) { report.skipped[m.name] = 'no --embed-url'; continue }
-    if (m.needs === 'decisionKey' && !decisionLegReady(cfg)) { report.skipped[m.name] = 'decision leg needs --decision-url and the key in the env var named by --decision-key-env (not supplied)'; continue }
+    if (m.needs === 'decisionKey') {
+      const plan = decisionPlan({ items: items.length, models: decisionModels, lastN, labelSets: sets.map((s) => LABEL_SETS[s]) })
+      report.decisionPlan = { ...plan, maxRequests }
+      if (!opts.spendOk) { report.skipped[m.name] = `dry run: ${plan.requests} requests, est. <= $${plan.estUsdUpperBound} (cap ${maxRequests}); add --spend-ok to run`; continue }
+      if (plan.requests > maxRequests) { report.skipped[m.name] = `plan needs ${plan.requests} requests, over --max-requests ${maxRequests}`; continue }
+      if (!process.env[DECISION_KEY_ENV]) throw new Error(`${DECISION_KEY_ENV} is not set; refusing to run the decision leg`)
+    }
     for (const setName of sets) {
       const labels = LABEL_SETS[setName]
       const rows = []
@@ -90,7 +99,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const report = await evaluate({
     baseUrl: a['base-url'], model: a.model, keyEnv: a['key-env'] ?? 'EMO_API_KEY',
     embedUrl: a['embed-url'], embedModel: a['embed-model'], embedKeyEnv: a['embed-key-env'], embedQueryPrefix: a['embed-query-prefix'], embedDocPrefix: a['embed-doc-prefix'],
-    decisionUrl: a['decision-url'], decisionModel: a['decision-model'], decisionKeyEnv: a['decision-key-env'],
+    decisionUrl: a['decision-url'], decisionModels: a['decision-models']?.split(','), maxRequests: a['max-requests'] ? Number(a['max-requests']) : undefined, spendOk: a['spend-ok'] === 'true',
     methods: (a.methods ?? 'c2,c1,constrained').split(','), sets: a.sets?.split(','), langs: a.langs?.split(','), limit: a.limit ? Number(a.limit) : undefined,
     lastN: a['last-n']?.split(',').map(Number), constrainedMode: a['constrained-mode'], temperature: a.temperature != null ? Number(a.temperature) : undefined,
     history: a.history === 'true', price: a['price-in'] ? { in: Number(a['price-in']), out: Number(a['price-out'] ?? 0) } : null,

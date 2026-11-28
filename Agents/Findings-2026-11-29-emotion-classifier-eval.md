@@ -13,7 +13,7 @@ Results table (to fill from `run.mjs`; hardware is a best-case lower bound):
 | C2-submodel | basic7 / custom6 / goemo28 | pending | | | | | | | | |
 | C1-embedding | basic7 / custom6 / goemo28 | pending | | | | | | | | |
 | constrained-last1/2/3 | basic7 / custom6 / goemo28 | pending | | | | | | | | |
-| decision-last2 (Decision-1, Jev) | needs maintainer key | skipped | | | | | | | | |
+| decision (Microsoft-Decision-1.1, Jev 1.14) | needs `OPENROUTER_API_KEY` and `--spend-ok` | pending | | | | | | | | |
 
 ## Unknowns settled by reading the code (not by running)
 
@@ -32,5 +32,5 @@ See `Agents/Tools/emotion-eval/README.md`, "Limitations". Notably: C2 here omits
 ## To finish #976
 
 1. Maintainer supplies either a local OpenAI-compatible server (chat and embeddings) or a key in an environment variable (never in the repo or a message); run the README command.
-2. Maintainer supplies an OpenRouter key and confirms the decisions-call request shape for Decision-1 and Jev; the placeholder in `lib.mjs` is unverified.
+2. Maintainer sets `OPENROUTER_API_KEY` for the decision leg. The request shape is verified against OpenRouter's Decisions guide (2026-11-29); the leg defaults to a dry run and needs `--spend-ok`.
 3. Fill the table above with the measured values and the hardware line from the report JSON.
