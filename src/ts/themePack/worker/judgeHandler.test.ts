@@ -33,7 +33,7 @@ describe('T3W-6 the judge worker handler', () => {
         })
         if (answer.ok === false) throw new Error('expected an answer')
         expect(answer.results.chat.result.ok).toBe(true)
-        expect(vi.mocked(judgeAreaSheet).mock.calls.at(0)).toEqual(['chat', PLAIN_CHAT_SHEET, undefined, 'chat'])
+        expect(vi.mocked(judgeAreaSheet).mock.calls.at(0)).toEqual(['chat', PLAIN_CHAT_SHEET, undefined, 'chat', undefined])
     })
 
     it('S0-C1: answers every labelled job of an applied area, the same sheet under two labels included', () => {
@@ -59,9 +59,9 @@ describe('T3W-6 the judge worker handler', () => {
         expect(Object.keys(answer.results)).toEqual(['chat', 'studio', 'settings', 'home'])
         expect(answer.results.studio).toEqual(judgeAreaSheet('studio', STUDIO_SHEET, undefined, 'studio'))
         expect(vi.mocked(judgeAreaSheet).mock.calls.slice(0, 3)).toEqual([
-            ['chat', PLAIN_CHAT_SHEET, undefined, 'chat'],
-            ['studio', STUDIO_SHEET, undefined, 'studio'],
-            ['settings', 'a{}', undefined, 'settings'],
+            ['chat', PLAIN_CHAT_SHEET, undefined, 'chat', undefined],
+            ['studio', STUDIO_SHEET, undefined, 'studio', undefined],
+            ['settings', 'a{}', undefined, 'settings', undefined],
         ])
     })
 
@@ -86,6 +86,35 @@ describe('T3W-6 the judge worker handler', () => {
         expect(Object.keys(answer.results)).toEqual(['popups', 'popups#shape'])
         expect(answer.results.popups).toEqual(judgeAreaSheet('popups', sheet, undefined, 'popups'))
         expect(answer.results.popups.result.ok).toBe(true)
+    })
+
+    // J2b: the closed `context` field. A popups job may carry exactly `light`; the handler hands it to the validator and keeps the job's area as the verdict name.
+    it('T37h (new rule): a popups job with context light reaches the validator with it, and its verdict reads the sheet over the light popups roles', () => {
+        const sheet = '[data-part="toast"]{border-radius:4px}:root{--overlay-surface:#ffffff}'
+        const contrastNotes = (context: 'light' | undefined): string[] => {
+            const answer = handleJudgeRequest({ id: 12, jobs: [{ label: 'popups#light', area: 'popups', text: sheet, ...(context === undefined ? {} : { context }) }] })
+            if (answer.ok === false) throw new Error('expected an answer')
+            expect(answer.results['popups#light'].result.ok).toBe(true)
+            return (answer.results['popups#light'].result.notes ?? []).filter((note) => note.rule === 'contrast').map((note) => note.prop)
+        }
+        vi.mocked(judgeAreaSheet).mockClear()
+        expect(contrastNotes('light')).toEqual([])
+        expect(vi.mocked(judgeAreaSheet).mock.calls.at(0)).toEqual(['popups', sheet, undefined, 'popups', 'light'])
+        expect(contrastNotes(undefined)).toContain('--overlay-fg')
+    })
+
+    it.each([
+        ['light on a chat job', { label: 'x', area: 'chat', text: 'a{}', context: 'light' }],
+        ['light on a studio job', { label: 'x', area: 'studio', text: 'a{}', context: 'light' }],
+        ['light on a non-applied area', { label: 'x', area: 'sidebar', text: 'a{}', context: 'light' }],
+        ['a context other than light on a popups job', { label: 'x', area: 'popups', text: 'a{}', context: 'dark' }],
+        ['a context that is text on a popups job', { label: 'x', area: 'popups', text: 'a{}', context: ':root{--nexus-text:#fff}' }],
+        ['a null context', { label: 'x', area: 'popups', text: 'a{}', context: null }],
+        ['an object context', { label: 'x', area: 'popups', text: 'a{}', context: { tokens: [] } }],
+    ])('T37: a job with %s answers the whole request with id -1 and never calls the validator', (_name, job) => {
+        vi.mocked(judgeAreaSheet).mockClear()
+        expect(handleJudgeRequest({ id: 13, jobs: [job] })).toEqual({ id: -1, ok: false, error: 'malformed judge request' })
+        expect(vi.mocked(judgeAreaSheet)).not.toHaveBeenCalled()
     })
 
     it('S0-C1: an empty job list is a valid request with no results', () => {

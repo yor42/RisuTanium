@@ -9,6 +9,7 @@
 import { effective, packSettableTest } from './engine'
 import type { ScopedArea } from './areaParts'
 import { HOME_REGISTRY } from './registries/home'
+import { POPUPS_REGISTRY } from './registries/popups'
 import { SETTINGS_LINT_REGISTRY } from './registries/settings5b'
 import { STUDIO_REGISTRY } from './registries/studio'
 import { tokenFile, type TokenFile } from './tokens'
@@ -20,8 +21,8 @@ export const APP_TOKEN_FILES: Readonly<Record<JudgedArea, readonly TokenFile[]>>
     settings: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'settings/theme-tokens.css', 'theme/pattern-tokens.css'],
     studio: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'studio/studio-tokens.css', 'studio/st4.css'],
     home: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'home/home-tokens.css'],
-    // popups.css declares no custom property (Rule SCOPE), so these files only name what a value may read.
-    popups: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'theme/pattern-tokens.css'],
+    // popups.css declares only the nine --overlay-* roles (Rule SCOPE); the other files only name what a value may read.
+    popups: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'theme/pattern-tokens.css', 'popups/overlay-tokens.css'],
 }
 
 const APP_THEME_NAME_LIST: readonly string[] = [
@@ -162,7 +163,7 @@ const allowedCache = new Map<ScopedArea, ReadonlySet<string>>()
 export function allowedTokenNames(area: ScopedArea): ReadonlySet<string> {
     let names = allowedCache.get(area)
     if (!names) {
-        const registry = area === 'studio' ? STUDIO_REGISTRY : area === 'settings' ? SETTINGS_LINT_REGISTRY : area === 'home' ? HOME_REGISTRY : undefined
+        const registry = area === 'studio' ? STUDIO_REGISTRY : area === 'settings' ? SETTINGS_LINT_REGISTRY : area === 'home' ? HOME_REGISTRY : area === 'popups' ? POPUPS_REGISTRY : undefined
         const bounded = effective(registry)
         const candidates = [...declaredTokenNames(area), ...Object.keys(bounded.minimums), ...Object.keys(bounded.maximums)]
         const isSettable = packSettableTest(registry)

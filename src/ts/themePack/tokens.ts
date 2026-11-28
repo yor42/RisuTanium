@@ -10,6 +10,7 @@ import studioSlice4 from '../../../docs/design/studio/st4.css?raw'
 import settingsThemeTokens from '../../../docs/design/settings/theme-tokens.css?raw'
 import homeTokens from '../../../docs/design/home/home-tokens.css?raw'
 import patternTokens from '../../../docs/design/theme/pattern-tokens.css?raw'
+import overlayTokens from '../../../docs/design/popups/overlay-tokens.css?raw'
 import partsShell from '../../../docs/design/studio/checks/th/parts-shell.json'
 import partsTgb from '../../../docs/design/studio/checks/th/parts-tgb.json'
 import partsLte from '../../../docs/design/studio/checks/th/parts-lte.json'
@@ -49,6 +50,7 @@ export const TOKEN_FILES = {
     'settings/theme-tokens.css': required('settings/theme-tokens.css', settingsThemeTokens, '--settings-'),
     'home/home-tokens.css': required('home/home-tokens.css', homeTokens, '--home-'),
     'theme/pattern-tokens.css': required('theme/pattern-tokens.css', patternTokens, '--pattern-'),
+    'popups/overlay-tokens.css': required('popups/overlay-tokens.css', overlayTokens, '--overlay-'),
 } as const
 
 export type TokenFile = keyof typeof TOKEN_FILES

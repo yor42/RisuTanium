@@ -223,7 +223,19 @@ describe('a colour-ready home area takes the chat colour path', () => {
         ready.add('home')
         const rig = judgeRig()
         accepted(await prepare(packOf({ 'chat.css': LEAF, 'studio.css': '[data-part="studio-asset-row"]{opacity:0.5;color:#7a1f5c}', 'home.css': HOME_X, 'popups.css': POPUPS_X }, ['light']), rig))
-        expect(labelsOf(rig).filter((label) => label.includes('#'))).toEqual(['chat#light', 'studio#shape', 'home#light', 'home#shape', 'popups#shape'])
+        expect(labelsOf(rig).filter((label) => label.includes('#'))).toEqual(['chat#light', 'studio#shape', 'home#light', 'home#shape', 'popups#shape', 'popups#light'])
+    })
+
+    it('R2d (new-rule guard): the popups light job goes out only for a light-only pack that has a popups sheet', async () => {
+        const askedFor = async (files: Record<string, string>, modes: string[]): Promise<boolean> => {
+            const rig = judgeRig()
+            accepted(await prepare(packOf(files, modes), rig))
+            return labelsOf(rig).includes('popups#light')
+        }
+        expect(await askedFor({ 'chat.css': LEAF, 'popups.css': POPUPS_X }, ['light'])).toBe(true)
+        expect(await askedFor({ 'chat.css': LEAF, 'popups.css': POPUPS_X }, ['dark'])).toBe(false)
+        expect(await askedFor({ 'chat.css': LEAF, 'popups.css': POPUPS_X }, ['light', 'dark'])).toBe(false)
+        expect(await askedFor({ 'chat.css': LEAF }, ['light'])).toBe(false)
     })
 
     it('R4 (reproducer; fails at the base on colourText null): popups colour paints over a ready home area that has text, with no chat sheet', async () => {

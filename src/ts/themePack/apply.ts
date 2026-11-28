@@ -47,8 +47,9 @@ export interface PreparedElement {
     readonly base: SchemeTone | null
 }
 /**
- * The popups sheet's two applied texts. `colourText` exists only when a colour-ready screen's element has text;
- * `shapeText` is the judged shape variant. Each is on only over a screen that applies something in the matching variant.
+ * The popups sheet's two applied texts. `colourText` is the text that paints over a colour-mode target: the colour sheet, or the shape text when the popups
+ * light proof withholds colour. It exists only when a colour-ready screen's element has text; `shapeText` is the judged shape variant. Each is on only over a
+ * screen that applies something in the matching variant.
  */
 export interface PreparedPopups {
     readonly colourText: string | null
@@ -150,6 +151,7 @@ type AreaSheets = Readonly<Record<ScreenArea, AreaSheetJudgement | null>>
 const NO_SHEETS: AreaSheets = { chat: null, studio: null, settings: null, home: null }
 
 const POPUPS_SHAPE_LABEL = 'popups#shape'
+const POPUPS_LIGHT_LABEL = 'popups#light'
 
 /** The text the popups shape variant would judge, or null when it is not judged: left whole, or left empty, by the allowlist. */
 function popupsShapeJobText(sheet: AreaSheetJudgement): string | null {
@@ -173,12 +175,14 @@ interface Variants {
     shape: AreaSheets
     /** The shape judgement of the popups sheet, when its allowlisted subset differs from its canonical text. */
     popupsShape: AreaSheetJudgement | null
+    /** The light proof of the popups sheet (its roles read over the light host), when the pack is labelled light and has a popups sheet. */
+    popupsLight: AreaSheetJudgement | null
 }
 
 /**
  * Judges the variants in one request, in screen order: for each area with a sheet, the light base proof (a colour-ready area
  * with a proof prefix, when the pack is labelled light) and the shape subset, each when there is one to judge; then the popups
- * shape subset. A rejected request, like a missing or refused verdict, is fail-closed: the dark base and no shape text. `null`
+ * shape subset and, for a light pack with a popups sheet, the popups light proof (the sheet over the light popups roles). A rejected request, like a missing or refused verdict, is fail-closed: the dark base and no shape text. `null`
  * verdicts are what the callers read as that.
  */
 async function judgeVariants(modes: readonly string[], sheets: AreaSheets, popups: AreaSheetJudgement | null, session: JudgeSession, isCurrent: () => boolean): Promise<Variants | Stale> {
@@ -201,8 +205,11 @@ async function judgeVariants(modes: readonly string[], sheets: AreaSheets, popup
     if (popupsSource !== null) {
         jobs.push({ label: POPUPS_SHAPE_LABEL, area: 'popups', text: popupsSource })
     }
+    if (popups !== null && wantsLightBase(modes)) {
+        jobs.push({ label: POPUPS_LIGHT_LABEL, area: 'popups', text: popups.canonical, context: 'light' })
+    }
     if (jobs.length === 0) {
-        return { light: NO_SHEETS, shape: NO_SHEETS, popupsShape: null }
+        return { light: NO_SHEETS, shape: NO_SHEETS, popupsShape: null, popupsLight: null }
     }
     let results: JudgeResults | null = null
     try {
@@ -217,7 +224,7 @@ async function judgeVariants(modes: readonly string[], sheets: AreaSheets, popup
     }
     const verdictOf = (label: string): AreaSheetJudgement | null => results !== null && Object.hasOwn(results, label) ? results[label] : null
     const verdictsOf = (label: (area: ScreenArea) => string): AreaSheets => ({ chat: verdictOf(label('chat')), studio: verdictOf(label('studio')), settings: verdictOf(label('settings')), home: verdictOf(label('home')) })
-    return { light: verdictsOf(lightLabel), shape: verdictsOf(shapeLabel), popupsShape: verdictOf(POPUPS_SHAPE_LABEL) }
+    return { light: verdictsOf(lightLabel), shape: verdictsOf(shapeLabel), popupsShape: verdictOf(POPUPS_SHAPE_LABEL), popupsLight: verdictOf(POPUPS_LIGHT_LABEL) }
 }
 
 /**
@@ -477,7 +484,13 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
         popupsShapeJudged = popupsShapeJobText(popupsSheet) === null
             ? (/^\s*$/.test(shapeOnlySheet(popupsSheet.canonical, shapeTokenNames('popups'))) ? null : popupsSheet)
             : variants.popupsShape
-        popupsColourJudged = SCREEN_AREAS.some((area) => isReady(area) && textOrNull(readyText[area] ?? '') !== null) ? popupsSheet : null
+        const readyHasText = SCREEN_AREAS.some((area) => isReady(area) && textOrNull(readyText[area] ?? '') !== null)
+        // The popups roles sit on the light pins over a light host: when any screen element is on the light base and the popups sheet does not pass the same proof
+        // over those pins (an unanswered proof counts as a failure), its colours are withheld and the popups shape judgement takes the colour slot. It is decided
+        // before minting, so an image only the withheld colours name is never minted.
+        const lightHost = SCREEN_AREAS.some((area) => isReady(area) && sheets[area] !== null && COLOUR_AREA_SPECS[area].lightProofPrefix !== null && baseOf(variants.light[area]) === 'light')
+        const withhold = lightHost && baseOf(variants.popupsLight) !== 'light'
+        popupsColourJudged = !readyHasText ? null : withhold ? popupsShapeJudged : popupsSheet
         for (const judged of [popupsColourJudged, popupsShapeJudged]) {
             if (judged?.result?.ok === true) {
                 const outcome = await mintMissing(source, pack, judged.resources, urlOfRaw, minted, isCurrent)

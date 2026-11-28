@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { CRITICAL_PARTS, ESCAPE_ANCESTORS } from './engine'
 import { AREA_LINT, THEME_AREAS, judgeAreaSheet } from './index'
-import { POPUPS_CRITICAL, POPUPS_PARTS, POPUPS_REACH, POPUPS_REGISTRY, POPUPS_SAFE, isPopupsPart } from './registries/popups'
+import { POPUPS_CRITICAL, POPUPS_OVERLAY_ROLES, POPUPS_PARTS, POPUPS_REACH, POPUPS_REGISTRY, POPUPS_SAFE, isPopupsPart } from './registries/popups'
 import { scopePass } from './scope'
 import { shapeTokenNames } from './shapeMode'
 
@@ -41,6 +41,64 @@ describe('SC-1 membership: popups.css names popups parts only', () => {
 
     it('a popups part is admitted as subject and as ancestor', () => {
         accepted('[data-part="toast-host"] [data-part="toast-text"]{letter-spacing:1px}')
+    })
+})
+
+describe('J2b the nine overlay roles are the only tokens a popups sheet may set (MC-3007, MC-5115)', () => {
+    const NINE = ['--overlay-fg', '--overlay-fg-2', '--overlay-canvas', '--overlay-surface', '--overlay-surface-raised', '--overlay-selected', '--overlay-edge', '--overlay-edge-strong', '--overlay-danger']
+
+    it('T8 (reproducer): a coherent dark set of the nine roles in :root is accepted with no note', () => {
+        const css = ':root{--overlay-fg:#f0f0f0;--overlay-fg-2:#c0c0c0;--overlay-canvas:#101018;--overlay-surface:#181820;--overlay-surface-raised:#202028;--overlay-selected:#303040;--overlay-edge:#6272a4;--overlay-edge-strong:#4b5563;--overlay-danger:#ff7777}'
+        const judged = judgeAreaSheet('popups', css, undefined, 'popups')
+        expect(judged.result.errors).toEqual([])
+        expect(judged.result.ok).toBe(true)
+        expect(judged.result.notes).toBeUndefined()
+    })
+
+    const scopeReasons = (css: string): string[] => scopePass('popups', css, []).map((e) => e.why)
+    const SCOPE_WHY = /popups\.css sets no tokens but the nine --overlay-\* roles, and those only in :root rules/
+
+    it('T8: Rule SCOPE admits a role in a :root rule, and no other root-entry spelling of it is a SCOPE finding', () => {
+        expect(scopeReasons(':root{--overlay-fg:#f0f0f0}')).toEqual([])
+        expect(scopeReasons('html{--overlay-fg:#f0f0f0}')).toEqual([])
+    })
+
+    it('T9 (guard): the roles are refused outside a root rule, in a part rule, a nested or at-ruled one, or beside a part', () => {
+        for (const css of [
+            '[data-part="modal-frame"]{--overlay-fg:#000000}',
+            '[data-part="toast"] [data-part="toast-text"]{--overlay-fg:#000000}',
+            ':root,[data-part="toast"]{--overlay-fg:#000000}',
+            ':root [data-part="toast"]{--overlay-fg:#000000}',
+            '@media (min-width:1px){:root{--overlay-fg:#000000}}',
+        ]) {
+            expect(scopeReasons(css).some((why) => SCOPE_WHY.test(why)), css).toBe(true)
+            expect(verdict(css).ok, css).toBe(false)
+        }
+    })
+
+    it('T9 (guard): every other custom property stays refused in a root rule', () => {
+        for (const css of [':root{--overlay-extra:#000000}', ':root{--nexus-text:#000000}', ':root{--overlay-fg-x:#000000}', ':root{--pack-x:2px}', ':root{--pattern-ease:linear}']) {
+            expect(scopeReasons(css).some((why) => SCOPE_WHY.test(why)), css).toBe(true)
+            expect(verdict(css).ok, css).toBe(false)
+        }
+    })
+
+    it('T10p (reproducer): a surface under the dark defaults is a contrast note on the text role, naming the surface pair', () => {
+        const judged = judgeAreaSheet('popups', ':root{--overlay-surface:#f8f8f2}', undefined, 'popups')
+        expect(judged.result.ok).toBe(true)
+        const note = (judged.result.notes ?? []).find((n) => n.prop === '--overlay-fg')
+        expect(note?.rule).toBe('contrast')
+        expect(note?.why).toContain('--overlay-surface')
+    })
+
+    it('a translucent surface role is a readability note on that role (the opaque list), and an opaque one is none', () => {
+        const notes = (css: string) => (judgeAreaSheet('popups', css, undefined, 'popups').result.notes ?? []).filter((note) => note.rule === 'readability')
+        expect(notes(':root{--overlay-surface:rgb(0 0 0 / 0.5)}').map((note) => note.prop)).toEqual(['--overlay-surface'])
+        expect(notes(':root{--overlay-surface:#101010}')).toEqual([])
+    })
+
+    it('the settable names are exactly the nine roles', () => {
+        expect([...POPUPS_OVERLAY_ROLES]).toEqual(NINE)
     })
 })
 
@@ -115,11 +173,11 @@ describe('J-2 critical, escape and marker names stay refused in popups', () => {
 })
 
 describe('P-1 the popups registry is the census', () => {
-    it('lists the census constants and no tokens', () => {
+    it('lists the census constants and only the overlay role defaults as tokens', () => {
         expect([...(POPUPS_REGISTRY.critical ?? [])]).toEqual(POPUPS_CRITICAL)
         expect([...(POPUPS_REGISTRY.safe ?? [])]).toEqual(POPUPS_SAFE)
         expect([...(POPUPS_REGISTRY.reach ?? [])]).toEqual(POPUPS_REACH)
-        expect(POPUPS_REGISTRY.tokens).toBeUndefined()
+        expect([...(POPUPS_REGISTRY.tokens ?? [])].map(([name]) => name)).toEqual([...POPUPS_OVERLAY_ROLES])
         expect(POPUPS_REGISTRY.minimums).toBeUndefined()
         expect(POPUPS_REGISTRY.maximums).toBeUndefined()
     })
