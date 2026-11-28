@@ -3796,6 +3796,11 @@ export const languageEnglish = {
     systemRoleReplacement: "System Role Replacement",
     seperateParameters: "Separate Parameters",
     seperateParametersEnabled: "Enable Separate Parameters",
+    taskParamModes: {
+        sameAsMain: "Same as main",
+        own: "Own",
+        byModelNote: "Separate Parameters by Model is on. While any task below is set to Own, the main model, Memory, Emotion and Translate use the parameters saved for the model they run on, whichever mode they are set to; Others uses them only while it is set to Own. A request fails if its model has no parameters saved. Setting the first task to Own turns this on.",
+    },
     summarizationPrompt: "Summarization Prompt",
     reSummarizationPrompt: "Re-Summarizaion Prompt",
     translatorPrompt: "Translation Prompt",

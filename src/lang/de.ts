@@ -3660,6 +3660,11 @@ export const languageGerman = {
     "systemRoleReplacement": "Systemrolle ersetzen",
     "seperateParameters": "Parameter trennen",
     "seperateParametersEnabled": "Parameter trennen aktivieren",
+    "taskParamModes": {
+        "sameAsMain": "Wie Hauptmodell",
+        "own": "Eigene",
+        "byModelNote": "„Separate Parameter je Modell“ ist aktiv. Solange eine der folgenden Aufgaben auf „Eigene“ steht, verwenden das Hauptmodell, Langzeitgedächtnis, Emotionsbilder und Übersetzer die für das jeweils genutzte Modell gespeicherten Parameter, unabhängig vom eingestellten Modus; Andere verwendet sie nur, wenn es auf „Eigene“ steht. Eine Anfrage schlägt fehl, wenn für ihr Modell keine Parameter gespeichert sind. Wird die erste Aufgabe auf „Eigene“ gestellt, wird dies aktiviert.",
+    },
     "summarizationPrompt": "Zusammenfassungsanweisung",
     "reSummarizationPrompt": "Wiederholte Zusammenfassungsanweisung",
     "translatorPrompt": "Übersetzungsanweisung",
