@@ -14,7 +14,6 @@
   --pack-bulkhead: #16181b;
   --pack-frost: rgb(30 33 37 / 0.9);
   --pack-shadow: 0 2px 6px rgb(0 0 0 / 0.55);
-  --pack-label: "pack-barlow-condensed", system-ui, sans-serif;
 
   /* canvas and surfaces */
   --nexus-canvas: #1e2125;
@@ -96,11 +95,11 @@
 }
 
 /* ---- type: condensed labels and titles; prose stays in the reader's font ---- */
-[data-part="chat-header-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; line-height: 1.2; letter-spacing: 0.3px; }
-[data-part="chat-sidebar-heading"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
-[data-part="chat-message-name"] { font-family: var(--pack-label); font-weight: 600; font-size: 15px; letter-spacing: 0.2px; }
-[data-part="chat-row-name"] { font-family: var(--pack-label); font-weight: 500; font-size: 15px; }
-[data-part="chat-row-time"] { font-family: var(--pack-label); font-weight: 500; }
+[data-part="chat-header-title"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 19px; line-height: 1.2; letter-spacing: 0.3px; }
+[data-part="chat-sidebar-heading"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
+[data-part="chat-message-name"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 15px; letter-spacing: 0.2px; }
+[data-part="chat-row-name"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 500; font-size: 15px; }
+[data-part="chat-row-time"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 500; }
 
 /* ---- the header: frosted graphite; back and menu are square bulkhead cells with a drop shadow ---- */
 [data-part="chat-header"] { background-color: var(--pack-frost) !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); backdrop-filter: blur(12px); }
@@ -134,7 +133,7 @@
 
 /* ---- surfaces that open over the chat: a Signal Blue top line, a bulkhead title strip, a white start bar on titles ---- */
 [data-part="chat-sheet"] { border-top: 3px solid #4da6ff; }
-[data-part="chat-sheet-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; border-left: 3px solid #e8ecf0; padding-left: 8px; }
+[data-part="chat-sheet-title"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 19px; letter-spacing: 0.3px; border-left: 3px solid #e8ecf0; padding-left: 8px; }
 [data-part="more-header"] { background-color: #16181b; border-top: 3px solid #4da6ff; }
 [data-part="toggles-titlebar"] { background-color: #16181b; border-top: 3px solid #4da6ff; }
 

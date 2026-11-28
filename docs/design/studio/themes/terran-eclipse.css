@@ -7,7 +7,6 @@
 @font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
 
 :root {
-  --pack-label: "pack-barlow-condensed", system-ui, sans-serif;
 
   /* Studio roles (src/styles/studio-roles.css); the four fills are opaque */
   --studio-fg: #e8ecf0;
@@ -50,14 +49,14 @@
 }
 
 /* ---- type ---- */
-[data-part="studio-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
+[data-part="studio-title"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
 
 /* ---- form sections: cards with a bulkhead title strip ---- */
 [data-part="studio-form-section"] { border-radius: 2px; border: 1px solid rgb(255 255 255 / 0.1); box-shadow: 0 2px 6px rgb(0 0 0 / 0.55); }
-[data-part="studio-form-section-header"] { font-family: var(--pack-label); font-weight: 600; font-size: 17px; letter-spacing: 0.3px; background-color: #16181b; padding: 8px 12px; }
+[data-part="studio-form-section-header"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 17px; letter-spacing: 0.3px; background-color: #16181b; padding: 8px 12px; }
 
 /* ---- segments: square, split by hairlines ---- */
-[data-part="studio-segment"] { font-family: var(--pack-label); font-weight: 500; font-size: 15px; border-radius: 0; border-right: 1px solid rgb(255 255 255 / 0.18); }
+[data-part="studio-segment"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 500; font-size: 15px; border-radius: 0; border-right: 1px solid rgb(255 255 255 / 0.18); }
 
 /* ---- the header: frosted graphite where it floats over the form ---- */
 [data-part="studio-header"] { background-color: rgb(30 33 37 / 0.9) !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); backdrop-filter: blur(12px); }

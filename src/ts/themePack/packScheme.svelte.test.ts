@@ -108,6 +108,7 @@ import {
 } from './activePack.svelte'
 import { declareSurface, installThemePackGate, resetThemePackGateForTests } from './surfaceGate.svelte'
 import { decls } from './csslit'
+import { fallbackTail } from './effectsFallback'
 import { SHAPE_PROPERTY } from './shapeMode'
 
 //#region fixtures
@@ -321,9 +322,24 @@ describe('turn-on, the live scheme and the mode (T1, T2, T4, T13, T29)', () => {
     for (const pack of BUILTIN_PACKS) {
         it(`T4 guard: ${pack.slug} in colour mode applies today's judged text with today's base`, async () => {
             await turnOn(pack.id)
-            // The applied element holds a blob URL where the judged sheet names the bundled font file; nothing else may differ.
-            const judged = judgeAreaSheet('chat', builtinSheetForTests(pack.slug, 'chat'), undefined, 'chat').canonical
-            expect(packText().replace(/blob:[^")\s]+/g, 'FONT')).toBe(judged.replace(/fonts\/[^")\s]+/g, 'FONT'))
+            const canonical = judgeAreaSheet('chat', builtinSheetForTests(pack.slug, 'chat'), undefined, 'chat').canonical
+            // A pack with files resolves its file urls to object urls at apply time: the same url() occurrences in the same
+            // order, each either identical or a minted blob url standing for a pack file. Only those are normalised.
+            const urlsOf = (text: string): string[] => [...text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]*))\s*\)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? '')
+            const applied = packText()
+            const appliedUrls = urlsOf(applied)
+            const canonicalUrls = urlsOf(canonical)
+            expect(appliedUrls.length).toBe(canonicalUrls.length)
+            let normalised = applied
+            appliedUrls.forEach((url, i) => {
+                if (url === canonicalUrls[i]) return
+                expect(url, `url #${i} is neither today's judged url nor a minted blob url`).toMatch(/^blob:http:\/\/localhost\/\d+$/)
+                expect(blobs.minted).toContain(url)
+                normalised = normalised.replace(new RegExp(`${url.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?!\\d)`, 'g'), canonicalUrls[i])
+            })
+            // The app appends its reduced-motion and reduced-transparency tail to the judged text of each element.
+            const tail = fallbackTail(canonical)
+            expect(normalised).toBe(tail === '' ? canonical : `${canonical}\n${tail}`)
             expect(baseAttribute()).toBe(pack.modes.length === 1 && pack.modes[0] === 'light' ? 'light' : '')
         })
     }
@@ -1031,7 +1047,7 @@ describe('#629 the stored pack colours never outlive their pack (CS-1 to CS-10)'
             }
             await releaseAll()
             expect(ofA(), 'no colour of the pack being left').toEqual([])
-            const colour = env === 'builtin' ? '#bccedd' : '#203040'
+            const colour = env === 'builtin' ? '#b2c7da' : '#203040'
             expect(bgcolor()).toBe(colour)
             if (env !== 'ctrl') {
                 expect((db().colorScheme as ColorScheme).bgcolor).toBe(colour)

@@ -20,7 +20,7 @@ Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (
 | `banana-cocoa.risutheme` | 175437 bytes | `59b9429f9e9ccb802fadc00c66a32ff7f54f9383120dc8c906ce8cb2671f0691` |
 | `scratch-white.risutheme` | 1920 bytes | `718b7f62d1c396d94399e3cf3730299706d222e85e70f7196ca9b0482008ed36` |
 | `office-sheet.risutheme` | 2869 bytes | `1d4076392f31f9d89b2a80e8521f73dbf5725915ae13c881b57b508ef4f27573` |
-| `terran-eclipse.risutheme` | 132178 bytes | `0199784c01e4f688781913d6094fd5841caae78d1ec99b0a5cd1a7b7a1d73436` |
+| `terran-eclipse.risutheme` | 132122 bytes | `da6273d4eaab749d359fdbcfd53a2e9f4266fc871d3f78a336f3039f0a890a4f` |
 
 `builtins.test.ts` pins the same sizes and hashes and fails if this table, `builtins.ts` and the files disagree.
 

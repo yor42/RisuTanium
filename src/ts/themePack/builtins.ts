@@ -55,7 +55,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:terran-eclipse', slug: 'terran-eclipse', name: 'Terran Eclipse', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#4da6ff', secondaryColor: '#1e2125',
-        archive: { url: terranEclipseUrl, size: 132178, sha256: '0199784c01e4f688781913d6094fd5841caae78d1ec99b0a5cd1a7b7a1d73436' },
+        archive: { url: terranEclipseUrl, size: 132122, sha256: 'da6273d4eaab749d359fdbcfd53a2e9f4266fc871d3f78a336f3039f0a890a4f' },
     },
 ]
 

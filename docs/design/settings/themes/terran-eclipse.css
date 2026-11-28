@@ -7,7 +7,6 @@
 @font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
 
 :root {
-  --pack-label: "pack-barlow-condensed", system-ui, sans-serif;
 
   /* Settings roles (src/styles/settings-roles.css) */
   --settings-canvas: #1e2125;
@@ -65,15 +64,15 @@
 }
 
 /* ---- type ---- */
-[data-part="settings-page-heading"] { font-family: var(--pack-label); font-weight: 600; font-size: 22px; letter-spacing: 0.3px; }
-[data-part="settings-title"] { font-family: var(--pack-label); font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
-[data-part="settings-section-heading"] { font-family: var(--pack-label); font-weight: 600; font-size: 17px; letter-spacing: 0.3px; border-left: 3px solid #e8ecf0; padding-left: 8px; }
+[data-part="settings-page-heading"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.3px; }
+[data-part="settings-title"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 19px; letter-spacing: 0.3px; }
+[data-part="settings-section-heading"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 17px; letter-spacing: 0.3px; border-left: 3px solid #e8ecf0; padding-left: 8px; }
 
 /* ---- the header: a bulkhead strip ---- */
 [data-part="settings-header"] { background-color: #16181b !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); }
 
 /* ---- the index: boxed square cells stacked with a small gap ---- */
-[data-part="settings-index-entry"] { font-family: var(--pack-label); font-weight: 500; font-size: 16px; border-radius: 0; border: 1px solid rgb(255 255 255 / 0.12); margin-bottom: 4px; }
+[data-part="settings-index-entry"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 500; font-size: 16px; border-radius: 0; border: 1px solid rgb(255 255 255 / 0.12); margin-bottom: 4px; }
 
 /* ---- the search field: the one loud gesture; the focus ring is the pack's own outline ---- */
 [data-part="settings-search-input"] { border-radius: 0; transition: box-shadow 180ms ease-out, border-color 180ms ease-out; }

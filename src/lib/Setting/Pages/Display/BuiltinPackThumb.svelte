@@ -142,5 +142,8 @@
         <rect x="20" y="52" width="50" height="2.4" fill="#aab1b9" />
         <rect x="19.5" y="59.5" width="40" height="9" fill="none" stroke="#5ce1ff" stroke-width="1.2" />
         <rect x="23" y="63" width="22" height="2.4" fill="#e6e9ec" />
+        <rect x="64" y="59.5" width="12" height="9" fill="#4da6ff" />
+        <path d="M67 64h6m-2.2-2.2 2.2 2.2-2.2 2.2" fill="none" stroke="#16181b" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="14" y="72" width="68" height="2" fill="#4da6ff" />
     {/if}
 </svg>
