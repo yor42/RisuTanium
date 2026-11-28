@@ -1,11 +1,11 @@
 "shipped pack: chat/origin-navy" 6931399cd76b50f2 chat:962d9db586502581 settings:962d9db586502581 studio:d9bac4e0d72a9851 home:65f892544a203b2a
-"shipped pack: chat/banana-cocoa" 4177b7695275086d chat:47dcfa837fc4d849 settings:1da516503441df69 studio:91a9755a4b74b81d home:16ea9b549fc91b36
+"shipped pack: chat/banana-cocoa" a73607ffb9cab2e2 chat:47dcfa837fc4d849 settings:4fb5691f7613c23a studio:da6f6f7ae4543e2f home:ad6623efa758b82f
 "shipped pack: settings/origin-navy" d240e167207aae56 chat:ea99b490198f582c settings:c8c11433fd9e295a studio:ea99b490198f582c home:ea99b490198f582c
-"shipped pack: settings/banana-cocoa" e5a7d6f533d6f73d chat:6c5d481d9ecb6c3e settings:1c099ad36e6b7acc studio:ec1f2100260442ef home:723761b04c35d4f1
+"shipped pack: settings/banana-cocoa" 35b2346f672d70d4 chat:bc21da3aaf5fd3b4 settings:1c099ad36e6b7acc studio:895d4415863ac501 home:8de5c2194e3f5ded
 "shipped pack: studio/origin-navy" 37cb52a0097edf29 chat:91653b3b6aaf0fbe settings:91653b3b6aaf0fbe studio:8bb4784aab3e0cb1 home:91653b3b6aaf0fbe
-"shipped pack: studio/banana-cocoa" b785e9d3ef5799ab chat:f5e9bf983ad68e4a settings:eb30438e52cfee2f studio:ff54bac87e0d20fd home:d661c05d59e435a5
+"shipped pack: studio/banana-cocoa" 78831388c7928f5a chat:25dcb0063d4697f9 settings:25dcb0063d4697f9 studio:ff54bac87e0d20fd home:3c02bf4c1e82fa95
 "shipped pack: home/origin-navy" 965645ee8feccd4f chat:c8e854b207155726 settings:c8e854b207155726 studio:c8e854b207155726 home:ab395f5fc1971506
-"shipped pack: home/banana-cocoa" 466c01c95097d757 chat:f327d3cc4b09c05e settings:d6c6b3ce4bd75704 studio:b6479d249a54e79a home:a7cfdde87c01e8ee
+"shipped pack: home/banana-cocoa" f4c6842e6baea019 chat:c63c3953bebf9663 settings:e6d12645e1bc3be6 studio:4c7b59a9115c6073 home:a7cfdde87c01e8ee
 "home-hostile: A1" 386bcaff1aa3fee1 chat:3c67420edc0f9895 settings:3c67420edc0f9895 studio:3c67420edc0f9895 home:13cc2657ab2aa0b9
 "home-hostile on Navy: A1" ab34939165529e06 chat:fd201fc890fd5ab4 settings:fd201fc890fd5ab4 studio:b4fef67077a76032 home:d78245e6adca7484
 "home-hostile: A2" 1634c7eb7d49a14d chat:3be0a8c1be4c04bd settings:3be0a8c1be4c04bd studio:3be0a8c1be4c04bd home:3be0a8c1be4c04bd

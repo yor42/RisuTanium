@@ -1142,13 +1142,15 @@ describe('S4a the studio element (MC-3121: shape variant only, no base, in both 
     // base before the change, so the archive path applies exactly what the text-bundled built-ins applied.
     const D0_SCHEMES: Record<string, unknown> = {
         'origin-navy': { bgcolor: '#21222c', darkbg: '#282a38', darkbutton: '#2f3446', darkBorderc: '#363c52', borderc: '#8be9fd', textcolor: '#f8f8f2', textcolor2: '#9aa5c8', selected: '#343746', draculared: '#ff5555', type: 'dark' },
-        'banana-cocoa': { bgcolor: '#b2c7da', darkbg: '#dce6ee', darkbutton: '#a6b9cb', darkBorderc: '#a0b3c4', borderc: '#6b3f18', textcolor: '#191919', textcolor2: '#46505b', selected: '#fffbe0', draculared: '#c62828', type: 'light' },
         'scratch-white': { bgcolor: '#fdfdfa', darkbg: '#f5f5f2', darkbutton: '#ececea', darkBorderc: '#e0e0de', borderc: '#1f4aa8', textcolor: '#2b2e34', textcolor2: '#545a64', selected: '#fffef5', draculared: '#b3261e', type: 'light' },
         'office-sheet': { bgcolor: '#f3f4f6', darkbg: '#ebecee', darkbutton: '#e4e5e8', darkBorderc: '#d1d3d5', borderc: '#1a55ba', textcolor: '#1f2328', textcolor2: '#50565f', selected: '#ffffff', draculared: '#b42318', type: 'light' },
     }
 
     it('A7/P-1: a chat-only built-in prepares one chat element with its judged text, its base and its default scheme, no trigger, no popups', async () => {
-        for (const slug of ['origin-navy', 'banana-cocoa', 'scratch-white', 'office-sheet']) {
+        // The chat-only rows of the bundled-pack data: a built-in rebuilt with more areas leaves this list.
+        const chatOnly = BUILTIN_ROWS.filter((row) => row.areas.length === 1 && row.areas[0] === 'chat').map((row) => row.slug)
+        expect(chatOnly).toEqual(Object.keys(D0_SCHEMES))
+        for (const slug of chatOnly) {
             const prepared = accepted(await prepare({ kind: 'builtin', pack: builtinPackById(`builtin:${slug}`)! }))
             const pack = builtinPackById(`builtin:${slug}`)!
             const canonical = judgeAreaSheet('chat', builtinSheetForTests(slug, 'chat'), undefined, 'chat').canonical

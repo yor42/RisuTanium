@@ -321,7 +321,9 @@ describe('turn-on, the live scheme and the mode (T1, T2, T4, T13, T29)', () => {
     for (const pack of BUILTIN_PACKS) {
         it(`T4 guard: ${pack.slug} in colour mode applies today's judged text with today's base`, async () => {
             await turnOn(pack.id)
-            expect(packText()).toBe(judgeAreaSheet('chat', builtinSheetForTests(pack.slug, 'chat'), undefined, 'chat').canonical)
+            // The applied element holds a blob URL where the judged sheet names the bundled font file; nothing else may differ.
+            const judged = judgeAreaSheet('chat', builtinSheetForTests(pack.slug, 'chat'), undefined, 'chat').canonical
+            expect(packText().replace(/blob:[^")\s]+/g, 'FONT')).toBe(judged.replace(/fonts\/[^")\s]+/g, 'FONT'))
             expect(baseAttribute()).toBe(pack.modes.length === 1 && pack.modes[0] === 'light' ? 'light' : '')
         })
     }
@@ -1029,7 +1031,7 @@ describe('#629 the stored pack colours never outlive their pack (CS-1 to CS-10)'
             }
             await releaseAll()
             expect(ofA(), 'no colour of the pack being left').toEqual([])
-            const colour = env === 'builtin' ? '#b2c7da' : '#203040'
+            const colour = env === 'builtin' ? '#bccedd' : '#203040'
             expect(bgcolor()).toBe(colour)
             if (env !== 'ctrl') {
                 expect((db().colorScheme as ColorScheme).bgcolor).toBe(colour)

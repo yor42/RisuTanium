@@ -421,7 +421,7 @@ describe('TP3: the names a pack sets win over the base', () => {
         applyBuiltin(pack('builtin:banana-cocoa'))
         const cocoa = under(scheme, resolvedRules())
         expect(cocoa.custom(ROOT(), '--color-scheme')).toBe('light')
-        expect(cocoa.custom(ROOT(), '--nexus-overlay-rgb')).toBe('0 0 0')
+        expect(cocoa.custom(ROOT(), '--nexus-overlay-rgb')).toBe('59 42 32')
         expect(colourText(cocoa.custom(ROOT(), '--color-surface-sheet'))).toBe(colourText('#ffffff'))
     })
 })

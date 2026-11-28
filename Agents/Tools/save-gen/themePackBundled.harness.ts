@@ -29,6 +29,8 @@ interface BundledSpec {
     readonly modes: readonly ('light' | 'dark')[]
     /** The areas whose docs sheet (docs/design/<area>/themes/<slug>.css) the archive carries. */
     readonly areas: readonly BundledArea[]
+    /** Manifest tile colours; without them the install derives the tile from the chat sheet. */
+    readonly colors?: { readonly main: string; readonly secondary: string }
     /** Manifest `fonts` entries, as data. */
     readonly fonts?: readonly Record<string, unknown>[]
     /** Extra archive entries (fonts, images) as repository-relative source paths keyed by archive path, written after the sheets. */
@@ -41,7 +43,25 @@ type BundledArea = (typeof AREA_ORDER)[number]
 
 const SPECS: readonly BundledSpec[] = [
     { slug: 'origin-navy', name: 'Origin Navy', modes: ['dark'], areas: ['chat'] },
-    { slug: 'banana-cocoa', name: 'Banana Cocoa', modes: ['light'], areas: ['chat'] },
+    {
+        slug: 'banana-cocoa',
+        name: 'Banana Cocoa',
+        modes: ['light'],
+        areas: ['chat', 'settings', 'studio', 'home'],
+        colors: { main: '#FFE14D', secondary: '#BCCEDD' },
+        fonts: [
+            {
+                file: 'fonts/GowunDodum-Regular-subset.woff2',
+                license: 'SIL Open Font License, Version 1.1 (the full text is fonts/OFL.txt)',
+                attribution:
+                    'Gowun Dodum, modified (subset) version: reduced to the 2,350 KS X 1001 Hangul syllables plus Basic Latin, Latin-1 Supplement, General Punctuation, CJK Symbols and Punctuation, Halfwidth and Fullwidth Forms and Hangul Compatibility Jamo, and converted to WOFF2. Copyright 2021 The Gowun Dodum Project Authors (https://github.com/yangheeryu/Gowun-Dodum). No Reserved Font Name is declared in its licence. Original: google/fonts ofl/gowundodum.',
+            },
+        ],
+        files: {
+            'fonts/GowunDodum-Regular-subset.woff2': 'theme-packs/sources/banana-cocoa/GowunDodum-Subset.woff2',
+            'fonts/OFL.txt': 'theme-packs/sources/banana-cocoa/OFL.txt',
+        },
+    },
     { slug: 'scratch-white', name: 'Scratch White', modes: ['light'], areas: ['chat'] },
     { slug: 'office-sheet', name: 'Office Sheet', modes: ['light'], areas: ['chat'] },
 ]
@@ -66,6 +86,7 @@ function buildPack(spec: BundledSpec): Uint8Array {
         license: 'GPL-3.0',
         attribution: 'RisuTanium contributors',
         modes: spec.modes,
+        ...(spec.colors === undefined ? {} : { colors: spec.colors }),
         fonts: spec.fonts ?? [],
     }
     const entries: Record<string, string | Uint8Array> = { 'manifest.json': `${JSON.stringify(manifest, null, 2)}\n` }
