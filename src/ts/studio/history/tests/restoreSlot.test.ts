@@ -1,4 +1,4 @@
-// The restore slot of a registry path over the real registry. The three risky-flag fix rows and `biasFix` are the only aliases:
+// The restore slot of a registry path over the real registry. The three risky-flag fix rows, `biasFix` and the five prompt text fix rows are the only aliases:
 // each shares its holder property with its base row and is the slot of both; every other path is its own slot. The alias
 // rule is checked here on the real rows so a later row that adds an alias must obey it.
 import { describe, expect, test } from 'vitest'
@@ -14,6 +14,11 @@ describe('restoreSlotOf over the real registry', () => {
             utilityBot: 'utilityBotFix',
             escapeOutput: 'escapeOutputFix',
             bias: 'biasFix',
+            systemPrompt: 'systemPromptFix',
+            replaceGlobalNote: 'replaceGlobalNoteFix',
+            additionalText: 'additionalTextFix',
+            personality: 'personalityFix',
+            scenario: 'scenarioFix',
         }
         for (const path of registryPaths()) {
             expect(restoreSlotOf(path), path).toBe(slots[path] ?? path)
@@ -25,8 +30,13 @@ describe('restoreSlotOf over the real registry', () => {
         expect(restoreSlotOf('moduleName')).toBe('moduleName')
     })
 
-    test('T3: paths that share a holder property obey the alias rule, and the groups are exactly the three flag pairs and the bias pair', async () => {
+    test('T3: paths that share a holder property obey the alias rule, and the groups are exactly the three flag pairs, the bias pair and the five prompt text pairs', async () => {
         expect(await aliasGroups()).toEqual([
+            ['systemPrompt', 'systemPromptFix'],
+            ['replaceGlobalNote', 'replaceGlobalNoteFix'],
+            ['additionalText', 'additionalTextFix'],
+            ['personality', 'personalityFix'],
+            ['scenario', 'scenarioFix'],
             ['lowLevelAccess', 'lowLevelAccessFix'],
             ['utilityBot', 'utilityBotFix'],
             ['escapeOutput', 'escapeOutputFix'],

@@ -2,8 +2,9 @@
     import { onDestroy, onMount, untrack } from 'svelte'
     import { language } from '../../lang'
     import { refusalText } from '../../ts/studio/edit/studioToasts'
+    import { readStored } from '../../ts/studio/edit/moduleNamespaceNotes'
     import { registerStudioField } from '../../ts/studio/fieldFlush'
-    import { isUsableContainer, slotOf } from '../../ts/studio/history/fieldAccess'
+    import { factsOf, isUsableContainer, slotOf } from '../../ts/studio/history/fieldAccess'
     import { FIELD_PRESENTATION, type SetPath } from '../../ts/studio/history/fieldRegistry'
     import type { StudioRefusal, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { characterOwnerKey } from '../../ts/studio/history/ownerPhase'
@@ -23,7 +24,7 @@
     // records the step. The history banner, the loading line and the retry button belong to the example form mounted
     // between the two sections under the same condition, so this form shows none of them: its fields are read-only
     // while the owner's history is not editable, and a refused write shows the refusal line of the section.
-    type TextPath = Extract<SetPath, 'systemPrompt' | 'replaceGlobalNote' | 'additionalText' | 'personality' | 'scenario' | 'depth_prompt.prompt' | 'additionalData.creator' | 'additionalData.character_version' | 'nickname' | 'defaultVariables' | 'translatorNote'>
+    type TextPath = Extract<SetPath, 'systemPromptFix' | 'replaceGlobalNoteFix' | 'additionalTextFix' | 'personalityFix' | 'scenarioFix' | 'depth_prompt.prompt' | 'additionalData.creator' | 'additionalData.character_version' | 'nickname' | 'defaultVariables' | 'translatorNote'>
 
     interface LongSpec {
         path: TextPath
@@ -47,11 +48,11 @@
     let { chaId, section, host }: Props = $props()
 
     const PROMPTS: readonly LongSpec[] = [
-        { path: 'systemPrompt', label: () => language.systemPrompt, mode: 'cbs', gated: false },
-        { path: 'replaceGlobalNote', label: () => language.replaceGlobalNote, mode: 'cbs', gated: false },
-        { path: 'additionalText', label: () => language.additionalText, mode: 'cbs', gated: false },
-        { path: 'personality', label: () => language.personality, mode: 'cbs', gated: true },
-        { path: 'scenario', label: () => language.scenario, mode: 'cbs', gated: true },
+        { path: 'systemPromptFix', label: () => language.systemPrompt, mode: 'cbs', gated: false },
+        { path: 'replaceGlobalNoteFix', label: () => language.replaceGlobalNote, mode: 'cbs', gated: false },
+        { path: 'additionalTextFix', label: () => language.additionalText, mode: 'cbs', gated: false },
+        { path: 'personalityFix', label: () => language.personality, mode: 'cbs', gated: true },
+        { path: 'scenarioFix', label: () => language.scenario, mode: 'cbs', gated: true },
         { path: 'depth_prompt.prompt', label: () => language.depthPrompt, mode: 'cbs', gated: false },
     ]
     const LINES: readonly LineSpec[] = [
@@ -86,7 +87,8 @@
     const editable = $derived(view?.editable === true)
 
     // The live text of a path as a string. A key or container that is absent (or not a string) reads as empty: an
-    // absent container is the empty text of its seed, and a write to an absent required key is refused by the service.
+    // absent container is the empty text of its seed. A fix path edits an absent or non-string key in place; the
+    // service refuses a write only where a path is not editable while its key is absent.
     function readText(path: TextPath): string {
         const current = liveOwner()
         if (!current) return ''
@@ -96,6 +98,18 @@
         if (!isUsableContainer(box)) return ''
         const value = box[key]
         return typeof value === 'string' ? value : ''
+    }
+
+    // The stored non-text value of a path as plain JSON text, or null when the value is text or absent. Only a path that
+    // keeps a foreign value has one: the note promises that an edit replaces it and undo puts it back.
+    function foreignOf(path: TextPath): string | null {
+        if (factsOf(path).keepForeign !== true) return null
+        const current = liveOwner()
+        if (!current) return null
+        const { container, key } = slotOf(path)
+        const holder = current as unknown as Record<string, unknown>
+        const box = container === null ? holder : holder[container]
+        return isUsableContainer(box) ? readStored(box[key], 'text').foreign : null
     }
 
     function partOf(path: TextPath): string {
@@ -233,6 +247,10 @@
                     fieldClass="min-h-32 w-full rounded-md border border-darkborderc bg-darkbg p-2 text-textcolor"
                     onresult={onFieldResult}
                 />
+                {@const foreign = foreignOf(spec.path)}
+                {#if foreign !== null}
+                    <p data-part="studio-field-note" data-path={spec.path} class="text-sm text-textcolor2">{language.studioModAdvValueForeign(foreign)}</p>
+                {/if}
             {/if}
         {/each}
         {#if section === 'details'}
