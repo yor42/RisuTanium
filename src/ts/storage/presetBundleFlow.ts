@@ -6,6 +6,7 @@ import { alertError, alertNormal } from '../alert'
 import { askPrompt } from '../alertPrompts'
 import { downloadNotice } from '../exportNotice'
 import { downloadFile } from '../globalApi.svelte'
+import { confirmPresetExportTaskParameters } from './presetExportConfirm'
 import { encodeRPack } from '../rpack/rpack_js'
 import { decryptBuffer, encryptBuffer } from '../util'
 import { getDatabase, saveCurrentPreset, type Database } from './database.svelte'
@@ -101,6 +102,9 @@ export async function downloadPresetBundle(ids: readonly string[]): Promise<void
     }
     if (presets.length > MAX_BUNDLE_PRESETS) {
         alertError(fillLang(language.errors.presetBundleTooMany, { max: MAX_BUNDLE_PRESETS }))
+        return
+    }
+    if (!await confirmPresetExportTaskParameters(presets)) {
         return
     }
     const payload = buildPresetBundlePayload(db, presets)

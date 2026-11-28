@@ -37,6 +37,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 
 vi.mock(import('src/ts/alert'), () => ({
     alertNormal: vi.fn(),
+    alertConfirm: vi.fn(async () => true),
 }) as unknown as typeof import('src/ts/alert'))
 
 vi.mock(import('src/ts/gui/colorscheme'), () => ({
