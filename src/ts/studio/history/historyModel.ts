@@ -1387,12 +1387,15 @@ function textTargetOfField(path: TextFieldPath): string {
 
 // The registry target of a value op that changes a text: a `textEdit`'s target, a text field's `set`, an alternate
 // first message's `listSet`. Null for every op that is not a text change (rows, folders, other fields, chat indexes).
+// A `set` is matched by restore slot: a revert re-keys the net `set` of a text field to the slot, so a fix row over a text
+// field's holder property names the same text as the field's own path.
 function textTargetOfOp(op: Op): string | null {
     if (op.op === 'textEdit') {
         return op.target
     }
     if (op.op === 'set') {
-        const path = TEXT_FIELD_PATHS.find((entry) => entry === op.path)
+        const slot = restoreSlotOf(op.path)
+        const path = TEXT_FIELD_PATHS.find((entry) => restoreSlotOf(entry) === slot)
         return path === undefined ? null : textTargetOfField(path)
     }
     return op.op === 'listSet' ? `alternateGreetings/${op.index}` : null

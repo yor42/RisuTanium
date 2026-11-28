@@ -75,6 +75,11 @@ const VALUE_OF: Record<Exclude<SetPath, `preset${string}` | 'orderByOrder'>, str
     utilityBotFix: true,
     escapeOutputFix: true,
     biasFix: [['tok', 5]],
+    systemPromptFix: 'new system prompt',
+    replaceGlobalNoteFix: 'new replace global note',
+    additionalTextFix: 'new additional text',
+    personalityFix: 'new personality',
+    scenarioFix: 'new scenario',
 }
 
 describe('T-W1: the writers of the builtin holders', () => {

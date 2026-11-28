@@ -134,6 +134,12 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['biasFix', { value: 'biasList', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'bias', keepForeign: true }],
     // Studio S8: the group session kind's order flag (session-only).
     ['orderByOrder', { value: 'bool', holders: [], absent: 'delete', editWhenAbsent: true }],
+    // #733: the five prompt texts stored as a non-string or absent: a foreign-keeping row over each base row's holder property.
+    ['systemPromptFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'systemPrompt', keepForeign: true }],
+    ['replaceGlobalNoteFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'replaceGlobalNote', keepForeign: true }],
+    ['additionalTextFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'additionalText', keepForeign: true }],
+    ['personalityFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'personality', keepForeign: true }],
+    ['scenarioFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'scenario', keepForeign: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -182,11 +188,11 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
         expect(Object.keys(CONTAINER_SEEDS)).toEqual(Object.keys(FROZEN_CONTAINER_SEEDS))
     })
 
-    test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix and biasFix, and only with editWhenAbsent', () => {
+    test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix and the five prompt text fix rows, and only with editWhenAbsent', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         const foreignPaths = Object.keys(specs).filter((path) => specs[path].keepForeign === true)
-        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix'])
-        const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix'])
+        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
+        const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
         for (const path of foreignPaths) {
             expect(specs[path].editWhenAbsent, path).toBe(true)
             expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : ['module'])

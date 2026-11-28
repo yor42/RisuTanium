@@ -39,6 +39,7 @@ vi.mock('src/lang', async () => {
     return { language: new Proxy(base, { get: (target, key) => typeof key === 'string' && key in own ? own[key] : Reflect.get(target, key) }) }
 })
 
+import { language } from 'src/lang'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { createSaveAck, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
@@ -229,7 +230,20 @@ describe('T1-UI the advanced form text fields', () => {
         expect(h.marks).toBe(2)
         const steps = stepsOf(rig.service)
         expect(steps).toHaveLength(1)
-        expect(steps[0].label).toEqual({ kind: 'field', field: 'systemPrompt' })
+        expect(steps[0].label).toEqual({ kind: 'field', field: 'systemPromptFix' })
+    })
+
+    // Regression reproducer (#733): the note promises that undo puts the value back, which only a keep-foreign path does.
+    test('no foreign note on a path that does not keep a foreign value: defaultVariables and translatorNote (details), depth prompt (prompts)', async () => {
+        const note = (path: string) => document.querySelector<HTMLElement>(`[data-part="studio-field-note"][data-path="${path}"]`)
+        await mountWith('details', { defaultVariables: 5 as unknown as string, translatorNote: 5 as unknown as string })
+        expect(part('studio-form-default-variables')).not.toBeNull()
+        expect(note('defaultVariables')).toBeNull()
+        expect(note('translatorNote')).toBeNull()
+        await unmountAll()
+        await mountWith('prompts', { depth_prompt: { depth: 0, prompt: 5 as unknown as string } })
+        expect(part('studio-form-depth-prompt')).not.toBeNull()
+        expect(note('depth_prompt.prompt')).toBeNull()
     })
 
     test('typing in the depth prompt of a character without the container creates the seeded container', async () => {
@@ -239,13 +253,43 @@ describe('T1-UI the advanced form text fields', () => {
         expect(live()).not.toHaveProperty(['depth_prompt.prompt'])
     })
 
-    test('an absent required key is refused with the precondition line and the live character is unchanged', async () => {
-        const rig = await mountWith('prompts', { systemPrompt: undefined })
+    // Regression reproducer (#733): fails on the base where the five prompt paths refuse an absent key.
+    test.each([
+        ['systemPrompt', 'studio-form-system-prompt'],
+        ['replaceGlobalNote', 'studio-form-replace-global-note'],
+        ['additionalText', 'studio-form-additional-text'],
+        ['personality', 'studio-form-personality'],
+        ['scenario', 'studio-form-scenario'],
+    ] as const)('an absent %s is edited in place: the edit lands, is marked and recorded, and undo deletes the key again', async (key, partName) => {
+        db.db.showUnrecommended = true
+        const rig = await mountWith('prompts', { [key]: undefined })
+        typeIn(area(partName), 'x')
+        expect(refusalLine()).toBeUndefined()
+        expect(live()[key]).toBe('x')
+        expect(h.marks).toBe(1)
+        expect(stepsOf(rig.service)).toHaveLength(1)
+        rig.clock.tick(60_000)
+        expect(rig.service.undo(A)).toEqual({ ok: true })
+        expect(live()).not.toHaveProperty(key)
+    })
+
+    // Regression reproducer (#733): a stored non-string value shows the note until the edit replaces it.
+    test('a stored non-string system prompt shows the foreign note; an absent one shows none; the note follows the edit and undo', async () => {
+        const rig = await mountWith('prompts', { systemPrompt: 5 as unknown as string, additionalText: undefined })
+        // The note carries the path of the field it belongs to, so each field's note is addressed on its own.
+        const note = (path: string) => document.querySelector<HTMLElement>(`[data-part="studio-field-note"][data-path="${path}"]`)
+        expect(note('systemPromptFix')?.textContent).toBe(language.studioModAdvValueForeign('5'))
+        expect(note('additionalTextFix')).toBeNull()
+        expect(note('replaceGlobalNoteFix')).toBeNull()
         typeIn(area('studio-form-system-prompt'), 'x')
-        expect(refusalLine()).toBe(refusalText('precondition'))
-        expect(live().systemPrompt).toBeUndefined()
-        expect(h.marks).toBe(0)
-        expect(stepsOf(rig.service)).toHaveLength(0)
+        expect(live().systemPrompt).toBe('x')
+        await settle()
+        expect(note('systemPromptFix')).toBeNull()
+        rig.clock.tick(60_000)
+        expect(rig.service.undo(A)).toEqual({ ok: true })
+        expect(live().systemPrompt as unknown).toBe(5)
+        await settle()
+        expect(note('systemPromptFix')?.textContent).toBe(language.studioModAdvValueForeign('5'))
     })
 
     test('while the owner loads the fields are read-only and a typed value writes nothing', async () => {

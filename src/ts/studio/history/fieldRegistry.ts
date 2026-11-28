@@ -195,8 +195,9 @@ export const FIELD_SPECS = {
     // Studio risky flags stored as a non-boolean: the same holder property as the flag's own row, but a stored value of
     // another type is kept as a foreign reading, so an edit to a real boolean undoes back to it byte-for-byte. The
     // original rows stay as they are (they read such a value as absent). `utilityBotFix` is editable when absent and
-    // deletes on undo, unlike `utilityBot` (keep, not editable when absent): no base-path write can record an absent
-    // reading, so a restore through the slot writes absent only where the key is already absent, and the slot accepts every
+    // deletes on undo, unlike `utilityBot` (keep, not editable when absent). A base-path restore point step can still
+    // record an absent reading for a stored non-boolean (the base reader reads it as absent), and a restore key that
+    // folds onto the slot writes that absent reading through the slot, which deletes the key; the slot accepts every
     // reading of the base row.
     lowLevelAccessFix: { value: 'bool', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'lowLevelAccess', keepForeign: true },
     utilityBotFix: { value: 'bool', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'utilityBot', keepForeign: true },
@@ -207,6 +208,15 @@ export const FIELD_SPECS = {
     // Studio S8: the group's order flag. Session-only like the preset rows: only the group session kind lists it, and the
     // group adapter deletes the key when an undo restores its absence.
     orderByOrder: { value: 'bool', holders: [], absent: 'delete', editWhenAbsent: true },
+    // #733: the five prompt texts stored absent or as a non-string. Each row is the slot of its base row over the same holder
+    // property: an absent key is edited in place and deleted again by undo, and a stored non-string is kept as a foreign
+    // reading that undo puts back. The base rows stay frozen. A base-path restore key of an older record folds onto the
+    // slot, and a base-path restore key whose `before` is an absent reading restores through the slot as a deletion.
+    systemPromptFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'systemPrompt', keepForeign: true },
+    replaceGlobalNoteFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'replaceGlobalNote', keepForeign: true },
+    additionalTextFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'additionalText', keepForeign: true },
+    personalityFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'personality', keepForeign: true },
+    scenarioFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'scenario', keepForeign: true },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -339,6 +349,11 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     escapeOutputFix: { labelKey: 'escapeOutput', focus: { form: 'studio-risky', part: 'studio-risky-switch', byPath: true } },
     biasFix: { labelKey: 'studioFieldBias', focus: { form: 'studio-advanced-form', part: 'studio-form-bias' } },
     orderByOrder: { labelKey: 'orderByOrder', focus: { form: 'studio-group-form', part: 'studio-group-order-by-order' } },
+    systemPromptFix: { labelKey: 'systemPrompt', focus: { form: 'studio-advanced-form', part: 'studio-form-system-prompt' } },
+    replaceGlobalNoteFix: { labelKey: 'replaceGlobalNote', focus: { form: 'studio-advanced-form', part: 'studio-form-replace-global-note' } },
+    additionalTextFix: { labelKey: 'additionalText', focus: { form: 'studio-advanced-form', part: 'studio-form-additional-text' } },
+    personalityFix: { labelKey: 'personality', focus: { form: 'studio-advanced-form', part: 'studio-form-personality' } },
+    scenarioFix: { labelKey: 'scenario', focus: { form: 'studio-advanced-form', part: 'studio-form-scenario' } },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed
