@@ -302,7 +302,9 @@
                         value={model.internalId}
                         onchange={(event) => oneditmodel?.(model.id, { internalId: event.currentTarget.value })}
                     />
-                    <CustomModelFields modelId={model.id} connectionId={conn.id} idPrefix="{uid}-m" idSuffix="-{model.id}" />
+                    <div class="flex flex-col gap-1" data-settings-scheme-host>
+                        <CustomModelFields modelId={model.id} connectionId={conn.id} idPrefix="{uid}-m" idSuffix="-{model.id}" />
+                    </div>
                     <button
                         type="button"
                         class="inline-flex items-center gap-2 self-start min-h-11 px-4 rounded-md bg-(--settings-raised) text-(--settings-danger) hover:bg-(--settings-hover) risu-focus-ring"

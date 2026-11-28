@@ -1,0 +1,18 @@
+/* Home's light reference base. The gate sets data-theme-pack-base="light" and data-theme-pack-area="home" only while Home is in
+   COLOUR_READY_AREAS and a light-only pack's Home sheet passed the light proof; until then no rule here matches. HomeShell imports
+   this file right after home-pack-base.css, so at equal specificity it is later and wins for every role it sets. The values are
+   the area's role pins of lightBase.ts (AREA_LIGHT_PINS.home), opaque hex only; a test compares the two. The rest of the light
+   base is chat-light-base.css, which is document-wide. A pack's own :root, in the body, still wins. */
+:root:where([data-theme-pack-base="light"][data-theme-pack-area="home"]) {
+  --home-fg: #1c2140;
+  --home-fg-2: #4f5577;
+  --home-canvas: #f6f7fb;
+  --home-surface: #ffffff;
+  --home-surface-raised: #eceef6;
+  --home-selected: #e3e5ee;
+  --home-edge: #3d4ba8;
+  --home-edge-strong: #858896;
+  --home-danger: #b3263c;
+  --home-on-accent: #ffffff;
+  --home-on-edge: #ffffff;
+}

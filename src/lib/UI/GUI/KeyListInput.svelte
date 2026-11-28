@@ -1,4 +1,4 @@
-<div class="flex flex-col gap-1" class:mb-4={marginBottom}>
+<div class="flex flex-col gap-1" class:mb-4={marginBottom} data-settings-scheme-host>
     {#each rows as row, i (row.id)}
         <input
             class={"border border-darkborderc peer focus:border-borderc rounded-md shadow-xs text-textcolor bg-transparent risu-focus-ring transition-colors duration-200 w-full" + ((className) ? (' ' + className) : '')}

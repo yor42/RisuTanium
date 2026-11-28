@@ -38,6 +38,7 @@
     list={list}
     aria-labelledby={ids.nameId}
     aria-describedby={ids.describedIds}
+    data-settings-scheme-host
 />
 
 <script lang="ts">

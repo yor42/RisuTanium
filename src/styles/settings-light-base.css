@@ -1,0 +1,22 @@
+/* Settings' light reference base. The gate sets data-theme-pack-base="light" and data-theme-pack-area="settings" only while Settings is
+   in COLOUR_READY_AREAS and a light-only pack's Settings sheet passed the light proof; until then no rule here matches. SettingsShell
+   imports this file right after settings-pack-base.css, so at equal specificity it is later and wins for every role it sets. The
+   values are the area's role pins of lightBase.ts (AREA_LIGHT_PINS.settings), opaque hex only; a test compares the two. The rest of
+   the light base is chat-light-base.css, which is document-wide. A pack's own :root, in the body, still wins. */
+:root:where([data-theme-pack-base="light"][data-theme-pack-area="settings"]) {
+  --settings-canvas: #f6f7fb;
+  --settings-panel: #ffffff;
+  --settings-raised: #eceef6;
+  --settings-selected: #e3e5ee;
+  --settings-hover: #e3e5ee;
+  --settings-focus: #e3e5ee;
+  --settings-on-selected: #1c2140;
+  --settings-text: #1c2140;
+  --settings-text-2: #4f5577;
+  --settings-swatch: #1c2140;
+  --settings-swatch-2: #4f5577;
+  --settings-border-strong: #3d4ba8;
+  --settings-border-subtle: #858896;
+  --settings-danger: #b3263c;
+  --settings-danger-fill: #b3263c;
+}

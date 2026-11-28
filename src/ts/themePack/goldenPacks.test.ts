@@ -89,7 +89,7 @@ describe('T1-31 golden v1 packs', () => {
             expect(pack.sheets.settings?.result.ok).toBe(true)
             expect(pack.sheets.home?.result.ok, JSON.stringify(pack.sheets.home?.result.errors)).toBe(true)
             // a shipped pack carries no finding at all: the notes channel is absent, not empty
-            for (const sheet of [pack.sheets.chat, pack.sheets.studio, pack.sheets.settings]) expect(sheet?.result.notes, `${golden.file}`).toBeUndefined()
+            for (const sheet of [pack.sheets.chat, pack.sheets.studio, pack.sheets.settings, pack.sheets.home]) expect(sheet?.result.notes, `${golden.file}`).toBeUndefined()
             expect(pack.skippedAreas).toEqual([])
             expect(pack.files.size).toBe(0)
             expect(pack.size.warn).toBe(false)

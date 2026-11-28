@@ -1,7 +1,8 @@
 // The light reference base of a light-only pack, as the judge reads it. The declarations are the ones in
 // chat-light-base.css, re-headed as one plain `:root` block: the judge reads `:root` maps, and the attribute selector is
 // the app's own. The test suite compares this text with the stylesheet declaration by declaration, so the two cannot
-// drift. Main thread only; this module imports no validator module.
+// drift. Imports no module: it is read by the main-thread apply core and by the judge worker, and a validator-derived list
+// here is a literal that lightBase.test.ts recomputes from the validator.
 //
 // The `--pattern-*` labels of the stylesheet are left out: a pack may not set them, so a sheet that names them is refused
 // whole. They are CSS-only and need no judgement of their own.
@@ -63,6 +64,84 @@ const LIGHT_BASE_DECLARATIONS: readonly string[] = [
 
 /** Put in front of the pack's canonical chat sheet for the eligibility judgement; the pack's values then win later. */
 export const LIGHT_BASE_JUDGE_PREFIX: string = `:root {\n${LIGHT_BASE_DECLARATIONS.map((declaration) => `  ${declaration};`).join('\n')}\n}`
+
+export type LightArea = 'home' | 'settings' | 'studio'
+
+/**
+ * The pins of one area's light base, every value opaque (a hex colour, or a channel triplet for an `-rgb` token): the area's
+ * colour roles on the chat light base's values with the translucent edge-strong flattened, then the area's other judged
+ * colours (the text on a fill, the status marks, the channels its backdrops are tinted from), which the area's own token file
+ * defaults to dark-scheme values. {area}-light-base.css declares exactly these; the declarations before them in
+ * AREA_LIGHT_DECLARATIONS are the chat light base's names that the area's validator reads.
+ */
+export const AREA_LIGHT_PINS: Readonly<Record<LightArea, readonly string[]>> = {
+    home: [
+        '--home-fg: #1c2140',
+        '--home-fg-2: #4f5577',
+        '--home-canvas: #f6f7fb',
+        '--home-surface: #ffffff',
+        '--home-surface-raised: #eceef6',
+        '--home-selected: #e3e5ee',
+        '--home-edge: #3d4ba8',
+        '--home-edge-strong: #858896',
+        '--home-danger: #b3263c',
+        '--home-on-accent: #ffffff',
+        '--home-on-edge: #ffffff',
+    ],
+    settings: [
+        '--settings-canvas: #f6f7fb',
+        '--settings-panel: #ffffff',
+        '--settings-raised: #eceef6',
+        '--settings-selected: #e3e5ee',
+        '--settings-hover: #e3e5ee',
+        '--settings-focus: #e3e5ee',
+        '--settings-on-selected: #1c2140',
+        '--settings-text: #1c2140',
+        '--settings-text-2: #4f5577',
+        '--settings-swatch: #1c2140',
+        '--settings-swatch-2: #4f5577',
+        '--settings-border-strong: #3d4ba8',
+        '--settings-border-subtle: #858896',
+        '--settings-danger: #b3263c',
+        '--settings-danger-fill: #b3263c',
+    ],
+    studio: [
+        '--studio-fg: #1c2140',
+        '--studio-fg-2: #4f5577',
+        '--studio-canvas: #f6f7fb',
+        '--studio-surface: #ffffff',
+        '--studio-surface-raised: #eceef6',
+        '--studio-selected: #e3e5ee',
+        '--studio-edge: #3d4ba8',
+        '--studio-edge-strong: #858896',
+        '--studio-danger: #b3263c',
+        '--studio-on-danger: #ffffff',
+        '--studio-on-warning: #ffffff',
+        '--studio-diff-add: #0d5434',
+        '--studio-diff-del: #8c1a42',
+        '--studio-ok-rgb: 13 84 52',
+        '--studio-info-rgb: 31 63 138',
+        '--studio-warm-rgb: 122 59 18',
+        '--studio-canvas-rgb: 246 247 251',
+        '--studio-sheet-rgb: 255 255 255',
+    ],
+}
+
+/** The declarations of an area's light proof: the chat light base's names the area's validator reads, then the area's role pins. */
+export const AREA_LIGHT_DECLARATIONS: Readonly<Record<LightArea, readonly string[]>> = {
+    home: [...LIGHT_BASE_DECLARATIONS, ...AREA_LIGHT_PINS.home],
+    settings: [...LIGHT_BASE_DECLARATIONS, ...AREA_LIGHT_PINS.settings],
+    studio: [...LIGHT_BASE_DECLARATIONS, ...AREA_LIGHT_PINS.studio],
+}
+
+const prefixOf = (declarations: readonly string[]): string => `:root {\n${declarations.map((declaration) => `  ${declaration};`).join('\n')}\n}`
+
+/** Put in front of an area's canonical sheet for that area's eligibility judgement, as chat's prefix is for chat. */
+export const AREA_LIGHT_JUDGE_PREFIX: Readonly<Record<LightArea, string>> = {
+    home: prefixOf(AREA_LIGHT_DECLARATIONS.home),
+    settings: prefixOf(AREA_LIGHT_DECLARATIONS.settings),
+    studio: prefixOf(AREA_LIGHT_DECLARATIONS.studio),
+}
 
 /** True for a pack whose manifest modes are exactly `['light']`; any other label keeps the dark base. */
 export function wantsLightBase(modes: readonly string[]): boolean {

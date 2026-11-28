@@ -367,3 +367,56 @@ describe('the area role bases (H-7.3)', () => {
         expect(modelOf(importsOf(file), `:root{${role}:#abcdef}`).custom(mountP(), role)).toBe('#abcdef')
     })
 })
+// J2a: the area light bases. The light block is imported after the area's dark pack base, and both sit at `:root:where(...)`
+// specificity, so the import order decides; the roles of a light pack's area are the light pins, a dark base keeps the dark pins.
+describe('the area light bases (J2a, T34)', () => {
+    const LIGHT = [
+        { area: 'home', file: 'src/lib/UI/Home/HomeShell.svelte', role: '--home-fg', pin: '#1c2140' },
+        { area: 'settings', file: 'src/lib/SettingsShell/SettingsShell.svelte', role: '--settings-text', pin: '#1c2140' },
+        { area: 'studio', file: 'src/lib/Studio/StudioScreen.svelte', role: '--studio-fg', pin: '#1c2140' },
+    ] as const
+    const importsOf = (svelteFile: string): string[] => {
+        const dir = path.posix.dirname(svelteFile)
+        return [...readRepoFile(svelteFile).matchAll(/^\s*import\s+'([^']+\.css)';?\s*$/gm)].map((m) => path.posix.normalize(path.posix.join(dir, m[1])))
+    }
+    const modelOf = (files: readonly string[]): CascadeModel => new CascadeModel(compileRules(files.map((file) => ({ name: file, css: readRepoFile(file) }))))
+    const mountP = (): HTMLElement => {
+        document.documentElement.style.setProperty('--risu-theme-textcolor', '#111111')
+        document.documentElement.style.setProperty('--risu-theme-bgcolor', '#eeeeee')
+        document.body.innerHTML = '<div class="home-root studio-root"><p id="p"></p></div>'
+        return document.getElementById('p') as HTMLElement
+    }
+    const base = (area: string, value: string): void => {
+        document.documentElement.setAttribute('data-theme-pack-base', value)
+        document.documentElement.setAttribute('data-theme-pack-area', area)
+    }
+
+    afterEach(() => {
+        const root = document.documentElement
+        root.removeAttribute('data-theme-pack-base')
+        root.removeAttribute('data-theme-pack-area')
+        root.removeAttribute('style')
+    })
+
+    test.each(LIGHT)('T34: $area with base light and its area attribute resolves the light pin, by the real import order (reproducer)', ({ area, file, role, pin }) => {
+        const files = importsOf(file)
+        expect(files.some((f) => f.endsWith(`${area}-light-base.css`)), `${area} imports its light base`).toBe(true)
+        base(area, 'light')
+        expect(modelOf(files).custom(mountP(), role)).toBe(pin)
+    })
+
+    test.each(LIGHT)('$area: the light block loaded before the dark pack base loses to it (the order is what the import list guarantees)', ({ area, file, role }) => {
+        const files = importsOf(file)
+        const light = files.find((f) => f.endsWith(`${area}-light-base.css`)) as string
+        base(area, 'light')
+        expect(modelOf([light, ...files.filter((f) => f !== light)]).custom(mountP(), role)).toBe('#f8f8f2')
+    })
+
+    test.each(LIGHT)('$area: a dark base keeps the dark pin and a light base on another area leaves the scheme (compatibility guards)', ({ area, file, role }) => {
+        const files = importsOf(file)
+        base(area, 'dark')
+        expect(modelOf(files).custom(mountP(), role)).toBe('#f8f8f2')
+        base('chat', 'light')
+        expect(modelOf(files).custom(mountP(), role)).toBe('#111111')
+    })
+})

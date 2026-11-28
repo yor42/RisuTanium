@@ -12,14 +12,16 @@
  * that reads the muted text passes only with the base first.
  */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { allowedTokenNames } from './appThemeNames'
 import { BUILTIN_PACKS } from './builtins'
 import { BUILTIN_ROWS, builtinSheetForTests } from './fixtures/bundledPacks'
 import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet, judgePackSheets, type PackSheetsJudgement } from './index'
 import type { PackJudge } from './intake'
 import { judgeSessionOverForTests } from './judgeClient'
-import { LIGHT_BASE_JUDGE_PREFIX, wantsLightBase } from './lightBase'
+import { AREA_LIGHT_DECLARATIONS, AREA_LIGHT_JUDGE_PREFIX, AREA_LIGHT_PINS, LIGHT_BASE_JUDGE_PREFIX, wantsLightBase } from './lightBase'
 import { preparePackSheet, type Prepared } from './apply'
 import { manifestText, zipPack } from './fixtures/packBuilder'
 import { chatElementOf } from './fixtures/packCommit'
@@ -119,6 +121,36 @@ describe('the judge prefix', () => {
             const whole = judgeAreaSheet('chat', `${LIGHT_BASE_JUDGE_PREFIX}\n${canonical}`, undefined, 'chat')
             expect(whole.result.ok, pack.id).toBe(true)
         }
+    })
+})
+
+describe('the area light bases (J2a)', () => {
+    const AREAS = ['home', 'settings', 'studio'] as const
+    const entriesOf = (text: string): string[] => [...text.matchAll(/^\s*(--[\w-]+:[^;\n]+);?\s*$/gm)].map((m) => m[1].trim())
+    const nameOf = (entry: string): string => entry.slice(0, entry.indexOf(':'))
+    const baseEntries = entriesOf(LIGHT_BASE_JUDGE_PREFIX)
+
+    test.each(AREAS)('T39 (new pin): %s declarations are the chat base names the area reads, then the pins; the css holds the pins', (area) => {
+        const pins = AREA_LIGHT_PINS[area]
+        const allowed = allowedTokenNames(area)
+        const expected = [...baseEntries.filter((entry) => allowed.has(nameOf(entry))), ...pins]
+        const actual = [...AREA_LIGHT_DECLARATIONS[area]]
+        expect(actual, `AREA_LIGHT_DECLARATIONS.${area} must be:\n${JSON.stringify(expected, null, 4)}`).toEqual(expected)
+        expect(entriesOf(AREA_LIGHT_JUDGE_PREFIX[area])).toEqual(expected)
+        for (const pin of pins) {
+            expect(allowed.has(nameOf(pin)), `${nameOf(pin)} is settable in ${area}`).toBe(true)
+            expect(pin, 'an opaque hex, or a channel triplet for an -rgb token').toMatch(/^--[\w-]+: (#[0-9a-f]{6}|\d{1,3} \d{1,3} \d{1,3})$/)
+        }
+        const css = readFileSync(`src/styles/${area}-light-base.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+        expect(entriesOf(css)).toEqual([...pins])
+        expect(css).toContain(`:root:where([data-theme-pack-base="light"][data-theme-pack-area="${area}"])`)
+    })
+
+    test.each(AREAS)('T38 (guard): the %s prefix alone is accepted by that area with no note', (area) => {
+        const alone = judgeAreaSheet(area, AREA_LIGHT_JUDGE_PREFIX[area], undefined, area)
+        expect(alone.result.errors).toEqual([])
+        expect(alone.result.ok).toBe(true)
+        expect(alone.result.notes).toBeUndefined()
     })
 })
 

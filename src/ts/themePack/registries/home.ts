@@ -182,12 +182,14 @@ export const HOME_MAXIMUMS: Record<string, string | number> = MAX
 // ---- 6b. PACK-SETTABLE role tokens (DD-242, fail closed): the colour roles of Home (channels, the composer and well fills, the on-accent label, the track and presence glow) and the role tokens of THEME_AUDIT
 // ("Role tokens a pack may set"). Every token with a floor or a ceiling above (MIN / MAX) is listed by that, so the numbered ladders (--home-space-*, --home-text-*, --home-radius-N, ...) are not settable unless bounded.
 // Not listed, so a pack that sets them is rejected: --banana-* style private variables (see THEMING.md, open decision on a private prefix).
-export const HOME_SETTABLE: NameMatch[] = [/^--home-[a-z-]+-rgb$/, /^--home-(fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/, '--home-composer-bg', '--home-on-accent', '--home-well-bg', '--home-track', '--home-presence-glow',
+export const HOME_SETTABLE: NameMatch[] = [/^--home-[a-z-]+-rgb$/, /^--home-(fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/, '--home-composer-bg', '--home-on-accent', '--home-on-edge', '--home-well-bg', '--home-track', '--home-presence-glow',
     /^--home-(control-height|control-radius|control-pad-x|control-gap|card-radius|card-pad|card-gap|row-height|pill-height|field-radius|rail-width-[a-z]+|drawer-width|topbar-pad-[a-z]+|main-pad-[a-z]+|center-width(-narrow)?|side-width|avatar-[a-z0-9-]+|portrait-height|realm-min-height|run-mark-size|dialog-width|dur-[a-z-]+|toast-ms)$/]
 // DD-242: pairs of a token on the protected surface it is drawn on, judged over the worst case (the label of the primary button of every critical dialog is --home-on-accent on --nexus-accent)
 // H-7.1 surface roles the landing's markup reads: the primary text is judged on every surface it sits on. --home-fg-2 is the scheme's own secondary text (non-critical hints),
-// below 4.5:1 on the reference scheme, so it carries no pair; --home-edge and --home-edge-strong are hairlines, not text.
+// below 4.5:1 on the reference scheme, so it carries no pair; --home-edge and --home-edge-strong are hairlines, not text,
+// except that --home-edge is the fill of the add-character button, whose glyph reads --home-on-edge (non-text 3:1).
 export const HOME_PAIRS: ContrastPair[] = [['--home-on-accent', '--nexus-accent', 4.5, 'the accent fill (primary button label)'],
+    ['--home-on-edge', '--home-edge', 3, 'the add-character button glyph'],
     ...['--home-canvas', '--home-surface', '--home-surface-raised', '--home-selected'].map((bg): ContrastPair => ['--home-fg', bg, 4.5, `the landing's primary text on ${bg}`])]
 // DD-260 / DD-256 geometry models (estimates of the DOM, calibrated against rendered pages at 360x640 touch, Korean): the ancestors of the library and the dialogs, and the height of a confirm dialog at 360 px
 // (padding, title, body, two stacked buttons). The real ancestry of the protected blocks is home-shell > home-main > (home-library > bulk result | home-realm > status/gate | draft choice | setup note);

@@ -53,6 +53,10 @@ describe('H-7.1 role tokens', () => {
         }
     })
 
+    it('the registry gives the add-button glyph role the scheme text colour, so a pack with no home sheet judges against the text it already shows (A16g)', () => {
+        expect(registry.get('--home-on-edge')).toBe('var(--risu-theme-textcolor)')
+        expect(app.has('--home-on-edge'), 'no app default: the glyph falls back to the inherited colour').toBe(false)
+    })
     it('home-roles.css re-points exactly the nine scheme names at their roles, on the landing root only', () => {
         const map = declarations(rolesCss, '.home-root')
         const expected = ROLES.map(({ scheme, role }) => [`--color-${scheme}`, `var(${role})`])
@@ -115,9 +119,10 @@ describe('H-7.2 every scheme name the landing reads has a role behind it', () =>
 })
 
 describe('H-7.3 base block', () => {
-    it('is area-qualified, declares exactly the nine roles, and pins the registry reference scheme', () => {
+    it('is area-qualified, declares exactly the nine roles and the on-edge glyph role, and pins the registry reference scheme', () => {
         const base = declarations(baseCss, BASE_SELECTOR)
-        expect([...base.keys()].sort()).toEqual(ROLES.map((r) => r.role).sort())
+        expect([...base.keys()].sort()).toEqual([...ROLES.map((r) => r.role), '--home-on-edge'].sort())
+        expect(base.get('--home-on-edge')).toBe('#f8f8f2')
         const scheme = declarations(registryTokens, ':root')
         for (const { scheme: name, role } of ROLES) {
             if (role === '--home-fg-2') continue
@@ -166,6 +171,11 @@ describe('judge: the Home roles are settable and the primary text is paired', ()
         }
     })
 
+    it('TH1 (reproducer): an edge fill the glyph cannot reach 3:1 on is a contrast note on --home-on-edge, and the reference values are not', () => {
+        const low = judgeAreaSheet('home', ':root{--home-edge:#c6d5ea}')
+        expect(low.result.notes?.some((n) => n.rule === 'contrast' && n.prop === '--home-on-edge'), JSON.stringify(low.result.notes)).toBe(true)
+        expect(judgeAreaSheet('home', sheet('--home-edge: #1f4aa8;')).result.notes?.some((n) => n.prop === '--home-on-edge')).toBeFalsy()
+    })
     it('a Home role that is not listed stays refused', () => {
         expect(judgeAreaSheet('home', sheet('--home-bogus-colour: #fff;')).result.ok).toBe(false)
     })

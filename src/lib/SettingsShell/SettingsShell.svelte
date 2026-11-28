@@ -2,6 +2,7 @@
     import '../../styles/settings-tokens.css'
     import '../../styles/settings-roles.css'
     import '../../styles/settings-pack-base.css'
+    import '../../styles/settings-light-base.css'
     import { onDestroy, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { get } from 'svelte/store'

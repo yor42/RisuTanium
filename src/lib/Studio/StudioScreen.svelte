@@ -4,6 +4,7 @@
     import '../../styles/studio-tokens.css'
     import '../../styles/studio-roles.css'
     import '../../styles/studio-pack-base.css'
+    import '../../styles/studio-light-base.css'
     import { language } from '../../lang'
     import { alertError } from '../../ts/alert'
     import { dispatchBack } from '../../ts/backHandlers'
