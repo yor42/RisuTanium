@@ -68,7 +68,7 @@ const SPECS: readonly BundledSpec[] = [
 
 /** The same input-stream preprocessing as preprocessCss in src/ts/themePack/index.ts, kept local so the harness does not load the validator. */
 function preprocess(css: string): string {
-    return css.replace(/\r\n|\r|\f/g, '\n').replace(/\u0000/g, '�')
+    return css.replace(/\r\n|\r|\f/g, '\n').replace(/\u0000/g, '\ufffd')
 }
 
 function sha256(bytes: Uint8Array): string {
@@ -136,6 +136,8 @@ describe.skipIf(!GENERATE)('bundled built-in theme pack generation (THEMEPACK_BU
             expect(buildPack(spec), `${spec.slug} is not deterministic`).toEqual(bytes)
             return { spec, bytes }
         })
+        const slugs = new Set(built.map(({ spec }) => spec.slug))
+        if (slugs.size !== built.length) throw new Error('two SPECS rows share a slug; nothing was written')
         // Phase 2: choose the directory, refuse an existing target before the first write, then write.
         const dir = goldenOutDir()
         for (const { spec } of built) {
