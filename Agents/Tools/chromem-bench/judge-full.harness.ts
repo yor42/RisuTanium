@@ -103,6 +103,8 @@ describe('chromem judge, full run', () => {
                             const res = await judge({ url, model, timeoutMs: TIMEOUT_MS, extraHeaders: extra }, guard, q.text, cand.map((u) => u.text))
                             if (res.reason.startsWith('guard:')) { stoppedBy = res.reason; break outer }
                             usd += res.cost ?? 0
+                            // An account or quota refusal is not the model's behaviour and repeats on every call: stop instead of sending more.
+                            if (/^http (401|402|403|429)/.test(res.reason)) { stoppedBy = res.reason.slice(0, 60); fs.appendFileSync(sink, JSON.stringify({ chat: ci_, qid: q.id, kind: q.kind, lang: chats[ci_].lang, engine, scores: null, reason: res.reason.slice(0, 80), ms: res.ms, cost: null, inTok: null, outTok: null }) + String.fromCharCode(10)); break outer }
                             const call: Call = { chat: ci_, qid: q.id, kind: q.kind, lang: chats[ci_].lang, engine, scores: res.scores, reason: res.reason.slice(0, 80), ms: res.ms, cost: res.cost ?? null, inTok: res.inTok ?? null, outTok: res.outTok ?? null }
                             fs.appendFileSync(sink, JSON.stringify(call) + '\n')
                             calls.push(call)
@@ -116,6 +118,10 @@ describe('chromem judge, full run', () => {
         }
 
         // Analysis. A call whose wait exceeds a simulated limit counts as a fallback (baseline order, no change).
+        // Calls refused for account reasons (credit, auth, quota) say nothing about the model or the pipeline: left out of every row, and counted here.
+        const refused = calls.filter((c) => /^http (401|402|403|429)/.test(c.reason))
+        meta.refusedForAccount = refused.length
+        calls = calls.filter((c) => !refused.includes(c))
         const byKey = new Map<string, Call>()
         for (const c of calls) byKey.set(`${c.chat}|${c.qid}|${c.engine}`, c)
         const results: Record<string, ReturnType<typeof summarize>> = {}

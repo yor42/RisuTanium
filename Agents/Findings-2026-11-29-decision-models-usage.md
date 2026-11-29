@@ -129,3 +129,5 @@ All TRACED by listing every non-test `requestChatData`/`requestChatDataMain` cal
 - Whether upstream import tolerates a new `groupChat` or `ltmSettings` field, and what a downgrade does to one.
 - Whether `utilitySelection` persists and how many presets users hold.
 - PR #990's findings were read from its branch, not from main; check that PR is merged before citing the emotion numbers as settled.
+
+Measured follow-up (group-order accuracy, full Jev judge run, filter sweep): `Agents/Findings-2026-11-29-decision-models-measured.md`.
