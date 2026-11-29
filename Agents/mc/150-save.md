@@ -21,3 +21,12 @@
 - Tag: maintainer ruling (relayed by lane A). Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-5241`, `MC-1666`, `#150`.
 
 The maintainer ruled, in their own words, "wifi off is enough for the test runs" (Note 9, synthetic data). It applies to the Gate P run of #150 and to later Note 9 rows; a CDP network block is not required (the allowed CDP route has no Network tool). The device session's earlier statement in `findings-150-v2.md` that the maintainer ruled Wi-Fi off only is consistent with this ruling from today on.
+
+### MC-5243 — #150 gates K and P read on the Note 9 evidence, 2026-11-29
+
+- Tag: maintainer ruling (relayed by lane A, AskUserQuestion). Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-5241`, `MC-5242`, `#150`, `#988`.
+
+- **K accepted as borderline-met.** The Note 9 pooled reading over 80 edit passes is `presetSyncMs` p95 15.3 ms (limit 15) and 9.1% of the pass wall (limit 10%), per save pass, at 1 MB (phone 2; phone 1 read 11.3 and 4.9 ms). One run per set, no variance estimate.
+- **P restated relative to main:** no more long tasks and no longer ones than main per edit. Compare the edit-pass count and the long-task count per set against main; a per-task size must not exceed main's. The absolute "one task of at most 100 ms" cannot be met even on main (its own save pass is about 180 ms wall).
+- **Finding behind the ruling:** the PR arm makes about twice the edit passes (20 vs 10, 60 vs 40) and about 1.5x the long tasks of 100 ms or more, with the same longest task. The extra pass has no unit record and starts 600 to 690 ms after the previous pass end. Inferred cause (source read, not yet proven): the hook's in-place slot write re-runs the preset effect in `dbChangeEffects.svelte.ts`, which marks the preset block dirty again and schedules another pass.
+- **Decision:** #988 is not merged. The self-retrigger is proven by a PC test that counts save-pass requests per edit with and without the hook (red before, green after), then fixed on the same branch (Tier 2, critical contract: dirty-tracking dependencies, every mutation dependency of the effect kept), then one more device run re-measures K and P on the same two APKs rebuilt from the new head.
