@@ -1,0 +1,26 @@
+/* TERRAN ECLIPSE for popups, toasts and dialogs. Colours are the nine --overlay-* roles of the overlay host, set in one :root rule
+   (the only custom properties a popups sheet may set, H-7.17); they paint while a colour-ready screen of this pack is shown. A
+   square-cornered frame with a Signal Blue top line, a hairline edge and a short drop shadow; a bulkhead title strip; square
+   action buttons; toasts with a Signal Blue lead bar. Critical prompts are never named. Dark only. Barlow Condensed: OFL 1.1,
+   fonts/OFL.txt. */
+@font-face { font-family: "pack-barlow-condensed"; src: url("fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+
+:root {
+  --overlay-fg: #e8ecf0;
+  --overlay-fg-2: #b9c1ca;
+  --overlay-canvas: #1e2125;
+  --overlay-surface: #191c1f;
+  --overlay-surface-raised: #2a2f35;
+  --overlay-selected: #263a52;
+  --overlay-edge: #707984;
+  --overlay-edge-strong: #343a41;
+  --overlay-danger: #ff8082;
+}
+
+[data-part="modal-frame"] { border: 1px solid rgb(255 255 255 / 0.14); border-top: 3px solid #4da6ff; border-radius: 2px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.45); }
+[data-part="modal-header"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 600; font-size: 19px; letter-spacing: 0.3px; background-color: #16181b !important; padding: 8px 12px; border-bottom: 1px solid rgb(255 255 255 / 0.1); }
+[data-part="modal-action"] { border-radius: 0; box-shadow: 0 2px 6px rgb(0 0 0 / 0.55); }
+[data-part="modal-close"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="modal-action"]:focus-visible { outline: 2px solid #5ce1ff; outline-offset: 2px; }
+[data-part="toast"] { border: 1px solid rgb(255 255 255 / 0.14); border-left: 3px solid #4da6ff; border-radius: 0; }
+[data-part="memory-progress-card"] { border: 1px solid rgb(255 255 255 / 0.14); border-top: 3px solid #4da6ff; border-radius: 2px; }

@@ -6,6 +6,7 @@ import originNavyUrl from './bundled/origin-navy.risutheme?url'
 import bananaCocoaUrl from './bundled/banana-cocoa.risutheme?url'
 import scratchWhiteUrl from './bundled/scratch-white.risutheme?url'
 import officeSheetUrl from './bundled/office-sheet.risutheme?url'
+import terranEclipseUrl from './bundled/terran-eclipse.risutheme?url'
 
 export interface BuiltinArchive {
     /** Where the bundled archive is fetched from. */
@@ -50,6 +51,11 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
         id: 'builtin:office-sheet', slug: 'office-sheet', name: 'Office Sheet', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#1a55ba', secondaryColor: '#f3f4f6',
         archive: { url: officeSheetUrl, size: 2869, sha256: '1d4076392f31f9d89b2a80e8521f73dbf5725915ae13c881b57b508ef4f27573' },
+    },
+    {
+        id: 'builtin:terran-eclipse', slug: 'terran-eclipse', name: 'Terran Eclipse', version: '1.0.0', license: 'GPL-3.0',
+        attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#4da6ff', secondaryColor: '#1e2125',
+        archive: { url: terranEclipseUrl, size: 132122, sha256: 'da6273d4eaab749d359fdbcfd53a2e9f4266fc871d3f78a336f3039f0a890a4f' },
     },
 ]
 

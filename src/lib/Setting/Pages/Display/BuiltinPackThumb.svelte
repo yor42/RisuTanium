@@ -1,5 +1,5 @@
 <script module lang="ts">
-    const DRAWN = ['origin-navy', 'banana-cocoa', 'scratch-white', 'office-sheet'] as const
+    const DRAWN = ['origin-navy', 'banana-cocoa', 'scratch-white', 'office-sheet', 'terran-eclipse'] as const
 
     /** True when a built-in has its own drawn thumbnail; any other slug keeps the generated tile. */
     export function hasBuiltinThumb(slug: string): boolean {
@@ -131,5 +131,19 @@
         <rect x="18" y="82" width="54" height="10" rx="2" fill="#ffffff" stroke="#c4c8ce" stroke-width="0.8" />
         <rect x="76" y="82" width="14" height="10" rx="2" fill="#1a55ba" />
         <path d="M79.5 87h7m-3-3 3 3-3 3" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    {:else if slug === 'terran-eclipse'}
+        <rect width="96" height="96" fill="#1e2125" data-part="tile-ground" />
+        <rect x="14" y="22" width="68" height="52" fill="#1e2125" stroke="#4a5058" stroke-width="0.8" />
+        <rect x="14" y="22" width="68" height="12" fill="#16181b" />
+        <rect x="14" y="22" width="68" height="2" fill="#4da6ff" />
+        <rect x="20" y="27.5" width="26" height="3" fill="#e6e9ec" />
+        <rect x="20" y="40" width="54" height="2.4" fill="#aab1b9" />
+        <rect x="20" y="46" width="44" height="2.4" fill="#aab1b9" />
+        <rect x="20" y="52" width="50" height="2.4" fill="#aab1b9" />
+        <rect x="19.5" y="59.5" width="40" height="9" fill="none" stroke="#5ce1ff" stroke-width="1.2" />
+        <rect x="23" y="63" width="22" height="2.4" fill="#e6e9ec" />
+        <rect x="64" y="59.5" width="12" height="9" fill="#4da6ff" />
+        <path d="M67 64h6m-2.2-2.2 2.2 2.2-2.2 2.2" fill="none" stroke="#16181b" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="14" y="72" width="68" height="2" fill="#4da6ff" />
     {/if}
 </svg>
