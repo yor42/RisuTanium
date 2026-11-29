@@ -11,7 +11,7 @@ Measurement harness for #976: how well do the emotion-image classifiers pick a l
 | `constrained-lastN` | A cheap call over the last N sentences with a JSON-schema `enum` output (`response_format`), N from `--last-n` (default 2). `--constrained-mode none` drops the schema to measure a provider that cannot take one. |
 | `decision-lastN` | Microsoft Decision-1.1 / TypeSafe Jev 1.14 through OpenRouter's Decisions API. Needs `OPENROUTER_API_KEY` and `--spend-ok`; a dry run otherwise. See "Decision leg". |
 
-Dataset (`dataset.mjs`, 190 items, seed 1337): label sets `basic7` (7 labels, 7 languages: en, ko, ja, es, fr, de, zh), `custom6` (outfit/action labels `blush, sleepy, cooking, battle, swimming, crying_hard`; en, ko, ja) and `goemo28` (28 GoEmotions-style labels; en). Each label has a `clean` item (a neutral lead sentence, then the cue) and a `shift` item (a cue of a different label first, then the target cue). Gold is the emotion of the last cue, so `shift` is where reading the whole reply and reading only its tail disagree. Per-language and per-kind accuracy are in the JSON.
+Dataset (`dataset.mjs`, 190 items, seed 1337): label sets `basic7` (7 labels, 7 languages: en, ko, ja, es, fr, de, zh), `custom6` (outfit/action labels `blush, sleepy, cooking, battle, swimming, crying_hard`; en, ko, ja) and `goemo28` (28 GoEmotions-style labels; en). Each label has a `clean` item (a neutral lead sentence, then the cue) and a `shift` item (a cue of a different label first, then the target cue). Gold is the emotion of the last cue, so `shift` is where reading the whole reply and reading only its tail disagree. Per-language and per-kind accuracy, and a per-item `items` list (id, gold, predicted; no text), are in the JSON.
 
 ## Running it
 

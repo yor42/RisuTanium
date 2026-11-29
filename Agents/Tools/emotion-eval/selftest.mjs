@@ -47,6 +47,7 @@ try {
   process.env.OPENROUTER_API_KEY = 'test-key-not-real'
   const live = await evaluate({ ...base, spendOk: true })
   const dr = live.results['decision[mock/decision]-last2 | basic7']
+  assert.equal(dr.items.length, 98); assert.deepEqual(Object.keys(dr.items[0]), ['id', 'gold', 'pred'], 'per-item rows hold ids and labels only, no text')
   assert.equal(dr.n, 98); assert.equal(dr.accuracy, 1); assert.ok(dr.reportedUsdPerTurn > 0)
   assert.ok(!JSON.stringify(live).includes('test-key-not-real'), 'key never reaches the report')
   const echoed = await evaluate({ ...base, spendOk: true, decisionModels: ['echo/401'], limit: 2 })
