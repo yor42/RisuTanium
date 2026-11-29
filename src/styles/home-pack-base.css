@@ -1,7 +1,8 @@
 /* Home's fixed base while a pack paints the landing (H-7.3). The gate sets data-theme-pack-base and data-theme-pack-area="home"
    only while Home is in COLOUR_READY_AREAS and its pack sheet is on; until then no rule here matches. The values are the
    registry's reference scheme (docs/design/home/home-tokens.css), the colours the pack was judged against, so a role the
-   pack leaves unset resolves to a judged value whatever scheme the user runs. HomeShell imports this file after
+   pack leaves unset resolves to a judged value whatever scheme the user runs. The selector also matches the light base, so a name
+   home-light-base.css does not set keeps this value there, as the light judgement reads it (--home-on-avatar). HomeShell imports this file after
    home-roles.css, which holds the role defaults it must beat: those sit at zero specificity (:where), so this block wins in any
    import order. A pack's own :root, in the body, still wins. --home-fg-2 is the one role lifted above the reference scheme's raw secondary text (#64748b is
    2:1 on the selected fill): it carries no pair, so the base itself keeps the drawer and mode labels readable. */
@@ -18,11 +19,11 @@
   --home-on-edge: #f8f8f2;
   --home-drawer-current: color-mix(in srgb, #44475a 30%, #282a36);
   --home-on-drawer-current: #f8f8f2;
+  --home-on-avatar: #f8f8f2;
 }
 
 /* The current drawer item paints its own judged pair while a pack base is on, whichever base (dark and light alike). The fill is
-   opaque by the judge's opaque check and by the pins, so the painted colour is the judged one, except a read of one of the 12 names
-   the frozen Banana Cocoa golden reads, open until MC-5119. The whole selector sits in :where() and no layer, so it has
+   opaque by the judge's opaque check and by the pins, so the painted colour is the judged one. The whole selector sits in :where() and no layer, so it has
    specificity 0 and still beats the utilities (they are in @layer utilities), including the hover fills; a pack part rule on the
    item wins over it. With no base this rule never matches, so the item paints bg-selected/30 as before. */
 :where(:root[data-theme-pack-base][data-theme-pack-area="home"] .home-drawer-current) {

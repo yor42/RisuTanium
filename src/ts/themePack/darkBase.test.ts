@@ -8,7 +8,6 @@
 //   OVERLAY       painted differs from judged and the declarations differ: DARK_BASE_TOKENS
 //   BENIGN        painted differs from judged with no rule reading the difference (pinned with reasons, never an overlay entry)
 //   DOCS-ONLY     no runtime declaration: DOCS_ONLY_NAMES, refused unless the sheet sets it (MC-5220, MC-5222)
-//   GOLDEN        docs-only names the frozen Banana Cocoa golden reads, readable until MC-5119 defines them (MC-5221)
 // The model fails closed: a block that declares a domain name is evaluated against the document root (selector grammar,
 // specificity, Tailwind layer order, !important, document order) or must be in ALLOW with a reason, and a conditional or
 // element-scoped block that declares a colour needs a reason starting COLOUR. A pinned import list, a stale pinned entry and a
@@ -16,9 +15,12 @@
 // island are judged at the island's own scheme, which is a separate survey.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { strFromU8, unzipSync } from 'fflate'
 import { expect, it } from 'vitest'
 import { effective, resolve, CHAT_REGISTRY, type RegistryInput } from './engine'
-import type { JudgedArea } from './index'
+import { judgeAreaSheet, type JudgedArea } from './index'
+import { COLOUR_AREA_SPECS } from './colourAreas'
+import { shapeOnlySheet, shapeTokenNames } from './shapeMode'
 import { parseConcrete } from './colour'
 import { HOME_REGISTRY } from './registries/home'
 import { STUDIO_REGISTRY } from './registries/studio'
@@ -164,8 +166,6 @@ const rt = (v: string, T: Map<string, string>, depth = 0): string => depth > 14 
 })
 
 // ---------- one bucket per domain name, whatever its type ----------
-// Home: the names the frozen Banana Cocoa golden reads (MC-5221); readable until MC-5119 defines them
-const GOLDEN_EXCEPTION: Record<string, readonly string[]> = { home: ['--home-radius-round', '--home-text-avatar-lg', '--home-text-avatar-md', '--home-on-avatar', '--home-angle-avatar', '--home-avatar-sat-a', '--home-avatar-light-a', '--home-avatar-hue-shift', '--home-avatar-sat-b', '--home-avatar-light-b', '--home-space-1', '--home-radius-pill'] }
 // names whose runtime value follows a user setting but which no judged value reads: motion durations only
 const USER_DERIVED: readonly string[] = ['--chat-dur-fast', '--chat-dur-base', '--chat-dur-slow', '--studio-dur-quick', '--studio-dur-base']
 // a judged value that differs from the painted one without any colour, contrast, focus or geometry rule reading the difference
@@ -233,8 +233,8 @@ it('the dark base model puts every name of every area in exactly one bucket', ()
             else if (unrec) { if (names.some(colourOf)) colourBlocks.add(key); unrecSeen.set(key, `unmodelled sheet, element-scoped or conditional | declares ${names.slice(0, 4).join(',')}${names.length > 4 ? `,... (${names.length})` : ''}`) }
         }
     }
-    const runtime = (area: string, files: string[], at: string): Map<string, string> => {
-        const root: Record<string, string> = { 'data-theme-pack-base': '', 'data-theme-pack-area': at }
+    const runtime = (area: string, files: string[], at: string, rootAttrs?: Record<string, string>): Map<string, string> => {
+        const root: Record<string, string> = rootAttrs ?? { 'data-theme-pack-base': '', 'data-theme-pack-area': at }
         let order = 0
         const won = new Map<string, { key: number[], value: string }>()
         for (const f of files) for (const b of parseSheet(f, read(f), order)) {
@@ -286,7 +286,7 @@ it('the dark base model puts every name of every area in exactly one bucket', ()
             const diff: [string, string][] = []
             for (const name of env[area].keys()) {
                 if (isUserSettingReadName(name)) { put(name, 'USER'); continue }
-                if (!R.has(name)) { put(name, (GOLDEN_EXCEPTION[area] ?? []).includes(name) ? 'GOLDEN' : 'DOCS-ONLY'); continue }
+                if (!R.has(name)) { put(name, 'DOCS-ONLY'); continue }
                 const rv = rt(R.get(name)!, R)
                 if (/USER/.test(rv)) { if (USER_DERIVED.includes(name)) { usedDerived.add(name); put(name, 'USER-DERIVED') } else fails.push(`[${area}/${v}] ${name}: runtime value follows a user setting (${rv.slice(0, 60)})`); continue }
                 if (/UNDEF|DEEP/.test(rv)) { fails.push(`[${area}/${v}] ${name}: runtime value has no model (${rv.slice(0, 60)})`); continue }
@@ -308,9 +308,9 @@ it('the dark base model puts every name of every area in exactly one bucket', ()
             }
             for (const name of env[area].keys()) if (!b.has(name) && !fails.some((x) => x.includes(` ${name}:`))) fails.push(`[${area}/${v}] ${name}: no bucket`)
             const list = (k: string): string[] => [...b].filter(([, x]) => x === k).map(([n]) => n).sort()
-            return { v, entries, docsOnly: list('DOCS-ONLY'), golden: list('GOLDEN'), counts: ['USER', 'USER-DERIVED', 'SAME', 'OVERLAY', 'BENIGN', 'DOCS-ONLY', 'GOLDEN'].map((k) => `${k} ${list(k).length}`).join(', '), size: b.size }
+            return { v, entries, docsOnly: list('DOCS-ONLY'), counts: ['USER', 'USER-DERIVED', 'SAME', 'OVERLAY', 'BENIGN', 'DOCS-ONLY'].map((k) => `${k} ${list(k).length}`).join(', '), size: b.size }
         })
-        const sig = (r: typeof results[number]): string => JSON.stringify([r.entries, r.docsOnly, r.golden, r.counts])
+        const sig = (r: typeof results[number]): string => JSON.stringify([r.entries, r.docsOnly, r.counts])
         for (const r of results.slice(1)) if (sig(r) !== sig(results[0])) fails.push(`[${area}] visit order or area changes the model (${r.v} vs ${results[0].v})`)
         const r0 = results[0]
         const expected = (DARK_BASE_TOKENS as Record<string, readonly (readonly [string, string])[]>)[area].map((x) => [x[0], norm(x[1])])
@@ -318,7 +318,40 @@ it('the dark base model puts every name of every area in exactly one bucket', ()
         if (extra.length || missing.length) fails.push(`[${area}] overlay entries differ from DARK_BASE_TOKENS: extra ${JSON.stringify(extra)} missing ${JSON.stringify(missing)}`)
         const want = [...(DOCS_ONLY_NAMES as Record<string, readonly string[]>)[area]].sort()
         if (JSON.stringify(r0.docsOnly) !== JSON.stringify(want)) fails.push(`[${area}] DOCS_ONLY_NAMES differs: got ${r0.docsOnly.filter((n) => !want.includes(n)).slice(0, 8)} missing ${want.filter((n) => !r0.docsOnly.includes(n)).slice(0, 8)}`)
-        for (const g of GOLDEN_EXCEPTION[area] ?? []) if (!r0.golden.includes(g)) fails.push(`[${area}] stale golden exception ${g}`)
+    }
+    // The names the golden's Home sheet reads (MC-5119): each one a pack leaves unset paints the value the judge reads.
+    // Every Home job, whatever its variant, is judged with no context, so the judge resolves an unset name over the registry,
+    // then DARK_BASE_TOKENS.home, and, for the light proof only, then the light prefix (COLOUR_AREA_SPECS.home.lightProofDeclarations).
+    {
+        const GOLDEN_READS = ['--home-angle-avatar', '--home-avatar-hue-shift', '--home-avatar-light-a', '--home-avatar-light-b', '--home-avatar-sat-a', '--home-avatar-sat-b', '--home-on-avatar', '--home-radius-pill', '--home-radius-round', '--home-space-1', '--home-text-avatar-lg', '--home-text-avatar-md']
+        const SHAPE_READS = ['--home-radius-1', '--home-radius-7', '--home-radius-pill', '--home-radius-round', '--home-space-1', '--home-space-2', '--home-space-3', '--home-space-5', '--home-space-6', '--home-text-avatar-lg', '--home-text-avatar-md']
+        const G = (a: string): string[] => SHELLS[a][1].map((f) => `src/styles/${f}`)
+        const files = [...GLOBAL_FILES, ...G('chat'), ...G('home'), ...G('settings')]
+        const registry = new Map<string, string>([...[...env.home].map(([k, v]) => [k, v[v.length - 1]] as [string, string]), ...judged.home])
+        const dark = new Map<string, string>([...registry, ...DARK_BASE_TOKENS.home.map((x) => [x[0], x[1]] as [string, string])])
+        const prefix = new Map<string, string>(COLOUR_AREA_SPECS.home.lightProofDeclarations!.map((d) => [d.slice(0, d.indexOf(':')).trim(), d.slice(d.indexOf(':') + 1).trim()]))
+        const light = new Map<string, string>([...dark, ...prefix])
+        const golden = strFromU8(unzipSync(new Uint8Array(readFileSync(ROOT + 'src/ts/themePack/goldens/banana-cocoa.risutheme')))['home.css'])
+        const shapeText = shapeOnlySheet(judgeAreaSheet('home', golden, undefined, 'home').canonical, shapeTokenNames('home'))
+        const shapeReads = [...new Set([...shapeText.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]))].filter((n) => env.home.has(n) && !new RegExp(`(^|[;{\\s])${n}\\s*:`).test(shapeText)).sort()
+        // the pins keep the loop below from passing over nothing: a changed producer or allowlist must be looked at
+        if (JSON.stringify(shapeReads) !== JSON.stringify(SHAPE_READS)) fails.push('[home/no base] the golden shape variant reads other names: ' + shapeReads)
+        if (!GOLDEN_READS.some((n) => SHAPE_READS.includes(n))) fails.push('[home/no base] the shape variant reads none of the golden names')
+        // no base: Home applies its shape variant alone today, so the root carries no pack attribute
+        const bare = runtime('home', files, 'home', {})
+        for (const n of shapeReads) {
+            const painted = bare.has(n) ? rt(bare.get(n)!, bare) : 'UNDECLARED', want = resolve(`var(${n})`, dark)
+            if (!same(want, painted)) fails.push(`[home/no base] ${n}: judged ${want} | painted ${painted}`)
+        }
+        // light base: the dark-base block also serves the light base for every name home-light-base.css leaves out
+        const lit = runtime('home', files, 'home', { 'data-theme-pack-base': 'light', 'data-theme-pack-area': 'home' })
+        let visited = 0
+        for (const n of GOLDEN_READS) {
+            visited++
+            const painted = lit.has(n) ? rt(lit.get(n)!, lit) : 'UNDECLARED', want = resolve(`var(${n})`, light)
+            if (!same(want, painted)) fails.push(`[home/light] ${n}: judged ${want} | painted ${painted}`)
+        }
+        if (visited !== 12) fails.push('[home/light] visited ' + visited)
     }
     for (const n of Object.keys(BENIGN)) if (!usedBenign.has(n)) fails.push(`stale benign entry ${n}`)
     for (const n of USER_DERIVED) if (!usedDerived.has(n)) fails.push(`stale user-derived entry ${n}`)

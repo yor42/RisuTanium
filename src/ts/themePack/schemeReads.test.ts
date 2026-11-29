@@ -287,14 +287,14 @@ describe('D: a name only the reference token files define is refused unless the 
         expect(v.ok).toBe(false)
         expect(v.errors.some((e) => e.prop === '--pack-f' && ONLY_DOCS_REASON.test(e.why))).toBe(true)
     })
-    it('HA1, HG2: Home refuses its docs-only names outside the golden exception', () => {
+    it('HA1, HG2: Home refuses its docs-only names', () => {
         for (const css of [':root{--home-fg:rgb(255 255 255 / var(--home-disabled-opacity))}', ':root{--home-fg:var(--home-on-portrait)}']) {
             const v = judge('home', css)
             expect(v.ok, css).toBe(false)
             expect(v.reasons, css).toMatch(ONLY_DOCS_REASON)
         }
     })
-    it('DH1, GE2: the names the frozen golden reads stay readable until MC-5119 defines them', () => {
+    it('DH1, GE2: the names the frozen golden reads stay readable, defined by the app (MC-5119)', () => {
         expect(judge('home', ':root{--home-fg:var(--home-on-avatar)}').ok).toBe(true)
         expect(judge('home', ':root{--home-fg:hsl(200 var(--home-avatar-sat-a) 80%)}').ok).toBe(true)
     })
