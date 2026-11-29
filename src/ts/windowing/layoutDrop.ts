@@ -42,6 +42,34 @@ export function dropIndexAt(layout: Layout, localY: number, from: number, gap: n
 }
 
 /**
+ * The slot under a segment-local y and where in the row it lies. `index` is 0 above the list and `n` below the last
+ * slot; `fraction` is the position within the row's rendered height (the slot less its gap), clamped to 0..1, so the gap
+ * counts as the row's end. Binary search over the layout, so rows that are not mounted count.
+ */
+export function rowAtY(layout: Layout, localY: number, gap: number): { index: number; fraction: number } {
+    const n = layout.items.length
+    if (n === 0 || localY < layout.offsets[0]) {
+        return { index: 0, fraction: 0 }
+    }
+    if (localY >= layout.offsets[n]) {
+        return { index: n, fraction: 0 }
+    }
+    let lo = 0
+    let hi = n - 1
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (layout.offsets[mid] <= localY) {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
+    }
+    const body = layout.heights[lo] - gap
+    const fraction = body > 0 ? Math.min(1, Math.max(0, (localY - layout.offsets[lo]) / body)) : 0
+    return { index: lo, fraction }
+}
+
+/**
  * The segment-local y of the boundary row `from` takes when it lands at post-removal index `to`, centred
  * in the gap: above row `to` when moving up, below it when moving down. Null when nothing moves.
  */

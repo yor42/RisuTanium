@@ -22,10 +22,10 @@ import {
     type LoreIds,
     type LoreOp,
 } from '../loreListOps'
-import { trackedOf } from '../loreListModel'
+import { loreListRows, trackedOf } from '../loreListModel'
 
 type Row = Record<string, unknown>
-const golden: { blank: { globalLore: Row[] } } = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../history/tests/fixtures/loreClassic.golden.json'), 'utf8'))
+const golden: { blank: { globalLore: Row[] }; mixedRows: { globalLore: unknown[] } } = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../history/tests/fixtures/loreClassic.golden.json'), 'utf8'))
 const CLASSIC_ENTRY = golden.blank.globalLore[0]
 const CLASSIC_FOLDER = golden.blank.globalLore[1]
 
@@ -203,6 +203,125 @@ describe('T17a: where a move lands (spec 2.6)', () => {
         const insert = built.drafts.find((d) => d.op === 'objInsert') as { entry: Row }
         expect(insert.entry.folder).toBeUndefined()
         expect(built.drafts[0]).toMatchObject({ op: 'objSet', field: 'folder', after: { had: false } })
+    })
+})
+
+// A drop names the container shown and the row it will be shown directly above (null: last in the container).
+function drop(rows: readonly unknown[], from: number, container: string | null, before: number | null, hint: number = before ?? -1): LoreOp {
+    return loreMove(at(rows, from).tracked, from, { container, before: before === null ? null : at(rows, before).tracked, beforeHint: hint })
+}
+
+const dropped = (rows: readonly unknown[], from: number, container: string | null, before: number | null): unknown[] => replayMove(rows, run(drop(rows, from, container, before), rows))
+const mixedRows = golden.mixedRows.globalLore
+
+describe('T60: where a drop lands (spec 2.6)', () => {
+    // [A, F(K1){c1, c2 later}, B, c1(K1), C, c2(K1)]: the top level shows A, F, B, C and F's children show under F.
+    const rows = [entry('A'), folder('K1', 'F'), entry('B'), entry('c1', { folder: 'K1' }), entry('C'), entry('c2', { folder: 'K1' })]
+
+    test('L-B1: above a sibling, up and down, at top level and in a folder; the list shows the row directly above that sibling', () => {
+        expect(commentsOf(dropped(rows, 2, null, 0))).toEqual(['B', 'A', 'F', 'c1', 'C', 'c2'])
+        expect(commentsOf(dropped(rows, 0, null, 4))).toEqual(['F', 'B', 'c1', 'A', 'C', 'c2'])
+        expect(commentsOf(dropped(rows, 4, null, 2))).toEqual(['A', 'F', 'C', 'B', 'c1', 'c2'])
+        expect(commentsOf(dropped(rows, 5, 'K1', 3))).toEqual(['A', 'F', 'B', 'c2', 'c1', 'C'])
+        // The same place as Up reaches.
+        expect(dropped(rows, 2, null, 1)).toEqual(replayMove(rows, run(loreMove(at(rows, 2).tracked, 2, 'up'), rows)))
+        expect(dropped(rows, 5, 'K1', 3)).toEqual(replayMove(rows, run(loreMove(at(rows, 5).tracked, 5, 'up'), rows)))
+        const shown = (list: readonly unknown[]): unknown[] => loreListRows(list, new Set(['K1'])).map((r) => r.name)
+        expect(shown(dropped(rows, 0, null, 4))).toEqual(['F', 'c1', 'c2', 'B', 'A', 'C'])
+    })
+
+    test('L-B2: a child stored before an earlier sibling does not pull the row above that sibling', () => {
+        const interleaved = [entry('cb', { folder: 'K' }), entry('S'), folder('K', 'F'), entry('T'), entry('X')]
+        const result = dropped(interleaved, 4, null, 2)
+        expect(commentsOf(result)).toEqual(['cb', 'S', 'X', 'F', 'T'])
+        expect(loreListRows(result, new Set(['K'])).map((r) => r.name)).toEqual(['S', 'X', 'F', 'cb', 'T'])
+    })
+
+    test('L-B3: across folders sets the folder first; to the top level removes the key and never writes an empty one', () => {
+        const nested = [folder('K1', 'F1'), entry('a', { folder: 'K1' }), folder('K2', 'F2'), entry('b', { folder: 'K2' }), entry('c')]
+        const into = run(drop(nested, 1, 'K2', 3), nested)
+        expect(into.drafts[0]).toEqual({ op: 'objSet', list: 'lore', index: 1, field: 'folder', after: { had: true, value: 'K2' } })
+        const placed = replayMove(nested, into)
+        expect(commentsOf(placed)).toEqual(['F1', 'F2', 'a', 'b', 'c'])
+        expect((placed[2] as Row).folder).toBe('K2')
+        const out = run(drop(nested, 3, null, 4), nested)
+        expect(out.drafts[0]).toEqual({ op: 'objSet', list: 'lore', index: 3, field: 'folder', after: { had: false } })
+        expect(JSON.stringify(out.drafts)).not.toContain('"folder":""')
+        expect(commentsOf(replayMove(nested, out))).toEqual(['F1', 'a', 'F2', 'b', 'c'])
+        expect(Object.hasOwn(replayMove(nested, out)[3] as Row, 'folder')).toBe(false)
+    })
+
+    test('L-B4: into a folder lands last after a non-contiguous subtree, also a nested one; the end of the list is top level', () => {
+        const spread = [folder('K1', 'F'), entry('x'), entry('c', { folder: 'K1' }), entry('y')]
+        const into = replayMove(spread, run(drop(spread, 1, 'K1', null), spread))
+        expect(commentsOf(into)).toEqual(['F', 'c', 'x', 'y'])
+        expect((into[2] as Row).folder).toBe('K1')
+        const deep = [folder('K1', 'F'), folder('K2', 'G', { folder: 'K1' }), entry('g', { folder: 'K2' }), entry('h')]
+        const inner = replayMove(deep, run(drop(deep, 3, 'K2', null), deep))
+        expect(commentsOf(inner)).toEqual(['F', 'G', 'g', 'h'])
+        expect((inner[3] as Row).folder).toBe('K2')
+        const end = run(drop(spread, 1, null, null), spread)
+        expect(end.drafts.some((d) => d.op === 'objSet')).toBe(false)
+        expect(commentsOf(replayMove(spread, end))).toEqual(['F', 'c', 'y', 'x'])
+    })
+
+    test('L-B5: a folder dropped above a sibling keeps its block contiguous and landed() is the folder row', () => {
+        const lateFolder = [entry('X'), entry('c', { folder: 'K1' }), folder('K1', 'F')]
+        const op = drop(lateFolder, 2, null, 0)
+        const result = replayMove(lateFolder, run(op, lateFolder))
+        expect(commentsOf(result)).toEqual(['c', 'F', 'X'])
+        expect((result[op.landed()!.index as number] as Row).comment).toBe('F')
+    })
+
+    test('L-B6: a drop that leaves the row where it shows is unchanged', () => {
+        const home = [folder('K1', 'F'), entry('A'), entry('c1', { folder: 'K1' }), entry('B')]
+        expect(refusal(drop(home, 1, null, 3), home)).toBe('unchanged')
+        expect(refusal(drop(home, 2, 'K1', null), home)).toBe('unchanged')
+        expect(refusal(drop(home, 3, null, null), home)).toBe('unchanged')
+    })
+
+    test('L-B8: an orphan reordered at the top level keeps its stored folder; into a folder sets that key', () => {
+        const orphan = [entry('o', { folder: 'GONE' }), entry('x'), folder('K', 'F')]
+        const kept = replayMove(orphan, run(drop(orphan, 0, null, null), orphan))
+        expect(commentsOf(kept)).toEqual(['x', 'F', 'o'])
+        expect((kept[2] as Row).folder).toBe('GONE')
+        expect(run(drop(orphan, 0, null, null), orphan).drafts.some((d) => d.op === 'objSet')).toBe(false)
+        const into = replayMove(orphan, run(drop(orphan, 0, 'K', null), orphan))
+        expect(commentsOf(into)).toEqual(['x', 'F', 'o'])
+        expect((into[2] as Row).folder).toBe('K')
+    })
+
+    test('L-B9: a shared id moves the dragged object and the anchor is resolved by object, not by a stale hint', () => {
+        const shared = [entry('a1', { id: 'X' }), entry('b'), entry('a2', { id: 'X' })]
+        const op = loreMove(at(shared, 0).tracked, 0, { container: null, before: at(shared, 2).tracked, beforeHint: 0 })
+        expect(commentsOf(replayMove(shared, run(op, shared)))).toEqual(['b', 'a1', 'a2'])
+    })
+})
+
+describe('T61: a refused drop', () => {
+    test('L-B7: own key, a descendant key, a block anchor, a foreign container, a scalar anchor and a missing container', () => {
+        const nested = [folder('K1', 'F'), folder('K2', 'G', { folder: 'K1' }), entry('c', { folder: 'K1' }), entry('X')]
+        expect(refusal(drop(nested, 0, 'K1', null), nested)).toBe('precondition')
+        expect(refusal(drop(nested, 0, 'K2', null), nested)).toBe('precondition')
+        expect(refusal(drop(nested, 0, 'K1', 2), nested)).toBe('precondition')
+        expect(refusal(drop(nested, 3, null, 2), nested)).toBe('precondition')
+        expect(refusal(drop(nested, 3, 'GONE', null), nested)).toBe('precondition')
+        expect(refusal(drop(mixedRows, 0, null, 2), mixedRows)).toBe('precondition')
+        expect(refusal(drop(nested, 3, 'K1', 3), nested)).toBe('precondition')
+    })
+
+    test('L-B7 twin rows: a same-key twin folder outside the block does not let a folder into its own key', () => {
+        const ownKeyTwin = [folder('K', 'T'), folder('K', 'F'), entry('c', { folder: 'K' })]
+        expect(refusal(drop(ownKeyTwin, 1, 'K', null), ownKeyTwin)).toBe('precondition')
+        const descendantKeyTwin = [folder('K2', 'T'), folder('K', 'F'), folder('K2', 'd', { folder: 'K' }), entry('e', { folder: 'K2' })]
+        expect(refusal(drop(descendantKeyTwin, 1, 'K2', null), descendantKeyTwin)).toBe('precondition')
+    })
+
+    test('L-B10: a cycle folder dropped past a same-key twin would re-parent under it, so the drop is refused', () => {
+        const loop = [folder('K', 'Loop', { folder: 'K' }), entry('A'), folder('K', 'Twin'), entry('B')]
+        expect(refusal(drop(loop, 0, null, 3), loop)).toBe('precondition')
+        const atEnd = [folder('K2', 'u0', { folder: 'K2' }), folder('K2', 'u1')]
+        expect(refusal(drop(atEnd, 0, null, null), atEnd)).toBe('precondition')
     })
 })
 

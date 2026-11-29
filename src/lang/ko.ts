@@ -2696,6 +2696,8 @@ export const languageKorean = {
     "studioLoreMoveDown": "아래로 이동",
     "studioLoreMoveTop": "맨 위로 이동",
     "studioLoreMoveBottom": "맨 아래로 이동",
+    "studioLoreMoved": (n: number, total: number) => `${total}개 중 ${n}번째 위치로 이동함`,
+    "studioLoreMovedInFolder": (n: number, total: number, folder: string) => `"${folder}" 폴더의 ${total}개 중 ${n}번째 위치로 이동함`,
     "studioLoreMoveToFolder": "폴더로 이동…",
     "studioLoreDuplicate": "복제",
     "studioLoreDelete": "삭제",

@@ -213,6 +213,32 @@ export function subtreeIndexes(rows: readonly unknown[], index: number): number[
     return [...taken].sort((a, b) => a - b)
 }
 
+/**
+ * For each row, the key of the folder row it is shown under: the first holder of its folder key. Null for a top-level
+ * row, an orphan, a row on a folder cycle and an element that is not an object.
+ */
+export function displayParentKeys(rows: readonly unknown[]): (string | null)[] {
+    const s = structureOf(rows)
+    return s.parent.map((p) => {
+        const holder = p === null ? undefined : rows[p]
+        return isFolderRow(holder) ? holder.key : null
+    })
+}
+
+/** The 1-based position of a row among the rows shown under the same container, in index order, and how many there are. */
+export function siblingPlace(rows: readonly unknown[], index: number): { container: string | null; n: number; total: number } {
+    const parents = displayParentKeys(rows)
+    const container = parents[index] ?? null
+    let n = 0
+    let total = 0
+    for (let k = 0; k < rows.length; k++) {
+        if (parents[k] !== container) continue
+        total++
+        if (k <= index) n++
+    }
+    return { container, n, total }
+}
+
 /** What a folder delete removes besides the folder itself. */
 export function folderDeleteCounts(rows: readonly unknown[], index: number): { entries: number; folders: number } {
     let entries = 0

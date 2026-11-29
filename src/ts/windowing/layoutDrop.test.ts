@@ -8,7 +8,7 @@
  * - The line is the boundary the moved row would take, centred in the gap; null when nothing moves.
  */
 import { describe, expect, test } from 'vitest'
-import { dropIndexAt, dropLineAt } from './layoutDrop'
+import { dropIndexAt, dropLineAt, rowAtY } from './layoutDrop'
 import { segmentLayout } from './listWindow'
 
 const keys = (n: number): string[] => Array.from({ length: n }, (_, i) => String(i))
@@ -79,6 +79,57 @@ describe('dropIndexAt', () => {
         const layout = segmentLayout(keys(5), new Map([['0', 70]]), 44, 0)
         const middleOfRow1 = layout.offsets[1] + layout.heights[1] / 2
         expect(dropIndexAt(layout, middleOfRow1, 0, 0)).toBe(0)
+    })
+})
+
+describe('rowAtY', () => {
+    test('above the list is row 0, below the last slot is n', () => {
+        const layout = plain(3)
+        expect(rowAtY(layout, -50, 0)).toEqual({ index: 0, fraction: 0 })
+        expect(rowAtY(layout, 120, 0).index).toBe(3)
+        expect(rowAtY(layout, 5000, 0).index).toBe(3)
+        expect(rowAtY(plain(0), 10, 0)).toEqual({ index: 0, fraction: 0 })
+    })
+
+    test('inside a row the fraction is the position within it, and a slot boundary belongs to the next row', () => {
+        const layout = plain(4)
+        expect(rowAtY(layout, 0, 0)).toEqual({ index: 0, fraction: 0 })
+        expect(rowAtY(layout, 10, 0)).toEqual({ index: 0, fraction: 0.25 })
+        expect(rowAtY(layout, 40, 0)).toEqual({ index: 1, fraction: 0 })
+        expect(rowAtY(layout, 100, 0)).toEqual({ index: 2, fraction: 0.5 })
+        expect(rowAtY(layout, 119.9, 0).index).toBe(2)
+    })
+
+    test('a gap counts as the end of the row, and the fraction is over the rendered height', () => {
+        const layout = plain(3, 8)
+        // Slots are 48 px: row 0 renders 0..40 and the gap is 40..48.
+        expect(rowAtY(layout, 20, 8)).toEqual({ index: 0, fraction: 0.5 })
+        expect(rowAtY(layout, 44, 8)).toEqual({ index: 0, fraction: 1 })
+        expect(rowAtY(layout, 48, 8)).toEqual({ index: 1, fraction: 0 })
+        expect(rowAtY(layout, 68, 8)).toEqual({ index: 1, fraction: 0.5 })
+    })
+
+    test('mixed measured and fallback heights', () => {
+        const layout = segmentLayout(keys(3), new Map([['0', 100], ['2', 20]]), 40, 0)
+        // Slots: 0..100, 100..140, 140..160.
+        expect(rowAtY(layout, 99, 0).index).toBe(0)
+        expect(rowAtY(layout, 100, 0).index).toBe(1)
+        expect(rowAtY(layout, 150, 0)).toEqual({ index: 2, fraction: 0.5 })
+        expect(rowAtY(layout, 160, 0).index).toBe(3)
+    })
+
+    test('sweep: the index never decreases and the fraction stays in 0..1', () => {
+        for (const gap of [0, 8]) {
+            const layout = segmentLayout(keys(5), new Map([['1', 88]]), 44, gap)
+            let previous = 0
+            for (let y = -100; y <= 600; y += 3) {
+                const { index, fraction } = rowAtY(layout, y, gap)
+                expect(index).toBeGreaterThanOrEqual(previous)
+                expect(fraction).toBeGreaterThanOrEqual(0)
+                expect(fraction).toBeLessThanOrEqual(1)
+                previous = index
+            }
+        }
     })
 })
 

@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-    import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, FileTextIcon, FolderIcon, FolderOpenIcon, LinkIcon, PlusIcon, FolderPlusIcon, TriangleAlertIcon, UploadIcon, DownloadIcon } from '@lucide/svelte'
+    import { ChevronDownIcon, ChevronRightIcon, EllipsisIcon, FileTextIcon, FolderIcon, FolderOpenIcon, GripVerticalIcon, LinkIcon, PlusIcon, FolderPlusIcon, TriangleAlertIcon, UploadIcon, DownloadIcon } from '@lucide/svelte'
     import { onDestroy, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
@@ -21,6 +21,7 @@
     import {
         ancestorFolderKeys,
         displayNameOf,
+        displayParentKeys,
         isFolderRow,
         isLinkRow,
         isLoreRow,
@@ -28,6 +29,8 @@
         moveTargets,
         resolveTracked,
         rowKeyAt,
+        siblingPlace,
+        subtreeIndexes,
         trackedOf,
         type LoreListRow,
         type LoreSurface,
@@ -39,15 +42,20 @@
         loreBulkActive,
         loreDuplicate,
         loreMove,
+        loreMoveOutcome,
         loreRemoveNonEntry,
         type LoreMove,
         type LoreOp,
+        type LorePlace,
     } from '../../ts/studio/edit/loreListOps'
     import type { LoreHost } from '../../ts/studio/edit/loreListModel'
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { loreIndexOfItemId, loreItemIdOf } from '../../ts/studio/ownerModel'
     import { openStudioListRow, studioScreen, takeStudioListReveal } from '../../ts/studio/studioScreen.svelte'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
+    import { createListDrag } from '../../ts/studio/listDrag.svelte'
+    import { rowAtY } from '../../ts/windowing/layoutDrop'
+    import { pruneHeights, segmentLayout } from '../../ts/windowing/listWindow'
     import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
     import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import Help from '../Others/Help.svelte'
@@ -90,6 +98,12 @@
     let listRoot = $state<HTMLElement | null>(null)
     const windowHost = createWindowHost({ root: () => listRoot })
     onDestroy(() => windowHost.dispose())
+    // The list owns the measured heights so a drop position is computed from the layout, not from mounted rows.
+    const rowHeights = new Map<string, number>()
+    $effect(() => {
+        const live = rowKeys
+        untrack(() => pruneHeights(rowHeights, live))
+    })
 
     const CONTROL_PART: Record<LoreControl, string> = {
         name: 'studio-lore-row-name',
@@ -456,6 +470,122 @@
         if (isFolderRow(element)) ontoggle(element.key)
     }
 
+    // ---------------------------------------------------------------- drag
+
+    // The dragged row as the list showed it when the drag began. A change to the list ends the drag, so this stays true
+    // for as long as the drag lives.
+    interface LoreDragSource {
+        surface: LoreSurface
+        // The moved rows: the row, or a folder with its subtree.
+        block: ReadonlySet<number>
+        parents: readonly (string | null)[]
+    }
+
+    // One drop: the place the builder is asked for, the line to draw (segment-local y, depth) or the folder to highlight.
+    // Only a place the builder would write is ever a drop, so what is shown is what a release commits.
+    interface LoreDrop {
+        key: string
+        place: LorePlace
+        line: { y: number; depth: number } | null
+        into: string | null
+    }
+
+    // The builder's verdict per candidate of the live drag: the rows do not change while a drag lives.
+    const verdicts = new Map<string, boolean>()
+
+    // The drop under a pointer height. The pointer is clamped to the scroller, and the row under it comes from the layout,
+    // so rows that are not mounted count and measured heights are honoured.
+    function resolveDrop(clientY: number, source: LoreDragSource): LoreDrop | null {
+        const segment = listRoot?.querySelector<HTMLElement>('[data-part="studio-lore-rows"]') ?? null
+        const scroller = windowHost.scroller
+        const target = source.surface.target
+        if (segment === null || scroller === null || target === null || visible.length === 0) return null
+        const bounds = scroller.getBoundingClientRect()
+        const clamped = Math.min(Math.max(clientY, bounds.top), bounds.bottom)
+        const localY = clamped - segment.getBoundingClientRect().top
+        const parsed = Number.parseFloat(getComputedStyle(segment).rowGap)
+        const gap = Number.isFinite(parsed) ? parsed : 0
+        const layout = segmentLayout(rowKeys, rowHeights, LORE_ROW_FALLBACK_PX, gap)
+        const { index, fraction } = rowAtY(layout, localY, gap)
+
+        const offered = (key: string, place: LorePlace, line: LoreDrop['line'], into: string | null): LoreDrop | null => {
+            let ok = verdicts.get(key)
+            if (ok === undefined) {
+                ok = loreMoveOutcome(rows, target, source.surface.hint, place) === 'ok'
+                verdicts.set(key, ok)
+            }
+            return ok ? { key, place, line, into } : null
+        }
+        // Directly above the visible row at `at`, at that row's depth.
+        const above = (at: number): LoreDrop | null => {
+            const x = visible[at]
+            const anchor = trackedOf(rows, x.index)
+            if (anchor === null || source.block.has(x.index)) return null
+            return offered(`above:${x.key}`, { container: source.parents[x.index], before: anchor, beforeHint: x.index }, { y: Math.max(0, layout.offsets[at] - gap / 2), depth: x.depth }, null)
+        }
+        const end = (): LoreDrop | null => offered('end', { container: null, before: null, beforeHint: -1 }, { y: Math.max(0, layout.offsets[visible.length] - gap / 2), depth: 0 }, null)
+
+        if (index >= visible.length) return end()
+        const hovered = visible[index]
+        if (source.block.has(hovered.index)) return null
+        const element = rows[hovered.index]
+        const folder = hovered.kind === 'folder' && isFolderRow(element) ? element : null
+        if (folder !== null && fraction >= 0.25 && fraction <= 0.75) {
+            // Only the first holder of a folder key is a folder to drop into.
+            if (rows.findIndex((candidate) => isFolderRow(candidate) && candidate.key === folder.key) !== hovered.index) return null
+            return offered(`into:${hovered.key}`, { container: folder.key, before: null, beforeHint: -1 }, null, hovered.key)
+        }
+        if (fraction < (folder === null ? 0.5 : 0.25)) return above(index)
+        return index + 1 < visible.length ? above(index + 1) : end()
+    }
+
+    let announcement = $state('')
+
+    // The release: the builder is asked for the drop it offered, and a write that landed is announced from the rows as the
+    // landing left them. The moved row is a fresh copy, so its position comes from the landing, not from the old identity.
+    function commitDrop(source: LoreDragSource, drop: LoreDrop): void {
+        const target = source.surface.target
+        if (target === null) return
+        const op = loreMove(target, source.surface.hint, drop.place)
+        const result = runOwn(op, 'same', source.surface, 'menu')
+        if (!result.ok || result.unchanged === true) return
+        const at = op.landed()?.index
+        if (typeof at !== 'number') return
+        const now = readLive()
+        const shown = siblingPlace(now, at)
+        const holder = shown.container === null ? undefined : now.find((candidate) => isFolderRow(candidate) && candidate.key === shown.container)
+        const text = shown.container === null
+            ? language.studioLoreMoved(shown.n, shown.total)
+            : language.studioLoreMovedInFolder(shown.n, shown.total, displayNameOf(holder) ?? language.sidebarUi.unnamedFolder)
+        announcement = ''
+        void afterFlush().then(() => { announcement = text })
+    }
+
+    const drag = createListDrag<LoreDragSource, LoreDrop>({
+        scroller: () => windowHost.scroller,
+        resolveDrop,
+        sameDrop: (a, b) => a === b || (a !== null && b !== null && a.key === b.key && a.line?.y === b.line?.y),
+        commit: commitDrop,
+    })
+    onDestroy(() => drag.abort())
+
+    // A change to the list, or losing the right to edit it, ends a drag without writing: the dragged row's index and the
+    // drop are no longer what the person saw. `visible` re-derives on every field the list reads and on expansion.
+    $effect(() => {
+        void visible
+        void editable
+        untrack(() => drag.abort())
+    })
+
+    function startDrag(event: PointerEvent, row: LoreListRow): void {
+        if (!editable || row.kind === 'nonEntry') return
+        const surface = listSurface(row.index)
+        if (surface === null) return
+        verdicts.clear()
+        const block = isFolderRow(rows[row.index]) ? subtreeIndexes(rows, row.index) : [row.index]
+        drag.start(event, { surface, block: new Set(block), parents: displayParentKeys(rows) })
+    }
+
     const buttonClass = 'min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const iconButtonClass = 'flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const itemClass = 'min-h-11 w-full px-3 text-left hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
@@ -489,30 +619,52 @@
     {#if rows.length === 0}
         <p data-part="studio-lore-empty" class="text-textcolor2">{language.studioLoreEmpty}</p>
     {/if}
-    <div bind:this={listRoot}>
+    <div bind:this={listRoot} class="relative">
         <WindowedSegment
             host={windowHost}
             tag="ul"
             data-part="studio-lore-rows"
             class="flex flex-col"
             keys={rowKeys}
-            height={{ fallback: LORE_ROW_FALLBACK_PX }}
+            height={{ fallback: LORE_ROW_FALLBACK_PX, heights: rowHeights }}
             item={loreRow}
         />
+        {#if drag.active?.drop?.line != null}
+            <div data-part="studio-lore-drop-line" aria-hidden="true" class="pointer-events-none absolute h-0.5 rounded-full bg-selected" style="top: {drag.active.drop.line.y - 1}px; inset-inline-start: {drag.active.drop.line.depth * INDENT_PX}px; inset-inline-end: 0"></div>
+        {/if}
     </div>
+    <div role="status" aria-live="polite" data-part="studio-lore-announce" class="sr-only">{announcement}</div>
     {#snippet loreRow(key: string)}
         {@const row = rowByKey.get(key)}
         {#if row}
+            {@const dragging = drag.active?.source.block.has(row.index) === true}
+            {@const dropInto = drag.active?.drop?.into === row.key}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
                 data-part="studio-lore-row"
                 data-row-key={row.key}
                 data-index={row.index}
                 data-kind={row.kind}
-                class="flex min-h-11 items-center gap-1 rounded hover:bg-selected"
+                data-dragging={dragging ? 'true' : undefined}
+                data-drop-into={dropInto ? 'true' : undefined}
+                class="flex min-h-11 items-center gap-1 rounded hover:bg-selected {dragging ? 'opacity-60' : ''} {dropInto ? 'ring-2 ring-inset ring-selected' : ''}"
                 style="padding-inline-start: {row.depth * INDENT_PX}px"
                 onkeydown={(event) => onRowKey(event, row)}
             >
+                {#if row.kind === 'nonEntry'}
+                    <span aria-hidden="true" class="min-w-11"></span>
+                {:else}
+                    <button
+                        type="button"
+                        data-part="studio-lore-drag-handle"
+                        data-panel-gesture="off"
+                        tabindex="-1"
+                        aria-hidden="true"
+                        disabled={!editable}
+                        class="{iconButtonClass} touch-none select-none cursor-grab"
+                        onpointerdown={(event) => startDrag(event, row)}
+                    ><GripVerticalIcon size={18} aria-hidden="true" /></button>
+                {/if}
                 {#if row.kind === 'folder'}
                     <button type="button" data-part="studio-lore-row-chevron" class={iconButtonClass} aria-expanded={row.expanded} aria-label={labelOf(row)} onclick={() => toggleFolder(row)}>
                         {#if row.expanded}

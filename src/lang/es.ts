@@ -2698,6 +2698,8 @@ export const languageSpanish = {
     "studioLoreMoveDown": "Bajar",
     "studioLoreMoveTop": "Mover al principio",
     "studioLoreMoveBottom": "Mover al final",
+    "studioLoreMoved": (n: number, total: number) => `Movido a la posición ${n} de ${total}`,
+    "studioLoreMovedInFolder": (n: number, total: number, folder: string) => `Movido a la posición ${n} de ${total} en la carpeta "${folder}"`,
     "studioLoreMoveToFolder": "Mover a carpeta…",
     "studioLoreDuplicate": "Duplicar",
     "studioLoreDelete": "Eliminar",

@@ -164,6 +164,47 @@ describe('T16, T17, T17c: moves', () => {
     })
 })
 
+describe('T60 through the service: a drop is one undoable step', () => {
+    // A drop names the container shown and the row it will be shown directly above (null: last in the container).
+    const dropOp = (from: number, container: string | null, before: number | null): LoreOp => {
+        const source = target(from)
+        const anchor = before === null ? null : target(before)
+        return loreMove(source.tracked, source.hint, { container, before: anchor === null ? null : anchor.tracked, beforeHint: before ?? -1 })
+    }
+
+    test('L-S1: above a sibling, into a folder and out of it each add one step; undo restores the order and the folder exactly, redo repeats it', async () => {
+        await start([folderRow('K', 'F'), row(0), { ...row(1), folder: 'K' }, row(2)])
+        const initial = snapshot()
+        expect(edit(dropOp(3, null, 1))).toEqual({ ok: true })
+        expect(lore().map((r) => r.comment)).toEqual(['F', 'Row 2', 'Row 0', 'Row 1'])
+        expect(doneOf()).toHaveLength(1)
+        const above = snapshot()
+        expect(service.undo(A)).toEqual({ ok: true })
+        expect(snapshot()).toBe(initial)
+        expect(service.redo(A)).toEqual({ ok: true })
+        expect(snapshot()).toBe(above)
+        expect(service.undo(A)).toEqual({ ok: true })
+
+        expect(edit(dropOp(1, 'K', null))).toEqual({ ok: true })
+        expect(lore().map((r) => [r.comment, r.folder])).toEqual([['F', undefined], ['Row 1', 'K'], ['Row 0', 'K'], ['Row 2', undefined]])
+        expect(doneOf()).toHaveLength(1)
+        expect(service.undo(A)).toEqual({ ok: true })
+        expect(snapshot()).toBe(initial)
+
+        expect(edit(dropOp(2, null, null))).toEqual({ ok: true })
+        expect(lore().map((r) => [r.comment, Object.hasOwn(r, 'folder')])).toEqual([['F', false], ['Row 0', false], ['Row 2', false], ['Row 1', false]])
+        expect(doneOf()).toHaveLength(1)
+        expect(service.undo(A)).toEqual({ ok: true })
+        expect(snapshot()).toBe(initial)
+    })
+
+    test('a drop that leaves the row where it shows writes no step', async () => {
+        await start([row(0), row(1)])
+        expect(edit(dropOp(0, null, 1))).toMatchObject({ ok: true, unchanged: true })
+        expect(doneOf()).toHaveLength(0)
+    })
+})
+
 describe('T18, T18e: always active', () => {
     test('a nested folder sets itself and its direct children only', async () => {
         await start([folderRow('K1', 'F1'), { ...row(1), folder: 'K1' }, folderRow('K2', 'F2', { folder: 'K1' }), { ...row(2), folder: 'K2' }])

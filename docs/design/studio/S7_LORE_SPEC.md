@@ -7,6 +7,7 @@ Ticket #685 (Studio stage S7, MC-3900). Spec only (MC-3902): the build is a late
 - Revision 4 answers review 2 (section 16). It replaces the replay mechanism: obj steps get their own all-or-nothing planner (4.2), deleted items follow one tag rule (4.4), and the restore line reverts an in-memory visit journal (4.6).
 - Revision 5 answers review 3 under the senior advisor's direction (section 17). The r4 mechanism is frozen. Replay identity is closed as a class: invariants and a closure table (4.0), a count per identity on every row (4.1), identity changes only by remove and insert, `already` by witness (4.2). The restore point's creation rule returns with a visibility table (4.6), and a generated-history property test is added (T50).
 - Revision 6 applies review 4's editorial findings, MC-4080 (D1 to D8 confirmed; drag-and-drop reorder is #718) and #684's seam requests R1 to R9: per-list tables (4.1a) and a journal tail-merge with a stated memory bound (4.6). Section 18 answers each. MC-4081 settles the non-entry row (#720).
+- Revision 7 (#718, MC-5331): drag reorder by a handle (3.2), drop placement (2.6), T60 to T62, M72 to M81.
 - Gate 1: rounds 1 to 3 rejected; round 4 (revision 5) and round 5 (revision 6, delta) passed as [EDITORIAL], and round 5's four editorial findings are applied in this text.
 
 Notation: a folder key is the single character U+F000 followed by `folder:` and a v4 UUID. Source writes the character as the JavaScript escape backslash-u-f000 (`lorebook.svelte.ts:147`); this spec spells it "U+F000" so that no viewer drops it.
@@ -32,6 +33,7 @@ Notation: a folder key is the single character U+F000 followed by `folder:` and 
 | MC-4008 | No restore-point snapshot for lorebooks; "Back to when Studio opened" reverts this visit's lorebook changes (4.6). |
 | MC-4009 | (1) Deleting a non-empty folder asks once, with the count of entries that go with it; an empty folder deletes without asking; one undoable step (3.4). (2) An imported entry with no id gets a fresh id (2.3, 3.6). |
 | MC-4080 | D1 to D8 are confirmed defaults (12). D3: S7 reorders by row menu and Alt+↑/↓; drag-and-drop reorder in the windowed list is follow-up #718. |
+| MC-5331 | Drag reorder by a visible handle on every layout, touch included, no long-press; menu and Alt+↑/↓ unchanged; drop placement in 2.6. Amends D3 (MC-4080). |
 | #684 (S6 regex) | S6 reuses this spec's section 4 as the single shared object-list seam; its requests R1 to R9 are part of section 4 (4.1a, 4.6, 18). |
 | MC-989 | Module lorebooks follow the character's boundary option: no module settings field. |
 | MC-3334 | A reply's lore list opens Studio on the entry; entries without an id keep its position-and-name rule; a deleted entry opens the owner's list. |
@@ -50,7 +52,7 @@ No product question is open. MC-4080 confirmed design defaults D1 to D8 (12); D7
 In scope:
 - A windowed lorebook list for each host, folders nested.
 - An entry form with every classic field, a folder form, and a linked-entry view for chat child links.
-- List operations: add entry, add folder, duplicate; delete one entry or a folder subtree; reorder and move into and out of folders; rename folder; always active per entry, per folder and in bulk (`bulkEnabling`); give an entry a new id (MC-4005); local activation of a character entry in the current chat (`localActivationInGlobalLorebook`).
+- List operations: add entry, add folder, duplicate; delete one entry or a folder subtree; reorder (row menu, Alt+↑/↓, drag by a handle) and move into and out of folders; rename folder; always active per entry, per folder and in bulk (`bulkEnabling`); give an entry a new id (MC-4005); local activation of a character entry in the current chat (`localActivationInGlobalLorebook`).
 - The probability pair (MC-4006, 3.3a).
 - The character's lorebook settings and LorePlus (3.5).
 - Import of one or more files and export, for each host; decorator autocomplete and warnings.
@@ -59,7 +61,6 @@ In scope:
 
 Not in this build:
 - Scan changes beyond the reported-index fix, the reported `entryId` and three extractions (import parsing, export bytes, the per-entry version migration).
-- Drag-and-drop reorder: follow-up #718 (D3, MC-4080). Reorder by row menu and Alt+↑/↓ is in scope.
 - Windowing the Studio tree, which keeps its paging.
 - Recovering already-corrupted fork-local data (MC-011).
 
@@ -101,7 +102,7 @@ Search: the regex `globalLore|localLore|\.lorebook\b|LoreBook\w*|loreSettings|lo
 | App-wide flag `localActivationInGlobalLorebook` (`LoreBookData.svelte:280`) | Stays in Settings (MC-4043); gate kept (3.3) |
 | App-wide `loreBookDepth`, `loreBookToken` (seed values, `LoreBookSetting.svelte:117-121`; no control in classic) | Stays in Settings (MC-4043); same seeding, read-only line (3.5) |
 | List with folders, empty text `noLorebook` (`LoreBookList.svelte`) | 3.2 |
-| Drag reorder within and across folders (`LoreBookList.svelte:110-288`) | Row menu and Alt+↑/↓ reorder, Move to folder (2.6); drag-and-drop: follow-up #718 (D3, MC-4080) |
+| Drag reorder within and across folders (`LoreBookList.svelte:110-288`) | Row menu and Alt+↑/↓ reorder, Move to folder (2.6); drag by a handle within and across folders and into a folder (2.6, MC-5331) |
 | Open and close an entry or folder | Selection (3.1, 3.9); folder expand (3.2) |
 | Row always-active toggle; on a folder also the direct children (`LoreBookData.svelte:141-163`) | 3.2 |
 | Delete entry (`:164-188`) | No confirm, durable undo (SLICE1 §5) |
@@ -191,7 +192,7 @@ Known limitation: a classic-created entry (no `bookVersion`) whose content holds
 | Delete entry | `objRemove` tagged with a new `deletedId` | no confirm; chat links kept (D4) |
 | Delete folder | `objRemove` per subtree element, highest index first, all tagged with one `deletedId` | MC-4009 confirm (3.4) |
 | Restore from History | `objInsert` per stored entry, ascending, tagged with the item's id | 4.4 |
-| Reorder, move in or out | `objSet folder` when the container changes, then `objRemove` + `objInsert` per moved element (untagged) | 2.6 |
+| Reorder, move in or out (menu, keyboard or drag) | `objSet folder` when the container changes, then `objRemove` + `objInsert` per moved element (untagged) | 2.6 |
 | Rename folder | `objSet comment` | |
 | Always active (row or form) | `objSet alwaysActive`; on a folder also each direct child | not on child links (E5) |
 | Bulk always active | `objSet alwaysActive` on every non-link entry whose value differs | `bulkEnabling`; child links skipped, their value is inert (`lorebook.svelte.ts:517`) |
@@ -217,6 +218,8 @@ In a container (top level or one folder), the sibling sequence is the elements w
 
 Other elements keep their relative order. A folder is never offered a move into its own subtree.
 
+**Drop placement (drag, MC-5331).** A drop names the container shown (top level or a folder; an orphan or a row on a cycle is at top level), and either the sibling it shows directly above or none (last). Above a sibling: directly before that sibling's own row (display order is the same as Up). On a folder row: as Add in it. Below the list: array end, top level. `objSet folder` is written only when the shown container changes. A drop leaving the row where it shows writes nothing. A drop into the row's own subtree, before one of its rows, before a non-object element, or whose result would show the row elsewhere than the line did (a cycle row kept at top level that a reorder would re-parent under a same-key twin folder) is refused and never offered.
+
 ## 3. UI
 
 Layout follows SLICE4 §2, long text SLICE3. Theme tokens only. Mobile first: one pane on the phone, 44 dp targets, Back per DD-098.
@@ -235,7 +238,7 @@ Layout follows SLICE4 §2, long text SLICE3. Theme tokens only. Mobile first: on
 - Single-line 44 px rows, nested by indentation (three levels, deeper shows depth). `createWindowHost` + `WindowedSegment` as in `StudioCombined.svelte`. Row key: a unique `id`, else a folder's `key`, else `@<index>`.
 - Toolbar: `+ Entry`, `+ Folder`, `Import`, `Export`, and with `bulkEnabling` a `⋯` menu with the bulk pair.
 - Row `⋯` menu (also Shift+F10 or the menu key): Move up, down, to top, to bottom (2.6); Move to folder… (a sheet of top level and every folder except the row and its descendants); Duplicate (entries); Delete.
-- Keyboard: Alt+↑/↓ moves the row; Delete deletes (a non-empty folder after the MC-4009 question). Focus then goes to the next row, else the previous. Drag-and-drop reorder is not in S7 (follow-up #718, MC-4080).
+- Keyboard: Alt+↑/↓ moves the row; Delete deletes (a non-empty folder after the MC-4009 question). Focus then goes to the next row, else the previous. A grip handle before each movable row (entries, folders, links) drags it by mouse, pen or touch (`touch-action: none`, not focusable, hidden from assistive tech). A line at the target depth marks a between-rows drop; a highlighted folder row (middle half) a drop into it. The dragged row and its visible subtree are dimmed and never targets. A release is one step; focus goes to the landed row's menu button, its folders open, and `studioLoreMoved`/`studioLoreMovedInFolder` is announced. Escape, cancel or a list change ends the drag with no write.
 - Empty: `studioLoreEmpty` with add and import. Counts, grouping and the duplicate-id set are recomputed from the store on every change (DD-157).
 
 ### 3.3 The entry form (MC-4000)
@@ -611,6 +614,7 @@ Unchanged; a hit opens the entry form.
 | `studioLoreLegacyNoLine` | Without an @@probability line, this entry activates every time it matches. |
 | `studioLoreLegacyMove` | Move into @@probability |
 | `studioLoreFolder` / `studioLoreTopLevel` | Folder / No folder |
+| `studioLoreMoved` / `studioLoreMovedInFolder` | Moved to position {n} of {total} / Moved to position {n} of {total} in "{folder}" |
 | `studioLoreFolderMissing` | Its folder no longer exists. |
 | `studioLoreMoveOut` | Move out of folder |
 | `studioLoreMoveUp` / `MoveDown` / `MoveTop` / `MoveBottom` / `MoveToFolder` | Move up / Move down / Move to top / Move to bottom / Move to folder… |
@@ -688,8 +692,8 @@ Fixtures are built like the real producers (MC-329): characters from `createBlan
 | T14 | Module: a Studio add keeps `'none'`; a `'migrate'` module (classic add) stays editable; a Studio import of a CC book leaves no entry below version 2, and the import still undoes after `repairModuleLorebook` | A | n/a | `ModuleMenu` shapes; CC v2 book |
 | T15 | Nested folder delete is one step with one item listing the whole subtree (per-run tag rule); `counts.id` 2 then 1 for two sharers, `content` 2 then 1 for two id-less twins; restore puts back every index and id | A | n/a | |
 | T16 | Move out deletes `folder` | A | n/a | |
-| T17 | A folder move is one contiguous block | A | n/a | non-contiguous data |
-| T17a | Up, down, top, bottom, into, out land per 2.6 | A | n/a | interleaved folders |
+| T17 | A folder move is one contiguous block, also by drop (T60) | A | n/a | non-contiguous data |
+| T17a | Up, down, top, bottom, into, out land per 2.6, also by drop (T60) | A | n/a | interleaved folders |
 | T18 | Folder always active (form and row) sets folder and direct children only; no row toggle on child links; bulk skips links | A | n/a | |
 | T19 | Unknown keys and `loreCache` survive every op, export and import | A | n/a | |
 | T20 | Studio-edited lore survives the upstream `.bin` encode and decode | C | | existing harness |
@@ -734,6 +738,9 @@ Fixtures are built like the real producers (MC-329): characters from `createBlan
 | T57 | Worker path (R7): an owner record holding an `objInsert` whose entry has an unknown key shaped `{had: true, value: 1}`, an own `__proto__` key (from `JSON.parse`) and nesting deeper than 8, and an `objSet` whose value is such an object, diffed by `diffEntry` against its previous record and applied by `applyEdits`, comes back deep-equal with the own `__proto__` key kept | C | may pass before and after: the protocol exists at `71882fe16`; this guards the new payloads | records written by the S7 service |
 | T58 | Per-list lines and mixed revert (R4, R5), with the replaced table: a visit editing `lore` and `probe` on one character shows two lines, each with its row's keys; an outside change to `probe` refuses only the probe line, with its row's refusal key, while the lore line and the field writes apply; a revert range holding obj ops and an asset-merge `textEdit` under `probe/` is refused with `probe`'s mixed-revert key; with S7's table alone every lore wording is unchanged | A | n/a | as T55 |
 | T59 | Non-entry rows (MC-4081, jsdom): the lorebook list of a character whose list is `[entryA, null, "x", entryB]` renders two inert rows carrying the `studioLoreNonEntryRow` marker, with no row menu and no selection into a form, and with one remove button each (MC-4860, #720) that removes only that element through one undoable step (an `objRemove` whose `entry` is the element itself, counts `{}`, no tag; Undo and Redo restore it in place; a keyless folder row has no button), and after any edit to `entryA` or `entryB` the two elements are still present unchanged at their places; on the same list a deep link by `entryB`'s id opens `entryB`, and a bulk always-active toggle changes only the two entries, without throwing | A | n/a | as T54 |
+| T60 | Drop placement per 2.6: any depth, across folders, into a folder (last, after a non-contiguous subtree), the list end, the interleave of a later-stored child with an earlier sibling, home writes nothing, an orphan keeps its stored folder, a folder drop keeps its block contiguous and lands on the folder row, a shared id moves the dragged object | A | n/a | interleaved folders; twin ids |
+| T61 | Refused drops: into the row's own folder key or a descendant's (also with a same-key twin folder outside the block), before a row of its own block, before a row shown in another container, before a non-object element, into a missing folder, a cycle row dropped past a same-key twin folder (the result would show it under the twin) | A | n/a | nested folders; twin keys; mixed rows |
+| T62 | List drag: an unmounted target by clamped pointer, measured heights, the line follows a height change, a collapsed folder highlights and takes the row, a folder block drops as one step, a refused target shows nothing, tap, cancel and Escape write nothing, a list change ends the drag, the announcement follows the landing | A | n/a | 300 rows; mixed rows |
 
 T38 cases: (a) a lorebook-only visit stores an empty-fields point, shows only the line with the journal count, and reverts it; (b) after an edit in this visit created the point, an undo of an earlier visit's lorebook step is reverted by the line too; (c) no lore path in the restore record; (d) an outside change makes the line revert nothing with `studioLoreRestoreChanged`, while field writes proceed; (e) a delete and a restore from History in the visit return entries and the item listing to the visit start; (f) a new visit starts with an empty journal; (g) a lorebook-only visit after a visit with a field edit replaces that point: no field rows, and Confirm reverts only the lorebook; (h) an owner with no earlier point shows the section after a lore edit; (i) after a reload an earlier visit's empty point is not offered, and an earlier visit's field point shows its rows, no line and the D8 note; (j) a replay-only visit creates no point and shows no line; (k) after the line applies the journal is empty, and an Undo of its step shows the line again with `n` = 1; (l) an asset step creates no point (C part, passes before and after).
 
@@ -818,6 +825,16 @@ A shrunk counterexample becomes a pinned case. CI runs a fixed seed; the run cou
 | M68: One joint plan for every list's line | per-list lines | T58 |
 | M69: The mixed-revert check looks only at `lore/` | R5 | T58 |
 | M70: `isOpAllowedFor` ignores session specs | R6 | T55 |
+| M72: A drop above a sibling inserts at the first element of the sibling's block | 2.6 drop placement | T60 |
+| M73: The folder write of a drop is judged on the stored key, not the container shown | 2.6 | T60 |
+| M74: A drop does not refuse the row's own folder key | 2.6 | T61 |
+| M75: A drop does not require the anchor to be shown in the named container | 2.6 | T61 |
+| M76: Home is judged on the array only | 2.6 | T60 |
+| M77: A drop into a folder lands first | 2.6 | T60, T62 |
+| M78: A drop to the top level writes `folder: ''` | upstream shape | T60 |
+| M79: A drop moves only the folder row, not its subtree | contiguous block | T60, T62 |
+| M80: The anchor is taken at its hint without resolving its identity | 2.6 | T60 |
+| M81: The list shows a refused drop | 2.6 | T62 |
 
 ## 10. Build stages
 
@@ -869,7 +886,7 @@ The maintainer confirmed every default below (MC-4080); none is open.
 
 - **D1:** A new entry starts with an empty name, focus on the name, `alwaysActive: false` everywhere (classic: `New Lore N`, module `New Lore`, add-in-folder `true`, `LoreBookData.svelte:226`).
 - **D2:** `lorePlus` hides nothing.
-- **D3:** Reorder by row menu and Alt+↑/↓. Drag-and-drop reorder in the windowed list is follow-up #718.
+- **D3:** Reorder by row menu, Alt+↑/↓ and drag by a handle (MC-5331, amends MC-4080).
 - **D4:** Deleting a character entry keeps its chat child links.
 - **D5:** Entries whose folder is missing show at top level, with a fix.
 - **D6:** "Move into @@probability" for a truthy legacy value when no line exists.
@@ -889,6 +906,7 @@ The maintainer confirmed every default below (MC-4080); none is open.
 | **MC-4030:** feature complete against classic; link-out only as an interim with a follow-up | 1.1, 1.2 |
 | **MC-4043:** app-wide settings stay in Settings; per-item fields in Studio | 0, 1.2, 3.5, T42, M34 |
 | **MC-4080:** D1 to D8 confirmed; drag-and-drop reorder is follow-up #718 | 0, 1, 1.2, 3.2, 12 |
+| **MC-5331:** touch drag by a handle; drop placement | 0, 1, 1.2, 2.6, 3.2, 12, T60 to T62, M72 to M81 |
 
 Coordination with #687: **O1:** S7-4 and #687 share `loreDecoratorTable.ts` and its block parser. **O2:** whether the shared-identity count runs over eligible entries only (5.1).
 

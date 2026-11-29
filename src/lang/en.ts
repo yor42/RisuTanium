@@ -2832,6 +2832,8 @@ export const languageEnglish = {
     studioLoreMoveDown: "Move down",
     studioLoreMoveTop: "Move to top",
     studioLoreMoveBottom: "Move to bottom",
+    studioLoreMoved: (n: number, total: number) => `Moved to position ${n} of ${total}`,
+    studioLoreMovedInFolder: (n: number, total: number, folder: string) => `Moved to position ${n} of ${total} in "${folder}"`,
     studioLoreMoveToFolder: "Move to folder…",
     studioLoreDuplicate: "Duplicate",
     studioLoreDelete: "Delete",
