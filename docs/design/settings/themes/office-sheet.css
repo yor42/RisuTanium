@@ -101,7 +101,7 @@
 [data-part="settings-section"] { border-bottom: 1px solid var(--pack-hairline); }
 
 /* ---- chrome in the platform sans at weight 500 ---- */
-[data-part="settings-header"], [data-part="settings-index"] { font-family: system-ui, sans-serif; font-weight: 500; }
+[data-part="settings-header"], [data-part="settings-index"] { font-weight: 500; }
 
 /* ---- the open page's index entry: the blue cell (the role) in the chrome's heavier weight ---- */
 [data-part="settings-index-entry"][data-current] { font-weight: 600; }

@@ -115,7 +115,7 @@
 @media (forced-colors: active) { [data-part="chat-message-list"] { border: 1px solid CanvasText; } }
 
 /* ---- chrome in the platform sans, 14 px at weight 500; the writing stays serif ---- */
-[data-part="chat-header"], [data-part="chat-composer"] { font-family: system-ui, sans-serif; font-weight: 500; }
+[data-part="chat-header"], [data-part="chat-composer"] { font-weight: 500; }
 
 /* ---- the open chat: a 3 px blue rule on the left of its row, like the change bar of a document ---- */
 [data-part="chat-row"][data-current] { box-shadow: inset 3px 0 0 var(--nexus-accent); }

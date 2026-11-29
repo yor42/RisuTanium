@@ -106,7 +106,7 @@
 [data-part="home-story"], [data-part="library-tile"] { background-color: var(--home-surface); border: 1px solid var(--pack-hairline); border-radius: var(--home-card-radius); }
 
 /* ---- chrome in the platform sans at weight 500 ---- */
-[data-part="home-topbar"] { font-family: system-ui, sans-serif; font-weight: 500; }
+[data-part="home-topbar"] { font-weight: 500; }
 
 /* ---- the drawer destination the user is on: the blue cell (the role) in the heavier chrome weight; the active task tab is a pressed toolbar button (the blue cell tint inside a 1 px document-blue outline) ---- */
 [data-part="home-drawer-item"][data-current] { font-weight: 600; }

@@ -52,7 +52,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:office-sheet', slug: 'office-sheet', name: 'Office Sheet', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#1a55ba', secondaryColor: '#f3f4f6',
-        archive: { url: officeSheetUrl, size: 9557, sha256: '97a39021834891f93060b705ab067f017e533a3ff436ffe2eabbf749ed01dea6' },
+        archive: { url: officeSheetUrl, size: 9461, sha256: 'a9f291fbcfebe2717949a4a36d28139d170d55bec0728deef4486596db5299e9' },
     },
     {
         id: 'builtin:terran-eclipse', slug: 'terran-eclipse', name: 'Terran Eclipse', version: '1.0.0', license: 'GPL-3.0',

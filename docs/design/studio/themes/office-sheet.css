@@ -110,7 +110,7 @@
 [data-part="studio-history-step"] { border: 1px solid var(--pack-hairline); }
 
 /* ---- chrome in the platform sans at weight 500 ---- */
-[data-part="studio-header"] { font-family: system-ui, sans-serif; font-weight: 500; }
+[data-part="studio-header"] { font-weight: 500; }
 
 /* ---- the current preview row takes the 3 px blue rule; the selected tree row is the blue cell (the role); the active segment is a pressed toolbar button (the blue cell tint inside a 1 px document-blue outline) ---- */
 [data-part="studio-tg-preview-row"][data-current] { box-shadow: inset 3px 0 0 var(--nexus-ring); }
