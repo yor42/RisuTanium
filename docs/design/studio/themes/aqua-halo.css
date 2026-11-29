@@ -94,13 +94,14 @@
   --studio-syn-macro: #6b4a00;
   --studio-syn-decorator: #0b6b3a;
 
+  /* type: SUIT for the whole Studio area; code editors and the preview output keep the user's font */
+  --studio-font: "pack-suit", var(--font);
+
   --studio-radius-row: 2px;
   --studio-radius-card: 4px;
 }
 
-/* SUIT for the interface; code editors keep the monospace the app gives them. The app sets its own family on every element, so a family on the studio root never reaches the text; each part that holds text is named */
-[data-part="studio-title"], [data-part="studio-detail-title"], [data-part="studio-detail-role"], [data-part="studio-detail-kind"], [data-part="studio-detail-item"], [data-part="studio-tree-row-label"], [data-part="studio-combined-title"], [data-part="studio-lore-form-title"], [data-part="studio-regex-form-title"], [data-part="studio-form-section-header"],
-[data-part="studio-lt-tokens"], [data-part="studio-lt-tokens-info"], [data-part="studio-lt-braces"], [data-part="studio-form-render-when-complete-hint"], [data-part="studio-greeting-paste"], [data-part="studio-greeting-add"], [data-part="studio-detail-classic"] { font-family: "pack-suit", sans-serif; }
+/* titles are bold; the family is --studio-font */
 [data-part="studio-title"], [data-part="studio-detail-title"] { font-weight: 700; }
 
 /* paper rows and cards with a slate edge; cards take one slant corner and a cyan notch */
