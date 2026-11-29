@@ -282,10 +282,10 @@ function judgeOver(part: string, members: readonly OverMember[], paint: PartPain
     }
 }
 
-function judgeVariant(area: 'chat' | 'studio', text: string): LintError[] {
+function judgeVariant(area: 'chat' | 'studio', text: string, overlay: readonly (readonly [string, string])[]): LintError[] {
     const registry = registryOf(area)
     const ds = decls(text).filter((d) => !d.ctx.keyframes)
-    const tokens: TokenMap = new Map(registry.app)
+    const tokens: TokenMap = new Map([...registry.app, ...overlay])
     for (const d of ds) if (d.prop.startsWith('--') && d.ctx.selector.trim() === ':root') tokens.set(d.prop, d.value.replace(/\s*!important\s*$/, '').trim())
     const canvas = tokenColour(tokens, '--nexus-canvas', [0, 0, 0, 1])
     if (!canvas) return []
@@ -429,13 +429,13 @@ function judgeVariant(area: 'chat' | 'studio', text: string): LintError[] {
  * Judges the reach parts of a chat or Studio stylesheet by superset (Rule S). `css` is the stylesheet with its @font-face
  * blocks taken out. Every value a private `--pack-*` variable can take is judged, as the engine judges them.
  */
-export function cascadePass(area: JudgedArea, css: string): LintError[] {
+export function cascadePass(area: JudgedArea, css: string, overlay: readonly (readonly [string, string])[] = []): LintError[] {
     if (area !== 'chat' && area !== 'studio') return []
     const text = normalise(css)
     const errors: LintError[] = []
     const seen = new Set<string>()
     for (const variant of inlinePrivate(text, '--pack-').variants) {
-        for (const e of judgeVariant(area, variant)) {
+        for (const e of judgeVariant(area, variant, overlay)) {
             const key = `${e.selector}|${e.prop}|${e.why}`
             if (!seen.has(key)) { seen.add(key); errors.push(e) }
         }

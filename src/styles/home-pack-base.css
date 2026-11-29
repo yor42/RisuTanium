@@ -21,9 +21,8 @@
 }
 
 /* The current drawer item paints its own judged pair while a pack base is on, whichever base (dark and light alike). The fill is
-   opaque by the judge's opaque check and by the pins, so the painted colour is the judged one, except a pack value that reads a
-   --risu-theme-* name or a role whose base pin differs from its registry default (--home-fg-2), a gap the judge has in every
-   non-chat area. The whole selector sits in :where() and no layer, so it has
+   opaque by the judge's opaque check and by the pins, so the painted colour is the judged one, except a read of one of the 12 names
+   the frozen Banana Cocoa golden reads, open until MC-5119. The whole selector sits in :where() and no layer, so it has
    specificity 0 and still beats the utilities (they are in @layer utilities), including the hover fills; a pack part rule on the
    item wins over it. With no base this rule never matches, so the item paints bg-selected/30 as before. */
 :where(:root[data-theme-pack-base][data-theme-pack-area="home"] .home-drawer-current) {

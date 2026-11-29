@@ -21,6 +21,8 @@ import { outerShadowPass } from './outerShadow'
 import { scopePass } from './scope'
 import { structurePass } from './structure'
 import { readAppValues, valueRulesPass } from './valueRules'
+import { DARK_BASE_TOKENS, DOCS_ONLY_NAMES } from './darkBase'
+import { SETTINGS_LINT_REGISTRY } from './registries/settings5b'
 
 export type { LintError, LintResult } from './engine'
 export type { ResourceSpan } from './canonical'
@@ -63,6 +65,24 @@ export function preprocessCss(css: string): string {
 }
 
 const appValueCache = new Map<JudgedArea, Map<string, string[]>>()
+/** The names each area's value rules refuse a read of unless the sheet sets them: only the reference token files define them (darkBase.ts). */
+const DOCS_ONLY_SETS: Record<string, ReadonlySet<string>> = Object.fromEntries(Object.entries(DOCS_ONLY_NAMES).map(([a, l]) => [a, new Set(l)]))
+type Overlay = readonly (readonly [string, string])[]
+const darkValueCache = new Map<JudgedArea, Map<string, string[]>>()
+/** The value rules' env for the dark judgement: each overlay name reads the single value the dark base declares (aliases kept in var() form). */
+function darkValues(area: JudgedArea, overlay: Overlay): Map<string, string[]> {
+    if (!overlay.length) return appValues(area)
+    let v = darkValueCache.get(area)
+    if (!v) { v = new Map(appValues(area)); for (const [n, x] of overlay) v.set(n, [x.toLowerCase()]); darkValueCache.set(area, v) }
+    return v
+}
+/** The engine lint with the overlay merged over the area's registry tokens, so a name the pack leaves unset is judged at the value the dark base paints. AREA_LINT itself stays the bare engine lint. */
+function darkLint(area: JudgedArea, css: string, name: string, overlay: Overlay): LintResult {
+    if (area === 'home') return lintHome(css, name, overlay)
+    if (area === 'studio') return lintStudio(css, name, undefined, overlay)
+    if (area === 'settings') return lintChat(css, name, { ...SETTINGS_LINT_REGISTRY, tokens: new Map([...(SETTINGS_LINT_REGISTRY.tokens ?? []), ...overlay]) })
+    return AREA_LINT[area](css, name)
+}
 function appValues(area: JudgedArea): Map<string, string[]> {
     let values = appValueCache.get(area)
     if (!values) { values = readAppValues(APP_TOKEN_FILES[area]); appValueCache.set(area, values) }
@@ -147,9 +167,11 @@ function judgeSheet(area: JudgedArea, source: string, name: string, packFamilies
     const effects = effectsPass(area, keyframes.remainder, keyframes.names)
     // Every pass below reads the text without the @font-face blocks, the @keyframes pack-* blocks and the effect declarations the effects pass claimed.
     const body = effects.remainder
-    const engine = context === 'light' && area === 'popups' ? lintPopupsLight(body, name) : AREA_LINT[area](body, name)
+    // The plain (dark) judgement resolves an unset name against the dark pack base; the popups light job carries its own light registry and takes no overlay.
+    const overlay: Overlay = context === undefined ? DARK_BASE_TOKENS[area] : []
+    const engine = context === 'light' && area === 'popups' ? lintPopupsLight(body, name) : overlay.length ? darkLint(area, body, name, overlay) : AREA_LINT[area](body, name)
     const ownFamilies = new Set([...fonts.families, ...(packFamilies ?? [])])
-    const values = valueRulesPass(body, { ownFamilies, app: appValues(area), source: canonical.text })
+    const values = valueRulesPass(body, { ownFamilies, app: darkValues(area, overlay), source: canonical.text, undefinedNames: DOCS_ONLY_SETS[area] })
     const extra: LintError[] = [...canonical.errors, ...structure, ...fonts.errors, ...keyframes.errors, ...values.errors]
     const seen = new Set(engine.errors.map((e) => `${e.selector}|${e.prop}|${e.why}`))
     const errors = [...engine.errors]
@@ -168,7 +190,7 @@ function judgeSheet(area: JudgedArea, source: string, name: string, packFamilies
         pushUnique(notes, seenNotes, tagged)
     }
     // Rule S and Rule SCOPE judge a stylesheet the passes above accept; a stylesheet refused for another reason reports those reasons first.
-    if (!errors.length) route([...cascadePass(area, body), ...scopePass(area, body, fonts.families)])
+    if (!errors.length) route([...cascadePass(area, body, overlay), ...scopePass(area, body, fonts.families)])
     // The live chat shell is judged only on a sheet every pass above accepted, so a Rule S or SCOPE refusal never gains a geometry error.
     if (area === 'chat' && !errors.length) route(chatLiveChainErrors(body))
     // Rule E-2 (outerShadow.ts) runs last, on a sheet every pass above accepted, so a refused sheet never gains or loses a reason.
