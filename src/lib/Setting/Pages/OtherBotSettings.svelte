@@ -12,6 +12,8 @@
     import { requestWavespeedModels } from "src/ts/process/wavespeedModels";
     import { wavespeedLorasToWrite } from "src/ts/process/wavespeedLoraSync";
     import { isKeyReadStop, serviceKey } from 'src/ts/connections/serviceKeys';
+    import { slotConnection } from 'src/ts/connections/connections';
+    import { slotHasKey } from 'src/ts/process/request/secretKey';
     import { beginBusy } from "src/ts/process/memory/busyActions";
     import { isTauri } from "src/ts/platform"
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -48,6 +50,7 @@
     const lookups = useCharImageLookups();
 
     let lv = $derived(legacyEngineFields(DBState.db))
+    const decisionConnection = $derived(slotConnection(DBState.db, 'openrouterKey'))
     let submenu = $state(DBState.db.useLegacyGUI ? -1 : 0);
     const uid = $props.id()
 
@@ -1093,7 +1096,20 @@
     <SelectInput labelId="{uid}-v38" className="mt-2 mb-4" bind:value={DBState.db.emotionProcesser}>
         <OptionInput value="submodel" >{language.optAxModel}</OptionInput>
         <OptionInput value="embedding" >MiniLM-L6-v2</OptionInput>
+        <OptionInput value="decision" >{language.emotionMethodDecision}</OptionInput>
     </SelectInput>
+    {#if DBState.db.emotionProcesser === 'decision'}
+        <div class="flex flex-col gap-1 mb-4" data-part="emotion-decision-notes">
+            {#if decisionConnection !== undefined}
+                <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-connection">{language.emotionDecisionConnection(decisionConnection.name)}</span>
+            {/if}
+            {#if !slotHasKey(DBState.db, 'openrouterKey')}
+                <span class="text-draculared text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-nokey">{language.emotionDecisionNoKey}</span>
+            {/if}
+            <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-privacy">{language.emotionDecisionPrivacy}</span>
+            <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-restore">{language.emotionDecisionRestore}</span>
+        </div>
+    {/if}
 </Accordion>
 {/if}
 
