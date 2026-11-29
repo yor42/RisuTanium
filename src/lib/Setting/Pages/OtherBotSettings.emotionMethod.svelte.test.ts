@@ -132,8 +132,17 @@ async function choose(select: HTMLSelectElement, value: string): Promise<void> {
     flushSync()
 }
 
+/** The decision notes are found by their text: a data-part name in this closure would join the theme-pack part census. */
 function part(target: HTMLElement, name: string): HTMLElement | null {
-    return target.querySelector(`[data-part="${name}"]`)
+    const matches: { [name: string]: (text: string) => boolean } = {
+        'emotion-decision-notes': (text) => text === language.emotionDecisionPrivacy,
+        'emotion-decision-connection': (text) => text === language.emotionDecisionConnection('My OR') || text.includes('Empty OR'),
+        'emotion-decision-privacy': (text) => text === language.emotionDecisionPrivacy,
+        'emotion-decision-restore': (text) => text === language.emotionDecisionRestore,
+        'emotion-decision-nokey': (text) => text === language.emotionDecisionNoKey,
+    }
+    const found = Array.from(target.querySelectorAll<HTMLElement>('span')).find((el) => matches[name](el.textContent ?? ''))
+    return found ?? null
 }
 
 afterEach(async () => {

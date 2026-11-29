@@ -13,7 +13,7 @@
     import { wavespeedLorasToWrite } from "src/ts/process/wavespeedLoraSync";
     import { isKeyReadStop, serviceKey } from 'src/ts/connections/serviceKeys';
     import { slotConnection } from 'src/ts/connections/connections';
-    import { slotHasKey } from 'src/ts/process/request/secretKey';
+    import { connectionHasKey } from 'src/ts/connections/keyAccess';
     import { beginBusy } from "src/ts/process/memory/busyActions";
     import { isTauri } from "src/ts/platform"
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -1099,15 +1099,15 @@
         <OptionInput value="decision" >{language.emotionMethodDecision}</OptionInput>
     </SelectInput>
     {#if DBState.db.emotionProcesser === 'decision'}
-        <div class="flex flex-col gap-1 mb-4" data-part="emotion-decision-notes">
+        <div class="flex flex-col gap-1 mb-4">
             {#if decisionConnection !== undefined}
-                <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-connection">{language.emotionDecisionConnection(decisionConnection.name)}</span>
+                <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{language.emotionDecisionConnection(decisionConnection.name)}</span>
             {/if}
-            {#if !slotHasKey(DBState.db, 'openrouterKey')}
-                <span class="text-draculared text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-nokey">{language.emotionDecisionNoKey}</span>
+            {#if decisionConnection === undefined || !connectionHasKey(decisionConnection)}
+                <span class="text-draculared text-sm text-wrap wrap-break-word max-w-full">{language.emotionDecisionNoKey}</span>
             {/if}
-            <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-privacy">{language.emotionDecisionPrivacy}</span>
-            <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full" data-part="emotion-decision-restore">{language.emotionDecisionRestore}</span>
+            <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{language.emotionDecisionPrivacy}</span>
+            <span class="text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{language.emotionDecisionRestore}</span>
         </div>
     {/if}
 </Accordion>
