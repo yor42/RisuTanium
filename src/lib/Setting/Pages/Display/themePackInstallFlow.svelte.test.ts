@@ -31,10 +31,6 @@ const world = vi.hoisted(() => ({
     log: [] as string[],
     requestSaveNow: vi.fn(),
 }))
-// The colour-ready set the held-colours notice reads at call time; the mock starts chat only and rows widen it; production lists every screen area.
-const ready = vi.hoisted(() => new Set<string>(['chat']))
-
-vi.mock('src/ts/themePack/colourReady', () => ({ COLOUR_READY_AREAS: ready }))
 
 vi.mock('localforage', () => ({
     default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => { }), removeItem: vi.fn(async () => { }) }) },
@@ -558,20 +554,52 @@ describe('S4a notices: colours held back and a pack that shows nothing (MC-3125,
         expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('studio.css'), language.themePackShowsNothing])
     })
 
-    test('a chat-only pack never gets either notice, even with a comment-only chat sheet (guard)', async () => {
+    test('a chat-only pack never gets the shows-nothing notice, even with a comment-only chat sheet (guard)', async () => {
         attach()
         await runThemePackInstall(runOf(zipPack(validPackFiles({ 'chat.css': '/* nothing */' }))).deps)
         expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
     })
 
-    describe('popups.css is judged and never held while a chat sheet carries it, and never shows by itself (MC-3126, MC-3127)', () => {
+    test('N5 (reproducer): a chat-only pack whose chat.css has colours but no main colours holds them and never says it changes nothing', async () => {
+        attach()
+        await runThemePackInstall(runOf(zipPack(validPackFiles({ 'chat.css': '[data-part="chat-message-avatar"]{background-color:#202020}' }))).deps)
+        expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('chat.css')])
+    })
+
+    test('N9 (guard): a chat sheet whose shapes show keeps the shows-nothing line away from a studio sheet of colours only', async () => {
+        attach()
+        await runThemePackInstall(runOf(zipPack(validPackFiles({ 'studio.css': TOKEN_COLOURS }))).deps)
+        expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('studio.css')])
+    })
+
+    test('N2 (compatibility guard): the same chat colours beside the three main colours install with the installed line alone, whatever the other sheets', async () => {
+        attach()
+        const chat = ':root{--nexus-canvas:#1b1020;--nexus-surface:#2a1830;--nexus-text:#f4eef6}[data-part="chat-message-avatar"]{background-color:#202020}'
+        await runThemePackInstall(runOf(zipPack(validPackFiles({
+            'chat.css': chat,
+            'studio.css': TOKEN_COLOURS,
+            'settings.css': '[data-part="settings-section-heading"]{color:#ff0000;border-radius:6px}',
+            'popups.css': '[data-part="toast-text"]{background-color:#7a1f5c;border-radius:6px}',
+        }))).deps)
+        expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
+    })
+
+    test('N6 (wording): the held and shows-nothing texts say why colours are held, and name no later version', () => {
+        for (const text of [language.themePackColoursHeld('studio.css'), language.themePackShowsNothing]) {
+            expect(text).toContain('chat.css')
+            expect(text).not.toMatch(/later version|for a later|yet\b/i)
+        }
+        expect(language.themePackColoursHeld('studio.css')).toContain('studio.css')
+    })
+
+    describe('popups.css is held whenever the pack has no default scheme, and never shows by itself (MC-3126, MC-3127)', () => {
         const POPUPS_COLOURS = '[data-part="toast-text"]{background-color:#7a1f5c;border-radius:6px}'
         const STUDIO_LEAF = '[data-part="studio-asset-row"]{opacity:0.5}'
 
-        test('N-1 (acceptance): a chat and popups pack installs with the installed line alone, no skipped-areas line and no held line', async () => {
+        test('N-1 (acceptance): a chat that sets no main colours has no default scheme, so the popups colours are held (and no skipped-areas line)', async () => {
             attach()
             await runThemePackInstall(runOf(zipPack(validPackFiles({ 'popups.css': POPUPS_COLOURS }))).deps)
-            expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
+            expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('popups.css')])
         })
 
         test('N-1 (acceptance): a studio and popups pack without chat.css holds the popups colours back', async () => {
@@ -592,35 +620,22 @@ describe('S4a notices: colours held back and a pack that shows nothing (MC-3125,
             expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('popups.css')])
         })
 
-        describe('the colour host follows the ready set (H-7.9)', () => {
+        describe('without a default scheme no sheet is a colour host for popups (H-7.9)', () => {
             const HOME_COLOURS = '[data-part="home-greeting"]{letter-spacing:.08rem;color:#7a1f5c}'
 
-            afterEach(() => {
-                ready.delete('home')
-            })
-
-            test('I1 (guard, passes before: the chat-only set holds the popups colours with no chat sheet, home or not)', async () => {
+            test('I1 (reproducer): a home sheet beside popups colours, with no chat.css, holds both', async () => {
                 attach()
                 await runThemePackInstall(runOf(zipPack({ 'manifest.json': manifestText(), 'home.css': HOME_COLOURS, 'popups.css': POPUPS_COLOURS })).deps)
-                expect(outcomeLines()).toContain(language.themePackColoursHeld('home.css, popups.css'))
+                expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('home.css, popups.css')])
             })
 
-            test('I1b (reproducer; fails at the base on the held popups.css line): with home ready, a home sheet with text is the colour host and popups is not held', async () => {
-                ready.add('home')
-                attach()
-                await runThemePackInstall(runOf(zipPack({ 'manifest.json': manifestText(), 'home.css': HOME_COLOURS, 'popups.css': POPUPS_COLOURS })).deps)
-                expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
-            })
-
-            test('I1c (kills M10): with home ready, a studio sheet is not a colour host: popups stays held without a chat or home sheet', async () => {
-                ready.add('home')
+            test('I1c (kills M10): a studio sheet is not a colour host: popups stays held without a chat or home sheet', async () => {
                 attach()
                 await runThemePackInstall(runOf(zipPack({ 'manifest.json': manifestText(), 'studio.css': STUDIO_LEAF, 'popups.css': POPUPS_COLOURS })).deps)
                 expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('popups.css')])
             })
 
             test('I1d: a comment-only home sheet is not a colour host', async () => {
-                ready.add('home')
                 attach()
                 await runThemePackInstall(runOf(zipPack({ 'manifest.json': manifestText(), 'home.css': '/* nothing */', 'studio.css': STUDIO_LEAF, 'popups.css': POPUPS_COLOURS })).deps)
                 expect(outcomeLines()).toContain(language.themePackColoursHeld('popups.css'))
@@ -628,7 +643,6 @@ describe('S4a notices: colours held back and a pack that shows nothing (MC-3125,
         })
     })
 })
-
 describe('W1 warnings of an accepted sheet show under the installed line', () => {
     const WARNINGS = [
         { selector: '[data-part="chat-message-text"]', prop: 'font-family', why: 'first note' },
@@ -695,7 +709,7 @@ describe('W1 warnings of an accepted sheet show under the installed line', () =>
         const expected = notedLines(NOTED_SHEET)
         expect(expected.length).toBeGreaterThan(0)
         await runThemePackInstall(runOf(zipPack(validPackFiles({ 'chat.css': NOTED_SHEET }))).deps)
-        expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackInstalledWithNotes('chat.css'), ...expected])
+        expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('chat.css'), language.themePackInstalledWithNotes('chat.css'), ...expected])
         expect(installFlowState.outcome?.tone).toBe('info')
         expect(storedPacks()).toHaveLength(1)
     })
@@ -711,6 +725,7 @@ describe('W1 warnings of an accepted sheet show under the installed line', () =>
         await runThemePackInstall(runOf(zipPack(validPackFiles({ 'chat.css': NOTED_SHEET })), [], { intake: (verified) => intakePackBytes(verified, judge) }).deps)
         expect(outcomeLines()).toEqual([
             language.themePackInstalled('Test Pack'),
+            language.themePackColoursHeld('chat.css'),
             language.themePackInstalledWithWarnings('chat.css'),
             ...warningLines,
             language.themePackInstalledWithNotes('chat.css'),
@@ -1192,7 +1207,7 @@ describe('Home notices: colours held back and a pack that shows nothing (MC-3121
         expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
     })
 
-    test('N-H1 (5): the DV438H device pack is accepted and its notices name home.css as holding colours', async () => {
+    test('N-H1 (5) (compatibility guard): the DV438H device pack sets its main colours in chat.css, so it installs with the installed line alone', async () => {
         attach()
         const bytes = zipPack({
             'manifest.json': manifestText({ modes: ['dark'] }),
@@ -1202,8 +1217,7 @@ describe('Home notices: colours held back and a pack that shows nothing (MC-3121
         })
         await runThemePackInstall(runOf(bytes).deps)
         const lines = outcomeLines()
-        expect(lines?.[0]).toBe(language.themePackInstalled('Test Pack'))
-        expect(lines).toContain(language.themePackColoursHeld('home.css'))
+        expect(lines).toEqual([language.themePackInstalled('Test Pack')])
         expect(storedPacks()).toHaveLength(1)
     })
 })

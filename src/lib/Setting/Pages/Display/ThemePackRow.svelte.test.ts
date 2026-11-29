@@ -836,8 +836,7 @@ describe('IS-2 the two lines follow the state at render time', () => {
 
 describe('IS-3 the lines sit directly after the installed line, before every other line', () => {
     test('IS-3 reproducer: the skipped-areas, held-colours and warning lines keep their order and text', async () => {
-        // Every screen area is colour-ready, so the held line is reached through popups colours over a blank chat sheet,
-        // which gives them no colour host.
+        // A blank chat sheet gives the pack no default scheme, so the held line is reached through popups colours that never show.
         const UNBUNDLED_POPUPS = '[data-part="toast-text"]{font-family:"pack-missing", serif;background-color:#7a1f5c;border-radius:6px}'
         world.readFile = async () => zipPack(validPackFiles({
             'chat.css': '  \n',

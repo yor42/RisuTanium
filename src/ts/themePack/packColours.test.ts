@@ -7,7 +7,7 @@ import { BUILTIN_PACKS } from './builtins'
 import { builtinSheetForTests } from './fixtures/bundledPacks'
 import { decls } from './csslit'
 import { judgeAreaSheet } from './index'
-import { baseTokenLayers, packDefaultScheme, sameScheme } from './packColours'
+import { baseTokenLayers, packDefaultScheme, packHasDefaultScheme, sameScheme } from './packColours'
 
 const canonicalOf = (css: string): string => judgeAreaSheet('chat', css).canonical
 const CORE = '--nexus-canvas:#112233;--nexus-surface:#223344;--nexus-text:#ffffff'
@@ -181,5 +181,36 @@ describe('T7 sameScheme', () => {
         expect(sameScheme(scheme, { ...scheme, bgcolor: 5 })).toBe(false)
         expect(sameScheme({ ...scheme, bgcolor: 5 }, { ...scheme, bgcolor: 5 })).toBe(false)
         expect(sameScheme(scheme, { ...scheme, extra: 'x' })).toBe(true)
+    })
+})
+
+describe('N7 packHasDefaultScheme: the install notice asks the question apply answers', () => {
+    it('is true for every built-in under its own labels', () => {
+        for (const pack of BUILTIN_PACKS) {
+            expect(packHasDefaultScheme(canonicalOf(builtinSheetForTests(pack.slug, 'chat')), pack.modes), pack.slug).toBe(true)
+        }
+    })
+
+    it('is false with no chat sheet, one missing core colour, a core colour inside an at-rule or an unresolved core colour', () => {
+        expect(packHasDefaultScheme(undefined, ['dark'])).toBe(false)
+        expect(packHasDefaultScheme(':root{--nexus-canvas:#112233;--nexus-text:#ffffff}', ['dark'])).toBe(false)
+        expect(packHasDefaultScheme(`@media (min-width:1px){:root{${CORE}}}`, ['dark'])).toBe(false)
+        expect(packHasDefaultScheme(':root{--nexus-canvas:var(--pack-missing);--nexus-surface:#202830;--nexus-text:#ffffff}', ['dark'])).toBe(false)
+        expect(packHasDefaultScheme('[data-part="chat-message-avatar"]{background-color:#202020}', ['dark'])).toBe(false)
+    })
+
+    it('is true for the three core colours in an unconditional :root', () => {
+        expect(packHasDefaultScheme(`:root{${CORE}}`, ['dark'])).toBe(true)
+        expect(packHasDefaultScheme(`:root{${CORE}}`, ['light'])).toBe(true)
+    })
+
+    it('tries the light base only for a pack labelled light alone: a core colour that resolves on the light base only', () => {
+        // `--color-on-accent` is concrete over the light base and not over the dark one (executed against the base layers).
+        const sheet = ':root{--nexus-canvas:var(--color-on-accent);--nexus-surface:#223344;--nexus-text:#ffffff}'
+        expect(packDefaultScheme(sheet, 'dark')).toBeNull()
+        expect(packDefaultScheme(sheet, 'light')).not.toBeNull()
+        expect(packHasDefaultScheme(sheet, ['light'])).toBe(true)
+        expect(packHasDefaultScheme(sheet, ['dark'])).toBe(false)
+        expect(packHasDefaultScheme(sheet, ['light', 'dark'])).toBe(false)
     })
 })

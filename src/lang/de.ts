@@ -4278,7 +4278,7 @@ export const languageGerman = {
     "themePackSelectToTurnOn": "Wählen Sie dieses Paket aus, um es jetzt einzuschalten.",
     "themePackSkippedAreas": (files: string) =>
         `Dieses Paket enthält außerdem ${files}. Diese Version gestaltet nur den neuen Chatbildschirm, Studio, den neuen Einstellungsbildschirm, die Startseite und Popups darüber; diese Teile werden mit dem Paket aufbewahrt.`,
-    "themePackColoursHeld": (files: string) => `Diese Version verwendet nur die Formen aus ${files}; deren Farben werden für eine spätere Version mit dem Paket aufbewahrt.`,
+    "themePackColoursHeld": (files: string) => `Nur die Formen aus ${files} werden angewendet. Ihre Farben erscheinen nur, wenn die chat.css des Pakets seine Hauptfarben festlegt.`,
     "themePackInstalledWithWarnings": (sheet: string) => `Mit Warnungen installiert (${sheet}):`,
     "themePackInstalledWithNotes": (sheet: string) => `Hinweise (${sheet}):`,
     "themePackRefusedHeader": "Diese Datei wurde nicht installiert:",
@@ -4344,7 +4344,7 @@ export const languageGerman = {
     "themePackRefuseIconAnimated": "Das Symbol ist animiert. Ein Paketsymbol muss ein Standbild sein.",
     "themePackRefuseIconUnreadable": "Das Symbolbild konnte nicht als PNG oder WebP gelesen werden.",
     "themePackRefuseNoArea": "Dieses Paket hat weder chat.css noch studio.css noch settings.css noch home.css, daher gibt es nichts, was diese Version anwenden kann.",
-    "themePackShowsNothing": "Dieses Paket ändert in dieser Version noch nichts.",
+    "themePackShowsNothing": "Dieses Paket ändert nichts, weil es keine Formen enthält und seine Farben nur erscheinen, wenn seine chat.css die Hauptfarben festlegt.",
     "themePackCouldNotCheck": "Das Paket konnte nicht geprüft werden (die Prüfung wurde abgebrochen oder dauerte zu lange).",
     "themePackSheetRefused": (sheet: string) => `${sheet} wurde von der Stilprüfung abgelehnt:`,
     "themePackLintLine": (selector: string, prop: string, why: string) => `${selector} ${prop}: ${why}`,

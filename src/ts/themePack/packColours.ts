@@ -8,7 +8,7 @@ import type { ColorScheme } from '../gui/colorscheme'
 import type { SchemeTone } from '../gui/surfaceTone'
 import { over, lum, parseConcrete, toHex, type Rgba } from './colour'
 import { decls } from './csslit'
-import { LIGHT_BASE_JUDGE_PREFIX } from './lightBase'
+import { LIGHT_BASE_JUDGE_PREFIX, wantsLightBase } from './lightBase'
 
 type TokenMap = Map<string, string>
 
@@ -142,6 +142,17 @@ export function packDefaultScheme(canonicalChat: string, base: SchemeTone): Colo
     } catch {
         return null
     }
+}
+
+/**
+ * Whether a pack with this judged chat sheet and these manifest modes can have a default scheme at all: one under the dark
+ * base, or under the light base for a pack labelled light only. False for a pack with no chat sheet.
+ */
+export function packHasDefaultScheme(canonicalChat: string | undefined, modes: readonly string[]): boolean {
+    if (canonicalChat === undefined) {
+        return false
+    }
+    return packDefaultScheme(canonicalChat, 'dark') !== null || (wantsLightBase(modes) && packDefaultScheme(canonicalChat, 'light') !== null)
 }
 
 const SCHEME_COLOUR_FIELDS = ['bgcolor', 'darkbg', 'darkbutton', 'darkBorderc', 'borderc', 'textcolor', 'textcolor2', 'selected', 'draculared'] as const
