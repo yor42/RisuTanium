@@ -106,6 +106,7 @@
     aria-posinset={posInSet}
     aria-expanded={expandable ? expanded : undefined}
     aria-selected={rowKind === 'more' ? undefined : selected}
+    data-selected={rowKind !== 'more' && selected ? 'true' : undefined}
     data-part="studio-row"
     data-row-id={id}
     data-row-kind={rowKind}

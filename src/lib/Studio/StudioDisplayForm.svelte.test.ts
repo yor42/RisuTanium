@@ -397,6 +397,30 @@ describe('A-T13: the segment is remembered per owner across a remount', () => {
         expect(tab('assets').getAttribute('aria-selected')).toBe('true')
     })
 
+    // The state attribute is "true" on the active segment only and absent elsewhere; aria-selected and tabindex are untouched.
+    test('V-4: the active segment carries data-selected="true" and the others none, after a click and after arrows', async () => {
+        await show({}, 'photo')
+        const ids: DisplaySegment[] = ['photo', 'screen', 'assets']
+        const stateOf = () => ids.map((id) => tab(id).getAttribute('data-selected'))
+        const ariaOf = () => ids.map((id) => tab(id).getAttribute('aria-selected'))
+        const indexOf = () => ids.map((id) => tab(id).tabIndex)
+        expect(stateOf()).toEqual(['true', null, null])
+        expect(ariaOf()).toEqual(['true', 'false', 'false'])
+        expect(indexOf()).toEqual([0, -1, -1])
+        expect(tab('photo').matches('[data-part="studio-segment"][data-selected="true"]')).toBe(true)
+
+        tab('assets').click()
+        flushSync()
+        expect(stateOf()).toEqual([null, null, 'true'])
+        expect(ariaOf()).toEqual(['false', 'false', 'true'])
+        expect(indexOf()).toEqual([-1, -1, 0])
+
+        tab('assets').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+        flushSync()
+        expect(stateOf()).toEqual([null, 'true', null])
+        expect(ariaOf()).toEqual(['false', 'true', 'false'])
+    })
+
     test('arrow keys move between the tabs', async () => {
         await show({}, 'photo')
         tab('photo').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))

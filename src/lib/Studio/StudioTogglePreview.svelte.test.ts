@@ -534,6 +534,21 @@ describe('the joined scope', () => {
         expect(previewRows().map((row) => [row.dataset.key, row.hasAttribute('data-current')])).toEqual([['pre', false], ['mod', false], ['own', true]])
         expect(part('studio-tg-preview-not-in-chat')).toBeNull()
     })
+
+    // The value rule of the state attributes: "true" on the owner's row, absent elsewhere, never empty.
+    test('V-4: the open owner row carries data-current="true" and the other rows none', async () => {
+        setText('own=Own=check\n')
+        db.db.customPromptTemplateToggle = 'pre=Prompt=check\n'
+        h.modules = [{ id: 'M1', name: 'Mod', customModuleToggle: 'mod=Module=check\n' }]
+        makeRig()
+        mountBuilder()
+        await settle()
+        await openSheet()
+        part('studio-tg-preview-scope-all')?.click()
+        flushSync()
+        expect(previewRows().map((row) => [row.dataset.key, row.getAttribute('data-current')])).toEqual([['pre', null], ['mod', null], ['own', 'true']])
+        expect(previewRows().some((row) => row.hasAttribute('data-selected'))).toBe(false)
+    })
 })
 
 describe('T5.4 the sheet starts at the author defaults', () => {

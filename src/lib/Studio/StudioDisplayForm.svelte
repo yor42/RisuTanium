@@ -179,6 +179,7 @@
                     data-part="studio-segment"
                     data-seg={id}
                     aria-selected={segment === id}
+                    data-selected={segment === id ? 'true' : undefined}
                     tabindex={segment === id ? 0 : -1}
                     bind:this={tabs[id]}
                     class="min-h-11 rounded-md border border-darkborderc px-3 text-textcolor {segment === id ? 'bg-selected' : 'bg-darkbg'}"
