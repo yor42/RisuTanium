@@ -619,13 +619,13 @@ const canMatchPart = (form: SubjectForm, part: string): boolean => form.entries.
 const ancestorCompounds = (other: string): string[] => {
     const roots = ['html', ':root']
     const rootAttributes = ['[data-input="touch"]', '[data-layout="phone"]']
-    const attributes = ['[data-role="user"]', '[data-x]', `[data-part="${other}"]`]
+    const attributes = ['[data-role="user"]', '[data-run]', `[data-part="${other}"]`]
     const states = [':hover', ':focus-within', ':focus-visible']
     return [...roots, ...roots.flatMap((root) => rootAttributes.map((attribute) => root + attribute)), ...attributes, ...states.map((state) => `[data-part="${other}"]${state}`)]
 }
 const ancestorChains = (other: string): string[] => {
     const compounds = ancestorCompounds(other)
-    const outer = [':root', 'html[data-input="touch"]', '[data-x]']
+    const outer = [':root', 'html[data-input="touch"]', '[data-run]']
     const inner = [`[data-part="${other}"]`, `[data-part="${other}"]:hover`]
     const chains: string[] = []
     for (const combinator of [' ', '>']) {
@@ -638,7 +638,7 @@ const subjectForms = (part: string, other: string): SubjectForm[] => {
     const own: SubjectEntry = { text: `[data-part="${part}"]`, parts: [part] }
     const valueless: SubjectEntry = { text: '[data-part]', parts: [] }
     const peer: SubjectEntry = { text: `[data-part="${other}"]`, parts: [other] }
-    const attributes: SubjectEntry[] = [own, valueless, { text: '[data-x]', parts: [] }, { text: '[data-x="y"]', parts: [] }, { text: '[data-role="user"]', parts: [] }, peer, { text: '[data-x="a b"]', parts: [] }, { text: '[data-x="a>b"]', parts: [] }]
+    const attributes: SubjectEntry[] = [own, valueless, { text: '[data-run]', parts: [] }, { text: '[data-run="y"]', parts: [] }, { text: '[data-role="user"]', parts: [] }, peer, { text: '[data-run="a b"]', parts: [] }, { text: '[data-run="a>b"]', parts: [] }]
     const forms: SubjectForm[] = []
     const add = (id: string, entries: SubjectEntry[], wrapper: 'plain' | '@media' = 'plain'): void => { forms.push({ id, entries, wrapper }) }
     add('plain', [own])

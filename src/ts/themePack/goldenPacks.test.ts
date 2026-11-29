@@ -1,6 +1,8 @@
 // @vitest-environment node
-// Format guard: the two committed v1 packs are frozen bytes, and every later build must still accept them. The pinned
+// Format guard: the two committed v1 packs are frozen bytes. Every later build must still read them; Banana Cocoa is refused by decision (MC-5392), the rest are accepted. The pinned
 // size and SHA-256 are also written in goldens/README.md; the three must agree. The goldens are never regenerated.
+// The frozen Banana Cocoa archive is deliberately refused since #968 (MC-5390, MC-5392): its studio, settings and home sheets name
+// attributes outside the allowlist, and the frozen bytes are asserted refused rather than edited.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { strFromU8, unzipSync } from 'fflate'
@@ -73,8 +75,8 @@ describe('T1-31 golden v1 packs', () => {
             expect(readme).toContain(`${golden.size} bytes`)
         })
 
-        // Both frozen packs are accepted whole: the plain-paint rule that refused the Banana Cocoa studio.css is removed (MC-2370, #560 PR2), and their bytes are unchanged.
-        it(`${golden.file} is accepted with its chat, studio, settings and home sheets judged and none skipped`, async () => {
+        // The frozen Origin Navy is accepted whole; the frozen Banana Cocoa is refused on purpose (the describe below, MC-5390).
+        it.runIf(golden.file === 'origin-navy.risutheme')(`${golden.file} is accepted with its chat, studio, settings and home sheets judged and none skipped`, async () => {
             const pack = acceptedPack(await intakePackBytes(bytesOf(golden.file), judge))
             expect(pack.manifest).toStrictEqual({
                 format: 1,
@@ -100,13 +102,64 @@ describe('T1-31 golden v1 packs', () => {
     }
 })
 
-// The frozen Banana Cocoa home.css sets scroll-snap-type, which Rule SCOPE allows since MC-4146, so the sheet is accepted whole.
-describe('the frozen Banana Cocoa home sheet (MC-4146)', () => {
+// The attribute names the frozen Banana Cocoa sheets use outside the MC-5390 allowlist, per area. Its chat sheet names only listed ones.
+const BANANA_UNLISTED: Readonly<Record<string, readonly string[]>> = {
+    studio: ['data-kind'],
+    settings: ['data-changed'],
+    home: ['data-theme', 'data-size', 'data-shape', 'data-variant'],
+}
+
+// Every reason of a refused frozen sheet is the MC-5390 allowlist reason, and the reasons name exactly the unlisted attributes.
+function expectOnlyAllowlistReasons(area: string, errors: readonly { why: string }[]): void {
+    expect(errors.length, area).toBeGreaterThan(0)
+    for (const error of errors) expect(error.why, area).toMatch(/\(MC-5390\)$/)
+    const named = errors.map((error) => /^the attribute (data-[a-z-]+) is not one a pack selector may name/.exec(error.why)?.[1])
+    expect([...named].sort(), area).toEqual([...BANANA_UNLISTED[area]].sort())
+}
+
+describe('the frozen Banana Cocoa archive is refused, every reason is MC-5390, naming the unlisted attributes per area (#968, MC-5392)', () => {
+    const sheetOf = (area: string): string => strFromU8(unzipSync(bytesOf('banana-cocoa.risutheme'))[`${area}.css`])
+
+    it('chat.css names only listed attributes and is accepted', () => {
+        const result = lintAreaPack('chat', sheetOf('chat'), 'banana-cocoa')
+        expect(result.errors, JSON.stringify(result.errors)).toEqual([])
+    })
+
+    for (const area of ['studio', 'settings', 'home'] as const) {
+        it(`${area}.css is refused by lintAreaPack`, () => {
+            const result = lintAreaPack(area, sheetOf(area), 'banana-cocoa')
+            expect(result.ok).toBe(false)
+            expectOnlyAllowlistReasons(area, result.errors)
+        })
+    }
+
+    it('intake refuses the archive with exactly the studio, settings and home sheets, each only for MC-5390', async () => {
+        const result = await intakePackBytes(bytesOf('banana-cocoa.risutheme'), judge)
+        if (result.ok !== false) throw new Error('expected the frozen Banana Cocoa archive to be refused')
+        expect(result.refusals.map((refusal) => (refusal.code === 'sheetRefused' ? refusal.sheet : refusal.code))).toEqual(['studio.css', 'settings.css', 'home.css'])
+        for (const refusal of result.refusals) if (refusal.code === 'sheetRefused') expectOnlyAllowlistReasons(refusal.sheet.replace('.css', ''), refusal.errors)
+    })
+})
+
+// The frozen Banana Cocoa home.css sets scroll-snap-type, which Rule SCOPE allows since MC-4146; the sheet is refused only for its attribute names (MC-5390).
+// The renamed variants keep the original guards on the sheets: Rule SCOPE and the later passes only run on a sheet with no earlier
+// error, so the unlisted names are renamed in memory to a listed one (the frozen bytes stay untouched).
+const renamedHome = (text: string): string => text.replace(/data-(theme|size|shape|variant)\b/g, 'data-run')
+const renamedStudio = (text: string): string => text.replace(/data-kind\b/g, 'data-run')
+const renamedSettings = (text: string): string => text.replace(/data-changed\b/g, 'data-run')
+
+describe('the frozen Banana Cocoa home sheet (MC-4146, MC-5390)', () => {
     const homeSheet = (): string => strFromU8(unzipSync(bytesOf('banana-cocoa.risutheme'))['home.css'])
 
-    it('GP-1: names scroll-snap-type and is accepted by the home judge with no refusal', () => {
+    it('GP-1: the frozen sheet is refused only for its unlisted attributes', () => {
         expect(homeSheet()).toMatch(/scroll-snap-type/)
         const result = lintAreaPack('home', homeSheet(), 'banana-cocoa')
+        expect(result.ok).toBe(false)
+        expectOnlyAllowlistReasons('home', result.errors)
+    })
+
+    it('GP-1 (renamed variant): with the unlisted names renamed in memory, scroll-snap-type is accepted by Rule SCOPE (MC-4146)', () => {
+        const result = lintAreaPack('home', renamedHome(homeSheet()), 'banana-cocoa')
         expect(result.errors, JSON.stringify(result.errors)).toEqual([])
         expect(result.ok).toBe(true)
     })
@@ -116,7 +169,7 @@ describe('the frozen Banana Cocoa home sheet (MC-4146)', () => {
 // jobs apply.ts builds: the plain sheet, the light proof (no context, the area's proof declarations before the canonical text)
 // and the shape subset. A Home job never carries a context, so each is judged over the dark-base entries.
 describe('the frozen Banana Cocoa home sheet through the judge worker (MC-5119)', () => {
-    it('GL1: the plain sheet, its light proof and its shape variant are accepted with no notes', () => {
+    it('GL1: the plain sheet is refused only by the MC-5390 allowlist, and its light proof and shape variant carry no other reason', () => {
         const home = strFromU8(unzipSync(bytesOf('banana-cocoa.risutheme'))['home.css'])
         const canonical = judgeAreaSheet('home', home, undefined, 'home').canonical
         const response = handleJudgeRequest({
@@ -130,27 +183,65 @@ describe('the frozen Banana Cocoa home sheet through the judge worker (MC-5119)'
         if (response.ok === false) throw new Error(`judge request refused: ${response.error}`)
         for (const label of ['home#dark', 'home#light', 'home#shape']) {
             const verdict = response.results[label].result
-            expect(verdict.ok, `${label}: ${JSON.stringify(verdict.errors)}`).toBe(true)
+            expect(verdict.ok, label).toBe(false)
+            for (const error of verdict.errors) expect(error.why, label).toMatch(/\(MC-5390\)$/)
+            expect(verdict.notes, label).toBeUndefined()
+            if (label === 'home#dark') expectOnlyAllowlistReasons('home', verdict.errors)
+        }
+    })
+
+    it('GL1 (renamed variant): the plain sheet, its light proof and its shape variant are accepted with no notes', () => {
+        const home = renamedHome(strFromU8(unzipSync(bytesOf('banana-cocoa.risutheme'))['home.css']))
+        const canonical = judgeAreaSheet('home', home, undefined, 'home').canonical
+        const response = handleJudgeRequest({
+            id: 1,
+            jobs: [
+                { label: 'home#dark', area: 'home', text: home },
+                { label: 'home#light', area: 'home', text: lightProofText(COLOUR_AREA_SPECS.home.lightProofDeclarations!, canonical) },
+                { label: 'home#shape', area: 'home', text: shapeOnlySheet(canonical, shapeTokenNames('home')) },
+            ],
+        })
+        if (response.ok === false) throw new Error(`judge request refused: ${response.error}`)
+        for (const label of ['home#dark', 'home#light', 'home#shape']) {
+            const verdict = response.results[label].result
+            expect(verdict.errors, label).toEqual([])
+            expect(verdict.ok, label).toBe(true)
             expect(verdict.notes, label).toBeUndefined()
         }
     })
 })
 
-// Intake judges studio.css whole at install (MC-3121). The frozen Banana Cocoa studio.css holds plain colours and fills on reach parts; MC-2370 refused them, and since #560 PR2 the rule is removed, so the frozen bytes install whole.
+// Intake judges studio.css whole at install (MC-3121). The frozen Banana Cocoa studio.css holds plain colours and fills on reach parts; MC-2370 refused them, and since #560 PR2 the rule is removed. The frozen archive is refused for MC-5390 by decision (MC-5392); the renamed variants keep the original guards.
 describe('the frozen Studio sheets after the plain-paint rule is removed', () => {
-    it('RG3: intake accepts the frozen Banana Cocoa archive whole, studio.css included', async () => {
+    it('RG3: intake refuses the frozen Banana Cocoa archive, and its studio.css is refused only for MC-5390', async () => {
         const result = await intakePackBytes(bytesOf('banana-cocoa.risutheme'), judge)
-        if (result.ok === false) throw new Error(`expected the frozen Banana Cocoa archive to be accepted: ${JSON.stringify(result.refusals)}`)
-        expect(result.pack.sheets.studio?.result.ok).toBe(true)
+        if (result.ok !== false) throw new Error('expected the frozen Banana Cocoa archive to be refused')
+        const studio = result.refusals.find((refusal) => refusal.code === 'sheetRefused' && refusal.sheet === 'studio.css')
+        expect(studio?.code === 'sheetRefused' && studio.errors.every((error) => /\(MC-5390\)$/.test(error.why))).toBe(true)
+    })
+
+    it('RG3 (renamed variant): the studio and settings sheets are accepted once the unlisted names are renamed', () => {
+        const archive = unzipSync(bytesOf('banana-cocoa.risutheme'))
+        const studio = lintAreaPack('studio', renamedStudio(strFromU8(archive['studio.css'])), 'banana-cocoa')
+        expect(studio.errors, JSON.stringify(studio.errors)).toEqual([])
+        expect(studio.ok).toBe(true)
+        const settings = lintAreaPack('settings', renamedSettings(strFromU8(archive['settings.css'])), 'banana-cocoa')
+        expect(settings.errors, JSON.stringify(settings.errors)).toEqual([])
+        expect(settings.ok).toBe(true)
     })
 
     const PLAIN_PAINT = /\(MC-2313, MC-2370\)/
     const studioSheet = (file: string): string => strFromU8(unzipSync(bytesOf(file))['studio.css'])
 
-    it('RG1 (REPRO): the Banana Cocoa Studio sheet is accepted and no plain-paint reason is given', () => {
+    it('RG1 (REPRO): the Banana Cocoa Studio sheet gives no plain-paint reason; its only refusal is MC-5390', () => {
         const result = lintAreaPack('studio', studioSheet('banana-cocoa.risutheme'), 'banana-cocoa')
+        expectOnlyAllowlistReasons('studio', result.errors)
+        expect([...result.errors, ...(result.notes ?? [])].filter((e) => PLAIN_PAINT.test(e.why))).toEqual([])
+    })
+
+    it('RG1 (renamed variant): the renamed Banana Cocoa Studio sheet is accepted and gives no plain-paint reason', () => {
+        const result = lintAreaPack('studio', renamedStudio(studioSheet('banana-cocoa.risutheme')), 'banana-cocoa')
         expect(result.errors, JSON.stringify(result.errors)).toEqual([])
-        expect(result.ok).toBe(true)
         expect([...result.errors, ...(result.notes ?? [])].filter((e) => PLAIN_PAINT.test(e.why))).toEqual([])
     })
 

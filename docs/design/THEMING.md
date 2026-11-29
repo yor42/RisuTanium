@@ -82,7 +82,7 @@ Status 2026-11-24 (#438, MC-4162). Every statement was read from `src/ts/themePa
   Refused:
   1. **Role tokens only.** A pack may set a custom property only if its registry lists it as pack-settable: the shared colour and role names (`--nexus-*`, `--color-*`, the shared decoration hooks), the area's role tokens, and tokens the area deliberately bounds with a floor and a ceiling. Anything else is rejected with "not a pack-settable token": the internal ladders (`--space-N`, `--size-N`, `--studio-sz-*`, `--studio-sp-*`, `--studio-font-*`, `--home-space-*`, ...), `--risu-animation-speed`, and a pack's own private variables (`--banana-yellow`, `--bc-*`, `--msg-*`). **One exception (DD-258):** a pack may keep private helper variables under the prefix `--pack-` (rename `--bc-*`, `--banana-*`, `--msg-*` to `--pack-bc-*` and so on). The validator inlines them before judging: every `var(--pack-x)` becomes each value the variable has anywhere in the pack (`:root`, a root attribute, an `@media` block, a chain of other private variables) and the stylesheet is judged once per combination, so a private variable cannot carry a value past a floor, a ceiling, a colour rule, a contrast pair or an allowlist.
   2. **Colours resolve.** Every value of a colour or channel token must resolve to a concrete sRGB colour: hex, `rgb()`, `hsl()`, a named colour, or `color-mix()` in `srgb`, `srgb-linear` or `oklab`. `color-mix()` in any other space, `oklch()`, `lab()`, `hwb()`, `light-dark()`, relative colours, `currentcolor`, `inherit`, unknown functions and an unresolved `var()` are rejected, whatever the token. A channel is three numbers from 0 to 255. In every area a value may read `var(n)` only if the sheet sets `n` on plain `:root`, or the app's dark base defines `n` with a fixed value that the judge reads. Two kinds of name are refused: a name the app sets from the user's own colour scheme or display settings (`--risu-theme-*`, `--fontcolor*`, `--risu-font-family`, `--risu-animation-speed`, `--chat-motion`, `--risu-height-size`, `--sidebar-size`; MC-5118), and a name only the reference token files define, whatever its type, unless the sheet sets it on `:root` (MC-5220, MC-5222). The refusal covers colour functions, gradients, part rules and `--pack-*` helpers. The full sets are `DOCS_ONLY_NAMES` and `DARK_BASE_TOKENS` (`darkBase.ts`), kept equal to the app's sheets by their recompute test. In Home, Settings and Studio the dark judgement resolves an unset name to the declaration the dark pack base paints, aliases included; a name is listed when its judged and painted declarations differ in value or in the names they read, so a pack that sets a name the reference declaration reads cannot change what the unset name paints.
-  3. **A selector that names no part cannot paint or resize** (DD-242, DD-265). `[data-kind=...]` and `[data-state=...]` can match a protected element itself, so such a selector on a reach-tier element may not set a background (`background`, `background-color`, `background-image`, `-size`, `-position`, `-repeat`), `padding`, a border or border width, `font-size`, `width`, `min-width` or `max-width`.
+  3. **A selector that names no part cannot paint or resize** (DD-242, DD-265). `[data-run=...]` and `[data-fail]` can match a protected element itself, so such a selector on a reach-tier element may not set a background (`background`, `background-color`, `background-image`, `-size`, `-position`, `-repeat`), `padding`, a border or border width, `font-size`, `width`, `min-width` or `max-width`.
   4. **Key controls are in the reach tier** (DD-243): navigation, Tasks, Stop, the composer with its field and Send, Apply, Undo and Redo, and the failed-save chip with its Retry. A pack may recolour, reborder and respace them; it may not hide, fade, move or re-lay them out.
   5. **Units on limited tokens.** Tokens that carry a floor or a ceiling are judged only with px, rem, ms, s or plain numbers. A value in em, vw, vh, % or ch, or one that cannot be resolved to a number, refuses the pack. A number below a floor or above a ceiling is only a note.
 
@@ -116,6 +116,26 @@ Value rule for every listed attribute: absent when the state does not hold and `
 | `studio-tg-preview-row` | `data-current` | the toggle preview row of the open owner |
 
 Only the listed part and attribute pairs are a stable surface; every other `data-*` the validator accepts is internal and may change or disappear. For these parts this table supersedes the mockup audits. The settings Display entry and the drawer settings button are critical parts and never carry a state attribute. Option and picker rows (the settings picker row and switcher option, the home picker and switcher) are classed when a later slice lists them. The chat row takes `data-current`, not `data-selected`: a mockup rule written for a `chat-list-row` moves to `chat-row[data-current]`. `[aria-*]` and `[tabindex]` selectors stay refused.
+
+## Attribute names a pack may select
+
+A pack selector may name only these `data-*` attributes (MC-5390):
+
+- `data-part`
+- `data-role`
+- `data-input`
+- `data-layout`
+- `data-current`
+- `data-selected`
+- `data-run`
+- `data-meta`
+- `data-hidden`
+- `data-bookmarked`
+- `data-fail` (reserved: the app does not emit it yet)
+- `data-future` (reserved: the app does not emit it yet)
+- `data-undone`
+
+Any other `data-*` name in a selector refuses the pack, wherever the selector stands. `data-part-critical` and `data-own-scheme` keep their own refusals. `data-on` and `data-open` are reserved names above, are not on this list and refuse the pack.
 
 ## Colours that need !important
 

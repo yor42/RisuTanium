@@ -77,20 +77,28 @@ describe('axis B: a selector names only parts of the screen (REPRO)', () => {
 
     // T0a-17 (SC-3): a subject that names no part reaches elements of every screen.
     it.each([
-        ['chat', `[data-kind="icon-button"]{color:#ffffff}${SEND}{background-color:#ffff00;color:#111111}`],
-        ['chat', '[data-kind="icon-button"]{font-weight:100;letter-spacing:2px}'],
-        ['chat', '[data-kind="peer"]{border-color:#f8f8f2;border-radius:12px;color:#fff}'],
-        ['chat', `${AVATAR} [data-kind="peer"]{color:#ebebed}`],
-        ['studio', '[data-kind="peer"]{border-radius:12px}'],
+        ['chat', `[data-run="icon-button"]{color:#ffffff}${SEND}{background-color:#ffff00;color:#111111}`],
+        ['chat', '[data-run="icon-button"]{font-weight:100;letter-spacing:2px}'],
+        ['chat', '[data-run="peer"]{border-color:#f8f8f2;border-radius:12px;color:#fff}'],
+        ['chat', `${AVATAR} [data-run="peer"]{color:#ebebed}`],
+        ['studio', '[data-run="peer"]{border-radius:12px}'],
         ['chat', '[data-fail]{color:#ebebed}'],
         ['chat', '[data-role="user"]{border-color:#f8f8f2}'],
     ] as const)('a subject that names no part in %s: %s', (area, css) => {
         refused(area, css, /names no part/)
     })
 
+    // An attribute outside the MC-5390 allowlist is refused before Rule SCOPE runs, so the reason is the allowlist's.
+    it.each([
+        ['chat', '[data-kind="peer"]{border-color:#f8f8f2;border-radius:12px;color:#fff}'],
+        ['studio', '[data-kind="peer"]{border-radius:12px}'],
+    ] as const)('an unlisted attribute in %s: %s', (area, css) => {
+        refused(area, css, /\(MC-5390\)/)
+    })
+
     // a root entry may carry only the root attributes data-input and data-layout; any other attribute makes it an ordinary subject
     it.each([
-        ['html[data-theme="x"]{--pack-a:#ffffff}', /names no part/],
+        ['html[data-run="x"]{--pack-a:#ffffff}', /names no part/],
         ['html[data-role="user"]{--pack-a:1px}', /names no part/],
         ['html[data-part="settings-page"]{--pack-x:#000000}', PART_OUTSIDE],
     ] as const)('a root entry with another attribute: %s', (css, reason) => {
@@ -408,7 +416,7 @@ describe('R20 residue closed by the part-value rule: these rows are refused in e
     it.each([
         ['H1 a valueless data-part with padding-inline', 'home', '[data-part]{padding-inline:60px}'],
         ['H3 a valueless data-part with margin-inline', 'home', '[data-part]{margin-inline:60px}'],
-        ['H6 a subject with no data-part with margin-inline', 'home', '[data-x="y"]{margin-inline:60px}'],
+        ['H6 a subject with no data-part with margin-inline', 'home', '[data-run="y"]{margin-inline:60px}'],
         ['S1 a valueless data-part with padding-inline', 'settings', '[data-part]{padding-inline:60px}'],
     ] as const)('%s is refused in %s with the part-value reason, and in chat and Studio', (_name, area, css) => {
         refused(area, css, /must name a part by value/)

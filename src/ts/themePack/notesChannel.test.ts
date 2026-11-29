@@ -73,7 +73,7 @@ describe('contrast and readability findings are notes', () => {
     it('N-R6 a symbol font', () => accepted(judge('chat', '[data-part="chat-message-text"]{font-family:"wingdings", serif}'), /symbol font/, 'readability'))
     it('N-R7 an opacity floor is readability', () => accepted(judge('chat', ':root{--opacity-dim:0.2}'), /below the critical minimum/, 'readability'))
     it('N-G1 a note never lets a sheet skip the later passes', () => {
-        const v = judge('chat', `${H}{color:#111111 !important}[data-kind="icon-button"]{color:#ffffff !important}`)
+        const v = judge('chat', `${H}{color:#111111 !important}[data-run="icon-button"]{color:#ffffff !important}`)
         expect(v.ok).toBe(false)
         expect(v.errors).toEqual(expect.arrayContaining([reason(/MC-1586/)]))
         expect(v.errors.every((e) => e.rule === undefined)).toBe(true)

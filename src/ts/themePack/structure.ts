@@ -9,12 +9,16 @@
 //       attribute names (SVG attribute names are case-sensitive), the name of a @keyframes pack-* block and the
 //       name token of each animation shorthand item.
 //   I3  a string in a selector or at-rule prelude holds only a-z, 0-9, - and _ (MC-1568).
+//   I4  a selector names no `data-*` attribute outside PACK_SELECTOR_ATTRIBUTES (MC-5390), wherever the selector stands: an
+//       ancestor, a descendant, inside @media, before a pseudo-element, in a list, in a rule with no declaration. The engine's
+//       own refusals of data-part-critical and data-own-scheme are left to it. A name that is not `data-*` is left to the grammar.
 // Case-insensitive keyword spans (property names, keywords, function names, `html`, `:root`, pseudo-classes, hex colours)
 // are not judged: the browser and the engine both fold them.
 // Invariant: if the engine or a registry ever compares a new case-kept span (a tag, an animation or container name),
 // that span must be added to I2 with a reproducer.
 import { isPackKeyframesPrelude } from './canonical'
 import { normalise } from './engine'
+import { PACK_SELECTOR_ATTRIBUTES } from './stateAttributes'
 
 export interface StructureError {
     selector: string
@@ -54,6 +58,10 @@ const N0E = (text: string): string => `a rule needs a selector on each side of e
 const N0F = (text: string): string => `brackets must close in order (${excerpt(text)}): a ] cannot close a ( and a ) cannot close a [ (MC-1549)`
 const I3_REASON = (text: string): string => `an attribute value or at-rule string in a selector or prelude may hold only a-z, 0-9, - and _ (${excerpt(text)}): write the part, role or state name exactly as the app does, in lower case (MC-1568)`
 const ATTRIBUTE_NAME_REASON = (text: string): string => `an attribute name in a selector must be written in lower case (${excerpt(text)}): attribute names on SVG elements are case-sensitive, so the browser and the checks could read two different names (MC-1568)`
+const SELECTOR_ATTRIBUTES: ReadonlySet<string> = new Set(PACK_SELECTOR_ATTRIBUTES)
+/** The two names the engine refuses with its own reasons: the allowlist does not report them a second time. */
+const ENGINE_REFUSED_ATTRIBUTES: ReadonlySet<string> = new Set(['data-part-critical', 'data-own-scheme'])
+const ATTRIBUTE_ALLOWLIST_REASON = (name: string): string => `the attribute ${name} is not one a pack selector may name: a selector may name only ${PACK_SELECTOR_ATTRIBUTES.join(', ')} (MC-5390)`
 
 function caseReason(where: string, text: string): string {
     if (/[^\u0000-\u007f]/.test(text)) return `${where} may hold only ASCII characters (${excerpt(text)}): letters such as the Kelvin sign or a dotted capital I change when the checks fold case and the browser does not fold them (MC-1568)`
@@ -192,7 +200,11 @@ export function structurePass(css: string): StructureError[] {
             const t = item.trim()
             if (t === '' || /^[>+~]/.test(t) || /[>+~]$/.test(t)) { fail('', N0E(prelude)); break }
         }
-        for (const m of flat.matchAll(/\[\s*([^\]=~|^$*\s"']*)/g)) if (/[A-Z]/.test(m[1])) fail('', ATTRIBUTE_NAME_REASON(m[1]))
+        for (const m of flat.matchAll(/\[\s*([^\]=~|^$*\s"']*)/g)) {
+            if (/[A-Z]/.test(m[1])) fail('', ATTRIBUTE_NAME_REASON(m[1]))
+            const lowered = m[1].toLowerCase()
+            if (lowered.startsWith('data-') && !SELECTOR_ATTRIBUTES.has(lowered) && !ENGINE_REFUSED_ATTRIBUTES.has(lowered)) fail('', ATTRIBUTE_ALLOWLIST_REASON(lowered))
+        }
         for (const m of flat.matchAll(/\[\s*[^\]=~|^$*\s"']+\s*[~|^$*]?=\s*([^\]\s"']+)/g)) if (!caseSafe(m[1])) fail('', caseReason('an attribute value', m[1]))
         const outsideAttributes = flat.replace(/\[[^\]]*\]/g, '[]')
         for (const m of outsideAttributes.matchAll(/([.#])([A-Za-z0-9_-]+)/g)) if (!caseSafe(m[2])) fail('', caseReason(m[1] === '.' ? 'a class name' : 'an id', m[2]))

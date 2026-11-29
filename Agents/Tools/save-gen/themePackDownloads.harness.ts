@@ -11,7 +11,9 @@
  * theme-packs/ by hand, and the size and SHA-256 this harness prints are written by hand into theme-packs/README.md and
  * into the constants of src/ts/themePack/downloadPacks.test.ts.
  * It reads the current docs sheets, so after a docs change it no longer reproduces the shipped download bytes; the pins in
- * downloadPacks.test.ts keep the shipped bytes, and a regenerated pack must not replace them unnoticed.
+ * downloadPacks.test.ts keep the shipped bytes, and a regenerated pack must not replace them unnoticed. In #968 (MC-5392) the
+ * home.css of both shipped downloads was edited in place to drop its dead html[data-theme] rules, so a pack regenerated here
+ * differs from the shipped one in every area.
  *
  * Run (repository root; RTB_GOLDENS_OUT names an output directory outside every repository, else a fresh temp one is used):
  *   $env:THEMEPACK_DOWNLOADS_GENERATE = '1'
