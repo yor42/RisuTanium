@@ -69,6 +69,11 @@ Key and spend rules, enforced in `judge.mjs`: the key is read only from `process
 
 Verified, from the provider's Decisions guide and #984's `emotion-eval/lib.mjs` (2026-11-29): the endpoint, the `state` plus keyed `questions` request, the `score` question with an ordered `criteria` list, the answer shape and `usage.cost`, and the model IDs `microsoft/microsoft-decision-1.1` and `typesafe/jev-1.14` (passed with `--model`). Still unverified until a live run: that these models score passage relevance well with 30 questions sharing one state, the latency and cost of such a call (the criteria list is repeated per question), the per-request question limit, and how a refusal or rate limit looks in practice. The harness sends only the query and the candidate texts; a real send would also include recent chat, which this spike does not measure.
 
+## Full judge run (#993): `judge-full-run.mjs`
+
+`judge-full.harness.ts` sends every query (all chats, both languages) to the judge once per engine, 864 requests per model at the default corpus, with a long timeout so latency is not censored. The raw scores of each call go to `calls.jsonl` (no passage text), and the report is computed from them: a wait over a simulated limit (default 800 ms) counts as a fallback, `filter` is swept over thresholds (default 1, 1.5, 2), rows are split by query kind and language, and every delta carries a 95% interval over queries. `--replay DIR` recomputes a report from a saved `calls.jsonl` with no request. The default mode runs against the loopback mock (plumbing only). A paid run needs `--live --spend-ok --max-requests N --max-usd X --model ID` and the key in `OPENROUTER_API_KEY`; both caps are hard (the dollar cap uses the provider's reported `usage.cost`, so a failed call that reports none does not count). The key is read only by `judge.mjs` at request time.
+
+
 ## Candidate generators (#1002)
 
 `candidates.harness.ts` (with `candidates.ts` and `context.mjs`) compares ways to pick the candidates a judge would reorder, on the same corpus and the same app code: today's RRF-fused order (top 30 handed on), a union of the lexical top L and the dense top D (fused by the app's own `fuseOrders`), lexical-only and dense-only lists, and queries built from the last 1, 2 or 3 user messages on each side. Run it by hand, one file at a time, like `bench.harness.ts`:
