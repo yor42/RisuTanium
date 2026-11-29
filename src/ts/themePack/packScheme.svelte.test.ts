@@ -654,11 +654,11 @@ describe('a pick while a turn-on is pending, and build drift (T32, T33)', () => 
     })
 })
 
-describe('S4a the swap never gives the studio element a base (MC-3121)', () => {
+describe('S4a the swap moves the studio element with chat (MC-3121, MC-5224)', () => {
     const STUDIO_DESIGN = studioScratchWhite.replace(/\r\n/g, '\n')
     const studioElement = (): HTMLStyleElement | undefined => packElements().find((element) => element.getAttribute('data-theme-pack') === 'studio')
 
-    it('A4: a scheme pick flips chat to its shape text and leaves studio unchanged; picking the pack scheme back adds no base attribute while Studio is shown', async () => {
+    it('A4: in colour mode Studio carries its colour text and base; a scheme pick takes it to its shape text with no base, and picking the pack scheme back restores both', async () => {
         const releaseStudio = declareSurface('studio')
         flushSync()
         await installPack(archive(CORE_V1, 'S', 's', { 'studio.css': STUDIO_DESIGN }))
@@ -666,24 +666,25 @@ describe('S4a the swap never gives the studio element a base (MC-3121)', () => {
         const studio = studioElement()
         expect(studio).toBeDefined()
         const chat = packElements()[0]
-        const studioText = studio!.textContent
-        expect(studioText).not.toBe('')
+        const studioColourText = studio!.textContent
+        expect(studioColourText).not.toBe('')
         expect(studio!.getAttribute('media')).toBe('all')
-        expect(baseAttribute()).toBeNull()
+        expect(baseAttribute()).toBe('')
         expect(chat.textContent).toContain('--nexus-canvas')
 
         changeColorScheme('light')
         flushSync()
         expect(chat.textContent).not.toContain('--nexus-canvas')
-        expect(studio!.textContent).toBe(studioText)
+        expect(studio!.textContent).not.toBe(studioColourText)
+        expect(studio!.getAttribute('media')).toBe('all')
         expect(baseAttribute()).toBeNull()
 
         adoptActivePackScheme()
         flushSync()
         expect(chat.textContent).toContain('--nexus-canvas')
-        expect(studio!.textContent).toBe(studioText)
+        expect(studio!.textContent).toBe(studioColourText)
         expect(studio!.getAttribute('media')).toBe('all')
-        expect(baseAttribute()).toBeNull()
+        expect(baseAttribute()).toBe('')
 
         releaseStudio()
         flushSync()

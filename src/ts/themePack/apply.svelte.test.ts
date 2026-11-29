@@ -60,6 +60,10 @@ vi.mock('../storage/store/appStore', () => ({
     }),
 }))
 vi.mock('../globalApi.svelte', () => ({ getFileSrc: vi.fn() }))
+// The colour-ready set apply reads at call time: production's by default (seeded in the root beforeEach), narrowed to chat
+// by the describes that guard the not-ready path.
+const ready = vi.hoisted(() => new Set<string>())
+vi.mock('./colourReady', () => ({ COLOUR_READY_AREAS: ready }))
 vi.mock('./intake', async (importOriginal) => {
     const actual = await importOriginal<typeof import('./intake')>()
     return {
@@ -375,7 +379,16 @@ function replay(records: readonly MutationRecord[], held: ReadonlySet<Element> =
 
 let errorLog: ReturnType<typeof vi.spyOn>
 
-beforeEach(() => {
+/** Narrows the colour-ready set to chat alone: the not-ready path of every other applied area. */
+function chatOnlyReady(): void {
+    ready.clear()
+    ready.add('chat')
+}
+
+beforeEach(async () => {
+    const actual = await vi.importActual<typeof import('./colourReady')>('./colourReady')
+    ready.clear()
+    for (const area of actual.COLOUR_READY_AREAS) ready.add(area)
     errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
     resetWorld()
     resetDocument()
@@ -700,6 +713,24 @@ describe('D-AP the bundled built-in archive path (the installed-archive intake o
             }
         }
     })
+
+    it('AP-5 (reproducer; fails at the base on the chat-only set, where studio, settings and home carry no base): with the production set every bundled pack paints its judged colour text on every screen area with the base of its tone, and popups colour follows (MC-5224)', async () => {
+        const actual = await vi.importActual<typeof import('./colourReady')>('./colourReady')
+        expect([...ready]).toEqual([...actual.COLOUR_READY_AREAS])
+        for (const row of BUILTIN_ROWS) {
+            const prepared = accepted(await prepare({ kind: 'builtin', pack: builtinPackById(row.id)! }))
+            const tone = row.modes.includes('light') && !row.modes.includes('dark') ? 'light' : 'dark'
+            for (const area of SCREEN_AREAS) {
+                const element = prepared.elements.find((candidate) => candidate.area === area)
+                expect(element, `${row.id} ${area}`).toBeDefined()
+                expect(element?.base, `${row.id} ${area}`).toBe(tone)
+                expect(element?.text, `${row.id} ${area}`).not.toBeNull()
+                expect(element?.text, `${row.id} ${area}`).not.toBe(element?.shapeText)
+            }
+            expect(prepared.popups?.colourText, row.id).not.toBeNull()
+            expect(prepared.popups?.colourText, row.id).not.toBe(prepared.popups?.shapeText)
+        }
+    })
 })
 describe('TB-3 the own-colour verdict carried by prepareBuiltin and prepareArchive', () => {
     // REPRODUCER for the carriage: no pack sheet tags a rule yet, so each case tags the judge's answer for one label.
@@ -962,7 +993,8 @@ describe('T3-15 only the chat sheet is applied', () => {
     })
 })
 
-describe('S4a the studio element (MC-3121: shape variant only, no base, in both modes)', () => {
+describe('S4a the studio element, not-ready path (chat-only set; MC-3121: shape variant only, no base, in both modes)', () => {
+    beforeEach(chatOnlyReady)
     const FONT_X = 'fonts/x.woff2'
     const FACE_X = '@font-face{font-family:"pack-x";src:url(fonts/x.woff2) format("woff2")}'
     const CHAT_X = FACE_X + LEAF
@@ -1186,11 +1218,15 @@ describe('R7 the area font tokens end to end (MC-5300..5309)', () => {
     it('(regression) a pack that sets every area font token is accepted, each applied text keeps its token, and commit(null) removes them', async () => {
         const prepared = accepted(await prepareArchive(packOf(`${FACE_X}${LEAF}:root{--chat-font:${FONT}}`, [FONT_X], AREA_FILES)))
         const textOf = (area: string): string => prepared.elements.find((element) => element.area === area)?.text ?? ''
+        const shapeTextOf = (area: string): string => prepared.elements.find((element) => element.area === area)?.shapeText ?? ''
         expect(textOf('chat')).toMatch(/--chat-font:\s*"pack-x"/)
         expect(textOf('home')).toMatch(/--home-font:\s*"pack-x"/)
         expect(textOf('home')).toMatch(/--chat-font:\s*"pack-x"/)
         expect(textOf('settings')).toMatch(/--settings-font:\s*"pack-x"/)
-        expect(textOf('settings')).not.toContain('--nexus-text')
+        // Settings is colour-ready: its colour text keeps the colour token the pack set, and its shape text drops it.
+        expect(textOf('settings')).toContain('--nexus-text')
+        expect(shapeTextOf('settings')).toMatch(/--settings-font:\s*"pack-x"/)
+        expect(shapeTextOf('settings')).not.toContain('--nexus-text')
         expect(textOf('studio')).toMatch(/--studio-font:\s*"pack-x"/)
         expect(prepared.popups?.shapeText).toMatch(/--overlay-font:\s*"pack-x"/)
         expect(commitPackSheet({ elements: prepared.elements, popups: prepared.popups, blobs: prepared.blobs, colours: false })).toEqual({ ok: true })
@@ -1528,7 +1564,8 @@ describe('T16 setPackSheetColours switches the variant in place', () => {
 })
 
 
-describe('S3a-3 the settings element (MC-3121: shape variant only, no base, in both modes)', () => {
+describe('S3a-3 the settings element, not-ready path (chat-only set; MC-3121: shape variant only, no base, in both modes)', () => {
+    beforeEach(chatOnlyReady)
     const FONT_X = 'fonts/x.woff2'
     const FACE_X = '@font-face{font-family:"pack-x";src:url(fonts/x.woff2) format("woff2")}'
     const CHAT_X = FACE_X + LEAF
@@ -1633,7 +1670,8 @@ describe('S3a-3 the settings element (MC-3121: shape variant only, no base, in b
     })
 })
 
-describe('S3c-B the popups overlays (MC-3009, MC-3126, MC-3247, MC-3660)', () => {
+describe('S3c-B the popups overlays, not-ready path (chat-only set; MC-3009, MC-3126, MC-3247, MC-3660)', () => {
+    beforeEach(chatOnlyReady)
     const BASE = 'data-theme-pack-base'
     const CHAT_COLOURS = '[data-part="chat-message-avatar"]{color:#ffffff}'
     const FACE_P = '@font-face{font-family:"pack-p";src:url(fonts/p.woff2) format("woff2")}'
@@ -1939,7 +1977,8 @@ describe('S3c-B the popups overlays (MC-3009, MC-3126, MC-3247, MC-3660)', () =>
     })
 })
 
-describe('Home stage 2 the home element (MC-3121: shape variant only, no base, in both modes; MC-3660: never triggers the own colours)', () => {
+describe('Home stage 2 the home element, not-ready path (chat-only set; MC-3121: shape variant only, no base, in both modes; MC-3660: never triggers the own colours)', () => {
+    beforeEach(chatOnlyReady)
     const BASE = 'data-theme-pack-base'
     const HOME_X = ':root{--home-card-radius:4px}[data-part="home-greeting"]{letter-spacing:.08rem;color:#7a1f5c}[data-part="home-shelf"]{scroll-snap-type:none}'
     const HOME_COLOURS = '[data-part="home-greeting"]{color:#7a1f5c}'

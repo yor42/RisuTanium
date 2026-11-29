@@ -150,8 +150,8 @@ describe('H-7.3 wiring', () => {
         expect([...order].sort((a, b) => a - b)).toEqual(order)
     })
 
-    it('stays inert while Studio is not colour-ready (MC-4707)', () => {
-        expect(COLOUR_READY_AREAS.has('studio')).toBe(false)
+    it('Studio is colour-ready (MC-5224)', () => {
+        expect(COLOUR_READY_AREAS.has('studio')).toBe(true)
     })
 
     it('T7: every role is pack-settable, the base is imported after the roles, and an unlisted studio name is still refused', () => {

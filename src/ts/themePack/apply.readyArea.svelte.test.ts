@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The apply core over a colour-ready set wider than production's (chat only). REAL: apply.ts, intake, the validator (through the
+ * The apply core over a mutable colour-ready set that starts chat only and that rows widen one area at a time. REAL: apply.ts, intake, the validator (through the
  * real worker handler behind a fake channel), the surface gate and the packs `zipPack` builds. FAKED: `./colourReady` (a mutable
  * set, read by apply at call time), the page store, `URL.createObjectURL` and `revokeObjectURL`.
  * R rows are reproducers against the chat-only engine: they fail at the base on the assertions named in their labels.
@@ -151,7 +151,7 @@ describe('a colour-ready home area takes the chat colour path', () => {
         expect(prepared.defaultScheme).toBeNull()
     })
 
-    it('R1b (guard, passes before and after): with the production set home keeps only its shape text and no base', async () => {
+    it('R1b (guard, passes before and after): with a chat-only set home keeps only its shape text and no base', async () => {
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X })))
         const home = elementOf(prepared, 'home')
         expect(home?.base).toBeNull()
@@ -318,7 +318,7 @@ describe('the gate names the area of the ready element that is on', () => {
         expect(rootAttr(AREA)).toBeNull()
     })
 
-    it('G1 (guard for the inactive half): with the production set no non-chat area is ever named, and a chat sheet names chat', async () => {
+    it('G1 (guard for the inactive half): with a chat-only set no non-chat area is ever named, and a chat sheet names chat', async () => {
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'studio.css': STUDIO_LEAF, 'home.css': HOME_X })))
         installThemePackGate(() => false)
         const releaseHome = declareSurface('home')

@@ -133,8 +133,8 @@ describe('settings-pack-base.css (H-7.3)', () => {
         expect([...order].sort((a, b) => a - b)).toEqual(order)
     })
 
-    test('stays inert while Settings is not colour-ready (MC-4707)', () => {
-        expect([...COLOUR_READY_AREAS]).toEqual(['chat'])
+    test('Settings is colour-ready (MC-5224)', () => {
+        expect(COLOUR_READY_AREAS.has('settings')).toBe(true)
     })
 })
 

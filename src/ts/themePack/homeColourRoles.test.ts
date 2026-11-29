@@ -162,8 +162,8 @@ describe('H-7.3 base block', () => {
         expect([...order].sort((a, b) => a - b)).toEqual(order)
     })
 
-    it('stays inert while Home is not colour-ready (MC-4707)', () => {
-        expect(COLOUR_READY_AREAS.has('home')).toBe(false)
+    it('Home is colour-ready (MC-5224)', () => {
+        expect(COLOUR_READY_AREAS.has('home')).toBe(true)
     })
 })
 

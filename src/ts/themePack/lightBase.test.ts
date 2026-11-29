@@ -13,6 +13,8 @@
  */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { strFromU8, unzipSync } from 'fflate'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { allowedTokenNames } from './appThemeNames'
 import { BUILTIN_PACKS } from './builtins'
@@ -148,6 +150,34 @@ describe('LP-1: every light built-in passes the light proof of each non-chat are
         expect(proof.result.ok).toBe(true)
         expect(proof.result.notes).toBeUndefined()
         expect(proof.warnings).toEqual([])
+    })
+})
+
+describe('LP-D (compatibility guard, passes before and after): every light download passes the light proof of the home, settings and studio sheet it carries', () => {
+    // The downloads are frozen shipped bytes; with the screen areas colour-ready their sheets paint on the light base, so each
+    // area's light proof must hold for them as it does for the bundled packs.
+    const DOWNLOADS = ['office-sheet', 'scratch-white'] as const
+    const AREA_NAMES = ['home', 'settings', 'studio'] as const
+    const sheetOf = (slug: string, area: string): string | null => {
+        const entry = unzipSync(new Uint8Array(readFileSync(join(process.cwd(), 'theme-packs', `${slug}.risutheme`))))[`${area}.css`]
+        return entry === undefined ? null : strFromU8(entry)
+    }
+
+    test('each download carries at least one of the three sheets, so the rows below are not vacuous', () => {
+        for (const slug of DOWNLOADS) {
+            expect(AREA_NAMES.filter((area) => sheetOf(slug, area) !== null).length, slug).toBeGreaterThan(0)
+        }
+    })
+
+    test.each(DOWNLOADS.flatMap((slug) => AREA_NAMES.map((area) => [slug, area] as const)))('%s / %s', (slug, area) => {
+        const sheet = sheetOf(slug, area)
+        if (sheet === null) return
+        const plain = judgeAreaSheet(area, sheet, undefined, area)
+        expect(plain.result.ok).toBe(true)
+        const proof = judgeAreaSheet(area, lightProofText(AREA_LIGHT_DECLARATIONS[area], plain.canonical), undefined, area)
+        expect(proof.result.errors).toEqual([])
+        expect(proof.result.ok).toBe(true)
+        expect(proof.result.notes).toBeUndefined()
     })
 })
 

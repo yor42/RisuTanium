@@ -1,6 +1,6 @@
 # Theme packs
 
-A theme pack is a `.risutheme` file that restyles the new screens of RisuTanium: shapes, spacing, fonts and, on the chat screen, colours. A pack changes how the app looks, never how it behaves. You choose and install packs on the **Display** settings page (see [[Settings Display]]).
+A theme pack is a `.risutheme` file that restyles the new screens of RisuTanium: shapes, spacing, fonts and colours. A pack changes how the app looks, never how it behaves. You choose and install packs on the **Display** settings page (see [[Settings Display]]).
 
 Note: Theme packs are a RisuTanium feature. Upstream RisuAI has no equivalent.
 
@@ -25,16 +25,14 @@ The built-in packs are listed first as **Built in** and need no file or warning.
 | Screen | Shows the pack | Colours |
 |---|---|---|
 | New chat screen | Only while **New chat screen (preview)** is on, with the standard chat theme | Applied |
-| Studio | Only while **Studio (preview)** is on | Shapes only |
-| New Settings screen | Only while **New Settings screen (preview)** is on | Shapes only |
-| Home | Whenever Home is on screen (no switch) | Shapes only |
-| Popups, toasts and dialogs | Over a screen the pack styles | Over the chat screen only |
+| Studio | Only while **Studio (preview)** is on | Applied |
+| New Settings screen | Only while **New Settings screen (preview)** is on | Applied |
+| Home | Whenever Home is on screen (no switch) | Applied |
+| Popups, toasts and dialogs | Over a screen the pack styles | Over any screen the pack colours |
 
 The classic screens, group chats and the playground keep the built-in look. Custom CSS still applies on top.
 
-A pack may contain colours for the screens that take shapes only. The app keeps them with the pack and says so when you install it; they have no effect yet.
-
-A pack may also set the colours of the chat screen as its own colour scheme, shown as the pack's tile.
+A pack's colours show while you follow the pack's own colour scheme, which a pack provides when its chat sheet sets its main colours, shown as the pack's tile. Pick another colour scheme and every screen keeps the pack's shapes only; choose the pack's scheme again and the colours return. The app keeps a pack's colours with the pack whatever scheme you use.
 
 Popups never change the escape route (the Theme pack settings and the way back to them) or the protected parts of important prompts, such as data-loss warnings.
 
