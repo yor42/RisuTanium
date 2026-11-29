@@ -19,6 +19,8 @@
     import {defaultAutoSuggestPrompt} from "../../../ts/storage/defaultPrompts";
     import { keyEventBlocked } from "src/ts/keyEventBlocked";
     import StudioToggleLink from "../../Studio/StudioToggleLink.svelte";
+    import StudioStatusChip from "../../Studio/StudioStatusChip.svelte";
+    import { createActivePresetAckHolder } from "src/ts/setting/activePresetAck.svelte";
 
     let sorted = 0
     let warns: string[] = $state([])
@@ -36,6 +38,9 @@
 
   let { onGoBack = () => {}, mode = 'independent', subMenu = $bindable(0) }: Props = $props();
   const uid = $props.id()
+  // The inline template sits under the chat-bot page, which shows the chip itself.
+  // svelte-ignore state_referenced_locally
+  const presetAck = mode === 'independent' ? createActivePresetAckHolder() : null
 
     async function executeTokenize(prest: PromptItem[]){
         tokens = await tokenizePreset(prest, true)
@@ -129,6 +134,7 @@
 
   onDestroy(() => {
     document.removeEventListener('keydown', handleKeyDown)
+    presetAck?.dispose()
   })
 </script>
 {#if mode === 'independent'}
@@ -137,6 +143,7 @@
             <ArrowLeft aria-hidden="true" />
         </button>
         {language.promptTemplate}
+        <span class="ml-2"><StudioStatusChip ack={presetAck?.ack ?? null} /></span>
     </h2>
 
     <div class="flex w-full rounded-md border border-selected">

@@ -287,6 +287,13 @@ export interface Store2LoopPort {
     /** A pass that carries marks begins: the save indicator is on and the due flag is consumed. */
     beginIteration(): void
     endIteration(): void
+    /**
+     * Runs once per non-tick pass, under the loop's write lock, just before the snapshot, so a page-side write it makes
+     * (an active preset's slot following the working settings) is encoded by the same pass. Optional so that the many
+     * test ports of other behaviours need not declare it. A throw is logged and never fails the pass. Returns true when it
+     * wrote into the preset list; the pass then carries the list mark (`tracker.botPreset`) in its snapshot.
+     */
+    beforeSnapshot?(): boolean
     /** The snapshot was taken: the page counts as clean until the next mark. */
     snapshotTaken(): void
     /**
@@ -399,6 +406,20 @@ export interface Store2LoopPort {
      * outcome. Absent means no page holds anything for it.
      */
     tickRedoOwed?(owed: boolean): void
+}
+
+/**
+ * Runs the port's `beforeSnapshot` and, when it reports a write into the preset list, sets the list mark that the
+ * snapshot then carries. A throw is logged and never fails the pass.
+ */
+export function runBeforeSnapshot(port: Pick<Store2LoopPort, 'beforeSnapshot' | 'tracker'>): void {
+    try {
+        if (port.beforeSnapshot?.() === true) {
+            port.tracker.botPreset = true
+        }
+    } catch (error) {
+        console.error(error)
+    }
 }
 
 /** Takes the marks of a pass and trims the live tracker to its sticky front, before any await. */
@@ -1799,6 +1820,14 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         }
         if (MEASURE) {
             beginSavePre()
+        }
+        if (!tick) {
+            // Before the snapshot, so a slot write the hook makes is encoded by this pass. It never fails a pass.
+            const syncStartedAt = MEASURE ? performance.now() : 0
+            runBeforeSnapshot(port)
+            if (MEASURE) {
+                noteSavePre('presetSyncMs', performance.now() - syncStartedAt)
+            }
         }
         const snapshotStartedAt = MEASURE && !tick ? performance.now() : 0
         run.snapshot = tick ? null : takeStore2Snapshot(port)

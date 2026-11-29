@@ -3,13 +3,15 @@
 // row except V1 (a baseline guard that passes under every mutant) is bound to a scratch mutant of the verdict.
 import { describe, expect, test } from 'vitest'
 import type { SkippedItemScope } from 'src/ts/storage/store2/codec/types'
+import { PRESET_RECORD_FIELDS } from 'src/ts/storage/store2/fastForward/records'
 import { presetCommitVerdict } from '../presetCommitVerdict'
 
-function probe(unsavable: string[], live = true) {
+function probe(unsavable: string[], live = true, refusedSlots: string[] = []) {
     const set = new Set(unsavable)
     return {
         isItemUnsavable: (scope: SkippedItemScope, key: string) => set.has(`${scope}:${key}`),
         presetLive: () => live,
+        slotRefused: (id: string) => refusedSlots.includes(id),
     }
 }
 
@@ -45,5 +47,17 @@ describe('presetCommitVerdict', () => {
 
     test('V8 a refused regex list outranks a carried list and a gone preset', () => {
         expect(presetCommitVerdict('p1', probe(['presets:presets', 'settings:presetRegex'], false))).toBe('unsavable')
+    })
+
+    test('T10 a refused working field of the preset record is unsavable, every member of the record', () => {
+        for (const field of PRESET_RECORD_FIELDS) {
+            expect(presetCommitVerdict('p1', probe([`settings:${field}`])), field).toBe('unsavable')
+        }
+    })
+
+    test('T7c a refused slot sync is unsavable, outranks a carried list and a gone preset, and names only its own preset', () => {
+        expect(presetCommitVerdict('p1', probe([], true, ['p1']))).toBe('unsavable')
+        expect(presetCommitVerdict('p1', probe(['presets:presets'], false, ['p1']))).toBe('unsavable')
+        expect(presetCommitVerdict('p1', probe([], true, ['p2']))).toBe('saved')
     })
 })

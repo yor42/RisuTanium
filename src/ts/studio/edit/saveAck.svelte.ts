@@ -13,6 +13,7 @@ import {
     getSaveMarkCount,
     isCharacterUnsavable,
     isItemUnsavable,
+    isPresetSlotRefused,
     isSavingStopped,
     moduleCommitVerdict,
     onSavingStopped,
@@ -139,7 +140,7 @@ export function productionModuleAckSubject(): AckSubject {
 export function productionPresetAckSubject(): AckSubject {
     return {
         kind: 'preset',
-        verdict: (presetId) => presetCommitVerdict(presetId, { isItemUnsavable, presetLive: (id) => presetStateOf(id) !== null }),
+        verdict: (presetId) => presetCommitVerdict(presetId, { isItemUnsavable, presetLive: (id) => presetStateOf(id) !== null, slotRefused: (id) => isPresetSlotRefused(id) }),
     }
 }
 
@@ -343,6 +344,12 @@ class SaveAckImpl implements SaveAck {
                 this.peerBase = this.deps.getPeerSaveCount()
                 this.changedElsewhere = false
             }
+        } else if (verdict === 'saved' && this.subject.kind === 'preset' && (this.state === 'failed' || this.state === 'unconfirmed')) {
+            // A preset edit is kept in the working settings and followed into its slot by every pass, so a later covering
+            // commit that stores it ends the sticky state without a Retry.
+            this.enterSaved()
+            this.peerBase = this.deps.getPeerSaveCount()
+            this.changedElsewhere = false
         } else if (verdict === 'saved' && (this.state === 'failed' || this.state === 'unconfirmed')) {
             this.peerBase = this.deps.getPeerSaveCount()
             this.changedElsewhere = false

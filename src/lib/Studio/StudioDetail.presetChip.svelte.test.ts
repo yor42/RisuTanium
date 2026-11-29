@@ -32,6 +32,7 @@ vi.mock('src/ts/globalApi.svelte', () => {
         getPeerSaveCount: () => 0,
         isCharacterUnsavable: () => false,
         isItemUnsavable: (scope: string, key: string) => seam.unsavable.has(`${scope}:${key}`),
+        isPresetSlotRefused: () => false,
         isSavingStopped: () => seam.stopFlag,
         onSavingStopped: (callback: () => void) => {
             seam.stopped.add(callback)

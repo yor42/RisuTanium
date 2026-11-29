@@ -32,7 +32,7 @@ interface Rig {
     commit(covered?: number): void
 }
 
-function rig(initial: ModuleCommitVerdict = 'saved'): Rig {
+function rig(initial: ModuleCommitVerdict = 'saved', kind: 'preset' | 'module' = 'preset'): Rig {
     const clock = createFakeClock()
     const state = { marks: 0, committed: 0 }
     const callbacks = new Set<() => void>()
@@ -54,7 +54,7 @@ function rig(initial: ModuleCommitVerdict = 'saved'): Rig {
         onVisibilityChange: () => () => {},
         clock,
     }
-    const ack = createSaveAck(deps, { kind: 'preset', verdict })
+    const ack = createSaveAck(deps, { kind, verdict })
     return {
         clock,
         ack,
@@ -127,5 +127,54 @@ describe('the preset subject of the save ack', () => {
 
     test('A6 the production subject is a preset subject', () => {
         expect(productionPresetAckSubject().kind).toBe('preset')
+    })
+})
+
+describe('a sticky preset ack that a later stored commit ends', () => {
+    test('T12 a not-confirmed ack becomes saved after a later covering commit with the verdict saved', () => {
+        const r = rig('blocked')
+        edit(r)
+        r.commit()
+        expect(r.ack.state).toBe('unconfirmed')
+        r.verdict.mockReturnValue('saved')
+        r.commit()
+        expect(r.ack.state).toBe('saved')
+        r.ack.dispose()
+    })
+
+    test('T12 a blocked verdict at a later covering commit leaves a not-confirmed ack as it is, and a saved one ends it', () => {
+        const r = rig('blocked')
+        edit(r)
+        r.commit()
+        expect(r.ack.state).toBe('unconfirmed')
+        r.commit()
+        expect(r.ack.state).toBe('unconfirmed')
+        r.verdict.mockReturnValue('saved')
+        r.commit()
+        expect(r.ack.state).toBe('saved')
+        r.ack.dispose()
+    })
+
+    test('T12 a commit that does not cover the latest edit leaves the sticky state as it is', () => {
+        const r = rig('blocked')
+        edit(r)
+        r.commit()
+        expect(r.ack.state).toBe('unconfirmed')
+        edit(r)
+        r.verdict.mockReturnValue('saved')
+        r.commit(r.state.marks - 1)
+        expect(r.ack.state).toBe('unconfirmed')
+        r.ack.dispose()
+    })
+
+    test('T14 a module ack stays unconfirmed after a later saved verdict, until Retry', () => {
+        const r = rig('blocked', 'module')
+        edit(r)
+        r.commit()
+        expect(r.ack.state).toBe('unconfirmed')
+        r.verdict.mockReturnValue('saved')
+        r.commit()
+        expect(r.ack.state).toBe('unconfirmed')
+        r.ack.dispose()
     })
 })
