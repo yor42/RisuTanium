@@ -124,8 +124,10 @@ import {
     journalAppend,
     journalListOf,
     parseObjItem,
+    objSpanRunsAgree,
     parseObjOp,
     planObjStep,
+    unreadableTableListOf,
     type ObjDraft,
     type ObjEffect,
     type ObjFamilyOp,
@@ -1028,13 +1030,23 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
             if (built.ok === false) {
                 return built.reason === 'unchanged' ? { ok: true, unchanged: true } : refused('precondition')
             }
+            // A list the owner holds as something other than a list is named before completion, which refuses it
+            // without a reason.
+            const unreadable = unreadableTableListOf(built.drafts, live)
+            if (unreadable !== null) {
+                return { ok: false, reason: 'precondition', obj: { list: unreadable, kind: 'unreadable' } }
+            }
             // Completion checks the live preconditions, including the kind of a stored field value (MC-4090).
             const completed = completeObjOps(built.drafts, live)
             if (completed.ok === false) {
                 return completed.reason === 'unchanged' ? { ok: true, unchanged: true } : refused('precondition')
             }
             // Rule K: a label or an op the owner's own record would refuse on reading is never written, marked or recorded.
-            if (parseLabel(built.label, objOwnerKind) === null || !completed.ops.every((op) => parseObjOp(op) !== null && isOpAllowedFor(objOwnerKind, op))) {
+            if (
+                parseLabel(built.label, objOwnerKind) === null ||
+                !completed.ops.every((op) => parseObjOp(op) !== null && isOpAllowedFor(objOwnerKind, op)) ||
+                !objSpanRunsAgree(completed.ops)
+            ) {
                 return refused('precondition')
             }
             const objPlan = planObjStep(completed.ops, live, new Set(record.deleted.map((item) => item.id)), true)
@@ -1156,7 +1168,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                 ? planRevert(record, intent.stepId, live, undefined, hashFor, goneRows)
                 : intent.kind === 'restore'
                   ? restorePlanOf(slot, intent, live)
-                  : planRestoreDeleted(record, intent.deletedId, live, target === null ? null : restoreContextOf(target))
+                  : planRestoreDeleted(record, intent.deletedId, live, target === null ? null : restoreContextOf(target), () => stepIdFor(pageSession, ++counter))
         if (plan.ok === false) {
             // A net-nothing revert lands nothing: no write, mark, step or save. It may still tell the
             // caller that older list changes were not undone or that a chat index could not be restored.

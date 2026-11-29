@@ -103,7 +103,7 @@ export type FromWorker =
 // the same values as `next`, and an edit that does not fit its base throws, so a base that is not the one
 // the edits were made against is never silently accepted.
 
-// The deepest path a diff descends to. Model entries nest five levels at most; a node at this depth is
+// The deepest path a diff descends to. Model entries can nest deeper (a trigger's effect arrays inside an op); a node at this depth is
 // sent whole.
 export const MAX_DELTA_DEPTH = 8
 

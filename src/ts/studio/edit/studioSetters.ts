@@ -342,6 +342,11 @@ export function createModuleLiveReader(module: RisuModule): LiveReader {
             const property = listPropertyOf(list, 'module')
             return property === null ? null : listOfHolder(module, property)
         },
+        // The list's property is not an own key, or holds `undefined`; a stored `null` is a property.
+        objListAbsent(list) {
+            const property = listPropertyOf(list, 'module')
+            return property !== null && (!Object.hasOwn(module, property) || fieldsView(module)[property] === undefined)
+        },
         prop: () => null,
         field: (path) => (isHeldBy(path, 'module') ? readHeld(module, path) : { had: false }),
         greetings: () => null,
@@ -877,6 +882,8 @@ export function buildWrittenModule(live: RisuModule, writes: readonly WriteOp[],
     // removes of the same batch shift indexes.
     const objLists = new Map<string, unknown[]>()
     const ownElements = new Set<object>()
+    // The properties a `created` remove undid: such a property is deleted again when its list ends empty.
+    const createdProps = new Set<string>()
     // A stored non-list (the repair-needed shape) is never replaced: its writes are skipped.
     const objListOf = (property: string): unknown[] | null => {
         let list = objLists.get(property)
@@ -922,6 +929,9 @@ export function buildWrittenModule(live: RisuModule, writes: readonly WriteOp[],
                 }
             } else if (write.op === 'objRemove') {
                 list.splice(write.index, 1)
+                if (write.created === true) {
+                    createdProps.add(property)
+                }
             } else {
                 const element = list[write.index]
                 if (!isJsonObject(element) || !Object.hasOwn(OBJ_LIST_FIELDS[write.list].fields, write.field)) {
@@ -959,7 +969,11 @@ export function buildWrittenModule(live: RisuModule, writes: readonly WriteOp[],
         }
     }
     for (const [property, list] of objLists) {
-        fieldsView(next)[property] = list
+        if (createdProps.has(property) && list.length === 0) {
+            delete fieldsView(next)[property]
+        } else {
+            fieldsView(next)[property] = list
+        }
     }
     if (rows) {
         // The rows are fresh copies, so the list can hold them as they are; a plain array here would put the whole
