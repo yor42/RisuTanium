@@ -2696,6 +2696,8 @@ export const languageChinese = {
     "studioLoreMoveDown": "下移",
     "studioLoreMoveTop": "移到顶部",
     "studioLoreMoveBottom": "移到底部",
+    "studioLoreMoved": (n: number, total: number) => `已移至第 ${n} 位(共 ${total} 位)`,
+    "studioLoreMovedInFolder": (n: number, total: number, folder: string) => `已移至文件夹“${folder}”中的第 ${n} 位(共 ${total} 位)`,
     "studioLoreMoveToFolder": "移到文件夹…",
     "studioLoreDuplicate": "复制",
     "studioLoreDelete": "删除",

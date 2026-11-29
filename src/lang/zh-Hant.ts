@@ -2741,6 +2741,8 @@ export const languageChineseTraditional = {
     "studioLoreMoveDown": "下移",
     "studioLoreMoveTop": "移到頂端",
     "studioLoreMoveBottom": "移到底端",
+    "studioLoreMoved": (n: number, total: number) => `已移至第 ${n} 位(共 ${total} 位)`,
+    "studioLoreMovedInFolder": (n: number, total: number, folder: string) => `已移至資料夾「${folder}」中的第 ${n} 位(共 ${total} 位)`,
     "studioLoreMoveToFolder": "移到資料夾…",
     "studioLoreDuplicate": "複製",
     "studioLoreDelete": "刪除",

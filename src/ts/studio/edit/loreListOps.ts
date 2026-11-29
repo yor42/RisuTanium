@@ -15,6 +15,7 @@ import {
     LORE_FOLDER_PREFIX,
     containerOf,
     displayNameOf,
+    displayParentKeys,
     idOf,
     isFolderRow,
     isLinkRow,
@@ -45,7 +46,17 @@ export interface LoreIds {
 
 export const defaultLoreIds: LoreIds = { newId: () => uuidv4(), newFolderKey: () => uuidv4() }
 
-export type LoreMove = 'up' | 'down' | 'top' | 'bottom' | 'out' | { to: string | null }
+/**
+ * A drop by drag: the container the row will be shown in (null is top level) and the sibling it will be shown directly
+ * above (null is last). `beforeHint` is the anchor's index when the drop was resolved.
+ */
+export interface LorePlace {
+    container: string | null
+    before: LoreTracked | null
+    beforeHint: number
+}
+
+export type LoreMove = 'up' | 'down' | 'top' | 'bottom' | 'out' | { to: string | null } | LorePlace
 
 export type LoreSetField = 'comment' | 'key' | 'secondkey' | 'content' | 'insertorder' | 'selective' | 'useRegex' | 'folder'
 
@@ -92,13 +103,16 @@ interface Found {
     row: Row
 }
 
-function find(live: LiveReader, t: LoreTracked, hint: number): Found | null {
-    const rows = live.objList?.('lore') ?? null
-    if (rows === null) return null
+function findIn(rows: readonly unknown[], t: LoreTracked, hint: number): Found | null {
     const i = resolveTracked(rows, t, hint)
     if (i === null) return null
     const row = rows[i]
     return isLoreRow(row) ? { rows, i, row } : null
+}
+
+function find(live: LiveReader, t: LoreTracked, hint: number): Found | null {
+    const rows = live.objList?.('lore') ?? null
+    return rows === null ? null : findIn(rows, t, hint)
 }
 
 export function plainRow(value: unknown): ObjEntry | null {
@@ -311,86 +325,161 @@ export function loreDeleteFolder(t: LoreTracked, hint: number): LoreOp {
  */
 export function loreMove(t: LoreTracked, hint: number, move: LoreMove): LoreOp {
     return makeOp((_id, live) => {
-        const at = find(live, t, hint)
-        if (at === null) return REFUSED
-        const { rows, i, row } = at
-        const block = isFolderRow(row) ? subtreeIndexes(rows, i) : [i]
-        const inBlock = new Set(block)
-        const container = containerOf(rows, i)
-        // The position of an original index in the list without the moved block.
-        const rest = (original: number): number => original - block.filter((b) => b < original).length
-        const folderRowOf = (key: string): number => rows.findIndex((r) => isFolderRow(r) && r.key === key)
-        // The elements of a sibling block that are not part of the moved block, ascending.
-        const blockOf = (j: number): number[] => (isFolderRow(rows[j]) ? subtreeIndexes(rows, j) : [j]).filter((b) => !inBlock.has(b))
-        const lastOfFolder = (folderAt: number): number => Math.max(...blockOf(folderAt))
-
-        let newFolder: string | null | undefined
-        let insertAt: number
-        if (move === 'up' || move === 'down' || move === 'top' || move === 'bottom') {
-            const members: number[] = []
-            for (let j = 0; j < rows.length; j++) {
-                if (j !== i && !inBlock.has(j) && containerOf(rows, j) === container) members.push(j)
-            }
-            const before = members.filter((j) => j < i)
-            const after = members.filter((j) => j > i)
-            if (move === 'up') {
-                if (before.length === 0) return UNCHANGED
-                insertAt = rest(Math.min(...blockOf(before[before.length - 1])))
-            } else if (move === 'top') {
-                if (before.length === 0) return UNCHANGED
-                insertAt = rest(Math.min(...blockOf(before[0])))
-            } else if (move === 'down') {
-                if (after.length === 0) return UNCHANGED
-                insertAt = rest(Math.max(...blockOf(after[0]))) + 1
-            } else {
-                if (after.length === 0) return UNCHANGED
-                insertAt = rest(Math.max(...blockOf(after[after.length - 1]))) + 1
-            }
-        } else if (move === 'out') {
-            if (container === null) return UNCHANGED
-            const folderAt = folderRowOf(container)
-            if (folderAt === -1) {
-                // The folder is gone: the row only leaves it, and stays where it is.
-                return ready(labelOf('move', displayNameOf(row)), [setField(i, 'folder', { had: false })], null, { index: i })
-            }
-            if (inBlock.has(folderAt)) return REFUSED
-            newFolder = containerOf(rows, folderAt)
-            insertAt = rest(lastOfFolder(folderAt)) + 1
-        } else if (move.to === null) {
-            newFolder = null
-            insertAt = rows.length - block.length
-        } else {
-            const folderAt = folderRowOf(move.to)
-            const ownKeys = new Set(block.filter((b) => isFolderRow(rows[b])).map((b) => (rows[b] as Row).key))
-            if (folderAt === -1 || inBlock.has(folderAt) || ownKeys.has(move.to)) return REFUSED
-            newFolder = move.to
-            insertAt = rest(lastOfFolder(folderAt)) + 1
-        }
-
-        const changes = newFolder !== undefined && newFolder !== container
-        if (!changes) {
-            const others: number[] = []
-            for (let j = 0; j < rows.length; j++) {
-                if (!inBlock.has(j)) others.push(j)
-            }
-            const after = [...others.slice(0, insertAt), ...block, ...others.slice(insertAt)]
-            if (after.every((original, position) => original === position)) return UNCHANGED
-        }
-
-        const drafts: ObjDraft[] = []
-        if (changes) drafts.push(setField(i, 'folder', newFolder === null || newFolder === undefined ? { had: false } : { had: true, value: newFolder }))
-        for (const index of [...block].sort((a, b) => b - a)) drafts.push({ op: 'objRemove', list: 'lore', index })
-        for (let k = 0; k < block.length; k++) {
-            const entry = plainRow(rows[block[k]])
-            if (entry === null) return REFUSED
-            if (changes && block[k] === i) {
-                if (newFolder === null || newFolder === undefined) delete entry.folder
-                else entry.folder = newFolder
-            }
-            drafts.push({ op: 'objInsert', list: 'lore', index: insertAt + k, entry })
-        }
-        return ready(labelOf('move', displayNameOf(row)), drafts, null, { index: insertAt + block.indexOf(i) })
+        const rows = live.objList?.('lore') ?? null
+        return rows === null ? REFUSED : planMove(rows, t, hint, move)
     })
+}
+
+/**
+ * What a move would do to these rows: `ok`, `unchanged` (nothing would change) or `refused`. The list asks it before it
+ * offers a drop, so only a drop the builder would write is ever shown.
+ */
+export function loreMoveOutcome(rows: readonly unknown[], t: LoreTracked, hint: number, move: LoreMove): 'ok' | 'unchanged' | 'refused' {
+    const { result } = planMove(rows, t, hint, move)
+    if (result.ok === false) return result.reason === 'unchanged' ? 'unchanged' : 'refused'
+    return 'ok'
+}
+
+function planMove(rows: readonly unknown[], t: LoreTracked, hint: number, move: LoreMove): Plan {
+    const at = findIn(rows, t, hint)
+    if (at === null) return REFUSED
+    const { i, row } = at
+    const block = isFolderRow(row) ? subtreeIndexes(rows, i) : [i]
+    const inBlock = new Set(block)
+    const container = containerOf(rows, i)
+    // The position of an original index in the list without the moved block.
+    const rest = (original: number): number => original - block.filter((b) => b < original).length
+    const folderRowOf = (key: string): number => rows.findIndex((r) => isFolderRow(r) && r.key === key)
+    // The elements of a sibling block that are not part of the moved block, ascending.
+    const blockOf = (j: number): number[] => (isFolderRow(rows[j]) ? subtreeIndexes(rows, j) : [j]).filter((b) => !inBlock.has(b))
+    const lastOfFolder = (folderAt: number): number => Math.max(...blockOf(folderAt))
+    // The folder keys the moved block owns: a folder never goes into its own subtree.
+    const ownKeys = new Set(block.filter((b) => isFolderRow(rows[b])).map((b) => (rows[b] as Row).key))
+
+    let newFolder: string | null | undefined
+    let insertAt: number
+    // Set by a drop, which judges a change of container by what the list shows, not by the stored key.
+    let shownChange: boolean | undefined
+    if (move === 'up' || move === 'down' || move === 'top' || move === 'bottom') {
+        const members: number[] = []
+        for (let j = 0; j < rows.length; j++) {
+            if (j !== i && !inBlock.has(j) && containerOf(rows, j) === container) members.push(j)
+        }
+        const before = members.filter((j) => j < i)
+        const after = members.filter((j) => j > i)
+        if (move === 'up') {
+            if (before.length === 0) return UNCHANGED
+            insertAt = rest(Math.min(...blockOf(before[before.length - 1])))
+        } else if (move === 'top') {
+            if (before.length === 0) return UNCHANGED
+            insertAt = rest(Math.min(...blockOf(before[0])))
+        } else if (move === 'down') {
+            if (after.length === 0) return UNCHANGED
+            insertAt = rest(Math.max(...blockOf(after[0]))) + 1
+        } else {
+            if (after.length === 0) return UNCHANGED
+            insertAt = rest(Math.max(...blockOf(after[after.length - 1]))) + 1
+        }
+    } else if (move === 'out') {
+        if (container === null) return UNCHANGED
+        const folderAt = folderRowOf(container)
+        if (folderAt === -1) {
+            // The folder is gone: the row only leaves it, and stays where it is.
+            return ready(labelOf('move', displayNameOf(row)), [setField(i, 'folder', { had: false })], null, { index: i })
+        }
+        if (inBlock.has(folderAt)) return REFUSED
+        newFolder = containerOf(rows, folderAt)
+        insertAt = rest(lastOfFolder(folderAt)) + 1
+    } else if (typeof move === 'object' && 'container' in move) {
+        // A drop names the container shown and the sibling shown directly below the row; siblings show in index order.
+        const parents = displayParentKeys(rows)
+        const shown = parents[i]
+        let folderAt = -1
+        if (move.container !== null) {
+            folderAt = folderRowOf(move.container)
+            if (folderAt === -1 || inBlock.has(folderAt) || ownKeys.has(move.container)) return REFUSED
+        }
+        let anchor = -1
+        if (move.before !== null) {
+            const resolved = resolveTracked(rows, move.before, move.beforeHint)
+            if (resolved === null || inBlock.has(resolved) || parents[resolved] !== move.container) return REFUSED
+            anchor = resolved
+        }
+        // Home: the row already shows in this container directly above this anchor, so nothing is written.
+        let next = -1
+        for (let k = i + 1; k < rows.length; k++) {
+            if (!inBlock.has(k) && parents[k] === shown) {
+                next = k
+                break
+            }
+        }
+        if (move.container === shown && anchor === next) return UNCHANGED
+        shownChange = move.container !== shown
+        newFolder = move.container
+        if (anchor !== -1) insertAt = rest(anchor)
+        else if (folderAt !== -1) insertAt = rest(lastOfFolder(folderAt)) + 1
+        else insertAt = rows.length - block.length
+    } else if (move.to === null) {
+        newFolder = null
+        insertAt = rows.length - block.length
+    } else {
+        const folderAt = folderRowOf(move.to)
+        if (folderAt === -1 || inBlock.has(folderAt) || ownKeys.has(move.to)) return REFUSED
+        newFolder = move.to
+        insertAt = rest(lastOfFolder(folderAt)) + 1
+    }
+
+    const changes = shownChange ?? (newFolder !== undefined && newFolder !== container)
+    if (!changes) {
+        const others: number[] = []
+        for (let j = 0; j < rows.length; j++) {
+            if (!inBlock.has(j)) others.push(j)
+        }
+        const after = [...others.slice(0, insertAt), ...block, ...others.slice(insertAt)]
+        if (after.every((original, position) => original === position)) return UNCHANGED
+    }
+
+    if (typeof move === 'object' && 'container' in move) {
+        // The stored folder is kept as is, so a duplicate folder key can re-parent the row once the order changes: refuse
+        // a drop whose post-move list would not show the row in the named container directly above the named anchor.
+        const order: number[] = []
+        for (let j = 0; j < rows.length; j++) {
+            if (!inBlock.has(j)) order.push(j)
+        }
+        order.splice(insertAt, 0, ...block)
+        const afterRows = order.map((original) => {
+            if (!(changes && original === i)) return rows[original]
+            const moved: Row = { ...(rows[original] as Row) }
+            if (newFolder === null || newFolder === undefined) delete moved.folder
+            else moved.folder = newFolder
+            return moved
+        })
+        const landedAt = insertAt + block.indexOf(i)
+        const shownAfter = displayParentKeys(afterRows)
+        if (shownAfter[landedAt] !== move.container) return REFUSED
+        let nextOriginal = -1
+        for (let k = insertAt + block.length; k < order.length; k++) {
+            if (shownAfter[k] === move.container) {
+                nextOriginal = order[k]
+                break
+            }
+        }
+        if (nextOriginal !== (move.before === null ? -1 : resolveTracked(rows, move.before, move.beforeHint))) return REFUSED
+    }
+
+    const drafts: ObjDraft[] = []
+    if (changes) drafts.push(setField(i, 'folder', newFolder === null || newFolder === undefined ? { had: false } : { had: true, value: newFolder }))
+    for (const index of [...block].sort((a, b) => b - a)) drafts.push({ op: 'objRemove', list: 'lore', index })
+    for (let k = 0; k < block.length; k++) {
+        const entry = plainRow(rows[block[k]])
+        if (entry === null) return REFUSED
+        if (changes && block[k] === i) {
+            if (newFolder === null || newFolder === undefined) delete entry.folder
+            else entry.folder = newFolder
+        }
+        drafts.push({ op: 'objInsert', list: 'lore', index: insertAt + k, entry })
+    }
+    return ready(labelOf('move', displayNameOf(row)), drafts, null, { index: insertAt + block.indexOf(i) })
 }
 
 // ---------------------------------------------------------------- always active

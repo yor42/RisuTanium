@@ -2833,6 +2833,8 @@ export const languageJapanese = {
     studioLoreMoveDown: "下に移動",
     studioLoreMoveTop: "先頭に移動",
     studioLoreMoveBottom: "末尾に移動",
+    studioLoreMoved: (n: number, total: number) => `${total}件中${n}番目に移動しました`,
+    studioLoreMovedInFolder: (n: number, total: number, folder: string) => `フォルダ「${folder}」内の${total}件中${n}番目に移動しました`,
     studioLoreMoveToFolder: "フォルダに移動…",
     studioLoreDuplicate: "複製",
     studioLoreDelete: "削除",

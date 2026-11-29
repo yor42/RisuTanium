@@ -2696,6 +2696,8 @@ export const languageVietnamese = {
     "studioLoreMoveDown": "Chuyển xuống",
     "studioLoreMoveTop": "Chuyển lên đầu",
     "studioLoreMoveBottom": "Chuyển xuống cuối",
+    "studioLoreMoved": (n: number, total: number) => `Đã chuyển đến vị trí ${n} trên ${total}`,
+    "studioLoreMovedInFolder": (n: number, total: number, folder: string) => `Đã chuyển đến vị trí ${n} trên ${total} trong thư mục "${folder}"`,
     "studioLoreMoveToFolder": "Chuyển vào thư mục…",
     "studioLoreDuplicate": "Nhân bản",
     "studioLoreDelete": "Xóa",
