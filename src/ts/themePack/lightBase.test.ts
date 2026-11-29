@@ -218,6 +218,8 @@ describe('TD9: the base follows the pack modes', () => {
         ['builtin:banana-cocoa', 'light'],
         ['builtin:origin-navy', 'dark'],
         ['builtin:terran-eclipse', 'dark'],
+        ['builtin:aqua-halo', 'light'],
+        ['builtin:elemental-ivory', 'dark'],
     ] as const)('built-in %s gets the %s base', async (id, expected) => {
         const pack = BUILTIN_PACKS.find((candidate) => candidate.id === id)!
         const prepared = await preparePackSheet({ kind: 'builtin', pack }, realSession(realJudge), () => true)

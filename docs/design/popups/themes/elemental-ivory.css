@@ -1,0 +1,13 @@
+/* ELEMENTAL IVORY for popups: the ivory sheet with dark-brown ink and bronze edges (gold is 1.5:1 on ivory, so the edges are bronze), over the
+   dark chat. A popups sheet sets the nine --overlay-* roles in :root only; part rules, fonts and at-rules are not allowed here. */
+:root {
+  --overlay-fg: #3a2a1c;
+  --overlay-fg-2: #614e39;
+  --overlay-canvas: #ece5d8;
+  --overlay-surface: #f5f0e6;
+  --overlay-surface-raised: #ddd4c2;
+  --overlay-selected: #d8cba9;
+  --overlay-edge: #7a6c50;
+  --overlay-edge-strong: #7a6c50;
+  --overlay-danger: #9c3023;
+}

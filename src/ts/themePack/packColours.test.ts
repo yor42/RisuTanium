@@ -20,6 +20,8 @@ describe('T7 packDefaultScheme: the built-ins', () => {
         'scratch-white': { bgcolor: '#fdfdfa', darkbg: '#f5f5f3', darkbutton: '#edf0f4', darkBorderc: '#c6d5ea', borderc: '#1f4aa8', textcolor: '#3b3e44', textcolor2: '#5c6068', selected: '#e6edf8', draculared: '#a3231c', type: 'light' },
         'office-sheet': { bgcolor: '#f3f4f6', darkbg: '#ebecee', darkbutton: '#e4e5e8', darkBorderc: '#d1d3d5', borderc: '#1a55ba', textcolor: '#1f2328', textcolor2: '#50565f', selected: '#ffffff', draculared: '#b42318', type: 'light' },
         'terran-eclipse': { bgcolor: '#1e2125', darkbg: '#292c30', darkbutton: '#323539', darkBorderc: '#35373b', borderc: '#4da6ff', textcolor: '#e8ecf0', textcolor2: '#a0aab5', selected: '#2a2f35', draculared: '#ff8082', type: 'dark' },
+        'aqua-halo': { bgcolor: '#bce2f5', darkbg: '#e4f3fb', darkbutton: '#aed6ec', darkBorderc: '#9ec0d4', borderc: '#175699', textcolor: '#14243f', textcolor2: '#33476a', selected: '#ffffff', draculared: '#9c1b31', type: 'light' },
+        'elemental-ivory': { bgcolor: '#12152a', darkbg: '#232840', darkbutton: '#323755', darkBorderc: '#463e38', borderc: '#dcb866', textcolor: '#e8d5a6', textcolor2: '#c1ab7d', selected: '#2a2f48', draculared: '#f2a190', type: 'dark' },
     }
     for (const pack of BUILTIN_PACKS) {
         it(`${pack.slug} gives its pinned scheme`, () => {
