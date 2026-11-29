@@ -53,3 +53,18 @@ The report records CPU, RAM, Node and platform. The numbers in the findings come
 - One tokenizer approximation covers both scripts.
 - The bench always has a full vector set; the app may have partial or no vectors (keyword fallback). The dense row's ranking time includes a BM25 call it does not need. The duplicate-record-key path of `recordKeysOf` is not exercised by this corpus.
 - Gold marks the unit holding the answer sentence; other units that also answer reasonably count as non-relevant.
+
+## Judge spike (#986): `judge-run.mjs`
+
+Stage B puts a 0-3 relevance judge over the top 30 candidates of the lexical and the hybrid order (`judge.mjs`: prompt, strict JSON-schema reply, hard timeout, parse check, `applyScores`), with two modes: `rerank` (candidates reordered by score, injection unchanged) and `filter` (only candidates scored 2 or more are injected). Any failure (guard refusal, network error, timeout, HTTP error, unparseable or wrong-length reply) returns the baseline order unchanged; the harness asserts the packed block is identical in every fallback.
+
+```powershell
+node Agents/Tools/chromem-bench/judge-run.mjs   # dry run: offline legs only; the live leg is described and refused
+node Agents/Tools/chromem-bench/judge-run.mjs --live --spend-ok --max-requests 40 --model <openrouter model id> [--base-url https://openrouter.ai/api/v1] [--live-queries 9]
+```
+
+Offline legs, always run: `mock` (a loopback server that answers with scores right with probability `--accuracy`, default 0.9, using gold flags the harness passes in a header; **an assumption, not a measured judge**), `slow` (answers after the timeout), `garbage`, `short` (wrong length), `http500`, and `blocked` (`https://judge.invalid/v1`, which never resolves). Output is `judge.json` and `judge.md` in `--out` (outside the repository).
+
+Key and spend rules, enforced in `judge.mjs`: the key is read only from `process.env.OPENROUTER_API_KEY`, only at request time and only into the Authorization header of a request to `openrouter.ai`; it is never printed, logged or written, and error text is scrubbed of it. A request to any host other than loopback or `*.invalid` is refused unless the host is `openrouter.ai`, `--spend-ok` was given, `--max-requests N` is positive and not used up, and the key is set; `SpendGuard` counts every request before it is sent. The launcher refuses `--live` without all of these. The live leg uses the first `--live-queries` queries of the first chat (default 9), one call per query and engine.
+
+Unverified, check before trusting a live number: the request is OpenAI-style chat completions with `response_format: json_schema`, not read from the provider page by this session; the model IDs for Microsoft Decision-1 and TypeSafe Jev are not known to this session and are passed with `--model`. The harness sends only the query and the candidate texts; a real send would also include recent chat, which this spike does not measure.
