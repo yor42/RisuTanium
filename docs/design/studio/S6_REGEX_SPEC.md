@@ -163,7 +163,7 @@ These come from upstream data through the unchecked classic or upstream import (
 
 **Placement (SLICE1 §2-3; details are design defaults).**
 - Selecting an owner's `regex` kind shows its **list view**; selecting an item shows its **item editor**.
-- On phones (< 600 px) these are full-screen detail screens; Back goes item → list → tree.
+- On phones (< 600 px) these are full-screen detail screens; Back goes item → list → tree. A tap on a non-empty Regex kind row opens the list (MC-5350, amends MC-4196).
 - For a live owner they replace the read-only text and note (`StudioDetail.svelte:214-215, :258-259`). A private, stub or later-copy owner keeps today's notices (`StudioDetail.svelte:193-201, :232-234`).
 - "Open in classic editor" stays.
 

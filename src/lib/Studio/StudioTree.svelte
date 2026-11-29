@@ -279,8 +279,8 @@
             return
         }
         if (row.expandable) {
-            // A phone opens the lorebook list, the home of its entries, instead of an inline expansion.
-            if (row.rowKind === 'kind' && row.kind === 'lore' && row.ownerKey !== null && studioScreen.layout === 'stack') {
+            // A phone opens the lorebook or regex list, the home of its entries, instead of an inline expansion.
+            if (row.rowKind === 'kind' && (row.kind === 'lore' || row.kind === 'regex') && row.ownerKey !== null && studioScreen.layout === 'stack') {
                 selectStudioNode(row.ownerKey, row.kind, null)
                 return
             }
