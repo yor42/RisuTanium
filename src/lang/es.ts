@@ -2857,6 +2857,7 @@ export const languageSpanish = {
     "studioRegexDeleted": (name: string) => `Se eliminó "${name}"`,
     "studioRegexToastRestored": "Script restaurado",
     "studioRegexRowMenu": (name: string) => `Más acciones para "${name}"`,
+    "studioRegexMoved": (n: number, total: number) => `Movido a la posición ${n} de ${total}`,
     "studioRegexStepAdd": (name: string) => `Se añadió "${name}"`,
     "studioRegexStepDelete": (name: string) => `Se eliminó "${name}"`,
     "studioRegexStepMove": (name: string) => `Se movió "${name}"`,

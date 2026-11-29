@@ -2855,6 +2855,7 @@ export const languageKorean = {
     "studioRegexDeleted": (name: string) => `"${name}" 삭제됨`,
     "studioRegexToastRestored": "스크립트 복원됨",
     "studioRegexRowMenu": (name: string) => `"${name}"의 추가 작업`,
+    "studioRegexMoved": (n: number, total: number) => `${total}개 중 ${n}번째 위치로 이동함`,
     "studioRegexStepAdd": (name: string) => `"${name}" 추가함`,
     "studioRegexStepDelete": (name: string) => `"${name}" 삭제함`,
     "studioRegexStepMove": (name: string) => `"${name}" 이동`,

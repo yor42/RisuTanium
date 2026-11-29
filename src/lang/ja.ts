@@ -2992,6 +2992,7 @@ export const languageJapanese = {
     studioRegexDeleted: (name: string) => `"${name}"を削除しました`,
     studioRegexToastRestored: "スクリプトを復元しました",
     studioRegexRowMenu: (name: string) => `"${name}"のその他の操作`,
+    studioRegexMoved: (n: number, total: number) => `${total}件中${n}番目に移動しました`,
     studioRegexStepAdd: (name: string) => `"${name}"を追加しました`,
     studioRegexStepDelete: (name: string) => `"${name}"を削除しました`,
     studioRegexStepMove: (name: string) => `"${name}"を移動しました`,

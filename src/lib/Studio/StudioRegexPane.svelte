@@ -171,11 +171,14 @@
         void afterFlush().then(() => { focusNewName = false })
     }
 
-    function moveScript({ index, expected, twins }: RegexTarget, move: RegexMove): void {
+    // True when the list changed.
+    function moveScript({ index, expected, twins }: RegexTarget, move: RegexMove): boolean {
         const op = regexMove(expected, index, move, twins)
         const result = runOp(op)
-        if (result.ok === true && result.unchanged !== true) focusRequest = { index: op.landed(), control: 'menu' }
+        const moved = result.ok === true && result.unchanged !== true
+        if (moved) focusRequest = { index: op.landed(), control: 'menu' }
         else focusRequest = { index, control: 'menu' }
+        return moved
     }
 
     function duplicateScript({ index, expected, twins }: RegexTarget): void {

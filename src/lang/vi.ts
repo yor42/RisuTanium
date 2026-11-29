@@ -2855,6 +2855,7 @@ export const languageVietnamese = {
     "studioRegexDeleted": (name: string) => `Đã xóa "${name}"`,
     "studioRegexToastRestored": "Đã khôi phục tập lệnh",
     "studioRegexRowMenu": (name: string) => `Thêm thao tác cho "${name}"`,
+    "studioRegexMoved": (n: number, total: number) => `Đã chuyển đến vị trí ${n} trên ${total}`,
     "studioRegexStepAdd": (name: string) => `Đã thêm "${name}"`,
     "studioRegexStepDelete": (name: string) => `Đã xóa "${name}"`,
     "studioRegexStepMove": (name: string) => `Đã chuyển "${name}"`,

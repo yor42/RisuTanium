@@ -2900,6 +2900,7 @@ export const languageChineseTraditional = {
     "studioRegexDeleted": (name: string) => `已刪除「${name}」`,
     "studioRegexToastRestored": "腳本已還原",
     "studioRegexRowMenu": (name: string) => `「${name}」的更多操作`,
+    "studioRegexMoved": (n: number, total: number) => `已移至第 ${n} 位(共 ${total} 位)`,
     "studioRegexStepAdd": (name: string) => `已新增「${name}」`,
     "studioRegexStepDelete": (name: string) => `已刪除「${name}」`,
     "studioRegexStepMove": (name: string) => `已移動「${name}」`,

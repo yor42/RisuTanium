@@ -2855,6 +2855,7 @@ export const languageChinese = {
     "studioRegexDeleted": (name: string) => `已删除"${name}"`,
     "studioRegexToastRestored": "脚本已恢复",
     "studioRegexRowMenu": (name: string) => `"${name}"的更多操作`,
+    "studioRegexMoved": (n: number, total: number) => `已移至第 ${n} 位(共 ${total} 位)`,
     "studioRegexStepAdd": (name: string) => `已添加"${name}"`,
     "studioRegexStepDelete": (name: string) => `已删除"${name}"`,
     "studioRegexStepMove": (name: string) => `已移动"${name}"`,
