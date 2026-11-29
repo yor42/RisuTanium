@@ -168,12 +168,11 @@
         {/if}
     {/if}
 {/snippet}
-<div class="flex flex-col items-center w-full h-full">
-    <CharacterWindow class="w-full flex-1 min-h-0" {rows} fallbackHeight={SIMPLE_ROW_FALLBACK_PX} resetToken={found.query} {card} />
+<div class="relative flex flex-col items-center w-full h-full">
+    <CharacterWindow class="w-full flex-1 min-h-0 pb-16" {rows} fallbackHeight={SIMPLE_ROW_FALLBACK_PX} resetToken={found.query} {card} />
+    <button class="p-4 rounded-full absolute bottom-2 right-2 bg-borderc" aria-label={language.addCharacter} onclick={() => {
+        addCharacter()
+    }}>
+        <PlusIcon size={24} aria-hidden="true" class="text-[var(--home-on-edge,currentColor)]" />
+    </button>
 </div>
-
-<button class="p-4 rounded-full absolute bottom-2 right-2 bg-borderc" aria-label={language.addCharacter} onclick={() => {
-    addCharacter()
-}}>
-    <PlusIcon size={24} aria-hidden="true" class="text-[var(--home-on-edge,currentColor)]" />
-</button>
