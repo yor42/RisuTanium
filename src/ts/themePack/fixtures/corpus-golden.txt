@@ -1,10 +1,10 @@
-"shipped pack: chat/origin-navy" 6931399cd76b50f2 chat:962d9db586502581 settings:962d9db586502581 studio:d9bac4e0d72a9851 home:65f892544a203b2a
+"shipped pack: chat/origin-navy" 01e71b6582e21abb chat:962d9db586502581 settings:cf0e26f31d52450c studio:914feff18f99277c home:73809c92c6ec26c3
 "shipped pack: chat/banana-cocoa" a73607ffb9cab2e2 chat:47dcfa837fc4d849 settings:4fb5691f7613c23a studio:da6f6f7ae4543e2f home:ad6623efa758b82f
-"shipped pack: settings/origin-navy" d240e167207aae56 chat:ea99b490198f582c settings:c8c11433fd9e295a studio:ea99b490198f582c home:be0a73b2ab0909b2
+"shipped pack: settings/origin-navy" d1b3924898cf8046 chat:fd5a87eed0d2e78a settings:c8c11433fd9e295a studio:fd5a87eed0d2e78a home:a259e9dc1b67a7d3
 "shipped pack: settings/banana-cocoa" 35b2346f672d70d4 chat:bc21da3aaf5fd3b4 settings:1c099ad36e6b7acc studio:895d4415863ac501 home:778967e6f0f864d2
-"shipped pack: studio/origin-navy" 37cb52a0097edf29 chat:91653b3b6aaf0fbe settings:91653b3b6aaf0fbe studio:8bb4784aab3e0cb1 home:91653b3b6aaf0fbe
+"shipped pack: studio/origin-navy" 401ac19477c7992b chat:b562e7ceb96db287 settings:b562e7ceb96db287 studio:8bb4784aab3e0cb1 home:b562e7ceb96db287
 "shipped pack: studio/banana-cocoa" 78831388c7928f5a chat:25dcb0063d4697f9 settings:25dcb0063d4697f9 studio:ff54bac87e0d20fd home:3c02bf4c1e82fa95
-"shipped pack: home/origin-navy" 965645ee8feccd4f chat:c8e854b207155726 settings:c8e854b207155726 studio:c8e854b207155726 home:ab395f5fc1971506
+"shipped pack: home/origin-navy" af75e64e38a73078 chat:2b786dcd7e63d9c2 settings:2b786dcd7e63d9c2 studio:2b786dcd7e63d9c2 home:ab395f5fc1971506
 "shipped pack: home/banana-cocoa" f4c6842e6baea019 chat:c63c3953bebf9663 settings:e6d12645e1bc3be6 studio:4c7b59a9115c6073 home:a7cfdde87c01e8ee
 "home-hostile: A1" 386bcaff1aa3fee1 chat:3c67420edc0f9895 settings:3c67420edc0f9895 studio:3c67420edc0f9895 home:13cc2657ab2aa0b9
 "home-hostile on Navy: A1" ab34939165529e06 chat:fd201fc890fd5ab4 settings:fd201fc890fd5ab4 studio:b4fef67077a76032 home:d78245e6adca7484

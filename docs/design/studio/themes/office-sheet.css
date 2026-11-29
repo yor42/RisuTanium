@@ -1,10 +1,33 @@
-/* OFFICE SHEET for Studio (MC-2520, MC-2523, MC-2524): the document palette on Studio. Grey chrome, white panels with hairline edges, near-square corners, document blue for the
-   accent and the selected row. Tokens first; part CSS only on safe leaf parts; no protected surface is named. Light only. */
+/* OFFICE SHEET for Studio (MC-2520, MC-2523, MC-2524): the document palette on Studio. Light only. A nod to word processors and spreadsheets in general, no product name, logo or trade dress.
+   Idiom: a grey desk, the editor as a white page with a hairline edge and a short shadow, a bar-grey header, the tree and the lists in spreadsheet density (compact rows on grid hairlines, square corners of 2 to 3 px),
+   and one document blue for the accent, the focus ring and the status marks. The selected tree row is the solid blue cell with white text (the current-item role pair); the other selected parts take the light blue cell tint, whose role pair keeps the dark text readable on it.
+   Contrast (WCAG ratios, the pairs the nine roles are judged on, and the other surfaces):
+     #1f2328 text on #e3e5e8 canvas 12.5:1, on #f3f4f6 surface 14.4:1, on #ffffff raised 15.8:1, on #d5e2f7 selected 12.1:1
+     #474d55 secondary on #e3e5e8 6.8:1; #50565f muted on #e3e5e8 5.9:1; #b42318 danger on #e3e5e8 5.2:1, on #f3f4f6 6.0:1
+     #ffffff label on the #1a55ba accent fill 6.9:1, on the #b42318 danger fill 6.6:1, on the #7a4f00 warning fill 7.1:1
+     #1a55ba ring on #ffffff 6.9:1; #156537 saved mark, #1a55ba info mark and #7a4a12 warm mark on #e3e5e8 5.5:1 or better; #c4c8ce hairline is decoration, #8c939c strong edge 3.1:1 on #ffffff */
 :root {
+  --studio-row-current: #1a55ba;
+  --studio-on-row-current: #ffffff;
+
   color-scheme: light;
 
+  /* the nine Studio roles (H-7.12) */
+  --studio-fg: #1f2328;
+  --studio-fg-2: #474d55;
+  --studio-canvas: #e3e5e8;
+  --studio-surface: #f3f4f6;
+  --studio-surface-raised: #ffffff;
+  --studio-selected: #d5e2f7;
+  --studio-edge: #c4c8ce;
+  --studio-edge-strong: #8c939c;
+  --studio-danger: #b42318;
+
+  /* pack-local helpers (DD-258) */
+  --pack-hairline: #c4c8ce;
+
   /* canvas and surfaces */
-  --nexus-canvas: #e3e5e8;
+  --nexus-canvas: #f6f7fb;           /* the judged reference canvas, the light base's own; the painted desk is --studio-canvas */
   --nexus-canvas-bloom: transparent;
   --nexus-canvas-warm: transparent;
   --nexus-surface: rgb(255 255 255 / 0.7);
@@ -28,12 +51,11 @@
   --nexus-accent: rgb(var(--nexus-accent-rgb));
   --nexus-ring: #1a55ba;
   --nexus-core-from: #1a55ba;
-  --nexus-core-to: #154696;
+  --nexus-core-to: #1a55ba;
   --nexus-warm: #7a4a12;
   --nexus-warm-from: #fdf0d5;
   --nexus-warm-to: #f6dca6;
-  --nexus-danger-rgb: 160 30 20;
-  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-danger-rgb: 179 38 60;   /* the light base's own danger, so the risky-section tint is one colour in the light proof (it is #b3263c: 5.1:1 on the desk, 6.4:1 on white) */
   --nexus-overlay-rgb: 0 0 0;
   --nexus-shade-rgb: 0 0 0;
   --radius-sheet: 4px;
@@ -44,7 +66,7 @@
   --studio-info-rgb: 26 85 186;
   --studio-ring-rgb: 26 85 186;
   --studio-warm-rgb: 122 74 18;
-  --studio-canvas-rgb: 255 255 255;
+  --studio-canvas-rgb: 227 229 232;
   --studio-sheet-rgb: 255 255 255;
   --studio-muted-rgb: 80 86 95;
   --studio-well-rgb: 255 255 255;
@@ -78,7 +100,19 @@
   --studio-radius-card: 3px;
 }
 
-/* white panels with hairline edges on the grey chrome */
-[data-part="studio-kind-row"], [data-part="studio-lt-card"], [data-part="studio-tgb-row"] { background: #ffffff; border: 1px solid #c4c8ce; }
-[data-part="studio-history-step"] { border: 1px solid #c4c8ce; }
-[data-part="studio-history-step"][data-future] { border-style: dashed; }
+/* ---- the header as a bar-grey toolbar; the editor as a white page ---- */
+[data-part="studio-header"] { border-bottom: 1px solid var(--pack-hairline); }
+[data-part="studio-detail"] { background-color: #ffffff; border: 1px solid var(--pack-hairline); box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); }
+
+/* ---- spreadsheet density: tree rows on grid hairlines; the panels with a hairline edge ---- */
+[data-part="studio-row"] { border-bottom: 1px solid var(--pack-hairline); border-radius: 0; }
+[data-part="studio-kind-row"], [data-part="studio-lt-card"], [data-part="studio-tgb-row"] { background-color: #ffffff; border: 1px solid var(--pack-hairline); }
+[data-part="studio-history-step"] { border: 1px solid var(--pack-hairline); }
+
+/* ---- chrome in the platform sans at weight 500 ---- */
+[data-part="studio-header"] { font-family: system-ui, sans-serif; font-weight: 500; }
+
+/* ---- the current preview row takes the 3 px blue rule; the selected tree row is the blue cell (the role); the active segment is a pressed toolbar button (the blue cell tint inside a 1 px document-blue outline) ---- */
+[data-part="studio-tg-preview-row"][data-current] { box-shadow: inset 3px 0 0 var(--nexus-ring); }
+[data-part="studio-row"][data-selected] { font-weight: 600; }
+[data-part="studio-segment"][data-selected] { background-color: var(--studio-selected); box-shadow: inset 0 0 0 1px var(--nexus-ring); }

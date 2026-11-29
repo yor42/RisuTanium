@@ -14,10 +14,10 @@ The mockups here are **Deep Nexus**, the baseline look that theme packs are defi
 
 ## Acceptance re-skins (rough, per finished screen)
 
-- **Origin Navy:** tokens only, no part CSS. A nod to upstream's navy look. If the screen can't be recoloured without editing it, a token is missing.
+- **Origin Navy** (`origin-navy`, dark only): a nod to upstream's navy look on all five areas (chat, Settings, Studio, Home and popups). A deep canvas, flat slate panels and tiles with one 1 px outline and 8 px corners (12 px for cards and dialogs), no shadows, no gradients, cyan as the one accent. The selected state is the lift fill plus a 2 px cyan edge (left on a list entry, bottom on a tab or segment), drawn as an inset shadow so nothing reflows. It bundles no font or image and names only generic font families.
 - **Banana Cocoa:** the chat screen as a messenger layout (yellow bubbles on blue, own messages on the right). Part CSS may rearrange layout. If the parts can't be rearranged, the structure is too rigid.
 - **Scratch White** (`scratch-white`, light only): a school notebook. Paper `#fdfdfa`, graphite text, a blue-ink accent, a red margin line down the chat transcript, one faint blue rule under every chat message and dashed perforations on the chat header and composer. The built-in sheet is a chat sheet only (it has no Studio, Settings or Home sheet); a downloadable pack can add those, but only its shapes apply there (colours apply on the chat screen only, MC-3121). The built-in names no font, so message text keeps the user's own font. The downloadable pack can add Nanum Pen Script, bundled with its OFL text; it has no paper texture yet, because the validator refuses an image on any chat surface that can hold a protected element.
-- **Office Sheet** (`office-sheet`, light only): a classic document, a nod to word processors in general with no product name, logo or trade dress. Grey chrome, the chat transcript as a white page with a hairline edge and a 1 px shadow, a ruler of tick marks along the bottom of the chat header, a toolbar-style composer and the platform serif (`ui-serif, serif`) for message text. The ruler ticks are decoration, not a UI component.
+- **Office Sheet** (`office-sheet`, light only): a classic document, a nod to word processors in general with no product name, logo or trade dress. Grey chrome, the chat transcript as a white page with a hairline edge and a 1 px shadow, a ruler of tick marks along the bottom of the chat header, a toolbar-style composer and the platform serif (`ui-serif, serif`) for message text. The ruler ticks are decoration, not a UI component. The other areas carry the same document idiom: Settings, Studio and Home use a grey desk, white pages, bar-grey toolbars and square corners with hairline grids, the current or selected item is a solid blue cell with white text (the active tab or segment is a pressed toolbar button), a switch that is on is the same blue with a black knob, and popups are white pages over the desk. It bundles no font or image.
 
 These are rough probes of the contract, not finished packs. Put them under `<area>/themes/` as an override stylesheet loaded by `?theme=origin-navy|banana-cocoa|scratch-white|office-sheet`, plus stills at 360 and 1280. Record every token or part name the screen had to gain.
 
@@ -28,7 +28,7 @@ What the two light packs were drawn around, and what the validator does now (che
 - A chat shadow reaches at most 64 px past its element, so the Office Sheet page shadow could be softer now. The built-in sheet keeps its short 1 px shadow.
 - A `max-width` of 320 px (or 20 rem) or more, or 50% or more, is accepted without a note; a smaller one installs with a layout note. The Office Sheet page can therefore be narrower than the transcript and sit centred like a print page.
 
-Pack loading, the theme picker, bundled fonts and images are built (install from file under Display settings). Finished packs are not: the four built-in packs are chat-only and are rebuilt in #654 (MC-3871), where the other acceptance packs (Terran Eclipse and the rest) are also written. The built-ins are bundled `.risutheme` archives in `src/ts/themePack/bundled/`, pinned by size and SHA-256 in `builtins.ts` and read on every apply through the same intake as an installed archive; a built-in whose file is missing, differs from its pin or is refused shows the pack-broken notice, and a test judges every bundled archive at build time so that cannot ship.
+Pack loading, the theme picker, bundled fonts and images are built (install from file under Display settings). The seven built-in packs are finished five-area archives (chat, Settings, Studio, Home and popups; MC-3871). The built-ins are bundled `.risutheme` archives in `src/ts/themePack/bundled/`, pinned by size and SHA-256 in `builtins.ts` and read on every apply through the same intake as an installed archive; a built-in whose file is missing, differs from its pin or is refused shows the pack-broken notice, and a test judges every bundled archive at build time so that cannot ship.
 
 ## What a pack covers today
 
@@ -67,7 +67,6 @@ Status 2026-11-24 (#438, MC-4162). Every statement was read from `src/ts/themePa
 
 **Not covered yet (planned, not built).**
 - Effects (#751, MC-2942, MC-4149): `transition`, `animation` with top-level `@keyframes pack-<area>-*` blocks in the same sheet, `transform`, `translate`, `scale`, `rotate`, `transform-origin`, `filter` and `backdrop-filter` are admitted, with literal values only (no `var()`, `calc()`, `url()`) and bounds: transitions up to 1 s plus 0.5 s delay, animations 170 ms per keyframe offset up to 20 s, at most 10 iterations or `infinite`, translate up to 64 px, scale 0.5 to 1.5, filter blur up to 8 px, backdrop blur up to 24 px. Animation, transform and filter apply on the safe tier only; backdrop-filter also on named reach parts that are not escape-route ancestors; reach parts take colour and shadow transitions only. Anything outside the bounds keeps its former refusal. Layering (`z-index`, isolation) and fixed or sticky position stay refused (MC-3422); layering is not a pack capability (MC-4243). Effects reach non-chat screens as accepted shape (motion) and take effect for blur only where the screen is colour-ready (MC-3121).
-- The four built-in packs are chat-only archives for now (each holds a manifest and its chat sheet); their rebuild with the other screens, fonts and images is #654 (MC-3871).
 
 ## Contract refinements (2026-10-27)
 
@@ -93,7 +92,7 @@ Status 2026-11-24 (#438, MC-4162). Every statement was read from `src/ts/themePa
 - **No size floor** ([DD-151](DECISIONS.md)). Packs may set touch-target and text-size tokens below 44 dp. Deep Nexus and the acceptance packs keep 44/48 dp.
 - **Extended state and parts** ([DD-153](DECISIONS.md)). Streaming, selected, hidden-from-AI, bookmarked, current and unread states are `data-*`. Buttons, fields, composer innards, header title, list-row innards and sheet header/handle have parts. Selection, scrollbar, caret and icon size/stroke have tokens.
 - **Selection colour:** Deep Nexus uses an accent-tint text selection, the one deliberate change to the default look ([DD-156](DECISIONS.md)).
-- **Origin Navy** uses upstream's default scheme colours, adjusted for AA ([DD-150](DECISIONS.md), Settings DS-076). Banana Cocoa puts own-message actions beside the bubble on hover input and above it on touch ([DD-152](DECISIONS.md)).
+- **Origin Navy** uses upstream's default scheme colours, adjusted for AA ([DD-150](DECISIONS.md), Settings DS-076), drawn flat with one 1 px outline and a 2 px cyan selected mark on every area. Banana Cocoa puts own-message actions beside the bubble on hover input and above it on touch ([DD-152](DECISIONS.md)).
 
 ## State attributes a pack may select
 
@@ -153,11 +152,11 @@ The rules an area meets before its judged colour text may apply (`COLOUR_READY_A
 
 A bundled pack is data rows, with no change to a generic test:
 
-1. Write the docs sheet for each area the pack covers: `docs/design/<area>/themes/<slug>.css` (areas `chat`, `settings`, `studio`, `home`).
+1. Write the docs sheet for each area the pack covers: `docs/design/<area>/themes/<slug>.css` (areas `chat`, `settings`, `studio`, `home` and `popups`; `popups` is never the only area, MC-3123).
 2. Add a row to `SPECS` in `Agents/Tools/save-gen/themePackBundled.harness.ts` (slug, name, modes, areas, and any fonts and extra files), run it, and copy the archive to `src/ts/themePack/bundled/<slug>.risutheme`.
 3. Add the entry to `src/ts/themePack/builtins.ts` (id `builtin:<slug>`, the archive size and SHA-256 the harness printed, the tile colours), with its `import <name>Url from './bundled/<slug>.risutheme?url'` line, and the same pins to `src/ts/themePack/bundled/README.md`.
-4. Add a row to `BUILTIN_ROWS` in `src/ts/themePack/fixtures/bundledPacks.ts` (slug, id, modes, areas, files, resources). The generic rows in `builtins.test.ts`, `apply.svelte.test.ts` (the element for each ready area the archive carries), `lightBase.test.ts` (every light pack passes the base-first proof) read it. The thumbnail tests iterate `BUILTIN_PACKS` instead.
+4. Add a row to `BUILTIN_ROWS` in `src/ts/themePack/fixtures/bundledPacks.ts` (slug, id, modes, areas, files, resources). The generic rows in `builtins.test.ts`, `apply.svelte.test.ts` (the element for each ready area the archive carries), `lightBase.test.ts` (every light pack passes the base-first proof, and LP-1 the light proof of each non-chat area it carries) read it. The thumbnail tests iterate `BUILTIN_PACKS` instead.
 5. Add the pack's rows to the data tables `PINS` in `packColours.test.ts` and `TD9` in `lightBase.test.ts`.
 6. Draw a thumbnail in `BuiltinPackThumb.svelte`: `ThemePackRow.svelte.test.ts` (T2b-10) requires every built-in's tile to carry its own `data-thumb` drawing and no letter badge. A pack without a drawing falls back to the generic tile, which that test refuses.
 
-Rebuilding an existing built-in (adding sheets to it) is not data-only: two pack-specific rows in `apply.svelte.test.ts` pin today's chat-only packs ("A7/P-1: a chat-only built-in" lists the four slugs, and "a refused shape variant gives shapeText null" counts two judge calls for Origin Navy). Move those rows to a synthetic chat-only pack or to row data in the PR that rebuilds the pack.
+No chat-only built-in remains. A test that needs one uses `chatOnlyBuiltinForTests` or the `CHAT_ONLY_DARK_SHEET` and `CHAT_ONLY_LIGHT_SHEET` fixtures in `fixtures/bundledPacks.ts` (the frozen 1.0 chat sheets of Origin Navy and Office Sheet, pinned by the golden and the download), and a test that needs a sheet to stay unchanged reads it from there, never from the shipped sheet.

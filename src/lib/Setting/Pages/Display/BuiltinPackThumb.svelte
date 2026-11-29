@@ -17,8 +17,6 @@
 
     // Gradient ids are document-global, so each instance gets its own.
     const uid = $props.id()
-    const bloomId = `thumb-bloom-${uid}`
-    const sendId = `thumb-send-${uid}`
     const skyId = `thumb-sky-${uid}`
     // Handwriting: one wave per 8 units, a line of n waves drawn from x 20 at height y.
     function scribble(y: number, waves: number): string {
@@ -29,31 +27,29 @@
 
 <svg viewBox="0 0 96 96" class="w-full h-full block" aria-hidden="true" style="forced-color-adjust:none" data-part="theme-pack-tile" data-thumb={slug}>
     {#if slug === 'origin-navy'}
-        <defs>
-            <radialGradient id={bloomId} cx="0.3" cy="0.15" r="0.9"><stop offset="0" stop-color="#282a36" /><stop offset="1" stop-color="#282a36" stop-opacity="0" /></radialGradient>
-            <linearGradient id={sendId} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6272a4" /><stop offset="1" stop-color="#44475a" /></linearGradient>
-        </defs>
         <rect width="96" height="96" fill="#21222c" data-part="tile-ground" />
-        <rect width="96" height="96" fill="url(#{bloomId})" />
-        <rect width="96" height="16" fill="#2f3140" />
+        <rect width="96" height="16" fill="#282a36" />
+        <rect y="15.5" width="96" height="1" fill="#7482b8" />
         <circle cx="9" cy="8" r="4" fill="#44475a" stroke="#8be9fd" stroke-width="1" />
         <rect x="17" y="6.5" width="26" height="3" rx="1.5" fill="#f8f8f2" />
         <circle cx="81" cy="8" r="1.6" fill="#9aa5c8" />
         <circle cx="87" cy="8" r="1.6" fill="#9aa5c8" />
         <circle cx="9" cy="27" r="4" fill="#6272a4" />
         <rect x="17" y="21" width="16" height="2.5" rx="1.25" fill="#ffb86c" />
-        <rect x="17" y="26" width="62" height="21" rx="4" fill="rgb(98 114 164 / 0.22)" stroke="rgb(98 114 164 / 0.45)" stroke-width="0.8" />
+        <rect x="17" y="26" width="62" height="21" rx="4" fill="#282a36" stroke="#7482b8" stroke-width="0.9" />
         <rect x="21" y="30" width="50" height="2.4" rx="1.2" fill="#c3c9de" />
         <rect x="21" y="35" width="42" height="2.4" rx="1.2" fill="#c3c9de" />
         <rect x="21" y="40" width="10" height="2.4" rx="1.2" fill="#bd93f9" />
         <rect x="33" y="40" width="24" height="2.4" rx="1.2" fill="#9aa5c8" />
-        <rect x="38" y="53" width="52" height="14" rx="4" fill="rgb(139 233 253 / 0.12)" stroke="#8be9fd" stroke-width="0.9" />
-        <rect x="43" y="58.8" width="36" height="2.4" rx="1.2" fill="#f8f8f2" />
-        <rect y="76" width="96" height="20" fill="#2f3140" />
-        <rect x="6" y="81" width="64" height="10" rx="4" fill="#1e1f29" stroke="#6272a4" stroke-width="0.9" />
+        <rect x="38" y="53" width="52" height="14" rx="4" fill="#44475a" />
+        <path d="M42 53a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4" fill="none" stroke="#8be9fd" stroke-width="1.6" />
+        <rect x="44" y="58.8" width="36" height="2.4" rx="1.2" fill="#f8f8f2" />
+        <rect y="76" width="96" height="20" fill="#282a36" />
+        <rect y="75.5" width="96" height="1" fill="#7482b8" />
+        <rect x="6" y="81" width="64" height="10" rx="4" fill="#21222c" stroke="#7482b8" stroke-width="0.9" />
         <rect x="10" y="84.8" width="22" height="2.4" rx="1.2" fill="#9aa5c8" />
-        <rect x="74" y="80" width="16" height="12" rx="4" fill="url(#{sendId})" />
-        <path d="M78.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#8be9fd" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+        <rect x="74" y="80" width="16" height="12" rx="4" fill="#8be9fd" />
+        <path d="M78.5 86h7m-3-3 3 3-3 3" fill="none" stroke="#21222c" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
     {:else if slug === 'banana-cocoa'}
         <rect width="96" height="96" fill="#bccedd" data-part="tile-ground" />
         <path d="M7 8.5l3.5-3.5M7 8.5l3.5 3.5" fill="none" stroke="#3B2A20" stroke-width="1.4" stroke-linecap="round" />
@@ -122,9 +118,11 @@
         <rect x="18" y="39" width="58" height="1.8" fill="#1f2328" />
         <rect x="18" y="43.5" width="60" height="1.8" fill="#1f2328" />
         <rect x="18" y="48" width="44" height="1.8" fill="#1f2328" />
-        <rect x="24" y="55" width="50" height="1.8" fill="#1a55ba" />
-        <rect x="24" y="59.5" width="32" height="1.8" fill="#1a55ba" />
-        <rect x="18" y="66" width="56" height="1.8" fill="#474d55" />
+        <rect x="18" y="52" width="60" height="15" fill="#f1f5fb" />
+        <rect x="18" y="52" width="2.2" height="15" fill="#1a55ba" />
+        <rect x="24" y="55.5" width="48" height="1.8" fill="#1a55ba" />
+        <rect x="24" y="60.5" width="30" height="1.8" fill="#1a55ba" />
+        <rect x="18" y="70" width="56" height="1.8" fill="#474d55" />
         <rect y="78" width="96" height="18" fill="#f3f4f6" />
         <line x1="0" y1="78.5" x2="96" y2="78.5" stroke="#c4c8ce" stroke-width="1" />
         <rect x="5" y="82" width="10" height="10" rx="2" fill="#ffffff" stroke="#c4c8ce" stroke-width="0.8" />

@@ -100,7 +100,7 @@ vi.mock('./worker/spawnJudgeWorker', async () => {
 
 import { DBState, SafeModeStore } from '../stores.svelte'
 import { PACK_SCHEME_NAME, updateTextThemeAndCSS } from '../gui/colorscheme'
-import { BUILTIN_ROWS, builtinSheetForTests } from './fixtures/bundledPacks'
+import { builtinElementCountForTests, CHAT_ONLY_LIGHT_SHEET } from './fixtures/bundledPacks'
 import { judgeAreaSheet } from './index'
 import { lightProofText } from './colourAreas'
 import { LIGHT_BASE_DECLARATIONS } from './lightBase'
@@ -226,17 +226,6 @@ function resetDocument(): void {
 
 function packElements(): HTMLStyleElement[] {
     return [...document.querySelectorAll<HTMLStyleElement>('style[data-theme-pack]')]
-}
-
-/** One committed element per screen area the bundled archive carries, plus the popups overlay elements: one per variant (colour and shape), not one per area. */
-function builtinElementCount(slug: string): number {
-    const row = BUILTIN_ROWS.find((candidate) => candidate.slug === slug)
-    if (row === undefined) {
-        throw new Error(`no bundled row for ${slug}`)
-    }
-    const POPUPS_OVERLAY_VARIANTS = 2
-    const screenAreas = row.areas.filter((area) => area !== 'popups').length
-    return screenAreas + (row.areas.includes('popups') ? POPUPS_OVERLAY_VARIANTS : 0)
 }
 
 function status() {
@@ -442,7 +431,7 @@ describe('T3D-1 boot', () => {
         await until(() => status().phase === 'applied', 'the boot apply')
         const applied = packElements()
         const [element] = applied
-        expect(applied).toHaveLength(builtinElementCount('banana-cocoa'))
+        expect(applied).toHaveLength(builtinElementCountForTests('banana-cocoa'))
         expect(element.getAttribute('media')).toBe('all')
         expect(status()).toMatchObject({ activeId: 'builtin:banana-cocoa', phase: 'applied', empty: false })
         const spawns = channel.spawns
@@ -465,12 +454,12 @@ describe('T3D-2 callers', () => {
         expect('activeThemePack' in DBState.db).toBe(false)
         DBState.db.activeThemePack = 'builtin:banana-cocoa'
         await until(() => status().phase === 'applied', 'the first key addition')
-        expect(packElements()).toHaveLength(builtinElementCount('banana-cocoa'))
+        expect(packElements()).toHaveLength(builtinElementCountForTests('banana-cocoa'))
 
         // One apply is one session: one worker whatever the number of judgements, so each apply here adds one spawn.
         setActiveThemePack('builtin:origin-navy')
         await until(() => status().phase === 'applied' && status().activeId === 'builtin:origin-navy' && channel.spawns === 2, 'the setActiveThemePack apply')
-        expect(packElements()).toHaveLength(builtinElementCount('origin-navy'))
+        expect(packElements()).toHaveLength(builtinElementCountForTests('origin-navy'))
         expect(packElements()[0].getAttribute('media')).toBe('all')
 
         const outcome = await installThemePack(installRequestOf(PACK_A, 'Pack A', 'rec-a', [FONT_A]))
@@ -1020,7 +1009,13 @@ describe('S4a empty: every element\'s applied text is null (MC-3121, MC-3127)', 
 })
 
 describe('S4-0 one judge worker per apply', () => {
-    const lightChatOnlySheet = builtinSheetForTests('office-sheet', 'chat')
+    // A stored light pack with only a chat sheet (the chat sheet of the frozen Office Sheet download): no bundled built-in is chat-only any more.
+    const lightChatOnlySheet = CHAT_ONLY_LIGHT_SHEET
+    const LIGHT_CHAT_ONLY_ID = 'rec-light-chat-only'
+    const addLightChatOnlyRecord = (): void => {
+        const bytes = zipPack(validPackFiles({ 'manifest.json': manifestText({ name: 'Light chat only', modes: ['light'] }), 'chat.css': lightChatOnlySheet }))
+        addRecord({ ...archiveRecord(LIGHT_CHAT_ONLY_ID, bytes), modes: ['light'] })
+    }
 
     it('S0-R1: applying a light built-in spawns one worker', async () => {
         startThemePackApply()
@@ -1030,8 +1025,9 @@ describe('S4-0 one judge worker per apply', () => {
     })
 
     it('S0-R2: the apply makes two requests whose job texts are byte-exact: intake, then light and shape together', async () => {
+        addLightChatOnlyRecord()
         startThemePackApply()
-        activate('builtin:office-sheet')
+        activate(LIGHT_CHAT_ONLY_ID)
         await until(() => status().phase === 'applied', 'the apply')
         expect(channel.posts).toHaveLength(2)
         const canonical = judgeAreaSheet('chat', lightChatOnlySheet, undefined, 'chat').canonical
@@ -1080,8 +1076,9 @@ describe('S4-0 one judge worker per apply', () => {
 
     it('S0-C5: a rejected second request gives the dark base, and the status is applied', async () => {
         DBState.db.colorSchemeName = PACK_SCHEME_NAME
+        addLightChatOnlyRecord()
         startThemePackApply()
-        activate('builtin:office-sheet')
+        activate(LIGHT_CHAT_ONLY_ID)
         await until(() => status().phase === 'applied', 'the control apply')
         expect(document.documentElement.getAttribute('data-theme-pack-base')).toBe('light')
         activate(undefined)
@@ -1090,7 +1087,7 @@ describe('S4-0 one judge worker per apply', () => {
         channel.override = (message, index) => index === 0
             ? handleJudgeRequest(message)
             : { id: message.id, ok: false, error: 'Error: lost' }
-        activate('builtin:office-sheet')
+        activate(LIGHT_CHAT_ONLY_ID)
         await until(() => status().phase === 'applied', 'the apply with a failing second request')
         expect(document.documentElement.getAttribute('data-theme-pack-base')).toBe('')
         expect(packElements()).toHaveLength(1)

@@ -7,12 +7,11 @@ import { readFileSync } from 'node:fs'
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { rangeSourceFrom } from '../drive/rtb/rangeSource'
-import { judgeAreaSheet, judgePackSheets, THEME_AREAS, type ThemeArea } from './index'
+import { judgeAreaSheet, judgePackSheets, THEME_AREAS } from './index'
 import { intakePackBytes, readVerifiedFile, type IntakeResult, type PackJudge, type VerifiedPack } from './intake'
 import { scopePass } from './scope'
 
 const PACKS_DIR = new URL('../../../theme-packs/', import.meta.url)
-const DOCS_DIR = new URL('../../../docs/design/', import.meta.url)
 
 const FONT = { path: 'fonts/NanumPenScript-Regular.ttf', size: 3201664, sha256: '6f0d1ab29c7894010dc88831fb7a0a51edb79136e450344183de5b1a8b52bd43' } as const
 const OFL = { path: 'fonts/OFL.txt', size: 4534, sha256: 'eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f' } as const
@@ -44,10 +43,6 @@ function packBytes(file: string): Uint8Array {
 
 function sha256(bytes: Uint8Array): string {
     return createHash('sha256').update(bytes).digest('hex')
-}
-
-function lfDocs(area: ThemeArea, slug: string): string {
-    return readFileSync(new URL(`${area}/themes/${slug}.css`, DOCS_DIR), 'utf8').replace(/\r\n/g, '\n')
 }
 
 function acceptedPack(result: IntakeResult): VerifiedPack {
@@ -149,13 +144,12 @@ describe('D-3 the Scratch White archive: the font and its licence are the pinned
     })
 })
 
-describe('D-4 the studio, settings and home entries are the docs sheets and name no image', () => {
-    // The downloadable Scratch White is frozen at 1.0.0 by its archive pin; the bundled pack carries the current sheets.
+describe('D-4 every studio, settings and home entry of the pinned download is accepted and names no image', () => {
+    // The downloadable Scratch White and Office Sheet are frozen at 1.0.0 by their archive pins; the bundled packs carry the current sheets.
     for (const pack of PACKS.filter((each) => each.slug !== 'scratch-white')) {
         for (const area of THEME_AREAS.filter((each) => each !== 'chat')) {
             it(`${pack.slug} / ${area}`, () => {
                 const entry = strFromU8(unzipSync(packBytes(pack.file))[`${area}.css`])
-                expect(entry).toBe(lfDocs(area, pack.slug))
                 expect(entry).not.toContain('images/')
                 expect(entry).not.toContain('pack-nanumpen')
                 const judged = judgeAreaSheet(area, entry)
@@ -165,7 +159,11 @@ describe('D-4 the studio, settings and home entries are the docs sheets and name
         }
     }
 
-    it('the Office Sheet chat entry is the docs sheet', () => {
-        expect(strFromU8(unzipSync(packBytes('office-sheet.risutheme'))['chat.css'])).toBe(lfDocs('chat', 'office-sheet'))
+    it('the Office Sheet chat entry of the pinned download is accepted and names no image', () => {
+        const entry = strFromU8(unzipSync(packBytes('office-sheet.risutheme'))['chat.css'])
+        expect(entry).not.toContain('images/')
+        const judged = judgeAreaSheet('chat', entry, undefined, 'chat')
+        expect(judged.result.errors).toEqual([])
+        expect(judged.result.ok).toBe(true)
     })
 })

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { canonicalStylesheet, type ResourceSpan } from './canonical'
+import { NAVY_STUDIO_FROZEN } from './fixtures/bundledPacks'
 import { THEME_AREAS, judgeAreaSheet, judgePackSheets, lintAreaPack, preprocessCss, validateThemePack, type ThemeArea } from './index'
 
 /** The properties the effects pass warns about; its warnings are the only kind a refused sheet may carry. */
@@ -47,7 +48,8 @@ const inputs: Input[] = []
 const add = (group: string, name: string, css: string): void => { inputs.push({ label: `${group}: ${name}`, css }) }
 
 for (const [key, file] of Object.entries(lib.PACKS)) add('shipped pack', key, lib.read(file))
-const navy = lib.read('studio/themes/origin-navy.css')
+// The prefix of every hostile-on-Navy input is the studio sheet of the frozen Origin Navy golden, so a later edit of the shipped sheet never moves these inputs.
+const navy = NAVY_STUDIO_FROZEN
 for (const f of readHostileFixture('home-hostile.json')) {
     add('home-hostile', f.id, f.css)
     add('home-hostile on Navy', f.id, `${navy}\n${f.css}`)

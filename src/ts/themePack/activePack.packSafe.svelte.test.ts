@@ -11,7 +11,7 @@ import { flushSync } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from '../storage/database.svelte'
-import { BUILTIN_ROWS } from './fixtures/bundledPacks'
+import { BUILTIN_ROWS, builtinElementCountForTests } from './fixtures/bundledPacks'
 import { validPackFiles, zipPack } from './fixtures/packBuilder'
 
 const world = vi.hoisted(() => ({ files: new Map<string, Uint8Array>() }))
@@ -211,7 +211,7 @@ describe('TA-18: picking a pack in safe mode', () => {
         expect(m.flow.selectThemePack('builtin:origin-navy', deps(false))).toBe('selected')
         expect(m.flag.packSafe.on).toBe(false)
         await until(() => m.driver.themePackApplyState().phase === 'applied' && m.driver.themePackApplyState().activeId === 'builtin:origin-navy', 'the pick')
-        expect(packElements()).toHaveLength(1)
+        expect(packElements()).toHaveLength(builtinElementCountForTests('origin-navy'))
     })
 
     it('a busy refusal keeps safe mode, applies nothing and leaves the active id alone', async () => {

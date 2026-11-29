@@ -48,11 +48,11 @@ describe('built-in pack thumbnails', () => {
         expect(hasBuiltinThumb('')).toBe(false)
     })
 
-    test('two Origin Navy tiles reference their own gradients', () => {
-        const first = draw('origin-navy')
-        const second = draw('origin-navy')
+    test('two Aqua Halo tiles reference their own gradients', () => {
+        const first = draw('aqua-halo')
+        const second = draw('aqua-halo')
         const ids = (svg: SVGSVGElement) => [...svg.querySelectorAll('[id]')].map((node) => node.id)
-        expect(ids(first)).toHaveLength(2)
+        expect(ids(first)).toHaveLength(1)
         expect(ids(first).filter((id) => ids(second).includes(id))).toEqual([])
         for (const svg of [first, second]) {
             const refs = [...svg.querySelectorAll('*')].flatMap((node) => /^url\(#(.+)\)$/.exec(node.getAttribute('fill') ?? '')?.slice(1) ?? [])

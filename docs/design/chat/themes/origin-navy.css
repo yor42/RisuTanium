@@ -1,44 +1,70 @@
-/* ORIGIN NAVY (the maintainer's pack name; the colours are upstream's default scheme, a charcoal-slate with a blue cast, DD-150), a rough acceptance probe of the theming contract (THEMING.md, DD-142): tokens only, no part CSS, no selectors but :root.
-   A nod to upstream's own palette. Source values (read-only reference, src/ts/gui/colorscheme.ts in this clone):
-     defaultColorScheme  :26 bgcolor #282a36   :27 darkbg #21222c   :28 borderc #6272a4   :29 selected #44475a   :30 draculared #ff5555   :31 textcolor #f8f8f2   :32 textcolor2 #64748b   :33 darkBorderc #4b5563
-     "galaxy" scheme     :77 bgcolor #0f172a (the navy)   :79 borderc #8be9fd (the cyan accent)
-   Choices that are mine, not upstream's: #ffb86c as the warm colour (the palette's own family, not in colorscheme.ts); the two lighter greys for secondary and muted text
-   (upstream's textcolor2 #64748b is about 2.9:1 on #282a36, below AA for body text); the send button gradient.
-   Loaded by ?theme=origin-navy (theme.js). Not a finished pack. */
+/* ORIGIN NAVY for chat (the maintainer's pack name; the colours are upstream's default scheme, a charcoal slate with a blue cast, plus its navy "galaxy" cyan; DD-150). Dark only.
+   Idiom: flat surfaces, one thin outline on every container, 8 px controls and a 12 px sheet, no shadows, no gradients, saturated colour only for state.
+   The one mark that carries across every area: the selected state is the lift fill plus a 2 px cyan left edge; here it is the user's own message.
+   Contrast (WCAG ratios, text on the surface it is drawn on):
+     #f8f8f2 text on #21222c canvas 14.8:1, on #282a36 slate 13.4:1, on #44475a lift 8.6:1
+     #c3c9de secondary on #21222c 9.6:1, on #282a36 8.6:1, on #44475a 5.6:1
+     #9aa5c8 muted on #21222c 6.5:1, on #282a36 5.8:1
+     #21222c deep ink on #8be9fd cyan (send button) 11.4:1
+     #7482b8 outline on #21222c 4.2:1, on #282a36 3.8:1 (3:1 needed for a field edge); #ff5555 danger on #21222c 5.0:1, on #282a36 4.5:1
+   Source values (read-only reference, src/ts/gui/colorscheme.ts): bgcolor #282a36, darkbg #21222c, borderc #6272a4, selected #44475a, draculared #ff5555, textcolor #f8f8f2; galaxy borderc #8be9fd.
+   Choices that are mine: #ffb86c warm; two lighter greys for secondary and muted text (upstream's textcolor2 #64748b is about 2.9:1 on #282a36, below AA); the outline lightened to #7482b8 where a 3:1 edge is needed. */
 :root {
-  /* shared Deep Nexus tokens (../../theme/nexus-tokens.css) */
-  --nexus-canvas: #21222c;                    /* darkbg :27 */
-  --nexus-canvas-bloom: #282a36;              /* bgcolor :26 */
-  --nexus-canvas-warm: transparent;           /* upstream has no warm bloom */
-  --nexus-surface: rgb(98 114 164 / 0.1);     /* borderc :28 at 10% */
+  --color-scheme: dark;
+
+  /* shared Deep Nexus tokens */
+  --nexus-canvas: #21222c;
+  --nexus-canvas-bloom: #282a36;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(98 114 164 / 0.1);
   --nexus-surface-raised: rgb(98 114 164 / 0.22);
-  --nexus-surface-flat: #282a36;              /* bgcolor :26 */
+  --nexus-surface-flat: #282a36;
   --nexus-edge: rgb(98 114 164 / 0.32);
-  --nexus-edge-strong: #6272a4;               /* borderc :28 */
-  --nexus-field-border: var(--nexus-edge-strong);  /* the pack keeps its own field border (DD-160 moved the default only) */
-  --color-placeholder: var(--nexus-text-secondary);   /* and its own placeholder colour */
-  --nexus-text: #f8f8f2;                      /* textcolor :31 */
+  --nexus-edge-strong: #7482b8;
+  --nexus-field-border: var(--nexus-edge-strong);
+  --color-placeholder: var(--nexus-text-secondary);
+  --nexus-text: #f8f8f2;
   --nexus-text-secondary: #c3c9de;
   --nexus-text-muted: #9aa5c8;
-  --nexus-accent-rgb: 139 233 253;            /* galaxy borderc :79; stated once as channels (DD-146): the solid and every accent tint follow */
+  --nexus-accent-rgb: 139 233 253;
   --nexus-accent: rgb(var(--nexus-accent-rgb));
   --nexus-ring: #8be9fd;
-  --nexus-core-from: #6272a4;                 /* send button */
-  --nexus-core-to: #44475a;                   /* selected :29 */
+  --nexus-core-from: #8be9fd;                 /* send button: one solid cyan, no gradient */
+  --nexus-core-to: #8be9fd;
+  --color-on-brand: #21222c;
   --nexus-warm: #ffb86c;
   --nexus-warm-from: #ffb86c;
   --nexus-warm-to: #ffd9a8;
 
-  /* chat tokens (theme-tokens.css) */
-  --nexus-danger-rgb: 255 85 85;              /* draculared :30, once; --danger and every danger tint follow */
+  /* chat tokens */
+  --nexus-danger-rgb: 255 85 85;
   --nexus-danger: rgb(var(--nexus-danger-rgb));
   --color-surface-sheet: #21222c;
-  --color-surface-bar: #2f3140;
+  --color-surface-bar: #282a36;
   --color-surface-toast: #343746;
   --color-surface-kbd: #1e1f29;
   --color-key: #44475a;
   --color-syntax-keyword: #bd93f9;
-  --radius-control: 8px;                      /* upstream's controls are less round than Deep Nexus */
+  --color-bubble-char: #282a36;
+  --color-bubble-char-text: #f8f8f2;
+  --color-bubble-user: #44475a;
+  --color-bubble-user-text: #f8f8f2;
+  --radius-control: 8px;
+  --radius-field: 8px;
+  --radius-bubble: 8px;
+  --radius-bubble-tail: 8px;
   --radius-sheet: 12px;
-  --radius-popup: 10px;
+  --radius-popup: 12px;
 }
+
+/* ---- the outline language: every container carries the same 1 px outline ---- */
+[data-part="chat-message-body"] { border: 1px solid var(--nexus-edge-strong); box-shadow: none; }
+[data-part="chat-header"] { border-bottom: 1px solid var(--nexus-edge-strong); }
+[data-part="chat-composer"] { border-top: 1px solid var(--nexus-edge-strong); }
+[data-part="chat-composer-input"] { border: 1px solid var(--nexus-edge-strong); border-radius: var(--radius-control); }
+
+/* ---- the selected mark: the lift fill is the user's bubble, the cyan 2 px left edge is in flow ---- */
+[data-role="user"] [data-part="chat-message-body"] { border-left: 2px solid var(--nexus-accent); }
+
+/* ---- the selected mark on the current item: a 2 px cyan left edge, drawn as an inset shadow so nothing reflows ---- */
+[data-part="chat-row"][data-current] { box-shadow: inset 2px 0 0 var(--nexus-accent); }

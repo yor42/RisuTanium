@@ -37,7 +37,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:origin-navy', slug: 'origin-navy', name: 'Origin Navy', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#8be9fd', secondaryColor: '#21222c',
-        archive: { url: originNavyUrl, size: 1619, sha256: 'f9b1d61adf8423ae034e875451ef4b9ff932e645458c7bcfc4522d718dc8305c' },
+        archive: { url: originNavyUrl, size: 8504, sha256: '74d7e87b292d649d04e82bf861fc905ce48a1ae05d2e8d54cf3e6583bc61d70b' },
     },
     {
         id: 'builtin:banana-cocoa', slug: 'banana-cocoa', name: 'Banana Cocoa', version: '1.0.0', license: 'GPL-3.0',
@@ -52,7 +52,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:office-sheet', slug: 'office-sheet', name: 'Office Sheet', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#1a55ba', secondaryColor: '#f3f4f6',
-        archive: { url: officeSheetUrl, size: 2869, sha256: '1d4076392f31f9d89b2a80e8521f73dbf5725915ae13c881b57b508ef4f27573' },
+        archive: { url: officeSheetUrl, size: 9557, sha256: '97a39021834891f93060b705ab067f017e533a3ff436ffe2eabbf749ed01dea6' },
     },
     {
         id: 'builtin:terran-eclipse', slug: 'terran-eclipse', name: 'Terran Eclipse', version: '1.0.0', license: 'GPL-3.0',

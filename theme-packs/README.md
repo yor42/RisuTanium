@@ -5,9 +5,9 @@ Two `.risutheme` packs for people who install packs from a file. Nothing in `src
 | file | pack id | chat sheet |
 |---|---|---|
 | `scratch-white.risutheme` | `risutanium.scratch-white` | the built-in Scratch White chat sheet plus `scratch-white.chat-font.css` |
-| `office-sheet.risutheme` | `risutanium.office-sheet` | identical to the built-in Office Sheet chat sheet |
+| `office-sheet.risutheme` | `risutanium.office-sheet` | the Office Sheet 1.0 chat sheet, frozen by the archive pin; the built-in Office Sheet is a separate five-area pack with its own chat sheet |
 
-Both carry all four area sheets (chat, studio, settings, home) from `docs/design/<area>/themes/`. The install reads the chat sheet today and keeps the other three in the archive. Both are light only.
+Both carry all four area sheets (chat, studio, settings, home), frozen at 1.0.0 by the archive pins; the bundled built-ins carry the current sheets of `docs/design/<area>/themes/`. The install reads the chat sheet today and keeps the other three in the archive. Both are light only.
 
 Scratch White additionally bundles Nanum Pen Script (`fonts/NanumPenScript-Regular.ttf`) and its licence text (`fonts/OFL.txt`). The font block that names it is `scratch-white.chat-font.css`, appended to the chat sheet. The built-in Scratch White names no font, so it keeps the reader's own message font.
 
