@@ -84,6 +84,9 @@
   --color-accent-tint-mark-soft: rgb(243 210 60 / 0.45);
   --color-accent-tint-mark: rgb(243 210 60 / 0.7);
 
+  /* type: SUIT for the whole Settings area; glyphs SUIT lacks fall to the app font stack */
+  --settings-font: "pack-suit", var(--font);
+
   /* corners: the slant */
   --radius-control: 4px;
   --radius-field: 2px;
@@ -93,13 +96,10 @@
 }
 
 /* the page as a paper sheet with one slant corner; the header as a clear tide band on a halo-blue rule */
-[data-part="settings-page"] { background-color: var(--pack-paper); border: 1px solid var(--pack-slate); border-radius: 2px 16px 2px 16px; font-family: "pack-suit", sans-serif; }
+[data-part="settings-page"] { background-color: var(--pack-paper); border: 1px solid var(--pack-slate); border-radius: 2px 16px 2px 16px; }
 [data-part="settings-header"] { background-color: var(--pack-tide) !important; border-bottom: 2px solid var(--pack-halo); }
 
-/* ---- SUIT for the interface text: the app sets its own family on every element, so a family on the page or header never reaches the text; each part that holds text is named ---- */
-[data-part="settings-title"], [data-part="settings-page-heading"], [data-part="settings-section-heading"], [data-part="settings-mode-visibility-title"], [data-part="settings-mode-visibility-note"], [data-part="settings-mode-lock-reason"], [data-part="settings-mode-status"],
-[data-part="settings-mode-show-all"], [data-part="settings-mode-show-all-reason"], [data-part="settings-device-chip"], [data-part="settings-seasonal-logo-help"], [data-part="settings-ui-sounds-help"],
-[data-part="settings-notification-status"], [data-part="settings-row-hint"], [data-part="settings-row-note"], [data-part="settings-row-reason"], [data-part="settings-row-jump"], [data-part="settings-connection-name"], [data-part="settings-connection-save"] { font-family: "pack-suit", sans-serif; }
+/* headings are bold; the family is --settings-font */
 [data-part="settings-title"], [data-part="settings-page-heading"], [data-part="settings-section-heading"] { font-weight: 700; }
 /* section headings: SUIT bold with a signal-yellow rule under them */
 [data-part="settings-section-heading"] { font-weight: 700; letter-spacing: -0.2px; }

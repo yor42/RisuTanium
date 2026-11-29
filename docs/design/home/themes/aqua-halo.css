@@ -78,7 +78,10 @@
   --nexus-network-node: 23 86 153;
   --nexus-network-link: 23 86 153;
 
-  /* type and corners */
+  /* type: SUIT for the whole Home area; glyphs SUIT lacks fall to the app font stack */
+  --home-font: "pack-suit", var(--font);
+
+  /* corners */
   --home-control-radius: 4px;
   --home-card-radius: 4px;
   --home-field-radius: 2px;
@@ -97,7 +100,6 @@
   background-size: 140px 140px, 100% 100%, 100% 100%, 100% 100%;
   background-position: right top, center, center, center;
   background-repeat: no-repeat;
-  font-family: "pack-suit", sans-serif;
 }
 
 /* ---- the top bar: a clear tide band on a halo-blue rule ---- */
@@ -137,9 +139,5 @@
 }
 [data-part="home-story-name"] { font-weight: 700; letter-spacing: -0.2px; }
 [data-part="home-brand"] { font-weight: 700; }
-
-/* ---- SUIT for the interface text: the app sets its own family on every element, so a family on the landing never reaches the text; each part that holds text is named ---- */
-[data-part="home-eyebrow"], [data-part="home-persona-chip-label"], [data-part="home-story-name"], [data-part="home-story-time"], [data-part="home-story-snippet"], [data-part="home-upstream-tag"], [data-part="home-community-title"], [data-part="home-version"],
-[data-part="home-jump-link"], [data-part="home-drawer-item"], [data-part="home-utility-text"], [data-part="home-dialog-title"], [data-part="home-dialog-body"], [data-part="home-run-title"] { font-family: "pack-suit", sans-serif; }
 
 @media (forced-colors: active) { [data-part="home-story"], [data-part="library-tile"] { border: 1px solid CanvasText; } }

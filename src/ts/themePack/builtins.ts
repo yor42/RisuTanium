@@ -62,7 +62,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:aqua-halo', slug: 'aqua-halo', name: 'Aqua Halo', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#175699', secondaryColor: '#bce2f5',
-        archive: { url: aquaHaloUrl, size: 349245, sha256: 'd6b72b5d758a19e026ccdf617a874b2f55cbd2d49c19fecf582a8ed061a5f0d4' },
+        archive: { url: aquaHaloUrl, size: 348733, sha256: '72b637c276321e0b9bf3d350bdd21d2e5f955d7249b379bc2945153a0045b85a' },
     },
     {
         id: 'builtin:elemental-ivory', slug: 'elemental-ivory', name: 'Elemental Ivory', version: '1.0.0', license: 'GPL-3.0',

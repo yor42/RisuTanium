@@ -33,7 +33,7 @@ export const BUILTIN_ROWS: readonly BuiltinRow[] = [
     { slug: 'scratch-white', id: 'builtin:scratch-white', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 2, resources: 2 },
     { slug: 'office-sheet', id: 'builtin:office-sheet', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 0, resources: 0 },
     { slug: 'terran-eclipse', id: 'builtin:terran-eclipse', modes: ['dark'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 3, resources: 10 },
-    { slug: 'aqua-halo', id: 'builtin:aqua-halo', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 2, resources: 8 },
+    { slug: 'aqua-halo', id: 'builtin:aqua-halo', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 2, resources: 10 },
     { slug: 'elemental-ivory', id: 'builtin:elemental-ivory', modes: ['dark'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 5, resources: 11 },
 ]
 
