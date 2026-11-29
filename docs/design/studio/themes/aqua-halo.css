@@ -1,0 +1,117 @@
+/* AQUA HALO for Studio: the quiet area. A flat sky canvas with no facets, streaks or halo; paper rows and cards with slate edges and mist
+   hairlines; one slant corner on cards; SUIT for the interface, the platform monospace for code. Density and legibility win. Light only. */
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  color-scheme: light;
+
+  /* pack-local helpers */
+  --pack-paper: #ffffff;
+  --pack-slate: #335a82;
+  --pack-mist: #8dbfdd;
+  --pack-cyan: #7fd6f7;
+
+  /* the nine Studio colour roles */
+  --studio-fg: #14243f;
+  --studio-fg-2: #33476a;
+  --studio-canvas: #bce2f5;
+  --studio-surface: #a3d3ee;
+  --studio-surface-raised: #ffffff;
+  --studio-selected: #e4f4fc;
+  --studio-edge: #335a82;
+  --studio-edge-strong: #8dbfdd;
+  --studio-danger: #9c1b31;
+
+  /* canvas and surfaces */
+  --nexus-canvas: #bce2f5;
+  --nexus-canvas-bloom: transparent;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(255 255 255 / 0.6);
+  --nexus-surface-raised: rgb(18 79 138 / 0.08);
+  --nexus-surface-flat: #ffffff;
+  --nexus-edge: rgb(20 36 63 / 0.18);
+  --nexus-edge-strong: #335a82;
+  --nexus-field-border: #335a82;
+  --color-placeholder: #33476a;
+  --color-surface-sheet: #ffffff;
+  --color-surface-toast: #ffffff;
+  --alpha-switch-off: 0.6;
+
+  /* text */
+  --nexus-text: #14243f;
+  --nexus-text-secondary: #33476a;
+  --nexus-text-muted: #33476a;
+
+  /* accent, warm, danger */
+  --nexus-accent-rgb: 23 86 153;
+  --nexus-accent: rgb(var(--nexus-accent-rgb));
+  --nexus-ring: #124f8a;
+  --nexus-core-from: #175699;
+  --nexus-core-to: #124f8a;
+  --nexus-warm: #6b4a00;
+  --nexus-warm-from: #fff6c8;
+  --nexus-warm-to: #f3d23c;
+  --nexus-danger-rgb: 156 27 49;
+  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-overlay-rgb: 20 36 63;
+  --nexus-shade-rgb: 20 36 63;
+  --radius-sheet: 6px;
+
+  /* Studio-only channels, on-colours, editor wells and syntax, dark-on-light */
+  --nexus-warning-rgb: 107 74 0;
+  --studio-ok-rgb: 21 101 55;
+  --studio-info-rgb: 23 86 153;
+  --studio-ring-rgb: 18 79 138;
+  --studio-warm-rgb: 107 74 0;
+  --studio-canvas-rgb: 188 226 245;
+  --studio-sheet-rgb: 255 255 255;
+  --studio-muted-rgb: 51 71 106;
+  --studio-well-rgb: 255 255 255;
+  --studio-on-accent: #ffffff;
+  --studio-on-danger: #ffffff;
+  --studio-on-warning: #ffffff;
+  --studio-knob: #ffffff;
+  --studio-lt-bg: #ffffff;
+  --studio-gutter-bg: #e4f4fc;
+  --studio-tgb-gutter-bg: #e4f4fc;
+  --studio-popup-bg: #ffffff;
+  --studio-strip-bg: #e4f4fc;
+  --studio-syn-keyword: #5b3fa0;
+  --studio-syn-argument: #175699;
+  --studio-syn-string: #6b4a00;
+  --studio-diff-del: #9c1b31;
+  --studio-diff-add: #0b6b3a;
+  --studio-lt-hl-1: #3f4fb0;
+  --studio-lt-hl-4: #7a3fa0;
+  --studio-lt-hl-5: #33476a;
+  --studio-lt-hl-6: #0b6b3a;
+  --studio-lt-hl-9: #6b4a00;
+  --studio-lt-hl-10: #175699;
+  --studio-lt-hl-7: #7a5200;
+  --studio-lt-hl-8: #124f8a;
+  --studio-syn-operator: #7a4200;
+  --studio-syn-macro: #6b4a00;
+  --studio-syn-decorator: #0b6b3a;
+
+  --studio-radius-row: 2px;
+  --studio-radius-card: 4px;
+}
+
+/* SUIT for the interface; code editors keep the monospace the app gives them. The app sets its own family on every element, so a family on the studio root never reaches the text; each part that holds text is named */
+[data-part="studio-title"], [data-part="studio-detail-title"], [data-part="studio-detail-role"], [data-part="studio-detail-kind"], [data-part="studio-detail-item"], [data-part="studio-tree-row-label"], [data-part="studio-combined-title"], [data-part="studio-lore-form-title"], [data-part="studio-regex-form-title"], [data-part="studio-form-section-header"],
+[data-part="studio-lt-tokens"], [data-part="studio-lt-tokens-info"], [data-part="studio-lt-braces"], [data-part="studio-form-render-when-complete-hint"], [data-part="studio-greeting-paste"], [data-part="studio-greeting-add"], [data-part="studio-detail-classic"] { font-family: "pack-suit", sans-serif; }
+[data-part="studio-title"], [data-part="studio-detail-title"] { font-weight: 700; }
+
+/* paper rows and cards with a slate edge; cards take one slant corner and a cyan notch */
+[data-part="studio-kind-row"], [data-part="studio-tgb-row"], [data-part="studio-asset-row"] { background-color: var(--pack-paper); border: 1px solid var(--pack-slate); }
+[data-part="studio-lt-card"] {
+  background-color: var(--pack-paper);
+  background-image: linear-gradient(135deg, var(--pack-cyan) 0 8px, rgb(0 0 0 / 0) 8px);
+  border: 1px solid var(--pack-slate);
+  border-radius: 2px 12px 2px 12px;
+}
+[data-part="studio-history-step"] { border: 1px solid var(--pack-mist); }
+[data-part="studio-history-step"][data-future] { border-style: dashed; }
+
+@media (forced-colors: active) { [data-part="studio-lt-card"] { border: 1px solid CanvasText; } }

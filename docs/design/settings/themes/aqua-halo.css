@@ -1,0 +1,108 @@
+/* AQUA HALO for Settings: the list on the deeper sky panel, the page as a paper sheet with a slate edge, a clear tide header on a halo-blue
+   rule, section headings with a signal-yellow rule, slant corners, SUIT throughout. Light only. */
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  --color-scheme: light;
+
+  /* pack-local helpers */
+  --pack-paper: #ffffff;
+  --pack-tide: #e4f4fc;
+  --pack-slate: #335a82;
+  --pack-halo: #175699;
+  --pack-signal: #f3d23c;
+
+  /* the fifteen Settings colour roles */
+  --settings-canvas: #bce2f5;
+  --settings-panel: #a3d3ee;
+  --settings-raised: #ffffff;
+  --settings-selected: #e4f4fc;
+  --settings-hover: #e4f4fc;
+  --settings-focus: #e4f4fc;
+  --settings-on-selected: #14243f;
+  --settings-text: #14243f;
+  --settings-text-2: #33476a;
+  --settings-swatch: #14243f;
+  --settings-swatch-2: #33476a;
+  --settings-border-strong: #335a82;
+  --settings-border-subtle: #8dbfdd;
+  --settings-danger: #9c1b31;
+  --settings-danger-fill: #9c1b31;
+
+  /* canvas and surfaces */
+  --nexus-canvas: #bce2f5;
+  --nexus-canvas-bloom: #bce2f5;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(255 255 255 / 0.6);
+  --nexus-surface-raised: rgb(18 79 138 / 0.08);
+  --nexus-surface-flat: #ffffff;
+  --nexus-edge: rgb(20 36 63 / 0.18);
+  --nexus-edge-strong: #335a82;
+  --nexus-field-border: #335a82;
+  --panel: #a3d3ee;
+  --settings-canvas-rgb: 188 226 245;
+  --settings-scrim-rgb: 20 36 63;
+  --color-surface-sheet: #ffffff;
+  --color-surface-toast: #ffffff;
+  --color-surface-menu: #ffffff;
+  --color-surface-drag: #ffffff;
+  --color-surface-selbar: #e4f4fc;
+  --color-surface-demo: #ffffff;
+  --color-chip-hover: #d3ecfa;
+  --color-option-bg: #ffffff;
+  --color-option-text: #14243f;
+  --settings-surface-opaque: #ffffff;
+  --settings-surface-raised-opaque: #e4f4fc;
+
+  /* text */
+  --nexus-text: #14243f;
+  --nexus-text-secondary: #33476a;
+  --nexus-text-muted: #33476a;
+  --color-placeholder: #33476a;
+  --color-link: #124f8a;
+
+  /* channels */
+  --nexus-accent-rgb: 23 86 153;
+  --nexus-danger-rgb: 156 27 49;
+  --nexus-overlay-rgb: 20 36 63;
+  --nexus-shade-rgb: 20 36 63;
+  --nexus-ring: #124f8a;
+  --nexus-core-from: #175699;
+  --nexus-core-to: #124f8a;
+  --nexus-warm: #6b4a00;
+  --nexus-warm-from: #fff6c8;
+  --nexus-warm-to: #f3d23c;
+  --color-on-avatar: #14243f;
+  --color-on-accent: #ffffff;
+  --color-warning: #6b4a00;
+  --nexus-warning-rgb: 107 74 0;
+  --pattern-on-accent: #ffffff;
+  --pattern-on-danger: #ffffff;
+  --color-success: #156537;
+  --alpha-switch-off: 0.6;
+  --color-accent-tint-mark-soft: rgb(243 210 60 / 0.45);
+  --color-accent-tint-mark: rgb(243 210 60 / 0.7);
+
+  /* corners: the slant */
+  --radius-control: 4px;
+  --radius-field: 2px;
+  --radius-card: 4px;
+  --radius-sheet: 6px;
+  --radius-search: 2px;
+}
+
+/* the page as a paper sheet with one slant corner; the header as a clear tide band on a halo-blue rule */
+[data-part="settings-page"] { background-color: var(--pack-paper); border: 1px solid var(--pack-slate); border-radius: 2px 16px 2px 16px; font-family: "pack-suit", sans-serif; }
+[data-part="settings-header"] { background-color: var(--pack-tide) !important; border-bottom: 2px solid var(--pack-halo); }
+
+/* ---- SUIT for the interface text: the app sets its own family on every element, so a family on the page or header never reaches the text; each part that holds text is named ---- */
+[data-part="settings-title"], [data-part="settings-page-heading"], [data-part="settings-section-heading"], [data-part="settings-mode-visibility-title"], [data-part="settings-mode-visibility-note"], [data-part="settings-mode-lock-reason"], [data-part="settings-mode-status"],
+[data-part="settings-mode-show-all"], [data-part="settings-mode-show-all-reason"], [data-part="settings-device-chip"], [data-part="settings-seasonal-logo-help"], [data-part="settings-ui-sounds-help"],
+[data-part="settings-notification-status"], [data-part="settings-row-hint"], [data-part="settings-row-note"], [data-part="settings-row-reason"], [data-part="settings-row-jump"], [data-part="settings-connection-name"], [data-part="settings-connection-save"] { font-family: "pack-suit", sans-serif; }
+[data-part="settings-title"], [data-part="settings-page-heading"], [data-part="settings-section-heading"] { font-weight: 700; }
+/* section headings: SUIT bold with a signal-yellow rule under them */
+[data-part="settings-section-heading"] { font-weight: 700; letter-spacing: -0.2px; }
+[data-part="settings-section-heading"]::after { content: ""; display: block; width: 56px; height: 3px; margin-top: 6px; background-color: var(--pack-signal); }
+
+@media (forced-colors: active) { [data-part="settings-page"] { border: 1px solid CanvasText; } }
