@@ -234,7 +234,7 @@ describe('TD9: the base follows the pack modes', () => {
 
     test('a light archive carrying a chat sheet and a popups sheet gets the light base through the real judge', async () => {
         const popups = '[data-part="toast-text"]{background-color:#ffffff;border-radius:6px}'
-        const prepared = await preparePackSheet({ kind: 'archive', key: store(['light'], chatOf('builtin:scratch-white'), { 'popups.css': popups }) }, realSession(realJudge), () => true)
+        const prepared = await preparePackSheet({ kind: 'archive', key: store(['light'], chatOf('builtin:office-sheet'), { 'popups.css': popups }) }, realSession(realJudge), () => true)
         expect(prepared.ok).toBe(true)
         expect(chatElementOf(prepared as Okay).base).toBe('light')
     })
