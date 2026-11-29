@@ -1,0 +1,13 @@
+/* AQUA HALO for popups: the light overlay roles. A paper panel on the pale sky page, navy ink, a slate edge, a deep red for destructive actions.
+   A popups sheet sets the nine --overlay-* roles in :root only; part rules, fonts and at-rules are not allowed here. */
+:root {
+  --overlay-fg: #14243f;
+  --overlay-fg-2: #33476a;
+  --overlay-canvas: #bce2f5;
+  --overlay-surface: #e4f4fc;
+  --overlay-surface-raised: #ffffff;
+  --overlay-selected: #e4f4fc;
+  --overlay-edge: #335a82;
+  --overlay-edge-strong: #8dbfdd;
+  --overlay-danger: #9c1b31;
+}

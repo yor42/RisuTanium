@@ -50,6 +50,7 @@
     import { startVisibleChatWatcher } from './ts/process/mcp/serverChatGrants.svelte';
     import ToastHost from './lib/Nexus/pattern/ToastHost.svelte';
     import './styles/overlay-roles.css';
+    import './styles/overlay-pack-base.css';
     import TaskHost from './lib/Nexus/pattern/TaskHost.svelte';
     import { coversPage } from './ts/alertEscape';
     import { installAlertFocusReturn } from './ts/alertFocusReturn';

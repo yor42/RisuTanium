@@ -1,0 +1,27 @@
+/* Studio's light reference base. The gate sets data-theme-pack-base="light" and data-theme-pack-area="studio" only while Studio is in
+   COLOUR_READY_AREAS and a light-only pack's Studio sheet passed the light proof; until then no rule here matches. StudioScreen
+   imports this file right after studio-pack-base.css, so at equal specificity it is later and wins for every role it sets. The
+   values are the area's role pins of lightBase.ts (AREA_LIGHT_PINS.studio), opaque hex only; a test compares the two. The rest of
+   the light base is chat-light-base.css, which is document-wide. A pack's own :root, in the body, still wins. */
+:root:where([data-theme-pack-base="light"][data-theme-pack-area="studio"]) {
+  --studio-fg: #1c2140;
+  --studio-fg-2: #4f5577;
+  --studio-canvas: #f6f7fb;
+  --studio-surface: #ffffff;
+  --studio-surface-raised: #eceef6;
+  --studio-selected: #e3e5ee;
+  --studio-edge: #3d4ba8;
+  --studio-edge-strong: #858896;
+  --studio-danger: #b3263c;
+  --studio-on-danger: #ffffff;
+  --studio-on-warning: #ffffff;
+  --studio-diff-add: #0d5434;
+  --studio-diff-del: #8c1a42;
+  --studio-ok-rgb: 13 84 52;
+  --studio-info-rgb: 31 63 138;
+  --studio-warm-rgb: 122 59 18;
+  --studio-canvas-rgb: 246 247 251;
+  --studio-sheet-rgb: 255 255 255;
+  --studio-row-current: #e3e5ee;
+  --studio-on-row-current: #1c2140;
+}

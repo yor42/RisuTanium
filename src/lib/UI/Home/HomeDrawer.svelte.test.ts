@@ -444,6 +444,17 @@ describe('HomeDrawer', () => {
         for (const item of items) expect(item.classList.contains('min-h-11')).toBe(true)
     })
 
+    test('MK1 (new-rule guard): exactly the current item carries the marker class the pack pair reads, and it is the item that carries bg-selected/30', () => {
+        const root = mountShellAt(360)
+        openDrawer(root)
+        const marked = itemsOf().filter((item) => item.classList.contains('home-drawer-current'))
+        expect(marked.map((item) => item.textContent?.trim())).toEqual([language.home])
+        expect(marked[0].hasAttribute('aria-current')).toBe(true)
+        const filled = itemsOf().filter((item) => item.classList.contains('bg-selected/30'))
+        expect(filled).toEqual(marked)
+        expect(marked[0].classList.contains('text-textcolor')).toBe(true)
+    })
+
     test('T-B1b: on the phone the Characters button is not in the content; at mid it is, given library content (MC-2931)', () => {
         DBState.db.characters = [{ chaId: 'lib-1', name: 'Lib' }] as unknown as typeof DBState.db.characters
         onTestFinished(() => {

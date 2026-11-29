@@ -15,8 +15,11 @@
         components?: Record<string, Component<{ ctx: SettingContext }>>
         /** A touch-only device shows a row's touch note instead of its control. */
         touch?: boolean
+        /** Names of the components in `components` that draw with scheme utilities; each is wrapped in a scheme host. */
+        schemeHosted?: ReadonlySet<string>
     }
-    let { sections, components = {}, touch = false }: Props = $props()
+    const NO_HOSTED: ReadonlySet<string> = new Set()
+    let { sections, components = {}, touch = false, schemeHosted = NO_HOSTED }: Props = $props()
 
     // One context for every row, built like the legacy renderer's.
     const ctx: SettingContext = $derived({
@@ -84,7 +87,13 @@
                             {:else if row.kind === 'shell'}
                                 {@const Shell = components[row.component]}
                                 <ShellSettingRow id={row.id} {ctx} condition={row.condition}>
-                                    {#if Shell}<Shell {ctx} />{/if}
+                                    {#if Shell}
+                                        {#if schemeHosted.has(row.component)}
+                                            <div data-settings-scheme-host><Shell {ctx} /></div>
+                                        {:else}
+                                            <Shell {ctx} />
+                                        {/if}
+                                    {/if}
                                 </ShellSettingRow>
                             {:else}
                                 {@const jump = row}

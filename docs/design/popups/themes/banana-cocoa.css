@@ -1,0 +1,24 @@
+/* BANANA COCOA, popups sheet. Same palette as the chat sheet: banana #FFE14D, cocoa ink #3B2A20, white #FFFFFF, rail #F0F0EE, accent #6B4A35, muted #4F4239, hairline #E2E2DF.
+   Invariants: popup cards, toasts and modals are white with a hairline and one very soft shadow, the only shadow of the pack; modal titles are sentence case with no letter-spacing;
+   progress fills are cocoa accent (3:1 on the white track); no gradients, no motion. This sheet sets no custom property (popups.css may not).
+   Critical parts (the warning dialog, the password prompt, the save-status alert, the task toasts, the prompt buttons, the dialog layer and scrim) are never named; they take the tokens. */
+@font-face { font-family: "pack-gowun"; src: url("fonts/GowunDodum-Regular-subset.woff2") format("woff2"); font-display: swap; }
+
+/* ---- modals: white card, hairline, soft shadow ---- */
+[data-part="modal-frame"] { background: #FFFFFF; color: #3B2A20; border: 1px solid #E2E2DF; border-radius: 16px; box-shadow: 0 4px 16px rgb(59 42 32 / 0.14); }
+[data-part="modal-header"] { border-bottom: 1px solid #E2E2DF; }
+[data-part="modal-footer"] { border-top: 1px solid #E2E2DF; }
+[data-part="modal-title"] { font-family: "pack-gowun", ui-sans-serif, system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: #3B2A20; }
+[data-part="modal-text"] { color: #3B2A20; }
+
+/* ---- toasts: white cards ---- */
+[data-part="toast"] { background: #FFFFFF; color: #3B2A20; border: 1px solid #E2E2DF; border-radius: 14px; box-shadow: 0 4px 16px rgb(59 42 32 / 0.14); }
+[data-part="toast-sub"], [data-part="memory-progress-subtext"] { color: #4F4239; }
+[data-part="memory-progress-text"] { font-family: "pack-gowun", ui-sans-serif, system-ui, sans-serif; color: #3B2A20; }
+
+/* ---- progress ---- */
+[data-part="memory-progress-card"] { background: #FFFFFF; color: #3B2A20; border: 1px solid #E2E2DF; border-radius: 14px; }
+[data-part="memory-progress-bar-fill"] { background: #6B4A35; }
+
+/* ---- alert panels: white with a hairline ---- */
+[data-part="pattern-alert-panel"], [data-part="pattern-alert-tile"] { background: #FFFFFF; color: #3B2A20; border: 1px solid #E2E2DF; border-radius: 14px; }

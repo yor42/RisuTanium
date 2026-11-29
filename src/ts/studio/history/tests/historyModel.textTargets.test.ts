@@ -514,10 +514,10 @@ describe('a revert and a restore point carry the first message and the example m
             edit('lore/0/content', 14, 'smile2', 'smile'),
         ]).state
         const restore = state.record.restore
-        expect(Object.keys(restore?.fields ?? {})).toEqual(expect.arrayContaining(['desc', 'firstMessage', 'exampleMessage', 'systemPrompt', 'backgroundHTML']))
+        expect(Object.keys(restore?.fields ?? {})).toEqual(expect.arrayContaining(['desc', 'firstMessage', 'exampleMessage', 'systemPromptFix', 'backgroundHTML']))
         expect(Object.keys(restore?.fields ?? {})).not.toContain('lore/0/content')
         expect(restore?.fields.backgroundHTML?.before).toEqual({ had: true, value: 'html {{image::smile2}}' })
-        expect(restore?.fields.systemPrompt?.before).toEqual({ had: true, value: 'system {{image::smile2}}' })
+        expect(restore?.fields.systemPromptFix?.before).toEqual({ had: true, value: 'system {{image::smile2}}' })
         const plan = planRestorePoint(restore, charReader(c), new Set())
         if (plan.ok === false) {
             throw new Error(`restore refused: ${plan.reason}`)
@@ -527,7 +527,7 @@ describe('a revert and a restore point carry the first message and the example m
             expect.arrayContaining([
                 { op: 'set', path: 'firstMessage', value: { had: true, value: 'first {{image::smile2}} message' } },
                 { op: 'set', path: 'exampleMessage', value: { had: true, value: 'example {{image::smile2}}' } },
-                { op: 'set', path: 'systemPrompt', value: { had: true, value: 'system {{image::smile2}}' } },
+                { op: 'set', path: 'systemPromptFix', value: { had: true, value: 'system {{image::smile2}}' } },
             ]),
         )
     })

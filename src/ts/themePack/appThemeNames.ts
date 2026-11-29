@@ -9,6 +9,7 @@
 import { effective, packSettableTest } from './engine'
 import type { ScopedArea } from './areaParts'
 import { HOME_REGISTRY } from './registries/home'
+import { POPUPS_REGISTRY } from './registries/popups'
 import { SETTINGS_LINT_REGISTRY } from './registries/settings5b'
 import { STUDIO_REGISTRY } from './registries/studio'
 import { tokenFile, type TokenFile } from './tokens'
@@ -20,8 +21,8 @@ export const APP_TOKEN_FILES: Readonly<Record<JudgedArea, readonly TokenFile[]>>
     settings: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'settings/theme-tokens.css', 'theme/pattern-tokens.css'],
     studio: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'studio/studio-tokens.css', 'studio/st4.css'],
     home: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'home/home-tokens.css'],
-    // popups.css declares no custom property (Rule SCOPE), so these files only name what a value may read.
-    popups: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'theme/pattern-tokens.css'],
+    // popups.css declares only the nine --overlay-* roles (Rule SCOPE); the other files only name what a value may read.
+    popups: ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'theme/pattern-tokens.css', 'popups/overlay-tokens.css'],
 }
 
 const APP_THEME_NAME_LIST: readonly string[] = [
@@ -123,6 +124,13 @@ const INLINE_NAME = /^(--risu-theme-[a-z0-9-]+|--fontcolor[a-z0-9]*|--risu-font-
 /** I: the names the colour scheme writes inline on the document root (src/ts/gui/colorscheme.ts), as a pack writes them (lower case). */
 export const isColourSchemeInlineName = (name: string): boolean => INLINE_NAME.test(name)
 
+const USER_SETTING_NAME = /^--(risu-animation-speed|chat-motion|risu-height-size|sidebar-size)$/
+/**
+ * U: every name the app writes inline on the document root from the user's own colour scheme or display settings (lower case).
+ * The runtime value is the user's, so a pack value that reads one is judged at a value the screen never shows (MC-5118).
+ */
+export const isUserSettingReadName = (name: string): boolean => isColourSchemeInlineName(name) || USER_SETTING_NAME.test(name)
+
 const RESERVED_WHY_THEME = (name: string): string => `${name} belongs to the app's Tailwind theme, which styles every screen including Settings; a pack may set only its own areas' tokens (MC-1586)`
 const RESERVED_WHY_INLINE = (name: string): string => `${name} is written by the colour scheme on the document root, which wins over any stylesheet; a pack may set only its own areas' tokens (MC-1586)`
 
@@ -162,7 +170,7 @@ const allowedCache = new Map<ScopedArea, ReadonlySet<string>>()
 export function allowedTokenNames(area: ScopedArea): ReadonlySet<string> {
     let names = allowedCache.get(area)
     if (!names) {
-        const registry = area === 'studio' ? STUDIO_REGISTRY : area === 'settings' ? SETTINGS_LINT_REGISTRY : area === 'home' ? HOME_REGISTRY : undefined
+        const registry = area === 'studio' ? STUDIO_REGISTRY : area === 'settings' ? SETTINGS_LINT_REGISTRY : area === 'home' ? HOME_REGISTRY : area === 'popups' ? POPUPS_REGISTRY : undefined
         const bounded = effective(registry)
         const candidates = [...declaredTokenNames(area), ...Object.keys(bounded.minimums), ...Object.keys(bounded.maximums)]
         const isSettable = packSettableTest(registry)

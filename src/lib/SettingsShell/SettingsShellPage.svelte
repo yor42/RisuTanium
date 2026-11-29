@@ -37,6 +37,10 @@
     }
     let { index, phone, scrollMemory }: Props = $props()
 
+    // The views still drawn by the legacy pages with scheme utilities (BotSettings, OtherBotSettings, PromptSettings,
+    // ModuleSettings, HotkeySettings, UsageStatisticsPage). A native page never carries the host: its rows and controls do.
+    const LEGACY_VIEWS: ReadonlySet<number> = new Set([1, 2, 13, 14, 15, 17])
+
     let scroller = $state<HTMLElement>()
     let heading = $state<HTMLElement>()
     let shownIndex: number | null = null
@@ -129,7 +133,7 @@
     {/if}
     <div class="grow min-h-0 overflow-y-auto px-4 py-4" bind:this={scroller} data-part="settings-page-scroll">
         {#key current}
-            <div class="settings-shell-view flex flex-col" data-part="settings-view">
+            <div class="settings-shell-view flex flex-col" data-part="settings-view" data-settings-scheme-host={LEGACY_VIEWS.has(current) ? '' : undefined}>
                 {#if current === 0}
                     <DataShellPage bind:this={dataPage} />
                 {:else if current === 1}

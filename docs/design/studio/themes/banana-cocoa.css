@@ -1,108 +1,114 @@
-/* BANANA COCOA probe for Studio, slices 1-4 (THEMING.md, DD-142, DD-200): a light, warm look: a blue-grey canvas, white panels, cocoa text accents and banana-yellow selection. Colours are stated once as channels (DD-146).
-   Studio is a tool, not a messenger, so the "rearranged layout" of the chat probe becomes bubble-like rows: round, banana-filled selection in the tree, step bubbles in the history, a pill save chip, white rounded cards.
-   Tokens first; part CSS only on safe leaf parts (data-part selectors, DD-144 / DD-153 data-* states); no protected surface (data-part-critical, studio-critical-*, studio-undo-toast*, studio-alert-banner*, studio-restore-list*,
-   studio-tgb-carry*, studio-risky*, ...) is named, so they take the tokens and keep their structure (DD-149). The file passes checks/th4/packlint-studio.mjs. DOM order never changes.
-   Loaded by ?theme=banana-cocoa (st4-theme.js) on slice1.html to slice4.html. Not a finished pack. */
+/* BANANA COCOA, Studio sheet. Same palette as the chat sheet: banana #FFE14D, cocoa ink #3B2A20, white #FFFFFF, rail #F0F0EE, accent #6B4A35, muted #4F4239, hairline #E2E2DF.
+   Invariants: Studio is a quiet tool: rail-grey tree and canvas, white panels and rows with a hairline, banana only for selection (the selected tree row and side tab, the current history
+   step, the selected search result); squircle avatars (radius 38 percent) on the member avatar and thumbnail; section titles are sentence case with no letter-spacing; no gradients, no
+   decorative shadows, no motion. Studio colours are stated through the nine --studio-* roles (banana is --studio-selected); the shared and Studio channel tokens below cover what the roles do not reach.
+   The app exposes no data-selected or data-current on the Studio tree rows, side tabs, history steps or search results, so no part rule marks a selected state; the role carries it.
+   No protected part is named: the save chip, the risky section, the asset-merge sheets and the restore sheets take the tokens only. */
+@font-face { font-family: "pack-gowun"; src: url("fonts/GowunDodum-Regular-subset.woff2") format("woff2"); font-display: swap; }
+
 :root {
   color-scheme: light;
 
+  /* Studio roles (the nine names Studio reads) */
+  --studio-fg: #3B2A20;
+  --studio-fg-2: #4F4239;
+  --studio-canvas: #F0F0EE;
+  --studio-surface: #FFFFFF;
+  --studio-surface-raised: #ECECE9;
+  --studio-selected: #FFE14D;
+  --studio-edge: #E2E2DF;
+  --studio-edge-strong: #665B53;
+  --studio-danger: #9B1C1C;
+
   /* canvas and surfaces */
-  --nexus-canvas: #b2c7da;
+  --nexus-canvas: #F0F0EE;
   --nexus-canvas-bloom: transparent;
   --nexus-canvas-warm: transparent;
-  --nexus-surface: rgb(255 255 255 / 0.55);
-  --nexus-surface-raised: rgb(254 229 0 / 0.38);
-  --nexus-surface-flat: #ffffff;
-  --nexus-edge: rgb(0 0 0 / 0.1);
-  --nexus-edge-strong: rgb(0 0 0 / 0.4);
-  --nexus-field-border: var(--nexus-edge-strong);
-  --color-placeholder: var(--nexus-text-secondary);
-  --color-surface-sheet: #ffffff;
-  --color-surface-toast: #fffbe0;
-  --alpha-switch-off: 0.4;
+  --nexus-surface: #FFFFFF;
+  --nexus-surface-raised: #ECECE9;
+  --nexus-surface-flat: #FFFFFF;
+  --nexus-edge: #E2E2DF;
+  --nexus-edge-strong: #665B53;
+  --nexus-field-border: #665B53;
+  --color-placeholder: #4F4239;
+  --color-surface-sheet: #FFFFFF;
+  --color-surface-toast: #FFFFFF;
+  --alpha-switch-off: 0.6;                        /* the off track needs 3:1 against a white card */
 
-  /* text */
-  --nexus-text: #191919;
-  --nexus-text-secondary: #3c4650;
-  --nexus-text-muted: #46505b;
+  /* text: cocoa ink replaces black */
+  --nexus-text: #3B2A20;
+  --nexus-text-secondary: #4F4239;
+  --nexus-text-muted: #4F4239;
 
-  /* accent (cocoa), warm identity colour, danger */
-  --nexus-accent-rgb: 107 63 24;
+  /* accent (cocoa), banana identity, danger */
+  --nexus-accent-rgb: 107 74 53;
   --nexus-accent: rgb(var(--nexus-accent-rgb));
-  --nexus-ring: #3a2412;
-  --nexus-core-from: #fee500;
-  --nexus-core-to: #ffd400;
-  --nexus-warm: #5a4632;
-  --nexus-warm-from: #fff0a0;
-  --nexus-warm-to: #ffd84a;
-  --nexus-danger-rgb: 140 16 24;
+  --nexus-ring: #6B4A35;
+  --nexus-core-from: #FFE14D;
+  --nexus-core-to: #FFE14D;
+  --nexus-warm: #4F4239;
+  --nexus-warm-from: #FFE14D;
+  --nexus-warm-to: #FFE14D;
+  --nexus-danger-rgb: 155 28 28;
   --nexus-danger: rgb(var(--nexus-danger-rgb));
-  --nexus-overlay-rgb: 0 0 0;
-  --nexus-shade-rgb: 0 0 0;
+  --nexus-overlay-rgb: 59 42 32;
+  --nexus-shade-rgb: 59 42 32;
   --radius-sheet: 16px;
 
-  /* slices 1-3: Studio-only channels, on-colours, editor wells and syntax, all dark-on-light */
-  --nexus-warning-rgb: 138 90 0;
-  --studio-ok-rgb: 20 110 80;
+  /* Studio-only channels, on-colours, editor wells and syntax, all dark-on-light */
+  --nexus-warning-rgb: 122 82 0;
+  --studio-ok-rgb: 18 110 60;
   --studio-info-rgb: 30 80 170;
-  --studio-ring-rgb: 58 36 18;
-  --studio-warm-rgb: 90 70 50;
-  --studio-canvas-rgb: 255 255 255;
+  --studio-ring-rgb: 107 74 53;
+  --studio-warm-rgb: 79 66 57;
+  --studio-canvas-rgb: 240 240 238;
   --studio-sheet-rgb: 255 255 255;
-  --studio-muted-rgb: 70 80 91;
+  --studio-muted-rgb: 79 66 57;
   --studio-well-rgb: 255 255 255;
-  --studio-on-accent: #ffffff;
-  --studio-on-danger: #ffffff;
-  --studio-on-warning: #ffffff;
-  --studio-knob: #ffffff;
-  --studio-lt-bg: #fffdf2;
-  --studio-gutter-bg: #f3efd8;
-  --studio-tgb-gutter-bg: #f3efd8;
-  --studio-popup-bg: #ffffff;
-  --studio-strip-bg: #fff6c2;
-  --studio-syn-keyword: #5b3fa0;
-  --studio-syn-argument: #1b5e8a;
-  --studio-syn-string: #7a5200;
-  --studio-diff-del: #9b1c1c;
-  --studio-diff-add: #0b6b3a;
-  --studio-lt-hl-1: #3f4fb0;
-  --studio-lt-hl-4: #7a3fa0;
-  --studio-lt-hl-5: #46505b;
-  --studio-lt-hl-6: #0b6b3a;
-  --studio-lt-hl-9: #7a5200;
-  --studio-lt-hl-10: #1b5e8a;
-  --studio-lt-hl-7: #8a5a00;
-  --studio-lt-hl-8: #1e50aa;
-  --studio-syn-operator: #8a4b00;
-  --studio-syn-macro: #6b3f18;
-  --studio-syn-decorator: #0b6b3a;
+  --studio-on-accent: #FFFFFF;
+  --studio-on-danger: #FFFFFF;
+  --studio-on-warning: #FFFFFF;
+  --studio-knob: #FFFFFF;
+  --studio-lt-bg: #FFFFFF;
+  --studio-gutter-bg: #F0F0EE;
+  --studio-tgb-gutter-bg: #F0F0EE;
+  --studio-popup-bg: #FFFFFF;
+  --studio-strip-bg: #FFF6C2;
+  --studio-syn-keyword: #5B3FA0;
+  --studio-syn-argument: #1B5E8A;
+  --studio-syn-string: #7A5200;
+  --studio-diff-del: #9B1C1C;
+  --studio-diff-add: #0B6B3A;
+  --studio-lt-hl-1: #3F4FB0;
+  --studio-lt-hl-4: #7A3FA0;
+  --studio-lt-hl-5: #4F4239;
+  --studio-lt-hl-6: #0B6B3A;
+  --studio-lt-hl-9: #7A5200;
+  --studio-lt-hl-10: #1B5E8A;
+  --studio-lt-hl-7: #8A5A00;
+  --studio-lt-hl-8: #1E50AA;
+  --studio-syn-operator: #8A4B00;
+  --studio-syn-macro: #6B4A35;
+  --studio-syn-decorator: #0B6B3A;
 
-  /* role tokens: round, roomy rows */
-  --studio-radius-row: 18px;
-  --studio-radius-card: 18px;
+  /* role tokens: quiet rows */
+  --studio-radius-row: 10px;
+  --studio-radius-card: 14px;
 }
 
-/* the tree: banana pill for the selected row, owners in cocoa */
-[data-part="studio-tree-row"] { border-radius: var(--studio-radius-pill); }
-[data-part="studio-tree-row"][data-selected] { background: #fee500 !important; color: #191919 !important; }
-[data-part="studio-tree-row"][data-kind="owner"] { font-weight: 600; }
+/* ---- chrome type: Gowun Dodum for the header, titles, section titles and tabs; sentence case, no tracking ---- */
+[data-part="studio-title"], [data-part="studio-header"], [data-part="studio-form-section-header"], [data-part="studio-field-label"], [data-part="studio-side-tab"],
+[data-part="studio-tree-row-label"], [data-part="studio-combined-title"], [data-part="studio-lore-form-title"], [data-part="studio-regex-form-title"] { font-family: "pack-gowun", ui-sans-serif, system-ui, sans-serif; text-transform: none; letter-spacing: 0; }
 
-/* the save chip: a pill */
-/* the save chip is protected (a failed save is a data-loss cue): it takes the tokens only, no part rule (review M2) */
+/* ---- hairline dividers ---- */
+[data-part="studio-header"] { border-bottom: 1px solid #E2E2DF; }
+[data-part="studio-tree"] { background: #F0F0EE; border-right: 1px solid #E2E2DF; }
 
-/* history steps as bubbles; the current one is banana, steps that were undone are dashed */
-[data-part="studio-history-step"] { border-radius: var(--studio-radius-card); background: #ffffff; border: 1px solid var(--nexus-edge); }
-[data-part="studio-history-step"][data-current] { background: #fee500; }
-[data-part="studio-history-step"][data-future] { border-style: dashed; background: transparent; }
+/* ---- rows and cards: white with a hairline ---- */
+[data-part="studio-history-step"] { border-radius: 14px; background: #FFFFFF; border: 1px solid #E2E2DF; }
+[data-part="studio-search-result"] { border-radius: 14px; }
+[data-part="studio-field-control"] { border-radius: 10px; }
+[data-part="studio-toggle-row"], [data-part="studio-lore-row"], [data-part="studio-preset-row"], [data-part="studio-regex-row"], [data-part="studio-module-list-row"] { background: #FFFFFF; border-bottom: 1px solid #E2E2DF; }
 
-/* search results, kind rows, tabs and field cards */
-[data-part="studio-search-result"] { border-radius: var(--studio-radius-card); }
-[data-part="studio-search-result"][data-selected] { background: #fee500; }
-[data-part="studio-kind-row"] { border-radius: var(--studio-radius-card); background: #ffffff; }
-[data-part="studio-side-tab"][data-selected] { background: #fee500 !important; }
-[data-part="studio-field-control"] { border-radius: var(--studio-radius-card); }
-
-/* toggle builder rows and long-text cards */
-[data-part="studio-tgb-row"] { border-radius: var(--studio-radius-card); background: #ffffff; }
-[data-part="studio-tgb-row"][data-selected] { background: #fee500; }
-[data-part="studio-lt-card"] { border-radius: var(--studio-radius-card); background: #ffffff; }
+/* ---- squircle avatars ---- */
+[data-part="studio-member-avatar"], [data-part="studio-thumb"], [data-part="studio-group-member-icon"] { border-radius: 38%; }

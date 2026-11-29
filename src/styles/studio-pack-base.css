@@ -15,4 +15,20 @@
   --studio-edge: #6272a4;
   --studio-edge-strong: #4b5563;
   --studio-danger: #ff5555;
+  --studio-row-current: #44475a;
+  --studio-on-row-current: #f8f8f2;
+}
+
+/* The selected tree row paints its own judged pair while a pack base is on, whichever base: the fill on the row and the on-colour on
+   the row and on every span in it (chevron, label, detail, tags), so no secondary text sits unjudged on the pack's fill. The fill is
+   opaque by the judge's opaque check and by the pins, so the painted colour is the judged one. The whole selector sits in :where() and no layer, so it has
+   specificity 0 and still beats the utilities (they are in @layer utilities), including the hover fill; a pack part rule on the row
+   wins over it. With no base these rules never match, so the row paints bg-selected as before. */
+:where(:root[data-theme-pack-base][data-theme-pack-area="studio"] .studio-row-current) {
+  background-color: var(--studio-row-current);
+  color: var(--studio-on-row-current);
+}
+
+:where(:root[data-theme-pack-base][data-theme-pack-area="studio"] .studio-row-current > span) {
+  color: var(--studio-on-row-current);
 }

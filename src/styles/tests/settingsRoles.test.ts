@@ -14,6 +14,7 @@ import { readRepoFile as read } from './cascadeModel'
 
 const FILE = 'src/styles/settings-roles.css'
 const BASE_FILE = 'src/styles/settings-pack-base.css'
+const LIGHT_FILE = 'src/styles/settings-light-base.css'
 // Every role the Settings shell reads.
 const ALIASES: Readonly<Record<string, string>> = {
     canvas: 'bgcolor', panel: 'darkbg', raised: 'darkbutton', selected: 'selected', hover: 'selected', focus: 'selected',
@@ -45,8 +46,8 @@ describe('settings-roles.css (H-7.1)', () => {
     })
 
     test('T1: no role name is declared by another stylesheet of the app', () => {
-        // the pack base re-declares each role on purpose: it is the one other stylesheet that may
-        const others = readdirSync('src/styles').filter((f) => f.endsWith('.css') && f !== path.posix.basename(FILE) && f !== path.posix.basename(BASE_FILE))
+        // the pack base and the light base re-declare each role on purpose: they are the only other stylesheets that may
+        const others = readdirSync('src/styles').filter((f) => f.endsWith('.css') && f !== path.posix.basename(FILE) && f !== path.posix.basename(BASE_FILE) && f !== path.posix.basename(LIGHT_FILE))
         for (const file of [...others.map((f) => `src/styles/${f}`), 'src/styles.css']) {
             expect(read(file), file).not.toMatch(new RegExp(`--settings-(${Object.keys(ALIASES).join('|')})\\s*:`))
         }
@@ -125,9 +126,9 @@ describe('settings-pack-base.css (H-7.3)', () => {
         expect(verdict.result.notes).toBeUndefined()
     })
 
-    test('SettingsShell imports the tokens, then the role defaults, then the base last', () => {
+    test('SettingsShell imports the tokens, then the role defaults, then the dark base, then the light base last', () => {
         const shell = read('src/lib/SettingsShell/SettingsShell.svelte')
-        const order = ['settings-tokens.css', 'settings-roles.css', 'settings-pack-base.css'].map((f) => shell.indexOf(`styles/${f}`))
+        const order = ['settings-tokens.css', 'settings-roles.css', 'settings-pack-base.css', 'settings-light-base.css'].map((f) => shell.indexOf(`styles/${f}`))
         expect(order.every((i) => i > 0)).toBe(true)
         expect([...order].sort((a, b) => a - b)).toEqual(order)
     })

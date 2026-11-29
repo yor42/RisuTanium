@@ -112,6 +112,11 @@
         
         if($ShowRealmFrameStore.startsWith('preset')){
             const predata = await downloadPreset(Number($ShowRealmFrameStore.split(':')[1]), 'return')
+            if(predata.cancelled || !predata.buf){
+                // Declined: nothing is built or posted.
+                close()
+                return
+            }
             const encodedPredata = predata.buf
             const encodedPredataName = new TextEncoder().encode(predata.data.name + '.risup')
             data = {

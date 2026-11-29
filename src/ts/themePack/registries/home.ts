@@ -182,12 +182,15 @@ export const HOME_MAXIMUMS: Record<string, string | number> = MAX
 // ---- 6b. PACK-SETTABLE role tokens (DD-242, fail closed): the colour roles of Home (channels, the composer and well fills, the on-accent label, the track and presence glow) and the role tokens of THEME_AUDIT
 // ("Role tokens a pack may set"). Every token with a floor or a ceiling above (MIN / MAX) is listed by that, so the numbered ladders (--home-space-*, --home-text-*, --home-radius-N, ...) are not settable unless bounded.
 // Not listed, so a pack that sets them is rejected: --banana-* style private variables (see THEMING.md, open decision on a private prefix).
-export const HOME_SETTABLE: NameMatch[] = [/^--home-[a-z-]+-rgb$/, /^--home-(fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/, '--home-composer-bg', '--home-on-accent', '--home-well-bg', '--home-track', '--home-presence-glow',
+export const HOME_SETTABLE: NameMatch[] = [/^--home-[a-z-]+-rgb$/, /^--home-(fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/, '--home-composer-bg', '--home-on-accent', '--home-on-edge', '--home-drawer-current', '--home-on-drawer-current', '--home-well-bg', '--home-track', '--home-presence-glow',
     /^--home-(control-height|control-radius|control-pad-x|control-gap|card-radius|card-pad|card-gap|row-height|pill-height|field-radius|rail-width-[a-z]+|drawer-width|topbar-pad-[a-z]+|main-pad-[a-z]+|center-width(-narrow)?|side-width|avatar-[a-z0-9-]+|portrait-height|realm-min-height|run-mark-size|dialog-width|dur-[a-z-]+|toast-ms)$/]
 // DD-242: pairs of a token on the protected surface it is drawn on, judged over the worst case (the label of the primary button of every critical dialog is --home-on-accent on --nexus-accent)
 // H-7.1 surface roles the landing's markup reads: the primary text is judged on every surface it sits on. --home-fg-2 is the scheme's own secondary text (non-critical hints),
-// below 4.5:1 on the reference scheme, so it carries no pair; --home-edge and --home-edge-strong are hairlines, not text.
+// below 4.5:1 on the reference scheme, so it carries no pair; --home-edge and --home-edge-strong are hairlines, not text,
+// except that --home-edge is the fill of the add-character button, whose glyph reads --home-on-edge (non-text 3:1).
 export const HOME_PAIRS: ContrastPair[] = [['--home-on-accent', '--nexus-accent', 4.5, 'the accent fill (primary button label)'],
+    ['--home-on-edge', '--home-edge', 3, 'the add-character button glyph'],
+    ['--home-on-drawer-current', '--home-drawer-current', 4.5, 'the current drawer item'],
     ...['--home-canvas', '--home-surface', '--home-surface-raised', '--home-selected'].map((bg): ContrastPair => ['--home-fg', bg, 4.5, `the landing's primary text on ${bg}`])]
 // DD-260 / DD-256 geometry models (estimates of the DOM, calibrated against rendered pages at 360x640 touch, Korean): the ancestors of the library and the dialogs, and the height of a confirm dialog at 360 px
 // (padding, title, body, two stacked buttons). The real ancestry of the protected blocks is home-shell > home-main > (home-library > bulk result | home-realm > status/gate | draft choice | setup note);
@@ -196,7 +199,7 @@ export const HOME_CHAINS: GeometryChain[] = [{ name: 'the library chain (home-sh
 export const HOME_SHEET_TERMS = (p: HomeSheetRef): SheetTerm[] => [{ t: '--home-dialog-pad', n: 2 }, { text: { chars: p.title, size: '--home-text-lg', lead: 1.55, hpad: ['--home-dialog-pad', '--home-dialog-margin'] } }, { px: 4 }, { text: { chars: p.body, size: '--home-text-base', lead: 1.55, hpad: ['--home-dialog-pad', '--home-dialog-margin'] } }, { text: { chars: p.small || 0, size: '--home-text-sm', lead: 1.55, hpad: ['--home-dialog-pad', '--home-dialog-margin'] } }, { px: p.extra || 0 }, { px: 16 }, { t: '--home-control-height' }]
 export const HOME_SHEET_REF: HomeSheetRef = { title: 20, body: 95, small: 14, extra: 98 }
 export const HOME_SHEETS: GeometrySheet[] = [{ name: 'home confirm dialog', terms: HOME_SHEET_TERMS(HOME_SHEET_REF), fixed: [], cap: 604 }]
-export const HOME_REGISTRY: HomeRegistry = { fixedWidth: ['home-dialog'], chains: HOME_CHAINS, sheets: HOME_SHEETS, critical: HOME_CRITICAL, safe: HOME_SAFE, reach: HOME_REACH, controls: HOME_REACH_DD243, surfaces: HOME_SURFACES, tokens: HOME_TOKENS, minimums: HOME_MINIMUMS, maximums: HOME_MAXIMUMS, strictSafe: false, partRequired: true, positionable: HOME_POSITIONABLE, settable: HOME_SETTABLE, pairs: HOME_PAIRS, transparentOk: ['--home-presence-glow'], opaque: ['--home-canvas', '--home-surface', '--home-surface-raised', '--home-selected'] }
+export const HOME_REGISTRY: HomeRegistry = { fixedWidth: ['home-dialog'], chains: HOME_CHAINS, sheets: HOME_SHEETS, critical: HOME_CRITICAL, safe: HOME_SAFE, reach: HOME_REACH, controls: HOME_REACH_DD243, surfaces: HOME_SURFACES, tokens: HOME_TOKENS, minimums: HOME_MINIMUMS, maximums: HOME_MAXIMUMS, strictSafe: false, partRequired: true, positionable: HOME_POSITIONABLE, settable: HOME_SETTABLE, pairs: HOME_PAIRS, transparentOk: ['--home-presence-glow'], opaque: ['--home-canvas', '--home-surface', '--home-surface-raised', '--home-selected', '--home-drawer-current', '--home-on-drawer-current'] }
 
 // ---- 7. SUPPLEMENT: three gaps that chat's validator leaves open (each is a hostile case in lint-home.mjs). lintHome(css, name) is chat.lintPack(css, name, HOME_REGISTRY) plus this pass
 // (nothing it rejects is accepted here, nothing chat rejects is accepted by the supplement).
@@ -221,7 +224,7 @@ const ratio = (a: Rgba, b: Rgba): number => {
     const x = lum1(a), y = lum1(b)
     return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
-export function homeSupplement(css: string): LintError[] {
+export function homeSupplement(css: string, overlay?: readonly (readonly [string, string])[]): LintError[] {
     const errs: LintError[] = []
     const fail = (selector: string, prop: string, why: string, rule?: NoteKind): void => {
         errs.push(rule ? { selector, prop, why, rule } : { selector, prop, why })
@@ -232,7 +235,7 @@ export function homeSupplement(css: string): LintError[] {
         if ((m[1] === 'url' || m[1] === 'image-set') && !/[a-z][a-z0-9+.-]*:|\/\//i.test(m[2])) continue
         fail('(stylesheet)', m[1] + '()', `${m[1]}() loads or draws a resource from outside the pack: a pack may only point at its own bundled fonts and images (MC-1351)`)
     }
-    const T: TokenMap = new Map(APP_TOKENS)
+    const T: TokenMap = new Map([...APP_TOKENS, ...(overlay ?? [])])
     const own: Decl[] = []
     for (const d of decls(text)) {
         if (!d.prop.startsWith('--')) continue
@@ -249,11 +252,11 @@ export function homeSupplement(css: string): LintError[] {
     }
     return errs
 }
-export const lintHome = (css: string, name = ''): LintResult => {
-    const r = chat.lintPack(css, name, HOME_REGISTRY)
+export const lintHome = (css: string, name = '', overlay?: readonly (readonly [string, string])[]): LintResult => {
+    const r = chat.lintPack(css, name, overlay ? { ...HOME_REGISTRY, tokens: new Map([...HOME_REGISTRY.tokens, ...overlay]) } : HOME_REGISTRY)
     const refusals: LintError[] = []
     const tagged: LintError[] = []
-    splitFindings(homeSupplement(css), refusals, tagged)
+    splitFindings(homeSupplement(css, overlay), refusals, tagged)
     if (refusals.length) {
         r.errors.push(...refusals)
         r.ok = false

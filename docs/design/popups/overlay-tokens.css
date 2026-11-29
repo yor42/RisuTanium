@@ -1,0 +1,20 @@
+/* The popups colour roles (stage P of #654, MC-4702, J2b): the nine --overlay-* roles the dialogs, alerts, toasts and overlays read inside the
+   overlay host (src/styles/overlay-roles.css). A popups stylesheet may set exactly these, in :root rules only. The values are the registry's
+   reference scheme (the dark overlay base, src/styles/overlay-pack-base.css), the colours a pack's popups roles were judged against; the light
+   pins the judge reads for a light host are the literal POPUPS_LIGHT_TOKENS of lightBase.ts.
+
+   Each role stands for the scheme role of the same Tailwind name that the overlay host re-points:
+   fg = text, fg-2 = secondary text, canvas = the page behind a dialog, surface = a dialog or toast panel, surface-raised = a control on a
+   panel, selected = a selected row, edge = a hairline border, edge-strong = a border that must stay visible, danger = a destructive action.
+   A surface role must resolve to an opaque colour; a translucent one is a readability note on that role. */
+:root {
+  --overlay-fg: #f8f8f2;
+  --overlay-fg-2: #b8bfd0;
+  --overlay-canvas: #282a36;
+  --overlay-surface: #21222c;
+  --overlay-surface-raised: #374151;
+  --overlay-selected: #44475a;
+  --overlay-edge: #6272a4;
+  --overlay-edge-strong: #4b5563;
+  --overlay-danger: #ff5555;
+}

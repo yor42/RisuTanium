@@ -14,6 +14,7 @@ import { migrateConnectionsOnLoad } from '../connections/migrate';
 import { downloadFile, saveAsset as saveImageGlobal } from '../globalApi.svelte';
 import { defaultAutoSuggestPrompt, defaultJailbreak, defaultMainPrompt } from './defaultPrompts';
 import { alertNormal, alertNormalWait } from '../alert';
+import { confirmPresetExportTaskParameters } from './presetExportConfirm';
 import { fillLang } from '../../lang/fill';
 import { convertStFiles, detectStKind, type StKind } from '../process/stPresetFormats';
 import type { NAISettings } from '../process/models/nai';
@@ -1046,7 +1047,7 @@ export interface Database{
     forceProxyAsOpenAI?:boolean
     hypaModel:HypaModel
     saveTime?:number
-    emotionProcesser:'submodel'|'embedding',
+    emotionProcesser:'submodel'|'embedding'|'decision',
     showMenuChatList?:boolean,
     translatorType:'google'|'deepl'|'none'|'llm'|'deeplX'|'bergamot',
     translatorInputLanguage?:string
@@ -2638,9 +2639,20 @@ import type { OpenAIChat } from '../process/index.svelte';
 import type { Loadout } from '../loadout';
 import { dropStoredVertexToken } from './legacyVertexToken';
 
-export async function downloadPreset(id:number, type:'json'|'risupreset'|'return' = 'json'){
+/**
+ * Exports one preset. The per-task translation is named in a confirm first; declining returns `cancelled` and nothing is
+ * built, saved or returned for the Realm upload.
+ */
+export async function downloadPreset(id:number, type:'json'|'risupreset'|'return' = 'json'):Promise<{data:botPreset, buf:Uint8Array|null, cancelled?:true}>{
     saveCurrentPreset()
     let db = getDatabase()
+    if(!await confirmPresetExportTaskParameters([db.botPresets[id]])){
+        return {
+            data: db.botPresets[id],
+            buf: null,
+            cancelled: true
+        }
+    }
     let pres = translateTaskParameters(withoutPresetMeta(safeStructuredClone(db.botPresets[id])), 'slot').record
     shareSafePreset(pres)
     console.log(pres)

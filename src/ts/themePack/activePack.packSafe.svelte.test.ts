@@ -11,6 +11,7 @@ import { flushSync } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from '../storage/database.svelte'
+import { BUILTIN_ROWS } from './fixtures/bundledPacks'
 import { validPackFiles, zipPack } from './fixtures/packBuilder'
 
 const world = vi.hoisted(() => ({ files: new Map<string, Uint8Array>() }))
@@ -78,6 +79,17 @@ let releaseSurface: () => void = () => { }
 
 function packElements(): HTMLStyleElement[] {
     return [...document.querySelectorAll<HTMLStyleElement>('style[data-theme-pack]')]
+}
+
+/** One committed element per screen area the active built-in's archive carries, plus the popups overlay elements: one per variant (colour and shape), not one per area. */
+function activeBuiltinElementCount(): number {
+    const row = BUILTIN_ROWS.find((candidate) => candidate.id === 'builtin:banana-cocoa')
+    if (row === undefined) {
+        throw new Error('no bundled row for builtin:banana-cocoa')
+    }
+    const POPUPS_OVERLAY_VARIANTS = 2
+    const screenAreas = row.areas.filter((area) => area !== 'popups').length
+    return screenAreas + (row.areas.includes('popups') ? POPUPS_OVERLAY_VARIANTS : 0)
 }
 
 async function until(done: () => boolean, what: string): Promise<void> {
@@ -163,7 +175,7 @@ describe('TA-7: ?nothemepack keeps every sheet off and paints the user scheme', 
         expect(m.flag.packSafe.on).toBe(false)
         m.driver.startThemePackApply()
         await until(() => m.driver.themePackApplyState().phase === 'applied', 'the apply')
-        expect(packElements()).toHaveLength(1)
+        expect(packElements()).toHaveLength(activeBuiltinElementCount())
         expect(rootText()).not.toBe(USER.textcolor)
     })
 })
@@ -173,7 +185,7 @@ describe('TA-9: the flag is live', () => {
         await start('')
         m.driver.startThemePackApply()
         await until(() => m.driver.themePackApplyState().phase === 'applied', 'the first apply')
-        expect(packElements()).toHaveLength(1)
+        expect(packElements()).toHaveLength(activeBuiltinElementCount())
 
         m.safeMode.enterPackSafeMode('boot')
         await until(() => m.driver.themePackApplyState().phase === 'none', 'the removal')
@@ -182,7 +194,7 @@ describe('TA-9: the flag is live', () => {
 
         m.safeMode.leavePackSafeMode()
         await until(() => m.driver.themePackApplyState().phase === 'applied', 'the re-apply')
-        expect(packElements()).toHaveLength(1)
+        expect(packElements()).toHaveLength(activeBuiltinElementCount())
     })
 })
 

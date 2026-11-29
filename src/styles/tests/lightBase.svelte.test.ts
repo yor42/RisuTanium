@@ -385,7 +385,7 @@ describe('TD4b: a dark pack keeps the dark base values under every scheme', () =
 })
 
 describe('TD6: a sparse light archive resolves the statics it omits to the light base', () => {
-    const SPARSE = chatOf('builtin:scratch-white')
+    const SPARSE = chatOf('builtin:office-sheet')
         .replace(/--chat-speaker-\d:[^;]*;/g, '')
         .replace(/--color-scope-[a-z-]+:[^;]*;/g, '')
         .replace(/--color-hit[a-z-]*:[^;]*;/g, '')
@@ -451,7 +451,8 @@ describe('TD3: the prose colours are the message colour whatever the tone class 
     })
 
     test('a light archive that fell back to the dark base (tone dark, prose-invert on)', async () => {
-        const MID = ':root { --nexus-canvas: #969fae; --nexus-surface: #ffffff; --color-surface-sheet: #ffffff; --color-surface-toast: #ffffff; --nexus-text: #000000; --nexus-text-secondary: #1a1d24; --nexus-text-muted: #2a2d34; --nexus-ring: #102a60; --nexus-accent-rgb: 16 42 96; --nexus-accent: rgb(var(--nexus-accent-rgb)); --nexus-danger-rgb: 138 0 24; --nexus-danger: rgb(var(--nexus-danger-rgb)); --color-on-accent: #ffffff; --danger: #6a0012; --color-scheme: light; }\n'
+        // The sheet sets every ink but the secondary text, so the light proof keeps the light base's secondary text pin and judges it on the sheet's own mid-tone canvas, where it fails; the chat judgement of the sheet alone passes. A pin the sheet overrides is pruned from the proof, so the failing pin must be an unset one.
+        const MID = ':root { --nexus-canvas: #969fae; --nexus-surface: #ffffff; --color-surface-sheet: #ffffff; --color-surface-toast: #ffffff; --nexus-text: #000000; --nexus-text-muted: #2a2d34; --nexus-ring: #102a60; --nexus-accent-rgb: 16 42 96; --nexus-accent: rgb(var(--nexus-accent-rgb)); --nexus-danger-rgb: 138 0 24; --nexus-danger: rgb(var(--nexus-danger-rgb)); --color-on-accent: #ffffff; --danger: #6a0012; --color-scheme: light; }\n'
         await applyArchiveThroughDriver(['light'], MID)
         expect(ROOT().getAttribute(ATTRIBUTE)).toBe('')
         const shown = await showMessage('char')
@@ -470,8 +471,8 @@ describe('TD3: the prose colours are the message colour whatever the tone class 
 })
 
 describe('TD19: the unjudged bubble text tokens never colour the body', () => {
-    test('a Scratch White archive that sets near-paper bubble text keeps the body readable', async () => {
-        const sheet = `${chatOf('builtin:scratch-white')}\n:root { --color-bubble-char-text: #fdfdfa; --color-bubble-user-text: #fefefe; }\n`
+    test('a light archive that sets near-paper bubble text keeps the body readable', async () => {
+        const sheet = `${chatOf('builtin:office-sheet')}\n:root { --color-bubble-char-text: #fdfdfa; --color-bubble-user-text: #fefefe; }\n`
         await applyArchiveThroughDriver(['light'], sheet)
         for (const role of ['char', 'user'] as const) {
             const shown = await showMessage(role)

@@ -17,6 +17,7 @@
     aria-describedby={ids.describedIds}
     bind:value
     onchange={onchange}
+    data-settings-scheme-host
 >
     {@render children?.()}
 </select>

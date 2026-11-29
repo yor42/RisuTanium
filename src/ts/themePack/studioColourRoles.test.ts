@@ -8,12 +8,14 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet } from './index'
 import { COLOUR_READY_AREAS } from './colourReady'
 
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
 const posix = (file: string): string => path.relative(root, file).split(path.sep).join('/')
+const LIGHT_DECLARERS: ReadonlySet<string> = new Set(['src/styles/studio-light-base.css', 'src/ts/themePack/lightBase.ts'])
 
 /** Tailwind scheme name and the Studio role that replaces it inside Studio. */
 const ROLES = [
@@ -74,6 +76,8 @@ describe('H-7.1 role tokens', () => {
                 const full = path.join(dir, entry.name)
                 if (entry.isDirectory()) { if (entry.name !== 'node_modules') stack.push(full); continue }
                 if (!/\.(css|svelte|ts)$/.test(entry.name) || /\.test\.|studio-roles\.css$|studio-pack-base\.css$/.test(entry.name)) continue
+                // the light base and its pins in lightBase.ts are the only other declarers: the light twin of the pack base
+                if (LIGHT_DECLARERS.has(posix(full))) continue
                 if (decl.test(readFileSync(full, 'utf8'))) offenders.push(posix(full))
             }
         }
@@ -176,9 +180,9 @@ describe('H-7.3 wiring', () => {
         }
     })
 
-    it('the base declares exactly the nine roles under the area-qualified selector and pins the reference scheme', () => {
+    it('the base declares exactly the nine roles and the selected-row pair under the area-qualified selector and pins the reference scheme', () => {
         const base = declarations(read('src/styles/studio-pack-base.css'), ':root:where([data-theme-pack-base][data-theme-pack-area="studio"])')
-        expect([...base.keys()].sort()).toEqual(ROLES.map((r) => r.role).sort())
+        expect([...base.keys()].sort()).toEqual([...ROLES.map((r) => r.role), '--studio-row-current', '--studio-on-row-current'].sort())
         const docs = declarations(read('docs/design/studio/studio-tokens.css'), ':root')
         for (const { scheme, role } of ROLES) {
             expect(docs.get(role), role).toBe(`var(--risu-theme-${scheme})`)
@@ -209,5 +213,84 @@ describe('dual-use components resolve to the scheme outside the Studio root', ()
         }
         expect(holders).toEqual(['src/lib/Studio/StudioScreen.svelte'])
         expect(importers).toEqual([])
+    })
+})
+
+describe('c3: the selected tree row pair (MC-5117)', () => {
+    const sheet = (decls: string): string => `:root { ${decls} }`
+    const FILL = '--studio-row-current'
+    const TEXT = '--studio-on-row-current'
+    const notesOf = (css: string) => judgeAreaSheet('studio', css).result.notes ?? []
+    const registry = declarations(read('docs/design/studio/studio-tokens.css'), ':root')
+    const rgbOf = (value: string): number[] => {
+        const parsed = parseConcrete(value)
+        if (parsed === null) throw new Error(`unparsable ${value}`)
+        return parsed
+    }
+    const resolved = (value: string): number[] => rgbOf(value.replace(/var\(--risu-theme-([a-z0-9]+)\)/g, (_m, name: string) => registry.get(`--risu-theme-${name}`) as string))
+
+    it('RC1 (reproducer; refused at the base as not pack-settable): Office blue with white text is accepted with no note', () => {
+        const judged = judgeAreaSheet('studio', sheet(`${FILL}: #1a55ba; ${TEXT}: #ffffff;`))
+        expect(judged.result.errors).toEqual([])
+        expect(judged.result.ok).toBe(true)
+        expect(judged.result.notes).toBeUndefined()
+    })
+
+    it('RC3 and G5: the dark pins, as a sheet, give no note, and a sheet that sets neither name gives no note on them', () => {
+        const pins = judgeAreaSheet('studio', sheet(`${FILL}: #44475a; ${TEXT}: #f8f8f2;`))
+        expect(pins.result.ok).toBe(true)
+        expect(pins.result.notes).toBeUndefined()
+        expect(notesOf(sheet('--studio-fg: #f8f8f2;')).filter((note) => note.prop === FILL || note.prop === TEXT)).toEqual([])
+    })
+
+    it('RC4 (reproducer; refused at the base, so no note): an on-colour equal to the fill is a contrast note on the on-colour', () => {
+        const notes = notesOf(sheet(`${FILL}: #1a55ba; ${TEXT}: #1a55ba;`))
+        expect(notes.some((note) => note.rule === 'contrast' && note.prop === TEXT), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC5 (reproducer; refused at the base): a translucent fill is a readability note on the fill', () => {
+        const notes = notesOf(sheet(`${FILL}: rgb(26 85 186 / 0.3); ${TEXT}: #ffffff;`))
+        expect(notes.some((note) => note.rule === 'readability' && note.prop === FILL), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC6 (reproducer; refused at the base): a fill alone is judged against the default on-colour', () => {
+        const notes = notesOf(sheet(`${FILL}: #ffffff;`))
+        expect(notes.some((note) => note.rule === 'contrast' && note.prop === TEXT), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC8 (guard, passes before and after; the token-file default scope rule refuses these names even with an unanchored settable pattern): a name that only starts with a role name is refused', () => {
+        for (const name of [`${FILL}-x`, `${TEXT}-x`]) {
+            const judged = judgeAreaSheet('studio', sheet(`${name}: #ffffff;`))
+            expect(judged.result.ok, name).toBe(false)
+        }
+    })
+
+    it('RC5b: a translucent on-colour is a readability note on the on-colour (the on-colours stay in the opaque list)', () => {
+        const notes = notesOf(sheet(`${FILL}: #1a55ba; ${TEXT}: rgb(255 255 255 / 0.5);`))
+        expect(notes.some((note) => note.rule === 'readability' && note.prop === TEXT), JSON.stringify(notes)).toBe(true)
+    })
+
+    it('RC7 (new-rule guard, kills M22): a name that only looks like the roles stays refused', () => {
+        for (const name of [`${FILL}-2`, `${TEXT}-2`, '--studio-row-current-bg', '--studio-on-row', `x${FILL}`]) {
+            expect(judgeAreaSheet('studio', sheet(`${name}: #ffffff;`)).result.ok, name).toBe(false)
+        }
+    })
+
+    it('K1: the registry defaults are the scheme selected and text colours, the app declares neither name, and each dark pin equals its default over the reference scheme', () => {
+        expect(registry.get(FILL)).toBe('var(--risu-theme-selected)')
+        expect(registry.get(TEXT)).toBe('var(--risu-theme-textcolor)')
+        expect(declarations(rolesCss, ':where(:root, [data-own-scheme])').has(FILL)).toBe(false)
+        expect(declarations(rolesCss, ':where(:root, [data-own-scheme])').has(TEXT)).toBe(false)
+        const base = declarations(read('src/styles/studio-pack-base.css'), ':root:where([data-theme-pack-base][data-theme-pack-area="studio"])')
+        for (const name of [FILL, TEXT]) {
+            expect(resolved(base.get(name) as string).slice(0, 3).map(Math.round), name).toEqual(resolved(registry.get(name) as string).slice(0, 3).map(Math.round))
+        }
+        expect(cr(resolved(base.get(TEXT) as string), resolved(base.get(FILL) as string))).toBeGreaterThanOrEqual(4.5)
+    })
+
+    it('K1: the light pins are the light selected pin and the light text, and the light pair reads 4.5:1', () => {
+        const light = declarations(read('src/styles/studio-light-base.css'), ':root:where([data-theme-pack-base="light"][data-theme-pack-area="studio"])')
+        expect(light.get(FILL)).toBe(light.get('--studio-selected'))
+        expect(cr(rgbOf(light.get(TEXT) as string), rgbOf(light.get(FILL) as string))).toBeGreaterThanOrEqual(4.5)
     })
 })

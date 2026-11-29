@@ -6,6 +6,7 @@
  * R rows are reproducers against the chat-only engine: they fail at the base on the assertions named in their labels.
  */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { flushSync } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JudgeResponse } from './worker/judgeHandler'
@@ -35,6 +36,8 @@ const AREA = 'data-theme-pack-area'
 const LEAF = '[data-part="chat-message-avatar"]{opacity:1}'
 const HOME_X = ':root{--home-card-radius:4px}[data-part="home-greeting"]{letter-spacing:.08rem;color:#7a1f5c}[data-part="home-shelf"]{scroll-snap-type:none}'
 const STUDIO_LEAF = '[data-part="studio-asset-row"]{opacity:0.5}'
+const SETTINGS_LEAF = '[data-part="settings-section-heading"]{letter-spacing:0.05rem}'
+const HOME_PART_ONLY = '[data-part="home-shelf"]{scroll-snap-type:none}'
 const POPUPS_X = '[data-part="toast-text"]{background-color:#7a1f5c;border-radius:6px}'
 
 function packOf(files: Readonly<Record<string, PackFile>>, modes: readonly string[] = ['dark']): Uint8Array {
@@ -103,6 +106,16 @@ const tagged = (label: string, rule: 'contrast' | 'readability') => (response: J
     return { ...response, results: { ...response.results, [label]: { ...verdict, warnings: [...verdict.warnings, { selector: 's', prop: 'color', why: 'w', rule }] } } }
 }
 
+/** A contrast note on the verdict's result: the light proof reads notes, not warnings. */
+const noted = (label: string) => (response: JudgeResponse): JudgeResponse => {
+    if (!response.ok || !Object.hasOwn(response.results, label)) {
+        return response
+    }
+    const verdict = response.results[label]
+    const note = { selector: ':root', prop: '--x', why: 'w', rule: 'contrast' as const }
+    return { ...response, results: { ...response.results, [label]: { ...verdict, result: { ...verdict.result, notes: [...(verdict.result.notes ?? []), note] } } } }
+}
+
 const dropped = (label: string) => (response: JudgeResponse): JudgeResponse => response.ok
     ? { ...response, results: Object.fromEntries(Object.entries(response.results).filter(([name]) => name !== label)) }
     : response
@@ -148,7 +161,7 @@ describe('a colour-ready home area takes the chat colour path', () => {
     })
 
     it('R1c (kills M9): the default scheme comes from the chat sheet whatever the other ready areas carry', async () => {
-        const chatSheet = builtinSheetForTests('scratch-white', 'chat')
+        const chatSheet = builtinSheetForTests('office-sheet', 'chat')
         const files = { 'manifest.json': manifestText({ name: 'Light', modes: ['light'] }), 'chat.css': chatSheet, 'home.css': HOME_X }
         const alone = accepted(await prepare(zipPack(validPackFiles(files))))
         expect(alone.defaultScheme).not.toBeNull()
@@ -157,20 +170,73 @@ describe('a colour-ready home area takes the chat colour path', () => {
         expect(both.defaultScheme).toEqual(alone.defaultScheme)
     })
 
-    it('R2 (reproducer; only the base dark half fails at the base, the no-job half passes there): a light-only pack asks for chat#light and never home#light, and home sits on the dark base', async () => {
+    it('R2 (reproducer; fails at the base on home#light being absent): a light-only pack asks for chat#light and home#light for a ready home area', async () => {
         ready.add('home')
         const rig = judgeRig()
-        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X }, ['light']), rig))
+        accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X }, ['light']), rig))
         expect(labelsOf(rig)).toContain('chat#light')
-        expect(labelsOf(rig)).not.toContain('home#light')
+        expect(labelsOf(rig)).toContain('home#light')
+    })
+
+    it('R2c (guard): a light-only pack asks for no area light job of an area that is not colour-ready', async () => {
+        const rig = judgeRig()
+        accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X, 'studio.css': STUDIO_LEAF, 'settings.css': SETTINGS_LEAF }, ['light']), rig))
+        expect(labelsOf(rig).filter((label) => label.endsWith('#light'))).toEqual(['chat#light'])
+    })
+
+    it.each([
+        ['home', HOME_PART_ONLY],
+        ['settings', SETTINGS_LEAF],
+        ['studio', STUDIO_LEAF],
+    ] as const)('T14 (reproducer; fails at ce4e8ca88: base dark and root empty, expected light): a light pack with a part-only %s sheet takes the light base', async (area, sheet) => {
+        ready.add(area)
+        const rig = judgeRig()
+        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, [`${area}.css`]: sheet }, ['light']), rig))
+        expect(labelsOf(rig)).toContain(`${area}#light`)
+        const element = elementOf(prepared, area)
+        expect(element?.base, 'the area element sits on the light base').toBe('light')
+        installThemePackGate(() => false)
+        declareSurface(area)
+        flushSync()
+        expect(commitPackSheet({ elements: prepared.elements, blobs: prepared.blobs, colours: true })).toEqual({ ok: true })
+        expect(document.documentElement.getAttribute(BASE)).toBe('light')
+        expect(document.documentElement.getAttribute(AREA)).toBe(area)
+    })
+
+    it.each([
+        ['home', HOME_PART_ONLY],
+        ['settings', SETTINGS_LEAF],
+        ['studio', STUDIO_LEAF],
+    ] as const)('T15 (guard, passes before and after): a contrast note on the %s light proof keeps that area dark', async (area, sheet) => {
+        ready.add(area)
+        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, [`${area}.css`]: sheet }, ['light']), judgeRig({ rewrite: noted(`${area}#light`) })))
+        expect(elementOf(prepared, area)?.base).toBe('dark')
+    })
+
+    it('T15b (guard): a dropped area light verdict rejects the whole variant request, so every area keeps the dark base', async () => {
+        ready.add('home')
+        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_PART_ONLY }, ['light']), judgeRig({ rewrite: dropped('home#light') })))
         expect(elementOf(prepared, 'home')?.base).toBe('dark')
+        expect(elementOf(prepared, 'chat')?.base).toBe('dark')
     })
 
     it('R2b (guard): the jobs go out in screen order, each ready area before its own shape job, then popups', async () => {
         ready.add('home')
         const rig = judgeRig()
         accepted(await prepare(packOf({ 'chat.css': LEAF, 'studio.css': '[data-part="studio-asset-row"]{opacity:0.5;color:#7a1f5c}', 'home.css': HOME_X, 'popups.css': POPUPS_X }, ['light']), rig))
-        expect(labelsOf(rig).filter((label) => label.includes('#'))).toEqual(['chat#light', 'studio#shape', 'home#shape', 'popups#shape'])
+        expect(labelsOf(rig).filter((label) => label.includes('#'))).toEqual(['chat#light', 'studio#shape', 'home#light', 'home#shape', 'popups#shape', 'popups#light'])
+    })
+
+    it('R2d (new-rule guard): the popups light job goes out only for a light-only pack that has a popups sheet', async () => {
+        const askedFor = async (files: Record<string, string>, modes: string[]): Promise<boolean> => {
+            const rig = judgeRig()
+            accepted(await prepare(packOf(files, modes), rig))
+            return labelsOf(rig).includes('popups#light')
+        }
+        expect(await askedFor({ 'chat.css': LEAF, 'popups.css': POPUPS_X }, ['light'])).toBe(true)
+        expect(await askedFor({ 'chat.css': LEAF, 'popups.css': POPUPS_X }, ['dark'])).toBe(false)
+        expect(await askedFor({ 'chat.css': LEAF, 'popups.css': POPUPS_X }, ['light', 'dark'])).toBe(false)
+        expect(await askedFor({ 'chat.css': LEAF }, ['light'])).toBe(false)
     })
 
     it('R4 (reproducer; fails at the base on colourText null): popups colour paints over a ready home area that has text, with no chat sheet', async () => {
@@ -277,5 +343,59 @@ describe('the gate names the area of the ready element that is on', () => {
         flushSync()
         expect(rootAttr(BASE)).toBeNull()
         expect(rootAttr(AREA)).toBeNull()
+    })
+})
+
+describe('the light proof leaves out the pins a sheet sets itself (c2)', () => {
+    const office = (area: 'home' | 'settings' | 'studio'): string => readFileSync(`docs/design/${area}/themes/office-sheet.css`, 'utf8')
+    const withRootLines = (css: string, lines: string): string => css.replace(/:root\s*\{/, `:root {\n  ${lines}`)
+    const lightBaseOf = async (area: 'home' | 'settings' | 'studio', sheet: string, rig: JudgeRig = judgeRig()): Promise<string | null | undefined> => {
+        ready.add(area)
+        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, [`${area}.css`]: sheet }, ['light']), rig))
+        return elementOf(prepared, area)?.base
+    }
+
+    it('D2 (reproducer; judge level demonstrated at the base, apply level designed): a settings sheet with its own selected fill and on-colour takes the light base', async () => {
+        const sheet = withRootLines(office('settings'), '--settings-selected: #1a55ba; --settings-on-selected: #ffffff;')
+        expect(await lightBaseOf('settings', sheet)).toBe('light')
+    })
+
+    it('D3 (reproducer; same standing): an Office home sheet that sets its own canvas takes the light base', async () => {
+        expect(await lightBaseOf('home', office('home'))).toBe('light')
+    })
+
+    it('D4 (reproducer; same standing): an Office studio sheet that sets its own danger channel and canvas takes the light base', async () => {
+        const sheet = withRootLines(office('studio'), '--nexus-danger-rgb: 160 30 20; --nexus-danger: rgb(var(--nexus-danger-rgb)); --nexus-canvas: #e3e5e8;')
+        expect(await lightBaseOf('studio', sheet)).toBe('light')
+    })
+
+    it('RC2 (reproducer; the roles are refused at the base so neither sheet qualifies; apply level designed): Office home and studio sheets with the blue current-item pair take the light base on both areas', async () => {
+        ready.add('home')
+        ready.add('studio')
+        const home = withRootLines(office('home'), '--home-drawer-current: #1a55ba; --home-on-drawer-current: #ffffff;')
+        const studio = withRootLines(office('studio'), '--studio-row-current: #1a55ba; --studio-on-row-current: #ffffff;')
+        const rig = judgeRig()
+        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': home, 'studio.css': studio }, ['light']), rig))
+        expect(elementOf(prepared, 'home')?.base).toBe('light')
+        expect(elementOf(prepared, 'studio')?.base).toBe('light')
+    })
+
+    it('D2g (guard, kills M2): a pin the sheet leaves unset still applies and is judged: a selected fill with no on-colour keeps the dark base', async () => {
+        expect(await lightBaseOf('settings', ':root{--settings-selected:#1a55ba}')).toBe('dark')
+    })
+
+    it('D2h (guard, passes before and after): a dark value in a second :root block still keeps the dark base', async () => {
+        const sheet = `${withRootLines(office('settings'), '--settings-selected: #1a55ba; --settings-on-selected: #ffffff;')}\n:root{--settings-selected:#e3e5ee}\n`
+        expect(await lightBaseOf('settings', sheet)).toBe('dark')
+    })
+
+    it('D2i: the job text of the light proof is the pins the sheet does not set, then the sheet', async () => {
+        const rig = judgeRig()
+        await lightBaseOf('settings', ':root{--settings-selected:#1a55ba;--settings-on-selected:#ffffff}', rig)
+        const job = rig.posts.flatMap((post) => post.jobs).find((candidate) => candidate.label === 'settings#light')
+        expect(job).toBeDefined()
+        expect(job?.text).not.toMatch(/^\s*--settings-selected: #e3e5ee/m)
+        expect(job?.text).toMatch(/^\s*--settings-hover: #e3e5ee/m)
+        expect(job?.text).toMatch(/--settings-selected:\s*#1a55ba/)
     })
 })

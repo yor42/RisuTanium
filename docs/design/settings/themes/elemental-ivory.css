@@ -1,0 +1,94 @@
+/* ELEMENTAL IVORY for Settings: dark night-slate panels in pale-gold ink, brass field edges, a tapered gold rule under the header and Philosopher section
+   headings with a gold lozenge rule. The current index entry is an ivory pill set by the --settings-* roles. Tokens on :root; part CSS only on the allowlist; no critical
+   part is named. Dark only. */
+@font-face { font-family: "pack-philosopher"; src: url("fonts/Philosopher-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-philosopher"; src: url("fonts/Philosopher-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  --pack-gold: #dcb866;
+  --pack-brass: #9a8250;
+
+  /* shared tokens, the same values as chat.css */
+  --nexus-canvas: #12152a;
+  --nexus-canvas-bloom: #1b1f33;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(42 47 72 / 0.6);
+  --nexus-surface-raised: rgb(58 64 96 / 0.8);
+  --nexus-surface-flat: #1b1f33;
+  --nexus-edge: rgb(154 130 80 / 0.38);
+  --nexus-edge-strong: #9a8250;
+  --nexus-field-border: #9a8250;
+  --nexus-text: #e8d5a6;
+  --nexus-text-secondary: #c4ad7c;
+  --nexus-text-muted: #c1ab7d;
+  --nexus-accent-rgb: 220 184 102;
+  --nexus-ring: #dcb866;
+  --nexus-core-from: #dcb866;
+  --nexus-core-to: #c9a45a;
+  --nexus-warm: #e8c37e;
+  --nexus-warm-from: #dcb866;
+  --nexus-warm-to: #f0dca8;
+  --nexus-danger-rgb: 242 161 144;
+  --nexus-overlay-rgb: 232 213 166;
+  --nexus-shade-rgb: 0 0 0;
+  --alpha-switch-off: 0.45;
+  --alpha-accent-tint: 0.08;
+  --alpha-mark: 0.18;
+  --alpha-mark-soft: 0.14;
+  --color-surface-sheet: #1b1f33;
+  --color-surface-toast: #2a2f48;
+  --color-warning: #f0c674;
+  --color-on-avatar: #2e2216;
+  --color-on-accent: #2e2216;
+  --pattern-on-accent: #2e2216;
+
+  /* Settings tokens */
+  --panel: #1b1f33;
+  --settings-canvas-rgb: 18 21 42;
+  --settings-scrim-rgb: 10 12 26;
+  --color-surface-menu: #2a2f48;
+  --color-surface-drag: #2a2f48;
+  --color-surface-selbar: #2a2f48;
+  --color-surface-demo: #12152a;
+  --color-chip-hover: #353b5a;
+  --color-option-bg: #1b1f33;
+  --color-option-text: #e8d5a6;
+  --color-success: #96d6a0;
+  --color-placeholder: #c1ab7d;
+  --color-link: #e8c37e;
+  --settings-surface-opaque: #1b1f33;
+  --settings-surface-raised-opaque: #2a2f48;
+
+  /* the fifteen Settings colour roles (settings-roles.css); the current index entry is the ivory pill */
+  --settings-canvas: #12152a;
+  --settings-panel: #1b1f33;
+  --settings-raised: #2a2f48;
+  --settings-selected: #ece5d8;
+  --settings-on-selected: #3a2a1c;
+  --settings-hover: #353b5a;
+  --settings-focus: #353b5a;
+  --settings-text: #e8d5a6;
+  --settings-text-2: #c4ad7c;
+  --settings-swatch: #e8d5a6;
+  --settings-swatch-2: #c4ad7c;
+  --settings-border-strong: #9a8250;
+  --settings-border-subtle: #3c4262;
+  --settings-danger: #f2a190;
+  --settings-danger-fill: #f2a190;
+  --pattern-on-danger: #2e2216;
+}
+
+/* the header's lower edge: the tapered gold rule (border-image paints only the border) */
+[data-part="settings-header"] { border-bottom: 1px solid var(--pack-brass); border-image: linear-gradient(90deg, rgb(154 130 80 / 0), var(--pack-brass) 20%, var(--pack-gold) 50%, var(--pack-brass) 80%, rgb(154 130 80 / 0)) 1; }
+/* the page, index and mode titles in Philosopher too (the app sets its own family on every element, so each heading part is named) */
+[data-part="settings-title"], [data-part="settings-page-heading"], [data-part="settings-mode-visibility-title"] { font-family: "pack-philosopher", var(--font); font-weight: 700; }
+/* section headings in Philosopher, a gold rule with a centre lozenge under each: a tapered line, and a gold square whose corners are cut in the panel colour */
+[data-part="settings-section-heading"] {
+  font-family: "pack-philosopher", var(--font);
+  font-weight: 700;
+  padding-bottom: 12px;
+  background-image: linear-gradient(135deg, #1b1f33 2.83px, rgb(27 31 51 / 0) 2.83px), linear-gradient(225deg, #1b1f33 2.83px, rgb(27 31 51 / 0) 2.83px), linear-gradient(45deg, #1b1f33 2.83px, rgb(27 31 51 / 0) 2.83px), linear-gradient(315deg, #1b1f33 2.83px, rgb(27 31 51 / 0) 2.83px), linear-gradient(var(--pack-gold), var(--pack-gold)), linear-gradient(90deg, rgb(154 130 80 / 0), var(--pack-brass) 20%, var(--pack-gold) 50%, var(--pack-brass) 80%, rgb(154 130 80 / 0));
+  background-size: 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 100% 1px;
+  background-position: left 50% bottom 0px, left 50% bottom 0px, left 50% bottom 0px, left 50% bottom 0px, left 50% bottom 0px, left 0px bottom 4px;
+  background-repeat: no-repeat;
+}

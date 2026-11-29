@@ -1,0 +1,29 @@
+/* The popups base while a pack paints a screen (J2b, MC-5111, MC-5115). The gate sets data-theme-pack-base on the document root while a
+   colour-ready screen's pack element is on, over any ready area, chat included. The dialogs, alerts, toasts and overlays mount from App.svelte outside every
+   screen, so the base pins the nine --overlay-* roles (overlay-roles.css, which holds the scheme defaults at zero specificity) to the registry's reference
+   scheme, the colours a popups sheet is judged against: a role the pack leaves unset is then a judged value whatever scheme the user runs. A pack's popups
+   :root ties these on specificity and wins by loading later, as every pack sheet does. The light block comes later in this file and wins over the dark one on a light host; its values are the literal
+   POPUPS_OVERLAY_LIGHT_PINS of lightBase.ts, opaque hex only, and a test compares the two. With no pack no attribute is set and no rule here matches. */
+:root:where([data-theme-pack-base]) {
+  --overlay-fg: #f8f8f2;
+  --overlay-fg-2: #b8bfd0;
+  --overlay-canvas: #282a36;
+  --overlay-surface: #21222c;
+  --overlay-surface-raised: #374151;
+  --overlay-selected: #44475a;
+  --overlay-edge: #6272a4;
+  --overlay-edge-strong: #4b5563;
+  --overlay-danger: #ff5555;
+}
+
+:root:where([data-theme-pack-base="light"]) {
+  --overlay-fg: #1c2140;
+  --overlay-fg-2: #4f5577;
+  --overlay-canvas: #f6f7fb;
+  --overlay-surface: #ffffff;
+  --overlay-surface-raised: #eceef6;
+  --overlay-selected: #e3e5ee;
+  --overlay-edge: #3d4ba8;
+  --overlay-edge-strong: #858896;
+  --overlay-danger: #b3263c;
+}

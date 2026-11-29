@@ -5,9 +5,12 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { strFromU8, unzipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { judgePackSheets, lintAreaPack } from './index'
+import { COLOUR_AREA_SPECS, lightProofText } from './colourAreas'
+import { judgeAreaSheet, judgePackSheets, lintAreaPack } from './index'
 import { intakePackBytes, type IntakeResult, type PackJudge } from './intake'
 import { checkPackIcon, inspectIcon } from './packIcon'
+import { shapeOnlySheet, shapeTokenNames } from './shapeMode'
+import { handleJudgeRequest } from './worker/judgeHandler'
 
 const GOLDENS = new URL('./goldens/', import.meta.url)
 
@@ -89,7 +92,7 @@ describe('T1-31 golden v1 packs', () => {
             expect(pack.sheets.settings?.result.ok).toBe(true)
             expect(pack.sheets.home?.result.ok, JSON.stringify(pack.sheets.home?.result.errors)).toBe(true)
             // a shipped pack carries no finding at all: the notes channel is absent, not empty
-            for (const sheet of [pack.sheets.chat, pack.sheets.studio, pack.sheets.settings]) expect(sheet?.result.notes, `${golden.file}`).toBeUndefined()
+            for (const sheet of [pack.sheets.chat, pack.sheets.studio, pack.sheets.settings, pack.sheets.home]) expect(sheet?.result.notes, `${golden.file}`).toBeUndefined()
             expect(pack.skippedAreas).toEqual([])
             expect(pack.files.size).toBe(0)
             expect(pack.size.warn).toBe(false)
@@ -106,6 +109,30 @@ describe('the frozen Banana Cocoa home sheet (MC-4146)', () => {
         const result = lintAreaPack('home', homeSheet(), 'banana-cocoa')
         expect(result.errors, JSON.stringify(result.errors)).toEqual([])
         expect(result.ok).toBe(true)
+    })
+})
+
+// The app defines the names the frozen Banana Cocoa home sheet reads (MC-5119). The sheet goes through the worker entry with the
+// jobs apply.ts builds: the plain sheet, the light proof (no context, the area's proof declarations before the canonical text)
+// and the shape subset. A Home job never carries a context, so each is judged over the dark-base entries.
+describe('the frozen Banana Cocoa home sheet through the judge worker (MC-5119)', () => {
+    it('GL1: the plain sheet, its light proof and its shape variant are accepted with no notes', () => {
+        const home = strFromU8(unzipSync(bytesOf('banana-cocoa.risutheme'))['home.css'])
+        const canonical = judgeAreaSheet('home', home, undefined, 'home').canonical
+        const response = handleJudgeRequest({
+            id: 1,
+            jobs: [
+                { label: 'home#dark', area: 'home', text: home },
+                { label: 'home#light', area: 'home', text: lightProofText(COLOUR_AREA_SPECS.home.lightProofDeclarations!, canonical) },
+                { label: 'home#shape', area: 'home', text: shapeOnlySheet(canonical, shapeTokenNames('home')) },
+            ],
+        })
+        if (response.ok === false) throw new Error(`judge request refused: ${response.error}`)
+        for (const label of ['home#dark', 'home#light', 'home#shape']) {
+            const verdict = response.results[label].result
+            expect(verdict.ok, `${label}: ${JSON.stringify(verdict.errors)}`).toBe(true)
+            expect(verdict.notes, label).toBeUndefined()
+        }
     })
 })
 

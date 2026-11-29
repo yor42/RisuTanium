@@ -1,0 +1,81 @@
+# chromem-bench
+
+Offline PC benchmark for ChroMemory (the LTM engine) recall quality (#985, stage A of the decision-model study). It builds a synthetic English and Korean chat, labels which records answer each query, runs the app's own ranking and packing code from `src` (read-only imports; no `src` change, setting or persisted format) and scores recall, precision, injected tokens and ranking latency. Stage B (#986, the judge spike) reuses `engine.ts` and `score.ts`. Synthetic data only; nothing here touches the network, a key or a real chat.
+
+## What runs, and what does not
+
+| Piece | Source |
+|---|---|
+| Index, BM25, rare-term keyword builder | `ChatUnitIndex` (`chatIndex.ts`), `Bm25Index` and `rareTerms` (`lexical.ts`), the same code a send runs |
+| Vector side | `DenseStore`, `denseOrder` (top 200 by cosine), `fuseOrders` (RRF, k 60) from `dense.ts` |
+| Pack | `packForRoom` (`shadow.ts`), budget 2400, room = budget, shadow count cap 64 |
+| Embeddings | **Synthetic** (`embed.mjs`): synonyms of one concept share a vector, scene filler and function words are down-weighted, seeded noise is added. It is not a real model and not the app's default; treat every `dense` and `hybrid` number as an idealised stand-in |
+| Token counter | **Approximate** (`approxTokens` in `engine.ts`): Hangul syllables 1 each, other characters / 4, plus 4 per message. The app counts with the active model's tokenizer; ratios between engines on the same text hold, absolute counts do not |
+| Not run | the send's make-room trim, the embed call and its 1500 ms timeout (the synthetic embedder is in-process, so `fuseMs` has no network or model time), vector persistence, lore recall |
+
+Engines scored: `lexical` (what a default send ranks by), `hybrid` (lexical fused with vectors, what `retrieval: 'hybrid'` ranks by) and `dense` (vectors only, a reference row; no send uses it).
+
+## Corpus (`dataset.mjs`)
+
+Per language and chat: `--records` records (default 600; about 8% are long enough to split into several units) holding `--facts` facts (default 24). A fact is an episode of 2-3 relevant records about one actor, one verb, one object, one place and one invented item name (a rare token). Two distractor records per fact share the actor only or the object only, and filler fills the rest. Each fact gets three queries (the newest message, with one filler lead-in sentence):
+
+- `direct`: actor, verb, object and the item name. The lexical-friendly ask.
+- `partial`: the actor and a synonym verb, nothing else. The actor is not a rare term.
+- `paraphrase`: synonyms only, no actor, no item name. Only a semantic ranker can match it.
+
+Gold is a record index plus the exact marker sentence, so for a record split into several units only the unit holding the marker counts as relevant. The follow-up record of an episode shares only the actor and place with a query, so `direct` recall tops out below 1 by design. The query-kind mix is the benchmark's own choice: cite per-kind rows, not the `all` row, as a quality figure.
+
+## Metrics
+
+Over the full ranked order of units: `P@1/3/5/10`, `R@5/10/30`, MRR. Over the packed block under the 2400 budget: `packRecall` and `packPrec` (relevant units among the packed lines), `tokens` (the block's counted tokens, what the send pays), `lines`, `relTokenShare`. `scored` is the mean count of units with a positive BM25 score. `p50/p95 ms` is ranking only (BM25 plus vectors plus fusion, no embed call, no pack). Each row carries `n` and, in the JSON, a standard error per metric. The `pack` step always spends nearly the whole budget, because the pack walk fills it, so "tokens" is mostly a function of the budget, not of the ranking.
+
+## Running it
+
+From the repository root (a worktree needs a `node_modules` junction to the main checkout first):
+
+```powershell
+$env:CHROMEM_OUT = "$env:TEMP\chromem-bench-out"   # must be outside the repository
+$env:CHROMEM_CHATS = 3; $env:CHROMEM_RECORDS = 600; $env:CHROMEM_FACTS = 24; $env:CHROMEM_BUDGET = 2400; $env:CHROMEM_LANGS = 'en,ko'
+node node_modules/vitest/vitest.mjs run --config Agents/Tools/chromem-bench/vitest.chromem.config.ts Agents/Tools/chromem-bench/bench.harness.ts
+```
+
+Writes `baseline.json` (hardware, settings, every row) and `baseline.md` (the table) to `CHROMEM_OUT`. Two sanity tests run first (the corpus is deterministic; every query's gold resolves to units in the index). Run it by hand, one file at a time; `pnpm test` never collects `*.harness.ts` and CI skips this folder's runs.
+
+## Hardware and how to read latency
+
+The report records CPU, RAM, Node and platform. The numbers in the findings come from an i9-13900KF with 64 GB RAM running Node 24 on Windows 11: **a best-case lower bound**, not a phone. A single ranking takes well under a millisecond here because the corpus is small and in memory; the app's real embed call and a phone CPU are not represented.
+
+## Limitations
+
+- The corpus is hand-built from small vocabularies, so absolute scores say nothing about real roleplay prose. Compare engines against each other on the same corpus.
+- The synthetic embedder has no real-model failure modes; real models blur synonyms, language mixes and names differently. Its noise knob (`NOISE`, `FILLER_WEIGHT` in `embed.mjs`) was set once so that the dense reference row is useful but not perfect; no other tuning was done, and no engine's code was changed.
+- Korean is built from fixed particle and verb tables, with no spacing variation or colloquial text.
+- One tokenizer approximation covers both scripts.
+- The bench always has a full vector set; the app may have partial or no vectors (keyword fallback). The dense row's ranking time includes a BM25 call it does not need. The duplicate-record-key path of `recordKeysOf` is not exercised by this corpus.
+- Gold marks the unit holding the answer sentence; other units that also answer reasonably count as non-relevant.
+
+## Judge spike (#986): `judge-run.mjs`
+
+Stage B puts a 0-3 relevance judge over the top 30 candidates of the lexical and the hybrid order (`judge.mjs`: request builder, hard timeout, answer check, `applyScores`) through the OpenRouter Decisions API (`POST https://openrouter.ai/api/alpha/decisions`, the shape #984's emotion harness verified): one call carries the newest message and the numbered passages as `state` and one `score` question per passage (keys `p1`..`p30`, a 4-level scale), and each answer is a continuous 0..3 value. Two modes: `rerank` (candidates reordered by score, injection unchanged) and `filter` (only candidates scored 1.5 or more, `JUDGE_MIN_SCORE`, are injected). Any failure (guard refusal, network error, timeout, HTTP error, a refused, missing, out-of-range or non-`score` answer) returns the baseline order unchanged; the harness asserts the packed block is identical in every fallback.
+
+```powershell
+node Agents/Tools/chromem-bench/judge-run.mjs   # dry run: offline legs only; the live leg is described and refused
+node Agents/Tools/chromem-bench/judge-run.mjs --live --spend-ok --max-requests 40 --model microsoft/microsoft-decision-1.1 [--url https://openrouter.ai/api/alpha/decisions] [--live-queries 9]
+```
+
+Offline legs, always run: `mock` (a loopback server that answers with scores right with probability `--accuracy`, default 0.9, using gold flags the harness passes in a header; **an assumption, not a measured judge**), `slow` (answers after the timeout), `garbage`, `short` (one question answered with a refusal), `http500`, and `blocked` (`https://judge.invalid/api/alpha/decisions`, which never resolves). Output is `judge.json` and `judge.md` in `--out` (outside the repository).
+
+Key and spend rules, enforced in `judge.mjs`: the key is read only from `process.env.OPENROUTER_API_KEY`, only at request time and only into the Authorization header of a request to `openrouter.ai`; it is never printed, logged or written, and error text is scrubbed of it. A request to any host other than loopback or `*.invalid` is refused unless the host is `openrouter.ai` over https with the path `/api/alpha/decisions`, `--spend-ok` was given, `--max-requests N` is positive and not used up, and the key is set; `SpendGuard` counts every request before it is sent. The launcher refuses `--live` without all of these. The live leg uses the first `--live-queries` queries of the first chat (default 9), one call per query and engine.
+
+Verified, from the provider's Decisions guide and #984's `emotion-eval/lib.mjs` (2026-11-29): the endpoint, the `state` plus keyed `questions` request, the `score` question with an ordered `criteria` list, the answer shape and `usage.cost`, and the model IDs `microsoft/microsoft-decision-1.1` and `typesafe/jev-1.14` (passed with `--model`). Still unverified until a live run: that these models score passage relevance well with 30 questions sharing one state, the latency and cost of such a call (the criteria list is repeated per question), the per-request question limit, and how a refusal or rate limit looks in practice. The harness sends only the query and the candidate texts; a real send would also include recent chat, which this spike does not measure.
+
+## Candidate generators (#1002)
+
+`candidates.harness.ts` (with `candidates.ts` and `context.mjs`) compares ways to pick the candidates a judge would reorder, on the same corpus and the same app code: today's RRF-fused order (top 30 handed on), a union of the lexical top L and the dense top D (fused by the app's own `fuseOrders`), lexical-only and dense-only lists, and queries built from the last 1, 2 or 3 user messages on each side. Run it by hand, one file at a time, like `bench.harness.ts`:
+
+```powershell
+$env:CHROMEM_OUT = "$env:TEMP\chromem-cand-out"   # refused if inside the repo; writes candidates.json and candidates.md
+node node_modules/vitest/vitest.mjs run --config Agents/Tools/chromem-bench/vitest.chromem.config.ts Agents/Tools/chromem-bench/candidates.harness.ts
+```
+
+Prior user messages come from `context.mjs` in three conditions: `neutral` (scene filler), `lead1` and `lead2` (the message one or two back names the fact's actor, item and object). The lead conditions are assumptions about how users talk, not measurements. The dense side is the synthetic concept embedder, so the dense and fused rows are a stand-in, and a multi-message dense query is a concatenation embedded as one string. Latency excludes the in-process query embed call. Columns: `setRecall` is the share of gold inside the candidate list, `setSize` its length, `packRecall`/`packTok` the app's pack over the generator's order, `candTok` the pack over the candidate list only, `goldTok` the approximate tokens of the gold units inside it (what a perfect judge could inject).

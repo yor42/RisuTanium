@@ -7,6 +7,7 @@ import { DBState, selIdState } from 'src/ts/stores.svelte'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
+import { restoreSlotOf } from '../fieldAccess'
 import { COALESCE_MS, type SetPath } from '../historyModel'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../ownerHistory.svelte'
 import { characterOwnerKey } from '../ownerPhase'
@@ -104,7 +105,7 @@ describe('T1-SV: the service over the S1 paths', () => {
             expect(live().additionalData).toStrictEqual(container)
         }
         expect(h.marks).toBeGreaterThan(0)
-        expect(service.view(A).restore?.fields[path]).toBeDefined()
+        expect(service.view(A).restore?.fields[restoreSlotOf(path)]).toBeDefined()
         expect(service.undo(A).ok).toBe(true)
         if (path === 'systemPrompt') {
             expect(live().systemPrompt).toBe('s0')

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { judgeAreaSheet, judgePackSheets, type PackSheetsJudgement } from './index'
 import { intakePackBytes, type IntakeResult } from './intake'
 import {
-    createJudgeClient, JUDGE_TIMEOUT_MS, JudgeProtocolError, JudgeTimeoutError, JudgeUnavailableError, MAX_JUDGE_JOBS, openJudgeSession,
+    createJudgeClient, JUDGE_TIMEOUT_MS, judgeSessionOverForTests, JudgeProtocolError, JudgeTimeoutError, JudgeUnavailableError, MAX_JUDGE_JOBS, openJudgeSession,
     readJudgement, type JudgeJob, type JudgeRequest, type JudgeWorkerLike,
 } from './judgeClient'
 import { handleJudgeRequest, MAX_JUDGE_JOBS as HANDLER_MAX_JOBS } from './worker/judgeHandler'
@@ -374,6 +374,65 @@ describe('J1 the client reads every applied area', () => {
     it('readJudgement keeps the studio area of a pack judgement', () => {
         const judged = judgePackSheets({ chat: PLAIN_CHAT_SHEET, studio: STUDIO_LEAF })
         expect(readJudgement(structuredClone(judged))).toEqual(judged)
+    })
+})
+
+describe('J2b the closed job context', () => {
+    const POPUPS_SHEET = '[data-part="toast"]{border-radius:4px}'
+    const sessionOver = (worker: FakeJudgeWorker) => openJudgeSession({ spawn: () => worker })
+
+    it('T37: a popups job with context light is posted with it, and a job without one is posted unchanged', async () => {
+        const worker = new FakeJudgeWorker()
+        const opened = sessionOver(worker)
+        const results = await opened.jobs([
+            { label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' },
+            { label: 'popups#shape', area: 'popups', text: POPUPS_SHEET },
+        ])
+        expect(Object.keys(results)).toEqual(['popups#light', 'popups#shape'])
+        const [light, shape] = worker.posts[0].message.jobs
+        expect(light).toEqual({ label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' })
+        expect(shape).toEqual({ label: 'popups#shape', area: 'popups', text: POPUPS_SHEET })
+        expect(Object.hasOwn(shape, 'context')).toBe(false)
+    })
+
+    it.each([
+        ['a chat job', { label: 'x', area: 'chat', text: PLAIN_CHAT_SHEET, context: 'light' }],
+        ['a studio job', { label: 'x', area: 'studio', text: '[data-part="studio-asset-row"]{opacity:1}', context: 'light' }],
+        ['a settings job', { label: 'x', area: 'settings', text: 'a{}', context: 'light' }],
+        ['a home job', { label: 'x', area: 'home', text: 'a{}', context: 'light' }],
+        ['a popups job with another literal', { label: 'x', area: 'popups', text: POPUPS_SHEET, context: 'dark' }],
+        ['a popups job with sheet text as its context', { label: 'x', area: 'popups', text: POPUPS_SHEET, context: ':root{--nexus-text:#ffffff}' }],
+        ['a popups job with a null context', { label: 'x', area: 'popups', text: POPUPS_SHEET, context: null }],
+    ])('T37: context on %s rejects JudgeProtocolError before any post and closes the session', async (_name, bad) => {
+        const worker = new FakeJudgeWorker()
+        const opened = sessionOver(worker)
+        await expect(opened.jobs([bad as unknown as JudgeJob])).rejects.toBeInstanceOf(JudgeProtocolError)
+        expect(worker.posts).toHaveLength(0)
+        await expect(opened.jobs([{ label: 'y', area: 'chat', text: PLAIN_CHAT_SHEET }])).rejects.toBeInstanceOf(JudgeUnavailableError)
+    })
+
+    it('T37s (new rule): the test seam rejects a job that carries a context, and judges the others', async () => {
+        const seam = judgeSessionOverForTests(async (sheets) => judgePackSheets(sheets))
+        await expect(seam.jobs([{ label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' }])).rejects.toBeInstanceOf(JudgeProtocolError)
+        const answered = await judgeSessionOverForTests(async (sheets) => judgePackSheets(sheets)).jobs([{ label: 'popups#shape', area: 'popups', text: POPUPS_SHEET }])
+        expect(answered['popups#shape'].result.ok).toBe(true)
+    })
+
+    it('T37c: a seam given a context judge answers a context job with that judge, and still judges the others through the sheet judge', async () => {
+        const verdict = judgeAreaSheet('popups', POPUPS_SHEET)
+        const asked: JudgeJob[] = []
+        const seam = judgeSessionOverForTests(async (sheets) => judgePackSheets(sheets), (job) => { asked.push(job); return verdict })
+        const answered = await seam.jobs([
+            { label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' },
+            { label: 'popups#shape', area: 'popups', text: POPUPS_SHEET },
+        ])
+        expect(answered['popups#light']).toBe(verdict)
+        expect(answered['popups#shape'].result.ok).toBe(true)
+        expect(asked).toEqual([{ label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' }])
+    })
+
+    it('T37c: a seam with no context judge keeps refusing a context job', async () => {
+        await expect(judgeSessionOverForTests(async (sheets) => judgePackSheets(sheets)).jobs([{ label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' }])).rejects.toBeInstanceOf(JudgeProtocolError)
     })
 })
 

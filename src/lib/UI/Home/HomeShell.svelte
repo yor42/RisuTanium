@@ -10,6 +10,7 @@
     import '../../../styles/home-tokens.css'
     import '../../../styles/home-roles.css'
     import '../../../styles/home-pack-base.css'
+    import '../../../styles/home-light-base.css'
     import NexusNetworkBackground from '../../Nexus/network/NexusNetworkBackground.svelte'
     import { chatSurface } from '../../ChatScreens/chatSurface.svelte'
     import { coversPage } from 'src/ts/alertEscape'

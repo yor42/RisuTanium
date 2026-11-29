@@ -175,5 +175,5 @@
 <button class="p-4 rounded-full absolute bottom-2 right-2 bg-borderc" aria-label={language.addCharacter} onclick={() => {
     addCharacter()
 }}>
-    <PlusIcon size={24} aria-hidden="true" />
+    <PlusIcon size={24} aria-hidden="true" class="text-[var(--home-on-edge,currentColor)]" />
 </button>

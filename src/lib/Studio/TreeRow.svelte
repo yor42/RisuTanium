@@ -112,6 +112,7 @@
     data-row-kind={rowKind}
     class="studio-row flex w-full cursor-pointer items-center gap-1 pe-2 text-start outline-none hover:bg-selected risu-focus-ring-inset"
     class:bg-selected={selected}
+    class:studio-row-current={selected}
     class:text-textcolor2={rowKind === 'more'}
     style:padding-inline-start="calc(0.5rem + {level - 1} * 1rem)"
     onclick={onactivate}

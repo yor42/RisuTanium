@@ -130,7 +130,7 @@ describe('T1-TX (c): a revert across a form edit and a merge on one text field',
         }
         applyCharacterWrites(live, plan.writes, null)
         expect(live.systemPrompt).toBe('a')
-        const sets = plan.ops.filter((op) => op.op === 'set' && op.path === 'systemPrompt')
+        const sets = plan.ops.filter((op) => op.op === 'set' && op.path === 'systemPromptFix')
         expect(sets.length).toBeGreaterThan(0)
         expect(plan.ops.some((op) => op.op === 'textEdit')).toBe(false)
     })

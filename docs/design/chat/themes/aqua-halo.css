@@ -1,0 +1,204 @@
+/* AQUA HALO for chat: a daylight-sky screen. A sky canvas with faint white facets and a light streak in one corner, white paper bubbles with
+   a slate edge and a cyan corner notch, the user's bubbles in a clear tide blue, a flattened halo ring over each character avatar and before
+   the header title, slant corners (one long corner, one short) on bubbles and controls, and SUIT for every letter. Light only.
+   Tokens on :root only; colours on the reach controls are !important; protected parts are never named and take the tokens. */
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  --color-scheme: light;
+
+  /* pack-local helpers */
+  --pack-sky: #bce2f5;
+  --pack-sky-top: #a9daf2;
+  --pack-sky-low: #d6effa;
+  --pack-deep-sky: #a3d3ee;
+  --pack-paper: #ffffff;
+  --pack-tide: #e4f4fc;
+  --pack-user: #d3ecfa;
+  --pack-slate: #335a82;
+  --pack-mist: #8dbfdd;
+  --pack-navy: #14243f;
+  --pack-current: #124f8a;
+  --pack-halo: #175699;
+  --pack-cyan: #7fd6f7;
+  --pack-signal: #f3d23c;
+
+  /* canvas and surfaces */
+  --nexus-canvas: #bce2f5;
+  --nexus-canvas-bloom: transparent;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(255 255 255 / 0.6);
+  --nexus-surface-raised: rgb(18 79 138 / 0.08);
+  --nexus-surface-flat: #ffffff;
+  --nexus-edge: rgb(20 36 63 / 0.18);
+  --nexus-edge-strong: #335a82;
+  --nexus-field-border: #335a82;
+  --color-placeholder: #33476a;
+  --color-surface-sheet: #ffffff;
+  --color-surface-bar: #e4f4fc;
+  --color-surface-toast: #ffffff;
+  --color-surface-kbd: #a3d3ee;
+  --color-key: #ffffff;
+
+  /* text */
+  --nexus-text: #14243f;
+  --nexus-text-secondary: #33476a;
+  --nexus-text-muted: #33476a;
+
+  /* accent: halo blue; the ring is the deeper current */
+  --nexus-accent-rgb: 23 86 153;
+  --nexus-accent: rgb(var(--nexus-accent-rgb));
+  --nexus-ring: #124f8a;
+  --nexus-core-from: #175699;
+  --nexus-core-to: #124f8a;
+  --color-on-brand: #ffffff;
+  --nexus-warm: #6b4a00;
+  --nexus-warm-from: #fff6c8;
+  --nexus-warm-to: #f3d23c;
+  --color-on-avatar: #14243f;
+  --color-on-accent: #ffffff;
+  --nexus-danger-rgb: 156 27 49;
+  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-overlay-rgb: 20 36 63;
+
+  --color-shimmer: rgb(255 255 255 / 0.6);
+  --color-code-bg-inline: rgb(18 79 138 / 0.08);
+  --color-code-bg: rgb(18 79 138 / 0.06);
+  --color-syntax-keyword: #5b3fa0;
+  --color-warning: #6b4a00;
+  --color-hit: #6b4a00;
+  --color-hit-rgb: 243 210 60;
+  --color-hit-bg: rgb(var(--color-hit-rgb) / 0.6);
+
+  --chat-speaker-0: #7a3b12; --chat-speaker-1: #1f3f8a; --chat-speaker-2: #0d5434; --chat-speaker-3: #5c4000; --chat-speaker-4: #5b2f9e; --chat-speaker-5: #8c1a42; --chat-speaker-6: #0a4f61; --chat-speaker-7: #7a2a8f;
+  --color-scope-character-text: #4b2a8a;
+  --color-scope-character-edge: #7a55d6;
+  --color-scope-character-rgb: 122 85 214;
+  --color-scope-all-text: #6b4a00;
+  --color-scope-all-edge: #b38600;
+  --color-scope-all-rgb: 179 134 0;
+
+  --color-bubble-char: #ffffff;
+  --color-bubble-char-text: #14243f;
+  --color-bubble-user: #d3ecfa;
+  --color-bubble-user-text: #14243f;
+
+  /* type: SUIT for the messages */
+  --chat-message-font: "pack-suit", sans-serif;
+
+  /* corners: the slant (one long corner, one short) */
+  --radius-bubble: 14px;
+  --radius-bubble-tail: 2px;
+  --radius-control: 4px;
+  --radius-field: 2px;
+  --radius-sheet: 6px;
+  --radius-popup: 6px;
+}
+
+/* ---- the sky: three faint white facets on a top-to-bottom sky, a two-line light streak in the bottom-left corner ---- */
+[data-part="chat-transcript"] {
+  background-color: var(--pack-sky);
+  background-image:
+    linear-gradient(135deg, rgb(0 0 0 / 0) 0 40%, var(--pack-cyan) 40% 43%, rgb(0 0 0 / 0) 43% 49%, rgb(255 255 255 / 0.7) 49% 50%, rgb(0 0 0 / 0) 50%),
+    linear-gradient(118deg, rgb(0 0 0 / 0) 0 46%, rgb(255 255 255 / 0.28) 46% 60%, rgb(0 0 0 / 0) 60%),
+    linear-gradient(62deg, rgb(0 0 0 / 0) 0 58%, rgb(255 255 255 / 0.2) 58% 70%, rgb(0 0 0 / 0) 70%),
+    linear-gradient(170deg, var(--pack-sky-top), var(--pack-sky) 45%, var(--pack-sky-low));
+  background-size: 140px 140px, 100% 100%, 100% 100%, 100% 100%;
+  background-position: left bottom, center, center, center;
+  background-repeat: no-repeat;
+  font-family: "pack-suit", sans-serif;
+}
+
+/* ---- bubbles: paper for the character with a cyan notch in the top-left corner, clear tide for the user with a signal-yellow notch top-right ---- */
+[data-part="chat-message"][data-role="user"] { border-left-style: none; }
+[data-part="chat-message-body"] {
+  width: fit-content;
+  padding: 10px 14px;
+  background-color: var(--pack-paper);
+  background-image: linear-gradient(135deg, var(--pack-cyan) 0 10px, rgb(0 0 0 / 0) 10px);
+  border: 1px solid var(--pack-slate);
+  border-radius: var(--radius-bubble-tail) var(--radius-bubble) var(--radius-bubble-tail) var(--radius-bubble);
+  box-shadow: inset 0 -3px 0 var(--pack-mist);
+}
+[data-role="user"] [data-part="chat-message-body"] {
+  margin-left: auto;
+  background-color: var(--pack-user);
+  background-image: linear-gradient(225deg, var(--pack-signal) 0 10px, rgb(0 0 0 / 0) 10px);
+  border-color: var(--pack-halo);
+  border-radius: var(--radius-bubble) var(--radius-bubble-tail) var(--radius-bubble) var(--radius-bubble-tail);
+  box-shadow: inset 0 -3px 0 var(--pack-current);
+}
+/* a failed reply keeps the full column so its card keeps its width */
+[data-fail] [data-part="chat-message-body"] { width: auto; max-width: none; }
+
+/* ---- the speaker: deep current name, a slant-cut avatar with a halo ring floating over it ---- */
+[data-part="chat-message-name"] { color: var(--pack-current); font-weight: 700; letter-spacing: -0.2px; }
+[data-part="chat-message-avatar"] { position: relative; border-radius: 2px 10px 2px 10px; box-shadow: 0 0 0 1px var(--pack-slate); }
+[data-role="char"] [data-part="chat-message-avatar"]::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: -9px;
+  height: 7px;
+  border: 2px solid rgb(18 79 138 / 0.6);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--pack-cyan);
+  mask: conic-gradient(from 70deg, rgb(0 0 0 / 0) 0 20deg, rgb(0 0 0) 20deg);
+}
+
+/* ---- the header: a clear tide bar on a halo-blue rule, a light streak in the top-right corner, a small halo before the title ---- */
+[data-part="chat-header"] {
+  background-color: var(--pack-tide) !important;
+  background-image: linear-gradient(135deg, rgb(0 0 0 / 0) 0 44%, var(--pack-cyan) 44% 47%, rgb(0 0 0 / 0) 47% 52%, rgb(255 255 255 / 0.9) 52% 53%, rgb(0 0 0 / 0) 53%) !important;
+  background-size: 140px 56px;
+  background-position: right top;
+  background-repeat: no-repeat;
+  border-bottom: 2px solid var(--pack-halo);
+}
+[data-part="chat-header-title"] { font-family: "pack-suit", sans-serif; font-weight: 700; letter-spacing: -0.2px; }
+[data-part="chat-header-title"]::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border: 2px solid var(--pack-current);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--pack-cyan);
+}
+
+/* ---- the composer: a clear tide bar, a paper field with a slate edge, a halo-blue Send with a pressed lip ---- */
+[data-part="chat-composer"] { background-color: var(--pack-tide) !important; border-top: 1px solid var(--pack-slate); }
+[data-part="chat-composer-input"] {
+  background-color: var(--pack-paper) !important;
+  color: var(--pack-navy) !important;
+  border: 1px solid var(--pack-slate);
+  border-radius: 2px 12px 2px 12px;
+}
+[data-part="chat-composer-plus"] {
+  background-color: var(--pack-paper) !important;
+  color: var(--pack-navy) !important;
+  border: 1px solid var(--pack-slate);
+  border-radius: 2px 10px 2px 10px;
+  box-shadow: inset 0 -3px 0 var(--pack-mist);
+}
+[data-part="chat-send"] {
+  background-color: var(--pack-halo) !important;
+  color: #ffffff !important;
+  border-radius: 2px 12px 2px 12px;
+  box-shadow: inset 0 -3px 0 var(--pack-current);
+}
+
+/* ---- the sidebar: the deeper sky panel ---- */
+[data-part="chat-sidebar"] { background-color: var(--pack-deep-sky) !important; border-right: 1px solid var(--pack-slate); }
+[data-part="chat-list-row-name"] { font-weight: 700; }
+
+/* ---- SUIT for the interface text: the app sets its own family on every element, so a family on an ancestor never reaches the text; each part that holds text is named ---- */
+[data-part="chat-header-chat"], [data-part="chat-message-name"], [data-part="chat-message-generation-info"], [data-part="chat-composer-input"], [data-part="chat-composer-enter-scope"], [data-part="chat-generate-reply"], [data-part="chat-load-more"],
+[data-part="strip-name"], [data-part="chat-sidebar-heading"], [data-part="chat-sidebar-new-chat"], [data-part="sidebar-sort-label"], [data-part="sidebar-sort-help"], [data-part="chat-row-name"], [data-part="chat-row-time"], [data-part="chat-row-preview"] { font-family: "pack-suit", sans-serif; }
+[data-part="chat-sidebar-heading"], [data-part="chat-row-name"] { font-weight: 700; }
+
+@media (forced-colors: active) { [data-part="chat-message-body"] { border: 1px solid CanvasText; } }

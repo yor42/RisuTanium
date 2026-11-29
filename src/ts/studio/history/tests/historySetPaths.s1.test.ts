@@ -4,6 +4,7 @@
 // module record naming a new path in a set op or a restore key is refused whole, while a label alone reads.
 import { describe, expect, test, vi } from 'vitest'
 import { buildFieldEdit, createLiveReader } from '../../edit/studioSetters'
+import { restoreSlotOf } from '../fieldAccess'
 import { parseOwnerRecord, type SetPath, type Step } from '../historyModel'
 import { chatOwnerKey, moduleOwnerKey } from '../ownerPhase'
 import type { StoredOwnerRecord } from '../studioHistoryStore'
@@ -20,7 +21,9 @@ describe('T1-RB: a record holding the new paths', () => {
         const record = s1Record()
         expect(record.done).toHaveLength(S1_PATHS.length)
         expect(Object.keys(record.restore?.fields ?? {})).toEqual([...S1_PATHS])
-        expect(readBack(record)).toEqual(record)
+        // A restore key names its restore slot once read: a text with a fix row comes back under that row.
+        const folded = Object.fromEntries(Object.entries(record.restore?.fields ?? {}).map(([path, field]) => [restoreSlotOf(path as SetPath), field]))
+        expect(readBack(record)).toEqual({ ...record, restore: { ...record.restore, fields: folded } })
     })
 
     test.each(S1_PATHS)('%s: the fixture op equals the builder output', (path) => {
