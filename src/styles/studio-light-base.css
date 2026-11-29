@@ -22,4 +22,6 @@
   --studio-warm-rgb: 122 59 18;
   --studio-canvas-rgb: 246 247 251;
   --studio-sheet-rgb: 255 255 255;
+  --studio-row-current: #e3e5ee;
+  --studio-on-row-current: #1c2140;
 }

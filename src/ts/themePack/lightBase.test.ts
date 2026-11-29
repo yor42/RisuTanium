@@ -5,11 +5,11 @@
  * apply core, intake over `zipPack` archives, the validator (`judgePackSheets`). FAKED: the page store (an in-memory read).
  *
  * TD9 is a regression reproducer for `['light']` (before the base every pack was dark). TD5 and TD7 are new-unit guards.
- * TD8, TD8b, TD10 and TD16 are compatibility guards: they pass before and after, because a pack that does not qualify keeps
- * today's dark base. TD18 pins the prefix-first order (it fails on the base only as a by-product). The judge-level facts
- * behind TD8b, TD16 and TD18 are in the sheets below: Origin Navy with a pinned on-accent passes a prefix that leaves out the
- * names the pack sets and fails the whole base; a mid-tone light pack passes alone and fails against the base; a header paint
- * that reads the muted text passes only with the base first.
+ * TD8, TD10 and TD16b are compatibility guards: they pass before and after, because a pack that does not qualify keeps
+ * today's dark base. TD8b and TD16 read the proof text of lightProofText: a name the pack sets on `:root` is left out of the
+ * base's declarations, so a pack whose own inks fit its canvas qualifies (a mid-tone pack that sets every ink), while one that
+ * leaves a base ink unset keeps the dark base (TD16b). TD18 pins the declarations-first order (it fails on the base only as a
+ * by-product): a header paint that reads the muted text passes only with the base first.
  */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -21,7 +21,8 @@ import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet, judgePackSheets, type PackSheetsJudgement } from './index'
 import type { PackJudge } from './intake'
 import { judgeSessionOverForTests } from './judgeClient'
-import { AREA_LIGHT_DECLARATIONS, AREA_LIGHT_JUDGE_PREFIX, AREA_LIGHT_PINS, LIGHT_BASE_JUDGE_PREFIX, POPUPS_LIGHT_TOKENS, POPUPS_OVERLAY_LIGHT_PINS, wantsLightBase } from './lightBase'
+import { lightProofText } from './colourAreas'
+import { AREA_LIGHT_DECLARATIONS, AREA_LIGHT_JUDGE_PREFIX, AREA_LIGHT_PINS, LIGHT_BASE_DECLARATIONS, LIGHT_BASE_JUDGE_PREFIX, POPUPS_LIGHT_TOKENS, POPUPS_OVERLAY_LIGHT_PINS, wantsLightBase } from './lightBase'
 import { POPUPS_OVERLAY_ROLES, POPUPS_REGISTRY } from './registries/popups'
 import { handleJudgeRequest } from './worker/judgeHandler'
 import { preparePackSheet, type Prepared } from './apply'
@@ -248,16 +249,28 @@ describe('the second judgement is the eligibility proof', () => {
         expect(await baseOf(['light'], chatOf('builtin:origin-navy'))).toBe('dark')
     })
 
-    test('TD8b: Origin Navy with a pinned on-accent, labelled light, keeps the dark base', async () => {
+    test('TD8b: Origin Navy with a pinned on-accent, labelled light, takes the base its own proof reaches: every name it sets is its own value there', async () => {
         const sheet = `${chatOf('builtin:origin-navy')}\n:root { --color-on-accent: #001018; }\n`
         const alone = judgeAreaSheet('chat', sheet, undefined, 'chat')
         expect(alone.result.ok).toBe(true)
-        expect(await baseOf(['light'], sheet)).toBe('dark')
+        const proof = judgeAreaSheet('chat', lightProofText(LIGHT_BASE_DECLARATIONS, alone.canonical), undefined, 'chat').result
+        const reached = proof.ok && !(proof.notes ?? []).some((note) => note.rule === 'contrast') ? 'light' : 'dark'
+        expect(reached).toBe('light')
+        expect(await baseOf(['light'], sheet)).toBe(reached)
     })
 
-    test('TD16: a mid-tone light pack passes alone, keeps the dark base and still applies', async () => {
+    test('TD16: a mid-tone light pack that sets every ink passes alone and takes the light base, its own inks being the values the proof reads', async () => {
         expect(judgeAreaSheet('chat', MID_TONE_SHEET, undefined, 'chat').result.ok).toBe(true)
         const prepared = await prepareArchive(['light'], MID_TONE_SHEET)
+        expect(prepared.ok && chatElementOf(prepared as Okay).text).toContain('--nexus-canvas')
+        expect(chatElementOf(prepared as Okay).base).toBe('light')
+    })
+
+    test('TD16b (guard, kills M2): the same pack without its own secondary text keeps the dark base: the base ink it leaves unset is judged on its canvas, and still applies', async () => {
+        const sheet = MID_TONE_SHEET.replace('--nexus-text-secondary: #1a1d24; ', '')
+        expect(sheet).not.toBe(MID_TONE_SHEET)
+        expect(judgeAreaSheet('chat', sheet, undefined, 'chat').result.ok).toBe(true)
+        const prepared = await prepareArchive(['light'], sheet)
         expect(prepared.ok && chatElementOf(prepared as Okay).text).toContain('--nexus-canvas')
         expect(chatElementOf(prepared as Okay).base).toBe('dark')
     })

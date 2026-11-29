@@ -219,18 +219,18 @@ describe('parity with the reference: area lints, engine lint and sheet report', 
     })
 
     // The surface roles Home and Studio let a pack set: the reference settable lists, pairs and opaque lists must name the same roles as the app registries, or a sheet that sets one is judged differently.
-    const ROLE_SHEETS: readonly { area: ThemeArea, names: string, readable: string, lowFg: string }[] = [
-        { area: 'home', names: 'fg fg-2 canvas surface surface-raised edge edge-strong on-edge selected danger',
-            readable: ':root{--home-fg:#f5f5f5;--home-fg-2:#b8b8c4;--home-canvas:#101018;--home-surface:#1a1a24;--home-surface-raised:#242430;--home-edge:#6272a4;--home-edge-strong:#8090c0;--home-on-edge:#ffffff;--home-selected:#44475a;--home-danger:#ff6b6b}',
-            lowFg: ':root{--home-fg:#2a2a34;--home-canvas:#101018;--home-surface:#1a1a24;--home-surface-raised:#242430;--home-selected:#44475a;--home-edge:#6272a4;--home-on-edge:#6a7ab0}' },
-        { area: 'studio', names: 'fg fg-2 canvas surface surface-raised edge edge-strong selected danger',
-            readable: ':root{--studio-fg:#f5f5f5;--studio-fg-2:#b8b8c4;--studio-canvas:#101018;--studio-surface:#1a1a24;--studio-surface-raised:#242430;--studio-edge:#6272a4;--studio-edge-strong:#8090c0;--studio-selected:#44475a;--studio-danger:#ff6b6b}',
-            lowFg: ':root{--studio-fg:#2a2a34;--studio-canvas:#101018;--studio-surface:#1a1a24;--studio-surface-raised:#242430;--studio-selected:#44475a}' },
-        { area: 'settings', names: 'canvas panel raised selected hover focus on-selected text text-2 swatch swatch-2 border-strong border-subtle danger danger-fill',
+    const ROLE_SHEETS: readonly { area: ThemeArea, names: string, readable: string, lowFg: string, fills: readonly string[] }[] = [
+        { area: 'home', names: 'fg fg-2 canvas surface surface-raised edge edge-strong on-edge selected danger drawer-current on-drawer-current', fills: ['canvas', 'selected', 'drawer-current'],
+            readable: ':root{--home-fg:#f5f5f5;--home-fg-2:#b8b8c4;--home-canvas:#101018;--home-surface:#1a1a24;--home-surface-raised:#242430;--home-edge:#6272a4;--home-edge-strong:#8090c0;--home-on-edge:#ffffff;--home-selected:#44475a;--home-danger:#ff6b6b;--home-drawer-current:#1a55ba;--home-on-drawer-current:#ffffff}',
+            lowFg: ':root{--home-fg:#2a2a34;--home-canvas:#101018;--home-surface:#1a1a24;--home-surface-raised:#242430;--home-selected:#44475a;--home-edge:#6272a4;--home-on-edge:#6a7ab0;--home-drawer-current:#1a55ba;--home-on-drawer-current:#2a55aa}' },
+        { area: 'studio', names: 'fg fg-2 canvas surface surface-raised edge edge-strong selected danger row-current on-row-current', fills: ['canvas', 'selected', 'row-current'],
+            readable: ':root{--studio-fg:#f5f5f5;--studio-fg-2:#b8b8c4;--studio-canvas:#101018;--studio-surface:#1a1a24;--studio-surface-raised:#242430;--studio-edge:#6272a4;--studio-edge-strong:#8090c0;--studio-selected:#44475a;--studio-danger:#ff6b6b;--studio-row-current:#1a55ba;--studio-on-row-current:#ffffff}',
+            lowFg: ':root{--studio-fg:#2a2a34;--studio-canvas:#101018;--studio-surface:#1a1a24;--studio-surface-raised:#242430;--studio-selected:#44475a;--studio-row-current:#1a55ba;--studio-on-row-current:#2a55aa}' },
+        { area: 'settings', fills: ['canvas', 'selected'], names: 'canvas panel raised selected hover focus on-selected text text-2 swatch swatch-2 border-strong border-subtle danger danger-fill',
             readable: ':root{--settings-canvas:#101018;--settings-panel:#1a1a24;--settings-raised:#242430;--settings-selected:#44475a;--settings-hover:#2e2e3c;--settings-focus:#8090c0;--settings-on-selected:#ffffff;--settings-text:#f5f5f5;--settings-text-2:#b8b8c4;--settings-swatch:#f5f5f5;--settings-swatch-2:#b8b8c4;--settings-border-strong:#6272a4;--settings-border-subtle:#4b5563;--settings-danger:#ff6b6b;--settings-danger-fill:#c0392b}',
             lowFg: ':root{--settings-text:#2a2a34;--settings-canvas:#101018;--settings-panel:#1a1a24;--settings-raised:#242430;--settings-hover:#2e2e3c;--settings-selected:#44475a;--settings-on-selected:#4a4a5a;--settings-danger:#302030}' },
     ]
-    for (const { area, names, readable, lowFg } of ROLE_SHEETS) {
+    for (const { area, names, readable, lowFg, fills } of ROLE_SHEETS) {
         it(`the ${area} area lint and the reference agree on a sheet that sets every surface role (${names.split(' ').length} names)`, () => {
             const expected = lib.LINT[area](readable, `${area} roles`)
             expect(expected.ok, 'the reference accepts readable role values').toBe(true)
@@ -245,7 +245,7 @@ describe('parity with the reference: area lints, engine lint and sheet report', 
             expect(AREA_LINT[area](lowFg, `${area} low`)).toEqual(low)
             expect((low.errors.length + (low.notes?.length ?? 0)), `${area} low-contrast role sheet reports a finding`).toBeGreaterThan(0)
             // a fill a pair names must resolve to alpha 1: a translucent one is judged the same by both lints
-            for (const fill of ['canvas', 'selected']) {
+            for (const fill of fills) {
                 const glass = `${readable}:root{--${area}-${fill}:rgba(68,71,90,0.5)}`
                 const g = lib.LINT[area](glass, `${area} ${fill} glass`)
                 expect(AREA_LINT[area](glass, `${area} ${fill} glass`)).toEqual(g)

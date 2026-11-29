@@ -68,6 +68,7 @@ export const STUDIO_MAXIMUMS = {
 // The two ring tokens and the three widths the review (B2, M6) found unbounded are listed with limits here: ring size 1 to 8 px, tree 160 to 480 px, side column 240 to 560 px. (--risu-animation-speed stays unlisted: not pack-settable.)
 export const STUDIO_SETTABLE = [/^--studio-(?:[a-z0-9-]+-rgb|[a-z0-9-]+-bg|on-(?:accent|danger|warning)|knob|lt-hl-\d+|diff-(?:add|del)|syn-[a-z]+)$/,
   /^--studio-(?:fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/,
+  /^--studio-(?:row-current|on-row-current)$/,
   /^--studio-(?:header-height|tree-width|side-width|splitter-width|tree-head-height|tree-row-height(?:-fine|-owner|-owner-fine)?|tab-height|dialog-width|menu-width|search-width|toast-max-width|content-max-width|gutter-width|code-card-min-height|code-min-height|skip-hidden-offset|size-touch(?:-sm|-lg)?|radius-row|radius-card)$/];
 // DD-260: ceilings for the Studio size role tokens that had none (px; the sheet-height rule judges the sum)
 for (const [n, v] of Object.entries({ '--studio-splitter-width': '24px', '--studio-tree-head-height': '96px', '--studio-tree-row-height': '96px', '--studio-tree-row-height-fine': '96px', '--studio-tree-row-height-owner': '120px', '--studio-tree-row-height-owner-fine': '120px',
@@ -91,8 +92,10 @@ STUDIO_PAIRS.push(['--nexus-text', '--studio-canvas-rgb', 4.5, 'the canvas veil'
 // the surface roles: the foreground role on each fill it is drawn over, and the danger role as text on the two flat fills (--studio-fg-2 and the edges carry no pair)
 for (const fill of ['canvas', 'surface', 'surface-raised', 'selected']) STUDIO_PAIRS.push(['--studio-fg', `--studio-${fill}`, 4.5, `the ${fill} role`]);
 for (const fill of ['canvas', 'surface']) STUDIO_PAIRS.push(['--studio-danger', `--studio-${fill}`, 4.5, `the ${fill} role`]);
+// the selected tree row: its own text on its own fill, so a pack can paint a saturated row without the primary text having to read on it
+STUDIO_PAIRS.push(['--studio-on-row-current', '--studio-row-current', 4.5, 'the selected tree row']);
 // the fills a role pair names must resolve to alpha 1
-export const STUDIO_OPAQUE = ['--studio-canvas', '--studio-surface', '--studio-surface-raised', '--studio-selected'];
+export const STUDIO_OPAQUE = ['--studio-canvas', '--studio-surface', '--studio-surface-raised', '--studio-selected', '--studio-row-current', '--studio-on-row-current'];
 // DD-260 / DD-256 geometry models (estimates of the DOM, to calibrate): the ancestors of the form and of the sheets, and the height of a protected sheet at 360 px (title, body, two stacked buttons)
 // CALIBRATED against rendered pages at 360x640 touch, Korean (theme/checks/measure/, theme/checks/calibration.txt). The ancestry is the real DOM ancestry: shell > body > main > form-host > (form > risky section | tgb-banners > carry-over | tgb-merged > section > alert),
 // shell > sheet-root > the sheet, shell > toast-box > the Undo toast. A sheet has max-height 86% and its .studio-critical-content scrolls, so the rule judges the room left for the scroller (fixed: grab bar and title).

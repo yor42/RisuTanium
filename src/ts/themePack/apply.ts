@@ -17,7 +17,7 @@ import type { SchemeTone } from '../gui/surfaceTone'
 import type { BuiltinPack } from './builtins'
 import { readBundledArchive } from './bundledArchive'
 import type { ResourceSpan } from './canonical'
-import { COLOUR_AREA_SPECS } from './colourAreas'
+import { COLOUR_AREA_SPECS, lightProofText } from './colourAreas'
 import { COLOUR_READY_AREAS } from './colourReady'
 import { decls } from './csslit'
 import { fallbackTail } from './effectsFallback'
@@ -169,7 +169,7 @@ function isThemedText(text: string): boolean {
 }
 
 interface Variants {
-    /** The light base proof of each colour-ready area that has a proof prefix, when the pack is labelled light. */
+    /** The light base proof of each colour-ready area that has light proof declarations, when the pack is labelled light. */
     light: AreaSheets
     /** The shape judgement of each area whose allowlisted subset differs from its canonical text. */
     shape: AreaSheets
@@ -181,7 +181,7 @@ interface Variants {
 
 /**
  * Judges the variants in one request, in screen order: for each area with a sheet, the light base proof (a colour-ready area
- * with a proof prefix, when the pack is labelled light) and the shape subset, each when there is one to judge; then the popups
+ * with light proof declarations, when the pack is labelled light) and the shape subset, each when there is one to judge; then the popups
  * shape subset and, for a light pack with a popups sheet, the popups light proof (the sheet over the light popups roles). A rejected request, like a missing or refused verdict, is fail-closed: the dark base and no shape text. `null`
  * verdicts are what the callers read as that.
  */
@@ -192,9 +192,9 @@ async function judgeVariants(modes: readonly string[], sheets: AreaSheets, popup
         if (sheet === null) {
             continue
         }
-        const prefix = COLOUR_AREA_SPECS[area].lightProofPrefix
-        if (isReady(area) && prefix !== null && wantsLightBase(modes)) {
-            jobs.push({ label: lightLabel(area), area, text: `${prefix}\n${sheet.canonical}` })
+        const proofDeclarations = COLOUR_AREA_SPECS[area].lightProofDeclarations
+        if (isReady(area) && proofDeclarations !== null && wantsLightBase(modes)) {
+            jobs.push({ label: lightLabel(area), area, text: lightProofText(proofDeclarations, sheet.canonical) })
         }
         const shapeSource = shapeJobText(area, sheet)
         if (shapeSource !== null) {
@@ -231,8 +231,9 @@ async function judgeVariants(modes: readonly string[], sheets: AreaSheets, popup
  * The base the pack sits on. A light-only pack gets the light base only when the light base placed before the pack's
  * canonical sheet passes the same judgement: the tokens the judge never reads then take light values only for a pack whose
  * judged colours are compatible with them. Any other label, a refusal, a contrast note or an unanswered judgement keeps the
- * dark base: contrast findings are notes, so the proof reads them besides `ok`. The prefix goes first so the pack's own values
- * are the later ones, as in the applied cascade.
+ * dark base: contrast findings are notes, so the proof reads them besides `ok`. The light declarations go first so the pack's
+ * own values are the later ones, as in the applied cascade, and the names the pack sets on `:root` are left out of them: the
+ * pack's `:root` wins over the base at runtime, so the base's value for such a name never applies (lightProofText).
  */
 function baseOf(light: AreaSheetJudgement | null): SchemeTone {
     return light?.result?.ok === true && !(light.result.notes ?? []).some((note) => note.rule === 'contrast') ? 'light' : 'dark'
@@ -488,7 +489,7 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
         // The popups roles sit on the light pins over a light host: when any screen element is on the light base and the popups sheet does not pass the same proof
         // over those pins (an unanswered proof counts as a failure), its colours are withheld and the popups shape judgement takes the colour slot. It is decided
         // before minting, so an image only the withheld colours name is never minted.
-        const lightHost = SCREEN_AREAS.some((area) => isReady(area) && sheets[area] !== null && COLOUR_AREA_SPECS[area].lightProofPrefix !== null && baseOf(variants.light[area]) === 'light')
+        const lightHost = SCREEN_AREAS.some((area) => isReady(area) && sheets[area] !== null && COLOUR_AREA_SPECS[area].lightProofDeclarations !== null && baseOf(variants.light[area]) === 'light')
         const withhold = lightHost && baseOf(variants.popupsLight) !== 'light'
         popupsColourJudged = !readyHasText ? null : withhold ? popupsShapeJudged : popupsSheet
         for (const judged of [popupsColourJudged, popupsShapeJudged]) {
@@ -508,10 +509,10 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
         const sheet = sheets[area]
         const text = readyText[area]
         if (sheet !== null && text !== undefined) {
-            // A colour-ready area: its colour variant with its base, and its shape variant. Only an area with a light proof
-            // prefix can sit on the light base; the others always sit on the dark base.
+            // A colour-ready area: its colour variant with its base, and its shape variant. Only an area with light proof
+            // declarations can sit on the light base; the others always sit on the dark base.
             const spec = COLOUR_AREA_SPECS[area]
-            const base: SchemeTone = spec.lightProofPrefix === null ? 'dark' : baseOf(variants.light[area])
+            const base: SchemeTone = spec.lightProofDeclarations === null ? 'dark' : baseOf(variants.light[area])
             // The colours painted come from the light variant when the pack's light base applies, else from the area's sheet.
             if (spec.triggersOwnColours && judgementTriggers(base === 'light' ? variants.light[area] : sheet)) {
                 ownColourTrigger = true
