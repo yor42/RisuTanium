@@ -311,15 +311,28 @@ describe('4b roles and roving focus', () => {
         expect(rowsOfKind('kind').length).toBe(0)
     })
 
-    test('on a phone a tap on a non-empty Lorebook kind row opens the lore list, a Regex kind row only expands, and Back from an entry returns to the list row', () => {
+    test('on a phone a tap on a non-empty Regex kind row opens the regex list, and Back from an item returns to the list row', () => {
         openStudio(ownerTarget, null)
         studioScreen.layout = 'stack'
         show(StudioTree)
         click(row(`k:${CHARACTER}/regex`))
-        expect(row(`k:${CHARACTER}/regex`)?.getAttribute('aria-expanded')).toBe('true')
-        expect(studioScreen.selectedKind).not.toBe('regex')
-        expect(studioScreen.selectedKind).not.toBe('lore')
+        expect(studioScreen.selectedOwnerKey).toBe(CHARACTER)
+        expect(studioScreen.selectedKind).toBe('regex')
+        expect(studioScreen.selectedItemId).toBeNull()
+        expect(studioScreen.detailShown).toBe(true)
 
+        openStudioListRow({ ownerKey: CHARACTER, kind: 'regex' }, CHARACTER, 'regex-1')
+        expect(studioScreen.selectedItemId).toBe('regex-1')
+        studioDetailBack()
+        expect(studioScreen.selectedKind).toBe('regex')
+        expect(studioScreen.selectedItemId).toBeNull()
+        expect(studioScreen.revealListRow).toBe('regex-1')
+    })
+
+    test('on a phone a tap on a non-empty Lorebook kind row opens the lore list, and Back from an entry returns to the list row', () => {
+        openStudio(ownerTarget, null)
+        studioScreen.layout = 'stack'
+        show(StudioTree)
         click(row(`k:${CHARACTER}/lore`))
         expect(studioScreen.selectedOwnerKey).toBe(CHARACTER)
         expect(studioScreen.selectedKind).toBe('lore')
