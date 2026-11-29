@@ -33,7 +33,6 @@ The K1 lane of the theme rework is complete through these PRs:
 
 ## Unresolved, and the next stage
 
-- O2 leftover: the not-ready path is now unreachable. Remove it together with `themePackShowsNothing` and its locale keys.
-- Install notices: a pack with no default scheme (no chat sheet, or no core `--nexus-*` colours) now gets no notice, though it shows only shapes (Gate 2 F4). Fix this in the O2 cleanup.
-- MC-5225 follow-up: drop Office Sheet's dead `system-ui` container rules (the maintainer ruled it keeps the user font). Re-pin office-sheet only.
-- L-K1-2: unknown names in colour functions on unjudged slots.
+- Done after PR F: MC-5225 Office Sheet font (#1019); the O2 cleanup and the F4 install notice (MC-5340, MC-5341), in this follow-up PR.
+- L-K1-2 stays open (MC-5342): unknown names in colour functions on unjudged slots. This is a judge value-rule change.
+- activePack.svelte.test.ts still has one test label saying "a ready studio sheet". It is cosmetic.

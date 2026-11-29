@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet } from './index'
-import { COLOUR_READY_AREAS } from './colourReady'
 
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
@@ -160,10 +159,6 @@ describe('H-7.3 base block', () => {
         const order = ['home-tokens.css', 'home-roles.css', 'home-pack-base.css'].map((f) => shell.indexOf(`styles/${f}`))
         expect(order.every((i) => i > 0)).toBe(true)
         expect([...order].sort((a, b) => a - b)).toEqual(order)
-    })
-
-    it('Home is colour-ready (MC-5224)', () => {
-        expect(COLOUR_READY_AREAS.has('home')).toBe(true)
     })
 })
 

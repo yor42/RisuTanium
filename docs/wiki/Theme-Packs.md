@@ -36,7 +36,7 @@ A pack's colours show while you follow the pack's own colour scheme, which a pac
 
 Popups never change the escape route (the Theme pack settings and the way back to them) or the protected parts of important prompts, such as data-loss warnings.
 
-<!-- src/lang/en.ts themePackRowHelp, themePackColoursHeld, chatShellPreviewLabel, studioSwitchLabel, settingsShellPreviewLabel; src/ts/themePack/colourReady.ts; src/ts/themePack/surfaceGate.svelte.ts; MC-3009, MC-3121, MC-3420, MC-4162 -->
+<!-- src/lang/en.ts themePackRowHelp, themePackColoursHeld, chatShellPreviewLabel, studioSwitchLabel, settingsShellPreviewLabel; src/ts/themePack/surfaceGate.svelte.ts; MC-3009, MC-3121, MC-3420, MC-4162 -->
 
 ## Start without a theme pack
 

@@ -20,7 +20,7 @@ describe('H-7 in THEMING.md (T2, guard)', () => {
     })
 
     test('every H-7 id cited in the code names an id that exists', () => {
-        const cited = ['src/ts/themePack/colourReady.ts', 'src/ts/themePack/shapeMode.ts', 'src/ts/themePack/colourAreas.ts', 'src/ts/themePack/apply.ts']
+        const cited = ['src/ts/themePack/shapeMode.ts', 'src/ts/themePack/colourAreas.ts', 'src/ts/themePack/apply.ts']
             .flatMap((file) => [...read(file).matchAll(/H-7(?:\.\d)?a?/g)].map((match) => match[0]))
         expect(cited.length).toBeGreaterThan(0)
         for (const id of cited) {

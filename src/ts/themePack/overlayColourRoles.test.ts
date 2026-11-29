@@ -7,7 +7,6 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { COLOUR_READY_AREAS } from './colourReady'
 
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
@@ -82,12 +81,5 @@ describe('the overlay host in App.svelte', () => {
             expect(inside, tag).toContain(tag)
         for (const tag of ['<BootPackEscape', '<SettingsSurface', '<ChatScreen', '<GridChars', '<WelcomeRisu'])
             expect(inside, tag).not.toContain(tag)
-    })
-})
-
-describe('the colour-ready set (MC-5224)', () => {
-    it('lists the three flipped screen areas with chat and never popups, whose colour follows the screen it covers', () => {
-        expect([...COLOUR_READY_AREAS]).toEqual(['chat', 'studio', 'settings', 'home'])
-        expect(COLOUR_READY_AREAS.has('popups')).toBe(false)
     })
 })

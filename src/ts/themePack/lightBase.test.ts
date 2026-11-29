@@ -154,7 +154,7 @@ describe('LP-1: every light built-in passes the light proof of each non-chat are
 })
 
 describe('LP-D (compatibility guard, passes before and after): every light download passes the light proof of the home, settings and studio sheet it carries', () => {
-    // The downloads are frozen shipped bytes; with the screen areas colour-ready their sheets paint on the light base, so each
+    // The downloads are frozen shipped bytes; every screen area's sheet paints on the light base, so each
     // area's light proof must hold for them as it does for the bundled packs.
     const DOWNLOADS = ['office-sheet', 'scratch-white'] as const
     const AREA_NAMES = ['home', 'settings', 'studio'] as const

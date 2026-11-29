@@ -65,10 +65,16 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 })
 
 vi.mock(import('src/ts/gui/colorscheme'), () => ({ leavePackScheme: vi.fn(), dropPackSchemeCopy: vi.fn(() => null) }) as unknown as typeof import('src/ts/gui/colorscheme'))
+// A pass-through spy: the real predicate runs, and the notice test reads which modes the flow handed it.
+vi.mock(import('src/ts/themePack/packColours'), async (importOriginal) => {
+    const real = await importOriginal()
+    return { ...real, packHasDefaultScheme: vi.fn(real.packHasDefaultScheme) }
+})
 
 //#endregion
 
 import { DBState } from 'src/ts/stores.svelte'
+import { packHasDefaultScheme } from 'src/ts/themePack/packColours'
 import {
     attachRow, formatPackSize, installFlowState, refusalText, removeThemePack, resetThemePackInstallFlowForTests, runThemePackInstall,
     selectThemePack, type InstallFlowDeps,
@@ -584,6 +590,21 @@ describe('S4a notices: colours held back and a pack that shows nothing (MC-3125,
         expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
     })
 
+    test('N10 (guard): the shows-nothing line is part of the held branch, so a pack whose sheets are all already shape-only gets no line', async () => {
+        attach()
+        await runThemePackInstall(runOf(zipPack({ 'manifest.json': manifestText(), 'studio.css': '[data-part="studio-asset-row"]{}' })).deps)
+        expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack')])
+    })
+
+    test('N11 (guard): the notice asks the default-scheme predicate with the manifest modes, so a light-only label and a dark label differ', async () => {
+        for (const modes of [['dark'], ['light']]) {
+            attach()
+            vi.mocked(packHasDefaultScheme).mockClear()
+            await runThemePackInstall(runOf(zipPack(validPackFiles({ 'manifest.json': manifestText({ modes }), 'studio.css': TOKEN_COLOURS }))).deps)
+            expect(vi.mocked(packHasDefaultScheme).mock.calls.at(-1)?.[1]).toEqual(modes)
+        }
+    })
+
     test('N6 (wording): the held and shows-nothing texts say why colours are held, and name no later version', () => {
         for (const text of [language.themePackColoursHeld('studio.css'), language.themePackShowsNothing]) {
             expect(text).toContain('chat.css')
@@ -643,6 +664,7 @@ describe('S4a notices: colours held back and a pack that shows nothing (MC-3125,
         })
     })
 })
+
 describe('W1 warnings of an accepted sheet show under the installed line', () => {
     const WARNINGS = [
         { selector: '[data-part="chat-message-text"]', prop: 'font-family', why: 'first note' },
@@ -1189,7 +1211,7 @@ describe('Home notices: colours held back and a pack that shows nothing (MC-3121
         expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('home.css')])
     })
 
-    test('N-H1 (2): a home-only pack of colours only is accepted (MC-3123) and says it changes nothing yet', async () => {
+    test('N-H1 (2): a home-only pack of colours only is accepted (MC-3123) and says it changes nothing', async () => {
         attach()
         await runThemePackInstall(runOf(homeOnly('[data-part="home-greeting"]{color:#7a1f5c}')).deps)
         expect(outcomeLines()).toEqual([language.themePackInstalled('Test Pack'), language.themePackColoursHeld('home.css'), language.themePackShowsNothing])

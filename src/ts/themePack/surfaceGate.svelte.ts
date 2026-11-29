@@ -82,7 +82,7 @@ const BASE_ATTRIBUTE = 'data-theme-pack-base'
 /**
  * The root attribute that names the area of the element that is on with a base. It is set and removed together with
  * BASE_ATTRIBUTE, so an area's own base block can select it (`:root:where([data-theme-pack-base][data-theme-pack-area="home"])`)
- * while the presence-only chat blocks keep matching on the base attribute alone. Only a colour-ready area in colour mode is
+ * while the presence-only chat blocks keep matching on the base attribute alone. Only a screen area in colour mode is
  * registered with a base, so the value is always such an area.
  */
 const AREA_ATTRIBUTE = 'data-theme-pack-area'

@@ -4,7 +4,6 @@ import { COLOUR_AREA_SPECS, lightProofText } from './colourAreas'
 import { judgeAreaSheet } from './index'
 import { SCREEN_AREAS } from './intake'
 import { AREA_LIGHT_DECLARATIONS, LIGHT_BASE_DECLARATIONS } from './lightBase'
-import { COLOUR_READY_AREAS } from './colourReady'
 import { strFromU8, unzipSync } from 'fflate'
 import { BUILTIN_ROWS, builtinSheetForTests } from './fixtures/bundledPacks'
 
@@ -27,10 +26,9 @@ describe('the per-area colour spec table (T1, guard)', () => {
         expect(SCREEN_AREAS.filter((area) => COLOUR_AREA_SPECS[area].triggersOwnColours)).toEqual(['chat', 'studio', 'settings'])
     })
 
-    test('production lists every screen area as colour-ready, so every row is live (MC-5224)', () => {
-        for (const area of SCREEN_AREAS) {
-            expect(COLOUR_READY_AREAS.has(area), area).toBe(true)
-        }
+    test('the screen areas are exactly chat, studio, settings and home, and popups is not one (MC-5224, H-7.9)', () => {
+        expect([...SCREEN_AREAS]).toEqual(['chat', 'studio', 'settings', 'home'])
+        expect(Object.keys(COLOUR_AREA_SPECS)).not.toContain('popups')
     })
 })
 
