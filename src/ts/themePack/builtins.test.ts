@@ -141,19 +141,37 @@ describe('MC-2521 the reference-free built-ins', () => {
             .toEqual({ name, version: '1.0.0', license: 'GPL-3.0', attribution: 'RisuTanium contributors', modes: ['light'], mainColor, secondaryColor })
     })
 
-    it.each(NEW_BUILTINS)('$slug: the chat sheet is the docs sheet, registers no font and names no message font', ({ slug }) => {
-        const pack = builtinPackById(`builtin:${slug}`)
-        expect(pack).not.toBeNull()
-        expect(builtinSheetForTests(slug, 'chat')).toBe(preprocessCss(docsSheet('chat', slug)))
-        const judged = judgeAreaSheet('chat', builtinSheetForTests(slug, 'chat'))
+    it('office-sheet: the chat sheet is the docs sheet, registers no font and names no message font', () => {
+        expect(builtinSheetForTests('office-sheet', 'chat')).toBe(preprocessCss(docsSheet('chat', 'office-sheet')))
+        const judged = judgeAreaSheet('chat', builtinSheetForTests('office-sheet', 'chat'))
         expect(judged.fontFaceBlocks).toHaveLength(0)
         expect(judged.resources).toHaveLength(0)
     })
 
-    it('Scratch White names no message font: message text keeps the user font', () => {
+    it('scratch-white: the chat sheet is the docs sheet and the pack carries its font and texture', () => {
+        expect(builtinSheetForTests('scratch-white', 'chat')).toBe(preprocessCss(docsSheet('chat', 'scratch-white')))
+        const judged = judgeAreaSheet('chat', builtinSheetForTests('scratch-white', 'chat'))
+        expect(judged.fontFaceBlocks).toHaveLength(1)
+        expect(judged.resources).toHaveLength(2)
+    })
+
+    // The font and its licence are the unmodified upstream files, pinned apart from the archive pin, so a font swapped in
+    // together with regenerated archive pins still fails here.
+    it('scratch-white: the bundled font, its OFL text and the texture are the pinned bytes', () => {
+        const entries = unzipSync(builtinArchiveBytesForTests('scratch-white'))
+        const pinOf = (name: string) => {
+            const bytes = entries[name]
+            expect(bytes, name).toBeDefined()
+            return { size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+        }
+        expect(pinOf('fonts/NanumPenScript-Regular.ttf')).toEqual({ size: 3201664, sha256: '6f0d1ab29c7894010dc88831fb7a0a51edb79136e450344183de5b1a8b52bd43' })
+        expect(pinOf('fonts/OFL.txt')).toEqual({ size: 4534, sha256: 'eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f' })
+        expect(pinOf('images/paper-fibre.png')).toEqual({ size: 11454, sha256: 'bbef5c9da146640065bfbd97a2cdc345eed555f209af971146fc237dd57bbc4d' })
+    })
+
+    it('Scratch White sets its handwriting as the message font', () => {
         const css = builtinSheetForTests('scratch-white', 'chat')
-        expect(css.length).toBeGreaterThan(0)
-        expect(decls(css).filter((d) => d.prop === '--chat-message-font')).toEqual([])
+        expect(decls(css).filter((d) => d.prop === '--chat-message-font').map((d) => d.value.trim())).toEqual(['"pack-nanumpen", sans-serif'])
     })
 })
 
@@ -174,13 +192,13 @@ describe('MC-2522/MC-2523 the designed palette and contrast of the new chat shee
         const scratch = canonicalOf('scratch-white')
         expect(rootValue(scratch, '--pack-paper')).toBe('#fdfdfa')
         expect(rootValue(scratch, '--nexus-canvas')).toBe('#fdfdfa')
-        expect(rootValue(scratch, '--nexus-text')).toBe('#2b2e34')
-        expect(rootValue(scratch, '--nexus-text-secondary')).toBe('#464b54')
-        expect(rootValue(scratch, '--nexus-text-muted')).toBe('#545a64')
+        expect(rootValue(scratch, '--nexus-text')).toBe('#3b3e44')
+        expect(rootValue(scratch, '--nexus-text-secondary')).toBe('#50545c')
+        expect(rootValue(scratch, '--nexus-text-muted')).toBe('#5c6068')
         expect(rootValue(scratch, '--nexus-accent-rgb')).toBe('31 74 168')
-        expect(rootValue(scratch, '--nexus-danger-rgb')).toBe('179 38 30')
+        expect(rootValue(scratch, '--nexus-danger-rgb')).toBe('163 35 28')
         expect(rootValue(scratch, '--color-surface-sheet')).toBe('#ffffff')
-        expect(rootValue(scratch, '--color-surface-toast')).toBe('#fffef5')
+        expect(rootValue(scratch, '--color-surface-toast')).toBe('#e6edf8')
     })
 
     it('Scratch White text meets 4.5:1 on its paper, sheet and toast', () => {
@@ -229,8 +247,9 @@ describe('T8 each bundled chat sheet is the docs sheet, and the downloadable pac
         expect(strFromU8(packEntries('office-sheet')['chat.css'])).toBe(builtinSheetForTests('office-sheet', 'chat'))
     })
 
-    it('scratch-white: the pack chat.css is the bundled chat sheet plus exactly the font block', () => {
+    // The downloadable Scratch White is frozen at 1.0.0 by its archive pin; the bundled pack carries the current sheets.
+    it('scratch-white: the pack chat.css ends with exactly the font block', () => {
         const block = readFileSync(new URL('../../../theme-packs/scratch-white.chat-font.css', import.meta.url), 'utf8')
-        expect(strFromU8(packEntries('scratch-white')['chat.css'])).toBe(builtinSheetForTests('scratch-white', 'chat') + preprocessCss(block))
+        expect(strFromU8(packEntries('scratch-white')['chat.css']).endsWith(preprocessCss(block))).toBe(true)
     })
 })

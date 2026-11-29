@@ -82,7 +82,20 @@ const SPECS: readonly BundledSpec[] = [
             'fonts/OFL.txt': 'theme-packs/sources/banana-cocoa/OFL.txt',
         },
     },
-    { slug: 'scratch-white', name: 'Scratch White', modes: ['light'], areas: ['chat'] },
+    {
+        slug: 'scratch-white', name: 'Scratch White', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'],
+        fonts: [{
+            file: 'fonts/NanumPenScript-Regular.ttf',
+            license: 'SIL Open Font License, Version 1.1 (the full text is fonts/OFL.txt)',
+            attribution: 'Nanum Pen Script. Copyright (c) 2010, NHN Corporation. Reserved Font Names include Nanum and NanumPen (see fonts/OFL.txt). The unmodified file published in google/fonts ofl/nanumpenscript.',
+        }],
+        files: {
+            'fonts/NanumPenScript-Regular.ttf': 'theme-packs/sources/scratch-white/NanumPenScript-Regular.ttf',
+            'fonts/OFL.txt': 'theme-packs/sources/scratch-white/OFL.txt',
+            'images/paper-fibre.png': 'theme-packs/sources/scratch-white/paper-fibre.png',
+            'images/NOTICE.txt': 'theme-packs/sources/scratch-white/NOTICE.txt',
+        },
+    },
     { slug: 'office-sheet', name: 'Office Sheet', modes: ['light'], areas: ['chat'] },
     {
         slug: 'terran-eclipse',
