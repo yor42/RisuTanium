@@ -78,6 +78,8 @@
 /* ---- the top bar: frosted graphite; the drawer items are square cells ---- */
 [data-part="home-topbar"] { background-color: rgb(30 33 37 / 0.9) !important; border-bottom: 1px solid rgb(255 255 255 / 0.1); backdrop-filter: blur(12px); }
 [data-part="home-drawer-item"] { border-radius: 0; border: 1px solid rgb(255 255 255 / 0.12); }
+/* the destination the user is on: a Holo Cyan start bar (data-current) */
+[data-part="home-drawer-item"][data-current] { box-shadow: inset 3px 0 0 #5ce1ff; }
 
 /* ---- cards: the lead story with a Signal Blue top line, tiles with a hairline and a shadow ---- */
 [data-part="home-story"] { border-radius: 2px; border-top: 3px solid #4da6ff; box-shadow: var(--pack-shadow); }
@@ -86,6 +88,8 @@
 
 /* ---- tabs: square, split by hairlines ---- */
 [data-part="home-task-tab"] { border-radius: 0; border-right: 1px solid rgb(255 255 255 / 0.18); }
+/* the active tab: a Holo Cyan top line (data-selected, THEMING.md state attributes) */
+[data-part="home-task-tab"][data-selected] { box-shadow: inset 0 3px 0 #5ce1ff; }
 
 /* ---- dialogs: a Signal Blue top line and a bulkhead title strip ---- */
 [data-part="home-dialog"] { border-top: 3px solid #4da6ff; border-radius: 2px; }

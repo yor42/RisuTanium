@@ -73,6 +73,8 @@
 
 /* ---- the index: boxed square cells stacked with a small gap ---- */
 [data-part="settings-index-entry"] { font-family: "pack-barlow-condensed", system-ui, sans-serif; font-weight: 500; font-size: 16px; border-radius: 0; border: 1px solid rgb(255 255 255 / 0.12); margin-bottom: 4px; }
+/* the open settings page: a Holo Cyan start bar (data-current, THEMING.md state attributes) */
+[data-part="settings-index-entry"][data-current] { box-shadow: inset 3px 0 0 #5ce1ff; }
 
 /* ---- the search field: the one loud gesture; the focus ring is the pack's own outline ---- */
 [data-part="settings-search-input"] { border-radius: 0; transition: box-shadow 180ms ease-out, border-color 180ms ease-out; }

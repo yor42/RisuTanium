@@ -57,7 +57,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:terran-eclipse', slug: 'terran-eclipse', name: 'Terran Eclipse', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#4da6ff', secondaryColor: '#1e2125',
-        archive: { url: terranEclipseUrl, size: 132122, sha256: 'da6273d4eaab749d359fdbcfd53a2e9f4266fc871d3f78a336f3039f0a890a4f' },
+        archive: { url: terranEclipseUrl, size: 132491, sha256: '5367245b1a13cc8b27c5d3a9d09374e6622de8eaa23b366fb42949b61add81e6' },
     },
     {
         id: 'builtin:aqua-halo', slug: 'aqua-halo', name: 'Aqua Halo', version: '1.0.0', license: 'GPL-3.0',

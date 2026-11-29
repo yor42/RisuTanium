@@ -22,7 +22,7 @@ Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (
 | `banana-cocoa.risutheme` | 176371 bytes | `d3e1b0b7602d3a2e74474ac1c153340383c28b9a6d75149dd553fde17e1f8b14` |
 | `scratch-white.risutheme` | 1331317 bytes | `399bed33940bd932e19f0b3547ed12fc442b5e82942244395be9e4a6c7438ac2` |
 | `office-sheet.risutheme` | 2869 bytes | `1d4076392f31f9d89b2a80e8521f73dbf5725915ae13c881b57b508ef4f27573` |
-| `terran-eclipse.risutheme` | 132122 bytes | `da6273d4eaab749d359fdbcfd53a2e9f4266fc871d3f78a336f3039f0a890a4f` |
+| `terran-eclipse.risutheme` | 132491 bytes | `5367245b1a13cc8b27c5d3a9d09374e6622de8eaa23b366fb42949b61add81e6` |
 | `aqua-halo.risutheme` | 349245 bytes | `d6b72b5d758a19e026ccdf617a874b2f55cbd2d49c19fecf582a8ed061a5f0d4` |
 | `elemental-ivory.risutheme` | 124471 bytes | `2b68754114951454134f92f170d72ee23ae2c3a43ae153205bfc8243c2cd0ad8` |
 

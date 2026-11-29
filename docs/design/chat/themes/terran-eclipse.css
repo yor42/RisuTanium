@@ -129,6 +129,8 @@
 
 /* ---- lists: stacked square cells with hairline separators ---- */
 [data-part="chat-row"] { border-radius: 0; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
+/* the open chat: a Holo Cyan start bar (data-current, THEMING.md state attributes) */
+[data-part="chat-row"][data-current] { box-shadow: inset 3px 0 0 #5ce1ff; }
 [data-part="plus-chip"] { border-radius: 0; }
 
 /* ---- surfaces that open over the chat: a Signal Blue top line, a bulkhead title strip, a white start bar on titles ---- */
