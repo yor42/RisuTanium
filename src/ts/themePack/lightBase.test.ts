@@ -18,9 +18,9 @@ import { allowedTokenNames } from './appThemeNames'
 import { BUILTIN_PACKS } from './builtins'
 import { BUILTIN_ROWS, builtinSheetForTests } from './fixtures/bundledPacks'
 import { cr, parseConcrete } from './colour'
-import { judgeAreaSheet, judgePackSheets, type PackSheetsJudgement } from './index'
+import { judgeAreaSheet, judgePackSheets, type AreaSheetJudgement, type PackSheetsJudgement } from './index'
 import type { PackJudge } from './intake'
-import { judgeSessionOverForTests } from './judgeClient'
+import { judgeSessionOverForTests, type JudgeJob, type JudgeSession } from './judgeClient'
 import { lightProofText } from './colourAreas'
 import { AREA_LIGHT_DECLARATIONS, AREA_LIGHT_JUDGE_PREFIX, AREA_LIGHT_PINS, LIGHT_BASE_DECLARATIONS, LIGHT_BASE_JUDGE_PREFIX, POPUPS_LIGHT_TOKENS, POPUPS_OVERLAY_LIGHT_PINS, wantsLightBase } from './lightBase'
 import { POPUPS_OVERLAY_ROLES, POPUPS_REGISTRY } from './registries/popups'
@@ -39,13 +39,16 @@ vi.mock('../storage/store/appStore', () => ({
 vi.mock('../globalApi.svelte', () => ({ getFileSrc: vi.fn() }))
 
 const realJudge: PackJudge = async (sheets) => judgePackSheets(sheets)
+/** Answers a context job as the worker does, so a light pack's popups proof is judged for real. */
+const realContextJudge = (job: JudgeJob & { context: 'light' }): AreaSheetJudgement => judgeAreaSheet(job.area, job.text, undefined, job.area, job.context)
+const realSession = (judge: PackJudge): JudgeSession => judgeSessionOverForTests(judge, realContextJudge)
 
 function chatOf(id: string): string {
     return builtinSheetForTests(id.replace(/^builtin:/, ''), 'chat')
 }
 
-function store(modes: readonly string[], chat: string): string {
-    const bytes = zipPack({ 'manifest.json': manifestText({ modes }), 'chat.css': chat })
+function store(modes: readonly string[], chat: string, extra: Readonly<Record<string, string>> = {}): string {
+    const bytes = zipPack({ 'manifest.json': manifestText({ modes }), 'chat.css': chat, ...extra })
     const key = `assets/tp-${createHash('sha256').update(bytes).digest('hex')}.risutheme`
     world.files.set(key, bytes)
     return key
@@ -54,7 +57,7 @@ function store(modes: readonly string[], chat: string): string {
 type Okay = Extract<Prepared, { ok: true }>
 
 async function prepareArchive(modes: readonly string[], chat: string, judge: PackJudge = realJudge, isCurrent: () => boolean = () => true): Promise<Prepared | { ok: false; stale: true }> {
-    return preparePackSheet({ kind: 'archive', key: store(modes, chat) }, judgeSessionOverForTests(judge), isCurrent)
+    return preparePackSheet({ kind: 'archive', key: store(modes, chat) }, realSession(judge), isCurrent)
 }
 
 async function baseOf(modes: readonly string[], chat: string, judge: PackJudge = realJudge): Promise<'light' | 'dark'> {
@@ -216,7 +219,7 @@ describe('TD9: the base follows the pack modes', () => {
         ['builtin:origin-navy', 'dark'],
     ] as const)('built-in %s gets the %s base', async (id, expected) => {
         const pack = BUILTIN_PACKS.find((candidate) => candidate.id === id)!
-        const prepared = await preparePackSheet({ kind: 'builtin', pack }, judgeSessionOverForTests(realJudge), () => true)
+        const prepared = await preparePackSheet({ kind: 'builtin', pack }, realSession(realJudge), () => true)
         expect(prepared.ok && chatElementOf(prepared as Okay).base).toBe(expected)
     })
 
@@ -226,6 +229,13 @@ describe('TD9: the base follows the pack modes', () => {
         expect(await baseOf(['light', 'dark'], scratch)).toBe('dark')
         expect(await baseOf(['dark', 'light'], scratch)).toBe('dark')
         expect(await baseOf(['dark'], scratch)).toBe('dark')
+    })
+
+    test('a light archive carrying a chat sheet and a popups sheet gets the light base through the real judge', async () => {
+        const popups = '[data-part="toast-text"]{background-color:#ffffff;border-radius:6px}'
+        const prepared = await preparePackSheet({ kind: 'archive', key: store(['light'], chatOf('builtin:scratch-white'), { 'popups.css': popups }) }, realSession(realJudge), () => true)
+        expect(prepared.ok).toBe(true)
+        expect(chatElementOf(prepared as Okay).base).toBe('light')
     })
 
     test('the second judgement runs only for a pack labelled exactly light', async () => {

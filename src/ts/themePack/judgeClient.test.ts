@@ -417,6 +417,23 @@ describe('J2b the closed job context', () => {
         const answered = await judgeSessionOverForTests(async (sheets) => judgePackSheets(sheets)).jobs([{ label: 'popups#shape', area: 'popups', text: POPUPS_SHEET }])
         expect(answered['popups#shape'].result.ok).toBe(true)
     })
+
+    it('T37c: a seam given a context judge answers a context job with that judge, and still judges the others through the sheet judge', async () => {
+        const verdict = judgeAreaSheet('popups', POPUPS_SHEET)
+        const asked: JudgeJob[] = []
+        const seam = judgeSessionOverForTests(async (sheets) => judgePackSheets(sheets), (job) => { asked.push(job); return verdict })
+        const answered = await seam.jobs([
+            { label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' },
+            { label: 'popups#shape', area: 'popups', text: POPUPS_SHEET },
+        ])
+        expect(answered['popups#light']).toBe(verdict)
+        expect(answered['popups#shape'].result.ok).toBe(true)
+        expect(asked).toEqual([{ label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' }])
+    })
+
+    it('T37c: a seam with no context judge keeps refusing a context job', async () => {
+        await expect(judgeSessionOverForTests(async (sheets) => judgePackSheets(sheets)).jobs([{ label: 'popups#light', area: 'popups', text: POPUPS_SHEET, context: 'light' }])).rejects.toBeInstanceOf(JudgeProtocolError)
+    })
 })
 
 describe('W the session: one worker for every request', () => {
