@@ -128,11 +128,12 @@ describe('H-7.2 every scheme name the landing reads has a role behind it', () =>
 })
 
 describe('H-7.3 base block', () => {
-    it('is area-qualified, declares exactly the nine roles, the on-edge glyph role and the current-item pair, and pins the registry reference scheme', () => {
+    it('is area-qualified, declares exactly the nine roles, the on-edge glyph role, the avatar-text pin and the current-item pair, and pins the registry reference scheme', () => {
         const base = declarations(baseCss, BASE_SELECTOR)
-        expect([...base.keys()].sort()).toEqual([...ROLES.map((r) => r.role), '--home-on-edge', '--home-drawer-current', '--home-on-drawer-current'].sort())
+        expect([...base.keys()].sort()).toEqual([...ROLES.map((r) => r.role), '--home-on-edge', '--home-on-avatar', '--home-drawer-current', '--home-on-drawer-current'].sort())
         expect(base.get('--home-on-edge')).toBe('#f8f8f2')
         const scheme = declarations(registryTokens, ':root')
+        expect(base.get('--home-on-avatar')).toBe(scheme.get('--risu-theme-textcolor'))
         for (const { scheme: name, role } of ROLES) {
             if (role === '--home-fg-2') continue
             expect(base.get(role), role).toBe(scheme.get(`--risu-theme-${name}`))

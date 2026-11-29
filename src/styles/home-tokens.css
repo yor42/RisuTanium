@@ -74,6 +74,20 @@
   --home-accent-fill: var(--color-accent-tint-strong);
   --home-danger-solid: var(--nexus-danger);
 
+  /* avatar art and shape: the registry values the judge reads. Home applies its shape variant with no base, so these
+     exist without one; a pack's plain :root value still wins. */
+  --home-radius-round: 50%;
+  --home-radius-pill: 999px;
+  --home-space-1: 2px;
+  --home-text-avatar-md: 17px;
+  --home-text-avatar-lg: 24px;
+  --home-angle-avatar: 160deg;
+  --home-avatar-sat-a: 72%;
+  --home-avatar-light-a: 70%;
+  --home-avatar-sat-b: 58%;
+  --home-avatar-light-b: 42%;
+  --home-avatar-hue-shift: 40;
+
   /* decoration */
   --home-network-alpha: 0.35;
   --home-network-alpha-soft: 0.15;
