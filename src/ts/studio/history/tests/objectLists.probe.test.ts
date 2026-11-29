@@ -15,6 +15,7 @@ vi.mock('../objectLists', async (importOriginal) => {
         OBJ_LIST_IDENTITY: { ...original.OBJ_LIST_IDENTITY, probe: { id: null, folder: null, content: true } },
         OBJ_LIST_ANCHOR_EXCLUDED: { ...original.OBJ_LIST_ANCHOR_EXCLUDED, probe: [] },
         OBJ_LIST_ASSET_PREFIX: { ...original.OBJ_LIST_ASSET_PREFIX, probe: 'probe/' },
+        OBJ_LIST_RULES: { ...original.OBJ_LIST_RULES, probe: { span: null, created: [], restore: null } },
         OBJ_LIST_MESSAGES: {
             ...original.OBJ_LIST_MESSAGES,
             probe: { line: 'probeLine', changed: 'probeChanged', earlierVisit: 'probeEarlier', idTaken: 'probeIdTaken', mixed: 'probeMixed' },

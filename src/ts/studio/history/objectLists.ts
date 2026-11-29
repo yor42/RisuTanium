@@ -11,7 +11,11 @@ type LanguageTable = typeof languageEnglish
 // The keys of the language table whose entry has the given type.
 type LanguageKeyOf<T> = { [K in keyof LanguageTable]: LanguageTable[K] extends T ? K : never }[keyof LanguageTable]
 
-export type ObjFieldKind = 'text' | 'number' | 'bool' | 'object' | 'numberOrNull'
+export type ObjFieldKind = 'text' | 'number' | 'bool' | 'object' | 'numberOrNull' | 'array'
+
+// The part of a list a span-tagged op or deleted item covers: `list` is the whole list (a mode switch), `v1` and `v2`
+// are rows of one script type.
+export type TriggerSpan = 'list' | 'v1' | 'v2'
 
 export interface ObjListFieldsRow {
     // Every field accepts `{ had: false }` on either side; a present value must fit the kind.
@@ -47,6 +51,8 @@ export const OBJ_LIST_HOLDERS = {
     // Regex scripts are held by characters, modules and (as a session kind) presets, whose adapter supplies the live copy;
     // a chat has none.
     regex: { character: 'customscript', module: 'regex' },
+    // Trigger scripts are held by characters and modules; a chat has none.
+    trigger: { character: 'triggerscript', module: 'trigger' },
 } as const satisfies Record<string, ObjHolderRow>
 
 export const OBJ_LIST_FIELDS = {
@@ -76,6 +82,8 @@ export const OBJ_LIST_FIELDS = {
         labelOnly: [],
         refused: [],
     },
+    // A trigger row's `lua` is only ever a label; `conditions` and `effect` hold whole arrays.
+    trigger: { fields: { comment: 'text', type: 'text', conditions: 'array', effect: 'array' }, labelOnly: ['lua'], refused: [] },
 } as const satisfies Record<string, ObjListFieldsRow>
 
 // The settable lore fields. Append-only: a record written with a field must stay readable. `id`, `mode` and
@@ -86,13 +94,14 @@ export const OBJ_LIST_IDENTITY = {
     lore: { id: 'id', folder: { whenField: 'mode', equals: 'folder', key: 'key' }, content: true },
     members: { id: 'chaId', folder: null, content: false },
     regex: { id: null, folder: null, content: true },
+    trigger: { id: null, folder: null, content: true },
 } as const satisfies Record<string, ObjIdentityRow>
 
 // Top-level keys the anchor and the content identity leave out.
-export const OBJ_LIST_ANCHOR_EXCLUDED = { lore: ['bookVersion'], members: [], regex: [] } as const satisfies Record<string, readonly string[]>
+export const OBJ_LIST_ANCHOR_EXCLUDED = { lore: ['bookVersion'], members: [], regex: [], trigger: [] } as const satisfies Record<string, readonly string[]>
 
 // A `textEdit` target under this prefix belongs to the list (the mixed-revert refusal).
-export const OBJ_LIST_ASSET_PREFIX = { lore: 'lore/', members: 'members/', regex: 'regex/' } as const satisfies Record<string, string>
+export const OBJ_LIST_ASSET_PREFIX = { lore: 'lore/', members: 'members/', regex: 'regex/', trigger: 'trigger/' } as const satisfies Record<string, string>
 
 // The language keys of each list's history messages: line takes the number of undone changes.
 interface ObjListMessageKeys {
@@ -125,7 +134,50 @@ export const OBJ_LIST_MESSAGES = {
         idTaken: 'studioRegexRestoreTaken',
         mixed: 'studioRegexRevertMixed',
     },
+    trigger: {
+        line: 'studioScriptRestoreLine',
+        changed: 'studioScriptRestoreChanged',
+        earlierVisit: 'studioScriptRestoreEarlierVisit',
+        idTaken: 'studioScriptRestoreTaken',
+        mixed: 'studioScriptRevertMixed',
+    },
 } as const satisfies Record<string, ObjListMessageKeys>
+
+// What a list adds beyond the shared tables. `span` tags ops and deleted items with the part of the list they cover (a
+// list with no row never carries a span); `noIndexZero` names the spans whose row 0 is the list's header, which no op
+// of that span may touch. `created` names the owner kinds whose list property may be absent, so that the first insert
+// records its creation and undoing it deletes the property. `restore` holds the rule's refusal texts; a list with no
+// restore rule keeps the generic restore of its deleted items.
+export interface ObjListRulesRow {
+    readonly span: { readonly values: readonly TriggerSpan[]; readonly whole: TriggerSpan; readonly noIndexZero: readonly TriggerSpan[] } | null
+    readonly created: readonly ('character' | 'chat' | 'module')[]
+    readonly restore: {
+        readonly rule: 'trigger'
+        readonly unreadable: LanguageKeyOf<string>
+        readonly modeDiffers: LanguageKeyOf<string>
+        readonly modeWouldChange: LanguageKeyOf<string>
+        readonly deletedList: LanguageKeyOf<(mode: string, n: number) => string>
+        readonly deletedRows: LanguageKeyOf<(name: string, n: number) => string>
+    } | null
+}
+
+export const OBJ_LIST_RULES = {
+    lore: { span: null, created: [], restore: null },
+    members: { span: null, created: [], restore: null },
+    regex: { span: null, created: [], restore: null },
+    trigger: {
+        span: { values: ['list', 'v1', 'v2'], whole: 'list', noIndexZero: ['v2'] },
+        created: ['module'],
+        restore: {
+            rule: 'trigger',
+            unreadable: 'studioScriptsUnreadableBlocks',
+            modeDiffers: 'studioScriptRestoreModeDiffers',
+            modeWouldChange: 'studioScriptsModeWouldChange',
+            deletedList: 'studioScriptDeletedList',
+            deletedRows: 'studioScriptDeletedRows',
+        },
+    },
+} as const satisfies Record<string, ObjListRulesRow>
 
 export const OBJ_PROPS = {
     loreSettings: { holders: ['character'], journal: 'lore' },

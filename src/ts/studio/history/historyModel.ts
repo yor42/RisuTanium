@@ -13,6 +13,7 @@ import { cloneValue, factsOf, isHeldBy, registryPaths, restoreSlotOf, valueMatch
 import { FIELD_SPECS, type BiasRow, type SetPath } from './fieldRegistry'
 import { fingerprintElement, listFingerprintOf, mixElementHashes, type ElementHash, type ListElementHash } from './listFingerprint'
 import {
+    completeObjOps,
     invertObjOp,
     isObjFamilyOp,
     isObjListName,
@@ -20,10 +21,12 @@ import {
     lineOpsOf,
     listingEffectOf,
     mergeObjEffects,
+    objSpanRunsAgree,
     parseObjItem,
     parseObjLabel,
     parseObjOp,
     planObjStep,
+    rulesOf,
     type ObjDeletedItem,
     type ObjEffect,
     type ObjFailure,
@@ -35,6 +38,7 @@ import {
     type PropValue,
 } from './objectListOps'
 import { OBJ_LIST_ASSET_PREFIX, OBJ_LIST_FIELDS, OBJ_LIST_HOLDERS, OBJ_PROPS, type ObjListName, type PropName } from './objectLists'
+import { triggerRestoreRule } from './triggerRestore'
 import { parseStoredOwnerKey, type OwnerKey, type ParsedOwnerKey, type StoredOwnerKey } from './ownerPhase'
 import { SESSION_OWNER_KINDS, type SessionOwnerKind, type SessionOwnerKindSpec } from './sessionKinds'
 
@@ -123,6 +127,12 @@ const PROP_HOLDER_KINDS: Record<string, readonly string[]> = Object.fromEntries(
 
 export function holdsObjList(kind: OwnerKind, list: ObjListName): boolean {
     return Object.hasOwn(OBJ_HOLDER_KINDS, list) && OBJ_HOLDER_KINDS[list].includes(kind)
+}
+
+// Whether an owner of this kind may create the list's property (a `created` op): the kinds the rules row names.
+function createsObjList(kind: OwnerKind, list: ObjListName): boolean {
+    const kinds: readonly string[] = rulesOf(list).created
+    return kinds.includes(kind)
 }
 
 export function holdsObjProp(kind: OwnerKind, prop: PropName): boolean {
@@ -503,6 +513,8 @@ export function isOpAllowedFor(kind: OwnerKind, op: Op): boolean {
             return kind === 'character'
         case 'objInsert':
         case 'objRemove':
+            // `created` is held only by the owner kinds the list's rules row names.
+            return holdsObjList(kind, op.list) && (op.created === undefined || createsObjList(kind, op.list))
         case 'objSet':
             return holdsObjList(kind, op.list)
         case 'propSet':
@@ -758,6 +770,10 @@ function parseStep(value: unknown, kind: OwnerKind): Step | null {
         }
         ops.push(op)
     }
+    // One deleted item covers one span: ops sharing a `deletedId` agree on it.
+    if (!objSpanRunsAgree(ops.filter(isObjFamilyOp))) {
+        return null
+    }
     // Absent on a step written before the field existed. Any other present value, and any value on a
     // chat owner, makes the record unreadable.
     if (value.listFingerprint === undefined) {
@@ -923,6 +939,9 @@ export interface LiveReader {
     // The owner's rows of one object list, or null when it cannot be read; an absent list reads empty. Absent on a
     // reader that serves no object list, which then cannot apply or recognise an obj op.
     objList?(list: ObjListName): readonly unknown[] | null
+    // Whether the owner holds no property for the list at all (not an own key, or `undefined`), as opposed to holding
+    // an empty one. Absent on a reader whose owner kind never creates the list.
+    objListAbsent?(list: ObjListName): boolean
     // The owner's object-family property, or null when it cannot be read.
     prop?(prop: PropName): PropValue | null
     // The owner's portrait as plain copies, or null when it cannot be read (a non-string image, or alternates that are not
@@ -1019,10 +1038,11 @@ export interface StepPlan {
 }
 
 // Which object-list rule refused a plan: `changed` (a row moved or was edited elsewhere), `idTaken` (a restore would
-// add an identity holder that now exists) or `mixed` (a revert range mixes object ops with text edits of the list).
+// add an identity holder that now exists) or `mixed` (a revert range mixes object ops with text edits of the list). A
+// list with a restore rule adds `unreadable` (the owner does not hold it as a list), `modeDiffers` and `modeWouldChange`.
 export interface ObjRefusal {
     list: ObjListName
-    kind: 'changed' | 'idTaken' | 'mixed'
+    kind: 'changed' | 'idTaken' | 'mixed' | 'unreadable' | 'modeDiffers' | 'modeWouldChange'
 }
 
 export type PlanResult =
@@ -1802,7 +1822,11 @@ function hasInsertOrRemove(ops: readonly Op[]): boolean {
 // The refusal an object-list plan names: the list of the op that failed (a property op names its journal list). A
 // count failure on a restore is the only `idTaken`; the caller says so.
 // Exported for the service, which reports an obj plan refusal the same way the model does.
+// An `unreadable` failure keeps its own kind whatever the caller says.
 export function objRefusalOf(failure: ObjFailure, forward: readonly ObjFamilyOp[], kind: ObjRefusal['kind'] = 'changed'): ObjRefusal {
+    if (failure.kind === 'unreadable') {
+        return { list: failure.list, kind: 'unreadable' }
+    }
     const list = failure.kind === 'count' ? failure.list : failure.kind === 'changed' && failure.list !== null ? failure.list : journalListOf(forward[failure.at])
     return { list, kind }
 }
@@ -3163,7 +3187,15 @@ export type RestoreContext = { chatId: string } | { chatId: null; fm: FmValue }
 // (`context`) is adjusted, with at most one chatFm: it follows its text through the insert (a stored integer at or past
 // the insert index moves up one), or, when it is the chat the delete reset to main and still reads -1, it goes back
 // to the value the delete recorded. Every other chat is left as it is.
-export function planRestoreDeleted(record: OwnerRecord, deletedId: string, live: LiveReader, context: RestoreContext | null): PlanResult {
+// A list with a restore rule (the trigger list) hands the item to its rule first, which refuses an unreadable list
+// before anything else; `newId` mints the id of the item that a replaced live list becomes.
+export function planRestoreDeleted(
+    record: OwnerRecord,
+    deletedId: string,
+    live: LiveReader,
+    context: RestoreContext | null,
+    newId?: () => string,
+): PlanResult {
     const item = record.deleted.find((entry) => entry.id === deletedId)
     const greetings = live.greetings()
     if (!item) {
@@ -3172,18 +3204,35 @@ export function planRestoreDeleted(record: OwnerRecord, deletedId: string, live:
     // An obj item reinserts its rows through the obj planner, before the greeting list is read: a chat or module owner
     // has no greeting list. Each row goes back at its old index, clamped to the list as the earlier inserts left it.
     if (isObjItem(item)) {
-        const rows = live.objList?.(item.list) ?? null
-        if (rows === null) {
-            return { ok: false, reason: 'precondition', obj: { list: item.list, kind: 'changed' } }
+        let ops: ObjFamilyOp[]
+        if (rulesOf(item.list).restore !== null) {
+            const ruled = triggerRestoreRule(item, live.objList?.(item.list) ?? null, live.objListAbsent?.(item.list) === true, newId)
+            if (ruled.ok === false) {
+                return { ok: false, reason: 'precondition', obj: { list: item.list, kind: ruled.kind } }
+            }
+            let replaced: ObjFamilyOp[] = []
+            if (ruled.removes.length > 0) {
+                const completed = completeObjOps(ruled.removes, live)
+                if (!completed.ok) {
+                    return { ok: false, reason: 'precondition', obj: { list: item.list, kind: 'changed' } }
+                }
+                replaced = completed.ops
+            }
+            ops = [...replaced, ...ruled.inserts]
+        } else {
+            const rows = live.objList?.(item.list) ?? null
+            if (rows === null) {
+                return { ok: false, reason: 'precondition', obj: { list: item.list, kind: 'changed' } }
+            }
+            ops = item.entries.map((entry, k) => ({
+                op: 'objInsert',
+                list: item.list,
+                index: Math.min(entry.index, rows.length + k),
+                entry: entry.entry,
+                counts: entry.counts,
+                deletedId: item.id,
+            }))
         }
-        const ops: ObjFamilyOp[] = item.entries.map((entry, k) => ({
-            op: 'objInsert',
-            list: item.list,
-            index: Math.min(entry.index, rows.length + k),
-            entry: entry.entry,
-            counts: entry.counts,
-            deletedId: item.id,
-        }))
         const planned = planObjStep(ops, live, new Set(record.deleted.map((listedItem) => listedItem.id)), true)
         if (planned.ok === false) {
             return { ok: false, reason: 'precondition', obj: objRefusalOf(planned.failure, ops, planned.failure.kind === 'count' ? 'idTaken' : 'changed') }
@@ -3444,7 +3493,7 @@ function applyObjEffect(deleted: DeletedItem[], effect: ObjEffect | undefined, a
     const next = deleted.filter((item) => !consumed.has(item.id))
     for (const item of effect.list) {
         if (!next.some((listedItem) => listedItem.id === item.id)) {
-            next.push({ id: item.id, at, list: item.list, entries: item.entries })
+            next.push({ id: item.id, at, list: item.list, entries: item.entries, ...(item.span === undefined ? {} : { span: item.span }) })
         }
     }
     return capped(next, MAX_DELETED)

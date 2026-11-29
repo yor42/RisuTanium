@@ -3,7 +3,7 @@
 // the wording lives in one place.
 import { language } from '../../../lang'
 import type { ObjRefusal } from '../history/historyModel'
-import { OBJ_LIST_MESSAGES, type ObjListName } from '../history/objectLists'
+import { OBJ_LIST_MESSAGES, OBJ_LIST_RULES, type ObjListName } from '../history/objectLists'
 import type { ObjDeletedItem, ObjLabel, PropLabel } from '../history/objectListOps'
 import type { LoreDecoratorCopy } from '../longText/loreDecorators'
 import { displayNameOf, isFolderRow } from './loreListModel'
@@ -40,6 +40,18 @@ export function objRefusalText(result: { obj?: ObjRefusal }): string | null {
     switch (result.obj.kind) {
         case 'idTaken': return objListIdTaken(result.obj.list)
         case 'mixed': return objListMixed(result.obj.list)
+        case 'unreadable': {
+            const restore = OBJ_LIST_RULES[result.obj.list].restore
+            return restore === null ? null : language[restore.unreadable]
+        }
+        case 'modeDiffers': {
+            const restore = OBJ_LIST_RULES[result.obj.list].restore
+            return restore === null ? null : language[restore.modeDiffers]
+        }
+        case 'modeWouldChange': {
+            const restore = OBJ_LIST_RULES[result.obj.list].restore
+            return restore === null ? null : language[restore.modeWouldChange]
+        }
         case 'changed': return null
     }
 }
@@ -74,6 +86,7 @@ export function loreStepText(label: ObjLabel | PropLabel): string {
         case 'move': return language.studioLoreStepMove(name)
         case 'duplicate': return language.studioLoreStepDuplicate(name)
         case 'import': return language.studioLoreStepImport(count)
+        case 'replace': return language.studioLoreStepEdit(fieldText(label.field), name)
         case 'folderCreate': return language.studioLoreStepFolderCreate(name)
         case 'folderRename': return language.studioLoreStepFolderRename(name)
         case 'folderDelete': return language.studioLoreStepFolderDelete(name, count)
@@ -141,6 +154,53 @@ export function regexStepText(label: ObjLabel): string {
     }
 }
 
+// The script type a `replace` step names: the raw mode as a localised label, any other text as it is.
+function scriptModeLabel(mode: string): string {
+    switch (mode) {
+        case 'lua': return language.studioScriptLua
+        case 'v2': return language.studioScriptV2
+        case 'v1': return language.studioScriptV1
+        default: return mode
+    }
+}
+
+/** The History text of one trigger step. A step without a name shows what it is (an unnamed trigger). */
+export function triggerStepText(label: ObjLabel): string {
+    const name = label.name ?? language.sidebarUi.unnamedTrigger
+    const count = label.count ?? 0
+    const text = language.studioScriptStep
+    switch (label.action) {
+        case 'replace': return text.Replace(scriptModeLabel(label.name ?? ''))
+        case 'add': return text.Add(name)
+        case 'delete': return text.Delete(name, count)
+        case 'move': return text.Move(name)
+        case 'duplicate': return text.Duplicate(count)
+        case 'import': return text.Import(count)
+        case 'edit':
+            switch (label.field) {
+                case 'lua': return text.Lua()
+                case 'comment': return text.Rename(name)
+                case 'type': return text.TriggerOn(name)
+                case 'conditions': return text.Conditions(name)
+                default: return text.Effects(name)
+            }
+        default: return text.Effects(name)
+    }
+}
+
+// The localised label of a deleted `list` item: from its own first row, never from a live mode.
+function triggerListLabel(row: unknown): string {
+    const effect = typeof row === 'object' && row !== null && 'effect' in row && Array.isArray(row.effect) ? row.effect : []
+    const head: unknown = effect[0]
+    const type = typeof head === 'object' && head !== null && 'type' in head ? head.type : undefined
+    switch (type) {
+        case 'triggerlua': return language.studioScriptLua
+        case 'triggercode': return language.studioScriptLegacy
+        case 'v2Header': return language.studioScriptV2
+        default: return language.studioScriptV1
+    }
+}
+
 /** The notice for an import file with entries that are not regex entries: how many, the first one's place and why it failed. */
 export function regexImportBadText(count: number, position: number, reasons: readonly RegexReason[]): string {
     return language.studioRegexImportBadEntry(count, position, reasons.map(regexReasonText).join(', '))
@@ -148,6 +208,11 @@ export function regexImportBadText(count: number, position: number, reasons: rea
 
 /** The preview of a deleted item: the deleted entry (the folder, for a folder delete) and how many more went with it. */
 export function objItemPreview(item: ObjDeletedItem): string {
+    if (item.list === 'trigger') {
+        if (item.span === 'list') return language.studioScriptDeletedList(triggerListLabel(item.entries[0]?.entry), item.entries.length)
+        const comment = item.entries[0]?.entry.comment
+        return language.studioScriptDeletedRows(typeof comment === 'string' && comment !== '' ? comment : language.sidebarUi.unnamedTrigger, item.entries.length)
+    }
     if (item.list === 'regex') {
         const entry = item.entries[0]?.entry
         const row = classifyRegexRow(entry)

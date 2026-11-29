@@ -16,12 +16,15 @@ import {
     OBJ_LIST_IDENTITY,
     OBJ_LIST_MESSAGES,
     OBJ_LIST_ASSET_PREFIX,
+    OBJ_LIST_RULES,
     OBJ_PROPS,
     type ObjFieldKind,
     type ObjIdentityRow,
     type ObjListFieldsRow,
     type ObjListName,
+    type ObjListRulesRow,
     type PropName,
+    type TriggerSpan,
 } from './objectLists'
 
 // A list name, tables and every message key share the list names; a replaced table that drops one is a defect.
@@ -33,6 +36,7 @@ function checkTables(): void {
         OBJ_LIST_ANCHOR_EXCLUDED,
         OBJ_LIST_ASSET_PREFIX,
         OBJ_LIST_MESSAGES,
+        OBJ_LIST_RULES,
     }
     for (const [name, table] of Object.entries(tables)) {
         if (Object.keys(table).sort().join(',') !== names) {
@@ -53,16 +57,36 @@ export type ObjEntry = JsonObject
 // A stored remove or insert names its element as plain JSON: an object (an entry) or, for the repair of an element
 // that is not an entry, `null`, a string, a number, a boolean or an array. Every list shares this one shape.
 export type ObjElement = JsonValue
-export type ObjValue = string | number | boolean | null | ObjEntry
+export type ObjValue = string | number | boolean | null | ObjEntry | JsonValue[]
 export type ObjFieldValue = { had: false } | { had: true; value: ObjValue }
 export type PropValue = { had: false } | { had: true; value: ObjEntry }
 export type IdentityKind = 'id' | 'folderKey' | 'content'
 // Positive integers; the key set is exactly the entry's identity kinds.
 export type IdentityCounts = Partial<Record<IdentityKind, number>>
 
-// `deletedId` marks a run of ops that lists (remove) or consumes (insert) the deleted item with that id.
-export type ObjInsertOp = { op: 'objInsert'; list: ObjListName; index: number; entry: ObjElement; counts: IdentityCounts; deletedId?: string }
-export type ObjRemoveOp = { op: 'objRemove'; list: ObjListName; index: number; entry: ObjElement; counts: IdentityCounts; deletedId?: string }
+// `deletedId` marks a run of ops that lists (remove) or consumes (insert) the deleted item with that id. `span` (only
+// on a list whose rules row has one) names the part of the list the op covers; `created` marks the insert that created
+// a list property that was absent (its inverse deletes the property again).
+export type ObjInsertOp = {
+    op: 'objInsert'
+    list: ObjListName
+    index: number
+    entry: ObjElement
+    counts: IdentityCounts
+    deletedId?: string
+    span?: TriggerSpan
+    created?: true
+}
+export type ObjRemoveOp = {
+    op: 'objRemove'
+    list: ObjListName
+    index: number
+    entry: ObjElement
+    counts: IdentityCounts
+    deletedId?: string
+    span?: TriggerSpan
+    created?: true
+}
 export type ObjSetOp = {
     op: 'objSet'
     list: ObjListName
@@ -79,7 +103,7 @@ export type ObjFamilyOp = ObjInsertOp | ObjRemoveOp | ObjSetOp | PropSetOp
 // The writes a plan hands to a host writer. Never stored or posted.
 export type ObjWrite =
     | { op: 'objInsert'; list: ObjListName; index: number; entry: ObjElement }
-    | { op: 'objRemove'; list: ObjListName; index: number }
+    | { op: 'objRemove'; list: ObjListName; index: number; created?: true }
     | { op: 'objSet'; list: ObjListName; index: number; field: string; value: ObjFieldValue }
     | { op: 'propSet'; prop: PropName; value: PropValue }
 
@@ -95,12 +119,14 @@ export interface ObjDeletedItem {
     at: number
     list: ObjListName
     entries: ObjItemEntry[]
+    span?: TriggerSpan
 }
 // An item as a plan builds it; the model stamps `at`.
 export interface ObjItemDraft {
     id: string
     list: ObjListName
     entries: ObjItemEntry[]
+    span?: TriggerSpan
 }
 export interface ObjEffect {
     list: ObjItemDraft[]
@@ -114,6 +140,7 @@ export type ObjAction =
     | 'move'
     | 'duplicate'
     | 'import'
+    | 'replace'
     | 'folderCreate'
     | 'folderRename'
     | 'folderDelete'
@@ -129,6 +156,7 @@ const OBJ_ACTIONS: readonly string[] = [
     'move',
     'duplicate',
     'import',
+    'replace',
     'folderCreate',
     'folderRename',
     'folderDelete',
@@ -154,6 +182,14 @@ export function isObjListName(value: unknown): value is ObjListName {
 
 export function isPropName(value: unknown): value is PropName {
     return typeof value === 'string' && Object.hasOwn(OBJ_PROPS, value)
+}
+
+export function rulesOf(list: ObjListName): ObjListRulesRow {
+    return OBJ_LIST_RULES[list]
+}
+
+function isSpanOf(values: readonly TriggerSpan[], value: unknown): value is TriggerSpan {
+    return typeof value === 'string' && values.some((span) => span === value)
 }
 
 // ---------------------------------------------------------------- canonical form, anchors, identities
@@ -289,17 +325,18 @@ function fieldKindOf(list: ObjListName, field: string): ObjFieldKind | null {
     return Object.hasOwn(row.fields, field) ? row.fields[field] : null
 }
 
-// `value` as an `ObjValue`, or null for nothing and for an array.
+// `value` as an `ObjValue`, or null for nothing. An array reads as a value; only a field of the `array` kind fits it.
 function asObjValue(plain: JsonValue | undefined): ObjValue | null {
-    if (plain === undefined || Array.isArray(plain)) {
+    if (plain === undefined) {
         return null
     }
     return plain
 }
 
 // The stored value of one field. A missing own key (or one holding `undefined`) reads `{ had: false }`; null means
-// unreadable (a bigint, a cycle, an array). The kind is not checked here.
-export function readObjField(element: Record<string, unknown>, field: string): ObjFieldValue | null {
+// unreadable (a bigint, a cycle, or an array that is not the value of an `array` field of `list`, which a caller that
+// names no list never reads). The kind is not checked here.
+export function readObjField(element: Record<string, unknown>, field: string, list?: ObjListName): ObjFieldValue | null {
     if (!Object.hasOwn(element, field)) {
         return { had: false }
     }
@@ -307,6 +344,9 @@ export function readObjField(element: Record<string, unknown>, field: string): O
         const plain = toPlainJson(element[field])
         if (plain === undefined) {
             return { had: false }
+        }
+        if (Array.isArray(plain) && (list === undefined || fieldKindOf(list, field) !== 'array')) {
+            return null
         }
         const value = asObjValue(plain)
         return value === null && plain !== null ? null : { had: true, value }
@@ -337,6 +377,8 @@ export function fieldValueFits(list: ObjListName, field: string, value: ObjField
             return isPlainObject(stored)
         case 'numberOrNull':
             return stored === null || (typeof stored === 'number' && Number.isFinite(stored))
+        case 'array':
+            return Array.isArray(stored)
     }
 }
 
@@ -362,6 +404,8 @@ export function invertObjOp(op: ObjFamilyOp): ObjFamilyOp {
                 entry: op.entry,
                 counts: op.counts,
                 ...(op.deletedId === undefined ? {} : { deletedId: op.deletedId }),
+                ...(op.span === undefined ? {} : { span: op.span }),
+                ...(op.created === undefined ? {} : { created: op.created }),
             }
         case 'objRemove':
             return {
@@ -371,6 +415,8 @@ export function invertObjOp(op: ObjFamilyOp): ObjFamilyOp {
                 entry: op.entry,
                 counts: op.counts,
                 ...(op.deletedId === undefined ? {} : { deletedId: op.deletedId }),
+                ...(op.span === undefined ? {} : { span: op.span }),
+                ...(op.created === undefined ? {} : { created: op.created }),
             }
         case 'objSet':
             return {
@@ -541,12 +587,34 @@ export function parseObjOp(value: unknown): ObjFamilyOp | null {
     switch (value.op) {
         case 'objInsert':
         case 'objRemove': {
-            if (!hasOnlyKeys(value, ['op', 'list', 'index', 'entry', 'counts', 'deletedId']) || !isObjListName(value.list) || !isIndex(value.index)) {
+            if (
+                !hasOnlyKeys(value, ['op', 'list', 'index', 'entry', 'counts', 'deletedId', 'span', 'created']) ||
+                !isObjListName(value.list) ||
+                !isIndex(value.index)
+            ) {
                 return null
             }
             // Absent, or a string; null (a refusal) for anything else.
             const deletedId = value.deletedId === undefined ? undefined : typeof value.deletedId === 'string' ? value.deletedId : null
             if (deletedId === null) {
+                return null
+            }
+            // A span belongs to a tagged op of a list whose rules row has one, and is required there; a span that
+            // leaves row 0 alone never names index 0.
+            const rules = rulesOf(value.list)
+            let span: TriggerSpan | undefined
+            if (rules.span === null || deletedId === undefined) {
+                if (value.span !== undefined) {
+                    return null
+                }
+            } else {
+                if (!isSpanOf(rules.span.values, value.span) || (value.index === 0 && rules.span.noIndexZero.includes(value.span))) {
+                    return null
+                }
+                span = value.span
+            }
+            // `created` is `true` on a list whose rules row names the creatable owner kinds, and on nothing else.
+            if (value.created !== undefined && (value.created !== true || rules.created.length === 0)) {
                 return null
             }
             // Wrapped: `null` is a legitimate element, so it cannot also be the refusal sentinel.
@@ -560,10 +628,14 @@ export function parseObjOp(value: unknown): ObjFamilyOp | null {
             if (counts === null) {
                 return null
             }
-            const tag = deletedId === undefined ? {} : { deletedId }
+            const extra = {
+                ...(deletedId === undefined ? {} : { deletedId }),
+                ...(span === undefined ? {} : { span }),
+                ...(value.created === undefined ? {} : { created: true as const }),
+            }
             return value.op === 'objInsert'
-                ? { op: 'objInsert', list: value.list, index: value.index, entry, counts, ...tag }
-                : { op: 'objRemove', list: value.list, index: value.index, entry, counts, ...tag }
+                ? { op: 'objInsert', list: value.list, index: value.index, entry, counts, ...extra }
+                : { op: 'objRemove', list: value.list, index: value.index, entry, counts, ...extra }
         }
         case 'objSet': {
             if (
@@ -608,11 +680,24 @@ export function parseObjOp(value: unknown): ObjFamilyOp | null {
 
 // The strict shape of one stored obj deleted item, or null. Whether the owner kind holds the list is decided elsewhere.
 export function parseObjItem(value: unknown): ObjDeletedItem | null {
-    if (!isPlainObject(value) || !hasOnlyKeys(value, ['id', 'at', 'list', 'entries'])) {
+    if (!isPlainObject(value) || !hasOnlyKeys(value, ['id', 'at', 'list', 'entries', 'span'])) {
         return null
     }
     if (typeof value.id !== 'string' || !isFiniteNumber(value.at) || !isObjListName(value.list) || !Array.isArray(value.entries) || value.entries.length === 0) {
         return null
+    }
+    // A list whose rules row has a span requires one on every item, and no other list takes one.
+    const spanRule = rulesOf(value.list).span
+    let span: TriggerSpan | undefined
+    if (spanRule === null) {
+        if (value.span !== undefined) {
+            return null
+        }
+    } else {
+        if (!isSpanOf(spanRule.values, value.span)) {
+            return null
+        }
+        span = value.span
     }
     const entries: ObjItemEntry[] = []
     for (const raw of value.entries as unknown[]) {
@@ -624,9 +709,12 @@ export function parseObjItem(value: unknown): ObjDeletedItem | null {
         if (entry === null || counts === null || (entries.length > 0 && raw.index <= entries[entries.length - 1].index)) {
             return null
         }
+        if (span !== undefined && raw.index === 0 && spanRule?.noIndexZero.includes(span) === true) {
+            return null
+        }
         entries.push({ index: raw.index, entry, counts })
     }
-    return { id: value.id, at: value.at, list: value.list, entries }
+    return { id: value.id, at: value.at, list: value.list, entries, ...(span === undefined ? {} : { span }) }
 }
 
 // The strict shape of one stored obj or prop label, or null.
@@ -672,9 +760,9 @@ export function storedHolderKindsOf(list: ObjListName): ('character' | 'chat' | 
 // What a builder emits. The service completes a draft against the live lists (counts, anchors, before values), so a
 // builder cannot record a wrong count or anchor.
 export type ObjDraft =
-    | { op: 'objInsert'; list: ObjListName; index: number; entry: object; deletedId?: string }
+    | { op: 'objInsert'; list: ObjListName; index: number; entry: object; deletedId?: string; span?: TriggerSpan }
     // `nonEntry` removes an element that is not an object (and no other); without it only an object is removed.
-    | { op: 'objRemove'; list: ObjListName; index: number; deletedId?: string; nonEntry?: true }
+    | { op: 'objRemove'; list: ObjListName; index: number; deletedId?: string; nonEntry?: true; span?: TriggerSpan }
     | { op: 'objSet'; list: ObjListName; index: number; field: string; after: ObjFieldValue }
     | { op: 'propSet'; prop: PropName; after: PropValue }
 
@@ -726,6 +814,36 @@ function plainPropValue(value: PropValue): PropValue | null {
 
 export type ObjCompletion = { ok: true; ops: ObjFamilyOp[] } | { ok: false; reason: 'precondition' | 'unchanged' }
 
+// The first list named by a draft (other than a property draft) that has a restore rule and that the live reader cannot
+// read as a list, or null. Checked before completion, which refuses an unreadable list without naming it. A draft
+// naming an unknown list is skipped; completion refuses it.
+export function unreadableTableListOf(drafts: readonly ObjDraft[], live: LiveReader): ObjListName | null {
+    for (const draft of drafts) {
+        if (draft.op === 'propSet' || !isObjListName(draft.list)) {
+            continue
+        }
+        if (rulesOf(draft.list).restore !== null && (live.objList?.(draft.list) ?? null) === null) {
+            return draft.list
+        }
+    }
+    return null
+}
+
+// Whether every tagged op sharing one `deletedId` carries the same span (or none): one deleted item covers one span.
+export function objSpanRunsAgree(ops: readonly ObjFamilyOp[]): boolean {
+    const spans = new Map<string, TriggerSpan | undefined>()
+    for (const op of ops) {
+        if ((op.op !== 'objInsert' && op.op !== 'objRemove') || op.deletedId === undefined) {
+            continue
+        }
+        if (spans.has(op.deletedId) && spans.get(op.deletedId) !== op.span) {
+            return false
+        }
+        spans.set(op.deletedId, op.span)
+    }
+    return true
+}
+
 // Completes builder drafts into stored ops on a working copy of the live lists (shallow list copies, one read per
 // list). It checks live preconditions only: range, readable row, settable field, value kinds and anchors. The stored
 // shape is checked by the strict parser (Rule K), which completion deliberately does not repeat. A row whose stored
@@ -755,6 +873,14 @@ export function completeObjOps(drafts: readonly ObjDraft[], live: LiveReader): O
             counts[kind] = value === undefined ? 0 : holdersOf(rows, list, kind, value, facts)
         }
         return counts
+    }
+    // Lists the owner does not hold yet: the first insert into one records that it created the list.
+    const absent = new Map<ObjListName, boolean>()
+    const isAbsent = (name: ObjListName): boolean => {
+        if (!absent.has(name)) {
+            absent.set(name, live.objListAbsent?.(name) === true)
+        }
+        return absent.get(name) === true
     }
     const ops: ObjFamilyOp[] = []
     for (const draft of drafts) {
@@ -790,6 +916,10 @@ export function completeObjOps(drafts: readonly ObjDraft[], live: LiveReader): O
                     return { ok: false, reason: 'precondition' }
                 }
                 rows.splice(draft.index, 0, entry)
+                const created = rulesOf(draft.list).created.length > 0 && isAbsent(draft.list)
+                if (created) {
+                    absent.set(draft.list, false)
+                }
                 ops.push({
                     op: 'objInsert',
                     list: draft.list,
@@ -797,6 +927,8 @@ export function completeObjOps(drafts: readonly ObjDraft[], live: LiveReader): O
                     entry,
                     counts: countsAfter(draft.list, rows, entry),
                     ...(draft.deletedId === undefined ? {} : { deletedId: draft.deletedId }),
+                    ...(draft.span === undefined ? {} : { span: draft.span }),
+                    ...(created ? { created: true as const } : {}),
                 })
                 break
             }
@@ -826,6 +958,7 @@ export function completeObjOps(drafts: readonly ObjDraft[], live: LiveReader): O
                     entry,
                     counts,
                     ...(draft.deletedId === undefined ? {} : { deletedId: draft.deletedId }),
+                    ...(draft.span === undefined ? {} : { span: draft.span }),
                 })
                 break
             }
@@ -834,7 +967,7 @@ export function completeObjOps(drafts: readonly ObjDraft[], live: LiveReader): O
                 if (!isPlainObject(row) || !isFieldSettable(draft.list, draft.field, row)) {
                     return { ok: false, reason: 'precondition' }
                 }
-                const before = readObjField(row, draft.field)
+                const before = readObjField(row, draft.field, draft.list)
                 const after = plainFieldValue(draft.after)
                 // A stored value of another kind than the field's (MC-4090), or an `after` of one, is refused.
                 if (before === null || after === null || !fieldValueFits(draft.list, draft.field, before) || !fieldValueFits(draft.list, draft.field, after)) {
@@ -865,10 +998,18 @@ export type ObjFailure =
     | { kind: 'count'; list: ObjListName; at: number }
     // `list` is null for a property op. Covers an anchor, range, field, unreadable row, property and run order failure.
     | { kind: 'changed'; list: ObjListName | null; at: number }
+    // The list has a restore rule and the owner does not hold it as a list.
+    | { kind: 'unreadable'; list: ObjListName; at: number }
 
 export type ObjPlan =
     | { ok: true; writes: ObjWrite[]; executed: ObjFamilyOp[]; effect: ObjEffect }
     | { ok: false; failure: ObjFailure }
+
+// The span the run starting at `ops[i]` carries, as the part of an item or draft it stamps.
+function runSpanOf(ops: readonly ObjFamilyOp[], i: number): { span?: TriggerSpan } {
+    const first = ops[i]
+    return (first.op === 'objInsert' || first.op === 'objRemove') && first.span !== undefined ? { span: first.span } : {}
+}
 
 function runRemoves(ops: readonly ObjFamilyOp[], i: number, end: number): ObjItemEntry[] {
     const entries: ObjItemEntry[] = []
@@ -918,7 +1059,22 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
         }
         return props.get(name) ?? null
     }
+    // T1: a list with a restore rule that the owner does not hold as a list is refused whole, on every route.
+    const unreadable = (list: ObjListName, at: number): ObjFailure | null =>
+        rulesOf(list).restore !== null && listOf(list) === null ? { kind: 'unreadable', list, at } : null
+    // P3: an op whose span leaves row 0 alone never names index 0.
+    const touchesHeader = (op: ObjInsertOp | ObjRemoveOp): boolean =>
+        op.index === 0 && op.span !== undefined && rulesOf(op.list).span?.noIndexZero.includes(op.span) === true
     const applyOne = (op: ObjFamilyOp, at: number): ObjFailure | null => {
+        if (op.op !== 'propSet') {
+            const refused = unreadable(op.list, at)
+            if (refused !== null) {
+                return refused
+            }
+        }
+        if ((op.op === 'objInsert' || op.op === 'objRemove') && touchesHeader(op)) {
+            return { kind: 'changed', list: op.list, at }
+        }
         switch (op.op) {
             case 'objInsert': {
                 const rows = listOf(op.list)
@@ -955,7 +1111,7 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
                         return { kind: 'changed', list: op.list, at }
                     }
                     rows.splice(op.index, 1)
-                    writes.push({ op: 'objRemove', list: op.list, index: op.index })
+                    writes.push({ op: 'objRemove', list: op.list, index: op.index, ...(op.created === undefined ? {} : { created: op.created }) })
                     return null
                 }
                 // An object entry never removes a non-object.
@@ -967,7 +1123,7 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
                     return { kind: 'changed', list: op.list, at }
                 }
                 rows.splice(op.index, 1)
-                writes.push({ op: 'objRemove', list: op.list, index: op.index })
+                writes.push({ op: 'objRemove', list: op.list, index: op.index, ...(op.created === undefined ? {} : { created: op.created }) })
                 return null
             }
             case 'objSet': {
@@ -977,7 +1133,7 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
                     return { kind: 'changed', list: op.list, at }
                 }
                 const anchor = entryAnchor(op.list, row)
-                const current = readObjField(row, op.field)
+                const current = readObjField(row, op.field, op.list)
                 if (anchor === null || anchor !== op.anchorBefore || current === null || !objValueEquals(current, op.before)) {
                     return { kind: 'changed', list: op.list, at }
                 }
@@ -1003,11 +1159,21 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
             const end = tagRunEnd(ops, i)
             const id = op.deletedId
             const run = op.op === 'objInsert' ? 'insert' : 'remove'
+            // An unreadable list is named before any run check, so a tag failure never hides it.
+            const unreadableRun = unreadable(op.list, i)
+            if (unreadableRun !== null) {
+                return { ok: false, failure: unreadableRun }
+            }
             if (run === 'remove' && !removeRunDescends(ops, i, end)) {
                 return { ok: false, failure: { kind: 'changed', list: op.list, at: firstNonDescending(ops, i, end) } }
             }
             if (tags && (run === 'insert' ? !listing.has(id) : listing.has(id))) {
                 return { ok: false, failure: { kind: 'tag', run, deletedId: id, at: i } }
+            }
+            // T4: a run covering the whole list finds it empty (insert) or leaves it empty (remove).
+            const wholeSpan = op.span !== undefined && op.span === rulesOf(op.list).span?.whole
+            if (wholeSpan && run === 'insert' && (listOf(op.list)?.length ?? 1) !== 0) {
+                return { ok: false, failure: { kind: 'changed', list: op.list, at: i } }
             }
             for (let k = i; k <= end; k++) {
                 const member = ops[k]
@@ -1019,10 +1185,13 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
                     return { ok: false, failure }
                 }
             }
+            if (wholeSpan && run === 'remove' && (listOf(op.list)?.length ?? 1) !== 0) {
+                return { ok: false, failure: { kind: 'changed', list: op.list, at: end } }
+            }
             if (tags) {
                 if (run === 'remove') {
                     listing.add(id)
-                    runItems.set(id, { id, list: op.list, entries: runRemoves(ops, i, end) })
+                    runItems.set(id, { id, list: op.list, entries: runRemoves(ops, i, end), ...runSpanOf(ops, i) })
                 } else {
                     listing.delete(id)
                 }
@@ -1072,7 +1241,7 @@ export function listingEffectOf(forwardOps: readonly ObjFamilyOp[], listed: Read
                 }
                 if (!listing.has(id)) {
                     listing.add(id)
-                    items.set(id, { id, list: op.list, entries: runRemoves(forwardOps, i, end) })
+                    items.set(id, { id, list: op.list, entries: runRemoves(forwardOps, i, end), ...runSpanOf(forwardOps, i) })
                 }
             } else {
                 listing.delete(id)
