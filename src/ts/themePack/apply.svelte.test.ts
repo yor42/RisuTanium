@@ -710,7 +710,7 @@ describe('TB-3 the own-colour verdict carried by prepareBuiltin and prepareArchi
         return { ...response, results: { ...response.results, [label]: { ...verdict, warnings: [...verdict.warnings, warning] } } }
     }
     const builtin = syntheticBuiltinOfSheetForTests(PLAIN_CHAT_SHEET)
-    const lightCss = builtinSheetForTests('scratch-white', 'chat')
+    const lightCss = builtinSheetForTests('office-sheet', 'chat')
     const archiveOf = (modes: string[], chatCss: string): Uint8Array => zipPack(validPackFiles({ 'manifest.json': manifestText({ name: 'Tagged', modes }), 'chat.css': chatCss }))
 
     it('a builtin whose chat verdict carries a contrast or readability note: the trigger is carried', async () => {
@@ -1019,7 +1019,7 @@ describe('S4a the studio element (MC-3121: shape variant only, no base, in both 
     it('A3: a light chat sheet beside a design studio sheet: chat keeps its light base, studio applies its shape text with no base in both modes', async () => {
         const bytes = zipPack(validPackFiles({
             'manifest.json': manifestText({ name: 'Light', modes: ['light'] }),
-            'chat.css': builtinSheetForTests('scratch-white', 'chat'),
+            'chat.css': builtinSheetForTests('office-sheet', 'chat'),
             'studio.css': studioScratchWhite.replace(/\r\n/g, '\n'),
         }))
         const prepared = accepted(await prepareArchive(bytes))

@@ -225,7 +225,7 @@ describe('TD9: the base follows the pack modes', () => {
     })
 
     test('an archive labelled exactly light gets the light base; any other label keeps the dark one', async () => {
-        const scratch = chatOf('builtin:scratch-white')
+        const scratch = chatOf('builtin:office-sheet')
         expect(await baseOf(['light'], scratch)).toBe('light')
         expect(await baseOf(['light', 'dark'], scratch)).toBe('dark')
         expect(await baseOf(['dark', 'light'], scratch)).toBe('dark')
@@ -244,7 +244,7 @@ describe('TD9: the base follows the pack modes', () => {
             secondCalls += 1
             return judgePackSheets(sheets)
         }
-        const scratch = chatOf('builtin:scratch-white')
+        const scratch = chatOf('builtin:office-sheet')
         await baseOf(['dark'], scratch, counting)
         const darkCalls = secondCalls
         secondCalls = 0
@@ -296,15 +296,15 @@ describe('the second judgement is the eligibility proof', () => {
     })
 
     test('the applied text is the first judgement text; the prefix never reaches it', async () => {
-        const prepared = await prepareArchive(['light'], chatOf('builtin:scratch-white'))
+        const prepared = await prepareArchive(['light'], chatOf('builtin:office-sheet'))
         const text = chatElementOf(prepared as Okay).text!
         expect(text).not.toContain('--nexus-warm: #7a3b12')
-        expect(text).toBe(judgeAreaSheet('chat', chatOf('builtin:scratch-white'), undefined, 'chat').canonical)
+        expect(text).toBe(judgeAreaSheet('chat', chatOf('builtin:office-sheet'), undefined, 'chat').canonical)
     })
 })
 
 describe('TD10: a second judgement that does not answer keeps the dark base', () => {
-    const scratch = (): string => chatOf('builtin:scratch-white')
+    const scratch = (): string => chatOf('builtin:office-sheet')
 
     function secondOnly(second: () => Promise<PackSheetsJudgement>): PackJudge {
         let calls = 0

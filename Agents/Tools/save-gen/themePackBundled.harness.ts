@@ -31,6 +31,8 @@ import { goldenOutDir, writeGoldenFile } from 'src/ts/drive/tests/rtb/goldenOut'
 import { zipPack } from 'src/ts/themePack/fixtures/packBuilder'
 
 const GENERATE = process.env.THEMEPACK_BUNDLED_GENERATE === '1'
+/** The directory outside every repository that holds the pinned font files a SPECS row names (THEMEPACK_FONT_DIR); an unset value leaves a relative path, which the absolute-source rule refuses. */
+const FONT_DIR = process.env.THEMEPACK_FONT_DIR ?? ''
 /** The repository root: the run command starts there. */
 const ROOT = `${process.cwd().replace(/\\/g, '/')}/`
 
@@ -82,7 +84,26 @@ const SPECS: readonly BundledSpec[] = [
             'fonts/OFL.txt': 'theme-packs/sources/banana-cocoa/OFL.txt',
         },
     },
-    { slug: 'scratch-white', name: 'Scratch White', modes: ['light'], areas: ['chat'] },
+    {
+        slug: 'scratch-white', name: 'Scratch White', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'],
+        fonts: [{
+            file: 'fonts/NanumPenScript-Regular.ttf',
+            license: 'SIL Open Font License, Version 1.1 (the full text is fonts/OFL.txt)',
+            attribution: 'Nanum Pen Script. Copyright (c) 2010, NHN Corporation. Reserved Font Names include Nanum and NanumPen (see fonts/OFL.txt). The unmodified file published in google/fonts ofl/nanumpenscript.',
+        }],
+        files: {
+            'fonts/NanumPenScript-Regular.ttf': {
+                path: path.join(FONT_DIR, 'NanumPenScript-Regular.ttf'),
+                size: 3201664, sha256: '6f0d1ab29c7894010dc88831fb7a0a51edb79136e450344183de5b1a8b52bd43',
+            },
+            'fonts/OFL.txt': {
+                path: path.join(FONT_DIR, 'OFL.txt'),
+                size: 4534, sha256: 'eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f',
+            },
+            'images/paper-fibre.png': 'Agents/Tools/save-gen/assets/scratch-white/paper-fibre.png',
+            'images/NOTICE.txt': 'Agents/Tools/save-gen/assets/scratch-white/NOTICE.txt',
+        },
+    },
     { slug: 'office-sheet', name: 'Office Sheet', modes: ['light'], areas: ['chat'] },
     {
         slug: 'terran-eclipse',

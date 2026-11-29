@@ -45,7 +45,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:scratch-white', slug: 'scratch-white', name: 'Scratch White', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#1f4aa8', secondaryColor: '#fdfdfa',
-        archive: { url: scratchWhiteUrl, size: 1920, sha256: '718b7f62d1c396d94399e3cf3730299706d222e85e70f7196ca9b0482008ed36' },
+        archive: { url: scratchWhiteUrl, size: 1331317, sha256: '399bed33940bd932e19f0b3547ed12fc442b5e82942244395be9e4a6c7438ac2' },
     },
     {
         id: 'builtin:office-sheet', slug: 'office-sheet', name: 'Office Sheet', version: '1.0.0', license: 'GPL-3.0',
