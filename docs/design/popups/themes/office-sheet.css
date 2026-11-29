@@ -1,0 +1,22 @@
+/* OFFICE SHEET for popups (MC-2520, MC-2523). Light only. A nod to word processors in general, no product name, logo or trade dress. The nine --overlay-* roles (H-7.11, H-7.17) on the same palette as the four screens.
+   Idiom: a dialog is a white page card with a hairline edge, a short shadow and square corners (2 px); its title row is bar grey like a dialog title bar; its buttons are toolbar buttons (flat bar grey with a hairline).
+   Critical prompts take the roles only: the structure of a warning, a consent or a data-loss dialog is never restyled (MC-3009, MC-3420).
+   Contrast (WCAG ratios, the pairs the registry judges):
+     #1f2328 text on #e3e5e8 canvas 12.5:1, on #ffffff surface 15.8:1, on #f3f4f6 raised 14.4:1, on #dbe6f8 selected 12.6:1
+     #b42318 danger on #e3e5e8 5.2:1, on #ffffff 6.6:1; #474d55 secondary on #ffffff 8.5:1; #8c939c strong edge on #ffffff 3.1:1 */
+:root {
+  --overlay-fg: #1f2328;
+  --overlay-fg-2: #474d55;
+  --overlay-canvas: #e3e5e8;
+  --overlay-surface: #ffffff;
+  --overlay-surface-raised: #f3f4f6;
+  --overlay-selected: #dbe6f8;
+  --overlay-edge: #c4c8ce;
+  --overlay-edge-strong: #8c939c;
+  --overlay-danger: #b42318;
+}
+
+/* ---- the dialog card: a white page with a hairline edge, a short shadow and square corners ---- */
+[data-part="modal-frame"] { border: 1px solid var(--overlay-edge); border-radius: 2px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); }
+[data-part="modal-header"] { background-color: var(--overlay-surface-raised); color: var(--overlay-fg); border-bottom: 1px solid var(--overlay-edge); border-radius: 0; font-weight: 500; }
+[data-part="modal-action"] { background-color: var(--overlay-surface-raised); color: var(--overlay-fg); border: 1px solid var(--overlay-edge); border-radius: 2px; }

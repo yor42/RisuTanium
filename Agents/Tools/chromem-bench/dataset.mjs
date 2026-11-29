@@ -81,12 +81,12 @@ const hasBatchim = (w) => {
   const c = w.charCodeAt(w.length - 1)
   return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0
 }
-const topic = (w) => w + (hasBatchim(w) ? '은' : '는')
+export const topic = (w) => w + (hasBatchim(w) ? '은' : '는')
 const subj = (w) => w + (hasBatchim(w) ? '이' : '가')
-const obj = (w) => w + (hasBatchim(w) ? '을' : '를')
+export const obj = (w) => w + (hasBatchim(w) ? '을' : '를')
 const loc = (w) => w + '에'
 
-function fillerSentence(r, lang) {
+export function fillerSentence(r, lang) {
   const T = lang === 'ko' ? KO : EN
   if (lang === 'ko') {
     const a = pick(r, T.adj)

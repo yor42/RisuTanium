@@ -158,6 +158,29 @@ describe('T12 the index', () => {
         expect(entries(target).filter((candidate) => candidate.getAttribute('aria-current') === 'page')).toHaveLength(1)
     })
 
+    // The state attribute is "true" on the selected entry only; the critical Display entry never carries a state attribute, selected or not.
+    test('V-4: the selected entry carries data-current="true" beside aria-current, and the Display entry carries neither state attribute', async () => {
+        setWidth(1280)
+        SettingsMenuIndex.set(2)
+        settingsOpen.set(true)
+        const target = mountHost()
+        await settle()
+        const states = (name: string) => entries(target).filter((candidate) => candidate.getAttribute(name) !== null).map((candidate) => candidate.dataset.page)
+        expect(states('data-current')).toEqual(['features'])
+        expect(entry(target, 'features').getAttribute('data-current')).toBe('true')
+        expect(entry(target, 'features').matches('[data-part="settings-index-entry"][data-current]')).toBe(true)
+        expect(states('aria-current')).toEqual(['features'])
+        expect(states('data-selected')).toEqual([])
+
+        key(entry(target, 'display'), 'Enter')
+        await settle()
+        expect(get(SettingsMenuIndex)).toBe(3)
+        expect(entry(target, 'display').getAttribute('aria-current')).toBe('page')
+        expect(entry(target, 'display').hasAttribute('data-current')).toBe(false)
+        expect(entry(target, 'display').hasAttribute('data-selected')).toBe(false)
+        expect(states('data-current')).toEqual([])
+    })
+
     test('phone: the index opens with the first entry focused, a page takes the heading, Back refocuses the entry', async () => {
         setWidth(412)
         settingsOpen.set(true)

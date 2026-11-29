@@ -73,3 +73,14 @@ Verified, from the provider's Decisions guide and #984's `emotion-eval/lib.mjs` 
 
 `judge-full.harness.ts` sends every query (all chats, both languages) to the judge once per engine, 864 requests per model at the default corpus, with a long timeout so latency is not censored. The raw scores of each call go to `calls.jsonl` (no passage text), and the report is computed from them: a wait over a simulated limit (default 800 ms) counts as a fallback, `filter` is swept over thresholds (default 1, 1.5, 2), rows are split by query kind and language, and every delta carries a 95% interval over queries. `--replay DIR` recomputes a report from a saved `calls.jsonl` with no request. The default mode runs against the loopback mock (plumbing only). A paid run needs `--live --spend-ok --max-requests N --max-usd X --model ID` and the key in `OPENROUTER_API_KEY`; both caps are hard (the dollar cap uses the provider's reported `usage.cost`, so a failed call that reports none does not count). The key is read only by `judge.mjs` at request time.
 
+
+## Candidate generators (#1002)
+
+`candidates.harness.ts` (with `candidates.ts` and `context.mjs`) compares ways to pick the candidates a judge would reorder, on the same corpus and the same app code: today's RRF-fused order (top 30 handed on), a union of the lexical top L and the dense top D (fused by the app's own `fuseOrders`), lexical-only and dense-only lists, and queries built from the last 1, 2 or 3 user messages on each side. Run it by hand, one file at a time, like `bench.harness.ts`:
+
+```powershell
+$env:CHROMEM_OUT = "$env:TEMP\chromem-cand-out"   # refused if inside the repo; writes candidates.json and candidates.md
+node node_modules/vitest/vitest.mjs run --config Agents/Tools/chromem-bench/vitest.chromem.config.ts Agents/Tools/chromem-bench/candidates.harness.ts
+```
+
+Prior user messages come from `context.mjs` in three conditions: `neutral` (scene filler), `lead1` and `lead2` (the message one or two back names the fact's actor, item and object). The lead conditions are assumptions about how users talk, not measurements. The dense side is the synthetic concept embedder, so the dense and fused rows are a stand-in, and a multi-message dense query is a concatenation embedded as one string. Latency excludes the in-process query embed call. Columns: `setRecall` is the share of gold inside the candidate list, `setSize` its length, `packRecall`/`packTok` the app's pack over the generator's order, `candTok` the pack over the candidate list only, `goldTok` the approximate tokens of the gold units inside it (what a perfect judge could inject).

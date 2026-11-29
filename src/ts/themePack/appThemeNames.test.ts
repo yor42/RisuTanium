@@ -178,12 +178,19 @@ describe('S2: the app shape tokens in the reserved and allowed name sets', () =>
         for (const name of SHAPE) expect(APP_THEME_NAMES.has(name) || TAILWIND_DEFAULT_NAMES.has(name), name).toBe(false)
     })
 
+    // MC-5308: the area font tokens join too: chat gains --chat-font, and studio --chat-font and --studio-font.
+    const AREA_FONT_NAMES = { chat: ['--chat-font'], studio: ['--chat-font', '--studio-font'] }
+
     for (const area of ['chat', 'studio'] as const) {
-        it(`G11: ${area} gains exactly the ten shape names`, () => {
+        it(`G11: ${area} gains exactly the ten shape names and its area font names`, () => {
             const allowed = allowedTokenNames(area)
             expect([...allowed].filter((name) => name.startsWith('--ui-')).sort()).toEqual([...SHAPE].sort())
-            expect(allowed.size).toBe(SIZE_BEFORE[area] + SHAPE.length)
+            expect(allowed.size).toBe(SIZE_BEFORE[area] + SHAPE.length + AREA_FONT_NAMES[area].length)
             for (const name of SHAPE) expect(reservedNameReason(name), name).toBe('')
+            for (const name of AREA_FONT_NAMES[area]) {
+                expect(allowed.has(name), name).toBe(true)
+                expect(reservedNameReason(name), name).toBe('')
+            }
         })
     }
 
@@ -279,13 +286,12 @@ describe('C11: the pattern token file in the settings token set', () => {
         }
     })
 
-    it('C8: the settings shape token list is a subset of A_tok(settings) and holds no settings, pattern, warning or task token', () => {
+    it('C8: the settings shape token list is a subset of A_tok(settings) and holds no settings, pattern, warning or task token but the area font token', () => {
         const allowed = allowedTokenNames('settings')
-        for (const name of shapeTokenNames('settings')) {
-            expect(allowed.has(name), name).toBe(true)
-            expect(/^--(settings|pattern|warning|task)-/.test(name), name).toBe(false)
-        }
-        // the list is the chat list intersected with A_tok(settings): nothing the settings area would refuse is kept
-        expect([...shapeTokenNames('settings')].sort()).toEqual([...shapeTokenNames('chat')].filter((name) => allowed.has(name)).sort())
+        for (const name of shapeTokenNames('settings')) expect(allowed.has(name), name).toBe(true)
+        // MC-5308: --settings-font is the one settings-family name kept
+        expect([...shapeTokenNames('settings')].filter((name) => /^--(settings|pattern|warning|task)-/.test(name))).toEqual(['--settings-font'])
+        // the list is the chat list intersected with A_tok(settings), plus that token: nothing the settings area would refuse is kept
+        expect([...shapeTokenNames('settings')].sort()).toEqual([...[...shapeTokenNames('chat')].filter((name) => allowed.has(name)), '--settings-font'].sort())
     })
 })

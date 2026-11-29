@@ -35,7 +35,7 @@ export const SHAPE_PROPERTY: readonly RegExp[] = [
  * docs/design/THEMING.md).
  */
 export const SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set([
-    '--bubble-max-width', '--bubble-pad-end', '--bubble-pad-start', '--bubble-pad-y', '--chat-message-font', '--cl-spacer-display',
+    '--bubble-max-width', '--bubble-pad-end', '--bubble-pad-start', '--bubble-pad-y', '--chat-font', '--chat-message-font', '--cl-spacer-display',
     '--composer-field-height', '--composer-field-padding-x', '--composer-field-padding-y', '--composer-gap', '--composer-padding-x', '--composer-padding-y',
     '--control-gap', '--control-padding-x',
     '--dur-base-nominal', '--dur-fast-nominal', '--dur-lowpower-cap', '--dur-slow-nominal', '--dur-spin',
@@ -65,7 +65,7 @@ export const SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set([
  */
 const STUDIO_GEOMETRY_TOKEN_NAMES: readonly string[] = [
     '--studio-code-card-min-height', '--studio-code-min-height', '--studio-content-max-width', '--studio-critical-min-width', '--studio-dialog-width',
-    '--studio-font-base', '--studio-font-lg', '--studio-font-md', '--studio-font-sm', '--studio-font-xl', '--studio-font-xs',
+    '--studio-font', '--studio-font-base', '--studio-font-lg', '--studio-font-md', '--studio-font-sm', '--studio-font-xl', '--studio-font-xs',
     '--studio-form-depth-width', '--studio-form-field-gap', '--studio-form-fold-row-height', '--studio-form-group-gap', '--studio-form-label-size',
     '--studio-form-max-width', '--studio-form-member-avatar-size', '--studio-form-portrait-alt-size', '--studio-form-portrait-size',
     '--studio-form-risky-edge-width', '--studio-form-row-height', '--studio-form-section-padding', '--studio-form-talk-segment-height',
@@ -89,28 +89,32 @@ const STUDIO_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set([...SHAPE_TOKEN_NA
  * `--home-hairline` stays off because a `box-shadow` and a `border` shorthand read it.
  */
 const HOME_GEOMETRY_TOKEN_NAMES: readonly string[] = [
-    '--home-avatar-lg', '--home-avatar-md', '--home-avatar-radius-lg', '--home-avatar-radius-md', '--home-avatar-radius-sq', '--home-avatar-rail', '--home-avatar-sm', '--home-avatar-xs', '--home-bar-height', '--home-bar-w', '--home-card-gap', '--home-card-pad', '--home-card-pad-lg', '--home-card-radius', '--home-center-width', '--home-center-width-narrow', '--home-char-card-min', '--home-control-gap', '--home-control-height', '--home-control-pad-x', '--home-control-radius', '--home-dialog-margin', '--home-dialog-pad', '--home-dialog-radius', '--home-dialog-width', '--home-dialog-width-wide', '--home-drawer-width', '--home-field-radius', '--home-focus-offset', '--home-focus-w', '--home-hero-pad-y', '--home-icon-size', '--home-icon-size-sm', '--home-icon-stroke', '--home-leading-body', '--home-leading-field', '--home-leading-tight', '--home-main-pad-bottom', '--home-main-pad-top', '--home-main-pad-x', '--home-mode-option-radius', '--home-mode-radius', '--home-note-basis', '--home-pill-height', '--home-portrait-height', '--home-presence-radius', '--home-quick-min', '--home-radius-1', '--home-radius-2', '--home-radius-3', '--home-radius-4', '--home-radius-5', '--home-radius-6', '--home-radius-7', '--home-rail-icon-size', '--home-rail-inset', '--home-rail-pad-x', '--home-rail-pad-y', '--home-rail-radius', '--home-rail-width-collapsed', '--home-rail-width-hybrid', '--home-rail-width-rp', '--home-rail-width-utility', '--home-realm-list-max', '--home-realm-min-height', '--home-realm-status-min', '--home-row-height', '--home-run-mark-size', '--home-search-basis', '--home-sel-size', '--home-shelf-card-min', '--home-shelf-columns', '--home-side-width', '--home-space-1', '--home-space-10', '--home-space-11', '--home-space-12', '--home-space-13', '--home-space-14', '--home-space-15', '--home-space-2', '--home-space-3', '--home-space-4', '--home-space-5', '--home-space-6', '--home-space-7', '--home-space-8', '--home-space-9', '--home-text-2xl', '--home-text-base', '--home-text-hero', '--home-text-lg', '--home-text-md', '--home-text-sm', '--home-text-xl', '--home-text-xs', '--home-tip-gap', '--home-toast-offset', '--home-topbar-gap-x', '--home-topbar-gap-y', '--home-topbar-pad-bottom', '--home-topbar-pad-top', '--home-topbar-pad-x', '--home-touch', '--home-weight-regular', '--home-weight-strong',
+    '--home-avatar-lg', '--home-avatar-md', '--home-avatar-radius-lg', '--home-avatar-radius-md', '--home-avatar-radius-sq', '--home-avatar-rail', '--home-avatar-sm', '--home-avatar-xs', '--home-bar-height', '--home-bar-w', '--home-card-gap', '--home-card-pad', '--home-card-pad-lg', '--home-card-radius', '--home-center-width', '--home-center-width-narrow', '--home-char-card-min', '--home-control-gap', '--home-control-height', '--home-control-pad-x', '--home-control-radius', '--home-dialog-margin', '--home-dialog-pad', '--home-dialog-radius', '--home-dialog-width', '--home-dialog-width-wide', '--home-drawer-width', '--home-field-radius', '--home-focus-offset', '--home-focus-w', '--home-font', '--home-hero-pad-y', '--home-icon-size', '--home-icon-size-sm', '--home-icon-stroke', '--home-leading-body', '--home-leading-field', '--home-leading-tight', '--home-main-pad-bottom', '--home-main-pad-top', '--home-main-pad-x', '--home-mode-option-radius', '--home-mode-radius', '--home-note-basis', '--home-pill-height', '--home-portrait-height', '--home-presence-radius', '--home-quick-min', '--home-radius-1', '--home-radius-2', '--home-radius-3', '--home-radius-4', '--home-radius-5', '--home-radius-6', '--home-radius-7', '--home-rail-icon-size', '--home-rail-inset', '--home-rail-pad-x', '--home-rail-pad-y', '--home-rail-radius', '--home-rail-width-collapsed', '--home-rail-width-hybrid', '--home-rail-width-rp', '--home-rail-width-utility', '--home-realm-list-max', '--home-realm-min-height', '--home-realm-status-min', '--home-row-height', '--home-run-mark-size', '--home-search-basis', '--home-sel-size', '--home-shelf-card-min', '--home-shelf-columns', '--home-side-width', '--home-space-1', '--home-space-10', '--home-space-11', '--home-space-12', '--home-space-13', '--home-space-14', '--home-space-15', '--home-space-2', '--home-space-3', '--home-space-4', '--home-space-5', '--home-space-6', '--home-space-7', '--home-space-8', '--home-space-9', '--home-text-2xl', '--home-text-base', '--home-text-hero', '--home-text-lg', '--home-text-md', '--home-text-sm', '--home-text-xl', '--home-text-xs', '--home-tip-gap', '--home-toast-offset', '--home-topbar-gap-x', '--home-topbar-gap-y', '--home-topbar-pad-bottom', '--home-topbar-pad-top', '--home-topbar-pad-x', '--home-touch', '--home-weight-regular', '--home-weight-strong',
 ]
 const HOME_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set([...SHAPE_TOKEN_NAMES, ...HOME_GEOMETRY_TOKEN_NAMES])
 
 /**
- * Settings keeps the chat list and nothing else: no `--settings-*` name (no live reader paints or sizes from one yet) and no
- * `--pattern-*`, `--warning-*` or `--task-*` name, which the pattern dialog, the toasts and the backup chooser read (H-7a). A
- * test pins it as SHAPE_TOKEN_NAMES intersected with `allowedTokenNames('settings')`.
+ * Settings keeps the chat list and the area family token `--settings-font` (MC-5308), and nothing else: no other `--settings-*`
+ * name (no live reader paints or sizes from one yet) and no `--pattern-*`, `--warning-*` or `--task-*` name, which the pattern
+ * dialog, the toasts and the backup chooser read (H-7a). A test pins it as SHAPE_TOKEN_NAMES intersected with
+ * `allowedTokenNames('settings')`, plus `--settings-font`.
  */
-const SETTINGS_SHAPE_TOKEN_NAMES: ReadonlySet<string> = SHAPE_TOKEN_NAMES
+const SETTINGS_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set([...SHAPE_TOKEN_NAMES, '--settings-font'])
 
-/** Popups declares no custom property (Rule SCOPE), so its shape variant keeps no token name. */
-const NO_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set()
+/**
+ * Popups declares no custom property but its colour roles and the family token (Rule SCOPE), so its shape variant keeps the family
+ * token alone. The name is spelled out here because apply.ts imports this file and the main thread may not import the registries.
+ */
+const POPUPS_SHAPE_TOKEN_NAMES: ReadonlySet<string> = new Set(['--overlay-font'])
 
 /**
  * The custom properties an applied area's shape variant keeps. Chat keeps its own list. Studio keeps the chat list, which its
- * allowlist also accepts, and its geometry tokens; Home likewise with its own; Settings keeps the chat list. A test pins each against `allowedTokenNames(area)`.
+ * allowlist also accepts, and its geometry tokens; Home likewise with its own; Settings keeps the chat list and its font token. A test pins each against `allowedTokenNames(area)`; popups is pinned against its font role by the popups judge test.
  */
 export function shapeTokenNames(area: AppliedArea): ReadonlySet<string> {
     if (area === 'studio') return STUDIO_SHAPE_TOKEN_NAMES
     if (area === 'home') return HOME_SHAPE_TOKEN_NAMES
-    if (area === 'popups') return NO_SHAPE_TOKEN_NAMES
+    if (area === 'popups') return POPUPS_SHAPE_TOKEN_NAMES
     return area === 'settings' ? SETTINGS_SHAPE_TOKEN_NAMES : SHAPE_TOKEN_NAMES
 }
 

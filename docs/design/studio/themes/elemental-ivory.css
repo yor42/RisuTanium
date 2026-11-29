@@ -1,0 +1,93 @@
+/* ELEMENTAL IVORY for Studio: dark and dense for long editing, with no texture and no ornament on the work surface. Night-slate panels in pale-gold ink,
+   brass field and card edges, a gold focus ring and the titles in Philosopher. The nine --studio-* roles carry the colour. Tokens on :root; part CSS only on safe leaf parts; no
+   protected surface is named. Dark only. */
+@font-face { font-family: "pack-philosopher"; src: url("fonts/Philosopher-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-philosopher"; src: url("fonts/Philosopher-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  --pack-brass: #9a8250;
+
+  /* shared tokens, the same values as chat.css */
+  --nexus-canvas: #12152a;
+  --nexus-canvas-bloom: #12152a;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(42 47 72 / 0.6);
+  --nexus-surface-raised: rgb(58 64 96 / 0.8);
+  --nexus-surface-flat: #1b1f33;
+  --nexus-edge: rgb(154 130 80 / 0.38);
+  --nexus-edge-strong: #9a8250;
+  --nexus-field-border: #9a8250;
+  --nexus-text: #e8d5a6;
+  --nexus-text-secondary: #c4ad7c;
+  --nexus-text-muted: #c1ab7d;
+  --nexus-accent-rgb: 220 184 102;
+  --nexus-accent: rgb(var(--nexus-accent-rgb));
+  --nexus-ring: #dcb866;
+  --nexus-core-from: #dcb866;
+  --nexus-core-to: #c9a45a;
+  --nexus-warm: #e8c37e;
+  --nexus-warm-from: #dcb866;
+  --nexus-warm-to: #f0dca8;
+  --nexus-danger-rgb: 242 161 144;
+  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-overlay-rgb: 232 213 166;
+  --nexus-shade-rgb: 0 0 0;
+  --alpha-switch-off: 0.45;
+  --color-surface-sheet: #1b1f33;
+  --color-surface-toast: #2a2f48;
+  --color-placeholder: #c1ab7d;
+  --color-warning: #f0c674;
+
+  /* Studio channels, on-colours, editor wells and syntax: warm light ink on night slate */
+  --nexus-warning-rgb: 240 198 116;
+  --studio-ok-rgb: 150 214 160;
+  --studio-info-rgb: 176 196 240;
+  --studio-ring-rgb: 220 184 102;
+  --studio-warm-rgb: 232 195 126;
+  --studio-canvas-rgb: 18 21 42;
+  --studio-sheet-rgb: 27 31 51;
+  --studio-muted-rgb: 193 171 125;
+  --studio-well-rgb: 14 17 34;
+  --studio-on-accent: #2e2216;
+  --studio-on-danger: #2e2216;
+  --studio-on-warning: #2e2216;
+  --studio-knob: #ece5d8;
+  --studio-lt-bg: #0e1122;
+  --studio-gutter-bg: #0e1122;
+  --studio-tgb-gutter-bg: #0e1122;
+  --studio-popup-bg: #1b1f33;
+  --studio-strip-bg: #2a2f48;
+  --studio-syn-keyword: #e8a6c8;
+  --studio-syn-argument: #9fd8e6;
+  --studio-syn-string: #e8d5a6;
+  --studio-syn-operator: #e8c37e;
+  --studio-syn-macro: #dcb866;
+  --studio-syn-decorator: #96d6a0;
+  --studio-diff-del: #f6b3a6;
+  --studio-diff-add: #a6e0b0;
+  --studio-lt-hl-1: #c3b4f2;
+  --studio-lt-hl-4: #e8a6c8;
+  --studio-lt-hl-5: #c1ab7d;
+  --studio-lt-hl-6: #96d6a0;
+  --studio-lt-hl-7: #f0c674;
+  --studio-lt-hl-8: #a9c4f5;
+  --studio-lt-hl-9: #e8d5a6;
+  --studio-lt-hl-10: #9fd8e6;
+
+  /* the nine Studio colour roles (studio-roles.css) */
+  --studio-fg: #e8d5a6;
+  --studio-fg-2: #c4ad7c;
+  --studio-canvas: #12152a;
+  --studio-surface: #1b1f33;
+  --studio-surface-raised: #2a2f48;
+  --studio-selected: #3d3626;
+  --studio-edge: #9a8250;
+  --studio-edge-strong: #3c4262;
+  --studio-danger: #f2a190;
+}
+
+/* titles in Philosopher; cards and rows edged in brass */
+[data-part="studio-title"], [data-part="studio-detail-title"], [data-part="studio-form-section-header"] { font-family: "pack-philosopher", var(--font); font-weight: 700; }
+[data-part="studio-kind-row"], [data-part="studio-lt-card"], [data-part="studio-tgb-row"] { border: 1px solid var(--pack-brass); }
+[data-part="studio-history-step"] { border: 1px solid var(--pack-brass); }
+[data-part="studio-history-step"][data-future] { border-style: dashed; }

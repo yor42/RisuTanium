@@ -110,7 +110,7 @@ import { resetPackSheetForTests } from '../../ts/themePack/apply'
 import { resetThemePackApplyForTests, startThemePackApply, themePackApplyState } from '../../ts/themePack/activePack.svelte'
 import { LIGHT_BASE_JUDGE_PREFIX } from '../../ts/themePack/lightBase'
 import { manifestText, zipPack } from '../../ts/themePack/fixtures/packBuilder'
-import { builtinSheetForTests } from '../../ts/themePack/fixtures/bundledPacks'
+import { CHAT_ONLY_LIGHT_SHEET } from '../../ts/themePack/fixtures/bundledPacks'
 import { declareSurface, installThemePackGate, resetThemePackGateForTests } from '../../ts/themePack/surfaceGate.svelte'
 
 // ---- fixtures
@@ -181,10 +181,6 @@ async function applyBuiltinThroughDriver(id: string): Promise<void> {
     startThemePackApply()
     await until(() => themePackApplyState().phase === 'applied', `${id} applied`)
     flushSync()
-}
-
-function chatOf(id: string): string {
-    return builtinSheetForTests(id.replace(/^builtin:/, ''), 'chat')
 }
 
 /** Stores an archive the way install does and makes it the active pack through the real driver. */
@@ -385,7 +381,8 @@ describe('TD4b: a dark pack keeps the dark base values under every scheme', () =
 })
 
 describe('TD6: a sparse light archive resolves the statics it omits to the light base', () => {
-    const SPARSE = chatOf('builtin:scratch-white')
+    // The chat sheet of the frozen Office Sheet download (its 1.0 chat sheet), with the statics a sparse archive omits taken out.
+    const SPARSE = CHAT_ONLY_LIGHT_SHEET
         .replace(/--chat-speaker-\d:[^;]*;/g, '')
         .replace(/--color-scope-[a-z-]+:[^;]*;/g, '')
         .replace(/--color-hit[a-z-]*:[^;]*;/g, '')
@@ -471,8 +468,8 @@ describe('TD3: the prose colours are the message colour whatever the tone class 
 })
 
 describe('TD19: the unjudged bubble text tokens never colour the body', () => {
-    test('a Scratch White archive that sets near-paper bubble text keeps the body readable', async () => {
-        const sheet = `${chatOf('builtin:scratch-white')}\n:root { --color-bubble-char-text: #fdfdfa; --color-bubble-user-text: #fefefe; }\n`
+    test('a light archive that sets near-paper bubble text keeps the body readable', async () => {
+        const sheet = `${CHAT_ONLY_LIGHT_SHEET}\n:root { --color-bubble-char-text: #fdfdfa; --color-bubble-user-text: #fefefe; }\n`
         await applyArchiveThroughDriver(['light'], sheet)
         for (const role of ['char', 'user'] as const) {
             const shown = await showMessage(role)

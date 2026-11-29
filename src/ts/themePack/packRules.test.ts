@@ -1027,6 +1027,7 @@ describe('drift guard: the font tokens', () => {
         const { SETTINGS_REGISTRY } = await import('./registries/settings')
         const { STUDIO_REGISTRY } = await import('./registries/studio')
         const { HOME_REGISTRY } = await import('./registries/home')
+        const { POPUPS_REGISTRY } = await import('./registries/popups')
         // Tokens that carry the size or leading of the font shorthand, not a family.
         const FONT_SHORTHAND_SIZE_TOKENS = ['--font-size-sm', '--font-size-xs', '--leading-140', '--leading-155', '--studio-fs-12px', '--studio-fs-13px', '--studio-lh-20px']
         const root = path.resolve(ROOT, 'docs/design')
@@ -1038,7 +1039,7 @@ describe('drift guard: the font tokens', () => {
             for (const m of readFileSync(file, 'utf8').matchAll(/(?<![\w-])font(?:-family)?\s*:\s*([^;}]*)/g)) for (const v of m[1].matchAll(/var\(\s*(--[\w-]+)/g)) names.add(v[1])
         }
         expect(names.size).toBeGreaterThan(3)
-        const registries = [undefined, SETTINGS_REGISTRY, STUDIO_REGISTRY, HOME_REGISTRY]
+        const registries = [undefined, SETTINGS_REGISTRY, STUDIO_REGISTRY, HOME_REGISTRY, POPUPS_REGISTRY]
         for (const name of names) {
             if (!registries.some((r) => isPackSettable(name, r))) continue
             expect(FONT_TOKENS.includes(name) || FONT_SHORTHAND_SIZE_TOKENS.includes(name), name).toBe(true)

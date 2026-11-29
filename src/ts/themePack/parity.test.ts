@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { NAVY_STUDIO_FROZEN } from './fixtures/bundledPacks'
 import { AREA_LINT, THEME_AREAS, lintAreaPack, type ThemeArea } from './index'
 import { CHAT_REGISTRY, lintPack as portLintPack, sheetReport as portSheetReport, type LintResult, type Registry, type RegistryInput } from './engine'
 import { HOME_MAXIMUMS, HOME_MINIMUMS } from './registries/home'
@@ -79,7 +80,8 @@ const add = (group: string, name: string, css: string): void => { inputs.push({ 
 
 for (const [key, file] of Object.entries(lib.PACKS)) add('shipped pack', key, lib.read(file))
 
-const navy = lib.read('studio/themes/origin-navy.css')
+// The prefix of every hostile-on-Navy input is the studio sheet of the frozen Origin Navy golden, so a later edit of the shipped sheet never moves these inputs.
+const navy = NAVY_STUDIO_FROZEN
 for (const f of readHostileFixture('home-hostile.json')) {
     add('home-hostile', f.id, f.css)
     add('home-hostile on Navy', f.id, `${navy}\n${f.css}`)
@@ -254,6 +256,19 @@ describe('parity with the reference: area lints, engine lint and sheet report', 
         })
     }
 
+    // MC-5308: the area font token names are settable on the same areas by the port and the reference, name by name.
+    const AREA_FONT_ACCEPT: Record<ThemeArea, readonly string[]> = { chat: ['--chat-font'], settings: ['--chat-font', '--settings-font'], studio: ['--chat-font', '--studio-font'], home: ['--chat-font', '--home-font'] }
+    for (const area of THEME_AREAS) {
+        it(`PF: the ${area} area lint and the reference agree on each area font token, and accept exactly that area's own`, () => {
+            for (const name of ['--chat-font', '--home-font', '--studio-font', '--settings-font', '--overlay-font']) {
+                const css = `:root{${name}:serif}`
+                const expected = lib.LINT[area](css, `${area} ${name}`)
+                expect(AREA_LINT[area](css, `${area} ${name}`), `${area} ${name}`).toEqual(expected)
+                expect(expected.ok, `${area} ${name} reference verdict`).toBe(AREA_FONT_ACCEPT[area].includes(name))
+            }
+        })
+    }
+
     // The comparisons above are whole-result `toEqual`s, so a result that carries notes is compared with its notes; this proves the corpus makes the comparison non-vacuous.
     it('some corpus result carries notes in both the engine and the reference, and each note carries a kind', () => {
         let noted = 0
@@ -411,8 +426,8 @@ const SCOPE_REFUSALS: readonly string[] = [
 ]
 const E2_WHY = /may reach at most 64 px past its element/
 // Measured on this change: the pairs the reference accepts, the app refuses, and no list above names (WIDENED_COUNT), with the first 16 hex digits of the SHA-256 of their sorted names joined by newlines.
-const WIDENED_COUNT = 352
-const WIDENED_DIGEST = '9f591d5014bf5292'
+const WIDENED_COUNT = 353
+const WIDENED_DIGEST = 'd24c7cd441538612'
 describe('PT1: comment placement keeps a verdict (A19)', () => {
     // A comment only stands where a space means the same to the browser, so deleting every comment outside strings keeps the
     // verdict of an accepted input. A compatibility guard over the corpus; the NF17 reproducers are in packRules.test.ts.

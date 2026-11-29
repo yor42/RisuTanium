@@ -9,6 +9,7 @@ import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { lintPack as lintEngine, type LintResult, type RegistryInput } from './engine'
+import { NAVY_STUDIO_FROZEN } from './fixtures/bundledPacks'
 import { THEME_AREAS, lintAreaPack, type ThemeArea } from './index'
 import { HOME_REGISTRY, HOME_SETTABLE, homeSupplement } from './registries/home'
 import { STUDIO_MAXIMUMS, STUDIO_MINIMUMS } from './registries/studio'
@@ -69,7 +70,8 @@ const lintOpenHome = (css: string, name: string): LintResult => {
 }
 
 const SHIPPED_PACKS: [ThemeArea, string][] = THEME_AREAS.flatMap((a) => ['origin-navy', 'banana-cocoa'].map((p): [ThemeArea, string] => [a, `${a}/themes/${p}.css`]))
-const NAVY_STUDIO = read('studio/themes/origin-navy.css')
+// The studio sheet of the frozen Origin Navy golden: every hostile-on-Navy input keeps its text when the shipped sheet changes.
+const NAVY_STUDIO = NAVY_STUDIO_FROZEN
 
 describe('1 shipped packs', () => {
     it('lists all 8 shipped packs (4 areas, 2 packs each)', () => { expect(SHIPPED_PACKS).toHaveLength(8) })
@@ -369,6 +371,32 @@ describe('6 legacy hostile lists are still rejected', () => {
     }
     it.each(['backdrop-hidden', 'backdrop-top', 'cancel-hidden', 'footer-row-reverse', 'retry-hidden', 'row-hidden', 'toast-faded'])('settings fixture file %s is flagged', (f) => {
         expect(flaggedAny(lint('settings', read(`settings/checks/th/fixtures/${f}.css`), f)), 'ACCEPTED WITHOUT A NOTE').toBe(true)
+    })
+})
+
+// ---- 8 state attributes (#654 V-4): compatibility guards, they pass before and after the markup change because the engine is unchanged
+describe('8 state attribute selectors', () => {
+    const NOT_ALLOWED = /not allowed in a pack selector/
+    const PROTECTED = /names the protected part/
+    it('home: a selected task tab is styled through [data-selected="true"]', () => {
+        expectAccepted(lint('home', '[data-part="home-task-tab"][data-selected="true"]{box-shadow:inset 0 3px 0 #4da6ff}', 'v4 home selected'))
+    })
+    it('chat: the open row is styled through the bare [data-current]', () => {
+        expectAccepted(lint('chat', '[data-part="chat-row"][data-current]{border-color:#4da6ff}', 'v4 chat current'))
+    })
+    it('home: the ARIA and tabindex forms stay refused on the task tab', () => {
+        expectRejected(lint('home', '[data-part="home-task-tab"][aria-selected="true"]{box-shadow:inset 0 3px 0 #4da6ff}', 'v4 aria-selected'), NOT_ALLOWED)
+        expectRejected(lint('home', '[data-part="home-task-tab"][tabindex="0"]{box-shadow:inset 0 3px 0 #4da6ff}', 'v4 tabindex'), NOT_ALLOWED)
+    })
+    it('chat: the ARIA and tabindex forms stay refused on the row', () => {
+        expectRejected(lint('chat', '[data-part="chat-row"][aria-current="page"]{border-color:#4da6ff}', 'v4 aria-current'), NOT_ALLOWED)
+        expectRejected(lint('chat', '[data-part="chat-row"][tabindex="0"]{border-color:#4da6ff}', 'v4 tabindex'), NOT_ALLOWED)
+    })
+    it('settings: the critical Display entry cannot be selected by a state attribute', () => {
+        expectRejected(lint('settings', '[data-part="settings-index-display"][data-current]{border-color:#fff}', 'v4 display'), PROTECTED)
+    })
+    it('chat: a state attribute with no part is refused by Rule SCOPE (MC-1586)', () => {
+        expectRejected(lint('chat', '[data-selected]{color:#000}', 'v4 no part'), SCOPE_NO_PART)
     })
 })
 

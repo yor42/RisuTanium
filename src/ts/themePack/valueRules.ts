@@ -3,11 +3,13 @@
 // token. A pack is therefore held to a normal form in which that single reading is the value the browser uses:
 //   N1  a token other than --pack-* is set once, on plain :root; a --pack-* helper may vary by state but needs a plain
 //       :root value; no `!`, no empty or CSS-wide value, no unknown reference, no cycle, a chain of at most 8 tokens.
-//   N2  var() is exactly var(--name): no fallback, set apart from the text around it, naming a token that has a value.
+//   N2  var() is exactly var(--name): no fallback, set apart from the text around it, naming a token that has a value, is not set from the user's scheme or
+//       display settings (MC-5118) and is not one only the reference token files define unless the sheet sets it (MC-5220, MC-5222).
 //   N3  every length is px or rem, only allow-listed functions compute a value, percent appears only where the engine
 //       reads it; the rules judge the written value and every value var() reaches, app token values included.
 // plus the font size, line height, bounded-token and font family rules (MC-2542: an unbundled family warns, a symbol font
 // is refused). The engine is untouched; this pass only adds refusals and warnings. Colour readings (oklch, hwb, lab and the like on focus and contrast checks) are not closed here.
+import { isUserSettingReadName } from './appThemeNames'
 import { decls, type Decl } from './csslit'
 import { normalise, type LintError, type NoteKind } from './engine'
 import { FAMILY_IDENT, FAMILY_IDENT_REASON, GENERIC_FAMILIES } from './fontFace'
@@ -15,7 +17,7 @@ import { judgeFamilyList, splitFontShorthand, splitTop, SYSTEM_FONTS } from './s
 import { tokenFile, type TokenFile } from './tokens'
 
 /** The font tokens a pack may set, judged as font-family wherever they are declared or reached. */
-export const FONT_TOKENS: readonly string[] = ['--font', '--mono', '--settings-font', '--home-font', '--home-mono', '--studio-font-mono', '--chat-message-font']
+export const FONT_TOKENS: readonly string[] = ['--font', '--mono', '--settings-font', '--home-font', '--home-mono', '--studio-font-mono', '--chat-message-font', '--chat-font', '--studio-font', '--overlay-font']
 /** Font tokens whose var() items may name only --pack-* helpers the pack declares (MC-1822): a var() of any app token is refused, even one the pack sets itself. Their names follow Rule F like any other (MC-2547). */
 export const STRICT_FONT_TOKENS: readonly string[] = ['--chat-message-font']
 /** The symbol fonts a pack may not name (MC-2542), as `familyKey` writes them: they draw pictures in place of letters. */
@@ -30,6 +32,8 @@ export interface ValueEnv {
     ownFamilies: ReadonlySet<string>
     /** Every value of each custom property in the area's app token files (lower case). */
     app: ReadonlyMap<string, readonly string[]>
+    /** The names only the reference token files define: the app's dark base leaves them undefined, so the screen never uses the value the checks judge (MC-5220, MC-5222). A name the sheet sets on plain :root is exempt. */
+    undefinedNames?: ReadonlySet<string>
     /** The canonical stylesheet before the @font-face blocks were taken out, case kept; the family names reached through tokens are judged on it. */
     source?: string
 }
@@ -425,6 +429,8 @@ export function valueRulesPass(canon: string, env: ValueEnv): ValueVerdict {
             const after = value[call.close + 1]
             if ((before !== undefined && !/[\s,/()]/.test(before)) || (after !== undefined && !/[\s,/()]/.test(after))) report(d, `var() must stand apart from the text around it (${value.slice(Math.max(0, call.nameStart - 8), call.close + 9)}): write a space (MC-1564)`)
             if (ref[1] === '--pack-') { report(d, 'the bare name --pack- is not a helper token: add a name after the prefix, for example --pack-gap (DD-258)'); continue }
+            if (isUserSettingReadName(ref[1])) { report(d, custom ? `${d.prop} uses var(${ref[1]}), which the app sets from the user's own colour scheme or display settings: the checks can judge only one value, and the screen would show the user's; write the value out or use a token the pack sets (MC-1549, MC-5118)` : `var(${ref[1]}) is set by the app from the user's own colour scheme or display settings, so the checks cannot know the value the screen shows; write the value out or use a token the pack sets (MC-1549, MC-5118)`); continue }
+            if (env.undefinedNames?.has(ref[1]) && !sites.get(ref[1])?.some((s) => s.plain)) { report(d, custom ? `${d.prop} uses var(${ref[1]}), which only the reference token files define: the app's dark base does not define it, so the screen would not use the value the checks judge; set ${ref[1]} on :root in this sheet, write the value out, or use a token the app defines (MC-1549, MC-5220, MC-5222)` : `var(${ref[1]}) is defined only by the reference token files, not by the app's dark base, so the screen would not use the value the checks judge; set ${ref[1]} on :root in this sheet, write the value out, or use a token the app defines (MC-1549, MC-5220, MC-5222)`); continue }
             if (ref[1].startsWith('--pack-') && !usedPack.has(ref[1])) usedPack.set(ref[1], d)
             if (!call.inColour) {
                 if (!known(ref[1])) report(d, custom ? `${d.prop} uses var(${ref[1]}), which neither the pack nor the app defines: declare it on :root or use a token the app defines (MC-1549)` : `var(${ref[1]}) names no token of the pack or the app: the checks cannot read its value (MC-1549)`)

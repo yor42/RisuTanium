@@ -6,13 +6,12 @@
  * R rows are reproducers against the chat-only engine: they fail at the base on the assertions named in their labels.
  */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { flushSync } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JudgeResponse } from './worker/judgeHandler'
 import { commitPackSheet, preparePackSheet, resetPackSheetForTests, setPackSheetColours, type Prepared } from './apply'
 import { declareSurface, installThemePackGate, resetThemePackGateForTests } from './surfaceGate.svelte'
-import { builtinSheetForTests } from './fixtures/bundledPacks'
+import { CHAT_ONLY_LIGHT_SHEET, frozenOfficeSheetForTests } from './fixtures/bundledPacks'
 import { judgeRig, type JudgeRig } from './fixtures/judgeRig'
 import { manifestText, PNG_1X1, validPackFiles, zipPack, type PackFile } from './fixtures/packBuilder'
 
@@ -161,7 +160,7 @@ describe('a colour-ready home area takes the chat colour path', () => {
     })
 
     it('R1c (kills M9): the default scheme comes from the chat sheet whatever the other ready areas carry', async () => {
-        const chatSheet = builtinSheetForTests('scratch-white', 'chat')
+        const chatSheet = CHAT_ONLY_LIGHT_SHEET
         const files = { 'manifest.json': manifestText({ name: 'Light', modes: ['light'] }), 'chat.css': chatSheet, 'home.css': HOME_X }
         const alone = accepted(await prepare(zipPack(validPackFiles(files))))
         expect(alone.defaultScheme).not.toBeNull()
@@ -347,7 +346,7 @@ describe('the gate names the area of the ready element that is on', () => {
 })
 
 describe('the light proof leaves out the pins a sheet sets itself (c2)', () => {
-    const office = (area: 'home' | 'settings' | 'studio'): string => readFileSync(`docs/design/${area}/themes/office-sheet.css`, 'utf8')
+    const office = (area: 'home' | 'settings' | 'studio'): string => frozenOfficeSheetForTests(area)
     const withRootLines = (css: string, lines: string): string => css.replace(/:root\s*\{/, `:root {\n  ${lines}`)
     const lightBaseOf = async (area: 'home' | 'settings' | 'studio', sheet: string, rig: JudgeRig = judgeRig()): Promise<string | null | undefined> => {
         ready.add(area)

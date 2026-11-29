@@ -1,39 +1,60 @@
-/* ORIGIN NAVY for Settings, a rough acceptance probe of the theming contract (THEMING.md, DD-142): tokens only, no part CSS, no selector but :root.
-   The same palette as chat/themes/origin-navy.css: upstream's scheme (a charcoal-slate with a blue cast, DD-150), adjusted for AA (DS-076: the danger red #ff6e6e and the field edge #7482b8 are the only colour changes), so the two screens agree. Source (read-only reference, src/ts/gui/colorscheme.ts in this clone):
-     defaultColorScheme  bgcolor #282a36   darkbg #21222c   borderc #6272a4   selected #44475a   draculared #ff5555   textcolor #f8f8f2        "galaxy" scheme  bgcolor #0f172a   borderc #8be9fd
-   Choices that are mine, not upstream's: the two lighter greys for secondary and muted text (upstream's textcolor2 #64748b is about 2.9:1 on #282a36, below AA); #ffb86c as the warm colour; #50fa7b for "success";
-   the raised and hover steps; the danger red is a lighter #ff6e6e because upstream's #ff5555 is 3.97:1 on the raised buttons and 4.11:1 on a tinted row (the rendered contrast gate, TH-R, found it).
-   The Settings alphas below (--alpha-switch-off, --alpha-accent-tint, --alpha-mark, --alpha-mark-soft) are this pack's own tokens for the Settings screen, not departures from upstream's colours (DS-076).
-   Each colour is stated once (DD-146): the accent, danger, overlay (glass tints, hovers, dim text) and shade (shadows, scrim) channels; every tint and solid derived from them follows.
-   Reduced transparency needs nothing here beyond the two opaque colours at the end: the default look swaps the glass for them in low-power mode and with prefers-reduced-transparency (DS-073).
-   Loaded by ?theme=origin-navy (theme.js). Not a finished pack. */
+/* ORIGIN NAVY for Settings (the maintainer's pack name). Dark only. The same palette as chat/themes/origin-navy.css: upstream's scheme, a charcoal slate with a blue cast (DD-150), adjusted for AA (DS-076: the danger red and the field edge are the only colour changes), so the screens agree.
+   Idiom: a deep canvas, flat slate panels with one 1 px outline and 8 px controls, a 12 px page, no shadows, no gradients. The selected index entry is the lift fill with cyan text (the open page's index entry also takes the 2 px cyan left edge of the other areas). Danger is red text, never a fill.
+   Contrast (WCAG ratios, from the nine roles' pairs and the surfaces the screen draws on):
+     #f8f8f2 text on #21222c canvas 14.8:1, on #282a36 panel 13.4:1, on #2f3446 raised 11.6:1, on #3a3d51 hover 10.0:1, on #44475a selected 8.6:1; #8be9fd selected-entry text on #44475a 6.6:1
+     #c3c9de secondary on #21222c 9.6:1, on #282a36 8.6:1; #9aa5c8 muted on #21222c 6.5:1; #ffffff on the #c62828 danger fill 5.6:1
+     #ff6e6e danger on #21222c 5.8:1, on #282a36 5.2:1 (3.4:1 on the selected fill, where no danger text sits); #8be9fd focus ring on #21222c 11.4:1; #7482b8 border on #282a36 3.8:1
+   Source values (read-only reference, src/ts/gui/colorscheme.ts): bgcolor #282a36, darkbg #21222c, borderc #6272a4, selected #44475a, draculared #ff5555, textcolor #f8f8f2; galaxy borderc #8be9fd.
+   Choices that are mine: the two lighter greys for secondary and muted text (upstream's textcolor2 #64748b is about 2.9:1 on #282a36); #ffb86c warm and #50fa7b success; the danger red lifted to #ff6e6e (upstream's #ff5555 is 3.97:1 on the raised buttons); the border #7482b8 (upstream's #6272a4 is 2.86:1 against a row, under the 3:1 a field edge needs);
+   a deep red #c62828 for the danger fill so the white label on it is 5.6:1.
+   Each colour is stated once (DD-146): the accent, danger, overlay (glass tints, hovers, dim text) and shade (shadows, scrim) channels; every tint and solid derived from them follows. */
 :root {
-  /* shared Deep Nexus tokens (../../theme/nexus-tokens.css) */
-  --nexus-canvas: #21222c;                    /* darkbg */
-  --nexus-canvas-bloom: #282a36;              /* bgcolor */
-  --nexus-canvas-warm: transparent;           /* upstream has no warm bloom */
-  --nexus-surface: rgb(98 114 164 / 0.08);    /* borderc at 8 % (10 % made the red key warning on a library row 4.497:1 in the computed sweep) */
+  color-scheme: dark;
+  --color-scheme: dark;
+
+  /* the fifteen Settings roles (H-7.13) */
+  --settings-canvas: #21222c;
+  --settings-panel: #282a36;
+  --settings-raised: #2f3446;
+  --settings-selected: #44475a;
+  --settings-hover: #3a3d51;
+  --settings-focus: #8be9fd;
+  --settings-on-selected: #8be9fd;
+  --settings-text: #f8f8f2;
+  --settings-text-2: #c3c9de;
+  --settings-swatch: #f8f8f2;
+  --settings-swatch-2: #c3c9de;
+  --settings-border-strong: #7482b8;
+  --settings-border-subtle: #6272a4;
+  --settings-danger: #ff6e6e;
+  --settings-danger-fill: #c62828;
+
+  /* shared Deep Nexus tokens */
+  --nexus-canvas: #21222c;
+  --nexus-canvas-bloom: #282a36;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(98 114 164 / 0.08);
   --nexus-surface-raised: rgb(98 114 164 / 0.22);
   --nexus-surface-flat: #282a36;
   --nexus-edge: rgb(98 114 164 / 0.32);
-  --nexus-edge-strong: #7482b8;               /* upstream's borderc #6272a4 lightened: 2.86:1 against a row was under the 3:1 a field's border needs (the rendered gate) */
+  --nexus-edge-strong: #7482b8;
   --nexus-text: #f8f8f2;
   --nexus-text-secondary: #c3c9de;
   --nexus-text-muted: #9aa5c8;
-  --nexus-accent-rgb: 139 233 253;            /* galaxy borderc; the solid and every accent tint follow */
+  --nexus-accent-rgb: 139 233 253;
   --nexus-ring: #8be9fd;
-  --nexus-core-from: #6272a4;
-  --nexus-core-to: #44475a;
+  --nexus-core-from: #8be9fd;
+  --nexus-core-to: #8be9fd;
   --nexus-warm: #ffb86c;
   --nexus-warm-from: #ffb86c;
   --nexus-warm-to: #ffd9a8;
   --nexus-danger-rgb: 255 110 110;
-  --nexus-overlay-rgb: 248 248 242;           /* glass tints, hovers, dim text and the switch track are drawn in the text colour */
+  --nexus-overlay-rgb: 248 248 242;
 
-  --nexus-field-border: var(--nexus-edge-strong);   /* this pack's field border was already 3:1; it states it so the default look's DS-077 value does not move it */
-  --alpha-switch-off: 0.4;                    /* the off track of a switch: 3:1 against its row */
-  --alpha-accent-tint: 0.05;                  /* the selected row: the red key warning on it keeps 4.5:1 (3.83:1 at 0.12, re-review R-04) */
-  --alpha-mark: 0.16;                         /* the search highlight: the text on it keeps 4.5:1 */
+  --nexus-field-border: var(--nexus-edge-strong);
+  --alpha-switch-off: 0.4;
+  --alpha-accent-tint: 0.05;
+  --alpha-mark: 0.16;
   --alpha-mark-soft: 0.14;
 
   /* shared names with one meaning app-wide (DD-145) */
@@ -42,9 +63,9 @@
   --color-warning: #ffb86c;
   --radius-sheet: 12px;
 
-  /* Settings tokens (theme-tokens.css) */
+  /* Settings tokens */
   --panel: #21222c;
-  --settings-canvas-rgb: 33 34 44;            /* the canvas as channels (behind the sticky jump chips) */
+  --settings-canvas-rgb: 33 34 44;
   --settings-scrim-rgb: 15 15 25;
   --color-surface-menu: #2f3140;
   --color-surface-drag: #343746;
@@ -56,9 +77,16 @@
   --color-success: #50fa7b;
   --color-placeholder: #9aa5c8;
   --color-link: #8be9fd;
-  --radius-control: 8px;                      /* upstream's controls are less round than Deep Nexus */
-  --radius-popup: 10px;
+  --radius-control: 8px;
+  --radius-popup: 12px;
   --settings-radius-dialog: 12px;
-  --settings-surface-opaque: #282a36;         /* what the glass becomes in low power and with reduced transparency */
+  --settings-surface-opaque: #282a36;
   --settings-surface-raised-opaque: #2f3446;
 }
+
+/* ---- the outline language: the header and the page are slate with one outline ---- */
+[data-part="settings-header"] { border-bottom: 1px solid var(--settings-border-strong); }
+[data-part="settings-page"] { border: 1px solid var(--settings-border-strong); border-radius: var(--radius-sheet); }
+
+/* ---- the selected mark on the open page's index entry: the lift fill (the role) plus a 2 px cyan left edge ---- */
+[data-part="settings-index-entry"][data-current] { box-shadow: inset 2px 0 0 var(--nexus-ring); }

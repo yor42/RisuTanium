@@ -250,6 +250,7 @@
                             id={tabId(id)}
                             data-part="home-task-tab"
                             aria-selected={tab === id}
+                            data-selected={tab === id ? 'true' : undefined}
                             aria-controls={panelId(id)}
                             tabindex={tab === id ? 0 : -1}
                             class="min-h-11 min-w-0 flex-1 break-words rounded-md border border-borderc/10 px-3 py-2 risu-focus-ring {tab === id ? 'bg-selected' : 'bg-darkbg hover:bg-selected/50'}"

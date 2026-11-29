@@ -182,7 +182,7 @@ export const HOME_MAXIMUMS: Record<string, string | number> = MAX
 // ---- 6b. PACK-SETTABLE role tokens (DD-242, fail closed): the colour roles of Home (channels, the composer and well fills, the on-accent label, the track and presence glow) and the role tokens of THEME_AUDIT
 // ("Role tokens a pack may set"). Every token with a floor or a ceiling above (MIN / MAX) is listed by that, so the numbered ladders (--home-space-*, --home-text-*, --home-radius-N, ...) are not settable unless bounded.
 // Not listed, so a pack that sets them is rejected: --banana-* style private variables (see THEMING.md, open decision on a private prefix).
-export const HOME_SETTABLE: NameMatch[] = [/^--home-[a-z-]+-rgb$/, /^--home-(fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/, '--home-composer-bg', '--home-on-accent', '--home-on-edge', '--home-drawer-current', '--home-on-drawer-current', '--home-well-bg', '--home-track', '--home-presence-glow',
+export const HOME_SETTABLE: NameMatch[] = [/^--home-[a-z-]+-rgb$/, /^--home-(fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/, '--home-composer-bg', '--home-on-accent', '--home-on-edge', '--home-drawer-current', '--home-on-drawer-current', '--home-well-bg', '--home-track', '--home-presence-glow', '--home-font',
     /^--home-(control-height|control-radius|control-pad-x|control-gap|card-radius|card-pad|card-gap|row-height|pill-height|field-radius|rail-width-[a-z]+|drawer-width|topbar-pad-[a-z]+|main-pad-[a-z]+|center-width(-narrow)?|side-width|avatar-[a-z0-9-]+|portrait-height|realm-min-height|run-mark-size|dialog-width|dur-[a-z-]+|toast-ms)$/]
 // DD-242: pairs of a token on the protected surface it is drawn on, judged over the worst case (the label of the primary button of every critical dialog is --home-on-accent on --nexus-accent)
 // H-7.1 surface roles the landing's markup reads: the primary text is judged on every surface it sits on. --home-fg-2 is the scheme's own secondary text (non-critical hints),
@@ -224,7 +224,7 @@ const ratio = (a: Rgba, b: Rgba): number => {
     const x = lum1(a), y = lum1(b)
     return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
-export function homeSupplement(css: string): LintError[] {
+export function homeSupplement(css: string, overlay?: readonly (readonly [string, string])[]): LintError[] {
     const errs: LintError[] = []
     const fail = (selector: string, prop: string, why: string, rule?: NoteKind): void => {
         errs.push(rule ? { selector, prop, why, rule } : { selector, prop, why })
@@ -235,7 +235,7 @@ export function homeSupplement(css: string): LintError[] {
         if ((m[1] === 'url' || m[1] === 'image-set') && !/[a-z][a-z0-9+.-]*:|\/\//i.test(m[2])) continue
         fail('(stylesheet)', m[1] + '()', `${m[1]}() loads or draws a resource from outside the pack: a pack may only point at its own bundled fonts and images (MC-1351)`)
     }
-    const T: TokenMap = new Map(APP_TOKENS)
+    const T: TokenMap = new Map([...APP_TOKENS, ...(overlay ?? [])])
     const own: Decl[] = []
     for (const d of decls(text)) {
         if (!d.prop.startsWith('--')) continue
@@ -252,11 +252,11 @@ export function homeSupplement(css: string): LintError[] {
     }
     return errs
 }
-export const lintHome = (css: string, name = ''): LintResult => {
-    const r = chat.lintPack(css, name, HOME_REGISTRY)
+export const lintHome = (css: string, name = '', overlay?: readonly (readonly [string, string])[]): LintResult => {
+    const r = chat.lintPack(css, name, overlay ? { ...HOME_REGISTRY, tokens: new Map([...HOME_REGISTRY.tokens, ...overlay]) } : HOME_REGISTRY)
     const refusals: LintError[] = []
     const tagged: LintError[] = []
-    splitFindings(homeSupplement(css), refusals, tagged)
+    splitFindings(homeSupplement(css, overlay), refusals, tagged)
     if (refusals.length) {
         r.errors.push(...refusals)
         r.ok = false

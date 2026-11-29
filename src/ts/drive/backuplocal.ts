@@ -333,6 +333,12 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     if (isForkOnlyHypaModel(plain.hypaModel)) {
         delete plain.hypaModel
     }
+    // Upstream reads every emotionProcesser value except 'embedding' as 'submodel', and 'decision' is a fork-only method, so
+    // the copy carries 'submodel' in its place (silently); the page keeps its value. A fork .bin restored into the fork
+    // therefore resets the method to 'submodel'. Every other value travels verbatim.
+    if (plain.emotionProcesser === 'decision') {
+        plain.emotionProcesser = 'submodel'
+    }
     // Set before either return below, so every encoder gets the module list read before the export opened, never the live one.
     if (modules !== null) {
         plain.modules = modules

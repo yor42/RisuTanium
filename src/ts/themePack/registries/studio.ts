@@ -105,7 +105,9 @@ export const STUDIO_SETTABLE: RegExp[] = [/^--studio-(?:[a-z0-9-]+-rgb|[a-z0-9-]
     /^--studio-(?:fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/,
     // the selected tree row's fill and its text (a pair of their own, not the hover-shared --studio-selected); the base pins both
     /^--studio-(?:row-current|on-row-current)$/,
-    /^--studio-(?:header-height|tree-width|side-width|splitter-width|tree-head-height|tree-row-height(?:-fine|-owner|-owner-fine)?|tab-height|dialog-width|menu-width|search-width|toast-max-width|content-max-width|gutter-width|code-card-min-height|code-min-height|skip-hidden-offset|size-touch(?:-sm|-lg)?|radius-row|radius-card)$/]
+    /^--studio-(?:header-height|tree-width|side-width|splitter-width|tree-head-height|tree-row-height(?:-fine|-owner|-owner-fine)?|tab-height|dialog-width|menu-width|search-width|toast-max-width|content-max-width|gutter-width|code-card-min-height|code-min-height|skip-hidden-offset|size-touch(?:-sm|-lg)?|radius-row|radius-card)$/,
+    // the area family token only (MC-5308): the --studio-font-* ladder and --studio-font-mono stay unsettable
+    /^--studio-font$/]
 // DD-260: ceilings for the Studio size role tokens that have no other (px; the sheet-height rule judges the sum)
 for (const [n, v] of Object.entries({ '--studio-splitter-width': '24px', '--studio-tree-head-height': '96px', '--studio-tree-row-height': '96px', '--studio-tree-row-height-fine': '96px', '--studio-tree-row-height-owner': '120px', '--studio-tree-row-height-owner-fine': '120px',
     '--studio-tab-height': '96px', '--studio-search-width': '720px', '--studio-content-max-width': '1400px', '--studio-gutter-width': '96px', '--studio-code-card-min-height': '480px', '--studio-code-min-height': '480px' })) STUDIO_MAXIMUMS[n] ??= v
@@ -244,8 +246,9 @@ export function riskyColourPass(css: string): LintError[] {
     return errs
 }
 
-export function lintPack(css: string, name = '', reg: RegistryInput = STUDIO_REGISTRY): LintResult {
-    const r = chat.lintPack(css, name, reg)
+/** The overlay is merged only into the registry the engine reads: the risky pass below is gated on the caller's own `reg` identity, which a spread copy would lose. */
+export function lintPack(css: string, name = '', reg: RegistryInput = STUDIO_REGISTRY, overlay?: readonly (readonly [string, string])[]): LintResult {
+    const r = chat.lintPack(css, name, overlay ? { ...reg, tokens: new Map([...(reg.tokens ?? []), ...overlay]) } : reg)
     if (reg === STUDIO_REGISTRY) {
         const refusals: LintError[] = []
         const tagged: LintError[] = []

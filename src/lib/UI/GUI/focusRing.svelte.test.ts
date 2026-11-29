@@ -88,7 +88,7 @@ vi.mock(import('src/lib/UI/Home/homeEmptyActions'), () => ({
 
 import { colorSchemeList, colorSchemePresets, updateColorScheme } from 'src/ts/gui/colorscheme'
 import { trimMarkdown } from 'src/ts/parser/parser.svelte'
-import { builtinSheetForTests } from 'src/ts/themePack/fixtures/bundledPacks'
+import { CHAT_ONLY_DARK_SHEET } from 'src/ts/themePack/fixtures/bundledPacks'
 import { buildAppliedText, commitPackSheet, resetPackSheetForTests } from 'src/ts/themePack/apply'
 import { chatCommitInput } from 'src/ts/themePack/fixtures/packCommit'
 import { judgeAreaSheet } from 'src/ts/themePack/index'
@@ -351,8 +351,8 @@ describe('TB5f: a theme pack does not move the classic ring', () => {
         document.head.innerHTML = ''
     })
 
-    test('under light with Origin Navy on, the focused Button keeps the light role and the new-screen ring sits on the pack base', () => {
-        const judged = judgeAreaSheet('chat', builtinSheetForTests('origin-navy', 'chat'), undefined, 'chat')
+    test('under light with the chat-only dark fixture (the 1.0 Origin Navy chat) on, the focused Button keeps the light role and the new-screen ring sits on the pack base', () => {
+        const judged = judgeAreaSheet('chat', CHAT_ONLY_DARK_SHEET, undefined, 'chat')
         expect(judged.result.ok).toBe(true)
         expect(commitPackSheet(chatCommitInput(buildAppliedText(judged, () => '')))).toEqual({ ok: true })
         expect(document.documentElement.hasAttribute('data-theme-pack-base')).toBe(true)

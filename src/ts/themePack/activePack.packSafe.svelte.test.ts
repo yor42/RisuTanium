@@ -11,7 +11,7 @@ import { flushSync } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from '../storage/database.svelte'
-import { BUILTIN_ROWS } from './fixtures/bundledPacks'
+import { BUILTIN_ROWS, builtinElementCountForTests } from './fixtures/bundledPacks'
 import { validPackFiles, zipPack } from './fixtures/packBuilder'
 
 const world = vi.hoisted(() => ({ files: new Map<string, Uint8Array>() }))
@@ -81,13 +81,15 @@ function packElements(): HTMLStyleElement[] {
     return [...document.querySelectorAll<HTMLStyleElement>('style[data-theme-pack]')]
 }
 
-/** One committed element per area the active built-in's archive carries, whatever the shipped pack holds today. */
+/** One committed element per screen area the active built-in's archive carries, plus the popups overlay elements: one per variant (colour and shape), not one per area. */
 function activeBuiltinElementCount(): number {
     const row = BUILTIN_ROWS.find((candidate) => candidate.id === 'builtin:banana-cocoa')
     if (row === undefined) {
         throw new Error('no bundled row for builtin:banana-cocoa')
     }
-    return row.areas.length
+    const POPUPS_OVERLAY_VARIANTS = 2
+    const screenAreas = row.areas.filter((area) => area !== 'popups').length
+    return screenAreas + (row.areas.includes('popups') ? POPUPS_OVERLAY_VARIANTS : 0)
 }
 
 async function until(done: () => boolean, what: string): Promise<void> {
@@ -209,7 +211,7 @@ describe('TA-18: picking a pack in safe mode', () => {
         expect(m.flow.selectThemePack('builtin:origin-navy', deps(false))).toBe('selected')
         expect(m.flag.packSafe.on).toBe(false)
         await until(() => m.driver.themePackApplyState().phase === 'applied' && m.driver.themePackApplyState().activeId === 'builtin:origin-navy', 'the pick')
-        expect(packElements()).toHaveLength(1)
+        expect(packElements()).toHaveLength(builtinElementCountForTests('origin-navy'))
     })
 
     it('a busy refusal keeps safe mode, applies nothing and leaves the active id alone', async () => {

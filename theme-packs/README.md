@@ -5,9 +5,9 @@ Two `.risutheme` packs for people who install packs from a file. Nothing in `src
 | file | pack id | chat sheet |
 |---|---|---|
 | `scratch-white.risutheme` | `risutanium.scratch-white` | the built-in Scratch White chat sheet plus `scratch-white.chat-font.css` |
-| `office-sheet.risutheme` | `risutanium.office-sheet` | identical to the built-in Office Sheet chat sheet |
+| `office-sheet.risutheme` | `risutanium.office-sheet` | the Office Sheet 1.0 chat sheet, frozen by the archive pin; the built-in Office Sheet is a separate five-area pack with its own chat sheet |
 
-Both carry all four area sheets (chat, studio, settings, home) from `docs/design/<area>/themes/`. The install reads the chat sheet today and keeps the other three in the archive. Both are light only.
+Both carry all four area sheets (chat, studio, settings, home), frozen at 1.0.0 by the archive pins; the bundled built-ins carry the current sheets of `docs/design/<area>/themes/`. The install reads the chat sheet today and keeps the other three in the archive. Both are light only.
 
 Scratch White additionally bundles Nanum Pen Script (`fonts/NanumPenScript-Regular.ttf`) and its licence text (`fonts/OFL.txt`). The font block that names it is `scratch-white.chat-font.css`, appended to the chat sheet. The built-in Scratch White names no font, so it keeps the reader's own message font.
 
@@ -31,7 +31,7 @@ The downloadable Scratch White has no paper texture yet: it is the flat off-whit
 
 ## Provenance and rebuild
 
-The raw font is not committed on its own; it exists only inside `scratch-white.risutheme`. The generator `Agents/Tools/save-gen/themePackDownloads.harness.ts` reads the two font files from a directory outside every repository and refuses unless their size and SHA-256 equal the pins above. It builds each pack twice with the shared pack builder (deflate level 9, fixed entry time), asserts the bytes are equal, and prints the size and SHA-256. The packs are copied here by hand, then the pins above and in the test are updated.
+The same unmodified font and OFL text are in `theme-packs/sources/scratch-white/` (the bundled pack's sources), and that directory can serve as the font directory. The generator `Agents/Tools/save-gen/themePackDownloads.harness.ts` reads the two font files from a directory outside every repository and refuses unless their size and SHA-256 equal the pins above. It builds each pack twice with the shared pack builder (deflate level 9, fixed entry time), asserts the bytes are equal, and prints the size and SHA-256. The packs are copied here by hand, then the pins above and in the test are updated.
 
 From the repository root (the output directory must be outside every repository):
 

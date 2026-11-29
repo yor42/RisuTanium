@@ -1,14 +1,41 @@
-/* OFFICE SHEET for Settings (MC-2520, MC-2523, MC-2524): the document palette on Settings. Grey chrome, the page as a white sheet with a hairline edge, square corners, a toolbar-
-   style header, document blue for the accent and the current index entry. Tokens first; part CSS only on the allowlist; no critical part is named. Light only. */
+/* OFFICE SHEET for Settings (MC-2520, MC-2523, MC-2524): the document palette on Settings. Light only. A nod to word processors and spreadsheets in general, no product name, logo or trade dress.
+   Idiom: a grey desk, the active panel as a white page with a hairline edge and a short shadow, a bar-grey toolbar header and index, square corners (3 px at most), grid hairlines between sections,
+   and one document blue: the current index entry is a solid blue cell with white text, a switch that is on is the same blue with a black knob. Danger is dark red text.
+   Contrast (WCAG ratios, the pairs the nine roles are judged on, and the screen's other surfaces):
+     #1f2328 text on #e3e5e8 canvas 12.5:1, on #ffffff panel 15.8:1, on #f3f4f6 raised 14.4:1, on #dde6f7 hover 12.6:1
+     #ffffff on the #1a55ba selected entry and switch track 6.9:1; #000000 switch knob on that track 3.05:1, on #f3f4f6 raised 19.1:1; #474d55 secondary on #ffffff 8.5:1, on #e3e5e8 6.8:1; #50565f muted on #e3e5e8 5.9:1
+     #b42318 danger on #e3e5e8 5.2:1, on #ffffff 6.6:1; #1a55ba focus ring and link on #ffffff 6.9:1; #8c939c strong border on #ffffff 3.1:1
+     #ffffff on the #b42318 danger fill 6.6:1; #7a4f00 warning on #ffffff 7.1:1, on #e3e5e8 5.7:1; #156537 success on #ffffff 7.1:1 */
 :root {
   --color-scheme: light;
+
+  /* the fifteen Settings roles (H-7.13) */
+  --settings-canvas: #e3e5e8;
+  --settings-panel: #ffffff;
+  --settings-raised: #f3f4f6;
+  --settings-selected: #1a55ba;
+  --settings-hover: #dde6f7;
+  --settings-focus: #1a55ba;
+  --settings-on-selected: #ffffff;
+  --settings-text: #1f2328;
+  --settings-text-2: #474d55;
+  --settings-swatch: #000000;   /* the switch knob is black so it is 3:1 on the blue track (3.05:1) and on the bar (19.1:1) */
+  --settings-swatch-2: #474d55;
+  --settings-border-strong: #8c939c;
+  --settings-border-subtle: #c4c8ce;
+  --settings-danger: #b42318;
+  --settings-danger-fill: #b42318;
+
+  /* pack-local helpers (DD-258) */
+  --pack-bar: #f3f4f6;
+  --pack-hairline: #c4c8ce;
 
   /* canvas and surfaces */
   --nexus-canvas: #e3e5e8;
   --nexus-canvas-bloom: #e3e5e8;
   --nexus-canvas-warm: transparent;
-  --nexus-surface: rgb(255 255 255 / 0.85);
-  --nexus-surface-raised: rgb(26 85 186 / 0.08);
+  --nexus-surface: #ffffff;
+  --nexus-surface-raised: #f3f4f6;
   --nexus-surface-flat: #ffffff;
   --nexus-edge: rgb(31 35 40 / 0.16);
   --nexus-edge-strong: rgb(31 35 40 / 0.55);
@@ -42,7 +69,7 @@
   --nexus-shade-rgb: 31 35 40;
   --nexus-ring: #1a55ba;
   --nexus-core-from: #1a55ba;
-  --nexus-core-to: #154696;
+  --nexus-core-to: #1a55ba;
   --nexus-warm: #7a4a12;
   --nexus-warm-from: #fdf0d5;
   --nexus-warm-to: #f6dca6;
@@ -65,6 +92,16 @@
   --radius-search: 2px;
 }
 
-/* the page as a white sheet; the header as a toolbar */
-[data-part="settings-page"] { background: #ffffff; border: 1px solid #c4c8ce; }
-[data-part="settings-header"] { background: #f3f4f6; border-bottom: 1px solid #c4c8ce; }
+/* ---- the active panel as a white page; the header and the index as bar-grey chrome ---- */
+[data-part="settings-page"] { background-color: var(--settings-panel); border: 1px solid var(--pack-hairline); box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); }
+[data-part="settings-header"] { background-color: var(--pack-bar); border-bottom: 1px solid var(--pack-hairline); }
+[data-part="settings-index"] { background-color: var(--pack-bar); border-right: 1px solid var(--pack-hairline); }
+
+/* ---- grid hairlines between the sections of a page ---- */
+[data-part="settings-section"] { border-bottom: 1px solid var(--pack-hairline); }
+
+/* ---- chrome in the platform sans at weight 500 ---- */
+[data-part="settings-header"], [data-part="settings-index"] { font-family: system-ui, sans-serif; font-weight: 500; }
+
+/* ---- the open page's index entry: the blue cell (the role) in the chrome's heavier weight ---- */
+[data-part="settings-index-entry"][data-current] { font-weight: 600; }

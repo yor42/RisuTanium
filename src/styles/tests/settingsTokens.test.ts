@@ -6,6 +6,8 @@ import path from 'node:path'
 
 const APP_FILE = 'src/styles/settings-tokens.css'
 const REGISTRY_FILE = 'docs/design/settings/theme-tokens.css'
+// The judge's dark-base data holds the runtime declarations as strings; it is data the validator reads, not app code that reads a hidden token.
+const JUDGE_DATA_FILE = 'src/ts/themePack/darkBase.ts'
 
 const norm = (value: string) => value.replace(/\s+/g, ' ').trim()
 
@@ -97,7 +99,7 @@ describe('settings tokens are invisible (S2, guard)', () => {
         const names = [...app.keys()]
         const readers: string[] = []
         for (const file of sourceFiles('src')) {
-            if (path.relative('.', file).replace(/\\/g, '/') === APP_FILE) continue
+            if ([APP_FILE, JUDGE_DATA_FILE].includes(path.relative('.', file).replace(/\\/g, '/'))) continue
             const text = readFileSync(file, 'utf8')
             for (const name of names) {
                 if (new RegExp(`${name.replace(/-/g, '\\-')}(?![\\w-])`).test(text)) readers.push(`${file}: ${name}`)

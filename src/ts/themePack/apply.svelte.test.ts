@@ -25,7 +25,9 @@ import studioScratchWhite from '../../../docs/design/studio/themes/scratch-white
 import { declareSurface, installThemePackGate, registerThemePackElement, resetThemePackGateForTests } from './surfaceGate.svelte'
 import { getFileSrc } from '../globalApi.svelte'
 import { packBaseTone } from '../gui/surfaceTone'
-import { BUILTIN_ROWS, builtinSheetForTests, syntheticBuiltinForTests, syntheticBuiltinOfSheetForTests } from './fixtures/bundledPacks'
+import {
+    BUILTIN_ROWS, CHAT_ONLY_DARK_SHEET, CHAT_ONLY_LIGHT_SHEET, chatOnlyBuiltinForTests, syntheticBuiltinForTests, syntheticBuiltinOfSheetForTests,
+} from './fixtures/bundledPacks'
 import { chatCommitInput, chatElementOf } from './fixtures/packCommit'
 import {
     CHAT_SHEET, concat, fakeFont, manifestText, PLAIN_CHAT_SHEET, PNG_1X1, utf8, validPackFiles, zipPack, type PackFile,
@@ -710,7 +712,7 @@ describe('TB-3 the own-colour verdict carried by prepareBuiltin and prepareArchi
         return { ...response, results: { ...response.results, [label]: { ...verdict, warnings: [...verdict.warnings, warning] } } }
     }
     const builtin = syntheticBuiltinOfSheetForTests(PLAIN_CHAT_SHEET)
-    const lightCss = builtinSheetForTests('scratch-white', 'chat')
+    const lightCss = CHAT_ONLY_LIGHT_SHEET
     const archiveOf = (modes: string[], chatCss: string): Uint8Array => zipPack(validPackFiles({ 'manifest.json': manifestText({ name: 'Tagged', modes }), 'chat.css': chatCss }))
 
     it('a builtin whose chat verdict carries a contrast or readability note: the trigger is carried', async () => {
@@ -1019,7 +1021,7 @@ describe('S4a the studio element (MC-3121: shape variant only, no base, in both 
     it('A3: a light chat sheet beside a design studio sheet: chat keeps its light base, studio applies its shape text with no base in both modes', async () => {
         const bytes = zipPack(validPackFiles({
             'manifest.json': manifestText({ name: 'Light', modes: ['light'] }),
-            'chat.css': builtinSheetForTests('scratch-white', 'chat'),
+            'chat.css': CHAT_ONLY_LIGHT_SHEET,
             'studio.css': studioScratchWhite.replace(/\r\n/g, '\n'),
         }))
         const prepared = accepted(await prepareArchive(bytes))
@@ -1141,30 +1143,61 @@ describe('S4a the studio element (MC-3121: shape variant only, no base, in both 
     })
 
     // Compatibility guard (passes before and after the move to bundled archives): the values were dumped from the real judge on the
-    // base before the change, so the archive path applies exactly what the text-bundled built-ins applied.
-    const D0_SCHEMES: Record<string, unknown> = {
-        'origin-navy': { bgcolor: '#21222c', darkbg: '#282a38', darkbutton: '#2f3446', darkBorderc: '#363c52', borderc: '#8be9fd', textcolor: '#f8f8f2', textcolor2: '#9aa5c8', selected: '#343746', draculared: '#ff5555', type: 'dark' },
-        'scratch-white': { bgcolor: '#fdfdfa', darkbg: '#f5f5f2', darkbutton: '#ececea', darkBorderc: '#e0e0de', borderc: '#1f4aa8', textcolor: '#2b2e34', textcolor2: '#545a64', selected: '#fffef5', draculared: '#b3261e', type: 'light' },
-        'office-sheet': { bgcolor: '#f3f4f6', darkbg: '#ebecee', darkbutton: '#e4e5e8', darkBorderc: '#d1d3d5', borderc: '#1a55ba', textcolor: '#1f2328', textcolor2: '#50565f', selected: '#ffffff', draculared: '#b42318', type: 'light' },
+    // base before the change, so the archive path applies exactly what the text-bundled built-ins applied. The chat-only fixtures
+    // carry the chat sheets of the frozen Origin Navy golden and the frozen Office Sheet download, which are those built-ins' chat sheets.
+    const D0_SCHEMES: Record<'dark' | 'light', unknown> = {
+        dark: { bgcolor: '#21222c', darkbg: '#282a38', darkbutton: '#2f3446', darkBorderc: '#363c52', borderc: '#8be9fd', textcolor: '#f8f8f2', textcolor2: '#9aa5c8', selected: '#343746', draculared: '#ff5555', type: 'dark' },
+        light: { bgcolor: '#f3f4f6', darkbg: '#ebecee', darkbutton: '#e4e5e8', darkBorderc: '#d1d3d5', borderc: '#1a55ba', textcolor: '#1f2328', textcolor2: '#50565f', selected: '#ffffff', draculared: '#b42318', type: 'light' },
     }
 
     it('A7/P-1: a chat-only built-in prepares one chat element with its judged text, its base and its default scheme, no trigger, no popups', async () => {
-        // The chat-only rows of the bundled-pack data: a built-in rebuilt with more areas leaves this list.
-        const chatOnly = BUILTIN_ROWS.filter((row) => row.areas.length === 1 && row.areas[0] === 'chat').map((row) => row.slug)
-        expect(chatOnly).toEqual(Object.keys(D0_SCHEMES))
-        for (const slug of chatOnly) {
-            const prepared = accepted(await prepare({ kind: 'builtin', pack: builtinPackById(`builtin:${slug}`)! }))
-            const pack = builtinPackById(`builtin:${slug}`)!
-            const canonical = judgeAreaSheet('chat', builtinSheetForTests(slug, 'chat'), undefined, 'chat').canonical
-            expect(prepared.elements.map((element) => element.area), slug).toEqual(['chat'])
-            expect(prepared.elements[0].text, slug).toBe(canonical)
-            expect(prepared.elements[0].base, slug).toBe(pack.modes.length === 1 && pack.modes[0] === 'light' ? 'light' : 'dark')
-            expect(prepared.defaultScheme, slug).toEqual(D0_SCHEMES[slug])
-            expect(Object.hasOwn(prepared, 'ownColourTrigger'), slug).toBe(false)
-            expect(prepared.popups, slug).toBeNull()
-            expect(prepared.blobs, slug).toEqual([])
-            expect(prepared.skippedAreas, slug).toEqual([])
+        // No bundled built-in is chat-only any more: the chat-only built-ins here are built over the frozen chat sheets.
+        const fixtures = [
+            { tone: 'dark', sheet: CHAT_ONLY_DARK_SHEET, pack: chatOnlyBuiltinForTests('dark') },
+            { tone: 'light', sheet: CHAT_ONLY_LIGHT_SHEET, pack: chatOnlyBuiltinForTests('light') },
+        ] as const
+        expect(fixtures.map((fixture) => fixture.pack.slug)).toEqual(['chat-only-dark', 'chat-only-light'])
+        for (const { tone, sheet, pack } of fixtures) {
+            const prepared = accepted(await prepare({ kind: 'builtin', pack }))
+            const canonical = judgeAreaSheet('chat', sheet, undefined, 'chat').canonical
+            expect(prepared.elements.map((element) => element.area), tone).toEqual(['chat'])
+            expect(prepared.elements[0].text, tone).toBe(canonical)
+            expect(prepared.elements[0].base, tone).toBe(tone)
+            expect(prepared.defaultScheme, tone).toEqual(D0_SCHEMES[tone])
+            expect(Object.hasOwn(prepared, 'ownColourTrigger'), tone).toBe(false)
+            expect(prepared.popups, tone).toBeNull()
+            expect(prepared.blobs, tone).toEqual([])
+            expect(prepared.skippedAreas, tone).toEqual([])
         }
+    })
+})
+
+describe('R7 the area font tokens end to end (MC-5300..5309)', () => {
+    const FONT_X = 'fonts/x.woff2'
+    const FACE_X = '@font-face{font-family:"pack-x";src:url(fonts/x.woff2) format("woff2")}'
+    const FONT = '"pack-x", sans-serif'
+    const AREA_FILES = {
+        'home.css': `${FACE_X}:root{--home-font:${FONT};--chat-font:${FONT}}`,
+        'settings.css': `${FACE_X}:root{--settings-font:${FONT};--nexus-text:#f0f0f0}`,
+        'studio.css': `${FACE_X}:root{--studio-font:${FONT}}`,
+        'popups.css': `${FACE_X}:root{--overlay-font:${FONT}}`,
+    }
+
+    it('(regression) a pack that sets every area font token is accepted, each applied text keeps its token, and commit(null) removes them', async () => {
+        const prepared = accepted(await prepareArchive(packOf(`${FACE_X}${LEAF}:root{--chat-font:${FONT}}`, [FONT_X], AREA_FILES)))
+        const textOf = (area: string): string => prepared.elements.find((element) => element.area === area)?.text ?? ''
+        expect(textOf('chat')).toMatch(/--chat-font:\s*"pack-x"/)
+        expect(textOf('home')).toMatch(/--home-font:\s*"pack-x"/)
+        expect(textOf('home')).toMatch(/--chat-font:\s*"pack-x"/)
+        expect(textOf('settings')).toMatch(/--settings-font:\s*"pack-x"/)
+        expect(textOf('settings')).not.toContain('--nexus-text')
+        expect(textOf('studio')).toMatch(/--studio-font:\s*"pack-x"/)
+        expect(prepared.popups?.shapeText).toMatch(/--overlay-font:\s*"pack-x"/)
+        expect(commitPackSheet({ elements: prepared.elements, popups: prepared.popups, blobs: prepared.blobs, colours: false })).toEqual({ ok: true })
+        expect(packElements().map((element) => element.getAttribute('data-theme-pack')).sort()).toEqual(['chat', 'home', 'popups', 'popups', 'settings', 'studio'])
+        expect(commitPackSheet(null)).toEqual({ ok: true })
+        expect(packElements()).toHaveLength(0)
+        expectBalanced()
     })
 })
 
@@ -1402,13 +1435,7 @@ describe('T16b the shape variant is the judge\'s own canonical text with the sam
 })
 
 describe('T31 shape mode fails closed', () => {
-    const originNavy = (): ApplySource => {
-        const pack = builtinPackById('builtin:origin-navy')
-        if (pack === null) {
-            throw new Error('Origin Navy is missing')
-        }
-        return { kind: 'builtin', pack }
-    }
+    const chatOnlyDark = (): ApplySource => ({ kind: 'builtin', pack: chatOnlyBuiltinForTests('dark') })
 
     /** Answers the first call (the sheet itself) with the real verdict, and every later call with `later`. */
     function stubJudge(later: (sheets: Parameters<PackJudge>[0]) => ReturnType<PackJudge>): { judge: PackJudge; calls: () => number } {
@@ -1426,7 +1453,7 @@ describe('T31 shape mode fails closed', () => {
     it('a refused shape variant gives shapeText null, and the colour variant is untouched', async () => {
         const real = judgeRig().judge
         const stub = stubJudge(() => real({ chat: 'body{color:red}' }))
-        const prepared = accepted(await preparePackSheet(originNavy(), judgeSessionOverForTests(stub.judge), ALWAYS))
+        const prepared = accepted(await preparePackSheet(chatOnlyDark(), judgeSessionOverForTests(stub.judge), ALWAYS))
         expect(stub.calls()).toBe(2)
         expect(chatElementOf(prepared).shapeText).toBeNull()
         expect(chatElementOf(prepared).text).not.toBeNull()
@@ -1435,7 +1462,7 @@ describe('T31 shape mode fails closed', () => {
 
     it('a throwing shape judgement gives shapeText null', async () => {
         const stub = stubJudge(async () => { throw new Error('judge down') })
-        const prepared = accepted(await preparePackSheet(originNavy(), judgeSessionOverForTests(stub.judge), ALWAYS))
+        const prepared = accepted(await preparePackSheet(chatOnlyDark(), judgeSessionOverForTests(stub.judge), ALWAYS))
         expect(chatElementOf(prepared).shapeText).toBeNull()
     })
 
@@ -1443,7 +1470,7 @@ describe('T31 shape mode fails closed', () => {
         openGate()
         const real = judgeRig().judge
         const stub = stubJudge(() => real({ chat: 'body{color:red}' }))
-        const prepared = accepted(await preparePackSheet(originNavy(), judgeSessionOverForTests(stub.judge), ALWAYS))
+        const prepared = accepted(await preparePackSheet(chatOnlyDark(), judgeSessionOverForTests(stub.judge), ALWAYS))
         expect(commitPackSheet({ elements: prepared.elements, blobs: prepared.blobs, colours: false })).toEqual({ ok: true })
         expect(packElements()[0].textContent).toBe('')
         expect(document.documentElement.hasAttribute('data-theme-pack-base')).toBe(false)
@@ -1453,7 +1480,7 @@ describe('T31 shape mode fails closed', () => {
         openGate()
         const real = judgeRig().judge
         const stub = stubJudge(() => real({ chat: 'body{color:red}' }))
-        const prepared = accepted(await preparePackSheet(originNavy(), judgeSessionOverForTests(stub.judge), ALWAYS))
+        const prepared = accepted(await preparePackSheet(chatOnlyDark(), judgeSessionOverForTests(stub.judge), ALWAYS))
         expect(commitPackSheet({ elements: prepared.elements, blobs: prepared.blobs, colours: true })).toEqual({ ok: true })
         expect(packElements()[0].textContent).toBe(chatElementOf(prepared).text)
         expect(document.documentElement.getAttribute('data-theme-pack-base')).toBe('')
