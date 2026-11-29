@@ -54,3 +54,9 @@
 -keep class io.github.yor42.risutanium.OpenedFilesBridge {
     @android.webkit.JavascriptInterface public <methods>;
 }
+
+# DIAG-1011 (claude/1011-slice0 only, MC-5431): reverted with the diag code before any PR (MC-5430).
+# The page calls the diagnostic arm bridge by name.
+-keep class io.github.yor42.risutanium.Diag1011Bridge {
+    @android.webkit.JavascriptInterface public <methods>;
+}
