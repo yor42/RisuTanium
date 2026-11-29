@@ -5,7 +5,7 @@
 import http from 'node:http'
 import { mulberry32 } from './dataset.mjs'
 
-/** mode: ok | slow (waits `slowMs`, longer than the client timeout) | garbage (not JSON) | http500 | short (wrong length). */
+/** mode: ok | slow (waits `slowMs`, longer than the client timeout) | garbage (not JSON) | http500 | short (one answer is a refusal). */
 export function startMock({ mode = 'ok', delayMs = 0, slowMs = 5000, accuracy = 0.9, seed = 1 } = {}) {
   const rnd = mulberry32(seed)
   const server = http.createServer((req, res) => {
@@ -14,21 +14,22 @@ export function startMock({ mode = 'ok', delayMs = 0, slowMs = 5000, accuracy = 
     req.on('end', () => {
       const reply = () => {
         let n = 0
-        try { n = JSON.parse(body).response_format.json_schema.schema.properties.scores.minItems } catch { /* leave 0 */ }
+        try { n = Object.keys(JSON.parse(body).questions).length } catch { /* leave 0 */ }
         const gold = String(req.headers['x-bench-gold'] ?? '').split(',').map((x) => x === '1')
         if (mode === 'http500') { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"mock"}'); return }
-        let content
-        if (mode === 'garbage') content = 'I think passage 2 is best.'
-        else {
-          const scores = Array.from({ length: n }, (_, i) => (rnd() < accuracy ? (gold[i] ? 3 : 0) : Math.floor(rnd() * 4)))
-          if (mode === 'short') scores.pop()
-          content = JSON.stringify({ scores })
+        if (mode === 'garbage') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('I think passage 2 is best.'); return }
+        const answers = {}
+        for (let i = 0; i < n; i++) {
+          const score = rnd() < accuracy ? (gold[i] ? 3 : 0) : Math.floor(rnd() * 4)
+          answers[`p${i + 1}`] = { type: 'score', score, confidence: 0.9 }
         }
+        // short: one question comes back refused (the provider's per-question refusal), so the call must fail closed.
+        if (mode === 'short') answers[`p${n}`] = { type: 'refusal' }
         res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 60 * n + 120, completion_tokens: 2 * n + 6 } }))
+        res.end(JSON.stringify({ id: 'mock', model: 'mock', provider: 'mock', answers, usage: { input_tokens: 60 * n + 120, output_tokens: 0, cost: 0 } }))
       }
       setTimeout(reply, mode === 'slow' ? slowMs : delayMs)
     })
   })
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ baseUrl: `http://127.0.0.1:${server.address().port}/v1`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()) }) })))
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ url: `http://127.0.0.1:${server.address().port}/api/alpha/decisions`, close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()) }) })))
 }

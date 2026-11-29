@@ -40,6 +40,7 @@ export class SpendGuard {
     if (isFreeHost(url)) return
     if (new URL(url).protocol !== 'https:') throw new Error('paid request refused: https required')
     if (!/^openrouter\.ai$/i.test(hostOf(url))) throw new Error('paid request refused: host is not openrouter.ai')
+    if (new URL(url).pathname !== PAID_PATH) throw new Error(`paid request refused: path is not ${PAID_PATH}`)
     if (!this.spendOk) throw new Error('paid request refused: --spend-ok not given')
     if (this.maxRequests <= 0) throw new Error('paid request refused: no --max-requests cap')
     if (this.used >= this.maxRequests) throw new Error('paid request refused: request cap reached')
@@ -48,40 +49,53 @@ export class SpendGuard {
   }
 }
 
-const SYSTEM = 'You rate how useful each earlier chat passage is for continuing a roleplay chat. For every numbered passage return an integer 0-3: 3 = holds the fact the newest message asks about or needs, 2 = closely related detail of that same fact, 1 = same people or topic but not what is needed, 0 = unrelated. Return only JSON.'
+// The Decisions API (verified shape, as in Agents/Tools/emotion-eval/lib.mjs and the provider's Decisions guide): one
+// POST with `state` (text) and `questions`, a map of keyed typed questions. Relevance is posed as one `score` question per
+// candidate (keys p1..pN, a 4-level ordered scale), all sharing one state that holds the newest message and the numbered
+// passages. The answer for a `score` question is a continuous 0..3 value interpolated from the bucket probabilities.
+export const DECISION_URL = 'https://openrouter.ai/api/alpha/decisions'
+export const DECISION_MODELS = ['microsoft/microsoft-decision-1.1', 'typesafe/jev-1.14']
+const PAID_PATH = '/api/alpha/decisions'
+const SCALE = [
+  'Unrelated to what the newest message needs',
+  'Same people or topic, but not what the newest message needs',
+  'Closely related detail of the fact the newest message asks about',
+  'Holds the fact the newest message asks about or needs',
+]
 
-export function buildMessages(query, texts) {
+export function questionKey(i) {
+  return `p${i + 1}`
+}
+
+/** The request body for one judge call: the newest message and the passages as state, one score question per passage. */
+export function buildRequest(model, query, texts) {
   const q = Array.from(query).slice(-1200).join('')
-  const body = texts.map((t, i) => `[${i + 1}] ${Array.from(t).slice(0, CANDIDATE_CHARS).join('')}`).join('\n')
-  return [
-    { role: 'system', content: SYSTEM },
-    { role: 'user', content: `Newest message:\n${q}\n\nPassages:\n${body}\n\nReturn {"scores":[...]} with exactly ${texts.length} integers, one per passage in order.` },
-  ]
+  const passages = texts.map((t, i) => `[${i + 1}] ${Array.from(t).slice(0, CANDIDATE_CHARS).join('')}`).join('\n')
+  const questions = {}
+  texts.forEach((_, i) => {
+    questions[questionKey(i)] = { type: 'score', instructions: `How useful is passage [${i + 1}] for continuing the chat after the newest message?`, criteria: SCALE }
+  })
+  return { model, state: `Newest chat message:\n${q}\n\nEarlier chat passages:\n${passages}`, questions }
 }
 
-export function responseFormat(n) {
-  return {
-    type: 'json_schema',
-    json_schema: { name: 'relevance', strict: true, schema: { type: 'object', properties: { scores: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 3 }, minItems: n, maxItems: n } }, required: ['scores'], additionalProperties: false } },
+/** The n scores (floats 0..3) when every question answered as a finite in-range `score`, else null (the caller falls back).
+ * A refusal, a missing answer or any other type fails the whole call closed rather than scoring that passage 0. */
+export function parseAnswers(json, n) {
+  const answers = json?.answers
+  if (!answers || typeof answers !== 'object') return null
+  const out = []
+  for (let i = 0; i < n; i++) {
+    const a = answers[questionKey(i)]
+    if (!a || a.type !== 'score' || typeof a.score !== 'number' || !Number.isFinite(a.score) || a.score < 0 || a.score > 3) return null
+    out.push(a.score)
   }
-}
-
-/** The scores array when the reply is exactly n integers 0-3, else null (the caller falls back). */
-export function parseScores(text, n) {
-  let s = String(text ?? '').trim()
-  const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(s)
-  if (fence) s = fence[1]
-  let j
-  try { j = JSON.parse(s) } catch { return null }
-  const a = Array.isArray(j) ? j : j?.scores
-  if (!Array.isArray(a) || a.length !== n) return null
-  return a.every((x) => Number.isInteger(x) && x >= 0 && x <= 3) ? a : null
+  return out
 }
 
 function scrub(text) {
   const key = process.env[KEY_ENV]
-  const t = String(text ?? '').slice(0, 200)
-  return key ? t.split(key).join('[key]') : t
+  const t = String(text ?? '')
+  return (key ? t.split(key).join('[key]') : t).slice(0, 200)
 }
 
 /**
@@ -90,7 +104,7 @@ function scrub(text) {
  * baseline order. `ms` is the wall time the caller waited, including a timeout wait.
  */
 export async function judge(cfg, guard, query, texts) {
-  const url = `${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`
+  const url = cfg.url
   const t0 = performance.now()
   const done = (scores, reason, extra = {}) => ({ scores, reason, ms: performance.now() - t0, ...extra })
   try {
@@ -101,15 +115,16 @@ export async function judge(cfg, guard, query, texts) {
   try {
     const key = process.env[KEY_ENV]
     const headers = { 'content-type': 'application/json', ...(isFreeHost(url) || !key ? {} : { authorization: `Bearer ${key}` }), ...(cfg.extraHeaders ?? {}) }
-    const body = { model: cfg.model, messages: buildMessages(query, texts), temperature: 0, max_tokens: 6 * texts.length + 20, response_format: responseFormat(texts.length) }
+    const body = buildRequest(cfg.model, query, texts)
     const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(cfg.timeoutMs), redirect: 'error' })
     const raw = await res.text()
     if (!res.ok) return done(null, `http ${res.status}: ${scrub(raw)}`)
     let json = null
     try { json = JSON.parse(raw) } catch { return done(null, 'non-JSON response') }
-    const scores = parseScores(json?.choices?.[0]?.message?.content, texts.length)
+    const scores = parseAnswers(json, texts.length)
     const u = json?.usage
-    return done(scores, scores ? 'ok' : 'unparseable', { inTok: u?.prompt_tokens ?? null, outTok: u?.completion_tokens ?? null })
+    const cost = typeof u?.cost === 'number' && Number.isFinite(u.cost) ? u.cost : null
+    return done(scores, scores ? 'ok' : 'unparseable', { inTok: u?.input_tokens ?? null, outTok: u?.output_tokens ?? null, cost })
   } catch (e) {
     return done(null, `error: ${scrub(e?.name === 'TimeoutError' ? 'timeout' : e?.message)}`)
   }

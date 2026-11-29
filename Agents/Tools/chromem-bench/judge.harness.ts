@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
 import { makeCorpus } from './dataset.mjs'
-import { CANDIDATES, KEY_ENV, SpendGuard, applyScores, judge } from './judge.mjs'
+import { CANDIDATES, DECISION_URL, KEY_ENV, SpendGuard, applyScores, judge } from './judge.mjs'
 import { startMock } from './judge-mock.mjs'
 import { mean, percentile } from './metrics.mjs'
 import { buildCase, packOrder, rankQuery, relevantUnits, type BenchChat, type EngineName } from './engine'
@@ -26,7 +26,7 @@ const BUDGET = num('CHROMEM_BUDGET', 2400)
 const TIMEOUT_MS = num('JUDGE_TIMEOUT_MS', 800)
 const MOCK_DELAY_MS = num('JUDGE_MOCK_DELAY_MS', 150)
 const ACCURACY = Math.min(1, num('JUDGE_ACCURACY', 0.9))
-const MIN_SCORE = num('JUDGE_MIN_SCORE', 2)
+const MIN_SCORE = num('JUDGE_MIN_SCORE', 1.5)
 const LEGS = (process.env.JUDGE_LEGS ?? 'mock,slow,garbage,short,http500,blocked').split(',').map((s) => s.trim()).filter(Boolean)
 const LIVE = process.env.JUDGE_LIVE === '1'
 const ENGINES: EngineName[] = ['lexical', 'hybrid']
@@ -39,7 +39,7 @@ function outDir(): string {
     return dir
 }
 
-interface Row { kind: string, base: QueryScore, judged: QueryScore, ms: number, ok: boolean, identical: boolean, reason: string }
+interface Row { cost: number | null, kind: string, base: QueryScore, judged: QueryScore, ms: number, ok: boolean, identical: boolean, reason: string }
 const agg = (rows: Row[]) => {
     const ms = rows.map((r) => r.ms).sort((a, b) => a - b)
     const d = (f: (s: QueryScore) => number) => mean(rows.map((r) => f(r.judged) - f(r.base)))
@@ -51,12 +51,13 @@ const agg = (rows: Row[]) => {
         dP1: d((s) => s.p1), dP5: d((s) => s.p5), dR10: d((s) => s.r10), dR30: d((s) => s.r30), dPackRecall: d((s) => s.packRecall),
         tokensBase: tokBase, tokensJudged: mean(rows.map((r) => r.judged.packTokens)),
         tokensChange: tokBase ? mean(rows.map((r) => r.judged.packTokens)) / tokBase - 1 : 0,
+        costUsd: rows.reduce((t, r) => t + (r.cost ?? 0), 0),
         addedP50: percentile(ms, 50), addedP95: percentile(ms, 95),
         reasons: [...new Set(rows.filter((r) => !r.ok).map((r) => r.reason.slice(0, 60)))].slice(0, 3),
     }
 }
 
-async function runLeg(name: string, cfg: { baseUrl: string, model: string, timeoutMs: number, mockGold: boolean }, guard: SpendGuard, chats: BenchChat[], limit: number | null) {
+async function runLeg(name: string, cfg: { url: string, model: string, timeoutMs: number, mockGold: boolean }, guard: SpendGuard, chats: BenchChat[], limit: number | null) {
     const out: Record<string, ReturnType<typeof agg>> = {}
     const rowsBy = new Map<string, Row[]>()
     for (const chat of chats) {
@@ -70,7 +71,7 @@ async function runLeg(name: string, cfg: { baseUrl: string, model: string, timeo
                 const baseScore = scoreOrder(order, rel, await packOrder(c, order, BUDGET))
                 const cand = order.slice(0, CANDIDATES)
                 const extra = cfg.mockGold ? { 'x-bench-gold': cand.map((u) => (rel.has(u) ? '1' : '0')).join(',') } : {}
-                const res = await judge({ baseUrl: cfg.baseUrl, model: cfg.model, timeoutMs: cfg.timeoutMs, extraHeaders: extra }, guard, q.text, cand.map((u) => u.text))
+                const res = await judge({ url: cfg.url, model: cfg.model, timeoutMs: cfg.timeoutMs, extraHeaders: extra }, guard, q.text, cand.map((u) => u.text))
                 for (const mode of MODES) {
                     const applied = applyScores(order, res.scores, mode, MIN_SCORE)
                     const packed = await packOrder(c, applied.inject, BUDGET)
@@ -80,7 +81,7 @@ async function runLeg(name: string, cfg: { baseUrl: string, model: string, timeo
                     for (const kind of [q.kind, 'all']) {
                         const key = `${engine}|${mode}|${kind}`
                         if (!rowsBy.has(key)) rowsBy.set(key, [])
-                        rowsBy.get(key)!.push({ kind: q.kind, base: baseScore, judged, ms: res.ms, ok: res.scores !== null, identical, reason: res.reason })
+                        rowsBy.get(key)!.push({ kind: q.kind, base: baseScore, judged, cost: res.cost ?? null, ms: res.ms, ok: res.scores !== null, identical, reason: res.reason })
                     }
                 }
             }
@@ -92,24 +93,33 @@ async function runLeg(name: string, cfg: { baseUrl: string, model: string, timeo
 
 describe('judge helpers', () => {
     test('parse, apply and fallback identity', async () => {
-        const { parseScores } = await import('./judge.mjs')
-        expect(parseScores('{"scores":[3,0,2]}', 3)).toEqual([3, 0, 2])
-        expect(parseScores('{"scores":[3,0]}', 3)).toBeNull()
-        expect(parseScores('{"scores":[3,0,4]}', 3)).toBeNull()
-        expect(parseScores('nope', 3)).toBeNull()
+        const { parseAnswers, buildRequest } = await import('./judge.mjs')
+        const s = (v: number) => ({ type: 'score', score: v, confidence: 0.9 })
+        expect(parseAnswers({ answers: { p1: s(3), p2: s(0.4), p3: s(1.84) } }, 3)).toEqual([3, 0.4, 1.84])
+        expect(parseAnswers({ answers: { p1: s(3), p2: s(0) } }, 3)).toBeNull()
+        expect(parseAnswers({ answers: { p1: s(3), p2: { type: 'refusal' }, p3: s(1) } }, 3)).toBeNull()
+        expect(parseAnswers({ answers: { p1: s(3), p2: s(4), p3: s(1) } }, 3)).toBeNull()
+        expect(parseAnswers({ answers: { p1: s(3), p2: { type: 'noul', noul: 0.5 }, p3: s(1) } }, 3)).toBeNull()
+        expect(parseAnswers(null, 3)).toBeNull()
+        const req = buildRequest('m', 'query', ['a', 'b'])
+        expect(Object.keys(req.questions)).toEqual(['p1', 'p2'])
+        expect(req.questions.p1.type).toBe('score')
+        expect(req.questions.p1.criteria).toHaveLength(4)
+        expect(req.state).toContain('[2] b')
         const order = ['a', 'b', 'c', 'd'] as never[]
         expect(applyScores(order, null, 'filter').order).toBe(order)
         expect(applyScores(order, [0, 3, 2], 'rerank').order).toEqual(['b', 'c', 'a', 'd'])
         expect(applyScores(order, [0, 3, 2], 'filter', 2).inject).toEqual(['b', 'c'])
     })
     test('guard refuses a paid host without the flag, cap or key', () => {
-        expect(() => new SpendGuard({}).take('https://openrouter.ai/api/v1/chat/completions')).toThrow(/spend-ok/)
-        expect(() => new SpendGuard({ spendOk: true }).take('https://openrouter.ai/api/v1/chat/completions')).toThrow(/max-requests/)
-        expect(() => new SpendGuard({}).take('https://judge.invalid/v1/chat/completions')).not.toThrow()
-        expect(() => new SpendGuard({}).take('http://127.0.0.1:1/v1/chat/completions')).not.toThrow()
-        expect(() => new SpendGuard({ spendOk: true, maxRequests: 5 }).take('https://openrouter.ai.evil.example/v1')).toThrow(/not openrouter/)
-        expect(() => new SpendGuard({ spendOk: true, maxRequests: 5 }).take('https://app.risuai.xyz/v1')).toThrow(/refusing/)
-        expect(() => new SpendGuard({ spendOk: true, maxRequests: 5 }).take('http://openrouter.ai/api/v1')).toThrow(/https/)
+        expect(() => new SpendGuard({}).take(DECISION_URL)).toThrow(/spend-ok/)
+        expect(() => new SpendGuard({ spendOk: true }).take(DECISION_URL)).toThrow(/max-requests/)
+        expect(() => new SpendGuard({}).take('https://judge.invalid/api/alpha/decisions')).not.toThrow()
+        expect(() => new SpendGuard({}).take('http://127.0.0.1:1/api/alpha/decisions')).not.toThrow()
+        expect(() => new SpendGuard({ spendOk: true, maxRequests: 5 }).take('https://openrouter.ai.evil.example/api/alpha/decisions')).toThrow(/not openrouter/)
+        expect(() => new SpendGuard({ spendOk: true, maxRequests: 5 }).take('https://app.risuai.xyz/api/alpha/decisions')).toThrow(/refusing/)
+        expect(() => new SpendGuard({ spendOk: true, maxRequests: 5 }).take('http://openrouter.ai/api/alpha/decisions')).toThrow(/https/)
+        expect(() => new SpendGuard({ spendOk: true, maxRequests: 5 }).take('https://openrouter.ai/api/v1/chat/completions')).toThrow(/path/)
     })
 })
 
@@ -119,12 +129,12 @@ describe('chromem judge spike', () => {
         const legs: Array<Awaited<ReturnType<typeof runLeg>>> = []
         for (const leg of LEGS) {
             if (leg === 'blocked') {
-                legs.push(await runLeg('blocked-invalid-host', { baseUrl: 'https://judge.invalid/v1', model: 'none', timeoutMs: TIMEOUT_MS, mockGold: false }, new SpendGuard({}), chats, 6))
+                legs.push(await runLeg('blocked-invalid-host', { url: 'https://judge.invalid/api/alpha/decisions', model: 'none', timeoutMs: TIMEOUT_MS, mockGold: false }, new SpendGuard({}), chats, 6))
                 continue
             }
             const mock = await startMock({ mode: leg === 'mock' ? 'ok' : (leg as never), delayMs: MOCK_DELAY_MS, accuracy: ACCURACY, slowMs: TIMEOUT_MS + 500 })
             try {
-                legs.push(await runLeg(`mock-${leg}`, { baseUrl: mock.baseUrl, model: 'mock', timeoutMs: TIMEOUT_MS, mockGold: true }, new SpendGuard({}), chats, leg === 'mock' ? null : 6))
+                legs.push(await runLeg(`mock-${leg}`, { url: mock.url, model: 'mock', timeoutMs: TIMEOUT_MS, mockGold: true }, new SpendGuard({}), chats, leg === 'mock' ? null : 6))
             } finally {
                 await mock.close()
             }
@@ -136,7 +146,7 @@ describe('chromem judge spike', () => {
             if (!process.env[KEY_ENV]) live = { skipped: `${KEY_ENV} is not set` }
             else if (!process.env.JUDGE_MODEL) live = { skipped: 'no --model given' }
             else {
-                live = await runLeg('live', { baseUrl: process.env.JUDGE_BASE_URL ?? 'https://openrouter.ai/api/v1', model: process.env.JUDGE_MODEL, timeoutMs: TIMEOUT_MS, mockGold: false }, guard, chats.slice(0, 1), num('JUDGE_LIVE_QUERIES', 9))
+                live = await runLeg('live', { url: process.env.JUDGE_URL ?? DECISION_URL, model: process.env.JUDGE_MODEL, timeoutMs: TIMEOUT_MS, mockGold: false }, guard, chats.slice(0, 1), num('JUDGE_LIVE_QUERIES', 9))
                 requestsUsed = guard.used
             }
         }
