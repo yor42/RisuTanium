@@ -37,7 +37,7 @@ const PLATFORMS = ['android', 'windows', 'linux', 'macOS']
 
 const ANDROID_PERMISSIONS = {
     fs: ['fs:allow-fstat', 'fs:allow-open', 'fs:allow-read', 'fs:allow-read-dir', 'fs:allow-seek'],
-    dialog: ['dialog:allow-confirm', 'dialog:allow-message', 'dialog:allow-save'],
+    dialog: ['dialog:allow-confirm', 'dialog:allow-message', 'dialog:allow-open', 'dialog:allow-save'], // DIAG-1011 (claude/1011-slice0 only, MC-5431): reverted with the diag code before any PR (MC-5430).
 }
 const DESKTOP_PERMISSIONS = {
     fs: [
