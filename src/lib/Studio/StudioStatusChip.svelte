@@ -4,7 +4,8 @@
 
     // The save state of the visit's edits. The live region exists even while the chip is empty, so a new state is
     // announced. "Saved" is shown only after a commit covered the edit; a failure or an unconfirmed save stays
-    // until Retry.
+    // until Retry (a preset's chip also clears itself when a later commit stores the edit). The Settings preset pages show it
+    // for the active preset beside their heading.
     interface Props {
         ack: Pick<SaveAck, 'display' | 'canRetry' | 'retry'> | null
     }

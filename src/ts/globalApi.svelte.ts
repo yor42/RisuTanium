@@ -24,6 +24,7 @@ import { characterURLImport } from "./characterCards";
 import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from "./storage/defaultPrompts";
 import { encodeRisuSaveLegacy, type toSaveType } from "./storage/risuSave";
 import { registerDbChangeEffects } from "./storage/dbChangeEffects.svelte";
+import { slotRefused, syncActivePresetSlot, watchActivePreset } from "./storage/presetSlotSync.svelte";
 import { isModuleStub } from "./storage/moduleStub";
 import { retainedNamesOf } from "./storage/store2/lists/assetList";
 import { ASSET_RETAINED_KEY } from "./studio/assets/assetOwnerKeys";
@@ -912,6 +913,11 @@ export function getPeerSaveCount(): number {
     return peerSaveCount
 }
 
+/** Whether the slot sync of this preset was refused (a throw, or a result the belt check refused): a refusal no settings skip reports. */
+export function isPresetSlotRefused(presetId: string): boolean {
+    return slotRefused(presetId)
+}
+
 /** How many saves have been requested on this page; it only grows, so a change that is later undone still shows. */
 export function getSaveMarkCount(): number {
     return saveMarkCount
@@ -1318,6 +1324,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
             markChanged: (markDirty) => saveTimeoutExecute(markDirty, 'judged'),
             markContentChanged: (markDirty) => saveTimeoutExecute(markDirty, 'content'),
         })
+        watchActivePreset()
     })
     for (const chaId of bootWindowAnswer.selectedChaIds) {
         appendIfAbsent(changeTracker, chaId)
@@ -1377,6 +1384,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
             }
         },
         sweep: () => sweepDraftRegistrations(),
+        beforeSnapshot: () => syncActivePresetSlot(),
         isDue: () => changed,
         isDirty: () => dirtySinceLastSave,
         contentState: () => ({ unsaved: unsavedContent, marks: saveMarkCount }),

@@ -112,6 +112,7 @@ vi.mock('src/lib/Others/PromptDiffModal.svelte', () => ({ default: () => {} }))
 
 import { DBState } from 'src/ts/stores.svelte'
 import BotPreset from './botpreset.svelte'
+import { resetPresetSlotSyncForTests, syncActivePresetSlot, watchActivePreset } from 'src/ts/storage/presetSlotSync.svelte'
 
 //#region helpers
 
@@ -294,5 +295,27 @@ describe('a bot preset delete', () => {
         flushSync()
         await answer(true)
         expect(names()).toEqual(['P0'])
+    })
+
+    test('guard: a slot sync of the active preset while its delete confirmation is open does not stop the delete', async () => {
+        installDb(['P0', 'P1', 'P2'], 0)
+        DBState.db.botPresets.forEach((p, index) => { p.id = `id-${index}` })
+        resetPresetSlotSyncForTests()
+        const stop = $effect.root(() => { watchActivePreset() })
+        try {
+            flushSync()
+            const target = await mountPresets()
+            await clickTrash(target, 'P0')
+            const slotBefore = DBState.db.botPresets[0]
+            DBState.db.aiModel = 'edited-while-confirming'
+            syncActivePresetSlot()
+            expect(DBState.db.botPresets[0]).toBe(slotBefore)
+            expect(DBState.db.botPresets[0].aiModel).toBe('edited-while-confirming')
+            await answer(true)
+            expect(names()).toEqual(['P1', 'P2'])
+        } finally {
+            stop()
+            resetPresetSlotSyncForTests()
+        }
     })
 })

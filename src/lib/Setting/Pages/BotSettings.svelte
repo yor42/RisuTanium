@@ -53,6 +53,9 @@
     import { allBasicParameterItems } from "src/ts/setting/botSettingsParamsData";
     import SeparateParametersSection from "./SeparateParametersSection.svelte";
     import AuxModelSelectors from './Model/AuxModelSelectors.svelte'
+    import StudioStatusChip from "src/lib/Studio/StudioStatusChip.svelte";
+    import { createActivePresetAckHolder } from "src/ts/setting/activePresetAck.svelte";
+    import { onDestroy } from "svelte";
     
     const openrouterPinnedItems: ModelGridPinnedItem[] = [
         { id: 'risu/free',       displayName: 'Free Auto',       providerName: 'Risu'       },
@@ -149,8 +152,12 @@
 
     let usesOllamaLocal = $derived(DBState.db.aiModel === 'ollama-hosted' || DBState.db.subModel === 'ollama-hosted')
     let usesOllamaCloud = $derived(DBState.db.aiModel === 'ollama-cloud' || DBState.db.subModel === 'ollama-cloud')
+
+    // The active preset's save state: the working settings are saved into its slot by every pass.
+    const presetAck = createActivePresetAckHolder()
+    onDestroy(() => presetAck.dispose())
 </script>
-<h2 class="mb-2 text-2xl font-bold mt-2">{language.chatBot}</h2>
+<h2 class="mb-2 text-2xl font-bold mt-2 flex items-center gap-2">{language.chatBot}<StudioStatusChip ack={presetAck.ack} /></h2>
 
 {#if submenu !== -1}
     <div class="flex w-full rounded-md border border-darkborderc mb-4">

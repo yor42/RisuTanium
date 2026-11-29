@@ -287,6 +287,12 @@ export interface Store2LoopPort {
     /** A pass that carries marks begins: the save indicator is on and the due flag is consumed. */
     beginIteration(): void
     endIteration(): void
+    /**
+     * Runs once per non-tick pass, under the loop's write lock, just before the snapshot, so a page-side write it makes
+     * (an active preset's slot following the working settings) is encoded by the same pass. Optional so that the many
+     * test ports of other behaviours need not declare it. A throw is logged and never fails the pass.
+     */
+    beforeSnapshot?(): void
     /** The snapshot was taken: the page counts as clean until the next mark. */
     snapshotTaken(): void
     /**
@@ -1799,6 +1805,18 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         }
         if (MEASURE) {
             beginSavePre()
+        }
+        if (!tick) {
+            // Before the snapshot, so a slot write the hook makes is encoded by this pass. It never fails a pass.
+            const syncStartedAt = MEASURE ? performance.now() : 0
+            try {
+                port.beforeSnapshot?.()
+            } catch (error) {
+                console.error(error)
+            }
+            if (MEASURE) {
+                noteSavePre('presetSyncMs', performance.now() - syncStartedAt)
+            }
         }
         const snapshotStartedAt = MEASURE && !tick ? performance.now() : 0
         run.snapshot = tick ? null : takeStore2Snapshot(port)

@@ -129,6 +129,8 @@ export interface SavePassPre {
     marksMs: number | null
     /** `residentChaIds`. */
     residentsMs: number | null
+    /** The pre-snapshot hook (an active preset's slot following the working settings); absent on a tick pass, which takes no snapshot. */
+    presetSyncMs?: number | null
 }
 
 export type SavePassPreField = keyof SavePassPre
