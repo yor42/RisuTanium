@@ -7,3 +7,11 @@
 **Why.** The deep preset effect and the 500 ms scheduler already persist any slot write, so the missing piece was only the write into the slot. A once-per-pass sync removes the per-keystroke cost and keeps every throw inside the save path.
 
 **Format.** None. No migration (MC-350: the loaded active preset is not rewritten at boot). `.bin` round trips unchanged (MC-175, MC-223). `#148` (restore points) stays parked until this lands; its storage home, `.bin` and migration questions go to the maintainer then.
+
+### MC-5241 — #150: the sync-cost gate K is read per save pass, 2026-11-29
+
+- Tag: decision (maintainer ruling relayed by lane A, after the first Note 9 run). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#150`, `MC-5240`, `MC-2308`.
+
+**What was decided.** Gate K reads per save pass, not per keystroke. On the Note 9 at a 1 MB preset list, the sync cost of one save pass (`presetSyncMs`) is at most 15 ms at the 95th percentile and at most 10% of that pass's wall time (`ms`). Text in the plan, the PR body and the device brief that says "per keystroke" is read as "per save pass".
+
+**Why.** The sync runs once per pass and a pass follows a 500 ms debounce, so a keystroke burst pays it once. The first Note 9 run measured 12.6 ms p95 over 73 passes (about 7% of a 110 ms pass), about 11 times the PC figure (0.73 ms p50), and its cost is two whole-record clones per pass, independent of the list size. The earlier 4 ms bound could not be reached without per-field change information the hook does not have. Gate P (one post-write task of at most 100 ms) stays open: the phone run could not decide it, and a main-base comparison is measured first; its outcome decides whether the whole-list dirtying becomes its own ticket.
