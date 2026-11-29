@@ -46,6 +46,7 @@
     import { selectSingleFile } from "src/ts/util";
     import { getModelInfo, LLMFlags, LLMFormat, LLMProvider } from "src/ts/model/modellist";
     import { resolveClaudeThinkingType } from "src/ts/model/types";
+    import { isHordeKoboldModel, isOobaModel, isOobaParamsModel, isOpenrouterModel, isReverseProxyModel, reverseProxyApiFormats } from "src/ts/setting/providerPlacement";
     import { isLocked } from "src/ts/storage/presetLocks";
     import PresetLocksPanel from "../PresetLocksPanel.svelte";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
@@ -243,7 +244,7 @@
         <span class="text-textcolor" id="{uid}-keyNovelAI">{fillLang(language.settingsPage.nameBearerToken, { name: 'NovelAI' })}</span>
         <SlotKeyField keySlot={'novelai.token'} labelId="{uid}-keyNovelAI" />
     {/if}
-    {#if DBState.db.aiModel === 'reverse_proxy' || DBState.db.subModel === 'reverse_proxy'}
+    {#if isReverseProxyModel(DBState.db.aiModel, DBState.db.subModel)}
         <span class="text-textcolor mt-2"><span id="{uid}-f4">URL</span> <Help key="forceUrl"/></span>
         <TextInput labelId="{uid}-f4" marginBottom={false} size={"sm"} bind:value={() => proxyUrlValue(DBState.db), (v) => { setProxyUrl(DBState.db, v) }} placeholder="https//..." />
         <span class="text-textcolor mt-4" id="{uid}-keyProxy"> {language.proxyAPIKey}</span>
@@ -254,24 +255,11 @@
         <SelectInput labelId="{uid}-customApiFormat" value={DBState.db.customAPIFormat.toString()} onchange={(e) => {
             DBState.db.customAPIFormat = parseInt(e.currentTarget.value) as LLMFormat
         }}>
-            <OptionInput value={LLMFormat.OpenAICompatible.toString()}>
-                OpenAI Compatible
-            </OptionInput>
-            <OptionInput value={LLMFormat.OpenAIResponseAPI.toString()}>
-                OpenAI Response API
-            </OptionInput>
-            <OptionInput value={LLMFormat.Anthropic.toString()}>
-                Anthropic Claude
-            </OptionInput>
-            <OptionInput value={LLMFormat.Mistral.toString()}>
-                Mistral
-            </OptionInput>
-            <OptionInput value={LLMFormat.GoogleCloud.toString()}>
-                Google Cloud
-            </OptionInput>
-            <OptionInput value={LLMFormat.Cohere.toString()}>
-                Cohere
-            </OptionInput>
+            {#each reverseProxyApiFormats() as apiFormat (apiFormat.value)}
+                <OptionInput value={apiFormat.value.toString()}>
+                    {apiFormat.label}
+                </OptionInput>
+            {/each}
         </SelectInput>
     {/if}
     {#if modelInfo.provider === LLMProvider.Cohere || subModelInfo.provider === LLMProvider.Cohere}
@@ -510,7 +498,7 @@
         <span class="text-textcolor mt-2" id="{uid}-f12">Ooba {language.providerURL}</span>
         <TextInput labelId="{uid}-f12" marginBottom={true} bind:value={DBState.db.textgenWebUIBlockingURL} placeholder="https://..."/>
     {/if}
-    {#if DBState.db.aiModel.startsWith("horde") || DBState.db.aiModel === 'kobold' }
+    {#if isHordeKoboldModel(DBState.db.aiModel)}
         <ChatFormatSettings />
     {/if}
 
@@ -521,7 +509,7 @@
     <PresetLocksPanel />
     <!-- Data-driven basic parameters -->
     <SettingRenderer items={allBasicParameterItems} {modelInfo} {subModelInfo} />
-    {#if DBState.db.aiModel === 'textgen_webui' || DBState.db.aiModel === 'mancer' || DBState.db.aiModel.startsWith('local_') || DBState.db.aiModel.startsWith('hf:::')}
+    {#if isOobaParamsModel(DBState.db.aiModel)}
         <span class="text-textcolor" id="{uid}-oobaRepetitionPenalty">Repetition Penalty</span>
         <SliderInput labelId="{uid}-oobaRepetitionPenalty" min={1} max={1.5} step={0.01} fixed={2} marginBottom bind:value={DBState.db.ooba.repetition_penalty}/>
         <span class="text-textcolor" id="{uid}-oobaLengthPenalty">Length Penalty</span>
@@ -642,10 +630,10 @@
     {/if}
 
     {#if (DBState.db.reverseProxyOobaMode && DBState.db.aiModel === 'reverse_proxy') || (DBState.db.aiModel === 'ooba')}
-        <OobaSettings instructionMode={DBState.db.aiModel === 'ooba'} />
+        <OobaSettings instructionMode={isOobaModel(DBState.db.aiModel)} />
     {/if}
 
-    {#if DBState.db.aiModel.startsWith('openrouter')}
+    {#if isOpenrouterModel(DBState.db.aiModel)}
         <OpenrouterSettings />
     {/if}
 

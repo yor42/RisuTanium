@@ -227,7 +227,7 @@ describe('S4a-T12: what the form shows for the preset\'s own settings', () => {
 
     test('the section frame, the connections row and the provider line show', async () => {
         await mountPreset(1)
-        for (const name of ['nameIcon', 'model', 'parameters', 'prompt', 'promptOptions', 'fallback', 'other']) {
+        for (const name of ['nameIcon', 'model', 'parameters', 'prompt', 'promptOptions', 'fallback', 'provider', 'other']) {
             expect(section(name), name).not.toBeNull()
         }
         expect(part('studio-preset-connections-link')?.textContent).toBe('connectionsManageLink')
@@ -317,7 +317,7 @@ describe('S4a-T18: model-dependent rows, notes and help', () => {
 
     test('the dynamic output and the auto suggest prefix say they are not used; the clean switch names its models', async () => {
         await mountPreset(1)
-        expect(document.querySelectorAll('[data-part="studio-preset-not-used"]')).toHaveLength(2)
+        expect(document.querySelectorAll('[data-part="studio-preset-not-used"]')).toHaveLength(3)
         expect(part('studio-preset-auto-suggest-clean-models')?.textContent).toBe('studioPresetAutoSuggestCleanModels')
         for (const key of ['AutoAdjustSchema', 'Messages', 'Memory', 'ResponseTiming', 'OutputPrompt', 'ShowTypingEffect', 'Request']) {
             expect(field(`presetDynamic${key}`), key).not.toBeNull()

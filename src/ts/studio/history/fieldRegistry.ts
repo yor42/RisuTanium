@@ -217,6 +217,13 @@ export const FIELD_SPECS = {
     additionalTextFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'additionalText', keepForeign: true },
     personalityFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'personality', keepForeign: true },
     scenarioFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'scenario', keepForeign: true },
+    // Studio #706 stage a: the provider rows of the preset form. Session-only like the preset rows above; the API
+    // format is the one number among them.
+    presetInstructChatTemplate: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
+    presetJinjaTemplate: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
+    presetCustomProxyRequestModel: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
+    presetCustomApiFormat: { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true },
+    presetApiType: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -354,6 +361,11 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     additionalTextFix: { labelKey: 'additionalText', focus: { form: 'studio-advanced-form', part: 'studio-form-additional-text' } },
     personalityFix: { labelKey: 'personality', focus: { form: 'studio-advanced-form', part: 'studio-form-personality' } },
     scenarioFix: { labelKey: 'scenario', focus: { form: 'studio-advanced-form', part: 'studio-form-scenario' } },
+    presetInstructChatTemplate: { labelKey: 'chatFormating', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetInstructChatTemplate' } },
+    presetJinjaTemplate: { labelKey: 'studioPresetJinjaTemplate', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetJinjaTemplate' } },
+    presetCustomProxyRequestModel: { labelKey: 'proxyRequestModel', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetCustomProxyRequestModel' } },
+    presetCustomApiFormat: { labelKey: 'format', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetCustomApiFormat' } },
+    presetApiType: { labelKey: 'studioPresetApiType', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetApiType' } },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed

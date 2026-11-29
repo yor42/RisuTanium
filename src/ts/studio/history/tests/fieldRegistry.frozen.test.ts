@@ -140,6 +140,12 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['additionalTextFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'additionalText', keepForeign: true }],
     ['personalityFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'personality', keepForeign: true }],
     ['scenarioFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'scenario', keepForeign: true }],
+    // The preset form's provider paths (#706 stage a): session-only; the API format is a number.
+    ['presetInstructChatTemplate', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
+    ['presetJinjaTemplate', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
+    ['presetCustomProxyRequestModel', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
+    ['presetCustomApiFormat', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true }],
+    ['presetApiType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
