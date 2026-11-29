@@ -25,8 +25,6 @@ reqwest = { version = "0.12.28", default-features = false, features = ["json", "
 darling = "0.20.3"
 futures = "0.3.30"
 url = "2.2"
-# Diagnostic copy probe (#1011 Slice 0): sha256 of the copied ranges.
-sha2 = "=0.10.9"
 uuid = { version = "1.9.1", features = [ "v4" ] }
 # Every crate with an npm counterpart stays on that package's major.minor (tilde
 # range): the Tauri CLI refuses to build when the two differ, and Cargo.lock is

@@ -339,9 +339,6 @@ class MainActivity : TauriActivity() {
     } else {
       addSeparateHostObjects(webView)
     }
-    // DIAG-1011 (claude/1011-slice0 only, MC-5431): reverted with the diag code before any PR (MC-5430).
-    // Registered for both bridge modes.
-    webView.addJavascriptInterface(Diag1011Bridge(applicationContext), "__risuDiag1011")
     if (previous != null && previous !== webView && sameId(previous, webView)) {
       mainHandler.post { retire(previous) }
     }

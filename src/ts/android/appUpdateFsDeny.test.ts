@@ -59,7 +59,7 @@ describe('the page fs scope keeps out of the update folder', () => {
     test.each([
         'fs:allow-write', 'fs:allow-ftruncate', 'fs:write-all', 'fs:allow-truncate',
         'fs:allow-write-file', 'fs:allow-rename', 'fs:allow-remove', 'fs:allow-mkdir', 'fs:allow-create', 'fs:allow-copy-file',
-        'fs:default', // DIAG-1011 (claude/1011-slice0 only, MC-5431): reverted with the diag code before any PR (MC-5430).
+        'fs:default', 'dialog:allow-open',
     ])('grants no write, change or open-anything permission %s', (permission) => {
         expect(permissionIds).not.toContain(permission)
     })

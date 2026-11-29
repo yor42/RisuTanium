@@ -8,7 +8,6 @@ mod app_fs;
 mod asset_batch;
 pub mod avatar_preview;
 mod chunked_io;
-mod diag_copy_probe;
 mod durable_write;
 mod env_secret;
 mod export_append;
@@ -652,8 +651,7 @@ pub fn run() {
         .manage(store2_gate::Store2Gate::new())
         .manage(streamed_fetch::process_registry())
         .manage(reply_store::ReplyStore::new())
-        .manage(app_fs::StartupSweep::new())
-        .manage(diag_copy_probe::Probe::new());
+        .manage(app_fs::StartupSweep::new());
 
     #[cfg(desktop)]
     {
@@ -738,13 +736,7 @@ pub fn run() {
             native_reply_consume,
             native_reply_discard,
             native_reply_park,
-            native_reply_cancel,
-            diag_copy_probe::diag1011_prepare,
-            diag_copy_probe::diag1011_start,
-            diag_copy_probe::diag1011_status,
-            diag_copy_probe::diag1011_cancel,
-            diag_copy_probe::diag1011_samples,
-            diag_copy_probe::diag1011_cleanup
+            native_reply_cancel
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

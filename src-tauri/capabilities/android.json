@@ -13,7 +13,6 @@
     "fs:allow-seek",
     "fs:allow-fstat",
     "fs:allow-read-dir",
-    "dialog:allow-open",
     {
       "identifier": "fs:scope",
       "allow": [
