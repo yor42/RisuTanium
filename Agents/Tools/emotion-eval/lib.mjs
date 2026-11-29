@@ -35,6 +35,14 @@ function authHeaders(cfg) {
   return { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) }
 }
 
+/** Removes the bearer secret (and the word Bearer) from text that may come from a provider's error body. */
+function scrub(text, headers) {
+  const secret = (headers.authorization ?? '').replace(/^Bearer /, '')
+  let out = text
+  if (secret) out = out.split(secret).join('[key]')
+  return out.replace(/Bearer\s+\S+/gi, 'Bearer [key]')
+}
+
 async function post(url, headers, body, timeoutMs) {
   const t0 = performance.now()
   try {
@@ -43,9 +51,9 @@ async function post(url, headers, body, timeoutMs) {
     const ms = performance.now() - t0
     let json = null
     try { json = JSON.parse(text) } catch { /* non-JSON error body */ }
-    return { ok: res.ok, status: res.status, json, ms, errText: res.ok ? '' : text.slice(0, 200) }
+    return { ok: res.ok, status: res.status, json, ms, errText: res.ok ? '' : scrub(text, headers).slice(0, 200) }
   } catch (e) {
-    return { ok: false, status: 0, json: null, ms: performance.now() - t0, errText: String(e?.message ?? e).slice(0, 200) }
+    return { ok: false, status: 0, json: null, ms: performance.now() - t0, errText: scrub(String(e?.message ?? e), headers).slice(0, 200) }
   }
 }
 
@@ -151,21 +159,44 @@ export async function constrained(cfg, item, labels, n) {
   return { pred, raw: r.text, ms: r.ms, inTok: r.inTok, outTok: r.outTok, error: r.ok ? '' : `${r.status} ${r.errText}`, unsupported: !r.ok && r.status === 400 }
 }
 
-// ---------- decision-model leg (needs a maintainer-supplied key) ----------
+// ---------- decision-model leg (OpenRouter Decisions API; needs a maintainer-supplied key) ----------
 
 /**
- * Microsoft Decision-1 and TypeSafe Jev via OpenRouter's dedicated decisions call. The request shape below is NOT
- * verified: it was written without a key and without reading the provider's page, so it must be checked against the
- * provider's documentation by whoever supplies the key before any number from this leg is trusted.
+ * POST https://openrouter.ai/api/alpha/decisions, shape verified 2026-11-29 from OpenRouter's Decisions guide
+ * (openrouter.ai/docs/guides/features/decisions): { model, state, questions: { <key>: { type: 'choice', instructions,
+ * criteria: { <option>: <definition> } } } } -> { answers: { <key>: { type: 'choice', choice, probabilities,
+ * confidence } }, usage: { input_tokens, output_tokens, cost } }. A 'refusal' or missing answer counts as no pick.
+ * The key is read from process.env.OPENROUTER_API_KEY only, at request time; it is never printed or stored.
  */
-export function decisionLegReady(cfg) {
-  return Boolean(cfg.decisionUrl && cfg.decisionKeyEnv && process.env[cfg.decisionKeyEnv])
+export const DECISION_URL = 'https://openrouter.ai/api/alpha/decisions'
+export const DECISION_KEY_ENV = 'OPENROUTER_API_KEY'
+export const DECISION_MODELS = ['microsoft/microsoft-decision-1.1', 'typesafe/jev-1.14']
+
+/** The paid key is sent only to OpenRouter over https, or to a loopback server (the offline mock). */
+export function assertDecisionUrl(url) {
+  assertAllowedUrl(url)
+  const u = new URL(url)
+  const loopback = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]'
+  if (!(u.protocol === 'https:' && u.hostname === 'openrouter.ai') && !(u.protocol === 'http:' && loopback)) throw new Error(`refusing to send the decision key to ${u.origin}`)
+  return url
 }
 
-export async function decision(cfg, item, labels, n) {
-  const r = await post(assertAllowedUrl(cfg.decisionUrl), authHeaders({ keyEnv: cfg.decisionKeyEnv }), { model: cfg.decisionModel, input: lastSentences(item.reply, n), choices: labels }, cfg.timeoutMs)
-  const pred = r.json?.choice ?? r.json?.decision ?? null
-  return { pred: labels.includes(pred) ? pred : null, raw: JSON.stringify(r.json ?? '').slice(0, 120), ms: r.ms, inTok: r.json?.usage?.prompt_tokens ?? null, outTok: r.json?.usage?.completion_tokens ?? null, error: r.ok ? '' : `${r.status} ${r.errText}` }
+export async function decision(cfg, item, labels, n, model) {
+  const criteria = Object.fromEntries(labels.map((l) => [l, `The character's state at the end of the text is: ${l}.`]))
+  const body = { model, state: lastSentences(item.reply, n), questions: { emotion: { type: 'choice', instructions: "Choose the label that matches the character's state at the END of the text.", criteria } } }
+  const r = await post(assertDecisionUrl(cfg.decisionUrl ?? DECISION_URL), authHeaders({ keyEnv: DECISION_KEY_ENV }), body, cfg.timeoutMs)
+  const ans = r.json?.answers?.emotion
+  const pred = ans?.type === 'choice' && labels.includes(ans.choice) ? ans.choice : null
+  const u = r.json?.usage
+  return { pred, raw: ans ? JSON.stringify(ans).slice(0, 120) : '', ms: r.ms, inTok: u?.input_tokens ?? null, outTok: u?.output_tokens ?? null, costUsd: typeof u?.cost === 'number' ? u.cost : null, error: r.ok ? '' : `${r.status} ${r.errText}` }
+}
+
+/** Worst-case plan printed before any paid call: request count and a price-based cost bound (input only; output is 0). */
+export function decisionPlan({ items, models, lastN, labelSets, pricePerMTok = 0.042 }) {
+  const requests = items * models.length * lastN.length
+  const avgChars = 160 + 28 * Math.max(...labelSets.map((l) => l.length))
+  const tokens = requests * Math.ceil(avgChars / 3) // chars/3: deliberately high for CJK
+  return { requests, estTokens: tokens, estUsdUpperBound: +((tokens * pricePerMTok) / 1e6).toFixed(4) }
 }
 
 // ---------- statistics ----------
@@ -197,5 +228,6 @@ export function summarize(rows, price) {
     p50ms: ms.length ? Math.round(percentile(ms, 50)) : null, p95ms: ms.length ? Math.round(percentile(ms, 95)) : null,
     meanInTok: +mi.toFixed(1), meanOutTok: +mo.toFixed(1), tokensEstimated: est,
     usdPerTurn: price ? +((mi * price.in + mo * price.out) / 1e6).toFixed(8) : null,
+    reportedUsdPerTurn: ok.some((r) => r.res.costUsd != null) ? +(mean(ok.map((r) => r.res.costUsd ?? 0))).toFixed(8) : null,
   }
 }

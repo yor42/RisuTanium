@@ -43,6 +43,15 @@ export function startMock() {
         const inChars = b.messages.reduce((a, m) => a + m.content.length, 0)
         return send({ choices: [{ message: { content } }], usage: { prompt_tokens: Math.ceil(inChars / 4), completion_tokens: toks(content) } })
       }
+      if (req.url.endsWith('/decisions')) {
+        if (b.model === 'echo/401') return send({ error: `bad credentials: ${req.headers.authorization}` }, 401)
+        const found = cues(b.state ?? '')
+        const keys = Object.keys(b.questions?.emotion?.criteria ?? {})
+        const choice = found[found.length - 1]
+        if (!process.env.MOCK_REQUIRE_KEY_SEEN && !req.headers.authorization) return send({ error: 'no key' }, 401)
+        const answer = keys.includes(choice) ? { type: 'choice', choice, probabilities: { [choice]: 1 }, confidence: 1 } : { type: 'refusal' }
+        return send({ answers: { emotion: answer }, usage: { input_tokens: toks(b.state ?? ''), output_tokens: 0, cost: toks(b.state ?? '') * 4.2e-8 } })
+      }
       send({ error: 'not found' }, 404)
     })
   })
