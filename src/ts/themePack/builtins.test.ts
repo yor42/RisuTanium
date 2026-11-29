@@ -264,7 +264,7 @@ describe('FX-1 the frozen sheet fixtures are the 1.0 sheets of Origin Navy and O
         ['CHAT_ONLY_DARK_SHEET', CHAT_ONLY_DARK_SHEET, 'f287f2f8f24654e903af4091e5cea1e2298f322b30bd868ac52c69726bc0b7e8'],
         ['NAVY_STUDIO_FROZEN', NAVY_STUDIO_FROZEN, '1fad229323a24d2aae0a5c517c5cfffe68c8e2ee6ae06b86f7b1c79f22025932'],
         ['CHAT_ONLY_LIGHT_SHEET', CHAT_ONLY_LIGHT_SHEET, '692f7b95ae1bef5ae0340c54b7b7794c17ff0d83dff6ce347891e3a402a71ea4'],
-        ['frozen Office home', frozenOfficeSheetForTests('home'), '319cb9b7c6f19152a23c3b0f5aef70bf7d361cd8accb9ec129f95094691104bd'],
+        ['frozen Office home', frozenOfficeSheetForTests('home'), '23e79c16bf6533231d697921f6b3fec9b762750cce5fa9796d1b884051e0ce33'],
         ['frozen Office settings', frozenOfficeSheetForTests('settings'), 'df36cce790e6e16ac2114b10f590d9f527d0c202be1ca57cae14345ece473c5c'],
         ['frozen Office studio', frozenOfficeSheetForTests('studio'), '28afab8704dac0ae0bd94b2c04671a7e5a7de1146751628d042183b0ece634b9'],
     ] as const)('%s', (_name, text, digest) => {

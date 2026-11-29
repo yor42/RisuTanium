@@ -1,7 +1,8 @@
 // @vitest-environment node
-// The downloadable packs in theme-packs/ are shipped bytes built by Agents/Tools/save-gen/themePackDownloads.harness.ts with the
-// real pack builder. The pinned size and SHA-256 are also written in theme-packs/README.md; the three must agree. Every row is a
-// compatibility guard: the pack files are read with node:fs only, and nothing in src imports them.
+// The downloadable packs in theme-packs/ are shipped bytes, first built at 1.0.0 by Agents/Tools/save-gen/themePackDownloads.harness.ts
+// with the real pack builder. In #968 (MC-5392) the home.css of each was edited in place to drop its dead html[data-theme] rules, so the
+// harness no longer reproduces them: the pins and the D-5 rows are the authority. The pinned size and SHA-256 are also written in
+// theme-packs/README.md; the three must agree. The pack files are read with node:fs only, and nothing in src imports them.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { strFromU8, unzipSync } from 'fflate'
@@ -10,6 +11,8 @@ import { rangeSourceFrom } from '../drive/rtb/rangeSource'
 import { judgeAreaSheet, judgePackSheets, THEME_AREAS } from './index'
 import { intakePackBytes, readVerifiedFile, type IntakeResult, type PackJudge, type VerifiedPack } from './intake'
 import { scopePass } from './scope'
+import { PACK_SELECTOR_ATTRIBUTES } from './stateAttributes'
+import { zipPack } from './fixtures/packBuilder'
 
 const PACKS_DIR = new URL('../../../theme-packs/', import.meta.url)
 
@@ -21,14 +24,14 @@ const FONT_ATTRIBUTION = 'Nanum Pen Script. Copyright (c) 2010, NHN Corporation.
 const PACKS = [
     {
         slug: 'scratch-white', file: 'scratch-white.risutheme', id: 'risutanium.scratch-white', name: 'Scratch White',
-        size: 1317116, sha256: '63f96bb1163cb7fe1223c0953aa27f0028901398d6afd54fa30e4b21498c673d',
+        size: 1316976, sha256: '7605a68cca0e29a378887e7844c880c69950eaea1de0ad22eae4e51a57f6ebef',
         fonts: [{ file: FONT.path, license: FONT_LICENSE, attribution: FONT_ATTRIBUTION }],
         entries: ['manifest.json', 'chat.css', 'studio.css', 'settings.css', 'home.css', FONT.path, OFL.path],
         fileKeys: [FONT.path],
     },
     {
         slug: 'office-sheet', file: 'office-sheet.risutheme', id: 'risutanium.office-sheet', name: 'Office Sheet',
-        size: 6129, sha256: '3f039001c0906949625468baabaf585335553dba2b1a7f171da2589d0fbd591f',
+        size: 5993, sha256: '8df345f942d23d953b11eedd79006ebe6afe95a1ba1867eea1eb4ea475000a05',
         fonts: [],
         entries: ['manifest.json', 'chat.css', 'studio.css', 'settings.css', 'home.css'],
         fileKeys: [] as string[],
@@ -166,4 +169,61 @@ describe('D-4 every studio, settings and home entry of the pinned download is ac
         expect(judged.result.errors).toEqual([])
         expect(judged.result.ok).toBe(true)
     })
+})
+
+// D-5 (#968, MC-5392): the shipped downloads differ from their 1.0.0 build only by the dead html[data-theme] rules removed from home.css.
+const ENTRY_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    'scratch-white.risutheme': {
+        'manifest.json': '6b5474afd87272433bb98971bcb64dfd8a9cd20693d9480e5a2b35f724b10383',
+        'chat.css': '88d699a7c30659fd7f60c69e36ba3bf5bf6ad2172fe17c101eab3ad9dd166415',
+        'studio.css': '1faef053d87966d1b6b0d4f5e805dbdd19fa73dca94ede28d7b1e7c4ff73e921',
+        'settings.css': 'a016d57af0a17657fcf50c9bac870371663c17a45135908a2b4c62e5d5a00996',
+        'home.css': 'd37b2647518e904a7c6cd3577a266d8cd5885a81edb36e6da03ecc45a902670c',
+        [FONT.path]: FONT.sha256,
+        [OFL.path]: OFL.sha256,
+    },
+    'office-sheet.risutheme': {
+        'manifest.json': '1ecd1c7e82b511fb20ee8b093a596fae7d354618aee6f5cec3c67b58901b5158',
+        'chat.css': '692f7b95ae1bef5ae0340c54b7b7794c17ff0d83dff6ce347891e3a402a71ea4',
+        'studio.css': '28afab8704dac0ae0bd94b2c04671a7e5a7de1146751628d042183b0ece634b9',
+        'settings.css': 'df36cce790e6e16ac2114b10f590d9f527d0c202be1ca57cae14345ece473c5c',
+        'home.css': '23e79c16bf6533231d697921f6b3fec9b762750cce5fa9796d1b884051e0ce33',
+    },
+}
+
+describe('D-5a the home.css of each download names no attribute a pack selector may not name', () => {
+    // The scan is the structure pass's own name regex over the sheet with strings and comments removed.
+    const EXEMPT = ['data-part-critical', 'data-own-scheme']
+    for (const pack of PACKS) {
+        it(pack.file, () => {
+            const home = strFromU8(unzipSync(packBytes(pack.file))['home.css'])
+            expect(home).not.toContain('data-theme')
+            const flat = home.replace(/\/\*[\s\S]*?\*\//g, '').replace(/"[^"]*"|'[^']*'/g, '""')
+            const names = [...flat.matchAll(/\[\s*([^\]=~|^$*\s"']*)/g)].map((match) => match[1].toLowerCase()).filter((name) => name.startsWith('data-'))
+            const allowed: readonly string[] = [...PACK_SELECTOR_ATTRIBUTES, ...EXEMPT]
+            expect(names.filter((name) => !allowed.includes(name))).toEqual([])
+        })
+    }
+})
+
+describe('D-5b every entry of each download has its pinned uncompressed SHA-256 (only home.css differs from the 1.0.0 build)', () => {
+    for (const pack of PACKS) {
+        it(pack.file, () => {
+            const entries = unzipSync(packBytes(pack.file))
+            const pins = ENTRY_PINS[pack.file]
+            expect(Object.keys(entries)).toEqual(Object.keys(pins))
+            for (const [name, bytes] of Object.entries(entries)) expect(sha256(bytes), name).toBe(pins[name])
+        })
+    }
+})
+
+describe('D-5c each download is a canonical pack-builder product: re-zipping its entries gives the archive byte for byte', () => {
+    for (const pack of PACKS) {
+        it(pack.file, () => {
+            const bytes = packBytes(pack.file)
+            const rezipped = zipPack(Object.fromEntries(Object.entries(unzipSync(bytes))))
+            expect(sha256(rezipped)).toBe(sha256(bytes))
+            expect(rezipped.length).toBe(bytes.length)
+        })
+    }
 })

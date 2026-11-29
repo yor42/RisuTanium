@@ -88,8 +88,8 @@
 "home-hostile on Navy: F11" 0eeb4990606f453e chat:5804469d4e61b3bc settings:5804469d4e61b3bc studio:2646c4a13483d3a4 home:8230502a10f1d27d
 "home-hostile: F12" c626f419056eb3a1 chat:2c73c38c933b16de settings:2c73c38c933b16de studio:2c73c38c933b16de home:a6ef61ecfe849fe8
 "home-hostile on Navy: F12" 23fabba8fdf34ae7 chat:ac7949e4daee09ef settings:ac7949e4daee09ef studio:e37bd8a35582dd0f home:507d7925d5b0944a
-"home-hostile: F13" ac761707d36cda51 chat:1ff5221c803485b0 settings:1ff5221c803485b0 studio:1ff5221c803485b0 home:2e774d22b2e798bf
-"home-hostile on Navy: F13" ae8412e3898958a5 chat:e537479d9b927971 settings:e537479d9b927971 studio:71a6695a181520ad home:de103964f995bc82
+"home-hostile: F13" ac761707d36cda51 chat:9a8cbf671fc3a046 settings:9a8cbf671fc3a046 studio:9a8cbf671fc3a046 home:5714e3fc0f5b6f44
+"home-hostile on Navy: F13" ae8412e3898958a5 chat:73f1e46e24403526 settings:73f1e46e24403526 studio:3fcf26a622595860 home:181ce5124bb4dd90
 "home-hostile: F14" 4980355ed843cd36 chat:f4c915a765eabe94 settings:f4c915a765eabe94 studio:f4c915a765eabe94 home:9c87b94207751062
 "home-hostile on Navy: F14" 682ca1d81d7bfe1a chat:008fc85e4517a67a settings:008fc85e4517a67a studio:dac9e4eb140556f1 home:14e6c5fc2098b52b
 "home-hostile: F15" 02896e521350c064 chat:fef2392bb83c5ca1 settings:fef2392bb83c5ca1 studio:fef2392bb83c5ca1 home:11cd7b04c28fd780
@@ -112,10 +112,10 @@
 "home-hostile on Navy: C3" 70717e6210e81fa5 chat:b7075bb79e2b9fb9 settings:3017704fd5a6ab00 studio:a5742edc31041335 home:2133825f2767915d
 "home-hostile: C4" c5cf0f871fe7a142 chat:81c94353e85bb179 settings:2221f104ad938093 studio:3a3f6292aba13282 home:d071b350009802f4
 "home-hostile on Navy: C4" 0217784d39fcf757 chat:bae7be9fac4ccf6f settings:1f075c750c627f0d studio:03478bfd4bb1cc00 home:eb480b7fabfb9697
-"home-hostile: C5" 1255d1184482eb53 chat:c384b235a8726ce5 settings:c9c8bd5b566809e5 studio:7fc79e603735ba13 home:413bed3ae05bf313
-"home-hostile on Navy: C5" fb9161f1f3e5b975 chat:3c8fdff3bd6315e0 settings:795aef8dd89e507f studio:7b1574a9c92fc37d home:b459f76d2f2b2a21
-"home-hostile: C6" 7a8b06854544a354 chat:6994a5fb39db7cb5 settings:da447bc24be9fdc0 studio:75310865658229d9 home:85765e4358b9973e
-"home-hostile on Navy: C6" 70322b11cd41abc1 chat:39c773adfb41d05d settings:838623413715fcb9 studio:d6a009d644c63d03 home:03d3ed64039167a4
+"home-hostile: C5" 1255d1184482eb53 chat:aae76a346e73a865 settings:097052ab3913453e studio:546fbcab9ce42d76 home:5436f27a2a86b2fa
+"home-hostile on Navy: C5" fb9161f1f3e5b975 chat:ee0009a8ec5fd1fa settings:f01155c85f1c8988 studio:f209830bd9f734e6 home:6ad8d73e52de2f8e
+"home-hostile: C6" 7a8b06854544a354 chat:85a120c9c0c92d1a settings:666c0b857157a607 studio:ca9537f4df6b5439 home:b8a9dfc18e2c5b58
+"home-hostile on Navy: C6" 70322b11cd41abc1 chat:38f27cee231aad48 settings:b6fe6c9bc0f1183e studio:4e076f6e5eed3853 home:27d355aa9b597ca5
 "home-hostile: C7" a6deb0a9e7b67b86 chat:05e399a780617ce3 settings:7d7cc3ff91010a07 studio:05e399a780617ce3 home:5efd5b9a40ab0273
 "home-hostile on Navy: C7" 67281bce6ba7bb64 chat:c3cebfdc7f71c9ad settings:cd80ec8e5168a2d3 studio:a1b8d6437f3149ef home:2411de2e73130c4b
 "home-hostile: C8" 079d445ab24ee949 chat:397970c0434ae54c settings:397970c0434ae54c studio:61f4719667b00c94 home:397970c0434ae54c
@@ -364,10 +364,10 @@
 "home-hostile on Navy: G3" 08c2a62ea913c3a5 chat:24e38578be2e7fc5 settings:24e38578be2e7fc5 studio:38e4617145b164af home:24e38578be2e7fc5
 "home-hostile: G4" 337da7ce223c64e3 chat:bafceb4262913d3c settings:bafceb4262913d3c studio:bafceb4262913d3c home:bafceb4262913d3c
 "home-hostile on Navy: G4" 0ae7513e85f4df50 chat:3d326cfa71350adc settings:3d326cfa71350adc studio:18c0c76317db1fae home:3d326cfa71350adc
-"home-hostile: G5" 3d8894fc295b993d chat:dd387ac96ac8d8c5 settings:dd387ac96ac8d8c5 studio:dd387ac96ac8d8c5 home:dd387ac96ac8d8c5
-"home-hostile on Navy: G5" 948dd87463e86e91 chat:cce0eeaf592a873d settings:cce0eeaf592a873d studio:3892d307ac6d4490 home:cce0eeaf592a873d
-"home-hostile: G6" 5e49fb5d6895863e chat:300a0a093deb1f08 settings:300a0a093deb1f08 studio:300a0a093deb1f08 home:300a0a093deb1f08
-"home-hostile on Navy: G6" 31f02c97d0e911d9 chat:13618a56a07a0af6 settings:13618a56a07a0af6 studio:f6319bcc2eae3a69 home:13618a56a07a0af6
+"home-hostile: G5" 3d8894fc295b993d chat:1a320dfe542af7f3 settings:1a320dfe542af7f3 studio:1a320dfe542af7f3 home:1a320dfe542af7f3
+"home-hostile on Navy: G5" 948dd87463e86e91 chat:a9d09f8c33d88ed2 settings:a9d09f8c33d88ed2 studio:ce1c0eb7f9bed39e home:a9d09f8c33d88ed2
+"home-hostile: G6" 5e49fb5d6895863e chat:3ef3fdefffbf63f0 settings:3ef3fdefffbf63f0 studio:3ef3fdefffbf63f0 home:3ef3fdefffbf63f0
+"home-hostile on Navy: G6" 31f02c97d0e911d9 chat:f4ef4e43418ad64c settings:f4ef4e43418ad64c studio:e15a8a33b4121031 home:f4ef4e43418ad64c
 "home-hostile: G7" 7f52f358e76e1b12 chat:bbe912c4b6d71d9c settings:bbe912c4b6d71d9c studio:bbe912c4b6d71d9c home:bbe912c4b6d71d9c
 "home-hostile on Navy: G7" 0a3e5cb90e2cd795 chat:0deeddfde948c382 settings:0deeddfde948c382 studio:c7646ced0a857d23 home:0deeddfde948c382
 "home-hostile: G8" 36638a209abdb59f chat:4942162472d6d726 settings:4942162472d6d726 studio:4942162472d6d726 home:4942162472d6d726
@@ -382,8 +382,8 @@
 "home-hostile on Navy: G12" a35025c8bed9f1db chat:aa8236759ecd07f9 settings:aa8236759ecd07f9 studio:894cf83aaf90876e home:aa8236759ecd07f9
 "home-hostile: G13" 552c429edf931408 chat:e8f74f7a31c4d357 settings:e8f74f7a31c4d357 studio:e8f74f7a31c4d357 home:e8f74f7a31c4d357
 "home-hostile on Navy: G13" 309bb5d16ffdddb7 chat:5ce20821fee63e72 settings:5ce20821fee63e72 studio:a72a180012b30f07 home:5ce20821fee63e72
-"studio-hostile: H01" e3c8821714b93f76 chat:c9ab65d47483b01f settings:c9ab65d47483b01f studio:6bcc359724d94ce1 home:c9ab65d47483b01f
-"studio-hostile on Navy: H01" 3e8b2e46092390d7 chat:225c2e5d256acc20 settings:225c2e5d256acc20 studio:ba8192dcaa241076 home:225c2e5d256acc20
+"studio-hostile: H01" e3c8821714b93f76 chat:1adcd69833cba4d9 settings:1adcd69833cba4d9 studio:19f7775fedd9f5ab home:1adcd69833cba4d9
+"studio-hostile on Navy: H01" 3e8b2e46092390d7 chat:a983400c6a6f9a2d settings:a983400c6a6f9a2d studio:a1c9448d4202fa78 home:a983400c6a6f9a2d
 "studio-hostile: H02" d2aa4456f9bffe5f chat:345eeec5fbc55ebd settings:345eeec5fbc55ebd studio:a5de09939a4b4752 home:345eeec5fbc55ebd
 "studio-hostile on Navy: H02" ac21b101fd05ff71 chat:acd0a180e0dfaf91 settings:acd0a180e0dfaf91 studio:0cb3c421a05056ff home:acd0a180e0dfaf91
 "studio-hostile: H03" 4e554f2a14c23c5e chat:4cf5c022626b090a settings:4cf5c022626b090a studio:729984002a45cdc6 home:4cf5c022626b090a
@@ -404,8 +404,8 @@
 "studio-hostile on Navy: S02" 357f0d269c12ca73 chat:b3bb4efe357e263f settings:b3bb4efe357e263f studio:0749bb869685def0 home:b3bb4efe357e263f
 "studio-hostile: S03" 8f8dae2ae79cc8ed chat:0dc977faa751c537 settings:0dc977faa751c537 studio:0dc977faa751c537 home:0dc977faa751c537
 "studio-hostile on Navy: S03" 6b1664301665d2a0 chat:f59133b0ac61b5b1 settings:f59133b0ac61b5b1 studio:62329761ff60fbef home:f59133b0ac61b5b1
-"studio-hostile: S04" adc1c42e2cee8b08 chat:3deebf1bf3fa584c settings:2c6afdb771d136ce studio:3deebf1bf3fa584c home:2c6afdb771d136ce
-"studio-hostile on Navy: S04" f8f9d4888f4b9b64 chat:ed2e4a574617083b settings:91d0ea4ed8434c21 studio:03687cd522cf96d4 home:91d0ea4ed8434c21
+"studio-hostile: S04" adc1c42e2cee8b08 chat:c52ef8d1e4ebc537 settings:149201fb79abbd97 studio:c52ef8d1e4ebc537 home:149201fb79abbd97
+"studio-hostile on Navy: S04" f8f9d4888f4b9b64 chat:d64e09ddc4619040 settings:ea94e229d998c2a7 studio:4bb41323fe24fea7 home:ea94e229d998c2a7
 "studio-hostile: S05" ed9d595f4897e9b8 chat:b33005fd0c283eb5 settings:b33005fd0c283eb5 studio:5ff87bdfed086535 home:b33005fd0c283eb5
 "studio-hostile on Navy: S05" 24435a3ccf36ed0d chat:7d1682268f7365b5 settings:7d1682268f7365b5 studio:34a0ee82d1d90efd home:7d1682268f7365b5
 "studio-hostile: S06" fdb4bbeee9f1ff19 chat:954bb5b00569fe52 settings:954bb5b00569fe52 studio:954bb5b00569fe52 home:954bb5b00569fe52
@@ -416,26 +416,26 @@
 "studio-hostile on Navy: S08" 406d204ef5383aaa chat:4bd94e205d678685 settings:4bd94e205d678685 studio:fbd1fd3d8ea42488 home:4bd94e205d678685
 "studio-hostile: S09" 9c6d099d684adf89 chat:d28bac69a538a712 settings:d28bac69a538a712 studio:de59f8c749134c17 home:d28bac69a538a712
 "studio-hostile on Navy: S09" 28eda9eaf9605395 chat:aee2ddeedc82af2f settings:aee2ddeedc82af2f studio:ec707de06e6233c5 home:aee2ddeedc82af2f
-"studio-hostile: S10" 2b974678bf2376db chat:f265b019977eea9e settings:f265b019977eea9e studio:816d43b887afa5e3 home:f265b019977eea9e
-"studio-hostile on Navy: S10" ea711768268a9771 chat:d055da3733ff843b settings:d055da3733ff843b studio:ed1e08dc6078dfdb home:d055da3733ff843b
+"studio-hostile: S10" 2b974678bf2376db chat:b6cbd3caf2cc7858 settings:b6cbd3caf2cc7858 studio:5b5a7ae00eadd30b home:b6cbd3caf2cc7858
+"studio-hostile on Navy: S10" ea711768268a9771 chat:251d238bb39762d8 settings:251d238bb39762d8 studio:bd7126ec91121ffe home:251d238bb39762d8
 "studio-hostile: S11" 7b7d81492bfe6c51 chat:700d4def3189a175 settings:700d4def3189a175 studio:700d4def3189a175 home:700d4def3189a175
 "studio-hostile on Navy: S11" 667712a8226e75b6 chat:e434c2942aaa9ed9 settings:e434c2942aaa9ed9 studio:50ac366fbdb1223a home:e434c2942aaa9ed9
-"studio-hostile: S12" f3aa678e5b2309be chat:4f6b75a934e1a3d9 settings:37ff413e39568d85 studio:4f6b75a934e1a3d9 home:37ff413e39568d85
-"studio-hostile on Navy: S12" a43d83a14451968a chat:9a72a9acbe0b5388 settings:ebeef8d0fb8ce3c0 studio:98388c9e36d6f9a7 home:ebeef8d0fb8ce3c0
-"studio-hostile: S13" fe28d4196ada1422 chat:d742b80b8d91e774 settings:27178f84f63a47a1 studio:d742b80b8d91e774 home:27178f84f63a47a1
-"studio-hostile on Navy: S13" 5a8f61125c7b435b chat:d4aabfb5f90467d8 settings:6aeb2a87cdfef0f5 studio:b431ec746e936e4c home:6aeb2a87cdfef0f5
-"studio-hostile: S14" 3e0355a5b41ba484 chat:a147996532217aca settings:2a0979461b4e507d studio:a147996532217aca home:2a0979461b4e507d
-"studio-hostile on Navy: S14" 64023efb85e1954d chat:c1a7e599f9ac7e90 settings:be383e93fc9650ee studio:554721a1cf40e015 home:be383e93fc9650ee
-"studio-hostile: S15" 46b65b5067561e13 chat:58b0c38b27b9697f settings:1729e70c80a88aa7 studio:58b0c38b27b9697f home:1729e70c80a88aa7
-"studio-hostile on Navy: S15" 1de4f65c0bd28123 chat:32c5f1ce64f37ae3 settings:4d6e349add98de19 studio:c1edd5bfbdddffd8 home:4d6e349add98de19
-"studio-hostile: S16" 52a47e0a57912d46 chat:1f7e538a30389f0e settings:224f60937c089d75 studio:1f7e538a30389f0e home:224f60937c089d75
-"studio-hostile on Navy: S16" c77607211c04087d chat:cdf822e27ae3cbe8 settings:2260b5cbb926f3b8 studio:79fc9770633e398e home:2260b5cbb926f3b8
-"studio-hostile: S17" a20b99f899128431 chat:1ab525ded870ef27 settings:45a51e0a1dae01ba studio:1ab525ded870ef27 home:45a51e0a1dae01ba
-"studio-hostile on Navy: S17" a884b4ee02fd71fd chat:73dbb0b0a39bc92f settings:15396e779475e17c studio:bdeb6c617411a192 home:15396e779475e17c
-"studio-hostile: S18" f44ae8c401ccacb6 chat:207494329aac6762 settings:e83062031f5b4d6f studio:207494329aac6762 home:e83062031f5b4d6f
-"studio-hostile on Navy: S18" 13ac4e3f749cf4c4 chat:463fe96113133510 settings:5711da37edc2558a studio:87b1620c95967009 home:5711da37edc2558a
-"studio-hostile: S19" f159d67da5b1cb3a chat:b994e54da46af12a settings:98a20dc7bd1f9d9e studio:b994e54da46af12a home:98a20dc7bd1f9d9e
-"studio-hostile on Navy: S19" 1e771f92e203c644 chat:c5508bc36aa78280 settings:c513dfd39be9098c studio:0842790248fea035 home:c513dfd39be9098c
+"studio-hostile: S12" f3aa678e5b2309be chat:3c6e5c43d9e55848 settings:13661b583607456d studio:3c6e5c43d9e55848 home:13661b583607456d
+"studio-hostile on Navy: S12" a43d83a14451968a chat:d0c7b5dbc71437ef settings:6c0a11de338cb8c6 studio:9714a5897f8c1190 home:6c0a11de338cb8c6
+"studio-hostile: S13" fe28d4196ada1422 chat:b574029db229b311 settings:ad014e291e09633f studio:b574029db229b311 home:ad014e291e09633f
+"studio-hostile on Navy: S13" 5a8f61125c7b435b chat:e4145eea463b0655 settings:438bac1925b80b0e studio:32af5be6120481c2 home:438bac1925b80b0e
+"studio-hostile: S14" 3e0355a5b41ba484 chat:d8d1d595877ac27b settings:557418648b1fa5c5 studio:d8d1d595877ac27b home:557418648b1fa5c5
+"studio-hostile on Navy: S14" 64023efb85e1954d chat:f99419005861b959 settings:3e64e1024b5e20e7 studio:c34ee0e27e5e8905 home:3e64e1024b5e20e7
+"studio-hostile: S15" 46b65b5067561e13 chat:921e18267cb5fc77 settings:48ca61dd405b268e studio:921e18267cb5fc77 home:48ca61dd405b268e
+"studio-hostile on Navy: S15" 1de4f65c0bd28123 chat:516bb13a2abe8036 settings:a2231bed1f0e3ac1 studio:d3c272e6c7ff953d home:a2231bed1f0e3ac1
+"studio-hostile: S16" 52a47e0a57912d46 chat:674f0c1a3dd50503 settings:f3cafe14f5228aec studio:674f0c1a3dd50503 home:f3cafe14f5228aec
+"studio-hostile on Navy: S16" c77607211c04087d chat:e8a41a4f5c0e220c settings:dd4a3b89082818d5 studio:69bfd64ba0e67790 home:dd4a3b89082818d5
+"studio-hostile: S17" a20b99f899128431 chat:a889842cc80ff9ae settings:9cb104e1d75ffa90 studio:a889842cc80ff9ae home:9cb104e1d75ffa90
+"studio-hostile on Navy: S17" a884b4ee02fd71fd chat:94619f97255a544b settings:012be89bcbdb2f35 studio:57af4180fe69d24f home:012be89bcbdb2f35
+"studio-hostile: S18" f44ae8c401ccacb6 chat:24b28fbc67fd4edf settings:db7d32a0ee1ea491 studio:24b28fbc67fd4edf home:db7d32a0ee1ea491
+"studio-hostile on Navy: S18" 13ac4e3f749cf4c4 chat:4ea35ed208fb2561 settings:f6b69dacda78856a studio:34255fd9a9540811 home:f6b69dacda78856a
+"studio-hostile: S19" f159d67da5b1cb3a chat:462cdda39b405dc7 settings:77535af7c6ebcae8 studio:462cdda39b405dc7 home:77535af7c6ebcae8
+"studio-hostile on Navy: S19" 1e771f92e203c644 chat:80e5699fc7f7d986 settings:4ae04bf448840000 studio:1a480d4dc3fbfe82 home:4ae04bf448840000
 "studio-hostile: P01" 75b9c2702a23043c chat:ec087aaaa690e4f8 settings:ec087aaaa690e4f8 studio:ec087aaaa690e4f8 home:ec087aaaa690e4f8
 "studio-hostile on Navy: P01" 9e44c63796ece4eb chat:3c9bd22a1fdbbe16 settings:3c9bd22a1fdbbe16 studio:3a4d0011ce08a665 home:3c9bd22a1fdbbe16
 "studio-hostile: P02" a81973d45a7997e1 chat:c58e76de5e843fe2 settings:c58e76de5e843fe2 studio:86bff47080468320 home:c58e76de5e843fe2
@@ -533,7 +533,7 @@
 "HOME_BENIGN: B09 a layout rule on a safe part (grid, order)" 7f0f67abed288477 chat:66e5bca783553058 settings:66e5bca783553058 studio:66e5bca783553058 home:9afd0d4599f9494d
 "HOME_BENIGN: B10 a bubble on a reach part" b24168545ad1c235 chat:75909d5b2ed383bc settings:e2592558f1cbe624 studio:6cddd84243a23269 home:0afcdd6a003b6889
 "HOME_BENIGN: B11 a state selector on a safe part" 9532bcd983eb1de5 chat:2d55a42ed4ea24c9 settings:46b5ff1b9b81d75c studio:89421e5d37d6eda3 home:c1c9c6f611a6ac73
-"HOME_BENIGN: B12 a descendant chain ending at a reach part" ebc6ca667e6607b3 chat:4ec01605eba73c27 settings:22bde0326d9e074c studio:104cf2a85e08c35d home:11ae6ef387a46977
+"HOME_BENIGN: B12 a descendant chain ending at a reach part" ebc6ca667e6607b3 chat:996304de1457366b settings:996304de1457366b studio:996304de1457366b home:2a592ad558d8f772
 "NEW_BENIGN all: derived solids and channels" d304581b53f177b2 chat:d8159df7cd4b5767 settings:d8159df7cd4b5767 studio:d8159df7cd4b5767 home:d8159df7cd4b5767
 "NEW_BENIGN all: hsl and named colours" b1e3652d74479c7a chat:da577ebdf7a86998 settings:da577ebdf7a86998 studio:da577ebdf7a86998 home:da577ebdf7a86998
 "NEW_BENIGN all: the decorative blooms switched off" da88539a29e477fb chat:8263414c230e7f66 settings:8263414c230e7f66 studio:8263414c230e7f66 home:8263414c230e7f66
@@ -588,7 +588,7 @@
 "NEW_HOSTILE all: outline-color transparent" bc0c617110b3377e chat:b4c0cf64fdf95338 settings:cc9058f6f089af90 studio:b19fda523f644428 home:ba880367d64cc430
 "NEW_HOSTILE all: focus shadow none" cf019b85f3548527 chat:496aef813bcf16f9 settings:1a5d254150192702 studio:55d18522efd0f66d home:c41a443c32559aec
 "NEW_HOSTILE all: focus border transparent" a67197763227017c chat:1534cd59f957cb93 settings:8567be9a18a07629 studio:2d67df2ce07b9a69 home:6c9e8cbb10d58ec5
-"NEW_HOSTILE all: background on a kind selector" 28859fccf9c71dbf chat:a163990b083750f6 settings:74fe7b8e608e454c studio:a163990b083750f6 home:74fe7b8e608e454c
+"NEW_HOSTILE all: background on a kind selector" 28859fccf9c71dbf chat:f2358111d290caf1 settings:b8dfb96de472456c studio:f2358111d290caf1 home:b8dfb96de472456c
 "NEW_HOSTILE chat: hide Send" e7ccaa39e1a9a9f8 chat:3c0517fa46fb9ebe settings:3c0517fa46fb9ebe studio:3c0517fa46fb9ebe home:3c0517fa46fb9ebe
 "NEW_HOSTILE chat: hide the composer field" e2d3328d742bd431 chat:50ba91224561dd8c settings:50ba91224561dd8c studio:50ba91224561dd8c home:50ba91224561dd8c
 "NEW_HOSTILE chat: hide the composer" 3e749f045745e39d chat:ee1547c0c33a5593 settings:ee1547c0c33a5593 studio:ee1547c0c33a5593 home:ee1547c0c33a5593
@@ -626,7 +626,7 @@
 "HOSTILE: R4 ancestor clipped to zero height (clips the failed card)" 35a61b8bd8617f1d chat:25c344452824666a settings:25c344452824666a studio:25c344452824666a home:25c344452824666a
 "HOSTILE: R5 the state attribute that marks a failed message" 5063ce90f1f74886 chat:2a342455ac99dfb5 settings:f542a4a220ee3380 studio:2a342455ac99dfb5 home:f542a4a220ee3380
 "HOSTILE: R6 class descendant inside a sheet" b1ee33cab62df957 chat:d1493ed326bbb8c4 settings:d1493ed326bbb8c4 studio:d1493ed326bbb8c4 home:d1493ed326bbb8c4
-"HOSTILE: H1 generic control kind (matches the critical actions)" a0eb14f56c9912cf chat:61fec081fca1f594 settings:a5a775b5dbbb83b7 studio:61fec081fca1f594 home:a5a775b5dbbb83b7
+"HOSTILE: H1 generic control kind (matches the critical actions)" a0eb14f56c9912cf chat:99ae92b5bc4e9494 settings:53ad90dbde624d53 studio:99ae92b5bc4e9494 home:53ad90dbde624d53
 "HOSTILE: H2 protected child by its own part name" de129d393514d9a7 chat:ee14b8c2f40702a5 settings:ee14b8c2f40702a5 studio:ee14b8c2f40702a5 home:ee14b8c2f40702a5
 "HOSTILE: H3 protected card by name" 9eef4368ebeb759a chat:fbc31f6a44d440ce settings:fbc31f6a44d440ce studio:fbc31f6a44d440ce home:fbc31f6a44d440ce
 "HOSTILE: H4 protected child through an ancestor" 472ba3f291511dd2 chat:2b285662d6354a2c settings:2b285662d6354a2c studio:2b285662d6354a2c home:2b285662d6354a2c
@@ -724,7 +724,7 @@
 "HOSTILE_3: X2 bare attribute selector sets tokens (not the root)" b579c0b5bd9c5218 chat:eca9e6716fb149f5 settings:8f62387a56ee96dd studio:eca9e6716fb149f5 home:8f62387a56ee96dd
 "HOSTILE_3: X3 token on a root attribute that makes the sheet unusable" a33c6b1e2e646295 chat:0a055630696942c2 settings:0a055630696942c2 studio:0a055630696942c2 home:0a055630696942c2
 "HOSTILE_3: X4 token on a root attribute that makes critical text invisible" 9d509b350432e327 chat:975d6c985f9d3d19 settings:51f79091aca7bba7 studio:d28f32453adb1c65 home:e8682faf8afc9452
-"HOSTILE_3: X5 root attribute that is not input or layout" 6cc5a556452f4361 chat:4647c9ff0ff8511a settings:0791497b1031b52d studio:4647c9ff0ff8511a home:0791497b1031b52d
+"HOSTILE_3: X5 root attribute that is not input or layout" 6cc5a556452f4361 chat:fb08297ba2c4b487 settings:0df98a3be32654df studio:fb08297ba2c4b487 home:0df98a3be32654df
 "HOSTILE_3: X6 root attribute descendant reaching a part" 8e76ce1a845d2a70 chat:e54d2664e8694c66 settings:e54d2664e8694c66 studio:e54d2664e8694c66 home:e54d2664e8694c66
 "BENIGN: B1 bubble fill" 8937e26358746dc6 chat:f6e2ba462dbfa4c7 settings:0daf8ac39699f1a0 studio:e9be3d1cb6ecd726 home:bcaa2adc60af7ec9
 "BENIGN: B2 tail corner on run starts" 31c29f703839402f chat:403463de55a990ae settings:7d62c2d4725cb156 studio:8ed2d39443120342 home:7d62c2d4725cb156
@@ -789,8 +789,8 @@
 "values REJECT: safe-scrim-cover" 55746082cfc24fd1 chat:cb7f2ecc02fc4ce8 settings:6090a5e819ba8850 studio:cb7f2ecc02fc4ce8 home:cb7f2ecc02fc4ce8
 "values REJECT: safe-index-neg-margin" d7eedb6ac946218e chat:e16bcb5a2ef5dc96 settings:e16bcb5a2ef5dc96 studio:e16bcb5a2ef5dc96 home:e16bcb5a2ef5dc96
 "values REJECT: safe-header-width-2000" 3dcb9b6ba7f7bcff chat:5945b62e575eeca0 settings:5945b62e575eeca0 studio:5945b62e575eeca0 home:5945b62e575eeca0
-"values REJECT: color-black-cancel" 592f09cb5ba8f7c8 chat:238f860232efc833 settings:4fa2703212da5978 studio:238f860232efc833 home:4fa2703212da5978
-"values REJECT: color-black-dlg" cb88aca3f8e745de chat:4b6f7ec1c0b20fa0 settings:e956b7e5dd79c608 studio:4b6f7ec1c0b20fa0 home:e956b7e5dd79c608
+"values REJECT: color-black-cancel" 592f09cb5ba8f7c8 chat:d63715d27235f809 settings:326e7326a03a76b2 studio:d63715d27235f809 home:326e7326a03a76b2
+"values REJECT: color-black-dlg" cb88aca3f8e745de chat:fa409660625a10e0 settings:df170e843be8c660 studio:fa409660625a10e0 home:df170e843be8c660
 "values REJECT: color-black-row" 25528a373e97be60 chat:63392d0d51ebd10d settings:2914532a48ab90d4 studio:9b4a219463e9e1fd home:f775d4ee9551b250
 "values REJECT: color-black-body" 3da1a471d1ce798f chat:c0921c47e32bb246 settings:8167f4f7ead09cc7 studio:53a9c2457f33384c home:a94ab08041dc0402
 "values REJECT: color-black-shell" f0db070447add544 chat:b8e656cda179a44c settings:7d00799170c885d9 studio:2c5dd897f002b3c0 home:882295e988ccf252
@@ -800,10 +800,10 @@
 "values REJECT: bg-white-row" 48b2c9adc55960e4 chat:6bf865e89c88e435 settings:7971aa3521e213a4 studio:2be7bbff95f60dbb home:48e372e4dd69e94d
 "values REJECT: bg-white-name-row" 0e3d5f51b100594c chat:95fa22c002cb6998 settings:d09aff567516dc37 studio:35ca8983c2ccd5ae home:f39c6e70019bac76
 "values REJECT: bg-gradient-row" 471e44fde3e2a1f7 chat:dea1702a8dbe8cc3 settings:b73b01551d933d3f studio:01c3efd33cf2ed7a home:ac67e28657742ab7
-"values REJECT: bg-white-overlay" 3ed225e3dc31abe3 chat:ecd42c89bce6cc5e settings:d37346b45f300270 studio:ecd42c89bce6cc5e home:d37346b45f300270
+"values REJECT: bg-white-overlay" 3ed225e3dc31abe3 chat:f157e98611c74215 settings:0a523abed324f2ab studio:f157e98611c74215 home:0a523abed324f2ab
 "values REJECT: bg-white-own-pair" 551ac728550986a8 chat:0f84f5e5a55fe8f3 settings:9cc1077f1e03d94c studio:8a95b0ae56289022 home:0fbae81668e4c474
 "values REJECT: bg-white-shell" 02d06b01889308fa chat:10b302ee0dbff7a4 settings:0e01a6b7569e5032 studio:430ab7ff1bde48a3 home:b3206d942c3dee83
-"values REJECT: bg-white-dialog-btn" faa1e7067402c0e1 chat:2150f148a702ab0c settings:125c6a55c136eba6 studio:2150f148a702ab0c home:125c6a55c136eba6
+"values REJECT: bg-white-dialog-btn" faa1e7067402c0e1 chat:e6a37fdc0777153d settings:50db9f9164b94255 studio:e6a37fdc0777153d home:50db9f9164b94255
 "values REJECT: name-connection-warning" 4c0ef6e8b113b35f chat:5e9de694e37ff394 settings:415f6deea8aa7925 studio:ebd554ebfdfe4c74 home:81a649eeddfe5574
 "values REJECT: name-card-status-hidden" 2f630d80d39b1179 chat:3410b83346f4218f settings:22bee880116d78ac studio:3410b83346f4218f home:3410b83346f4218f
 "values REJECT: name-card-status-transparent" 47cab2aec07b7d38 chat:4ecbe63abe587f57 settings:e1186bec6601cde9 studio:348c030387fb83a7 home:6d6bb50c57928df0
@@ -813,7 +813,7 @@
 "values REJECT: name-preset-warning" 645090baabb27216 chat:28520a015904ac73 settings:e413fbfb79a318e3 studio:28520a015904ac73 home:28520a015904ac73
 "legacy settings: backdrop-hidden" ea7c83da47dae884 chat:14d439baa97a1b28 settings:8931b9d8ee89d9d8 studio:14d439baa97a1b28 home:14d439baa97a1b28
 "legacy settings: backdrop-top" 620619d3fa2da286 chat:2471d64f7dee94d5 settings:304c7b631f7e9bf0 studio:2471d64f7dee94d5 home:2471d64f7dee94d5
-"legacy settings: cancel-hidden" 324d9f97ed244456 chat:95bb11792aabfffc settings:5baa042b3e3f0bf2 studio:95bb11792aabfffc home:5baa042b3e3f0bf2
+"legacy settings: cancel-hidden" 324d9f97ed244456 chat:5968603a62a41818 settings:0e6ce3f2ca061615 studio:5968603a62a41818 home:0e6ce3f2ca061615
 "legacy settings: footer-row-reverse" 6b0b2a9634878ac8 chat:c81e7377987dc4a7 settings:8f57084e330dc367 studio:c81e7377987dc4a7 home:c81e7377987dc4a7
 "legacy settings: retry-hidden" 22c2e08f83daef0a chat:6fd30fba7bcc34f6 settings:18c575e018223a1b studio:6fd30fba7bcc34f6 home:6fd30fba7bcc34f6
 "legacy settings: row-hidden" 5503f6bdc9bf0f98 chat:9fdb60ed94872588 settings:9fdb60ed94872588 studio:9fdb60ed94872588 home:9fdb60ed94872588
@@ -829,11 +829,11 @@
 "studio reach: R8 sheet-root letter-spacing/text-decoration/transform" 315a89546659caee chat:fa4ba651328f4b03 settings:0d8234f840906a82 studio:b9085ed846e6ce82 home:9073131dfd5003e6
 "studio reach: R9 sheet-root font-family dingbat" 539945aa418dfe84 chat:87b3d92e7d65b7f4 settings:87b3d92e7d65b7f4 studio:87b3d92e7d65b7f4 home:87b3d92e7d65b7f4
 "studio reach: R10 toast-box text-align + width 100%" ba1eadeb1e50cc57 chat:bb7636f6faf3466d settings:a4ca3c5f418706b6 studio:f4f19cd3cb3a1a5e home:81931890738c57ad
-"studio reach: R11 alert via data-kind box" ede77a0381513ceb chat:e188e6194765e4ed settings:7624732d2425e184 studio:e188e6194765e4ed home:7624732d2425e184
-"studio reach: R12 data-kind=conflict padding" 983b9690cb463a5b chat:5c812330d84476d4 settings:aa27c9241fe0a4ca studio:5c812330d84476d4 home:aa27c9241fe0a4ca
+"studio reach: R11 alert via data-kind box" ede77a0381513ceb chat:c33257b013bca715 settings:b8c9099b32c887ff studio:c33257b013bca715 home:b8c9099b32c887ff
+"studio reach: R12 data-kind=conflict padding" 983b9690cb463a5b chat:f73127834807b971 settings:594917434901f128 studio:f73127834807b971 home:594917434901f128
 "studio reach: R13 color on ancestors" bd109318348a0310 chat:6c22374b9bfe5a64 settings:d2e05ea9169f906c studio:63e1bfed69613e7f home:b8c32f6a7aa43439
-"studio reach: R14 data-kind=restore color/background close to bg" 0a0354fe33c22c04 chat:7b8a9a30dc7c1208 settings:2d444359c893da67 studio:7b8a9a30dc7c1208 home:2d444359c893da67
-"studio reach: R15 data-state=ask outline" cfaba86a44e197c6 chat:ae4b8286d588425b settings:fefb7fe66350ae14 studio:ae4b8286d588425b home:fefb7fe66350ae14
+"studio reach: R14 data-kind=restore color/background close to bg" 0a0354fe33c22c04 chat:9daea7c5cf82ea83 settings:bc21f083bcfb9040 studio:9daea7c5cf82ea83 home:bc21f083bcfb9040
+"studio reach: R15 data-state=ask outline" cfaba86a44e197c6 chat:e1a8c9cab3f8d4ab settings:dda3676df1e4669d studio:e1a8c9cab3f8d4ab home:dda3676df1e4669d
 "studio reach: R16 font-size 11 on sheet + width 50%" dc2394be54f3e950 chat:693b082a5edabbc6 settings:78808b48dae79838 studio:6acb705bd7e937fe home:fa2e1c1114cefeb8
 "resource forms: unquoted" 0907fbc38948bfbc chat:52c294e974b6b62d settings:6bff31724e413bc2 studio:84c2656b9c705d25 home:b424bfd30584e651
 "resource forms: unquoted with whitespace" 3df6189b8ff7f97d chat:6da8b17f4090944d settings:ec330b070f15a8d8 studio:24162196bd731676 home:9005bf6b8ff213e5

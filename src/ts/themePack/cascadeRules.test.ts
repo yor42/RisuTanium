@@ -76,7 +76,7 @@ describe('Rule S: a split pair that no single block shows (REPRO)', () => {
     const HIGH = (selector: string): string => `${selector}{background-color:#ffffff !important;color:#000000 !important}`
     it.each([
         ['A', 'chat', LOW('chat-send') + HIGH('html [data-part="chat-send"]')],
-        ['B', 'chat', LOW('chat-send') + HIGH('[data-part="chat-send"][data-state="x"]')],
+        ['B', 'chat', LOW('chat-send') + HIGH('[data-part="chat-send"][data-run="x"]')],
         ['C', 'chat', LOW('chat-header') + HIGH('html [data-part="chat-header"]')],
         ['D', 'studio', LOW('studio-side-tab') + HIGH('html [data-part="studio-side-tab"]')],
         ['E', 'studio', LOW('studio-side-tab') + HIGH('[data-part="studio-side-tab"][data-selected]')],

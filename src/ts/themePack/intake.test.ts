@@ -952,7 +952,7 @@ describe('T1-36 applied-area tripwire', () => {
     const ROWS = [
         ['H1', '[data-part]{padding-inline:60px}'],
         ['H3', '[data-part]{margin-inline:60px}'],
-        ['H6', '[data-x="y"]{margin-inline:60px}'],
+        ['H6', '[data-run="y"]{margin-inline:60px}'],
         ['S1', '[data-part]{padding-inline:60px}'],
     ] as const
 

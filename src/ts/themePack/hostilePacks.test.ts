@@ -304,12 +304,16 @@ describe('4b private variables, studio fix round, reach packs, ceilings and chai
         for (const a of areasOf(ar)) it(`${a}: ${n} is flagged (${re})`, () => { expectFlagged(lint(a, css, n), re) })
     }
     for (const a of THEME_AREAS) {
-        for (const [n, css] of [['colour and radius on a kind selector', '[data-kind="peer"]{border-color:#f8f8f2;border-radius:12px;color:#fff}'], ['a width of auto or 100% on a sheet root', '[data-part="studio-sheet-root"]{width:100%;max-width:none}']] as Named[]) {
+        for (const [n, css] of [['colour and radius on a part-less attribute selector', '[data-run="peer"]{border-color:#f8f8f2;border-radius:12px;color:#fff}'], ['a width of auto or 100% on a sheet root', '[data-part="studio-sheet-root"]{width:100%;max-width:none}']] as Named[]) {
             if (/sheet root/.test(n) && a !== 'studio') continue
-            if (/kind selector/.test(n) && (a === 'chat' || a === 'studio')) it(`${a}: ${n} is refused (it names no part, MC-1586)`, () => { expectRejected(lint(a, css, n), SCOPE_NO_PART) })
-            else if (/kind selector/.test(n)) it(`${a}: ${n} is refused (the part-value rule, MC-1586)`, () => { expectRejected(lint(a, css, n), SCOPE_PART_VALUE) })
+            if (/part-less attribute selector/.test(n) && (a === 'chat' || a === 'studio')) it(`${a}: ${n} is refused (it names no part, MC-1586)`, () => { expectRejected(lint(a, css, n), SCOPE_NO_PART) })
+            else if (/part-less attribute selector/.test(n)) it(`${a}: ${n} is refused (the part-value rule, MC-1586)`, () => { expectRejected(lint(a, css, n), SCOPE_PART_VALUE) })
             else it(`${a}: ${n} is accepted`, () => { expectAccepted(lint(a, css, n)) })
         }
+    }
+    for (const a of THEME_AREAS) {
+        const css = '[data-kind="peer"]{border-color:#f8f8f2;border-radius:12px;color:#fff}'
+        it(`${a}: colour and radius on an attribute outside the allowlist is refused (MC-5390)`, () => { expectRejected(lint(a, css, 'unlisted attribute'), /\(MC-5390\)/) })
     }
     for (const [a, n, css, re] of CEIL_PACKS) it(`${a}: ${n} is flagged (${re})`, () => { expectFlagged(lint(a, css, n), re) })
     for (const [a, n, css] of CEIL_ACCEPTED) it(`${a}: ${n} is accepted`, () => { expectAccepted(lint(a, css, n)) })
@@ -321,9 +325,12 @@ describe('5 benign fixtures', () => {
     // set only on plain :root; a state-dependent value goes through a --pack-* helper. Each is refused with that reason.
     const TOKEN_OFF_ROOT = /MC-1565/
     const HOME_BENIGN_REFUSED = new Set(['B04 a token under data-input'])
+    // The reference fixture selects on data-theme, which is outside the MC-5390 attribute allowlist.
+    const HOME_BENIGN_UNLISTED = new Set(['B12 a descendant chain ending at a reach part'])
     const CHAT_BENIGN_REFUSED = new Set(['D1 touch density', 'D2 wide layout', 'D3 both attributes', 'D4 :root with an attribute'])
     for (const [n, css] of benign.HOME_BENIGN) {
         if (HOME_BENIGN_REFUSED.has(n)) it(`home: ${n} is refused by name (a token off :root, MC-1565)`, () => { expectRejected(lint('home', css, n), TOKEN_OFF_ROOT) })
+        else if (HOME_BENIGN_UNLISTED.has(n)) it(`home: ${n} is refused (data-theme is outside the attribute allowlist, MC-5390)`, () => { const r = lint('home', css, n); expectRejected(r, /data-theme.*\(MC-5390\)/); expect(r.errors.every((e) => /\(MC-5390\)/.test(e.why)), detail(r)).toBe(true) })
         else it(`home: ${n} is accepted`, () => { expectAccepted(lint('home', css, n)) })
     }
     for (const a of THEME_AREAS) {
@@ -338,6 +345,7 @@ describe('5 benign fixtures', () => {
     }
     it('the named exceptions exist in the reference fixtures', () => {
         expect(benign.HOME_BENIGN.filter(([n]) => HOME_BENIGN_REFUSED.has(n))).toHaveLength(HOME_BENIGN_REFUSED.size)
+        expect(benign.HOME_BENIGN.filter(([n]) => HOME_BENIGN_UNLISTED.has(n))).toHaveLength(HOME_BENIGN_UNLISTED.size)
         expect([...hostile.BENIGN, ...hostile.BENIGN_2].filter(([n]) => CHAT_BENIGN_REFUSED.has(n))).toHaveLength(CHAT_BENIGN_REFUSED.size)
     })
     for (const [k, [css]] of Object.entries(values.ACCEPT)) {

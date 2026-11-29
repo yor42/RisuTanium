@@ -426,8 +426,8 @@ const SCOPE_REFUSALS: readonly string[] = [
 ]
 const E2_WHY = /may reach at most 64 px past its element/
 // Measured on this change: the pairs the reference accepts, the app refuses, and no list above names (WIDENED_COUNT), with the first 16 hex digits of the SHA-256 of their sorted names joined by newlines.
-const WIDENED_COUNT = 353
-const WIDENED_DIGEST = 'd24c7cd441538612'
+const WIDENED_COUNT = 354
+const WIDENED_DIGEST = 'e47d4367008d76cf'
 describe('PT1: comment placement keeps a verdict (A19)', () => {
     // A comment only stands where a space means the same to the browser, so deleting every comment outside strings keeps the
     // verdict of an accepted input. A compatibility guard over the corpus; the NF17 reproducers are in packRules.test.ts.
@@ -467,7 +467,7 @@ describe('P2: the corpus sweep of where lintAreaPack is stricter than the refere
         for (const entry of widened) {
             const [label, area] = entry.split('|')
             const errors = lintAreaPack(area as ThemeArea, inputs.find((i) => i.label === label)!.css, label).errors
-            expect(errors.every((e) => /MC-1586|MC-1549|MC-1555|MC-1556|MC-1564|MC-1565|MC-1566|MC-1568|a pack may set tokens only/.test(e.why)), `${entry}: ${JSON.stringify(errors.map((e) => e.why))}`).toBe(true)
+            expect(errors.every((e) => /MC-1586|MC-1549|MC-1555|MC-1556|MC-1564|MC-1565|MC-1566|MC-1568|MC-5390|a pack may set tokens only/.test(e.why)), `${entry}: ${JSON.stringify(errors.map((e) => e.why))}`).toBe(true)
         }
         // The census of system-font packs the reference accepts and the app refuses: a new one is a stop-and-report.
         expect(fontPacks).toHaveLength(9)

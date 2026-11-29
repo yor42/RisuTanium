@@ -311,7 +311,7 @@ describe('scope axis B stays in force on a claimed rule (GUARD)', () => {
     })
     // A rule whose every declaration is claimed is never read by Rule SCOPE, so the effects pass itself keeps scope's selector shape.
     it('a sibling combinator, a foreign ancestor part and a part-less subject are not claimed, and the plain colour rule is refused the same way', () => {
-        for (const selector of [`${B} ~ ${A}`, `${B} + ${A}`, `[data-part="home-brand"] ${A}`, `${A} [data-kind="x"]`, `${A} [data-part]`]) {
+        for (const selector of [`${B} ~ ${A}`, `${B} + ${A}`, `[data-part="home-brand"] ${A}`, `${A} [data-run="x"]`, `${A} [data-part]`]) {
             expectRefused('chat', `${selector}{transform:translateX(4px)}`)
             expectRefused('chat', `${selector}{color:#ffffff}`)
         }
