@@ -1,15 +1,44 @@
-/* OFFICE SHEET for Home (MC-2520, MC-2523, MC-2524): the document palette on Home. Grey chrome, white cards with hairline edges, square corners, document blue for the accent.
-   Tokens first; part CSS only on safe parts; critical surfaces are never named. Light only. */
+/* OFFICE SHEET for Home (MC-2520, MC-2523, MC-2524): the document palette on Home. Light only. A nod to word processors and spreadsheets in general, no product name, logo or trade dress.
+   Idiom: a grey desk; the character library as one white page with a hairline edge and a short shadow, its rows separated by grid hairlines instead of floating cards; the top bar as a ruler (bar grey with tick marks along its bottom edge);
+   square corners (3 px at most); document blue for the add button and every accent.
+   The nine --home-* colour roles carry the landing's scheme utilities (H-7.10); the shared --nexus-* names keep the composer and the dialogs on the same palette.
+   Contrast (WCAG ratios):
+     #1f2328 text on #ffffff page 15.8:1, on #f3f4f6 bar 14.4:1, on #e3e5e8 desk 12.5:1, on #dbe6f8 selected fill 12.6:1
+     #474d55 secondary on #ffffff 8.5:1, on #e3e5e8 6.8:1; #50565f muted on #ffffff 7.4:1, on #e3e5e8 5.9:1
+     #ffffff glyph on the #1a55ba add button (--home-on-edge, 3:1 needed) and label on the accent fill (--home-on-accent, 4.5:1 needed) 6.9:1
+     #b42318 danger on #ffffff 6.6:1, on #f3f4f6 6.0:1; #1a55ba ring on #ffffff 6.9:1; #8c939c strong edge on #ffffff 3.1:1
+   --nexus-canvas is the judged reference canvas and stays the light base's #f6f7fb; the desk that is painted is --home-canvas, so the light proof is not judged against a darker desk than the base it is checked with.
+   Not recoloured on purpose: the brand mark and the seasonal wordmark (they live outside Home's tokens) and the characters' own avatar hues. */
 :root {
+  --home-drawer-current: #1a55ba;
+  --home-on-drawer-current: #ffffff;
+
   color-scheme: light;
   --color-scheme: light;
 
+  /* the nine Home roles and the add-button glyph (H-7.13, H-7.15) */
+  --home-fg: #1f2328;
+  --home-fg-2: #474d55;
+  --home-canvas: #e3e5e8;
+  --home-surface: #ffffff;
+  --home-surface-raised: #f3f4f6;
+  --home-selected: #dbe6f8;
+  --home-edge: #1a55ba;
+  --home-edge-strong: #8c939c;
+  --home-danger: #b42318;
+  --home-on-edge: #ffffff;
+
+  /* pack-local helpers (DD-258) */
+  --pack-bar: #f3f4f6;
+  --pack-hairline: #c4c8ce;
+  --pack-tick: #8c939c;
+
   /* canvas and surfaces */
-  --nexus-canvas: #e3e5e8;
+  --nexus-canvas: #f6f7fb;
   --nexus-canvas-bloom: transparent;
   --nexus-canvas-warm: transparent;
-  --nexus-surface: rgb(255 255 255 / 0.85);
-  --nexus-surface-raised: rgb(26 85 186 / 0.08);
+  --nexus-surface: #ffffff;
+  --nexus-surface-raised: #f3f4f6;
   --nexus-surface-flat: #ffffff;
   --nexus-edge: rgb(31 35 40 / 0.16);
   --nexus-edge-strong: rgb(31 35 40 / 0.55);
@@ -30,7 +59,7 @@
   --nexus-accent: rgb(var(--nexus-accent-rgb));
   --nexus-ring: #1a55ba;
   --nexus-core-from: #1a55ba;
-  --nexus-core-to: #154696;
+  --nexus-core-to: #1a55ba;
   --nexus-warm: #7a4a12;
   --nexus-warm-from: #fdf0d5;
   --nexus-warm-to: #f6dca6;
@@ -64,6 +93,21 @@
   --home-mode-option-radius: 3px;
 }
 
-/* white cards with hairline edges on the grey chrome; the rail as a toolbar */
-html[data-theme="office-sheet"] [data-part="home-char-card"], html[data-theme="office-sheet"] [data-part="home-story"] { background: var(--nexus-surface-flat); border: 1px solid #c4c8ce; }
-html[data-theme="office-sheet"] [data-part="home-rail"] { background: #f3f4f6; border-right: 1px solid #c4c8ce; }
+/* ---- the ruler: ticks along the bottom 6 px of the top bar (the upper layer covers them above that line) ---- */
+[data-part="home-topbar"] {
+  background-color: var(--pack-bar);
+  background-image: linear-gradient(to top, rgb(0 0 0 / 0) 6px, var(--pack-bar) 6px), repeating-linear-gradient(to right, rgb(0 0 0 / 0) 0 23px, var(--pack-tick) 23px 24px);
+  border-bottom: 1px solid var(--pack-hairline);
+}
+
+/* ---- the character list as one white page; rows and tiles on grid hairlines, not floating cards ---- */
+[data-part="home-library"] { background-color: var(--home-surface); border: 1px solid var(--pack-hairline); box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); }
+[data-part="library-row"] { border-bottom: 1px solid var(--pack-hairline); border-radius: 0; }
+[data-part="home-story"], [data-part="library-tile"] { background-color: var(--home-surface); border: 1px solid var(--pack-hairline); border-radius: var(--home-card-radius); }
+
+/* ---- chrome in the platform sans at weight 500 ---- */
+[data-part="home-topbar"] { font-family: system-ui, sans-serif; font-weight: 500; }
+
+/* ---- the drawer destination the user is on: the blue cell (the role) in the heavier chrome weight; the active task tab is a pressed toolbar button (the blue cell tint inside a 1 px document-blue outline) ---- */
+[data-part="home-drawer-item"][data-current] { font-weight: 600; }
+[data-part="home-task-tab"][data-selected] { background-color: var(--home-selected); box-shadow: inset 0 0 0 1px var(--nexus-ring); }

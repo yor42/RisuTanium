@@ -5,6 +5,9 @@
  * builder src/ts/themePack/fixtures/packBuilder.ts (fflate zipSync, deflate level 9, a local-field DOS time so the
  * bytes are the same in every time zone, fixed entry order).
  *
+ * Reading the current docs/design sheets no longer reproduces the shipped goldens: the Origin Navy sheets there have moved on,
+ * and the shipped bytes are frozen by their pins (goldenPacks.test.ts).
+ *
  * Writes only through `writeGoldenFile` (exclusive create, refused under any repository) and only when
  * THEMEPACK_GENERATE=1, so a run of the whole save-gen folder generates nothing. The goldens are never regenerated:
  * the checked-in copies are made by a deliberate hand copy into src/ts/themePack/goldens/, and the SHA-256 and size

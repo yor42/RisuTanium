@@ -9,6 +9,7 @@ import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { lintPack as lintEngine, type LintResult, type RegistryInput } from './engine'
+import { NAVY_STUDIO_FROZEN } from './fixtures/bundledPacks'
 import { THEME_AREAS, lintAreaPack, type ThemeArea } from './index'
 import { HOME_REGISTRY, HOME_SETTABLE, homeSupplement } from './registries/home'
 import { STUDIO_MAXIMUMS, STUDIO_MINIMUMS } from './registries/studio'
@@ -69,7 +70,8 @@ const lintOpenHome = (css: string, name: string): LintResult => {
 }
 
 const SHIPPED_PACKS: [ThemeArea, string][] = THEME_AREAS.flatMap((a) => ['origin-navy', 'banana-cocoa'].map((p): [ThemeArea, string] => [a, `${a}/themes/${p}.css`]))
-const NAVY_STUDIO = read('studio/themes/origin-navy.css')
+// The studio sheet of the frozen Origin Navy golden: every hostile-on-Navy input keeps its text when the shipped sheet changes.
+const NAVY_STUDIO = NAVY_STUDIO_FROZEN
 
 describe('1 shipped packs', () => {
     it('lists all 8 shipped packs (4 areas, 2 packs each)', () => { expect(SHIPPED_PACKS).toHaveLength(8) })

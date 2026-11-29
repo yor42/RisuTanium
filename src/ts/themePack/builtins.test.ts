@@ -7,10 +7,15 @@ import { describe, expect, it } from 'vitest'
 import * as builtinsModule from './builtins'
 import { BUILTIN_PACKS, builtinPackById } from './builtins'
 import { cr, parseHexColour, type Rgba } from './colour'
+import { lightProofText } from './colourAreas'
 import { decls } from './csslit'
-import { BUILTIN_ROWS, builtinArchiveBytesForTests, builtinSheetForTests } from './fixtures/bundledPacks'
+import {
+    BUILTIN_ROWS, builtinArchiveBytesForTests, builtinSheetForTests, CHAT_ONLY_DARK_SHEET, CHAT_ONLY_LIGHT_SHEET, frozenOfficeSheetForTests, NAVY_STUDIO_FROZEN,
+} from './fixtures/bundledPacks'
 import { judgeAreaSheet, judgePackSheets, preprocessCss, THEME_AREAS, type JudgedArea } from './index'
 import { intakePackBytes, type PackJudge, type VerifiedPack } from './intake'
+import { AREA_LIGHT_DECLARATIONS, wantsLightBase } from './lightBase'
+import { STATE_ATTRIBUTES } from './stateAttributes'
 import { deriveTileColours } from './tileColours'
 
 const GOLDENS = new URL('./goldens/', import.meta.url)
@@ -227,7 +232,7 @@ describe('MC-2522/MC-2523 the designed palette and contrast of the new chat shee
     })
 })
 
-describe('T8 each bundled chat sheet is the docs sheet, and the downloadable pack chat.css matches it (the Scratch White pack adds the font block)', () => {
+describe('T8 each bundled sheet is the docs sheet, and the downloadable pack manifests match the built-in metadata (the Scratch White pack adds the font block)', () => {
     const packEntries = (slug: string): Record<string, Uint8Array> => unzipSync(new Uint8Array(readFileSync(new URL(`../../../theme-packs/${slug}.risutheme`, import.meta.url))))
 
     const SHEET_CASES = BUILTIN_ROWS.flatMap((row) => row.areas.map((area) => [row.slug, area] as const))
@@ -243,13 +248,70 @@ describe('T8 each bundled chat sheet is the docs sheet, and the downloadable pac
             .toEqual({ name: pack?.name, version: pack?.version, license: pack?.license, attribution: pack?.attribution, modes: [...(pack?.modes ?? [])] })
     })
 
-    it('office-sheet: the pack chat.css equals the bundled chat sheet', () => {
-        expect(strFromU8(packEntries('office-sheet')['chat.css'])).toBe(builtinSheetForTests('office-sheet', 'chat'))
-    })
-
     // The downloadable Scratch White is frozen at 1.0.0 by its archive pin; the bundled pack carries the current sheets.
     it('scratch-white: the pack chat.css ends with exactly the font block', () => {
         const block = readFileSync(new URL('../../../theme-packs/scratch-white.chat-font.css', import.meta.url), 'utf8')
         expect(strFromU8(packEntries('scratch-white')['chat.css']).endsWith(preprocessCss(block))).toBe(true)
+    })
+})
+
+describe('FX-1 the frozen sheet fixtures are the 1.0 sheets of Origin Navy and Office Sheet', () => {
+    // Tests that need "a chat-only pack" or an unchanging prefix read these instead of the shipped sheets, so they hold their
+    // bytes when a shipped sheet is edited. A fixture that read a shipped sheet would pass every test that uses it and fail here.
+    const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+    it.each([
+        ['CHAT_ONLY_DARK_SHEET', CHAT_ONLY_DARK_SHEET, 'f287f2f8f24654e903af4091e5cea1e2298f322b30bd868ac52c69726bc0b7e8'],
+        ['NAVY_STUDIO_FROZEN', NAVY_STUDIO_FROZEN, '1fad229323a24d2aae0a5c517c5cfffe68c8e2ee6ae06b86f7b1c79f22025932'],
+        ['CHAT_ONLY_LIGHT_SHEET', CHAT_ONLY_LIGHT_SHEET, '692f7b95ae1bef5ae0340c54b7b7794c17ff0d83dff6ce347891e3a402a71ea4'],
+        ['frozen Office home', frozenOfficeSheetForTests('home'), '319cb9b7c6f19152a23c3b0f5aef70bf7d361cd8accb9ec129f95094691104bd'],
+        ['frozen Office settings', frozenOfficeSheetForTests('settings'), 'df36cce790e6e16ac2114b10f590d9f527d0c202be1ca57cae14345ece473c5c'],
+        ['frozen Office studio', frozenOfficeSheetForTests('studio'), '28afab8704dac0ae0bd94b2c04671a7e5a7de1146751628d042183b0ece634b9'],
+    ] as const)('%s', (_name, text, digest) => {
+        expect(sha(text)).toBe(digest)
+    })
+})
+
+describe('K1-C Origin Navy and Office Sheet: the current-item pairs and the Settings switch knob', () => {
+    const canonicalOf = (slug: string, area: 'home' | 'settings' | 'studio'): string => judgeAreaSheet(area, builtinSheetForTests(slug, area), undefined, area).canonical
+
+    it.each([
+        ['office-sheet', '#1a55ba', '#ffffff'],
+        ['origin-navy', '#44475a', '#f8f8f2'],
+    ] as const)('%s: the drawer and tree-row current-item pairs are the pack pair and meet 4.5:1', (slug, fill, ink) => {
+        for (const [area, fillRole, inkRole] of [['home', '--home-drawer-current', '--home-on-drawer-current'], ['studio', '--studio-row-current', '--studio-on-row-current']] as const) {
+            const canonical = canonicalOf(slug, area)
+            expect(hex(canonical, fillRole), `${area} ${fillRole}`).toEqual(parseHexColour(fill))
+            expect(hex(canonical, inkRole), `${area} ${inkRole}`).toEqual(parseHexColour(ink))
+            expect(cr(hex(canonical, inkRole), hex(canonical, fillRole)), `${area} pair`).toBeGreaterThanOrEqual(4.5)
+        }
+    })
+
+    // The knob against the fills it sits on, as they paint: for a light pack, the area's light base under the pack's own :root
+    // values (the light proof text, where the last unconditional :root declaration wins); for a dark pack, the pack's own values.
+    it.each([['office-sheet'], ['origin-navy']] as const)('%s: the switch knob is 3:1 on the on track and on the off-row fills', (slug) => {
+        const canonical = canonicalOf(slug, 'settings')
+        const text = wantsLightBase(BUILTIN_ROWS.find((row) => row.slug === slug)!.modes) ? lightProofText(AREA_LIGHT_DECLARATIONS.settings, canonical) : canonical
+        const effective = (prop: string): Rgba => {
+            const value = decls(text).filter((d) => d.ctx.selector.trim() === ':root' && d.ctx.at.length === 0 && d.prop === prop).at(-1)?.value.trim()
+            const parsed = value === undefined ? null : parseHexColour(value)
+            if (!parsed) throw new Error(`${prop} does not resolve to a hex colour: ${value}`)
+            return parsed
+        }
+        const knob = effective('--settings-swatch')
+        for (const fill of ['--settings-selected', '--settings-raised', '--settings-panel']) {
+            expect(cr(knob, effective(fill)), `--settings-swatch on ${fill}`).toBeGreaterThanOrEqual(3)
+        }
+    })
+})
+
+describe('B1 Origin Navy and Office Sheet mark every listed state pair in the sheet of the area that owns the part', () => {
+    const PAIRS = STATE_ATTRIBUTES.map((site) => [site.part, site.attribute] as const)
+    it.each(['origin-navy', 'office-sheet'].flatMap((slug) => PAIRS.map(([part, attribute]) => [slug, part, attribute] as const)))('%s: [data-part="%s"][%s] has exactly one rule', (slug, part, attribute) => {
+        const row = BUILTIN_ROWS.find((candidate) => candidate.slug === slug)!
+        const compound = `[data-part="${part}"][${attribute}]`
+        const hits = row.areas.filter((area) => decls(judgeAreaSheet(area, builtinSheetForTests(slug, area), undefined, area).canonical)
+            .some((d) => d.ctx.selector.split(',').some((selector) => selector.trim() === compound)))
+        expect(hits).toHaveLength(1)
     })
 })

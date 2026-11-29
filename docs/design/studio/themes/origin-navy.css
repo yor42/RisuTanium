@@ -1,7 +1,29 @@
-/* ORIGIN NAVY probe for Studio, slices 1-4: tokens only, no part CSS, no selector but :root (THEMING.md, DD-142, DD-200). The shared Deep Nexus names carry the values of chat/themes/origin-navy.css and settings/themes/origin-navy.css,
-   so the three screens agree; the Studio-only names (--studio-*-rgb channels, on-colours, syntax and editor surfaces) are the ones studio-tokens.css added for slices 1-3 (listed in THEME_AUDIT.md).
-   Loaded by ?theme=origin-navy (st4-theme.js) on slice1.html to slice4.html. Not a finished pack. Slices 1-3 now recolour with tokens alone (DD-200); the ladder tokens (--studio-sp-*, --studio-sz-* ...) are not set. */
+/* ORIGIN NAVY for Studio (the maintainer's pack name). Dark only. The shared Deep Nexus names carry the values of chat/themes/origin-navy.css and settings/themes/origin-navy.css, so the screens agree: upstream's scheme, a charcoal slate with a blue cast (DD-150), adjusted for AA.
+   Idiom: a deep editor canvas, a slate header with a bottom outline, one 1 px outline on every container with 8 px corners, no shadows, no gradients. A selected tree row is the lift fill with the 2 px cyan left edge of the chat's own message; the active segment takes a 2 px cyan bottom edge.
+   The Studio-only names (--studio-*-rgb channels, the on-colours, the syntax colours, the editor wells) are the ones studio-tokens.css added; the ladder tokens (--studio-sp-*, --studio-sz-* ...) are not set.
+   Contrast (WCAG ratios):
+     #f8f8f2 text on #21222c canvas 14.8:1, on #282a36 surface 13.4:1, on #2f3446 raised 11.6:1, on #44475a selected 8.6:1
+     #c3c9de secondary on #21222c 9.6:1, on #44475a 5.6:1; #9aa5c8 muted on #21222c 6.5:1
+     #ffa0a0 danger on #21222c 8.1:1, on #44475a 4.7:1 (small count badges and tree marks sit on the selected fill)
+     #21222c deep label on the cyan, #ffb86c warm and #ffa0a0 danger fills 11.4:1, 9.3:1 and 8.1:1; #8be9fd ring on #21222c 11.4:1; #7482b8 outline on #21222c 4.2:1
+   Source values (read-only reference, src/ts/gui/colorscheme.ts): bgcolor #282a36, darkbg #21222c, borderc #6272a4, selected #44475a, draculared #ff5555, textcolor #f8f8f2; galaxy borderc #8be9fd. */
 :root {
+  --studio-row-current: #44475a;
+  --studio-on-row-current: #f8f8f2;
+
+  color-scheme: dark;
+
+  /* the nine Studio roles (H-7.12) */
+  --studio-fg: #f8f8f2;
+  --studio-fg-2: #c3c9de;
+  --studio-canvas: #21222c;
+  --studio-surface: #282a36;
+  --studio-surface-raised: #2f3446;
+  --studio-selected: #44475a;
+  --studio-edge: #7482b8;
+  --studio-edge-strong: #7482b8;
+  --studio-danger: #ffa0a0;
+
   --nexus-canvas: #21222c;
   --nexus-canvas-bloom: #282a36;
   --nexus-canvas-warm: transparent;
@@ -15,12 +37,12 @@
   --nexus-text-muted: #9aa5c8;
   --nexus-accent-rgb: 139 233 253;
   --nexus-ring: #8be9fd;
-  --nexus-core-from: #6272a4;
-  --nexus-core-to: #44475a;
+  --nexus-core-from: #8be9fd;
+  --nexus-core-to: #8be9fd;
   --nexus-warm: #ffb86c;
   --nexus-warm-from: #ffb86c;
   --nexus-warm-to: #ffd9a8;
-  --nexus-danger-rgb: 255 140 140;   /* lighter than chat and Settings: small danger text (count badges, tree marks) keeps 4.5:1 on the blue-grey selected fills (review m1) */
+  --nexus-danger-rgb: 255 160 160;
   --studio-count-error-bg: transparent;
   --nexus-overlay-rgb: 248 248 242;
   --nexus-field-border: var(--nexus-edge-strong);
@@ -29,8 +51,10 @@
   --color-surface-toast: #343746;
   --color-placeholder: #9aa5c8;
   --radius-sheet: 12px;
+  --studio-radius-row: 8px;
+  --studio-radius-card: 8px;
 
-  /* slices 1-3: the channels the shell states once (a channel is a triplet; the solids and tints derive from it) */
+  /* the channels the shell states once (a channel is a triplet; the solids and tints derive from it) */
   --nexus-warning-rgb: 255 184 108;
   --studio-ok-rgb: 80 250 123;
   --studio-info-rgb: 189 147 249;
@@ -62,3 +86,11 @@
   --studio-lt-hl-9: #f1fa8c;
   --studio-lt-hl-10: #8be9fd;
 }
+
+/* ---- the outline language: a slate header with a bottom outline, an outlined editor well ---- */
+[data-part="studio-header"] { border-bottom: 1px solid var(--studio-edge); }
+[data-part="studio-detail-text"] { border: 1px solid var(--studio-edge); border-radius: var(--studio-radius-card); }
+
+/* ---- the selected mark: the selected tree row and the current preview row take a 2 px cyan left edge; the active segment a 2 px cyan bottom edge ---- */
+[data-part="studio-row"][data-selected], [data-part="studio-tg-preview-row"][data-current] { box-shadow: inset 2px 0 0 var(--nexus-ring); }
+[data-part="studio-segment"][data-selected] { box-shadow: inset 0 -2px 0 var(--nexus-ring); }

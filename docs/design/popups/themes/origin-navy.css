@@ -1,0 +1,22 @@
+/* ORIGIN NAVY for popups (the maintainer's pack name). Dark only. The nine --overlay-* roles (H-7.11, H-7.17) on the same palette as the four screens: upstream's scheme, a charcoal slate with a blue cast (DD-150).
+   Idiom: a slate card with one 1 px outline and a 12 px radius, no shadow, flat controls; a selected list entry is the lift fill.
+   Critical prompts take the roles only: the structure of a warning, a consent or a data-loss dialog is never restyled (MC-3009, MC-3420).
+   Contrast (WCAG ratios, the pairs the registry judges):
+     #f8f8f2 text on #21222c canvas 14.8:1, on #282a36 surface 13.4:1, on #2f3446 raised 11.6:1, on #44475a selected 8.6:1
+     #ff6e6e danger on #21222c 5.8:1, on #282a36 5.2:1; #c3c9de secondary on #282a36 8.6:1
+     #7482b8 outline on #21222c 4.2:1, on #282a36 3.8:1 (an edge a field needs is 3:1)
+   Source values (read-only reference, src/ts/gui/colorscheme.ts): bgcolor #282a36, darkbg #21222c, borderc #6272a4, selected #44475a, draculared #ff5555, textcolor #f8f8f2. */
+:root {
+  --overlay-fg: #f8f8f2;
+  --overlay-fg-2: #c3c9de;
+  --overlay-canvas: #21222c;
+  --overlay-surface: #282a36;
+  --overlay-surface-raised: #2f3446;
+  --overlay-selected: #44475a;
+  --overlay-edge: #7482b8;
+  --overlay-edge-strong: #7482b8;
+  --overlay-danger: #ff6e6e;
+}
+
+/* ---- the outline language: the overlay frame is a slate card with one outline and no shadow ---- */
+[data-part="modal-frame"] { border: 1px solid var(--overlay-edge-strong); border-radius: 12px; box-shadow: none; }

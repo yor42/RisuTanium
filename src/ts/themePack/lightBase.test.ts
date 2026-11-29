@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { allowedTokenNames } from './appThemeNames'
 import { BUILTIN_PACKS } from './builtins'
-import { BUILTIN_ROWS, builtinSheetForTests } from './fixtures/bundledPacks'
+import { BUILTIN_ROWS, builtinSheetForTests, CHAT_ONLY_DARK_SHEET, CHAT_ONLY_LIGHT_SHEET } from './fixtures/bundledPacks'
 import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet, judgePackSheets, type AreaSheetJudgement, type PackSheetsJudgement } from './index'
 import type { PackJudge } from './intake'
@@ -42,10 +42,6 @@ const realJudge: PackJudge = async (sheets) => judgePackSheets(sheets)
 /** Answers a context job as the worker does, so a light pack's popups proof is judged for real. */
 const realContextJudge = (job: JudgeJob & { context: 'light' }): AreaSheetJudgement => judgeAreaSheet(job.area, job.text, undefined, job.area, job.context)
 const realSession = (judge: PackJudge): JudgeSession => judgeSessionOverForTests(judge, realContextJudge)
-
-function chatOf(id: string): string {
-    return builtinSheetForTests(id.replace(/^builtin:/, ''), 'chat')
-}
 
 function store(modes: readonly string[], chat: string, extra: Readonly<Record<string, string>> = {}): string {
     const bytes = zipPack({ 'manifest.json': manifestText({ modes }), 'chat.css': chat, ...extra })
@@ -127,6 +123,31 @@ describe('the judge prefix', () => {
             const whole = judgeAreaSheet('chat', `${LIGHT_BASE_JUDGE_PREFIX}\n${canonical}`, undefined, 'chat')
             expect(whole.result.ok, pack.id).toBe(true)
         }
+    })
+})
+
+describe('LP-1: every light built-in passes the light proof of each non-chat area it carries', () => {
+    const LIGHT_AREA_CASES = BUILTIN_ROWS.filter((row) => wantsLightBase(row.modes))
+        .flatMap((row) => row.areas.filter((area) => area !== 'chat').map((area) => [row.slug, area] as const))
+
+    test('the case list holds Office Sheet in home, settings, studio and popups', () => {
+        for (const area of ['home', 'settings', 'studio', 'popups']) {
+            expect(LIGHT_AREA_CASES).toContainEqual(['office-sheet', area])
+        }
+    })
+
+    // The area's light proof is the sheet judged over the area's light base (popups: the light context); a pack value that is
+    // judged on the dark reference alone but fails on the light base leaves a note here, not on the plain judgement.
+    test.each(LIGHT_AREA_CASES)('%s / %s', (slug, area) => {
+        const plain = judgeAreaSheet(area, builtinSheetForTests(slug, area), undefined, area)
+        expect(plain.result.ok).toBe(true)
+        const proof = area === 'popups'
+            ? judgeAreaSheet('popups', plain.canonical, undefined, 'popups', 'light')
+            : judgeAreaSheet(area, lightProofText(AREA_LIGHT_DECLARATIONS[area as 'home' | 'settings' | 'studio'], plain.canonical), undefined, area)
+        expect(proof.result.errors).toEqual([])
+        expect(proof.result.ok).toBe(true)
+        expect(proof.result.notes).toBeUndefined()
+        expect(proof.warnings).toEqual([])
     })
 })
 
@@ -227,7 +248,7 @@ describe('TD9: the base follows the pack modes', () => {
     })
 
     test('an archive labelled exactly light gets the light base; any other label keeps the dark one', async () => {
-        const scratch = chatOf('builtin:office-sheet')
+        const scratch = CHAT_ONLY_LIGHT_SHEET
         expect(await baseOf(['light'], scratch)).toBe('light')
         expect(await baseOf(['light', 'dark'], scratch)).toBe('dark')
         expect(await baseOf(['dark', 'light'], scratch)).toBe('dark')
@@ -236,7 +257,7 @@ describe('TD9: the base follows the pack modes', () => {
 
     test('a light archive carrying a chat sheet and a popups sheet gets the light base through the real judge', async () => {
         const popups = '[data-part="toast-text"]{background-color:#ffffff;border-radius:6px}'
-        const prepared = await preparePackSheet({ kind: 'archive', key: store(['light'], chatOf('builtin:office-sheet'), { 'popups.css': popups }) }, realSession(realJudge), () => true)
+        const prepared = await preparePackSheet({ kind: 'archive', key: store(['light'], CHAT_ONLY_LIGHT_SHEET, { 'popups.css': popups }) }, realSession(realJudge), () => true)
         expect(prepared.ok).toBe(true)
         expect(chatElementOf(prepared as Okay).base).toBe('light')
     })
@@ -246,7 +267,7 @@ describe('TD9: the base follows the pack modes', () => {
             secondCalls += 1
             return judgePackSheets(sheets)
         }
-        const scratch = chatOf('builtin:office-sheet')
+        const scratch = CHAT_ONLY_LIGHT_SHEET
         await baseOf(['dark'], scratch, counting)
         const darkCalls = secondCalls
         secondCalls = 0
@@ -259,11 +280,11 @@ describe('the second judgement is the eligibility proof', () => {
     test('TD8: a dark sheet labelled light, with the sheet and toast unset, keeps the dark base', async () => {
         const dark = ':root { --nexus-canvas: #101018; --nexus-text: #f0f0f0; --color-scheme: dark; }\n'
         expect(await baseOf(['light'], dark)).toBe('dark')
-        expect(await baseOf(['light'], chatOf('builtin:origin-navy'))).toBe('dark')
+        expect(await baseOf(['light'], CHAT_ONLY_DARK_SHEET)).toBe('dark')
     })
 
     test('TD8b: Origin Navy with a pinned on-accent, labelled light, takes the base its own proof reaches: every name it sets is its own value there', async () => {
-        const sheet = `${chatOf('builtin:origin-navy')}\n:root { --color-on-accent: #001018; }\n`
+        const sheet = `${CHAT_ONLY_DARK_SHEET}\n:root { --color-on-accent: #001018; }\n`
         const alone = judgeAreaSheet('chat', sheet, undefined, 'chat')
         expect(alone.result.ok).toBe(true)
         const proof = judgeAreaSheet('chat', lightProofText(LIGHT_BASE_DECLARATIONS, alone.canonical), undefined, 'chat').result
@@ -298,15 +319,15 @@ describe('the second judgement is the eligibility proof', () => {
     })
 
     test('the applied text is the first judgement text; the prefix never reaches it', async () => {
-        const prepared = await prepareArchive(['light'], chatOf('builtin:office-sheet'))
+        const prepared = await prepareArchive(['light'], CHAT_ONLY_LIGHT_SHEET)
         const text = chatElementOf(prepared as Okay).text!
         expect(text).not.toContain('--nexus-warm: #7a3b12')
-        expect(text).toBe(judgeAreaSheet('chat', chatOf('builtin:office-sheet'), undefined, 'chat').canonical)
+        expect(text).toBe(judgeAreaSheet('chat', CHAT_ONLY_LIGHT_SHEET, undefined, 'chat').canonical)
     })
 })
 
 describe('TD10: a second judgement that does not answer keeps the dark base', () => {
-    const scratch = (): string => chatOf('builtin:office-sheet')
+    const scratch = (): string => CHAT_ONLY_LIGHT_SHEET
 
     function secondOnly(second: () => Promise<PackSheetsJudgement>): PackJudge {
         let calls = 0

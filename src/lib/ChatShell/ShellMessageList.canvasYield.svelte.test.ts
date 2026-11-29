@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // The message list's own fill yields to the user's background under a theme pack: while `canvasYield` holds, the list root carries an
 // inline important background reset, written through style directives so properties the step hold writes on the same element survive.
-// REAL: ShellMessageList.svelte, the built-in Office Sheet, the cascade model with importance tiers. MOCKED: everything the list reads.
+// REAL: ShellMessageList.svelte, the frozen Office Sheet 1.0 chat sheet, the cascade model with importance tiers. MOCKED: everything the list reads.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 import type { character as Character } from '../../ts/storage/database.svelte'
-import { builtinSheetForTests } from '../../ts/themePack/fixtures/bundledPacks'
+import { CHAT_ONLY_LIGHT_SHEET } from '../../ts/themePack/fixtures/bundledPacks'
 import { CascadeModel, compileRules } from '../../styles/tests/cascadeModel'
 
 vi.mock('../../ts/stores.svelte', async () => {
@@ -71,7 +71,8 @@ vi.mock('../../lang', () => ({ language: {
 import ShellMessageList from './ShellMessageList.svelte'
 import { DBState } from '../../ts/stores.svelte'
 
-const OFFICE_CSS = builtinSheetForTests('office-sheet', 'chat')
+// The chat sheet of the frozen Office Sheet download: Office Sheet's 1.0 chat, the sheet whose page edge and shadow these rows pin.
+const OFFICE_CSS = CHAT_ONLY_LIGHT_SHEET
 const IMPORTANT_LIST = OFFICE_CSS + '\n[data-part="chat-message-list"] { background-color: #ffffff !important; }'
 
 class FakeObserver {

@@ -178,7 +178,7 @@ import { DBState, moduleBackgroundEmbedding, selectedCharID } from '../../ts/sto
 import { setDatabase } from '../../ts/storage/database.svelte'
 import { updateColorScheme } from '../../ts/gui/colorscheme'
 import { packBaseTone } from '../../ts/gui/surfaceTone'
-import { builtinSheetForTests } from '../../ts/themePack/fixtures/bundledPacks'
+import { builtinSheetForTests, CHAT_ONLY_DARK_SHEET } from '../../ts/themePack/fixtures/bundledPacks'
 import { buildAppliedText, commitPackSheet, resetPackSheetForTests } from '../../ts/themePack/apply'
 import { chatCommitInput } from '../../ts/themePack/fixtures/packCommit'
 import { judgeAreaSheet } from '../../ts/themePack/index'
@@ -193,13 +193,13 @@ import { resetTaskHostForTests, setTaskClockForTests, taskHostView, taskShown } 
 const SHELL_FILE = 'src/lib/ChatShell/ChatShell.svelte'
 const SCREEN_FILE = 'src/lib/ChatScreens/ChatScreen.svelte'
 const CARD = '<style>.r337{color:#123456}</style><div style="position:fixed;inset:0;z-index:10;background:#ff0000"></div>'
-// The built-in Origin Navy sheet with its canvas made translucent; the judge needs the on-accent text pinned to black
+// The chat-only dark fixture (Origin Navy's 1.0 chat sheet, frozen) with its canvas made translucent; the judge needs the on-accent text pinned to black
 // because the worst case it judges over a translucent canvas is lighter than the opaque one.
-const TRANSLUCENT = builtinSheetForTests('origin-navy', 'chat')
+const TRANSLUCENT = CHAT_ONLY_DARK_SHEET
     .replace(/--nexus-canvas:\s*#21222c;/, '--nexus-canvas: rgb(33 34 44 / 0.6);\n  --color-on-accent: #000000;')
 // A judged sheet that paints the shell and the transcript with `!important`; the transcript fill equals the pack canvas,
-// so the contrast the judge checks is the one Origin Navy already passes.
-const IMPORTANT_CANVAS = builtinSheetForTests('origin-navy', 'chat')
+// so the contrast the judge checks is the one the chat-only dark fixture already passes.
+const IMPORTANT_CANVAS = CHAT_ONLY_DARK_SHEET
     + '\n[data-part="chat-shell"] { background-color: #21222c !important; }\n[data-part="chat-transcript"] { background-color: #21222c !important; }'
 // jsdom's `style.cssText` keeps only the colour and the border and drops the text shadow, radius and padding, so those
 // three options are left off here; they travel in the same inline declaration list as the two that are kept.
@@ -320,6 +320,7 @@ async function commitJudged(css: string): Promise<void> {
 }
 
 const commitBuiltin = (id: string): Promise<void> => commitJudged(builtinSheetForTests(id.replace(/^builtin:/, ''), 'chat'))
+const commitChatOnlyDark = (): Promise<void> => commitJudged(CHAT_ONLY_DARK_SHEET)
 
 // ---- the cascade model over the compiled component CSS
 
@@ -381,11 +382,11 @@ const rgba = (text: string): Rgba => parseConcrete(text)!
 // ---- regression reproducers
 
 describe('R: under a chat pack the shell paints the pack canvas over black', () => {
-    test('B8 (guard, R1): with no user background Origin Navy under the light scheme paints one canvas gradient over black, not the scheme white', async () => {
+    test('B8 (guard, R1): with no user background the chat-only dark fixture (the 1.0 Origin Navy chat) under the light scheme paints one canvas gradient over black, not the scheme white', async () => {
         setScheme('light')
         await mountChat()
         expect(modelNow().custom(document.documentElement, '--nexus-canvas')).toBe('#ffffff')
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         const model = modelNow()
         const painted = model.painted(shellOf())
         expect(painted['background-color']).toBe('#000000ff')
@@ -438,7 +439,7 @@ describe('R: under a chat pack the shell paints the pack canvas over black', () 
         setScheme('light')
         await mountChat({ card: CARD })
         expect(wrapperOf()).not.toBeNull()
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         const wrapper = wrapperOf()!
         expect(wrapper.querySelector('style')?.textContent).toContain('.r337')
         const model = modelNow()
@@ -456,7 +457,7 @@ describe('R: under a chat pack the shell paints the pack canvas over black', () 
         setScheme('light')
         moduleBackgroundEmbedding.set('<div class="m2949">m</div>')
         await mountChat()
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         const model = modelNow()
         expect(wrapperOf()).not.toBeNull()
         expect(model.prop(wrapperOf()!, 'opacity')).toBeUndefined()
@@ -469,7 +470,7 @@ describe('R: under a chat pack the shell paints the pack canvas over black', () 
         setScheme('light')
         await mountChat({ classicMaxWidth: true, wallpaper: true })
         expect(squash(styleOf(shellOf()))).toContain('background:rgba(0,0,0,0.8)')
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(squash(styleOf(shellOf()))).toContain('background:rgba(0,0,0,0.8)!important')
         const area = areaOf()!
         expect(area.classList.contains('chat-area')).toBe(true)
@@ -481,7 +482,7 @@ describe('R: under a chat pack the shell paints the pack canvas over black', () 
     test('B11 (guard, was R5): with no user background the max-width gutters take the canvas', async () => {
         setScheme('light')
         await mountChat({ classicMaxWidth: true })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         const area = areaOf()!
         expect(area.classList.contains('chat-area')).toBe(true)
         const painted = modelNow().painted(area)
@@ -491,7 +492,7 @@ describe('R: under a chat pack the shell paints the pack canvas over black', () 
 
     test('B5 (reproducer, was R5b): covering the chat keeps the overlay, and it is important again only while the pack shows', async () => {
         await mountChat({ wallpaper: true })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(squash(styleOf(shellOf()))).toContain('background:rgba(0,0,0,0.8)')
         covered = true
         syncThemePackMedia()
@@ -534,7 +535,7 @@ describe('G: nothing changes without a pack, and nothing is persisted', () => {
     })
 
     test('G3 (S5b): removing the pack returns the overlay and the paint goes', async () => {
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         await mountChat({ wallpaper: true })
         expect(document.documentElement.hasAttribute('data-theme-pack-base')).toBe(true)
         expect(commitPackSheet(null)).toEqual({ ok: true })
@@ -547,7 +548,7 @@ describe('G: nothing changes without a pack, and nothing is persisted', () => {
 
     test('G4 (S5c): a cover turns the pack off and brings the overlay back', async () => {
         await mountChat({ wallpaper: true })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         covered = true
         syncThemePackMedia()
         await settle()
@@ -577,7 +578,7 @@ describe('G: nothing changes without a pack, and nothing is persisted', () => {
         })
         await mountChat({ wallpaper: true, overlay: true, card: CARD, classicMaxWidth: true })
         const before = snapshot()
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(snapshot()).toBe(before)
         covered = true
         syncThemePackMedia()
@@ -598,7 +599,7 @@ describe('G: nothing changes without a pack, and nothing is persisted', () => {
     })
 
     test('G7 (I7): the waifu theme never turns the pack base on and still hands the classic screen its overlay', async () => {
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         await mountChat({ theme: 'waifu', wallpaper: true })
         expect(document.documentElement.hasAttribute('data-theme-pack-base')).toBe(false)
         expect(h.classicStyles).toHaveLength(1)
@@ -676,16 +677,16 @@ describe('R6: under a pack the exported backdrop is the canvas flattened over bl
     test('B7 (reproducer): a card background alone exports one transparent fill', async () => {
         setScheme('light')
         await mountChat({ card: CARD })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         const context = await exportScreenshot()
         expect(context.fills).toHaveLength(1)
         expect(context.pixel).toEqual([0, 0, 0, 0])
     })
 
-    test('R6b (S10): Origin Navy under the light scheme exports #21222c', async () => {
+    test('R6b (S10): the chat-only dark fixture (the 1.0 Origin Navy chat) under the light scheme exports #21222c', async () => {
         setScheme('light')
         await mountChat()
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         const context = await exportScreenshot()
         expectRgba(context.pixel, [...rgba('#21222c').slice(0, 3), 1] as Rgba)
     })
@@ -703,7 +704,7 @@ describe('B: the user background wins over the pack canvas parts', () => {
     test('B13a (guard): a whitespace-only card is not a background, so the canvas paints', async () => {
         setScheme('light')
         await mountChat({ card: '  \n ' })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         const model = modelNow()
         expect(model.painted(areaOf()!)['background-color']).toBe('#000000ff')
         expect(model.painted(shellOf())['background-image']).toBe('linear-gradient(#21222cff, #21222cff)')
@@ -712,7 +713,7 @@ describe('B: the user background wins over the pack canvas parts', () => {
     test('B13b (guard): a custom background whose file is gone resolves to nothing, so the canvas paints and the shell has no overlay', async () => {
         setScheme('light')
         await mountChat({ customBackground: 'gone' })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(styleOf(shellOf()).trim()).toBe('')
         expect(modelNow().painted(areaOf()!)['background-color']).toBe('#000000ff')
     })
@@ -723,7 +724,7 @@ describe('B: the user background wins over the pack canvas parts', () => {
         DBState.db.characters.push({ ...fixtureCharacter(), chaId: 'b', name: 'Other', backgroundHTML: '' })
         selectedCharID.set(1)
         await settle()
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(wrapperOf()).toBeNull()
         expect(modelNow().painted(areaOf()!)['background-color']).toBe('#000000ff')
     })
@@ -778,14 +779,14 @@ describe('B: the user background wins over the pack canvas parts', () => {
     test('B22 (reproducer): the transcript override follows the pack and never erases what the scroll holds write', async () => {
         setScheme('light')
         await mountChat({ card: CARD })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(squash(styleOf(transcriptOf()))).toContain('background-color:transparent!important;background-image:none!important')
         transcriptOf().style.setProperty('overflow-anchor', 'none')
         expect(commitPackSheet(null)).toEqual({ ok: true })
         await settle()
         expect(styleOf(transcriptOf())).not.toContain('background')
         expect(squash(styleOf(transcriptOf()))).toContain('overflow-anchor:none')
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(squash(styleOf(transcriptOf()))).toContain('background-color:transparent!important;background-image:none!important')
         expect(squash(styleOf(transcriptOf()))).toContain('overflow-anchor:none')
     })
@@ -793,7 +794,7 @@ describe('B: the user background wins over the pack canvas parts', () => {
     test('B23 (reproducer): the message list is told to yield exactly while the user background and a pack are both on', async () => {
         setScheme('light')
         await mountChat({ card: CARD })
-        await commitBuiltin('builtin:origin-navy')
+        await commitChatOnlyDark()
         expect(h.listProps?.canvasYield).toBe(true)
         expect(commitPackSheet(null)).toEqual({ ok: true })
         await settle()

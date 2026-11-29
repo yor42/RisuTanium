@@ -62,7 +62,7 @@ const AREA_ORDER = ['chat', 'settings', 'studio', 'home', 'popups'] as const
 type BundledArea = (typeof AREA_ORDER)[number]
 
 const SPECS: readonly BundledSpec[] = [
-    { slug: 'origin-navy', name: 'Origin Navy', modes: ['dark'], areas: ['chat'] },
+    { slug: 'origin-navy', name: 'Origin Navy', modes: ['dark'], areas: ['chat', 'settings', 'studio', 'home', 'popups'] },
     {
         slug: 'banana-cocoa',
         name: 'Banana Cocoa',
@@ -96,7 +96,7 @@ const SPECS: readonly BundledSpec[] = [
             'images/NOTICE.txt': 'theme-packs/sources/scratch-white/NOTICE.txt',
         },
     },
-    { slug: 'office-sheet', name: 'Office Sheet', modes: ['light'], areas: ['chat'] },
+    { slug: 'office-sheet', name: 'Office Sheet', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'] },
     {
         slug: 'terran-eclipse',
         name: 'Terran Eclipse',
