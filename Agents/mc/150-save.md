@@ -15,3 +15,9 @@
 **What was decided.** Gate K reads per save pass, not per keystroke. On the Note 9 at a 1 MB preset list, the sync cost of one save pass (`presetSyncMs`) is at most 15 ms at the 95th percentile and at most 10% of that pass's wall time (`ms`). Text in the plan, the PR body and the device brief that says "per keystroke" is read as "per save pass".
 
 **Why.** The sync runs once per pass and a pass follows a 500 ms debounce, so a keystroke burst pays it once. The first Note 9 run measured 12.6 ms p95 over 73 passes (about 7% of a 110 ms pass), about 11 times the PC figure (0.73 ms p50), and its cost is two whole-record clones per pass, independent of the list size. The earlier 4 ms bound could not be reached without per-field change information the hook does not have. Gate P (one post-write task of at most 100 ms) stays open: the phone run could not decide it, and a main-base comparison is measured first; its outcome decides whether the whole-list dirtying becomes its own ticket.
+
+### MC-5242 — Note 9 test runs: Wi-Fi off is enough, 2026-11-29
+
+- Tag: maintainer ruling (relayed by lane A). Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-5241`, `MC-1666`, `#150`.
+
+The maintainer ruled, in their own words, "wifi off is enough for the test runs" (Note 9, synthetic data). It applies to the Gate P run of #150 and to later Note 9 rows; a CDP network block is not required (the allowed CDP route has no Network tool). The device session's earlier statement in `findings-150-v2.md` that the maintainer ruled Wi-Fi off only is consistent with this ruling from today on.
