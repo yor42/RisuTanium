@@ -283,6 +283,10 @@ Only the process tree the runner starts may be terminated. Integrate through the
 
 Offline PC harness scoring the current emotion-image classifiers (C2 `submodel`, C1 `embedding`) against a cheap constrained call on synthetic multilingual replies and custom label sets: accuracy, p50/p95 latency, tokens and cost. Hosted decision-model legs are key-gated and skipped without a key. Plumbing check: `node Agents/Tools/emotion-eval/selftest.mjs`. See `emotion-eval/README.md`.
 
+## `chromem-bench/` - ChroMemory recall benchmark (#985)
+
+Offline PC benchmark running the app's own ChroMemory ranking and pack code (read-only `src` imports) over a synthetic English and Korean chat with labelled relevant records: P@k, R@k, MRR, packed recall and tokens, ranking latency, for the lexical, hybrid and dense orders. The vector side uses a synthetic concept embedder and the token counter is approximate; see its README before citing a number. Run: `node node_modules/vitest/vitest.mjs run --config Agents/Tools/chromem-bench/vitest.chromem.config.ts Agents/Tools/chromem-bench/bench.harness.ts`. See `chromem-bench/README.md`.
+
 ## `usage/` - main-loop usage telemetry (#770)
 
 `node Agents/Tools/usage/mainloop.mjs capture --root DIR --since ISO --until ISO --out MANIFEST FILE...` hashes the named frozen transcript copies (UTC `[since, until)`, SHA-256, byte length, parser identity `mainloop` 1.0.0) into a manifest; `analyze --manifest MANIFEST --root DIR --out RESULT [--envelope FILE]` re-reads them, rejects any missing or changed byte and writes the analytical result. Tests: `node node_modules/vitest/vitest.mjs run Agents/Tools/usage/mainloop.test.mjs` (synthetic events only; `pnpm test` also collects it).
