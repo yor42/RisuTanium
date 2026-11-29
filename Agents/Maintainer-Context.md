@@ -40282,3 +40282,2840 @@ Derived (MC-894, workflow controller): the controller routes implement dispatche
 **What the maintainer chose.** 'Lane A at merge (Recommended)'. Lane A unlinks the worktree's node_modules junction with a non-recursive `cmd /c rmdir`, then runs `git worktree remove`, then deletes the merged local branch. The ticket session may end once its PR is ready. Not chosen: the session cleans up after a "merged" message.
 
 *Source: lane A decisions log 2026-11-27, line 619.*
+
+### MC-4210 — #438 IrisModal gets theme parts although nothing can open it, 2026-11-24
+
+- Tag: decisions (maintainer, lane A AskUserQuestion, option (a), PQ-W34-1 of the W3-4 plan). Date: 2026-11-24. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `MC-4160`, `MC-4164`.
+
+**What the maintainer chose.** IrisModal (`src/lib/Others/IrisModal.svelte`) gets theme parts in W3-4, as MC-4160 decided, although the build has no opener for it: `irisStore.open` is set to true nowhere in `src` outside tests (upstream's April Fools icon that did it was removed by upstream commit 04d8c98f6). Its evidence is test-only and its Note 9 row is recorded as not run. Not chosen: a deliberate skip like MC-4167 and MC-4168.
+
+### MC-4211 — #438 The Iris backlog Reset without a confirm is a leftover, not a ticket, 2026-11-24
+
+- Tag: decisions (maintainer, lane A AskUserQuestion, PQ-W34-1 follow-up). Date: 2026-11-24. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `MC-4210`, `MC-2947`.
+
+**What the maintainer chose.** IrisModal's backlog Reset wipes the saved Iris conversation (`.rtb` carries it as `side.iris`) with no confirm. It stays a direct button, so a pack may restyle it but never hide it. The missing confirm is noted as a leftover in the W3-4 PR; no ticket is filed, because nothing can open the modal. Adding a confirm would be a behaviour change outside the theme-pack work.
+
+# #681 S3b decisions (Studio character portrait)
+
+Block MC-4200..4209 (lane A, brief 2026-11-24). Lane A folds these into Maintainer-Context.
+
+### MC-4200 — #681 S3b: routing and plan delta, 2026-11-24
+
+- Tag: routing (orchestrator; lane A brief). Date: 2026-11-24. Related: `#681`, `MC-4130`, `MC-4186`.
+
+**Decision.** S3b is built from PLAN.md r2 plus a designer delta written against `82d1dac4a` (after S3a, PR 758, and #708 SC-1, PR 766). One Sonnet coder per lane A's brief, which supersedes the plan's "Coder: Opus". Gate 2 stays opus-reviewer, because S3b changes the persisted history record (`portraitSet`), the asset retention/GC roots, the asset add/remove lifecycle and the replay file probe.
+
+**Consequence.** The delta re-read every anchor (holds or moved, nothing changed in substance). It adds amendments A1..A8 and folds the r2 Gate 1 leftovers E1, E2, E3 and E5, plus S3a's leftover E2 and lane A's H4 note as a Display typing test (DT-1).
+
+### MC-4201 — #681 S3b: Gate 1 on the plan delta, 2026-11-24
+
+- Tag: gate (opus-reviewer, fresh). Date: 2026-11-24. Related: `#681`, `MC-4200`.
+
+**Verdict.** [EDITORIAL], no substantive finding. Eight items, disposed as follows:
+- E1: wording only (`applyCharacterWrites` is guarded by B-T1/B-T3/B-T4, not by its type).
+- E2: fixed in this PR. The add and its undo keep `extentions`' folder document and other keys (new mutant MB25). A non-object `extentions` reads as unreadable at replay.
+- E3: fixed in this PR. The B-T9 module variant has `ops: []`, so only the label rule refuses it.
+- E4: fixed in this PR. B-T7 (iv) drives `not-selected` through the injected service.
+- E5: known limitation. Every not-landed outcome is an app-wide toast; a landed add's png note shows only in a mounted section, and the step is in History either way.
+- E6: known limitation. A revert across a gone portrait path stops that chain, and with nothing else to apply it is a plain `precondition` refusal.
+- E7: known limitation. An unanswered probe on a put-back main portrait names the raw path.
+- E8: fixed in this PR. A rendered Add click lands one `portraitAdd` step.
+
+### MC-4202 — #681 S3b: a portrait add is bound to its Studio visit, 2026-11-24
+
+- Tag: decisions (applies MC-4135 by analogy; accepted reading of r2 Gate 1 E3). Date: 2026-11-24. Related: `#681`, `MC-4135`.
+
+**Decision.** A portrait add lands only while the Studio visit it started in is still open. If Studio closes, or is closed and reopened, before the photo is stored, nothing is written and the app-wide toast says one file was not added. A refusal while the visit is still open (duplicate id, restricted, archived) shows its own reason and never says "because Studio closed". S3b adds no neutral "not added" key; S3c adds one for multi-file refusals.
+### MC-4203 — #681 S3b: the coder step was taken over and verified, 2026-11-27
+
+- Tag: process (orchestrator). Date: 2026-11-27. Related: `#681`, `MC-4200`.
+
+**Decision.** The Sonnet coder (`t681-s3b-code`) stopped on the quota limit and never wrote `s3b-code.md`. The resumed Opus orchestrator verified the uncommitted work instead of redoing it: targeted vitest (`src/ts/studio`, `src/lib/Studio`, `src/ts/themePack`) 428 files and 12901 tests passed, and `pnpm check` (8 GB heap; the default heap ran out of memory) showed 14 errors, all type narrowing in three new test files (strict null checks are off, so `!x.ok` does not narrow; the repo uses `x.ok === false`). The orchestrator fixed those test lines. No application file was rewritten.
+
+**Consequence.** The translator ran after that (15 keys, 7 locales, localeParity 7/7). Gate 2 then reviewed the verified tree.
+
+### MC-4204 — #681 S3b: Gate 2, 2026-11-27
+
+- Tag: gate (opus-reviewer, fresh; remediation re-check by a fresh adversarial-reviewer). Date: 2026-11-27. Related: `#681`, `MC-4201`.
+
+**Verdict.** Round 1 [REJECT] on one test-only finding. Mutant MB18 (the live `pngExif()` reader without `toPlainJson`) survived because the B-T1 clone test's character had no existing `pngExif`; the proxy would then reach a stored step and fail the history save. Fixed in this PR by giving that test's character an existing map; the re-check kills MB18. All other plan mutants (MB1..MB17, MB19..MB25, MD1, MD2) and 11 reviewer mutants were killed in scratch. The four critical contracts hold.
+
+**Dispositions.** F2 (a refused file type is silent), F3 (undo of an add with notes leaves `extentions: {}`) and F4 (B-T5 asserts the retained field; B-T6 has no plain memory-only case) are known limitations, stated in the PR body and STAGE_HANDOFF. The F4(c) comment wrap was reflowed.
+### MC-4205 — #681 S3b: lane A check F1 and DV-B1, 2026-11-27
+
+- Tag: gate, device. Date: 2026-11-27. Related: #681, MC-4204, MC-1666.
+
+**Verdict.** Lane A's check of head 18ec502f rejected on one test-only finding (F1): the strict live reading of ccAssets in eadPortrait (four-key row check and the non-array branch) had no test, so mutants X1 and X1b survived. B-T11 now covers both; in a scratch copy X1 and X1b each fail one B-T11 test.
+
+**Device.** DV-B1 ran on Note 9 phone 1 (synthetic data, real system file chooser, maintainer ruling 2026-11-27) and passed R0 to R5: add and replace via the chooser, note line, Undo/Redo, promoted-removal toast, survival across force-stop and relaunch, Undo of the removal restoring a rendering portrait. The first attempt stopped at the keyguard; the maintainer allowed one swipe-dismiss of a swipe-only keyguard for the rerun. Observations, not defects: Replace is logged as "Portrait added"; the note line stayed after Undo, which the two test PNGs (same two notes) cannot distinguish.
+
+### MC-4270 — #591 Home backdrop scrim (`bg-bgcolor/90` on `home-landing`), 2026-11-27
+
+Sizing decision for issue #591: when `DBState.db.customBackground` has length `>= 2` (matching `getCustomBackground`'s sentinel guard so `'-'` does not trigger it) or `DBState.db.theme === 'waifu'`, `[data-part="home-landing"]` in `src/lib/UI/Home/HomeShell.svelte` carries `data-backdrop=""` and `bg-bgcolor/90` (using only the existing `bgcolor` / `--risu-theme-bgcolor` token).
+
+Opacity sweep (70%–90% in 5% steps, evaluated against `light`, `dark`, and `default` over `#000000` and `#ffffff` in `src/styles/tests/homeBackdropContrast.svelte.test.ts`):
+- 70% (`bg-bgcolor/70`) fails WCAG AA 4.5:1 on body/secondary text (`light/#000000` character meta `3.09`, `dark/#ffffff` greeting eyebrow `3.51`, `default/#ffffff` greeting eyebrow `3.82`).
+- 75%, 80%, and 85% also fall below 4.5:1 on `textcolor2` (`light/#000000`: 3.53 at 75%, 4.03 at 80%; `dark/#ffffff`: 3.04 at 75%, 3.64 at 80%, 4.35 at 85%).
+- 90% (`bg-bgcolor/90`) is the lowest 5%-step opacity where every tested pair meets WCAG AA (`>= 4.5:1` for body text, `>= 3.0:1` for large text; minimum `5.16:1` on `light/#000000` and `dark/#ffffff` `textcolor2`).
+
+Alternatives rejected:
+- Deriving text colour from the backdrop image: requires async pixel sampling during Home render (conflicting with Home boot measurement in #508), fails on multi-tone images, and overrides scheme/theme-pack text colours where they are already readable.
+- Per-text-block scrims: transparent Home text spans `HomeTopBar`, `HomeGreeting`, `HomeStoryShelf`, the library heading, `GridCatalog`/`CharacterSimpleList`, and `MainMenu`/`CommunityList`; a single scrim on `home-landing` covers all of them with no new `data-part`, no persisted setting, and no change to `src/ts/themePack/**`.
+
+Device acceptance (Note 9 `home-500` row) remains owed and is not claimed by the unit contrast fixture.
+
+### MC-4212 — #438 The ModelList and OpenrouterProviderList overlays get popups theme parts, 2026-11-27
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "Parts on overlay (Recommended)", PQ-W35-1 of the W3-5 plan). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `MC-4160`, `MC-4164`, `MC-4167`, `MC-4168`.
+
+**What the maintainer chose.** The two shared pickers (`src/lib/UI/ModelList.svelte`, `src/lib/UI/OpenrouterProviderList.svelte`) get literal popups `modal-*` parts on their fixed overlay subtree only, wherever the overlay opens (Settings shell and legacy Settings, Studio preset forms, EasyPanel, PopupEditor, the legacy sidebar, the Utility screen). Their inline trigger button and notes stay unparted. The Settings shell census gets EXEMPT rows for the overlay names. Not chosen: a deliberate skip like MC-4167 and MC-4168 (no parts, built-in look under every pack). MC-4167's reason does not carry over because those panels render inline on a page, while this overlay is a popup on every host.
+
+### MC-4310 — #221 The asset list asks for thumbnails only for rows the window holds, 2026-11-27
+
+- Tag: decisions (session, Tier 1 under the ticket's own scope). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#221`, `MC-3779`.
+
+**What was decided.** `StudioAssetList.svelte` requests a thumbnail or player URL only for rows whose key `windowHost.mountedKeys` holds (the band plus the pinned rows); every other row asks for nothing until it scrolls near the band. The per-run `createWholeReadBudget` admission is unchanged: a run now covers a window of rows, so the 64 MB budget counts those thumbnails at admission. No persisted format, save path or migration changes. `StudioEmotionList.svelte` has the same pattern and is not part of this ticket.
+
+**Evidence.** Targeted tests: `StudioAssetList.window.svelte.test.ts` G16 and G17 fail on the base (200 and 3000 requests at open) and pass after; the 12 `StudioAssetList*` test files pass (210 tests); `svelte-check` reports 0 errors. The 3000-row open time of at most 200 ms is not measured here (jsdom time is not device time) and is owed as a Note 9 row.
+
+### MC-4300 — #598 Script redraws re-parse the chat body instead of remounting it, 2026-11-27
+
+- Tag: decisions (session, Tier 1 sizing; no maintainer question needed). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#598`, `#203`, `MC-175`, `MC-1064`, `MC-3618`.
+
+**What was decided.** Lua `reloadDisplay`, the `v2UpdateGUI` effect and the varChanged completion of a trigger run call `redrawGuiSoft()` (`src/ts/process/softRedraw.ts`) instead of bumping `ReloadGUIPointer` alone. It raises a soft redraw count and then the pointer, so every other pointer reader (background, toggles, Studio, shell rows) refreshes as before. The classic chat row key is the pointer minus that count, so a script redraw no longer remounts `ChatBody`; Chat.svelte raises its render revision instead, `ChatBody` parses again and writes no DOM when the HTML string is equal, so a running animation or an open popup survives a redraw that changes nothing it shows. A redraw whose HTML changed still shows the new HTML. Any other pointer bump (module settings, regex edits, chat switch) still remounts. Size: Tier 1: contained UI logic, no persisted format, save path, migration or security boundary.
+
+**Known limitation.** The pointer's own subscriber still empties `ReloadChatPointer` when it holds entries, so a row that was reloaded by index (`reloadChat`, `v2UpdateChatAt`) before the redraw remounts once, as it did before.
+
+# #794/#795 shared restore slot decisions (Studio history core)
+
+Block MC-4290..4299 (lane A brief 2026-11-27). Lane A folds these into Maintainer-Context.
+
+### MC-4290 — #729/#730: aliased registry paths share one restore slot, 2026-11-27
+
+- Tag: history-core, critical contract. Date: 2026-11-27. Related: `#729`, `#730`, `MC-350`, `MC-011`.
+
+**Decision.** Paths that share one holder property share ONE restore slot and one working-copy entry. The slot of a path is `restoreSlotOf(path)` in `fieldAccess.ts`: the last registered path with the same (holder, property); a path with no alias and every session-only path is its own slot. It is derived from the registry (`holders` + `property`), not from a list of names. Slot keying is applied in `makeWorking`, `deriveRestoreWrites` (set branch), `noteRestoreWrites`, `revertStepOps` and the `parseRestore` fold. `planRestorePoint`, `listChangedElsewhere` and `RESTORE_PATH_ORDER` are unchanged, because a restore point holds only slot keys.
+
+**Consequence.** On main no two paths share a holder property, so every slot is the identity and no stored record changes. Once an alias row lands, a main-era restore point keyed by the base path folds onto the alias slot on load; when both keys of one group are stored, the slot's entry wins and nothing is refused (MC-011: only unmerged builds can write both). The alias rule is written in the `fieldRegistry.ts` header: an alias has the same `holders` and `value` and accepts every reading of the earlier rows (`keepForeign`, `editWhenAbsent`, same `absent`). Pre-fix-path builds refuse a point or step that names the later alias whole and keep it aside (forward-only, MC-350).
+
+### MC-4291 — #729/#730: gate record and leftovers of the shared restore slot PR, 2026-11-27
+
+- Tag: gates. Date: 2026-11-27. Related: `MC-4290`, `MC-2746`.
+
+**Decision.** Tier 2. Gate 1 round 1 [REJECT] (SUBSTANTIVE: `revertStepOps` still merged a revert's net ops per path, so a revert across base, fix, base stored a step that redoes to the wrong value); the designer revised (new logical job `rs-plan-rev1`, maintainer-approved), round 2 [EDITORIAL]. Gate 2 (opus-reviewer) [EDITORIAL], no SUBSTANTIVE finding. The reproducers T1, T5-T9, T11, T14 and T14b fail on pristine d2a7b089e at the named assertion; mutants M1-M9 and the fixture mutants are killed except R14 (nearly equivalent).
+
+**Consequence.** Leftovers, all known-limitation: the T3 header wording (T3 fails when any alias lands, by design; the ticket that adds one drops the empty-group line and keeps the rule check); no test pins the slot path on a single unmerged revert `set`; the `deriveRestoreWrites` textEdit branch keys by text field (unreachable, no text alias exists); the third T4 test is fixture-only; two style nits in the new test files. For the #794/#795 rebase: run the alias guard on their rows, keep the fix paths in `RISKY_FLAG_PATHS`, assert a `riskyConfirm` refusal naming the fix path on a real turn-on restore, and review `riskyTurnOnsOf` `lastOf`. `biasFix` is a `biasList` row with `keepForeign`, which the registry header forbids today: #795 owns that.
+
+### MC-4292 — #730: PR 794 rework on the shared restore slot, 2026-11-27
+
+- Tag: gates, history-core. Date: 2026-11-27. Related: `#730`, `MC-4290`, `MC-4291`, `MC-2746`.
+
+**Decision.** PR 794 takes the merged shared restore slot (MC-4290) instead of a per-PR workaround. The "sticky fix path" check in `StudioRiskySection.svelte` is removed: a press on an unreadable (non-boolean) value goes through the fix path, a press on a boolean through the base path, and every restore, undo, redo and revert names the slot (fix) path. The guard tests written for a registry with no alias (T2, T3, T10, T4, two s2b fixtures) are updated to the real alias state, and the F1 scenario is committed against the real rows (`ownerHistory.riskyFixRestore.svelte.test.ts`).
+
+**Consequence.** Tier 2 (the PR adds persisted history paths and the first aliases). Gate 2 (opus-reviewer) [EDITORIAL], no SUBSTANTIVE finding. Every Studio toggle of a character risky flag now records its restore entry under the `*Fix` slot, so a build without the fix rows refuses that owner record whole and keeps it aside (forward-only, MC-350); the legacy test seeds only step records, a restore-only record has no repository test (known limitation). A restore or redo to `true` over a stored truthy foreign value is not asked, which no test pins (the failure direction is over-asking only). Leftover wording items are dispositioned in the PR body.
+
+### MC-4190 — #685 S7-1: a new Studio lore folder's name starts empty, 2026-11-24
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session, from the S7-1 designer's open question OQ1). Date: 2026-11-24. Exact time: UNKNOWN. Related: `#685`, `MC-4179`.
+
+**What the maintainer chose.** "Empty (Recommended)": adding a folder in the Studio lorebook list creates it with an empty name. The row shows the localized "Unnamed Folder" label, and focus moves to the folder form's Folder name field. This matches the empty name of a new entry (spec D1). The classic editor's "New Folder" name is not used in Studio.
+
+### MC-4191 — #685 S7-1: multi-row Always-active toggles skip rows whose stored value is malformed, 2026-11-24
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session, from the plan r2 open question OQ2, raised by Gate 1 round 1 finding E4). Date: 2026-11-24. Exact time: UNKNOWN. Related: `#685`, `MC-4090`.
+
+**What the maintainer chose.** "Skip that row (Recommended)": a bulk Always-active toggle, or a folder's toggle over its direct children, leaves alone any row whose stored `alwaysActive` is neither a boolean nor absent (for example the string `"true"` from an imported file). The other rows change in one step. A malformed value on the folder row itself is still refused, as MC-4090 refuses a single edit of a field with the wrong kind.
+
+### MC-4192 — #685 S7-1: after a fourth Gate 1 reject, fix and re-gate with one rule for deferred row actions, 2026-11-24
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session, after Gate 1 round 4 [REJECT] finding S-L). Date: 2026-11-24. Exact time: UNKNOWN. Related: `#685`, gates.md reject-streak rule.
+
+**Context.** Gate 1 rejected four plan rounds in a row. A senior-advisor review followed round 3, and plan r4 adopted its selection structure. Round 4 found that the folder delete confirm opened from the folder form kept no form token, so after a keyboard selection change it could delete another folder.
+
+**What the maintainer chose.** "Fix and re-gate (Recommended)" rather than a second advisor review first. Plan r5 fixes the finding as one rule: every deferred surface that acts on a row later (menu, sheet, confirm, async continuation) keeps the opening form or list token and its target, builds with them, and closes without writing when the token no longer matches. A fresh Gate 1 round 5 then reviews the whole plan.
+
+### MC-4193 — #685 S7-1: device rows run before merge, PC legs and phone legs both, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session, before merge). Date: 2026-11-27. Exact time: UNKNOWN. Related: `#685`, MC-2394, MC-1666.
+
+**What the maintainer chose.** "PC now, phone now (Recommended)": the PC legs of DV-L1..L7 (L3, L4, L6, L7 and the logic parts of L1 and L5) run on the PC with synthetic data, and the three Android-specific legs (L1 600-entry scroll on the Note 9, L2 Gboard Korean composition with Home or app switch mid-word, L5 numeric keypad) run on a Note 9 with an APK built from the branch, all before merge. An agent runs L2 if adb can drive Gboard composition; otherwise the session asks the maintainer for a finger run.
+
+### MC-4194 — #685 S7-1: agents may launch the app with am start on Note 9 phone 2 for the phone legs, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session, device ruling for the phone legs of MC-4193). Date: 2026-11-27. Exact time: UNKNOWN. Related: `#685`, MC-4193, MC-3874.
+
+**Context.** Two phone runs on phone 1 stopped before any row: first at the lock screen, then at a home screen with no app icon, because the guard gives agents no launch form. Phone 1 was then leased by another session.
+
+**What the maintainer chose.** "Phone 2, agent + am start": the run moves to Note 9 phone 2 (serial `2ac80128013f7ece`). A guard scope file for that serial only, `approvedBy: maintainer`, date 2026-11-27, opens only the `am-start` class (`am start [-W] -n io.github.yor42.risutanium/<activity>`, no action, data or extras), so the agent resets phone 2, installs the branch APK, launches the app itself and runs DV-L1, DV-L5 and the DV-L2 lifecycle leg. The file lives in the session scratch folder, not in the repository.
+
+### MC-4195 — #685 S7-1: a restored deleted item gets neutral copy; no stored-label change, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session, after the PC device leg found finding F2). Date: 2026-11-27. Exact time: UNKNOWN. Related: `#685`, MC-4186.
+
+**Context.** The toast Undo of a lore delete in the Studio list was recorded in History as "Deleted first message restored", and its success toast said "First message restored". The stored `restoreDeleted` step label carries no list kind, and its copy was written for greetings.
+
+**What the maintainer chose.** "Neutral copy now (Recommended)": no persisted History change and no history-core edit. The History line of every restore becomes a neutral "Deleted item restored" (greetings too), and the lore toast passes its own success text. No follow-up ticket for a list kind on the stored label.
+
+### MC-4196 — #685 S7-1: on the phone, a tap on a non-empty Lorebook kind row opens the lore list, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session, after the PC device leg found finding F3). Date: 2026-11-27. Exact time: UNKNOWN. Related: `#685`, S7_LORE_SPEC 3.1.
+
+**Context.** On the phone (stack) layout a tap on a non-empty Lorebook kind row in the Studio tree only expanded it inline, so the S7-1 lore list (add, move, folder delete, bulk toggles) was unreachable on phones for real libraries. The tree code predates S7-1, and the spec did not say what the phone tap does.
+
+**What the maintainer chose.** "Open the list (Recommended)": a phone tap on a non-empty Lorebook kind row opens the lore list, as the desktop layout selects it. Entries are reached from the list, and Back from an entry returns to the list. Regex kind rows keep today's inline expand.
+
+### MC-4197 — #685 S7-1: device finding F4 is rechecked on the PC only; DV-L2 passes by the maintainer's finger, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-1 session). Date: 2026-11-27. Exact time: UNKNOWN. Related: `#685`, MC-4193, MC-4194.
+
+**Context.** Phone run 5 (Note 9 phone 2) saw finding F4 once: with a lore row menu open, one Back left the lore list instead of only closing the menu. The row menu and the bulk Always-active menu had no Studio Back layer. A fix with a test that fails without it was committed. DV-L2 (Korean composition in the lore form) could not be driven by CDP on the phone's Samsung Korean keyboard.
+
+**What the maintainer chose.** For F4, "PC check only (Recommended)": the production web dist is checked on the PC, and the phone leg counts as covered because the phone uses the same Studio Back stack, so no APK rebuild. For DV-L2, the maintainer ran the finger leg on phone 2 (Name, Keys and Folder name, with Home or an app switch mid-syllable) and reported "PASS on all".
+
+### MC-4330 — #616 Deleting a running reply stops it; a finished reply is discarded with its message, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #616 session, every answer the recommended option). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#616`, `#514`, `MC-3563`, `MC-4331`.
+
+**What the maintainer chose.**
+- Q1: if the reply already finished (record `done`) between the running note showing and the delete, the delete discards the record with the message; the finished reply is not added back.
+- Q2: the partial text of a stopped reply is dropped silently, with no "stopped" note and no new `en.ts` key. Consequence: tokens the dropped partial (or the discarded finished reply) used are not settled into the usage meter.
+- Q3: only message deletes stop a running reply: a single delete and "this and following". Chat delete and character delete stay as they are, because reconcile already parks or consumes records whose target is gone.
+- Q4: no extra confirmation. The existing delete confirmations stand.
+
+### MC-4331 — #616 The native retire after a delete is fire-and-forget; the crash window is a known limitation, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #616 session, "Accept, note it (Recommended)"). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#616`, `MC-4330`.
+
+**What the maintainer chose.** The delete saves the chat at once and asks the native side to stop and retire the reply without waiting. If the process dies in the milliseconds between the save and the native discard, or the native cancel fails or times out and no later pass in this page discards the record, the next launch re-adds the reply. Not chosen: making delete wait for the native result (async delete API, about 10 call sites, UI wait of up to 2 s).
+
+**Also a known limitation, no decision needed.** Message removals that do not pass through `deleteNow` or `deleteAtSettle` (shift-click remove, `/cut`, `/del`, Lua `removeChat`/`setFullChat`, trigger slices, chat wipe) do not stop a running reply. A request registered but not yet open is not cancelled, which the reload scenario cannot reach.
+
+### MC-4370 — #770 The usage telemetry unions tools over all blocks of a provider message and binds the call to its first turn, 2026-11-27
+
+- Tag: decisions (session, Tier 1 under the ticket's own scope: standalone analytical tooling, no persisted app format, no operational authorization, no change to `.claude/workflow-policy.json` or `Agents/Workflow-State.json`). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#770`.
+
+**What was decided.** `Agents/Tools/usage/mainloop.mjs` counts the unique tool ids of every block of one message/request tuple, including usage-free blocks, deduplicates identical usage once and keeps the call on the turn that was open at the tuple's first event. A frozen input is named by a manifest (UTC `[since, until)`, SHA-256, bytes, parser version) and a changed or missing byte is rejected. The analytical output is byte-deterministic; capture time and runtime go in a separate envelope. Diagnostics are allowlisted codes, `src-NNN` aliases and line ordinals only. The `legacy-first-block` option reproduces the superseded attribution for before/after runs.
+
+**Evidence.** `mainloop.test.mjs` (25 tests, node vitest run) includes a source mutant that drops tools once a tuple carries usage: it loses the text-to-tool tool while call and token totals stay equal. The known-wrong 342/2.1% notification metric stays untrusted.
+
+**Owed.** A bounded frozen real sample before/after and the usage and coverage gap export need a maintainer-approved named input; neither is claimed here.
+
+# #688 ChroMemory S3 decisions (hybrid retrieval on API embeddings)
+
+Block MC-4340..4349 (lane A brief, 2026-11-27). Lane A folds these into Maintainer-Context.
+
+### MC-4340 — #688 S3: hybrid mode gets its UI and strings in this PR, 2026-11-27
+
+- Tag: product (maintainer, AskUserQuestion). Date: 2026-11-27. Related: `#688`, `MC-2589`, `MC-2657`, `MC-058`.
+
+**Decision.** The S3 PR adds the user-facing pieces of hybrid mode: a hybrid toggle in the Memory Index tab, the dense status with the paused reason in Last send, the English-only-model warning and the latency note. They need new `en.ts` keys and all 7 other locales in the same PR (translator role).
+
+**Consequence.** Hybrid is reachable once merged. Without the UI the PR would be `Refs #688`.
+
+### MC-4341 — #688 S3: memory-only vectors, re-embed spend accepted, 2026-11-27
+
+- Tag: product (maintainer, AskUserQuestion). Date: 2026-11-27. Related: `#688`, `MC-2657`, `MC-350`.
+
+**Decision.** S3 keeps dense vectors in memory only. Nothing is persisted, nothing joins `.bin` or `.rtb`, and the hypaVector store is not written (its `addText` keys hold message text and the store travels in `.rtb`). The background API spend of re-embedding the dropped history after an app start or a chat open is accepted, with the measured projection in the PR. Whether to persist vectors (a device-local quantised store with eviction) is decided after the 5,000-message measurement and is a persisted-format decision for the maintainer.
+
+**Consequence.** Spec 3.3's "use the hypaVector store provisionally" is replaced by memory-only for S3.
+
+### MC-4342 — #688 S3: Android keep-alive notice during indexing accepted, 2026-11-27
+
+- Tag: product (maintainer, AskUserQuestion). Date: 2026-11-27. Related: `#688`.
+
+**Decision.** While hybrid indexing runs with the page visible, the Android keep-alive "working" notice may show, as it does for existing embedding work. Indexing starts only after a quiet delay longer than the keep-alive linger, and only while the page is visible.
+
+### MC-4343 — #688 S3: orchestrator technical rulings from Gate 1 round 1, 2026-11-27
+
+- Tag: technical (ticket session). Date: 2026-11-27. Related: `#688`, `MC-2814`.
+
+**Decision.** Hybrid applies only when the engine injects; shadow mode stays lexical. The dense list is cut at the top 200 with no similarity floor. Dense stores live per chat in a map capped at 2 chats, so A-B-A switching does not re-embed. A failed or timed-out embed pauses dense for 60 s, and for 10 min on an auth or quota error; the reason is traced. A paused or timed-out query embed also gates the next queries for that window. Units embed their stored unit text. A local model is allowed on desktop and refused on phones until S3a passes.
+
+**Consequence.** These are tuning constants, not stored format. Each is revisable from the trace data.
+
+### MC-4344 — #688 S3: English-only warning and Rebuild scope, 2026-11-27
+
+- Tag: technical (ticket session). Date: 2026-11-27. Related: `#688`, `MC-4340`.
+
+**Decision.** The English-only model warning shows whenever hybrid is on and the embedding model is English-only; it never inspects chat content, and its wording names Korean. Rebuild index also drops that chat's vectors (it calls `discardChroMemoryIndex`, which disposes the store and drops the indexing job). A batch that does not settle in 30 s pauses dense for 60 s and releases the indexer's token; at most 2 batches stay unsettled.
+
+**Consequence.** Tuning constants and UI wording only, no stored format. Base defect left alone (MC-091): embedding fetches have no timeout; a follow-up ticket should thread `requestTimeoutMs` through `HypaProcesser`.
+
+### MC-4230 — #590 S2: the early release check also refuses when this commit's draft already holds the Android files, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #590 S2 session, the recommended option; error behaviour). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Builds on `MC-3715`, `MC-3720`. Related: `#590`.
+
+**What the maintainer chose.** "Yes, refuse early": with Android on, the keyless release-check job, which runs before any build, also stops when this commit's draft already holds the APK or `latest-android.json`. It prints the same delete commands as the publish step (up to two, by asset id) and deletes nothing.
+
+**Why it was asked.** MC-3720 covered only the publish step, so a re-run on a draft that already had the Android files would have built for about an hour before failing. Rejected: refusing only at publish.
+
+### MC-4231 — #590 S2: publish runs only when all six desktop builds and the Android job are green, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #590 S2 session, the recommended option; error behaviour). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Builds on `MC-3715`, `MC-3720`. Related: `#590`.
+
+**What the maintainer chose.** "Only if all six are green": the publish job needs the whole desktop matrix and the whole reusable Android workflow, with no `always()`. If a desktop build fails, publish is skipped and the maintainer uses "Re-run failed jobs" within the 3-day artifact life. Rejected: publishing when only Android passed, which could pick a draft while desktop builds still race to create it.
+
+**Consequence (derived).** A run whose Android job failed leaves a desktop-only draft; the header checklist says never to publish a draft whose android job failed.
+
+### MC-4232 — #590 S2: latest-android.json notes are the releaseNotes input exactly as typed, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #590 S2 session, the recommended option; product text). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Builds on `MC-3574`. Related: `#590`.
+
+**What the maintainer chose.** "releaseNotes as typed": the Android update popup shows the dispatch input as typed, without the desktop boilerplate (SmartScreen and macOS lines) that tauri-action puts into the desktop `latest.json`. Rejected: the same body as the desktop notes.
+
+### MC-4233 — #590 S2: the publish checklist is the session's written list, and a later desktop-only release hides Android updates, 2026-11-27
+
+- Tag: decisions (session, within `MC-3722` and the S1 handoff; no new trade-off). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#590`, `MC-3574`, `MC-3722`.
+
+**What was decided.** The S1 handoff names a "publish checklist, items 7..13" for the `release-desktop.yml` header, but no such list exists in the repository, in PR #642 or in issue #590 (checked by the Gate 1 reviewer). The header carries a numbered list written from the S1 hand steps and `MC-3722` instead; the maintainer can reword it.
+
+**Known limitation.** Installed Android builds read `releases/latest/download/latest-android.json`, which follows the newest published release. A later desktop-only release carries no such file, so Android builds are offered no update until an Android-on release is the newest one. This matches "Android off behaves as today" (`MC-3574`) and needs no guard.
+
+### MC-4360 — #768 The Vertex token mint goes through fetchNative, not globalFetch, 2026-11-27
+
+- Tag: decisions (session, Tier 2 under the ticket's own scope; the brief required the shared transport). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#768`, `MC-4185`, `MC-2965`, `MC-1451`, `MC-3070`.
+
+**What was decided.** The Vertex token service (`src/ts/process/request/vertexToken.ts`) mints through `fetchNative`, the transport the Vertex request itself already uses, so the mint runs `assertNoSecretRef` and the proxy and native routing. `globalFetch` was rejected because every route except the proxy one JSON-stringifies the request body, so a form-encoded token request would go out as a quoted string or `{}`; fixing four shared route functions would widen the change to every `globalFetch` caller and plugin. The mint carries no native-reply ownership and no signal, so it still completes in the page before the request handoff (MC-1451). Persisted fields, the RS256 signer and encryption are unchanged.
+
+**Evidence.** Gate 1 verified the route serialisation in `globalApi.svelte.ts`; Gate 2 round 2 is `[APPROVE]` after one substantive finding was fixed.
+
+### MC-4361 — #768 Stale-mint caller keeps its token, the mint stays out of the request log, and invalidation also clears the reference memory token, 2026-11-27
+
+- Tag: decisions (session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#768`, `MC-4360`.
+
+**What was decided.** A caller whose mint went stale (an invalidation happened after the invalidation ticket was taken) still receives the token for the request it already started, and no cache is filled. The mint is not shown in the request log (`logFetch: false`), as before. The single `invalidateVertexToken` entry now also drops the memory-only token of a `${NAME}` reference, which the two UI sites did not do before. The ticket is taken before the key read begins, because the Android vault unwrap awaits inside that read (Gate 2 round 1, F1). A non-string `access_token` now fails with `googleNoAccessToken` instead of being sent as a bearer. The JWT and the minted token are registered for redaction on both branches; the registry is never pruned and gains a few entries per mint (accepted).
+
+**Evidence.** R1-R7b fail on base at their own assertions and pass after; svelte-check 0 errors.
+
+### MC-4362 — #768 The native Android mint is owed to a maintainer smoke test with a real service account, 2026-11-27
+
+- Tag: decisions (session, device rows assigned from the diff, MC-2713). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#768`, `MC-4360`.
+
+**What is owed.** On Android and desktop the mint now travels over the native `streamed_fetch` route instead of the WebView fetch. No live mint can run with synthetic data (no real service account), so mocked tests do not prove that route. One row, owed: with a real Vertex service account on a Note 9, send a message and see it succeed; then change the region and confirm the next send mints again. The PR is `Refs #768`, not `Closes`, until that row is answered or accepted as a limitation.
+
+### MC-4990 — #768 The minted plain-key Vertex token is memory-only and written empty, 2026-11-28
+
+- Tag: decisions (maintainer, asked by lane A with AskUserQuestion; Tier 2 critical contract). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#768`, `MC-4360`, `MC-3070`, `MC-774`.
+
+**What was decided.** The token minted for a plain service-account key is no longer written to `db.vertexAccessToken` and `db.vertexAccessTokenExpires`. The service keeps one memory token for a plain and a referenced key alike, tagged with the credential (the reference, or a sha-256 digest prefix of the plain key) and the email, so a replaced key never receives the old key's token. The two fields stay in the `Database` type and are always empty and 0, so upstream's `.bin` still reads them (MC-774). A restart mints once on the first Vertex request; that is the accepted cost. A request preview now shows an empty bearer value.
+
+### MC-4991 — #768 A stored Vertex token is never read and is cleared at load, with the boot write marked, 2026-11-28
+
+- Tag: decisions (session, the Gate 1 reject made it concrete). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#768`, `MC-4990`.
+
+**What was decided.** A non-empty `vertexAccessToken` that an older build saved, or an upstream `.bin` carries, is never used: the service does not read the database field. `setDatabase` clears it unconditionally (`legacyVertexToken.ts`), so no later save, export or plugin read carries it. The clear exists only in memory, and the dirty effect's first run marks nothing, so the load records the clear and the boot marks its write (`markBootWrite`, as for minted preset ids and the connections migration). Without the mark the plaintext token stays on disk until an unrelated setting changes (Gate 1 finding 1). Older numbered backups and superseded store2 units keep an expired value until they rotate (a token lives about one hour and is never read). A build never fails on an existing stored token. `invalidateVertexToken` still blanks the two fields, which is harmless and keeps the six UI callers unchanged.
+
+**Evidence.** The boot test T1 fails on the base and passes after; mutants (boot mark dropped, flag not recorded, clear dropped) are all killed in a scratch copy.
+
+### MC-4992 — #768 The native Android mint row is still owed, so the follow-up is Refs, not Closes, 2026-11-28
+
+- Tag: decisions (session). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#768`, `MC-4362`.
+
+**What is owed.** MC-4362 is unchanged: the real-service-account smoke test of the native mint on a Note 9. This follow-up adds one more observation to that row: after an app restart the first Vertex send mints again and succeeds. No device run was made in this session (synthetic data only, MC-2713 rows from the diff).
+
+# #729 bias repair on the shared restore slot decisions
+
+Block MC-4290..4299 (lane A brief 2026-11-27); MC-4293 and MC-4294 are this PR's. Lane A folds these into Maintainer-Context.
+
+### MC-4293 — #729: bias and biasFix are one alias group on the shared restore slot, 2026-11-27
+
+- Tag: history-core, critical contract. Date: 2026-11-27. Related: `MC-4290`, `MC-4292`, `MC-350`.
+
+**Decision.** `bias` and `biasFix` share one holder property (`character.bias`), so `restoreSlotOf('bias')` is `biasFix` (the last registered, `keepForeign`). Restore points, working copies and revert steps carry one `biasFix` entry whichever path wrote it, so a restore to visit start returns the start value with no false "changed elsewhere". The same-visit sticky `biasPath()` in `StudioBiasList.svelte` is removed: with the slot it flipped the write path mid-typing and split one coalesced step in two. Ordinary edits write `bias`; only the Repair step writes `biasFix`. `biasFix` is a `biasList` row with `keepForeign`; the registry header's foreign-reading wording and `parseFieldValue` (`valueMatchesKind`) already accept it.
+
+**Consequence.** A build without the `biasFix` row refuses a restore point or step that names `biasFix` whole and keeps it aside (forward-only, MC-350). Every Studio bias edit now records its restore entry under the `biasFix` slot, so after this PR an older build refuses such an owner record. Known limitations: `typeofKind` has no production caller left (harmless); the two PRs 794 and 795 both rewrite the alias guard tests (restoreSlot T2/T3/T4 and the helper), so whichever merges second re-merges them (T3 then expects both real groups).
+
+### MC-4294 — #729: gate record of the rework, 2026-11-27
+
+- Tag: gates. Date: 2026-11-27. Related: `MC-4293`, `MC-2746`.
+
+**Decision.** Tier 2. Gate 2 (opus-reviewer) on the rework: [EDITORIAL], six findings, none SUBSTANTIVE. The restore, undo, redo and revert chains were executed on the real service for a malformed string, a malformed list, an absent key, `null` and a valid list: one `biasFix` entry and the exact start value each time. The new `ownerHistory.biasRestore.svelte.test.ts` reproducer fails with `restoreSlotOf` as the identity. Two stale wordings fixed in the PR; the rest are known limitations. A Note 9 row (restore to visit start on a malformed bias list) is owed, not run.
+
+### MC-4410 — #814 Every release build records its resolved Cargo.lock as a release artifact, 2026-11-27
+
+- Tag: decisions (maintainer decision of 2026-11-27 via lane A, implemented by the session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#814`, `#603`, `#672`.
+
+**What was decided.** `src-tauri/Cargo.lock` stays untracked and ignored, as upstream has it. The security premises of #603 (resolved tauri, tauri-plugin-fs, tauri-plugin-dialog, wry, url) are covered by recording the lock each release build resolved: every desktop matrix job and the Android release build upload it as a workflow artifact (`cargo-lock-<target>`, `cargo-lock-android-<abi>`), and the new keyless `attach-locks` jobs of `release-desktop.yml` attach all of them to the commit's draft as `Cargo.lock-<target>` and `Cargo.lock-android-all` through `node util/androidPublish.mjs attach-locks`. `publish`, `check`, signing and keystore handling are unchanged.
+
+**Evidence.** Workflow tests L1 (`androidReleaseWorkflow.test.ts`) and T12 (`androidPublish.test.ts`); mutants deleting either upload step or any `attach-locks` guard fail them. Gate 2 by `opus-reviewer`, report path in the PR. The workflows were not run: the first real dispatch of `release-desktop` (both modes) and `android-build` release is OWED.
+
+### MC-4320 — #721 the Note 9 diagnostic (S0) runs before Gate 1 round 2 and any code, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #721 session). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#721`, `MC-3702`, `MC-3703`, `MC-3777`.
+
+**What the maintainer chose.** "S0 device probe first (Recommended)". Plan v2 for the chunked plugin write holds the iframe's later bridge messages in one shared host queue and reads each in its own task. That relies on Chromium deserialising a message lazily on first read of `event.data`, which Gate 1 round 1 showed on desktop Chrome only. A Note 9 diagnostic with no app change decides whether v2 works before Gate 1 round 2 and before any implementation. The alternatives were "Gate 1 round 2 now" and "Stop, report to lane A".
+
+**Why.** Gate 1 round 1 rejected plan v1 because a synchronous burst of window messages leaves the DV-599-3 ping-pong gap at the sum of the piece tasks. Plan v2's transport has only desktop evidence (25 ms gap against 361-426 ms for one message).
+
+### MC-4321 — #721 a top-level Proxy over the size threshold writes its trapped values, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #721 session). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#721`, `MC-175`.
+
+**What the maintainer chose.** "Accept and name it (Recommended)". A Proxy passed as the root or as a split top-level array of a plugin write over the size threshold writes the values its traps report, where the single-message path and main reject with a DataCloneError. Nested Proxies still reject. A test pins the behaviour and the PR names it. The alternative was a guest `structuredClone` probe that roughly doubles guest serialisation time on large writes.
+
+### MC-4322 — #721 S0 on the Note 9: holding and re-dispatching the iframe's messages does not meet the 0.5 criterion, 2026-11-27
+
+- Tag: facts (device measurement, phone 1, n=5 per arm, synthetic shape-two library, APK built from clean 8f8589e47). Date: 2026-11-27. Related: `#721`, `MC-4320`, `MC-3777`.
+
+Median DV-599-3 gap: one message (arm A) 3120 ms with a single 3119 ms longtask; synchronous burst of about 1 MiB pieces (arm B) 1790 ms; burst plus host hold and one-per-task re-dispatch (arm C) 1952 ms with longtasks of at most 410 ms. Arm C against arm A is 0.63, over the 0.5 criterion, and arm C is no better than arm B. The re-dispatched events reached the bubble-phase counter in 0 of 19 pieces per C run, so the hold transport as built did not carry them to the app's own listener. The guest burst took about 300 ms. Plan v2's transport is therefore not shown to work; the gap stays near the total deserialisation time even though no single task is longer than 410 ms.
+
+### MC-4323 — #721 S0b on the Note 9: a paced guest transport keeps the gap low, 2026-11-27
+
+- Tag: decisions and facts (maintainer chose "Probe the paced variant" via AskUserQuestion after S0; measurement on phone 1, n=5 per arm, same library and APK as MC-4322). Date: 2026-11-27. Related: `#721`, `MC-4320`, `MC-4322`, `MC-3777`.
+
+**What the maintainer chose.** "Probe the paced variant (Recommended)": the guest takes its call-time snapshot synchronously and posts the pieces spaced out in time. The alternatives were stopping and reporting to lane A, and building only the plain burst with a waiver of MC-3777's limit.
+
+**Result.** Median DV-599-3 gap: one message (A) 3009 ms; plain burst (B) 1746 ms; paced with a timer yield (D1) 573 ms; paced with a message-channel yield (D2) 568 ms. Both paced arms are 19% of A. The guest's synchronous clone took 543-640 ms, the floor of the gap, and the guest wall time was about 12.1 s for D1 and 2.6 s for D2. The write lands later by that wall time, and the guest holds a second copy until the pieces are posted.
+
+### MC-4324 — #721 edits made while a paced plugin write is in transit are overwritten when it lands, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #721 session). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#721`, `MC-3702`, `MC-4323`.
+
+**What the maintainer chose.** "Accept and name it (Recommended)". A plugin write over the size threshold now takes about 2.6 s to cross the bridge in paced pieces while the page stays responsive, and it takes its MC-3702 turn when its last piece (END) arrives. A user edit or another plugin's write made in that window is overwritten by the plugin's call-time snapshot, where today the page is frozen for about 3 s and nothing can be edited. The PR names it and a test pins the arrival order. The alternative, reserving the turn when the transfer starts, was rejected because a plugin could then stall every other plugin's writes.
+
+### MC-4325 — #721 acceptance: at most 50% of the unchanged build's gap and at most 1684 ms, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion in the #721 session; the issue left the acceptance number open). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#721`, `MC-3703`, `MC-3777`, `MC-4323`.
+
+**What the maintainer chose.** "At most 50% of unchanged (Recommended)". On the Note 9, on shape two (50 MiB library, no retained lists), n=5 per arm alternating, the median DV-599-3 gap of the change is at most half of the unchanged build's in the same run, and at most 1684 ms (110% of the 1531 ms main figure in MC-3703). Shape one must be no worse than the unchanged build by more than 10%. MC-3777's "110% of main" alone no longer separates the two, because main now holds the #599 write. The alternatives were an absolute 1684 ms only and a stricter absolute 1000 ms.
+
+### MC-4326 — #721 S3 on the Note 9: the paced write meets MC-4325, 2026-11-27
+
+- Tag: facts (device measurement, phone 2, release APKs from clean worktrees, MAIN = bb73e85b7 and PR = 6780c8b22, n=5 per arm alternating, synthetic library). Date: 2026-11-27. Related: `#721`, `MC-4323`, `MC-4325`.
+
+Median DV-599-3 gap, shape two (45 MB copy): MAIN 2603 ms (runs 1113 to 2910), PR 663 ms (601 to 746), ratio 0.255, under both limits of MC-4325 (50% and 1684 ms). Shape one (53 MB): MAIN 1506 ms, PR 716 ms, ratio 0.475, so not worse than main. PR runs show 12 to 20 longtasks, none above 450 ms; MAIN shows one longtask of 1.1 to 2.9 s. setDatabase wall time is 2.7 to 4.1 s on PR against 2.3 to 4.2 s on MAIN. Peak JS heap is higher on PR by about 30 to 40 MB (guest snapshot and pieces). Not measured by the kit: separate landing time, on-device data equality (unit tests T2 pin equality) and the device base.apk hash read-back.
+
+### MC-4430 — Memory modal: confirm, not undo, before category Delete, tag Remove and bulk re-summary Apply
+
+Ticket #818. The maintainer chose a confirm before each of the three destructive actions in the HypaV3 memory modal (category Delete, tag Remove, bulk re-summary Apply) over an undo. Each uses the shared `alertConfirm` dialog already used by the modal's own summary delete and reset; no new component. The text names what is lost: the category name (its summaries become unclassified), the tag name, and for Apply the N selected summaries merged into one with the other N-1 removed. Cancel writes nothing and keeps the manager row or the result panel. The confirm is asked inside the action handlers, so the three buttons stay reach buttons that a theme pack may restyle but never hide (#438); no theme-pack file is touched. After the dialog closes the handlers re-check their target (the category still exists, the tag is removed by name, the held summaries still sit at the same indices) so a change made while the dialog was open writes nothing stale.
+
+# #620 warm workspace delete decisions
+
+Block MC-4440..4449 (lane A brief 2026-11-27); MC-4440, MC-4441 and MC-4442 are this PR's so far. Lane A folds these into Maintainer-Context.
+
+### MC-4440 — #620: the PC does not reproduce the warm delete; the Note 9 leg is gated on lane A, 2026-11-27
+
+- Tag: measurement, no product change. Date: 2026-11-27. Related: `MC-2394`, `MC-1666`.
+
+**Decision.** Phase 1 reproduced the import session on the PC (Node-server store2 page, measurement production build, four 22.9 MiB workspaces) and measured a warm delete at 0.6 to 0.9 s against 1.6 s for the first save after a fresh boot, so no stage that grows with session age exists on the PC. The 15 to 17 s of Note 9 run D-1 is attributed, unconfirmed, to a commit still in flight behind an import burst (import commits 6 to 11 s on the phone against 0.4 to 0.5 s here). The Note 9 leg (rows DV-620-1..3, meter build, `android-build` then `note9` lease) starts only after lane A's go. Report: `Agents/Findings-2026-11-27-620-warm-delete.md`.
+
+**Consequence.** `Refs #620` stays until a Note 9 row names the stage or shows the latency vanish on an idle store. No product code is written before then.
+
+### MC-4441 — #620: tier of a fix, 2026-11-27
+
+- Tag: gates. Date: 2026-11-27. Related: `MC-2746`, `MC-4440`.
+
+**Decision.** If the Note 9 confirms an in-flight-commit backlog, the preferred outcome is no code (document the latency, Tier 0). A save-loop or commit change that stops a small commit queuing behind a bulk one touches commit order and durability: a critical contract, Tier 2 with Opus Gates. A pending-save indicator would be Tier 1 and a product choice for the maintainer.
+
+**Consequence.** Phase 2 does not start without lane A's go, and a Tier 2 route needs a designer plan and an independent Gate 1 before any implementation.
+
+### MC-4442 — #620: the Note 9 does not reproduce the warm delete either, 2026-11-27
+
+- Tag: measurement, no product change. Date: 2026-11-27. Related: `MC-4440`, `MC-4441`, `MC-1666`.
+
+**Decision.** Rows DV-620-1..3 ran on Note 9 phone 1 under lease `r620-dev` with a debug measurement APK and synthetic data: three 25.7 MB imports committed in 2.5 to 3.1 s, a delete tapped 1.8 s into an import commit finished 2.1 s after the call (0.6 s of waiting for that commit), a delete after 60 s quiet took 0.8 to 1.3 s, and a delete right after a fresh boot took 1.3 to 3.1 s. The 15 to 17 s of D-1 did not reproduce. A delete does queue behind an in-flight commit; D-1 may have had a commit of 6 to 11 s in flight on the real library, which was not tested.
+
+**Consequence.** No code. Proposed disposition: close #620 as not reproducible, with the evidence in `Agents/Findings-2026-11-27-620-warm-delete.md` (a delete waiting behind a large in-flight commit is expected latency, Tier 0). A pending-save indicator stays a Tier 1 product choice the maintainer may ask for separately. Closing the issue is asked by lane A.
+
+### MC-4250 — #508 "Return to Home" is defined as landing, library list present and first tap answered; the 1482 ms baseline is retired, 2026-11-27
+
+- Tag: decisions (maintainer ruling relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#508`, `MC-3120`.
+
+**What was decided.** Return to Home is timed on the route story card, sidebar, menu, Home icon, from the Home icon tap to: Home landing painted, the library list present, and a blank-spot tap answered (max of the three). The PR 494 return baseline (1482-1556 ms) is retired as unreproducible: its probe is lost and the same route measures 196 ms (landing) on builds A and B, so the baseline timed something that cannot be recovered.
+
+**Evidence.** `Agents/Tools/home-bench/home-bench.mjs`; `Agents/Findings-2026-11-27-508-home-boot-phase1.md`. On the Note 9 (1000 synthetic characters, 5 runs, build A main 41ee73703) the landing paints in 106-166 ms and the library list is present at 253-351 ms in four runs and at 775 ms in one. Every run is under 1 s.
+
+### MC-4251 — #508 The update-check and plugin-load deferral is not built; it needs a maintainer ruling (#826), 2026-11-27
+
+- Tag: decisions (lane A ruling, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#508`, `#826`.
+
+**What was decided.** The earlier approval to defer both until after the first Home frame does not stand. The static trace found that the update check's documented guarantee (`update.ts`: boot waits for the whole update flow, no save runs behind an installer; pinned by `bootstrap.updateOrder.test.ts`) and the plugin-load order (pack-free, after the module mint; `packSafeOrder`, `bootstrap.store2` tests) would break for a measured gain of about 12 ms (update check 11 ms, plugin load 1 ms, no plugins enabled). Nothing is changed in this PR. #826 holds the two rulings and asks for a measurement with real V2 and V3 plugins first.
+
+**Evidence.** `Agents/Findings-2026-11-27-508-home-boot-phase1.md`, addenda 1 and 2.
+
+### MC-4252 — #508 Cold boot to a Home with its library stays UNMET; return is met; follow-ups filed, 2026-11-27
+
+- Tag: decisions (maintainer ruling relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#508`, `#827`.
+
+**What was decided.** The cold-boot half of #508 is not accepted and not closed. On the Note 9, build A, boot to Home mount is about 1960 ms: about 830 ms is the module graph (164 chunks fetched from the local asset protocol, then evaluation) and about 520 ms the store2 read. Neither is a Home deferral. #508 stays open. The store2 session and tree read trimming is #827 (Tier 2 critical contract, not built). Chunk merging is measured as one build-config experiment and ships as its own PR only if the gain is clearly above the 50 ms noise.
+
+**Evidence.** `Agents/Findings-2026-11-27-508-home-boot-phase1.md`, addendum 2 (throwaway mark builds, 4 reloads).
+
+### MC-4253 — #508 The Home library mount does less work before it is needed (top-6 story selection, lazy Grid entries, shared search cache), 2026-11-27
+
+- Tag: decisions (session, Tier 1 under the ticket's own scope, fresh independent review approved). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#508`.
+
+**What was decided.** Three behaviour-identical edits trim the post-paint library mount, none persisted and none touching Home layout: `homeStories.ts` selects the six stories in one pass with the same filters and comparator instead of sorting every character; `GridCatalog.svelte` stops forcing the Grid entries on the Simple tab while no pick exists; `characterSearch.svelte.ts` keeps one module-level normalisation cache for searches that pass no stats, so a later Home visit does not re-normalise every name. It does not move boot paint.
+
+**Evidence.** Three new test files (a 3000-round differential for the story selection against the old path; a `buildGridEntries` spy for the Simple tab; a `String.prototype.normalize` count for the shared cache), each failing on its mutant; 1089 targeted tests pass; `svelte-check` 0 errors. The independent review approved (two editorial notes: no test drives a mid-drag tab switch, argued from the grid cleanup).
+
+### MC-4254 — #508 Chunk merging makes boot slower on the Note 9 and is not shipped, 2026-11-27
+
+- Tag: decisions (session, measured experiment requested by lane A). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#508`, `MC-4252`.
+
+**What was decided.** The one build-config chunk-merging experiment (155 startup files into 2, one 8.8 MB app chunk, nothing under `src/` changed) is not shipped: boot to Home paint is about 400-450 ms slower than main (medians 2641 against 2186-2251 ms on interleaved runs), return is unchanged. Merging files does not remove the module-graph cost, and compiling one large file at startup adds to it. The P4 edits show no gain the harness resolves (boot 2134 against 2186-2251, inside the 65 ms A-against-A spread), so the PR states that.
+
+**Evidence.** `Agents/Findings-2026-11-27-508-home-boot-phase1.md`, addendum 3 (5 runs per cell, interleaved A, P4, CM, A).
+
+### MC-4460 — #479 The Home library tile is a 4.5 rem square with the name beneath, no count and no setting, 2026-11-27
+
+- Tag: decisions (session, Tier 1 under the ticket's own scope and MC-2931). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#479`, `#234`, `MC-2931`, `#508`.
+
+**What was decided.** The list engine takes a tile size as `GridMetrics` (`tileRem`, `gapRem`, `fallbackRowPx`). `GRID_SMALL` is today's tile (3.5 rem, 64 px fallback) and stays the default of `gridColumns`, the drop and hit-test geometry and `CharacterWindow`, so the App host does not change. `GRID_HOME` is a 4.5 rem (72 px) square, four columns in the roughly 328 px a 360 px phone leaves, with a 108 px fallback row (100 px with a one-line name, 116 px with the two-line clamp). Only the Home variant of `GridCatalog` selects it. The tile shows the picture with the name beneath and no chat count (an archived stub holds a placeholder chat). Row heights stay measured by `CharacterWindow` and cached by row key, so a measured row replaces the fallback and `heightDeltaAbove` keeps the content under the reader still. The size is a constant, not a persisted setting: a setting is the maintainer's call and none was added.
+
+**Evidence.** `gridHomeMetrics.test.ts` (column steps, row layout, anchor and height-delta maths, hit tests with the home metrics) fails on the base at import and passes after; the `#479` cases in `GridCatalog.restyle.svelte.test.ts` fail on the base `GridCatalog` (no name element) and pass after, with a guard that the App host keeps the 56 px tile. `GridCatalog.homeVariant.svelte.test.ts` no longer asserts identical tile classes in both hosts, on purpose. `src/lib/Others` and `src/lib/UI/Home` suites pass (195 files); `svelte-check` reports 0 errors. The Note 9 measurement (1000 synthetic characters, scroll smoothness and memory against the 56 px tiles) is not measured here and is owed.
+
+### MC-4470 — Upstream sync e81b12038: inlay creation time hand-ported, upstream recorded with an ours merge
+
+Upstream range `979bb8d27..e81b12038` (14 commits) is one feature, upstream PR #1259 "Record inlay creation timestamp". Following MC-2976 (precedent MC-2341), the change was ported by hand onto the fork's inlayStore-based writers and upstream was then recorded as merged with `git merge -s ours`, so the PR must be merged with a merge commit to keep the upstream parent. No GitHub issue was opened (as for #695, #699 and #775); the PR body says so. Details and the hash mapping are in the 2026-11-27 section of `Agents/Upstream-Merges.md`.
+
+### MC-4471 — Inlay `created` is an optional additive record field; unknown date is a localized key
+
+`created` (ms since epoch) is stamped by every fork writer of a new inlay (audio/video attachments, `writeInlayImage`, `saveInlayedSignature`, the Gemini audio write) and kept by copies and `.bin`/`.rtb` restores. It lives in the record's `fields` map, which `.bin` and `.rtb` carry verbatim, so there is no migration or format step (MC-175, MC-774); inlays stored earlier have none. The explorer shows "(unknown date)" for them through the new key `playground.inlayUnknownDate` in all 8 locales, where upstream hardcodes English (MC-058).
+
+### MC-4240 — #751 Theme packs may use bounded effects through a fork-side admission pass, 2026-11-27
+
+- Tag: decisions (ticket session, inside the #751 brief). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`, `MC-2942`, `MC-3010`, `MC-3422`, `MC-3638`, `MC-3121`.
+
+**What was decided.** Pack validation admits transitions, transforms, animations, filter and backdrop-filter through an explicit allow-list with bounds (`src/ts/themePack/effects.ts`). The pass runs inside `judgeSheet` before the reference lint, claims only declarations and top-level `@keyframes pack-<area>-*` blocks that pass every check, and blanks them from the text the reference lint sees. Anything it does not claim keeps its legacy refusal, so existing packs and current refusals stay valid. No blanket pattern is admitted. z-index, fixed and sticky stay banned (MC-3422).
+
+### MC-4241 — #751 The reduced-motion fallback is an app-appended OS-media tail in the pack's own style elements, 2026-11-27
+
+- Tag: decisions (ticket session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`, `MC-3010`, `MC-4240`.
+
+**What was decided.** MC-3010's mechanism does not exist for packs, so the app appends verbatim copies of each judged selector entry inside `@media (prefers-reduced-motion: reduce)` and `@media (prefers-reduced-transparency: reduce)`, with `!important` and durations collapsed to 0.01 ms (not `none`, so `animationend` still fires). Every selector carrying an animation also goes into the transparency group, which covers keyframe filters. The tail lives only in the pack's own `style[data-theme-pack]` elements, so safe start and turning the pack off remove it. A throw while building the tail fails closed to "no sheet". The tail follows the OS only; there is no `html.rm`, `rm-off` or low-power variant (blocked on OQ-2).
+
+### MC-4242 — #751 The effect bounds are designer defaults, 2026-11-27
+
+- Tag: decisions (ticket session, designer plan 3, Gate 1 r3 [EDITORIAL]). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`, `MC-4240`.
+
+**What was decided.** All values are literal. Transitions up to 1000 ms plus 500 ms delay. Animations are 170 ms × the number of frames, up to 20 s, 1–10 iterations or infinite, same-sheet keyframes only (16 blocks of 16 offsets, 4 KiB). translate 64 px or 100%, scale 0.5–1.5, blur 8 px, backdrop blur 24 px. These are the designer's defaults, open to the maintainer's change at any time; a change edits constants in `effects.ts` and the tests that name them.
+
+### MC-4243 — #751 Layering is not a pack capability; the MC-3422 ban stands (OQ-1 ruled), 2026-11-27
+
+- Tag: decisions (maintainer ruling relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`, `MC-2942`, `MC-3422`.
+
+**Ruling.** Keep the MC-3422 ban, drop layering from the capability list, and close stage S4. The options were: MC-2942 lists layering among the pack capabilities; MC-3422 keeps z-index and fixed/sticky banned. (A) keep the ban and drop layering from the pack capability list (chosen; recommended: layering is the property that can cover a protected control or confirm prompt, and nothing else in #751 depends on it); (B) admit a bounded z-index inside a part's own stacking context; (C) admit it with a per-area allow-list. 
+
+### MC-4244 — #751 The fallback follows the OS only for now; the app's own settings follow later (OQ-2 ruled), 2026-11-27
+
+- Tag: decisions (maintainer ruling relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`, `MC-3010`, `MC-4241`.
+
+**Ruling.** OS-only now; following the app's reduced-motion and low-power state comes in a follow-up after the Note 9 rows. The question was: The tail follows the OS media queries only. Following the app's `html.rm` / `rm-off` and low-power state needs added selector variants and a decision on precedence. D-3 and D-4 wait for that follow-up.
+
+### MC-4245 — #751 The app-supplied tail satisfies pack rule 6 (OQ-3 ruled), 2026-11-27
+
+- Tag: decisions (maintainer ruling relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`, `Agents/Theme-Packs.md` rule 6.
+
+**Ruling.** Yes: the app-supplied tail satisfies rule 6, and `Agents/Theme-Packs.md` rule 6 is reworded to say so. The question was: `Agents/Theme-Packs.md` pack rule 6 was written when a pack had to ship its own fallback. The PR makes the app supply it. 
+
+### MC-4246 — #751 Gate dispositions, 2026-11-27
+
+- Tag: records (ticket session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`.
+
+Gate 1 took three rounds: r1 and r2 [REJECT] (answered by fresh designer revisions with binding rulings), r3 [EDITORIAL]. Gate 2 on S1 returned [REJECT] for one test defect, remediated by the same coder and accepted. Final Gate 2 by `opus-reviewer` over the whole diff covers the validator contract (a hostile pack cannot use an effect to hide, spoof or cover system UI, a protected control or a confirm prompt) and the tail. Its report path and verdict are in the PR body.
+
+### MC-4247 — #751 Known limitations accepted under MC-3638, 2026-11-27
+
+- Tag: records (ticket session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`, `MC-3638`, `MC-3121`.
+
+None breaks one of MC-3638's five invariants (code run, network request, write outside the pack's records, unbounded intake, safe-start failure). translate px and % budgets are independent. An empty keyframes block gives N=0 and a floor of 0. App `animationend`/`transitionend` listeners may see bursts under reduced motion (the toast div has no timer fallback and no data-part). A paint transition on outline-color or box-shadow can delay a focus indication up to 1.5 s. Up to three animations can combine past the flash floor. Backdrop brightness/contrast on a reach part can lower text contrast. Blur on non-chat screens takes effect only where they are colour-ready (MC-3121).
+
+### MC-4248 — #751 Device rows owed, 2026-11-27
+
+- Tag: records (ticket session, rows written from the actual diff, MC-2713). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#751`.
+
+Synthetic pack `fx-probe`, PC first via CDP `Emulation.setEmulatedMedia`, then the Note 9. D-1 motion on: computed animation-name `pack-chat-pulse` and header backdrop-filter. D-2 OS reduce-motion: record `matchMedia('(prefers-reduced-motion: reduce)')`, expect animation-duration 0.01ms, restore. D-3 and D-4 (app reduced motion, low power): BLOCKED on OQ-2. D-5 One UI "Reduce transparency and blur": record matchMedia; if true expect backdrop-filter and filter none on the glow element, else record "not reported". D-6 safe start, turn-off, remove, cold pack-free launch: no `style[data-theme-pack]`, no pack animation. D-7 frame timing, 24 px header blur against no pack (record only). All owed; none run in this PR.
+
+### MC-4213 — #438 The bulk re-summary result panel takes ordinary reach parts, not a critical root, 2026-11-27
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "No, ordinary parts (Recommended)", PQ-W36-1 of the W3-6 plan). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `MC-2947`, `MC-3639`, `MC-4211`.
+
+**What the maintainer chose.** The inline bulk re-summary result panel (`src/lib/Others/HypaV3Modal/bulk-resummary-result.svelte`), whose Apply merges the selected summaries into one and removes the rest, is not an MC-2947 data-loss confirm. Its Apply and Cancel take ordinary popups reach parts (restyle allowed, hide refused), like Iris's Reset under MC-4211. Not chosen: a new tokens-only critical root with `memory-resummary-*` names, which would have made the shared `modal-frame` a holder and limited layout in every modal.
+
+### MC-4214 — #438 Memory modal actions without a confirm are PR leftovers plus one follow-up issue, 2026-11-27
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "Leftover + follow-up issue", PQ-W36-2 of the W3-6 plan). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `#818`, `MC-4211`, `MC-4213`.
+
+**What the maintainer chose.** Category Delete, tag Remove and bulk re-summary Apply in the HypaV3 memory modal run with no confirm. The theme-pack work changes no behaviour: they stay reach buttons. They are noted as leftovers in the W3-6a and W3-6b PRs, and follow-up issue #818 (outside #438) proposes confirms. Not chosen: PR leftovers only, as with Iris's Reset (that modal cannot be opened; this one can).
+
+### MC-4215 — #438 W3-6 splits into two serial PRs, 6a and 6b, 2026-11-27
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "Split 6a then 6b (Recommended)"). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `MC-4163`, `MC-4164`.
+
+**What the maintainer chose.** W3-6 ships as W3-6a (HypaV3Modal, modal-header, modal-summary-item, modal-footer; MemoryModalHost gets no attribute) and then W3-6b (category manager, tag manager, bulk-edit-actions, bulk-resummary-result, ChroMemoryModal and its two tabs), one PR each, "Refs #438", serial on `registries/popups.ts`. Not chosen: one W3-6 PR of about 188 attributes.
+
+# #681 S3c decisions (Studio real Add for assets and emotions, neutral not-added key, refused-type report)
+
+Block MC-4420..4429 (lane A, brief 2026-11-27). Lane A folds these into Maintainer-Context.
+
+### MC-4420 — #681 S3c: scope and routing, 2026-11-27
+
+- Tag: routing (orchestrator; lane A brief). Date: 2026-11-27. Related: `#681`, `MC-3900`, `MC-4130`, `MC-4135`, `MC-4200`.
+
+**Decision.** S3c is built from PLAN.md r2 "S3c" plus a designer delta written against `ad45e394a` (after S3a PR 758, S3b PR 801 and the restore-slot fix 809). The name field and the Display form were checked against classic and nothing is left of them; S3c builds what PLAN.md still held open: the real Add for the character asset list and the emotion list, the U4 fix, the MC-4135 visit binding, and the two S3b follow-ups (a neutral not-added key; a refused file type is reported). One Sonnet coder; Gate 1 and Gate 2 by `opus-reviewer` because S3c changes a history-core row writer (`studioSetters.ts`) and the first production asset add lifecycle.
+
+**Consequence.** Only `studioSetters.ts` of the history-core files changes. The slot is released when this PR merges. The PR closes #681.
+
+### MC-4421 — #681 S3c: Gate 1, 2026-11-27
+
+- Tag: gate (opus-reviewer, fresh; re-check by a fresh opus-reviewer). Date: 2026-11-27. Related: `#681`, `MC-4420`.
+
+**Verdict.** Round 1 [REJECT] on four plan-level findings: F1 the replay contract on an absent `additionalAssets` was misstated (C-T1r contradicted Step 1; the reviewer ran the real planner), F2 the reactive-proxy write rule of the list creation had no test, F3 mutants MC6 and MC15 survived because the watcher flag and the insert-time check were two decision sources, F4 concurrent retries were unspecified. Round 2 [REJECT] on one new item (N1): the not-added count included entries the person had removed. Round 3 [EDITORIAL]: all resolved. The plan now has `alive()` as the single decision after every await, an in-flight counter with a finalize-once flag, and a count that excludes removed entries.
+
+### MC-4422 — #681 S3c: wording while Studio is open, 2026-11-27
+
+- Tag: decisions (applies Gate 1 leftover E2 and MC-4202). Date: 2026-11-27. Related: `#681`, `MC-4202`.
+
+**Decision.** A refusal while the Studio visit is still open (restricted, archived, gone, duplicate id) uses a neutral key, `studioImportRefused(n)` ("{n} files were not added"), with the refusal text as the toast's `sub`. `studioImportNotAdded(n)` ("because Studio closed") is used only when the visit ended. The portrait add moved to the neutral key for its refusals while open. A refused file type is reported by the same toast with `studioPickBadType(ext)` as `sub`, for the portrait, emotion and asset picks (closes S3b F2).
+
+**Consequence.** A mixed pick can show two toasts (the type notice at pick time, the result at the end), because too-large files are already reported at pick time (classic) and the not-added count excludes refused files. The spec's single "announced once" line is met per phase, not per pick (accepted).
+
+### MC-4423 — #681 S3c: U4, an insert into an absent additionalAssets creates it, 2026-11-27
+
+- Tag: decisions (MC-4134 consequence). Date: 2026-11-27. Related: `#681`, `MC-4134`, `MC-350`.
+
+**Decision.** Only `additionalAssets` reads an absent or null value as `[]`, and an insert creates the list (classic `c.additionalAssets ??= []`). `emotionImages` and module `assets` keep their strict reading. Replay of stored asset steps on an absent list behaves exactly as on `[]`: an insert lands when its index fits, a remove whose result already holds is "already", every other remove or set refuses. No stored format changes.
+
+### MC-4424 — #681 S3c: Gate 2, 2026-11-27
+
+- Tag: gate (opus-reviewer, fresh; remediation re-check by a fresh adversarial-reviewer). Date: 2026-11-27. Related: `#681`, `MC-4421`.
+
+**Verdict.** Round 1 [REJECT] on one test-only finding: two branches of the import job had no test (the finalize-once guard, which would post two final toasts if deleted, and a failed retry setting the entry back to `failed`, which would leave it on "Importing" with no Retry or Remove). Fixed by two tests; both reviewer mutants fail them. All plan mutants MC1..MC23 (with MC1b, MC1c, MC1d) were killed by their named tests; the four contracts held. Editorial: C-T1r case wording and four focus test titles.
+
+### MC-4425 — #681 S3c: known limitations, 2026-11-27
+
+- Tag: limitations. Date: 2026-11-27. Related: `#681`, `MC-4135`.
+
+- L1: an import is bound to its Studio visit (MC-4135, MC-4202). Closing Studio, or closing and reopening it, before the files are stored lands nothing and shows the not-added toast with the count.
+- L2: the retry control reads "Retry" (`studioChipRetry`), not the spec's "Try again"; the Korean text matches the spec.
+- L3: files stored for a refused or ended import are unreferenced and are removed by the next boot sweep.
+- L4: a pick whose only file is too large, made after the visit ended, shows only the classic size notice and no not-added toast (the portrait reorder).
+- Module asset Add stays out of scope (the classic module editor is a separate form); a follow-up candidate, not a #681 requirement.
+
+### MC-4380 — #301 The save pass splits one big character into stages instead of caching scans or digests, 2026-11-27
+
+- Tag: decisions (session, Tier 2 critical contract, under the maintainer's 2026-11-27 decision to fix #301). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#301`, `#292`, `MC-2475`, `MC-1245`, `MC-2394`.
+
+**What was decided.** The ticket's plan offered two fixes: skip re-scanning and re-hashing strings unchanged since the last save, and/or yield between inlay scan, digest and encode. The smallest that meets the target is the yield: the issue's edit (Studio toggle key) lands in `customModuleToggle`, which lives in the character core unit, the same unit as the 1.5M-character description, so that unit really changes on every keystroke and a digest memo cannot skip it. `emitCharacter` is now a step generator (`characterSteps`) with a synchronous driver (every existing caller unchanged) and an async driver the save pass uses to await `scope.yield` between core, lore, scripts, asset list, inlay list and each chat. The inlay-scan memo and the digest memo are not built; they stay a follow-up if a measurement later asks for them. No format, migration or `.bin` change; saved bytes are identical.
+
+**Evidence.** Gate 1 round 1 [REJECT] (F1 verdict path, F2 live-field tear), round 2 [EDITORIAL]; Gate 2 [EDITORIAL] with no substantive finding. Reproducers `codecCharacterYield` T1 and `saveLoopVerdictYield` T8 fail on `43e665869` and pass after; the byte-equality oracle (T2) and the reviewer's cross-tree probe show identical units, keys, digests and manifest.
+
+### MC-4381 — #301 The idle-net verdict after a save is staged too, and the entry's live fields are read before the first yield, 2026-11-27
+
+- Tag: decisions (session, Tier 2, Gate 1 round 1 findings F1 and F2). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#301`, `MC-4380`.
+
+**What was decided.** (1) After a save the shadows reset, so the next idle-net slot re-emits the whole character in one synchronous task of about the same cost as the save pass (0.9 to 1.7 times, measured on the PC). That task is inside the issue's flow within about 32 s of the keystroke, so it is staged in this PR: `saveEncoder.verdictOfYielding` runs the same generator, `netDecision` awaits it under a yield budget that honours `yieldImmediately`, and a belt drops the shadow and answers unknown if the previous encoding moved or a pending commit appeared during the waits. (2) The four live entry reads (`type`, `characters`, tags, creator) are taken in the same synchronous stretch as the plain read, before the first yield, so a live edit during a yield cannot tear the shard entry from its core unit; the verdict does the same.
+
+**Known limitations, named in the PR.** The parked-page judgement (`judgePage`, `slotUnchanged`), `characterBodyMatches` in fast-forward and the residency verdict stay synchronous (outside the issue flow). One very large single chat is still one verdict stage. The idle-net slot does not re-check reply hold or a due pass after its verdict (the outcome window is unchanged, no data is at risk). Two existing yield tests lost per-yield ordering assertions; the snapshot guards edit five entry fields.
+
+### MC-4382 — #301 Timing evidence is a PC node probe; the production trace and the Note 9 row are owed, 2026-11-27
+
+- Tag: decisions (session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#301`, `MC-2394`.
+
+**What was decided.** The target is no main-thread task over 200 ms on a phone, estimated as the PC task times 2.8, so at most 71 ms on the PC. A synthetic node probe (i9-13900KF, best case, 1.5M-character description, 300 lore entries, 20 modules) gives a longest uninterrupted stretch of about 25 to 29 ms with the fix against about 65 ms for the base's single task; the longest stage left is the inlay scan of the description, then the core put. Scaled by the issue's heavier production trace the stretch is about 45 to 50 ms, still under 71. The conditional intra-put split is therefore not built. The production-build CDP trace of the issue flow, Update all / Undo all and the Note 9 timing leg are owed; the maintainer decides on closing (`Refs #301`).
+
+### MC-5010 — #301: the large-character save after the staging fix, 2026-11-28
+
+- Tag: records (ticket session; lane A chose option A, no new product choice). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#301`, `MC-4380`, `MC-4381`, `MC-4382`, `#931`, `Agents/Findings-2026-11-28-large-save-301.md`.
+
+Profile of current main shows no single 330 ms task: the staged save pass (`ca1e040e8`) leaves 2-3 tasks with a longest median of 43.6 ms on PC (i9-13900KF, Chrome 158, production build, 5 reps), estimated 105-150 ms on the Note 9 (unmeasured). Cost is JS SHA-256, the inlay-id scan, crc32 and UTF-8 of the 1.5-2.7 MB core unit, repeated by the idle-net verdict. Lane A decision: implement nothing now (option A); the Note 9 timing row is queued in #931 with the recipe in the Findings file section "Note 9 row recipe"; the inlay-scan memo and crc32 cut (options B, C) only if that row trips; the maintainer closes #301.
+
+### MC-4450 — #666 Preset toggle edits get the Studio save chip; three wordings chosen, 2026-11-27
+
+- Tag: decisions (maintainer answers given to the #666 session through AskUserQuestion on 2026-11-27; exact times: UNKNOWN). Sweep ref: none. Related: `#666`, `#650`, `MC-3894`, `MC-3896`, `MC-3994`.
+
+**What was decided.** MC-3894 ("build the chip later") is carried out: the Studio preset toggle builder shows the same saved, saving, not saved and not confirmed chip as characters and modules. Three wordings were asked and answered, each recorded here as the maintainer's own answer:
+1. When the preset list is saved with another, unreadable preset, so the toggle edit is not stored, the chip reads "Save not confirmed" with Retry. It never reads "Saved".
+2. When the preset is deleted, or its id becomes shared, before the covering save, the chip reads "Save not confirmed".
+3. The chip is on the toggle builder only. The preset advanced form gets none in this ticket; the preset regex form (MC-3994) takes the chip from whichever of #684 and #666 lands second.
+No new `en.ts` key: the existing `studioChip*` strings are reused, so no locale changes.
+
+### MC-4451 — #666 The commit verdict for a preset edit reads the loop's standing unsavable items, 2026-11-27
+
+- Tag: decisions (session, Tier 2, critical contract: commit verdict). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#666`, `MC-4450`, `MC-3896`.
+
+**What was decided.** `globalApi.svelte.ts` keeps the `<scope>:<key>` set of the items the store2 loop's latest report lists as unsavable (`isItemUnsavable`), assigned first in the port's `unsavableItems`, before any notice that can throw, because the loop calls the port again only when the set changes. A preset ack settles by `presetCommitVerdict`, in this order: `unsavable` when a working config key of the preset table stands as a `settings` item (the active copy's root; Retry cannot help); `blocked` when `presets:presets` stands (the list was carried whole) or the preset is gone or its id is shared; `saved` otherwise. `blocked` reads "Save not confirmed", `unsavable` reads "Not saved" without Retry. The ack is held by a new `presetAck.svelte.ts` and reaches edits through the existing `presetAdapter.noteEdit` seam, so no history-core file (`ownerHistory.svelte.ts`, `studioHistoryService.svelte.ts`) is touched. The save loop, the codec and the persisted bytes are unchanged.
+
+**Known limitation.** The settings check is a union over the preset table's working keys, not "the active copy at commit": a switch between plan and callback could otherwise skip a key the pass kept at its old value. While any working setting of the preset table cannot be encoded (a non-JSON value in an unrelated working field), every preset toggle edit, of the active preset or not, reads a permanent "Not saved" with no Retry; it clears at the first commit after that setting is repaired. The data is pathological and the error is on the safe side.
+
+**Evidence.** Gate 1 plan review: three rounds (two `[REJECT]` on test design, then `[EDITORIAL]`), plan `666-plan-r3` in the session scratch. New tests and the red-on-base demonstration of the reproducers are in the PR body.
+
+### MC-4480 — #834 An archived Home story card shows the stub's description and no "archived" badge, 2026-11-27
+
+- Tag: decisions (session, Tier 1 under the maintainer's 2026-11-27 decisions in #834; MC-136, MC-258). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#834`, `#479`, `MC-4460`.
+
+**What was decided.** The surface that carried both was the Home story shelf (`HomeStoryShelf.svelte`, `homeStories.ts`), not the library tiles: `charListRows.ts`, `CharListAvatar.svelte`, `GridCatalog.svelte` and `CharacterWindow.svelte` hold no snippet and no badge, so they are unchanged. `resolveFrozen` now gives an archived entry `stubDescription(entry.creatorNotes)` as its snippet (a group has none and stays empty); a loaded entry keeps its frozen message snippet. The "Archived" badge, its `aria-labelledby` id, the `homeStoryArchived` string in all 8 locale files and the `home-story-archived` name in `HOME_PARTS` (`areaParts.ts`) are removed; the maintainer approved that one registry edit because the census otherwise fails on a part nothing renders. `data-archived` stays on the card as a plain attribute. The badge was no other cue: restore-pending shows through `aria-busy` and the avatar's busy state, a group with an archived member never showed it (it keyed on `entry.coldstorage`), and restore failures report through `changeCharOrAlert`. No persisted field, no stub version bump, no cold read: the stub already carries the description.
+
+**Evidence.** `HomeShell.stories.svelte.test.ts` (S3b-R2, S3b-R8), `HomeStoryShelf.svelte.test.ts` (S3b-U2) and `homeStories.test.ts` (S3a-U6) now assert the description, the absent badge and part, and the unchanged loaded snippet; they fail on the base. `src/lib/UI/Home`, `src/lang` and `src/ts/themePack` suites pass (121 files, 5539 tests); `svelte-check` reports 0 errors. Note 9 visual row owed (an archived card on the phone).
+
+### MC-4390 — #816 ChroMemory vectors persist in the byte store and ride the .rtb as one optional side row, 2026-11-27
+
+- Tag: decisions (session, Tier 2, critical contract). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#816`, `MC-223`, `MC-350`, `MC-774`, `MC-3074`.
+
+**What was decided.** f32 vectors are saved per chat under `derived/chromemory-vectors/<seg>/` in the page's byte store (`head` written last as commit point, chunks `c<n>`, each record at most 4 MiB, per-unit text hash). The `.rtb` carries them as a new optional side row `side.chromemory-vectors`, omitted when empty so existing goldens stay byte-identical. No `.rtb` version bump, no new setting, no store2 change. The `.bin` export omits them structurally and its pre-export warning names the omission when the engine is on or vectors are saved (MC-223).
+
+### MC-4391 — #816 Maintainer answers recorded
+
+Q1 a damaged chunk is dropped and re-embedded; Q2 an absent row on restore clears; Q3 warn when the engine is on or vectors are saved; Q4 keep the 8 most recent chats; Q5 a restore clear deletes foreign folders too; native folder is one generic `derived` directory; engine off deletes the folder; a damaged head is dropped and rewritten; a rejected read at export skips quietly; fuse waits up to 1 s for the vectors, then keyword-only.
+
+### MC-4392 — #816 Native key set widened (security enforcement)
+
+`derived` becomes the 10th store directory (store_keys.rs, app_fs.rs sweep, tauriAtomicWrite temp list, android.json scope, tracked `gen/schemas/capabilities.json` mirror, android-boundary fixture). This needs an APK rebuild before any device row; the schema regenerated by that build must equal the committed one.
+
+### MC-4393 — #816 Lifecycle
+
+Engine or hybrid off deletes readable and damaged folders; boot sweep keeps stub, trashed and cold-body chats; cap 8 by oldest head time; no persist while hidden, read-only, held or storeless; one serialized persist queue; export and restore hold persist. Foreign folders (head magic with v >= 2) are never written, swept or evicted except by an explicit restore clear.
+
+### MC-4394 — #816 Evidence and owed rows
+
+Gate 1 rejected twice (native key set, schema mirror) and was revised; Gate 2 `opus-reviewer` approved with two editorial fixes, now applied. Targeted vitest suites, cargo tests and svelte-check are green. Owed Note 9 rows N1-N7 (release APK, synthetic profile, seeded through the app persist function) and a size diagnostic for 5,000 units at 1536 and 3072 dims. Known limitation: with a foreign folder present and the engine off, every `.bin` export warns until a restore clears it.
+
+### MC-4490 — #841 Main requires a PR and the check `CI gate`, no bypass, no review, 2026-11-27
+
+- Tag: decisions (maintainer, via lane A brief). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#841`, `MC-2744`, `MC-2778`.
+
+**What was decided.** main will require a pull request and a passing check named `CI gate` with no bypass (the maintainer's account and lane A are the same GitHub user), 0 approvals, code-owner review off. Lane A switches the ruleset on after #841 merges and a main push run has reported the check. The approval matrix of MC-2744 is unchanged. Wording for lane A: `docs/workflow/ci-gate.md`.
+
+### MC-4491 — #841 Relevance moved from workflow triggers into a `changes` job, 2026-11-27
+
+- Tag: decisions (session, Tier 2, Gate 1 approved with editorial items). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#841`.
+
+**What was decided.** `ci.yml` has no path filter. `Decide what to run` runs `.github/scripts/ci-relevance.sh` on `git diff HEAD^1 HEAD` of the merge ref; the skip set is the old one (`*.md`, `Agents/**`, `docs/**` except `docs/design/**`) minus the roots tests read: `Agents/Tools`, `src` and `theme-packs` (Gate 2 found 6 vitest-collected files and several README and data reads there); any doubt means run everything. `CI gate` (`if: always()`, `permissions: {}`) requires the heavy jobs to be success when relevant and skipped when not, and `changes` to be success. A push to main uses the same decision (parity with the old filters). Branch up-to-date stays off in the ruleset. Markdown under `src` and `theme-packs` is therefore heavy, a change from the old filters.
+
+**Evidence.** `.github/scripts/ci-relevance.test.sh` and `ci-gate.test.sh` (gate text extracted from `ci.yml`); mutants killed in the designer's prototype; runner proofs are recorded in the PR.
+
+### MC-4492 — #841 Vitest shards use three reporters plus a failure list, 2026-11-27
+
+- Tag: decisions (session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#841`.
+
+**What was decided.** Naming `--reporter` drops vitest's CI default, so each shard lists `default`, `github-actions` (annotations) and `json`; `.github/scripts/vitest-summary.mjs` appends a bounded failure list to the shard's job summary, never fails the job, and a missing report becomes a one-line note.
+
+### MC-4493 — #841 CODEOWNERS is advisory, 2026-11-27
+
+- Tag: decisions (session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#841`.
+
+**What was decided.** `.github/CODEOWNERS` names `@yor42` for the protected paths only and does not require review; the ruleset keeps code-owner review off because a solo maintainer cannot approve their own PR.
+
+### MC-4494 — #841 Path labeler on `pull_request`, existing labels, additive, 2026-11-27
+
+- Tag: decisions (session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#841`.
+
+**What was decided.** `actions/labeler` (SHA-pinned, v7.0.0) runs on `pull_request`, never `pull_request_target`, with `contents: read` plus `pull-requests: write` on the one job; fork and Dependabot PRs are skipped. `sync-labels` is off. `ui`, `performance`, `characters` and `statistics` have no unambiguous path and are not mapped.
+
+### MC-4495 — #841 Merge mechanics, 2026-11-27
+
+- Tag: decisions (session). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#841`, `MC-2778`.
+
+**What was decided.** Lane A merges with `gh pr merge <n> --repo yor42/RisuTanium --auto --merge --match-head-commit <sha>` (merge commit, head SHA that Gate 2 reviewed). A docs-only PR keeps the import check in gates.md "CI ownership" before it is queued.
+
+### MC-4560 — #846 One helper does the Note 9 reset and census, and a clean release cannot skip an owed reset, 2026-11-27
+
+- Tag: decisions (session, Tier 1 under the ticket's own scope; the maintainer approved the `.claude/scripts/` edit in #846). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#846`, `MC-3773`, `MC-3774`, `MC-3874`, `MC-3875`.
+
+**What was decided.** `lease-release --clean` is refused while the grant's `resetRequired` is still true, with a message that names `workflow-device-reset.mjs`; a release without `--clean` is unchanged and keeps the obligation. The new sibling script `.claude/scripts/workflow-device-reset.mjs` has two phases for the holder of a live lease. `start` takes the census through the guard (never raw adb), classes packages as live-checks does (standing, stranded, keep-helper, `dev.risu.*` helper, vendor preinstall passed through `--stranded`, anything else a STOP before any change), runs only the allowed resets (`pm clear` when the grant owes a reset, `uninstall` of helpers, `install -r` plus `apk-readback` only when `--apk` and `--apk-sha256` are given), writes the evidence file and the baseline census under `%TEMP%` and calls `lease-reset-done`. `end` removes leftover helpers, takes the end census and releases with `--clean` only when it equals the baseline; every other outcome releases without `--clean`. The serial comes only from the grant and must be one of the two Note 9s (a constant that a test keeps equal to the guard's `PLAYGROUND_SERIALS` and the policy's `note9` pool). `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (MC-3874) is not handled by the helper: it stops and leaves that decision to the PR session. live-checks and BRIEF-TEMPLATE now say "run the helper".
+
+**Evidence.** `node --test` on `workflow-lease.test.mjs`: 40 tests pass; T29 and the changed T15 line fail on the base (a clean release while `resetRequired` was true went through). Ten mutants of the helper and controller (serial check, unclassed package, keep-helper, `io.github.yor42.*` stranded, end equality, reset-done, pm clear, clean-release refusal, owed-reset check, baseline identity) are all killed in a scratch copy. No device was used: the guard is a fake phone in the tests, so the guard's own handling of the three forms (`shell pm list packages -3`, `uninstall dev.risu.*`, `install -r`) rests on its existing tests (`device-guard/test/lease-reset.test.ps1`) and the first real use is owed a Note 9 row.
+
+### MC-4530 — #252 Guided persona builder is three optional steps with no premade starting points, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, accepted the recommendation; relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#252`, `MC-2141`.
+
+**What was decided.** Steps: picture and name; four description fields; review. No starting-point content (PERSONA_BUILDER.md §9 Q1). Source: `docs/design/settings/PERSONA_BUILDER.md` §9.
+
+### MC-4531 — #252 Builder step 2 has four fields: appearance, personality, background, anything else, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, accepted the recommendation; relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#252`, `MC-2141`.
+
+**What was decided.** Q2. Source: `docs/design/settings/PERSONA_BUILDER.md` §9.
+
+### MC-4532 — #252 Finishing the builder does not make the persona active, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, accepted the recommendation; relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#252`, `MC-2141`.
+
+**What was decided.** It opens in the editor with 사용하기 visible, as every other creation does (Q3). Source: `docs/design/settings/PERSONA_BUILDER.md` §9.
+
+### MC-4533 — #252 Composed persona text uses labels in the UI language, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, accepted the recommendation; relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#252`, `MC-2141`.
+
+**What was decided.** Q4. Source: `docs/design/settings/PERSONA_BUILDER.md` §9.
+
+### MC-4534 — #252 The builder creates the persona when it opens; cancel on an untouched persona deletes it with undo, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, accepted the recommendation; relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#252`, `MC-2141`.
+
+**What was decided.** Cancel after typing asks first. No draft, no new asset lifecycle (Q5). Source: `docs/design/settings/PERSONA_BUILDER.md` §9.
+
+### MC-4535 — #252 No model-written persona description in #252, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, accepted the recommendation; relayed by lane A, 2026-11-27). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#252`, `MC-2141`.
+
+**What was decided.** Needs its own privacy and connection decision (Q6). Source: `docs/design/settings/PERSONA_BUILDER.md` §9.
+
+### MC-5421 — #613: the Home Tasks tab lists previews and backgrounded task cards, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion in the #613 session; no block was given to the session; the 2026-11-29 records fold assigned MC-5421 and MC-5422 from its own block). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-2825`, `MC-2936`, `MC-2937`, `MC-3669`, `MC-3672`, `#234`, `#613`.
+
+**What the maintainer chose.** The Tasks dialog gets a second tab, Background, beside Replies. It lists prompt previews and task cards that were sent to the background (imports, exports, backups, restores, chat screenshot). Other work stays out: `work` registrations (takes, trigger runs, auto mode, multisend), Utility runs, dense and lore indexing, TTS, MCP and Studio hashing have no reactive list, label or progress, and keep their own UI. A preview row shows the chat and a Stop that ends that chat's work (MC-3669). A task row shows its title, subtitle and progress line, with Open (brings the card back) and Cancel while the card still offers it. A row leaves when its job ends (MC-2937); a result stays in its existing toast. The Tasks button badge and its accessible name count replies only; each tab label carries its own count, shown at zero too. The dialog opens on Replies, unless no reply runs and Background has rows. The dialog title is "Tasks".
+
+**Consequence.** With only background work running the button shows no badge; the user opens it to see the work. Cancel from Home aborts a running import with its card out of view; the result toast is the single report. The new tab, Cancel and Open parts are not in the Home reach registry (`HOME_REACH_DD243`), so a theme pack can hide them (MC-3638, known limitation, no new guard).
+
+### MC-5422 — #613: part names and tab state, 2026-11-27
+
+- Tag: decisions (session design, from Gate 1 round 1). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#613`, `#842`.
+
+**What was decided.** The selected tab lives in `HomeTopBar` next to `tasksOpen`, because a band change replaces the `HomeTasks` instance while the dialog stays open. The first tab is chosen in the button's click, never in an effect. Seven new `data-part` names are added to `HOME_PART_NAMES`; the PR rebases over #842's edit to the same array.
+
+### MC-4510 — #540 Non-chat keys become connections: 13 service providers, keys only, 2026-11-27
+
+- Tag: decisions (maintainer ruling relayed by lane A, option A). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#540`, `MC-2078`, `MC-774`, `MC-175`, `MC-350`, `MC-3074`, `MC-3076`.
+
+**What was decided.** Thirteen non-chat key slots move into `db.connections` under their own provider ids: `elevenlabs`, `huggingface`, `fishspeech`, `novelai_media`, `stability`, `fal`, `openai_image`, `wavespeed`, `deepl`, `deeplx`, `memory_openai`, `voyage`, `embedding_custom`. `NAIApiKey` is its own provider, not merged with the chat `novelai` connection, so one folded key never overwrites the other. Keys only: URLs and models stay in each feature's settings. `hypaMemoryKey` and the character `oaiTTSConfig.apiKey` are untouched. The field count in the ticket text ("about 35") is 14 legacy fields, 13 of them migrated.
+
+**Mechanism.** The 13 rows are appended to `GLOBAL_ROWS` after `vertexPrivateKey`; migration, `.bin` translation, key state and the unreadable-key confirm all walk that table. Readers and editors go through `serviceKeys.ts`; no reader falls back to the legacy field. A service key is one whole value (`singleKey`), never a rotation list. Fork to upstream `.bin` writes all 13 legacy fields (containers keep their sibling values); upstream to fork migrates them at load.
+
+**Accepted limitations and follow-ups.** A key now lives apart from its feature's URL (accepted). Bare-fetch transports for some services are a follow-up. The service row always masks the key, plain and ${NAME} alike (maintainer ruling 2026-11-27); the editor above it keeps its view/edit behaviour. Upstream reads the 13 legacy fields from a `.bin`, which the export fills. An older fork build reading this build's store or `.rtb` sees the service keys as unset; the connections are kept as they are, and a key typed there is absorbed again at the next V4 load. Exit path: if a use-named id is wanted later, a load step re-types the provider id (ids live only in store2 and `.rtb`, never in a `.bin`).
+
+# #283 (CHORE-569) MC entries
+
+Block MC-4540..4549, assigned by lane A. Written by the #283 session.
+
+### MC-4540 — Group member identity is stored as a group-level fork-only map, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, relayed by lane A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-1094`, `MC-2131`, `MC-774`, `MC-350`, `MC-223`, `DD-058`, `DD-064`, `#283`.
+
+**What the maintainer chose.** Persisted format option A: `groupChat` gets a fork-only optional map `chaId -> {name, slot}`. It is written when a member joins and refreshed on rename. A name is looked up in this order: the live character, then the record, then "Unknown Character". Messages are untouched. No backfill: groups saved before the field exists read as an empty map.
+
+**Superseded by MC-4544 (2026-11-27).** "Refreshed on rename" is dropped: the name is written at join only (MC-4543 first had a removal snapshot; MC-4544 removes it).
+
+**Consequence.** Colour slot is the first free slot at join (DD-064). Whether upstream round-trips the unknown group field in `.bin` is verified from source in this PR; if it does not, the `.bin` leave-out warning naming the content (`MC-774`, `MC-223`) ships in the same PR.
+
+### MC-4541 — Scope is data and existing readers only; the old group rows do not change, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, relayed by lane A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-1094`, `MC-4540`, `#283`.
+
+**What the maintainer chose.** Scope 1: the stored map and the places that already read a member name (prompt and lorebook text, exports, bookmarks, the generation-info dialog). The old group chat rows keep showing the group name and image; the colour slot has no visible consumer in this PR.
+
+### MC-4542 — A group's member map rides the .bin with no leave-out warning, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion "Accept all", relayed by lane A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-4540`, `MC-774`, `MC-223`, `MC-2093`, `MC-2170`, `#283`.
+
+**What the maintainer chose.** Source check (Gate 1 plan): upstream saves and loads a character as whole-object JSON with no key whitelist, and the fork `.bin` export removes no character-level key. So `risutanium_members` travels in the `.bin` like the MC-2093 and MC-2170 keys: no leave-out warning and no new locale key. A test must round-trip a group carrying the key through fork export, fork import and an upstream-shaped import.
+
+### MC-4543 — Member map details: snapshot at removal, slots, key, lenient read, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion "Accept all", relayed by lane A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-4540`, `MC-4541`, `MC-350`, `DD-064`, `#283`.
+
+**What the maintainer chose.**
+- (Superseded by MC-4544) Refresh: write at join; snapshot the latest name at every fork-side permanent removal (single delete, empty trash, startup purge). Known limits: plugin-side or upstream-side removal and archived groups keep the join-time name.
+- Slots: first free of 8; tombstones hold no slot; a 9th member takes the slot held by the fewest current members (lowest on a tie); a rejoin keeps its previous slot when no current member holds it, else first free. Removing a member with no record creates none.
+- Key `risutanium_members`, typed unknown, read leniently: a malformed map or record reads as empty and is never overwritten.
+- Generation-info dialog: resolved name, then the id in parentheses, no new locale key.
+- Other findCharacterbyId name readers stay unchanged; the hypa query name fix in `addinfo.ts` applies to live members too.
+
+### MC-4544 — Join-time name only; the removal snapshot is dropped, 2026-11-27
+
+- Tag: decisions (maintainer via AskUserQuestion, option (a) "join-time name only", relayed by lane A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-4540`, `MC-4543`, `MC-149`, `#283`.
+
+**What the maintainer chose.** Gate 1 round 1 found that under the default archiving (MC-149) a group is a stub, which carries no `risutanium_members` and drops any write into it, so a latest-name refresh (at rename or at removal) is not feasible. The record is written at join only. The purge seam, the three removal snapshot writers, the boot mark and their tests are dropped. This supersedes the removal snapshot in MC-4543 and the "refreshed on rename" in MC-4540.
+
+**Accepted gaps.** A member renamed after it joined shows its join-time name once deleted. Members added by plugins or by upstream builds get no record. The default-residency test row (a stub group holding a record, member deleted) proves the record survives.
+
+### MC-4545 — Gate 1 passed on round 2 with editorial checklist, rejoin refreshes the name, 2026-11-27
+
+- Tag: statements (session record; no maintainer choice). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-4544`, `MC-4543`, `#283`.
+
+Gate 1 round 1 was [REJECT] (F1 stub groups carry no members; F2-F5 test defects). Round 2 (fresh opus-reviewer) was [EDITORIAL]: no substantive finding; nine editorial checklist items E1-E9 are carried into implementation. Session interpretation, not a maintainer decision: a rejoin writes the live name again and keeps its previous slot when free (plan P10).
+
+### MC-4546 — Gate 2 passed [EDITORIAL]; known limitations of the PR, 2026-11-27
+
+- Tag: statements (session record; no maintainer choice). Date: 2026-11-27. Exact times: UNKNOWN. Related: `MC-4544`, `MC-4545`, `#283`.
+
+Gate 2 (opus-reviewer, scenario: purged member shows Unknown Character, or the record is lost or rewritten on export, import, restore, put-back or boot) found nothing blocking. Carried as known limitations: no real-`setDatabase` guard test (source trace shows `setDatabase` removes no character key); no test pins the `addinfo` owner argument at its call site; T28's dirty assertion is co-caused by the member pushes. The AlertComp helper was moved out of the import block. Accepted gaps from MC-4544 stand.
+
+# #686 Studio S8 decisions (group form)
+
+Block MC-4500..4509 (lane A, brief 2026-11-27). Lane A folds these into Maintainer-Context.
+
+### MC-4500 — #686 S8: the group form is a memory-only session owner kind with name, members and orderByOrder, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion via lane A, all six answers were the recommended option A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#686`, `MC-3900`, `MC-3901`, `MC-1119`.
+
+**What the maintainer chose.**
+- Scope (OQ-a): name, members and `orderByOrder` only, as classic's group Basic tab. Nickname, hide-chat-icon, lore, regex, display and first message are not in S8.
+- Reorder (OQ-b): none; classic has none.
+- Greeting (OQ-c): none in Studio; adding a member never touches the chat.
+- Archived members (OQ-d): remove, talk and active are allowed on them; add restores an archived candidate as classic does; a member is never dropped except by the user's own remove.
+- History (OQ-e): memory-only session kind `group`, like the preset kind. A page reload loses member Undo. No persisted-format change, no store key, no record field.
+- Save chip (OQ-f): none in S8.
+
+**Consequence.** The three parallel arrays (`characters`, `characterTalks`, `characterActive`) change only together, one history step per user action. A stored `character:<groupId>` stays restricted (L5). A later move to a persisted group history would be a persisted-format change.
+
+### MC-4501 — #686 S8: a Studio visit on a group shows the group only, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion via lane A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#686`, `MC-4500`.
+
+**What the maintainer chose.** Option A: a Studio visit on a group shows the group only, one form (name, members, orderByOrder). No modules, presets, plugins, chat or merged lore, regex and toggle views. Modules stay reachable from a character's visit and from classic. The alternative was to list modules, presets and plugins under a group as for a character.
+
+**Consequence.** The group owner model has one node with the `basic` kind. The combined-view, module-lore-pane and toggle-consumer surface is out of scope. The lore-used tap and the toggle link target keep opening classic for a group.
+
+### MC-4502 — #686 S8: Home "Open in Studio" is not offered for a group, 2026-11-27
+
+- Tag: decisions (maintainer, AskUserQuestion via lane A). Date: 2026-11-27. Exact times: UNKNOWN. Related: `#686`, `MC-4500`.
+
+**What the maintainer chose.** Option A: Home "Open in Studio" is not offered for a group in S8. Entry is only from the group's own sidebar, This chat and the More menu. The alternative was to build the Home open in S8.
+
+**Consequence.** Home open for a group with an archived member awaits before it selects the group (`characters.ts` 2007-2023); that stays a follow-up. The PR files an issue "Home Open in Studio for a group with an archived member" (area:studio) that this PR does not close.
+
+### MC-4503 — #686 S8: gate dispositions and accepted limitations, 2026-11-27
+
+- Tag: gates. Date: 2026-11-27. Exact times: UNKNOWN. Related: `#686`, `MC-4500`, `MC-4501`.
+
+**Gate 1** (designer plan, independent reviewer): five rounds. Rounds 1 to 4 were `[REJECT]` (replay outcomes, duplicate guard, combined view and lore pane reachable in a group visit, entries passing no kind); an advisor memo counted as the escalation after three, and MC-4501 narrowed the plan to the group-only model. Round 5 `[APPROVE]`.
+
+**Mutants** (orchestrator-run, scratch copy only): 46 variants of M1..M35, 45 killed, one survivor (M25b2: the module-list guard in the detail pane). Fixed by asserting the mocked module list is never mounted; re-killed in scratch.
+
+**Gate 2** (opus-reviewer, contract: the parallel member arrays `characters`, `characterTalks`, `characterActive`): round 1 `[REJECT]`, one substantive finding F1 (the History panel half of T32 was never written; mutants of the panel's group wiring survived). No defect in the contract. Remediated with `StudioHistoryPanel.group.svelte.test.ts`; both mutants killed in scratch. F2 to F7 are editorial and accepted as known limitations:
+- Member talk taps are one step each in the form (the builder's coalesce key is inert there); the visit journal still merges consecutive sets.
+- History focus after undo of a group name step falls back instead of landing on the group form's name field.
+- A defensive branch in the group writer is unreachable today (synchronous, same object).
+- `readUpdateReach` now gets the one-node model for a group; its character part still ends restricted, and the toggle surface is unreachable in a group visit.
+- The model is rebuilt on each committed name keystroke (one node, cheap).
+- `liveGroupNow()` in the Add continuation is defence in depth and is not independently tested.
+
+**Consequence.** Persisted formats, `.bin`, `.rtb` and store keys are unchanged. Device rows are owed on the PR.
+
+### MC-4570 — #438 W5 device rows the phone cannot produce are recorded not run, with the rendered tests as evidence, 2026-11-27
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "Not run, tests as evidence (Recommended)", PQ-W5-1 of the W5 plan). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `MC-4162`, `MC-4165`, `MC-4169`, `MC-4210`.
+
+**What the maintainer chose.** In the W5 integration run, a device row that cannot be produced on the Note 9 without a Realm reply or a state the device cannot hold (RealmPopUp DV-W33-5, the transient saving icon, the `{{char}}` failed modal, the lorebook-route memory cards if that route is unavailable) is recorded NOT RUN, with that stage's rendered tests as the evidence (the MC-4169 pattern). Not chosen: trying a `*.invalid` Realm stand-in first; blocking W5 until every row runs.
+
+### MC-4571 — #438 The W5 closing PR also fixes the packlint mirror and the stale effects wiki line, 2026-11-27
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "Both in W5 (Recommended)", PQ-W5-2 of the W5 plan). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `#751`, `MC-4163`.
+
+**What the maintainer chose.** The W5 PR carries (a) the `docs/design` packlint mirror update for W3-7 (`CRITICAL_PARTS` gains `chat-partial-delete`, `REACH_CHAT` gains the six registry-only names) as a small separate commit checked by the Sonnet reviewer, and (b) the one-sentence fix of `docs/wiki/Theme-Packs.md`, which still says effects are not available although #751 merged, checked by the doc-verifier. Not chosen: a follow-up issue for (a) and leaving (b) to #751's follow-up.
+
+### MC-4572 — #438 The ShellSidebar.parts test-order defect gets its own issue, 2026-11-27
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "File follow-up issue (Recommended)"). Date: 2026-11-27. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `#860`.
+
+**What the maintainer chose.** The W2 review's known limitation, that the rendered coverage test in `src/lib/ChatShell/sidebar/ShellSidebar.parts.svelte.test.ts` depends on file order, is filed as follow-up issue #860 (test-only, outside #438) and listed as a W5 leftover. Not chosen: a leftover note only.
+
+### MC-4573 — #438 The chat-shell code-block gesture conflict gets its own issue, 2026-11-28
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "File follow-up issue (Recommended)"). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `#861`, `MC-4166`.
+
+**What the maintainer chose.** The W5 run found that in the chat shell a long press (phone) or right-click (PC) on a fenced code block opens the code-block menu and the shell's message action sheet at once, and the sheet covers the menu. It is filed as issue #861 and listed as a W5 leftover; #438 closes as planned. Not chosen: a leftover note only; a scoped app fix in the W5 PR.
+
+### MC-4574 — #438 The stale Settings safe-list part name gets its own issue, 2026-11-28
+
+- Tag: decisions (maintainer, ticket session AskUserQuestion, "File follow-up issue (Recommended)"). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#438`, `#862`.
+
+**What the maintainer chose.** `SETTINGS_SAFE` names `settings-section-title` while the Settings shell renders `settings-section-heading`. It is filed as issue #862 and listed as a W5 leftover. Not chosen: a leftover note only; changing the registry in the W5 PR.
+
+### MC-4575 — #438 W5 integration run on main c5dd8bc7a: evidence, 2026-11-28
+
+- Tag: evidence (ticket session, W5 integration run). Date: 2026-11-27 to 2026-11-28. Related: `#438`, `MC-4147`, `MC-4570`, `MC-3874`, `MC-1666`.
+
+**Build and device.** Debug APK of main c5dd8bc7a (SHA-256 `0cf20eb745e5a47d929fc91f16b4fad9364b4fbe3cae375c1f52984e7a22f04a`) on Note 9 phone 2 (`2ac80128013f7ece`) under lease `t438-w5-phone`, released clean (end census equal to start census). The installed build was signed with a throwaway `CN=risu-test` key; the MC-3874 uninstall and install of the pinned build were used and both signer digests recorded. The PC leg used the production dist of the same build on a scratch Node server in a CDP-driven Chrome with the host blocks and the closed proxy.
+
+**Results.** PC0 to PC8 pass. Note 9 rows W5-0 to W5-34 pass except: W5-28's Studio preset leg is not run (its only route, the Studio link on the Prompt settings page, did not render on the phone; the W3-5 rendered tests stand, MC-4570), and the standing not-run rows DV-W34-6 IrisModal (MC-4210), DV-W33-6 RealmFrame (MC-4169, MC-4183) and DV-W33-5 RealmPopUp (MC-4570). Three reads needed a corrected setup and one rerun each: the progress pill shows only in HypaV3's experimental implementation (W5-19); the test pack's settings rule named the registry's `settings-section-title`, which no element carries (W5-23, rerun with `settings-section-heading`, #862); the re-summary needed the auxiliary model on the mock (W5-16).
+
+**Method.** "Pixel-equal to base" in the W3-1 and W3-2 rows was replaced by built-in computed values that agree between the safe-start leg (W5-33) and the pack-free leg (W5-34); every recorded value matched. Results, screenshots and the guard log are in the session's scratch run folders named in the W5 handoff section.
+
+### MC-4590 — #864 The reset helper launches the guard of the checkout it runs from, 2026-11-28
+
+- Tag: decisions (session, Tier 1 under the ticket's own scope). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#864`, `#846`.
+
+**What was decided.** `workflow-device-reset.mjs` resolves `adbg.mjs` from the checkout the script itself runs from (`import.meta.url`), not from the lease root, which is the shared main checkout and can hold an older guard without `apk-readback`. The lease and grant state stay on the lease root. `guardRunner` now checks at construction that the guard file exists and, for `start --apk`, that it names the `apk-readback` verb; a failure names the path and the verb before any device call. `resetStart` and `resetEnd` accept a `spawn` seam for tests only.
+
+**Evidence.** `node --test .claude/scripts/*.test.mjs`: 98 pass. R1, R2 and R3 in `workflow-lease.test.mjs` fail against origin/main's `workflow-device-reset.mjs` (3 fail, 41 pass in that file) and pass after. No other `.claude/scripts/*` launches the guard (grep for `adbg` and `device-guard` finds only the helper and a comment in `workflow-control.mjs`), so nothing else changed. No device was used.
+
+### MC-4620 — #861 A code block with a language owns its long press and right-click; the message sheet stays on More actions, 2026-11-28
+
+- Tag: decisions (session, Tier 1 under the ticket's own scope). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#861`, `#438`.
+
+**What was decided.** On a gesture whose target is inside an element with a non-empty `x-hl-lang`, `ShellMessage.svelte` neither opens its action sheet from the article `contextmenu` handler nor starts the 500 ms pointer long-press timer; `observer.svelte.ts` keeps opening the code menu (Copy, Download unchanged). Both use one predicate, `codeBlockOf` in `src/ts/codeBlockTarget.ts`, so they cannot disagree. The sheet and its entries (Copy, Copy as card, Select text, Edit, ...) stay reachable from the row's More actions button (`MessageMeta.svelte`, always rendered), from a long press or right-click anywhere else in the message, and from the keyboard ContextMenu or Shift+F10 key. A fence without a language has no code menu, so it still opens the sheet. Cause: the touch long press fired the row timer and the native `contextmenu`, and every right-click reached both the row handler and the document observer, with no stopPropagation between them. No persisted format, theme-pack part or stored data changes.
+
+**Evidence.** `ShellMessage.codeBlockMenu.svelte.test.ts`: the two code-block tests (right-click, touch hold) fail on the origin/main source and pass after; the four guards (prose right-click and hold, fence without language, More actions button) pass on both. 52 files, 745 tests of `ShellMessage*` and `observer*` pass. The Note 9 long press on a real code block is owed as a device row.
+
+### MC-4610 — #860: the sidebar parts coverage test replays its own scenarios
+
+`ShellSidebar.parts.svelte.test.ts` collected the proved part names in a module set filled by the earlier tests, so its coverage test failed alone (`-t`) and under a shuffled order. The proving tests are now registered through `scenario()`, and the coverage test clears the set and replays every scenario itself, with the same reset and teardown the other tests get. Test-only, Tier 0; no product behaviour changed.
+
+### MC-4611 — #862: SETTINGS_SAFE names settings-section-heading; the width token keeps its name
+
+`SETTINGS_SAFE` in `registries/settings.ts` named `settings-section-title`, but the shipping Settings shell (`DisplayShellPage.svelte`, `ShellSectionsPage.svelte`) and the census in `areaParts.ts` use `settings-section-heading`. The registry and the tests that used the stale name now say `settings-section-heading`. `--settings-section-title-width` in `engine.ts` is a theme token (defined by `docs/design/settings/theme-tokens.css`), not a part name, and no shipping markup consumes it; it keeps its name so packs that set it keep working. No built-in pack imports a settings theme: `builtins.ts` imports only the chat themes. The design prototypes under `docs/design/settings/` (the `slice*` files, `themes/banana-cocoa.css`, `themes/scratch-white.css`, `packlint-settings.mjs`, `SLICE1_SPEC.md`) and the design checks under `docs/design/chat/checks/th/` and `docs/design/theme/checks/` still name `settings-section-title`; they are not shipped and were left unchanged.
+
+### MC-4600 — Guided persona builder built as designed (ticket #252, CHORE-326)
+
+The builder of `docs/design/settings/PERSONA_BUILDER.md` (approved revision 1, MC-4530 to MC-4535) is implemented: "+ Persona" menu item "Create with guide", three steps (who you are, tell characters about you, check and finish), a sticky footer with 44 px buttons, and live writes through the existing `createPersona`/`editPersona`/`selectUserImg`. It adds no stored field, no format step and no change to `personaList.ts` or the export path (MC-175). Sized Tier 1: a UI flow over the existing write path, no persisted-field, shared-write-path or dirty-tracking change.
+
+### MC-4601 — Builder leaves the persona note to the editor
+
+The design says step 3 shows the note field "only when the advanced persona note is on". The page has no such flag: the editor shows the note field always, and no `personaNote` setting is read anywhere in `src` (the `personaNote` language key is only a label). The builder therefore has no note field and the editor stays the place for it. This matches the design's own rule that the builder writes `note` only when that setting is on, and it makes the builder never write `note`.
+
+### MC-4602 — Back, cancel and Keep/Delete behavior fixed by the build
+
+Settings Back and the on-screen back go one step, and leave the builder from step 1, through the page's existing sub-level registration. The step 2 to 3 recomposition is `recomposeDecision` in `ts/settingsShell/personaBuilder.ts`: an unchanged composition does nothing, a changed one replaces a text that still equals the last offered composition, and asks ("Replace" or "Keep as is") over a hand-edited one. Cancel on an untouched persona (default name, no picture, empty text and note) removes it with the ordinary undo toast; otherwise it asks Delete or Keep, and the dialog's own dismissal means Keep, which is the non-destructive answer. Choosing another card while the builder is open leaves the builder and keeps the persona as it is.
+
+### MC-4603 — New strings and Korean wording
+
+27 `settingsShellPersonaGuided` and `settingsShellPersonaBuilder*` keys ship in en.ts and all 7 locales (MC-058). The Korean menu item, buttons, confirms and use hint are the design document's own words. The step titles, field labels, helpers and the four example placeholders have no wording in the design, so the translator wrote them; the maintainer may reword them (keys stay).
+
+### MC-4604 — Theme parts
+
+No new `data-part` is added: the builder uses plain `data-persona-builder*` attributes, so the theme-part census (`areaParts.ts`) is unchanged.
+
+### MC-4605 — Typed step 2 answers are kept when the builder is left
+
+Step 2 answers reach the persona only on "Next", so a persona can look untouched while the person has typed into step 2. The builder reports typed input (`hasInput`), and Cancel then asks instead of removing the persona. When the builder is left by Keep, by choosing another card, or by the page unmounting (Settings switches or closes pages with a keyed block), `flush` writes the composed answers into the description, but only while no composition was offered yet and the description is still empty. A text the person emptied or edited on step 3 is therefore never refilled or overwritten. Found by Gate 2 rounds 1 and 2; Gate 2 round 3 passed. The remaining accepted limit: choosing another card with nothing typed leaves a blank default-named persona, like opening "Create new" and walking away.
+
+### MC-4630 — #819 Connections: the add flow creates `custom` connections, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, "Compatible group, 'Custom endpoint'"; Tier 1). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#819`, `MC-3851`, `MC-350`, `MC-175`.
+
+**What was decided.** The add flow lists a `custom` entry labelled "Custom endpoint" in the compatible group next to Reverse proxy. It takes a URL and an optional key, and several can coexist; a reverse proxy and a custom endpoint share the `allowsSeveral` rule. A new custom connection does not change the working proxy. Its stored provider label stays "Custom model" (the migration default). No stored field or `.bin` translation changes.
+
+**Consequence.** A custom connection no longer needs a custom model first; models are added on its detail page.
+
+### MC-4631 — #819 Connections: the model fields editor is shared and the picker tags custom models, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, "Shared editor in both" and "Tag + connection name"; Tier 1). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#819`, `MC-3851`, `DS-048`.
+
+**What was decided.** Format, tokenizer, additional parameters and flags live in one component (`CustomModelFields.svelte`) used by the Advanced custom-model list and by each model row of a `custom` connection's detail page. The model picker (`ModelList.svelte`) shows a "Custom" tag (`customModelTag`, 7 locales) and the connection name on custom-model rows. The new picker of DS-042 is not built, so the tag lands in the current one.
+
+### MC-4632 — #819 Connections: the test result is kept for the app session, not stored, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, "Session-only map"; Tier 1). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#819`, `MC-3850`, `DS-046`.
+
+**What was decided.** `connectionTestMemory.ts` holds the last result per connection id, bound to a stamp of URL and key hint; the list card and the detail page read it. It is dropped on a delete and on every successful key replace or clear (the hint can stay equal across a replace), and reads as absent once the URL or hint changes. Nothing is persisted, so no `db.connections` field is added and a stored `lastTest` stays declined.
+
+**Consequence.** A result is lost on restart. Storing it later remains a persisted-format choice for the maintainer (Tier 2).
+
+### MC-4633 — #819 Evidence and owed rows, 2026-11-28
+
+- Tag: records (session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#819`, `#349`.
+
+**Evidence.** Base origin/main 2f14903fa plus the worktree diff. `pnpm vitest run` on `src/ts/connections`, `src/lib/SettingsShell`, `src/lib/Setting/Pages/Advanced`, `src/lib/UI/ModelList` and `localeParity`: 85 files, 799 tests pass; `pnpm check` (8 GB heap): 0 errors. Mutant: removing both `forgetTest` calls fails two page tests. Gate 2 (fresh adversarial reviewer): round 1 REJECT (stale result after a key replace with an unchanged hint; no test of the memory), fixed; round 2 ACCEPT.
+
+**Owed.** The PC live check of the Connections page Test and custom-model editing (add custom endpoint, add and edit a model's format/flags, picker tag) on the final head. The #349 tracker body holds no Connections row, so the row has to be added.
+
+# pc-rows-2026-11-28 MC entries
+
+Block MC-4640..4649, assigned by lane A. Written by the pc-rows session.
+
+### MC-4640 — Throwaway password on the scratch Node server, 2026-11-28
+
+Tag: process
+Date: 2026-11-28
+Related: Agents/Findings-2026-11-28-pc-rows.md
+
+The scratch prod server on 127.0.0.1:6011 asks for a password on first open. The session set a throwaway one through the app's own first-run dialog. The profile is the server's own empty `save/` folder, loopback only, deleted with the scratch directory. The value was never printed or recorded. The maintainer's data was not involved.
+
+### MC-4641 — PC device rows are dispatched as device class with a virtual resource, 2026-11-28
+
+Tag: process
+Date: 2026-11-28
+Related: MC-4640
+
+The workflow controller refuses a device-class dispatch without a `device:` resource and an artifact record. PC rows declared the virtual resource `device:pc-desktop-chrome-cdp` and the dist `index.html` SHA-256 with sourceRevision 2f14903fa. The device-runner route is Haiku, low effort, 20 minutes, so each leg stayed small (14 dispatches). The maintainer chose "smaller legs, same route" after two legs produced no rows.
+
+### MC-4642 — #861 baseline: the double menu reproduces on a code block, 2026-11-28
+
+Tag: finding
+Date: 2026-11-28
+Related: #861
+
+Before any fix, one right-click on a rendered `js` code block opened both the code menu (`#code-contextmenu`) and the chat sheet. The sheet covers the code menu. Escape closes the sheet only. A stale code menu stays in the DOM until the next code-block right-click or document click. PC desktop Chrome only; Android long press was not checked.
+
+### MC-4643 — #613: Background tab layout recorded, running-job rows not reachable, 2026-11-28
+
+Tag: finding
+Date: 2026-11-28
+Related: #613
+
+Tabs, band change and keyboard ran at 320, 360 and 1280 px in English and Korean. The Close control measured 40 px high, against the brief's >= 44 px expectation. No running Background row (title, subtitle, progress, Open, Cancel), no non-zero badge and no prompt-preview Stop row was observed, because every job ended in under 2 s. Owed: a deliberately slow job (mock endpoint or a larger card) on a later run.
+
+### MC-4644 — #686: only the "Open in Studio" route reached the group form, 2026-11-28
+
+Tag: finding
+Date: 2026-11-28
+Related: #686
+
+A group opens on the classic screen, so its sidebar entry, This chat and More do not reach the Studio group form. Active, talk, talk-by-order and remove, with undo, redo and the History panel, were recorded. Add inside Studio with undo and a group with an archived member were not run: no per-character archive action was found by one source search, only the startup archive-all switch. Maintainer question: is a per-member archive route wanted for this row?
+
+### MC-4645 — #283: removed member shows a raw id in the Studio group form, 2026-11-28
+
+Tag: finding
+Date: 2026-11-28
+Related: #283, MC-4540..4544
+
+After permanent deletion the form row shows the member id with tag "Missing member". The prompt preview shows the join-time name in the message tags (no "Unknown Character"). Chat export (no file captured), bookmarks and the generation-info dialog were not observed. Whether the form should show the join-time name is a maintainer question; the PR did not claim that surface.
+
+### MC-4646 — #540: 11 of 13 slots have a card; 10 reached; masking observed, 2026-11-28
+
+Tag: finding
+Date: 2026-11-28
+Related: #540
+
+`deeplOptions.key` and `deeplXOptions.token` have no `ServiceConnectionRow` render site in `src`. hypaCustomSettings.key has one and was not reached. For elevenLabKey, supaMemoryKey (plain) and voyageApiKey (`${NAME}`) the chip read "••••" with no key text. Question for the PR 854 owner: is the missing card for the two DeepL slots intended?
+
+### MC-4647 — Run deviations to disclose, 2026-11-28
+
+Tag: process
+Date: 2026-11-28
+Related: Agents/Findings-2026-11-28-pc-rows.md
+
+Two runner legs used Start-Process (a mock never used, and a download holder, both stopped). One screenshot file was overwritten (b3 over b2). One screenshot showing a throwaway key was withheld. Several legs ran past the 20-minute route cap or ended at it. Details in the findings file, section Disclosures.
+
+### MC-4700 — #654: full-spec theme packs are bundled with the app as archives, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the theme-sizing session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3871`, `MC-695`, `MC-4162`.
+
+**What the maintainer chose.** Option "Bundle as archives (Recommended)": extend the built-in path to load bundled `.risutheme` archives through the existing archive intake (all five area sheets, fonts, images), so all seven packs ship in the app. Bundled fonts must be free (MC-695 rule 3). The built-in path today is chat-only and asset-free, and the app has no gallery host.
+
+### MC-4701 — #654: colour-ready for Home, Settings, Studio and popups comes before the pack PRs, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, asked twice). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3121`, `MC-3125`, `MC-3126`, `MC-2938`.
+
+**What the maintainer chose.** First "Colour-ready first"; then, after the sizing showed that the work is not a switch flip (Studio, Settings and Home still paint with scheme classes, Studio's colour tokens are read by no component, estimate about 9 to 12 PRs, unverified), "Yes, all areas first": Home, Settings, Studio and popups become colour-ready before the packs are rebuilt, so a pack recolours every new screen. The recommended smaller option (Home and Settings first) was not chosen.
+
+### MC-4702 — Colour-ready means new area role colour tokens that the markup reads, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `#231`, `#235`, `MC-3121`.
+
+**What the maintainer chose.** Option "New area role tokens (Recommended)": colour role tokens such as `--settings-*` and `--studio-*` in `src/styles`, defaulting to today's scheme values, with markup migrated to read them, plus a pack base block and contrast pairs per area. Scheme classes do not stay the colour channel for non-chat areas.
+
+### MC-4703 — Studio and Home get no own-colour recovery island, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-3420`, `MC-3421`, `#654`.
+
+**What the maintainer chose.** Option "Accept turn-off only (Recommended)": a colour-ready Studio or Home with unreadable pack colours is recovered by turning the pack off (escape route and safe start), not by an own-colour island like Settings has.
+
+### MC-4704 — Order of #823, #821, #822 and the pack PRs, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, two questions). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `#821`, `#822`, `#823`, `MC-2503`, `MC-2517`.
+
+**What the maintainer chose.** (1) "823 first, 821 folded": #823 lands before the first pack PR; #821 becomes the Banana Cocoa pack PR inside #654; #822 runs in parallel on its own files. (2) Pack PRs are grouped by risk in pairs: Origin Navy with Office Sheet; Banana Cocoa; Scratch White; Terran Eclipse; Aqua Halo with Elemental Ivory.
+
+### MC-4705 — Bundled theme packs keep their builtin ids and are read from the app, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4700`, `MC-350`.
+
+**What the maintainer chose.** Option "Keep builtin ids (Recommended)": the bundled archive is read from the app on each apply and nothing is stored in the database. Updates ship with the app, bundled packs cannot be deleted, an active `builtin:` id stays valid, and a rebuilt pack upgrades silently with the existing install notice. No migration.
+
+### MC-4706 — Downloadable Scratch White and Office Sheet coexist with the bundled packs, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4700`.
+
+**What the maintainer chose.** Option "Coexist, retire later (Recommended)": bundled packs use the builtin namespace and never collide with installed archives; the picker lists bundled packs first; the `theme-packs/` download archives are retired in a follow-up once the bundled packs ship.
+
+### MC-4707 — An area joins the colour-ready set with or after the first pack that ships a sheet for it, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3121`, `MC-4701`.
+
+**What the maintainer chose.** Option "With the first pack PR (Recommended)": each area's markup migration lands with role tokens defaulting to today's scheme values and `COLOUR_READY_AREAS` unchanged, so no user sees a difference; an area is added to the set in the same PR as, or after, the first pack that ships a sheet for it. The same rule applies to Home, Settings and Studio.
+
+### MC-4708 — A bundled pack that fails at runtime applies what judged ok, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4700`, `MC-3420`.
+
+**What the maintainer chose.** Option "Partial apply, no popup (Recommended)": the areas that judged ok are applied, skipped areas show on the pack row, an undecodable font falls back to the declared system font without a message, and a build-time test judges every bundled archive so a failure cannot ship.
+
+### MC-4690 — #716: an over-cap restore point gives way first, 2026-11-28
+
+- Tag: decisions (maintainer, AskUserQuestion in the #716 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#716`, `MC-4052`, `MC-4051`, `MC-1119`, `DD-100`.
+
+**What was asked.** When one Studio owner's history does not fit its 2 MiB share, what is dropped first: the restore point (deleted items and newest steps kept) or, as before, everything newer than a large restore point.
+
+**What the maintainer chose.** "Restore point first (Recommended)". The keep walk takes deleted items, then undone and done steps (newest first), then the restore point last; the restore point is stored only when it fits in what remains. The alternative was keeping today's restore-first order.
+
+**Consequence.** No stored-format change: the same keys, index and header are written, only the choice of which entries are kept differs, so data written by older builds reads as before (MC-350). A character with a very large alternate greetings list may lose "Restore to when Studio opened" after a reload, but keeps its recent undo steps and deleted greetings. A single step or deleted item that alone passes the owner share still drops everything after it; that is not changed here.
+
+### MC-4730 — #820 Frozen before/after run uses 77 main-session copies; gaps are listed, never priced, 2026-11-28
+
+- Tag: decisions (session, Tier 1: standalone analytical tooling, no persisted app format). Date: 2026-11-28. MC id: the brief named no block; assigned MC-4730 by the 2026-11-29 records fold. Related: `#820`, `#770`.
+
+**What was decided.** The maintainer chose the frozen input: top-level `C--Projects-RisuAI*` transcripts modified in 2026-11-22..24 UTC (77 files, subagents excluded), byte-copied to scratch and analysed only from the copies. The union and legacy attributions give the same calls, tokens and assumed cost and differ only in tools (13,297 vs 4,146). `gaps.mjs` and `gap-registry.json` export known usage gaps (Codex, Antigravity, unreported native dispatches, unfrozen subagents, missing accepted-result ids) with null costs.
+
+**Evidence.** `Agents/Reports/usage-820/`; `gaps.test.mjs` (5 tests; four source mutants killed). No savings are claimed.
+
+### MC-4720 — #706: NovelList sampling (`ainconfig`) is part of the Studio provider blocks, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, relayed in the #706/#707/#710 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#706`, `MC-3970`, `MC-4030`.
+
+**What the maintainer chose.** The Studio preset form carries NovelList's sampling rows (`ainconfig.*`), built in stage d with the NovelAI rows. Settles `PRESET_PROVIDER_SPEC.md` section 3.4 (the `presetAin<Key>` rows) and stage d of section 7.
+
+### MC-4721 — #706: separate parameters are fully in the Studio preset form, with per-purpose import and export, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#706`, `MC-4043`, `MC-4030`.
+
+**What the maintainer chose.** Separate parameters are included fully, in stage f, with per-purpose JSON import and export. The global switch (`seperateParametersEnabled`) stays in Settings (MC-4043). Settles `PRESET_PROVIDER_SPEC.md` section 3.6 and stage f of section 7. Import and export are new in Studio, not classic parity (classic Settings has none).
+
+### MC-4722 — #707: the prompt-template switch is one-way, as in classic, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#707`, `MC-4030`, `MC-4031`.
+
+**What the maintainer chose.** Studio's "use a prompt template" switch is one-way as in classic; Studio adds no "stop using template". Settles `PRESET_TEMPLATE_SPEC.md` section 2 (data rules) and section 4.6 (undo of the enabling switch).
+
+### MC-4723 — #707: "Add item" asks for the type first, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#707`, `MC-4030`.
+
+**What the maintainer chose.** Add opens a type picker listing the types classic's select offers, and a plain item is the primary choice. Settles `PRESET_TEMPLATE_SPEC.md` section 4.1.
+
+### MC-4724 — #710: hotkey slots get a badge and assignment in the Studio preset list, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#710`, `MC-4030`.
+
+**What the maintainer chose.** The Studio list shows a slot badge and assigns slots with the Hotkeys page's swap confirm and the same plan functions. Settles `PRESET_LIST_SPEC.md` section 4.6.
+
+### MC-4725 — #710: Studio delete follows classic's confirm and rules; undo waits for #148, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#710`, `#148`, `MC-3896`.
+
+**What the maintainer chose.** Delete keeps classic's confirm, last-preset refusal and gone handling. There is no undo for create, copy, import or delete until #148 (restore points, Recently Deleted). Settles `PRESET_LIST_SPEC.md` section 4.4 and the undo rule in section 2.
+
+### MC-4726 — #710: export in Studio is file and bundle export; Realm upload and compare stay in classic, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#710`, `MC-4030`.
+
+**What the maintainer chose.** Studio offers file and bundle export; Realm upload and preset compare stay in the classic editor, reached through a link. Settles `PRESET_LIST_SPEC.md` section 4.9.
+
+### MC-4727 — #710: Studio manages preset folders, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#710`, `MC-4030`.
+
+**What the maintainer chose.** The list creates, renames, deletes and moves into folders, with grouped display. Settles `PRESET_LIST_SPEC.md` section 4.5.
+
+### MC-4728 — #710: deleting a non-active preset keeps the active one; list management is a "Manage presets" sheet, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#710`, `MC-4030`.
+
+**What the maintainer chose.** (a) Delete of a non-active preset does not switch the active preset (a deliberate difference from classic, which switches to preset 0). (b) List management lives in a "Manage presets" sheet opened from the Presets group header. Settles `PRESET_LIST_SPEC.md` sections 2, 3 and 4.4.
+
+### MC-4729 — #706: a Studio "off" for an optional provider setting writes classic's value and reads the union, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, recommended option). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#706`, `MC-4720`, `MC-4721`, `MC-4030`.
+
+**What the maintainer chose.** Switching an optional provider setting off in Studio writes what classic writes (`null` for Ooba args, `-1000` for a disableable slider), and Studio reads `null`, `-1000` and an absent key all as off. Requests already skip all three. Cause: a Gate 2 review found classic-written data holds those sentinels, so "off = key absent" mis-read it. Settles `PRESET_PROVIDER_SPEC.md` section 4.2 and `PRESET_SEPARATE_PARAMS_SPEC.md` section 2.
+
+### MC-4650 — Second Note 9 device run of 2026-11-28 follows the maintainer's ordered row list; #768 and #688 skipped, #252 and #861 not run, 2026-11-28
+
+- Tag: records (orchestrator, from the maintainer's session brief; no new maintainer choice). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-1666`, `MC-3874`, `Agents/Findings-2026-11-28-device-rows-note9.md`.
+
+**What was ordered.** Rows #301, #479, #721, #751, #834, #681, #591, #616/#811, #598, #221, #816 N1..N7, #686, #613, then the #224 stage 4 measurement and the #150 save-cost measurement, on a release APK of origin/main `2f14903fa3c7d0d1dacbbf47090b7124672d2d59`. #768 and #688 were skipped as ordered. #252 (persona builder) and #861 (code-block long press) were conditional on their PRs having merged; neither had, so nothing ran for them.
+
+**Why it matters.** The findings file lists every row as ran, partial, UNVERIFIED or NOT RUN with the reason; acceptance stays with lane A and the owning sessions.
+
+### MC-4651 — Phone 2 signer mismatch handled by uninstall and install, 2026-11-28
+
+- Tag: records (orchestrator, applying a standing rule). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-3874`.
+
+**What happened.** The first install of the signed release APK on phone 2 (`2ac80128013f7ece`) reported a signature mismatch (`install-2ac8-attempt1-signature-mismatch.json`). Under MC-3874 the install used `sign-install.ps1 -AllowClear`, which clears the app data of the playground phone and installs with the persistent test key (sha256 `69c387cd7c3fbc161f5551228da6049d91ef044e347c972e1a84a38b69a29aaf`). The previous signer was not recorded. Phone 1 installed cleanly.
+
+### MC-4652 — Device-run rows left owed after this run, 2026-11-28
+
+- Tag: records (orchestrator). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#301`, `#816`, `#686`, `#613`, `#834`, `#221`, `#681`, `#224`.
+
+**What stays owed (observations the runners could not make).**
+- #301: Update all / Undo all and the rows named "S1" and "G4" (both undefined in the issue text).
+- #816: N3, N4, N5, the N6 export half and L4 (the Android save and open pickers have no allowed route in the brief); 3072-dim vectors.
+- #686: archived-member state (c); the This chat and More entries for a group (a group opens the classic chat screen on this build).
+- #613: the background import (needs a small character-card fixture).
+- #834: description visible on an archived card (`mock.bin` and `c301.bin` creator notes are empty; home500's was not read).
+- #221: thumbnail fill-in (no image-bearing fixture).
+- #681: the refusal notice for a `.bmp` or `.jpg`, and the boot sweep removing the files of a refused import (not visible in the UI).
+- #224: the Note 9 base-content index timing.
+
+### MC-4653 — #224 stage 4: the Note 9 index timing is NOT RUN; the PC counts and times are recorded, 2026-11-28
+
+- Tag: records (orchestrator). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#224`, `PR #116`, `Agents/Tools/device/README.md`.
+
+**What was done.** No file or doc named "D2 harness" exists; the PR #116 reproducers (`ST1`/`ST2`, `IT1`) were taken as the harness and run through a scratch copy that prints counts. Whole and streamed re-imports of `library(80)`, `c301.bin` and `mock.bin` wrote identical fresh-key sets, with 0 duplicates on `library(80)` and `mock.bin` and 2 under the ST1 definition on the c301 re-import (identical in both arms; the 2 moduleBucket there exceed the at-most-one the reproducers allow). The streamed-parent limitation was unreproduced, not refuted. The base-content index build on the PC took a median of 312.1 ms (4,934 units), 44.9 ms (94 units) and 441.5 ms (4,769 units).
+
+**Why the phone timing is not recorded.** A plain release APK cannot expose it; only a `MEASURE` build can. That would be a second APK build (android-build lease, phone leases released first) and a third lease cycle. The orchestrator did not start it without the maintainer's choice; lane A decides.
+
+### MC-4680 — #685 S7-3: a below-version-2 import entry whose migration would throw is skipped and counted, 2026-11-28
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-3 session, from the designer's open question OQ1). Date: 2026-11-28. Exact time: UNKNOWN. Related: `#685`, `MC-4004`, `MC-4080`.
+
+**What the maintainer chose.** "Skip it, count it (Recommended)": when a Studio lore import into a character or module list meets an entry below version 2 whose `content` is not a string and whose `activationPercent` is not truthy (so the version migration would throw; with a truthy percent it migrates and imports), the entry is left out and counted in the "Skipped N items" notice. The other entries import in the same step. Studio never writes an entry that would make the next character selection throw. The check runs before ids and folder keys are assigned, so a skipped entry never takes an id, a folder key or a remap.
+
+### MC-4681 — #685 S7-3: a file that fails to parse in a several-file import writes nothing, 2026-11-28
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-3 session, OQ2). Date: 2026-11-28. Exact time: UNKNOWN. Related: `#685`, `MC-4004`.
+
+**What the maintainer chose.** "Write nothing, show the error (Recommended)": when any picked file fails to parse (bad JSON, or a PNG with no lorebook), the Studio import writes no entry from any file and shows that file's error (the existing no-data message for a PNG without a lorebook). One import stays all or nothing. The classic module menu keeps its partial append.
+
+### MC-4682 — #685 S7-3: Studio Export is offered whenever the list has an element, 2026-11-28
+
+- Tag: decisions (maintainer, AskUserQuestion in the #685 S7-3 session, OQ3). Date: 2026-11-28. Exact time: UNKNOWN. Related: `#685`, `MC-4003`.
+
+**What the maintainer chose.** "Whenever the list has an element (Recommended)": the Export button is available on every host while the list shows at least one element, read-only lists included, because export writes nothing. An empty or absent lorebook disables it. This differs from the classic editor, which exports an empty list as `[]`.
+
+### MC-4710 — #826 The boot keeps the update-check order; the update flow is not deferred past the first Home frame, 2026-11-28
+
+- Tag: decisions (maintainer ruling asked by the #827/#826 session with AskUserQuestion, recommendation taken). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#826`, `#508`, `#827`.
+
+**What was decided.** Boot keeps waiting for the whole update flow (offer prompt, download, install) before saves run, as `update.ts` documents and `bootstrap.updateOrder.test.ts` pins; the wait on an update day stays bounded by the existing 10 s. The measured cost with no offer pending is about 11 ms on a Note 9 (release build, 1000 synthetic characters, phone offline), too small to justify the risk that a late accepted offer ends the process (`relaunch()` or the system installer) while a save, put-back or streaming reply is active. No deferral, no replacement guarantee, no test rewrite.
+
+**Evidence.** The #826 issue body (measurement and static trace from #508); the maintainer's answer to the question in this session.
+
+### MC-4711 — #826 The plugin load keeps its place in boot, pending a measurement with real plugins, 2026-11-28
+
+- Tag: decisions (maintainer ruling, recommendation taken). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#826`, `#508`, `MC-4710`.
+
+**What was decided.** The plugin load keeps running while the theme pack is held pack-free (`packSafeOrder` test, #629 S2) and after the module mint (`bootstrap.store2` test "mint-precedes-plugins"). Before anything else is considered, the plugin load is measured with real V2 and V3 plugins enabled, because the fixture had none (1 ms measured). If the gain is small, #826 is closed as not worth the contract risk; if it is large, a deferral needs two points settled first (whether the pack-free order is a security property or only safe-mode fidelity, and the Android recovered-reply path persisting text without plugin replacers if they register late). No code change under #826 now.
+
+**Known limitations.** The measurement needs a leased Note 9 and is not done. #826 stays open until it is. Nothing is claimed about the gain.
+
+### MC-4712 — #827 The boot reads the session's tree bytes and top-level keys once; the Note 9 gain is not measured, 2026-11-28
+
+- Tag: decisions (session, Tier 2 critical contract; PR #881, merged). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#827`, `#826`, `#508`, `MC-350`.
+
+**What was decided.** The session hands the tree bytes its `readTree` judged to the boot's byte read once (row 5, intact tree), and on Tauri classifies the fence and commit key from the re-flush's own read when that key ended `flushed` or `absent` with a bytes token. A `failed` key is read again and is never taken as absent. Every unit is still checked against its Ref and no write or format changes. `previousOfTree` after Home was not done: it changes when an assemble failure shows, which is a product question, and 97 ms is not justified without a measured split between parse and hashing.
+
+**Contract note (Gate 2).** Classification now reads the commit key before the fence, following the re-flush order; before, the fence was read first. No harm was found: on a live Tauri page no other writer exists after the page registers, and in a race with a newer page the commit-then-fence order is the stronger one for the exit protocol, which writes the fence before the marker. The reused read becomes a compare-and-write base, which relies on Tauri and memory tokens comparing bytes, so only a bytes token is reused.
+
+**Known limitations.** The Note 9 gain is not measured; the plan's 75-90 ms of the 517 ms is an estimate. Desktop numbers (i9-13900KF, injected latency 20 ms plus 0.2 ms per key, memory backend) show 3 of 41 backend calls removed and are not device numbers. The boot sweep timing (#796 note 3) is a native call that node cannot time and needs the device.
+
+**Evidence.** Gate 1 round 1 [REJECT] on test text, mechanism accepted; Gate 2 [EDITORIAL] (the order note above, the `reflushKey` comment wording, which PR #881 already carries, and no measured-gain claim).
+
+### MC-4770 — #859 Home Open in Studio is offered for a group, 2026-11-28
+
+(#859, 2026-11-28, session decision, no product change): Home Open in Studio is offered for a group. A group with an archived member, or an archived group stub, is loaded first (group, then its members, as `changeChar` does), then selected and opened in one synchronous stretch; a member that cannot load alerts once and the group still opens, the member staying archived. Back, a later tap or the library unmounting cancels it. Gate 2 (adversarial-reviewer, `gate2-859.md`): [REJECT] on test gaps only, remediated (alert-once, cold group stub test, comment).
+
+### MC-4771 — #720 sizing: repairing a non-entry lorebook element needs the Studio history-core slot, 2026-11-28
+
+(#720 sizing, 2026-11-28): the repair of a non-entry lorebook element needs the Studio history-core slot: `ObjEntry` is `JsonObject` in `history/objectListOps.ts`, so an undoable remove of a null/string/number/array element needs a widened or new op shape, parser and planner. Build waits for S6a.
+
+### MC-4780 — #884 The Advanced custom-model editor masks the connection key like the Connections page, 2026-11-28
+
+- Tag: decisions (maintainer ruling, Tier 1, security-adjacent). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#884`, `MC-350`.
+
+**What was decided.** Maintainer ruling of 2026-11-28: the custom-model editor in Advanced no longer binds a field to the saved key. `SlotKeyField.svelte` (new, under `SettingsShell/connections/`) shows the same last-four chip and key-state alert as the Connections page (`hintChipText`, `keyStateText`), with Replace key (an empty masked `KeyListInput`, Save/Cancel) and Remove key (the page's `PatternWarning` confirm). A typed value exists only while Replace key is open. Writes go through `setSlotKey`, so the connection owner/clone rules and the stored shape are unchanged; no persisted format or upstream `.bin` data is touched.
+
+**Places the key is shown (audit).** The custom-model editor (`CustomModelsSettings.svelte`) was the only field showing the key in clear text next to a masked sibling. Other fields bound to a saved key by `slotEditorValue` and left to a later ticket: `BotSettings.svelte` (`novelai.token`, no `hideText`; the other key fields use `hideText`, which masks the glyphs but still holds the key in the input value), `OtherBotSettings.svelte` (DALL-E and TTS `openAIKey`, no `hideText`; Imagen `google.accessToken`, `hideText`). The Connections page, its service rows and the add flow already show only the chip or an empty field.
+
+**Evidence.** `SlotKeyField.svelte.test.ts` (jsdom, 3 tests) passes: chip shows `1234`, no input or attribute holds the saved key, Replace key opens an empty `password` field, Remove key blanks the key only after the confirm. Before the fix the editor rendered a `KeyListInput` holding the key, which the first test's no-input and no-key assertions reject. Real-device row: none owed (no native behavior).
+
+### MC-4760 — #882 is a fixture artifact, not a shell defect (maintainer ruling 2026-11-28)
+
+On the PC (prebuilt dist of 00a54be74, mock.bin, 360x740) the second text layer is the character's `backgroundHTML` (`data-risu-card-background`, absolute, full size, unstyled 16px/24px) painted under the shell. The synthetic generator filled it with plain Latin text; real cards carry markup. Message rows are contiguous and do not overlap. The maintainer ruled: no application change; the generator wraps the filler in `<div hidden>` (`Agents/Tools/save-gen/c806-library.mjs`) and the PR closes #882. The "header covered until restart" symptom was not reproduced on the PC; it stays a device observation (`elementsFromPoint` at Back, rect and z-index of the background layer and `chat-header-host`) for the device-run session.
+
+### MC-4761 — #885 budget: 1 s is hard on the PC, soft on the Note 9 (maintainer ruling 2026-11-28)
+
+The ChroMemory vector-load budget of 1 s gates on the PC measurement only; Note 9 numbers are reported for information. #885 stays a measurement report unless a fix is ruled.
+
+### MC-4740 — #654 stage V: Home sheets may carry bundled images and fonts, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the theme-v-d-a823 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3419`, `MC-1351`, `MC-4700`.
+
+**What the maintainer chose.** Option "Fix: allow Home assets (Recommended)": the stage V probe showed the Home sheet refuses every `url()` in its rules ("a pack carries none"; top-level @font-face blocks were already accepted), while chat, Settings and Studio accept bundled images and fonts. Under MC-3419 a refusal of a full-spec pack is a validator defect, so the Home supplement now refuses only what names a scheme or host and every `image()`, `src()` and `element()`; a relative bundled path is judged like in the other areas. No change to `apply.ts`. Limit (Gate 2 E2): Home is a shape-only area today, so a bundled Home image is accepted at intake but not painted until Home is colour-ready (MC-4707); fonts and shape apply now.
+
+### MC-4741 — #654 stage V: probe result and what stays a contract limit, 2026-11-28
+
+- Tag: findings (this session's own evidence, not a maintainer decision). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3419`, `MC-3422`, `MC-4243`, `MC-4244`.
+
+**Result.** The 36 sheets that exist (four packs across chat, studio, settings, home in `docs/design/*/themes`, the two golden archives, the two `theme-packs/` archives) all judge ok with no notes. The three new packs have no sheets, so a stress matrix over every chat, settings and home part stood in for them (probe kept outside the tree). Contract limits, not defects: effects (animation, transform, filter) and images apply on safe-tier leaves only (22 chat parts, 1 settings part, 19 home parts); an ornament, image or neon edge on any other part must be a `::before`/`::after` with empty `content` (accepted on 373 chat parts); `position`, `inset`, `z-index`, text in `content`, `drop-shadow()`, `calc()` other than `calc(<x> * -1)`, `::selection` and `@keyframes` frames other than opacity, transform, translate, scale, rotate and filter are refused by design (MC-3422, MC-4243); a font family must start with `pack-`. Cosmetic: a refused image also lists a second, misleading "colour word that is not a colour" error. Studio and popups were not stress-probed (no part list constant); re-run before each pack PR.
+
+### MC-4742 — #654 stage D: built-ins become bundled archives, whole-pack broken on failure, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion, two questions in the theme-v-d-a823 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4700`, `MC-4705`, `MC-4708`.
+
+**What the maintainer chose.** (1) "Replace with archive shape": the chat-only `BuiltinPack` is replaced; every built-in is a bundled `.risutheme` archive read through the intake on each apply. (2) "Simplify: whole-pack broken": Gate 1 showed runtime partial apply is nearly unreachable (bytes are SHA-pinned to what the build-time test judged), so a bundled pack that fails at runtime shows the existing broken row and the app's own colours; the build-time test judging every bundled archive stays. This overrides the partial-apply half of MC-4708 only.
+
+### MC-4743 — #823 A823: shell-only restyle, listed colours only, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the theme-v-d-a823 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#823`, `MC-2517`, `MC-4704`, `MC-4707`.
+
+**What the maintainer chose.** Option "Shell-only: switch, sidebar content, toast": the toggle-scope switch, the shell sidebar content files and the toast host move from scheme utilities to the chat role tokens with no visible change without a pack; the shared `Sidebar.svelte` panel wrapper, the classic rail and sidebar, and legacy `Chat.svelte` stay. The scout found the shell transcript `prose-invert` already follows the pack (`surfaceTone`, pinned by `ShellMessage.proseTone.svelte.test.ts`), so it needed no change.
+
+**Leftover (not decided, for the colour-ready stages).** `textcolor2`, `selected` and `draculared` utilities stay scheme-bound: their role tokens are contrast-derived and not equal to the scheme colour without a pack, so migrating them would change what every user sees. Hover and secondary text in those surfaces still follow the scheme under a pack.
+
+### MC-4781 — #883 A long press on message prose opens the message sheet; selection by double-tap and from the sheet, 2026-11-28
+
+- Tag: decisions (maintainer ruling, Tier 1). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#883`, `#861`, `MC-4780`.
+
+**What was decided.** Maintainer ruling of 2026-11-28: a long press on message prose opens the message sheet as #861 intended; text selection stays reachable by double-tap and from the sheet; a hold on a fence with a language keeps its own Copy/Download menu. `ShellMessage.svelte` sets `data-hold-select="none"` (CSS `user-select: none`, `-webkit-touch-callout: none`) on the row from a touch or pen press that arms the sheet's long-press timer until the finger lifts or the gesture is cancelled, so the WebView does not start its native selection and swallow the hold. A press that follows a quick tap (under 350 ms, within 30 px) leaves selection on, so double-tap still selects a word. A press on a fence with a language arms no timer and sets nothing. The sheet's Select text action now selects the message body's contents (it only focused the body before). No persisted format or save path changes.
+
+**Evidence.** `ShellMessage.proseHold.svelte.test.ts` (jsdom, 4 tests): the two reproducers (selection off during the hold and back on at lift; off again after an unrelated earlier tap) fail on the origin/main `ShellMessage.svelte` and pass after; the double-tap and fence tests are compatibility guards that pass before and after. `ShellMessage.codeBlockMenu` and `.gestures` tests still pass. jsdom cannot show the WebView's native selection, so the real-hold result is owed: **Note 9 row owed** (release APK, synthetic chat): a real `adb shell input swipe x y x y 700` hold on a paragraph, on a user and an assistant message, opens the sheet with no native toolbar; a double-tap on a word selects it; Select text in the sheet selects the message; a hold on a fence with a language opens only Copy/Download.
+
+### MC-4763 — #886: the windowing host watches its root from the first read without layout
+
+A windowed list in a hidden tab panel (Studio display form, Assets tab) is read without layout, mounts no row, and used to have no ResizeObserver because only a mounted row created one, so showing the panel re-read nothing until a scroll, resize, key change or `refresh()`. `readGeometry` now calls `ensureObserver()` when a read finds no layout, so the root's size report re-reads the band. A host whose segments are all laid out and fixed still constructs no observer. Maintainer-level scope ruling by lane A: Tier 2 (shared host, 14 consumers, no persisted format), fix kept to the observer plus one regression test; the call sits in `readGeometry` instead of `slot.bind` because `bind` would break the pinned guard that a fixed segment constructs no ResizeObserver. Gate 1 and Gate 2 by fresh Sonnet reviewers; no critical contract.
+
+### MC-4762 — #885: PC vector load is about 32 ms against a 1 s hard PC budget; Note 9 split not measured
+
+On the PC the real load functions (dim 1536, 4,802 units, 8 chunks, in-memory store, 15 runs) take about 32 ms median, about 3% of the 1 s budget that the maintainer ruled hard on the PC and soft on the Note 9 (MC-4761). The 1.6 s Note 9 figure therefore needs a per-stage trace from a Note 9 build (IPC reads, copies, scan); no code is changed. The issue's "dim 1536" and "about 18 MiB" cannot both hold (4,802 x 1536 x 4 B is 28 MiB; 18 MiB fits dim about 1024), so the dim of the Note 9 run must be confirmed by the device-run session before any fix. Details: `Agents/Findings-2026-11-28-885-chromemory-vector-load.md`.
+
+### MC-4810 — #149: plan for preset field locks written; the maintainer's questions are Q1, Q1b and Q2 to Q8, 2026-11-28
+
+- Tag: plan (design defaults, not maintainer decisions). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#149`, `#148`, `#150`, `#156`, `MC-175`, `MC-223`, `MC-350`, `MC-774`, `MC-4047`.
+
+**What was found.** The locks already live outside presets, as three top-level settings (`doNotChangeSeperateModels`, `doNotChangeFallbackModels`, `disableSeperateParameterChangeOnPresetChange`), all upstream fields. The switch side skips the locked group; the save side erases the aux models and overwrites the fallbacks and separate parameters in the slot. #150 (autosave) would make that happen on every edit.
+
+**What the plan proposes.** `docs/design/settings/PRESET_FIELD_LOCKS_PLAN.md`: lock = skip on switch and skip on save, held as a settings field; storage option A (three booleans stay, one new fork-only `presetFieldLocks` list for new groups, left out of `.bin` with a pre-export warning). Open questions Q1, Q1b and Q2 to Q8 are for lane A to ask; Q3 is a persisted-format choice.
+
+### MC-4811 — #149: field-lock scope and semantics, 2026-11-28
+
+- Tag: decisions (maintainer rulings relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#149`, `MC-4810`, `PRESET_FIELD_LOCKS_PLAN.md` section 10.
+
+**What the maintainer chose.** Q1: the lockable groups are the three legacy locks plus `sampling` and `reasoning`, as group locks. Q1b: `models` and `contextLimits` are deferred. Q2: a locked group's slot keeps its own value on switch-away (the save side stops erasing or overwriting it). Q8: a Studio edit of an inactive preset's locked field writes that preset's slot.
+
+### MC-4812 — #149: field-lock storage, export and UI, 2026-11-28
+
+- Tag: decisions (maintainer rulings relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#149`, `MC-4810`, `MC-774`, `MC-350`.
+
+**What the maintainer chose.** Q3 (persisted format): option A. The three legacy booleans stay, and a fork-only `presetFieldLocks` list holds the new groups; it is left out of a `.bin` export with a pre-export warning. Q4: one home for managing locks, on the Preset page. Q5: a switch that skips locked groups shows a one-line "kept: ..." note. Q6: the separate-parameters lock keeps `seperateParametersEnabled` too. Q7: fork-only locks lost through upstream are accepted. Implementation stages are separate tickets.
+
+### MC-4790 — #363 and #325: apply-cost measurements are report-only; the light-job skip waits for the device row, 2026-11-28
+
+- Tag: findings, decisions pending. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#363`, `#325`, `MC-2549`, `MC-2625`, `MC-4704`.
+
+**What was found.** On a production bundle of the real apply path (PC, i9-13900KF, headless Chrome 158), the light-base judgement adds about 10 to 14 ms to a 50 to 60 ms built-in apply (+20 to +26%), with no main-thread long task; the dev-build +100% of #363 does not reproduce. At the 250 MiB byte cap the apply takes about 1.3 s and renderer RSS peaks at 550 to 810 MiB; the transient peak is the per-font `Uint8Array` plus `Blob` copies. Details and commands: `Agents/Findings-2026-11-28-apply-cost.md`.
+
+**What was decided.** Nothing by the maintainer. This session changed no application code because the theme session owns `apply.ts`; the cheapest cuts are named by file and function in the findings and wait for lane A. The Note 9 rows (N9-D2 for #363, a byte-cap pack for #325) are owed, not run.
+
+### MC-4820 — #892 Every remaining key field is masked like the Connections key field, 2026-11-28
+
+- Tag: decisions (session, Tier 1). Date: 2026-11-28. Related: `#891`, `#892`, maintainer ruling 2026-11-28 "mask ALL other key fields like Connections does".
+
+**What was decided.** All key fields in `BotSettings.svelte` (Google, Vertex private key, NovelList, Mancer, Claude, Mistral, NovelAI token, proxy, Cohere, Ollama, NanoGPT, OpenRouter, OpenAI, OpenAI-compatible model keys, Horde), `OtherBotSettings.svelte` (NovelAI image and voice, Stability, DALL-E, fal, Imagen, OpenAI-compatible image, WaveSpeed, ElevenLabs, TTS OpenAI, Hugging Face, Fish Audio, supa memory, custom embedding, Voyage) and `PlaygroundEmbedding.svelte` use `SlotKeyField`: a last-four chip (none for a single-secret service key), Replace key, Remove key. The saved key is never in a field. The per-character OpenAI TTS key in `CharConfigPanel.svelte` is not a connection slot, so `SlotKeyField`'s body moved into `MaskedKeyField.svelte` (hint + write callback) and both use it.
+
+**Not changed.** Persisted shape, how keys are saved, exported or migrated: every write still goes through `setSlotKey`, and the character TTS key still writes `oaiTTSConfig.apiKey`. No new `en.ts` key, so no locale change.
+
+### MC-4821 — Vertex token invalidation moved from typing to saving
+
+The Vertex private key field used to clear the cached token on every keystroke; the key now only changes on Save or Remove, so `SlotKeyField` takes an `onwrite` callback and the page passes `clearVertexToken` there. Project id and client email are unchanged.
+
+### MC-4822 — DeepL key rows and the Playground OpenAI key
+
+The DeepL key and DeepL-X token rows in the language settings are now `custom` rows (`SlotKeyRow`, a label over `SlotKeyField`) so they are masked like the other keys; their labels stay in search. In the Playground embedding tool the OpenAI key field is a page-local copy, so it starts empty and masked (maintainer choice 2026-11-28): a typed key applies to that run only, and a blank field runs with the saved key instead of stopping the run. The saved key is never written or shown.
+
+# Note 9 device rows, second run (2026-11-28)
+
+Block MC-4654..4659 (lane A). Lane A folds these into Maintainer-Context. Findings: `Agents/Findings-2026-11-28-note9-run.md`.
+
+### MC-4654 — Second Note 9 run queued behind the first and covered only the rows #880 did not, 2026-11-28
+
+- Tag: process. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#880`, `MC-3874`.
+
+**What the maintainer chose.** On finding the first orchestrator still holding both phones, the maintainer chose to queue behind it and run only the remaining rows (#252, #861, #686/#613 single-character routes, #819, #224 index timing, #816 N3/N4/N5/N6 export/L4, #826). Lane A then ordered the rest of the work: skip anything #880 holds, send one PR message, do not fix #882, #883 or #884.
+
+**Consequence.** #150 save cost stays with D3 in #880; #827 was not run (needs a code change).
+
+### MC-4655 — The picker is driven by screenshot-coordinate taps for both sides, 2026-11-28
+
+- Tag: decision applied (maintainer ruling 2026-11-27, via lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-3874`.
+
+**What was done.** Imports and exports used the system picker with a screenshot viewed before each tap, `adb push` for the open side, no PICK-LOCK bypass, no real keys, no Tauri `invoke` patch. Each runner reports opening the frame before the tap.
+
+**Consequence.** Picker oddities observed (stale DocumentsUI rows after exact-name removal, a duplicate-name save landing as `name.rtb (1)`, a blank frame after one deliberate Back) are recorded as observations, not defects.
+
+### MC-4656 — Three defects were filed and left unfixed, 2026-11-28
+
+- Tag: defect filing. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#882`, `#883`, `#884`, `#438`, `#861`, `#819`.
+
+**What was filed.** #882 long messages render as overlapping text layers; #883 a real long press on prose opens native selection, not the message sheet (behavior before #866 unchecked); #884 the Advanced custom-model editor shows the connection key in clear text. Lane A ordered no fixes in this session.
+
+**Consequence.** The ownership of each fix and whether #883/#884 are intended or inherited upstream behavior is the maintainer's.
+
+### MC-4657 — #826 plugin load share of Home boot is a distribution, not one number, 2026-11-28
+
+- Tag: measurement. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#826`, `#827`, `#508`.
+
+**What was observed.** Note 9, release build, two V3 plugins: ready time with plugins on is bimodal (about 2.8-5 s or 9-16 s) and plugins off never exceeded 3.4 s; `am start -W` TotalTime is unchanged (about 275-283 ms). A-minus-B differences of medians were +0.38 s, +6.33 s and +4.16 s pooled. Cause not established, order effects not separated, no per-plugin timing. The #508 12 ms figure (no plugins) is not reproduced by this run. #827 not run.
+
+**Consequence.** A single-number claim for plugin cost on a Note 9 needs more runs, a randomized arm order or an instrumented build; that is a new run, not a re-read of this one.
+
+### MC-4658 — #224 stage 4 index time on the phone, 2026-11-28
+
+- Tag: measurement. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#224`.
+
+**What was observed.** MEASURE release build, streamed path only: base-content index 284 ms median (n=3) for 94 units / 4.2 MB and 4,598 ms (n=1) for 4,769 units / 62.3 MB on a home500 re-import; stream-prepared units drop to 25 and 55 on re-import. Index time includes production `yieldToMain`, so it is a phone figure.
+
+**Consequence.** No whole-path run, one home500 sample, commit and reload time not captured; PC numbers are in #880.
+
+### MC-4659 — Incidents and deviations of the run, 2026-11-28
+
+- Tag: incident record. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#819`, `#224`.
+
+**What happened.** G3's prep script sent stray taps over the restore overlay during one import (screenshot showed only the progress sheet, import completed, no effect judged, not provable). H1 ran in Node-server dev mode on port 6413 with a scratch DNS preload and printed a throwaway synthetic key in its own output. G2's restored backup changed the UI language to English. G1 left synthetic personas on the profile. The lease renewer hit a 30-minute job limit once and was renewed by hand before expiry. The lease ended through the helper (`released`, `needsReset: false`).
+
+**Consequence.** No real data, key or other app was touched; nothing was hand-edited.
+
+### MC-4750 — #822: classic chat gets a slim header on the phone layout only, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the #822 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#822`, `MC-2506`, `MC-4704`.
+
+**What the maintainer chose.** "Slim header on phone layout (Recommended)". The survey found that classic chat (`DefaultChatScreen`) has no header; only the opt-in ChatShell has one. The header is added above the scroller on `html[data-layout=phone]` only: the sidebar toggle (moved from the floating arrow) plus the character name, truncated. Wide layouts are unchanged.
+
+### MC-4751 — #822: the classic composer is pinned on touch input with bottom safe-area padding, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the #822 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#822`, `MC-2506`.
+
+**What the maintainer chose.** "Always pinned on touch + safe-area (Recommended)". The composer is sticky whenever `html[data-input=touch]` and gets bottom safe-area padding. The persisted `fixedChatTextarea` key keeps its name, type and `.rtb` field entry; it still controls pointer-fine layouts.
+
+### MC-4752 — #822: red regenerate keeps its rule, fixes hover and extends to the non-tree buttons, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the #822 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#822`, `MC-2506`.
+
+**What the maintainer chose.** "Keep rule, fix hover, add non-tree (Recommended)". A regenerate control is red when pressing it will generate, stays red on hover (blue hover no longer hides it), and the non-tree reroll buttons follow the same rule.
+
+### MC-4753 — #822: sender-icon initials show only when there is no usable image, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the #822 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#822`, `MC-2506`.
+
+**What the maintainer chose.** "Only when there is no usable image (Recommended)". The first letter shows after an image failed or when none exists, never while an image is still loading, so image avatars do not flicker.
+
+### MC-4754 — #822: a regenerate that will generate is amber, not red; red stays for errors, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the #822 session, two answers). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#822`, `MC-2506`, `MC-4752`.
+
+**What the maintainer chose.** First "apply the rule to the non-tree buttons", with the remark that red should mean error or problem, so regenerating should use yellow or light blue. Then "Amber, fixed Tailwind amber-400 (Recommended)". This amends `MC-4752`: the colour is `text-amber-400` instead of `text-draculared`, it stays on hover (the blue hover no longer hides it), and the same rule applies to the non-tree buttons (no visible change today, since none of them generates). The theme has no yellow or light-blue token, so the colour is fixed and a pack cannot retheme it. The old `text-draculared` assertions in `Chat.tree.svelte.test.ts` change to the new class. Also answered: new strings accepted as worded, and the empty text shows for group and playground chats with 0 messages only.
+
+### MC-4830 — #149 stage 1: how the core of the preset field locks was built, 2026-11-28
+
+- Tag: records (ticket session; implements MC-4811 and MC-4812, no new maintainer choice). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`, `MC-4810`, `MC-4811`, `MC-4812`, `MC-350`, `MC-774`, `docs/design/settings/PRESET_FIELD_LOCKS_PLAN.md` sections 2, 4, 5 and 9.
+
+Registry `src/ts/storage/presetLocks.ts` holds the three legacy groups only (`auxModels`, `fallbackModels`, `separateParameters`); `sampling` and `reasoning` are stage 3. The accessor (`isLocked`, `setLocked`, `lockedGroups`, `nextLockList`) already honours the fork-only list `presetFieldLocks` and its reader/writer rule, so a stage-3 row only adds a registry entry. `setPreset` skips a locked group; `savedPresetFor` copies each locked group from the slot (absent when the slot has none). `presetFromWorkingSettings` no longer erases the aux models when `doNotChangeSeperateModels` is on: the callers with no slot (`appendWorkingSettingsPreset`, the `botPresetsId` repair) take the working values, and `copyPreset` still clones its source slot. The separate-parameters lock keeps `seperateParametersEnabled` too (Q6 of MC-4812), which `setPreset` previously took from the slot while locked.
+
+Fast-forward mechanism (b): `SwitchSide` carries `locks`, picked from each page's config (`PRESET_LOCK_FIELDS`, not part of `PRESET_RECORD_FIELDS`); `cleanSwitch` replays a side's switch under the base's lock state and treats a side whose lock state differs from the base's as not clean (the existing park path). A lock toggled alone is not a preset-record change. `.rtb`: `presetFieldLocks` is a settings field with rule `arr`; `PRESET_SOURCE_FIELDS`, `presetSourceOf` and `WorkingPresetSource` carry all three flags and the list. `exportCopyOf` deletes `presetFieldLocks` so no `.bin` carries it before stage 2 adds the warning.
+
+Five existing tests asserted the erase or overwrite and now assert the new rule: `retiredModelFlags.test.ts`, `settingsPayload.test.ts` (ii), and the Studio S4b-T8 (`StudioPresetAdvancedForm.params`), S4b-T7/T8 (`ownerHistory.presetNumbers`) and S4a-T13 (`ownerHistory.presetForm`) tests, which stage 4 would have rewritten anyway. The Studio lock notes (`studioPresetFallbackKept`, `studioPresetAuxKept`) still describe the old erase until stage 4 rewrites them. Upstream's own `saveCurrentPreset` mirror still erases, which is the stated difference.
+
+### MC-4831 — #149 stage 1: device row owed, 2026-11-28
+
+- Tag: records (rows written from the actual diff, MC-2713). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`.
+
+Row D-LOCK-1 (Note 9, synthetic data only): two synthetic presets A and B with different fallback models, the fallback lock on; switch A to B and back; expect the live fallback unchanged on both switches and A's and B's own fallback models intact in the preset editor. Repeat once for the aux-model lock. Row D-LOCK-2 (PC first, then the Note 9): a store2 page with the lock on and a second page switching presets at once, expect no presets conflict row. Owed; none run in this PR.
+
+### MC-4840 — #710 stage a: "Manage presets" entry is an action row, not a header button, 2026-11-28
+
+- Tag: decisions (ticket session, within the spec). Related: `#710`, `MC-4728`, `PRESET_LIST_SPEC.md`.
+
+The sheet opens from a `rowKind 'more'` action row (`a:presetList`) that is the first child of the Presets group. A header button would have changed tree keyboard semantics. Group size is +1 and owner `posInSet` is `index + 2`.
+
+### MC-4841 — #710 stage a: row menu is inline, Use in chats on the active preset is a no-op, 2026-11-28
+
+- Tag: decisions (ticket session). Related: `#710`.
+
+The per-row menu is inline (no second sheet). Use in chats on the already-active preset does nothing. Rows are keyed by index; every action resolves the preset by id when it runs.
+
+### MC-4842 — #710 stage a: the sheet is a lazy import, 2026-11-28
+
+- Tag: decisions (ticket session). Related: `#710`.
+
+`StudioScreen.svelte` loads the sheet with a dynamic import on first open. A static import pulled `globalApi` into three existing StudioScreen tests that mock it without `readImage`.
+
+### MC-4843 — #710 stage a: pure ops live in `presetListOps.ts`, `database.svelte.ts` untouched, 2026-11-28
+
+- Tag: decisions (ticket session). Related: `#710`, `#149`.
+
+`movePresetIndex` is the exact classic move body (classic `movePreset` now calls it); `movePresetById` resolves the id and calls it; `removePresetKeepingActive` refuses (nothing written) for gone, only-preset and active targets and shifts `botPresetsId` only for an integer pointer in range above the removed index. This avoids a conflict with #149 stage 1, which edits `database.svelte.ts`.
+
+### MC-4844 — #710 stage a: test map and mutants, 2026-11-28
+
+- Tag: evidence. Related: `#710`.
+
+L-a1 (guard) and L-a4/L-F1/L-a9 in `presetListOps.test.ts`; L-a2, L-a2b, L-a2c, L-a3, L-a5, L-a8, L-a9, L-a11 in `presetListActions.svelte.test.ts`; L-a7 and L-a10 in `StudioPresetListSheet.svelte.test.ts`; L-a6 in `StudioDetail.presetToggles.svelte.test.ts`. Mutants run in scratch outside the tree, all killed: M-a1 (delete uses an index captured at render, action level), M-a1b (id resolved before the confirm), M-a2 (pointer shift forgotten), M-a3 (delete always switches), M-a4 (copy skips `saveCurrentPreset`), M-a5 (new preset keeps template folder). M-a1 and M-a1b first survived; two L-a2b tests were added to kill them. Gate 2 round 1 added X1 (sheet tap resolved by row index; killed by a new pre-flush L-a2 sheet test) and X4b (active-ness decided before the confirm; killed by two new L-a2b tests).
+
+### MC-4845 — #710 stage a: gates and leftovers, 2026-11-28
+
+- Tag: records. Related: `#710`.
+
+Gate 1: the spec is the plan; the stage breakdown was not refined. Gate 2: fresh `opus-reviewer` on the persisted list and the active-index invariant. Round 1 REJECT on two test-evidence gaps (F1 sheet id-vs-index, F2 active-ness re-check after the confirm), closed by tests only; no source change. Known limitations: no CG test that Studio's delete and classic's end in the same state beyond L-a3's direct assertion; a preset with no id is hidden rather than shown read-only (cannot occur after `assignPresetIds`); the footer has the note but not a classic-editor button; the lazy import has no catch branch. Device rows (MC-2713): a phone layout check of the sheet and the tree entry on a Note 9, and sheet stacking against toasts (the slot-swap toast is stage c). Leftover: `studioPresetOpenInStudio` is defined in all locales and unused by the UI; stages b..d own slots, folders, reorder UI and export/import. `Refs #710` only.
+
+### MC-4850 — #325: stored pack fonts and images are minted from archive views, not a per-entry copy, 2026-11-28
+
+- Tag: implementation record. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#325`, `MC-4790`, `MC-2625`.
+
+**What changed.** `readVerifiedFile(source, pack, path, 'parts')` in `src/ts/themePack/intake.ts` returns a stored (method 0) entry as the chunks the source delivered (views of the archive bytes) and `mintMissing` in `apply.ts` builds the `Blob` from them. Nothing the size of the entry is allocated before the Blob. A deflated entry is inflated into one buffer as before. The CRC, declared-size and sniff checks are unchanged and still run on every read; the whole-archive SHA-256, the read order and the install and commit order are untouched. The default (no `'parts'`) form returns the same `bytes` as before for the icon reader and other callers.
+
+**Invariant.** The chunks are valid only while the source's bytes are: the caller consumes them at once (the Blob copies them before the archive is released). The apply path's source is a `subarray` view of the held archive, which meets this.
+
+**Measured** (production bundle, PC, `Agents/Tools/apply-cost`, synthetic packs; before = base `d8f812901`): byte-cap pack (249.6 MiB, 16 fonts) peak renderer RSS 744, 772, 781 MiB before and 380, 397, 441 MiB after (archive alone is about 380); apply time 1403 to 1474 ms before, 1299 to 1384 ms after (about -6%); entry-cap pack peak 462 to 469 before, 305 to 307 after. The cap was not changed.
+
+**Owed.** Device row N9-B325: apply a byte-cap synthetic pack on the Note 9 (cold start), note time and that it applies without the renderer being killed; the diff touches the apply read path, so this row is written from the diff (MC-2713).
+
+### MC-4832 — #149 stage 2: the export warning for fork-only preset locks, 2026-11-28
+
+- Tag: records (ticket session; implements MC-4811 and MC-4812, no new maintainer choice). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`, `MC-774`, `MC-223`, `MC-350`, `docs/design/settings/PRESET_FIELD_LOCKS_PLAN.md` sections 5, 8 and 9.
+
+A `.bin` export now names the preset field locks it leaves out. `binLeaveOut.ts` gains the entry `presetLocks` (the ids held in `presetFieldLocks`, taken by `forkOnlyLockIds`: every string member, so an id a newer build wrote is named by its id). `backuplocal.ts` passes it to the summary and, when the sheet cannot be shown, asks one per-kind prompt (`confirmOmitPresetLocks`), which declines as `incomplete-data-declined` with nothing written. The sheet lists it as one app-data item with the ids in the detail. The entry is absent when the list is absent, empty, not an array or holds no strings, and the three legacy flags never produce it (they travel as upstream's own fields). The drop itself (`delete plain.presetFieldLocks`) was already in stage 1. Three new en.ts keys, with the seven other locales written by the translator role. Group names show as raw ids until stage 4 adds display names. Tests L8 (sheet, per-kind fallback, file content, mutants S1-S5 killed) and L9 (the three flags read as locks for their three ids; the mirror's upstream switch ends in the fork `setPreset` and honours the flag).
+
+### MC-4833 — #149 stage 2: device row owed, 2026-11-28
+
+- Tag: records (rows written from the actual diff, MC-2713). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`.
+
+Row D-LOCK-3 (PC first; Note 9 only if the sheet differs there): a synthetic profile with `presetFieldLocks` set cannot be made from the UI until stage 3 adds a fork-only group, so run it after stage 3 lands: export a `.bin`, expect the leave-out sheet to list "Preset field locks" with the group names and the file to hold no `presetFieldLocks`. Owed; none run in this PR.
+
+### MC-4860 — #720: the repair of a lorebook element that is not an entry is an undoable remove only, 2026-11-28
+
+- Tag: decision (maintainer ruling relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#720`, `#685`, `MC-4081`, `S7_LORE_SPEC.md` T59.
+
+**What the maintainer chose.** The action set is one undoable remove. There is no "convert to an empty entry".
+
+### MC-4861 — #720: one widened entry shape serves the lore and the regex lists, 2026-11-28
+
+- Tag: decision (maintainer ruling relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#720`, `#713`, `#684`, `MC-4860`.
+
+**What the maintainer chose.** The widened op entry is one shape for both lists. The plan states how #713 (malformed regex entries) reuses it, so the regex follow-up needs no second history-core change.
+
+### MC-4862 — #720: an older build may refuse a history record with the widened shape, but only cleanly, 2026-11-28
+
+- Tag: decision (maintainer ruling relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#720`, `MC-350`, `MC-4861`.
+
+**What the maintainer chose.** An older build refusing a saved history record that uses the widened shape is acceptable. It must refuse cleanly and never misapply it, and the record must round-trip in this build.
+
+### MC-4834 — #149 stage 3: the sampling and reasoning groups, 2026-11-28
+
+- Tag: records (ticket session; implements MC-4811 and MC-4812, no new maintainer choice). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`, `MC-4811`, `MC-4812`, `MC-350`, `docs/design/settings/PRESET_FIELD_LOCKS_PLAN.md` sections 3, 4 and 9.
+
+The registry gains two list-held groups, in this order after the three legacy ones: `sampling` (slot and database keys `temperature`, `top_p`, `top_k`, `min_p`, `top_a`, `repetition_penalty`, `frequencyPenalty`, `PresensePenalty`) and `reasoning` (slot keys `reasonEffort`, `thinkingTokens`, `thinkingType`, `deepseekThinkingType`, `adaptiveThinkingEffort`, `deepseekReasoningEffort`, `verbosity`; the database key of `reasonEffort` is `reasoningEffort`). `setPreset` skips each as one block; the save side and the fast-forward lock replay needed no change because they read the registry and `presetFieldLocks`. `models` and `contextLimits` stay deferred (MC-4811). Nothing in the app sets these locks yet (stage 4 adds the controls), so no behaviour changes for a profile until then. Tests L1-L4 run per group (55 in `presetLocks.test.ts`), the L6 list rule now runs on the real registry, and the fast-forward guard covers the list. Mutants T1-T5 killed.
+
+Gate 2 (fresh opus-reviewer): round 1 [REJECT] on one test-evidence finding (four reasoning slot fixtures equalled setPreset's own defaults, so four mutants that ignore the slot survived); source correct. Fixed by changing the fixture values only (each slot value now differs from its default) and the L3 title; mutants U1-U4 (the reviewer's four) killed. Editorial for stage 4: `BotSettings.svelte` rewrites `thinkingType` through `resolveClaudeThinkingType` on an adaptive-only Claude model while that page is open, so a locked reasoning value can still change there; the stage 4 lock note should say so.
+
+### MC-4835 — #149 stage 3: device rows owed, 2026-11-28
+
+- Tag: records (rows written from the actual diff, MC-2713). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`, `MC-4831`, `MC-4833`.
+
+D-LOCK-3 (carried from MC-4833, PC first, then the Note 9 only if the sheet differs): the sampling and reasoning locks cannot be set from the UI before stage 4, so run it with a synthetic profile whose `presetFieldLocks` holds both ids: export a `.bin`, expect the leave-out sheet to name "Preset field locks" with `sampling, reasoning` and the file to hold no `presetFieldLocks`. D-LOCK-4 (stage 4's controls make it runnable): two synthetic presets with different temperature and reasoning effort, both locks on; switch A to B and back, expect the live values unchanged and each preset's own values intact in the editor. Owed; none run in this PR.
+
+### MC-4880 — #654 stage C0: the Settings tokens slice of #235 is narrowed to unread layout names, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the theme-c0 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `#235`, `MC-4702`, `MC-4707`, `MC-091`.
+
+**What the maintainer chose.** Option "Narrow (Recommended)": `src/styles/settings-tokens.css` holds only the non-colour Settings names that no shared token file declares and no code reads, with the registry's values resolved to literals, imported by `SettingsShell.svelte`. A verbatim copy was refused as a design: it collides with `chat-tokens.css` and sets `color-scheme`, so it would restyle the whole app. `docs/design/settings/theme-tokens.css` stays the validator reference with a drift test; the validator is not repointed (a repoint belongs to a later #235 stage for every area, behind a verdict-diff gate). Colour roles for Settings come with stage S (MC-4702).
+
+### MC-4881 — #654 stage C0: the popups overlay rule is C0's, and follows the colour-ready set, 2026-11-28
+
+- Tag: findings and scope (this session; no maintainer question). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3121`, `MC-4707`.
+
+**Result.** No stage P existed, so the overlap named in the sizing (Stage C0/P on the overlay rule) was assigned to C0. The popups colour text now exists when any colour-ready area has a non-blank sheet (apply, and the install-flow held-colours notice, one rule), instead of "the chat sheet has text". With `COLOUR_READY_AREAS` unchanged at `{chat}` nothing differs for users.
+
+### MC-4882 — #654 stage C0: per-area base blocks select on a root area attribute; contract H-7 is written, 2026-11-28
+
+- Tag: decisions and findings (this session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4702`, `MC-4703`, `MC-4707`.
+
+**Result.** The surface gate sets `data-theme-pack-area` beside `data-theme-pack-base`, only while a colour-ready area with a base is on, so a later area ships `:root:where([data-theme-pack-base][data-theme-pack-area="<area>"])` blocks; chat's presence-only blocks are unchanged. A per-area table (`colourAreas.ts`) drives `apply.ts` so joining the set is a table plus registry change. The colour-consumption contract (H-7, H-7a) is a section of `docs/design/THEMING.md`; earlier code comments citing H-7 now point at it. `COLOUR_READY_AREAS` stays `{chat}`.
+
+### MC-4910 — #710 stage b: folders live in the Manage presets sheet, grouped by section, 2026-11-28
+
+- Tag: decisions (ticket session, within the spec). Related: `#710`, `MC-4727`, `PRESET_LIST_SPEC.md`.
+
+The sheet lists one section per folder in `presetFolders` order and then the unfoldered presets (`groupPresetsByFolder`, pure, in `presetListOps.ts`); an empty unfoldered section is left out once a folder exists. A folder header has collapse (per device, `risuStudio.presetFolders.collapsed`, DD-099) and a menu: Rename, New preset here (design default 4.1), Move up/down, Delete. Rows carry the id from the render that built them, so a tap before the next render still names its own preset (a first draft read the id through the live list index and failed the existing L-a2 tests).
+
+### MC-4911 — #710 stage b: folder rules, 2026-11-28
+
+- Tag: decisions (ticket session). Related: `#710`, `MC-4727`.
+
+Names are trimmed, an empty name is refused (`studioPresetFolderRequired`), and a name over 200 UTF-16 units is cut on a whole code point (`cutFolderName` of the bundle import, now exported) rather than refused. Folder delete confirms with the count of members and re-resolves the folder after the confirm. A move to a folder that no longer exists refuses with `studioPresetFolderGone` and writes nothing. No `database.svelte.ts` edit.
+
+### MC-4912 — #710 stage b: tests and mutants, 2026-11-28
+
+- Tag: evidence. Related: `#710`.
+
+L-b1..L-b6 in `presetFolders.svelte.test.ts` (actions, grouping, the real `dbChangeEffects` hook) and L-b1..L-b5, L-b7 at sheet level in `StudioPresetListSheet.svelte.test.ts`. Mutants in scratch outside the tree, both killed: M-b1 (folder delete removes its members; L-b3), M-b2 (the sheet moves the preset at the rendered index; the stale-tap L-b2 sheet test). Device rows (MC-2713): phone layout of folder headers and the row Move-to-folder list on a Note 9; no storage-format change.
+Gate 2 (fresh native Sonnet adversarial reviewer): round 1 REJECT on one substantive finding, folder headers keyed by position so an open menu stayed at the position after a Move down or Delete. Fixed by keying sections by folder id and a test that fails on the position key (verified red in scratch). Two editorial findings closed: a collapse-storage-failure test and a non-id key for the row's Move-to list. Not re-reviewed after the fix (test-only evidence; lane A may ask).
+
+### MC-4913 — #710 stage c: slots reuse the Hotkeys page plan and texts, reorder is section-aware, 2026-11-28
+
+- Tag: decisions (ticket session, within the spec). Related: `#710`, `MC-4724`, `PRESET_LIST_SPEC.md` 4.6, 4.10.
+
+The row menu's Hotkey slot offers 1 to 9 and None; a slot another preset holds opens an inline swap confirm in the sheet (`settingsShellHkConflict`, `settingsShellHkSwapOutcome` with the mover's old slot, Swap, Cancel). `planSlotAssign`, `applySlotPlan` and `slotUndoAction` are reused unchanged and the Hotkeys page is untouched (L-c5 is the empty diff of `HotkeySettings.svelte`, `hotkeyPage.ts` and `presetMeta.ts`). The swap is planned again by id when Swap is pressed; a gone preset closes it unwritten. The sheet does not call `suspendToastsWhile`, so the toast host is not suspended while it is open. Move up/down passes the neighbouring row of the same folder section (`stepTargetIndex`); drag by a handle (fine pointers only) drops the dragged preset on the target's position; both go through `movePresetById`.
+
+### MC-4914 — #710 stage c: Undo for reorder and folder move, 2026-11-28
+
+- Tag: decisions (ticket session). Related: `#710`.
+
+A reorder and a folder move post a toast Undo (new texts `studioPresetUndone`, `studioPresetUndoRefused`, `studioPresetUndoFailed`, because the Hotkeys texts say "Shortcut change undone"). The reorder Undo restores the previous order only while the order is exactly what the move left (`restorePresetOrder`), and `botPresetsId` follows the preset that is active at undo time, so an Undo never switches the active preset (the spec's "by id" is read this way). The folder-move Undo refuses when the preset's folder changed again or the previous folder was deleted. A move that changes nothing posts no toast. Seven new `en.ts` keys in all 8 locales (translator, MC-058).
+
+### MC-4915 — #710 stage c: tests, mutants, gates, 2026-11-28
+
+- Tag: evidence. Related: `#710`.
+
+L-c1 to L-c4, L-c6 and the dirty-hook cases in `presetSlotsReorder.svelte.test.ts` (actions, real `toastHost`, real `dbChangeEffects`) and the sheet cases in `StudioPresetListSheet.svelte.test.ts` (swap confirm, cancel, gone, None, steps, drop, toast delivered while the sheet is open). Scratch mutants, all killed: M-c1 (displaced preset gets no slot), M-c2 (a step ignores folder sections), M-c3 (Undo ignores that the order changed). Device rows (MC-2713): the swap confirm and the Undo toast stacking against the sheet on a Note 9; drag needs a fine pointer and is not a phone path.
+Gate 2 (stage c, fresh native Sonnet adversarial reviewer): round 1 [EDITORIAL], no substantive finding. Editorial notes: an unreachable gone branch in the swap, a test title that overclaimed (renamed), and an Undo that always refuses for a move from a dangling folder id (accepted: the previous folder does not exist).
+### MC-4916 — #710 stage d: export and import reuse classic's code, bytes unchanged, 2026-11-28
+
+- Tag: decisions (ticket session, within the spec). Related: `#710`, `PRESET_LIST_SPEC.md` 4.9, 7.
+
+The sheet's Export (row menu) calls `downloadPreset(index, 'risupreset')` with the index resolved by id when it runs; Select to export plus the select bar calls `downloadPresetBundle(ids)` over the selected ids; Import calls `importPreset()` with its own picker, preview and trust rule. Nothing is added to the file formats or the importer. The selection is a set of ids, so a reorder or a delete between ticking and exporting cannot change what is exported; the bundle writes them in list order. A cancelled import reports 'cancelled' and adds nothing. The sheet carries no Realm upload or compare control; a button opens classic's editor for those (`studioOpenClassic`). No new `en.ts` keys (existing `language.export`, `presetBundleSelect`, `presetBundleExport`, `studioOpenClassic`).
+
+### MC-4917 — #710 stage d: tests, mutants, gates, 2026-11-28
+
+- Tag: evidence. Related: `#710`.
+
+L-d1 to L-d4 in `presetExportImport.svelte.test.ts` over the real `downloadPreset`, `downloadPresetBundle` and `importPreset` with a captured `downloadFile` and a stubbed picker and bundle preview: single export bytes import as a new preset without id, slot or folder and with blank keys; bundle by ids in list order, survives a reorder, empty and over-cap refusals; cancelled picker and cancelled preview add nothing. Scratch mutants, all killed: M-d1 (bundle ignores the selected ids), M-d2 (single export by the active index), M-d3 (picker swallows cancel). Device rows (MC-2713): export file save and import picker on a Note 9 (system file dialogs, not testable in vitest); select-mode checkboxes tap targets. No storage-format change.
+Gate 2 (stage d, fresh native Sonnet adversarial reviewer): round 1 REJECT on one substantive finding, the sheet and row wiring (select mode, select all, the in-flight guard, row Export, Import and classic buttons) had no test. Fixed with 7 sheet tests (StudioPresetListSheet.svelte.test.ts, stage d appendix). Scratch mutants M-d4 (selection sent as ticked, stale ids kept) and M-d5 (guard never released) killed; M-d6 (remove the in-flight check in guarded) survives because the buttons are already disabled while usy, so the check is a second guard, kept. Editorial: a retitled test whose name overclaimed; a cancelled bundle save or an over-cap error still leaves select mode (accepted: the bundle flow reports no distinct result).
+
+### MC-4870 — Note 9 run 2026-11-28c: build, install and PC rows, 2026-11-28
+
+- Tag: run record. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#883`, `#882`, `#886`, `#685`, `#822`, `#654`, `#892`, `#891`.
+
+**Build and install.** Release APK built from origin/main `aae85b520` in a detached scratch worktree (`node_modules` junction, only the gitignored generated Android files copied in). Unsigned APK SHA-256 `565CAC025577A42ACE5A4596026386EAFA7C3DA5869A281B9D4642D56B239D3D`. `git status` showed `AndroidManifest.xml` and `gradlew` modified by the build; `git diff --ignore-cr-at-eol` was empty, so line endings only. Re-signed with the persistent test key (certificate SHA-256 `69c387cd...29aaf`) and installed on Note 9 phone 1 (`29f3cde9193f7ece`) through `sign-install.ps1`; the install step verified `debuggable=False`. Wi-Fi read `wifi_enabled=off associated=no validated=no` at the end of the run. An earlier build from `d8f812901` (SHA `5A186D04...B626`) was superseded after lane A reported that #907, #909, #910, #911 and #912 had merged.
+
+**PC rows observed** (production `dist` of that APK build, Node server, guarded Chrome with the host block read back): see `Agents/Findings-2026-11-28-note9-run-c.md`.
+
+**Not run.** Every Note 9 row. See MC-4871.
+
+### MC-4871 — Note 9 rows handed back unrun, 2026-11-28
+
+- Tag: handoff. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4870.
+
+The run installed the pinned APK on phone 1 and released the phone clean (end census equal to the start baseline); no Note 9 row ran. The rows and their prerequisites are listed in the findings file. A device session needs a regenerated synthetic library (the generator in `Agents/Tools/save-gen/c806-library.mjs` now wraps the background filler in `<div hidden>`), pushed with `fixture-push.ps1`, and the Welcome restore driven by screenshot-coordinate taps in the system chooser.
+
+### MC-4920 — #149 stage 4: the lock controls, 2026-11-28
+
+- Tag: records (ticket session; implements MC-4811 and MC-4812, no new maintainer choice). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`, `MC-4811`, `MC-4834`, `MC-4047`, `docs/design/settings/PRESET_FIELD_LOCKS_PLAN.md` sections 6 and 8.
+
+The five groups are set from three places, all through `setLocked`: a locks panel at the top of the Model settings parameters tab (`PresetLocksPanel`, listed in registry order), one lock row per group in the Studio preset form (aux models, fallback models, sampling, reasoning; the separate-parameters group has no Studio row and is set in the panel), and the three legacy controls, which stay and share the same state (the Settings 프리셋 page does not exist yet, plan Q4). The Studio notes that described the old overwrite (`studioPresetFallbackKept`, `studioPresetAuxKept`, `studioPresetAuxNotSaved`) are replaced by `presetLockNoteActive` and `presetLockNoteInactive` in all 8 locales. After a preset switch from the preset list or the Studio "use in chats" action that changes the active preset, one info toast names the locked groups; hotkey, loadout and auto switches stay silent (known limitation). `BotSettings.svelte` no longer rewrites `thinkingType` while the reasoning group is locked (the MC-4834 editorial); the request still resolves it at use. Gate 1 (fresh adversarial-reviewer): [EDITORIAL], three test amendments folded in. Tests: panel, Studio rows, BotSettings guard, toast, dirty-tracking of the first lock write (does not need a default for `presetFieldLocks`); three mutants killed.
+
+### MC-4921 — #149 stage 4: device rows owed, 2026-11-28
+
+- Tag: records (rows written from the actual diff, MC-2713). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`, `MC-4835`.
+
+D-LOCK-4 (carried from MC-4835, now runnable; PC first, the Note 9 only if layout differs): two synthetic presets with different temperature and reasoning effort; turn on Sampling and Reasoning in Settings, Model, Parameters; switch A to B and back; expect the live values unchanged, a "Kept the current" toast on each switch, and each preset's own values intact in the Studio form. D-LOCK-5 (layout, Note 9 or PC at phone width): the locks panel and a Studio lock row are readable and each switch is at least 44 px tall. Owed; none run in this PR.
+
+### MC-4922 — #149 stage 4: Gate 2 disposition, 2026-11-28
+
+- Tag: records. Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#149`, `MC-4920`.
+
+Gate 2 (fresh opus-reviewer, round 1): [EDITORIAL], no substantive defect; the first lock write with `presetFieldLocks` absent reaches the settings save (executed), and the thinkingType guard holds (executed, reviewer mutants killed). Fixed in this PR: the spec key table now marks the three removed keys. Accepted limitations, none blocking: the active-preset note does not say an edit here is not written to the preset's own slot (wording left to the maintainer's call, a copy change would touch all 8 locales); test titles S4b-T8, L10 and L17 over-claim slightly (L17 is a guard); CJK punctuation width and Korean politeness style of the new strings follow the translator's choice (MC-058); hotkey, loadout, auto-switch, restore and delete-flow switches post no toast; an in-place `push` into `presetFieldLocks` would rely on the deep snapshot, and `setLocked` never mutates in place.
+
+### MC-4950 — Updater key rotated before the first release, no bridge release, 2026-11-28
+
+- Tag: maintainer decision (AskUserQuestion and typed). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `MC-011`, `MC-350`, `src-tauri/tauri.conf.json`, `src/ts/appIdentity.test.ts`.
+
+The fork has no public release, so the maintainer regenerated the Tauri updater (minisign) key pair once more. No installed desktop build needs to keep updating, so there is no bridge release signed by the old key. `plugins.updater.pubkey` now decodes to key ID 159040A7D677A273 (old: ED1D63FEDD9B600F); the endpoints are unchanged. The pin in `appIdentity.test.ts` carries the new value.
+
+### MC-4951 — Updater signing key lives in a separate environment `desktop-release`, 2026-11-28
+
+- Tag: maintainer decision. Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `MC-4950`, `.github/workflows/release-desktop.yml`.
+
+The maintainer created the GitHub environment `desktop-release` (branch rule main only, admin bypass off) holding TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Only `build-desktop` names it, so a run dispatched from another branch cannot read the key once the repository-level copies are deleted (MC-4952). The workflow must be dispatched from main.
+
+### MC-4952 — Old repository-level signing secrets are deleted after this PR merges, 2026-11-28
+
+- Tag: maintainer action owed. Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `MC-4951`.
+
+The maintainer deletes the two old repository-level secrets (same names) after merge. Until then a repository-level secret of the same name is shadowed by the environment secret on `build-desktop`.
+
+### MC-4953 — Guard against leftover repository-level signing secrets not landed yet, 2026-11-28
+
+- Tag: follow-up, decision owed (lane A). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `MC-4952`.
+
+A guard in the pattern of android-release-apk.yml (a keyless job with no environment reading `secrets.X != ''` into `REPO_HAS_*`, failing when true) would fail every run until the old secrets are deleted. It is omitted from this PR pending lane A's answer; it needs no new action.
+
+### MC-4954 — Device rows: none, 2026-11-28
+
+- Tag: records (MC-2713). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `MC-4950`.
+
+No device row: the change is a config pin, a workflow environment name and tests. The first real check is the first dispatch from main (signed `.sig` verifies against the new pubkey).
+
+### MC-4940 — Note 9 run 2026-11-28d: build, install and library, 2026-11-28
+
+- Tag: run record. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#883`, `#882`, `#886`, `#685`, `#822`, MC-4870.
+
+**Build and install.** Release APK built from origin/main `fdc636f59` (merge of PR #917) in a detached scratch worktree (`node_modules` junction, only the gitignored generated Android files copied in). Unsigned APK SHA-256 `71da1fa4c93bc5835162af48e1a430f7f74989bc84dc7af75e4b1152c1f2e3ce`. `git status` showed `AndroidManifest.xml` and `gradlew` modified by the build; `git diff --ignore-cr-at-eol` was empty, so line endings only. Re-signed with the persistent test key (certificate SHA-256 `69c387cd...29aaf`), signed SHA-256 `785f3acd...5ac46a`, and installed on Note 9 phone 1 (`29f3cde9193f7ece`); the install step verified `debuggable=False`. The build was started with a hidden `Start-Process`, against the background-launch rule; a waiter task notified on completion.
+
+**Library.** Regenerated with `Agents/Tools/save-gen/c806-library.mjs` (filler wrapped in `<div hidden>`), seed 4940, characters renamed `ProseHold`, `LongMsgs`, `Assets3000` (3000 additional assets). Pushed with `fixture-push.ps1`, device hash verified, restored through the Welcome flow in the system chooser. One `pm clear` ran first because the first launch held leftover synthetic data.
+
+### MC-4941 — Note 9 rows observed on the shell and Studio, 2026-11-28
+
+- Tag: run record. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4940, `#883`, `#882`, `#886`, `#685`.
+
+Observed on phone 1 with the new chat screen and Studio previews on: clean holds on prose gave native selection without the message sheet; long-message chats showed one text layer with the header buttons uncovered; the Studio asset list had 13 rows on first open without input (+60 ms and +1 s marks not captured); lorebook Import took two files from the system chooser (3 entries, "Imported 3 entries") and Export wrote a 6-entry `lorebook_export.json`. Detail and the not-run legs are in `Agents/Findings-2026-11-28-note9-run-d.md`.
+
+### MC-4942 — #822 phone rows observed, 2026-11-28
+
+- Tag: run record. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4941, `#822`.
+
+D-1 ran through tbdriver (skip links announced; "Skip to message box" focused the composer, "Skip to messages" focused the message region and the next swipe reached the newest message); D-3 for one setting (composer 8 px above the keyboard, menu above the composer); D-4 phone tap sizes by CDP rects; D-2 partly. TalkBack and TTS settings read back to null, 0 and null after teardown. Not run: long-name truncation, rotation, waifu theme, `fixedChatTextarea` on, multi-line composer.
+
+### MC-4943 — Disclosures for the run, 2026-11-28
+
+- Tag: disclosure. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4940, MC-4941, MC-4942.
+
+A hold made while an earlier selection toolbar was still showing opened the message sheet; it is reported separately from the clean-hold result. The #886 samples started more than 1 s after the tap. A wrong Settings tap opened the Language page once and was closed. "Studio (preview)" stayed ON on the device and "New chat screen (preview)" was turned OFF for the classic-chat rows.
+
+### MC-4944 — Run closed, phone released clean, 2026-11-28
+
+- Tag: handoff. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4940.
+
+The pushed files and the app-written `lorebook_export.json` were removed by exact name, the CDP forward was removed, `reverse --list` and `forward --list` were empty, and the reset helper's end census equalled the start census, so the `note9` lease was released with `--clean`. `net-status` read `wifi_enabled=off associated=no validated=no`. The later groups (Home group, packs and apply cost, #816, #885, #303, D-LOCK and the preset sheet) are not started and need their own sessions.
+
+### MC-4863 — #684 S6b: regex rows are addressed by index plus the JSON the user saw, and drag reorder waits, 2026-11-28
+
+- Tag: decision (session ruling inside the lane A batch brief, not a maintainer product choice). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#684`, `S6_REGEX_SPEC.md` sections 2, 4 (D2), `MC-4861`.
+
+**What was decided.** A regex row has no identity, so Add, Delete, Move and Duplicate address a row by its index and by the exact JSON it had when the row menu opened, with a count of identical rows then. A row that moved is followed only when it had no identical twin; with twins a changed row refuses instead of acting on the other twin. Drag reorder (spec D2) is left for a UI-only follow-up: `regexMove` already accepts a target index. Touch and keyboard reorder go through the row menu and Alt+Arrow.
+
+**Why.** Twins are normal in this list (Duplicate makes them), and acting on the wrong twin would be silent. No new op, record or label shape: the history store version stays 2 and a reader without the regex list refuses as before; a reader with S6a's regex list applies these records unchanged.
+
+### MC-4960 — Note 9 run 2026-11-28e: build, install and library, 2026-11-28
+
+- Tag: run record. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#149`, `#909`, `#710`, MC-4940.
+
+Release APK built from current origin/main with the run-d recipe in a scratch worktree, installed on Note 9 phone 1 (`29f3cde9193f7ece`), install verdict pass. Library `rd-rune.bin` pushed and restored through Welcome after one `pm clear` (leftover run-d data). Build SHA is in the raw build output, not in the repository.
+
+### MC-4961 — D-LOCK rows observed, 2026-11-28
+
+- Tag: run record. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4960, `#149`.
+
+D-LOCK-1, D-LOCK-4 and D-LOCK-5 observed (kept-current toast, live values on the active preset, switch hit areas). D-LOCK-2 NOT RUN (needs two store2 pages, PC-first). D-LOCK-3: the `.bin` export showed a confirm naming "(sampling, reasoning)" rather than a leave-out sheet listing "Preset field locks" with group names, and the file held no `presetFieldLocks` while the aux and fallback flags travelled. Detail in `Agents/Findings-2026-11-28-note9-run-e.md`.
+
+### MC-4962 — #909 and #710 b/c/d rows observed, 2026-11-28
+
+- Tag: run record. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4960, `#909`, `#710`, MC-4910 to MC-4917.
+
+Sheet layout, folder header, Move-to-folder list, the inline swap confirm (Swap and Cancel), Undo toasts (they overlay the bottom of the sheet; Undo worked when tapped in time), select mode (visible checkbox 16x16 css px in a 44x44 hit wrapper), the bundle export through the system save picker (`.risup`, 5828 bytes, keys left out notice) and the import picker (Back cancelled, nothing added) were observed. Not run: single-row Export, completed Import, drag.
+
+### MC-4963 — Disclosures for the run, 2026-11-28
+
+- Tag: disclosure. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4960 to MC-4962.
+
+One `pm clear`; `net-status` not allowed, radios read with `settings get global`; Korean IME turned `Work` into `째가` (folder name); a late Undo tap opened the classic settings and a stray tap opened a classic page, both closed; several extra Use-in-chats switches; test-made state left on the phone (folder `째가` with Preset C, hotkey slots, new fallback and aux values, locks ON, "Studio (preview)" ON).
+
+### MC-4964 — Run closed, reset census unchecked, 2026-11-28
+
+- Tag: handoff. Date: 2026-11-28. Exact times: UNKNOWN. Related: MC-4960.
+
+Pushed and app-written files were removed by exact name, the CDP forward was removed, `reverse --list` empty at start and end, Wi-Fi and mobile data read 0 and 0. `workflow-device-reset.mjs end` stopped (exit 3, no start baseline in the run folder it searched); the `note9` lease is released with `needsReset true`, so the census check is open for lane A or the next device session. Later groups (Home group, packs and apply cost, #816, #885, #303) are not started.
+
+### MC-4864 — #684 S6c: preset regex lists get no chip, close on row move, keep the classic link, 2026-11-28
+
+- Tag: decision (maintainer rulings through AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#684`, `S6_REGEX_SPEC.md` section 1, `MC-3993`, `MC-3994`, `MC-4450` point 3.
+
+**What was decided.** (1) The preset regex editor shows no save-status chip in S6c; the chip that MC-4450 point 3 gives to whichever of #666 and #684 lands second becomes a follow-up (it also needs `presetRegex` in the commit-verdict working keys). (2) When the pinned preset moves row while an entry is open, the form closes to the list. (3) The classic link stays for inactive presets.
+
+**Why.** The chip changes the preset commit-verdict contract and deserves its own review; closing is safe and writes nothing; the link matches the other hosts. History for presets stays memory-only: no stored key, no format change.
+
+### MC-4970 — #156: plan for the generation-parameter off switch written; the maintainer's questions are Q1 to Q3, 2026-11-28
+
+- Tag: plan (design defaults, not maintainer decisions). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#156`, `#149`, `MC-350`, `MC-4721`, `MC-4729`, `docs/design/settings/PARAM_OFF_SWITCH_PLAN.md`.
+
+**What was found.** Off is already stored as upstream's `-1000` and already has a checkbox on every disableable slider; the global separate-parameters switch is the only share/own choice. The #149 locks are independent of this.
+
+**What the plan proposes.** Option A: no storage change, a labelled "Off" toggle with last-value restore as UI only. The persisted-format flag (B) and the per-task share/own choice are left for the maintainer (Q1, Q3).
+
+### MC-4971 — #156: maintainer decisions on the off switch, 2026-11-28
+
+- Tag: decisions (maintainer rulings relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#156`, `MC-4970`, `MC-350`.
+
+**What the maintainer chose.** Q1: `-1000` stays the stored off value, UI only, no migration, no `.bin` change. Q2: a visible Off label (the checkbox keeps its accessible name), the last value remembered (refreshed on Studio undo and preset switch); no Off on `reasoningEffort` or `verbosity` (no new stored value); the thinking-effort selects stay covered by their parent Offs. Q2e: an off slider is not draggable. Q3: per-task same-as-main/own is a separate ticket that lane A opens.
+
+### MC-4972 — #156: gates and device rows, 2026-11-28
+
+- Tag: record (gate dispositions; no maintainer decision). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#156`, `MC-4970`, `MC-4971`, `MC-2713`.
+
+**Gates.** Gate 1 rounds 1 to 3 rejected the effect-based remember mechanism (round 3 also showed a preset index is not an identity). A senior-advisor challenge (three-reject rule) replaced it with an opt-in subject-token memory (plan section 12). Gate 1 round 4 plus Gate 2 (fresh Sonnet `adversarial-reviewer`, one combined review because the plan equals the diff): `[APPROVE]`, two editorial known-limitations (an in-place rewrite of the same off value under an identical token can restore the earlier number on one explicit toggle; `thinkingTokens` min -1). `pnpm check` 0 errors; targeted tests green; mutants killed (token comparison, clear-on-on, remember-without-token, id left out).
+
+**Device rows (from the diff; not run).** One phone row: Settings, a disableable slider (Frequency penalty): toggle off, read "Off" and touch the dormant slider (nothing changes); toggle on and read the restored number; switch preset while off and toggle on (the minimum). TalkBack: the checkbox is reachable and named with the field label. No storage row (no stored format changed).
+
+### MC-5000 — #224 The unit dedup is already built; the sizing plan covers the remaining measurement and #278, 2026-11-28
+
+- Tag: decisions (session, Tier 2 sizing, no maintainer answer yet). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#224`, `#278`, `MC-2131`, `MC-350`, `MC-223`.
+
+**What was decided.** The brief assumed #224 still needed a design. Source shows PR #116 (`bd2477ea6`, 2026-11-20) built it: a base content index of the current manifest, reuse by digest in the whole and streamed import, a commit carry naming the base manifest, and GC unchanged (mark-sweep by reachability, no reference count). No format change, no migration, `.bin` unchanged. The plan in `docs/design/storage/IMPORT_DEDUP_PLAN.md` records what exists, the measurement already taken on the PC (F1-224), and sizes #278 (the `.bin` asset copy has no pre-write check; the `.rtb` copy does) as a separate option set. Nothing is implemented.
+
+### MC-5001 — #224 Questions sent to lane A: close on measurement, skip the Note 9 MEASURE build, keep #278 parked, 2026-11-28
+
+- Tag: decisions (session recommendations, awaiting the maintainer). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#224`, `#278`, `MC-5000`.
+
+**What was recommended.** Q1 close #224 on a recorded measurement; Q2 accept the F1 PC numbers and skip the Note 9 MEASURE build (the scaled estimate cannot change a decision); Q3 keep #278 parked, with a size and checksum skip (as `.rtb` `targetHolds`) as the design if raised again; Q4 no ticket for the streamed parent-unit limitation until reproduced. Answers: see MC-5002.
+
+### MC-5002 — #224 Maintainer answers: close on measurement; option C for #278 as its own PR; track the streamed parent-unit limitation, 2026-11-28
+
+- Tag: decisions (maintainer, relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#224`, `#278`, `MC-5000`, `MC-5001`.
+
+**What the maintainer chose.** Q1 yes: close #224 on the recorded measurement. Q2 yes: the PR #116 rigs plus the F1-224 PC numbers, no Note 9 MEASURE build, no printing helper. Q3 option C now: skip an already-held `.bin` asset on length plus checksum as the `.rtb` copy does, as its own PR (`Closes #278`), under Gate 1 plan review and `opus-reviewer` Gate 2. Q4 yes: open an issue for the streamed-versus-whole parent-unit limitation.
+
+### MC-5003 — #278 A .bin asset is skipped on exact length and bytes, not a stored checksum, 2026-11-28
+
+- Tag: decisions (session, Tier 2, Gate 1 r3 and Gate 2 accepted). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#278`, `#224`, `MC-5002`, `MC-175`, `MC-223`.
+
+**What was decided.** A `.bin` entry header carries no checksum, so "length plus checksum" (MC-5002) is read as the held value having the entry's length and exactly its bytes, compared piece by piece in `src/ts/drive/binAssetHeld.ts`. Every doubt writes; a held-side failure writes; a failure reading the backup file stops the import. Only the first entry of a case-folded key is compared. The design row's "shared helper with `targetHolds`" and "no IPC send" are not met: the compare is its own module over injected store functions.
+
+### MC-5004 — #278 Node compare-then-touch limitation and the PC timing diagnostic, 2026-11-28
+
+- Tag: decisions (session). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#278`, `MC-5003`.
+
+**What is known.** On the Node store the skip calls `touch` after the compare so the revision moves; a concurrent writer between compare and touch is a known limitation. The plan's D2 could not be driven on the real desktop app under the CDP-only rule (native dialogs, MEASURE-only phase ring), so lane A ruled (2026-11-28) that a labelled in-process rig replaces it: real Tauri-shaped store fake, 10,000 assets of 1-64 KiB plus 3 of 20-60 MiB (465 MiB), 5 runs each, base (origin/main e6d3cf882) against branch. Re-import median 2482 ms (spread 590) on base against 1062 ms (spread 222) on branch, with zero writes and 10,003 held assets skipped; empty import median 2218 ms (spread 377) on base against 2103 ms (spread 342), no regression. IPC is not modelled (counts only); the real-app run stays a leftover for a maintainer-away window and is not a merge blocker.
+
+### MC-5020 — #654 stage H: Home colour-ready rulings, 2026-11-28
+
+- Tag: decisions (maintainer, relayed by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4702`, `MC-4703`, `MC-4707`.
+
+**What the maintainer ruled.** Home gets no preview switch. The legacy `SideBars` and classic Settings are out of scope. Home has no own-colour recovery island: turning the pack off is the recovery (MC-4703). `COLOUR_READY_AREAS` stays `{chat}` in this PR; Home joins with or after the first pack that ships a Home sheet (MC-4707).
+
+### MC-5021 — #654 stage H: the landing re-points the Tailwind scheme names at Home roles (option B), 2026-11-28
+
+- Tag: decisions and findings (maintainer chose option B through lane A, after the session sized the closure). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4702`, `MC-4882`.
+
+**Finding.** The sizing counted the 9 files under `src/lib/UI/Home`. The real `HomeShell` closure is about 40 files (shared catalog `GridCatalog`, character lists, `MainMenu`, the Realm panel, and the app-wide `Button`, `TextInput` and `SelectInput`), and H-7.2 covers all of it.
+
+**Decision.** Nine `--home-*` roles (`fg`, `fg-2`, `canvas`, `surface`, `surface-raised`, `selected`, `edge`, `edge-strong`, `danger`) alias the scheme roles in `src/styles/home-roles.css`. The same file re-points `--color-<scheme name>` on `.home-root` only, so every scheme utility inside Home (shared components included, none edited) reads a Home role, and nothing outside `.home-root` changes. Departs from MC-4702's wording in mechanism only; the channel is the token. Two files read `--risu-theme-*` directly in markup and now read `--color-*` (same value outside Home). Popups portalled out of `.home-root` stay with stage P; `ToastHost` stays with A823.
+
+### MC-5022 — #654 stage H: base block, pairs and the secondary-text exception, 2026-11-28
+
+- Tag: findings (Gate 1 rejection of the first plan, then revision). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3421`.
+
+**Result.** `home-pack-base.css` is selected by the area attribute, pins the nine roles to the registry reference scheme and repaints `body` with `--home-canvas`, so pinned text is never drawn on a light user scheme (inert while Home is not ready). `--home-fg-2` is the one role lifted in the base (`#b8bfd0`; the reference `#64748b` is 1.9 to 3:1 on the base surfaces) and carries no pair, since the registry default fails 4.5:1 on its own. `--home-fg` is paired at 4.5 on canvas, surface, raised and selected; a failing pair is a contrast note (MC-3421), not a refusal. The nine names are pack-settable.
+
+### MC-5023 — #654 stage H: PC row of C0 observed; a pack already recolours Home through the scheme, 2026-11-28
+
+- Tag: findings (delegated PC run, desktop Chrome via CDP). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4882`, `MC-3001`.
+
+**Result.** MC-4882's expectation (only the area attribute differs with a pack on) did not hold: with `builtin:banana-cocoa` on, 148 custom properties differ on Home because the pack's declared scheme rewrites the root `--risu-theme-*` block and everything derived follows. The area and base attributes are absent on Home, as designed while Home is not ready. Detail in `Agents/Findings-2026-11-28-theme-c0-pc-row.md`. Consequence for H: Home roles alias the scheme, so Home looks the same as before this PR with or without a pack.
+
+### MC-5024 — #654 stage H: gate dispositions, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-2746`.
+
+**Gate 1** (native Sonnet, of the first per-class plan) rejected it on four substantive findings: the app token spelling, an unsatisfiable `--home-fg-2` pair, a closure about 40 files wide instead of 9, and no canvas paint under the base. Option B (MC-5021), the lifted base `--home-fg-2` and the body canvas rule answer them; the revised design was not re-reviewed at Gate 1 because Gate 2 reviewed it as built.
+**Gate 2** (`opus-reviewer`, scenarios: a colour variant nothing reads; Home unreadable or unescapable with a pack on; a visible change with no pack) rejected once: `home-roles.css` re-declared the role defaults after `home-pack-base.css` at equal specificity, so the base could never win. Fixed by importing the roles before the base, with a pin on the order and a new cascade row (`homeBase.cascade.test.ts`) that runs the shipped order. Its editorial findings: translucent Home surfaces are now listed as `opaque` (done); `--home-fg-2` has no pair and a pack can set it equal to a surface (known limitation, MC-3638); a Home sheet that sets the shared `--color-<scheme>` names reaches nothing inside Home, so the join PR's author guidance or a validator note must say Home colours go through `--home-*` (open, for the join PR); the scan test now also reports an unknown `--color-*` read.
+**Mutants:** dropping one remap line, and restoring a direct `--risu-theme-*` read in `GridCatalog`, each fail `homeColourRoles.test.ts`.
+**Not run:** `packBase.svelte.test.ts` cannot load `@tailwindcss/oxide` in this checkout (also fails in the main checkout); CI covers it. No device run (one device session exists).
+
+- MC-5025 (2026-11-28) fresh Gate 2 re-review of b64500158 (option B and the cascade-order fix, report gate2b-report.md in scratch): no substantive finding, scenarios refuted against the production build and an order mutant. Editorial fixes applied (stale order comment, stale test header, stray CR); the import-order guard reads text order only and stays a known limitation until Home joins COLOUR_READY_AREAS (hardening: role defaults as :where(:root)). Author guidance added as THEMING.md H-7.10.
+
+### MC-4865 — #684 S6d: a malformed regex flag skips only its own entry, 2026-11-28
+
+- Tag: decision (maintainer ruling through AskUserQuestion). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#684`, `S6_REGEX_SPEC.md` sections 6.1 and 6.2, `MC-3991`, `MC-3992`, `MC-3999`, `MC-011`.
+
+**What was decided.** The chat regex engine and the translation engine now take their flags from one shared helper. An entry whose custom flag is not text (only possible from an unchecked import) is logged and skipped by itself; before, the chat engine rejected the whole regex pass and the translator threw. Every string or absent flag behaves byte for byte as before, pinned by tests recorded green on the unmodified code first. The streaming copy of the flag rules stays as it is (K9).
+
+**Why.** One malformed entry should not stop every regex of a pass. Nothing persisted changes: no format, no migration. Studio only validates and shows a problems line and Try it; neither writes.
+
+### MC-5030 — #654 stage S: scope rulings for Settings colour-ready, 2026-11-28
+
+- Tag: decisions (maintainer rulings given in the stage S brief). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4702`, `MC-4703`, `MC-4707`, `MC-4882`.
+
+**Rulings.** Legacy SideBars and the classic Settings pages are out of scope of colour-ready. No own-colour recovery island is added for Studio or Home. For Settings, what exists stays (MC-4703, H-7.4). `COLOUR_READY_AREAS` stays `{chat}`; Settings joins with or after the first pack that ships a Settings sheet (MC-4707).
+
+### MC-5031 — #654 stage S: the Settings roles are paren utilities over plain scheme aliases, 2026-11-28
+
+- Tag: decisions and findings (this session, Gate 1 approved in round 2). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4702`, `H-7.1`, `H-7.2`.
+
+**Result.** `src/styles/settings-roles.css` declares the `--settings-*` colour roles in one `:root, [data-own-scheme]` block, each exactly `var(--risu-theme-<name>)`; the shell reads them through Tailwind paren utilities (`text-(--settings-text)`), not through `@theme`, so an island or a later base block that re-declares a role reaches the utility. Same-alias roles stay separate (selected, hover, focus; text, on-selected, swatch) so a later base re-points each to its own judged colour. Rejected: scoped re-declaration of the scheme names on the Settings root (keeps scheme classes as the channel and recolours shared controls), and aliasing `--nexus-*` (the derived `-role-` values would change the no-pack paint). The markup migration is invisible to users: no pack, a readable pack, pack safe mode and own colours paint as before.
+
+### MC-5032 — #654 stage S: no island is added to the Settings shell, 2026-11-28
+
+- Tag: findings (this session; independent reviewer confirmed). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4703`, `H-7.4`.
+
+**Result.** Own-colour Settings is the root swap (`colorschemeCore.ts`, `effectiveColorScheme`) plus the surface gate masking the Settings sheet while own colours are on (`surfaceGate.svelte.ts`, `screenMasked`), which also removes the base and area attributes. The roles at `:root` then resolve to the own scheme, so no element-level island is needed and none is added. The shell carries no `data-own-scheme` and re-declares no scheme name (a scan test pins it).
+
+### MC-5033 — #654 stage S: partition into two stacked PRs; base block and pairs go to the join PR, 2026-11-28
+
+- Tag: decisions (this session, after Gate 1 round 1 REJECT and round 2 APPROVE). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4707`, `MC-4882`.
+
+**Result.** S1 migrates 25 shell files with 167 hits and declares only the roles it reads; S2 (stacked) migrates Personas, Connections and Plugins and adds `--settings-swatch-2` and `--settings-danger-fill`. The pack base block `settings-pack-base.css`, its tests and the Settings contrast pairs are not shipped before a pack with a Settings sheet exists, so provisional base targets are not frozen; they go to the join PR. The `ToastHost` paren-syntax gap in the shared-token consumers scan is a separate Tier-1 follow-up. Shared form controls and the classic Settings pages keep scheme classes, exempt by directory; after the join they paint the chat-derived pack scheme over Settings-sheet surfaces and nothing judges that pairing (a join item). Hover fills keep the text role over `hover:bg-selected` (about 35 buttons), unjudged until the join.
+
+### MC-5034 — #654 stage S part 2: the dual-use shell components import the roles themselves, 2026-11-28
+
+- Tag: decisions and findings (this session; lane A condition on question 2). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-5031`, `MC-5033`.
+
+**Result.** Part 2 migrates Personas, Connections and Plugins (265 uses, 16 files; 18 files change) and adds `--settings-swatch-2` and `--settings-danger-fill`; the pending list is now empty. `MaskedKeyField`, `SlotKeyField`, `ConnectionsLink`, `ServiceConnectionRow`, `SlotKeyRow` and `UiSoundsRow` are rendered by the classic Settings pages, the legacy sidebars and the Playground, and the classic Settings page renders ConnectionsShellPage; the roles reach them through the static App-to-SettingsSurface-to-SettingsShell import chain, so today nothing changes. To keep that from depending on the chain, each now imports `settings-roles.css` itself, so the roles resolve to today's scheme values there and no visible change appears outside the shell (a test pins each import; the paint differential runs with no shell element, at the root). Lane A's ruling: classic pages stay out of scope (question 1, option A); dual-use components migrate in part 2 on this condition. Known limitation beside the MC-5033 hover line: two static buttons (PersonaBuilder Create, PluginRow Update) pair bg-selected with the text role, not on-selected; unjudged until the join.
+
+### MC-5035 — #654 stage S: ToastHost paren-syntax gap is a separate Tier-1 follow-up, 2026-11-28
+
+- Tag: findings (follow-up note, not folded into part 2). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `A823/#823`.
+
+**Result.** `ToastHost.svelte` reads `--nexus-*` through paren utilities (`-(--nexus-*)`) that the `sharedTokenConsumers` scan does not count, so its consumption of those tokens is invisible to the recompute. Fix is the scan's utility pattern, not the component. Lane A checks overlap with #823 before a ticket exists.
+
+### MC-5040 — #930 chat-open prefetch of the ChroMemory persisted vectors, 2026-11-28
+
+- Tag: records (ticket session; no new maintainer choice). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#930`, `#885`, `MC-350`.
+
+`DefaultChatScreen` runs one effect per open chat: when the engine is ChroMemory in inject mode and the retrieval is hybrid, `prefetchChroMemoryVectors` builds the chat's `DenseStore` through the same `denseStoreFor` a send uses (same chat key, persist target and embedder model key) and so starts the persisted read; the send finds that store and waits on its `ready`. A send that follows a settled prefetch skips the 1000 ms wait; one that follows a pending prefetch waits only for the remainder. Nothing starts for a lexical chat, a chat without a persist target, or an embedder that is absent (a local model on a phone) or throws. "Head exists" is not checked separately: the loader reads the head first and an absent head leaves an empty store, which costs one small read.
+
+Release: a store opened by a prefetch and not yet used by a send is marked `prefetchOnly`; the effect cleanup (chat switch, settings change, screen teardown) disposes it, and a send clears the mark, so a store a send used lives under the existing two-chat LRU cap. A read still in flight at the dispose imports nothing (`importLoaded` ignores a disposed store). Memory: the prefetch holds at most the same vectors a send would load (about 30 MB per chat on the Note 9, PSS +98.6 MiB seen in #885); the two-chat cap and the release bound it. Read path, persisted bytes and the loader are untouched.
+
+Not done: the IPC, file and JS split timing marks of the issue's first step. They need marks inside `loadPersisted`, which this ticket keeps untouched; they stay with #885.
+
+Device row (MC-2713), Note 9, synthetic data only: A/B on a hybrid chat with persisted vectors, using the existing `risu:chromemory` measures (`chromemory-vector-load` and the send entry). Base: first send after chat open shows `trace.dense` building with the load at 1600 ms; with the prefetch the first send after the chat has been open longer than the load shows vectors in use. Record PSS before and after opening the chat.
+
+### MC-4866 — #684 S6e: regex import is strict, one step, and an over-share import is not capped, 2026-11-28
+
+- Tag: decision (maintainer rulings asked in this session, plus a session ruling on the size cap). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#684`, `S6_REGEX_SPEC.md` section 6.3, `MC-3998`, `MC-4863`, `MC-4865`.
+
+**What was decided.** Regex import reads the file as strict UTF-8 JSON (a byte order mark is accepted), requires a top-level `type: 'regex'` and a `data` array, and refuses the whole file if any entry is unreadable or inert, naming how many failed, the first position and why. An empty `data` gives an info toast. A good file is appended in file order as ONE history step (label `import`, count N); undo removes exactly the imported rows by index and anchor and refuses `precondition` when an imported row was moved or changed. If the pane is gone after the file was picked, the import is dropped silently. Export writes the live list of the open owner (the working copy for the active preset) through the unchanged `exportRegex`, and is disabled for an empty list. Unknown keys and stages travel through import, save and `.bin` unchanged.
+
+**Why.** A partial import would hide which rows were dropped, and a regex list has no identity to reconcile against, so refusing whole is the one outcome the user can read. One step keeps undo a single action. The maintainer chose silent drop, strict import, BOM accepted and toasts.
+
+**Size.** No cap on the import. Measured on the desktop dev PC (best-case hardware) with 300 entries of 20 KB, across runs: record 1.1 KB after trimming, save 5-7 ms, import plan 38-92 ms (includes the parse), undo plan 24-58 ms. After a reload an over-share import keeps only the deleted items (the history store trims `done` and `restore` past its share), which `#716` may change; the test pins today's behaviour.
+
+**Format.** No new op, record or label shape beyond `import` on the existing object-list family; the history store version stays 2.
+
+### MC-5060 — #654 stage P: scope and token family, 2026-11-28
+
+- Tag: decisions and findings (this session; no maintainer question). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4702`, `MC-4703`, `MC-4707`, `MC-4881`, `MC-4882`.
+
+**Trace.** Every popup, alert, task card and toast mounts from `App.svelte` as a direct child of `<main>`, outside `.home-root`, the Settings shell root, the Studio root and the chat shell, and belongs to no one area: any screen opens them. About 676 scheme-class hits sit in 30 of the 45 `POPUPS_FILES` (the Nexus pattern files already read `--nexus-*`), plus shared controls (`Button`, `TextInput`, `SelectInput`) they reuse.
+
+**Decision.** One shared family, not per-area: nine `--overlay-*` roles in `src/styles/overlay-roles.css` (`fg`, `fg-2`, `canvas`, `surface`, `surface-raised`, `selected`, `edge`, `edge-strong`, `danger`), each `var(--risu-theme-<name>)`, and one `<div class="overlay-host" style="display: contents">` in `App.svelte` around the overlay hosts that re-points the nine `--color-<scheme>` names at them (the Home mechanism, MC-5021). No component is edited and shared controls follow. The `--popup-*` prefix is taken by `settings-tokens.css`, hence `--overlay-*`. `COLOUR_READY_AREAS` stays `{chat}` and C0's `data-theme-pack-area` contract is untouched; with no pack nothing differs.
+
+### MC-5061 — #654 stage P: base block, pairs and pack-settable roles go to the join PR, 2026-11-28
+
+- Tag: findings (open question to lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3007`, `MC-4707`.
+
+**Result.** The roles are not yet settable by a pack: `popups.css` is judged with no tokens (Rule SCOPE refuses custom properties, MC-3007), so a pack recolours popups only through part-scoped colour declarations. A popups base block and contrast pairs would freeze provisional targets before any pack ships a popups colour, so they ship with the join PR (as stage S). Whether `popups.css` may then set the nine `--overlay-*` roles is a validator-contract change and the maintainer's or lane A's to rule.
+
+### MC-5062 — #654 stage P: lane A approves option A; join-PR leftover, 2026-11-28
+
+- Tag: decisions (lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-5061`, `MC-3007`, `MC-4707`.
+
+**Result.** Lane A approved keeping P as designed. Named leftover for the join PR (the first pack shipping a popups colour): amend the popups registry so `popups.css` may set the nine `--overlay-*` roles, add a popups base block selected by the area attribute, and add the popups contrast pairs. THEMING.md H-7.11 carries the author guidance.
+\r
+
+### MC-5063 — #654 stage P: gate dispositions, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-2746`, `MC-5060`.
+
+**Gate 1** (native Sonnet, adversarial-reviewer): APPROVE, four editorial notes. Taken: the host also sets `color: var(--overlay-fg)` so text with no own class follows the role, and the stale comment in `home-roles.css` is updated; a row pins the colour declaration. **Gate 2** (a fresh native Sonnet adversarial-reviewer, not `opus-reviewer`: the controller admits `opus-reviewer` only for a named critical contract or a dispute, and this change names none): APPROVE, no substantive finding; scenarios (popup unreadable or escape lost, a role nothing reads, a visible change with no pack, display:contents changing layout, stacking, focus or inert) refuted against source and the compiled Tailwind output; the mutant (one remap line removed) fails two rows. Known limitations, editorial: elements appended directly to `document.body` (preset drag image, grid drag ghost, portal consumers) sit outside the host and will not follow a future pack's overlay roles; `[data-own-scheme]` in the role defaults is unread on an island (mirrors Home).
+**Not run:** `pnpm check` (the checkout cannot load its vite config through the node_modules junction; CI runs it) and `packBase.svelte.test.ts` (oxide, environmental). Device rows from the diff (MC-2713): none; the change is invisible and no screen is edited, a Note 9 row would only repeat the no-pack paint, which the identity rows prove.
+
+### MC-5080 — #928 No fixture separates the streamed and whole import arms; recommend accepted and closed, 2026-11-28
+
+- Tag: decisions (session recommendation, awaiting the maintainer to close). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#928`, `#224`, `#116`, `MC-5002`.
+
+**What was found.** One bounded scratch attempt (18 synthetic recipes, base made whole and streamed, 36 runs) wrote identical fresh keys by type in both arms. The arms claim stored keys in different orders (whole: front, modules, characters; streamed: characters, then front and modules), but the only non-always-new parent whose children are shared across those domains is the module bucket, and it is rewritten identically in both. Recommendation: close #928 as accepted; record in `Agents/Findings-2026-11-28-928-stream-vs-whole.md`. Guard `ST6` added. No format, `.bin` or app-code change.
+
+### MC-5081 — #928 The module bucket is rewritten on a same-file re-import in both arms (the c301 oddity), 2026-11-28
+
+- Tag: findings (session). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#928`, `MC-5080`.
+
+**What is known.** With modules, the module bucket (all 16 at 200 modules) and, under a changed module order, the module index are written again, equal in whole and streamed, because module lists are equal-content leaves that take stored keys in another order than before. Arm-independent, so not #928; c301.bin was not at hand, so the link to its 2 buckets is inferred. Not folded into #928; a ticket is the maintainer's call.
+
+### MC-5050 — #654 stage U: scope rulings for Studio colour-ready, 2026-11-28
+
+- Tag: decisions (maintainer rulings given in the stage U brief). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4702`, `MC-4703`, `MC-4707`.
+
+**Rulings.** Studio gets no own-colour recovery island: turning the pack off is the recovery (MC-4703). `COLOUR_READY_AREAS` stays `{chat}`; Studio joins with or after the first pack that ships a Studio sheet (MC-4707). The markup change is invisible to users.
+
+### MC-5051 — #654 stage U: Studio takes Home's remap, not Settings' paren utilities, 2026-11-28
+
+- Tag: decisions and findings (this session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-5021`, `MC-5031`, `MC-5033`.
+
+**Result.** Nine `--studio-*` roles (`fg`, `fg-2`, `canvas`, `surface`, `surface-raised`, `selected`, `edge`, `edge-strong`, `danger`) alias the scheme in `src/styles/studio-roles.css`; the same file re-points `--color-<scheme name>` on `.studio-root` only (one class on the `StudioScreen` root). Reason: the closure is 68 Studio files with about 1066 scheme-utility uses, many dynamic, plus shared controls (`WindowedSegment`, `NumberInput`, `SegmentedControl`, `Help`) that the Settings approach had to exempt; a paren migration would edit nearly every Studio file while a concurrent history-core batch edits them. The remap edits one class, covers the shared controls inside Studio only, and leaves everything outside the root on the scheme by construction. Two shared controls (`SliderInput`, `SegmentedControl`) read `--risu-theme-*` directly and now read `--color-*` (same value outside Studio).
+
+### MC-5052 — #654 stage U: base block, pairs and settable roles go to the join PR, 2026-11-28
+
+- Tag: decisions (follows MC-5033). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-4707`.
+
+**Result.** No pack ships a Studio sheet, so a base block, contrast pairs and a registry entry would freeze provisional targets and make the validator judge names nothing applies. The roles are not pack-settable (a test pins the refusal); THEMING.md H-7.12 records the author guidance.
+
+### MC-5053 — #654 stage U: gate dispositions, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-2746`, `MC-5051`.
+
+**Gate 1** (fresh native Sonnet reviewer, report in scratch): EDITORIAL, no substantive finding. Applied: the two shared controls that read the scheme directly are named and the dual-use test now targets the shared controls (`SegmentedControl`, `SliderInput`), because `StudioToggleLink` and `StudioEntryRow` are rendered only outside Studio and never inside it; the closure walker resolves `src/lib/...` imports, skips `.svelte.ts` modules and throws on an unresolved import. `escapeWalk.studio` is not added: Studio has no pack-off element (the pack row is in Settings, MC-4703), so the walk's escape-element model has nothing to mark in Studio; Studio's way back (`studio-header-back`) is already in the registry's reach list, which a sheet cannot hide. Rows for Studio's critical closure (`studioCriticalClosure`) are unchanged and pass.
+**Mutants** (all fail a named row): dropping one remap line, re-aliasing `--studio-edge`, removing the `studio-root` class, restoring a direct `--risu-theme-*` read in `SegmentedControl`.
+**Not run here:** `packBase.svelte.test.ts` (cannot load `@tailwindcss/oxide` in this checkout; CI covers it). No device run; device rows: none from this diff beyond a visual no-change glance at Studio with and without a pack (PC row, optional).
+
+### MC-5070 — Run F: async-study measurements taken on the Note 9, no application code
+
+Measurement-only run on phone 2 with a MEASURE build and scratch probes; results are in `Agents/Findings-2026-11-28-async-measurements.md`. No product decision was made.
+
+### MC-5071 — D-301-SAVE first Note 9 pass: edit 130 ms, Undo all 207 ms (n=1)
+
+The staged save pass meets the 200 ms target for the edit and misses it by 7 ms for Undo all on one run; the verdict stays inconclusive until 3 to 5 cold runs exist. The Studio was reached through the device-local `risuStudio.enabled` switch set over CDP.
+
+### MC-5072 — Thermal gate noted
+
+Battery was 34.8 C at the start of the save pass, above the 34.0 C cap, and the windows ran after a screen-off cool-down to 33.4 C. The CPU zone cannot be read without root, so only the battery half of the gate was checked.
+
+### MC-5073 — Row 4, #193 and #508 not run; handed to a device-runner dispatch
+
+By the maintainer rule of 2026-11-28 (orchestrate, do not drive devices inline) the remaining rows go to one device-runner subagent per device with their own briefs.
+
+### MC-5090 — #929: per-task parameter mode migration, 2026-11-28
+
+- Tag: decisions (maintainer via lane A, ticket-929 session records it). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `#156`, `MC-350`, `MC-4721`, `MC-4043`.
+
+**What the maintainer chose.** Each of the four auxiliary tasks (memory, emotion, translate, other) gets its own parameter mode, "same as main" or "own". A saved database moves forward by the old global flag alone: `seperateParametersEnabled` on makes all four tasks "own" with their blocks untouched; off makes all four "same as main". The migration never looks at block content, so a non-empty block under flag off is kept as it is and is simply not used.
+
+### MC-5091 — #929: `.bin` export of per-task modes follows upstream's shape, 2026-11-28
+
+- Tag: decisions (maintainer via lane A). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `MC-774`, `MC-223`.
+
+**What the maintainer chose.** Export translates to the upstream shape (MC-774): the upstream flag is on when any task is "own", and a task that is "same as main" gets its block written as a copy of the main values. The per-task mode is fork-only and stays in store2 and `.rtb`. A warning before export, naming what is left out, appears only when the main values cannot be represented in upstream's shape.
+
+### MC-5092 — #929: the global flag stays as a derived compatibility field, 2026-11-28
+
+- Tag: decisions (maintainer via lane A). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `MC-4721`, `MC-4043`, `MC-4812`.
+
+**What the maintainer chose.** `seperateParametersEnabled` is kept, but as a derived field (on when any task is "own"); the per-task mode is the source of truth. This supersedes the parts of MC-4721 and MC-4043 that name the global switch as a Settings control: the switch is no longer a control a user sets, and the per-task choice replaces it. Where those entries say the global switch stays in Settings, read it as the per-task controls.
+
+### MC-5093 — #929: the sub-model follows "other"; the by-model switch is independent, 2026-11-28
+
+- Tag: decisions (maintainer via lane A). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `#156`.
+
+**What the maintainer chose.** The sub-model's parameters follow the mode of the "other" task. `seperateParametersByModel` stays its own switch and is not touched by the per-task mode.
+
+### MC-5094 — #929: amendment to MC-5091, export copies only when the flag is on, 2026-11-28
+
+- Tag: decisions (maintainer via lane A, answered on PR #948). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `MC-5090`, `MC-5091`, `MC-175`.
+
+**What the maintainer chose.** MC-5091 said a `.bin` export copies the main values into every "same as main" task. That copy is written only for a record whose flag is on (some task "own"). A record with the flag off gets no copy, because upstream ignores its blocks and a copy would overwrite the blocks MC-5090 keeps. MC-5091 otherwise stands.
+
+### MC-5095 — #929: preset files, non-representable rule and replaced-block warning, 2026-11-28
+
+- Tag: decisions (maintainer via lane A, answered on PR #948). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `MC-5091`, `MC-774`.
+
+**What the maintainer chose.** (N4) Preset files (`.json`, `.risup`, Realm, bundles) translate to upstream's shape like `.bin` and carry no new key. (N5) The "main value cannot be represented" rule is strict and data-only, not model-aware. (N2) The export warns when a stored block of a "same" task is replaced by the export copy, and only when it differs from the copy. (N3) The lost "same" link needs no warning. (N6) A task switched to "own" copies the main values only into an empty block and keeps a non-empty one.
+
+### MC-5096 — #929: slicing and UI timing, 2026-11-28
+
+- Tag: decisions (maintainer via lane A, answered on PR #948). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `#706`, `MC-4721`.
+
+**What the maintainer chose.** The classic per-task rows (S2) are built in this ticket; the Studio rows (S3) come with #706 stage f, whose spec lane A revises. The by-model disclosure text (N7) is drafted in the plan, English only, for the maintainer's review when S2 is planned; the translator role writes the locales then.
+
+### MC-5097 — #929: preset-file export translates without a warning, a follow-up adds the confirm and gates S2, 2026-11-28
+
+- Tag: decisions (maintainer via lane A). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#929`, `#954`, `MC-5095`, `MC-5094`.
+
+**What was asked.** The preset-file export flows (`.json`, `.risup`, Realm return, bundles) have no confirm step before export, so MC-5095's warning has nowhere to show. Options: (a) translate with no warning now and add the confirm in a follow-up, (b) build the confirm dialog in S1b, (c) strip the key only.
+
+**What the maintainer chose.** (a). S1b translates preset files in code only. Issue #954 adds the confirm step and gates S2: S2 does not ship until it exists or lane A says otherwise. Until S2, no mix can exist, so no stored data is affected.
+
+### MC-5100 — PC real-app run in the maintainer-away window, 2026-11-28
+
+- Tag: decisions (session). Date: 2026-11-28. Related: `#940`, `#278`, `#224`.
+
+**What was decided.** The maintainer's away statement reached the session only as an automated notice, so the session asked with AskUserQuestion and got "Yes, I'm away, run it" before any OS input. The run produced no timings (see `Agents/Findings-2026-11-28-pc-realapp-away.md`); #940's real-app row and #224 stage 4 stay open leftovers. The CDP route for the Tauri build (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`) was verified to attach.
+
+### MC-5160 — #654 D4: plain colour on a reach part is accepted; THEMING.md was stale, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-2314`, `MC-2370`, `MC-3419`.
+
+**What the maintainer chose.** Nothing new. The refusal of a plain `color`/fill on a reach part (MC-2370) was removed with the permissive validator (#560 PR2); `cascade.ts` and `cascadeRules.test.ts` state plain paint there is silent. Install and the reference lint share `judgeSheet`, so they agree. The K2 session read THEMING.md's "install check refuses a plain one", which was stale.
+
+**Consequence.** THEMING.md "Colours that need !important" now says a plain one is accepted but may not paint. A guard in `themingContract.test.ts` pins both the doc line and the install judge's acceptance. No pack gains or loses anything.
+
+### MC-5161 — #654 D1: bubble text tokens are contrast-judged when the sheet states them, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3421`.
+
+**What the maintainer chose.** Nothing new (MC-3421: contrast is a note). `--color-bubble-char-text` on `--color-bubble-char` and `--color-bubble-user-text` on `--color-bubble-user` join the token contrast pairs at 4.5:1, as notes only. They are judged only when the sheet writes the text token, because the default text token is `--nexus-text`, already judged, and judging it again changed the frozen corpus goldens.
+
+**Consequence.** `engine.ts` `tokenCheck`; no golden changes. A sheet that sets a bubble fill but leaves the text token gets no new note (left as is).
+
+### MC-5162 — #654 V-1: a backdrop-filter on an escape-route ancestor warns with its own reason, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-1609`.
+
+**What the maintainer chose.** Nothing new. The generic errors stay byte-identical (the G2 legacy-message guard and the corpus). A warning, as the value cap already has, names the ancestor rule.
+
+**Consequence.** `effects.ts` adds the warning; pinned rows N36 and N40 in `packEffects.test.ts` changed from "no warning" to "warns". What is refused is unchanged.
+
+### MC-5074 — Owed Note 9 rows run by device-runner subagents; results in the follow-up findings
+
+The orchestrator dispatched one device-runner per phone and attempt and judged from their result files (`Agents/Findings-2026-11-28-owed-rows-note9.md`). No product decision was made.
+
+### MC-5075 — #930 A/B resolved with a scratch no-prefetch build
+
+The same-APK arms of Run F could not separate the prefetch, so a scratch build of the same tree with the single prefetch call replaced by a no-op was measured as a disclosed measurement input (never committed). Sends took median 468 and 657 ms with the prefetch against 1419 and 1434 ms without, at about +85 MiB sandbox PSS idle.
+
+### MC-5076 — Import route on the Note 9 playground uses the system chooser with real taps
+
+The guard `file-chooser` verb failed twice (exit 7, NotReadableError) on the adb-pushed fixture. The route that worked on both phones: onboarding restore confirms, one real `input tap` on the final confirm, one tap on the file row in the system chooser, then the app's own memory-warning confirm.
+
+### MC-5077 — DenseStatus.queryMs is read from the chroMemoryTrace store
+
+queryMs is in no performance measure and not in the modal text, so it was read read-only from `trace.dense` over CDP. Median about 97 ms over 20 sends (49 to 146 ms).
+
+### MC-5078 — Thermal gate and lost build lease token
+
+Battery 30.4 to 32.5 C, no window skipped, CPU zone unreadable. The `dr5b-build2` lease token was not saved and the lease lapsed by TTL; later tokens were written to files first.
+
+### MC-5079 — Rows left unrun
+
+#885 split, #881 delta, B4 on the 1000 library, a second export, TalkBack, png/jpeg cross-check, D-301-SAVE n above 1, and Grid view for #193 were not run; they need a code change, a second build, or a person.
+
+### MC-5163 — #654: a committed code block keeps the highlighter's dark ground under a pack, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `MC-3421`.
+
+**What the maintainer chose.** Nothing new. Of the two corrections K2 proposed, the app-side fixed ground is the smaller: no new role, no pack control, no validator or scope change. A settable `--color-code-bg` would need a new pack surface and a product choice, so it is not built.
+
+**Consequence.** `ShellMessage.svelte` gives `pre.hljs` the highlighter's own ground (#282c34) and text (#abb2bf) while a pack base is on. Against a white bubble before and after: keyword 2.94 to 4.75, string 2.02 to 6.94, title and bullet 2.39 to 5.86, plain text 4.5 or better. Comments (#5c6370) are 2.32 on the dark ground, the app's own default; they were 6.05 on white.
+
+**Amended after CI.** `chatShellCss.test.ts` refuses colour literals in ChatShell style blocks, so the two colours live as app tokens `--color-code-block-bg` and `--color-code-block-text` in `chat-tokens.css` and the rule reads them. They are app tokens, not pack-settable; `chatTokens.test.ts` count 345 to 347.
+
+### MC-5164 — #654: the rail and persona "+" button reads the scheme text colour, 2026-11-28
+
+- Tag: findings. Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`.
+
+**What the maintainer chose.** Nothing new. `BaseRoundedButton.svelte` hard-coded `text-gray-300`, which read 1.2 to 1.5:1 on every light scheme (light 1.47, sky-light 1.41, monokai-light 1.38 on the page ground). It now uses `text-textcolor` (and `hover:border-textcolor`), not `text-textcolor2` as K3 suggested: textcolor2 reads only 1.73:1 on the nature scheme's sidebar ground and 3.99 on monokai-light's, while textcolor reads 6 or better on both grounds in all 17 presets and never worse than gray-300 did.
+
+**Consequence.** Two consumers: the sidebar rail "+" and the persona "+". Dark schemes keep a near-white glyph (their textcolor). Home's "+" (CharacterSimpleList) and the held-mode "Coming later" notes are untouched.
+
+### MC-4867 — #714 Studio edits a module whose id another slot shares; #713 inert regex rows are removable, 2026-11-28
+
+- Tag: decision (maintainer rulings asked in this session through lane A, plus the #713 ruling lane A asked to record here). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#714`, `#713`, `#684`, `MC-4866`, `MC-329`, `MC-350`.
+
+**What was decided (#714).**
+- Studio edits only the FIRST holder of a shared module id (the lowest slot index). A later copy (`id#n`) opens read-only with one neutral note that says Studio edits only the first module with this ID and that this copy may or may not be used depending on what turns it on.
+- A later copy is made editable only by an explicit button, "Give this copy its own ID". It gives that one row a fresh id (v4) and changes nothing else: the first module keeps its id, nothing that turns the old id on is rewritten, and the copy is then on only where the user turns it on or where its namespace is used. The selection follows the copy to its new id. There is no undo for it (the module list changed; the helper refuses with a toast when the list changed under it).
+- The classic module screen keeps its link-out for shared ids. A `.bin` exported afterwards carries the new id; that is accepted.
+- Update-All keeps the reason `sharedId` for a later copy that a namespace turns on, with its existing text; it resolves owners by slot.
+- Accepted: a namespace reference can still select a later copy at runtime. The help text names that.
+- Removed keys: `studioRefusalModuleSharedId`, `studioAssetModuleSharedId`. Added keys: `studioModuleSharedIdCopy`, `studioModuleOwnId`, `studioModuleOwnIdHelp`, `studioModuleOwnIdRefused`.
+
+**What was decided (#713, recorded here at lane A's request).** An inert (non-object) regex row can be removed from the Studio regex list ("Remove entry"); it is one history step and undo restores it in place.
+
+**Why.** Editing the later copy by raw id would have written the wrong row, and refusing every shared id left real data uneditable. First-holder editing matches what the runtime resolves; the explicit re-id is the only way to reach a later copy, so no row is renamed without the user asking.
+
+**Contract.** The persisted module id of one row changes. store2 keeps handling `X#n` handles shifting after a re-id; dirty tracking marks `tracker.modules` through the slot assignment. The history store version stays 2 and no key shape changes (`module:<rawId>` stays).
+
+**For the maintainer.** The three new ko strings (`studioModuleSharedIdCopy`, `studioModuleOwnIdHelp`, `studioModuleOwnIdRefused`) and `studioModuleOwnId` were drafted by the translator and are NOT final; please review the Korean wording.
+
+### MC-5170 — Stage 0 measured on a release MEASURE build, Note 9 phone 1 only
+
+Rows were run by device-runner subagents on a release (MEASURE) build of 67d306263, WebView 156, Android 10, synthetic data, USB powered, one phone. The results are observations in `Agents/Findings-2026-11-28-stage0-hidden-page.md`; no product decision was made. Refs #949.
+
+### MC-5171 — Owned and group replies completed with the page frozen on USB power (rows a, e, b)
+
+Streamed owned replies of 458 s and 306 s, a streamed group chat, and 150 s non-stream single-character and group replies all completed in the DB with the screen off. Page timers froze 55 to 79 s after hidden while Tauri callbacks kept running. Recorded as "loss not reproduced on USB power with the dataSync service running", not as proof of survival unplugged.
+
+### MC-5172 — Hidden export edge not crossed (row d)
+
+The available fixtures (45.7 MB and 335 MB) export in 18 to 32 s, before the 60 s freeze. A write over 60 s hidden was not tested. A force-stop at +19.8 s left a 272 MB partial file with no incomplete-export notice on relaunch (one observation).
+
+### MC-5173 — Rows c, f, g, h, i not run, or source only
+
+c: no diagnostic wake-lock build was made. f and g: source reading only. h: unplugged needs the cable out, which ends adb. i: no Android 15 device or emulator.
+
+### MC-5174 — The probe wraps callbacks.get, not runCallback
+
+`__TAURI_INTERNALS__.runCallback` and `transformCallback` are non-writable; the probe wraps `callbacks.get`, so its callback count includes every Tauri callback.
+
+### MC-5175 — Disclosed runner deviations
+
+Comma `--own-ports` lists (the guard does not parse a range), hold detectors that matched the runner's own `/__ping` in B1 and B4, an `rm -f` of an in-progress export file in run-d attempt 1 (superseded), and DBState.db setup writes over CDP. All are listed in the findings, section "Further disclosures", including the pre-existing same-name fixture file that `fixture-push.ps1 -Remove` deleted.
+
+### MC-5176 — Study synthesis committed as a findings file
+
+The lane A scratch SYNTHESIS.md is copied unchanged into `Agents/Findings-2026-11-28-backend-separation-study.md`.
+
+### MC-4868 — #926 the preset regex editor shows the save chip, and an unencodable presetRegex reads Not saved, 2026-11-29
+
+- Tag: decision (a plan-level choice inside rulings already made). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#926`, `#684`, `MC-4450` point 3, `MC-4451`, `MC-4864`.
+
+**What was decided.** The preset regex pane shows the existing save-status chip for the active and for inactive presets, with the existing `studioChip*` strings and no new locale key. The preset commit verdict now judges `settings:presetRegex` together with the table working keys, ahead of the carried-list and liveness checks, so a refused active-preset regex list reads "Not saved" without Retry and never "Saved". The inactive preset's `botPresets[i].regex` was already covered through `presets:presets`.
+
+**How.** The preset ack accepts a holder token from each component that begins it (the toggle builder and the regex pane). An entry ends only when its last holder ends, and a holder that never joined cannot end it, so the builder's late destroy cannot end the pane's ack for the same preset. Callers without a token keep today's behaviour.
+
+**Why.** The chip was deferred from S6c because it changes the verdict contract (MC-4864). Holder tokens make the result independent of Svelte destroy and mount order.
+
+**Format.** None: preset history stays memory-only, no stored key, no history record change.
+
+**Consequence.** An unencodable `presetRegex` now also makes toggle edits and regex edits of any preset, inactive ones included, read permanent "Not saved" (the safe side; extends the MC-4451 limitation).
+
+### MC-5110 — #654 K1 Q1, escape route
+
+File preface: Block MC-5110..5119, assigned by lane A. Asked 2026-11-28 by the K1 session through AskUserQuestion, on the join plan's open items Q1, Q2, Q4 and Q5.
+
+(Q1, escape route) Under a Settings pack sheet, the Settings > Display "Theme pack" row stays legible because an app-owned rule in `settings-pack-base.css`, scoped to area=settings, gives `theme-pack-row` an opaque scheme background. The rule is inert with no pack on. Rejected options: masking the Settings sheet on the Display page, and re-pointing `--color-*` on the Settings root (which would reverse MC-5031).
+
+### MC-5111 — #654 K1 Q2, popups base
+
+(Q2, popups base) Popups sit on the pack base over every colour-ready area, chat included. The maintainer accepted that popups change visibly for people already using a chat pack. Rejected options: non-chat areas only, and no popups base.
+
+### MC-5112 — #654 K1 Q4, ToastHost
+
+(Q4, ToastHost) ToastHost keeps reading the chat role tokens. Only the shared-token consumer scan pattern is fixed (MC-5035 leftover), so toasts look the same as before. Rejected option: moving ToastHost to `--overlay-*`, which would change the no-pack paint.
+
+### MC-5113 — #654 K1 Q5, Office Sheet chat
+
+(Q5, Office Sheet chat) The bundled Office Sheet gets its chat sheet rebuilt as part of the full-spec pack, along with the other areas. The downloadable `theme-packs/office-sheet.risutheme` row that asserts its chat sheet is identical to the built-in is narrowed accordingly; MC-4706 coexistence is unchanged. Rejected option: keeping today's chat sheet.
+
+### MC-5114 — #654 K1 Gate 1 follow-up to MC-5110, Q3
+
+(Gate 1 follow-up to MC-5110, Q3) Widens MC-5110. One app-owned rule in `settings-pack-base.css`, under area=settings, gives every scheme container hosted in the Settings shell an opaque scheme background: the Theme pack row, the custom-component rows and the legacy page bodies. Under a pack these show as scheme-coloured panels on the pack page. The rule is inert with no pack on. This replaces the alternative of recording unreadable scheme-hosted controls as a K1 known limitation.
+
+### MC-5115 — #654 K1 Q8, popups tone under a light host
+
+(Q8, popups tone under a light host) Under a light pack base, popups take light overlay pins. A test must prove those light popups stay readable. If a pack's popups sheet fails that check, its popup colours are withheld and only its shape applies. Evidence for the choice: the O-3 survey found no `.overlay-host` child that mixes scheme utilities with `--nexus-*` or `--color-surface-*` reads, except ToastHost, which reads chat roles (MC-5112). Rejected options: light pins with no proof, and a dark-only overlay base.
+
+### MC-5116 — #654 K1 J2c, selected text on Home and Studio
+
+(J2c, selected text on Home and Studio) J2c adds the pack-settable roles `--home-on-selected` and `--studio-on-selected`. Each is paired on its area's `--selected` fill at 4.5:1 and has dark and light pins defaulting to today's paint. The selected Home drawer item and the selected Studio tree row read them. With them, a pack can use a dark or saturated selected fill (Office Sheet's solid blue with white text) on Home and Studio, as Settings already can through `--settings-on-selected`. No change with no pack. Rejected option: keeping only a light selected tint plus the left-edge mark on those two areas.
+
+### MC-5117 — #654 K1 J2c Gate 1 follow-up, amends MC-5116
+
+(J2c Gate 1 follow-up, amends MC-5116) Home and Studio reuse one `--selected` role for the selected item, hover fills, active tabs and translucent tints, all of which stay paired with the area's fg. So an on-selected role paired on `--selected` still cannot make a dark or saturated selected fill pass, and on the Home drawer's 30% tint it would approve unreadable text. MC-5116's roles are replaced by dedicated current-item roles per area: an opaque current fill and its on-colour, paired with each other at 4.5:1, each with dark and light pins. Only the selected Home drawer item and the selected Studio tree row read them, falling back to today's paint with no pack. Hover fills, tabs and tints keep `--selected` and its fg pair. Rejected options: the Settings-style split (a hover role plus moving about 150 selected-fill sites to on-selected text) and dropping the roles.
+
+### MC-5118 — #654 K1 L-J2c-1, pack values reading user settings
+
+(L-J2c-1, pack values reading user settings) In every area, a pack value may not read a name the app sets from the user's own colour scheme or display settings: `--risu-theme-*`, `--fontcolor*`, `--risu-font-family`, `--risu-animation-speed`, `--chat-motion`, `--risu-height-size`, `--sidebar-size`. The checks can judge only one value, but the screen shows the user's. An installed pack that reads one is refused at the next apply and its bytes are kept (MC-350), as with every earlier tightening. Rejected option: warn only.
+
+### MC-5119 — #654 K1 L-J2c-1 O3, docs-only Home names
+
+(L-J2c-1 O3, docs-only Home names) Before Home becomes colour-ready, a follow-up traces what Home names that only the docs define (for example `--home-on-avatar`, which the frozen Banana Cocoa golden reads) paint at runtime under the Home base. The colour-bearing ones are defined in the app at the values the checks judge, so the paint equals the verdict. Rejected option: a known limitation.
+
+### MC-5220 — #654 K1 L-J2c-1 Gate 1 r2 F1, orchestrator routing under MC-5118's error behaviour
+
+(L-J2c-1 Gate 1 r2 F1, orchestrator routing under MC-5118's error behaviour) In Settings and Studio, a pack value may not read a colour name that only the docs registry defines: none of the app's sheets defines it, so it paints as invalid while the judge reads the docs value. Those are 27 Settings names (for example `--color-option-bg`, `--panel`) and 6 Studio names (`--studio-form-thumb-tint-1..6`). The census found no read of them in any golden, bundled, download, docs or corpus input. An installed pack that reads one is refused with its bytes kept (MC-5118). Home's docs-only names stay under MC-5119 (trace and define), because a frozen golden reads them. Rejected options: extending MC-5119 to these areas (no reader exists to keep working), and a known limitation.
+
+### MC-5221 — #654 K1 L-J2c-1 advisor escalation, PQ1; narrows MC-5119
+
+(L-J2c-1 advisor escalation, PQ1; narrows MC-5119) In Home, a pack value may read only the 12 docs-only names the frozen Banana Cocoa golden reads. Every other Home docs-only read is refused, like Settings and Studio (MC-5220), with bytes kept (MC-5118). MC-5119's follow-up shrinks to defining those 12 names in the app at the values the checks judge. Evidence: the advisor's W3 run changes 0 corpus, archive or golden verdicts. Rejected option: keeping all Home docs-only names readable until the follow-up.
+
+### MC-5222 — #654 K1 orchestrator routing, PQ2 and advisor A1
+
+(orchestrator routing, PQ2 and advisor A1) MC-5220's refusal covers every type, not only colour names. It covers every docs-only name the runtime leaves undefined in Settings and Studio, including non-colour names read inside a colour or effect (`--opacity-lifted`, `--shadow-menu`, `--studio-thumb-c`), and `--chat-message-font` in chat and popups, so no area has a carve-out. Evidence: the advisor's W2 and W4 runs change 0 corpus or archive verdicts.
+
+### MC-5223 — #654 K1 pack PR scope, maintainer 2026-11-29, asked with AskUserQuestion
+
+(pack PR scope, maintainer 2026-11-29, asked with AskUserQuestion) The `COLOUR_READY_AREAS` flip ships as its own PR F, after the Origin Navy and Office Sheet pack PR. The pack PR adds the home, settings, studio and popups sheets and state marks, and with the set still {chat} their colours do not paint yet (shape does, as for the other packs). Rejected option: the flip in the pack PR.
+
+### MC-5224 — #654 K1 PR F scope, maintainer 2026-11-29, asked with AskUserQuestion; settles the Q2 of the pack plan
+
+(PR F scope, maintainer 2026-11-29, asked with AskUserQuestion; settles the Q2 of the pack plan) Home, Settings and Studio flip together in PR F, waiting for the Settings scheme-host survey (L-K1-3) if needed. Rejected option: flipping Home and Studio first and Settings later.
+
+### MC-5225 — #654 K1 Office Sheet font, maintainer 2026-11-29, asked with AskUserQuestion
+
+(Office Sheet font, maintainer 2026-11-29, asked with AskUserQuestion) Office Sheet keeps the user's own font: its inert system-ui container rules are removed and only the office-sheet archive is re-pinned. Rejected options: setting system-ui area-wide through the area font tokens; leaving the dead rules.
+
+### MC-5340 — #654 K1 install notice wording, maintainer 2026-11-29, asked with AskUserQuestion
+
+(install notice wording, maintainer 2026-11-29, asked with AskUserQuestion) A pack whose colours can never show (no chat.css, or one without the three core --nexus-* colours) says why: the held line reads "Only the shapes from {files} apply. Their colours show only when the pack's chat.css sets its main colours." and the shows-nothing line reads "This pack changes nothing, because it has no shapes and its colours show only when its chat.css sets its main colours." A pack with a default scheme gets neither line. Rejected options: one held line only (an image-only pack would claim shapes apply); the old "later version"/"yet" wording.
+
+### MC-5341 — #654 K1 dead path scope, maintainer 2026-11-29, asked with AskUserQuestion
+
+(dead path scope, maintainer 2026-11-29, asked with AskUserQuestion) The not-ready apply-core path (colourReady.ts, its branches in apply.ts and the rows that only existed for it) is removed in the same PR as MC-5340, as a separate commit, with every live invariant kept under a named guard. Rejected option: keeping the seam for a possible future not-ready area.
+
+### MC-5342 — #654 K1 L-K1-2 scope, orchestrator 2026-11-29 within lane A's brief
+
+(L-K1-2 scope, orchestrator 2026-11-29 within lane A's brief) L-K1-2 (unknown names in colour functions on unjudged slots) stays a recorded limitation: it is a judge value-rule change, not small or self-contained.
+
+# MC entries, ticket #654 V-4 (block MC-5180..5189, session claude/654-v4-state)
+
+### MC-5180 — Gate 1 passed for the state-attribute mirror plan; engine unchanged, 2026-11-28
+Plan Agents/Findings-2026-11-28-654-v4-state-plan.md. Grammar already admits any [data-*]; the gap was markup. Slice 1 mirrors state on six parts with `"true"`/absent values. Gate 1 round 1 REJECT (F1: chat-row must be data-current, chat/THEME_AUDIT.md:121-122), senior-advisor challenge (names by meaning, one value rule, stable-vs-accepted wording), round 2 APPROVE with five editorial fixes (addenda in the plan). Names, value rule and the attribute-name allowlist ticket await the maintainer through lane A (Q1, Q2, Q3).
+
+### MC-5181 — Slice 1 shipped: seven state mirrors, names by meaning, value absent or "true", 2026-11-29
+Maintainer answers via lane A: data-current / data-selected by meaning (Q1), absent or "true" never empty or "false", data-on/data-open reserved (Q2), attribute-name allowlist as a separate non-blocking ticket #968 (Q3). Gate 2 opus-reviewer: no substantive finding, six editorials (E1, E3 fixed; E2 THEMING block sits after Contract refinements, E4 scan covers src/lib only, E5 quote style, E6 MC-3638 known limitation: packs can now single out the current or selected item). Engine, scope and registries unchanged.
+
+### MC-5190 — #954: preset-file exports confirm the per-task translation before writing, 2026-11-29
+
+- Tag: implementation record (ticket-954 session). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#954`, `#929`, `MC-5095`, `MC-5097`, `MC-774`.
+
+**What was built.** Every preset-file export (`.json`, `.risup`, the Realm return form, a bundle) now asks one confirm before anything is built or saved, naming per preset / task / parameter (or replaced block) what the upstream-shaped translation replaces or leaves out. The entries come from the same `translateTaskParameters` leftOut the `.bin` confirm uses. The gate lives inside `downloadPreset` and `downloadPresetBundle`, so botpreset.svelte, RealmFrame.svelte, `exportPresetById` and `exportBundleByIds` are covered without per-caller code. Declining returns `cancelled` (Realm closes without posting) and writes nothing. No confirm appears when nothing is lost. The `.bin`, `.rtb` and preset file formats are unchanged.
+
+**New text.** One key, `presetExportTaskParametersConfirm`, in en and the 7 non-English locales (the `.bin` string names a ".bin backup", so it could not be reused). The replaced-block label reuses `backupTaskParametersReplacedBlock`.
+
+**Consequence.** The gate MC-5097 placed ahead of #929 S2 now exists; S2 may ship.
+
+### MC-5120 — #654 K2 Banana Cocoa: the chrome font ships subset to the common Hangul set, 2026-11-28
+
+- Tag: decisions (maintainer via AskUserQuestion in the K2 session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `#821`, `MC-695`, `MC-4700`.
+
+**What the maintainer chose.** Banana Cocoa's chrome font, Gowun Dodum (SIL Open Font License 1.1, no reserved font names; the full file is 7,229,088 bytes), ships subset rather than whole or not at all: the 2,350 KS X 1001 Hangul syllables plus Latin, Latin-1, general and CJK punctuation, halfwidth and fullwidth forms and Hangul compatibility jamo. Rare Hangul falls back to the system font glyph by glyph. The licence entry records the file as a modified (subset) version. The font styles app chrome only (headers, names, section titles, buttons); message text keeps the reader's own font. The subset is 163,464 bytes as WOFF2; `theme-packs/sources/banana-cocoa/subset.py` reproduces it from the pinned original.
+
+### MC-4869 — #733 S1: Studio edits absent or wrong-typed character text values like classic, five paths, 2026-11-29
+
+- Tag: decision (maintainer rulings relayed by lane A, plus a session ruling on the known limitation). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#733`, `MC-1827`, `MC-011`, `MC-350`, `MC-4864`.
+
+**What was decided.** Studio edits `systemPrompt`, `replaceGlobalNote`, `additionalText`, `personality` and `scenario` of a character when the stored value is absent or not text, as the classic editor does. Q1: the first edit overwrites a wrong-typed value and undo restores it exactly (`keepForeign`). Q2: undo of an edit on an absent key deletes the key (`absent: 'delete'`). Q3: the MC-1827 widening is accepted for these paths (an older build refuses whole history records naming a new path). Q4: `depth_prompt.prompt` is deferred (nested alias, later ticket). Q5: `firstMessage` and `exampleMessage` are a later stage. The source supports five simple paths, not six; lane A confirmed no sixth is wanted. The form shows the existing foreign-value note (`studioModAdvValueForeign`) only on the paths that carry `keepForeign`; a foreign value in a gated field (`personality`, `scenario`) stays hidden unless the unrecommended-settings switch is on, as in classic.
+
+**Known limitation (accepted by lane A, MC-011 with the MC-350 caveat).** A pre-S1 restore point whose recorded `before` was a wrong-typed value (not absent) restores through the new slot as a deletion where the old build left the string. It needs fork-local pre-S1 history, an outside change of the field, a restore, a revert and a visit change. It is shared with `utilityBotFix` today; keeping the origin of the key would need a second restore format.
+
+**Format.** Five new alias paths named `<base>Fix`, appended to the field registry; the old paths stay frozen. The history store version is unchanged. No migration, no new strings.
+
+### MC-5210 — #977 emotion classifier (C2): what was fixed and what was dropped, 2026-11-29
+
+- Tag: records (ticket session; implements the maintainer ruling "fix the existing classifier defects, no new provider"; no new product choice). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#977`, `#976`, `MC-350`.
+
+Defects verified from source: (1) `logit_bias` rides only the OpenAI-format body; (2) its token ids came from `encode`, which reads the main model while the request goes to the sub or slot model; (3) the whole reply was sent; (4) both classifier branches returned before the stage-4 timing and `writeReplyGenerationInfo`; (5) `requestChatData` lists MCP tools when the caller passes none, so the classifier carried the tool list; a global `jsonSchemaEnabled` schema also leaked into it. The generating state was not a defect: `setProcessStage(origin, 4)` is set before the classifier and the unit is released only on return.
+
+Fix: no bias at all (a recency hint line in the prompt replaces the penalty); a label-enum schema with `extractJson: 'emotion'` where OpenAI-format or Google paths read it, a bare-word answer still parsed elsewhere, and the existing neutral fallback; input cut to the last sentences (800 characters at most); `tools: []`; the classifier runs in a closure so it falls through to the stage-4 timing. Classifier time is recorded inside the existing stage-4 value; no new persisted field, no `.bin` change, no new `en.ts` key. Helpers live in `src/ts/process/emotionClassifier.ts`.
+
+### MC-5200 — #976 emotion-classifier harness: scope and what was delivered, 2026-11-29
+
+- Tag: records (ticket session; implements the maintainer's Stage 0 ruling in the #976 issue body, no new maintainer choice). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#976`, `MC-946`.
+
+Stage 0 only: `Agents/Tools/emotion-eval/` (plain Node, synthetic multilingual corpus of 190 items over a 7-label, a custom 6-label and a 28-label set; methods C2 submodel, C1 embedding, constrained last-N-sentences with a JSON-schema enum, and a key-gated decision-model leg). Application code unchanged. No real-model numbers exist yet because this PC has no local LLM server and the session may not hold a key; `Agents/Findings-2026-11-29-emotion-classifier-eval.md` records the pending table and five code-read answers (MCP tools do reach the emotion request; `json_schema` output already exists in the OpenAI-format path; a global-schema leak is a lead, not run; no per-slot OpenRouter id; upstream treats an unknown `emotionProcesser` as `submodel`). The PR refs #976 and does not close it; it closes after the maintainer reads the numbers.
+
+### MC-5201 — #976: the decision-model leg is a placeholder, 2026-11-29
+
+- Tag: records. Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#976`.
+
+Superseded by the shape-fix follow-up: the request shape was verified against OpenRouter's Decisions guide (POST `/api/alpha/decisions`, one `choice` question, `criteria` = labels; models `microsoft/microsoft-decision-1.1` and `typesafe/jev-1.14`, $0.042 per 1M input). The leg reads only `OPENROUTER_API_KEY`, defaults to a dry run, needs `--spend-ok` and caps calls at `--max-requests` (default 400, worst-case cost well under $0.05). The issue calls the first model "Microsoft Decision-1"; the listed slugs are Microsoft-Decision-1 and 1.1, and 1.1 is the default. Owed: the maintainer sets the variable (through lane A); no device rows are owed (no device used, no app code changed).
+
+### MC-5202 — #976 decision-leg results recorded, 2026-11-29
+
+- Tag: records (ticket session; no new maintainer choice). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#976`, `MC-5200`, `MC-5201`.
+
+The maintainer ran the decision leg on their PC (i9-13900KF, RTX 3090); `Agents/Findings-2026-11-29-emotion-decision-leg.md` records the table, hardware, computed cost per turn, the earlier-methods comparison (none: C2, C1 and constrained still have no real-model run) and the unverified items. The two models agree on every aggregate count, but the report holds no per-item rows, so identical misses are unproven; the harness now writes per-item `items` (id, gold, predicted, no text) and a re-run (estimated under $0.01) will settle it. Stage 2, a new `emotionProcesser` value (a persisted-format change), is not decided here and stays the maintainer's. #976 stays open.
+
+### MC-5230 — #985 ChroMemory baseline benchmark is a vitest harness over the real src engine, with a synthetic embedder
+
+The #985 benchmark (`Agents/Tools/chromem-bench/`) imports the app's own `ChatUnitIndex`, `denseOrder`, `fuseOrders` and `packForRoom` read-only, so the baseline is the shipped ranking, not a port. Reason: the study report ran against a stale checkout and an earlier port (`ltm-eval/bm25.mjs`) is a different tokenizer. Offline there is no real embedding model, so the vector side is a deterministic synthetic concept embedder, labelled everywhere as an idealised stand-in; the token counter is likewise approximate. No `src` change, setting or persisted format; synthetic English and Korean data only (MC-027 untouched, no community plugin read, copied or run).
+
+### MC-5231 — #985 benchmark numbers are cited per query kind with the hardware line, never as one blended score
+
+The corpus mixes three query kinds (direct, partial, paraphrase) in a proportion the benchmark chose, so the blended row carries no quality meaning. Findings cite per-kind rows, state the i9-13900KF / 63.8 GB / Node 24 hardware and label every latency a best-case lower bound.
+
+### MC-5240 — #150: the active preset's slot follows the working settings once per save pass, 2026-11-29
+
+- Tag: decision (maintainer rulings relayed by lane A). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#150`, `#148`, `MC-2075`, `MC-350`, `MC-697`, `MC-774`, `MC-4864`, `#149`.
+
+**What was decided.** Presets save as you type without a separate save step. The working settings stay live (the "no separate working copy" wording was read as: the slot follows every edit automatically; a literal rewrite would break plugin reads of `db.*`, the `#149` preset locks and the upstream lock flags, which need working != slot). The slot follows by one sync run once per save pass, just before the pass takes its snapshot, not in an effect on every keystroke: an effect-time sync measured about 24 ms per keystroke at 0.9 MB on the real DBState against 0.5 ms today. The 500 ms debounce stays; it is revisited only after the Note 9 row. A write copies only the fields whose working value changed since the baseline (per-field diff); unlocking or relocking a `#149` group alone never changes the slot, and locked groups are never touched. Unknown keys on the active preset drop at its first edit, as they already do on a switch. Autosave creates no Studio history entries (MC-4864). Reorder and delete use the same save path; a switch, a boot, a db replacement or a delete of the active preset only re-baselines. The Settings preset pages (BotSettings, PromptSettings) show the existing Studio status chip with the existing strings; a preset chip clears itself on a later stored covering commit and keeps Retry. If one preset in the list is unreadable, the save carries the previous list, the existing notice names it and the chip shows "not confirmed"; edits to other presets made during the carry are lost on reload (recorded, not fixed here; a fix needs id-identity units, a format change).
+
+**Why.** The deep preset effect and the 500 ms scheduler already persist any slot write, so the missing piece was only the write into the slot. A once-per-pass sync removes the per-keystroke cost and keeps every throw inside the save path.
+
+**Format.** None. No migration (MC-350: the loaded active preset is not rewritten at boot). `.bin` round trips unchanged (MC-175, MC-223). `#148` (restore points) stays parked until this lands; its storage home, `.bin` and migration questions go to the maintainer then.
+
+### MC-5241 — #150: the sync-cost gate K is read per save pass, 2026-11-29
+
+- Tag: decision (maintainer ruling relayed by lane A, after the first Note 9 run). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#150`, `MC-5240`, `MC-2308`.
+
+**What was decided.** Gate K reads per save pass, not per keystroke. On the Note 9 at a 1 MB preset list, the sync cost of one save pass (`presetSyncMs`) is at most 15 ms at the 95th percentile and at most 10% of that pass's wall time (`ms`). Text in the plan, the PR body and the device brief that says "per keystroke" is read as "per save pass".
+
+**Why.** The sync runs once per pass and a pass follows a 500 ms debounce, so a keystroke burst pays it once. The first Note 9 run measured 12.6 ms p95 over 73 passes (about 7% of a 110 ms pass), about 11 times the PC figure (0.73 ms p50), and its cost is two whole-record clones per pass, independent of the list size. The earlier 4 ms bound could not be reached without per-field change information the hook does not have. Gate P (one post-write task of at most 100 ms) stays open: the phone run could not decide it, and a main-base comparison is measured first; its outcome decides whether the whole-list dirtying becomes its own ticket.
+
+### MC-5242 — Note 9 test runs: Wi-Fi off is enough, 2026-11-29
+
+- Tag: maintainer ruling (relayed by lane A). Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-5241`, `MC-1666`, `#150`.
+
+The maintainer ruled, in their own words, "wifi off is enough for the test runs" (Note 9, synthetic data). It applies to the Gate P run of #150 and to later Note 9 rows; a CDP network block is not required (the allowed CDP route has no Network tool). The device session's earlier statement in `findings-150-v2.md` that the maintainer ruled Wi-Fi off only is consistent with this ruling from today on.
+
+### MC-5243 — #150 gates K and P read on the Note 9 evidence, 2026-11-29
+
+- Tag: maintainer ruling (relayed by lane A, AskUserQuestion). Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-5241`, `MC-5242`, `#150`, `#988`.
+
+- **K accepted as borderline-met.** The Note 9 pooled reading over 80 edit passes is `presetSyncMs` p95 15.3 ms (limit 15) and 9.1% of the pass wall (limit 10%), per save pass, at 1 MB (phone 2; phone 1 read 11.3 and 4.9 ms). One run per set, no variance estimate.
+- **P restated relative to main:** no more long tasks and no longer ones than main per edit. Compare the edit-pass count and the long-task count per set against main; a per-task size must not exceed main's. The absolute "one task of at most 100 ms" cannot be met even on main (its own save pass is about 180 ms wall).
+- **Finding behind the ruling:** the PR arm makes about twice the edit passes (20 vs 10, 60 vs 40) and about 1.5x the long tasks of 100 ms or more, with the same longest task. The extra pass has no unit record and starts 600 to 690 ms after the previous pass end. Inferred cause (source read, not yet proven): the hook's in-place slot write re-runs the preset effect in `dbChangeEffects.svelte.ts`, which marks the preset block dirty again and schedules another pass.
+- **Decision:** #988 is not merged. The self-retrigger is proven by a PC test that counts save-pass requests per edit with and without the hook (red before, green after), then fixed on the same branch (Tier 2, critical contract: dirty-tracking dependencies, every mutation dependency of the effect kept), then one more device run re-measures K and P on the same two APKs rebuilt from the new head.
+
+### MC-5244 — #150 self-retrigger fix: mechanism, gates, disposition, 2026-11-29
+
+- Tag: records (design and gate record; the contract is dirty-tracking dependencies). Related: `MC-5241`, `MC-5242`, `MC-5243`, `#988`.
+
+The extra save pass per edit had two triggers: the write hook marked and scheduled on the slot sync's own `Reflect.set`, and the preset effect re-ran after the flush and marked again. The fix has three parts: the sync's slot writes run in a quiet scope that drops only the `top:botPresets` owner mark; the sync leaves a one-shot fingerprint (list snapshot and id) that the preset effect compares after reading its dependencies, skipping the mark only on equality; the loop sets the preset flag from `beforeSnapshot`'s return value. Every dependency of the effect is still read on every run.
+
+Gate 1 (opus-reviewer): round 1 `[REJECT]` on one substantive finding (test E5 did not kill the id-dependency mutant; split into E5a/E5b, applied), the rest editorial. The plan was amended, not re-reviewed; Gate 2 checked that the amendment is applied. Gate 2 (opus-reviewer, fresh): `[EDITORIAL]`, no substantive finding; test titles corrected and the known limit (dead write hook, deferred effect, change reverted across the encode, bounded by the next marked pass) written into the effect comment. Surviving mutants, accepted: partial-write return of the sync, db identity in the fingerprint, echo clear at sync entry (defence in depth). Red before green on the unfixed base: A, W1, L1. Device re-measure of K and P (edit passes per edit equal to main's) is still owed before merge.
+
+### MC-5245 — #150 Device run 9 re-measure and K ruling, 2026-11-29
+
+- Tag: maintainer decision (relayed by lane A). Related: `MC-5241`, `MC-5242`, `MC-5243`, `MC-5244`, `#988` (merged as a7197d9f9, head d5de9e8e3).
+
+Device run 9 (Note 9 phone 1, one lease, both arms; PR d5de9e8e3 against main 0ed7b4f32; one run per set, no variance estimate): edit passes per typed call 1.0 in every set (0 extra passes); P met relative to main (edit-pass wall equal or lower, long tasks >=100 ms equal or lower, longest task lower; tasks >=50 ms +2 burst, +4 slow). K exceeded: `presetSyncMs` pooled over 50 edit passes p50 9.6 ms, p95 22.2 ms, share of pass wall p95 17.6% (bound: p95 <= 15 ms and <= 10%) at 1 MB. The probable cause is the whole-list fingerprint snapshot the fix takes inside the sync (an inference from the code and the rise from Device run 8, not measured separately); it scales with list size. Maintainer ruling 2026-11-29, option A: accept, record K as exceeded, in exchange for removing the extra pass per edit. No new Tier 2 ticket.
+
+### MC-5232 — #986 judge spike is a harness leg with exact fallback, an openrouter.ai-only spend guard and an offline mock
+
+The spike (`Agents/Tools/chromem-bench/judge*.mjs`) reranks or filters the top 30 candidates by a 0-3 score and, on any failure, returns the baseline order untouched; the harness asserts the packed block is identical. Paid requests go only to `openrouter.ai`, only with `--spend-ok`, a positive `--max-requests` cap enforced per request and the key from `process.env.OPENROUTER_API_KEY` (never printed, written or put in an error). Default is a dry run; the live leg stays off until lane A confirms the variable is set. The mock judge's accuracy is an assumption and its numbers are labelled plumbing, not model quality.
+
+### MC-5233 — #986 judge uses the verified Decisions API shape; fitness for relevance scoring stays unverified
+
+The spec lists LLM reranking as a non-goal and forbids an LLM on the default send path, so any product use needs a maintainer amendment. The judge posts to `/api/alpha/decisions` with one `score` question per candidate (the shape #984 and the provider guide verify, models `microsoft/microsoft-decision-1.1` and `typesafe/jev-1.14`); a refused, missing or out-of-range answer fails the whole call closed to the baseline. Whether these models score relevance well, and the cost and latency of 30 questions per call, remain unverified until the paid run.
+
+### MC-5234 — #986 live leg ran on both decision models with the maintainer's approval; findings are n=9 and indicative
+
+Lane A relayed the maintainer's approval for `microsoft/microsoft-decision-1.1` and `typesafe/jev-1.14`, cap 100 requests each, 9 queries x 2 engines (18 requests each, 36 total, under $0.01). The findings (`Agents/Findings-2026-11-29-chromem-judge-live.md`) report latency, cost and per-engine deltas as indicative at n=9 on one synthetic chat, labelled with this PC's hardware and network (best case, not a phone). Raw run JSON stays out of the repository. Decision-1.1 timed out on 5 of 18 calls at the 800 ms limit, so its figures are biased toward fast calls; the `filter` threshold of 1.5 was not tuned. Any product judge still needs a ChroMemory spec amendment.
+
+### MC-5140 — #654 pack K4: Terran Eclipse ships dark only, 2026-11-28
+
+- Tag: decision. Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#654`, `MC-5142`.
+
+Terran Eclipse ships dark only: one bundled pack with manifest modes `["dark"]`. The format holds one scheme per pack and has no light/dark variant key. The Light reference images inform only the header bars, tabs and accent. A light pack is not part of #654 K4.
+
+### MC-5141 — #654 pack K4: Terran Eclipse font and licence, 2026-11-28
+
+- Tag: decision. Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#654`, `MC-695`.
+
+Terran Eclipse uses Barlow Condensed (SIL OFL 1.1), unmodified foundry files, with a licence entry per file in the manifest. Korean text falls back to the declared system font, because the face has no Hangul. This settles the Terran Eclipse part of open item 3 in the 2026-11-28 theme-rework sizing.
+
+### MC-5142 — #654 pack K4: Light reference images are a full shape reference, 2026-11-28
+
+- Tag: decision (amends MC-5140). Date: 2026-11-28. Exact times: UNKNOWN. Sweep ref: none. Related: `#654`, `MC-5140`.
+
+The Light reference images are a full reference for shape and styling (card title strips, tab bars, frames, buttons, structure), not only for header bars and accent. Only their colour scheme is swapped for the dark theme. The Dark images keep setting the colour, the glow and the blur.
+
+### MC-5143 — #654 pack K4: Wi-Fi off is enough for the Note 9 rows, 2026-11-29
+
+- Tag: decision (maintainer, via lane A). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#654`.
+
+For the K4 Note 9 test rows on synthetic data, Wi-Fi off is enough: no CDP network block is needed. The guard's net-status at the start and end of the run is the proof.
+
+### MC-5144 — #654 pack K4: seed restore for the Note 9 row, this run only, 2026-11-29
+
+- Tag: decision (maintainer, via lane A; this run only, not standing policy). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#654`, `MC-5143`.
+
+For the K4 Note 9 row, the synthetic fixture k4-seed.bin (2590 bytes, SHA-256 aed807a9f7ab244abac0daf29266ef66be8334a303a3a466f1f52b7df46cddd6, verified on the phone after the push) may be pushed to an app-readable path on the leased Note 9 and restored through the app's welcome 'Restore a backup' button using the CDP file-chooser intercept. The native SAF picker is never opened, no other file is touched, and the data is synthetic only. If the intercept does not raise the chooser, that leg stops, D2 is recorded NOT RUN, and D1 and D3-D6 continue without asking for a tap.
+
+### Note 9 row result — #654 pack K4, 2026-11-29
+
+- Tag: record (not a decision). Device: Note 9 phone 1, lease released clean (needsReset false). APK: release measurement build of main e4cbfc8fa, signed with the test key. Data: the synthetic seed of MC-5144.
+
+| Row | Verdict | Evidence |
+|---|---|---|
+| D0 seed | pass | Two synthetic characters and 60 messages restored through the file-chooser intercept; the one-time startup-archive notice was acknowledged once. |
+| D1 apply | pass | builtin:terran-eclipse applied from the picker; 6 pack sheets live. |
+| D2 blur and performance | pass, with caveats | Median / p95 frame time over a 3 s scripted scroll, three runs each: pack off 16.7 / 33.4, 16.7 / 16.8, 16.7 / 16.8 ms; pack on 16.7 / 32.2, 16.7 / 16.8, 16.7 / 16.8 ms. Max frame 84-100 ms on, 50-151 ms off. Header backdrop-filter blur(12px). |
+| D3 focus | pass | Keyboard Tab gives :focus-visible on the composer: 2px #5ce1ff outline and the cyan glow. |
+| D4 fonts | pass | Barlow Condensed 500 and 600 loaded; Korean text falls back to the system font (MC-5141). |
+| D5 reduced effects | pass | Emulated prefers-reduced-transparency: no backdrop-filter, solid header. |
+| D6 recovery | pass | Pack off: 0 pack sheets, default body colour, no header blur. |
+
+Caveats, stated plainly:
+
+- The end-of-run Wi-Fi reading was NOT obtained (the runner's command was refused after the lease release). Wi-Fi read off (not enabled, not associated, not validated) at the start and mid-run. MC-5143 asks for start and end, so the end proof is missing.
+- The thermal gate was not run.
+- The scripted scroll distance is uncertain: the end-position check moved only 443-726 px of a range of about 12-13.5k px, consistent with the transcript loading older messages and keeping its scroll anchored.
+- Five attempts were needed; each released its lease clean. Run 1 had no pm clear (no restore button), run 2 stopped on the one-time notice, run 3 hit a driver bug, run 4 stopped on a scroll sanity check that is now a note.
+
+### MC-5270 — #993 research: scope reading and what was and was not found, 2026-11-29
+
+- Tag: records (research session; no maintainer choice made). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#993`, `#976`, `#986`, `MC-027`, `MC-350`, `MC-774`, `Agents/Findings-2026-11-29-decision-models-usage.md`.
+
+The maintainer's "utility-mode auto classifier" has no source on origin/main (871a577e9): Utility mode picks its task preset by hand. The findings read it as automatic preset routing (rank 4) and ask the maintainer to say if another meaning was intended. No other call site in `src` asks a model for a label, score or choice except the emotion image call; group speaker order, ChroMemory ranking and lore recall use rules or randomness with no model.
+
+### MC-5271 — #993 research: ranking and the first measurement, 2026-11-29
+
+- Tag: records (advice only; the maintainer chooses). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#993`.
+
+Ranked: 1 ChroMemory chat-recall judge, 2 group-chat next-speaker choice, 3 ChroMemory lore-recall judge, 4 Utility auto preset, 5 notes validator (needs S5), 6 HypaV3 rerank, 7 card/script decision primitive, 8 asset fuzzy match (not recommended). First measurements: free offline gap checks for ranks 2 and 3, then one maintainer-approved paid leg for rank 1 over all 432 bench queries. Open for the maintainer: whether ranking or lore text may leave the device on every send, against ChroMemory spec goal 8.
+
+### MC-5272 — #993 research: no paid leg and no network call, 2026-11-29
+
+- Tag: records. Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#993`, `MC-5270`.
+
+This session ran no decision model and made no network call. Every model number in the findings is from the #986/#989/#994/#990 sessions (synthetic data, one PC, small n).
+
+### MC-5273 — #993 research: measured follow-up and maintainer rulings, 2026-11-29
+
+- Tag: records. Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#993`, `MC-5271`, `MC-5272`.
+
+Maintainer rulings relayed by lane A: ranks 1-3 are not blocked on privacy (text leaving the device on every send is acceptable for an opt-in mode); rank 4 (auto preset classifier) is a future feature, to be designed together with external workspace and skills/tools when utility mode ships; paid legs approved. Measured: `groupOrder` is at chance for every address style except a bare name (defect to be filed by lane A); Jev 1.14 rerank gives P@1 +0.08 (lexical) and +0.16 (hybrid), Decision-1.1 +0.10 and +0.19; filter mode loses 11-50 points of packed recall at thresholds 1.0-2.0. Both models were later run over all 432 queries after a top-up (864 calls each, $0.31 total). Details: `Agents/Findings-2026-11-29-decision-models-measured.md`.
+
+### MC-5274 — #993 research: first Jev leg stopped on HTTP 402, then repeated, 2026-11-29
+
+- Tag: records. Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#993`, `MC-5273`.
+
+The first Jev leg ran out of OpenRouter credits at call 788 of 864 (HTTP 402, spend $0.155) and stopped by the non-2xx rule. After the maintainer topped up, lane A approved both legs again: Jev and Decision-1.1, 864 requests each, 2000 ms timeout, $0.40 cap each. Both completed with no refusal; reported spend $0.172 and $0.138.
+
+### MC-5130 — #654 K3 Scratch White: design direction and scope, 2026-11-28
+
+- Tag: decisions and findings (this session). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#654`, `#803`, `MC-3419`, `MC-4700`, `MC-4705`, `MC-4706`.
+
+**Decision.** Scratch White 2.0.0 is rebuilt at full spec as a light-only "exam notebook in use" pack with all five sheets (chat, home, settings, studio, popups). All the boldness is on the chat page: the character's messages in pencil graphite, the user's in blue ballpoint, both in Nanum Pen Script, a red margin line, and a feint rule ending each entry (the composer field stays plain, MC-5135). Home, Settings, Studio and popups stay plain printed forms with feint-blue hairlines. #803 (paper texture) folds into this pack. The bundled archive keeps id `builtin:scratch-white`; the downloadable `risutanium.scratch-white` archive coexists until its follow-up retirement (MC-4706).
+
+**Finding.** Ruled paper under the message text cannot stay registered with the text: the message size and line height are the reader's inline settings and prose paragraphs add margins, so ruling is drawn once per entry only.
+
+### MC-5131 — #654 K3: message text keeps the reader's size, 2026-11-28
+
+- Tag: decisions (session default, accepted by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-5130`.
+
+**Decision.** Nanum Pen Script has a small x-height, but the pack does not enlarge it: the size is the reader's zoom setting written inline, `font-size-adjust` is not on the property allowlist, and an `!important` size would break zoom. Readers who find it small raise the zoom. Admitting `font-size-adjust` would be a validator-contract change and is not made here.
+
+### MC-5132 — #654 K3: the paper grain is the pack's own generated asset, on chat only, 2026-11-28
+
+- Tag: decisions (session default, accepted by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `#803`, `MC-692`, `MC-1355`.
+
+**Decision.** The grain is `images/paper-fibre.png`, 256 x 256, seamless, generated by the pack's own seeded script (no source imagery), drawn through `[data-part="chat-shell"]::before` with `pointer-events: none`, hidden under `forced-colors`. It darkens the paper by at most 1.16:1. It is on chat only: another full-screen layer per area would cost GPU memory and break the quiet areas. Dropping the one `::before` rule is the fallback if the Note 9 row shows scroll cost.
+
+### MC-5133 — #654 K3: font shipped unmodified; image licence as an informational entry, 2026-11-28
+
+- Tag: decisions (session default, accepted by lane A). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-695`, `MC-4700`.
+
+**Decision.** The bundled pack carries the same pinned, unmodified Nanum Pen Script file as the downloadable pack (3201664 bytes, OFL 1.1, `fonts/OFL.txt`), not a subset: a subset is an OFL Modified Version and the Reserved Font Names would force a rename. The manifest format has no image licence field (`parseManifest` reads `fonts` only), so the texture's licence travels as `images/NOTICE.txt` in the archive. At lane A's review, the font, its OFL text, the texture, its generator and the notice moved into `theme-packs/sources/scratch-white/` (README with origin, sizes and SHA-256), read by repository-relative path, as Banana Cocoa and Terran Eclipse do, so a rebuild needs nothing outside the repository (the bundled harness writes no `images` or `colors` manifest keys and a fixed version 1.0.0; the harness logic stays with K1, and the rebuilt pack upgrades silently under its builtin id, MC-4705). A format field for image licences is a possible later validator change, not made here.
+
+### MC-5134 — #654 K3: what waits on K1's join PR, 2026-11-28
+
+- Tag: findings (passed to lane A and K1). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-3007`, `MC-5033`, `MC-5052`, `MC-5061`, `MC-5062`.
+
+**Result.** Judged against the validator at `ce4e8ca88`: a sheet setting `--settings-*` roles is refused by Rule SCOPE because `settings-roles.css` is not among the Settings app token files, though the Settings settable list names the pattern; `--studio-fg` and `--studio-canvas` are not Studio-settable; `popups.css` may set no custom property. Until the join PR changes these, Settings and Studio recolour through the shared `--nexus-*` and `--color-*` names and the popups sheet carries shape and edges only.
+
+### MC-5135 — #654 K3: composer field stays plain; the pack draws its focus ring, 2026-11-28
+
+- Tag: decisions and findings (this session, from the PC screenshot row). Date: 2026-11-28. Exact times: UNKNOWN. Related: `MC-5130`.
+
+**Finding.** A ruled composer field drew its rules through the placeholder and typed text: the app's scoped composer rule outranks a single part selector, and its `background` shorthand reset the pack's position. Even with the position restored the ruling cannot stay registered, because the field scrolls and `background-attachment: local` is not allowed, and a fallback-font run can grow a line box. A dashed header edge was dead for the same reason. The focused composer showed the browser's default ring, since the app sets none on it.
+
+**Decision.** The composer field is the app's plain box on the paper (transparent fill, the pack's 3:1 field border), with no ruling and no header perforation. The pack sets `outline: 2px solid var(--nexus-ring); outline-offset: 2px` on the field's `:focus-visible` (ballpoint `#1f4aa8`, 7.92:1 on the paper); the re-shot screenshots show no line through text and the blue ring.
+### MC-5136 — #654 K3: the downloadable Scratch White stays frozen at 1.0.0, 2026-11-29
+
+- Tag: decisions (this session). Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-4706`, `MC-5130`.
+
+**Decision.** This PR rewrites the Scratch White docs sheets for the bundled pack and leaves `theme-packs/scratch-white.risutheme` unchanged; its archive pin freezes it until the follow-up that retires it (MC-4706). The tests no longer require the downloadable Scratch White's entries to equal the live docs sheets; its size and SHA-256 pins, font and licence pins and entry order stay asserted, and Office Sheet keeps its ties.
+
+### MC-5280 — #996 research: scope and what was done, 2026-11-29
+
+- Tag: records (research session; no maintainer choice made). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#996`, `#986`, `#993`, `MC-027`, `MC-350`, `MC-774`, `Agents/Findings-2026-11-29-accurate-ltm-engine.md`.
+
+Survey of Supa/HypaV2/HypaV3, the community plugin (own words only) and ChroMemory source, a tiered design sketch for an opt-in deep mode (A read-path judge, B notes with decision validator, C tags/supersession as research), spec amendments and an acceptance plan. No application code, no network call, no paid leg.
+
+### MC-5281 — #996 research: design recommendation for the maintainer, 2026-11-29
+
+- Tag: records (advice only). Related: `#996`.
+
+Recommended: deep mode as `ltmSettings.deep` inside ChroMemory rather than a new `MemoryEngine` (a new engine touches six coupling points); tier A first; measure candidate headroom offline (M0) before any paid leg. Persisted-format and product choices are listed as questions Q1-Q9 in the findings with recommendations; none is decided.
+
+### MC-5282 — #996 research: evidence limits, 2026-11-29
+
+- Tag: records. Related: `#996`, `MC-027`.
+
+Every model number is from earlier sessions (synthetic, one PC, n = 9 per engine live). Cheap-LLM prices and call counts for legacy engines are unverified estimates. The plugin was read by a subagent and described without quoting; upstream source was not read.
+
+### MC-5290 — #1002: candidate generators measured offline; the one worth a ticket is the 3-message keyword query, 2026-11-29
+
+- Tag: records (ticket session; no maintainer choice made, implements the approval of #1002). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#1002`, `#986`, `#996`, `#985`, `Agents/Findings-2026-11-29-chromem-candidates.md`.
+
+Harness-only study on the synthetic benchmark (synthetic embedder; hardware i9-13900KF, best-case latency, embed call excluded). A union of lexical and dense candidates matches the fused top-N of the same width (0.77 at 60 members against 0.76 for fused top 60), so it is not proposed. A keyword query from the last 3 user messages with the dense query left on the newest message costs nothing in the neutral case and gains up to 0.07 when earlier messages carry the subject; widening the dense query hurts under neutral. A width-30 judge has a recall ceiling (0.68) below today's pack (0.71); the headroom is tokens (gold about 100 of about 2300 injected), not recall. The lead conditions and the embedder are assumptions; nothing here is evidence about real chats or models.
+
+### MC-5150 — Aqua Halo bundles SUIT v2.0.5 Regular and Bold
+
+Maintainer ruling, 2026-11-28, chosen over Pretendard and over no pack font. The built-in pack `builtin:aqua-halo` ships the unmodified upstream SUIT v2.0.5 `SUIT-Regular.woff2` and `SUIT-Bold.woff2` (SIL OFL 1.1, Reserved Font Name "SUIT", so it is not subset or renamed) with the licence file beside them. SUIT covers Hangul (KS X 1001), so pack text does not fall back for Korean. Per-file version, source URL and SHA-256 are in the manifest licence entries and the PR evidence table (MC-695 rule 3).
+
+### MC-5151 — Elemental Ivory bundles Philosopher 2.001 for headings only
+
+Maintainer ruling, 2026-11-28, chosen over Marcellus and over no pack font. The built-in pack `builtin:elemental-ivory` ships the unmodified google/fonts Philosopher 2.001 Regular and Bold TTF (SIL OFL 1.1) for headings, labels and names. Body and chat text keep the system stack. Philosopher has no Hangul, so Korean heading text falls back to the device face.
+
+### MC-5152 — Elemental Ivory's Home is the dark space backdrop
+
+Maintainer ruling, 2026-11-28. The maintainer first picked an ivory Home page, then corrected it the same day: the Home menu uses the darker space backdrop. Tiles are dark surfaces with ivory and gold accents, so ivory text passes on the page and on the tiles. The ivory plate is used for the user's chat bubble. The judge's bubble contrast check rules out ivory for the character bubble, so that bubble is dark.
+
+### MC-5260 — #992 decision-model emotion method: representation, key, export, 2026-11-29
+
+- Tag: decisions (maintainer answers relayed by lane A on 2026-11-29; all recommendations accepted). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#992`, `#976`, `#977`, `MC-946` (superseded by the maintainer's 2026-11-29 approval), `MC-175`, `MC-223`, `MC-350`, `MC-774`, `MC-3074`, `MC-3076`.
+
+- Q1: `emotionProcesser` gains the value `'decision'` (one field; no load normaliser, an unknown stored value is kept; upstream and older fork builds read every value except `'embedding'` as the submodel method).
+- Q2: the key is the first OpenRouter connection's key (the existing `openrouterKey` slot); no new slot, no `SECRET_FIELDS` or `binTranslate` change, so the MC-3074/3076 key export rules are untouched. It is resolved at send time, sent only to `https://openrouter.ai/api/alpha/decisions` in the Authorization header, and never logged or shown.
+- Q3: the `.bin` export copy writes `'submodel'` in place of `'decision'`, silently; the page keeps its value. MC-774 reading: `emotionProcesser` exists upstream, so this translates to upstream's shape (item 1) rather than omitting fork-only data (item 2), hence no leave-out warning. Consequence, documented in the setting's help text and the wiki: a fork `.bin` restored into the fork resets the method to the submodel method. The settings `.rtb` never carried `emotionProcesser`; a full `.rtb`/store2 round trip keeps `'decision'`.
+- Q4: fixed model `microsoft/microsoft-decision-1.1` (same measured accuracy as Jev 1.14, about 2.7 times fewer input tokens).
+- Q5 (a): any failure, timeout or no-pick leaves the image unchanged and makes no second paid call; one visible notice per failure class per page session, `console.warn` every time, timeouts and stops quiet. Consequence: a persistent failure is quiet after its first notice (the submodel path toasts every time).
+- Q6: 8000 ms request deadline plus 2000 ms grace; the whole step (key read, secret resolve, request) is bounded by it and by Stop.
+- Q7: reply text may go to a hosted model (maintainer note: HypaV3 and other engines already do); an always-visible line in the setting says so; no confirm.
+- Q8: measured generic label definition, blank labels skipped, first-seen dedupe, byte-exact keys, exact match, no neutral or substring fallback, no cap.
+
+Known limits: Android native abort of the HTTP request is unverified (the race bounds the wait regardless; a late request may still bill, about $0.008 per 1000 turns); evidence is desktop-only (best-case lower bound) and was measured on the last N sentences while the app sends up to 800 characters; the spend is outside the usage ledger; a frozen hidden page pauses timers. Owed: a Note 9 row (offline, timeout, background) through lane A after the PR, and a maintainer-confirmed paid leg if one is wanted.
+
+### MC-5250 — #706 stage f spec: mechanism, 2026-11-29
+
+- Tag: records (design; the choice is the maintainer's, see MC-5251). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#706`, `#929`, `MC-5090`..`MC-5096`, `MC-5190`, `MC-4811`, `MC-4812`, `MC-4920`, `MC-4729`, `MC-011`, `docs/design/studio/PRESET_SEPARATE_PARAMS_SPEC.md` (revision 6), `docs/design/studio/PRESET_PROVIDER_SPEC.md` (revision 4).
+
+The stage f spec was revised so four per-task mode rows replace the `presetSepParamsEnabled` row (mechanism merged in #929 S1a, S1b and S2; the flag is derived, MC-5092). Gate 1 (opus-reviewer) ran four rounds: rounds 1 to 3 rejected substantively (F1 to F3: split modes and flag paths; F4: a landed bound step loses an already-in-place op; F5: the bound group "every op of the step" also bound revert and restore steps with regex obj ops). After the third reject a senior-advisor escalation changed the mechanism from two history paths (a bound group, a whole move, a restore unit, a partner op) to **one session-only pair path** `{ taskModes, flag }` whose adapter reading is always foreign and which is written in one assignment, plus one step-shape rule that keeps a mode step's copied value rows with the pair op. Round 4 had no substantive finding (editorial E17 to E24 folded in revision 6). Reports are in the session scratch folder, not the repository; the spec text is the record. All tests in the spec are DESIGNED, NOT DEMONSTRATED; no application code exists.
+
+### MC-5251 — #706 stage f spec: maintainer rulings, 2026-11-29
+
+- Tag: maintainer decision (relayed by lane A through AskUserQuestion). Related: `MC-5250`, `MC-4729`.
+
+- **Q1 (persisted history shape):** ONE session-only pair path `{ taskModes, flag }`, no persisted history change (memory-only owner, `holders: []`, no new value or op kind), accepting the cost that equality is raw: after Studio's first mode step on a preset with no stored `taskModes` (the default state), a classic toggle back makes that undo refuse `precondition` until the mode is set again in classic.
+- **Q4 (amends MC-4729 for blocks, display only):** a value row shows a stored `null` as the request sends it: off for the six other slider keys, on at `0` for `temperature`, `frequency_penalty` and `presence_penalty`. The value itself is carried exactly.
+- **Q5 (revert copy):** a revert that leaves a mode step refuses `precondition` when nothing else applies, otherwise lands the rest and shows one new note `studioHistoryRevertModeSkipped` (8 locales, translator-owned).
+
+### MC-5252 — #706 stage f spec: lane A acceptances, 2026-11-29
+
+- Tag: lane A acceptance of the ticket session's recommendations (not separate maintainer rulings). Related: `MC-5250`.
+
+- **Q2:** import never changes the mode and is offered only while the task is `own`.
+- **Q3:** the Studio section shows the `separateParameters` lock row (MC-4812 Q4's one home stays the panel).
+- **Q7:** a click on the mode a task already shows writes and records nothing in Studio (cost: classic refills an `own` task's empty block on such a click; in Studio the user sets `same` then `own`).
+- Carried open design defaults (veto stays open): clamp at write only, `deepseek_thinking_type` not creatable, the module's own row type, unknown container keys hidden, the pair row outside `PRESET_FIELDS` (spec 3.4; a discriminated variant inside `PRESET_FIELDS` is the named fallback for Gate 2).
+
+### MC-5253 — #706 stage f spec: supersessions and consistency edits, 2026-11-29
+
+- Tag: records. Related: `MC-5092`, `MC-4043`, `MC-4721`, `MC-4047`, `MC-4811`, `MC-4812`, `MC-4920`.
+
+MC-4043 and MC-4721 are read through MC-5092 for separate parameters (the flag is derived, the per-task mode is the source of truth); MC-4047's disclosure note is superseded for lock groups by MC-4811 / MC-4812 (record MC-4920). `PRESET_PROVIDER_SPEC.md` lines for the scope row, `setPreset` absent rules (five containers, not four; the lock group keeps the working container and flag), load-time anchors, the adapter seed (never `taskModes`; the pair path writes it), P-F5, the stage f row and the inherited decisions were aligned in the same PR.
+
+### MC-5254 — #706 stage f spec: gate disposition and leftovers, 2026-11-29
+
+- Tag: records. Related: `MC-5250`.
+
+Gate 1: round 4 `[EDITORIAL]`, E17 to E24 folded into revision 6; the last edit pass (a 15-replacement diff of revision 5 to 6) was checked line by line by the session, no separate reviewer round. Gate 2 for the build (stage f, `Closes #706`) is an opus-reviewer and must check: the named dispatch points for the pair path (`isPresetPath` in particular; `strict: false` means a missed dispatch fails only at runtime), the `applyReplayMove` comment amended for mode steps, and that the revert pre-decision sits beside the first-message group and after the `holdsRowsAndText` stop. Stage f stays blocked on provider stage c (`subContainer`, not built) and stages a, b, d and e. No follow-up ticket is owed by this PR.
+
+### MC-5310 — #1011 Rust migration study: native work should use what Rust is good at, not port line by line, 2026-11-29
+
+- Tag: decisions (maintainer side note during the session, relayed in the session). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#1011`, `MC-328`, `MC-1451`, `MC-175`.
+
+**What was decided.** The study compares each candidate on a "Rust-native redesign" basis (resident data with key in and small result out, one native job per phase instead of per-batch invokes, held descriptors with no base64, single-pass hash while copying, bounded buffers, parallel work, crash-safe journals), and treats a straight line-by-line port as the weaker option wherever the two differ. Fixed limits stay: `.bin` byte-compatible with upstream (MC-175), prompts, plugins, Lua, CBS, user regexes and the sanitizer stay in JS.
+
+### MC-5311 — #1011 Recommendation: speed alone does not close CHORE-202 (#190); measure a native copy through a hidden window first, 2026-11-29
+
+- Tag: decisions (session recommendation, awaiting the maintainer). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#190`, `#949`, `MC-1451`, `MC-1501`, `MC-326`.
+
+**What was recommended.** The page freeze at hidden +60 s has an unknown cause and no fix. A native import copy closes #190 only if a native-only task is shown to keep copying through a hidden window over 120 s with the picked-file descriptor alive. Proposed rows: N5 (new native-only copy probe), #949 rows f, c, h, i. If N5 fails, the maintainer is asked whether to amend MC-326 item 4 (continue with the screen off) to foreground-only with a notice; no foreground-only ruling exists today. Nothing is run by this ticket.
+
+### MC-5312 — #1011 Recommendation: first slice is the MC-328 thin native asset-copy task for `.bin` import, Android first, gated on rows N5 and f, 2026-11-29
+
+- Tag: decisions (session recommendation, awaiting the maintainer). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#190`, `#166`, `#197`, `MC-326`, `MC-328`, `MC-350`.
+
+**What was recommended.** After Slice 0 (measurement only), implement the thin native task MC-328 placed after the measurement day and page fixes: Rust holds the picked-file descriptor, copies byte ranges into `assets/` through the existing write path and key rules, hashes in the same pass, resolves app paths once. Tier 2 critical (asset lifecycle, commit order): designer, Gate 1 with senior-advisor challenge, opus-reviewer at Gate 2. The JS pipeline stays as the web and Node fallback with shared golden vectors. Not recommended: native database decode, headless core, native sanitizer, regex or lorebook port, per-message native tokenizer.
+
+### MC-5313 — #1011 Questions for the maintainer (D1 to D8), 2026-11-29
+
+- Tag: decisions (session recommendations, awaiting the maintainer). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#1011`, `#949`, `MC-1501`.
+
+**What was recommended.** D1 authorize Slice 0 on the Note 9 only. D2 decide whether to amend MC-326 item 4 only after N5. D3 which candidates may enter planning (1 now; 4 after the #885 split; 2 and 3 after N5 and the hash microbenchmark; 5 only with D4). D4 treat on-device embedding as a spike until it ships. D5 accept assets-before-commit with the page-held progress record (MC-328 item 2); a Rust-side journal would amend MC-328 and is decided only if N5 shows it is needed. D6 accept the export snapshot-order change only if the native export is chosen. D7 decide a wake lock only after row c. D8 keep a JS fallback for anything touching `.bin` and store2, Tauri-only for fork-local features. Full wording is in section 5 of `Agents/Findings-2026-11-29-rust-migration-feasibility.md`.
+
+### MC-5300 — #999: code and pre keep the user's font, inputs follow the area font, no size or line-height tokens, 2026-11-29
+
+- Tag: decision (maintainer ruling relayed by lane A). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-3638`, `MC-5301`..`MC-5309`.
+
+**Ruling.** Code and `pre` text keep the user's font under a pack. Form fields follow the area font. No font-size or line-height tokens are added.
+
+**Effect.** The restore rule in `src/styles.css` covers `pre`, `code`, `kbd` and `samp`; form fields sit under the area rules with no exception.
+
+### MC-5301 — #999: the chat area token is --chat-font, 2026-11-29
+
+- Tag: decision (maintainer ruling, Q1). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-5300`.
+
+**Ruling.** A new `--chat-font` sets the font of the whole chat area, sidebar and composer included. `--chat-message-font` keeps its meaning of message text.
+
+**Effect.** The chat rule covers `chat-shell` and `chat-sidebar`. `--chat-font` is settable in chat, Home, Settings and Studio.
+
+### MC-5302 — #999: popups take their own --overlay-font, critical dialogs keep the user's font, 2026-11-29
+
+- Tag: decision (maintainer ruling, Q3). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-3007`, `MC-5307`.
+
+**Ruling.** Popups get an own `--overlay-font`. Critical dialogs (warnings, password prompts) keep the user's font.
+
+**Effect.** The overlay rule applies under `.overlay-host`; `[data-part-critical]` is in the restore rule.
+
+### MC-5303 — #999: a pack font wins over a custom user font; pack off restores it, 2026-11-29
+
+- Tag: decision (maintainer ruling, Q6). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-3638`.
+
+**Ruling.** On a screen a pack styles, the pack font wins over a user's custom font. With the pack off, the user's font returns everywhere.
+
+**Effect.** Each area rule reads `var(<token>, var(--risu-font-family))`, and the app declares none of the tokens, so with no pack the computed font equals the `*` rule's.
+
+### MC-5304 — #999: own-scheme islands and card content are excluded, message bodies stay as today, 2026-11-29
+
+- Tag: decision (maintainer ruling, Q5). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-5300`.
+
+**Ruling.** Own-scheme islands and author-styled card content do not take the new rules. The maintainer ruled that message bodies follow the chat font as today; the session reads this, accepted at Gate 1, as bodies keeping `--chat-message-font` as they do today.
+
+**Effect.** The restore rule lists `[data-own-scheme]`, `[data-risu-card-background]` and `.chattext`; the message-body rules after it are unchanged.
+
+### MC-5305 — #999: --home-font made settable, --studio-font added, mono tokens stay unsettable (session default), 2026-11-29
+
+- Tag: plan decision (session default, not asked; the maintainer may overrule). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-5300`.
+
+**Decision.** `--home-font` becomes pack-settable, `--studio-font` is new, and `--home-mono` and `--studio-font-mono` stay unsettable, following the code and `pre` ruling.
+
+### MC-5306 — #999: a symbol font in an area font token stays a note (session default), 2026-11-29
+
+- Tag: plan decision (session default, not asked). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-1550`, `MC-2542`.
+
+**Decision.** The area tokens are judged as non-strict font tokens: a symbol font is a readability note, and an unbundled family is a warning.
+
+### MC-5307 — #999: the popups exception is one name, root-only, 2026-11-29
+
+- Tag: plan decision. Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-3007`, `MC-5302`.
+
+**Decision.** `popups.css` may set `--overlay-font` besides the nine `--overlay-*` colour roles, in plain `:root` rules only. It is in the registry's settable list and the scope set but not in the overlay-role list, so it joins no contrast pair. Any other custom property stays refused there, `--chat-font` included.
+
+### MC-5308 — #999: shape variants keep the area font tokens; the reference lint mirrors the port, 2026-11-29
+
+- Tag: plan decision. Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-5220`, `MC-5221`.
+
+**Decision.** The shape variant of each area keeps its font token (and `--chat-font` where settable), so a pack's font applies where colours are held. `--studio-font` matches exactly; the `--studio-font-*` ladder stays unsettable. The reference lint files under `docs/design` get the same names, and a parity test compares port and reference per area and name. A pack's read of a new name it does not set is refused as docs-only (MC-5220), permanently: the app never declares these tokens (MC-5303).
+
+### MC-5309 — #999: monospace text keeps the user's font (session default), 2026-11-29
+
+- Tag: plan decision (session default, not asked). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#999`, `MC-5300`.
+
+**Decision.** Text with `.font-mono` (API keys, endpoints, toggle syntax, diff, tool approval) is treated as code under MC-5300 and keeps the user's font.
+
+### MC-5320 — #999 S3: only Aqua Halo uses its font area-wide, 2026-11-29
+
+**Question (AskUserQuestion, 2026-11-29).** "Pack fonts can now cover every text element in an area. Which bundled packs should use their font across whole areas? Every pack not picked keeps its font on headings and labels only, as today. Aqua Halo is already ruled whole-area (SUIT for all UI text)." The options were Aqua Halo only (recommended), Banana Cocoa, Scratch White, and Terran Eclipse / Elemental Ivory.
+
+**Answer.** Aqua Halo only.
+
+**Consequence.** Aqua Halo sets the area font tokens (MC-5300..5309) in all five sheets as `"pack-suit", var(--font)`, so the app's base stack is the fallback if SUIT fails to load, and is the only re-pinned archive in this stage. Banana Cocoa, Scratch White, Terran Eclipse and Elemental Ivory keep their heading- and label-only font rules, and their sheets and archives stay byte-identical. So do Origin Navy and Office Sheet, which bundle no pack font.
+
+### MC-5330 — #942/#718 sizing: findings, 2026-11-29
+
+- Tag: records. Related: `#942`, `#718`, `MC-4863`, `S6_REGEX_SPEC.md` D2, `S7_LORE_SPEC.md` D3 and 2.6.
+
+The sizing survey (read-only; inferences marked in the scratch report) found: `loreMove` has no target-position input (variants up, down, top, bottom, out, `{ to: folder|null }`), so a drop between arbitrary rows needs a new `LoreMove` variant; `regexMove` already takes `{ to }` (post-removal index), so regex drag needs no new op or record shape; S6 D2 and MC-4863 restricted regex drag to wide layouts and sent phones to the row menu, which `#942`'s phone touch drag contradicts; no Studio-ready drag helper exists (GreetingCards' drag is mouse/pen only and mounts every row while dragging); Studio has no autoscroll and no long-press.
+
+### MC-5331 — #942/#718: maintainer rulings, 2026-11-29
+
+- Tag: maintainer decision (relayed by lane A). Amends `MC-4863` and S6 D2 for touch; related `MC-5330`.
+
+- **Choice 1:** touch drag through a visible handle (`touch-none`, no long-press); the row menu and Alt+Arrow stay unchanged. This amends S6 D2 and MC-4863. A Note 9 touch row is owed.
+- **Choice 2:** one shared pointer-drag controller, two stacked PRs: PR1 the controller plus the regex list drag (`#942`, no new op); PR2 the lore list (`#718`) with the new `LoreMove` variant and drop into a folder (amends S7 spec 2.6, T17 and T17a; opus-reviewer Gate 2).
+
+### MC-5332 — List change during an active drag (O1), 2026-11-29
+
+- Tag: lane A acceptance (not a maintainer ruling); related `MC-5331`.
+- **Choice:** if the regex list changes under an active drag (undo, import, background write), the drag ends silently: the drop line vanishes, release dispatches no `regexMove`, and no new UI text is added. Covered by plan test A7.
+
+### MC-5333 — Lore list drag: folder hover, abort scope, defaults (PR2, #718), 2026-11-29
+
+- Tag: lane A acceptance (not a maintainer ruling); related `MC-5331`, `MC-5332`, `MC-175`.
+- **Choice 1:** a collapsed folder does not open while a dragged row hovers over it. A drop on the folder row lands the row last in it and the folder opens afterwards.
+- **Choice 2:** MC-5332 (a list change ends the drag silently, no write, no new text) covers the lore list too.
+- **Choice 3 (designer defaults):** an orphan or cycle row reordered at top level keeps its dangling `folder` (MC-175); folder drop zones are 25/50/25.
+
+# MC entries for #1023 (Studio phone: a Regex kind row opens its list)
+
+### MC-5350 — A phone Regex kind row opens its list like Lore, 2026-11-29
+
+- Tag: maintainer decision (relayed by lane A); amends `MC-4196` ("regex rows and the desktop tree are unchanged"); implements S6 spec section 3 (Placement).
+- **Choice:** on a phone (stack layout) a tap on a non-empty Regex kind row selects the regex list view instead of only expanding the row; Back from an item opened from that list returns to the list row (the existing `listReturn` path).
+- **Why:** Device run 10 found the regex list, which holds the #1020 drag handle, unreachable on a phone (R1..R5 could not run); the MC-5331 touch ruling could not be used there.
+
+### MC-5410 — Rust study (#1011): D1 yes on Note 9 only, D3 candidates, D4 spike only, D5 assets-before-commit, D8 JS fallback, 2026-11-29
+
+- Tag: maintainer decision (AskUserQuestion, lane A on the new account). Date: 2026-11-29. Exact times: UNKNOWN (about 14:43Z per lane A's handoff). Related: `#1011`, `#190`, `#885`, `MC-326`, `MC-328`, `MC-5310`, `MC-5311`, `MC-5312`, `MC-5313`, study `Agents/Findings-2026-11-29-rust-migration-feasibility.md`.
+
+**What the maintainer chose.**
+- **D1 yes.** Slice 0 runs on the Note 9 only: a diagnostic build with one native copy-probe command, to run rows N5, f and c. The Fold 7 is never touched; the Tab S9 is asked. One device session at a time.
+- **D3.** Candidates that may be sized after the rows return: 1 import asset copy, 4 resident vector index (#885), 2 export writer and 3 hash on the write path, 6 thumbnail encode. Candidate 5 (native embedding) is not included.
+- **D4.** On-device embedding is a research spike only.
+- **D5.** Assets before commit, with the page-held progress record (MC-328 item 2). A Rust-side journal is decided only if N5 shows it is needed.
+- **D8.** Native paths keep a JS fallback for anything that touches `.bin` or store2; fork-local features may be Tauri-only (lane A's brief names candidates 4, 5 and 6 as the fork-local ones).
+
+**Still undecided until the rows return.** D2 (amend MC-326 item 4 to foreground-only), D6 (export snapshot order) and D7 (wake lock). #1011 stays open. (Lane A's brief also said #190 stays open; #190 was already closed on GitHub on 2026-11-29, checked by the records session.)
+
+### MC-5411 — #706 order: provider stages a to e first, then stage f (also #929 S3), 2026-11-29
+
+- Tag: maintainer decision (AskUserQuestion, lane A on the new account). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#706`, `#708`, `#929`, `PRESET_SEPARATE_PARAMS_SPEC` section 5.
+
+**What the maintainer chose.** The provider stages a to e are built first, one at a time on the history-core slot after #708 SC-0 (they append rows to `fieldRegistry.ts`). Stage f follows them, and #929 S3 follows stage f. Reason: PRESET_SEPARATE_PARAMS_SPEC section 5 says stage f follows stages a to e (stage c's nested-container rule) and #929 S1a, and none of stages a to e exists on main.
+
+### MC-5412 — #708 SC-0 starts first on the new account; small parallel tickets staged beside it, 2026-11-29
+
+- Tag: maintainer decision (AskUserQuestion, lane A on the new account). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#708`, `#998`, `#968`, `#1000`, `#942`, `#1023`.
+
+**What the maintainer chose.** The maintainer starts #708 SC-0 on the new account first (history-core slot), then SC-2b, SC-3 and SC-4. The small parallel tickets #998, #968 and #1000 are staged beside it. The regex-only Note 9 row for #942/#1023 runs as Device run 11.
+
+### MC-5413 — Device sessions orchestrate and dispatch one device-runner per run; runners never release the lease; Wi-Fi off is enough on synthetic data; picker taps are the maintainer's, 2026-11-29
+
+- Tag: governance (maintainer ruling, relayed by lane A). Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-3784`, `MC-5242`, `docs/workflow/live-checks.md`, `docs/workflow/routing.md`.
+
+**What was decided.**
+- A device session only orchestrates and dispatches one `device-runner` subagent per device run. Runners never release or stop-renew the lease; the orchestrator releases it once, after the end net-status reading.
+- On the Note 9 with synthetic data, Wi-Fi off is enough as the network block (the MC-5242 ruling).
+- Native file-picker taps are the maintainer's, by hand. `adb input` to the picker is denied by the permission system; nobody works around it.
+
+**Consequence.** The rule is written into `docs/workflow/live-checks.md`, `docs/workflow/routing.md` and `.claude/agents/device-runner.md` (the runner no longer releases the lease; the orchestrator does).
+
+### MC-5420 — Records fold 2026-11-29: heading normalisation, assigned IDs and the MC-4169 correction, 2026-11-29
+
+- Tag: records. Date: 2026-11-29. Exact times: UNKNOWN. Related: `MC-3044`, `MC-5421`, `MC-5422`, `MC-4730`, `MC-4690`, `MC-4175`, `MC-4180`, `MC-4182`, `MC-4183`.
+
+**What the fold changed beyond appending.** (1) Heading shape only, no body text: `### MC-N - title` became `### MC-N — title`, and `## MC-N (date) title` became `### MC-N — title, date`, in 20 files, so the index tool accepts them. (2) Files written as bullets (`654-k1.md`, `859-720.md`) got one heading per entry; the entry text is unchanged and `654-k1.md`'s preface line sits under MC-5110. (3) Assigned IDs: `MC-UNASSIGNED` in `820.md` became MC-4730 (lane A's instruction); `MC-4400` in `716.md` became MC-4690 (lane A's instruction, because MC-4400 was another entry's number); `MC-TBD-613a` and `MC-TBD-613b` in `613.md` became MC-5421 and MC-5422 from this session's block, because lane A gave the #613 session no block. (4) MC-5245 was copied from the #150 session's scratch file into the #150 record file.
+
+**Correction (not an edit of the log).** Maintainer-Context records some #438 W3 rulings twice, once under the first number and once under a later one. The pairs are MC-4165 and MC-4175, MC-4167 and MC-4180, MC-4168 and MC-4182, MC-4169 and MC-4183 (same ruling, two entries). Wording that cites `MC-4175 and MC-4183` next to MC-4169 therefore means the same rulings; both entries stay as written, with no edit to either.
+
+**Not found.** MC-4900 (history-core, named in lane A's handoff) has no text in the log, `Agents/mc/` or lane A's log; MC-5321 to MC-5329 have no entry either. The records session also found no entry for the #193 and backend-separation rulings named in the handoff (searched Maintainer-Context and the pending files only). None are invented here.

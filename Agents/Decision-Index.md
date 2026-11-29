@@ -3225,3 +3225,420 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-4187](Maintainer-Context.md#mc-4187--self-contained-ticket-lanes-the-maintainer-starts-each-ticket-from-a-lane-a-staging-prompt-lane-a-stages-checks-and-merges-2026-11-27) | Self-contained ticket lanes: the maintainer starts each ticket from a lane A staging prompt; lane A stages, checks and merges, 2026-11-27 |
 | [MC-4188](Maintainer-Context.md#mc-4188--a-ticket-session-sends-lane-a-exactly-one-message-when-its-pr-is-open-and-gate-2-has-passed-2026-11-27) | A ticket session sends lane A exactly one message, when its PR is open and Gate 2 has passed, 2026-11-27 |
 | [MC-4189](Maintainer-Context.md#mc-4189--lane-a-removes-a-tickets-worktree-right-after-merging-its-pr-2026-11-27) | Lane A removes a ticket's worktree right after merging its PR, 2026-11-27 |
+| [MC-4210](Maintainer-Context.md#mc-4210--438-irismodal-gets-theme-parts-although-nothing-can-open-it-2026-11-24) | #438 IrisModal gets theme parts although nothing can open it, 2026-11-24 |
+| [MC-4211](Maintainer-Context.md#mc-4211--438-the-iris-backlog-reset-without-a-confirm-is-a-leftover-not-a-ticket-2026-11-24) | #438 The Iris backlog Reset without a confirm is a leftover, not a ticket, 2026-11-24 |
+| [MC-4200](Maintainer-Context.md#mc-4200--681-s3b-routing-and-plan-delta-2026-11-24) | #681 S3b: routing and plan delta, 2026-11-24 |
+| [MC-4201](Maintainer-Context.md#mc-4201--681-s3b-gate-1-on-the-plan-delta-2026-11-24) | #681 S3b: Gate 1 on the plan delta, 2026-11-24 |
+| [MC-4202](Maintainer-Context.md#mc-4202--681-s3b-a-portrait-add-is-bound-to-its-studio-visit-2026-11-24) | #681 S3b: a portrait add is bound to its Studio visit, 2026-11-24 |
+| [MC-4203](Maintainer-Context.md#mc-4203--681-s3b-the-coder-step-was-taken-over-and-verified-2026-11-27) | #681 S3b: the coder step was taken over and verified, 2026-11-27 |
+| [MC-4204](Maintainer-Context.md#mc-4204--681-s3b-gate-2-2026-11-27) | #681 S3b: Gate 2, 2026-11-27 |
+| [MC-4205](Maintainer-Context.md#mc-4205--681-s3b-lane-a-check-f1-and-dv-b1-2026-11-27) | #681 S3b: lane A check F1 and DV-B1, 2026-11-27 |
+| [MC-4270](Maintainer-Context.md#mc-4270--591-home-backdrop-scrim-bg-bgcolor90-on-home-landing-2026-11-27) | #591 Home backdrop scrim (`bg-bgcolor/90` on `home-landing`), 2026-11-27 |
+| [MC-4212](Maintainer-Context.md#mc-4212--438-the-modellist-and-openrouterproviderlist-overlays-get-popups-theme-parts-2026-11-27) | #438 The ModelList and OpenrouterProviderList overlays get popups theme parts, 2026-11-27 |
+| [MC-4310](Maintainer-Context.md#mc-4310--221-the-asset-list-asks-for-thumbnails-only-for-rows-the-window-holds-2026-11-27) | #221 The asset list asks for thumbnails only for rows the window holds, 2026-11-27 |
+| [MC-4300](Maintainer-Context.md#mc-4300--598-script-redraws-re-parse-the-chat-body-instead-of-remounting-it-2026-11-27) | #598 Script redraws re-parse the chat body instead of remounting it, 2026-11-27 |
+| [MC-4290](Maintainer-Context.md#mc-4290--729730-aliased-registry-paths-share-one-restore-slot-2026-11-27) | #729/#730: aliased registry paths share one restore slot, 2026-11-27 |
+| [MC-4291](Maintainer-Context.md#mc-4291--729730-gate-record-and-leftovers-of-the-shared-restore-slot-pr-2026-11-27) | #729/#730: gate record and leftovers of the shared restore slot PR, 2026-11-27 |
+| [MC-4292](Maintainer-Context.md#mc-4292--730-pr-794-rework-on-the-shared-restore-slot-2026-11-27) | #730: PR 794 rework on the shared restore slot, 2026-11-27 |
+| [MC-4190](Maintainer-Context.md#mc-4190--685-s7-1-a-new-studio-lore-folders-name-starts-empty-2026-11-24) | #685 S7-1: a new Studio lore folder's name starts empty, 2026-11-24 |
+| [MC-4191](Maintainer-Context.md#mc-4191--685-s7-1-multi-row-always-active-toggles-skip-rows-whose-stored-value-is-malformed-2026-11-24) | #685 S7-1: multi-row Always-active toggles skip rows whose stored value is malformed, 2026-11-24 |
+| [MC-4192](Maintainer-Context.md#mc-4192--685-s7-1-after-a-fourth-gate-1-reject-fix-and-re-gate-with-one-rule-for-deferred-row-actions-2026-11-24) | #685 S7-1: after a fourth Gate 1 reject, fix and re-gate with one rule for deferred row actions, 2026-11-24 |
+| [MC-4193](Maintainer-Context.md#mc-4193--685-s7-1-device-rows-run-before-merge-pc-legs-and-phone-legs-both-2026-11-27) | #685 S7-1: device rows run before merge, PC legs and phone legs both, 2026-11-27 |
+| [MC-4194](Maintainer-Context.md#mc-4194--685-s7-1-agents-may-launch-the-app-with-am-start-on-note-9-phone-2-for-the-phone-legs-2026-11-27) | #685 S7-1: agents may launch the app with am start on Note 9 phone 2 for the phone legs, 2026-11-27 |
+| [MC-4195](Maintainer-Context.md#mc-4195--685-s7-1-a-restored-deleted-item-gets-neutral-copy-no-stored-label-change-2026-11-27) | #685 S7-1: a restored deleted item gets neutral copy; no stored-label change, 2026-11-27 |
+| [MC-4196](Maintainer-Context.md#mc-4196--685-s7-1-on-the-phone-a-tap-on-a-non-empty-lorebook-kind-row-opens-the-lore-list-2026-11-27) | #685 S7-1: on the phone, a tap on a non-empty Lorebook kind row opens the lore list, 2026-11-27 |
+| [MC-4197](Maintainer-Context.md#mc-4197--685-s7-1-device-finding-f4-is-rechecked-on-the-pc-only-dv-l2-passes-by-the-maintainers-finger-2026-11-27) | #685 S7-1: device finding F4 is rechecked on the PC only; DV-L2 passes by the maintainer's finger, 2026-11-27 |
+| [MC-4330](Maintainer-Context.md#mc-4330--616-deleting-a-running-reply-stops-it-a-finished-reply-is-discarded-with-its-message-2026-11-27) | #616 Deleting a running reply stops it; a finished reply is discarded with its message, 2026-11-27 |
+| [MC-4331](Maintainer-Context.md#mc-4331--616-the-native-retire-after-a-delete-is-fire-and-forget-the-crash-window-is-a-known-limitation-2026-11-27) | #616 The native retire after a delete is fire-and-forget; the crash window is a known limitation, 2026-11-27 |
+| [MC-4370](Maintainer-Context.md#mc-4370--770-the-usage-telemetry-unions-tools-over-all-blocks-of-a-provider-message-and-binds-the-call-to-its-first-turn-2026-11-27) | #770 The usage telemetry unions tools over all blocks of a provider message and binds the call to its first turn, 2026-11-27 |
+| [MC-4340](Maintainer-Context.md#mc-4340--688-s3-hybrid-mode-gets-its-ui-and-strings-in-this-pr-2026-11-27) | #688 S3: hybrid mode gets its UI and strings in this PR, 2026-11-27 |
+| [MC-4341](Maintainer-Context.md#mc-4341--688-s3-memory-only-vectors-re-embed-spend-accepted-2026-11-27) | #688 S3: memory-only vectors, re-embed spend accepted, 2026-11-27 |
+| [MC-4342](Maintainer-Context.md#mc-4342--688-s3-android-keep-alive-notice-during-indexing-accepted-2026-11-27) | #688 S3: Android keep-alive notice during indexing accepted, 2026-11-27 |
+| [MC-4343](Maintainer-Context.md#mc-4343--688-s3-orchestrator-technical-rulings-from-gate-1-round-1-2026-11-27) | #688 S3: orchestrator technical rulings from Gate 1 round 1, 2026-11-27 |
+| [MC-4344](Maintainer-Context.md#mc-4344--688-s3-english-only-warning-and-rebuild-scope-2026-11-27) | #688 S3: English-only warning and Rebuild scope, 2026-11-27 |
+| [MC-4230](Maintainer-Context.md#mc-4230--590-s2-the-early-release-check-also-refuses-when-this-commits-draft-already-holds-the-android-files-2026-11-27) | #590 S2: the early release check also refuses when this commit's draft already holds the Android files, 2026-11-27 |
+| [MC-4231](Maintainer-Context.md#mc-4231--590-s2-publish-runs-only-when-all-six-desktop-builds-and-the-android-job-are-green-2026-11-27) | #590 S2: publish runs only when all six desktop builds and the Android job are green, 2026-11-27 |
+| [MC-4232](Maintainer-Context.md#mc-4232--590-s2-latest-androidjson-notes-are-the-releasenotes-input-exactly-as-typed-2026-11-27) | #590 S2: latest-android.json notes are the releaseNotes input exactly as typed, 2026-11-27 |
+| [MC-4233](Maintainer-Context.md#mc-4233--590-s2-the-publish-checklist-is-the-sessions-written-list-and-a-later-desktop-only-release-hides-android-updates-2026-11-27) | #590 S2: the publish checklist is the session's written list, and a later desktop-only release hides Android updates, 2026-11-27 |
+| [MC-4360](Maintainer-Context.md#mc-4360--768-the-vertex-token-mint-goes-through-fetchnative-not-globalfetch-2026-11-27) | #768 The Vertex token mint goes through fetchNative, not globalFetch, 2026-11-27 |
+| [MC-4361](Maintainer-Context.md#mc-4361--768-stale-mint-caller-keeps-its-token-the-mint-stays-out-of-the-request-log-and-invalidation-also-clears-the-reference-memory-token-2026-11-27) | #768 Stale-mint caller keeps its token, the mint stays out of the request log, and invalidation also clears the reference memory token, 2026-11-27 |
+| [MC-4362](Maintainer-Context.md#mc-4362--768-the-native-android-mint-is-owed-to-a-maintainer-smoke-test-with-a-real-service-account-2026-11-27) | #768 The native Android mint is owed to a maintainer smoke test with a real service account, 2026-11-27 |
+| [MC-4990](Maintainer-Context.md#mc-4990--768-the-minted-plain-key-vertex-token-is-memory-only-and-written-empty-2026-11-28) | #768 The minted plain-key Vertex token is memory-only and written empty, 2026-11-28 |
+| [MC-4991](Maintainer-Context.md#mc-4991--768-a-stored-vertex-token-is-never-read-and-is-cleared-at-load-with-the-boot-write-marked-2026-11-28) | #768 A stored Vertex token is never read and is cleared at load, with the boot write marked, 2026-11-28 |
+| [MC-4992](Maintainer-Context.md#mc-4992--768-the-native-android-mint-row-is-still-owed-so-the-follow-up-is-refs-not-closes-2026-11-28) | #768 The native Android mint row is still owed, so the follow-up is Refs, not Closes, 2026-11-28 |
+| [MC-4293](Maintainer-Context.md#mc-4293--729-bias-and-biasfix-are-one-alias-group-on-the-shared-restore-slot-2026-11-27) | #729: bias and biasFix are one alias group on the shared restore slot, 2026-11-27 |
+| [MC-4294](Maintainer-Context.md#mc-4294--729-gate-record-of-the-rework-2026-11-27) | #729: gate record of the rework, 2026-11-27 |
+| [MC-4410](Maintainer-Context.md#mc-4410--814-every-release-build-records-its-resolved-cargolock-as-a-release-artifact-2026-11-27) | #814 Every release build records its resolved Cargo.lock as a release artifact, 2026-11-27 |
+| [MC-4320](Maintainer-Context.md#mc-4320--721-the-note-9-diagnostic-s0-runs-before-gate-1-round-2-and-any-code-2026-11-27) | #721 the Note 9 diagnostic (S0) runs before Gate 1 round 2 and any code, 2026-11-27 |
+| [MC-4321](Maintainer-Context.md#mc-4321--721-a-top-level-proxy-over-the-size-threshold-writes-its-trapped-values-2026-11-27) | #721 a top-level Proxy over the size threshold writes its trapped values, 2026-11-27 |
+| [MC-4322](Maintainer-Context.md#mc-4322--721-s0-on-the-note-9-holding-and-re-dispatching-the-iframes-messages-does-not-meet-the-05-criterion-2026-11-27) | #721 S0 on the Note 9: holding and re-dispatching the iframe's messages does not meet the 0.5 criterion, 2026-11-27 |
+| [MC-4323](Maintainer-Context.md#mc-4323--721-s0b-on-the-note-9-a-paced-guest-transport-keeps-the-gap-low-2026-11-27) | #721 S0b on the Note 9: a paced guest transport keeps the gap low, 2026-11-27 |
+| [MC-4324](Maintainer-Context.md#mc-4324--721-edits-made-while-a-paced-plugin-write-is-in-transit-are-overwritten-when-it-lands-2026-11-27) | #721 edits made while a paced plugin write is in transit are overwritten when it lands, 2026-11-27 |
+| [MC-4325](Maintainer-Context.md#mc-4325--721-acceptance-at-most-50-of-the-unchanged-builds-gap-and-at-most-1684-ms-2026-11-27) | #721 acceptance: at most 50% of the unchanged build's gap and at most 1684 ms, 2026-11-27 |
+| [MC-4326](Maintainer-Context.md#mc-4326--721-s3-on-the-note-9-the-paced-write-meets-mc-4325-2026-11-27) | #721 S3 on the Note 9: the paced write meets MC-4325, 2026-11-27 |
+| [MC-4430](Maintainer-Context.md#mc-4430--memory-modal-confirm-not-undo-before-category-delete-tag-remove-and-bulk-re-summary-apply) | Memory modal: confirm, not undo, before category Delete, tag Remove and bulk re-summary Apply |
+| [MC-4440](Maintainer-Context.md#mc-4440--620-the-pc-does-not-reproduce-the-warm-delete-the-note-9-leg-is-gated-on-lane-a-2026-11-27) | #620: the PC does not reproduce the warm delete; the Note 9 leg is gated on lane A, 2026-11-27 |
+| [MC-4441](Maintainer-Context.md#mc-4441--620-tier-of-a-fix-2026-11-27) | #620: tier of a fix, 2026-11-27 |
+| [MC-4442](Maintainer-Context.md#mc-4442--620-the-note-9-does-not-reproduce-the-warm-delete-either-2026-11-27) | #620: the Note 9 does not reproduce the warm delete either, 2026-11-27 |
+| [MC-4250](Maintainer-Context.md#mc-4250--508-return-to-home-is-defined-as-landing-library-list-present-and-first-tap-answered-the-1482-ms-baseline-is-retired-2026-11-27) | #508 "Return to Home" is defined as landing, library list present and first tap answered; the 1482 ms baseline is retired, 2026-11-27 |
+| [MC-4251](Maintainer-Context.md#mc-4251--508-the-update-check-and-plugin-load-deferral-is-not-built-it-needs-a-maintainer-ruling-826-2026-11-27) | #508 The update-check and plugin-load deferral is not built; it needs a maintainer ruling (#826), 2026-11-27 |
+| [MC-4252](Maintainer-Context.md#mc-4252--508-cold-boot-to-a-home-with-its-library-stays-unmet-return-is-met-follow-ups-filed-2026-11-27) | #508 Cold boot to a Home with its library stays UNMET; return is met; follow-ups filed, 2026-11-27 |
+| [MC-4253](Maintainer-Context.md#mc-4253--508-the-home-library-mount-does-less-work-before-it-is-needed-top-6-story-selection-lazy-grid-entries-shared-search-cache-2026-11-27) | #508 The Home library mount does less work before it is needed (top-6 story selection, lazy Grid entries, shared search cache), 2026-11-27 |
+| [MC-4254](Maintainer-Context.md#mc-4254--508-chunk-merging-makes-boot-slower-on-the-note-9-and-is-not-shipped-2026-11-27) | #508 Chunk merging makes boot slower on the Note 9 and is not shipped, 2026-11-27 |
+| [MC-4460](Maintainer-Context.md#mc-4460--479-the-home-library-tile-is-a-45-rem-square-with-the-name-beneath-no-count-and-no-setting-2026-11-27) | #479 The Home library tile is a 4.5 rem square with the name beneath, no count and no setting, 2026-11-27 |
+| [MC-4470](Maintainer-Context.md#mc-4470--upstream-sync-e81b12038-inlay-creation-time-hand-ported-upstream-recorded-with-an-ours-merge) | Upstream sync e81b12038: inlay creation time hand-ported, upstream recorded with an ours merge |
+| [MC-4471](Maintainer-Context.md#mc-4471--inlay-created-is-an-optional-additive-record-field-unknown-date-is-a-localized-key) | Inlay `created` is an optional additive record field; unknown date is a localized key |
+| [MC-4240](Maintainer-Context.md#mc-4240--751-theme-packs-may-use-bounded-effects-through-a-fork-side-admission-pass-2026-11-27) | #751 Theme packs may use bounded effects through a fork-side admission pass, 2026-11-27 |
+| [MC-4241](Maintainer-Context.md#mc-4241--751-the-reduced-motion-fallback-is-an-app-appended-os-media-tail-in-the-packs-own-style-elements-2026-11-27) | #751 The reduced-motion fallback is an app-appended OS-media tail in the pack's own style elements, 2026-11-27 |
+| [MC-4242](Maintainer-Context.md#mc-4242--751-the-effect-bounds-are-designer-defaults-2026-11-27) | #751 The effect bounds are designer defaults, 2026-11-27 |
+| [MC-4243](Maintainer-Context.md#mc-4243--751-layering-is-not-a-pack-capability-the-mc-3422-ban-stands-oq-1-ruled-2026-11-27) | #751 Layering is not a pack capability; the MC-3422 ban stands (OQ-1 ruled), 2026-11-27 |
+| [MC-4244](Maintainer-Context.md#mc-4244--751-the-fallback-follows-the-os-only-for-now-the-apps-own-settings-follow-later-oq-2-ruled-2026-11-27) | #751 The fallback follows the OS only for now; the app's own settings follow later (OQ-2 ruled), 2026-11-27 |
+| [MC-4245](Maintainer-Context.md#mc-4245--751-the-app-supplied-tail-satisfies-pack-rule-6-oq-3-ruled-2026-11-27) | #751 The app-supplied tail satisfies pack rule 6 (OQ-3 ruled), 2026-11-27 |
+| [MC-4246](Maintainer-Context.md#mc-4246--751-gate-dispositions-2026-11-27) | #751 Gate dispositions, 2026-11-27 |
+| [MC-4247](Maintainer-Context.md#mc-4247--751-known-limitations-accepted-under-mc-3638-2026-11-27) | #751 Known limitations accepted under MC-3638, 2026-11-27 |
+| [MC-4248](Maintainer-Context.md#mc-4248--751-device-rows-owed-2026-11-27) | #751 Device rows owed, 2026-11-27 |
+| [MC-4213](Maintainer-Context.md#mc-4213--438-the-bulk-re-summary-result-panel-takes-ordinary-reach-parts-not-a-critical-root-2026-11-27) | #438 The bulk re-summary result panel takes ordinary reach parts, not a critical root, 2026-11-27 |
+| [MC-4214](Maintainer-Context.md#mc-4214--438-memory-modal-actions-without-a-confirm-are-pr-leftovers-plus-one-follow-up-issue-2026-11-27) | #438 Memory modal actions without a confirm are PR leftovers plus one follow-up issue, 2026-11-27 |
+| [MC-4215](Maintainer-Context.md#mc-4215--438-w3-6-splits-into-two-serial-prs-6a-and-6b-2026-11-27) | #438 W3-6 splits into two serial PRs, 6a and 6b, 2026-11-27 |
+| [MC-4420](Maintainer-Context.md#mc-4420--681-s3c-scope-and-routing-2026-11-27) | #681 S3c: scope and routing, 2026-11-27 |
+| [MC-4421](Maintainer-Context.md#mc-4421--681-s3c-gate-1-2026-11-27) | #681 S3c: Gate 1, 2026-11-27 |
+| [MC-4422](Maintainer-Context.md#mc-4422--681-s3c-wording-while-studio-is-open-2026-11-27) | #681 S3c: wording while Studio is open, 2026-11-27 |
+| [MC-4423](Maintainer-Context.md#mc-4423--681-s3c-u4-an-insert-into-an-absent-additionalassets-creates-it-2026-11-27) | #681 S3c: U4, an insert into an absent additionalAssets creates it, 2026-11-27 |
+| [MC-4424](Maintainer-Context.md#mc-4424--681-s3c-gate-2-2026-11-27) | #681 S3c: Gate 2, 2026-11-27 |
+| [MC-4425](Maintainer-Context.md#mc-4425--681-s3c-known-limitations-2026-11-27) | #681 S3c: known limitations, 2026-11-27 |
+| [MC-4380](Maintainer-Context.md#mc-4380--301-the-save-pass-splits-one-big-character-into-stages-instead-of-caching-scans-or-digests-2026-11-27) | #301 The save pass splits one big character into stages instead of caching scans or digests, 2026-11-27 |
+| [MC-4381](Maintainer-Context.md#mc-4381--301-the-idle-net-verdict-after-a-save-is-staged-too-and-the-entrys-live-fields-are-read-before-the-first-yield-2026-11-27) | #301 The idle-net verdict after a save is staged too, and the entry's live fields are read before the first yield, 2026-11-27 |
+| [MC-4382](Maintainer-Context.md#mc-4382--301-timing-evidence-is-a-pc-node-probe-the-production-trace-and-the-note-9-row-are-owed-2026-11-27) | #301 Timing evidence is a PC node probe; the production trace and the Note 9 row are owed, 2026-11-27 |
+| [MC-5010](Maintainer-Context.md#mc-5010--301-the-large-character-save-after-the-staging-fix-2026-11-28) | #301: the large-character save after the staging fix, 2026-11-28 |
+| [MC-4450](Maintainer-Context.md#mc-4450--666-preset-toggle-edits-get-the-studio-save-chip-three-wordings-chosen-2026-11-27) | #666 Preset toggle edits get the Studio save chip; three wordings chosen, 2026-11-27 |
+| [MC-4451](Maintainer-Context.md#mc-4451--666-the-commit-verdict-for-a-preset-edit-reads-the-loops-standing-unsavable-items-2026-11-27) | #666 The commit verdict for a preset edit reads the loop's standing unsavable items, 2026-11-27 |
+| [MC-4480](Maintainer-Context.md#mc-4480--834-an-archived-home-story-card-shows-the-stubs-description-and-no-archived-badge-2026-11-27) | #834 An archived Home story card shows the stub's description and no "archived" badge, 2026-11-27 |
+| [MC-4390](Maintainer-Context.md#mc-4390--816-chromemory-vectors-persist-in-the-byte-store-and-ride-the-rtb-as-one-optional-side-row-2026-11-27) | #816 ChroMemory vectors persist in the byte store and ride the .rtb as one optional side row, 2026-11-27 |
+| [MC-4391](Maintainer-Context.md#mc-4391--816-maintainer-answers-recorded) | #816 Maintainer answers recorded |
+| [MC-4392](Maintainer-Context.md#mc-4392--816-native-key-set-widened-security-enforcement) | #816 Native key set widened (security enforcement) |
+| [MC-4393](Maintainer-Context.md#mc-4393--816-lifecycle) | #816 Lifecycle |
+| [MC-4394](Maintainer-Context.md#mc-4394--816-evidence-and-owed-rows) | #816 Evidence and owed rows |
+| [MC-4490](Maintainer-Context.md#mc-4490--841-main-requires-a-pr-and-the-check-ci-gate-no-bypass-no-review-2026-11-27) | #841 Main requires a PR and the check `CI gate`, no bypass, no review, 2026-11-27 |
+| [MC-4491](Maintainer-Context.md#mc-4491--841-relevance-moved-from-workflow-triggers-into-a-changes-job-2026-11-27) | #841 Relevance moved from workflow triggers into a `changes` job, 2026-11-27 |
+| [MC-4492](Maintainer-Context.md#mc-4492--841-vitest-shards-use-three-reporters-plus-a-failure-list-2026-11-27) | #841 Vitest shards use three reporters plus a failure list, 2026-11-27 |
+| [MC-4493](Maintainer-Context.md#mc-4493--841-codeowners-is-advisory-2026-11-27) | #841 CODEOWNERS is advisory, 2026-11-27 |
+| [MC-4494](Maintainer-Context.md#mc-4494--841-path-labeler-on-pull_request-existing-labels-additive-2026-11-27) | #841 Path labeler on `pull_request`, existing labels, additive, 2026-11-27 |
+| [MC-4495](Maintainer-Context.md#mc-4495--841-merge-mechanics-2026-11-27) | #841 Merge mechanics, 2026-11-27 |
+| [MC-4560](Maintainer-Context.md#mc-4560--846-one-helper-does-the-note-9-reset-and-census-and-a-clean-release-cannot-skip-an-owed-reset-2026-11-27) | #846 One helper does the Note 9 reset and census, and a clean release cannot skip an owed reset, 2026-11-27 |
+| [MC-4530](Maintainer-Context.md#mc-4530--252-guided-persona-builder-is-three-optional-steps-with-no-premade-starting-points-2026-11-27) | #252 Guided persona builder is three optional steps with no premade starting points, 2026-11-27 |
+| [MC-4531](Maintainer-Context.md#mc-4531--252-builder-step-2-has-four-fields-appearance-personality-background-anything-else-2026-11-27) | #252 Builder step 2 has four fields: appearance, personality, background, anything else, 2026-11-27 |
+| [MC-4532](Maintainer-Context.md#mc-4532--252-finishing-the-builder-does-not-make-the-persona-active-2026-11-27) | #252 Finishing the builder does not make the persona active, 2026-11-27 |
+| [MC-4533](Maintainer-Context.md#mc-4533--252-composed-persona-text-uses-labels-in-the-ui-language-2026-11-27) | #252 Composed persona text uses labels in the UI language, 2026-11-27 |
+| [MC-4534](Maintainer-Context.md#mc-4534--252-the-builder-creates-the-persona-when-it-opens-cancel-on-an-untouched-persona-deletes-it-with-undo-2026-11-27) | #252 The builder creates the persona when it opens; cancel on an untouched persona deletes it with undo, 2026-11-27 |
+| [MC-4535](Maintainer-Context.md#mc-4535--252-no-model-written-persona-description-in-252-2026-11-27) | #252 No model-written persona description in #252, 2026-11-27 |
+| [MC-5421](Maintainer-Context.md#mc-5421--613-the-home-tasks-tab-lists-previews-and-backgrounded-task-cards-2026-11-27) | #613: the Home Tasks tab lists previews and backgrounded task cards, 2026-11-27 |
+| [MC-5422](Maintainer-Context.md#mc-5422--613-part-names-and-tab-state-2026-11-27) | #613: part names and tab state, 2026-11-27 |
+| [MC-4510](Maintainer-Context.md#mc-4510--540-non-chat-keys-become-connections-13-service-providers-keys-only-2026-11-27) | #540 Non-chat keys become connections: 13 service providers, keys only, 2026-11-27 |
+| [MC-4540](Maintainer-Context.md#mc-4540--group-member-identity-is-stored-as-a-group-level-fork-only-map-2026-11-27) | Group member identity is stored as a group-level fork-only map, 2026-11-27 |
+| [MC-4541](Maintainer-Context.md#mc-4541--scope-is-data-and-existing-readers-only-the-old-group-rows-do-not-change-2026-11-27) | Scope is data and existing readers only; the old group rows do not change, 2026-11-27 |
+| [MC-4542](Maintainer-Context.md#mc-4542--a-groups-member-map-rides-the-bin-with-no-leave-out-warning-2026-11-27) | A group's member map rides the .bin with no leave-out warning, 2026-11-27 |
+| [MC-4543](Maintainer-Context.md#mc-4543--member-map-details-snapshot-at-removal-slots-key-lenient-read-2026-11-27) | Member map details: snapshot at removal, slots, key, lenient read, 2026-11-27 |
+| [MC-4544](Maintainer-Context.md#mc-4544--join-time-name-only-the-removal-snapshot-is-dropped-2026-11-27) | Join-time name only; the removal snapshot is dropped, 2026-11-27 |
+| [MC-4545](Maintainer-Context.md#mc-4545--gate-1-passed-on-round-2-with-editorial-checklist-rejoin-refreshes-the-name-2026-11-27) | Gate 1 passed on round 2 with editorial checklist, rejoin refreshes the name, 2026-11-27 |
+| [MC-4546](Maintainer-Context.md#mc-4546--gate-2-passed-editorial-known-limitations-of-the-pr-2026-11-27) | Gate 2 passed [EDITORIAL]; known limitations of the PR, 2026-11-27 |
+| [MC-4500](Maintainer-Context.md#mc-4500--686-s8-the-group-form-is-a-memory-only-session-owner-kind-with-name-members-and-orderbyorder-2026-11-27) | #686 S8: the group form is a memory-only session owner kind with name, members and orderByOrder, 2026-11-27 |
+| [MC-4501](Maintainer-Context.md#mc-4501--686-s8-a-studio-visit-on-a-group-shows-the-group-only-2026-11-27) | #686 S8: a Studio visit on a group shows the group only, 2026-11-27 |
+| [MC-4502](Maintainer-Context.md#mc-4502--686-s8-home-open-in-studio-is-not-offered-for-a-group-2026-11-27) | #686 S8: Home "Open in Studio" is not offered for a group, 2026-11-27 |
+| [MC-4503](Maintainer-Context.md#mc-4503--686-s8-gate-dispositions-and-accepted-limitations-2026-11-27) | #686 S8: gate dispositions and accepted limitations, 2026-11-27 |
+| [MC-4570](Maintainer-Context.md#mc-4570--438-w5-device-rows-the-phone-cannot-produce-are-recorded-not-run-with-the-rendered-tests-as-evidence-2026-11-27) | #438 W5 device rows the phone cannot produce are recorded not run, with the rendered tests as evidence, 2026-11-27 |
+| [MC-4571](Maintainer-Context.md#mc-4571--438-the-w5-closing-pr-also-fixes-the-packlint-mirror-and-the-stale-effects-wiki-line-2026-11-27) | #438 The W5 closing PR also fixes the packlint mirror and the stale effects wiki line, 2026-11-27 |
+| [MC-4572](Maintainer-Context.md#mc-4572--438-the-shellsidebarparts-test-order-defect-gets-its-own-issue-2026-11-27) | #438 The ShellSidebar.parts test-order defect gets its own issue, 2026-11-27 |
+| [MC-4573](Maintainer-Context.md#mc-4573--438-the-chat-shell-code-block-gesture-conflict-gets-its-own-issue-2026-11-28) | #438 The chat-shell code-block gesture conflict gets its own issue, 2026-11-28 |
+| [MC-4574](Maintainer-Context.md#mc-4574--438-the-stale-settings-safe-list-part-name-gets-its-own-issue-2026-11-28) | #438 The stale Settings safe-list part name gets its own issue, 2026-11-28 |
+| [MC-4575](Maintainer-Context.md#mc-4575--438-w5-integration-run-on-main-c5dd8bc7a-evidence-2026-11-28) | #438 W5 integration run on main c5dd8bc7a: evidence, 2026-11-28 |
+| [MC-4590](Maintainer-Context.md#mc-4590--864-the-reset-helper-launches-the-guard-of-the-checkout-it-runs-from-2026-11-28) | #864 The reset helper launches the guard of the checkout it runs from, 2026-11-28 |
+| [MC-4620](Maintainer-Context.md#mc-4620--861-a-code-block-with-a-language-owns-its-long-press-and-right-click-the-message-sheet-stays-on-more-actions-2026-11-28) | #861 A code block with a language owns its long press and right-click; the message sheet stays on More actions, 2026-11-28 |
+| [MC-4610](Maintainer-Context.md#mc-4610--860-the-sidebar-parts-coverage-test-replays-its-own-scenarios) | #860: the sidebar parts coverage test replays its own scenarios |
+| [MC-4611](Maintainer-Context.md#mc-4611--862-settings_safe-names-settings-section-heading-the-width-token-keeps-its-name) | #862: SETTINGS_SAFE names settings-section-heading; the width token keeps its name |
+| [MC-4600](Maintainer-Context.md#mc-4600--guided-persona-builder-built-as-designed-ticket-252-chore-326) | Guided persona builder built as designed (ticket #252, CHORE-326) |
+| [MC-4601](Maintainer-Context.md#mc-4601--builder-leaves-the-persona-note-to-the-editor) | Builder leaves the persona note to the editor |
+| [MC-4602](Maintainer-Context.md#mc-4602--back-cancel-and-keepdelete-behavior-fixed-by-the-build) | Back, cancel and Keep/Delete behavior fixed by the build |
+| [MC-4603](Maintainer-Context.md#mc-4603--new-strings-and-korean-wording) | New strings and Korean wording |
+| [MC-4604](Maintainer-Context.md#mc-4604--theme-parts) | Theme parts |
+| [MC-4605](Maintainer-Context.md#mc-4605--typed-step-2-answers-are-kept-when-the-builder-is-left) | Typed step 2 answers are kept when the builder is left |
+| [MC-4630](Maintainer-Context.md#mc-4630--819-connections-the-add-flow-creates-custom-connections-2026-11-28) | #819 Connections: the add flow creates `custom` connections, 2026-11-28 |
+| [MC-4631](Maintainer-Context.md#mc-4631--819-connections-the-model-fields-editor-is-shared-and-the-picker-tags-custom-models-2026-11-28) | #819 Connections: the model fields editor is shared and the picker tags custom models, 2026-11-28 |
+| [MC-4632](Maintainer-Context.md#mc-4632--819-connections-the-test-result-is-kept-for-the-app-session-not-stored-2026-11-28) | #819 Connections: the test result is kept for the app session, not stored, 2026-11-28 |
+| [MC-4633](Maintainer-Context.md#mc-4633--819-evidence-and-owed-rows-2026-11-28) | #819 Evidence and owed rows, 2026-11-28 |
+| [MC-4640](Maintainer-Context.md#mc-4640--throwaway-password-on-the-scratch-node-server-2026-11-28) | Throwaway password on the scratch Node server, 2026-11-28 |
+| [MC-4641](Maintainer-Context.md#mc-4641--pc-device-rows-are-dispatched-as-device-class-with-a-virtual-resource-2026-11-28) | PC device rows are dispatched as device class with a virtual resource, 2026-11-28 |
+| [MC-4642](Maintainer-Context.md#mc-4642--861-baseline-the-double-menu-reproduces-on-a-code-block-2026-11-28) | #861 baseline: the double menu reproduces on a code block, 2026-11-28 |
+| [MC-4643](Maintainer-Context.md#mc-4643--613-background-tab-layout-recorded-running-job-rows-not-reachable-2026-11-28) | #613: Background tab layout recorded, running-job rows not reachable, 2026-11-28 |
+| [MC-4644](Maintainer-Context.md#mc-4644--686-only-the-open-in-studio-route-reached-the-group-form-2026-11-28) | #686: only the "Open in Studio" route reached the group form, 2026-11-28 |
+| [MC-4645](Maintainer-Context.md#mc-4645--283-removed-member-shows-a-raw-id-in-the-studio-group-form-2026-11-28) | #283: removed member shows a raw id in the Studio group form, 2026-11-28 |
+| [MC-4646](Maintainer-Context.md#mc-4646--540-11-of-13-slots-have-a-card-10-reached-masking-observed-2026-11-28) | #540: 11 of 13 slots have a card; 10 reached; masking observed, 2026-11-28 |
+| [MC-4647](Maintainer-Context.md#mc-4647--run-deviations-to-disclose-2026-11-28) | Run deviations to disclose, 2026-11-28 |
+| [MC-4700](Maintainer-Context.md#mc-4700--654-full-spec-theme-packs-are-bundled-with-the-app-as-archives-2026-11-28) | #654: full-spec theme packs are bundled with the app as archives, 2026-11-28 |
+| [MC-4701](Maintainer-Context.md#mc-4701--654-colour-ready-for-home-settings-studio-and-popups-comes-before-the-pack-prs-2026-11-28) | #654: colour-ready for Home, Settings, Studio and popups comes before the pack PRs, 2026-11-28 |
+| [MC-4702](Maintainer-Context.md#mc-4702--colour-ready-means-new-area-role-colour-tokens-that-the-markup-reads-2026-11-28) | Colour-ready means new area role colour tokens that the markup reads, 2026-11-28 |
+| [MC-4703](Maintainer-Context.md#mc-4703--studio-and-home-get-no-own-colour-recovery-island-2026-11-28) | Studio and Home get no own-colour recovery island, 2026-11-28 |
+| [MC-4704](Maintainer-Context.md#mc-4704--order-of-823-821-822-and-the-pack-prs-2026-11-28) | Order of #823, #821, #822 and the pack PRs, 2026-11-28 |
+| [MC-4705](Maintainer-Context.md#mc-4705--bundled-theme-packs-keep-their-builtin-ids-and-are-read-from-the-app-2026-11-28) | Bundled theme packs keep their builtin ids and are read from the app, 2026-11-28 |
+| [MC-4706](Maintainer-Context.md#mc-4706--downloadable-scratch-white-and-office-sheet-coexist-with-the-bundled-packs-2026-11-28) | Downloadable Scratch White and Office Sheet coexist with the bundled packs, 2026-11-28 |
+| [MC-4707](Maintainer-Context.md#mc-4707--an-area-joins-the-colour-ready-set-with-or-after-the-first-pack-that-ships-a-sheet-for-it-2026-11-28) | An area joins the colour-ready set with or after the first pack that ships a sheet for it, 2026-11-28 |
+| [MC-4708](Maintainer-Context.md#mc-4708--a-bundled-pack-that-fails-at-runtime-applies-what-judged-ok-2026-11-28) | A bundled pack that fails at runtime applies what judged ok, 2026-11-28 |
+| [MC-4690](Maintainer-Context.md#mc-4690--716-an-over-cap-restore-point-gives-way-first-2026-11-28) | #716: an over-cap restore point gives way first, 2026-11-28 |
+| [MC-4730](Maintainer-Context.md#mc-4730--820-frozen-beforeafter-run-uses-77-main-session-copies-gaps-are-listed-never-priced-2026-11-28) | #820 Frozen before/after run uses 77 main-session copies; gaps are listed, never priced, 2026-11-28 |
+| [MC-4720](Maintainer-Context.md#mc-4720--706-novellist-sampling-ainconfig-is-part-of-the-studio-provider-blocks-2026-11-28) | #706: NovelList sampling (`ainconfig`) is part of the Studio provider blocks, 2026-11-28 |
+| [MC-4721](Maintainer-Context.md#mc-4721--706-separate-parameters-are-fully-in-the-studio-preset-form-with-per-purpose-import-and-export-2026-11-28) | #706: separate parameters are fully in the Studio preset form, with per-purpose import and export, 2026-11-28 |
+| [MC-4722](Maintainer-Context.md#mc-4722--707-the-prompt-template-switch-is-one-way-as-in-classic-2026-11-28) | #707: the prompt-template switch is one-way, as in classic, 2026-11-28 |
+| [MC-4723](Maintainer-Context.md#mc-4723--707-add-item-asks-for-the-type-first-2026-11-28) | #707: "Add item" asks for the type first, 2026-11-28 |
+| [MC-4724](Maintainer-Context.md#mc-4724--710-hotkey-slots-get-a-badge-and-assignment-in-the-studio-preset-list-2026-11-28) | #710: hotkey slots get a badge and assignment in the Studio preset list, 2026-11-28 |
+| [MC-4725](Maintainer-Context.md#mc-4725--710-studio-delete-follows-classics-confirm-and-rules-undo-waits-for-148-2026-11-28) | #710: Studio delete follows classic's confirm and rules; undo waits for #148, 2026-11-28 |
+| [MC-4726](Maintainer-Context.md#mc-4726--710-export-in-studio-is-file-and-bundle-export-realm-upload-and-compare-stay-in-classic-2026-11-28) | #710: export in Studio is file and bundle export; Realm upload and compare stay in classic, 2026-11-28 |
+| [MC-4727](Maintainer-Context.md#mc-4727--710-studio-manages-preset-folders-2026-11-28) | #710: Studio manages preset folders, 2026-11-28 |
+| [MC-4728](Maintainer-Context.md#mc-4728--710-deleting-a-non-active-preset-keeps-the-active-one-list-management-is-a-manage-presets-sheet-2026-11-28) | #710: deleting a non-active preset keeps the active one; list management is a "Manage presets" sheet, 2026-11-28 |
+| [MC-4729](Maintainer-Context.md#mc-4729--706-a-studio-off-for-an-optional-provider-setting-writes-classics-value-and-reads-the-union-2026-11-28) | #706: a Studio "off" for an optional provider setting writes classic's value and reads the union, 2026-11-28 |
+| [MC-4650](Maintainer-Context.md#mc-4650--second-note-9-device-run-of-2026-11-28-follows-the-maintainers-ordered-row-list-768-and-688-skipped-252-and-861-not-run-2026-11-28) | Second Note 9 device run of 2026-11-28 follows the maintainer's ordered row list; #768 and #688 skipped, #252 and #861 not run, 2026-11-28 |
+| [MC-4651](Maintainer-Context.md#mc-4651--phone-2-signer-mismatch-handled-by-uninstall-and-install-2026-11-28) | Phone 2 signer mismatch handled by uninstall and install, 2026-11-28 |
+| [MC-4652](Maintainer-Context.md#mc-4652--device-run-rows-left-owed-after-this-run-2026-11-28) | Device-run rows left owed after this run, 2026-11-28 |
+| [MC-4653](Maintainer-Context.md#mc-4653--224-stage-4-the-note-9-index-timing-is-not-run-the-pc-counts-and-times-are-recorded-2026-11-28) | #224 stage 4: the Note 9 index timing is NOT RUN; the PC counts and times are recorded, 2026-11-28 |
+| [MC-4680](Maintainer-Context.md#mc-4680--685-s7-3-a-below-version-2-import-entry-whose-migration-would-throw-is-skipped-and-counted-2026-11-28) | #685 S7-3: a below-version-2 import entry whose migration would throw is skipped and counted, 2026-11-28 |
+| [MC-4681](Maintainer-Context.md#mc-4681--685-s7-3-a-file-that-fails-to-parse-in-a-several-file-import-writes-nothing-2026-11-28) | #685 S7-3: a file that fails to parse in a several-file import writes nothing, 2026-11-28 |
+| [MC-4682](Maintainer-Context.md#mc-4682--685-s7-3-studio-export-is-offered-whenever-the-list-has-an-element-2026-11-28) | #685 S7-3: Studio Export is offered whenever the list has an element, 2026-11-28 |
+| [MC-4710](Maintainer-Context.md#mc-4710--826-the-boot-keeps-the-update-check-order-the-update-flow-is-not-deferred-past-the-first-home-frame-2026-11-28) | #826 The boot keeps the update-check order; the update flow is not deferred past the first Home frame, 2026-11-28 |
+| [MC-4711](Maintainer-Context.md#mc-4711--826-the-plugin-load-keeps-its-place-in-boot-pending-a-measurement-with-real-plugins-2026-11-28) | #826 The plugin load keeps its place in boot, pending a measurement with real plugins, 2026-11-28 |
+| [MC-4712](Maintainer-Context.md#mc-4712--827-the-boot-reads-the-sessions-tree-bytes-and-top-level-keys-once-the-note-9-gain-is-not-measured-2026-11-28) | #827 The boot reads the session's tree bytes and top-level keys once; the Note 9 gain is not measured, 2026-11-28 |
+| [MC-4770](Maintainer-Context.md#mc-4770--859-home-open-in-studio-is-offered-for-a-group-2026-11-28) | #859 Home Open in Studio is offered for a group, 2026-11-28 |
+| [MC-4771](Maintainer-Context.md#mc-4771--720-sizing-repairing-a-non-entry-lorebook-element-needs-the-studio-history-core-slot-2026-11-28) | #720 sizing: repairing a non-entry lorebook element needs the Studio history-core slot, 2026-11-28 |
+| [MC-4780](Maintainer-Context.md#mc-4780--884-the-advanced-custom-model-editor-masks-the-connection-key-like-the-connections-page-2026-11-28) | #884 The Advanced custom-model editor masks the connection key like the Connections page, 2026-11-28 |
+| [MC-4760](Maintainer-Context.md#mc-4760--882-is-a-fixture-artifact-not-a-shell-defect-maintainer-ruling-2026-11-28) | #882 is a fixture artifact, not a shell defect (maintainer ruling 2026-11-28) |
+| [MC-4761](Maintainer-Context.md#mc-4761--885-budget-1-s-is-hard-on-the-pc-soft-on-the-note-9-maintainer-ruling-2026-11-28) | #885 budget: 1 s is hard on the PC, soft on the Note 9 (maintainer ruling 2026-11-28) |
+| [MC-4740](Maintainer-Context.md#mc-4740--654-stage-v-home-sheets-may-carry-bundled-images-and-fonts-2026-11-28) | #654 stage V: Home sheets may carry bundled images and fonts, 2026-11-28 |
+| [MC-4741](Maintainer-Context.md#mc-4741--654-stage-v-probe-result-and-what-stays-a-contract-limit-2026-11-28) | #654 stage V: probe result and what stays a contract limit, 2026-11-28 |
+| [MC-4742](Maintainer-Context.md#mc-4742--654-stage-d-built-ins-become-bundled-archives-whole-pack-broken-on-failure-2026-11-28) | #654 stage D: built-ins become bundled archives, whole-pack broken on failure, 2026-11-28 |
+| [MC-4743](Maintainer-Context.md#mc-4743--823-a823-shell-only-restyle-listed-colours-only-2026-11-28) | #823 A823: shell-only restyle, listed colours only, 2026-11-28 |
+| [MC-4781](Maintainer-Context.md#mc-4781--883-a-long-press-on-message-prose-opens-the-message-sheet-selection-by-double-tap-and-from-the-sheet-2026-11-28) | #883 A long press on message prose opens the message sheet; selection by double-tap and from the sheet, 2026-11-28 |
+| [MC-4763](Maintainer-Context.md#mc-4763--886-the-windowing-host-watches-its-root-from-the-first-read-without-layout) | #886: the windowing host watches its root from the first read without layout |
+| [MC-4762](Maintainer-Context.md#mc-4762--885-pc-vector-load-is-about-32-ms-against-a-1-s-hard-pc-budget-note-9-split-not-measured) | #885: PC vector load is about 32 ms against a 1 s hard PC budget; Note 9 split not measured |
+| [MC-4810](Maintainer-Context.md#mc-4810--149-plan-for-preset-field-locks-written-the-maintainers-questions-are-q1-q1b-and-q2-to-q8-2026-11-28) | #149: plan for preset field locks written; the maintainer's questions are Q1, Q1b and Q2 to Q8, 2026-11-28 |
+| [MC-4811](Maintainer-Context.md#mc-4811--149-field-lock-scope-and-semantics-2026-11-28) | #149: field-lock scope and semantics, 2026-11-28 |
+| [MC-4812](Maintainer-Context.md#mc-4812--149-field-lock-storage-export-and-ui-2026-11-28) | #149: field-lock storage, export and UI, 2026-11-28 |
+| [MC-4790](Maintainer-Context.md#mc-4790--363-and-325-apply-cost-measurements-are-report-only-the-light-job-skip-waits-for-the-device-row-2026-11-28) | #363 and #325: apply-cost measurements are report-only; the light-job skip waits for the device row, 2026-11-28 |
+| [MC-4820](Maintainer-Context.md#mc-4820--892-every-remaining-key-field-is-masked-like-the-connections-key-field-2026-11-28) | #892 Every remaining key field is masked like the Connections key field, 2026-11-28 |
+| [MC-4821](Maintainer-Context.md#mc-4821--vertex-token-invalidation-moved-from-typing-to-saving) | Vertex token invalidation moved from typing to saving |
+| [MC-4822](Maintainer-Context.md#mc-4822--deepl-key-rows-and-the-playground-openai-key) | DeepL key rows and the Playground OpenAI key |
+| [MC-4654](Maintainer-Context.md#mc-4654--second-note-9-run-queued-behind-the-first-and-covered-only-the-rows-880-did-not-2026-11-28) | Second Note 9 run queued behind the first and covered only the rows #880 did not, 2026-11-28 |
+| [MC-4655](Maintainer-Context.md#mc-4655--the-picker-is-driven-by-screenshot-coordinate-taps-for-both-sides-2026-11-28) | The picker is driven by screenshot-coordinate taps for both sides, 2026-11-28 |
+| [MC-4656](Maintainer-Context.md#mc-4656--three-defects-were-filed-and-left-unfixed-2026-11-28) | Three defects were filed and left unfixed, 2026-11-28 |
+| [MC-4657](Maintainer-Context.md#mc-4657--826-plugin-load-share-of-home-boot-is-a-distribution-not-one-number-2026-11-28) | #826 plugin load share of Home boot is a distribution, not one number, 2026-11-28 |
+| [MC-4658](Maintainer-Context.md#mc-4658--224-stage-4-index-time-on-the-phone-2026-11-28) | #224 stage 4 index time on the phone, 2026-11-28 |
+| [MC-4659](Maintainer-Context.md#mc-4659--incidents-and-deviations-of-the-run-2026-11-28) | Incidents and deviations of the run, 2026-11-28 |
+| [MC-4750](Maintainer-Context.md#mc-4750--822-classic-chat-gets-a-slim-header-on-the-phone-layout-only-2026-11-28) | #822: classic chat gets a slim header on the phone layout only, 2026-11-28 |
+| [MC-4751](Maintainer-Context.md#mc-4751--822-the-classic-composer-is-pinned-on-touch-input-with-bottom-safe-area-padding-2026-11-28) | #822: the classic composer is pinned on touch input with bottom safe-area padding, 2026-11-28 |
+| [MC-4752](Maintainer-Context.md#mc-4752--822-red-regenerate-keeps-its-rule-fixes-hover-and-extends-to-the-non-tree-buttons-2026-11-28) | #822: red regenerate keeps its rule, fixes hover and extends to the non-tree buttons, 2026-11-28 |
+| [MC-4753](Maintainer-Context.md#mc-4753--822-sender-icon-initials-show-only-when-there-is-no-usable-image-2026-11-28) | #822: sender-icon initials show only when there is no usable image, 2026-11-28 |
+| [MC-4754](Maintainer-Context.md#mc-4754--822-a-regenerate-that-will-generate-is-amber-not-red-red-stays-for-errors-2026-11-28) | #822: a regenerate that will generate is amber, not red; red stays for errors, 2026-11-28 |
+| [MC-4830](Maintainer-Context.md#mc-4830--149-stage-1-how-the-core-of-the-preset-field-locks-was-built-2026-11-28) | #149 stage 1: how the core of the preset field locks was built, 2026-11-28 |
+| [MC-4831](Maintainer-Context.md#mc-4831--149-stage-1-device-row-owed-2026-11-28) | #149 stage 1: device row owed, 2026-11-28 |
+| [MC-4840](Maintainer-Context.md#mc-4840--710-stage-a-manage-presets-entry-is-an-action-row-not-a-header-button-2026-11-28) | #710 stage a: "Manage presets" entry is an action row, not a header button, 2026-11-28 |
+| [MC-4841](Maintainer-Context.md#mc-4841--710-stage-a-row-menu-is-inline-use-in-chats-on-the-active-preset-is-a-no-op-2026-11-28) | #710 stage a: row menu is inline, Use in chats on the active preset is a no-op, 2026-11-28 |
+| [MC-4842](Maintainer-Context.md#mc-4842--710-stage-a-the-sheet-is-a-lazy-import-2026-11-28) | #710 stage a: the sheet is a lazy import, 2026-11-28 |
+| [MC-4843](Maintainer-Context.md#mc-4843--710-stage-a-pure-ops-live-in-presetlistopsts-databasesveltets-untouched-2026-11-28) | #710 stage a: pure ops live in `presetListOps.ts`, `database.svelte.ts` untouched, 2026-11-28 |
+| [MC-4844](Maintainer-Context.md#mc-4844--710-stage-a-test-map-and-mutants-2026-11-28) | #710 stage a: test map and mutants, 2026-11-28 |
+| [MC-4845](Maintainer-Context.md#mc-4845--710-stage-a-gates-and-leftovers-2026-11-28) | #710 stage a: gates and leftovers, 2026-11-28 |
+| [MC-4850](Maintainer-Context.md#mc-4850--325-stored-pack-fonts-and-images-are-minted-from-archive-views-not-a-per-entry-copy-2026-11-28) | #325: stored pack fonts and images are minted from archive views, not a per-entry copy, 2026-11-28 |
+| [MC-4832](Maintainer-Context.md#mc-4832--149-stage-2-the-export-warning-for-fork-only-preset-locks-2026-11-28) | #149 stage 2: the export warning for fork-only preset locks, 2026-11-28 |
+| [MC-4833](Maintainer-Context.md#mc-4833--149-stage-2-device-row-owed-2026-11-28) | #149 stage 2: device row owed, 2026-11-28 |
+| [MC-4860](Maintainer-Context.md#mc-4860--720-the-repair-of-a-lorebook-element-that-is-not-an-entry-is-an-undoable-remove-only-2026-11-28) | #720: the repair of a lorebook element that is not an entry is an undoable remove only, 2026-11-28 |
+| [MC-4861](Maintainer-Context.md#mc-4861--720-one-widened-entry-shape-serves-the-lore-and-the-regex-lists-2026-11-28) | #720: one widened entry shape serves the lore and the regex lists, 2026-11-28 |
+| [MC-4862](Maintainer-Context.md#mc-4862--720-an-older-build-may-refuse-a-history-record-with-the-widened-shape-but-only-cleanly-2026-11-28) | #720: an older build may refuse a history record with the widened shape, but only cleanly, 2026-11-28 |
+| [MC-4834](Maintainer-Context.md#mc-4834--149-stage-3-the-sampling-and-reasoning-groups-2026-11-28) | #149 stage 3: the sampling and reasoning groups, 2026-11-28 |
+| [MC-4835](Maintainer-Context.md#mc-4835--149-stage-3-device-rows-owed-2026-11-28) | #149 stage 3: device rows owed, 2026-11-28 |
+| [MC-4880](Maintainer-Context.md#mc-4880--654-stage-c0-the-settings-tokens-slice-of-235-is-narrowed-to-unread-layout-names-2026-11-28) | #654 stage C0: the Settings tokens slice of #235 is narrowed to unread layout names, 2026-11-28 |
+| [MC-4881](Maintainer-Context.md#mc-4881--654-stage-c0-the-popups-overlay-rule-is-c0s-and-follows-the-colour-ready-set-2026-11-28) | #654 stage C0: the popups overlay rule is C0's, and follows the colour-ready set, 2026-11-28 |
+| [MC-4882](Maintainer-Context.md#mc-4882--654-stage-c0-per-area-base-blocks-select-on-a-root-area-attribute-contract-h-7-is-written-2026-11-28) | #654 stage C0: per-area base blocks select on a root area attribute; contract H-7 is written, 2026-11-28 |
+| [MC-4910](Maintainer-Context.md#mc-4910--710-stage-b-folders-live-in-the-manage-presets-sheet-grouped-by-section-2026-11-28) | #710 stage b: folders live in the Manage presets sheet, grouped by section, 2026-11-28 |
+| [MC-4911](Maintainer-Context.md#mc-4911--710-stage-b-folder-rules-2026-11-28) | #710 stage b: folder rules, 2026-11-28 |
+| [MC-4912](Maintainer-Context.md#mc-4912--710-stage-b-tests-and-mutants-2026-11-28) | #710 stage b: tests and mutants, 2026-11-28 |
+| [MC-4913](Maintainer-Context.md#mc-4913--710-stage-c-slots-reuse-the-hotkeys-page-plan-and-texts-reorder-is-section-aware-2026-11-28) | #710 stage c: slots reuse the Hotkeys page plan and texts, reorder is section-aware, 2026-11-28 |
+| [MC-4914](Maintainer-Context.md#mc-4914--710-stage-c-undo-for-reorder-and-folder-move-2026-11-28) | #710 stage c: Undo for reorder and folder move, 2026-11-28 |
+| [MC-4915](Maintainer-Context.md#mc-4915--710-stage-c-tests-mutants-gates-2026-11-28) | #710 stage c: tests, mutants, gates, 2026-11-28 |
+| [MC-4916](Maintainer-Context.md#mc-4916--710-stage-d-export-and-import-reuse-classics-code-bytes-unchanged-2026-11-28) | #710 stage d: export and import reuse classic's code, bytes unchanged, 2026-11-28 |
+| [MC-4917](Maintainer-Context.md#mc-4917--710-stage-d-tests-mutants-gates-2026-11-28) | #710 stage d: tests, mutants, gates, 2026-11-28 |
+| [MC-4870](Maintainer-Context.md#mc-4870--note-9-run-2026-11-28c-build-install-and-pc-rows-2026-11-28) | Note 9 run 2026-11-28c: build, install and PC rows, 2026-11-28 |
+| [MC-4871](Maintainer-Context.md#mc-4871--note-9-rows-handed-back-unrun-2026-11-28) | Note 9 rows handed back unrun, 2026-11-28 |
+| [MC-4920](Maintainer-Context.md#mc-4920--149-stage-4-the-lock-controls-2026-11-28) | #149 stage 4: the lock controls, 2026-11-28 |
+| [MC-4921](Maintainer-Context.md#mc-4921--149-stage-4-device-rows-owed-2026-11-28) | #149 stage 4: device rows owed, 2026-11-28 |
+| [MC-4922](Maintainer-Context.md#mc-4922--149-stage-4-gate-2-disposition-2026-11-28) | #149 stage 4: Gate 2 disposition, 2026-11-28 |
+| [MC-4950](Maintainer-Context.md#mc-4950--updater-key-rotated-before-the-first-release-no-bridge-release-2026-11-28) | Updater key rotated before the first release, no bridge release, 2026-11-28 |
+| [MC-4951](Maintainer-Context.md#mc-4951--updater-signing-key-lives-in-a-separate-environment-desktop-release-2026-11-28) | Updater signing key lives in a separate environment `desktop-release`, 2026-11-28 |
+| [MC-4952](Maintainer-Context.md#mc-4952--old-repository-level-signing-secrets-are-deleted-after-this-pr-merges-2026-11-28) | Old repository-level signing secrets are deleted after this PR merges, 2026-11-28 |
+| [MC-4953](Maintainer-Context.md#mc-4953--guard-against-leftover-repository-level-signing-secrets-not-landed-yet-2026-11-28) | Guard against leftover repository-level signing secrets not landed yet, 2026-11-28 |
+| [MC-4954](Maintainer-Context.md#mc-4954--device-rows-none-2026-11-28) | Device rows: none, 2026-11-28 |
+| [MC-4940](Maintainer-Context.md#mc-4940--note-9-run-2026-11-28d-build-install-and-library-2026-11-28) | Note 9 run 2026-11-28d: build, install and library, 2026-11-28 |
+| [MC-4941](Maintainer-Context.md#mc-4941--note-9-rows-observed-on-the-shell-and-studio-2026-11-28) | Note 9 rows observed on the shell and Studio, 2026-11-28 |
+| [MC-4942](Maintainer-Context.md#mc-4942--822-phone-rows-observed-2026-11-28) | #822 phone rows observed, 2026-11-28 |
+| [MC-4943](Maintainer-Context.md#mc-4943--disclosures-for-the-run-2026-11-28) | Disclosures for the run, 2026-11-28 |
+| [MC-4944](Maintainer-Context.md#mc-4944--run-closed-phone-released-clean-2026-11-28) | Run closed, phone released clean, 2026-11-28 |
+| [MC-4863](Maintainer-Context.md#mc-4863--684-s6b-regex-rows-are-addressed-by-index-plus-the-json-the-user-saw-and-drag-reorder-waits-2026-11-28) | #684 S6b: regex rows are addressed by index plus the JSON the user saw, and drag reorder waits, 2026-11-28 |
+| [MC-4960](Maintainer-Context.md#mc-4960--note-9-run-2026-11-28e-build-install-and-library-2026-11-28) | Note 9 run 2026-11-28e: build, install and library, 2026-11-28 |
+| [MC-4961](Maintainer-Context.md#mc-4961--d-lock-rows-observed-2026-11-28) | D-LOCK rows observed, 2026-11-28 |
+| [MC-4962](Maintainer-Context.md#mc-4962--909-and-710-bcd-rows-observed-2026-11-28) | #909 and #710 b/c/d rows observed, 2026-11-28 |
+| [MC-4963](Maintainer-Context.md#mc-4963--disclosures-for-the-run-2026-11-28) | Disclosures for the run, 2026-11-28 |
+| [MC-4964](Maintainer-Context.md#mc-4964--run-closed-reset-census-unchecked-2026-11-28) | Run closed, reset census unchecked, 2026-11-28 |
+| [MC-4864](Maintainer-Context.md#mc-4864--684-s6c-preset-regex-lists-get-no-chip-close-on-row-move-keep-the-classic-link-2026-11-28) | #684 S6c: preset regex lists get no chip, close on row move, keep the classic link, 2026-11-28 |
+| [MC-4970](Maintainer-Context.md#mc-4970--156-plan-for-the-generation-parameter-off-switch-written-the-maintainers-questions-are-q1-to-q3-2026-11-28) | #156: plan for the generation-parameter off switch written; the maintainer's questions are Q1 to Q3, 2026-11-28 |
+| [MC-4971](Maintainer-Context.md#mc-4971--156-maintainer-decisions-on-the-off-switch-2026-11-28) | #156: maintainer decisions on the off switch, 2026-11-28 |
+| [MC-4972](Maintainer-Context.md#mc-4972--156-gates-and-device-rows-2026-11-28) | #156: gates and device rows, 2026-11-28 |
+| [MC-5000](Maintainer-Context.md#mc-5000--224-the-unit-dedup-is-already-built-the-sizing-plan-covers-the-remaining-measurement-and-278-2026-11-28) | #224 The unit dedup is already built; the sizing plan covers the remaining measurement and #278, 2026-11-28 |
+| [MC-5001](Maintainer-Context.md#mc-5001--224-questions-sent-to-lane-a-close-on-measurement-skip-the-note-9-measure-build-keep-278-parked-2026-11-28) | #224 Questions sent to lane A: close on measurement, skip the Note 9 MEASURE build, keep #278 parked, 2026-11-28 |
+| [MC-5002](Maintainer-Context.md#mc-5002--224-maintainer-answers-close-on-measurement-option-c-for-278-as-its-own-pr-track-the-streamed-parent-unit-limitation-2026-11-28) | #224 Maintainer answers: close on measurement; option C for #278 as its own PR; track the streamed parent-unit limitation, 2026-11-28 |
+| [MC-5003](Maintainer-Context.md#mc-5003--278-a-bin-asset-is-skipped-on-exact-length-and-bytes-not-a-stored-checksum-2026-11-28) | #278 A .bin asset is skipped on exact length and bytes, not a stored checksum, 2026-11-28 |
+| [MC-5004](Maintainer-Context.md#mc-5004--278-node-compare-then-touch-limitation-and-the-pc-timing-diagnostic-2026-11-28) | #278 Node compare-then-touch limitation and the PC timing diagnostic, 2026-11-28 |
+| [MC-5020](Maintainer-Context.md#mc-5020--654-stage-h-home-colour-ready-rulings-2026-11-28) | #654 stage H: Home colour-ready rulings, 2026-11-28 |
+| [MC-5021](Maintainer-Context.md#mc-5021--654-stage-h-the-landing-re-points-the-tailwind-scheme-names-at-home-roles-option-b-2026-11-28) | #654 stage H: the landing re-points the Tailwind scheme names at Home roles (option B), 2026-11-28 |
+| [MC-5022](Maintainer-Context.md#mc-5022--654-stage-h-base-block-pairs-and-the-secondary-text-exception-2026-11-28) | #654 stage H: base block, pairs and the secondary-text exception, 2026-11-28 |
+| [MC-5023](Maintainer-Context.md#mc-5023--654-stage-h-pc-row-of-c0-observed-a-pack-already-recolours-home-through-the-scheme-2026-11-28) | #654 stage H: PC row of C0 observed; a pack already recolours Home through the scheme, 2026-11-28 |
+| [MC-5024](Maintainer-Context.md#mc-5024--654-stage-h-gate-dispositions-2026-11-28) | #654 stage H: gate dispositions, 2026-11-28 |
+| [MC-4865](Maintainer-Context.md#mc-4865--684-s6d-a-malformed-regex-flag-skips-only-its-own-entry-2026-11-28) | #684 S6d: a malformed regex flag skips only its own entry, 2026-11-28 |
+| [MC-5030](Maintainer-Context.md#mc-5030--654-stage-s-scope-rulings-for-settings-colour-ready-2026-11-28) | #654 stage S: scope rulings for Settings colour-ready, 2026-11-28 |
+| [MC-5031](Maintainer-Context.md#mc-5031--654-stage-s-the-settings-roles-are-paren-utilities-over-plain-scheme-aliases-2026-11-28) | #654 stage S: the Settings roles are paren utilities over plain scheme aliases, 2026-11-28 |
+| [MC-5032](Maintainer-Context.md#mc-5032--654-stage-s-no-island-is-added-to-the-settings-shell-2026-11-28) | #654 stage S: no island is added to the Settings shell, 2026-11-28 |
+| [MC-5033](Maintainer-Context.md#mc-5033--654-stage-s-partition-into-two-stacked-prs-base-block-and-pairs-go-to-the-join-pr-2026-11-28) | #654 stage S: partition into two stacked PRs; base block and pairs go to the join PR, 2026-11-28 |
+| [MC-5034](Maintainer-Context.md#mc-5034--654-stage-s-part-2-the-dual-use-shell-components-import-the-roles-themselves-2026-11-28) | #654 stage S part 2: the dual-use shell components import the roles themselves, 2026-11-28 |
+| [MC-5035](Maintainer-Context.md#mc-5035--654-stage-s-toasthost-paren-syntax-gap-is-a-separate-tier-1-follow-up-2026-11-28) | #654 stage S: ToastHost paren-syntax gap is a separate Tier-1 follow-up, 2026-11-28 |
+| [MC-5040](Maintainer-Context.md#mc-5040--930-chat-open-prefetch-of-the-chromemory-persisted-vectors-2026-11-28) | #930 chat-open prefetch of the ChroMemory persisted vectors, 2026-11-28 |
+| [MC-4866](Maintainer-Context.md#mc-4866--684-s6e-regex-import-is-strict-one-step-and-an-over-share-import-is-not-capped-2026-11-28) | #684 S6e: regex import is strict, one step, and an over-share import is not capped, 2026-11-28 |
+| [MC-5060](Maintainer-Context.md#mc-5060--654-stage-p-scope-and-token-family-2026-11-28) | #654 stage P: scope and token family, 2026-11-28 |
+| [MC-5061](Maintainer-Context.md#mc-5061--654-stage-p-base-block-pairs-and-pack-settable-roles-go-to-the-join-pr-2026-11-28) | #654 stage P: base block, pairs and pack-settable roles go to the join PR, 2026-11-28 |
+| [MC-5062](Maintainer-Context.md#mc-5062--654-stage-p-lane-a-approves-option-a-join-pr-leftover-2026-11-28) | #654 stage P: lane A approves option A; join-PR leftover, 2026-11-28 |
+| [MC-5063](Maintainer-Context.md#mc-5063--654-stage-p-gate-dispositions-2026-11-28) | #654 stage P: gate dispositions, 2026-11-28 |
+| [MC-5080](Maintainer-Context.md#mc-5080--928-no-fixture-separates-the-streamed-and-whole-import-arms-recommend-accepted-and-closed-2026-11-28) | #928 No fixture separates the streamed and whole import arms; recommend accepted and closed, 2026-11-28 |
+| [MC-5081](Maintainer-Context.md#mc-5081--928-the-module-bucket-is-rewritten-on-a-same-file-re-import-in-both-arms-the-c301-oddity-2026-11-28) | #928 The module bucket is rewritten on a same-file re-import in both arms (the c301 oddity), 2026-11-28 |
+| [MC-5050](Maintainer-Context.md#mc-5050--654-stage-u-scope-rulings-for-studio-colour-ready-2026-11-28) | #654 stage U: scope rulings for Studio colour-ready, 2026-11-28 |
+| [MC-5051](Maintainer-Context.md#mc-5051--654-stage-u-studio-takes-homes-remap-not-settings-paren-utilities-2026-11-28) | #654 stage U: Studio takes Home's remap, not Settings' paren utilities, 2026-11-28 |
+| [MC-5052](Maintainer-Context.md#mc-5052--654-stage-u-base-block-pairs-and-settable-roles-go-to-the-join-pr-2026-11-28) | #654 stage U: base block, pairs and settable roles go to the join PR, 2026-11-28 |
+| [MC-5053](Maintainer-Context.md#mc-5053--654-stage-u-gate-dispositions-2026-11-28) | #654 stage U: gate dispositions, 2026-11-28 |
+| [MC-5070](Maintainer-Context.md#mc-5070--run-f-async-study-measurements-taken-on-the-note-9-no-application-code) | Run F: async-study measurements taken on the Note 9, no application code |
+| [MC-5071](Maintainer-Context.md#mc-5071--d-301-save-first-note-9-pass-edit-130-ms-undo-all-207-ms-n1) | D-301-SAVE first Note 9 pass: edit 130 ms, Undo all 207 ms (n=1) |
+| [MC-5072](Maintainer-Context.md#mc-5072--thermal-gate-noted) | Thermal gate noted |
+| [MC-5073](Maintainer-Context.md#mc-5073--row-4-193-and-508-not-run-handed-to-a-device-runner-dispatch) | Row 4, #193 and #508 not run; handed to a device-runner dispatch |
+| [MC-5090](Maintainer-Context.md#mc-5090--929-per-task-parameter-mode-migration-2026-11-28) | #929: per-task parameter mode migration, 2026-11-28 |
+| [MC-5091](Maintainer-Context.md#mc-5091--929-bin-export-of-per-task-modes-follows-upstreams-shape-2026-11-28) | #929: `.bin` export of per-task modes follows upstream's shape, 2026-11-28 |
+| [MC-5092](Maintainer-Context.md#mc-5092--929-the-global-flag-stays-as-a-derived-compatibility-field-2026-11-28) | #929: the global flag stays as a derived compatibility field, 2026-11-28 |
+| [MC-5093](Maintainer-Context.md#mc-5093--929-the-sub-model-follows-other-the-by-model-switch-is-independent-2026-11-28) | #929: the sub-model follows "other"; the by-model switch is independent, 2026-11-28 |
+| [MC-5094](Maintainer-Context.md#mc-5094--929-amendment-to-mc-5091-export-copies-only-when-the-flag-is-on-2026-11-28) | #929: amendment to MC-5091, export copies only when the flag is on, 2026-11-28 |
+| [MC-5095](Maintainer-Context.md#mc-5095--929-preset-files-non-representable-rule-and-replaced-block-warning-2026-11-28) | #929: preset files, non-representable rule and replaced-block warning, 2026-11-28 |
+| [MC-5096](Maintainer-Context.md#mc-5096--929-slicing-and-ui-timing-2026-11-28) | #929: slicing and UI timing, 2026-11-28 |
+| [MC-5097](Maintainer-Context.md#mc-5097--929-preset-file-export-translates-without-a-warning-a-follow-up-adds-the-confirm-and-gates-s2-2026-11-28) | #929: preset-file export translates without a warning, a follow-up adds the confirm and gates S2, 2026-11-28 |
+| [MC-5100](Maintainer-Context.md#mc-5100--pc-real-app-run-in-the-maintainer-away-window-2026-11-28) | PC real-app run in the maintainer-away window, 2026-11-28 |
+| [MC-5160](Maintainer-Context.md#mc-5160--654-d4-plain-colour-on-a-reach-part-is-accepted-themingmd-was-stale-2026-11-28) | #654 D4: plain colour on a reach part is accepted; THEMING.md was stale, 2026-11-28 |
+| [MC-5161](Maintainer-Context.md#mc-5161--654-d1-bubble-text-tokens-are-contrast-judged-when-the-sheet-states-them-2026-11-28) | #654 D1: bubble text tokens are contrast-judged when the sheet states them, 2026-11-28 |
+| [MC-5162](Maintainer-Context.md#mc-5162--654-v-1-a-backdrop-filter-on-an-escape-route-ancestor-warns-with-its-own-reason-2026-11-28) | #654 V-1: a backdrop-filter on an escape-route ancestor warns with its own reason, 2026-11-28 |
+| [MC-5074](Maintainer-Context.md#mc-5074--owed-note-9-rows-run-by-device-runner-subagents-results-in-the-follow-up-findings) | Owed Note 9 rows run by device-runner subagents; results in the follow-up findings |
+| [MC-5075](Maintainer-Context.md#mc-5075--930-ab-resolved-with-a-scratch-no-prefetch-build) | #930 A/B resolved with a scratch no-prefetch build |
+| [MC-5076](Maintainer-Context.md#mc-5076--import-route-on-the-note-9-playground-uses-the-system-chooser-with-real-taps) | Import route on the Note 9 playground uses the system chooser with real taps |
+| [MC-5077](Maintainer-Context.md#mc-5077--densestatusqueryms-is-read-from-the-chromemorytrace-store) | DenseStatus.queryMs is read from the chroMemoryTrace store |
+| [MC-5078](Maintainer-Context.md#mc-5078--thermal-gate-and-lost-build-lease-token) | Thermal gate and lost build lease token |
+| [MC-5079](Maintainer-Context.md#mc-5079--rows-left-unrun) | Rows left unrun |
+| [MC-5163](Maintainer-Context.md#mc-5163--654-a-committed-code-block-keeps-the-highlighters-dark-ground-under-a-pack-2026-11-28) | #654: a committed code block keeps the highlighter's dark ground under a pack, 2026-11-28 |
+| [MC-5164](Maintainer-Context.md#mc-5164--654-the-rail-and-persona--button-reads-the-scheme-text-colour-2026-11-28) | #654: the rail and persona "+" button reads the scheme text colour, 2026-11-28 |
+| [MC-4867](Maintainer-Context.md#mc-4867--714-studio-edits-a-module-whose-id-another-slot-shares-713-inert-regex-rows-are-removable-2026-11-28) | #714 Studio edits a module whose id another slot shares; #713 inert regex rows are removable, 2026-11-28 |
+| [MC-5170](Maintainer-Context.md#mc-5170--stage-0-measured-on-a-release-measure-build-note-9-phone-1-only) | Stage 0 measured on a release MEASURE build, Note 9 phone 1 only |
+| [MC-5171](Maintainer-Context.md#mc-5171--owned-and-group-replies-completed-with-the-page-frozen-on-usb-power-rows-a-e-b) | Owned and group replies completed with the page frozen on USB power (rows a, e, b) |
+| [MC-5172](Maintainer-Context.md#mc-5172--hidden-export-edge-not-crossed-row-d) | Hidden export edge not crossed (row d) |
+| [MC-5173](Maintainer-Context.md#mc-5173--rows-c-f-g-h-i-not-run-or-source-only) | Rows c, f, g, h, i not run, or source only |
+| [MC-5174](Maintainer-Context.md#mc-5174--the-probe-wraps-callbacksget-not-runcallback) | The probe wraps callbacks.get, not runCallback |
+| [MC-5175](Maintainer-Context.md#mc-5175--disclosed-runner-deviations) | Disclosed runner deviations |
+| [MC-5176](Maintainer-Context.md#mc-5176--study-synthesis-committed-as-a-findings-file) | Study synthesis committed as a findings file |
+| [MC-4868](Maintainer-Context.md#mc-4868--926-the-preset-regex-editor-shows-the-save-chip-and-an-unencodable-presetregex-reads-not-saved-2026-11-29) | #926 the preset regex editor shows the save chip, and an unencodable presetRegex reads Not saved, 2026-11-29 |
+| [MC-5110](Maintainer-Context.md#mc-5110--654-k1-q1-escape-route) | #654 K1 Q1, escape route |
+| [MC-5111](Maintainer-Context.md#mc-5111--654-k1-q2-popups-base) | #654 K1 Q2, popups base |
+| [MC-5112](Maintainer-Context.md#mc-5112--654-k1-q4-toasthost) | #654 K1 Q4, ToastHost |
+| [MC-5113](Maintainer-Context.md#mc-5113--654-k1-q5-office-sheet-chat) | #654 K1 Q5, Office Sheet chat |
+| [MC-5114](Maintainer-Context.md#mc-5114--654-k1-gate-1-follow-up-to-mc-5110-q3) | #654 K1 Gate 1 follow-up to MC-5110, Q3 |
+| [MC-5115](Maintainer-Context.md#mc-5115--654-k1-q8-popups-tone-under-a-light-host) | #654 K1 Q8, popups tone under a light host |
+| [MC-5116](Maintainer-Context.md#mc-5116--654-k1-j2c-selected-text-on-home-and-studio) | #654 K1 J2c, selected text on Home and Studio |
+| [MC-5117](Maintainer-Context.md#mc-5117--654-k1-j2c-gate-1-follow-up-amends-mc-5116) | #654 K1 J2c Gate 1 follow-up, amends MC-5116 |
+| [MC-5118](Maintainer-Context.md#mc-5118--654-k1-l-j2c-1-pack-values-reading-user-settings) | #654 K1 L-J2c-1, pack values reading user settings |
+| [MC-5119](Maintainer-Context.md#mc-5119--654-k1-l-j2c-1-o3-docs-only-home-names) | #654 K1 L-J2c-1 O3, docs-only Home names |
+| [MC-5220](Maintainer-Context.md#mc-5220--654-k1-l-j2c-1-gate-1-r2-f1-orchestrator-routing-under-mc-5118s-error-behaviour) | #654 K1 L-J2c-1 Gate 1 r2 F1, orchestrator routing under MC-5118's error behaviour |
+| [MC-5221](Maintainer-Context.md#mc-5221--654-k1-l-j2c-1-advisor-escalation-pq1-narrows-mc-5119) | #654 K1 L-J2c-1 advisor escalation, PQ1; narrows MC-5119 |
+| [MC-5222](Maintainer-Context.md#mc-5222--654-k1-orchestrator-routing-pq2-and-advisor-a1) | #654 K1 orchestrator routing, PQ2 and advisor A1 |
+| [MC-5223](Maintainer-Context.md#mc-5223--654-k1-pack-pr-scope-maintainer-2026-11-29-asked-with-askuserquestion) | #654 K1 pack PR scope, maintainer 2026-11-29, asked with AskUserQuestion |
+| [MC-5224](Maintainer-Context.md#mc-5224--654-k1-pr-f-scope-maintainer-2026-11-29-asked-with-askuserquestion-settles-the-q2-of-the-pack-plan) | #654 K1 PR F scope, maintainer 2026-11-29, asked with AskUserQuestion; settles the Q2 of the pack plan |
+| [MC-5225](Maintainer-Context.md#mc-5225--654-k1-office-sheet-font-maintainer-2026-11-29-asked-with-askuserquestion) | #654 K1 Office Sheet font, maintainer 2026-11-29, asked with AskUserQuestion |
+| [MC-5340](Maintainer-Context.md#mc-5340--654-k1-install-notice-wording-maintainer-2026-11-29-asked-with-askuserquestion) | #654 K1 install notice wording, maintainer 2026-11-29, asked with AskUserQuestion |
+| [MC-5341](Maintainer-Context.md#mc-5341--654-k1-dead-path-scope-maintainer-2026-11-29-asked-with-askuserquestion) | #654 K1 dead path scope, maintainer 2026-11-29, asked with AskUserQuestion |
+| [MC-5342](Maintainer-Context.md#mc-5342--654-k1-l-k1-2-scope-orchestrator-2026-11-29-within-lane-as-brief) | #654 K1 L-K1-2 scope, orchestrator 2026-11-29 within lane A's brief |
+| [MC-5180](Maintainer-Context.md#mc-5180--gate-1-passed-for-the-state-attribute-mirror-plan-engine-unchanged-2026-11-28) | Gate 1 passed for the state-attribute mirror plan; engine unchanged, 2026-11-28 |
+| [MC-5181](Maintainer-Context.md#mc-5181--slice-1-shipped-seven-state-mirrors-names-by-meaning-value-absent-or-true-2026-11-29) | Slice 1 shipped: seven state mirrors, names by meaning, value absent or "true", 2026-11-29 |
+| [MC-5190](Maintainer-Context.md#mc-5190--954-preset-file-exports-confirm-the-per-task-translation-before-writing-2026-11-29) | #954: preset-file exports confirm the per-task translation before writing, 2026-11-29 |
+| [MC-5120](Maintainer-Context.md#mc-5120--654-k2-banana-cocoa-the-chrome-font-ships-subset-to-the-common-hangul-set-2026-11-28) | #654 K2 Banana Cocoa: the chrome font ships subset to the common Hangul set, 2026-11-28 |
+| [MC-4869](Maintainer-Context.md#mc-4869--733-s1-studio-edits-absent-or-wrong-typed-character-text-values-like-classic-five-paths-2026-11-29) | #733 S1: Studio edits absent or wrong-typed character text values like classic, five paths, 2026-11-29 |
+| [MC-5210](Maintainer-Context.md#mc-5210--977-emotion-classifier-c2-what-was-fixed-and-what-was-dropped-2026-11-29) | #977 emotion classifier (C2): what was fixed and what was dropped, 2026-11-29 |
+| [MC-5200](Maintainer-Context.md#mc-5200--976-emotion-classifier-harness-scope-and-what-was-delivered-2026-11-29) | #976 emotion-classifier harness: scope and what was delivered, 2026-11-29 |
+| [MC-5201](Maintainer-Context.md#mc-5201--976-the-decision-model-leg-is-a-placeholder-2026-11-29) | #976: the decision-model leg is a placeholder, 2026-11-29 |
+| [MC-5202](Maintainer-Context.md#mc-5202--976-decision-leg-results-recorded-2026-11-29) | #976 decision-leg results recorded, 2026-11-29 |
+| [MC-5230](Maintainer-Context.md#mc-5230--985-chromemory-baseline-benchmark-is-a-vitest-harness-over-the-real-src-engine-with-a-synthetic-embedder) | #985 ChroMemory baseline benchmark is a vitest harness over the real src engine, with a synthetic embedder |
+| [MC-5231](Maintainer-Context.md#mc-5231--985-benchmark-numbers-are-cited-per-query-kind-with-the-hardware-line-never-as-one-blended-score) | #985 benchmark numbers are cited per query kind with the hardware line, never as one blended score |
+| [MC-5240](Maintainer-Context.md#mc-5240--150-the-active-presets-slot-follows-the-working-settings-once-per-save-pass-2026-11-29) | #150: the active preset's slot follows the working settings once per save pass, 2026-11-29 |
+| [MC-5241](Maintainer-Context.md#mc-5241--150-the-sync-cost-gate-k-is-read-per-save-pass-2026-11-29) | #150: the sync-cost gate K is read per save pass, 2026-11-29 |
+| [MC-5242](Maintainer-Context.md#mc-5242--note-9-test-runs-wi-fi-off-is-enough-2026-11-29) | Note 9 test runs: Wi-Fi off is enough, 2026-11-29 |
+| [MC-5243](Maintainer-Context.md#mc-5243--150-gates-k-and-p-read-on-the-note-9-evidence-2026-11-29) | #150 gates K and P read on the Note 9 evidence, 2026-11-29 |
+| [MC-5244](Maintainer-Context.md#mc-5244--150-self-retrigger-fix-mechanism-gates-disposition-2026-11-29) | #150 self-retrigger fix: mechanism, gates, disposition, 2026-11-29 |
+| [MC-5245](Maintainer-Context.md#mc-5245--150-device-run-9-re-measure-and-k-ruling-2026-11-29) | #150 Device run 9 re-measure and K ruling, 2026-11-29 |
+| [MC-5232](Maintainer-Context.md#mc-5232--986-judge-spike-is-a-harness-leg-with-exact-fallback-an-openrouterai-only-spend-guard-and-an-offline-mock) | #986 judge spike is a harness leg with exact fallback, an openrouter.ai-only spend guard and an offline mock |
+| [MC-5233](Maintainer-Context.md#mc-5233--986-judge-uses-the-verified-decisions-api-shape-fitness-for-relevance-scoring-stays-unverified) | #986 judge uses the verified Decisions API shape; fitness for relevance scoring stays unverified |
+| [MC-5234](Maintainer-Context.md#mc-5234--986-live-leg-ran-on-both-decision-models-with-the-maintainers-approval-findings-are-n9-and-indicative) | #986 live leg ran on both decision models with the maintainer's approval; findings are n=9 and indicative |
+| [MC-5140](Maintainer-Context.md#mc-5140--654-pack-k4-terran-eclipse-ships-dark-only-2026-11-28) | #654 pack K4: Terran Eclipse ships dark only, 2026-11-28 |
+| [MC-5141](Maintainer-Context.md#mc-5141--654-pack-k4-terran-eclipse-font-and-licence-2026-11-28) | #654 pack K4: Terran Eclipse font and licence, 2026-11-28 |
+| [MC-5142](Maintainer-Context.md#mc-5142--654-pack-k4-light-reference-images-are-a-full-shape-reference-2026-11-28) | #654 pack K4: Light reference images are a full shape reference, 2026-11-28 |
+| [MC-5143](Maintainer-Context.md#mc-5143--654-pack-k4-wi-fi-off-is-enough-for-the-note-9-rows-2026-11-29) | #654 pack K4: Wi-Fi off is enough for the Note 9 rows, 2026-11-29 |
+| [MC-5144](Maintainer-Context.md#mc-5144--654-pack-k4-seed-restore-for-the-note-9-row-this-run-only-2026-11-29) | #654 pack K4: seed restore for the Note 9 row, this run only, 2026-11-29 |
+| [MC-5270](Maintainer-Context.md#mc-5270--993-research-scope-reading-and-what-was-and-was-not-found-2026-11-29) | #993 research: scope reading and what was and was not found, 2026-11-29 |
+| [MC-5271](Maintainer-Context.md#mc-5271--993-research-ranking-and-the-first-measurement-2026-11-29) | #993 research: ranking and the first measurement, 2026-11-29 |
+| [MC-5272](Maintainer-Context.md#mc-5272--993-research-no-paid-leg-and-no-network-call-2026-11-29) | #993 research: no paid leg and no network call, 2026-11-29 |
+| [MC-5273](Maintainer-Context.md#mc-5273--993-research-measured-follow-up-and-maintainer-rulings-2026-11-29) | #993 research: measured follow-up and maintainer rulings, 2026-11-29 |
+| [MC-5274](Maintainer-Context.md#mc-5274--993-research-first-jev-leg-stopped-on-http-402-then-repeated-2026-11-29) | #993 research: first Jev leg stopped on HTTP 402, then repeated, 2026-11-29 |
+| [MC-5130](Maintainer-Context.md#mc-5130--654-k3-scratch-white-design-direction-and-scope-2026-11-28) | #654 K3 Scratch White: design direction and scope, 2026-11-28 |
+| [MC-5131](Maintainer-Context.md#mc-5131--654-k3-message-text-keeps-the-readers-size-2026-11-28) | #654 K3: message text keeps the reader's size, 2026-11-28 |
+| [MC-5132](Maintainer-Context.md#mc-5132--654-k3-the-paper-grain-is-the-packs-own-generated-asset-on-chat-only-2026-11-28) | #654 K3: the paper grain is the pack's own generated asset, on chat only, 2026-11-28 |
+| [MC-5133](Maintainer-Context.md#mc-5133--654-k3-font-shipped-unmodified-image-licence-as-an-informational-entry-2026-11-28) | #654 K3: font shipped unmodified; image licence as an informational entry, 2026-11-28 |
+| [MC-5134](Maintainer-Context.md#mc-5134--654-k3-what-waits-on-k1s-join-pr-2026-11-28) | #654 K3: what waits on K1's join PR, 2026-11-28 |
+| [MC-5135](Maintainer-Context.md#mc-5135--654-k3-composer-field-stays-plain-the-pack-draws-its-focus-ring-2026-11-28) | #654 K3: composer field stays plain; the pack draws its focus ring, 2026-11-28 |
+| [MC-5136](Maintainer-Context.md#mc-5136--654-k3-the-downloadable-scratch-white-stays-frozen-at-100-2026-11-29) | #654 K3: the downloadable Scratch White stays frozen at 1.0.0, 2026-11-29 |
+| [MC-5280](Maintainer-Context.md#mc-5280--996-research-scope-and-what-was-done-2026-11-29) | #996 research: scope and what was done, 2026-11-29 |
+| [MC-5281](Maintainer-Context.md#mc-5281--996-research-design-recommendation-for-the-maintainer-2026-11-29) | #996 research: design recommendation for the maintainer, 2026-11-29 |
+| [MC-5282](Maintainer-Context.md#mc-5282--996-research-evidence-limits-2026-11-29) | #996 research: evidence limits, 2026-11-29 |
+| [MC-5290](Maintainer-Context.md#mc-5290--1002-candidate-generators-measured-offline-the-one-worth-a-ticket-is-the-3-message-keyword-query-2026-11-29) | #1002: candidate generators measured offline; the one worth a ticket is the 3-message keyword query, 2026-11-29 |
+| [MC-5150](Maintainer-Context.md#mc-5150--aqua-halo-bundles-suit-v205-regular-and-bold) | Aqua Halo bundles SUIT v2.0.5 Regular and Bold |
+| [MC-5151](Maintainer-Context.md#mc-5151--elemental-ivory-bundles-philosopher-2001-for-headings-only) | Elemental Ivory bundles Philosopher 2.001 for headings only |
+| [MC-5152](Maintainer-Context.md#mc-5152--elemental-ivorys-home-is-the-dark-space-backdrop) | Elemental Ivory's Home is the dark space backdrop |
+| [MC-5260](Maintainer-Context.md#mc-5260--992-decision-model-emotion-method-representation-key-export-2026-11-29) | #992 decision-model emotion method: representation, key, export, 2026-11-29 |
+| [MC-5250](Maintainer-Context.md#mc-5250--706-stage-f-spec-mechanism-2026-11-29) | #706 stage f spec: mechanism, 2026-11-29 |
+| [MC-5251](Maintainer-Context.md#mc-5251--706-stage-f-spec-maintainer-rulings-2026-11-29) | #706 stage f spec: maintainer rulings, 2026-11-29 |
+| [MC-5252](Maintainer-Context.md#mc-5252--706-stage-f-spec-lane-a-acceptances-2026-11-29) | #706 stage f spec: lane A acceptances, 2026-11-29 |
+| [MC-5253](Maintainer-Context.md#mc-5253--706-stage-f-spec-supersessions-and-consistency-edits-2026-11-29) | #706 stage f spec: supersessions and consistency edits, 2026-11-29 |
+| [MC-5254](Maintainer-Context.md#mc-5254--706-stage-f-spec-gate-disposition-and-leftovers-2026-11-29) | #706 stage f spec: gate disposition and leftovers, 2026-11-29 |
+| [MC-5310](Maintainer-Context.md#mc-5310--1011-rust-migration-study-native-work-should-use-what-rust-is-good-at-not-port-line-by-line-2026-11-29) | #1011 Rust migration study: native work should use what Rust is good at, not port line by line, 2026-11-29 |
+| [MC-5311](Maintainer-Context.md#mc-5311--1011-recommendation-speed-alone-does-not-close-chore-202-190-measure-a-native-copy-through-a-hidden-window-first-2026-11-29) | #1011 Recommendation: speed alone does not close CHORE-202 (#190); measure a native copy through a hidden window first, 2026-11-29 |
+| [MC-5312](Maintainer-Context.md#mc-5312--1011-recommendation-first-slice-is-the-mc-328-thin-native-asset-copy-task-for-bin-import-android-first-gated-on-rows-n5-and-f-2026-11-29) | #1011 Recommendation: first slice is the MC-328 thin native asset-copy task for `.bin` import, Android first, gated on rows N5 and f, 2026-11-29 |
+| [MC-5313](Maintainer-Context.md#mc-5313--1011-questions-for-the-maintainer-d1-to-d8-2026-11-29) | #1011 Questions for the maintainer (D1 to D8), 2026-11-29 |
+| [MC-5300](Maintainer-Context.md#mc-5300--999-code-and-pre-keep-the-users-font-inputs-follow-the-area-font-no-size-or-line-height-tokens-2026-11-29) | #999: code and pre keep the user's font, inputs follow the area font, no size or line-height tokens, 2026-11-29 |
+| [MC-5301](Maintainer-Context.md#mc-5301--999-the-chat-area-token-is---chat-font-2026-11-29) | #999: the chat area token is --chat-font, 2026-11-29 |
+| [MC-5302](Maintainer-Context.md#mc-5302--999-popups-take-their-own---overlay-font-critical-dialogs-keep-the-users-font-2026-11-29) | #999: popups take their own --overlay-font, critical dialogs keep the user's font, 2026-11-29 |
+| [MC-5303](Maintainer-Context.md#mc-5303--999-a-pack-font-wins-over-a-custom-user-font-pack-off-restores-it-2026-11-29) | #999: a pack font wins over a custom user font; pack off restores it, 2026-11-29 |
+| [MC-5304](Maintainer-Context.md#mc-5304--999-own-scheme-islands-and-card-content-are-excluded-message-bodies-stay-as-today-2026-11-29) | #999: own-scheme islands and card content are excluded, message bodies stay as today, 2026-11-29 |
+| [MC-5305](Maintainer-Context.md#mc-5305--999---home-font-made-settable---studio-font-added-mono-tokens-stay-unsettable-session-default-2026-11-29) | #999: --home-font made settable, --studio-font added, mono tokens stay unsettable (session default), 2026-11-29 |
+| [MC-5306](Maintainer-Context.md#mc-5306--999-a-symbol-font-in-an-area-font-token-stays-a-note-session-default-2026-11-29) | #999: a symbol font in an area font token stays a note (session default), 2026-11-29 |
+| [MC-5307](Maintainer-Context.md#mc-5307--999-the-popups-exception-is-one-name-root-only-2026-11-29) | #999: the popups exception is one name, root-only, 2026-11-29 |
+| [MC-5308](Maintainer-Context.md#mc-5308--999-shape-variants-keep-the-area-font-tokens-the-reference-lint-mirrors-the-port-2026-11-29) | #999: shape variants keep the area font tokens; the reference lint mirrors the port, 2026-11-29 |
+| [MC-5309](Maintainer-Context.md#mc-5309--999-monospace-text-keeps-the-users-font-session-default-2026-11-29) | #999: monospace text keeps the user's font (session default), 2026-11-29 |
+| [MC-5320](Maintainer-Context.md#mc-5320--999-s3-only-aqua-halo-uses-its-font-area-wide-2026-11-29) | #999 S3: only Aqua Halo uses its font area-wide, 2026-11-29 |
+| [MC-5330](Maintainer-Context.md#mc-5330--942718-sizing-findings-2026-11-29) | #942/#718 sizing: findings, 2026-11-29 |
+| [MC-5331](Maintainer-Context.md#mc-5331--942718-maintainer-rulings-2026-11-29) | #942/#718: maintainer rulings, 2026-11-29 |
+| [MC-5332](Maintainer-Context.md#mc-5332--list-change-during-an-active-drag-o1-2026-11-29) | List change during an active drag (O1), 2026-11-29 |
+| [MC-5333](Maintainer-Context.md#mc-5333--lore-list-drag-folder-hover-abort-scope-defaults-pr2-718-2026-11-29) | Lore list drag: folder hover, abort scope, defaults (PR2, #718), 2026-11-29 |
+| [MC-5350](Maintainer-Context.md#mc-5350--a-phone-regex-kind-row-opens-its-list-like-lore-2026-11-29) | A phone Regex kind row opens its list like Lore, 2026-11-29 |
+| [MC-5410](Maintainer-Context.md#mc-5410--rust-study-1011-d1-yes-on-note-9-only-d3-candidates-d4-spike-only-d5-assets-before-commit-d8-js-fallback-2026-11-29) | Rust study (#1011): D1 yes on Note 9 only, D3 candidates, D4 spike only, D5 assets-before-commit, D8 JS fallback, 2026-11-29 |
+| [MC-5411](Maintainer-Context.md#mc-5411--706-order-provider-stages-a-to-e-first-then-stage-f-also-929-s3-2026-11-29) | #706 order: provider stages a to e first, then stage f (also #929 S3), 2026-11-29 |
+| [MC-5412](Maintainer-Context.md#mc-5412--708-sc-0-starts-first-on-the-new-account-small-parallel-tickets-staged-beside-it-2026-11-29) | #708 SC-0 starts first on the new account; small parallel tickets staged beside it, 2026-11-29 |
+| [MC-5413](Maintainer-Context.md#mc-5413--device-sessions-orchestrate-and-dispatch-one-device-runner-per-run-runners-never-release-the-lease-wi-fi-off-is-enough-on-synthetic-data-picker-taps-are-the-maintainers-2026-11-29) | Device sessions orchestrate and dispatch one device-runner per run; runners never release the lease; Wi-Fi off is enough on synthetic data; picker taps are the maintainer's, 2026-11-29 |
+| [MC-5420](Maintainer-Context.md#mc-5420--records-fold-2026-11-29-heading-normalisation-assigned-ids-and-the-mc-4169-correction-2026-11-29) | Records fold 2026-11-29: heading normalisation, assigned IDs and the MC-4169 correction, 2026-11-29 |
