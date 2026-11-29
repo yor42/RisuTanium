@@ -159,6 +159,12 @@ export const PRESET_FIELDS: { readonly [P in PresetPath]: PresetFieldSpec } = {
     presetFallbackOtherAx: inFallbackModels('otherAx'),
     // The icon is a data URL on the slot only; no working setting carries it, and the next save writes '' for none.
     presetImage: { value: 'text', slot: 'image', db: 'slotOnly', absent: 'notSet' },
+    presetInstructChatTemplate: plain('instructChatTemplate', 'text', 'keeps', { options: ['chatml', 'llama3', 'gpt2', 'gemma', 'mistral', 'llama2', 'vicuna', 'alpaca', 'jinja'] }),
+    presetJinjaTemplate: plain('JinjaTemplate', 'text', 'keeps'),
+    presetCustomProxyRequestModel: plain('customProxyRequestModel', 'text', { default: '' }),
+    // The six formats of the classic reverse-proxy select, as LLMFormat numbers.
+    presetCustomApiFormat: plain('customAPIFormat', 'number', { default: 0 }, { options: [0, 18, 2, 4, 5, 8] }),
+    presetApiType: plain('apiType', 'text', 'keeps'),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot

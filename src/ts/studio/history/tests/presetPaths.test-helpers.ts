@@ -84,6 +84,18 @@ export const PRESET_S4C_PATHS = [
 // greeting list).
 export const PRESET_S4D_PATHS = ['presetImage'] as const
 
+// The provider paths (#706 stage a), appended after the text fix paths: the literal the restore-order pins put before the
+// greeting list. The API format is the only number among them.
+export const PRESET_706A_PATHS = [
+    'presetInstructChatTemplate',
+    'presetJinjaTemplate',
+    'presetCustomProxyRequestModel',
+    'presetCustomApiFormat',
+    'presetApiType',
+] as const
+
+export const PRESET_706A_NUMBER_PATHS = ['presetCustomApiFormat'] as const
+
 // The number ones of the S4b paths; every other S4b path carries text.
 export const PRESET_S4B_NUMBER_PATHS = [
     'presetMaxContext',

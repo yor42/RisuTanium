@@ -6,7 +6,7 @@ import { FIELD_SPECS } from '../fieldRegistry'
 import { cloneValue, typeofKind, valueMatchesKind } from '../fieldAccess'
 import { parseOwnerRecord, SET_PATHS_BY_KIND, textPathsFor, valuePathsFor, type OwnerRecord, type SetPath } from '../historyModel'
 import { characterOwnerKey, moduleOwnerKey, type StoredOwnerKey } from '../ownerPhase'
-import { PRESET_S4B_NUMBER_PATHS, PRESET_S4B_PATHS } from './presetPaths.test-helpers'
+import { PRESET_706A_NUMBER_PATHS, PRESET_S4B_NUMBER_PATHS, PRESET_S4B_PATHS } from './presetPaths.test-helpers'
 
 const CHARACTER = characterOwnerKey('c1')
 const MODULE = moduleOwnerKey('m1')
@@ -63,7 +63,7 @@ describe('S4b-T2: a stored record never holds a number, and a non-finite number 
     })
 
     test('a set of a preset number path under a character, chat or module key is refused whole', () => {
-        for (const path of PRESET_S4B_NUMBER_PATHS) {
+        for (const path of [...PRESET_S4B_NUMBER_PATHS, ...PRESET_706A_NUMBER_PATHS]) {
             expect(read(CHARACTER, setStep(path, { had: false }, present(5))), path).toBeNull()
             expect(read(MODULE, setStep(path, { had: false }, present(5))), path).toBeNull()
         }

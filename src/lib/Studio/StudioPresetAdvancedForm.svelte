@@ -9,6 +9,8 @@
     import { DISABLED_NUMBER, PRESET_FIELDS, presetValueAllowed, type PresetPath } from '../../ts/studio/edit/presetFields'
     import { modelTakesStopStrings } from '../../ts/studio/edit/presetLists'
     import { presetParamContext, presetResolvedThinkingType, presetSegments, visiblePresetParams } from '../../ts/studio/edit/presetParams'
+    import { chatTemplateOptions, presetProviderView } from '../../ts/studio/edit/presetProvider'
+    import { reverseProxyApiFormats } from '../../ts/setting/providerPlacement'
     import { presetEffectiveModel, presetHasTemplate, presetNameOf, presetOwnerKey, presetStateOf, readPresetField } from '../../ts/studio/edit/presetTarget'
     import { exceedsActualMax, formatTokenCount } from '../../ts/model/modelData/openrouterData'
     import { pickPresetIcon } from '../../ts/presetIcon'
@@ -47,10 +49,10 @@
 
     let { presetId }: Props = $props()
 
-    type SectionId = 'nameIcon' | 'model' | 'parameters' | 'prompt' | 'promptOptions' | 'fallback' | 'other'
+    type SectionId = 'nameIcon' | 'model' | 'parameters' | 'prompt' | 'promptOptions' | 'fallback' | 'provider' | 'other'
     type HelpKey = keyof typeof language.help
 
-    const SECTION_ORDER: readonly SectionId[] = ['nameIcon', 'model', 'parameters', 'prompt', 'promptOptions', 'fallback', 'other']
+    const SECTION_ORDER: readonly SectionId[] = ['nameIcon', 'model', 'parameters', 'prompt', 'promptOptions', 'fallback', 'provider', 'other']
     const AUX_PATHS = ['presetAuxMemory', 'presetAuxTranslate', 'presetAuxEmotion', 'presetAuxOtherAx'] as const satisfies readonly PresetPath[]
     const SECTION_PATHS: Readonly<Record<SectionId, readonly PresetPath[]>> = {
         nameIcon: ['presetName', 'presetImage'],
@@ -98,6 +100,7 @@
             'presetSystemRoleReplacement',
         ],
         fallback: ['presetFallbackWhenBlank', 'presetFallbackModel', 'presetFallbackMemory', 'presetFallbackTranslate', 'presetFallbackEmotion', 'presetFallbackOtherAx'],
+        provider: ['presetInstructChatTemplate', 'presetJinjaTemplate', 'presetCustomProxyRequestModel', 'presetCustomApiFormat', 'presetApiType'],
         other: [
             'presetModuleIntegration',
             'presetUseInstructPrompt',
@@ -217,6 +220,8 @@
     // Classic's parameter rows for this preset's own model; null while the preset is gone.
     const paramContext = $derived(presetParamContext(id))
     const paramRows = $derived(paramContext === null ? [] : visiblePresetParams(paramContext))
+    // Classic's provider rows for this preset's own model, sub model, instruct switch and chat template.
+    const provider = $derived(presetProviderView(id))
     const toggleCount = $derived(rowsOf(parseDefinition(textOf('customModuleToggle'))).length)
 
     // The chain-of-thought switch is shown while the unrecommended-fields setting is on, and stays shown for the visit
@@ -259,6 +264,7 @@
             case 'prompt': return language.prompt
             case 'promptOptions': return language.studioPresetSectionPromptOptions
             case 'fallback': return language.fallbackModel
+            case 'provider': return language.studioPresetProviderGroup
             case 'other': return language.studioPresetSectionOther
         }
     }
@@ -302,6 +308,24 @@
             return
         }
         service.closeOpenStep(owner)
+    }
+
+    // A number choice: only an offered number is written; a refused one puts the live choice back into the control.
+    function onNumberEnumChange(path: PresetPath, event: Event & { currentTarget: HTMLSelectElement }): void {
+        const select = event.currentTarget
+        const next = select.value === '' ? Number.NaN : Number(select.value)
+        if (!service || !editable || !presetValueAllowed(path, next) || !noted(service.editValue(owner, path, next))) {
+            const live = numberOf(path)
+            select.value = live === null ? '' : String(live)
+            return
+        }
+        service.closeOpenStep(owner)
+    }
+
+    // The text an enum option shows: the chat templates carry classic's labels, the roles theirs, any other the value.
+    function optionLabel(path: PresetPath, option: string | number): string {
+        if (path === 'presetInstructChatTemplate') return chatTemplateOptions().find((candidate) => candidate.value === option)?.label ?? String(option)
+        return ROLE_LABELS[option] ?? String(option)
     }
 
     // A model picked in the shared picker (which asks first for a model known from one source only). A refused write
@@ -564,10 +588,43 @@
             onchange={(event) => onEnumChange(path, event)}
         >
             {#if !options.includes(current)}
-                <option value={current} selected disabled>{language.studioPresetUnknownValue(current)}</option>
+                {#if readPresetField(id, path).had}
+                    <option value={current} selected disabled>{language.studioPresetUnknownValue(current)}</option>
+                {:else}
+                    <!-- The preset holds no value: a blank that cannot be picked, so the control never writes "not set". -->
+                    <option value="" selected disabled>&mdash;</option>
+                {/if}
             {/if}
             {#each options as option (option)}
-                <option value={option} selected={option === current}>{ROLE_LABELS[option] ?? option}</option>
+                <option value={option} selected={option === current}>{optionLabel(path, option)}</option>
+            {/each}
+        </select>
+        {@render notSet(path)}
+    </div>
+{/snippet}
+
+{#snippet numberEnumField(path: PresetPath)}
+    {@const current = numberOf(path)}
+    {@const options = (PRESET_FIELDS[path].options ?? []).filter((option): option is number => typeof option === 'number')}
+    <div data-path={path} class="flex flex-col gap-1">
+        <div class="flex items-center gap-1">
+            <label for="{idBase}-{path}" class="font-bold">{labelOf(path)}</label>
+            {@render help(path)}
+        </div>
+        {@render helpText(path)}
+        <select
+            id="{idBase}-{path}"
+            data-part={partOf(path)}
+            class={LINE_CLASS}
+            disabled={!editable}
+            aria-busy={editable ? undefined : 'true'}
+            onchange={(event) => onNumberEnumChange(path, event)}
+        >
+            {#if current !== null && !options.includes(current)}
+                <option value={String(current)} selected disabled>{language.studioPresetUnknownValue(String(current))}</option>
+            {/if}
+            {#each options as option (option)}
+                <option value={String(option)} selected={option === current}>{reverseProxyApiFormats().find((format) => format.value === option)?.label ?? String(option)}</option>
             {/each}
         </select>
         {@render notSet(path)}
@@ -816,6 +873,19 @@
                             {@render listField('presetFallbackTranslate', 'models')}
                             {@render listField('presetFallbackEmotion', 'models')}
                             {@render listField('presetFallbackOtherAx', 'models')}
+                        {:else if section === 'provider'}
+                            {#if provider.chatFormat}
+                                {@render enumField('presetInstructChatTemplate')}
+                                {#if provider.jinja}
+                                    {@render longField('presetJinjaTemplate', 'plain')}
+                                {/if}
+                            {/if}
+                            {#if provider.reverseProxy}
+                                {@render lineField('presetCustomProxyRequestModel')}
+                                {@render numberEnumField('presetCustomApiFormat')}
+                            {/if}
+                            {@render lineField('presetApiType')}
+                            <p role="status" data-part="studio-preset-not-used" class="text-sm text-textcolor2">{language.studioPresetNotUsed}</p>
                         {:else}
                             {@render longField('presetModuleIntegration', 'plain')}
                             {#if showsInstruct}
