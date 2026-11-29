@@ -4,6 +4,9 @@ import { DBState } from '../stores.svelte';
 import { CharEmotion, selectedCharID } from "../stores.svelte";
 import { ChatTokenizer, tokenize } from "../tokenizer";
 import { emotionClassifierInput, emotionClassifierSchema, parseEmotionAnswer, recentEmotionHint } from "./emotionClassifier";
+import { DECISION_MODEL, runEmotionDecision, shouldNotify } from "./emotionDecision";
+import { currentKey } from "./request/secretKey";
+import { resolveSecret } from "../secretRef";
 import { language } from "../../lang";
 import { fillLang } from "../../lang/fill";
 import { alertError, alertToast } from "../alert";
@@ -65,7 +68,7 @@ import { totalInSendOrder, trimChatsToContext } from "./contextTrim";
 import { getModuleAssets, getModuleToggles } from "./modules";
 import { ensureModulesOrAlert } from "./moduleEnsure";
 import { hasModuleStubs } from "./moduleRefList";
-import { getSaveMarkCount, readImage } from "../globalApi.svelte";
+import { getSaveMarkCount, globalFetch, readImage } from "../globalApi.svelte";
 import { issueNativeReplyGrant, nativeReplyEligible } from "../nativeReply/grant";
 import { holdRecoveredReply, noteReplyPushed, ownsPushedReply, requestReconcile, settleNativeReplyInflight, takeAnnounced } from "../nativeReply/pageState";
 import { isRetiredReply, noteWaitingForUnit } from "../nativeReply/runningReplies.svelte";
@@ -3725,6 +3728,57 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 tempEmotion.splice(0, 1)
             }
 
+            if(DBState.db.emotionProcesser === 'decision'){
+                const outcome = await runEmotionDecision({
+                    labels: emotionList,
+                    state: classifierInput,
+                    model: DECISION_MODEL,
+                    readKey: () => currentKey('openrouterKey'),
+                    resolve: resolveSecret,
+                    fetch: globalFetch,
+                    signal: abortSignal,
+                    timeoutMs: 8000,
+                    graceMs: 2000,
+                })
+                if(outcome.kind === 'pick'){
+                    const picked = currentEmotion.find((emo) => emo[0] === outcome.label)
+                    if(picked){
+                        // Read after the wait: a snapshot taken before it would drop any update made meanwhile.
+                        const fresh = get(CharEmotion)
+                        const emos:[string, string, number] = [picked[0], picked[1], Date.now()]
+                        const history = [...(fresh[currentChar.chaId] ?? []).slice(-4), emos]
+                        CharEmotion.set({...fresh, [currentChar.chaId]: history})
+                    }
+                    return true
+                }
+                if(outcome.kind === 'aborted'){
+                    return false
+                }
+                if(outcome.kind === 'noPick' || (outcome.kind === 'failed' && outcome.reason === 'timeout')){
+                    console.warn('The emotion decision gave no image change:', outcome.kind)
+                    return true
+                }
+                if(outcome.kind === 'skipped'){
+                    return true
+                }
+                // Only the kind and the status are logged or shown: never the key, the request or the response.
+                console.warn('The emotion decision failed:', outcome.kind, outcome.kind === 'failed' && outcome.reason === 'status' ? outcome.status : '')
+                if(shouldNotify(outcome)){
+                    if(outcome.kind === 'keyStop'){
+                        throwError(outcome.message)
+                    }
+                    else if(outcome.kind === 'noKey'){
+                        throwError(language.errors.emotionDecisionNoKey)
+                    }
+                    else if(outcome.kind === 'failed' && outcome.reason === 'status'){
+                        throwError(language.errors.emotionDecisionFailed(`${outcome.status}`))
+                    }
+                    else{
+                        throwError(language.errors.emotionDecisionFailed('-'))
+                    }
+                }
+                return true
+            }
             if(DBState.db.emotionProcesser === 'embedding'){
                 const hypaProcesser = new HypaProcesser()
                 const searchRaced = await raceAbort(abortSignal, async () => {

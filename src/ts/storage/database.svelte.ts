@@ -1047,7 +1047,7 @@ export interface Database{
     forceProxyAsOpenAI?:boolean
     hypaModel:HypaModel
     saveTime?:number
-    emotionProcesser:'submodel'|'embedding',
+    emotionProcesser:'submodel'|'embedding'|'decision',
     showMenuChatList?:boolean,
     translatorType:'google'|'deepl'|'none'|'llm'|'deeplX'|'bergamot',
     translatorInputLanguage?:string
