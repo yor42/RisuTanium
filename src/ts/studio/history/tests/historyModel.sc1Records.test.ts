@@ -2,7 +2,8 @@
 // The records of the Studio SC-1 paths. T9: the real service writes steps on the character's 배경 HTML (over a stored
 // non-string) and CharacterJS (over an absent key), then a merge step on the 배경 HTML; the record equals the committed
 // fixture, reads back through the strict parser and every step undoes. T4: a stored merge step on `backgroundHTML` written
-// before the router change replays to the same landed text. The fixture is rewritten only with RISU_WRITE_SC1_RECORDS=1.
+// before the router change replays to the same landed text (a compatibility guard); a revert across a form edit and that
+// merge needs SC-1's registry row for `backgroundHTML` and is a separate describe. The fixture is rewritten only with RISU_WRITE_SC1_RECORDS=1.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -150,12 +151,12 @@ describe('T9: the records the SC-1 writer produces (the writer needs the SC-1 ro
     })
 })
 
-describe('T4: a stored merge step on backgroundHTML keeps landing the same text (compatibility guard; passes before and after the router change)', () => {
-    const merge = (offset: number, from: string, to: string): Op => ({ op: 'textEdit', target: 'backgroundHTML', offset, from, to })
-    const step = (ops: Op[]): Step => ({ id: 'p:1', at: 1, label: { kind: 'assetMerge', from: 'a', to: 'b' }, ops })
-    const live = (html: string) => ({ chaId: 'A', desc: '', firstMessage: '', alternateGreetings: [], chats: [], chatPage: 0, backgroundHTML: html }) as never
-    const html = (character: unknown): string => (character as { backgroundHTML: string }).backgroundHTML
+const merge = (offset: number, from: string, to: string): Op => ({ op: 'textEdit', target: 'backgroundHTML', offset, from, to })
+const step = (ops: Op[]): Step => ({ id: 'p:1', at: 1, label: { kind: 'assetMerge', from: 'a', to: 'b' }, ops })
+const live = (html: string) => ({ chaId: 'A', desc: '', firstMessage: '', alternateGreetings: [], chats: [], chatPage: 0, backgroundHTML: html }) as never
+const html = (character: unknown): string => (character as { backgroundHTML: string }).backgroundHTML
 
+describe('T4: a stored merge step on backgroundHTML keeps landing the same text (compatibility guard; passes before and after the router change)', () => {
     test('the merge lands the spliced text, undo gives back the text before, and redo lands it again', () => {
         const character = live('{{bg::smile2}} tail')
         const ops = [merge(6, 'smile2', 'smile')]
@@ -171,7 +172,9 @@ describe('T4: a stored merge step on backgroundHTML keeps landing the same text 
         applyCharacterWrites(character, redone.writes, null)
         expect(html(character)).toBe('{{bg::smile}} tail')
     })
+})
 
+describe('T4: a revert across a form edit and the merge (needs SC-1\'s registry row; before SC-1, planRevert throws on the unregistered path)', () => {
     test('a revert across a form edit and the merge reaches the first text', () => {
         const desc: Step = { id: 'p:0', at: 0, label: { kind: 'field', field: 'desc' }, ops: [{ op: 'set', path: 'desc', before: { had: true, value: 'd0' }, after: { had: true, value: 'd1' } }] }
         const edit: Step = { id: 'p:1', at: 1, label: { kind: 'field', field: 'backgroundHTML' }, ops: [{ op: 'set', path: 'backgroundHTML', before: { had: true, value: 'a' }, after: { had: true, value: '{{bg::smile2}} tail' } }] }
