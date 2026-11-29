@@ -285,7 +285,7 @@ Offline PC harness scoring the current emotion-image classifiers (C2 `submodel`,
 
 ## `chromem-bench/` - ChroMemory recall benchmark (#985)
 
-Offline PC benchmark running the app's own ChroMemory ranking and pack code (read-only `src` imports) over a synthetic English and Korean chat with labelled relevant records: P@k, R@k, MRR, packed recall and tokens, ranking latency, for the lexical, hybrid and dense orders. The vector side uses a synthetic concept embedder and the token counter is approximate; see its README before citing a number. Run: `node node_modules/vitest/vitest.mjs run --config Agents/Tools/chromem-bench/vitest.chromem.config.ts Agents/Tools/chromem-bench/bench.harness.ts`. See `chromem-bench/README.md`.
+Offline PC benchmark running the app's own ChroMemory ranking and pack code (read-only `src` imports) over a synthetic English and Korean chat with labelled relevant records: P@k, R@k, MRR, packed recall and tokens, ranking latency, for the lexical, hybrid and dense orders. The vector side uses a synthetic concept embedder and the token counter is approximate; see its README before citing a number. Run: `node node_modules/vitest/vitest.mjs run --config Agents/Tools/chromem-bench/vitest.chromem.config.ts Agents/Tools/chromem-bench/bench.harness.ts`. Stage B (#986) adds a judge spike with a dry-run default and a spend guard (`judge-run.mjs`). See `chromem-bench/README.md`.
 
 ## `usage/` - main-loop usage telemetry (#770)
 
