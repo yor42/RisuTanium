@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { strFromU8, unzipSync } from 'fflate'
 import type { BuiltinPack } from '../builtins'
-import type { ThemeArea } from '../index'
+import type { JudgedArea } from '../index'
 import { manifestText, validPackFiles, zipPack } from './packBuilder'
 
 // A path, not a URL object: a jsdom test environment replaces `URL`, and node:fs rejects its instances.
@@ -18,7 +18,7 @@ export interface BuiltinRow {
     id: string
     modes: readonly ('light' | 'dark')[]
     /** The areas whose sheet the archive carries. */
-    areas: readonly (ThemeArea | 'popups')[]
+    areas: readonly JudgedArea[]
     /** Bundled files beyond the sheets (fonts, images). */
     files: number
     /** Resources the judged sheets hold. */
@@ -30,6 +30,7 @@ export const BUILTIN_ROWS: readonly BuiltinRow[] = [
     { slug: 'banana-cocoa', id: 'builtin:banana-cocoa', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 1, resources: 5 },
     { slug: 'scratch-white', id: 'builtin:scratch-white', modes: ['light'], areas: ['chat'], files: 0, resources: 0 },
     { slug: 'office-sheet', id: 'builtin:office-sheet', modes: ['light'], areas: ['chat'], files: 0, resources: 0 },
+    { slug: 'terran-eclipse', id: 'builtin:terran-eclipse', modes: ['dark'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 3, resources: 10 },
 ]
 
 /** The bundled archive's bytes. */
@@ -38,7 +39,7 @@ export function builtinArchiveBytesForTests(slug: string): Uint8Array {
 }
 
 /** The archive's `<area>.css` text. Throws when the archive carries no sheet for the area. */
-export function builtinSheetForTests(slug: string, area: ThemeArea | 'popups'): string {
+export function builtinSheetForTests(slug: string, area: JudgedArea): string {
     const entry = unzipSync(builtinArchiveBytesForTests(slug))[`${area}.css`]
     if (entry === undefined) {
         throw new Error(`bundled ${slug} carries no ${area}.css`)

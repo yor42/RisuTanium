@@ -19,6 +19,7 @@ describe('T7 packDefaultScheme: the built-ins', () => {
         'banana-cocoa': { bgcolor: '#bccedd', darkbg: '#ffffff', darkbutton: '#f0f0ee', darkBorderc: '#e2e2df', borderc: '#6b4a35', textcolor: '#3b2a20', textcolor2: '#4f4239', selected: '#ffffff', draculared: '#9b1c1c', type: 'light' },
         'scratch-white': { bgcolor: '#fdfdfa', darkbg: '#f5f5f2', darkbutton: '#ececea', darkBorderc: '#e0e0de', borderc: '#1f4aa8', textcolor: '#2b2e34', textcolor2: '#545a64', selected: '#fffef5', draculared: '#b3261e', type: 'light' },
         'office-sheet': { bgcolor: '#f3f4f6', darkbg: '#ebecee', darkbutton: '#e4e5e8', darkBorderc: '#d1d3d5', borderc: '#1a55ba', textcolor: '#1f2328', textcolor2: '#50565f', selected: '#ffffff', draculared: '#b42318', type: 'light' },
+        'terran-eclipse': { bgcolor: '#1e2125', darkbg: '#292c30', darkbutton: '#323539', darkBorderc: '#35373b', borderc: '#4da6ff', textcolor: '#e8ecf0', textcolor2: '#a0aab5', selected: '#2a2f35', draculared: '#ff8082', type: 'dark' },
     }
     for (const pack of BUILTIN_PACKS) {
         it(`${pack.slug} gives its pinned scheme`, () => {

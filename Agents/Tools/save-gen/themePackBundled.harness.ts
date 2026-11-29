@@ -1,6 +1,6 @@
 /**
  * Generator of the bundled built-in theme packs `src/ts/themePack/bundled/<slug>.risutheme` for Origin Navy, Banana Cocoa,
- * Scratch White and Office Sheet: each archive holds a manifest and, for each area its SPECS row names, the docs sheet of
+ * Scratch White, Office Sheet and Terran Eclipse: each archive holds a manifest and, for each area its SPECS row names, the docs sheet of
  * docs/design/<area>/themes (preprocessed to LF, as preprocessCss does), plus the fonts and extra files that row names. Built with the shared builder src/ts/themePack/fixtures/packBuilder.ts (fflate
  * zipSync, deflate level 9, a local-field DOS time so the bytes are the same in every time zone, fixed entry order).
  * A spec may also name a popups sheet (docs/design/popups/themes/<slug>.css, written last among the sheets) but never alone: a pack
@@ -84,6 +84,32 @@ const SPECS: readonly BundledSpec[] = [
     },
     { slug: 'scratch-white', name: 'Scratch White', modes: ['light'], areas: ['chat'] },
     { slug: 'office-sheet', name: 'Office Sheet', modes: ['light'], areas: ['chat'] },
+    {
+        slug: 'terran-eclipse',
+        name: 'Terran Eclipse',
+        modes: ['dark'],
+        areas: ['chat', 'settings', 'studio', 'home', 'popups'],
+        fonts: [
+            {
+                file: 'fonts/BarlowCondensed-Medium.woff2',
+                license: 'SIL Open Font License, Version 1.1 (the full text is fonts/OFL.txt)',
+                attribution:
+                    'Barlow Condensed Medium. Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow). The unmodified file published in jpt/barlow fonts/woff2.',
+            },
+            {
+                file: 'fonts/BarlowCondensed-SemiBold.woff2',
+                license: 'SIL Open Font License, Version 1.1 (the full text is fonts/OFL.txt)',
+                attribution:
+                    'Barlow Condensed SemiBold. Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow). The unmodified file published in jpt/barlow fonts/woff2.',
+            },
+        ],
+        files: {
+            'fonts/BarlowCondensed-Medium.woff2': 'theme-packs/sources/terran-eclipse/BarlowCondensed-Medium.woff2',
+            'fonts/BarlowCondensed-SemiBold.woff2': 'theme-packs/sources/terran-eclipse/BarlowCondensed-SemiBold.woff2',
+            'fonts/OFL.txt': 'theme-packs/sources/terran-eclipse/OFL.txt',
+            'images/scanline.png': 'theme-packs/sources/terran-eclipse/scanline.png',
+        },
+    },
 ]
 
 /** The same input-stream preprocessing as preprocessCss in src/ts/themePack/index.ts, kept local so the harness does not load the validator. */
