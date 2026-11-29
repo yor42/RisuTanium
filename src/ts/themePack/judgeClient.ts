@@ -400,8 +400,11 @@ export function createJudgeClient(options: { spawn?: () => JudgeWorkerLike; time
     }
 }
 
-/** Test seam: a session whose jobs run one by one through `judge`; a rejected or unanswered job rejects the whole request. */
-export function judgeSessionOverForTests(judge: PackJudge): JudgeSession {
+/**
+ * Test seam: a session whose jobs run one by one through `judge`; a rejected or unanswered job rejects the whole request.
+ * A job with a context goes to `contextJudge`, which must answer as the worker does.
+ */
+export function judgeSessionOverForTests(judge: PackJudge, contextJudge?: (job: JudgeJob & { context: 'light' }) => AreaSheetJudgement | Promise<AreaSheetJudgement>): JudgeSession {
     let closed = false
     async function jobs(list: readonly JudgeJob[]): Promise<JudgeResults> {
         if (closed) {
@@ -409,9 +412,13 @@ export function judgeSessionOverForTests(judge: PackJudge): JudgeSession {
         }
         const entries: Array<[string, AreaSheetJudgement]> = []
         for (const job of list) {
-            // The seam judges through `judge`, which has no way to carry a context: a job that has one cannot be answered truthfully, so it is refused.
+            // `judge` has no way to carry a context: a job that has one is answered only by `contextJudge`, and without one it cannot be answered truthfully, so it is refused.
             if (job.context !== undefined) {
-                throw new JudgeProtocolError('the judge seam cannot carry a job context')
+                if (contextJudge === undefined || job.area !== 'popups') {
+                    throw new JudgeProtocolError('the judge seam cannot carry a job context')
+                }
+                entries.push([job.label, await contextJudge({ ...job, context: job.context })])
+                continue
             }
             const judged = await judge({ [job.area]: job.text })
             const verdict = judged?.areas?.[job.area]
