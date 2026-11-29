@@ -77,7 +77,7 @@ export async function evaluate(opts) {
         rows.push({ item: withStream, res: await m.run(withStream, labels) })
       }
       if (!rows.length) continue
-      report.results[`${m.name} | ${setName}`] = { ...summarize(rows, opts.price), sampleErrors: [...new Set(rows.map((r) => r.res.error).filter(Boolean))].slice(0, 3), unsupported: rows.filter((r) => r.res.unsupported).length }
+      report.results[`${m.name} | ${setName}`] = { ...summarize(rows, opts.price), sampleErrors: [...new Set(rows.map((r) => r.res.error).filter(Boolean))].slice(0, 3), unsupported: rows.filter((r) => r.res.unsupported).length, items: rows.map((r) => ({ id: r.item.id, gold: r.item.gold, pred: r.res.pred })) }
     }
   }
   return report
