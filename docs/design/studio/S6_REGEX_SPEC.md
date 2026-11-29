@@ -1,6 +1,6 @@
 # Studio S6: regex editing (spec)
 
-Status: **draft 6, spec only** (2026-11-23), for yor42/RisuTanium #684 (stage S6 of #651, MC-3900). MC-3902: no S6 build starts before this spec merges. Build status: S6a (read-only list, form), S6b (add, delete, move, duplicate; drag reorder, D2, deferred as a UI-only follow-up), S6c (preset regex lists, active and inactive), S6d (validation and Try it) and S6e (regex JSON import and export) are built.
+Status: **draft 6, spec only** (2026-11-23), for yor42/RisuTanium #684 (stage S6 of #651, MC-3900). MC-3902: no S6 build starts before this spec merges. Build status: S6a (read-only list, form), S6b (add, delete, move, duplicate; drag reorder by a handle, D2, #942), S6c (preset regex lists, active and inactive), S6d (validation and Try it) and S6e (regex JSON import and export) are built.
 - Draft 5 follows the senior-advisor direction after Gate 1 round 3. It drops S6's own history seam in favour of the S7 object-list op family ([S7_LORE_SPEC.md](S7_LORE_SPEC.md) §4, #685); keeps only the regex rows and rules; lists requests to that seam (§5.7); and folds in MC-4050..4052 and review 3's editorial findings.
 - Draft 6 answers Gate 1 round 4 (S6, E-m..E-p) under `advisor-2.md`: R9 (journal tail-merge); S6's statements about seam internals become requirements on S7-0 with S6-owned tests (§5.3, §5.5); the S7-0 dependency is stated once (§8).
 - Draft 4 answered review 2 (S4, E-a..E-f) and added classic parity (§1.1). Draft 3 answered review 1 and folded in MC-3997..3999. Draft 2 folded in MC-3990..3996 and added S6e.
@@ -88,7 +88,7 @@ MC-4030: "studio is planned to replace classic. so studio must be feature comple
 | Open or close an entry | `:87-95` | select an item → item editor | S6a |
 | Chat refresh after name, stage and replace edits | `:114-120, :131-133` | one `ReloadGUIPointer` bump per such step (D4) | S6a |
 | Delete, after a confirm | `:98-107` | Delete, no confirm, toast with Undo, deleted list (DD-100; intended difference) | S6b |
-| Drag reorder | `RegexList.svelte:23-49` | Move up/down/top/bottom; drag on wide layouts (D2) | S6b |
+| Drag reorder | `RegexList.svelte:23-49` | Move up/down/top/bottom; drag by a visible handle on every layout, touch included (D2, MC-5331) | S6b |
 | Windowed list; empty text | `RegexList.svelte:24, :86, :88` | windowed list view; `sidebarUi.noScripts` | S6b |
 | Heading help `<Help key="regexScript"/>` | `CharConfigPanel.svelte:810` | same help on the list heading (D10) | S6b |
 | Add | `CharConfigPanel.svelte:813-824`; `ModuleMenu.svelte:196-206, :311-313`; `RegexList.svelte:103-112` | Add regex (E4) | S6b |
@@ -176,7 +176,7 @@ These come from upstream data through the unchecked classic or upstream import (
   - the problem marker of §6.1.
 
   Unreadable rows follow §2.1.
-- **Row menu** (SLICE1 §3): Move up / down / to top / to bottom, Duplicate (MC-3995), Delete. Wide layouts also allow dragging (D2).
+- **Row menu** (SLICE1 §3): Move up / down / to top / to bottom, Duplicate (MC-3995), Delete. A grip handle before each movable row also drags it, with mouse, pen or touch (D2); an inert element has no handle.
 - **Toolbar.** Add regex (appends, opens the editor, focuses the name), Import and Export (§6.3).
 - **Notes.** The order note (D5). An inactive preset gets the line that its regex does not run in this chat (MC-3993).
 
@@ -586,6 +586,7 @@ Each PR carries all 8 locales for its keys (MC-058).
 | MC-4050 | The three link-outs (unreadable entry, non-JSON-safe list, shared-id module) were interim; #713 and #714 removed the first and last | §1.1, §2.1 |
 | MC-4051 | Restore-to-open covers an entry list for this session only; no whole list in the stored restore point; after a reload, steps and deleted items remain | §4, §5.3, T34, M43 |
 | MC-4052 | The store keep walk is verified and filed separately as #716, not fixed in #684 | §4, §5.5, K10 |
+| MC-5331 | Touch drag through a visible handle, no long-press; one shared Studio drag controller (regex first, lore in #718) | section 1, list view, D2 |
 
 ### 9.2 Open
 
@@ -594,7 +595,7 @@ None. R1-R9 (§5.7) were requests to #685, answered in S7 r6; they are not produ
 ## 10. Design defaults to confirm (Gate 1, not product questions)
 
 - **D1:** `in` is a compact long-text field in plain mode.
-- **D2:** drag to reorder on wide layouts only; phones use the row menu.
+- **D2:** drag to reorder through a visible grip handle on every layout, touch included; the handle has `touch-action: none` and there is no long-press. The row menu and Alt+Arrow stay. A drop is one `regexMove { to }` step, `to` in post-removal coordinates. A change to the list during the drag ends it without writing. Amended by MC-5331 (was: wide layouts only, phones by the row menu, MC-4863).
 - **D3:** unknown flag tokens are shown read-only as "Also kept".
 - **D4:** after a name, stage or replace edit, at any stage, the chat refreshes with one `ReloadGUIPointer` bump when the step closes. This is classic parity (`RegexData.svelte:114-120, :131-133`); the build checks whether the chat re-renders without it.
 - **D5:** the order note and the order chip show only for entries with `ableFlag` on and an `order` meta.

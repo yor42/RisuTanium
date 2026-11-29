@@ -14,7 +14,7 @@
 </script>
 
 <script lang="ts">
-    import { DownloadIcon, EllipsisIcon, PlusIcon, UploadIcon } from '@lucide/svelte'
+    import { DownloadIcon, EllipsisIcon, GripVerticalIcon, PlusIcon, UploadIcon } from '@lucide/svelte'
     import { onDestroy, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
@@ -25,6 +25,9 @@
     import { regexProblems } from '../../ts/studio/edit/regexCheck'
     import { orderOf } from '../../ts/studio/edit/regexFlags'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
+    import { createListDrag } from '../../ts/studio/listDrag.svelte'
+    import { dropIndexAt, dropLineAt } from '../../ts/windowing/layoutDrop'
+    import { pruneHeights, segmentLayout } from '../../ts/windowing/listWindow'
     import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
     import Help from '../Others/Help.svelte'
     import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
@@ -47,7 +50,8 @@
         onexport: () => void
         // True while the file picker or an import is pending; the import button is off so a second tap opens no second picker.
         importing: boolean
-        onmove: (target: RegexTarget, move: RegexMove) => void
+        // True when the list changed; the value is read by a drop, which announces only a real move.
+        onmove: (target: RegexTarget, move: RegexMove) => boolean
         onduplicate: (target: RegexTarget) => void
         ondelete: (target: RegexTarget) => void
         onfocused: () => void
@@ -61,6 +65,12 @@
     let listRoot = $state<HTMLElement | null>(null)
     const windowHost = createWindowHost({ root: () => listRoot })
     onDestroy(() => windowHost.dispose())
+    // The list owns the measured heights so a drop position is computed from the layout, not from mounted rows.
+    const rowHeights = new Map<string, number>()
+    $effect(() => {
+        const live = rowKeys
+        untrack(() => pruneHeights(rowHeights, live))
+    })
 
     const CONTROL_PART = { name: 'studio-regex-row', menu: 'studio-regex-row-menu' } as const
 
@@ -150,6 +160,60 @@
         })
         return () => { alive = false }
     })
+
+    // ---------------------------------------------------------------- drag
+
+    // `to` is the builder's post-removal index; `line` is the segment-local y of the boundary the row would take.
+    interface RegexDrop {
+        to: number
+        line: number | null
+    }
+
+    // The drop under a pointer height: the pointer is clamped to the scroller, so a release over the header lands at the first
+    // visible row. Computed from the layout, so rows that are not mounted count.
+    function resolveDrop(clientY: number, source: RegexTarget): RegexDrop | null {
+        const segment = listRoot?.querySelector<HTMLElement>('[data-part="studio-regex-list"]') ?? null
+        const scroller = windowHost.scroller
+        if (segment === null || scroller === null || rowKeys.length === 0) return null
+        const bounds = scroller.getBoundingClientRect()
+        const clamped = Math.min(Math.max(clientY, bounds.top), bounds.bottom)
+        const localY = clamped - segment.getBoundingClientRect().top
+        const parsed = Number.parseFloat(getComputedStyle(segment).rowGap)
+        const gap = Number.isFinite(parsed) ? parsed : 0
+        const layout = segmentLayout(rowKeys, rowHeights, ROW_FALLBACK_PX, gap)
+        const to = dropIndexAt(layout, localY, source.index, gap)
+        return { to, line: dropLineAt(layout, source.index, to, gap) }
+    }
+
+    let announcement = $state('')
+
+    function commitDrop(source: RegexTarget, drop: RegexDrop): void {
+        if (drop.to === source.index) return
+        if (!onmove(source, { to: drop.to })) return
+        announcement = ''
+        void afterFlush().then(() => { announcement = language.studioRegexMoved(drop.to + 1, classes.length) })
+    }
+
+    const drag = createListDrag<RegexTarget, RegexDrop>({
+        scroller: () => windowHost.scroller,
+        resolveDrop,
+        sameDrop: (a, b) => a === b || (a !== null && b !== null && a.to === b.to && a.line === b.line),
+        commit: commitDrop,
+    })
+    onDestroy(() => drag.abort())
+
+    // A change to the list, or losing the right to edit it, ends a drag without writing: the dragged row's index and the
+    // drop are no longer what the person saw.
+    $effect(() => {
+        void classes
+        void editable
+        untrack(() => drag.abort())
+    })
+
+    function startDrag(event: PointerEvent, index: number): void {
+        if (!editable || classes[index]?.kind === 'inert') return
+        drag.start(event, targetOf(index))
+    }
 
     // ---------------------------------------------------------------- the row menu
 
@@ -290,23 +354,42 @@
     {:else if showOrderNote}
         <p data-part="studio-regex-order-note" class="text-sm text-textcolor2">{language.studioRegexOrderNote}</p>
     {/if}
-    <div bind:this={listRoot}>
+    <div bind:this={listRoot} class="relative">
         <WindowedSegment
             host={windowHost}
             tag="ul"
             data-part="studio-regex-list"
             class="flex flex-col gap-1"
             keys={rowKeys}
-            height={{ fallback: ROW_FALLBACK_PX }}
+            height={{ fallback: ROW_FALLBACK_PX, heights: rowHeights }}
             item={regexRow}
         />
+        {#if drag.active?.drop?.line != null}
+            <div data-part="studio-regex-drop-line" aria-hidden="true" class="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-selected" style="top: {drag.active.drop.line - 1}px"></div>
+        {/if}
     </div>
+    <div role="status" aria-live="polite" data-part="studio-regex-announce" class="sr-only">{announcement}</div>
     {#snippet regexRow(key: string)}
         {@const index = Number(key)}
         {@const row = classes[index]}
         {#if row}
+            {@const dragging = drag.active?.source.index === index}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="flex items-stretch gap-1" onkeydown={(event) => onRowKey(event, index)}>
+            <div class="flex items-stretch gap-1 {dragging ? 'opacity-60' : ''}" data-dragging={dragging ? 'true' : undefined} onkeydown={(event) => onRowKey(event, index)}>
+                {#if row.kind === 'inert'}
+                    <span aria-hidden="true" class="min-w-11"></span>
+                {:else}
+                    <button
+                        type="button"
+                        data-part="studio-regex-drag-handle"
+                        data-panel-gesture="off"
+                        tabindex="-1"
+                        aria-hidden="true"
+                        disabled={!editable}
+                        class="{iconButtonClass} touch-none select-none cursor-grab"
+                        onpointerdown={(event) => startDrag(event, index)}
+                    ><GripVerticalIcon size={18} aria-hidden="true" /></button>
+                {/if}
                 {#if row.kind === 'ok'}
                     {@const shown = rowView(index)}
                     {#if shown !== null}
