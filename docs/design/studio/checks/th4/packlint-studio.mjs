@@ -69,7 +69,8 @@ export const STUDIO_MAXIMUMS = {
 export const STUDIO_SETTABLE = [/^--studio-(?:[a-z0-9-]+-rgb|[a-z0-9-]+-bg|on-(?:accent|danger|warning)|knob|lt-hl-\d+|diff-(?:add|del)|syn-[a-z]+)$/,
   /^--studio-(?:fg|fg-2|canvas|surface|surface-raised|selected|edge|edge-strong|danger)$/,
   /^--studio-(?:row-current|on-row-current)$/,
-  /^--studio-(?:header-height|tree-width|side-width|splitter-width|tree-head-height|tree-row-height(?:-fine|-owner|-owner-fine)?|tab-height|dialog-width|menu-width|search-width|toast-max-width|content-max-width|gutter-width|code-card-min-height|code-min-height|skip-hidden-offset|size-touch(?:-sm|-lg)?|radius-row|radius-card)$/];
+  /^--studio-(?:header-height|tree-width|side-width|splitter-width|tree-head-height|tree-row-height(?:-fine|-owner|-owner-fine)?|tab-height|dialog-width|menu-width|search-width|toast-max-width|content-max-width|gutter-width|code-card-min-height|code-min-height|skip-hidden-offset|size-touch(?:-sm|-lg)?|radius-row|radius-card)$/,
+  /^--studio-font$/];
 // DD-260: ceilings for the Studio size role tokens that had none (px; the sheet-height rule judges the sum)
 for (const [n, v] of Object.entries({ '--studio-splitter-width': '24px', '--studio-tree-head-height': '96px', '--studio-tree-row-height': '96px', '--studio-tree-row-height-fine': '96px', '--studio-tree-row-height-owner': '120px', '--studio-tree-row-height-owner-fine': '120px',
   '--studio-tab-height': '96px', '--studio-search-width': '720px', '--studio-content-max-width': '1400px', '--studio-gutter-width': '96px', '--studio-code-card-min-height': '480px', '--studio-code-min-height': '480px' })) STUDIO_MAXIMUMS[n] ??= v;

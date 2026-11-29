@@ -12,6 +12,7 @@
   --studio-font-xs: 0.6875rem; --studio-font-sm: 0.75rem; --studio-font-md: 0.8125rem; --studio-font-base: 0.875rem; --studio-font-lg: 1rem; --studio-font-xl: 1.125rem;
   --studio-weight-medium: 500; --studio-weight-strong: 600;
   --studio-leading-tight: 1.3; --studio-leading-body: 1.55;
+  --studio-font: var(--font);
   --studio-font-mono: ui-monospace, "Cascadia Mono", Consolas, "D2Coding", monospace;
   --studio-alpha-1: 0.06; --studio-alpha-2: 0.1; --studio-alpha-3: 0.16; --studio-alpha-4: 0.28; --studio-alpha-5: 0.5; --studio-alpha-disabled: 0.45; --studio-alpha-dim: 0.7;
   --studio-size-touch: 44px; --studio-size-icon-sm: 14px; --studio-size-hairline: 1px; --studio-size-ring: 2px; --studio-size-drop: 3px;

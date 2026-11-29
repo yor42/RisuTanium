@@ -306,11 +306,11 @@ describe('S1 the studio shape token list (MC-3121)', () => {
         expect([...names].filter((name) => COLOUR_FAMILY.test(name))).toEqual([])
     })
 
-    it('the settings list is the chat list intersected with the settings names: no settings, pattern, warning or task token, and the strip drops them (C8)', () => {
+    it('the settings list is the chat list intersected with the settings names plus --settings-font: no other settings, pattern, warning or task token, and the strip drops them (C8)', () => {
         const allowed = allowedTokenNames('settings')
         const names = shapeTokenNames('settings')
-        expect([...names].sort()).toEqual([...SHAPE_TOKEN_NAMES].filter((name) => allowed.has(name)).sort())
-        expect([...names].filter((name) => /^--(settings|pattern|warning|task)-/.test(name))).toEqual([])
+        expect([...names].sort()).toEqual([...[...SHAPE_TOKEN_NAMES].filter((name) => allowed.has(name)), '--settings-font'].sort())
+        expect([...names].filter((name) => /^--(settings|pattern|warning|task)-/.test(name))).toEqual(['--settings-font'])
         expect(shapeOnlySheet(':root{--pattern-warn-padding:20px;--warning-press-dur:90ms;--settings-dialog-padding:9px;--nexus-touch:44px}', names)).toBe(':root{--nexus-touch:44px}')
     })
 
@@ -329,7 +329,7 @@ describe('S1 the studio shape token list (MC-3121)', () => {
             grew = false
             for (const { file, text } of texts) {
                 for (const css of cssBlocks(file, text)) {
-                    for (const declaration of css.matchAll(/(--?[\w-]+)\s*:([^;{}]*)/g)) {
+                    for (const declaration of css.matchAll(/(?<![\w-])(--[\w-]+|-?[a-z][\w-]*)\s*:([^;{}]*)/g)) {
                         if (declaration[1].startsWith('--') && !tracked.has(declaration[1]) && [...tracked].some((name) => reads(declaration[2], name))) {
                             tracked.add(declaration[1])
                             grew = true
@@ -341,7 +341,7 @@ describe('S1 the studio shape token list (MC-3121)', () => {
         for (const { file, text } of texts) {
             const blocks = cssBlocks(file, text)
             for (const css of blocks) {
-                for (const declaration of css.matchAll(/(--?[\w-]+)\s*:([^;{}]*)/g)) {
+                for (const declaration of css.matchAll(/(?<![\w-])(--[\w-]+|-?[a-z][\w-]*)\s*:([^;{}]*)/g)) {
                     for (const name of tracked) {
                         if (!reads(declaration[2], name)) continue
                         seen.add(name)

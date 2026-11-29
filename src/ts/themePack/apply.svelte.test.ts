@@ -1167,6 +1167,35 @@ describe('S4a the studio element (MC-3121: shape variant only, no base, in both 
     })
 })
 
+describe('R7 the area font tokens end to end (MC-5300..5309)', () => {
+    const FONT_X = 'fonts/x.woff2'
+    const FACE_X = '@font-face{font-family:"pack-x";src:url(fonts/x.woff2) format("woff2")}'
+    const FONT = '"pack-x", sans-serif'
+    const AREA_FILES = {
+        'home.css': `${FACE_X}:root{--home-font:${FONT};--chat-font:${FONT}}`,
+        'settings.css': `${FACE_X}:root{--settings-font:${FONT};--nexus-text:#f0f0f0}`,
+        'studio.css': `${FACE_X}:root{--studio-font:${FONT}}`,
+        'popups.css': `${FACE_X}:root{--overlay-font:${FONT}}`,
+    }
+
+    it('(regression) a pack that sets every area font token is accepted, each applied text keeps its token, and commit(null) removes them', async () => {
+        const prepared = accepted(await prepareArchive(packOf(`${FACE_X}${LEAF}:root{--chat-font:${FONT}}`, [FONT_X], AREA_FILES)))
+        const textOf = (area: string): string => prepared.elements.find((element) => element.area === area)?.text ?? ''
+        expect(textOf('chat')).toMatch(/--chat-font:\s*"pack-x"/)
+        expect(textOf('home')).toMatch(/--home-font:\s*"pack-x"/)
+        expect(textOf('home')).toMatch(/--chat-font:\s*"pack-x"/)
+        expect(textOf('settings')).toMatch(/--settings-font:\s*"pack-x"/)
+        expect(textOf('settings')).not.toContain('--nexus-text')
+        expect(textOf('studio')).toMatch(/--studio-font:\s*"pack-x"/)
+        expect(prepared.popups?.shapeText).toMatch(/--overlay-font:\s*"pack-x"/)
+        expect(commitPackSheet({ elements: prepared.elements, popups: prepared.popups, blobs: prepared.blobs, colours: false })).toEqual({ ok: true })
+        expect(packElements().map((element) => element.getAttribute('data-theme-pack')).sort()).toEqual(['chat', 'home', 'popups', 'popups', 'settings', 'studio'])
+        expect(commitPackSheet(null)).toEqual({ ok: true })
+        expect(packElements()).toHaveLength(0)
+        expectBalanced()
+    })
+})
+
 describe('T3-16 a missing #customcss', () => {
     it('inserts nothing, answers couldNotCheck, revokes the passed blobs and leaves the previous element', () => {
         expect(commitPackSheet(chatCommitInput(LEAF, { blobs: ['blob:http://localhost/a'] }))).toEqual({ ok: true })

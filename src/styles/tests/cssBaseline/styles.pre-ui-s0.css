@@ -349,6 +349,35 @@ body {
   font-family: var(--risu-font-family);
 }
 
+/* An area root and everything under it takes that area's font token, falling back to the user's font; no app rule declares a
+   token, so with no pack the computed font is the same as under `*`. The rules have zero specificity and follow `*`, so any
+   rule that beats `*` beats them. The restore rule follows them and keeps code, monospace, own-scheme, critical and card text
+   on the user's font. Message bodies are set by the rules after it. */
+:where([data-part="home-landing"], [data-part="home-landing"] *) {
+  font-family: var(--home-font, var(--risu-font-family));
+}
+
+:where([data-part="settings-shell"], [data-part="settings-shell"] *) {
+  font-family: var(--settings-font, var(--risu-font-family));
+}
+
+:where([data-part="studio"], [data-part="studio"] *) {
+  font-family: var(--studio-font, var(--risu-font-family));
+}
+
+:where([data-part="chat-shell"], [data-part="chat-shell"] *, [data-part="chat-sidebar"], [data-part="chat-sidebar"] *) {
+  font-family: var(--chat-font, var(--risu-font-family));
+}
+
+:where(.overlay-host *) {
+  font-family: var(--overlay-font, var(--risu-font-family));
+}
+
+:where(pre, code, kbd, samp, .font-mono, [data-own-scheme], [data-part-critical], .chattext, [data-risu-card-background], [data-part="studio-lt-preview-output"]),
+:where(pre, code, kbd, samp, .font-mono, [data-own-scheme], [data-part-critical], .chattext, [data-risu-card-background], [data-part="studio-lt-preview-output"]) * {
+  font-family: var(--risu-font-family);
+}
+
 /* The message body takes the pack's message font, or the user's font when no pack sets it; code stays in the user's font. Both rules have zero
    specificity and follow `*`, so every card, inline and Custom CSS font rule that beats `*` beats them. */
 :where([data-part="chat-message-body"], [data-part="chat-message-body"] *) {

@@ -7,6 +7,7 @@
 /** Token name to the source files outside the chat and Studio screens that read it, sorted. */
 export const SHARED_TOKEN_CONSUMERS: Readonly<Record<string, readonly string[]>> = {
     '--alpha-switch-off': ['src/styles/chat-tokens.css'],
+    '--chat-font': ['src/styles.css'],
     '--chat-message-font': ['src/styles.css'],
     '--color-accent-tint-strong': ['src/styles/home-tokens.css'],
     '--color-hit-rgb': ['src/styles/chat-light-base.css', 'src/styles/chat-tokens.css'],
@@ -68,6 +69,7 @@ export const SHARED_TOKEN_CONSUMERS: Readonly<Record<string, readonly string[]>>
     '--studio-edge-strong': ['src/lib/UI/GUI/SegmentedControl.svelte', 'src/styles/studio-roles.css', 'src/ts/seasonal/host.css'],
     '--studio-fg': ['src/lib/Others/CharacterDescription.svelte', 'src/lib/UI/GUI/SegmentedControl.svelte', 'src/styles.css', 'src/styles/studio-roles.css', 'src/ts/seasonal/host.css'],
     '--studio-fg-2': ['src/lib/Others/CharacterDescription.svelte', 'src/lib/UI/GUI/SegmentedControl.svelte', 'src/styles/studio-roles.css', 'src/ts/seasonal/host.css'],
+    '--studio-font': ['src/styles.css'],
     '--studio-info-rgb': ['src/styles/studio-tokens.css'],
     '--studio-muted-rgb': ['src/styles/studio-tokens.css'],
     '--studio-ok-rgb': ['src/styles/studio-tokens.css'],

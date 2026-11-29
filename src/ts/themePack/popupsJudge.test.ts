@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { CRITICAL_PARTS, ESCAPE_ANCESTORS } from './engine'
 import { AREA_LINT, THEME_AREAS, judgeAreaSheet } from './index'
-import { POPUPS_CRITICAL, POPUPS_OVERLAY_ROLES, POPUPS_PARTS, POPUPS_REACH, POPUPS_REGISTRY, POPUPS_SAFE, isPopupsPart } from './registries/popups'
+import { POPUPS_CRITICAL, POPUPS_FONT_ROLE, POPUPS_OVERLAY_ROLES, POPUPS_PARTS, POPUPS_REACH, POPUPS_REGISTRY, POPUPS_SAFE, isPopupsPart } from './registries/popups'
 import { scopePass } from './scope'
 import { shapeTokenNames } from './shapeMode'
 
@@ -187,8 +187,9 @@ describe('P-1 the popups registry is the census', () => {
         for (const name of ['chat-header', 'studio-asset-row', 'settings-page', '']) expect(isPopupsPart(name), name).toBe(false)
     })
 
-    it('shape mode keeps no custom property name for popups', () => {
-        expect(shapeTokenNames('popups').size).toBe(0)
+    it('shape mode keeps only the overlay font token for popups (the shapeMode literal equals POPUPS_FONT_ROLE)', () => {
+        expect([...shapeTokenNames('popups')]).toEqual([POPUPS_FONT_ROLE])
+        expect(POPUPS_FONT_ROLE).toBe('--overlay-font')
     })
 
     it('the reference area list is unchanged: popups is a judged area, not a reference area', () => {

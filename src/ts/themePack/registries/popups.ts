@@ -102,8 +102,11 @@ export const POPUPS_CRITICAL: string[] = [...new Set([...POPUPS_NAMED_CRITICAL, 
 // The parts a pack may style freely: every literal part that is neither critical nor reach.
 export const POPUPS_SAFE: string[] = POPUPS_PARTS.filter((name) => !POPUPS_CRITICAL.includes(name) && !POPUPS_REACH.includes(name))
 
-/** The only custom properties a popups stylesheet may set, and only in `:root` or `html` rules: the colour roles of the overlay host (overlay-roles.css). */
+/** The colour roles of the overlay host (overlay-roles.css): with POPUPS_FONT_ROLE, the only custom properties a popups stylesheet may set, and only in `:root` rules. */
 export const POPUPS_OVERLAY_ROLES: readonly string[] = ['--overlay-fg', '--overlay-fg-2', '--overlay-canvas', '--overlay-surface', '--overlay-surface-raised', '--overlay-selected', '--overlay-edge', '--overlay-edge-strong', '--overlay-danger']
+
+/** The family token of the overlay host (MC-5307): settable on a root rule like the roles, but not a colour role, so it joins no pair and no surface list. */
+export const POPUPS_FONT_ROLE = '--overlay-font'
 
 // The roles' defaults: the first :root block of overlay-tokens.css, which is the dark overlay base.
 const POPUPS_TOKENS: TokenMap = (() => {
@@ -120,14 +123,14 @@ const POPUPS_PAIRS: ContrastPair[] = [
 ]
 
 /**
- * The registry the applied popups area is judged under. It declares no minimums, maximums or surfaces: popups.css sets only the nine overlay roles (Rule SCOPE
- * refuses every other custom property there), and effective() adds chat's critical and escape-route names, so a popups sheet can never name them.
+ * The registry the applied popups area is judged under. It declares no minimums, maximums or surfaces: popups.css sets only the nine overlay roles and the
+ * overlay family token (Rule SCOPE refuses every other custom property there), and effective() adds chat's critical and escape-route names, so a popups sheet can never name them.
  * The roles are settable with their pairs, and the surface roles must resolve opaque. A stylesheet whose `:root` or `html` entry sets `color-scheme` to light or dark is still admitted; the colour overlay then carries
  * that declaration (known limitation).
  */
 export const POPUPS_REGISTRY: RegistryInput = {
     critical: POPUPS_CRITICAL, safe: POPUPS_SAFE, reach: POPUPS_REACH, controls: POPUPS_REACH, strictSafe: true, partRequired: true,
-    tokens: POPUPS_TOKENS, settable: [...POPUPS_OVERLAY_ROLES], pairs: POPUPS_PAIRS, opaque: ['--overlay-canvas', '--overlay-surface', '--overlay-surface-raised', '--overlay-selected'],
+    tokens: POPUPS_TOKENS, settable: [...POPUPS_OVERLAY_ROLES, POPUPS_FONT_ROLE], pairs: POPUPS_PAIRS, opaque: ['--overlay-canvas', '--overlay-surface', '--overlay-surface-raised', '--overlay-selected'],
 }
 
 export const lintPopups = (css: string, name = ''): LintResult => lintPack(css, name, POPUPS_REGISTRY)

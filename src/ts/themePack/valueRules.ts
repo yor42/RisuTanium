@@ -17,7 +17,7 @@ import { judgeFamilyList, splitFontShorthand, splitTop, SYSTEM_FONTS } from './s
 import { tokenFile, type TokenFile } from './tokens'
 
 /** The font tokens a pack may set, judged as font-family wherever they are declared or reached. */
-export const FONT_TOKENS: readonly string[] = ['--font', '--mono', '--settings-font', '--home-font', '--home-mono', '--studio-font-mono', '--chat-message-font']
+export const FONT_TOKENS: readonly string[] = ['--font', '--mono', '--settings-font', '--home-font', '--home-mono', '--studio-font-mono', '--chat-message-font', '--chat-font', '--studio-font', '--overlay-font']
 /** Font tokens whose var() items may name only --pack-* helpers the pack declares (MC-1822): a var() of any app token is refused, even one the pack sets itself. Their names follow Rule F like any other (MC-2547). */
 export const STRICT_FONT_TOKENS: readonly string[] = ['--chat-message-font']
 /** The symbol fonts a pack may not name (MC-2542), as `familyKey` writes them: they draw pictures in place of letters. */
