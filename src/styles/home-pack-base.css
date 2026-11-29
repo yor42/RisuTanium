@@ -1,5 +1,5 @@
 /* Home's fixed base while a pack paints the landing (H-7.3). The gate sets data-theme-pack-base and data-theme-pack-area="home"
-   only while Home is in COLOUR_READY_AREAS and its pack sheet is on; otherwise no rule here matches. The values are the
+   only while Home's pack sheet is on; otherwise no rule here matches. The values are the
    registry's reference scheme (docs/design/home/home-tokens.css), the colours the pack was judged against, so a role the
    pack leaves unset resolves to a judged value whatever scheme the user runs. The selector also matches the light base, so a name
    home-light-base.css does not set keeps this value there, as the light judgement reads it (--home-on-avatar). HomeShell imports this file after

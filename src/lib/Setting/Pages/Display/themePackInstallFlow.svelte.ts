@@ -12,10 +12,10 @@ import { leavePackScheme } from 'src/ts/gui/colorscheme'
 import { DBState } from 'src/ts/stores.svelte'
 import type { LintError } from 'src/ts/themePack'
 import { cancelPackSchemeRequest, requestPackScheme } from 'src/ts/themePack/activePack.svelte'
-import { COLOUR_READY_AREAS } from 'src/ts/themePack/colourReady'
 import { installThemePack, removeThemePackAt, setActiveThemePack, type InstallOutcome, type PackTileColours, type PackVerifyIcon } from 'src/ts/themePack/install'
-import { APPLIED_AREAS, SCREEN_AREAS, intakePackBytes, type IntakeRefusal, type IntakeResult, type VerifiedPack } from 'src/ts/themePack/intake'
+import { APPLIED_AREAS, intakePackBytes, type IntakeRefusal, type IntakeResult, type VerifiedPack } from 'src/ts/themePack/intake'
 import { createJudgeClient } from 'src/ts/themePack/judgeClient'
+import { packHasDefaultScheme } from 'src/ts/themePack/packColours'
 import { leavePackSafeMode } from 'src/ts/themePack/packSafeMode.svelte'
 import type { PackTile } from 'src/ts/themePack/manifest'
 import { checkPackIcon } from 'src/ts/themePack/packIcon'
@@ -195,51 +195,39 @@ function sheetNotesOf(pack: VerifiedPack): SheetNotes[] {
 }
 
 /**
- * What this version does with the applied sheets of an accepted pack, as notice lines (MC-3125, MC-3127). A sheet of an area
- * that is not colour-ready applies only its shape variant, so a sheet whose shape variant differs from its text keeps its
- * colours held back. A pack with such a sheet whose applied texts all show nothing says so; a chat-only pack never gets that
- * line, so its install result is unchanged.
+ * What the applied sheets of an accepted pack do, as notice lines (MC-3125, MC-3127, MC-5340). Colours paint only with an
+ * applied default scheme, so a pack with one gets no line. Without one only the shape variants apply: a sheet whose shape
+ * variant differs from its text has its colours held back, and a pack with such a sheet and a non-chat screen sheet whose
+ * shapes all show nothing says so. A chat-only pack never gets that second line.
  */
 function applyNoticesOf(pack: VerifiedPack): string[] {
+    if (packHasDefaultScheme(pack.sheets.chat?.canonical, pack.manifest.modes)) {
+        return []
+    }
     const held: string[] = []
     let shows = false
-    let hasOtherArea = false
+    let hasOtherScreen = false
     for (const area of APPLIED_AREAS) {
         const judgement = pack.sheets[area]
         if (judgement === undefined) {
             continue
         }
-        if (area === 'popups') {
-            // Its colours paint over a colour-ready area's element that has text; without one only its shape variant can
-            // apply. It never makes a pack show anything by itself.
-            const hasColourHost = SCREEN_AREAS.some((host) => {
-                const hostSheet = pack.sheets[host]
-                return COLOUR_READY_AREAS.has(host) && hostSheet !== undefined && !/^\s*$/.test(hostSheet.canonical)
-            })
-            if (!hasColourHost) {
-                if (shapeOnlySheet(judgement.canonical, shapeTokenNames(area)) !== judgement.canonical) {
-                    held.push(`${area}.css`)
-                }
-            }
-            continue
-        }
-        if (COLOUR_READY_AREAS.has(area)) {
-            shows = shows || !/^\s*$/.test(judgement.canonical)
-            continue
-        }
-        hasOtherArea = true
         const shape = shapeOnlySheet(judgement.canonical, shapeTokenNames(area))
         if (shape !== judgement.canonical) {
             held.push(`${area}.css`)
         }
+        if (area === 'popups') {
+            continue
+        }
+        hasOtherScreen = hasOtherScreen || area !== 'chat'
         shows = shows || !hasNoDeclarations(shape)
     }
     const lines: string[] = []
     if (held.length > 0) {
         lines.push(language.themePackColoursHeld(held.join(', ')))
-    }
-    if (hasOtherArea && !shows) {
-        lines.push(language.themePackShowsNothing)
+        if (hasOtherScreen && !shows) {
+            lines.push(language.themePackShowsNothing)
+        }
     }
     return lines
 }

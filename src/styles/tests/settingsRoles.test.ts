@@ -8,7 +8,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import postcss from 'postcss'
 import { describe, expect, test } from 'vitest'
-import { COLOUR_READY_AREAS } from '../../ts/themePack/colourReady'
 import { judgeAreaSheet } from '../../ts/themePack/index'
 import { readRepoFile as read } from './cascadeModel'
 
@@ -131,10 +130,6 @@ describe('settings-pack-base.css (H-7.3)', () => {
         const order = ['settings-tokens.css', 'settings-roles.css', 'settings-pack-base.css', 'settings-light-base.css'].map((f) => shell.indexOf(`styles/${f}`))
         expect(order.every((i) => i > 0)).toBe(true)
         expect([...order].sort((a, b) => a - b)).toEqual(order)
-    })
-
-    test('Settings is colour-ready (MC-5224)', () => {
-        expect(COLOUR_READY_AREAS.has('settings')).toBe(true)
     })
 })
 

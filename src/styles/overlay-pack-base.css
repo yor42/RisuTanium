@@ -1,5 +1,5 @@
 /* The popups base while a pack paints a screen (J2b, MC-5111, MC-5115). The gate sets data-theme-pack-base on the document root while a
-   colour-ready screen's pack element is on, over any ready area, chat included. The dialogs, alerts, toasts and overlays mount from App.svelte outside every
+   screen's pack element is on, over any screen area, chat included. The dialogs, alerts, toasts and overlays mount from App.svelte outside every
    screen, so the base pins the nine --overlay-* roles (overlay-roles.css, which holds the scheme defaults at zero specificity) to the registry's reference
    scheme, the colours a popups sheet is judged against: a role the pack leaves unset is then a judged value whatever scheme the user runs. A pack's popups
    :root ties these on specificity and wins by loading later, as every pack sheet does. The light block comes later in this file and wins over the dark one on a light host; its values are the literal

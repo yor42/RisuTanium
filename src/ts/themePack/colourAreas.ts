@@ -1,6 +1,5 @@
-// The per-area colour spec the apply core reads for every screen area. An area whose judged colour text applies is listed in
-// COLOUR_READY_AREAS (colourReady.ts); this table says how that area is judged and painted once it is. Adding an area to the
-// colour-ready set is then a table edit here, an entry there and its registry rows (H-7.6).
+// The per-area colour spec the apply core reads for every screen area (SCREEN_AREAS); this table says how each area is judged and
+// painted. Adding a screen area is a table edit here, an entry there and its registry rows (H-7.6).
 import { decls } from './csslit'
 import { AREA_LIGHT_DECLARATIONS, LIGHT_BASE_DECLARATIONS } from './lightBase'
 import type { ScreenArea } from './intake'

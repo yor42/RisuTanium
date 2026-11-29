@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet } from './index'
-import { COLOUR_READY_AREAS } from './colourReady'
 
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
@@ -148,10 +147,6 @@ describe('H-7.3 wiring', () => {
         const order = ['studio-tokens.css', 'studio-roles.css'].map((f) => screen.indexOf(`styles/${f}`))
         expect(order.every((i) => i > 0)).toBe(true)
         expect([...order].sort((a, b) => a - b)).toEqual(order)
-    })
-
-    it('Studio is colour-ready (MC-5224)', () => {
-        expect(COLOUR_READY_AREAS.has('studio')).toBe(true)
     })
 
     it('T7: every role is pack-settable, the base is imported after the roles, and an unlisted studio name is still refused', () => {

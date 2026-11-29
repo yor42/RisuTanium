@@ -15,7 +15,6 @@ import { judgeAreaSheet, type PackSheetsJudgement } from './index'
 import { BUILTIN_PACKS, builtinPackById } from './builtins'
 import { judgeSessionOverForTests, openJudgeSession, type JudgeRequest, type JudgeSession, type JudgeWorkerLike } from './judgeClient'
 import { SCREEN_AREAS, type IntakeRefusal, type PackJudge } from './intake'
-import { COLOUR_READY_AREAS } from './colourReady'
 import { handleJudgeRequest, type JudgeResponse } from './worker/judgeHandler'
 import {
     BLOB_URL_PATTERN, brokenReasonOf, buildAppliedText, commitPackSheet, preparePackSheet, resetPackSheetForTests, setPackSheetColours,
@@ -60,10 +59,6 @@ vi.mock('../storage/store/appStore', () => ({
     }),
 }))
 vi.mock('../globalApi.svelte', () => ({ getFileSrc: vi.fn() }))
-// The colour-ready set apply reads at call time: production's by default (seeded in the root beforeEach), narrowed to chat
-// by the describes that guard the not-ready path.
-const ready = vi.hoisted(() => new Set<string>())
-vi.mock('./colourReady', () => ({ COLOUR_READY_AREAS: ready }))
 vi.mock('./intake', async (importOriginal) => {
     const actual = await importOriginal<typeof import('./intake')>()
     return {
@@ -379,16 +374,7 @@ function replay(records: readonly MutationRecord[], held: ReadonlySet<Element> =
 
 let errorLog: ReturnType<typeof vi.spyOn>
 
-/** Narrows the colour-ready set to chat alone: the not-ready path of every other applied area. */
-function chatOnlyReady(): void {
-    ready.clear()
-    ready.add('chat')
-}
-
-beforeEach(async () => {
-    const actual = await vi.importActual<typeof import('./colourReady')>('./colourReady')
-    ready.clear()
-    for (const area of actual.COLOUR_READY_AREAS) ready.add(area)
+beforeEach(() => {
     errorLog = vi.spyOn(console, 'error').mockImplementation(() => {})
     resetWorld()
     resetDocument()
@@ -704,19 +690,16 @@ describe('D-AP the bundled built-in archive path (the installed-archive intake o
             const pack = builtinPackById(row.id)!
             const prepared = accepted(await prepare({ kind: 'builtin', pack }))
             const areas = prepared.elements.map((element) => element.area)
-            // the elements are a subsequence of the carried areas in screen order (a carried shape-only area may add one),
-            // and every colour-ready carried area has its element
+            // the elements are the carried areas in screen order, and every carried screen area has its element
             const carried = SCREEN_AREAS.filter((area) => row.areas.includes(area))
             expect(carried.filter((area) => areas.includes(area)), row.id).toEqual(areas)
-            for (const area of carried.filter((a) => COLOUR_READY_AREAS.has(a))) {
+            for (const area of carried) {
                 expect(areas, `${row.id} ${area}`).toContain(area)
             }
         }
     })
 
-    it('AP-5 (reproducer; fails at the base on the chat-only set, where studio, settings and home carry no base): with the production set every bundled pack paints its judged colour text on every screen area with the base of its tone, and popups colour follows (MC-5224)', async () => {
-        const actual = await vi.importActual<typeof import('./colourReady')>('./colourReady')
-        expect([...ready]).toEqual([...actual.COLOUR_READY_AREAS])
+    it('AP-5 (compatibility guard, passes before and after): every bundled pack paints its judged colour text on every screen area with the base of its tone, and popups colour follows (MC-5224)', async () => {
         for (const row of BUILTIN_ROWS) {
             const prepared = accepted(await prepare({ kind: 'builtin', pack: builtinPackById(row.id)! }))
             const tone = row.modes.includes('light') && !row.modes.includes('dark') ? 'light' : 'dark'
@@ -993,8 +976,7 @@ describe('T3-15 only the chat sheet is applied', () => {
     })
 })
 
-describe('S4a the studio element, not-ready path (chat-only set; MC-3121: shape variant only, no base, in both modes)', () => {
-    beforeEach(chatOnlyReady)
+describe('S4a the studio element: its shape variant in shape mode, with blob substitution (MC-3121)', () => {
     const FONT_X = 'fonts/x.woff2'
     const FACE_X = '@font-face{font-family:"pack-x";src:url(fonts/x.woff2) format("woff2")}'
     const CHAT_X = FACE_X + LEAF
@@ -1050,42 +1032,7 @@ describe('S4a the studio element, not-ready path (chat-only set; MC-3121: shape 
         expectBalanced()
     })
 
-    it('A3: a light chat sheet beside a design studio sheet: chat keeps its light base, studio applies its shape text with no base in both modes', async () => {
-        const bytes = zipPack(validPackFiles({
-            'manifest.json': manifestText({ name: 'Light', modes: ['light'] }),
-            'chat.css': CHAT_ONLY_LIGHT_SHEET,
-            'studio.css': studioScratchWhite.replace(/\r\n/g, '\n'),
-        }))
-        const prepared = accepted(await prepareArchive(bytes))
-        openGate()
-        const releaseStudio = declareSurface('studio')
-        flushSync()
-        commitAll(prepared, true)
-        expect(packElements().map((element) => element.getAttribute('data-theme-pack'))).toEqual(['chat', 'studio'])
-        const [chat, studio] = packElements()
-        const shapeText = expectedStudioText(studioScratchWhite.replace(/\r\n/g, '\n'))
-        expect(shapeText.trim()).not.toBe('')
-        expect(studio.textContent).toBe(shapeText)
-        expect(studio.getAttribute('media')).toBe('all')
-        expect(chat.getAttribute('media')).toBe('not all')
-        expect(document.documentElement.hasAttribute(BASE)).toBe(false)
-        const chatElement = prepared.elements.find((element) => element.area === 'chat')
-        const studioElement = prepared.elements.find((element) => element.area === 'studio')
-        expect(chatElement?.base).toBe('light')
-        expect(studioElement).toMatchObject({ area: 'studio', text: shapeText, shapeText, base: null })
-        setPackSheetColours(false)
-        expect(studio.textContent).toBe(shapeText)
-        expect(document.documentElement.hasAttribute(BASE)).toBe(false)
-        setPackSheetColours(true)
-        expect(studio.textContent).toBe(shapeText)
-        expect(document.documentElement.hasAttribute(BASE)).toBe(false)
-        releaseStudio()
-        flushSync()
-        expect(chat.getAttribute('media')).toBe('all')
-        expect(document.documentElement.getAttribute(BASE)).toBe('light')
-    })
-
-    it('A5: a refused studio shape judgement gives no studio element; chat applies (guard, kills a shape text taken without its own judgement)', async () => {
+    it('A5: a refused studio shape judgement gives no studio shape text and keeps its colour text; chat applies (guard, kills a shape text taken without its own judgement)', async () => {
         const refused = judgeAreaSheet('studio', '[data-part="chat-header"]{opacity:1}', undefined, 'studio')
         const rig = judgeRig({
             rewrite: (response) => response.ok && Object.hasOwn(response.results, 'studio#shape')
@@ -1094,15 +1041,19 @@ describe('S4a the studio element, not-ready path (chat-only set; MC-3121: shape 
         })
         const prepared = accepted(await prepareArchive(packOf(PLAIN_CHAT_SHEET, [], { 'studio.css': studioScratchWhite.replace(/\r\n/g, '\n') }), rig))
         expect(rig.posts.flatMap((post) => post.jobs.map((job) => job.label))).toContain('studio#shape')
+        const studio = prepared.elements.find((element) => element.area === 'studio')
+        expect(studio?.shapeText).toBeNull()
+        expect(studio?.text).not.toBeNull()
         commitAll(prepared)
-        expect(packElements().map((element) => element.getAttribute('data-theme-pack'))).toEqual(['chat'])
+        expect(packElements().map((element) => element.getAttribute('data-theme-pack'))).toEqual(['chat', 'studio'])
+        expect(packElements()[1].textContent).toBe('')
     })
 
-    it('A6: a font both sheets name is minted once and revoked once; an image only studio.css names is never minted', async () => {
+    it('A6: a font both sheets name is minted once and revoked once; an image only studio.css names is minted once, for its colour text', async () => {
         const prepared = accepted(await prepareArchive(packOf(CHAT_X, [FONT_X], { 'studio.css': STUDIO_X, 'images/s.png': PNG_1X1 })))
         commitAll(prepared)
-        expect(blobs.minted).toHaveLength(1)
-        expect(blobs.types).toEqual(['font/woff2'])
+        expect(blobs.minted).toHaveLength(2)
+        expect(blobs.types).toEqual(['font/woff2', 'image/png'])
         expect(prepared.blobs).toEqual(blobs.minted)
         const [chat, studio] = packElements()
         expect(studio.textContent).toContain(`url("${blobs.minted[0]}")`)
@@ -1114,7 +1065,7 @@ describe('S4a the studio element, not-ready path (chat-only set; MC-3121: shape 
     it('a font only studio.css names is minted after the chat resources, for the studio element', async () => {
         const prepared = accepted(await prepareArchive(packOf(PLAIN_CHAT_SHEET, [FONT_X], { 'studio.css': STUDIO_X, 'images/s.png': PNG_1X1 })))
         commitAll(prepared)
-        expect(blobs.minted).toHaveLength(1)
+        expect(blobs.minted).toHaveLength(2)
         expect(prepared.blobs).toEqual(blobs.minted)
         const studio = packElements().find((element) => element.getAttribute('data-theme-pack') === 'studio')
         expect(studio?.textContent).toBe(expectedStudioText(STUDIO_X, { [FONT_X]: blobs.minted[0] }))
@@ -1141,12 +1092,12 @@ describe('S4a the studio element, not-ready path (chat-only set; MC-3121: shape 
         expect(prepared.ok).toBe(true)
         const studio = accepted(prepared).elements.find((element) => element.area === 'studio')
         expect(studio).toBeDefined()
-        expect(studio?.text).toMatch(/--ui-radius-md:\s*2px/)
-        expect(studio?.text).toMatch(/--ui-radius:\s*0px/)
-        expect(studio?.text).toMatch(/--ui-border-width:\s*2px/)
+        expect(studio?.shapeText).toMatch(/--ui-radius-md:\s*2px/)
+        expect(studio?.shapeText).toMatch(/--ui-radius:\s*0px/)
+        expect(studio?.shapeText).toMatch(/--ui-border-width:\s*2px/)
         const app = await compileAppStyles(['rounded-md', 'rounded', 'border'])
         document.body.innerHTML = '<div class="rounded-md"></div><div class="rounded"></div><div class="border"></div>'
-        const model = new CascadeModel(compileRules([app, { name: 'studio', css: studio?.text ?? '' }]))
+        const model = new CascadeModel(compileRules([app, { name: 'studio', css: studio?.shapeText ?? '' }]))
         const [md, bare, border] = [...document.body.children]
         expect([model.prop(md, 'border-radius'), model.prop(bare, 'border-radius'), model.prop(border, 'border-width')]).toEqual(['2px', '0px', '2px'])
     }, 60000)
@@ -1155,23 +1106,16 @@ describe('S4a the studio element, not-ready path (chat-only set; MC-3121: shape 
         const sheet = ':root{--studio-radius-card:18px}[data-part="studio-history-step"]{border-radius:var(--studio-radius-card)}'
         const prepared = accepted(await prepareArchive(studioOnlyPack(sheet)))
         const studio = prepared.elements.find((element) => element.area === 'studio')
-        expect(studio?.text).toMatch(/--studio-radius-card:\s*18px/)
-        expect(studio?.text).toMatch(/border-radius:\s*var\(--studio-radius-card\)/)
+        expect(studio?.shapeText).toMatch(/--studio-radius-card:\s*18px/)
+        expect(studio?.shapeText).toMatch(/border-radius:\s*var\(--studio-radius-card\)/)
     })
 
-    it('a studio-only pack applies only the studio element, with no chat text, no base and no default scheme', async () => {
+    it('a studio-only pack applies only the studio element, with no chat text and no default scheme', async () => {
         const prepared = accepted(await prepareArchive(studioOnlyPack(STUDIO_LEAF)))
         expect(prepared.defaultScheme).toBeNull()
         expect(chatElementOf(prepared).text).toBeNull()
         commitAll(prepared)
         expect(packElements().map((element) => element.getAttribute('data-theme-pack'))).toEqual(['studio'])
-    })
-
-    it('a studio shape variant of only empty blocks applies no element', async () => {
-        const prepared = accepted(await prepareArchive(studioOnlyPack('[data-part="studio-asset-row"]{background-image:url(images/s.png)}', [], { 'images/s.png': PNG_1X1 })))
-        commitAll(prepared)
-        expect(packElements()).toHaveLength(0)
-        expect(blobs.minted).toHaveLength(0)
     })
 
     // Compatibility guard (passes before and after the move to bundled archives): the values were dumped from the real judge on the
@@ -1223,7 +1167,7 @@ describe('R7 the area font tokens end to end (MC-5300..5309)', () => {
         expect(textOf('home')).toMatch(/--home-font:\s*"pack-x"/)
         expect(textOf('home')).toMatch(/--chat-font:\s*"pack-x"/)
         expect(textOf('settings')).toMatch(/--settings-font:\s*"pack-x"/)
-        // Settings is colour-ready: its colour text keeps the colour token the pack set, and its shape text drops it.
+        // Its colour text keeps the colour token the pack set, and its shape text drops it.
         expect(textOf('settings')).toContain('--nexus-text')
         expect(shapeTextOf('settings')).toMatch(/--settings-font:\s*"pack-x"/)
         expect(shapeTextOf('settings')).not.toContain('--nexus-text')
@@ -1564,8 +1508,7 @@ describe('T16 setPackSheetColours switches the variant in place', () => {
 })
 
 
-describe('S3a-3 the settings element, not-ready path (chat-only set; MC-3121: shape variant only, no base, in both modes)', () => {
-    beforeEach(chatOnlyReady)
+describe('S3a-3 the settings element: its shape variant in shape mode, its colour text and base in colour mode (MC-3121)', () => {
     const FONT_X = 'fonts/x.woff2'
     const FACE_X = '@font-face{font-family:"pack-x";src:url(fonts/x.woff2) format("woff2")}'
     const CHAT_X = FACE_X + LEAF
@@ -1592,9 +1535,9 @@ describe('S3a-3 the settings element, not-ready path (chat-only set; MC-3121: sh
         return { ...response, results: { ...response.results, [label]: { ...verdict, warnings: [...verdict.warnings, { selector: 's', prop: 'color', why: 'w', rule }] } } }
     }
 
-    it('C5: the settings element is the shape judgement with blob substitution: no colour, no image, no pattern token, after chat and before #customcss', async () => {
+    it('C5: in shape mode the settings element is the shape judgement with blob substitution: no colour, no image, no pattern token, after chat and before #customcss', async () => {
         const prepared = accepted(await prepareArchive(pack({ 'settings.css': SETTINGS_X })))
-        commitAll(prepared, true)
+        commitAll(prepared, false)
         expect(packElements().map((element) => element.getAttribute('data-theme-pack'))).toEqual(['chat', 'settings'])
         const [chat, settings] = packElements()
         expect(chat.nextElementSibling).toBe(settings)
@@ -1604,15 +1547,10 @@ describe('S3a-3 the settings element, not-ready path (chat-only set; MC-3121: sh
         expect(settings.textContent).toContain('border-radius')
         expect(settings.textContent).toContain('--nexus-touch')
         expect(settings.textContent).not.toMatch(/color:|#ff0000|background-image|images\/|--pattern-/)
-        expect(prepared.elements.find((element) => element.area === 'settings')).toMatchObject({ area: 'settings', base: null })
+        expect(prepared.elements.find((element) => element.area === 'settings')).toMatchObject({ area: 'settings', base: 'dark' })
     })
 
-    it('an image only the settings colours name is never minted; only the shared font is', async () => {
-        accepted(await prepareArchive(pack({ 'settings.css': SETTINGS_X })))
-        expect(blobs.minted).toHaveLength(1)
-    })
-
-    it('the settings element is on while settings is the shown screen, in colour mode and shape mode alike, and sets no base', async () => {
+    it('the settings element is on while settings is the shown screen: colour mode paints its colour text on its base, shape mode its shape text with no base', async () => {
         const prepared = accepted(await prepareArchive(pack({ 'settings.css': SETTINGS_X })))
         installThemePackGate(() => false)
         declareSurface('chat')
@@ -1621,14 +1559,18 @@ describe('S3a-3 the settings element, not-ready path (chat-only set; MC-3121: sh
         commitAll(prepared, true)
         const [chat, settings] = packElements()
         const shapeText = expectedSettingsText(SETTINGS_X, { [FONT_X]: blobs.minted[0] })
+        const settingsElement = prepared.elements.find((element) => element.area === 'settings')
+        expect(settingsElement?.text).not.toBe(shapeText)
         expect(settings.getAttribute('media')).toBe('all')
         expect(chat.getAttribute('media')).toBe('not all')
-        expect(document.documentElement.hasAttribute(BASE)).toBe(false)
+        expect(settings.textContent).toBe(settingsElement?.text)
+        expect(document.documentElement.getAttribute(BASE)).toBe('')
         setPackSheetColours(false)
         expect(settings.textContent).toBe(shapeText)
-        setPackSheetColours(true)
-        expect(settings.textContent).toBe(shapeText)
         expect(document.documentElement.hasAttribute(BASE)).toBe(false)
+        setPackSheetColours(true)
+        expect(settings.textContent).toBe(settingsElement?.text)
+        expect(document.documentElement.getAttribute(BASE)).toBe('')
     })
 
     it('a sheet the settings allowlist leaves whole is its own shape variant and posts no settings#shape job; a stripped one posts one', async () => {
@@ -1641,25 +1583,29 @@ describe('S3a-3 the settings element, not-ready path (chat-only set; MC-3121: sh
         expect(job?.area).toBe('settings')
     })
 
-    it('C4 twin: a missing settings#shape verdict gives no settings element and chat applies (fail-closed, never the unjudged text)', async () => {
+    it('C4 twin: a missing settings#shape verdict gives no settings shape text, keeps its colour text, and chat applies (fail-closed, never the unjudged text)', async () => {
         const dropShape = (response: JudgeResponse): JudgeResponse => {
             if (!response.ok) return response
             const kept = Object.fromEntries(Object.entries(response.results).filter(([label]) => label !== 'settings#shape'))
             return { ...response, results: kept }
         }
         const prepared = accepted(await prepareArchive(pack({ 'settings.css': SETTINGS_X }), judgeRig({ rewrite: dropShape })))
-        expect(prepared.elements.map((element) => element.area)).not.toContain('settings')
+        const settings = prepared.elements.find((element) => element.area === 'settings')
+        expect(settings?.shapeText).toBeNull()
+        expect(settings?.text).not.toBeNull()
         expect(prepared.elements.map((element) => element.area)).toContain('chat')
     })
 
-    it('a refused settings#shape verdict gives no settings element', async () => {
+    it('a refused settings#shape verdict gives no settings shape text and keeps its colour text', async () => {
         const refuse = (response: JudgeResponse): JudgeResponse => {
             if (!response.ok || !Object.hasOwn(response.results, 'settings#shape')) return response
             const verdict = response.results['settings#shape']
             return { ...response, results: { ...response.results, 'settings#shape': { ...verdict, result: { ...verdict.result, ok: false, errors: [{ selector: 's', prop: 'p', why: 'refused' }] } } } }
         }
         const prepared = accepted(await prepareArchive(pack({ 'settings.css': SETTINGS_X }), judgeRig({ rewrite: refuse })))
-        expect(prepared.elements.map((element) => element.area)).toEqual(['chat'])
+        const settings = prepared.elements.find((element) => element.area === 'settings')
+        expect(settings?.shapeText).toBeNull()
+        expect(settings?.text).not.toBeNull()
     })
 
     it('the own-colour trigger carries a contrast or readability note on the settings judgement, as it does for studio; a layout note is not', async () => {
@@ -1670,8 +1616,7 @@ describe('S3a-3 the settings element, not-ready path (chat-only set; MC-3121: sh
     })
 })
 
-describe('S3c-B the popups overlays, not-ready path (chat-only set; MC-3009, MC-3126, MC-3247, MC-3660)', () => {
-    beforeEach(chatOnlyReady)
+describe('S3c-B the popups overlays (MC-3009, MC-3126, MC-3247, MC-3660)', () => {
     const BASE = 'data-theme-pack-base'
     const CHAT_COLOURS = '[data-part="chat-message-avatar"]{color:#ffffff}'
     const FACE_P = '@font-face{font-family:"pack-p";src:url(fonts/p.woff2) format("woff2")}'
@@ -1728,14 +1673,6 @@ describe('S3c-B the popups overlays, not-ready path (chat-only set; MC-3009, MC-
         expect(prepared.popups?.shapeText).not.toContain(blobs.minted[0])
     })
 
-    it('A-3 (acceptance): studio plus popups, no chat sheet: no colour text, the image only the colours name is never minted', async () => {
-        const bytes = zipPack({ 'manifest.json': fontManifest('No Chat', []), 'studio.css': STUDIO_LEAF, 'popups.css': POPUPS_X, 'images/p.png': PNG_1X1 })
-        const prepared = accepted(await prepareArchive(bytes))
-        expect(prepared.popups?.colourText).toBeNull()
-        expect(prepared.popups?.shapeText).toContain('border-radius')
-        expect(blobs.minted).toHaveLength(0)
-    })
-
     it('A-3b (guard): a dropped or refused popups#shape verdict gives no shape text and never falls back to the whole sheet', async () => {
         const dropped = (response: JudgeResponse): JudgeResponse => response.ok
             ? { ...response, results: Object.fromEntries(Object.entries(response.results).filter(([label]) => label !== 'popups#shape')) }
@@ -1756,13 +1693,13 @@ describe('S3c-B the popups overlays, not-ready path (chat-only set; MC-3009, MC-
         }
     })
 
-    it('E-8 (acceptance): a whitespace-only chat.css gives no colour overlay and mints no colour-only image', async () => {
-        const prepared = accepted(await prepareArchive(pack('/* nothing */', { 'studio.css': STUDIO_LEAF, 'popups.css': POPUPS_X })))
+    it('E-8 (acceptance): with no screen text (a whitespace-only chat.css alone) there is no colour text and no colour-only image is minted, and no overlay is created', async () => {
+        const prepared = accepted(await prepareArchive(pack('/* nothing */', { 'popups.css': POPUPS_X })))
         expect(prepared.popups?.colourText).toBeNull()
         expect(prepared.popups?.shapeText).not.toBeNull()
         expect(blobs.minted).toHaveLength(0)
         commitWithPopups(prepared, true)
-        expect(popupsOverlays().map((element) => element.getAttribute('data-theme-pack-variant'))).toEqual(['shape'])
+        expect(popupsOverlays()).toHaveLength(0)
     })
 
     it('A-4 (guard, passes before and after): a contrast or readability warning on popups.css never carries the own-colour trigger', async () => {
@@ -1815,13 +1752,16 @@ describe('S3c-B the popups overlays, not-ready path (chat-only set; MC-3009, MC-
         expect(overlayOf('colour').getAttribute('media')).toBe('not all')
     })
 
-    it('G-2 (acceptance): studio shown with studio.css applied gives the shape overlay, whatever the colour mode', async () => {
+    it('G-2 (acceptance): studio shown with studio.css applied follows the colour mode: the colour overlay in colour mode, the shape overlay in shape mode', async () => {
         const prepared = accepted(await prepareArchive(pack(LEAF, { 'studio.css': STUDIO_LEAF, 'popups.css': POPUPS_X })))
         installThemePackGate(() => false)
         declareSurface('chat')
         declareSurface('studio')
         flushSync()
         commitWithPopups(prepared, true)
+        expect(overlayOf('colour').getAttribute('media')).toBe('all')
+        expect(overlayOf('shape').getAttribute('media')).toBe('not all')
+        setPackSheetColours(false)
         expect(overlayOf('shape').getAttribute('media')).toBe('all')
         expect(overlayOf('colour').getAttribute('media')).toBe('not all')
     })
@@ -1965,20 +1905,19 @@ describe('S3c-B the popups overlays, not-ready path (chat-only set; MC-3009, MC-
 
     // The screen-only condition in syncThemePackMedia's base step is redundant with an overlay's null base, so this test pins the
     // outcome (no base attribute or tone from an overlay), not that condition: dropping the condition alone survives.
-    it('G-5 (acceptance): an overlay that is on never sets the base attribute or the base tone', async () => {
+    it('G-5 (acceptance): an overlay that is on in shape mode never sets the base attribute or the base tone', async () => {
         const prepared = accepted(await prepareArchive(pack(LEAF, { 'studio.css': STUDIO_LEAF, 'popups.css': POPUPS_X })))
         installThemePackGate(() => false)
         declareSurface('studio')
         flushSync()
-        commitWithPopups(prepared, true)
+        commitWithPopups(prepared, false)
         expect(overlayOf('shape').getAttribute('media')).toBe('all')
         expect(document.documentElement.hasAttribute(BASE)).toBe(false)
         expect(get(packBaseTone)).toBeNull()
     })
 })
 
-describe('Home stage 2 the home element, not-ready path (chat-only set; MC-3121: shape variant only, no base, in both modes; MC-3660: never triggers the own colours)', () => {
-    beforeEach(chatOnlyReady)
+describe('Home stage 2 the home element: its shape variant in shape mode, never the own-colour trigger (MC-3121, MC-3660)', () => {
     const BASE = 'data-theme-pack-base'
     const HOME_X = ':root{--home-card-radius:4px}[data-part="home-greeting"]{letter-spacing:.08rem;color:#7a1f5c}[data-part="home-shelf"]{scroll-snap-type:none}'
     const HOME_COLOURS = '[data-part="home-greeting"]{color:#7a1f5c}'
@@ -1995,31 +1934,14 @@ describe('Home stage 2 the home element, not-ready path (chat-only set; MC-3121:
         return { ...response, results: { ...response.results, [label]: { ...verdict, warnings: [...verdict.warnings, { selector: 's', prop: 'color', why: 'w', rule }] } } }
     }
 
-    it('A-H1 (reproducer): the prepared elements carry a home element with no base, inserted off after chat and before #customcss', async () => {
+    it('A-H2 (compatibility guard): in shape mode the home text keeps letter-spacing, the home geometry token and scroll-snap-type, and drops color', async () => {
         const prepared = accepted(await prepareArchive(pack({ 'home.css': HOME_X })))
-        expect(prepared.elements.find((element) => element.area === 'home')).toMatchObject({ area: 'home', base: null })
-        commitAll(prepared, true)
-        expect(packElements().map((element) => element.getAttribute('data-theme-pack'))).toEqual(['chat', 'home'])
-        const home = homeElement()
-        expect(home?.getAttribute('media')).toBe('not all')
-        expect(home?.nextElementSibling?.id).toBe('customcss')
-    })
-
-    it('A-H2 (reproducer): the home text keeps letter-spacing, the home geometry token and scroll-snap-type, and drops color', async () => {
-        const prepared = accepted(await prepareArchive(pack({ 'home.css': HOME_X })))
-        commitAll(prepared, true)
+        commitAll(prepared, false)
         const text = homeElement()?.textContent ?? ''
         expect(text).toContain('letter-spacing')
         expect(text).toContain('--home-card-radius')
         expect(text).toContain('scroll-snap-type')
         expect(text).not.toMatch(/color:|#7a1f5c/)
-    })
-
-    it('A-H3 (guard, passes before and after): a colours-only home.css creates no home element', async () => {
-        const prepared = accepted(await prepareArchive(pack({ 'home.css': HOME_COLOURS })))
-        expect(prepared.elements.map((element) => element.area)).toEqual(['chat'])
-        commitAll(prepared, true)
-        expect(homeElement()).toBeUndefined()
     })
 
     it('A-H4 (guard, kills M8): a contrast or readability note on the home judgement never triggers the own colours; a studio one does', async () => {
@@ -2031,31 +1953,16 @@ describe('Home stage 2 the home element, not-ready path (chat-only set; MC-3121:
         }
     })
 
-    it('A-H5 (reproducer): setPackSheetColours switches neither the home text nor its null base, and sets no base attribute', async () => {
-        const prepared = accepted(await prepareArchive(pack({ 'home.css': HOME_X })))
-        installThemePackGate(() => false)
-        declareSurface('home')
-        flushSync()
-        commitAll(prepared, true)
-        const home = homeElement()
-        const shapeText = home?.textContent
-        expect(shapeText).toBeTruthy()
-        expect(home?.getAttribute('media')).toBe('all')
-        setPackSheetColours(false)
-        expect(home?.textContent).toBe(shapeText)
-        setPackSheetColours(true)
-        expect(home?.textContent).toBe(shapeText)
-        expect(document.documentElement.hasAttribute(BASE)).toBe(false)
-        expect(get(packBaseTone)).toBeNull()
-    })
-
-    it('G-H4 (reproducer): Home shown over a themed home element turns the popups shape overlay on and the colour overlay off; unthemed turns both off', async () => {
+    it('G-H4 (compatibility guard): Home shown over a themed home element turns the popups colour overlay on and the shape overlay off in colour mode, the reverse in shape mode; unthemed turns both off', async () => {
         const themed = accepted(await prepareArchive(pack({ 'home.css': HOME_X, 'popups.css': POPUPS_HOME })))
         installThemePackGate(() => false)
         declareSurface('home')
         flushSync()
         expect(commitPackSheet({ elements: themed.elements, popups: themed.popups, blobs: themed.blobs, colours: true })).toEqual({ ok: true })
         expect(homeElement()?.getAttribute('media')).toBe('all')
+        expect(overlayOf('colour')?.getAttribute('media')).toBe('all')
+        expect(overlayOf('shape')?.getAttribute('media')).toBe('not all')
+        setPackSheetColours(false)
         expect(overlayOf('shape')?.getAttribute('media')).toBe('all')
         expect(overlayOf('colour')?.getAttribute('media')).toBe('not all')
         const unthemed = accepted(await prepareArchive(pack({ 'popups.css': POPUPS_HOME })))

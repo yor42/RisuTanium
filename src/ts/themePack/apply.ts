@@ -5,9 +5,8 @@
 // Judged is applied, plus the app-written fallback tail (effectsFallback.ts): the text that reaches an element is the judged
 // canonical text, except that each resource span is replaced by a blob URL, followed by the tail the effects of that text call
 // for. The shape variant (the allowlisted subset, judged again) is applied the same way, so it too is the judge's own
-// canonical text; when that judgement fails, shape mode applies no sheet. A colour-ready area (COLOUR_READY_AREAS)
-// has a colour variant with its base and a shape variant; every other area has only its shape variant, with no base, in both
-// modes. Each element is created `media="not all"` before insertion and registered with the surface gate, which alone
+// canonical text; when that judgement fails, shape mode applies no sheet. Every screen area has a colour variant with its base
+// and a shape variant. Each element is created `media="not all"` before insertion and registered with the surface gate, which alone
 // switches it on; this module never writes `all` and never touches `disabled`.
 import { sha256Hex } from '../assetHash'
 import { rangeSourceFrom, type RangeSource } from '../drive/rtb/rangeSource'
@@ -18,7 +17,6 @@ import type { BuiltinPack } from './builtins'
 import { readBundledArchive } from './bundledArchive'
 import type { ResourceSpan } from './canonical'
 import { COLOUR_AREA_SPECS, lightProofText } from './colourAreas'
-import { COLOUR_READY_AREAS } from './colourReady'
 import { decls } from './csslit'
 import { fallbackTail } from './effectsFallback'
 import type { AreaSheetJudgement } from './index'
@@ -37,8 +35,8 @@ export const BLOB_URL_PATTERN = /^blob:[A-Za-z0-9:/._\-\[\]]+$/
 export type BrokenReason = 'files' | 'refused' | 'unreadable' | 'couldNotCheck'
 export type ApplySource = { kind: 'builtin'; pack: BuiltinPack } | { kind: 'archive'; key: string }
 /**
- * One screen's applied sheet. `text` is the colour variant (a colour-ready area) or the shape text (any other area, whose
- * `base` is null); `shapeText` is the shape variant. A null `text` and `shapeText` is an element that is never created.
+ * One screen's applied sheet. `text` is the colour variant and `shapeText` the shape variant, which paints with no base. A null
+ * `text` and `shapeText` is an element that is never created.
  */
 export interface PreparedElement {
     readonly area: ScreenArea
@@ -48,7 +46,7 @@ export interface PreparedElement {
 }
 /**
  * The popups sheet's two applied texts. `colourText` is the text that paints over a colour-mode target: the colour sheet, or the shape text when the popups
- * light proof withholds colour. It exists only when a colour-ready screen's element has text; `shapeText` is the judged shape variant. Each is on only over a
+ * light proof withholds colour. It exists only when a screen's element has text; `shapeText` is the judged shape variant. Each is on only over a
  * screen that applies something in the matching variant.
  */
 export interface PreparedPopups {
@@ -134,9 +132,6 @@ function textOrNull(text: string): string | null {
 const lightLabel = (area: ScreenArea): string => `${area}#light`
 const shapeLabel = (area: ScreenArea): string => `${area}#shape`
 
-/** True for an area whose judged colour text applies, with its base (COLOUR_READY_AREAS, read at call time). */
-const isReady = (area: ScreenArea): boolean => COLOUR_READY_AREAS.has(area)
-
 /**
  * The text shape mode would judge for an area's sheet, or null when it is not judged: a sheet the area's allowlist leaves whole
  * applies as it is, and one it leaves empty applies nothing.
@@ -169,7 +164,7 @@ function isThemedText(text: string): boolean {
 }
 
 interface Variants {
-    /** The light base proof of each colour-ready area that has light proof declarations, when the pack is labelled light. */
+    /** The light base proof of each area that has light proof declarations, when the pack is labelled light. */
     light: AreaSheets
     /** The shape judgement of each area whose allowlisted subset differs from its canonical text. */
     shape: AreaSheets
@@ -180,7 +175,7 @@ interface Variants {
 }
 
 /**
- * Judges the variants in one request, in screen order: for each area with a sheet, the light base proof (a colour-ready area
+ * Judges the variants in one request, in screen order: for each area with a sheet, the light base proof (an area
  * with light proof declarations, when the pack is labelled light) and the shape subset, each when there is one to judge; then the popups
  * shape subset and, for a light pack with a popups sheet, the popups light proof (the sheet over the light popups roles). A rejected request, like a missing or refused verdict, is fail-closed: the dark base and no shape text. `null`
  * verdicts are what the callers read as that.
@@ -193,7 +188,7 @@ async function judgeVariants(modes: readonly string[], sheets: AreaSheets, popup
             continue
         }
         const proofDeclarations = COLOUR_AREA_SPECS[area].lightProofDeclarations
-        if (isReady(area) && proofDeclarations !== null && wantsLightBase(modes)) {
+        if (proofDeclarations !== null && wantsLightBase(modes)) {
             jobs.push({ label: lightLabel(area), area, text: lightProofText(proofDeclarations, sheet.canonical) })
         }
         const shapeSource = shapeJobText(area, sheet)
@@ -280,7 +275,7 @@ function prepareShapeText(area: ScreenArea, sheet: AreaSheetJudgement, text: str
 }
 
 /**
- * The text of a not-colour-ready area's element: the judgement the shape variant stands for (the whole sheet when the allowlist
+ * The text of a judged sheet's element: the judgement the shape variant stands for (the whole sheet when the allowlist
  * leaves it whole, else the shape judgement), with each resource span replaced by its blob URL. A refused or unanswered
  * judgement, a span with no minted URL, or a text with no declaration left (only emptied blocks) gives null: no element.
  */
@@ -435,13 +430,12 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
     const pack = intake.pack
     const sheets: AreaSheets = { chat: pack.sheets.chat ?? null, studio: pack.sheets.studio ?? null, settings: pack.sheets.settings ?? null, home: pack.sheets.home ?? null }
     const urlOfRaw = new Map<string, string>()
-    // Order: the resources of every colour-ready area's sheet, then one request for every variant, then the resources only a
-    // not-colour-ready area's shape variant names. Minting for such an area follows its judgement, so an image only its colour
-    // declarations name is never minted.
+    // Order: the resources of every area's sheet, then one request for every variant, then the popups resources, which follow the
+    // texts that will exist.
     const readyText: Partial<Record<ScreenArea, string>> = {}
     for (const area of SCREEN_AREAS) {
         const sheet = sheets[area]
-        if (sheet !== null && isReady(area)) {
+        if (sheet !== null) {
             const outcome = await mintMissing(source, pack, sheet.resources, urlOfRaw, minted, isCurrent)
             if (outcome !== null) {
                 return outcome
@@ -450,7 +444,7 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
     }
     for (const area of SCREEN_AREAS) {
         const sheet = sheets[area]
-        if (sheet !== null && isReady(area)) {
+        if (sheet !== null) {
             readyText[area] = buildAppliedText(sheet, (raw) => urlOfRaw.get(raw) ?? '')
         }
     }
@@ -459,25 +453,7 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
     if ('stale' in variants) {
         return variants
     }
-    const shapeJudged: Record<ScreenArea, AreaSheetJudgement | null> = { ...NO_SHEETS }
-    for (const area of SCREEN_AREAS) {
-        const sheet = sheets[area]
-        if (sheet === null || isReady(area)) {
-            continue
-        }
-        // A sheet the area's allowlist leaves whole is its own shape variant; one it leaves empty applies nothing.
-        const judged = shapeJobText(area, sheet) === null
-            ? (/^\s*$/.test(shapeOnlySheet(sheet.canonical, shapeTokenNames(area))) ? null : sheet)
-            : variants.shape[area]
-        shapeJudged[area] = judged
-        if (judged?.result?.ok === true) {
-            const outcome = await mintMissing(source, pack, judged.resources, urlOfRaw, minted, isCurrent)
-            if (outcome !== null) {
-                return outcome
-            }
-        }
-    }
-    // Popups colours can paint only over a colour-ready area's element that has text; its shape variant follows its own judgement. Minting
+    // Popups colours can paint only over a screen element that has text; its shape variant follows its own judgement. Minting
     // follows the texts that will exist, so an image only a withheld variant names is never minted.
     let popupsShapeJudged: AreaSheetJudgement | null = null
     let popupsColourJudged: AreaSheetJudgement | null = null
@@ -485,11 +461,11 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
         popupsShapeJudged = popupsShapeJobText(popupsSheet) === null
             ? (/^\s*$/.test(shapeOnlySheet(popupsSheet.canonical, shapeTokenNames('popups'))) ? null : popupsSheet)
             : variants.popupsShape
-        const readyHasText = SCREEN_AREAS.some((area) => isReady(area) && textOrNull(readyText[area] ?? '') !== null)
+        const readyHasText = SCREEN_AREAS.some((area) => textOrNull(readyText[area] ?? '') !== null)
         // The popups roles sit on the light pins over a light host: when any screen element is on the light base and the popups sheet does not pass the same proof
         // over those pins (an unanswered proof counts as a failure), its colours are withheld and the popups shape judgement takes the colour slot. It is decided
         // before minting, so an image only the withheld colours name is never minted.
-        const lightHost = SCREEN_AREAS.some((area) => isReady(area) && sheets[area] !== null && COLOUR_AREA_SPECS[area].lightProofDeclarations !== null && baseOf(variants.light[area]) === 'light')
+        const lightHost = SCREEN_AREAS.some((area) => sheets[area] !== null && COLOUR_AREA_SPECS[area].lightProofDeclarations !== null && baseOf(variants.light[area]) === 'light')
         const withhold = lightHost && baseOf(variants.popupsLight) !== 'light'
         popupsColourJudged = !readyHasText ? null : withhold ? popupsShapeJudged : popupsSheet
         for (const judged of [popupsColourJudged, popupsShapeJudged]) {
@@ -503,13 +479,12 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
     }
     const elements: PreparedElement[] = []
     let defaultScheme: ColorScheme | null = null
-    // A not-colour-ready sheet paints no colour, but its own judgement still counts for the areas whose spec says so.
-    let ownColourTrigger = SCREEN_AREAS.some((area) => !isReady(area) && COLOUR_AREA_SPECS[area].triggersOwnColours && judgementTriggers(sheets[area]))
+    let ownColourTrigger = false
     for (const area of SCREEN_AREAS) {
         const sheet = sheets[area]
         const text = readyText[area]
         if (sheet !== null && text !== undefined) {
-            // A colour-ready area: its colour variant with its base, and its shape variant. Only an area with light proof
+            // The area's colour variant with its base, and its shape variant. Only an area with light proof
             // declarations can sit on the light base; the others always sit on the dark base.
             const spec = COLOUR_AREA_SPECS[area]
             const base: SchemeTone = spec.lightProofDeclarations === null ? 'dark' : baseOf(variants.light[area])
@@ -521,12 +496,6 @@ async function prepareVerified(stored: Uint8Array, session: JudgeSession, isCurr
                 defaultScheme = packDefaultScheme(sheet.canonical, base)
             }
             elements.push({ area, text: textOrNull(text), shapeText: prepareShapeText(area, sheet, text, (raw) => urlOfRaw.get(raw), variants.shape[area]), base })
-            continue
-        }
-        // Any other area carries only its shape text and no base, in both modes.
-        const areaText = isReady(area) ? null : prepareShapeOnlyText(shapeJudged[area], (raw) => urlOfRaw.get(raw))
-        if (areaText !== null) {
-            elements.push({ area, text: areaText, shapeText: areaText, base: null })
         }
     }
     const colourText = prepareShapeOnlyText(popupsColourJudged, (raw) => urlOfRaw.get(raw))
@@ -570,7 +539,7 @@ export interface CommitInput {
 
 /**
  * The synchronous DOM step, in the gate's order: insert each new element (off) before `#customcss`, in the order given, and
- * register it with its area and, for a colour-ready area in colour mode only, its base; remove and unregister every previous
+ * register it with its area and, in colour mode only, its base; remove and unregister every previous
  * element and revoke its blobs once; then sync the gate. An element with no text and no shape text is never created. A missing
  * `#customcss` inserts nothing and leaves the previous elements for the caller to remove. The popups overlays are created off,
  * after the screen elements and only when at least one screen element is created; they are unregistered and removed with the
@@ -592,7 +561,7 @@ export function commitPackSheet(next: CommitInput | null): { ok: true } | { ok: 
             }
             const colours = next.colours ?? true
             for (const element of wanted) {
-                const ready = colours && COLOUR_READY_AREAS.has(element.area)
+                const ready = colours
                 const text = ready ? (element.text ?? '') : (element.shapeText ?? '')
                 const el = document.createElement('style')
                 el.setAttribute('media', 'not all')
@@ -637,8 +606,7 @@ export function commitPackSheet(next: CommitInput | null): { ok: true } | { ok: 
 
 /**
  * Switches every current element between its colour variant (the judged sheet, with its base) and its shape variant (the
- * judged allowlisted subset, no base) in place. Only a colour-ready area has a colour variant; any other element keeps its
- * shape text and a null base in both modes. It never creates or removes an element and never revokes a blob: both variants
+ * judged allowlisted subset, no base) in place. It never creates or removes an element and never revokes a blob: both variants
  * share the minted URLs. With no current element it does nothing.
  */
 export function setPackSheetColours(on: boolean): void {
@@ -646,7 +614,7 @@ export function setPackSheetColours(on: boolean): void {
         return
     }
     for (const element of current) {
-        const ready = on && COLOUR_READY_AREAS.has(element.area)
+        const ready = on
         const text = ready ? element.text : (element.shapeText ?? '')
         if (element.el.textContent !== text) {
             element.el.textContent = text

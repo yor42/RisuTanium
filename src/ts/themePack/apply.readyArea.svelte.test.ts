@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The apply core over a mutable colour-ready set that starts chat only and that rows widen one area at a time. REAL: apply.ts, intake, the validator (through the
- * real worker handler behind a fake channel), the surface gate and the packs `zipPack` builds. FAKED: `./colourReady` (a mutable
- * set, read by apply at call time), the page store, `URL.createObjectURL` and `revokeObjectURL`.
- * R rows are reproducers against the chat-only engine: they fail at the base on the assertions named in their labels.
+ * The apply core over the four screen areas, each of which paints its judged colour text on its own base. REAL: apply.ts, intake, the validator (through the
+ * real worker handler behind a fake channel), the surface gate and the packs `zipPack` builds. FAKED: the page store, `URL.createObjectURL` and `revokeObjectURL`.
+ * Rows named R, T and D are the colour-path rows added with each area's colour path; their labels name what they pinned.
  */
 import { createHash } from 'node:crypto'
 import { flushSync } from 'svelte'
@@ -17,10 +16,8 @@ import { manifestText, PNG_1X1, validPackFiles, zipPack, type PackFile } from '.
 
 //#region module mocks
 
-const ready = vi.hoisted(() => new Set<string>(['chat']))
 const world = vi.hoisted(() => ({ files: new Map<string, Uint8Array>() }))
 
-vi.mock('./colourReady', () => ({ COLOUR_READY_AREAS: ready }))
 vi.mock('../storage/store/appStore', () => ({
     getAppStore: async () => ({ read: async (key: string) => ({ bytes: world.files.get(key) ?? null, version: null }) }),
 }))
@@ -122,8 +119,6 @@ const dropped = (label: string) => (response: JudgeResponse): JudgeResponse => r
 //#endregion
 
 beforeEach(() => {
-    ready.clear()
-    ready.add('chat')
     world.files.clear()
     blobs.minted.length = 0
     blobs.revoked.length = 0
@@ -139,9 +134,8 @@ afterEach(() => {
     document.body.innerHTML = ''
 })
 
-describe('a colour-ready home area takes the chat colour path', () => {
+describe('a home area takes the chat colour path', () => {
     it('R1 (reproducer; fails at the base on the home base and text assertions): home text is the judged colour text on the dark base, its shape text is its own judgement, and it sets no default scheme', async () => {
-        ready.add('home')
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X })))
         const home = elementOf(prepared, 'home')
         expect(home?.base).toBe('dark')
@@ -151,36 +145,19 @@ describe('a colour-ready home area takes the chat colour path', () => {
         expect(prepared.defaultScheme).toBeNull()
     })
 
-    it('R1b (guard, passes before and after): with a chat-only set home keeps only its shape text and no base', async () => {
-        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X })))
-        const home = elementOf(prepared, 'home')
-        expect(home?.base).toBeNull()
-        expect(home?.text).toBe(home?.shapeText)
-        expect(home?.text).not.toMatch(/color:/)
-    })
-
-    it('R1c (kills M9): the default scheme comes from the chat sheet whatever the other ready areas carry', async () => {
-        const chatSheet = CHAT_ONLY_LIGHT_SHEET
-        const files = { 'manifest.json': manifestText({ name: 'Light', modes: ['light'] }), 'chat.css': chatSheet, 'home.css': HOME_X }
-        const alone = accepted(await prepare(zipPack(validPackFiles(files))))
+    it('R1c (kills M9): the default scheme comes from the chat sheet whatever the other screen areas carry', async () => {
+        const chatOnly = { 'manifest.json': manifestText({ name: 'Light', modes: ['light'] }), 'chat.css': CHAT_ONLY_LIGHT_SHEET }
+        const alone = accepted(await prepare(zipPack(validPackFiles(chatOnly))))
         expect(alone.defaultScheme).not.toBeNull()
-        ready.add('home')
-        const both = accepted(await prepare(zipPack(validPackFiles(files))))
+        const both = accepted(await prepare(zipPack(validPackFiles({ ...chatOnly, 'home.css': HOME_X }))))
         expect(both.defaultScheme).toEqual(alone.defaultScheme)
     })
 
-    it('R2 (reproducer; fails at the base on home#light being absent): a light-only pack asks for chat#light and home#light for a ready home area', async () => {
-        ready.add('home')
+    it('R2 (reproducer; fails at the base on home#light being absent): a light-only pack asks for chat#light and home#light for a home area', async () => {
         const rig = judgeRig()
         accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X }, ['light']), rig))
         expect(labelsOf(rig)).toContain('chat#light')
         expect(labelsOf(rig)).toContain('home#light')
-    })
-
-    it('R2c (guard): a light-only pack asks for no area light job of an area that is not colour-ready', async () => {
-        const rig = judgeRig()
-        accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X, 'studio.css': STUDIO_LEAF, 'settings.css': SETTINGS_LEAF }, ['light']), rig))
-        expect(labelsOf(rig).filter((label) => label.endsWith('#light'))).toEqual(['chat#light'])
     })
 
     it.each([
@@ -188,7 +165,6 @@ describe('a colour-ready home area takes the chat colour path', () => {
         ['settings', SETTINGS_LEAF],
         ['studio', STUDIO_LEAF],
     ] as const)('T14 (reproducer; fails at ce4e8ca88: base dark and root empty, expected light): a light pack with a part-only %s sheet takes the light base', async (area, sheet) => {
-        ready.add(area)
         const rig = judgeRig()
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, [`${area}.css`]: sheet }, ['light']), rig))
         expect(labelsOf(rig)).toContain(`${area}#light`)
@@ -207,23 +183,20 @@ describe('a colour-ready home area takes the chat colour path', () => {
         ['settings', SETTINGS_LEAF],
         ['studio', STUDIO_LEAF],
     ] as const)('T15 (guard, passes before and after): a contrast note on the %s light proof keeps that area dark', async (area, sheet) => {
-        ready.add(area)
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, [`${area}.css`]: sheet }, ['light']), judgeRig({ rewrite: noted(`${area}#light`) })))
         expect(elementOf(prepared, area)?.base).toBe('dark')
     })
 
     it('T15b (guard): a dropped area light verdict rejects the whole variant request, so every area keeps the dark base', async () => {
-        ready.add('home')
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_PART_ONLY }, ['light']), judgeRig({ rewrite: dropped('home#light') })))
         expect(elementOf(prepared, 'home')?.base).toBe('dark')
         expect(elementOf(prepared, 'chat')?.base).toBe('dark')
     })
 
-    it('R2b (guard): the jobs go out in screen order, each ready area before its own shape job, then popups', async () => {
-        ready.add('home')
+    it('R2b (guard): the jobs go out in screen order, each light proof before its own area shape job, then popups', async () => {
         const rig = judgeRig()
         accepted(await prepare(packOf({ 'chat.css': LEAF, 'studio.css': '[data-part="studio-asset-row"]{opacity:0.5;color:#7a1f5c}', 'home.css': HOME_X, 'popups.css': POPUPS_X }, ['light']), rig))
-        expect(labelsOf(rig).filter((label) => label.includes('#'))).toEqual(['chat#light', 'studio#shape', 'home#light', 'home#shape', 'popups#shape', 'popups#light'])
+        expect(labelsOf(rig).filter((label) => label.includes('#'))).toEqual(['chat#light', 'studio#light', 'studio#shape', 'home#light', 'home#shape', 'popups#shape', 'popups#light'])
     })
 
     it('R2d (new-rule guard): the popups light job goes out only for a light-only pack that has a popups sheet', async () => {
@@ -238,32 +211,32 @@ describe('a colour-ready home area takes the chat colour path', () => {
         expect(await askedFor({ 'chat.css': LEAF }, ['light'])).toBe(false)
     })
 
-    it('R4 (reproducer; fails at the base on colourText null): popups colour paints over a ready home area that has text, with no chat sheet', async () => {
-        ready.add('home')
+    it('R4 (reproducer; fails at the base on colourText null): popups colour paints over a home area that has text, with no chat sheet', async () => {
         const bytes = zipPack({ 'manifest.json': manifestText({ name: 'No Chat' }), 'home.css': HOME_X, 'popups.css': POPUPS_X })
         const prepared = accepted(await prepare(bytes))
         expect(prepared.popups?.colourText).toContain('background-color')
     })
 
-    it('R4b (kills M4 and M10): popups colour needs a ready area with text, not any element: a studio element alone gives no colour text', async () => {
-        ready.add('home')
-        const bytes = zipPack({ 'manifest.json': manifestText({ name: 'No Chat' }), 'studio.css': STUDIO_LEAF, 'popups.css': POPUPS_X })
-        const prepared = accepted(await prepare(bytes))
-        expect(elementOf(prepared, 'studio')).toBeDefined()
-        expect(prepared.popups?.colourText).toBeNull()
+    it('R8 (guard, kills G14): a light home sheet is a light host: with no chat sheet, a popups colour that fails its light proof is withheld', async () => {
+        const dark = '[data-part="pattern-alert-panel"]{background:#202020 !important;border-radius:6px}'
+        const bytes = zipPack({ 'manifest.json': manifestText({ name: 'Light Home', modes: ['light'] }), 'home.css': HOME_PART_ONLY, 'popups.css': dark })
+        const rig = judgeRig()
+        const prepared = accepted(await prepare(bytes, rig))
+        expect(elementOf(prepared, 'home')?.base, 'the home sheet is the light host').toBe('light')
+        expect(labelsOf(rig), 'the popups light proof was asked').toContain('popups#light')
         expect(prepared.popups?.shapeText).toContain('border-radius')
+        expect(prepared.popups?.colourText).toBe(prepared.popups?.shapeText)
+        expect(prepared.popups?.colourText).not.toContain('background')
     })
 
     it('R5 (reproducer at the base: no home colour element there; kills M7; a dropped verdict rejects the whole variant request): a dropped home#shape verdict gives no shape text and keeps the colour text', async () => {
-        ready.add('home')
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X }), judgeRig({ rewrite: dropped('home#shape') })))
         const home = elementOf(prepared, 'home')
         expect(home?.shapeText).toBeNull()
         expect(home?.text).toMatch(/color:\s*#7a1f5c/i)
     })
 
-    it('R6 (guard, passes before; kills M8): a contrast or readability note on a ready home sheet sets no trigger, a studio one does', async () => {
-        ready.add('home')
+    it('R6 (guard, passes before; kills M8): a contrast or readability note on a home sheet sets no trigger, a studio one does', async () => {
         for (const rule of ['contrast', 'readability'] as const) {
             const homeOnly = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X }), judgeRig({ rewrite: tagged('home', rule) })))
             expect(Object.hasOwn(homeOnly, 'ownColourTrigger')).toBe(false)
@@ -272,8 +245,7 @@ describe('a colour-ready home area takes the chat colour path', () => {
         }
     })
 
-    it('a stale answer after the variant judge revokes the blobs both ready areas minted', async () => {
-        ready.add('home')
+    it('a stale answer after the variant judge revokes the blobs both areas minted', async () => {
         const bytes = packOf({
             'chat.css': '[data-part="chat-message-avatar"]{background-image:url(images/a.png)}',
             'home.css': '[data-part="home-greeting"]{background-image:url(images/b.png)}',
@@ -288,11 +260,10 @@ describe('a colour-ready home area takes the chat colour path', () => {
     })
 })
 
-describe('the gate names the area of the ready element that is on', () => {
+describe('the gate names the area of the element that is on', () => {
     const rootAttr = (name: string): string | null => document.documentElement.getAttribute(name)
 
     async function committed(colours: boolean): Promise<void> {
-        ready.add('home')
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'home.css': HOME_X })))
         installThemePackGate(() => false)
         declareSurface('home')
@@ -318,24 +289,6 @@ describe('the gate names the area of the ready element that is on', () => {
         expect(rootAttr(AREA)).toBeNull()
     })
 
-    it('G1 (guard for the inactive half): with a chat-only set no non-chat area is ever named, and a chat sheet names chat', async () => {
-        const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, 'studio.css': STUDIO_LEAF, 'home.css': HOME_X })))
-        installThemePackGate(() => false)
-        const releaseHome = declareSurface('home')
-        flushSync()
-        commitPackSheet({ elements: prepared.elements, blobs: prepared.blobs, colours: true })
-        expect(rootAttr(AREA)).toBeNull()
-        const releaseStudio = declareSurface('studio')
-        flushSync()
-        expect(rootAttr(AREA)).toBeNull()
-        expect(document.documentElement.matches(':root[data-theme-pack-area="home"]')).toBe(false)
-        releaseStudio()
-        releaseHome()
-        declareSurface('chat')
-        flushSync()
-        expect(rootAttr(AREA)).toBe('chat')
-    })
-
     it('G2 (guard, kills M1): shape mode sets no area attribute', async () => {
         await committed(false)
         declareSurface('chat')
@@ -349,7 +302,6 @@ describe('the light proof leaves out the pins a sheet sets itself (c2)', () => {
     const office = (area: 'home' | 'settings' | 'studio'): string => frozenOfficeSheetForTests(area)
     const withRootLines = (css: string, lines: string): string => css.replace(/:root\s*\{/, `:root {\n  ${lines}`)
     const lightBaseOf = async (area: 'home' | 'settings' | 'studio', sheet: string, rig: JudgeRig = judgeRig()): Promise<string | null | undefined> => {
-        ready.add(area)
         const prepared = accepted(await prepare(packOf({ 'chat.css': LEAF, [`${area}.css`]: sheet }, ['light']), rig))
         return elementOf(prepared, area)?.base
     }
@@ -369,8 +321,6 @@ describe('the light proof leaves out the pins a sheet sets itself (c2)', () => {
     })
 
     it('RC2 (reproducer; the roles are refused at the base so neither sheet qualifies; apply level designed): Office home and studio sheets with the blue current-item pair take the light base on both areas', async () => {
-        ready.add('home')
-        ready.add('studio')
         const home = withRootLines(office('home'), '--home-drawer-current: #1a55ba; --home-on-drawer-current: #ffffff;')
         const studio = withRootLines(office('studio'), '--studio-row-current: #1a55ba; --studio-on-row-current: #ffffff;')
         const rig = judgeRig()
