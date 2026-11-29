@@ -1,9 +1,0 @@
-### MC-4869 — #733 S1: Studio edits absent or wrong-typed character text values like classic, five paths, 2026-11-29
-
-- Tag: decision (maintainer rulings relayed by lane A, plus a session ruling on the known limitation). Date: 2026-11-29. Exact times: UNKNOWN. Related: `#733`, `MC-1827`, `MC-011`, `MC-350`, `MC-4864`.
-
-**What was decided.** Studio edits `systemPrompt`, `replaceGlobalNote`, `additionalText`, `personality` and `scenario` of a character when the stored value is absent or not text, as the classic editor does. Q1: the first edit overwrites a wrong-typed value and undo restores it exactly (`keepForeign`). Q2: undo of an edit on an absent key deletes the key (`absent: 'delete'`). Q3: the MC-1827 widening is accepted for these paths (an older build refuses whole history records naming a new path). Q4: `depth_prompt.prompt` is deferred (nested alias, later ticket). Q5: `firstMessage` and `exampleMessage` are a later stage. The source supports five simple paths, not six; lane A confirmed no sixth is wanted. The form shows the existing foreign-value note (`studioModAdvValueForeign`) only on the paths that carry `keepForeign`; a foreign value in a gated field (`personality`, `scenario`) stays hidden unless the unrecommended-settings switch is on, as in classic.
-
-**Known limitation (accepted by lane A, MC-011 with the MC-350 caveat).** A pre-S1 restore point whose recorded `before` was a wrong-typed value (not absent) restores through the new slot as a deletion where the old build left the string. It needs fork-local pre-S1 history, an outside change of the field, a restore, a revert and a visit change. It is shared with `utilityBotFix` today; keeping the origin of the key would need a second restore format.
-
-**Format.** Five new alias paths named `<base>Fix`, appended to the field registry; the old paths stay frozen. The history store version is unchanged. No migration, no new strings.
