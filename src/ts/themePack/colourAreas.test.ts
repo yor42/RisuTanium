@@ -27,8 +27,10 @@ describe('the per-area colour spec table (T1, guard)', () => {
         expect(SCREEN_AREAS.filter((area) => COLOUR_AREA_SPECS[area].triggersOwnColours)).toEqual(['chat', 'studio', 'settings'])
     })
 
-    test('production lists chat alone as colour-ready, so every other row is inert', () => {
-        expect([...COLOUR_READY_AREAS]).toEqual(['chat'])
+    test('production lists every screen area as colour-ready, so every row is live (MC-5224)', () => {
+        for (const area of SCREEN_AREAS) {
+            expect(COLOUR_READY_AREAS.has(area), area).toBe(true)
+        }
     })
 })
 

@@ -31,7 +31,7 @@ const world = vi.hoisted(() => ({
     log: [] as string[],
     requestSaveNow: vi.fn(),
 }))
-// The colour-ready set the held-colours notice reads at call time; production's is chat alone.
+// The colour-ready set the held-colours notice reads at call time; the mock starts chat only and rows widen it; production lists every screen area.
 const ready = vi.hoisted(() => new Set<string>(['chat']))
 
 vi.mock('src/ts/themePack/colourReady', () => ({ COLOUR_READY_AREAS: ready }))
@@ -599,7 +599,7 @@ describe('S4a notices: colours held back and a pack that shows nothing (MC-3125,
                 ready.delete('home')
             })
 
-            test('I1 (guard, passes before: the production set holds the popups colours with no chat sheet, home or not)', async () => {
+            test('I1 (guard, passes before: the chat-only set holds the popups colours with no chat sheet, home or not)', async () => {
                 attach()
                 await runThemePackInstall(runOf(zipPack({ 'manifest.json': manifestText(), 'home.css': HOME_COLOURS, 'popups.css': POPUPS_COLOURS })).deps)
                 expect(outcomeLines()).toContain(language.themePackColoursHeld('home.css, popups.css'))

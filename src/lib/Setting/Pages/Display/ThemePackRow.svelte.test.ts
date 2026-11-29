@@ -467,6 +467,12 @@ describe('T4-7 the help text', () => {
             expect(help).toContain(part)
         }
     })
+
+    test('F4 (reproducer; fails at the base on the chat-only sentence) it no longer says that colours apply on the chat screen only (MC-5224)', () => {
+        const help = language.themePackRowHelp(language.chatShellPreviewLabel, language.accessibility, language.settingsShellPageInput, language.settingsShellInputPreview)
+        expect(help).not.toMatch(/chat screen only/)
+        expect(help).not.toMatch(/Colours apply/)
+    })
 })
 
 describe('T4-11 the broken notice', () => {
@@ -830,19 +836,21 @@ describe('IS-2 the two lines follow the state at render time', () => {
 
 describe('IS-3 the lines sit directly after the installed line, before every other line', () => {
     test('IS-3 reproducer: the skipped-areas, held-colours and warning lines keep their order and text', async () => {
-        const UNBUNDLED_SHEET = '[data-part="chat-message-text"]{font-family:"pack-missing", serif}'
+        // Every screen area is colour-ready, so the held line is reached through popups colours over a blank chat sheet,
+        // which gives them no colour host.
+        const UNBUNDLED_POPUPS = '[data-part="toast-text"]{font-family:"pack-missing", serif;background-color:#7a1f5c;border-radius:6px}'
         world.readFile = async () => zipPack(validPackFiles({
-            'chat.css': UNBUNDLED_SHEET,
+            'chat.css': '  \n',
             'sidebar.css': PLAIN_CHAT_SHEET,
-            'settings.css': '[data-part="settings-section-heading"]{color:#ff0000;border-radius:6px}',
+            'popups.css': UNBUNDLED_POPUPS,
         }))
         const target = show()
         await installOnce(target)
         const base = outcomeTexts(target)
         expect(base[0]).toBe(INSTALLED)
         expect(base).toContain(language.themePackSkippedAreas('sidebar.css'))
-        expect(base).toContain(language.themePackColoursHeld('settings.css'))
-        expect(base).toContain(language.themePackInstalledWithWarnings('chat.css'))
+        expect(base).toContain(language.themePackColoursHeld('popups.css'))
+        expect(base).toContain(language.themePackInstalledWithWarnings('popups.css'))
         expect(base).not.toContain(OFF_SESSION)
 
         safe(true)

@@ -85,8 +85,9 @@ describe('the overlay host in App.svelte', () => {
     })
 })
 
-describe('MC-4707 timing', () => {
-    it('popups roles ship invisible: the colour-ready set is unchanged', () => {
-        expect([...COLOUR_READY_AREAS]).toEqual(['chat'])
+describe('the colour-ready set (MC-5224)', () => {
+    it('lists the three flipped screen areas with chat and never popups, whose colour follows the screen it covers', () => {
+        expect([...COLOUR_READY_AREAS]).toEqual(['chat', 'studio', 'settings', 'home'])
+        expect(COLOUR_READY_AREAS.has('popups')).toBe(false)
     })
 })

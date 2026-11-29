@@ -988,11 +988,13 @@ describe('S4a empty: every element\'s applied text is null (MC-3121, MC-3127)', 
         release()
     })
 
-    it('a studio-only pack whose shape variant has only empty blocks is accepted and reported empty (MC-3127)', async () => {
+    it('a studio-only pack whose paint is only an image prepares the colour text and mints the image (MC-5224) with no chat sheet, so the pack has no default scheme', async () => {
         await applyStored('rec-eb', studioOnly(PAINT_ONLY_IMAGE, { 'images/s.png': PNG_1X1 }))
-        expect(status()).toMatchObject({ phase: 'applied', empty: true })
-        expect(packElements()).toHaveLength(0)
-        expect(blobs.minted).toHaveLength(0)
+        // `empty` reads the prepared colour text, so a ready studio sheet with paint is not empty.
+        expect(status()).toMatchObject({ phase: 'applied', empty: false })
+        expect(blobs.minted).toHaveLength(1)
+        expect(packElements().map((element) => element.getAttribute('data-theme-pack'))).toEqual(['studio'])
+        expect(document.documentElement.getAttribute('data-theme-pack-base')).toBeNull()
     })
 
     it('a chat sheet with colours only keeps today\'s result: applied, not empty, one chat element (guard)', async () => {
