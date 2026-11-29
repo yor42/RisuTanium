@@ -82,16 +82,22 @@ export function groupOrder(chars:GroupOrder[], input:string):GroupOrder[] {
     let ids:string[] = []
     if (input) {
         const words = getWords(input)
+        const nameChunks = chars.map((char) => getWords(findCharacterbyId(char.id).name))
 
         for (const word of words) {
-            for (let char of chars) {
-                const charNameChunks = getWords(findCharacterbyId(char.id).name)
-
-                if (charNameChunks.includes(word)) {
-                    order.push(char);
-                    ids.push(char.id)
-                    break;
+            let hit = nameChunks.findIndex((chunks) => chunks.includes(word))
+            if (hit === -1) {
+                // A Korean particle may follow the name ("민아는"). The exact word is checked against every
+                // member first, so a member named "민아" is never read as "민" plus the particle "아".
+                const stem = stripKoreanParticle(word)
+                if (stem !== null) {
+                    hit = nameChunks.findIndex((chunks) => chunks.includes(stem))
                 }
+            }
+            // A name split by punctuation ("R2-D2") or mentioned twice must not make one member speak twice.
+            if (hit !== -1 && !ids.includes(chars[hit].id)) {
+                order.push(chars[hit]);
+                ids.push(chars[hit].id)
             }
         }
     }
@@ -117,14 +123,24 @@ export function groupOrder(chars:GroupOrder[], input:string):GroupOrder[] {
     return order;
 }
 
+// Two-syllable particles come before the one-syllable ones they end with.
+const koreanParticles = ['에게', '한테', '께서', '께', '은', '는', '이', '가', '을', '를', '아', '야', '와', '과', '의', '도', '만']
+const hangulOnly = /^[ㄱ-ㆎ가-힣]+$/
+
+/** The word without one trailing particle, or null when it has none or the stem is under two syllables. */
+function stripKoreanParticle(word:string):string|null{
+    if(!hangulOnly.test(word)){
+        return null
+    }
+    for(const particle of koreanParticles){
+        if(word.endsWith(particle) && word.length - particle.length >= 2){
+            return word.slice(0, word.length - particle.length)
+        }
+    }
+    return null
+}
+
+/** Lowercased words split on whitespace and punctuation, so "Mira," and "(Mira)" yield "mira". */
 function getWords(data:string){
-    const matches =  data.split(/\n| /g)
-    let words:string[] = []
-    if(!matches){
-        return [data]
-    }
-    for(const match of matches){
-        words.push(match.toLocaleLowerCase())
-    }
-    return words
+    return data.toLocaleLowerCase().split(/[\s\p{P}\p{S}]+/u).filter((word) => word.length > 0)
 }
