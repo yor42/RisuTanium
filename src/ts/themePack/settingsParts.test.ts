@@ -176,6 +176,7 @@ const EXEMPT: ReadonlyMap<string, string> = new Map<string, string>([
     ...group('the Theme pack row and its tiles: THEME_PACK_ROW_CLOSURE, protected in every registry', THEME_PACK_ROW_CLOSURE.filter((n) => rendered.names.has(n))),
     ...group('the chat shell sheet the Display page opens: a chat part', ['chat-sheet', 'chat-sheet-handle', 'chat-sheet-layer', 'chat-sheet-scrim', 'chat-customize-action', 'chat-customize-preview']),
     ...group('a Studio component, rendered on the Studio screen as well', ['studio-toggle-link']),
+    ...group('the Studio save-status chip the Bot and Prompt settings headers render, shared with the Studio screens (StudioStatusChip)', ['studio-chip', 'studio-chip-text', 'studio-chip-retry']),
     ...group('a name the character asset inputs render as well (AssetInput, CharConfigPanel)', ['asset-name-box']),
     ...group('the model and provider picker overlays (ModelList, OpenrouterProviderList): popups modal parts on the overlay that opens over the page; the inline trigger and notes carry none (MC-4212)', ['modal-close', 'modal-footer', 'modal-frame', 'modal-header', 'modal-model-list', 'modal-openrouter-provider-list', 'modal-row', 'modal-text', 'modal-title']),
 ])
