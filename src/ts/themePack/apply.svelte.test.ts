@@ -744,11 +744,13 @@ describe('TB-3 the own-colour verdict carried by prepareBuiltin and prepareArchi
         expect(Object.hasOwn(viaChat, 'ownColourTrigger')).toBe(false)
     })
 
-    // A mid-tone canvas passes the chat judgement but is refused by the light proof, so a light-labelled archive lands on the dark base.
-    const MID_TONE_SHEET = ':root { --nexus-canvas: #969fae; --color-surface-sheet: #ffffff; --color-surface-toast: #ffffff; --nexus-text: #000000; --nexus-text-secondary: #1a1d24; --nexus-text-muted: #2a2d34; --nexus-ring: #102a60; --nexus-accent-rgb: 16 42 96; --nexus-accent: rgb(var(--nexus-accent-rgb)); --nexus-danger-rgb: 138 0 24; --nexus-danger: rgb(var(--nexus-danger-rgb)); --color-on-accent: #ffffff; --danger: #6a0012; --color-scheme: light; }\n'
+    // Light ink on the dark canvas passes the chat judgement, but the light proof keeps the light canvas pin the sheet does not set, so the
+    // ink fails there and a light-labelled archive lands on the dark base. The failing pin must be one the sheet leaves unset: a pin the
+    // sheet overrides is pruned from the proof.
+    const LIGHT_INK_SHEET = ':root { --nexus-text: #f8f8f2; --nexus-text-secondary: #e2e4ec; --nexus-text-muted: #c8ccd8; --color-scheme: light; }\n'
 
     it('a light-labelled archive whose light proof is refused falls back to the dark base and reads the chat verdict', async () => {
-        const bytes = archiveOf(['light'], MID_TONE_SHEET)
+        const bytes = archiveOf(['light'], LIGHT_INK_SHEET)
         const viaChat = accepted(await prepareArchive(bytes, judgeRig({ rewrite: tagged('chat', 'contrast') })))
         expect(chatElementOf(viaChat).base).toBe('dark')
         expect(viaChat.ownColourTrigger).toBe(true)
@@ -764,7 +766,7 @@ describe('TB-3 the own-colour verdict carried by prepareBuiltin and prepareArchi
     })
 
     it('a light-labelled archive whose real light proof carries a contrast note keeps the dark base', async () => {
-        const bytes = archiveOf(['light'], MID_TONE_SHEET)
+        const bytes = archiveOf(['light'], LIGHT_INK_SHEET)
         const prepared = accepted(await prepareArchive(bytes, judgeRig()))
         expect(chatElementOf(prepared).base).toBe('dark')
         expect(Object.hasOwn(prepared, 'ownColourTrigger')).toBe(false)
