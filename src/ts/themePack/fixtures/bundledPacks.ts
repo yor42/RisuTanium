@@ -28,7 +28,7 @@ export interface BuiltinRow {
 export const BUILTIN_ROWS: readonly BuiltinRow[] = [
     { slug: 'origin-navy', id: 'builtin:origin-navy', modes: ['dark'], areas: ['chat'], files: 0, resources: 0 },
     { slug: 'banana-cocoa', id: 'builtin:banana-cocoa', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 1, resources: 5 },
-    { slug: 'scratch-white', id: 'builtin:scratch-white', modes: ['light'], areas: ['chat'], files: 0, resources: 0 },
+    { slug: 'scratch-white', id: 'builtin:scratch-white', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 2, resources: 2 },
     { slug: 'office-sheet', id: 'builtin:office-sheet', modes: ['light'], areas: ['chat'], files: 0, resources: 0 },
     { slug: 'terran-eclipse', id: 'builtin:terran-eclipse', modes: ['dark'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 3, resources: 10 },
 ]

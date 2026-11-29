@@ -1020,26 +1020,26 @@ describe('S4a empty: every element\'s applied text is null (MC-3121, MC-3127)', 
 })
 
 describe('S4-0 one judge worker per apply', () => {
-    const scratchWhiteSheet = builtinSheetForTests('scratch-white', 'chat')
+    const lightChatOnlySheet = builtinSheetForTests('office-sheet', 'chat')
 
     it('S0-R1: applying a light built-in spawns one worker', async () => {
         startThemePackApply()
-        activate('builtin:scratch-white')
+        activate('builtin:office-sheet')
         await until(() => status().phase === 'applied', 'the apply')
         expect(channel.spawns).toBe(1)
     })
 
     it('S0-R2: the apply makes two requests whose job texts are byte-exact: intake, then light and shape together', async () => {
         startThemePackApply()
-        activate('builtin:scratch-white')
+        activate('builtin:office-sheet')
         await until(() => status().phase === 'applied', 'the apply')
         expect(channel.posts).toHaveLength(2)
-        const canonical = judgeAreaSheet('chat', scratchWhiteSheet, undefined, 'chat').canonical
+        const canonical = judgeAreaSheet('chat', lightChatOnlySheet, undefined, 'chat').canonical
         const shape = shapeOnlySheet(canonical)
         expect(shape).not.toBe(canonical)
         expect(shape.trim()).not.toBe('')
         const jobsOf = (post: unknown): unknown => (post as { jobs?: unknown }).jobs
-        expect(jobsOf(channel.posts[0])).toEqual([{ label: 'chat', area: 'chat', text: scratchWhiteSheet }])
+        expect(jobsOf(channel.posts[0])).toEqual([{ label: 'chat', area: 'chat', text: lightChatOnlySheet }])
         expect(jobsOf(channel.posts[1])).toEqual([
             { label: 'chat#light', area: 'chat', text: lightProofText(LIGHT_BASE_DECLARATIONS, canonical) },
             { label: 'chat#shape', area: 'chat', text: shape },
@@ -1059,7 +1059,7 @@ describe('S4-0 one judge worker per apply', () => {
 
     it('S0-R4: every worker is terminated once its apply settles, applied or broken', async () => {
         startThemePackApply()
-        activate('builtin:scratch-white')
+        activate('builtin:office-sheet')
         await until(() => status().phase === 'applied', 'the applied run')
         expect(channel.terminations).toBe(channel.spawns)
         addRecord(archiveRecord('rec-refused', PACK_REFUSED))
@@ -1081,7 +1081,7 @@ describe('S4-0 one judge worker per apply', () => {
     it('S0-C5: a rejected second request gives the dark base, and the status is applied', async () => {
         DBState.db.colorSchemeName = PACK_SCHEME_NAME
         startThemePackApply()
-        activate('builtin:scratch-white')
+        activate('builtin:office-sheet')
         await until(() => status().phase === 'applied', 'the control apply')
         expect(document.documentElement.getAttribute('data-theme-pack-base')).toBe('light')
         activate(undefined)
@@ -1090,7 +1090,7 @@ describe('S4-0 one judge worker per apply', () => {
         channel.override = (message, index) => index === 0
             ? handleJudgeRequest(message)
             : { id: message.id, ok: false, error: 'Error: lost' }
-        activate('builtin:scratch-white')
+        activate('builtin:office-sheet')
         await until(() => status().phase === 'applied', 'the apply with a failing second request')
         expect(document.documentElement.getAttribute('data-theme-pack-base')).toBe('')
         expect(packElements()).toHaveLength(1)

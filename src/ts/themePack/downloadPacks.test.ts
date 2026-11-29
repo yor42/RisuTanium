@@ -145,12 +145,13 @@ describe('D-3 the Scratch White archive: the font and its licence are the pinned
         const chat = strFromU8(unzipSync(packBytes(pack.file))['chat.css'])
         const block = readFileSync(new URL('scratch-white.chat-font.css', PACKS_DIR), 'utf8').replace(/\r\n/g, '\n')
         expect(chat.endsWith(block)).toBe(true)
-        expect(chat.startsWith(lfDocs('chat', 'scratch-white'))).toBe(true)
+        // The downloadable Scratch White is frozen at 1.0.0 by its archive pin; the bundled pack carries the current sheets.
     })
 })
 
 describe('D-4 the studio, settings and home entries are the docs sheets and name no image', () => {
-    for (const pack of PACKS) {
+    // The downloadable Scratch White is frozen at 1.0.0 by its archive pin; the bundled pack carries the current sheets.
+    for (const pack of PACKS.filter((each) => each.slug !== 'scratch-white')) {
         for (const area of THEME_AREAS.filter((each) => each !== 'chat')) {
             it(`${pack.slug} / ${area}`, () => {
                 const entry = strFromU8(unzipSync(packBytes(pack.file))[`${area}.css`])

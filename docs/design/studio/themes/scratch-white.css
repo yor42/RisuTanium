@@ -1,44 +1,63 @@
-/* SCRATCH WHITE for Studio (MC-2520, MC-2522, MC-2524): the notebook palette on Studio. Paper canvas, white panels, graphite text, blue-ink accent and selection; dashed edges on
-   the history steps that were undone. Tokens first; part CSS only on safe leaf parts; no protected surface is named. Light only. */
+/* SCRATCH WHITE for Studio (#654 K3): the workbench page of the notebook. Paper canvas, white panels, pencil-graphite text, blue-ballpoint
+   accent and selection; editor colours are the pens a student owns (blue, red, green, violet, pencil). Tree rows sit on feint rules and an
+   undone history step is drawn dashed, like a line struck through in pencil. No handwriting, no grain. Light only.
+   The nine --studio-* roles colour Studio's own surfaces (H-7.12); the shared names feed the Studio channels and the dialogs and toasts.
+   Contrast (WCAG ratios, rounded down): #3b3e44 text on #fdfdfa canvas 10.5:1, #f5f5f3 surface 9.8:1, #ebeff3 raised 9.2:1, #e6edf8 selected 9.1:1;
+     #50545c secondary 6.4:1 or better on every fill; #a3231c danger 6.3:1 or better; #1f4aa8 selected-row edge 6.8:1 or better;
+     #80848c border 3.1:1 or better. */
 :root {
   color-scheme: light;
 
-  /* canvas and surfaces */
+  /* the nine Studio roles (H-7.12) */
+  --studio-fg: #3b3e44;
+  --studio-fg-2: #50545c;
+  --studio-canvas: #fdfdfa;
+  --studio-surface: #f5f5f3;
+  --studio-surface-raised: #ebeff3;
+  --studio-selected: #e6edf8;
+  --studio-edge: #1f4aa8;
+  --studio-edge-strong: #80848c;
+  --studio-danger: #a3231c;
+
+  /* pack-local helpers (DD-258) */
+  --pack-feint: #b9cfe9;
+
+  /* paper and panels: the shared tints match the role fills above (graphite at 4% and ballpoint at 8% over the paper) */
   --nexus-canvas: #fdfdfa;
   --nexus-canvas-bloom: transparent;
   --nexus-canvas-warm: transparent;
-  --nexus-surface: rgb(43 46 52 / 0.04);
-  --nexus-surface-raised: rgb(31 74 168 / 0.1);
+  --nexus-surface: rgb(59 62 68 / 0.04);
+  --nexus-surface-raised: rgb(31 74 168 / 0.08);
   --nexus-surface-flat: #ffffff;
-  --nexus-edge: rgb(43 46 52 / 0.14);
-  --nexus-edge-strong: rgb(43 46 52 / 0.55);
-  --nexus-field-border: var(--nexus-edge-strong);
-  --color-placeholder: var(--nexus-text-secondary);
+  --nexus-edge: #c6d5ea;
+  --nexus-edge-strong: rgb(59 62 68 / 0.62);
+  --nexus-field-border: #6c7078;
+  --color-placeholder: #5c6068;
   --color-surface-sheet: #ffffff;
-  --color-surface-toast: #fffef5;
+  --color-surface-toast: #e6edf8;
   --alpha-switch-off: 0.55;
 
-  /* text */
-  --nexus-text: #2b2e34;
-  --nexus-text-secondary: #464b54;
-  --nexus-text-muted: #545a64;
+  /* pencil graphite */
+  --nexus-text: #3b3e44;
+  --nexus-text-secondary: #50545c;
+  --nexus-text-muted: #5c6068;
 
-  /* accent, warm, danger */
+  /* blue ballpoint, red pen */
   --nexus-accent-rgb: 31 74 168;
   --nexus-accent: rgb(var(--nexus-accent-rgb));
   --nexus-ring: #1f4aa8;
   --nexus-core-from: #1f4aa8;
   --nexus-core-to: #173a86;
   --nexus-warm: #8a3a1a;
-  --nexus-warm-from: #fde9d9;
-  --nexus-warm-to: #f8cfb0;
-  --nexus-danger-rgb: 179 38 30;
+  --nexus-warm-from: #fbe6d6;
+  --nexus-warm-to: #f5cdb0;
+  --nexus-danger-rgb: 163 35 28;
   --nexus-danger: rgb(var(--nexus-danger-rgb));
   --nexus-overlay-rgb: 0 0 0;
   --nexus-shade-rgb: 0 0 0;
-  --radius-sheet: 10px;
+  --radius-sheet: 4px;
 
-  /* Studio-only channels, on-colours, editor wells and syntax, dark-on-light */
+  /* Studio-only channels, on-colours, editor wells and the pens of the syntax colours */
   --nexus-warning-rgb: 138 90 0;
   --studio-ok-rgb: 23 107 58;
   --studio-info-rgb: 31 74 168;
@@ -46,40 +65,40 @@
   --studio-warm-rgb: 138 58 26;
   --studio-canvas-rgb: 253 253 250;
   --studio-sheet-rgb: 255 255 255;
-  --studio-muted-rgb: 84 90 100;
+  --studio-muted-rgb: 92 96 104;
   --studio-well-rgb: 255 255 255;
   --studio-on-accent: #ffffff;
   --studio-on-danger: #ffffff;
   --studio-on-warning: #ffffff;
   --studio-knob: #ffffff;
   --studio-lt-bg: #fdfdfa;
-  --studio-gutter-bg: #f1f4f9;
-  --studio-tgb-gutter-bg: #f1f4f9;
+  --studio-gutter-bg: #f2f4f8;
+  --studio-tgb-gutter-bg: #f2f4f8;
   --studio-popup-bg: #ffffff;
-  --studio-strip-bg: #eef3fb;
+  --studio-strip-bg: #e6edf8;
   --studio-syn-keyword: #5b3fa0;
   --studio-syn-argument: #1b5e8a;
   --studio-syn-string: #7a5200;
+  --studio-syn-operator: #8a4b00;
+  --studio-syn-macro: #8a3a1a;
+  --studio-syn-decorator: #0b6b3a;
   --studio-diff-del: #9b1c1c;
   --studio-diff-add: #0b6b3a;
   --studio-lt-hl-1: #3f4fb0;
   --studio-lt-hl-4: #7a3fa0;
-  --studio-lt-hl-5: #545a64;
+  --studio-lt-hl-5: #5c6068;
   --studio-lt-hl-6: #0b6b3a;
-  --studio-lt-hl-9: #7a5200;
-  --studio-lt-hl-10: #1b5e8a;
   --studio-lt-hl-7: #8a5a00;
   --studio-lt-hl-8: #1e50aa;
-  --studio-syn-operator: #8a4b00;
-  --studio-syn-macro: #8a3a1a;
-  --studio-syn-decorator: #0b6b3a;
+  --studio-lt-hl-9: #7a5200;
+  --studio-lt-hl-10: #1b5e8a;
 
-  --studio-radius-row: 6px;
-  --studio-radius-card: 8px;
+  /* paper is cut square */
+  --studio-radius-row: 3px;
+  --studio-radius-card: 3px;
 }
 
-/* the history: steps that were undone have a dashed edge, like crossed-out notes */
-[data-part="studio-history-step"] { border: 1px solid var(--nexus-edge); }
-[data-part="studio-history-step"][data-future] { border-style: dashed; }
-/* cards and rows: white index cards on the paper */
-[data-part="studio-kind-row"], [data-part="studio-lt-card"], [data-part="studio-tgb-row"] { background: #ffffff; border-bottom: 1px solid #b9cfe9; }
+/* the tree: one entry per ruled line */
+[data-part="studio-row"] { border-bottom: 1px solid var(--pack-feint); }
+/* history: a step that was undone is struck through in pencil, so its edge is dashed */
+[data-part="studio-history-step"][data-undone="true"] { border-style: dashed; }

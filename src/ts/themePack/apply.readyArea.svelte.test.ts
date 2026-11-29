@@ -161,7 +161,7 @@ describe('a colour-ready home area takes the chat colour path', () => {
     })
 
     it('R1c (kills M9): the default scheme comes from the chat sheet whatever the other ready areas carry', async () => {
-        const chatSheet = builtinSheetForTests('scratch-white', 'chat')
+        const chatSheet = builtinSheetForTests('office-sheet', 'chat')
         const files = { 'manifest.json': manifestText({ name: 'Light', modes: ['light'] }), 'chat.css': chatSheet, 'home.css': HOME_X }
         const alone = accepted(await prepare(zipPack(validPackFiles(files))))
         expect(alone.defaultScheme).not.toBeNull()
