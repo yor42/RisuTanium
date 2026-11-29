@@ -41,6 +41,9 @@ import type { StateRecord, StateRecordLink, StateWriteKind } from './svelteState
  *
  * Residency install. `withQuietCharacterInstall` makes an index write of a character object into the list mark
  * nothing and schedule nothing while still tagging the value; a field write inside the scope marks as usual.
+ * Preset slot sync. `withQuietPresetSlotWrite` drops the `top:botPresets` owner mark of the writes made inside it, which
+ * are the slot sync's own copies into the active preset's slot. Every other owner and every db-level key still marks,
+ * and the save pass that runs the sync sets the preset flag itself, so the sync raises no second pass.
  * Install-time check. `installDbWriteHook` writes once to a throwaway `$state` and requires `onWrite` to see it; a
  * runtime that never calls the callback is recorded as `dbWriteHook.selfCheck`, and nothing is marked in its place.
  *
@@ -76,6 +79,8 @@ let reportedLinkGrowth = false
 let quiet = false
 // Depth of `withQuietCharacterInstall` scopes; only an index write of a character into the list consults it.
 let quietInstallDepth = 0
+// Depth of `withQuietPresetSlotWrite` scopes; only the `top:botPresets` owner mark consults it.
+let quietPresetSlotDepth = 0
 // The throwaway state proxy of the install-time self-check, set only while that check runs.
 let selfCheckProbe: object | null = null
 let selfCheckSeen = false
@@ -282,7 +287,10 @@ function onWrite(kind: StateWriteKind, owner: object, prop: PropertyKey, value: 
             owners.length = 0
             visited.clear()
             collect(rec, owners, visited)
-            for (const o of owners) markOwner(o)
+            for (const o of owners) {
+                if (quietPresetSlotDepth > 0 && o.kind === 'top' && o.key === 'botPresets') continue
+                markOwner(o)
+            }
         } finally {
             writeDepth--
             owners.length = 0
@@ -339,6 +347,21 @@ export function withQuietCharacterInstall<T>(fn: () => T): T {
         return fn()
     } finally {
         quietInstallDepth--
+    }
+}
+
+/**
+ * Runs `fn`, inside which a write under `db.botPresets` reports no `top:botPresets` mark. Used only around the slot
+ * sync's own synchronous copies into the active preset's slot (#150): the pass that runs the sync encodes them and sets
+ * the preset flag itself. Writes under any other key, and writes to `botPresets` or `botPresetsId` on the db itself,
+ * mark as usual. The scope ends in `finally`, a throw included.
+ */
+export function withQuietPresetSlotWrite<T>(fn: () => T): T {
+    quietPresetSlotDepth++
+    try {
+        return fn()
+    } finally {
+        quietPresetSlotDepth--
     }
 }
 

@@ -6,6 +6,7 @@ import { MEASURE } from "../process/memory/measureFlag"
 import { classifyChange, ensureInstalled, noteIdentity, notePartitionTag, noteSignal } from "./netSignalMeter"
 import { startPluginRecord } from "../plugins/pluginCostMeter"
 import { noteTopLevelChange } from "./topLevelChanges"
+import { takePresetSlotEcho } from "./presetSlotEcho"
 
 export interface DbChangeEffectOptions {
     tracker: toSaveType
@@ -129,9 +130,21 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // following `db.botPresets = pres` self-assignment notifies nothing. Since this
     // flag gates whether the preset block is re-encoded at all, a missed mutation is
     // never written to disk rather than merely written late.
+    //
+    // The two reads come first and run on every run, a skipped one included, so the dependencies never narrow. The run
+    // after the slot sync's own write (#150) is skipped, not marked at all (`markChanged(false)` would still arm the
+    // debounce), only when the value read after the flush equals what the sync left (presetSlotEcho): the pass that wrote
+    // it encodes it and carries the flag. The fingerprint is one-shot, so any later or different change marks. A skipped
+    // run also skips `noteTopLevelChange`; the working-field edit that caused the write has already counted. Known limit:
+    // with the write hook dead, a deferred effect and a change that is reverted across the encode, the stored unit keeps
+    // the intermediate value until the next marked pass, which re-encodes every preset unit.
     $effect(() => {
-        $state.snapshot(DBState.db.botPresets)
-        DBState.db.botPresetsId
+        const list = $state.snapshot(DBState.db.botPresets)
+        const id = DBState.db.botPresetsId
+        const echo = takePresetSlotEcho(DBState.db, list, id)
+        if (echo && ranOnce) {
+            return
+        }
         opts.tracker.botPreset = true
         markSettingsChanged(ranOnce)
         ranOnce = true

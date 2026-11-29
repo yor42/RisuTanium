@@ -7,6 +7,8 @@ import { PRESET_RECORD_FIELDS } from './store2/fastForward/records'
 import { savedPresetFor, type botPreset, type Database, type WorkingPresetSource } from './database.svelte'
 import { LOCK_GROUPS, PRESET_LOCK_FIELDS, isLocked, lockedGroups } from './presetLocks'
 import { presetIndexById } from './presetListOps'
+import { armPresetSlotEcho, clearPresetSlotEcho } from './presetSlotEcho'
+import { withQuietPresetSlotWrite } from './dbWriteHook'
 
 /**
  * Keeps the active preset's slot following the working settings (#150). The working settings stay the live value; once
@@ -70,6 +72,7 @@ export function slotRefused(presetId: string): boolean {
 export function resetPresetSlotSyncForTests(): void {
     baseline = null
     refusedSlots.clear()
+    clearPresetSlotEcho()
 }
 
 interface RecordRead {
@@ -160,18 +163,21 @@ function activeSlot(db: Database, base: Baseline): botPreset | null {
 
 /**
  * One pass's sync, called just before the snapshot. Never throws: a failure leaves the slot alone and marks the slot
- * refused for the commit verdict.
+ * refused for the commit verdict. Returns whether it wrote into the slot, so the pass can carry the preset mark itself.
  */
-export function syncActivePresetSlot(deps: SlotSyncDeps = productionDeps): void {
+export function syncActivePresetSlot(deps: SlotSyncDeps = productionDeps): boolean {
+    clearPresetSlotEcho()
     const base = baseline
     if (base === null) {
-        return
+        return false
     }
+    // True once the first slot key is set, so a throw part-way still reports that the slot was written.
+    let wrote = false
     try {
         const db = deps.db()
         const slot = activeSlot(db, base)
         if (slot === null) {
-            return
+            return false
         }
         const current = readRecord(db)
         const changed = new Set<string>()
@@ -213,9 +219,13 @@ export function syncActivePresetSlot(deps: SlotSyncDeps = productionDeps): void 
                     recordCaughtError('presetSlotSync.belt', error)
                 }
                 if (!beltRefused) {
-                    for (const key of keys) {
-                        Reflect.set(slot, key, Reflect.get(after, key))
-                    }
+                    wrote = true
+                    // The write hook's own marks for these copies are dropped: this pass encodes them and sets the flag.
+                    withQuietPresetSlotWrite(() => {
+                        for (const key of keys) {
+                            Reflect.set(slot, key, Reflect.get(after, key))
+                        }
+                    })
                 }
             }
         }
@@ -238,10 +248,19 @@ export function syncActivePresetSlot(deps: SlotSyncDeps = productionDeps): void 
         if (!beltRefused) {
             refusedSlots.delete(base.id)
         }
+        if (wrote) {
+            // Last, so a failure here only skips the fingerprint: the preset effect then marks as for any change.
+            try {
+                armPresetSlotEcho(db, $state.snapshot(db.botPresets), db.botPresetsId)
+            } catch (error) {
+                recordCaughtError('presetSlotSync.echo', error)
+            }
+        }
     } catch (error) {
         refusedSlots.add(base.id)
         recordCaughtError('presetSlotSync.sync', error)
     }
+    return wrote
 }
 
 /**
