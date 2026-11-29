@@ -42,7 +42,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:banana-cocoa', slug: 'banana-cocoa', name: 'Banana Cocoa', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['light'], mainColor: '#ffe14d', secondaryColor: '#bccedd',
-        archive: { url: bananaCocoaUrl, size: 175437, sha256: '59b9429f9e9ccb802fadc00c66a32ff7f54f9383120dc8c906ce8cb2671f0691' },
+        archive: { url: bananaCocoaUrl, size: 176371, sha256: 'd3e1b0b7602d3a2e74474ac1c153340383c28b9a6d75149dd553fde17e1f8b14' },
     },
     {
         id: 'builtin:scratch-white', slug: 'scratch-white', name: 'Scratch White', version: '1.0.0', license: 'GPL-3.0',

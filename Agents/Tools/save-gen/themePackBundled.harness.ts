@@ -67,7 +67,7 @@ const SPECS: readonly BundledSpec[] = [
         slug: 'banana-cocoa',
         name: 'Banana Cocoa',
         modes: ['light'],
-        areas: ['chat', 'settings', 'studio', 'home'],
+        areas: ['chat', 'settings', 'studio', 'home', 'popups'],
         colors: { main: '#FFE14D', secondary: '#BCCEDD' },
         fonts: [
             {

@@ -5,21 +5,21 @@ The four built-in themes as `.risutheme` archives. `src/ts/themePack/builtins.ts
 | file | pack id | content |
 |---|---|---|
 | `origin-navy.risutheme` | `risutanium.origin-navy` | `manifest.json` and the Origin Navy chat sheet |
-| `banana-cocoa.risutheme` | `risutanium.banana-cocoa` | `manifest.json`, the Banana Cocoa chat, settings, studio and home sheets, the Gowun Dodum subset (`fonts/GowunDodum-Regular-subset.woff2`) and its licence text (`fonts/OFL.txt`) |
+| `banana-cocoa.risutheme` | `risutanium.banana-cocoa` | `manifest.json`, the Banana Cocoa chat, settings, studio, home and popups sheets, the Gowun Dodum subset (`fonts/GowunDodum-Regular-subset.woff2`) and its licence text (`fonts/OFL.txt`) |
 | `scratch-white.risutheme` | `risutanium.scratch-white` | `manifest.json`, the Scratch White chat, settings, studio, home and popups sheets, the Nanum Pen Script font with its OFL text, and the paper-fibre texture with its notice |
 | `office-sheet.risutheme` | `risutanium.office-sheet` | `manifest.json` and the Office Sheet chat sheet |
 | `terran-eclipse.risutheme` | `risutanium.terran-eclipse` | `manifest.json`, the Terran Eclipse chat, settings, studio, home and popups sheets, two Barlow Condensed fonts, `fonts/OFL.txt` and `images/scanline.png` |
 | `aqua-halo.risutheme` | `risutanium.aqua-halo` | `manifest.json`, the chat, settings, studio, home and popups sheets, SUIT Regular and Bold (woff2, OFL-1.1) and the SUIT licence text |
 | `elemental-ivory.risutheme` | `risutanium.elemental-ivory` | `manifest.json`, the chat, settings, studio, home and popups sheets, Philosopher Regular and Bold (ttf, OFL-1.1), the OFL text and three drawn PNG images (starfield, two corner brackets) |
 
-Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (CRLF read as LF). Banana Cocoa carries studio, settings and home sheets and a font; its font sources and licence are in `theme-packs/sources/banana-cocoa/`. Terran Eclipse carries settings, studio, home and popups sheets, two fonts and an image; its sources are listed under "Terran Eclipse sources" below. Scratch White carries all five sheets (chat, settings, studio, home, popups), a font and an image; the harness writes its manifest at version `1.0.0`, so the rebuilt pack keeps `1.0.0` in its manifest and in `builtins.ts` and upgrades silently under its built-in id (MC-4705). Aqua Halo carries settings, studio, home and popups sheets and two fonts; Elemental Ivory carries settings, studio, home and popups sheets, two fonts and three images; their fonts and licences are listed under "Licences" below, and their sources (with Elemental Ivory's image generator) are in `theme-packs/sources/aqua-halo/` and `theme-packs/sources/elemental-ivory/`.
+Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (CRLF read as LF). Banana Cocoa carries studio, settings, home and popups sheets and a font; its font sources and licence are in `theme-packs/sources/banana-cocoa/`. Terran Eclipse carries settings, studio, home and popups sheets, two fonts and an image; its sources are listed under "Terran Eclipse sources" below. Scratch White carries all five sheets (chat, settings, studio, home, popups), a font and an image; the harness writes its manifest at version `1.0.0`, so the rebuilt pack keeps `1.0.0` in its manifest and in `builtins.ts` and upgrades silently under its built-in id (MC-4705). Aqua Halo carries settings, studio, home and popups sheets and two fonts; Elemental Ivory carries settings, studio, home and popups sheets, two fonts and three images; their fonts and licences are listed under "Licences" below, and their sources (with Elemental Ivory's image generator) are in `theme-packs/sources/aqua-halo/` and `theme-packs/sources/elemental-ivory/`.
 
 ## Pins
 
 | file | size | SHA-256 |
 |---|---|---|
 | `origin-navy.risutheme` | 1619 bytes | `f9b1d61adf8423ae034e875451ef4b9ff932e645458c7bcfc4522d718dc8305c` |
-| `banana-cocoa.risutheme` | 175437 bytes | `59b9429f9e9ccb802fadc00c66a32ff7f54f9383120dc8c906ce8cb2671f0691` |
+| `banana-cocoa.risutheme` | 176371 bytes | `d3e1b0b7602d3a2e74474ac1c153340383c28b9a6d75149dd553fde17e1f8b14` |
 | `scratch-white.risutheme` | 1331317 bytes | `399bed33940bd932e19f0b3547ed12fc442b5e82942244395be9e4a6c7438ac2` |
 | `office-sheet.risutheme` | 2869 bytes | `1d4076392f31f9d89b2a80e8521f73dbf5725915ae13c881b57b508ef4f27573` |
 | `terran-eclipse.risutheme` | 132122 bytes | `da6273d4eaab749d359fdbcfd53a2e9f4266fc871d3f78a336f3039f0a890a4f` |
