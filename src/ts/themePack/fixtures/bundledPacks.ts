@@ -18,7 +18,7 @@ export interface BuiltinRow {
     id: string
     modes: readonly ('light' | 'dark')[]
     /** The areas whose sheet the archive carries. */
-    areas: readonly ThemeArea[]
+    areas: readonly (ThemeArea | 'popups')[]
     /** Bundled files beyond the sheets (fonts, images). */
     files: number
     /** Resources the judged sheets hold. */
@@ -27,7 +27,7 @@ export interface BuiltinRow {
 
 export const BUILTIN_ROWS: readonly BuiltinRow[] = [
     { slug: 'origin-navy', id: 'builtin:origin-navy', modes: ['dark'], areas: ['chat'], files: 0, resources: 0 },
-    { slug: 'banana-cocoa', id: 'builtin:banana-cocoa', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home'], files: 1, resources: 4 },
+    { slug: 'banana-cocoa', id: 'builtin:banana-cocoa', modes: ['light'], areas: ['chat', 'settings', 'studio', 'home', 'popups'], files: 1, resources: 5 },
     { slug: 'scratch-white', id: 'builtin:scratch-white', modes: ['light'], areas: ['chat'], files: 0, resources: 0 },
     { slug: 'office-sheet', id: 'builtin:office-sheet', modes: ['light'], areas: ['chat'], files: 0, resources: 0 },
 ]
@@ -38,7 +38,7 @@ export function builtinArchiveBytesForTests(slug: string): Uint8Array {
 }
 
 /** The archive's `<area>.css` text. Throws when the archive carries no sheet for the area. */
-export function builtinSheetForTests(slug: string, area: ThemeArea): string {
+export function builtinSheetForTests(slug: string, area: ThemeArea | 'popups'): string {
     const entry = unzipSync(builtinArchiveBytesForTests(slug))[`${area}.css`]
     if (entry === undefined) {
         throw new Error(`bundled ${slug} carries no ${area}.css`)

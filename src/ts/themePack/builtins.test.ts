@@ -117,7 +117,7 @@ const NEW_BUILTINS = [
     { slug: 'office-sheet', name: 'Office Sheet', index: 3, mainColor: '#1a55ba', secondaryColor: '#f3f4f6' },
 ] as const
 
-function docsSheet(area: ThemeArea, slug: string): string {
+function docsSheet(area: ThemeArea | 'popups', slug: string): string {
     return readFileSync(new URL(`../../../docs/design/${area}/themes/${slug}.css`, import.meta.url), 'utf8')
 }
 

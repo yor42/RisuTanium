@@ -5,18 +5,18 @@ The four built-in themes as `.risutheme` archives. `src/ts/themePack/builtins.ts
 | file | pack id | content |
 |---|---|---|
 | `origin-navy.risutheme` | `risutanium.origin-navy` | `manifest.json` and the Origin Navy chat sheet |
-| `banana-cocoa.risutheme` | `risutanium.banana-cocoa` | `manifest.json`, the Banana Cocoa chat, settings, studio and home sheets, the Gowun Dodum subset (`fonts/GowunDodum-Regular-subset.woff2`) and its licence text (`fonts/OFL.txt`) |
+| `banana-cocoa.risutheme` | `risutanium.banana-cocoa` | `manifest.json`, the Banana Cocoa chat, settings, studio, home and popups sheets, the Gowun Dodum subset (`fonts/GowunDodum-Regular-subset.woff2`) and its licence text (`fonts/OFL.txt`) |
 | `scratch-white.risutheme` | `risutanium.scratch-white` | `manifest.json` and the Scratch White chat sheet (no font) |
 | `office-sheet.risutheme` | `risutanium.office-sheet` | `manifest.json` and the Office Sheet chat sheet |
 
-Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (CRLF read as LF). Only Banana Cocoa carries a studio, settings and home sheet and a font; its font sources and licence are in `theme-packs/sources/banana-cocoa/`. No archive carries an image yet.
+Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (CRLF read as LF). Only Banana Cocoa carries a studio, settings, home and popups sheet and a font; its font sources and licence are in `theme-packs/sources/banana-cocoa/`. No archive carries an image yet.
 
 ## Pins
 
 | file | size | SHA-256 |
 |---|---|---|
 | `origin-navy.risutheme` | 1619 bytes | `f9b1d61adf8423ae034e875451ef4b9ff932e645458c7bcfc4522d718dc8305c` |
-| `banana-cocoa.risutheme` | 175437 bytes | `59b9429f9e9ccb802fadc00c66a32ff7f54f9383120dc8c906ce8cb2671f0691` |
+| `banana-cocoa.risutheme` | 176371 bytes | `d3e1b0b7602d3a2e74474ac1c153340383c28b9a6d75149dd553fde17e1f8b14` |
 | `scratch-white.risutheme` | 1920 bytes | `718b7f62d1c396d94399e3cf3730299706d222e85e70f7196ca9b0482008ed36` |
 | `office-sheet.risutheme` | 2869 bytes | `1d4076392f31f9d89b2a80e8521f73dbf5725915ae13c881b57b508ef4f27573` |
 
