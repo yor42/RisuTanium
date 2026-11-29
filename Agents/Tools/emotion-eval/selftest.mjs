@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { startMock } from './mock-server.mjs'
 import { evaluate, markdown } from './run.mjs'
 import { makeDataset } from './dataset.mjs'
-import { c2Parse, lastSentences, percentile, assertAllowedUrl, decisionPlan } from './lib.mjs'
+import { c2Parse, lastSentences, percentile, assertAllowedUrl, assertDecisionUrl, decisionPlan } from './lib.mjs'
 
 const d = makeDataset()
 assert.equal(d.length, 190)
@@ -38,6 +38,10 @@ try {
   assert.ok(rep.decisionPlan.requests === 190 * 2 * 2)
   assert.ok(rep.decisionPlan.estUsdUpperBound < 0.5)
   const base = { baseUrl: mock.url, model: 'mock', methods: ['decision'], sets: ['basic7'], lastN: [2], decisionUrl: `${mock.url.replace(/\/v1$/, '')}/decisions`, decisionModels: ['mock/decision'] }
+  assert.doesNotThrow(() => assertDecisionUrl('https://openrouter.ai/api/alpha/decisions'))
+  for (const bad of ['http://openrouter.ai/x', 'https://example.com/x', 'http://example.com/x', 'https://openrouter.ai.evil.test/x']) assert.throws(() => assertDecisionUrl(bad), /refusing/, bad)
+  for (const bad of [NaN, -1, 1.5]) await assert.rejects(() => evaluate({ ...base, spendOk: true, maxRequests: bad }), /non-negative integer/)
+  await assert.rejects(() => evaluate({ ...base, decisionUrl: 'http://example.com/x' }), /refusing/)
   delete process.env.OPENROUTER_API_KEY
   await assert.rejects(() => evaluate({ ...base, spendOk: true }), /OPENROUTER_API_KEY is not set/)
   process.env.OPENROUTER_API_KEY = 'test-key-not-real'
@@ -45,6 +49,9 @@ try {
   const dr = live.results['decision[mock/decision]-last2 | basic7']
   assert.equal(dr.n, 98); assert.equal(dr.accuracy, 1); assert.ok(dr.reportedUsdPerTurn > 0)
   assert.ok(!JSON.stringify(live).includes('test-key-not-real'), 'key never reaches the report')
+  const echoed = await evaluate({ ...base, spendOk: true, decisionModels: ['echo/401'], limit: 2 })
+  assert.ok(!JSON.stringify(echoed).includes('test-key-not-real'), 'an echoed credential is scrubbed from the report')
+  assert.ok(JSON.stringify(echoed).includes('[key]'))
   const capped = await evaluate({ ...base, spendOk: true, maxRequests: 10 })
   assert.match(Object.values(capped.skipped)[0], /over --max-requests 10/)
   delete process.env.OPENROUTER_API_KEY

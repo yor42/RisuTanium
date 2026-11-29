@@ -6,7 +6,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { makeDataset, LABEL_SETS } from './dataset.mjs'
-import { assertAllowedUrl, c1, c2, constrained, decision, decisionPlan, DECISION_KEY_ENV, DECISION_MODELS, summarize } from './lib.mjs'
+import { assertAllowedUrl, c1, c2, constrained, assertDecisionUrl, decision, decisionPlan, DECISION_KEY_ENV, DECISION_MODELS, summarize } from './lib.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
@@ -52,10 +52,12 @@ export async function evaluate(opts) {
   if (opts.methods.includes('constrained')) for (const n of lastN) methods.push({ name: `constrained-last${n}`, needs: 'baseUrl', run: (it, labels) => constrained(cfg, it, labels, n) })
   const decisionModels = opts.decisionModels ?? DECISION_MODELS
   const maxRequests = opts.maxRequests ?? 400
+  if (!Number.isInteger(maxRequests) || maxRequests < 0) throw new Error('--max-requests must be a non-negative integer')
+  if (opts.decisionUrl) assertDecisionUrl(opts.decisionUrl)
   let spent = 0
   if (opts.methods.includes('decision')) for (const model of decisionModels) for (const n of lastN) methods.push({ name: `decision[${model}]-last${n}`, needs: 'decisionKey', run: (it, labels) => { if (++spent > maxRequests) throw new Error(`--max-requests ${maxRequests} reached`); return decision(cfg, it, labels, n, model) } })
 
-  const report = { generatedAt: new Date().toISOString(), hardware: hardware(), seed: opts.seed ?? 1337, price: opts.price ?? null, config: { ...cfg, keyEnv: cfg.keyEnv ? '(env var name only)' : '', baseUrl: bare(cfg.baseUrl), embedUrl: bare(cfg.embedUrl), decisionUrl: bare(cfg.decisionUrl) }, results: {}, skipped: {} }
+  const report = { generatedAt: new Date().toISOString(), hardware: hardware(), seed: opts.seed ?? 1337, price: opts.price ?? null, config: { ...cfg, keyEnv: cfg.keyEnv ? '(env var name only)' : '', embedKeyEnv: cfg.embedKeyEnv ? '(env var name only)' : '', baseUrl: bare(cfg.baseUrl), embedUrl: bare(cfg.embedUrl), decisionUrl: bare(cfg.decisionUrl) }, results: {}, skipped: {} }
   for (const m of methods) {
     if (m.needs === 'baseUrl' && !cfg.baseUrl) { report.skipped[m.name] = 'no --base-url'; continue }
     if (m.needs === 'embedUrl' && !cfg.embedUrl) { report.skipped[m.name] = 'no --embed-url'; continue }
@@ -101,7 +103,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     embedUrl: a['embed-url'], embedModel: a['embed-model'], embedKeyEnv: a['embed-key-env'], embedQueryPrefix: a['embed-query-prefix'], embedDocPrefix: a['embed-doc-prefix'],
     decisionUrl: a['decision-url'], decisionModels: a['decision-models']?.split(','), maxRequests: a['max-requests'] ? Number(a['max-requests']) : undefined, spendOk: a['spend-ok'] === 'true',
     methods: (a.methods ?? 'c2,c1,constrained').split(','), sets: a.sets?.split(','), langs: a.langs?.split(','), limit: a.limit ? Number(a.limit) : undefined,
-    lastN: a['last-n']?.split(',').map(Number), constrainedMode: a['constrained-mode'], temperature: a.temperature != null ? Number(a.temperature) : undefined,
+    lastN: a['last-n']?.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0), constrainedMode: a['constrained-mode'], temperature: a.temperature != null ? Number(a.temperature) : undefined,
     history: a.history === 'true', price: a['price-in'] ? { in: Number(a['price-in']), out: Number(a['price-out'] ?? 0) } : null,
   })
   fs.mkdirSync(out, { recursive: true })

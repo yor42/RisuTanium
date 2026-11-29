@@ -44,6 +44,7 @@ export function startMock() {
         return send({ choices: [{ message: { content } }], usage: { prompt_tokens: Math.ceil(inChars / 4), completion_tokens: toks(content) } })
       }
       if (req.url.endsWith('/decisions')) {
+        if (b.model === 'echo/401') return send({ error: `bad credentials: ${req.headers.authorization}` }, 401)
         const found = cues(b.state ?? '')
         const keys = Object.keys(b.questions?.emotion?.criteria ?? {})
         const choice = found[found.length - 1]

@@ -35,6 +35,14 @@ function authHeaders(cfg) {
   return { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) }
 }
 
+/** Removes the bearer secret (and the word Bearer) from text that may come from a provider's error body. */
+function scrub(text, headers) {
+  const secret = (headers.authorization ?? '').replace(/^Bearer /, '')
+  let out = text
+  if (secret) out = out.split(secret).join('[key]')
+  return out.replace(/Bearer\s+\S+/gi, 'Bearer [key]')
+}
+
 async function post(url, headers, body, timeoutMs) {
   const t0 = performance.now()
   try {
@@ -43,9 +51,9 @@ async function post(url, headers, body, timeoutMs) {
     const ms = performance.now() - t0
     let json = null
     try { json = JSON.parse(text) } catch { /* non-JSON error body */ }
-    return { ok: res.ok, status: res.status, json, ms, errText: res.ok ? '' : text.slice(0, 200) }
+    return { ok: res.ok, status: res.status, json, ms, errText: res.ok ? '' : scrub(text, headers).slice(0, 200) }
   } catch (e) {
-    return { ok: false, status: 0, json: null, ms: performance.now() - t0, errText: String(e?.message ?? e).slice(0, 200) }
+    return { ok: false, status: 0, json: null, ms: performance.now() - t0, errText: scrub(String(e?.message ?? e), headers).slice(0, 200) }
   }
 }
 
@@ -164,10 +172,19 @@ export const DECISION_URL = 'https://openrouter.ai/api/alpha/decisions'
 export const DECISION_KEY_ENV = 'OPENROUTER_API_KEY'
 export const DECISION_MODELS = ['microsoft/microsoft-decision-1.1', 'typesafe/jev-1.14']
 
+/** The paid key is sent only to OpenRouter over https, or to a loopback server (the offline mock). */
+export function assertDecisionUrl(url) {
+  assertAllowedUrl(url)
+  const u = new URL(url)
+  const loopback = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '[::1]'
+  if (!(u.protocol === 'https:' && u.hostname === 'openrouter.ai') && !(u.protocol === 'http:' && loopback)) throw new Error(`refusing to send the decision key to ${u.origin}`)
+  return url
+}
+
 export async function decision(cfg, item, labels, n, model) {
   const criteria = Object.fromEntries(labels.map((l) => [l, `The character's state at the end of the text is: ${l}.`]))
   const body = { model, state: lastSentences(item.reply, n), questions: { emotion: { type: 'choice', instructions: "Choose the label that matches the character's state at the END of the text.", criteria } } }
-  const r = await post(assertAllowedUrl(cfg.decisionUrl ?? DECISION_URL), authHeaders({ keyEnv: DECISION_KEY_ENV }), body, cfg.timeoutMs)
+  const r = await post(assertDecisionUrl(cfg.decisionUrl ?? DECISION_URL), authHeaders({ keyEnv: DECISION_KEY_ENV }), body, cfg.timeoutMs)
   const ans = r.json?.answers?.emotion
   const pred = ans?.type === 'choice' && labels.includes(ans.choice) ? ans.choice : null
   const u = r.json?.usage

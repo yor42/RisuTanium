@@ -38,6 +38,8 @@ Keys are read from the named environment variable at request time and are never 
 
 - The key is read only from `process.env.OPENROUTER_API_KEY`, at request time; it is never printed, logged or written to the report. With the variable unset the leg refuses to run.
 - Spend guard: the default is a **dry run** that prints the request count and an upper-bound cost and skips the leg. `--spend-ok` is required to send anything, and `--max-requests N` (default 400) is a hard cap on calls; a plan over the cap is skipped, and the call counter stops a run at the cap. Texts are the synthetic corpus only.
+- The key is sent only to `https://openrouter.ai` or a loopback server; any other `--decision-url` is refused. Error text from a provider has the key scrubbed before it is stored.
+- The dry-run plan ignores `--limit` (it over-counts, the safe direction), and its dollar figure assumes $0.042 per 1M input tokens: an estimate, not a bound. `usage.cost` is the real charge.
 - The report adds `reportedUsdPerTurn` (OpenRouter's own `usage.cost`) beside the price-derived `usdPerTurn`.
 - Models only accept the question key `emotion` in this harness; some models restrict key characters, which this key satisfies.
 
