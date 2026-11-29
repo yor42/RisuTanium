@@ -20,7 +20,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, expect, test } from 'vitest'
 
-const BASE_STYLES_BLOB = '1cc4baee4c023a1f146ac060f9ac40441cff494a'
+const BASE_STYLES_BLOB = 'e73e0d89840e6292e6565c8bab1ca15a896fc169'
 
 // Files and folders UI-S0 adds that Tailwind scans. The pre side negates them so it
 // approximates the scan set before UI-S0; the post side scans everything.

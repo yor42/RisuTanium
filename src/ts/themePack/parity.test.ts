@@ -254,6 +254,19 @@ describe('parity with the reference: area lints, engine lint and sheet report', 
         })
     }
 
+    // MC-5308: the area font token names are settable on the same areas by the port and the reference, name by name.
+    const AREA_FONT_ACCEPT: Record<ThemeArea, readonly string[]> = { chat: ['--chat-font'], settings: ['--chat-font', '--settings-font'], studio: ['--chat-font', '--studio-font'], home: ['--chat-font', '--home-font'] }
+    for (const area of THEME_AREAS) {
+        it(`PF: the ${area} area lint and the reference agree on each area font token, and accept exactly that area's own`, () => {
+            for (const name of ['--chat-font', '--home-font', '--studio-font', '--settings-font', '--overlay-font']) {
+                const css = `:root{${name}:serif}`
+                const expected = lib.LINT[area](css, `${area} ${name}`)
+                expect(AREA_LINT[area](css, `${area} ${name}`), `${area} ${name}`).toEqual(expected)
+                expect(expected.ok, `${area} ${name} reference verdict`).toBe(AREA_FONT_ACCEPT[area].includes(name))
+            }
+        })
+    }
+
     // The comparisons above are whole-result `toEqual`s, so a result that carries notes is compared with its notes; this proves the corpus makes the comparison non-vacuous.
     it('some corpus result carries notes in both the engine and the reference, and each note carries a kind', () => {
         let noted = 0
