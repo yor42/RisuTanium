@@ -1,0 +1,99 @@
+/* ELEMENTAL IVORY for Home: the landing on the night-sky backdrop. Deep slate canvas with a bundled star tile on the background lattice layer, slate tiles in
+   pale-gold ink edged in brass, the continue-story cards framed by gold corner brackets, the greeting and shelf titles in Philosopher with a gold lozenge rule.
+   Home's text roles are one colour on every surface (--home-fg is judged on canvas, surface, raised and selected), so every tile stays dark and the ivory
+   and gold live in the edges and ornaments. Tokens on :root; part CSS only on safe parts; critical surfaces are never named. Dark only. */
+@font-face { font-family: "pack-philosopher"; src: url("fonts/Philosopher-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-philosopher"; src: url("fonts/Philosopher-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+
+:root {
+  /* pack-local helpers */
+  --pack-gold: #dcb866;
+  --pack-brass: #9a8250;
+
+  /* Home's nine surface roles: the landing's scheme utilities read these */
+  --home-fg: #e8d5a6;
+  --home-fg-2: #c4ad7c;
+  --home-canvas: #12152a;
+  --home-surface: #1b1f33;
+  --home-surface-raised: #2a2f48;
+  --home-selected: #3d3626;
+  --home-edge: #9a8250;
+  --home-edge-strong: #dcb866;
+  --home-danger: #f2a190;
+
+  /* shared tokens Home's own components read, the same values as chat.css */
+  --nexus-canvas: #12152a;
+  --nexus-canvas-bloom: #1b1f33;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(42 47 72 / 0.72);
+  --nexus-surface-raised: rgb(58 64 96 / 0.8);
+  --nexus-surface-flat: #1b1f33;
+  --nexus-edge: rgb(154 130 80 / 0.38);
+  --nexus-edge-strong: #9a8250;
+  --nexus-field-border: #9a8250;
+  --color-placeholder: var(--nexus-text-muted);
+  --nexus-text: #e8d5a6;
+  --nexus-text-secondary: #c4ad7c;
+  --nexus-text-muted: #c1ab7d;
+  --nexus-accent-rgb: 220 184 102;
+  --nexus-accent: rgb(var(--nexus-accent-rgb));
+  --nexus-ring: #dcb866;
+  --nexus-core-from: #dcb866;
+  --nexus-core-to: #c9a45a;
+  --nexus-warm: #e8c37e;
+  --nexus-warm-from: #dcb866;
+  --nexus-warm-to: #f0dca8;
+  --nexus-danger-rgb: 242 161 144;
+  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-overlay-rgb: 232 213 166;
+  --nexus-shade-rgb: 0 0 0;
+  /* the background lattice stays a quiet slate so it reads as texture, not as a drawing */
+  --nexus-network-node: 74 82 120;
+  --nexus-network-link: 60 66 98;
+  --color-surface-sheet: #1b1f33;
+  --color-surface-toast: #2a2f48;
+
+  /* Home-only colour tokens */
+  --home-ring-rgb: 220 184 102;
+  --home-warm-rgb: 220 184 102;
+  --home-warm-bloom-rgb: 220 184 102;
+  --home-bloom-alpha-rp: 0; --home-bloom-alpha-hybrid: 0; --home-bloom-alpha-utility: 0;
+  --home-success-rgb: 150 214 160;
+  --home-warning-rgb: 240 198 116;
+  --home-scrim-rgb: 10 12 26;
+  --home-composer-bg: rgb(27 31 51 / 0.94);
+  --home-on-accent: #2e2216;
+  --home-well-bg: rgb(122 92 34 / 0.16);
+  --home-track: rgb(154 130 80 / 0.4);
+  --home-presence-glow: rgb(220 184 102 / 0.35);
+}
+
+/* the night sky: a 256 px star tile (bundled, drawn from a seed) on the background lattice layer, which sits behind every Home block */
+[data-part="home-network"] { background-image: url("images/starfield.png"); background-size: 256px 256px; background-repeat: repeat; }
+
+/* type: Philosopher for the greeting, the shelf titles and the drawer's section titles */
+[data-part="home-greeting"] { font-family: "pack-philosopher", var(--font); font-weight: 700; }
+[data-part="home-rail-section-title"] { font-family: "pack-philosopher", var(--font); font-weight: 400; }
+/* a shelf title carries the gold rule with a centre lozenge under it: a tapered line, and a gold square whose corners are cut in the page colour */
+[data-part="home-eyebrow"] {
+  font-family: "pack-philosopher", var(--font);
+  font-weight: 700;
+  padding-bottom: 12px;
+  background-image: linear-gradient(135deg, #12152a 2.83px, rgb(18 21 42 / 0) 2.83px), linear-gradient(225deg, #12152a 2.83px, rgb(18 21 42 / 0) 2.83px), linear-gradient(45deg, #12152a 2.83px, rgb(18 21 42 / 0) 2.83px), linear-gradient(315deg, #12152a 2.83px, rgb(18 21 42 / 0) 2.83px), linear-gradient(var(--pack-gold), var(--pack-gold)), linear-gradient(90deg, rgb(154 130 80 / 0), var(--pack-brass) 20%, var(--pack-gold) 50%, var(--pack-brass) 80%, rgb(154 130 80 / 0));
+  background-size: 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 100% 1px;
+  background-position: left 50% bottom 0px, left 50% bottom 0px, left 50% bottom 0px, left 50% bottom 0px, left 50% bottom 0px, left 0px bottom 4px;
+  background-repeat: no-repeat;
+}
+
+/* tiles: dark slate with a brass edge; a gold edge and a soft gold halo when a card is hovered or holds focus */
+[data-part="home-char-card"] { border: 1px solid var(--pack-brass); }
+[data-part="home-char-card"]:hover, [data-part="home-char-card"]:focus-within { border-color: var(--pack-gold); box-shadow: 0 0 0 1px var(--pack-gold), 0 0 12px rgb(220 184 102 / 0.35); }
+/* the continue-story cards: framed by two gold corner brackets (bundled 48 px images shown at 24 px) */
+[data-part="home-story"] {
+  border: 1px solid var(--pack-brass);
+  background-image: url("images/corner-tl.png"), url("images/corner-br.png");
+  background-size: 24px 24px, 24px 24px;
+  background-position: left 4px top 4px, right 4px bottom 4px;
+  background-repeat: no-repeat;
+}
+[data-part="home-avatar"], [data-part="home-story-portrait"] { box-shadow: 0 0 0 2px #12152a, 0 0 0 3.5px #dcb866; }

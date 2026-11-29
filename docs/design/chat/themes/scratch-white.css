@@ -1,64 +1,70 @@
-/* SCRATCH WHITE for chat (MC-2520, MC-2522): a school notebook. White paper, graphite text, blue-ink accent, a red margin line down the transcript and a faint blue rule under every message;
-   the header ends in a dashed perforation. Light only. Tokens on :root only (#309); text colours are :root tokens, never part-scoped (#310).
-   The validator refuses repeating gradients, background-size, masks, clip-path and pseudo-elements, so the full-page ruling, the torn edge and the paper texture are drawn as
-   one rule per message, a dashed border and a plain paper colour. Critical parts (data-part-critical) are never named; they take the tokens. DOM order never changes. */
+/* SCRATCH WHITE for chat (#654 K3, #803): an exam notebook in use. The character answers in pencil, you write in blue ballpoint, both in
+   Nanum Pen Script on cheap fibrous paper with a red margin line. A feint blue rule closes every entry. The composer field stays a
+   plain field laid on the paper, with the ballpoint ring when it has focus. Light only.
+   Colours are :root tokens; the part rules draw the rules, the margin and the paper grain. Critical parts are never named. */
+@font-face { font-family: "pack-nanumpen"; src: url("fonts/NanumPenScript-Regular.ttf") format("truetype"); font-display: swap; }
+
 :root {
+  color-scheme: light;
   --color-scheme: light;
 
   /* pack-local helpers (DD-258) */
   --pack-paper: #fdfdfa;
-  --pack-rule: #b9cfe9;
-  --pack-margin: #f0a8a6;
+  --pack-feint: #b9cfe9;
+  --pack-margin: #e8908d;
 
-  /* canvas and surfaces */
+  /* paper, sheets and edges: every hairline is a printed feint rule */
   --nexus-canvas: #fdfdfa;
   --nexus-canvas-bloom: transparent;
   --nexus-canvas-warm: transparent;
-  --nexus-surface: rgb(43 46 52 / 0.04);
-  --nexus-surface-raised: rgb(43 46 52 / 0.08);
+  --nexus-surface: rgb(59 62 68 / 0.04);
+  --nexus-surface-raised: rgb(31 74 168 / 0.07);
   --nexus-surface-flat: #ffffff;
-  --nexus-edge: rgb(43 46 52 / 0.14);
-  --nexus-edge-strong: rgb(43 46 52 / 0.55);
-  --nexus-field-border: var(--nexus-edge-strong);
-  --color-placeholder: var(--nexus-text-secondary);
+  --nexus-edge: #c6d5ea;
+  --nexus-edge-strong: rgb(59 62 68 / 0.62);
+  --nexus-field-border: #6c7078;
+  --color-placeholder: #5c6068;
   --color-surface-sheet: #ffffff;
-  --color-surface-bar: #f6f6f1;
-  --color-surface-toast: #fffef5;
-  --color-surface-kbd: #e4e4de;
+  --color-surface-bar: #f7f7f3;
+  /* a blue ink wash: the toast, and the selected colour of the scheme the pack hands the app (packColours maps selected to the toast surface) */
+  --color-surface-toast: #e6edf8;
+  --color-surface-kbd: #e6e6e1;
   --color-key: #ffffff;
 
-  /* text: graphite */
-  --nexus-text: #2b2e34;
-  --nexus-text-secondary: #464b54;
-  --nexus-text-muted: #545a64;
+  /* writing: pencil graphite for the page, a lighter pencil for notes */
+  --nexus-text: #3b3e44;
+  --nexus-text-secondary: #50545c;
+  --nexus-text-muted: #5c6068;
 
-  /* accent: blue ink */
+  /* blue ballpoint */
   --nexus-accent-rgb: 31 74 168;
   --nexus-accent: rgb(var(--nexus-accent-rgb));
   --nexus-ring: #1f4aa8;
   --nexus-core-from: #1f4aa8;
   --nexus-core-to: #173a86;
   --color-on-brand: #ffffff;
-  --nexus-warm: #8a3a1a;
-  --nexus-warm-from: #fde9d9;
-  --nexus-warm-to: #f8cfb0;
-  --color-on-avatar: #2b2e34;
   --color-on-accent: #ffffff;
-  --nexus-danger-rgb: 179 38 30;
+  --color-on-avatar: #3b3e44;
+  --nexus-warm: #8a3a1a;
+  --nexus-warm-from: #fbe6d6;
+  --nexus-warm-to: #f5cdb0;
+
+  /* the teacher's red pen */
+  --nexus-danger-rgb: 163 35 28;
   --nexus-danger: rgb(var(--nexus-danger-rgb));
   --nexus-overlay-rgb: 0 0 0;
 
   /* what the channels do not give */
   --color-shimmer: rgb(255 255 255 / 0.6);
-  --color-code-bg-inline: rgb(43 46 52 / 0.07);
-  --color-code-bg: rgb(43 46 52 / 0.05);
+  --color-code-bg-inline: rgb(59 62 68 / 0.07);
+  --color-code-bg: rgb(59 62 68 / 0.05);
   --color-syntax-keyword: #5b3fa0;
   --color-warning: #8a5a00;
   --color-hit: #8a5a00;
   --color-hit-rgb: 255 236 120;
   --color-hit-bg: rgb(var(--color-hit-rgb) / 0.6);
 
-  /* group speakers and scope tags: dark counterparts for a light page */
+  /* group speakers and scope tags: dark pens on a light page */
   --chat-speaker-0: #7a3b12; --chat-speaker-1: #1f3f8a; --chat-speaker-2: #0d5434; --chat-speaker-3: #6b4a00; --chat-speaker-4: #5b2f9e; --chat-speaker-5: #8c1a42; --chat-speaker-6: #0a4f61; --chat-speaker-7: #7a2a8f;
   --color-scope-character-text: #4b2a8a;
   --color-scope-character-edge: #7a55d6;
@@ -67,31 +73,55 @@
   --color-scope-all-edge: #c27c00;
   --color-scope-all-rgb: 194 124 0;
 
-  /* bubbles: none, the writing sits on the page */
+  /* no bubbles: the writing sits on the page */
   --color-bubble-char: #fdfdfa;
-  --color-bubble-char-text: #2b2e34;
+  --color-bubble-char-text: #3b3e44;
   --color-bubble-user: #fdfdfa;
   --color-bubble-user-text: #1f4aa8;
   --radius-bubble: var(--radius-3);
   --radius-bubble-tail: var(--radius-3);
 
-  /* corners */
-  --radius-control: 6px;
-  --radius-field: 6px;
-  --radius-sheet: 10px;
+  /* paper is cut square; controls keep a small stamped corner */
+  --radius-control: 4px;
+  --radius-field: 2px;
+  --radius-sheet: 4px;
+
+  /* message text in handwriting; a font that cannot load falls back to the platform sans */
+  --chat-message-font: "pack-nanumpen", sans-serif;
 }
 
-/* ---- the page: paper with a red margin line; the writing starts right of it ---- */
+/* ---- the paper grain: one tile over the whole chat screen, under every positioned layer (the message text, the header, the composer) ---- */
+[data-part="chat-shell"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: url("images/paper-fibre.png");
+  background-size: 256px 256px;
+  background-repeat: repeat;
+}
+
+/* ---- the page: a red margin line; the writing starts right of it ---- */
 [data-part="chat-transcript"] {
   padding-left: 44px;
   background-color: var(--pack-paper);
-  background-image: linear-gradient(to right, rgb(0 0 0 / 0) 36px, var(--pack-margin) 36px, var(--pack-margin) 38px, rgb(0 0 0 / 0) 38px);
+  background-image: linear-gradient(to right, rgb(0 0 0 / 0) 34px, var(--pack-margin) 34px, var(--pack-margin) 36px, rgb(0 0 0 / 0) 36px);
 }
-/* ---- one faint rule under every message ---- */
-[data-part="chat-message"] { border-bottom: 1px solid var(--pack-rule); }
-/* ---- the header ends in a dashed perforation, the composer begins with one ---- */
-[data-part="chat-header"] { border-bottom: 2px dashed var(--nexus-edge-strong); }
-[data-part="chat-composer"] { border-top: 2px dashed var(--nexus-edge-strong); }
+/* ---- a feint rule closes every entry ---- */
+[data-part="chat-message"] { border-bottom: 1px solid var(--pack-feint); }
+/* ---- you write in blue ballpoint; the names and times stay in pencil ---- */
+[data-part="chat-message"][data-role="user"] { color: #1f4aa8; }
+/* ---- the composer field is a plain field on the paper: the app draws its box from --nexus-field-border and --radius-field. It carries
+   no ruling, because a background cannot follow the text baseline once the field scrolls or a fallback glyph makes a line taller ---- */
+[data-part="chat-composer-input"] { background-color: transparent !important; }
+/* ---- the field in focus shows the ballpoint ring; the app gives this field no outline of its own, so without this rule the browser's
+   default ring shows ---- */
+[data-part="chat-composer-input"]:focus-visible { outline: 2px solid var(--nexus-ring); outline-offset: 2px; }
+/* ---- the chat list in the sidebar: one entry per ruled line ---- */
+[data-part="chat-row"] { border-bottom: 1px solid var(--pack-feint); }
 
-/* ---- forced colours: the rules are drawn by the system ---- */
-@media (forced-colors: active) { [data-part="chat-message"] { border-bottom: 1px solid CanvasText; } }
+/* ---- forced colours: the system draws the rules; no grain ---- */
+@media (forced-colors: active) {
+  [data-part="chat-shell"]::before { display: none; }
+  [data-part="chat-message"], [data-part="chat-row"] { border-bottom: 1px solid CanvasText; }
+}

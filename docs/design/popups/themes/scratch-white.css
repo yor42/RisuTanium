@@ -1,0 +1,29 @@
+/* SCRATCH WHITE for popups (#654 K3): a loose white sheet laid on the notebook page. The nine --overlay-* roles (H-7.11, H-7.17) take the
+   palette of the four screens: paper behind, a white sheet, pencil writing, the blue ballpoint for a chosen or focused edge and the red pen
+   for a destructive action. Square-cut corners, a hairline edge and a feint rule under each dialog heading. Light only.
+   Critical prompts take the roles only; they are never named.
+   Contrast (WCAG ratios, the pairs the registry judges): #3b3e44 text on #fdfdfa canvas 10.5:1, on #ffffff surface 10.7:1, on #f4f6fa raised
+   9.9:1, on #e6edf8 selected 9.1:1; #a3231c danger on #fdfdfa 7.3:1, on #ffffff 7.5:1. By hand: #50545c secondary on #ffffff 7.6:1, on
+   #e6edf8 6.5:1; #1f4aa8 edge on #ffffff 8.1:1; #80848c strong edge on #ffffff 3.8:1. */
+:root {
+  /* pencil writing */
+  --overlay-fg: #3b3e44;
+  --overlay-fg-2: #50545c;
+  /* the page behind, the loose sheet, a control on it and the blue ink wash of a chosen row */
+  --overlay-canvas: #fdfdfa;
+  --overlay-surface: #ffffff;
+  --overlay-surface-raised: #f4f6fa;
+  --overlay-selected: #e6edf8;
+  /* the ballpoint marks the chosen or focused edge; the pencil line bounds a field */
+  --overlay-edge: #1f4aa8;
+  --overlay-edge-strong: #80848c;
+  /* the teacher's red pen */
+  --overlay-danger: #a3231c;
+}
+
+/* dialogs: a loose white sheet with a hairline edge */
+[data-part="modal-frame"] { border-radius: 4px; border: 1px solid #c3cfdf; }
+/* the heading of a dialog sits on a feint rule */
+[data-part="modal-header"] { border-bottom: 1px solid #b9cfe9; }
+/* toasts: the same square-cut corner */
+[data-part="toast"], [data-part="memory-progress-card"] { border-radius: 4px; }

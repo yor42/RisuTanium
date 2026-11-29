@@ -31,7 +31,7 @@ The downloadable Scratch White has no paper texture yet: it is the flat off-whit
 
 ## Provenance and rebuild
 
-The raw font is not committed on its own; it exists only inside `scratch-white.risutheme`. The generator `Agents/Tools/save-gen/themePackDownloads.harness.ts` reads the two font files from a directory outside every repository and refuses unless their size and SHA-256 equal the pins above. It builds each pack twice with the shared pack builder (deflate level 9, fixed entry time), asserts the bytes are equal, and prints the size and SHA-256. The packs are copied here by hand, then the pins above and in the test are updated.
+The same unmodified font and OFL text are in `theme-packs/sources/scratch-white/` (the bundled pack's sources), and that directory can serve as the font directory. The generator `Agents/Tools/save-gen/themePackDownloads.harness.ts` reads the two font files from a directory outside every repository and refuses unless their size and SHA-256 equal the pins above. It builds each pack twice with the shared pack builder (deflate level 9, fixed entry time), asserts the bytes are equal, and prints the size and SHA-256. The packs are copied here by hand, then the pins above and in the test are updated.
 
 From the repository root (the output directory must be outside every repository):
 

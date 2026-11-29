@@ -385,7 +385,7 @@ describe('TD4b: a dark pack keeps the dark base values under every scheme', () =
 })
 
 describe('TD6: a sparse light archive resolves the statics it omits to the light base', () => {
-    const SPARSE = chatOf('builtin:scratch-white')
+    const SPARSE = chatOf('builtin:office-sheet')
         .replace(/--chat-speaker-\d:[^;]*;/g, '')
         .replace(/--color-scope-[a-z-]+:[^;]*;/g, '')
         .replace(/--color-hit[a-z-]*:[^;]*;/g, '')
@@ -471,8 +471,8 @@ describe('TD3: the prose colours are the message colour whatever the tone class 
 })
 
 describe('TD19: the unjudged bubble text tokens never colour the body', () => {
-    test('a Scratch White archive that sets near-paper bubble text keeps the body readable', async () => {
-        const sheet = `${chatOf('builtin:scratch-white')}\n:root { --color-bubble-char-text: #fdfdfa; --color-bubble-user-text: #fefefe; }\n`
+    test('a light archive that sets near-paper bubble text keeps the body readable', async () => {
+        const sheet = `${chatOf('builtin:office-sheet')}\n:root { --color-bubble-char-text: #fdfdfa; --color-bubble-user-text: #fefefe; }\n`
         await applyArchiveThroughDriver(['light'], sheet)
         for (const role of ['char', 'user'] as const) {
             const shown = await showMessage(role)

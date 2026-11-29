@@ -6,11 +6,13 @@ The four built-in themes as `.risutheme` archives. `src/ts/themePack/builtins.ts
 |---|---|---|
 | `origin-navy.risutheme` | `risutanium.origin-navy` | `manifest.json` and the Origin Navy chat sheet |
 | `banana-cocoa.risutheme` | `risutanium.banana-cocoa` | `manifest.json`, the Banana Cocoa chat, settings, studio and home sheets, the Gowun Dodum subset (`fonts/GowunDodum-Regular-subset.woff2`) and its licence text (`fonts/OFL.txt`) |
-| `scratch-white.risutheme` | `risutanium.scratch-white` | `manifest.json` and the Scratch White chat sheet (no font) |
+| `scratch-white.risutheme` | `risutanium.scratch-white` | `manifest.json`, the Scratch White chat, settings, studio, home and popups sheets, the Nanum Pen Script font with its OFL text, and the paper-fibre texture with its notice |
 | `office-sheet.risutheme` | `risutanium.office-sheet` | `manifest.json` and the Office Sheet chat sheet |
 | `terran-eclipse.risutheme` | `risutanium.terran-eclipse` | `manifest.json`, the Terran Eclipse chat, settings, studio, home and popups sheets, two Barlow Condensed fonts, `fonts/OFL.txt` and `images/scanline.png` |
+| `aqua-halo.risutheme` | `risutanium.aqua-halo` | `manifest.json`, the chat, settings, studio, home and popups sheets, SUIT Regular and Bold (woff2, OFL-1.1) and the SUIT licence text |
+| `elemental-ivory.risutheme` | `risutanium.elemental-ivory` | `manifest.json`, the chat, settings, studio, home and popups sheets, Philosopher Regular and Bold (ttf, OFL-1.1), the OFL text and three drawn PNG images (starfield, two corner brackets) |
 
-Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (CRLF read as LF). Banana Cocoa carries studio, settings and home sheets and a font; its font sources and licence are in `theme-packs/sources/banana-cocoa/`. Terran Eclipse carries settings, studio, home and popups sheets, two fonts and an image; its sources are listed under "Terran Eclipse sources" below.
+Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (CRLF read as LF). Banana Cocoa carries studio, settings and home sheets and a font; its font sources and licence are in `theme-packs/sources/banana-cocoa/`. Terran Eclipse carries settings, studio, home and popups sheets, two fonts and an image; its sources are listed under "Terran Eclipse sources" below. Scratch White carries all five sheets (chat, settings, studio, home, popups), a font and an image; the harness writes its manifest at version `1.0.0`, so the rebuilt pack keeps `1.0.0` in its manifest and in `builtins.ts` and upgrades silently under its built-in id (MC-4705). Aqua Halo carries settings, studio, home and popups sheets and two fonts; Elemental Ivory carries settings, studio, home and popups sheets, two fonts and three images; their fonts and licences are listed under "Licences" below, and their sources (with Elemental Ivory's image generator) are in `theme-packs/sources/aqua-halo/` and `theme-packs/sources/elemental-ivory/`.
 
 ## Pins
 
@@ -18,9 +20,11 @@ Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (
 |---|---|---|
 | `origin-navy.risutheme` | 1619 bytes | `f9b1d61adf8423ae034e875451ef4b9ff932e645458c7bcfc4522d718dc8305c` |
 | `banana-cocoa.risutheme` | 175437 bytes | `59b9429f9e9ccb802fadc00c66a32ff7f54f9383120dc8c906ce8cb2671f0691` |
-| `scratch-white.risutheme` | 1920 bytes | `718b7f62d1c396d94399e3cf3730299706d222e85e70f7196ca9b0482008ed36` |
+| `scratch-white.risutheme` | 1331317 bytes | `399bed33940bd932e19f0b3547ed12fc442b5e82942244395be9e4a6c7438ac2` |
 | `office-sheet.risutheme` | 2869 bytes | `1d4076392f31f9d89b2a80e8521f73dbf5725915ae13c881b57b508ef4f27573` |
 | `terran-eclipse.risutheme` | 132122 bytes | `da6273d4eaab749d359fdbcfd53a2e9f4266fc871d3f78a336f3039f0a890a4f` |
+| `aqua-halo.risutheme` | 349245 bytes | `d6b72b5d758a19e026ccdf617a874b2f55cbd2d49c19fecf582a8ed061a5f0d4` |
+| `elemental-ivory.risutheme` | 124471 bytes | `2b68754114951454134f92f170d72ee23ae2c3a43ae153205bfc8243c2cd0ad8` |
 
 `builtins.test.ts` pins the same sizes and hashes and fails if this table, `builtins.ts` and the files disagree.
 
@@ -37,12 +41,30 @@ The Terran Eclipse row of the harness reads these files from `theme-packs/source
 
 ## Licences
 
-The packs and their stylesheets: GPL-3.0, attribution "RisuTanium contributors".
+The packs and their stylesheets: GPL-3.0, attribution "RisuTanium contributors". The Elemental Ivory images are drawn procedurally by RisuTanium contributors (GPL-3.0).
+
+Bundled fonts keep their own licence, named per font in the manifest `fonts` entries, with the licence text inside the archive:
+
+| font | version | licence | source | SHA-256 |
+|---|---|---|---|---|
+| SUIT Regular (woff2) | 2.0.5 | OFL-1.1, Reserved Font Name "SUIT", `fonts/SUIT-OFL.txt` | https://github.com/sun-typeface/SUIT/tree/v2.0.5/fonts/static/woff2 | `7a1971b4e54d6d797f105f2d8ad2fc5f5d6fd532195f582d74f4403177e83185` |
+| SUIT Bold (woff2) | 2.0.5 | OFL-1.1, `fonts/SUIT-OFL.txt` | same | `044e7df5d44e38ea371e9d808165fdec8d05257589bdad21da8f3b79ad4000de` |
+| Philosopher Regular (ttf) | 2.001 | OFL-1.1, `fonts/OFL.txt` | https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/philosopher | `e1cba0b5003b5694f1d6cc0fbe629f78362ad38a9ffd4d0cb7abfd9698a575ed` |
+| Philosopher Bold (ttf) | 2.001 | OFL-1.1, `fonts/OFL.txt` | same | `2277c78b95657274b949f40b64b58d18fe7bbe0ec968c104d38906ec700024ea` |
 
 | font file in `terran-eclipse.risutheme` | licence |
 |---|---|
 | `fonts/BarlowCondensed-Medium.woff2` | SIL Open Font License 1.1 (`fonts/OFL.txt`), unmodified jpt/barlow file |
 | `fonts/BarlowCondensed-SemiBold.woff2` | SIL Open Font License 1.1 (`fonts/OFL.txt`), unmodified jpt/barlow file |
+
+Scratch White also carries:
+
+| file in the archive | licence | source |
+|---|---|---|
+| `fonts/NanumPenScript-Regular.ttf` | SIL Open Font License 1.1 (`fonts/OFL.txt` is the full text) | Nanum Pen Script, Copyright (c) 2010 NHN Corporation, Reserved Font Names include Nanum and NanumPen; the unmodified file published in google/fonts `ofl/nanumpenscript`. 3201664 bytes, SHA-256 `6f0d1ab29c7894010dc88831fb7a0a51edb79136e450344183de5b1a8b52bd43` |
+| `fonts/OFL.txt` | licence text | the same upstream; 4534 bytes, SHA-256 `eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f` |
+| `images/paper-fibre.png` | GPL-3.0 (the pack licence) | original work generated by `theme-packs/sources/scratch-white/gen-paper-fibre.mjs` (seed 654803; no source imagery). 11454 bytes, SHA-256 `bbef5c9da146640065bfbd97a2cdc345eed555f209af971146fc237dd57bbc4d` |
+| `images/NOTICE.txt` | notice | `theme-packs/sources/scratch-white/NOTICE.txt`, the texture's provenance statement |
 
 ## Provenance and rebuild
 
@@ -57,3 +79,5 @@ node node_modules/vitest/vitest.mjs run --config Agents/Tools/vitest.harness.con
 ```
 
 Run only that one file: a run of the whole `Agents/Tools/save-gen/` folder rewrites other goldens.
+
+Scratch White's sources (the unmodified font, its OFL text, the texture, its generator and notice) are in `theme-packs/sources/scratch-white/`, with their sizes, SHA-256 and origin in its README; the harness reads them by repository-relative path.

@@ -1,40 +1,51 @@
-/* SCRATCH WHITE for Home (MC-2520, MC-2522, MC-2524): the notebook palette on Home. Paper canvas, white index cards, graphite text, blue-ink accent; the cards sit on faint blue
-   rules and the rail ends in a dashed perforation. Tokens first; part CSS only on safe parts; critical surfaces are never named. Light only. */
+/* SCRATCH WHITE for Home (#654 K3): the notebook's contents page. Paper canvas, white sheets, pencil-graphite text, blue-ballpoint accent;
+   lists sit on feint rules and nothing else is decorated. The Home roles (H-7.10) carry the colours inside the landing, the shared names
+   carry the dialogs and notes. Quiet on purpose: the handwriting and the paper grain belong to the chat page. Light only. */
 :root {
   color-scheme: light;
   --color-scheme: light;
 
-  /* canvas and surfaces */
+  /* pack-local helpers (DD-258) */
+  --pack-feint: #b9cfe9;
+
+  /* Home roles: what the landing's scheme utilities read (home-roles.css) */
+  --home-fg: #3b3e44;
+  --home-fg-2: #50545c;
+  --home-canvas: #fdfdfa;
+  --home-surface: #ffffff;
+  --home-surface-raised: #f4f6fa;
+  --home-selected: #e6edf8;
+  --home-edge: #1f4aa8;
+  --home-edge-strong: #80848c;
+  --home-danger: #a3231c;
+
+  /* shared names: dialogs, notes and the composer */
   --nexus-canvas: #fdfdfa;
   --nexus-canvas-bloom: transparent;
   --nexus-canvas-warm: transparent;
-  --nexus-surface: rgb(255 255 255 / 0.8);
-  --nexus-surface-raised: rgb(31 74 168 / 0.08);
+  --nexus-surface: #ffffff;
+  --nexus-surface-raised: #f4f6fa;
   --nexus-surface-flat: #ffffff;
-  --nexus-edge: rgb(43 46 52 / 0.14);
-  --nexus-edge-strong: rgb(43 46 52 / 0.55);
-  --nexus-field-border: rgb(43 46 52 / 0.6);
-  --color-placeholder: var(--nexus-text-secondary);
+  --nexus-edge: #c6d5ea;
+  --nexus-edge-strong: rgb(59 62 68 / 0.62);
+  --nexus-field-border: #6c7078;
+  --color-placeholder: #5c6068;
   --color-surface-sheet: #ffffff;
-  --color-surface-toast: #fffef5;
+  --color-surface-toast: #e6edf8;
   --nexus-overlay-rgb: 0 0 0;
   --nexus-shade-rgb: 0 0 0;
-
-  /* text */
-  --nexus-text: #2b2e34;
-  --nexus-text-secondary: #464b54;
-  --nexus-text-muted: #545a64;
-
-  /* accent, warm, danger */
+  --nexus-text: #3b3e44;
+  --nexus-text-secondary: #50545c;
+  --nexus-text-muted: #5c6068;
   --nexus-accent-rgb: 31 74 168;
   --nexus-accent: rgb(var(--nexus-accent-rgb));
   --nexus-ring: #1f4aa8;
   --nexus-core-from: #1f4aa8;
   --nexus-core-to: #173a86;
   --nexus-warm: #8a3a1a;
-  --nexus-warm-from: #fde9d9;
-  --nexus-warm-to: #f8cfb0;
-  --nexus-danger-rgb: 150 30 24;
+  --nexus-warm-from: #fbe6d6;
+  --nexus-warm-to: #f5cdb0;
+  --nexus-danger-rgb: 163 35 28;
   --nexus-danger: rgb(var(--nexus-danger-rgb));
   --nexus-network-node: 31 74 168;
   --nexus-network-link: 31 74 168;
@@ -49,18 +60,20 @@
   --home-scrim-rgb: 20 24 32;
   --home-composer-bg: #ffffff;
   --home-on-accent: #ffffff;
-  --home-well-bg: rgb(43 46 52 / 0.05);
-  --home-track: rgb(43 46 52 / 0.14);
+  --home-well-bg: rgb(59 62 68 / 0.05);
+  --home-track: rgb(59 62 68 / 0.16);
   --home-presence-glow: rgb(var(--home-warm-rgb) / 0);
 
-  /* corners */
-  --radius-field: 6px;
-  --radius-sheet: 10px;
-  --home-control-radius: 6px;
-  --home-card-radius: 8px;
-  --home-dialog-radius: 10px;
+  /* corners: paper is cut square, controls keep a small stamped corner */
+  --radius-field: 2px;
+  --radius-sheet: 4px;
+  --home-control-radius: 4px;
+  --home-card-radius: 3px;
+  --home-dialog-radius: 4px;
+  --home-field-radius: 2px;
 }
 
-/* cards on faint rules; the rail ends in a perforation */
-html[data-theme="scratch-white"] [data-part="home-char-card"], html[data-theme="scratch-white"] [data-part="home-story"] { background: var(--nexus-surface-flat); border-bottom: 1px solid #b9cfe9; }
-html[data-theme="scratch-white"] [data-part="home-rail"] { border-right: 2px dashed var(--nexus-edge-strong); }
+/* hairlines are printed feint rules (--nexus-edge), so the library rows the app already rules follow; the task list gets the same line */
+[data-part="home-task-row"] { border-bottom: 1px solid var(--pack-feint); }
+/* the top bar ends in a plain printed rule */
+[data-part="home-topbar"] { border-bottom: 1px solid var(--nexus-edge); }
