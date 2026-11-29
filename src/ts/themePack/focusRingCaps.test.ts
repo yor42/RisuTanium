@@ -103,7 +103,9 @@ describe('R10 Settings agrees with the reference on the limited names (GUARD, pa
 })
 
 describe('R11 Settings reads --focus-ring-w through --nexus-focus-ring-width (MC-2338)', () => {
-    it('settings refuses a nexus width of 5px through the alias (REPRO)', () => has('settings', ':root{--nexus-focus-ring-width:5px}', maxWhy('--focus-ring-w', '5', '4px'), 'layout'))
+    // The app paints a fixed --focus-ring-w in Settings, so the judge's dark base no longer routes the alias through the nexus name; the nexus name is capped
+    // on its own, and a direct --focus-ring-w over 4px is capped by R1, so no Settings pack paints a ring above 4px.
+    it('settings refuses a nexus width of 5px on the nexus name itself (REPRO)', () => has('settings', ':root{--nexus-focus-ring-width:5px}', maxWhy('--nexus-focus-ring-width', '5', '4px'), 'layout'))
     it('settings accepts a nexus width of 4px (GUARD)', () => accepted('settings', ':root{--nexus-focus-ring-width:4px}'))
 })
 

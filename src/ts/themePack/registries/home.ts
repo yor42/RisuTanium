@@ -224,7 +224,7 @@ const ratio = (a: Rgba, b: Rgba): number => {
     const x = lum1(a), y = lum1(b)
     return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
-export function homeSupplement(css: string): LintError[] {
+export function homeSupplement(css: string, overlay?: readonly (readonly [string, string])[]): LintError[] {
     const errs: LintError[] = []
     const fail = (selector: string, prop: string, why: string, rule?: NoteKind): void => {
         errs.push(rule ? { selector, prop, why, rule } : { selector, prop, why })
@@ -235,7 +235,7 @@ export function homeSupplement(css: string): LintError[] {
         if ((m[1] === 'url' || m[1] === 'image-set') && !/[a-z][a-z0-9+.-]*:|\/\//i.test(m[2])) continue
         fail('(stylesheet)', m[1] + '()', `${m[1]}() loads or draws a resource from outside the pack: a pack may only point at its own bundled fonts and images (MC-1351)`)
     }
-    const T: TokenMap = new Map(APP_TOKENS)
+    const T: TokenMap = new Map([...APP_TOKENS, ...(overlay ?? [])])
     const own: Decl[] = []
     for (const d of decls(text)) {
         if (!d.prop.startsWith('--')) continue
@@ -252,11 +252,11 @@ export function homeSupplement(css: string): LintError[] {
     }
     return errs
 }
-export const lintHome = (css: string, name = ''): LintResult => {
-    const r = chat.lintPack(css, name, HOME_REGISTRY)
+export const lintHome = (css: string, name = '', overlay?: readonly (readonly [string, string])[]): LintResult => {
+    const r = chat.lintPack(css, name, overlay ? { ...HOME_REGISTRY, tokens: new Map([...HOME_REGISTRY.tokens, ...overlay]) } : HOME_REGISTRY)
     const refusals: LintError[] = []
     const tagged: LintError[] = []
-    splitFindings(homeSupplement(css), refusals, tagged)
+    splitFindings(homeSupplement(css, overlay), refusals, tagged)
     if (refusals.length) {
         r.errors.push(...refusals)
         r.ok = false

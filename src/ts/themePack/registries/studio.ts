@@ -244,8 +244,9 @@ export function riskyColourPass(css: string): LintError[] {
     return errs
 }
 
-export function lintPack(css: string, name = '', reg: RegistryInput = STUDIO_REGISTRY): LintResult {
-    const r = chat.lintPack(css, name, reg)
+/** The overlay is merged only into the registry the engine reads: the risky pass below is gated on the caller's own `reg` identity, which a spread copy would lose. */
+export function lintPack(css: string, name = '', reg: RegistryInput = STUDIO_REGISTRY, overlay?: readonly (readonly [string, string])[]): LintResult {
+    const r = chat.lintPack(css, name, overlay ? { ...reg, tokens: new Map([...(reg.tokens ?? []), ...overlay]) } : reg)
     if (reg === STUDIO_REGISTRY) {
         const refusals: LintError[] = []
         const tagged: LintError[] = []

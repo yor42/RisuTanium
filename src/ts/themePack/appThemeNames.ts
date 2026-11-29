@@ -124,6 +124,13 @@ const INLINE_NAME = /^(--risu-theme-[a-z0-9-]+|--fontcolor[a-z0-9]*|--risu-font-
 /** I: the names the colour scheme writes inline on the document root (src/ts/gui/colorscheme.ts), as a pack writes them (lower case). */
 export const isColourSchemeInlineName = (name: string): boolean => INLINE_NAME.test(name)
 
+const USER_SETTING_NAME = /^--(risu-animation-speed|chat-motion|risu-height-size|sidebar-size)$/
+/**
+ * U: every name the app writes inline on the document root from the user's own colour scheme or display settings (lower case).
+ * The runtime value is the user's, so a pack value that reads one is judged at a value the screen never shows (MC-5118).
+ */
+export const isUserSettingReadName = (name: string): boolean => isColourSchemeInlineName(name) || USER_SETTING_NAME.test(name)
+
 const RESERVED_WHY_THEME = (name: string): string => `${name} belongs to the app's Tailwind theme, which styles every screen including Settings; a pack may set only its own areas' tokens (MC-1586)`
 const RESERVED_WHY_INLINE = (name: string): string => `${name} is written by the colour scheme on the document root, which wins over any stylesheet; a pack may set only its own areas' tokens (MC-1586)`
 
