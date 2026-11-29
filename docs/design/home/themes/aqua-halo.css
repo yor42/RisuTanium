@@ -1,0 +1,145 @@
+/* AQUA HALO for Home: the same daylight sky as chat. Facets and a light streak on the landing, a halo ring floating over the greeting with a
+   signal-yellow rule under it, paper story cards and library tiles with a slate edge, a cyan corner notch and slant corners, SUIT throughout.
+   Home colours are the --home-* roles (the shared scheme names reach nothing inside Home). Light only. */
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "pack-suit"; src: url("fonts/SUIT-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+
+@keyframes pack-home-halo { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0px); } }
+
+:root {
+  color-scheme: light;
+  --color-scheme: light;
+
+  /* pack-local helpers */
+  --pack-sky: #bce2f5;
+  --pack-sky-top: #a9daf2;
+  --pack-sky-low: #d6effa;
+  --pack-paper: #ffffff;
+  --pack-tide: #e4f4fc;
+  --pack-slate: #335a82;
+  --pack-current: #124f8a;
+  --pack-halo: #175699;
+  --pack-cyan: #7fd6f7;
+  --pack-signal: #f3d23c;
+
+  /* the nine Home roles */
+  --home-fg: #14243f;
+  --home-fg-2: #33476a;
+  --home-canvas: #bce2f5;
+  --home-surface: #a3d3ee;
+  --home-surface-raised: #ffffff;
+  --home-selected: #e4f4fc;
+  --home-edge: #8dbfdd;
+  --home-on-edge: #14243f;
+  --home-edge-strong: #335a82;
+  --home-danger: #9c1b31;
+
+  /* Home-only colour roles */
+  --home-ring-rgb: 18 79 138;
+  --home-warm-rgb: 107 74 0;
+  --home-warm-bloom-rgb: 255 255 255;
+  --home-success-rgb: 21 101 55;
+  --home-warning-rgb: 107 74 0;
+  --home-scrim-rgb: 20 36 63;
+  --home-composer-bg: #ffffff;
+  --home-on-accent: #ffffff;
+  --home-well-bg: rgb(18 79 138 / 0.06);
+  --home-track: rgb(20 36 63 / 0.18);
+  --home-presence-glow: rgb(var(--home-warm-rgb) / 0);
+
+  /* shared colour roles the Home widgets read */
+  --nexus-canvas: #bce2f5;
+  --nexus-canvas-bloom: transparent;
+  --nexus-canvas-warm: transparent;
+  --nexus-surface: rgb(255 255 255 / 0.6);
+  --nexus-surface-raised: #ffffff;
+  --nexus-surface-flat: #ffffff;
+  --nexus-edge: rgb(20 36 63 / 0.18);
+  --nexus-edge-strong: #335a82;
+  --nexus-field-border: #335a82;
+  --color-placeholder: #33476a;
+  --color-surface-sheet: #ffffff;
+  --color-surface-toast: #ffffff;
+  --nexus-overlay-rgb: 20 36 63;
+  --nexus-shade-rgb: 20 36 63;
+  --nexus-text: #14243f;
+  --nexus-text-secondary: #33476a;
+  --nexus-text-muted: #33476a;
+  --nexus-accent-rgb: 23 86 153;
+  --nexus-accent: rgb(var(--nexus-accent-rgb));
+  --nexus-ring: #124f8a;
+  --nexus-core-from: #175699;
+  --nexus-core-to: #124f8a;
+  --nexus-warm: #6b4a00;
+  --nexus-warm-from: #fff6c8;
+  --nexus-warm-to: #f3d23c;
+  --nexus-danger-rgb: 156 27 49;
+  --nexus-danger: rgb(var(--nexus-danger-rgb));
+  --nexus-network-node: 23 86 153;
+  --nexus-network-link: 23 86 153;
+
+  /* type and corners */
+  --home-control-radius: 4px;
+  --home-card-radius: 4px;
+  --home-field-radius: 2px;
+  --radius-field: 2px;
+  --radius-sheet: 6px;
+}
+
+/* ---- the sky: facets on a top-to-bottom sky, a two-line light streak in the top-right corner ---- */
+[data-part="home-landing"] {
+  background-color: var(--pack-sky);
+  background-image:
+    linear-gradient(135deg, rgb(0 0 0 / 0) 0 40%, var(--pack-cyan) 40% 43%, rgb(0 0 0 / 0) 43% 49%, rgb(255 255 255 / 0.7) 49% 50%, rgb(0 0 0 / 0) 50%),
+    linear-gradient(118deg, rgb(0 0 0 / 0) 0 46%, rgb(255 255 255 / 0.28) 46% 60%, rgb(0 0 0 / 0) 60%),
+    linear-gradient(62deg, rgb(0 0 0 / 0) 0 58%, rgb(255 255 255 / 0.2) 58% 70%, rgb(0 0 0 / 0) 70%),
+    linear-gradient(170deg, var(--pack-sky-top), var(--pack-sky) 45%, var(--pack-sky-low));
+  background-size: 140px 140px, 100% 100%, 100% 100%, 100% 100%;
+  background-position: right top, center, center, center;
+  background-repeat: no-repeat;
+  font-family: "pack-suit", sans-serif;
+}
+
+/* ---- the top bar: a clear tide band on a halo-blue rule ---- */
+[data-part="home-topbar"] { background-color: var(--pack-tide) !important; border-bottom: 2px solid var(--pack-halo); }
+
+/* ---- the greeting: the halo ring floats over it (one short rise on first paint), a signal-yellow rule sits under it ---- */
+[data-part="home-greeting"]::before {
+  content: "";
+  display: block;
+  width: 64px;
+  height: 16px;
+  margin-bottom: 6px;
+  border: 2px solid rgb(18 79 138 / 0.6);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--pack-cyan);
+  mask: conic-gradient(from 70deg, rgb(0 0 0 / 0) 0 20deg, rgb(0 0 0) 20deg);
+}
+[data-part="home-greeting"]::after {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 4px;
+  margin-top: 8px;
+  background-color: var(--pack-signal);
+}
+
+/* the one motion: the greeting and its halo rise 4 px into place on first paint, only when the system asks for no reduced motion */
+@media (prefers-reduced-motion: no-preference) { [data-part="home-greeting"] { animation: pack-home-halo 360ms ease-out 1; } }
+
+/* ---- cards: paper with a slate edge, a cyan notch in the top-left corner, slant corners and a mist lip ---- */
+[data-part="home-story"], [data-part="library-tile"] {
+  background-color: var(--pack-paper);
+  background-image: linear-gradient(135deg, var(--pack-cyan) 0 10px, rgb(0 0 0 / 0) 10px);
+  border: 1px solid var(--pack-slate);
+  border-radius: 2px 14px 2px 14px;
+  box-shadow: inset 0 -3px 0 #8dbfdd;
+}
+[data-part="home-story-name"] { font-weight: 700; letter-spacing: -0.2px; }
+[data-part="home-brand"] { font-weight: 700; }
+
+/* ---- SUIT for the interface text: the app sets its own family on every element, so a family on the landing never reaches the text; each part that holds text is named ---- */
+[data-part="home-eyebrow"], [data-part="home-persona-chip-label"], [data-part="home-story-name"], [data-part="home-story-time"], [data-part="home-story-snippet"], [data-part="home-upstream-tag"], [data-part="home-community-title"], [data-part="home-version"],
+[data-part="home-jump-link"], [data-part="home-drawer-item"], [data-part="home-utility-text"], [data-part="home-dialog-title"], [data-part="home-dialog-body"], [data-part="home-run-title"] { font-family: "pack-suit", sans-serif; }
+
+@media (forced-colors: active) { [data-part="home-story"], [data-part="library-tile"] { border: 1px solid CanvasText; } }
