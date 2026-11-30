@@ -6,6 +6,8 @@
 import { language } from '../../../lang'
 import { chatFormatSettingsItems } from '../../setting/chatFormatSettingsData'
 import { OOBA_ARG_MODE_ROW, OOBA_LEAF_ROWS, oobaArgRowsFor, oobaArgsInstructionMode, showsOobaArgs, showsOobaParams, type OobaArgMode, type OobaArgRow, type OobaLeafRow } from '../../setting/oobaBlocks'
+import { AIN_ROWS, NAI_FLAG_ROWS, NAI_ROWS, showsAinParams, showsNaiFlags, showsNaiParams, type AinSliderRow, type NaiFlagRow, type NaiRow } from '../../setting/novelBlocks'
+import { LLMProvider } from '../../model/types'
 import { isReverseProxyModel, openrouterRowsFor, showsChatFormat, type OPENROUTER_ROWS } from '../../setting/providerPlacement'
 import type { SelectOption } from '../../setting/types'
 import { DBState } from '../../stores.svelte'
@@ -32,9 +34,19 @@ export interface PresetProviderView {
     readonly oobaArgsModeChoice: boolean
     // The argument rows for the preset's own model and its own mode, in classic's order.
     readonly oobaArgRows: readonly OobaArgRow[]
+    // The two NovelAI flag checks show: the preset's own main or sub model has the NovelAI provider.
+    readonly naiFlagRows: readonly NaiFlagRow[]
+    // The NovelAI parameter rows the preset's own main model shows, in classic's order.
+    readonly naiParamRows: readonly NaiRow[]
+    // The preset is not the active one and its slot holds no `NAISettings` object: its rows read the working values.
+    readonly naiInherited: boolean
+    // The NovelList parameter rows the preset's own main model shows, in classic's order.
+    readonly ainParamRows: readonly AinSliderRow[]
+    // The preset is not the active one and its slot holds no `ainconfig` object: its rows read the working values.
+    readonly ainInherited: boolean
 }
 
-const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [], oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [] }
+const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [], oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [], naiFlagRows: [], naiParamRows: [], naiInherited: false, ainParamRows: [], ainInherited: false }
 
 function isOobaArgMode(value: unknown): value is OobaArgMode {
     return OOBA_ARG_MODE_ROW.options.some((option) => option.value === value)
@@ -46,13 +58,13 @@ function oobaModeOf(id: string): OobaArgMode {
     return read.had === true && isOobaArgMode(read.value) ? read.value : OOBA_ARG_MODE_ROW.fallback
 }
 
-// Whether an inactive preset holds no `ooba` object of its own.
-function oobaInheritedBy(id: string): boolean {
+// Whether an inactive preset holds no object of its own under the container slot key.
+function inheritedBy(id: string, container: 'ooba' | 'NAISettings' | 'ainconfig'): boolean {
     if (presetStateOf(id)?.active !== false) {
         return false
     }
     const slot = DBState.db.botPresets?.find((preset) => preset?.id === id)
-    const own: unknown = slot?.ooba
+    const own: unknown = slot?.[container]
     return typeof own !== 'object' || own === null || Array.isArray(own)
 }
 
@@ -74,17 +86,54 @@ export function presetProviderView(id: string): PresetProviderView {
     const aiModel = ctx.db.aiModel
     const params = showsOobaParams(aiModel)
     const switchOn = DBState.db.reverseProxyOobaMode === true
+    const naiParams = showsNaiParams(aiModel, ctx.modelInfo.format)
+    const ainParams = showsAinParams(aiModel, ctx.modelInfo.format)
     return {
         chatFormat,
         jinja,
         reverseProxy: isReverseProxyModel(aiModel, ctx.db.subModel),
         openrouterRows: openrouterRowsFor(aiModel, ctx.db.subModel),
         oobaParamRows: params ? OOBA_LEAF_ROWS : [],
-        oobaInherited: params && oobaInheritedBy(id),
+        oobaInherited: params && inheritedBy(id, 'ooba'),
         oobaArgs: showsOobaArgs(aiModel, switchOn),
         oobaArgsModeChoice: showsOobaArgs(aiModel, switchOn) && !oobaArgsInstructionMode(aiModel),
         oobaArgRows: oobaArgRowsFor(aiModel, switchOn, oobaModeOf(id)),
+        naiFlagRows: showsNaiFlags(ctx.modelInfo.provider === LLMProvider.NovelAI, ctx.subModelInfo.provider === LLMProvider.NovelAI) ? NAI_FLAG_ROWS : [],
+        naiParamRows: naiParams ? NAI_ROWS : [],
+        naiInherited: naiParams && inheritedBy(id, 'NAISettings'),
+        ainParamRows: ainParams ? AIN_ROWS : [],
+        ainInherited: ainParams && inheritedBy(id, 'ainconfig'),
     }
+}
+
+// The preset path a NovelAI parameter row edits, looked up from the adapter table by container and key.
+export function naiPathOf(row: NaiRow): PresetPath {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+        if (spec.slot === 'NAISettings' && spec.key === row.key) {
+            return path
+        }
+    }
+    throw new Error(`No preset path for the NovelAI parameter ${row.key}`)
+}
+
+// The preset path a NovelList parameter row edits.
+export function ainPathOf(row: AinSliderRow): PresetPath {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+        if (spec.slot === 'ainconfig' && spec.key === row.key) {
+            return path
+        }
+    }
+    throw new Error(`No preset path for the NovelList parameter ${row.key}`)
+}
+
+// The preset path a NovelAI flag row edits: a flag is a top-level slot field with no key.
+export function naiFlagPathOf(row: NaiFlagRow): PresetPath {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+        if (spec.slot === row.key && spec.key === undefined) {
+            return path
+        }
+    }
+    throw new Error(`No preset path for the NovelAI flag ${row.key}`)
 }
 
 // The preset path an Ooba parameter row edits, looked up from the adapter table by container, key and sub-container.

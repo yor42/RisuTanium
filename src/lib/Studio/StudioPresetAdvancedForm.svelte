@@ -9,7 +9,7 @@
     import { DISABLED_NUMBER, PRESET_FIELDS, presetValueAllowed, type PresetPath } from '../../ts/studio/edit/presetFields'
     import { modelTakesStopStrings } from '../../ts/studio/edit/presetLists'
     import { presetParamContext, presetResolvedThinkingType, presetSegments, visiblePresetParams } from '../../ts/studio/edit/presetParams'
-    import { chatTemplateOptions, oobaArgPathOf, oobaParamPathOf, openrouterPathOf, presetProviderView } from '../../ts/studio/edit/presetProvider'
+    import { ainPathOf, chatTemplateOptions, naiFlagPathOf, naiPathOf, oobaArgPathOf, oobaParamPathOf, openrouterPathOf, presetProviderView } from '../../ts/studio/edit/presetProvider'
     import { getOpenRouterProviders } from '../../ts/model/openrouter'
     import { fillLang } from '../../lang/fill'
     import { OOBA_ARG_MODE_ROW } from '../../ts/setting/oobaBlocks'
@@ -70,6 +70,9 @@
     const AUX_PATHS = ['presetAuxMemory', 'presetAuxTranslate', 'presetAuxEmotion', 'presetAuxOtherAx'] as const satisfies readonly PresetPath[]
     // The Ooba parameters and arguments: the preset paths held in the `ooba` and `reverseProxyOobaArgs` containers.
     const OOBA_PATHS = (Object.keys(PRESET_FIELDS) as PresetPath[]).filter((path) => PRESET_FIELDS[path].slot === 'ooba' || PRESET_FIELDS[path].slot === 'reverseProxyOobaArgs')
+    // The NovelAI and NovelList parameters and the two NovelAI flags: the paths held in the `NAISettings` and `ainconfig`
+    // containers and the two flag fields.
+    const NOVEL_PATHS = (Object.keys(PRESET_FIELDS) as PresetPath[]).filter((path) => ['NAISettings', 'ainconfig', 'NAIadventure', 'NAIappendName'].includes(PRESET_FIELDS[path].slot))
     // The Ooba parameters the request never sends; the note says so as the other unused fields do.
     const OOBA_NOT_SENT: readonly PresetPath[] = ['presetOobaTopA', 'presetOobaSkipSpecialTokens', 'presetOobaUseName']
     const SECTION_PATHS: Readonly<Record<SectionId, readonly PresetPath[]>> = {
@@ -128,6 +131,7 @@
             'presetOpenrouterOnly',
             'presetOpenrouterIgnore',
             ...OOBA_PATHS,
+            ...NOVEL_PATHS,
             'presetApiType',
         ],
         other: [
@@ -240,17 +244,21 @@
 
     // A field whose slot absence keeps the working value reads "not set" on an inactive preset: switching to it leaves the
     // current value, which the note says. The active preset has no switch to describe.
-    // An Ooba parameter leaf has its own notes (`oobaNoteOf`): its absence does not keep the working value.
+    // An Ooba, NovelAI or NovelList parameter leaf has its own notes (`oobaNoteOf`): its absence does not keep the working value.
     function notSetNoted(path: PresetPath): boolean {
         return !active && PRESET_FIELDS[path].absent === 'keeps' && PRESET_FIELDS[path].workingDefault === undefined && !readPresetField(id, path).had
     }
 
-    // What an Ooba parameter leaf says about its stored state: the active preset shows the working default for a leaf it
-    // does not store; an inactive preset's missing leaf is left out of the request; any other type is named.
+    // What an Ooba, NovelAI or NovelList parameter leaf says about its stored state: the active preset shows the working
+    // default for a leaf it does not store; an inactive preset's missing leaf is left out of the request; any other type is
+    // named. The foreign note also covers the leaves without a working default (read-default leaves, text rows, flags); the
+    // unsaved and leaf-not-set notes stay keyed to the working default.
     function oobaNoteOf(path: PresetPath): 'foreign' | 'unsaved' | 'leaf-not-set' | null {
-        if (PRESET_FIELDS[path].workingDefault === undefined) return null
+        const hasDefault = PRESET_FIELDS[path].workingDefault !== undefined
+        if (!hasDefault && !NOVEL_PATHS.includes(path)) return null
         const read = readPresetField(id, path)
         if (read.had === 'foreign') return 'foreign'
+        if (!hasDefault) return null
         if (active) return read.had === true && presetStoredValue(id, path) === undefined ? 'unsaved' : null
         return read.had ? null : 'leaf-not-set'
     }
@@ -522,6 +530,7 @@
     {#if notSetNoted(path)}
         <p data-part="studio-preset-not-set" class="text-sm text-textcolor2">{language.studioPresetNotSet}</p>
     {/if}
+    <!-- The foreign, unsaved and leaf-not-set notes keep their ooba data-parts and texts for every parameter block: the text is block-neutral. -->
     {@const oobaNote = oobaNoteOf(path)}
     {#if oobaNote === 'foreign'}
         <p data-part="studio-preset-ooba-foreign" class="text-sm text-textcolor2">{language.studioPresetOobaForeign(JSON.stringify(presetStoredValue(id, path)))}</p>
@@ -567,7 +576,7 @@
     </div>
 {/snippet}
 
-{#snippet lineField(path: PresetPath)}
+{#snippet lineField(path: PresetPath, placeholder?: string)}
     <div data-path={path} class="flex flex-col gap-1">
         <div class="flex items-center gap-1">
             <label for="{idBase}-{path}" class="font-bold">{labelOf(path)}</label>
@@ -579,6 +588,7 @@
             type="text"
             data-part={partOf(path)}
             class={LINE_CLASS}
+            {placeholder}
             readonly={!editable}
             aria-busy={editable ? undefined : 'true'}
             value={textOf(path)}
@@ -966,6 +976,9 @@
                                 {@render lineField('presetCustomProxyRequestModel')}
                                 {@render numberEnumField('presetCustomApiFormat')}
                             {/if}
+                            {#each provider.naiFlagRows as row (row.key)}
+                                {@render boolField(naiFlagPathOf(row))}
+                            {/each}
                             {#if provider.oobaParamRows.length > 0}
                                 <p data-part="studio-preset-ooba-params" class="font-bold">{language.studioPresetOobaParams}</p>
                                 {#if provider.oobaInherited}
@@ -978,6 +991,29 @@
                                     {:else}
                                         {@render boolField(path)}
                                     {/if}
+                                {/each}
+                            {/if}
+                            {#if provider.naiParamRows.length > 0}
+                                <p data-part="studio-preset-nai-params" class="font-bold">{fillLang(language.settingsPage.nameSettings, { name: 'NovelAI' })}</p>
+                                {#if provider.naiInherited}
+                                    <p role="status" data-part="studio-preset-nai-inherited" class="text-sm text-textcolor2">{language.studioPresetOobaInherited}</p>
+                                {/if}
+                                {#each provider.naiParamRows as row (row.key)}
+                                    {@const path = naiPathOf(row)}
+                                    {#if row.kind === 'text'}
+                                        {@render lineField(path, row.placeholder)}
+                                    {:else}
+                                        {@render sliderBody(path, { min: row.min, max: row.max, step: row.step, fixed: row.fixed })}
+                                    {/if}
+                                {/each}
+                            {/if}
+                            {#if provider.ainParamRows.length > 0}
+                                <p data-part="studio-preset-ain-params" class="font-bold">{fillLang(language.settingsPage.nameSettings, { name: 'NovelList' })}</p>
+                                {#if provider.ainInherited}
+                                    <p role="status" data-part="studio-preset-ain-inherited" class="text-sm text-textcolor2">{language.studioPresetOobaInherited}</p>
+                                {/if}
+                                {#each provider.ainParamRows as row (row.key)}
+                                    {@render sliderBody(ainPathOf(row), { min: row.min, max: row.max, step: row.step, fixed: row.fixed })}
                                 {/each}
                             {/if}
                             {#if provider.oobaArgs}

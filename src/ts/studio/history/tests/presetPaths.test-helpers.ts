@@ -208,6 +208,63 @@ export const PRESET_706C_BOOLEAN_PATHS = [
     'presetOobaArgSkipSpecialTokens',
 ] as const
 
+// The NovelAI and NovelList paths (#706 stage d), appended after the Ooba paths: the two NovelAI text leaves, the thirteen
+// NovelAI sliders (leaves of NAISettings), the seven NovelList sliders (leaves of ainconfig) and the two NovelAI flags, in
+// setPaths order.
+export const PRESET_706D_PATHS = [
+    'presetNaiStarter',
+    'presetNaiSeperator',
+    'presetNaiTopP',
+    'presetNaiTopK',
+    'presetNaiTopA',
+    'presetNaiTailFreeSampling',
+    'presetNaiTypicalP',
+    'presetNaiRepetitionPenalty',
+    'presetNaiRepetitionPenaltyRange',
+    'presetNaiRepetitionPenaltySlope',
+    'presetNaiFrequencyPenalty',
+    'presetNaiPresencePenalty',
+    'presetNaiMirostatLr',
+    'presetNaiMirostatTau',
+    'presetNaiCfgScale',
+    'presetAinTopP',
+    'presetAinRepPen',
+    'presetAinRepPenRange',
+    'presetAinRepPenSlope',
+    'presetAinTopK',
+    'presetAinTopA',
+    'presetAinTypicalP',
+    'presetNaiAdventure',
+    'presetNaiAppendName',
+] as const
+
+export const PRESET_706D_NUMBER_PATHS = [
+    'presetNaiTopP',
+    'presetNaiTopK',
+    'presetNaiTopA',
+    'presetNaiTailFreeSampling',
+    'presetNaiTypicalP',
+    'presetNaiRepetitionPenalty',
+    'presetNaiRepetitionPenaltyRange',
+    'presetNaiRepetitionPenaltySlope',
+    'presetNaiFrequencyPenalty',
+    'presetNaiPresencePenalty',
+    'presetNaiMirostatLr',
+    'presetNaiMirostatTau',
+    'presetNaiCfgScale',
+    'presetAinTopP',
+    'presetAinRepPen',
+    'presetAinRepPenRange',
+    'presetAinRepPenSlope',
+    'presetAinTopK',
+    'presetAinTopA',
+    'presetAinTypicalP',
+] as const
+
+export const PRESET_706D_TEXT_PATHS = ['presetNaiStarter', 'presetNaiSeperator'] as const
+
+export const PRESET_706D_BOOLEAN_PATHS = ['presetNaiAdventure', 'presetNaiAppendName'] as const
+
 // The number ones of the S4b paths; every other S4b path carries text.
 export const PRESET_S4B_NUMBER_PATHS = [
     'presetMaxContext',

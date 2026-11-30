@@ -54,10 +54,11 @@ describe('C-c2: the module rows, the adapter table, the registry and the session
         const stage = [...tablePaths('ooba'), ...tablePaths('reverseProxyOobaArgs')]
         expect(stage).toHaveLength(54)
         expect(stage).toEqual([...PRESET_706C_PATHS].filter((path) => stage.includes(path)).sort((a, b) => PRESET_706C_PATHS.indexOf(a) - PRESET_706C_PATHS.indexOf(b)))
-        const sessionTail = SESSION_OWNER_KINDS.preset.setPaths.slice(-54)
-        expect(sessionTail).toEqual([...PRESET_706C_PATHS])
-        const registryTail = Object.keys(FIELD_SPECS).slice(-54)
-        expect(registryTail).toEqual([...PRESET_706C_PATHS])
+        // The 54 stage c paths sit before the 24 stage d paths at the end.
+        const sessionWindow = SESSION_OWNER_KINDS.preset.setPaths.slice(-78, -24)
+        expect(sessionWindow).toEqual([...PRESET_706C_PATHS])
+        const registryWindow = Object.keys(FIELD_SPECS).slice(-78, -24)
+        expect(registryWindow).toEqual([...PRESET_706C_PATHS])
     })
 
     test('the kind of each path is the module row\'s: the registry value, the number range and the options', () => {

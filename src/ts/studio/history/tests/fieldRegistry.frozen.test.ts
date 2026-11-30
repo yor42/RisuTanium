@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest'
 import { CONTAINER_SEEDS, FIELD_SPECS, type FieldFacts } from '../fieldRegistry'
 import { RESTORE_PATH_ORDER } from '../historyModel'
-import { PRESET_706C_PATHS } from './presetPaths.test-helpers'
+import { PRESET_706C_PATHS, PRESET_706D_PATHS } from './presetPaths.test-helpers'
 
 const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['desc', { value: 'text', holders: ['character'], absent: 'keep', editWhenAbsent: true }],
@@ -207,6 +207,30 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['presetOobaArgBanEosToken', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetOobaArgAddBosToken', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetOobaArgSkipSpecialTokens', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiStarter', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiSeperator', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiTailFreeSampling', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiTypicalP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiRepetitionPenaltyRange', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiRepetitionPenaltySlope', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiFrequencyPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiPresencePenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiMirostatLr', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiMirostatTau', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiCfgScale', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetAinTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetAinRepPen', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetAinRepPenRange', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetAinRepPenSlope', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetAinTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetAinTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetAinTypicalP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiAdventure', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetNaiAppendName', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -258,11 +282,11 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
     test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix and the five prompt text fix rows, and only with editWhenAbsent', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         const foreignPaths = Object.keys(specs).filter((path) => specs[path].keepForeign === true)
-        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS])
+        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS])
         const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
         for (const path of foreignPaths) {
             expect(specs[path].editWhenAbsent, path).toBe(true)
-            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : (PRESET_706C_PATHS as readonly string[]).includes(path) ? [] : ['module'])
+            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS].some((each) => each === path) ? [] : ['module'])
         }
     })
     test('F-e: every value type is text, bool, number, textList or biasList; a number or textList path is session-only (no builtin holder)', () => {

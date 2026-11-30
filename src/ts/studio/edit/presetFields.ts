@@ -6,6 +6,7 @@
 import type { PromptSettings } from '../../process/prompt'
 import type { Database, DynamicOutput, FormatingOrderItem, botPreset } from '../../storage/database.svelte'
 import { OOBA_ARG_MODE_ROW, OOBA_ARG_ROWS, OOBA_LEAF_ROWS, type OobaArgRow, type OobaLeafRow } from '../../setting/oobaBlocks'
+import { AIN_ROWS, NAI_ROWS, type AinSliderRow, type NaiRow } from '../../setting/novelBlocks'
 import { valueMatchesKind } from '../history/fieldAccess'
 import type { SESSION_OWNER_KINDS } from '../history/sessionKinds'
 
@@ -113,6 +114,44 @@ function inOoba(key: OobaLeafRow['key']): PresetFieldSpec {
         return { value: 'bool', slot: 'ooba', db: 'ooba', key, subContainer: row.subContainer, absent: 'keeps', workingDefault: row.workingDefault }
     }
     return { value: 'bool', slot: 'ooba', db: 'ooba', key, absent: 'keeps', workingDefault: row.workingDefault }
+}
+
+function naiRow(key: NaiRow['key']): NaiRow {
+    const rows: readonly NaiRow[] = NAI_ROWS
+    const row = rows.find((each) => each.key === key)
+    if (row === undefined) {
+        throw new Error(`no NovelAI parameter row for ${key}`)
+    }
+    return row
+}
+
+// A NovelAI parameter: a leaf of the slot's `NAISettings` (the working `NAIsettings`), whose kind, range and default come
+// from the shared module row. A slider with a working default keeps; the three leaves load fills at the preset boundary
+// read their fill when absent and are never deleted; a text leaf reads the empty text.
+function inNai(key: NaiRow['key']): PresetFieldSpec {
+    const row = naiRow(key)
+    if (row.kind === 'text') {
+        return { value: 'text', slot: 'NAISettings', db: 'NAIsettings', key, absent: { default: row.readDefault } }
+    }
+    if (row.workingDefault !== undefined) {
+        return { value: 'number', slot: 'NAISettings', db: 'NAIsettings', key, absent: 'keeps', range: { min: row.min, max: row.max }, workingDefault: row.workingDefault }
+    }
+    return { value: 'number', slot: 'NAISettings', db: 'NAIsettings', key, absent: { default: row.readDefault }, range: { min: row.min, max: row.max } }
+}
+
+function ainRow(key: AinSliderRow['key']): AinSliderRow {
+    const rows: readonly AinSliderRow[] = AIN_ROWS
+    const row = rows.find((each) => each.key === key)
+    if (row === undefined) {
+        throw new Error(`no NovelList parameter row for ${key}`)
+    }
+    return row
+}
+
+// A NovelList parameter: a leaf of `ainconfig`, which the working copy never loses, so an absent leaf keeps.
+function inAin(key: AinSliderRow['key']): PresetFieldSpec {
+    const row = ainRow(key)
+    return { value: 'number', slot: 'ainconfig', db: 'ainconfig', key, absent: 'keeps', range: { min: row.min, max: row.max }, workingDefault: row.workingDefault }
 }
 
 function oobaArgRow(key: OobaArgRow['key']): OobaArgRow {
@@ -282,6 +321,32 @@ export const PRESET_FIELDS: { readonly [P in PresetPath]: PresetFieldSpec } = {
     presetOobaArgBanEosToken: inOobaArgs('ban_eos_token'),
     presetOobaArgAddBosToken: inOobaArgs('add_bos_token'),
     presetOobaArgSkipSpecialTokens: inOobaArgs('skip_special_tokens'),
+    // Studio #706 stage d: the NovelAI and NovelList parameters and the two NovelAI flags; kind, range and defaults come
+    // from the shared module.
+    presetNaiStarter: inNai('starter'),
+    presetNaiSeperator: inNai('seperator'),
+    presetNaiTopP: inNai('topP'),
+    presetNaiTopK: inNai('topK'),
+    presetNaiTopA: inNai('topA'),
+    presetNaiTailFreeSampling: inNai('tailFreeSampling'),
+    presetNaiTypicalP: inNai('typicalp'),
+    presetNaiRepetitionPenalty: inNai('repetitionPenalty'),
+    presetNaiRepetitionPenaltyRange: inNai('repetitionPenaltyRange'),
+    presetNaiRepetitionPenaltySlope: inNai('repetitionPenaltySlope'),
+    presetNaiFrequencyPenalty: inNai('frequencyPenalty'),
+    presetNaiPresencePenalty: inNai('presencePenalty'),
+    presetNaiMirostatLr: inNai('mirostat_lr'),
+    presetNaiMirostatTau: inNai('mirostat_tau'),
+    presetNaiCfgScale: inNai('cfg_scale'),
+    presetAinTopP: inAin('top_p'),
+    presetAinRepPen: inAin('rep_pen'),
+    presetAinRepPenRange: inAin('rep_pen_range'),
+    presetAinRepPenSlope: inAin('rep_pen_slope'),
+    presetAinTopK: inAin('top_k'),
+    presetAinTopA: inAin('top_a'),
+    presetAinTypicalP: inAin('typical_p'),
+    presetNaiAdventure: plain('NAIadventure', 'bool', 'notSet'),
+    presetNaiAppendName: plain('NAIappendName', 'bool', 'notSet'),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot
@@ -326,8 +391,9 @@ export const PRESET_SHARED_CONTAINERS: readonly PresetContainerName[] = ['openro
 
 // The containers whose absent slot value is the working object (`setPreset` copies `newPres.ooba ?? db.ooba` whole), so a
 // first write into an absent slot container starts from a plain copy of the whole effective object: a one-key object
-// would drop every other key on the next switch.
-export const PRESET_EFFECTIVE_CONTAINERS: readonly string[] = ['ooba']
+// would drop every other key on the next switch. The names are slot names (`botPreset` properties): the working property
+// of `NAISettings` is spelled `NAIsettings`, so the adapter classifies by `spec.slot`.
+export const PRESET_EFFECTIVE_CONTAINERS: readonly string[] = ['ooba', 'NAISettings', 'ainconfig']
 
 export function isEffectivePresetContainer(name: string): boolean {
     return PRESET_EFFECTIVE_CONTAINERS.includes(name)

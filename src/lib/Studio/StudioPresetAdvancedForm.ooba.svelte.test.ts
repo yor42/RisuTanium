@@ -580,7 +580,10 @@ describe('L-c1: the classic link no longer lists Ooba among the classic-only set
     test('the list of what stays in the classic editor names no Ooba, and the Ooba Mode switch is named with the app-wide switches', () => {
         const text = languageEnglish.studioPresetProviderClassic
         const [classicOnly, appWide] = text.split('stay in the classic editor')
+        expect(text).toBe('Provider settings (custom flags, separate parameters) stay in the classic editor. The app-wide fallback, middle-out and Ooba Mode switches and the key are in Settings.')
         expect(classicOnly).not.toContain('Ooba')
+        expect(classicOnly).not.toContain('NovelAI')
+        expect(classicOnly).not.toContain('NovelList')
         expect(appWide).toContain('Ooba Mode')
     })
 })
