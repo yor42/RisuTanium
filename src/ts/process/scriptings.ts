@@ -10,6 +10,7 @@ import { redrawGuiSoft } from "./softRedraw";
 import { alertSelect, alertError, alertInput, alertNormal, alertConfirm } from "../alert";
 import { HypaProcesser } from "./memory/hypamemory";
 import { generateAIImage, type ImageGenerationOptions } from "./stableDiff";
+import { isNAICharacterList } from "./naiCharacterPrompts";
 import { writeInlayImage } from "./files/inlays";
 import { multimodalsOfInlays } from "./files/inlayMultimodals";
 import type { OpenAIChat } from "./index.svelte";
@@ -652,6 +653,9 @@ export async function runScripted(code:string, arg:{
                 const orientation = options?.orientation
                 if(orientation !== undefined && orientation !== 'landscape' && orientation !== 'portrait'){
                     return 'Error: Image orientation must be landscape or portrait, received ' + orientation
+                }
+                if(!isNAICharacterList(options?.characters)){
+                    return 'Error: Image characters must be a list with no gaps or named keys'
                 }
 
                 const runner = ScriptingEngineState.char ?? char
