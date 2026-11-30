@@ -105,9 +105,9 @@
     {/if}
 {/snippet}
 
-{#snippet operandOf(key: string, typeKey: string, multiline: boolean)}
-    <select data-type-field={typeKey} aria-label={operandLabel()} class={fieldClass} value={selectedOf(typeKey, OPERAND_TYPE_OPTIONS.map((option) => option.value))} disabled={!editable} onchange={(event) => chooseOption(typeKey, event.currentTarget.value)}>
-        {@render optionsOf(OPERAND_TYPE_OPTIONS, typeKey)}
+{#snippet operandOf(key: string, typeKey: string, multiline: boolean, typeOptions: readonly FieldOption[] = OPERAND_TYPE_OPTIONS)}
+    <select data-type-field={typeKey} aria-label={operandLabel()} class={fieldClass} value={selectedOf(typeKey, typeOptions.map((option) => option.value))} disabled={!editable} onchange={(event) => chooseOption(typeKey, event.currentTarget.value)}>
+        {@render optionsOf(typeOptions, typeKey)}
     </select>
     {#if multiline}
         <LongTextField
@@ -130,7 +130,7 @@
 <div data-part="studio-scripts-field" data-field={field.key} class="flex flex-col gap-1">
     <span id={labelId} class="block text-textcolor">{labelOf(field.labelKey)}</span>
     {#if field.kind === 'operand' && field.typeKey !== undefined}
-        {@render operandOf(field.key, field.typeKey, field.multiline === true)}
+        {@render operandOf(field.key, field.typeKey, field.multiline === true, field.typeOptions)}
     {:else if field.kind === 'ifTarget' && field.typeKey !== undefined}
         {#if truthy}
             <select aria-labelledby={labelId} class={fieldClass} value={selectedOf(field.key, TRUTHY_TARGET_OPTIONS.map((option) => option.value))} disabled={!editable} onchange={(event) => chooseOption(field.key, event.currentTarget.value)}>
