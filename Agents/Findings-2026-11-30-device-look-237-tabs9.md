@@ -20,7 +20,7 @@ Evidence lives in `%TEMP%\risu-237\` (result files `t237-run1-result.md`, `t237-
 4. The tablet's first-run language is Korean; the page text below is Korean.
 5. Item 4 (app font scale): no global app font-scale control exists; Settings > Sound and Display > "Size and speed" has per-area sliders only. None was changed. In run 2 they were not re-read.
 6. At the "default" setting the root font size computed to `18.4px`, not 16px; the maintainer's answer was that the slider was at its default. Why 18.4 is not traced.
-7. Guard calls: `reverse --list` was refused once with exit 95 (expected on a restricted serial); a screencap call with `--out` after `--` was refused with exit 2 (no adb call) in runs 1b and 2 and retried. No exit 89, 90, 92, 93, 97 or 99 occurred. No `input` text, `settings`, `pm clear` or `uninstall` was sent.
+7. Guard calls: `reverse --list` was refused once with exit 95 (expected on a restricted serial); a screencap call with `--out` after `--` was refused with exit 2 (no adb call) in runs 1b and 2 and retried; run 2 also had a second exit 2 (a `locate-css` refused until the WebView screen offset was recorded with `offset`, no adb call; resolved with offset x=0 y=45). No exit 89, 90, 92, 93, 97 or 99 occurred. No `input` text, `settings`, `pm clear` or `uninstall` was sent.
 8. Trash is empty on the new profile, so there was no sample row; the empty-state line and the 30-day note span were measured instead. No data was created. The Trash screenshots are full frames that were not viewed or cropped (the Home card crops were viewed).
 
 ## Observations
@@ -65,11 +65,11 @@ Computed `overflow` visible, `white-space` normal, `text-overflow` clip on the c
 | empty-state `p[data-part=trash-empty]` | width 720, 1 line, text width 151 | width 720, 1 line, text width 262 |
 | 30-day note span | 2 lines (widths 719, 466); line 1 ends "…30일간 보관", the next starts "된 뒤 자동으로…" (a break inside a Korean word) | 3 lines (widths 706, 696, 646), line breaks at spaces |
 
-Search placeholder: "Search" in the default-font run, "검색" in the large-font run (the same input; why the placeholder text differs is not traced). Trash screenshots: `t237-run1b\s02-trash.png`, `t237-run2\s02-trash.png` (full frames, not viewed).
+Search placeholder: "검색" in both runs (the run 1b result prose says "Search"; its measurement JSON `m-trash-default.json` reads "검색"). Trash screenshots: `t237-run1b\s02-trash.png`, `t237-run2\s02-trash.png` (full frames, not viewed).
 
 ### App font scale
 
-Run 1b listed the "Size and speed" sliders as found (label, value, min..max): Chat text size 100 (50..200), Line spacing 1.25 (0.5..3), Icon size 100 (50..200), Textarea size Default (0, -5..5), Textarea text size Default (0, 0..3), Sidebar size Default (0, 0..3), Asset width Unlimited (-1, -1..40), Animation speed 0.40 (0..1), Settings close button size 24 (16..48). The Accessibility tab has checkboxes only. Nothing was changed or restored because nothing was set.
+Run 1b listed the "Size and speed" sliders as found (label, value, min..max; values and ranges match `m-sliders-default.json`, the label names rest on the run 1b result file only): Chat text size 100 (50..200), Line spacing 1.25 (0.5..3), Icon size 100 (50..200), Textarea size Default (0, -5..5), Textarea text size Default (0, 0..3), Sidebar size Default (0, 0..3), Asset width Unlimited (-1, -1..40), Animation speed 0.40 (0..1), Settings close button size 24 (16..48). The Accessibility tab has checkboxes only. Nothing was changed or restored because nothing was set.
 
 ## State left behind
 
