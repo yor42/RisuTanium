@@ -358,7 +358,6 @@ export const languageGerman = {
     "settingsShellDataScopeFull": "Alles",
     "settingsShellDataScopePartial": "Ohne Charakter-Assets",
     "settingsShellDataScopePartialHint": "Speichert die Daten, Profilbilder, Benutzer- und Persona-Symbole, Hintergründe sowie Ordner- und Preset-Bilder. Emotionsbilder, zusätzliche Assets, Sprachdateien, Chat-Bilder und andere Medien werden nicht gespeichert.",
-    "settingsShellDataScopeBinOnly": "Nur ein .bin-Backup kann Charakter-Assets weglassen.",
     "settingsShellDataScopeSettings": "Nur Einstellungen",
     "settingsShellDataScopeSettingsHint": "Speichert deine Einstellungen, Bot-Presets, Gedächtnis-Presets und die Oberflächeneinstellungen. API-Schlüssel, Verbindungen, Chats, Charaktere, Module und alle anderen Daten werden nicht gespeichert, daher ersetzt es kein vollständiges Backup.",
     "settingsShellDataScopeRtbOnly": "Nur ein .rtb-Backup kann die Einstellungen allein speichern.",
@@ -410,7 +409,6 @@ export const languageGerman = {
     "settingsShellAdvNewOai": "Neue OpenAI-Verarbeitung",
     "settingsShellAdvSayNothing": "„Say nothing“ senden, wenn die Eingabe leer ist",
     "settingsShellAdvTokCache": "Tokenizer-Caching",
-    "settingsShellAdvAuxModel": "Hilfsmodell unter die Modelleinstellungen legen",
     "settingsShellAdvDisableSeparate": "Getrennte Parameter beim Wechsel der Voreinstellung beibehalten",
     "settingsShellAdvDynamicModelRegistry": "Modellliste automatisch aktualisieren",
     "settingsShellAdvNoWaitTrans": "Senden, ohne auf die Übersetzung zu warten",
@@ -844,7 +842,6 @@ export const languageGerman = {
         "secretRefNotForeign": (name: string) => `Die Umgebungsvariable ${name} wird nur an ihren eigenen Anbieter gesendet und wurde daher für diese Anfrage nicht verwendet.`,
         "secretRefInRequest": (name: string) => `Eine Anfrage enthält noch den Verweis auf die Umgebungsvariable ${name}. Sie wurde nicht gesendet.`,
         "ttsAppKeyForeignHost": "Dieser Charakter sendet TTS-Anfragen an einen anderen Server, daher wurde der appweite OpenAI-Schlüssel nicht gesendet. Geben Sie in den TTS-Einstellungen des Charakters einen API-Schlüssel ein, um diesen Server zu verwenden.",
-        "storageServerNeedsUpdate": "Dieser Server ist für das neue Speicherformat zu alt: Er muss aktualisiert oder neu gestartet werden, bevor er speichern oder aufräumen kann. Starten Sie den Node-Server neu (aktualisieren Sie ihn vorher, falls noch nicht geschehen) und laden Sie diese Seite dann neu.",
         "coldStorageNamedRestoreFailed": (characterName: string) =>
             `Der archivierte Charakter ${characterName} konnte nicht geladen werden: Seine Kaltlagerdaten fehlen oder sind ungültig und können dauerhaft verloren sein. Es wurde nichts verändert.`,
         "coldStorageNamedRestoreUnreadable": (characterName: string) =>
@@ -865,40 +862,6 @@ export const languageGerman = {
             `Kaltlagerdaten für ${characterNames || "unbekannte Charaktere"} fehlen oder sind ungültig.${unresolvedCount > 0 ? ` ${unresolvedCount} ${unresolvedCount === 1 ? "Element konnte" : "Elemente konnten"} keinem Charakter zugeordnet werden.` : ""}\n\nWenn Sie fortfahren, ${unavailableCount === 1 ? "fehlt" : "fehlen"} in dieser Sicherung ${unavailableCount} ${unavailableCount === 1 ? "Kaltlagerelement" : "Kaltlagerelemente"}. Die betroffenen Charakter- oder Chatdaten können daraus möglicherweise nicht wiederhergestellt werden.\n\nTrotzdem eine unvollständige Sicherung erstellen?`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `Kaltlagerdaten für ${characterNames || "unbekannte Charaktere"} konnten nicht wiederhergestellt werden.${unresolvedCount > 0 ? ` ${unresolvedCount} ${unresolvedCount === 1 ? "Element konnte" : "Elemente konnten"} keinem Charakter zugeordnet werden.` : ""}\n\nWenn Sie fortfahren, ${unavailableCount === 1 ? "bleibt" : "bleiben"} ${unavailableCount} ${unavailableCount === 1 ? "Kaltlagerelement" : "Kaltlagerelemente"} nicht verfügbar. Die betroffenen Charakter- oder Chatdaten können dauerhaft verloren gehen.\n\nTrotzdem mit der unvollständigen Wiederherstellung fortfahren?`,
-        "coldStorageCleanupFailed": "Die Kaltlager-Bereinigung ist auf halbem Weg fehlgeschlagen. Einige nicht verwendete Elemente wurden möglicherweise nicht entfernt; alles andere blieb unberührt.",
-        "coldStorageCleanupBusy": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil noch ein Chat generiert oder etwas anderes noch schreibt. Warten Sie, bis es fertig ist, oder stoppen Sie es, und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupSavingStopped": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil das Speichern für diese Seite gestoppt ist. Beheben Sie das Speicherproblem oder laden Sie die Seite neu, und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupNoListing": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil die beim Laden dieser Seite erstellte Liste der gespeicherten Dateien nicht verfügbar ist. Laden Sie die Seite neu und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupOtherTab": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil anscheinend ein anderer Tab dieser App geöffnet ist. Schließen Sie alle anderen Tabs dieser App und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupMainChanged": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil sich die gespeicherten Daten seit dem letzten Lesen oder Speichern durch diese Seite geändert haben. Möglicherweise hat ein anderer Tab oder ein anderes Gerät gespeichert. Laden Sie die Seite neu und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupMainUnknown": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil diese Seite keinen verwendbaren Nachweis der Hauptdatendatei hat: Sie hat die Datei noch nicht gelesen oder gespeichert, oder der Nachweis konnte nicht berechnet werden. Warten Sie, bis die Seite das Speichern abgeschlossen hat, oder laden Sie die Seite neu, und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupCommittedChanged": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil sich die gespeicherten Daten seit dem letzten Laden oder Speichern durch diese Seite geändert haben. Möglicherweise hat ein anderer Tab oder ein anderes Gerät gespeichert. Laden Sie die Seite neu und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupCommittedUnknown": "Die Kaltlager-Bereinigung wurde nicht gestartet, weil diese Seite keinen verwendbaren Nachweis der gespeicherten Daten hat: Sie hat diese noch nicht geladen, oder ein anderer Tab oder ein anderes Gerät hat seitdem geändert, wie die Daten gespeichert werden. Laden Sie die Seite neu und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
-        "coldStorageCleanupSourceCommitted": "die gespeicherten Daten",
-        "coldStorageCleanupSourcePreConversion": "die Kopie Ihrer Daten aus der Zeit vor dem Wechsel zum neuen Speicherformat",
-        "coldStorageCleanupSourceOlderMain": "eine weitere Hauptdatei namens database.bin",
-        "coldStorageCleanupKeptKept": "Die Kaltlager-Bereinigung wurde nicht ausgeführt. Die älteren gespeicherten Kopien Ihrer Daten bleiben erhalten, und Bilder und archivierte Daten, die nur von ihnen verwendet werden, lassen sich nicht von ungenutzten unterscheiden, daher wurde nichts gelöscht. Führen Sie die Bereinigung erneut über die Einstellungen (Nicht verwendete archivierte Daten und Assets bereinigen) aus und wählen Sie das Löschen dieser Kopien, sobald Sie sie nicht mehr benötigen.",
-        "coldStorageCleanupCopyUnreadable": (source: string) =>
-            `Die Kaltlager-Bereinigung wurde gestoppt, weil der Lesevorgang für ${source} nicht vollständig abgeschlossen werden konnte, daher wurde nichts gelöscht. Führen Sie die Bereinigung erneut aus und wählen Sie das Löschen dieser Kopie, wenn Sie sie nicht benötigen. Solange sie weder gelöscht wurde noch gelesen werden kann, wird die Bereinigung hier immer wieder stoppen.`,
-        "coldStorageCleanupDeleteFailed": "Die Kaltlager-Bereinigung wurde gestoppt, weil eine gespeicherte Kopie Ihrer Daten nicht vollständig gelöscht werden konnte oder sich während des Löschens geändert hat. Zuvor gelöschte gespeicherte Daten bleiben gelöscht, und es wurden keine ungenutzten Bilder oder archivierten Daten gelöscht. Laden Sie die Seite neu und versuchen Sie es erneut.",
-        "coldStorageCleanupStoppedBusy": "Die Kaltlager-Bereinigung wurde gestoppt, weil ein Chat mit dem Generieren begonnen hat oder etwas anderes mit dem Schreiben begonnen hat.",
-        "coldStorageCleanupStoppedSavingStopped": "Die Kaltlager-Bereinigung wurde gestoppt, weil das Speichern für diese Seite angehalten wurde.",
-        "coldStorageCleanupStoppedFrozen": (characterGroups: string) =>
-            `Die Kaltlager-Bereinigung wurde gestoppt, weil die folgenden Charaktere nun eine interne ID mit einem anderen Charakter teilen und das Speichern für sie pausiert ist: ${characterGroups || "einen Charakter"}.`,
-        "coldStorageCleanupSourceLive": "die in diesem Tab geöffneten Daten",
-        "coldStorageCleanupSourceMain": "die gespeicherte Hauptdatei (database.bin)",
-        "coldStorageCleanupSaveUnreadable": (source: string) =>
-            `Die Kaltlager-Bereinigung wurde gestoppt, weil der Lesevorgang für ${source} nicht vollständig abgeschlossen werden konnte, daher wurde nichts gelöscht. Laden Sie die Seite neu und versuchen Sie es erneut; wenn das weiterhin auftritt, führen Sie die Bereinigung nicht aus.`,
-        "coldStorageCleanupBlobUnreadable": (characterName: string, source: string) =>
-            `Die Kaltlager-Bereinigung wurde gestoppt: Die Kaltlagerdaten für ${characterName || "einen unbekannten Charakter"} (benötigt für ${source}) fehlen oder sind nicht lesbar, daher wurde nichts gelöscht.`,
-        "coldStorageCleanupChatUnreadable": (characterName: string, source: string) =>
-            `Die Kaltlager-Bereinigung wurde gestoppt: Ein archivierter Chat, der in ${source} mit den Chats für ${characterName || "einen unbekannten Charakter"} verknüpft ist, konnte nicht gelesen werden, daher wurde nichts gelöscht. Laden Sie die Seite neu und versuchen Sie es erneut. Solange dieser Chat nicht gelesen werden kann, wird die Bereinigung hier immer wieder stoppen, ohne etwas zu löschen.`,
-        "coldStorageCleanupStopped": (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\nDie Bereinigung wurde auf halbem Weg gestoppt: ${deleted} Element(e) wurden gelöscht${failed > 0 ? ` und ${failed} Element(e) konnten nicht gelöscht werden` : ""}.`,
-        "coldStorageCleanupPartial": (deleted: number, failed: number) =>
-            `Die Kaltlager-Bereinigung wurde abgeschlossen, aber ${failed} Element(e) konnten nicht gelöscht werden. ${deleted} Element(e) wurden gelöscht.`,
-        "coldStorageBlockedByDuplicateChaId": (characterGroups: string) =>
-            `Die Kaltlager-Bereinigung wurde übersprungen, weil die folgenden Charaktere eine interne ID mit einem anderen Charakter teilen und das Speichern für sie pausiert ist: ${characterGroups || "einen Charakter"}. Das Speichern wird fortgesetzt, sobald jede ID nur noch einem Charakter gehört — zum Beispiel, indem Sie die überzähligen Charaktere dauerhaft löschen (verschieben Sie sie in den Papierkorb und löschen Sie sie dann aus dem Papierkorb) — und versuchen Sie die Bereinigung danach erneut.`,
         "coldStorageChatStillLoading": "Dieser Chat wurde noch nicht aus dem Kaltlager geladen (er wird noch geladen oder konnte nicht geladen werden — siehe den Hinweis im Chat). Das Senden ist deaktiviert, bis er geladen ist.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
             `Die gespeicherten Daten dieses Chats konnten nicht geladen werden (Schlüssel: ${coldDataKey}). Dies kann ein vorübergehendes Problem sein — versuchen Sie, den Chat zu wechseln oder neu zu starten. Wenn es weiterhin fehlschlägt, sind die Daten möglicherweise verloren und Sie können diesen Chat löschen. Führen Sie bis dahin nicht die Funktion „Kaltlager bereinigen" aus.`,
@@ -946,7 +909,6 @@ export const languageGerman = {
         "wavespeedNoResultUrl": "Aufgabe abgeschlossen, aber keine Ergebnis-URL vorhanden",
         "audioFetchFailed": "Fehler beim Abrufen oder Dekodieren der Audiodaten",
         "ttsError": "TTS-Fehler: {error}",
-        "personaIncomplete": "Benutzername oder Persona-Prompt ist leer",
         "fileSystemAccessUnsupported": "Ihr Browser unterstützt die File System Access API nicht, die für das Hot-Reloading von Plugin-Dateien erforderlich ist.",
         "promptTypeConflict": "{type} und STCHAT können nicht gleichzeitig verwendet werden.",
         "stNothingToImport": "Diese SillyTavern-Datei enthält keinen Teil, der importiert werden kann.",
@@ -1002,9 +964,6 @@ export const languageGerman = {
         "enterNewName": "Neuen Namen für {name} eingeben",
         "wavespeedModelsLoaded": "{count} Modelle geladen",
         "realmUploadSuccess": "## Upload abgeschlossen\n\nIhr Charakter wurde zu Realm hochgeladen.\n\n{link}",
-        "characterHasEmotion": "Dieser Charakter enthält Emotionsbilder",
-        "characterHasAssets": "Dieser Charakter enthält zusätzliche Medien",
-        "characterHasLore": "Dieser Charakter enthält ein Lore-Buch",
         "realmInputUrlOrId": "URL oder ID eingeben",
         "realmReportConfirm": "Diesen Charakter melden?",
         "realmReportPrompt": "Schreiben Sie einen Meldetext, der an den Administrator gesendet wird (bei Urheberrechtsproblemen bitte E-Mail verwenden)",
@@ -1013,8 +972,6 @@ export const languageGerman = {
         "importPluginHotReload": "Plugin mit Hot-Reload importieren",
         "downloadPluginTemplate": "Plugin-Vorlage herunterladen",
         "risumLegacy": "RisuM (Legacy)",
-        "loadedAssets": "Wird geladen... ({count} Medien geladen)",
-        "loadingFromChub": "Wird von Chub geladen...",
         "exportAsJson": "Als JSON exportieren",
         "exportAsTxt": "Als TXT exportieren",
         "exportAsHtmlFile": "Als HTML-Datei exportieren",
@@ -1045,15 +1002,11 @@ export const languageGerman = {
         "stPartsSkipped": "Einige Teile dieser SillyTavern-Datei können hier nicht verwendet werden und wurden übersprungen: {sections}.",
         "presetNotFound": "Voreinstellung nicht gefunden: {name}",
         "readingCard": "Wird geladen... (Wird gelesen)",
-        "loadingAssets": "Wird geladen... (Medien werden geladen)",
-        "loadingEmotions": "Wird geladen... (Emotionsbilder werden geladen)",
-        "loadingVits": "Wird geladen... (VITS wird geladen)",
         "addingEmotions": "Wird geladen... (Emotionsbilder werden hinzugefügt)",
         "addingAdditionalAssets": "Wird geladen... (Zusätzliche Medien werden hinzugefügt)",
         "addingVits": "Wird geladen... (VITS wird hinzugefügt)",
         "addingCardAssets": "Wird geladen... (Medien werden hinzugefügt)",
         "downloading": "Wird heruntergeladen...",
-        "savingAssets": "Wird geladen... (Medien werden gespeichert {done}/{total})"
     },
     "loadingEllipsis": "Wird geladen...",
     "slashCommandHelp":
@@ -1434,40 +1387,16 @@ export const languageGerman = {
     "setup": {
         "theme": "Wählen Sie Ihr bevorzugtes Design aus",
         "welcome": "Willkommen bei RisuTanium! Ich bin Airisu und werde Sie durch die Einrichtung von RisuTanium führen. Zuerst, wie darf ich Sie nennen?",
-        "welcome2": "Hallo {username}! Bevor wir beginnen, werde ich Ihnen einige Fragen stellen. Sie können diese Einstellungen später in den Einstellungen ändern.\n\nWählen Sie zunächst den KI-Anbieter aus.",
         "openRouterProvider": "OpenRouter hat viele Modelle, einige davon ungefiltert und einige davon kostenlos, aber es ist nicht so gut wie OpenAI.",
         "hordeProvider": "Horde ist ein kostenloser Anbieter, aber die Antwortzeit ist lang und die Qualität ist gering.",
-        "setupOpenAI": "Um OpenAI nutzen zu können, benötigen Sie einen API-Schlüssel. \n1. Gehen Sie zu https://beta.openai.com/ \n2. Melden Sie sich mit Ihrem Konto an \n3. Gehen Sie zu https://beta.openai.com/account/api-keys \n4. Klicken Sie auf 'Create New API Key' und benennen Sie Ihren Schlüssel nach Belieben. \n5. Kopieren Sie den Schlüssel auf der Website.\n6. Gehen Sie zurück zu RisuTanium\n7. Fügen Sie ihn ein und klicken Sie auf die Senden-Schaltfläche.",
-        "setupClaudeSteps": [
-            "Gehen Sie zu dieser URL und melden Sie sich als Google an",
-            "Geben Sie Ihre Informationen ein und klicken Sie auf 'Continue'",
-            "Geben Sie auf der Organisationsseite einfach irgendeinen Namen nur im ersten Feld ein und klicken Sie auf 'Create Account'",
-            "Drücken Sie die Schaltfläche 'Buy Credits'",
-            "Drücken Sie die Schaltfläche 'Complete Setup'",
-            "Geben Sie es genau wie im Bild oben ein, außer im Abschnitt Land, wo Sie Ihr Land eingeben müssen. Drücken Sie dann 'Continue'",
-            "Fügen Sie Ihre Zahlungsmethode hinzu und drücken Sie 'Continue'",
-            "Nachdem die Zahlung registriert wurde, drücken Sie 'Add Funds' und fügen Sie Guthaben hinzu. Sie können mindestens 5$ hinzufügen oder das automatische Aufladen einrichten.",
-            "Gehen Sie nach dem Hinzufügen von Guthaben zur Dashboard-Seite und drücken Sie die Schaltfläche 'Get API Keys'",
-            "Drücken Sie die Schaltfläche \"Create API Key\"",
-            "Geben Sie es genau wie im Bild oben ein und drücken Sie 'Add'",
-            "Kopieren Sie den Schlüssel, fügen Sie ihn hier ein und senden Sie ihn."
-        ],
-        "setupOpenRouter": "Um OpenRouter nutzen zu können, benötigen Sie einen API-Schlüssel. \n1. Gehen Sie zu https://openrouter.ai/keys\n2. Klicken Sie auf 'Create Key'\n3. Legen Sie einen beliebigen Schlüsselnamen fest.\n4. Kopieren Sie den Schlüssel auf der Website\n5. Gehen Sie zurück zu RisuTanium\n6. Fügen Sie ihn ein und klicken Sie auf die Senden-Schaltfläche.",
-        "allDone": "Alles erledigt! Bitte warten Sie einen Moment.",
-        "setupLaterMessage": "Willkommen {username}! Möchten Sie, dass ich Sie durch die Einrichtung führe oder möchten Sie es selbst tun?",
-        "setupMessageOption1": "Führe mich durch die Einrichtung",
-        "setupMessageOption1Desc": "Empfohlen für neue Benutzer",
-        "setupMessageOption2": "Ich werde es selbst einrichten",
         "claudeDesc": "Claude ist ein KI-Modell von Anthropic, einem Konkurrenten von OpenAI. Es ist besser als GPT, wenn Sie es in anderen Sprachen als Englisch verwenden möchten.",
         "openAIDesc": "OpenAI GPT ist ein qualitativ hochwertiges KI-Modell, aber es ist kostenpflichtig und gefiltert und in anderen Sprachen als Englisch schwach.",
-        "chooseChatType": "Großartig! Wählen Sie nun die Chatsprache aus.",
         "chooseChatTypeOption1": "Vollständig Englisch",
         "chooseChatTypeOption1Desc": "Dadurch wird die KI Englisch verwenden und Ein-/Ausgabe erfolgt auf Englisch. Empfohlen für englischsprachige Benutzer.",
         "chooseChatTypeOption2": "Englische Verarbeitung",
         "chooseChatTypeOption2Desc": "Dadurch wird die KI intern Englisch verwenden, aber die Ein-/Ausgabe erfolgt in Ihrer Sprache. Empfohlen für nicht englischsprachige Benutzer.",
         "chooseChatTypeOption3": "Keine Sprache fokussiert",
         "chooseChatTypeOption3Desc": "Dadurch wird die KI Ihre Sprache intern verwenden, dies könnte jedoch die Qualität verringern.",
-        "chooseCheapOrMemory": "Bevorzugen Sie übrigens Speicher oder Günstigkeit?",
         "chooseCheapOrMemoryOption1": "Speicher",
         "chooseCheapOrMemoryOption1Desc": "Dadurch wird sich die KI an mehr erinnern, aber es wird ziemlich teuer.",
         "chooseCheapOrMemoryOption2": "Günstig",
@@ -1842,7 +1771,6 @@ export const languageGerman = {
         "docsEmpty": "Keine Dokumentation gefunden",
         "docsEmptyDesc": "Die Dokumentation wird hier angezeigt, sobald sie verfügbar ist.",
         "embeddingUrlMissing": "Geben Sie eine URL für den benutzerdefinierten Embedding-Server ein.",
-        "embeddingOpenAIKeyMissing": "Geben Sie einen OpenAI-API-Schlüssel ein.",
         "requestModel": "Anfragemodell",
         "query": "Abfrage",
         "data": "Daten",
@@ -2369,7 +2297,6 @@ export const languageGerman = {
     "blockRealmCreatorConfirm": "Alle RisuRealm-Inhalte von {creator} blockieren?",
     "realmCreatorBlocked": "Inhalte dieses blockierten RisuRealm-Erstellers sind nicht verfügbar.",
     "realmCreatorBlockedSuccess": "Ersteller blockiert.",
-    "manageBlockedRealmCreators": "Blockierte Ersteller verwalten",
     "blockedRealmCreators": "Blockierte RisuRealm-Ersteller",
     "noBlockedRealmCreators": "Es sind keine RisuRealm-Ersteller blockiert.",
     "unblockRealmCreator": "Blockierung aufheben",
@@ -2992,7 +2919,6 @@ export const languageGerman = {
     "studioPresetNewName": "Neue Voreinstellung",
     "studioPresetCopySuffix": " Kopie",
     "studioPresetRename": "Umbenennen",
-    "studioPresetOpenInStudio": "Im Studio bearbeiten",
     "studioPresetRowMenu": (name: string) => `Aktionen für ${name}`,
     "studioPresetClassicOnly": "Voreinstellungen vergleichen und Realm-Upload gibt es im klassischen Editor.",
     "studioPresetFolderNew": "Neuer Ordner",
@@ -3442,7 +3368,6 @@ export const languageGerman = {
     "ccv3Desc": "Charakterkarte V3 ist ein Format der nächsten Generation, das in Chatbot-Programmen verwendet wird.",
     "realmDesc": "RisuRealm ist eine Plattform zum Teilen von Inhalten für das Upstream-Projekt RisuAI. Sie können Ihren Charakter mit anderen Benutzern teilen.",
     "license": "Lizenz",
-    "licenseDesc": "Sie können eine Lizenz für die Downloader auswählen, um die Verwendung der Anweisung Ihrer Karte einzuschränken.",
     "modules": "Module",
     "noModules": "Es wurden keine Module installiert.",
     "createModule": "Modul erstellen",
@@ -3459,11 +3384,6 @@ export const languageGerman = {
     "moduleUseInChat": "In diesem Chat verwenden",
     "moduleOnForCharacter": "Für diesen Charakter aktiv",
     "sideMenuRerollButton": "Seitenmenü-Regenerieren-Schaltfläche",
-    "persistentStorage": "Dauerhafter Speicher",
-    "persistentStorageSuccess": "Speicher wurde erfolgreich dauerhaft gemacht",
-    "persistentStorageFail": "Speicher ist nicht dauerhaft. Haben Sie die Anfrage abgelehnt oder wird der Browser nicht unterstützt?",
-    "persistentStorageRecommended": "Dauerhafter Speicher empfohlen",
-    "persistentStorageDesc": "Ihr Browser unterstützt dauerhaften Speicher. Dies wird für eine bessere Leistung und Benutzererfahrung empfohlen.",
     "enable": "Aktivieren",
     "postFile": "Datei senden",
     "requestInfoInsideChat": "Anfrageinfo im Chat anzeigen",
@@ -3475,12 +3395,6 @@ export const languageGerman = {
     "additionalParams": "Zusätzliche Parameter",
     "heightMode": "Höhenmodus",
     "noWaitForTranslate": "Nicht auf Übersetzung warten",
-    "otherTabSavedTitle": "Ein anderer Tab hat gerade Änderungen gespeichert, und dieser Tab hat noch eigene ungespeicherte Änderungen. Was möchten Sie tun?",
-    "otherTabSavedSaveMine": "Meine Änderungen speichern (dies kann überschreiben, was der andere Tab gespeichert hat)",
-    "otherTabSavedDiscardMine": "Meine Änderungen verwerfen und neu laden",
-    "otherTabSavedConflictTitle": "Ein anderer Tab hat gerade Änderungen gespeichert, und die Kopie der Serverdaten dieses Tabs ist jetzt veraltet. Ihre Änderungen hier können von diesem Tab nicht gespeichert werden; nur ein Neuladen stellt wieder einen funktionierenden, speicherbaren Zustand her — alle ungespeicherten lokalen Änderungen gehen verloren.",
-    "otherTabSavedConflictReload": "Jetzt neu laden",
-    "otherTabSavedConflictStay": "Vorerst hierbleiben (dieser Tab wird das Speichern nicht mehr versuchen; Ihre Änderungen werden bis zum Neuladen nicht gespeichert)",
     "savingStoppedStayMessage": "Dieser Tab hat das Speichern eingestellt. Sie haben sich entschieden zu bleiben, nachdem ein anderer Tab Änderungen gespeichert hat, sodass die Kopie der Daten dieses Tabs veraltet ist und nicht mehr gespeichert werden kann. Ab jetzt vorgenommene Änderungen werden nicht beibehalten. Ein Neuladen ruft die aktuellen Daten ab — alle ungespeicherten lokalen Änderungen gehen verloren.",
     "savingStoppedNodeConflictMessage": "Dieser Tab hat das Speichern eingestellt. Ihre lokalen Daten standen im Konflikt mit einer neueren Version auf dem selbst gehosteten Server, sodass dieser Tab dauerhaft aufgehört hat, das Speichern zu versuchen. Ab jetzt vorgenommene Änderungen werden nicht beibehalten. Laden Sie die App neu, um die aktuellen Daten zu erhalten — alle nicht synchronisierten lokalen Änderungen gehen verloren.",
     "duplicateChaIdSavePausedMessage": (characterGroups: string) =>
@@ -3883,7 +3797,6 @@ export const languageGerman = {
     "all": "Alle",
     "showFolderNameInIcon": "Ordnernamen im Symbol anzeigen",
     "claudeCachingRetrival": "Claude-Caching-Abruf",
-    "claudeCachingRetrivalDesc": "Verlängert die Cache-Zeit für Claude-Caching, indem alle 4 Minuten angefordert wird. Dies kann die Cache-Miss-Rate verringern, aber die Kosten erhöhen, wenn es nicht richtig verwendet wird.",
     "automaticCachePoint": "Automatischer Cache-Punkt",
     "loadingChatData": "Lade Chat-Daten",
     "outputImageModal": "Ausgabebild-Modal",
@@ -4068,23 +3981,6 @@ export const languageGerman = {
     "apply": "Anwenden",
     "add": "Hinzufügen",
     "nightlyWarning": "## Nightly Builds\n\nSie verbinden sich mit einem Nightly Build der Software. Diese Version ist zu Testzwecken gedacht und enthält höchstwahrscheinlich Fehler. **In dieser Version unterstützen wir die Lösung von Problemen nicht direkt, auch wenn Sie auf Probleme stoßen.**",
-    "pluginRiskDetectedAlert": "RisuTanium hat Code erkannt, der schädlich sein könnte und IHREN API-SCHLÜSSEL ODER PERSÖNLICHE DATEN STEHLEN KANN. Wir empfehlen Ihnen, DIESES PLUGIN NICHT ZU INSTALLIEREN.",
-    "doNotInstall": "Nicht installieren",
-    "continueAnyway": "Trotzdem fortfahren",
-    "pluginRisksInuserFriendly": {
-        "eval": "Code aus Strings auswerten",
-        "globalAccess": "Zugriff auf globale Variablen",
-        "thisOutsideClass": "'this' außerhalb des Klassenkontexts verwenden",
-        "errorInVerification": "Fehler während des Überprüfungsprozesses",
-        "storageAccess": "Zugriff auf Speicher"
-    },
-    "pluginRisksInuserFriendlyDesc": {
-        "eval": "Das Plugin versucht, Code aus Strings auszuführen. Strings können verschleiert werden, um schädlichen Code zu verbergen.",
-        "globalAccess": "Das Plugin versucht, auf globale Variablen zuzugreifen, was zu unbeabsichtigten Nebenwirkungen oder Sicherheitslücken führen kann.",
-        "thisOutsideClass": "Das Plugin verwendet das Schlüsselwort 'this' außerhalb des Klassenkontexts, was zu unbeabsichtigtem Verhalten oder Sicherheitsproblemen führen kann.",
-        "errorInVerification": "Während des Überprüfungsprozesses des Plugins sind Fehler aufgetreten, was auf potenzielle Probleme mit seiner Funktionalität hinweist.",
-        "storageAccess": "Das Plugin versucht, auf den Speicher zuzugreifen, was zu Datenlecks oder unbefugter Datenmanipulation führen kann."
-    },
     "generatedByAIDisclaimer": "Dieser Inhalt wurde von einer KI generiert und kann Ungenauigkeiten oder Verzerrungen enthalten.",
     "aiGenerationWarning": "Die Inhalte werden von einer KI generiert und können Ungenauigkeiten oder Verzerrungen enthalten.",
     "loadMore": "Mehr laden",
@@ -4448,17 +4344,13 @@ export const languageGerman = {
     "internalBackupUnreadable":"Dieses Backup ist beschädigt oder unvollständig und wurde daher nicht geladen. Ihre aktuellen Daten wurden nicht verändert.",
     "internalBackupWriteFailed": "Das Backup konnte nicht gespeichert werden. Ihre aktuellen Daten wurden nicht verändert.",
     "internalBackupListFailed": "Die Backup-Liste konnte nicht gelesen werden. Es wurde nichts verändert.",
-    "internalBackupPartialConfirm": "Dieses Backup ist teilweise beschädigt. Es können nur die noch intakten Teile geladen werden; Folgendes wird ausgelassen:",
-    "internalBackupPartialConfirmKeep": "Ihre aktuellen Daten werden zuerst als neuestes internes Backup aufbewahrt, sodass Sie über dieselbe Liste dorthin zurückkehren können. Die intakten Teile laden?",
     "internalBackupLeftOutPresets": "Alle Voreinstellungen (stattdessen wird die Standardvoreinstellung verwendet)",
     "internalBackupLeftOutModules": "Alle Module",
     "internalBackupLeftOutLoadouts": "Alle Loadouts",
     "internalBackupLeftOutPlugins": "Alle Plugins",
     "internalBackupLeftOutPluginData": "Alle Plugin-Daten",
     "internalBackupLeftOutUnreadable": "Teil(e) des Backups, die diese Version nicht lesen kann",
-    "internalBackupNotRebuilt": "Dieses Backup konnte nicht wiederhergestellt werden und wurde daher nicht geladen. Ihre aktuellen Daten wurden nicht verändert.",
     "internalBackupCopyFailed": "Ihre aktuellen Daten konnten nicht als Backup aufbewahrt werden, daher wurde das Backup nicht geladen. Ihre aktuellen Daten wurden nicht verändert.",
-    "internalBackupLoaded": "Das Backup wurde geladen. Ihre bisherigen Daten wurden als neuestes internes Backup aufbewahrt. Die App wird neu geladen.",
     "pluginProviderNotFound": "Unbekanntes Plugin erkannt. Bitte ändern Sie das Modell oder aktivieren Sie das entsprechende Plugin.",
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `Datenkorruption erkannt\n\nDas Modul „${name}" weist ein beschädigtes Lore-Buch-Format auf.\n\nBeschädigter Datentyp: ${type}`,
@@ -4577,14 +4469,8 @@ export const languageGerman = {
     "cleanUnusedFilesNoTabCheck": "Diese Seite kann nicht auf andere geöffnete Tabs prüfen (sie wurde nicht über HTTPS oder localhost geöffnet) und kann daher keine nicht verwendeten Dateien bereinigen. Es wurde nichts gelöscht.",
     "cleanUnusedFilesBusy": "Warten Sie, bis das Speichern, ein laufender Chat oder die automatische Bereinigung beendet ist, und versuchen Sie es dann erneut. Es wurde nichts gelöscht.",
     "cleanUnusedFilesRefused": "Die Bereinigung kann derzeit nicht ausgeführt werden (die gespeicherten Daten ändern sich, werden wiederhergestellt oder konnten nicht gelesen werden). Es wurde nichts gelöscht. Versuchen Sie es später erneut oder laden Sie die App zuerst neu.",
-    "coldStorageCleanupNoLockConfirm": "Ihr Browser kann nicht prüfen, ob ein anderer Tab dieser App geöffnet ist. Ist während der Bereinigung ein anderer Tab dieser App geöffnet, können in diesem Tab Daten verloren gehen. Schließen Sie zuerst alle anderen Tabs dieser App und fahren Sie dann fort. Trotzdem fortfahren?",
-    "coldStorageCleanupNodeConfirm": "Führen Sie diese Bereinigung nicht aus, während ein anderes Gerät oder ein anderer Browser denselben Server verwendet. Alles, was dort während der Bereinigung gespeichert wird, kann verloren gehen oder gelöscht werden. Fortfahren?",
-    "coldStorageCleanupCheckingTabs": "Es wird geprüft, ob weitere Tabs dieser App geöffnet sind, bevor die Bereinigung beginnt...",
-    "coldStorageCleanupReading": "Es wird geprüft, welche gespeicherten Daten noch verwendet werden...",
     "coldStorageCleanupRemoving": (done: number, total: number) =>
         `Nicht verwendete gespeicherte Daten werden entfernt (${done} / ${total})...`,
-    "coldStorageCleanupDone": (deleted: number) =>
-        deleted > 0 ? `Die Kaltlager-Bereinigung wurde abgeschlossen: ${deleted} nicht verwendete Element(e) wurden gelöscht.` : "Die Kaltlager-Bereinigung wurde abgeschlossen: Es gab nichts Ungenutztes zu löschen.",
     "moveInsteadOfCopyOnCMPConvert": "Bei CMP-Konvertierung verschieben statt kopieren",
     "successfullyConverted": "Erfolgreich konvertiert.",
     "convertToModule": "In Modul konvertieren",
@@ -4609,38 +4495,12 @@ export const languageGerman = {
     "forkPrivacyPolicy": "Datenschutzerklärung",
     "forkLegalLinksLabel": "Rechtliche Dokumente",
     "saveReadFailed": "RisuTanium konnte Ihre gespeicherten Daten nicht aus dem Speicher lesen und hat deshalb nichts geöffnet und nichts verändert. Laden Sie die Seite neu, um es erneut zu versuchen. Wenn das weiterhin passiert, prüfen Sie, ob der Datenträger oder der Server, auf dem die Daten liegen, erreichbar ist.",
-    "saveDamageItem": (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? 'der Zeiger auf Ihren aktuellen Speicherstand'
-            : part === 'root' ? 'der Hauptteil des Speicherstands (Ihre Einstellungen)'
-            : part === 'pack' ? 'die Liste der archivierten Charaktere'
-            : part === 'stub' ? `der archivierte Charakter „${name}“`
-            : part === 'character' ? `der Charakter „${name}“`
-            : name === 'preset' ? 'Ihre Bot-Voreinstellungen'
-            : name === 'modules' ? 'Ihre Module'
-            : name === 'loadouts' ? 'Ihre Loadouts'
-            : name === 'plugins' ? 'Ihre Plugins'
-            : name === 'pluginStorage' ? 'Ihre Plugin-Daten'
-            : name === 'config' ? 'der Eintrag zum Speicherformat'
-            : `„${name}“`
-        const problem = kind === 'absent' ? 'nicht vorhanden'
-            : kind === 'empty' ? 'leer'
-            : kind === 'unreadable-content' ? 'nicht lesbar'
-            : 'beschädigt'
-        return `${what}: ${problem}`
-    },
     "saveDamagedNotice": (items: string) => `Ihre gespeicherten Daten sind beschädigt, deshalb hat RisuTanium sie nicht geöffnet. Es wurde nichts verändert.\n\nBeschädigt:\n${items}`,
-    "saveDamagedKeepNote": "Wenn Sie ein Backup laden, bleiben der beschädigte Speicherstand und alle älteren Kopien Ihrer Daten auf dem Datenträger erhalten. Das Entfernen nicht verwendeter Bilder bleibt ausgeschaltet, bis Sie diese Kopien in der Bereinigung in den Einstellungen löschen.",
-    "saveDamagedNoBackup": "Es konnte kein Backup gelesen werden, deshalb bleibt nur, anzuhalten. Es wurde nichts verändert.",
     "saveDamagedChoiceTitle": "Was soll RisuTanium tun?",
-    "saveDamagedLoadBackup": (date: string) => `Das neueste Backup laden (gespeichert ${date})`,
-    "saveDamagedStop": "Anhalten und nichts verändern",
-    "saveDamagedPartialConfirm": (date: string, missing: string) => `Es wurde kein vollständiges Backup gefunden. Im neuesten lesbaren Backup (gespeichert ${date}) fehlt Folgendes:\n\n${missing}\n\nTrotzdem laden?`,
     "saveDamagedStopped": (items: string) => `RisuTanium hat angehalten, ohne Ihre gespeicherten Daten zu öffnen, und nichts verändert. Beim nächsten Start wird erneut gefragt.\n\n${items}`,
     "saveDamagedChanged": "Ihre gespeicherten Daten haben sich geändert, während dies geöffnet war. Deshalb wurde das Backup nicht geladen und nichts verändert. RisuTanium prüft erneut.",
     "saveDamagedOtherTab": "Ein anderer RisuTanium-Tab ist geöffnet, deshalb kann das Backup jetzt nicht geladen werden. Schließen Sie den anderen Tab und versuchen Sie es dann erneut.",
-    "saveDamagedRetry": "Erneut versuchen",
     "saveDamagedUnconfirmed": "RisuTanium konnte nicht bestätigen, welcher Speicherstand der aktuelle ist. Laden Sie die Seite neu, um zu sehen, welcher geladen wurde.",
-    "saveDamagedTooLarge": "Dieses Backup ist zu groß, um es in einem Stück auf diesen Server zu laden. Es wurde nichts verändert.",
     "saveRetrying": "Speichern der Daten fehlgeschlagen, neuer Versuch…",
     "saveStorageFull": "Der Browser-Speicher ist voll — geben Sie Speicherplatz frei (löschen Sie alte Chats, Charaktere oder Backups) und versuchen Sie es erneut. Ihre letzten Änderungen konnten nicht gespeichert werden.",
     "saveEscalated": "RisuTanium kann Ihre Änderungen weiterhin nicht speichern. Sie existieren nur in diesem Tab. Sichern Sie Ihre Daten jetzt, wenn möglich, und laden Sie dann neu.",
@@ -4658,7 +4518,6 @@ export const languageGerman = {
         `Ihre Speicherdatei konnte nicht gelesen werden, daher hat diese Seite Ihr Backup vom ${date} geöffnet. Es kann älter sein als Ihre letzten Änderungen. Auf dem Datenträger wurde nichts geändert.${items.length === 0 ? '' : `\n\nEin Teil dieses Backups konnte ebenfalls nicht gelesen werden, daher wurde die Seite ohne Folgendes geöffnet:\n\n${items.join('\n')}`}`,
     "legacyPartialExportConfirm": (date: string | null, items: string[]) =>
         `${date === null ? '' : `Diese Seite hat Ihr Backup vom ${date} geöffnet, das älter sein kann als Ihre letzten Änderungen.\n\n`}${items.length === 0 ? '' : `Diese Backup-Datei enthält nicht, was diese Seite nicht lesen konnte:\n\n${items.join('\n')}\n\n`}Backup trotzdem speichern? Es wurde noch nichts geschrieben.`,
-    "otherTabSavedReloadTitle": "Ein anderer Tab oder ein anderes Gerät hat geändert, wie oder was gespeichert wird, daher ist die Kopie Ihrer Daten in diesem Tab veraltet und ihre Änderungen können von diesem Tab aus nicht gespeichert werden. Durch Neuladen erhalten Sie wieder einen funktionierenden, speicherbaren Zustand, aber alle nicht gespeicherten Änderungen in diesem Tab gehen verloren.",
     "savingStoppedReplacedMessage": "Dieser Tab hat das Speichern eingestellt. Ein anderer Tab oder ein anderes Gerät hat die gespeicherten Daten ersetzt (ein Backup wurde geladen oder die Daten wurden in ein neues Format überführt), daher ist die Kopie dieses Tabs veraltet und kann von diesem Tab aus nicht gespeichert werden. Ab jetzt vorgenommene Änderungen werden nicht beibehalten. Ein Neuladen ruft die aktuellen Daten ab, und alle nicht gespeicherten Änderungen in diesem Tab gehen verloren.",
     "savingStoppedTooLargeBlockMessage": (what: string, limitBytes: number, assetLimitBytes: number) =>
         `Dieser Tab hat das Speichern eingestellt. Der selbst gehostete Server akzeptiert für einen gespeicherten Teil Ihrer Daten, etwa einen Charakter, einen Chat oder die Einstellungen, höchstens ${formatByteLimit(limitBytes)} (weniger, wenn ein vorgeschalteter Proxy ein niedrigeres Limit setzt), und ${what ? `dieser Teil überschreitet das: ${what}` : 'ein Teil Ihrer Daten überschreitet das; der Server hat nicht angegeben, welcher Teil'}. Asset-Dateien (Bilder, Audio und Video) haben ein eigenes Limit von ${formatByteLimit(assetLimitBytes)} pro Datei und sind nicht die Ursache. Änderungen seit dem letzten erfolgreichen Speichern gehen beim Neuladen verloren. Verkleinern Sie diesen Teil, zum Beispiel indem Sie Chats oder Inhalte daraus löschen.`,
@@ -4765,9 +4624,7 @@ export const languageGerman = {
             : 'ein Teil Ihrer Daten'
         return bytes === null ? words : `${words} (${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB)`
     },
-    "saveConversionFailedAlert": "Das Überführen Ihrer Daten in das neue Speicherformat ist nach mehreren Versuchen nicht gelungen. An Ihren gespeicherten Daten wurde nichts geändert, und dieser Tab hat das Speichern eingestellt. Laden Sie die Seite neu, um es erneut zu versuchen.",
     "saveSnapshotSkippedTooLarge": "Ihre Daten sind größer, als der selbst gehostete Server in einer Datei akzeptiert, daher werden automatische Backup-Kopien übersprungen. Das Speichern ist davon nicht betroffen. Um ein Backup zu behalten, exportieren Sie in den Einstellungen unter \"Backup & Dateien\" mit \"Backup lokal speichern\" eine .bin-Datei.",
-    "saveSnapshotSkippedMemory": "Dieses Gerät konnte nicht genug Speicher für eine automatische Backup-Kopie Ihrer Daten bereitstellen, daher wurde sie übersprungen. Das Speichern ist davon nicht betroffen.",
     "restoreLeftOutConfirm": (items: string) =>
         `Diese Backup-Datei ist teilweise beschädigt. Nur die noch intakten Teile können wiederhergestellt werden, und Folgendes wird ausgelassen:\n\n${items}\n\nIhre aktuellen Daten werden durch die intakten Teile ersetzt. Möchten Sie sie wiederherstellen?`,
     "restoreNotHappenedNotice": "Ihre gespeicherten Daten wurden von einem anderen Tab oder Gerät geändert, während das Backup geladen wurde. Daher wurde das Backup nicht geladen und es wurde nichts geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
@@ -4778,7 +4635,6 @@ export const languageGerman = {
             : reason === 'too-large' ? 'Ihre aktuellen Daten sind größer, als der selbst gehostete Server als eine Backup-Kopie akzeptiert, und können daher vor diesem Laden nicht als Backup aufbewahrt werden. '
             : 'Es wurden keine aktuell gespeicherten Daten gefunden, die vor diesem Laden als Backup-Kopie aufbewahrt werden könnten. ')
         + 'Wenn Sie fortfahren, können Sie aus der Backup-Liste nicht mehr zum jetzt gespeicherten Stand zurückkehren. Ohne Backup-Kopie fortfahren?',
-    "internalBackupLoadedNoCopy": "Das Backup wurde geladen. Die App wird neu geladen.",
     "store2RestoreNone": "Es gibt noch keine frühere gespeicherte Version, zu der Sie zurückkehren könnten. Ihre Änderungen werden automatisch gespeichert, und eine frühere Version wird höchstens alle 5 Minuten aufbewahrt.",
     "store2RestoreDateUnknown": "Datum unbekannt",
     "store2RestoreRowDamaged": (when: string) => `${when} (beschädigt)`,
@@ -4841,13 +4697,6 @@ export const languageGerman = {
     "rtbRestoreSettingsNotSaved": "Die Einstellungen wurden angewendet, konnten aber noch nicht gespeichert werden. Sie werden später gespeichert, aber die Oberflächeneinstellungen wurden nicht angewendet. Stelle das Backup erneut wieder her, um sie anzuwenden.",
     "rtbRestoreSettingsAtStart": "Dieses Backup enthält nur Einstellungen und kann daher kein neues Profil einrichten. Es wurde nichts wiederhergestellt. Stelle hier zuerst ein vollständiges Backup wieder her und danach das Einstellungs-Backup über die Seite „Daten“.",
     "backupFileNotRecognized": "Diese Datei ist kein Backup, das diese App wiederherstellen kann (ein .bin von Upstream-RisuAI oder ein .rtb-Backup von RisuTanium), oder sie ist abgeschnitten. Es wurde nichts wiederhergestellt. Ihre aktuellen Daten wurden nicht geändert.",
-    "coldStorageCleanupDateUnknown": "Datum unbekannt",
-    "coldStorageCleanupKeptConfirm": (dates: string) =>
-        `Als ein beschädigter Speicherstand aus einem Backup ersetzt wurde, wurden die älteren gespeicherten Kopien Ihrer Daten beiseitegelegt, statt gelöscht zu werden (erstellt: ${dates}). Bilder und archivierte Daten, die nur von ihnen verwendet werden, sind weiterhin geschützt, daher kann die Bereinigung nicht ausgeführt werden, solange sie existieren.\n\nDiese älteren Kopien löschen und dann bereinigen? Sie können nicht wiederhergestellt werden. Wählen Sie Abbrechen, um sie zu behalten; die Bereinigung wird dann nicht ausgeführt.`,
-    "coldStorageCleanupLeftoverConfirm": (count: number, dates: string) =>
-        `Es wurden ${count} Teil(e) ungenutzter gespeicherter Daten gefunden, die von unterbrochenen Speichervorgängen übrig geblieben sind (${dates}). Löschen? Tun Sie dies nicht, während ein anderes Gerät oder ein anderer Browser auf denselben Server speichert: Ein dort laufender Speichervorgang kann verloren gehen. Wählen Sie Abbrechen, um sie zu behalten; die Bereinigung wird dann ohne sie fortgesetzt.`,
-    "coldStorageCleanupCopyConfirm": (name: string, date: string, readable: boolean) =>
-        `${name.charAt(0).toUpperCase()}${name.slice(1)} (${date}) befindet sich noch in Ihrem Speicher, und die Bilder und archivierten Daten, die sie verwendet, werden dafür aufbewahrt.${readable ? '' : ' Sie konnte nicht gelesen werden, daher kann die Bereinigung nicht ausgeführt werden, solange sie existiert.'}\n\nDiese Kopie löschen? Sie kann nicht wiederhergestellt werden, und alles, was nur sie verwendet, wird anschließend bereinigt. Wählen Sie Abbrechen, um sie zu behalten${readable ? '; die Bereinigung wird dann fortgesetzt und behält, was sie verwendet.' : '; die Bereinigung wird dann nicht ausgeführt.'}`,
     "backupAndFiles": "Backup & Dateien",
     "cardFileIncomplete": "Diese Kartendatei ist unvollständig oder beschädigt und wurde daher nicht importiert.",
     "cardFileEntryTooLarge": (fileName: string, limitMiB: number) => `Die Datei "${fileName}" in dieser Karte ist größer als das Limit von ${limitMiB} MB, daher wurde die Karte nicht importiert.`,
@@ -5139,11 +4988,9 @@ export const languageGerman = {
         "noCustomSidebarItems": "Keine benutzerdefinierten Seitenleisten-Einträge konfiguriert",
         "addItem": "Eintrag hinzufügen",
         "backToList": "Zurück zur Liste",
-        "devInfo": "Entwicklerinfo",
         "iconAlt": "Symbol",
         "popupEditor": "Popup-Editor",
         "beta": "Beta",
-        "logoAlt": "Logo",
         "sidebarItemRemoved": "„{name}“ entfernt",
         "sidebarItemRestored": "„{name}“ ist wieder da",
         "sidebarItemUndoRefused": "Rückgängig nicht möglich: „{name}“ ist bereits in der Liste.",
@@ -5177,7 +5024,6 @@ export const languageGerman = {
         "uploadToRealm": "Zu Realm hochladen",
         "uploadFrameTitle": "Hochladen",
         "licenseTooltip": "{name}. Die Lizenz gilt nur für den Text.",
-        "creativeCommons": "Creative Commons",
         "licensedWith": "Lizenziert unter {license}",
         "importCharacterFromUrlOrId": "Charakter per URL oder ID importieren",
         "madeBy": "Erstellt von {name}",

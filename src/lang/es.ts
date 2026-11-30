@@ -358,7 +358,6 @@ export const languageSpanish = {
     settingsShellDataScopeFull: "Todo",
     settingsShellDataScopePartial: "Sin activos de personajes",
     settingsShellDataScopePartialHint: "Guarda los datos, las imágenes de perfil, los iconos de usuario y de persona, los fondos, y las imágenes de carpetas y preajustes. Las imágenes de emociones, los activos adicionales, los archivos de voz, las imágenes de chat y otros medios no se guardan.",
-    settingsShellDataScopeBinOnly: "Solo un respaldo .bin puede omitir los activos de personajes.",
     settingsShellDataScopeSettings: "Solo ajustes",
     settingsShellDataScopeSettingsHint: "Guarda tus ajustes, los preajustes de bots, los preajustes de memoria y las preferencias de la interfaz. No guarda claves de API, conexiones, chats, personajes, módulos ni ningún otro dato, por lo que no puede sustituir un respaldo completo.",
     settingsShellDataScopeRtbOnly: "Solo un respaldo .rtb puede guardar los ajustes por separado.",
@@ -410,7 +409,6 @@ export const languageSpanish = {
     settingsShellAdvNewOai: "Nuevo manejo de OpenAI",
     settingsShellAdvSayNothing: "Enviar «say nothing» cuando la entrada está vacía",
     settingsShellAdvTokCache: "Caché del tokenizador",
-    settingsShellAdvAuxModel: "Poner el modelo auxiliar en los ajustes del modelo",
     settingsShellAdvDisableSeparate: "Mantener los parámetros separados al cambiar el preset",
     settingsShellAdvDynamicModelRegistry: "Actualizar la lista de modelos automáticamente",
     settingsShellAdvNoWaitTrans: "Enviar sin esperar la traducción",
@@ -844,7 +842,6 @@ export const languageSpanish = {
         "secretRefNotForeign": (name: string) => `La variable de entorno ${name} solo se envía a su propio proveedor, por lo que no se usó en esta solicitud.`,
         "secretRefInRequest": (name: string) => `Una solicitud aún contiene la referencia a la variable de entorno ${name}. No se envió.`,
         "ttsAppKeyForeignHost": "Este personaje envía las solicitudes de TTS a otro servidor, por lo que no se envió la clave de OpenAI de toda la aplicación. Introduce una clave de API en los ajustes de TTS del personaje para usar ese servidor.",
-        "storageServerNeedsUpdate": "Este servidor es demasiado antiguo para el nuevo formato de almacenamiento: debe actualizarse o reiniciarse antes de poder guardar o limpiar. Reinicia el servidor Node (actualízalo primero si aún no lo has hecho) y luego recarga esta página.",
         "coldStorageNamedRestoreFailed": (characterName: string) =>
             `No se pudo cargar el personaje archivado ${characterName}: los datos de su almacenamiento frío faltan o no son válidos, y pueden haberse perdido permanentemente. No se cambió nada.`,
         "coldStorageNamedRestoreUnreadable": (characterName: string) =>
@@ -865,40 +862,6 @@ export const languageSpanish = {
             `Faltan datos del almacenamiento frío de ${characterNames || "personajes desconocidos"} o no son válidos.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúa, a esta copia de seguridad le ${unavailableCount === 1 ? "faltará" : "faltarán"} ${unavailableCount} ${unavailableCount === 1 ? "elemento" : "elementos"} del almacenamiento frío y puede que no sea posible recuperar los datos de los personajes o chats afectados.\n\n¿Crear de todos modos la copia de seguridad incompleta?`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `No se pudieron restaurar los datos del almacenamiento frío de ${characterNames || "personajes desconocidos"}.${unresolvedCount > 0 ? ` ${unresolvedCount === 1 ? "No se pudo asociar" : "No se pudieron asociar"} ${unresolvedCount} ${unresolvedCount === 1 ? "elemento" : "elementos"} con un personaje.` : ""}\n\nSi continúa, ${unavailableCount} ${unavailableCount === 1 ? "elemento del almacenamiento frío seguirá sin estar disponible" : "elementos del almacenamiento frío seguirán sin estar disponibles"} y los datos de los personajes o chats afectados podrían perderse permanentemente.\n\n¿Continuar de todos modos con la restauración incompleta?`,
-        "coldStorageCleanupFailed": "La limpieza del almacenamiento frío falló a medio proceso. Es posible que algunos elementos no utilizados no se hayan eliminado; nada más se vio afectado.",
-        "coldStorageCleanupBusy": "La limpieza del almacenamiento frío no se inició porque un chat todavía está generando o algo más todavía está escribiendo. Espera a que termine o deténlo, y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupSavingStopped": "La limpieza del almacenamiento frío no se inició porque el guardado está detenido para esta página. Resuelve el problema de guardado o recarga la página y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupNoListing": "La limpieza del almacenamiento frío no se inició porque la lista de archivos almacenados obtenida al cargar esta página no está disponible. Recarga la página y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupOtherTab": "La limpieza del almacenamiento frío no se inició porque parece que hay otra pestaña de esta aplicación abierta. Cierra todas las demás pestañas de esta aplicación y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupMainChanged": "La limpieza del almacenamiento frío no se inició porque los datos guardados han cambiado desde la última vez que esta página los leyó o guardó. Es posible que otra pestaña o dispositivo haya guardado. Recarga la página y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupMainUnknown": "La limpieza del almacenamiento frío no se inició porque esta página no tiene un registro utilizable del archivo principal de datos: todavía no lo ha leído ni guardado, o no se pudo calcular el registro. Espera a que la página termine de guardar o recarga la página y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupCommittedChanged": "La limpieza del almacenamiento frío no se inició porque los datos guardados han cambiado desde la última vez que esta página los cargó o guardó. Es posible que otra pestaña o dispositivo haya guardado. Recarga la página y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupCommittedUnknown": "La limpieza del almacenamiento frío no se inició porque esta página no tiene un registro utilizable de los datos guardados: todavía no los ha cargado, o desde entonces otra pestaña o dispositivo cambió la forma en que se almacenan los datos. Recarga la página y vuelve a intentarlo. No se eliminó nada.",
-        "coldStorageCleanupSourceCommitted": "el conjunto de datos guardado",
-        "coldStorageCleanupSourcePreConversion": "la copia de tus datos anterior al paso al nuevo formato de guardado",
-        "coldStorageCleanupSourceOlderMain": "otra copia del archivo principal de guardado llamada database.bin",
-        "coldStorageCleanupKeptKept": "La limpieza del almacenamiento frío no se ejecutó. Se conservan las copias guardadas más antiguas de tus datos, y las imágenes y los datos archivados que solo ellas usan no se pueden distinguir de los no utilizados, por lo que no se eliminó nada. Ejecuta la limpieza de nuevo desde Configuración (Limpiar Datos Archivados y Activos No Utilizados) y elige eliminarlas cuando ya no las necesites.",
-        "coldStorageCleanupCopyUnreadable": (source: string) =>
-            `La limpieza del almacenamiento frío se detuvo porque ${source} no se pudo leer por completo, por lo que no se eliminó nada. Ejecuta la limpieza de nuevo y elige eliminar esa copia si no la necesitas. Hasta que se elimine o se pueda leer, la limpieza seguirá deteniéndose aquí.`,
-        "coldStorageCleanupDeleteFailed": "La limpieza del almacenamiento frío se detuvo porque una copia guardada de tus datos no se pudo eliminar por completo, o cambió mientras se eliminaba. Los datos guardados eliminados antes siguen eliminados, y no se eliminó ninguna imagen ni dato archivado sin usar. Recarga la página e inténtalo de nuevo.",
-        "coldStorageCleanupStoppedBusy": "La limpieza del almacenamiento frío se detuvo porque un chat empezó a generar o algo más empezó a escribir.",
-        "coldStorageCleanupStoppedSavingStopped": "La limpieza del almacenamiento frío se detuvo porque el guardado se detuvo para esta página.",
-        "coldStorageCleanupStoppedFrozen": (characterGroups: string) =>
-            `La limpieza del almacenamiento frío se detuvo porque los siguientes personajes ahora comparten un ID interno con otro personaje, y el guardado está en pausa para ellos: ${characterGroups || "un personaje"}.`,
-        "coldStorageCleanupSourceLive": "el contenido abierto en esta pestaña",
-        "coldStorageCleanupSourceMain": "el archivo principal guardado (database.bin)",
-        "coldStorageCleanupSaveUnreadable": (source: string) =>
-            `La limpieza del almacenamiento frío se detuvo porque ${source} no se pudo leer por completo, por lo que no se eliminó nada. Recarga la página e inténtalo de nuevo; si sigue ocurriendo, no ejecutes la limpieza.`,
-        "coldStorageCleanupBlobUnreadable": (characterName: string, source: string) =>
-            `La limpieza del almacenamiento frío se detuvo: faltan o no se pueden leer los datos de almacenamiento frío de ${characterName || "un personaje desconocido"} que necesita ${source}, por lo que no se eliminó nada.`,
-        "coldStorageCleanupChatUnreadable": (characterName: string, source: string) =>
-            `La limpieza del almacenamiento frío se detuvo: no se pudo leer un chat archivado enlazado desde los chats de ${characterName || "un personaje desconocido"} en ${source}, por lo que no se eliminó nada. Recarga la página e inténtalo de nuevo. Mientras ese chat no se pueda leer, la limpieza seguirá deteniéndose aquí sin eliminar nada.`,
-        "coldStorageCleanupStopped": (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\nLa limpieza se detuvo a medio proceso: se eliminaron ${deleted} elemento(s)${failed > 0 ? ` y ${failed} elemento(s) no se pudieron eliminar` : ""}.`,
-        "coldStorageCleanupPartial": (deleted: number, failed: number) =>
-            `La limpieza del almacenamiento frío terminó, pero ${failed} elemento(s) no se pudieron eliminar. Se eliminaron ${deleted} elemento(s).`,
-        "coldStorageBlockedByDuplicateChaId": (characterGroups: string) =>
-            `La limpieza del almacenamiento frío se omitió porque los siguientes personajes comparten un ID interno con otro personaje, y el guardado está en pausa para ellos: ${characterGroups || "un personaje"}. El guardado se reanudará cuando solo un personaje tenga cada ID — por ejemplo, eliminando permanentemente los personajes sobrantes (muévelos a la papelera y luego elimínalos de la papelera) — y luego intenta la limpieza de nuevo.`,
         "coldStorageChatStillLoading": "Este chat aún no se ha cargado desde el almacenamiento frío (todavía está cargando, o no se pudo cargar; consulta el aviso en el chat). El envío está deshabilitado hasta que se cargue.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
             `Los datos guardados de este chat no se pudieron cargar (clave: ${coldDataKey}). Puede ser un problema temporal: intenta cambiar de chat o reiniciar. Si el problema persiste, es posible que los datos se hayan perdido y puedas eliminar este chat. Hasta entonces, no ejecutes "limpiar almacenamiento frío".`,
@@ -946,7 +909,6 @@ export const languageSpanish = {
         "wavespeedNoResultUrl": "La tarea terminó, pero no hay URL de resultado",
         "audioFetchFailed": "Error al obtener o decodificar los datos de audio",
         "ttsError": "Error de TTS: {error}",
-        "personaIncomplete": "El nombre de usuario o el prompt de persona está vacío",
         "fileSystemAccessUnsupported": "Tu navegador no admite la File System Access API, necesaria para la recarga en caliente de los archivos de plugins.",
         "promptTypeConflict": "{type} y STCHAT no se pueden usar juntos.",
         "stNothingToImport": "Este archivo de SillyTavern no tiene ninguna parte que se pueda importar.",
@@ -1002,9 +964,6 @@ export const languageSpanish = {
         "enterNewName": "Introduce un nuevo nombre para {name}",
         "wavespeedModelsLoaded": "Se cargaron {count} modelos",
         "realmUploadSuccess": "## Subida completada\n\nTu personaje se subió a Realm.\n\n{link}",
-        "characterHasEmotion": "Este personaje incluye imágenes de emoción",
-        "characterHasAssets": "Este personaje incluye activos adicionales",
-        "characterHasLore": "Este personaje incluye un libro de lore",
         "realmInputUrlOrId": "Introduce una URL o un ID",
         "realmReportConfirm": "¿Denunciar este personaje?",
         "realmReportPrompt": "Escribe el texto de la denuncia que se enviará al administrador (para problemas de derechos de autor, usa el correo electrónico)",
@@ -1013,8 +972,6 @@ export const languageSpanish = {
         "importPluginHotReload": "Importar plugin con recarga en caliente",
         "downloadPluginTemplate": "Descargar plantilla de plugin",
         "risumLegacy": "RisuM (Heredado)",
-        "loadedAssets": "Cargando... ({count} activos cargados)",
-        "loadingFromChub": "Cargando desde Chub...",
         "exportAsJson": "Exportar como JSON",
         "exportAsTxt": "Exportar como TXT",
         "exportAsHtmlFile": "Exportar como archivo HTML",
@@ -1045,15 +1002,11 @@ export const languageSpanish = {
         "stPartsSkipped": "Algunas partes de este archivo de SillyTavern no se pueden usar aquí y se omitieron: {sections}.",
         "presetNotFound": "No se encontró el preset: {name}",
         "readingCard": "Cargando... (Leyendo)",
-        "loadingAssets": "Cargando... (Cargando activos)",
-        "loadingEmotions": "Cargando... (Cargando imágenes de emoción)",
-        "loadingVits": "Cargando... (Cargando VITS)",
         "addingEmotions": "Cargando... (Añadiendo imágenes de emoción)",
         "addingAdditionalAssets": "Cargando... (Añadiendo activos adicionales)",
         "addingVits": "Cargando... (Añadiendo VITS)",
         "addingCardAssets": "Cargando... (Añadiendo activos)",
         "downloading": "Descargando...",
-        "savingAssets": "Cargando... (Guardando activos {done}/{total})"
     },
     "loadingEllipsis": "Cargando...",
     "slashCommandHelp":
@@ -1434,40 +1387,16 @@ export const languageSpanish = {
     "setup": {
         "theme": "Selecciona tu tema",
         "welcome": "¡Bienvenido a RisuTanium! Aquí te guiaré para configurarlo. Primero, ¿cómo puedo llamarte?",
-        "welcome2": "Hola {username}! Antes de empezar, te haré algunas preguntas. Puedes cambiar estas configuraciones más tarde en la configuración.\n\nPrimero selecciona el proveedor de IA.",
         "openRouterProvider": "OpenRouter tiene muchos modelos, algunos de ellos sin filtro y algunos gratuitos, pero no es tan bueno como OpenAI.",
         "hordeProvider": "Horde es un proveedor gratuito, pero el tiempo de respuesta es largo y la calidad es baja.",
-        "setupOpenAI": "Para usar OpenAI, necesitas obtener una clave API. \n1. ve a https://beta.openai.com/ \n2. inicia sesión con tu cuenta \n3. ve a https://beta.openai.com/account/api-keys \n4. haz clic en 'Crear Nueva Clave API' y nombra tu clave como quieras. \n5. copia la clave en el sitio web.\n6. regresa a RisuTanium\n7. pégala y haz clic en el botón enviar.",
-        "setupClaudeSteps": [
-            "Ve a esta URL e inicia sesión como Google",
-            "Ingresa tu información y haz clic en 'Continuar'",
-            "En la página de organización, simplemente ingresa cualquier nombre solo en el primer cuadro y haz clic en 'Crear cuenta'",
-            "Presiona el botón 'Comprar créditos'",
-            "Presiona el botón 'Completar configuración'",
-            "Ingresa tal como en la imagen de arriba, excepto la sección de país, donde debes ingresar tu país. Luego presiona 'Continuar'",
-            "Agrega tu método de pago y presiona 'Continuar'",
-            "Después de que se haya registrado el pago, presiona 'Agregar fondos' y agrega fondos. Puedes agregar un mínimo de 5$, o puedes configurar la recarga automática.",
-            "Después de agregar fondos, ve a la página del panel y presiona el botón 'Obtener claves API'",
-            "Presiona el botón 'Crear clave API'",
-            "Ingresa tal como en la imagen de arriba y presiona 'Agregar'",
-            "Copia la clave, pégala aquí y envíala."
-        ],
-        "setupOpenRouter": "Para usar OpenRouter, necesitas obtener una clave API. \n1. ve a https://openrouter.ai/keys\n2. haz clic en 'Crear Clave'\n3. establece el nombre de la clave como quieras.\n4. copia la clave en el sitio web\n5. regresa a RisuTanium\n6. pégala y haz clic en el botón enviar.",
-        "allDone": "¡Todo listo! por favor, espera un momento.",
-        "setupLaterMessage": "¡Bienvenido {username}! ¿Quieres que te guíe para configurar o lo harás tú mismo?",
-        "setupMessageOption1": "Guíame para configurar",
-        "setupMessageOption1Desc": "Recomendado para nuevos usuarios",
-        "setupMessageOption2": "Lo configuraré yo mismo",
         "claudeDesc": "Claude es un modelo de IA creado por Anthropic, competidor de OpenAI. Es mejor que GPT si quieres usarlo en otros idiomas además del inglés.",
         "openAIDesc": "OpenAI GPT es un modelo de IA de alta calidad, pero es de pago y filtrado, y débil en otros idiomas que no sean inglés.",
-        "chooseChatType": "¡Genial! Ahora selecciona el idioma del chat.",
         "chooseChatTypeOption1": "Todo en Inglés",
         "chooseChatTypeOption1Desc": "Esto hará que la IA use inglés y entrada/salida en inglés. Recomendado para hablantes de inglés.",
         "chooseChatTypeOption2": "Procesamiento en Inglés",
         "chooseChatTypeOption2Desc": "Esto hará que la IA use inglés internamente, pero la entrada/salida estará en tu idioma. Recomendado para hablantes no ingleses.",
         "chooseChatTypeOption3": "Sin Idioma Enfocado",
         "chooseChatTypeOption3Desc": "Esto hará que la IA use tu idioma internamente, pero esto podría reducir la calidad.",
-        "chooseCheapOrMemory": "Por cierto, ¿prefieres memoria o economía?",
         "chooseCheapOrMemoryOption1": "Memoria",
         "chooseCheapOrMemoryOption1Desc": "Esto hará que la IA recuerde más, pero será bastante costoso.",
         "chooseCheapOrMemoryOption2": "Económico",
@@ -1842,7 +1771,6 @@ export const languageSpanish = {
         "docsEmpty": "No se encontró documentación",
         "docsEmptyDesc": "La documentación aparecerá aquí cuando esté disponible.",
         "embeddingUrlMissing": "Introduce una URL para el servidor de embeddings personalizado.",
-        "embeddingOpenAIKeyMissing": "Introduce una clave de API de OpenAI.",
         "requestModel": "Modelo de la solicitud",
         "query": "Consulta",
         "data": "Datos",
@@ -2369,7 +2297,6 @@ export const languageSpanish = {
     "blockRealmCreatorConfirm": "¿Bloquear todo el contenido de {creator} en RisuRealm?",
     "realmCreatorBlocked": "Este contenido pertenece a un creador de RisuRealm bloqueado y no está disponible.",
     "realmCreatorBlockedSuccess": "Creador bloqueado.",
-    "manageBlockedRealmCreators": "Gestionar creadores bloqueados",
     "blockedRealmCreators": "Creadores de RisuRealm bloqueados",
     "noBlockedRealmCreators": "No hay creadores de RisuRealm bloqueados.",
     "unblockRealmCreator": "Desbloquear",
@@ -2992,7 +2919,6 @@ export const languageSpanish = {
     "studioPresetNewName": "Nuevo preset",
     "studioPresetCopySuffix": " Copia",
     "studioPresetRename": "Cambiar nombre",
-    "studioPresetOpenInStudio": "Editar en Studio",
     "studioPresetRowMenu": (name: string) => `Acciones de ${name}`,
     "studioPresetClassicOnly": "Comparar presets y subir a Realm está en el editor clásico.",
     "studioPresetFolderNew": "Carpeta nueva",
@@ -3442,7 +3368,6 @@ export const languageSpanish = {
     "ccv3Desc": "Character Card V3 es un formato de próxima generación que se usa en programas de chatbot.",
     "realmDesc": "RisuRealm es una plataforma de compartición de contenido para RisuAI upstream. Puedes compartir tu personaje con otros usuarios.",
     "license": "Licencia",
-    "licenseDesc": "Puedes elegir la licencia para los descargadores para limitar los usos del prompt de tu tarjeta.",
     "modules": "Módulos",
     "noModules": "No se han instalado módulos.",
     "createModule": "Crear Módulo",
@@ -3459,11 +3384,6 @@ export const languageSpanish = {
     "moduleUseInChat": "Usar en este chat",
     "moduleOnForCharacter": "Activado para este personaje",
     "sideMenuRerollButton": "Botón de Regeneración en el Menú Lateral",
-    "persistentStorage": "Almacenamiento Persistente",
-    "persistentStorageSuccess": "El almacenamiento se ha persistido exitosamente",
-    "persistentStorageFail": "El almacenamiento no se ha persistido. ¿Rechazaste la solicitud?, ¿o el navegador no es compatible?",
-    "persistentStorageRecommended": "Se recomienda el Almacenamiento Persistente",
-    "persistentStorageDesc": "Tu navegador admite almacenamiento persistente. Esto se recomienda para un mejor rendimiento y experiencia del usuario.",
     "enable": "Habilitar",
     "postFile": "Publicar Archivo",
     "requestInfoInsideChat": "Mostrar Información de la Solicitud Dentro del Chat",
@@ -3475,12 +3395,6 @@ export const languageSpanish = {
     "additionalParams": "Parámetros Adicionales",
     "heightMode": "Modo de Altura",
     "noWaitForTranslate": "Sin Espera para Traducir",
-    "otherTabSavedTitle": "Otra pestaña acaba de guardar cambios, y esta pestaña todavía tiene cambios propios sin guardar. ¿Qué te gustaría hacer?",
-    "otherTabSavedSaveMine": "Guardar mis cambios (esto puede sobrescribir lo que guardó la otra pestaña)",
-    "otherTabSavedDiscardMine": "Descartar mis cambios y recargar",
-    "otherTabSavedConflictTitle": "Otra pestaña acaba de guardar cambios, y la copia de los datos del servidor de esta pestaña ahora está desactualizada. Tus cambios aquí no se pueden guardar desde esta pestaña; solo recargar restablece un estado funcional y guardable — cualquier cambio local no guardado se perderá.",
-    "otherTabSavedConflictReload": "Recargar ahora",
-    "otherTabSavedConflictStay": "Quedarme aquí por ahora (esta pestaña dejará de intentar guardar; tus cambios no se guardarán hasta que recargues)",
     "savingStoppedStayMessage": "Esta pestaña ha dejado de guardar. Elegiste quedarte después de que otra pestaña guardó cambios, por lo que la copia de los datos de esta pestaña está desactualizada y ya no se puede guardar. Los cambios que hagas a partir de ahora no se conservarán. Recargar obtendrá los datos actuales — cualquier cambio local no guardado se perderá.",
     "savingStoppedNodeConflictMessage": "Esta pestaña ha dejado de guardar. Tus datos locales entraron en conflicto con una versión más reciente en el servidor autoalojado, por lo que esta pestaña ha dejado de intentar guardar de forma permanente. Los cambios que hagas a partir de ahora no se conservarán. Recarga la aplicación para obtener los datos actuales — cualquier cambio local no sincronizado se perderá.",
     "duplicateChaIdSavePausedMessage": (characterGroups: string) =>
@@ -3883,7 +3797,6 @@ export const languageSpanish = {
     "all": "Todos",
     "showFolderNameInIcon": "Mostrar Nombre de Carpeta en Icono",
     "claudeCachingRetrival": "Recuperación de Caché de Claude",
-    "claudeCachingRetrivalDesc": "Extiende el tiempo de caché para Claude Caching, solicitando cada 4 minutos. esto puede reducir la tasa de fallos de caché, pero puede aumentar el costo si no se usa correctamente.",
     "automaticCachePoint": "Punto de Caché Automático",
     "loadingChatData": "Cargando Datos de Chat",
     "outputImageModal": "Modal de Imagen de Salida",
@@ -4068,23 +3981,6 @@ export const languageSpanish = {
     "apply": "Aplicar",
     "add": "Agregar",
     "nightlyWarning": "## Builds Nightly\n\nTe estás conectando a una build nightly del software. Esta versión está destinada a pruebas y muy probablemente contiene errores. **En esta versión, incluso si encuentras problemas, no admitimos resolverlos directamente.**",
-    "pluginRiskDetectedAlert": "RisuTanium detectó código que puede ser dañino y que podría ROBAR TU CLAVE API O DATOS PERSONALES. te recomendamos NO INSTALAR ESTE PLUGIN.",
-    "doNotInstall": "No Instalar",
-    "continueAnyway": "Continuar de Todos Modos",
-    "pluginRisksInuserFriendly": {
-        "eval": "Evaluando Código desde Cadenas",
-        "globalAccess": "Accediendo a Variables Globales",
-        "thisOutsideClass": "Usando 'this' Fuera del Contexto de Clase",
-        "errorInVerification": "Errores Durante el Proceso de Verificación",
-        "storageAccess": "Accediendo al Almacenamiento"
-    },
-    "pluginRisksInuserFriendlyDesc": {
-        "eval": "El plugin intenta ejecutar código desde cadenas, las cadenas pueden ser ofuscadas para ocultar código malicioso.",
-        "globalAccess": "El plugin intenta acceder a variables globales, lo que puede llevar a efectos secundarios no deseados o vulnerabilidades de seguridad.",
-        "thisOutsideClass": "El plugin usa la palabra clave 'this' fuera del contexto de clase, lo que puede llevar a un comportamiento no deseado o problemas de seguridad.",
-        "errorInVerification": "Hay errores durante el proceso de verificación del plugin, indicando problemas potenciales con su funcionalidad.",
-        "storageAccess": "El plugin intenta acceder al almacenamiento, lo que podría llevar a fugas de datos o manipulación de datos no autorizada."
-    },
     "generatedByAIDisclaimer": "Este contenido fue generado por IA y puede contener inexactitudes o sesgos.",
     "aiGenerationWarning": "El contenido será generado por IA y puede contener inexactitudes o sesgos.",
     "loadMore": "Cargar más",
@@ -4431,17 +4327,13 @@ export const languageSpanish = {
     "internalBackupUnreadable":"Esta copia de seguridad está dañada o incompleta, por lo que no se cargó. Tus datos actuales no se modificaron.",
     "internalBackupWriteFailed": "No se pudo guardar la copia de seguridad. Tus datos actuales no se modificaron.",
     "internalBackupListFailed": "No se pudo leer la lista de copias de seguridad. No se modificó nada.",
-    "internalBackupPartialConfirm": "Esta copia de seguridad está parcialmente dañada. Solo se pueden cargar las partes que siguen intactas, y lo siguiente quedará excluido:",
-    "internalBackupPartialConfirmKeep": "Primero, tus datos actuales se conservarán como la copia de seguridad interna más reciente, para que puedas volver a ellos desde la misma lista. ¿Cargar las partes intactas?",
     "internalBackupLeftOutPresets": "Todos los presets (se usará el preset predeterminado en su lugar)",
     "internalBackupLeftOutModules": "Todos los módulos",
     "internalBackupLeftOutLoadouts": "Todos los Loadouts",
     "internalBackupLeftOutPlugins": "Todos los plugins",
     "internalBackupLeftOutPluginData": "Todos los datos de plugins",
     "internalBackupLeftOutUnreadable": "parte(s) de la copia de seguridad que esta versión no puede leer",
-    "internalBackupNotRebuilt": "No se pudo reconstruir esta copia de seguridad, por lo que no se cargó. Tus datos actuales no se modificaron.",
     "internalBackupCopyFailed": "No se pudieron conservar tus datos actuales como copia de seguridad, por lo que la copia no se cargó. Tus datos actuales no se modificaron.",
-    "internalBackupLoaded": "Se cargó la copia de seguridad. Tus datos anteriores se conservaron como la copia de seguridad interna más reciente. Actualizando la aplicación.",
     "pluginProviderNotFound": "Se detectó un plugin desconocido. Por favor, cambia el modelo o activa el plugin correspondiente.",
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `Corrupción de Datos Detectada\n\nEl módulo "${name}" tiene un formato de Libro de Lore dañado.\n\nTipo de dato dañado: ${type}`,
@@ -4560,14 +4452,8 @@ export const languageSpanish = {
     cleanUnusedFilesNoTabCheck: "Esta página no puede comprobar si hay otras pestañas abiertas (no se abrió mediante HTTPS ni localhost), por lo que no puede limpiar los archivos no utilizados. No se eliminó nada.",
     cleanUnusedFilesBusy: "Espera a que terminen el guardado, un chat en curso o la limpieza automática y vuelve a intentarlo. No se eliminó nada.",
     cleanUnusedFilesRefused: "La limpieza no se puede ejecutar ahora (los datos guardados están cambiando, restaurándose o no se pudieron leer). No se eliminó nada. Inténtalo de nuevo más tarde o recarga primero la aplicación.",
-    coldStorageCleanupNoLockConfirm: "Tu navegador no puede comprobar si hay otra pestaña de esta aplicación abierta. Si hay otra pestaña de esta aplicación abierta mientras se ejecuta la limpieza, esa pestaña puede perder datos. Cierra primero todas las demás pestañas de esta aplicación y luego continúa. ¿Continuar de todos modos?",
-    coldStorageCleanupNodeConfirm: "No ejecutes esta limpieza mientras otro dispositivo o navegador esté usando el mismo servidor. Todo lo que guarden mientras se ejecuta puede perderse o eliminarse. ¿Continuar?",
-    coldStorageCleanupCheckingTabs: "Comprobando si hay otras pestañas abiertas de esta aplicación antes de limpiar...",
-    coldStorageCleanupReading: "Comprobando qué datos almacenados siguen en uso...",
     coldStorageCleanupRemoving: (done: number, total: number) =>
         `Eliminando datos almacenados no utilizados (${done} / ${total})...`,
-    coldStorageCleanupDone: (deleted: number) =>
-        deleted > 0 ? `La limpieza del almacenamiento frío terminó: se eliminaron ${deleted} elemento(s) no utilizado(s).` : "La limpieza del almacenamiento frío terminó: no había nada sin usar que eliminar.",
     moveInsteadOfCopyOnCMPConvert: "Mover en Lugar de Copiar al Convertir CMP",
     successfullyConverted: "Convertido con éxito.",
     convertToModule: "Convertir a Módulo",
@@ -4592,38 +4478,12 @@ export const languageSpanish = {
     forkPrivacyPolicy: "Política de Privacidad",
     forkLegalLinksLabel: "Documentos legales",
     saveReadFailed: "RisuTanium no pudo leer tus datos guardados desde el almacenamiento, así que no abrió nada y no cambió nada. Recarga la página para intentarlo de nuevo. Si esto sigue ocurriendo, comprueba que se pueda acceder al disco o al servidor donde están los datos.",
-    saveDamageItem: (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? 'el puntero a tu guardado actual'
-            : part === 'root' ? 'la parte principal del guardado (tus ajustes)'
-            : part === 'pack' ? 'la lista de personajes archivados'
-            : part === 'stub' ? `el personaje archivado "${name}"`
-            : part === 'character' ? `el personaje "${name}"`
-            : name === 'preset' ? 'tus presets de bot'
-            : name === 'modules' ? 'tus módulos'
-            : name === 'loadouts' ? 'tus loadouts'
-            : name === 'plugins' ? 'tus plugins'
-            : name === 'pluginStorage' ? 'los datos de tus plugins'
-            : name === 'config' ? 'el registro del formato de guardado'
-            : `"${name}"`
-        const problem = kind === 'absent' ? 'falta'
-            : kind === 'empty' ? 'no tiene contenido'
-            : kind === 'unreadable-content' ? 'no se puede leer'
-            : 'presenta daños'
-        return `${what}: ${problem}`
-    },
     saveDamagedNotice: (items: string) => `Tus datos guardados están dañados, así que RisuTanium no los abrió. No se ha cambiado nada.\n\nDañado:\n${items}`,
-    saveDamagedKeepNote: "Si cargas un respaldo, el guardado dañado y cualquier copia anterior de tus datos permanecen en el disco. La eliminación de imágenes sin usar sigue desactivada hasta que borres esas copias en la limpieza de los ajustes.",
-    saveDamagedNoBackup: "No se pudo leer ningún respaldo, así que la única opción es detenerse. No se cambió nada.",
     saveDamagedChoiceTitle: "¿Qué debe hacer RisuTanium?",
-    saveDamagedLoadBackup: (date: string) => `Cargar el respaldo más reciente (guardado ${date})`,
-    saveDamagedStop: "Detenerse y no cambiar nada",
-    saveDamagedPartialConfirm: (date: string, missing: string) => `No se encontró ningún respaldo completo. Al respaldo más reciente que se puede leer (guardado ${date}) le falta:\n\n${missing}\n\n¿Cargarlo de todos modos?`,
     saveDamagedStopped: (items: string) => `RisuTanium se detuvo sin abrir tus datos guardados y no cambió nada. El próximo inicio volverá a preguntar.\n\n${items}`,
     saveDamagedChanged: "Tus datos guardados cambiaron mientras esto estaba abierto, así que el respaldo no se cargó y no se cambió nada. RisuTanium volverá a comprobarlo.",
     saveDamagedOtherTab: "Hay otra pestaña de RisuTanium abierta, así que ahora no se puede cargar el respaldo. Cierra la otra pestaña y vuelve a intentarlo.",
-    saveDamagedRetry: "Reintentar",
     saveDamagedUnconfirmed: "RisuTanium no pudo confirmar cuál es el guardado actual. Recarga la página para ver cuál se cargó.",
-    saveDamagedTooLarge: "Este respaldo es demasiado grande para cargarlo de una sola vez en este servidor. No se cambió nada.",
     saveRetrying: "No se pudieron guardar los datos, reintentando…",
     saveStorageFull: "El almacenamiento de tu navegador está lleno — libera espacio (elimina chats antiguos, personajes o respaldos) e inténtalo de nuevo. No se pudieron guardar tus últimas ediciones.",
     saveEscalated: "RisuTanium sigue sin poder guardar tus cambios. Solo existen en esta pestaña. Haz ahora un respaldo de tus datos si puedes y luego recarga.",
@@ -4641,7 +4501,6 @@ export const languageSpanish = {
         `No se pudo leer tu archivo de guardado, así que esta página abrió tu copia de seguridad del ${date}. Puede ser anterior a tus últimos cambios. No se cambió nada en el disco.${items.length === 0 ? '' : `\n\nTampoco se pudo leer una parte de esta copia de seguridad, así que la página se abrió sin:\n\n${items.join('\n')}`}`,
     legacyPartialExportConfirm: (date: string | null, items: string[]) =>
         `${date === null ? '' : `Esta página abrió tu copia de seguridad del ${date}, que puede ser anterior a tus últimos cambios.\n\n`}${items.length === 0 ? '' : `Este archivo de copia de seguridad no incluirá lo que esta página no pudo leer:\n\n${items.join('\n')}\n\n`}¿Guardar la copia de seguridad de todos modos? Todavía no se ha escrito nada.`,
-    otherTabSavedReloadTitle: "Otra pestaña o dispositivo cambió cómo o qué se guarda, por lo que la copia de tus datos en esta pestaña está desactualizada y sus cambios no se pueden guardar desde esta pestaña. Recargar te devuelve a un estado funcional en el que se puede guardar, pero cualquier cambio sin guardar en esta pestaña se perderá.",
     savingStoppedReplacedMessage: "Esta pestaña ha dejado de guardar. Otra pestaña o dispositivo reemplazó los datos guardados (se cargó un respaldo o los datos se pasaron a un formato nuevo), por lo que la copia de esta pestaña está desactualizada y no se puede guardar desde ella. Los cambios que hagas a partir de ahora no se conservarán. Recargar obtendrá los datos actuales, y cualquier cambio sin guardar en esta pestaña se perderá.",
     savingStoppedTooLargeBlockMessage: (what: string, limitBytes: number, assetLimitBytes: number) =>
         `Esta pestaña ha dejado de guardar. El servidor autoalojado acepta como máximo ${formatByteLimit(limitBytes)} por cada parte guardada de tus datos, como un personaje, un chat o los ajustes (menos si un proxy delante del servidor establece un límite más bajo), y ${what ? `esta parte lo supera: ${what}` : 'una parte de tus datos lo supera; el servidor no indicó cuál'}. Los archivos de recursos (imágenes, audio y vídeo) tienen su propio límite de ${formatByteLimit(assetLimitBytes)} cada uno y no son la causa. Los cambios desde el último guardado correcto se perderán al recargar. Reduce el tamaño de esa parte, por ejemplo eliminando chats o contenido de ella.`,
@@ -4748,9 +4607,7 @@ export const languageSpanish = {
             : 'una parte de tus datos'
         return bytes === null ? words : `${words} (${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB)`
     },
-    saveConversionFailedAlert: "Pasar tus datos al nuevo formato de guardado no tuvo éxito tras varios intentos. No se cambió nada en tus datos guardados, y esta pestaña ha dejado de guardar. Recarga la página para intentarlo de nuevo.",
     saveSnapshotSkippedTooLarge: "Tus datos son más grandes de lo que el servidor autoalojado acepta en un solo archivo, por lo que se omiten las copias de respaldo automáticas. El guardado no se ve afectado. Para conservar un respaldo, exporta un archivo .bin con \"Guardar Respaldo Localmente\" en \"Respaldo y Archivos\", dentro de los ajustes.",
-    saveSnapshotSkippedMemory: "Este dispositivo no pudo reservar suficiente memoria para una copia de respaldo automática de tus datos, por lo que se omitió. El guardado no se ve afectado.",
     restoreLeftOutConfirm: (items: string) =>
         `Este archivo de respaldo está parcialmente dañado. Solo se pueden restaurar las partes que siguen intactas, y se omitirá lo siguiente:\n\n${items}\n\nTus datos actuales serán reemplazados por las partes intactas. ¿Quieres restaurarlas?`,
     restoreNotHappenedNotice: "Otra pestaña o dispositivo modificó tus datos guardados mientras se cargaba el respaldo, por lo que el respaldo no se cargó y no se cambió nada. Recarga la página e inténtalo de nuevo.",
@@ -4761,7 +4618,6 @@ export const languageSpanish = {
             : reason === 'too-large' ? 'Tus datos actuales son más grandes de lo que el servidor autoalojado acepta como una copia de respaldo, por lo que no se pueden conservar como respaldo antes de esta carga. '
             : 'No se encontraron datos guardados actuales para conservar como copia de respaldo antes de esta carga. ')
         + 'Si continúas, no podrás volver desde la lista de respaldos a lo que está guardado ahora. ¿Continuar sin copia de respaldo?',
-    internalBackupLoadedNoCopy: "Se cargó el respaldo. Actualizando la aplicación.",
     store2RestoreNone: "Todavía no hay ninguna versión guardada anterior a la que volver. Tus cambios se guardan automáticamente, y se conserva una versión anterior como máximo una vez cada 5 minutos.",
     store2RestoreDateUnknown: "fecha desconocida",
     store2RestoreRowDamaged: (when: string) => `${when} (dañada)`,
@@ -4824,13 +4680,6 @@ export const languageSpanish = {
     rtbRestoreSettingsNotSaved: "Los ajustes se aplicaron, pero todavía no se pudieron guardar. Se guardarán más tarde, pero las preferencias de la interfaz no se aplicaron. Restaura el respaldo de nuevo para aplicarlas.",
     rtbRestoreSettingsAtStart: "Este respaldo solo contiene ajustes, por lo que no puede configurar un perfil nuevo. No se restauró nada. Restaura aquí primero un respaldo completo y luego restaura el respaldo de ajustes desde la página Datos.",
     backupFileNotRecognized: "Este archivo no es un respaldo que esta aplicación pueda restaurar (un .bin de RisuAI upstream o un respaldo .rtb de RisuTanium), o está cortado. No se restauró nada. Tus datos actuales no se cambiaron.",
-    coldStorageCleanupDateUnknown: "fecha desconocida",
-    coldStorageCleanupKeptConfirm: (dates: string) =>
-        `Cuando se reemplazó un guardado dañado desde un respaldo, las copias guardadas más antiguas de tus datos se apartaron en lugar de eliminarse (creadas: ${dates}). Las imágenes y los datos archivados que solo ellas usan siguen protegidos, por lo que la limpieza no se puede ejecutar mientras existan.\n\n¿Eliminar estas copias antiguas y luego limpiar? No se pueden recuperar. Elige Cancelar para conservarlas; la limpieza entonces no se ejecuta.`,
-    coldStorageCleanupLeftoverConfirm: (count: number, dates: string) =>
-        `Se encontraron ${count} fragmento(s) de datos guardados sin usar que quedaron de guardados interrumpidos (${dates}). ¿Eliminarlos? No lo hagas mientras otro dispositivo o navegador esté guardando en el mismo servidor: un guardado en curso allí puede perderse. Elige Cancelar para conservarlos; la limpieza continúa entonces sin ellos.`,
-    coldStorageCleanupCopyConfirm: (name: string, date: string, readable: boolean) =>
-        `${name.charAt(0).toUpperCase()}${name.slice(1)} (${date}) sigue en tu almacenamiento, y las imágenes y los datos archivados que usa se conservan por ello.${readable ? '' : ' No se pudo leer, por lo que la limpieza no se puede ejecutar mientras exista.'}\n\n¿Eliminar esta copia? No se puede recuperar, y lo que solo ella use se limpiará después. Elige Cancelar para conservarla${readable ? '; la limpieza continúa entonces y conserva lo que usa.' : '; la limpieza entonces no se ejecuta.'}`,
     backupAndFiles: "Respaldo y Archivos",
     cardFileIncomplete: "Este archivo de tarjeta está incompleto o dañado, por lo que no se importó.",
     cardFileEntryTooLarge: (fileName: string, limitMiB: number) => `El archivo "${fileName}" dentro de esta tarjeta supera el límite de ${limitMiB} MB, por lo que la tarjeta no se importó.`,
@@ -5122,11 +4971,9 @@ export const languageSpanish = {
         noCustomSidebarItems: "No hay elementos personalizados configurados en la barra lateral",
         addItem: "Añadir Elemento",
         backToList: "Volver a la Lista",
-        devInfo: "Info de Desarrollo",
         iconAlt: "icono",
         popupEditor: "Editor Emergente",
         beta: "Beta",
-        logoAlt: "logo",
         sidebarItemRemoved: "Se quitó «{name}»",
         sidebarItemRestored: "«{name}» ha vuelto",
         sidebarItemUndoRefused: "No se puede deshacer: «{name}» ya está en la lista.",
@@ -5160,7 +5007,6 @@ export const languageSpanish = {
         uploadToRealm: "Subir a Realm",
         uploadFrameTitle: "subir",
         licenseTooltip: "{name}. La licencia solo se aplica al texto.",
-        creativeCommons: "creative commons",
         licensedWith: "Licenciado bajo {license}",
         importCharacterFromUrlOrId: "Importar Personaje desde URL o ID",
         madeBy: "Creado por {name}",

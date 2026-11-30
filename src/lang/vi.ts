@@ -358,7 +358,6 @@ export const languageVietnamese = {
     settingsShellDataScopeFull: "Tất cả",
     settingsShellDataScopePartial: "Không gồm tài sản nhân vật",
     settingsShellDataScopePartialHint: "Lưu dữ liệu, ảnh hồ sơ, biểu tượng người dùng và persona, hình nền, cùng ảnh của thư mục và bộ cài đặt sẵn. Ảnh cảm xúc, tài sản bổ sung, tệp giọng nói, ảnh trong cuộc trò chuyện và các phương tiện khác không được lưu.",
-    settingsShellDataScopeBinOnly: "Chỉ bản sao lưu .bin mới có thể bỏ qua tài sản nhân vật.",
     settingsShellDataScopeSettings: "Chỉ cài đặt",
     settingsShellDataScopeSettingsHint: "Lưu cài đặt, bộ cài đặt sẵn của bot, bộ cài đặt sẵn của bộ nhớ và tùy chọn giao diện. Không lưu khóa API, kết nối, cuộc trò chuyện, nhân vật, mô-đun hay bất kỳ dữ liệu nào khác, nên không thể thay thế bản sao lưu đầy đủ.",
     settingsShellDataScopeRtbOnly: "Chỉ bản sao lưu .rtb mới có thể lưu riêng cài đặt.",
@@ -410,7 +409,6 @@ export const languageVietnamese = {
     settingsShellAdvNewOai: "Xử lý OpenAI mới",
     settingsShellAdvSayNothing: "Gửi “say nothing” khi ô nhập trống",
     settingsShellAdvTokCache: "Lưu đệm Tokenizer",
-    settingsShellAdvAuxModel: "Đặt mô hình phụ trong phần cài đặt mô hình",
     settingsShellAdvDisableSeparate: "Giữ các tham số riêng khi đổi cài đặt trước",
     settingsShellAdvDynamicModelRegistry: "Tự động cập nhật danh sách mô hình",
     settingsShellAdvNoWaitTrans: "Gửi mà không chờ dịch xong",
@@ -844,7 +842,6 @@ export const languageVietnamese = {
         "secretRefNotForeign": (name: string) => `Biến môi trường ${name} chỉ được gửi tới nhà cung cấp của chính nó, nên không được dùng cho yêu cầu này.`,
         "secretRefInRequest": (name: string) => `Yêu cầu vẫn còn chứa tham chiếu biến môi trường ${name}. Yêu cầu đã không được gửi.`,
         "ttsAppKeyForeignHost": "Nhân vật này gửi yêu cầu TTS đến một máy chủ khác, nên khóa OpenAI dùng chung cho toàn ứng dụng đã không được gửi. Để dùng máy chủ đó, hãy nhập khóa API trong phần cài đặt TTS của nhân vật.",
-        "storageServerNeedsUpdate": "Máy chủ này quá cũ so với định dạng lưu trữ mới: cần cập nhật hoặc khởi động lại trước khi có thể lưu hoặc dọn dẹp. Hãy khởi động lại máy chủ Node (cập nhật trước nếu bạn chưa làm) rồi tải lại trang này.",
         "coldStorageNamedRestoreFailed": (characterName: string) =>
             `Không thể tải nhân vật đã lưu trữ ${characterName}: dữ liệu bộ nhớ lạnh của nhân vật này bị thiếu hoặc không hợp lệ và có thể đã bị mất vĩnh viễn. Không có gì bị thay đổi.`,
         "coldStorageNamedRestoreUnreadable": (characterName: string) =>
@@ -865,40 +862,6 @@ export const languageVietnamese = {
             `Dữ liệu bộ nhớ lạnh của ${characterNames || "nhân vật không xác định"} bị thiếu hoặc không hợp lệ.${unresolvedCount > 0 ? ` Có ${unresolvedCount} mục không thể liên kết với nhân vật.` : ""}\n\nNếu tiếp tục, bản sao lưu này sẽ thiếu ${unavailableCount} mục bộ nhớ lạnh và dữ liệu nhân vật hoặc cuộc trò chuyện bị ảnh hưởng có thể không thể khôi phục từ bản sao lưu.\n\nVẫn tạo bản sao lưu không đầy đủ?`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `Không thể khôi phục dữ liệu bộ nhớ lạnh của ${characterNames || "nhân vật không xác định"}.${unresolvedCount > 0 ? ` Có ${unresolvedCount} mục không thể liên kết với nhân vật.` : ""}\n\nNếu tiếp tục, ${unavailableCount} mục bộ nhớ lạnh sẽ vẫn không khả dụng và dữ liệu nhân vật hoặc cuộc trò chuyện bị ảnh hưởng có thể bị mất vĩnh viễn.\n\nVẫn tiếp tục khôi phục không đầy đủ?`,
-        "coldStorageCleanupFailed": "Việc dọn dẹp bộ nhớ lạnh đã thất bại giữa chừng. Một số mục không sử dụng có thể chưa được xóa; không có gì khác bị ảnh hưởng.",
-        "coldStorageCleanupBusy": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì một cuộc trò chuyện vẫn đang tạo phản hồi hoặc có thứ khác vẫn đang ghi dữ liệu. Hãy đợi cho đến khi xong hoặc dừng nó, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupSavingStopped": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì việc lưu đã bị dừng cho trang này. Hãy khắc phục sự cố lưu hoặc tải lại trang, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupNoListing": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì danh sách các tệp đã lưu được lấy khi trang này tải không khả dụng. Hãy tải lại trang, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupOtherTab": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì dường như có một tab khác của ứng dụng này đang mở. Hãy đóng mọi tab khác của ứng dụng này, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupMainChanged": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì dữ liệu đã lưu đã thay đổi kể từ lần trang này đọc hoặc lưu gần nhất. Có thể một tab hoặc thiết bị khác đã lưu. Hãy tải lại trang, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupMainUnknown": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì trang này không có bản ghi khả dụng nào về tệp dữ liệu chính: nó chưa đọc hoặc lưu tệp này, hoặc không thể tính toán bản ghi. Hãy đợi trang lưu xong hoặc tải lại trang, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupCommittedChanged": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì dữ liệu đã lưu đã thay đổi kể từ lần trang này tải hoặc lưu gần nhất. Có thể một tab hoặc thiết bị khác đã lưu. Hãy tải lại trang, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupCommittedUnknown": "Việc dọn dẹp bộ nhớ lạnh chưa được bắt đầu vì trang này không có bản ghi khả dụng nào về dữ liệu đã lưu: trang chưa tải dữ liệu này, hoặc một tab hay thiết bị khác đã thay đổi cách lưu trữ dữ liệu kể từ đó. Hãy tải lại trang, rồi thử lại. Không có gì bị xóa.",
-        "coldStorageCleanupSourceCommitted": "dữ liệu đã lưu",
-        "coldStorageCleanupSourcePreConversion": "bản sao dữ liệu của bạn từ trước khi chuyển sang định dạng lưu mới",
-        "coldStorageCleanupSourceOlderMain": "một tệp lưu chính khác có tên database.bin",
-        "coldStorageCleanupKeptKept": "Việc dọn dẹp bộ nhớ lạnh chưa được chạy. Các bản sao dữ liệu đã lưu cũ hơn vẫn được giữ lại, và những hình ảnh cùng dữ liệu lưu trữ chỉ chúng sử dụng không thể phân biệt với phần không sử dụng, nên không có gì bị xóa. Hãy chạy lại việc dọn dẹp từ Cài đặt (Dọn dẹp Dữ liệu Lưu trữ và Tệp Tài sản Không sử dụng) và chọn xóa chúng khi bạn không còn cần đến nữa.",
-        "coldStorageCleanupCopyUnreadable": (source: string) =>
-            `Việc dọn dẹp bộ nhớ lạnh đã bị dừng vì không thể đọc hoàn chỉnh ${source}, nên không có gì bị xóa. Hãy chạy lại việc dọn dẹp và chọn xóa bản sao đó nếu bạn không cần đến nó. Cho đến khi nó bị xóa hoặc có thể đọc được, việc dọn dẹp sẽ tiếp tục dừng lại ở đây.`,
-        "coldStorageCleanupDeleteFailed": "Việc dọn dẹp bộ nhớ lạnh đã bị dừng vì một bản sao dữ liệu đã lưu không thể xóa hoàn toàn, hoặc đã thay đổi trong lúc đang xóa. Dữ liệu đã lưu đã xóa trước đó vẫn ở trạng thái đã xóa, và không có hình ảnh hay dữ liệu lưu trữ không sử dụng nào bị xóa. Hãy tải lại trang và thử lại.",
-        "coldStorageCleanupStoppedBusy": "Việc dọn dẹp bộ nhớ lạnh đã dừng vì một cuộc trò chuyện bắt đầu tạo phản hồi hoặc có thứ khác bắt đầu ghi dữ liệu.",
-        "coldStorageCleanupStoppedSavingStopped": "Việc dọn dẹp bộ nhớ lạnh đã dừng vì việc lưu đã bị dừng cho trang này.",
-        "coldStorageCleanupStoppedFrozen": (characterGroups: string) =>
-            `Việc dọn dẹp bộ nhớ lạnh đã dừng vì các nhân vật sau đây hiện dùng chung ID nội bộ với một nhân vật khác, và việc lưu đã bị tạm dừng cho chúng: ${characterGroups || "một nhân vật"}.`,
-        "coldStorageCleanupSourceLive": "dữ liệu đang mở trong tab này",
-        "coldStorageCleanupSourceMain": "tệp chính đã lưu (database.bin)",
-        "coldStorageCleanupSaveUnreadable": (source: string) =>
-            `Việc dọn dẹp bộ nhớ lạnh đã bị dừng vì không thể đọc hoàn chỉnh ${source}, nên không có gì bị xóa. Hãy tải lại trang và thử lại; nếu vẫn tiếp diễn, đừng chạy dọn dẹp.`,
-        "coldStorageCleanupBlobUnreadable": (characterName: string, source: string) =>
-            `Việc dọn dẹp bộ nhớ lạnh đã bị dừng: dữ liệu bộ nhớ lạnh của ${characterName || "nhân vật không xác định"} mà ${source} sử dụng bị thiếu hoặc không đọc được, nên không có gì bị xóa.`,
-        "coldStorageCleanupChatUnreadable": (characterName: string, source: string) =>
-            `Việc dọn dẹp bộ nhớ lạnh đã bị dừng: một cuộc trò chuyện đã lưu trữ được liên kết từ các cuộc trò chuyện của ${characterName || "nhân vật không xác định"} trong ${source} không thể đọc được, nên không có gì bị xóa. Hãy tải lại trang và thử lại. Cho đến khi đọc được cuộc trò chuyện đó, việc dọn dẹp sẽ tiếp tục dừng lại ở đây mà không xóa bất cứ thứ gì.`,
-        "coldStorageCleanupStopped": (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\nViệc dọn dẹp đã dừng giữa chừng: đã xóa ${deleted} mục${failed > 0 ? ` và ${failed} mục không thể xóa` : ""}.`,
-        "coldStorageCleanupPartial": (deleted: number, failed: number) =>
-            `Việc dọn dẹp bộ nhớ lạnh đã hoàn tất, nhưng ${failed} mục không thể xóa. Đã xóa ${deleted} mục.`,
-        "coldStorageBlockedByDuplicateChaId": (characterGroups: string) =>
-            `Việc dọn dẹp bộ nhớ lạnh đã bị bỏ qua vì nhân vật sau đây dùng chung ID nội bộ với một nhân vật khác, và việc lưu đã bị tạm dừng cho chúng: ${characterGroups || "một nhân vật"}. Việc lưu sẽ tiếp tục khi chỉ còn một nhân vật giữ mỗi ID — ví dụ, bằng cách xóa vĩnh viễn các nhân vật thừa (chuyển chúng vào thùng rác, sau đó xóa khỏi thùng rác) — rồi thử dọn dẹp lại.`,
         "coldStorageChatStillLoading": "Cuộc trò chuyện này chưa được tải từ bộ nhớ lạnh (vẫn đang tải, hoặc không thể tải được — xem thông báo trong cuộc trò chuyện). Việc gửi tin nhắn bị vô hiệu hóa cho đến khi tải xong.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
             `Dữ liệu đã lưu của cuộc trò chuyện này không thể tải được (khóa: ${coldDataKey}). Đây có thể là sự cố tạm thời — hãy thử chuyển sang cuộc trò chuyện khác hoặc khởi động lại. Nếu vẫn tiếp tục thất bại, dữ liệu có thể đã bị mất và bạn có thể xóa cuộc trò chuyện này. Cho đến lúc đó, đừng chạy \"dọn dẹp bộ nhớ lạnh\".`,
@@ -946,7 +909,6 @@ export const languageVietnamese = {
         "wavespeedNoResultUrl": "Tác vụ đã hoàn tất nhưng không có URL kết quả",
         "audioFetchFailed": "Lỗi khi tải hoặc giải mã dữ liệu âm thanh",
         "ttsError": "Lỗi TTS: {error}",
-        "personaIncomplete": "Tên người dùng hoặc lời nhắc persona đang trống",
         "fileSystemAccessUnsupported": "Trình duyệt của bạn không hỗ trợ File System Access API, vốn cần thiết để tải lại nóng các tệp plugin.",
         "promptTypeConflict": "{type} và STCHAT không thể được dùng cùng nhau.",
         "stNothingToImport": "Tệp SillyTavern này không có phần nào có thể nhập được.",
@@ -1002,9 +964,6 @@ export const languageVietnamese = {
         "enterNewName": "Nhập tên mới cho {name}",
         "wavespeedModelsLoaded": "Đã tải {count} mô hình",
         "realmUploadSuccess": "## Tải lên hoàn tất\n\nNhân vật của bạn đã được tải lên Realm.\n\n{link}",
-        "characterHasEmotion": "Nhân vật này có hình ảnh cảm xúc",
-        "characterHasAssets": "Nhân vật này có tài sản bổ sung",
-        "characterHasLore": "Nhân vật này có Lorebook",
         "realmInputUrlOrId": "Nhập URL hoặc ID",
         "realmReportConfirm": "Báo cáo nhân vật này?",
         "realmReportPrompt": "Hãy viết nội dung báo cáo sẽ được gửi đến quản trị viên (với vấn đề bản quyền, hãy dùng email)",
@@ -1013,8 +972,6 @@ export const languageVietnamese = {
         "importPluginHotReload": "Nhập plugin với tải lại nóng",
         "downloadPluginTemplate": "Tải xuống mẫu plugin",
         "risumLegacy": "RisuM (Cũ)",
-        "loadedAssets": "Đang tải... (Đã tải {count} tài sản)",
-        "loadingFromChub": "Đang tải từ Chub...",
         "exportAsJson": "Xuất dưới dạng JSON",
         "exportAsTxt": "Xuất dưới dạng TXT",
         "exportAsHtmlFile": "Xuất dưới dạng tệp HTML",
@@ -1045,15 +1002,11 @@ export const languageVietnamese = {
         "stPartsSkipped": "Một số phần của tệp SillyTavern này không thể dùng ở đây và đã bị bỏ qua: {sections}.",
         "presetNotFound": "Không tìm thấy cài đặt trước: {name}",
         "readingCard": "Đang tải... (Đang đọc)",
-        "loadingAssets": "Đang tải... (Đang tải tài sản)",
-        "loadingEmotions": "Đang tải... (Đang tải hình ảnh cảm xúc)",
-        "loadingVits": "Đang tải... (Đang tải VITS)",
         "addingEmotions": "Đang tải... (Đang thêm hình ảnh cảm xúc)",
         "addingAdditionalAssets": "Đang tải... (Đang thêm tài sản bổ sung)",
         "addingVits": "Đang tải... (Đang thêm VITS)",
         "addingCardAssets": "Đang tải... (Đang thêm tài sản)",
         "downloading": "Đang tải xuống...",
-        "savingAssets": "Đang tải... (Đang lưu tài sản {done}/{total})"
     },
     "loadingEllipsis": "Đang tải...",
     "slashCommandHelp":
@@ -1434,40 +1387,16 @@ export const languageVietnamese = {
     "setup": {
         "theme": "Chọn chủ đề của bạn",
         "welcome": "Chào mừng đến với RisuTanium! Tôi là Airisu, tôi ở đây để hướng dẫn bạn cài đặt RisuTanium. Trước tiên, tôi có thể gọi bạn là gì?",
-        "welcome2": "Xin chào {username}! Trước khi bắt đầu, tôi sẽ hỏi bạn một số câu hỏi. Bạn có thể thay đổi các cài đặt này sau trong phần cài đặt.\n\nĐầu tiên hãy chọn nhà cung cấp AI.",
         "openRouterProvider": "OpenRouter có rất nhiều mô hình, một số không được lọc và một số miễn phí, nhưng nó không tốt bằng OpenAI.",
         "hordeProvider": "Horde là nhà cung cấp miễn phí, nhưng thời gian phản hồi lâu và chất lượng thấp.",
-        "setupOpenAI": "Để sử dụng OpenAI, bạn cần lấy khóa API. \n1. đi tới https://beta.openai.com/ \n2. đăng nhập bằng tài khoản của bạn \n3. đi tới https://beta.openai.com/account/api-keys \n4. nhấp vào 'Create New API Key' và đặt tên cho khóa của bạn bất cứ điều gì bạn muốn. \n5. sao chép khóa trên trang web.\n6. quay lại RisuTanium\n7. dán nó và nhấp vào nút gửi.",
-        "setupClaudeSteps": [
-            "Truy cập URL này và Đăng nhập bằng Google",
-            "Nhập thông tin của bạn và nhấp vào 'Continue'",
-            "Trên trang tổ chức, chỉ cần nhập bất kỳ tên nào vào ô đầu tiên và nhấp vào 'Create Account'",
-            "Nhấn nút 'Buy Credits'",
-            "Nhấn nút 'Complete Setup'",
-            "Nhập giống như hình trên, ngoại trừ phần quốc gia, bạn cần nhập quốc gia của mình. sau đó nhấn 'Continue'",
-            "Thêm phương thức thanh toán của bạn và nhấn 'Continue'",
-            "Sau khi thanh toán đã được đăng ký, nhấn 'Add Funds' và thêm tiền. bạn có thể thêm tối thiểu 5$ hoặc bạn có thể thiết lập tự động nạp tiền.",
-            "Sau khi thêm tiền, hãy chuyển đến trang tổng quan và nhấn nút 'Get API Keys'",
-            "Nhấn nút \"Create API Key\"",
-            "Nhập giống như hình trên và nhấn 'Add'",
-            "Sao chép khóa và dán vào đây và gửi đi."
-        ],
-        "setupOpenRouter": "Để sử dụng OpenRouter, bạn cần lấy khóa API. \n1. đi tới https://openrouter.ai/keys\n2. nhấp vào 'Create Key'\n3. đặt tên khóa bất cứ điều gì bạn muốn.\n4. sao chép khóa trên trang web\n5. quay lại RisuTanium\n6. dán nó và nhấp vào nút gửi.",
-        "allDone": "Xong tất cả! vui lòng đợi một chút.",
-        "setupLaterMessage": "Chào mừng {username}! bạn muốn tôi hướng dẫn cài đặt hay tự làm?",
-        "setupMessageOption1": "Hướng dẫn tôi cài đặt",
-        "setupMessageOption1Desc": "Khuyên dùng cho người dùng mới",
-        "setupMessageOption2": "Tôi sẽ tự cài đặt",
         "claudeDesc": "Claude là mô hình AI được tạo bởi Anthropic, đối thủ cạnh tranh của OpenAI. Nó tốt hơn GPT nếu bạn muốn sử dụng bằng các ngôn ngữ khác ngoài tiếng Anh.",
         "openAIDesc": "OpenAI GPT là mô hình AI chất lượng cao, nhưng phải trả phí và được lọc, và yếu ở các ngôn ngữ khác ngoài tiếng Anh.",
-        "chooseChatType": "Tuyệt vời! Bây giờ hãy chọn ngôn ngữ trò chuyện.",
         "chooseChatTypeOption1": "Hoàn toàn tiếng Anh",
         "chooseChatTypeOption1Desc": "Điều này sẽ khiến AI sử dụng tiếng Anh và nhập/xuất bằng tiếng Anh. Khuyên dùng cho người nói tiếng Anh.",
         "chooseChatTypeOption2": "Xử lý bằng tiếng Anh",
         "chooseChatTypeOption2Desc": "Điều này sẽ khiến AI sử dụng tiếng Anh nội bộ, nhưng đầu vào/đầu ra sẽ bằng ngôn ngữ của bạn. Được đề xuất cho người không nói tiếng Anh.",
         "chooseChatTypeOption3": "Không tập trung vào ngôn ngữ",
         "chooseChatTypeOption3Desc": "Điều này sẽ khiến AI sử dụng ngôn ngữ của bạn nội bộ, nhưng có thể làm giảm chất lượng.",
-        "chooseCheapOrMemory": "Nhân tiện, bạn thích bộ nhớ hay giá rẻ hơn?",
         "chooseCheapOrMemoryOption1": "Bộ nhớ",
         "chooseCheapOrMemoryOption1Desc": "Điều này sẽ khiến AI ghi nhớ nhiều hơn, nhưng sẽ khá đắt.",
         "chooseCheapOrMemoryOption2": "Giá rẻ",
@@ -1842,7 +1771,6 @@ export const languageVietnamese = {
         "docsEmpty": "Không tìm thấy tài liệu",
         "docsEmptyDesc": "Tài liệu sẽ xuất hiện ở đây khi có sẵn.",
         "embeddingUrlMissing": "Hãy nhập URL của máy chủ embedding tùy chỉnh.",
-        "embeddingOpenAIKeyMissing": "Hãy nhập khóa API OpenAI.",
         "requestModel": "Mô hình yêu cầu",
         "query": "Truy vấn",
         "data": "Dữ liệu",
@@ -2367,7 +2295,6 @@ export const languageVietnamese = {
     "blockRealmCreatorConfirm": "Chặn mọi nội dung RisuRealm của {creator}?",
     "realmCreatorBlocked": "Không thể sử dụng nội dung từ người sáng tạo RisuRealm đã bị chặn này.",
     "realmCreatorBlockedSuccess": "Đã chặn người sáng tạo.",
-    "manageBlockedRealmCreators": "Quản lý người sáng tạo đã chặn",
     "blockedRealmCreators": "Người sáng tạo RisuRealm đã chặn",
     "noBlockedRealmCreators": "Chưa chặn người sáng tạo RisuRealm nào.",
     "unblockRealmCreator": "Bỏ chặn",
@@ -2990,7 +2917,6 @@ export const languageVietnamese = {
     "studioPresetNewName": "Cài đặt trước mới",
     "studioPresetCopySuffix": " Bản sao",
     "studioPresetRename": "Đổi tên",
-    "studioPresetOpenInStudio": "Chỉnh sửa trong Studio",
     "studioPresetRowMenu": (name: string) => `Thao tác cho ${name}`,
     "studioPresetClassicOnly": "So sánh cài đặt trước và tải lên Realm nằm trong trình chỉnh sửa cổ điển.",
     "studioPresetFolderNew": "Thư mục mới",
@@ -3440,7 +3366,6 @@ export const languageVietnamese = {
     "ccv3Desc": "Character Card V3 là định dạng thế hệ tiếp theo được sử dụng trong các chương trình chatbot.",
     "realmDesc": "RisuRealm là nền tảng chia sẻ nội dung cho RisuAI thượng nguồn. Bạn có thể chia sẻ nhân vật của mình cho người dùng khác.",
     "license": "Giấy phép",
-    "licenseDesc": "Bạn có thể chọn giấy phép cho người tải xuống để giới hạn việc sử dụng lời nhắc của thẻ.",
     "modules": "Mô-đun",
     "noModules": "Không có mô-đun nào được cài đặt.",
     "createModule": "Tạo mô-đun",
@@ -3457,11 +3382,6 @@ export const languageVietnamese = {
     "moduleUseInChat": "Dùng trong cuộc trò chuyện này",
     "moduleOnForCharacter": "Đã bật cho nhân vật này",
     "sideMenuRerollButton": "Nút Reroll menu bên",
-    "persistentStorage": "Lưu trữ liên tục",
-    "persistentStorageSuccess": "Lưu trữ đã được duy trì thành công",
-    "persistentStorageFail": "Lưu trữ không được duy trì. Bạn đã từ chối yêu cầu?, hoặc trình duyệt không được hỗ trợ?",
-    "persistentStorageRecommended": "Khuyên dùng Lưu trữ liên tục",
-    "persistentStorageDesc": "Trình duyệt của bạn hỗ trợ lưu trữ liên tục. Điều này được khuyến nghị để có hiệu suất và trải nghiệm người dùng tốt hơn.",
     "enable": "Bật",
     "postFile": "Đăng tập tin",
     "requestInfoInsideChat": "Hiển thị thông tin yêu cầu trong trò chuyện",
@@ -3473,12 +3393,6 @@ export const languageVietnamese = {
     "additionalParams": "Tham số bổ sung",
     "heightMode": "Chế độ chiều cao",
     "noWaitForTranslate": "Không chờ dịch",
-    "otherTabSavedTitle": "Một tab khác vừa lưu thay đổi, và tab này vẫn còn thay đổi chưa được lưu của riêng nó. Bạn muốn làm gì?",
-    "otherTabSavedSaveMine": "Lưu thay đổi của tôi (điều này có thể ghi đè lên những gì tab kia đã lưu)",
-    "otherTabSavedDiscardMine": "Bỏ thay đổi của tôi và tải lại",
-    "otherTabSavedConflictTitle": "Một tab khác vừa lưu thay đổi, và bản sao dữ liệu máy chủ của tab này giờ đã lỗi thời. Các thay đổi của bạn ở đây không thể được lưu từ tab này; chỉ có tải lại mới đưa về trạng thái hoạt động, có thể lưu được — mọi thay đổi cục bộ chưa lưu sẽ bị mất.",
-    "otherTabSavedConflictReload": "Tải lại ngay",
-    "otherTabSavedConflictStay": "Ở lại đây tạm thời (tab này sẽ ngừng cố lưu; thay đổi của bạn sẽ không được lưu cho đến khi bạn tải lại)",
     "savingStoppedStayMessage": "Tab này đã ngừng lưu. Bạn đã chọn ở lại sau khi một tab khác lưu thay đổi, vì vậy bản sao dữ liệu của tab này đã lỗi thời và không thể lưu được nữa. Các thay đổi thực hiện từ bây giờ sẽ không được giữ lại. Tải lại sẽ lấy dữ liệu hiện tại — mọi thay đổi cục bộ chưa lưu sẽ bị mất.",
     "savingStoppedNodeConflictMessage": "Tab này đã ngừng lưu. Dữ liệu cục bộ của bạn xung đột với một phiên bản mới hơn trên máy chủ tự lưu trữ, vì vậy tab này đã vĩnh viễn ngừng cố lưu. Các thay đổi thực hiện từ bây giờ sẽ không được giữ lại. Hãy tải lại ứng dụng để lấy dữ liệu hiện tại — mọi thay đổi cục bộ chưa đồng bộ sẽ bị mất.",
     "duplicateChaIdSavePausedMessage": (characterGroups: string) =>
@@ -3881,7 +3795,6 @@ export const languageVietnamese = {
     "all": "Tất cả",
     "showFolderNameInIcon": "Hiển thị tên thư mục trong biểu tượng",
     "claudeCachingRetrival": "Truy xuất bộ nhớ đệm Claude",
-    "claudeCachingRetrivalDesc": "Kéo dài thời gian lưu trữ bộ nhớ đệm Claude bằng cách yêu cầu mỗi 4 phút. Điều này có thể giảm tỷ lệ bỏ lỡ bộ nhớ đệm, nhưng có thể tăng chi phí nếu không sử dụng đúng cách.",
     "automaticCachePoint": "Điểm lưu trữ tự động",
     "loadingChatData": "Đang tải dữ liệu trò chuyện",
     "outputImageModal": "Modal hình ảnh đầu ra",
@@ -4066,23 +3979,6 @@ export const languageVietnamese = {
     "apply": "Áp dụng",
     "add": "Thêm",
     "nightlyWarning": "## Bản dựng Nightly\n\nBạn đang kết nối với bản dựng Nightly của phần mềm. Phiên bản này dùng để thử nghiệm và rất có thể có lỗi. **Trong phiên bản này, ngay cả khi bạn gặp sự cố, chúng tôi không hỗ trợ giải quyết trực tiếp.**",
-    "pluginRiskDetectedAlert": "RisuTanium phát hiện mã có thể gây hại, có thể ĂN CẮP KHÓA API HOẶC DỮ LIỆU CÁ NHÂN CỦA BẠN. Chúng tôi khuyên bạn KHÔNG NÊN CÀI ĐẶT PLUGIN NÀY.",
-    "doNotInstall": "Không cài đặt",
-    "continueAnyway": "Vẫn tiếp tục",
-    "pluginRisksInuserFriendly": {
-        "eval": "Đánh giá mã từ chuỗi",
-        "globalAccess": "Truy cập biến toàn cục",
-        "thisOutsideClass": "Sử dụng 'this' bên ngoài ngữ cảnh lớp",
-        "errorInVerification": "Lỗi trong quá trình xác minh",
-        "storageAccess": "Truy cập bộ nhớ"
-    },
-    "pluginRisksInuserFriendlyDesc": {
-        "eval": "Plugin cố gắng thực thi mã từ chuỗi, chuỗi có thể bị làm mờ để ẩn mã độc hại.",
-        "globalAccess": "Plugin cố gắng truy cập các biến toàn cục, điều này có thể dẫn đến các tác dụng phụ không mong muốn hoặc lỗ hổng bảo mật.",
-        "thisOutsideClass": "Plugin sử dụng từ khóa 'this' bên ngoài ngữ cảnh lớp, điều này có thể dẫn đến hành vi không mong muốn hoặc các vấn đề bảo mật.",
-        "errorInVerification": "Có lỗi trong quá trình xác minh plugin, cho thấy các vấn đề tiềm ẩn với chức năng của nó.",
-        "storageAccess": "Plugin cố gắng truy cập bộ nhớ, điều này có thể dẫn đến rò rỉ dữ liệu hoặc thao tác dữ liệu trái phép."
-    },
     "generatedByAIDisclaimer": "Nội dung này được tạo bởi AI và có thể chứa thông tin không chính xác hoặc thiên kiến.",
     "aiGenerationWarning": "Nội dung sẽ được tạo bởi AI và có thể chứa thông tin không chính xác hoặc thiên kiến.",
     "noRequestLogs": "Không có nhật ký yêu cầu nào.",
@@ -4428,17 +4324,13 @@ export const languageVietnamese = {
     "internalBackupUnreadable":"Bản sao lưu này bị hỏng hoặc không đầy đủ nên không được tải. Dữ liệu hiện tại của bạn không bị thay đổi.",
     "internalBackupWriteFailed": "Không thể lưu bản sao lưu. Dữ liệu hiện tại của bạn không bị thay đổi.",
     "internalBackupListFailed": "Không thể đọc danh sách sao lưu. Không có gì bị thay đổi.",
-    "internalBackupPartialConfirm": "Bản sao lưu này bị hỏng một phần. Chỉ có thể tải những phần còn nguyên vẹn, và những mục sau sẽ bị bỏ qua:",
-    "internalBackupPartialConfirmKeep": "Trước tiên, dữ liệu hiện tại của bạn sẽ được giữ lại làm bản sao lưu nội bộ mới nhất, để bạn có thể quay lại từ cùng danh sách này. Tải các phần nguyên vẹn?",
     "internalBackupLeftOutPresets": "Tất cả cài đặt trước (thay vào đó sẽ dùng cài đặt trước mặc định)",
     "internalBackupLeftOutModules": "Tất cả mô-đun",
     "internalBackupLeftOutLoadouts": "Tất cả Loadouts",
     "internalBackupLeftOutPlugins": "Tất cả plugin",
     "internalBackupLeftOutPluginData": "Tất cả dữ liệu plugin",
     "internalBackupLeftOutUnreadable": "phần của bản sao lưu mà phiên bản này không thể đọc",
-    "internalBackupNotRebuilt": "Không thể dựng lại bản sao lưu này nên nó không được tải. Dữ liệu hiện tại của bạn không bị thay đổi.",
     "internalBackupCopyFailed": "Không thể giữ lại dữ liệu hiện tại của bạn làm bản sao lưu nên bản sao lưu chưa được tải. Dữ liệu hiện tại của bạn không bị thay đổi.",
-    "internalBackupLoaded": "Đã tải bản sao lưu. Dữ liệu trước đó của bạn đã được giữ lại làm bản sao lưu nội bộ mới nhất. Đang làm mới ứng dụng.",
     "pluginProviderNotFound": "Đã phát hiện Plugin không xác định. Vui lòng đổi mô hình hoặc bật plugin tương ứng.",
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `Phát hiện Dữ liệu Bị hỏng\n\nModule "${name}" có định dạng lorebook bị hỏng.\n\nLoại dữ liệu bị hỏng: ${type}`,
@@ -4557,14 +4449,8 @@ export const languageVietnamese = {
     cleanUnusedFilesNoTabCheck: "Trang này không thể kiểm tra các thẻ khác đang mở (nó không được mở qua HTTPS hoặc localhost), nên không thể dọn dẹp tệp không sử dụng. Chưa có gì bị xóa.",
     cleanUnusedFilesBusy: "Hãy đợi cho đến khi việc lưu, cuộc trò chuyện đang chạy hoặc việc dọn dẹp tự động hoàn tất, rồi thử lại. Chưa có gì bị xóa.",
     cleanUnusedFilesRefused: "Hiện không thể chạy dọn dẹp (dữ liệu đã lưu đang thay đổi, đang được khôi phục hoặc không đọc được). Chưa có gì bị xóa. Hãy thử lại sau, hoặc tải lại ứng dụng trước.",
-    coldStorageCleanupNoLockConfirm: "Trình duyệt của bạn không thể kiểm tra xem có tab khác của ứng dụng này đang mở hay không. Nếu một tab khác của ứng dụng này đang mở trong khi quá trình dọn dẹp chạy, tab đó có thể mất dữ liệu. Hãy đóng mọi tab khác của ứng dụng này trước, rồi tiếp tục. Vẫn tiếp tục chứ?",
-    coldStorageCleanupNodeConfirm: "Không chạy việc dọn dẹp này khi một thiết bị hoặc trình duyệt khác đang dùng cùng máy chủ. Mọi thứ họ lưu trong lúc dọn dẹp chạy có thể bị mất hoặc bị xóa. Tiếp tục chứ?",
-    coldStorageCleanupCheckingTabs: "Đang kiểm tra các tab khác của ứng dụng này đang mở trước khi dọn dẹp...",
-    coldStorageCleanupReading: "Đang kiểm tra dữ liệu đã lưu nào vẫn đang được sử dụng...",
     coldStorageCleanupRemoving: (done: number, total: number) =>
         `Đang xóa dữ liệu đã lưu không sử dụng (${done} / ${total})...`,
-    coldStorageCleanupDone: (deleted: number) =>
-        deleted > 0 ? `Việc dọn dẹp bộ nhớ lạnh đã hoàn tất: đã xóa ${deleted} mục không sử dụng.` : "Việc dọn dẹp bộ nhớ lạnh đã hoàn tất: không có mục nào không sử dụng để xóa.",
     moveInsteadOfCopyOnCMPConvert: "Di chuyển Thay vì Sao chép khi Chuyển đổi CMP",
     successfullyConverted: "Đã chuyển đổi thành công.",
     convertToModule: "Chuyển đổi sang Module",
@@ -4589,38 +4475,12 @@ export const languageVietnamese = {
     forkPrivacyPolicy: "Chính sách Quyền riêng tư",
     forkLegalLinksLabel: "Tài liệu pháp lý",
     saveReadFailed: "RisuTanium không thể đọc dữ liệu đã lưu của bạn từ bộ nhớ, nên đã không mở gì và không thay đổi gì. Hãy tải lại trang để thử lại. Nếu sự cố này tiếp tục xảy ra, hãy kiểm tra xem có thể truy cập được ổ đĩa hoặc máy chủ chứa dữ liệu hay không.",
-    saveDamageItem: (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? 'con trỏ tới bản lưu hiện tại của bạn'
-            : part === 'root' ? 'phần chính của bản lưu (các cài đặt của bạn)'
-            : part === 'pack' ? 'danh sách các nhân vật đã lưu trữ'
-            : part === 'stub' ? `nhân vật đã lưu trữ "${name}"`
-            : part === 'character' ? `nhân vật "${name}"`
-            : name === 'preset' ? 'các cài đặt trước của bot của bạn'
-            : name === 'modules' ? 'các mô-đun của bạn'
-            : name === 'loadouts' ? 'các Loadout của bạn'
-            : name === 'plugins' ? 'các plugin của bạn'
-            : name === 'pluginStorage' ? 'dữ liệu plugin của bạn'
-            : name === 'config' ? 'bản ghi định dạng lưu'
-            : `"${name}"`
-        const problem = kind === 'absent' ? 'bị thiếu'
-            : kind === 'empty' ? 'đang trống'
-            : kind === 'unreadable-content' ? 'không thể đọc được'
-            : 'bị hỏng'
-        return `${what} ${problem}`
-    },
     saveDamagedNotice: (items: string) => `Dữ liệu đã lưu của bạn bị hỏng, nên RisuTanium đã không mở nó. Không có gì bị thay đổi.\n\nBị hỏng:\n${items}`,
-    saveDamagedKeepNote: "Nếu bạn tải một bản sao lưu, bản lưu bị hỏng và mọi bản sao cũ của dữ liệu của bạn vẫn được giữ lại trên ổ đĩa. Việc dọn các hình ảnh không dùng sẽ vẫn bị tắt cho đến khi bạn xóa các bản sao đó trong phần dọn dẹp ở cài đặt.",
-    saveDamagedNoBackup: "Không đọc được bản sao lưu nào, nên lựa chọn duy nhất là dừng lại. Không có gì bị thay đổi.",
     saveDamagedChoiceTitle: "RisuTanium nên làm gì?",
-    saveDamagedLoadBackup: (date: string) => `Tải bản sao lưu mới nhất (đã lưu ${date})`,
-    saveDamagedStop: "Dừng lại và không thay đổi gì",
-    saveDamagedPartialConfirm: (date: string, missing: string) => `Không tìm thấy bản sao lưu đầy đủ nào. Bản sao lưu mới nhất có thể đọc được (đã lưu ${date}) bị thiếu:\n\n${missing}\n\nVẫn tải nó chứ?`,
     saveDamagedStopped: (items: string) => `RisuTanium đã dừng mà không mở dữ liệu đã lưu của bạn và không thay đổi gì. Lần khởi động tiếp theo sẽ hỏi lại.\n\n${items}`,
     saveDamagedChanged: "Dữ liệu đã lưu của bạn đã thay đổi trong lúc cửa sổ này đang mở, nên bản sao lưu chưa được tải và không có gì bị thay đổi. RisuTanium sẽ kiểm tra lại.",
     saveDamagedOtherTab: "Một tab RisuTanium khác đang mở, nên hiện không thể tải bản sao lưu. Hãy đóng tab kia, rồi thử lại.",
-    saveDamagedRetry: "Thử lại",
     saveDamagedUnconfirmed: "RisuTanium không thể xác nhận bản lưu nào là bản hiện tại. Hãy tải lại trang để xem bản nào đã được tải.",
-    saveDamagedTooLarge: "Bản sao lưu này quá lớn để tải lên máy chủ này trong một lần. Không có gì bị thay đổi.",
     saveRetrying: "Lưu dữ liệu thất bại, đang thử lại…",
     saveStorageFull: "Bộ nhớ trình duyệt của bạn đã đầy — hãy giải phóng dung lượng (xóa các cuộc trò chuyện cũ, nhân vật hoặc bản sao lưu) rồi thử lại. Các chỉnh sửa mới nhất của bạn không thể được lưu.",
     saveEscalated: "RisuTanium vẫn không thể lưu các thay đổi của bạn. Chúng chỉ tồn tại trong tab này. Nếu có thể, hãy sao lưu dữ liệu của bạn ngay bây giờ, rồi tải lại.",
@@ -4638,7 +4498,6 @@ export const languageVietnamese = {
         `Không thể đọc tệp lưu của bạn, nên trang này đã mở bản sao lưu từ ${date}. Bản này có thể cũ hơn các thay đổi mới nhất của bạn. Không có gì bị thay đổi trên ổ đĩa.${items.length === 0 ? '' : `\n\nMột phần của bản sao lưu này cũng không thể đọc được, nên trang đã mở mà không có:\n\n${items.join('\n')}`}`,
     legacyPartialExportConfirm: (date: string | null, items: string[]) =>
         `${date === null ? '' : `Trang này đã mở bản sao lưu từ ${date}, có thể cũ hơn các thay đổi mới nhất của bạn.\n\n`}${items.length === 0 ? '' : `Tệp sao lưu này sẽ không bao gồm những gì trang này không thể đọc:\n\n${items.join('\n')}\n\n`}Vẫn lưu bản sao lưu chứ? Chưa có gì được ghi.`,
-    otherTabSavedReloadTitle: "Một tab hoặc thiết bị khác đã thay đổi cách hoặc nội dung được lưu, nên bản sao dữ liệu của tab này đã lỗi thời và các thay đổi của nó không thể được lưu từ tab này. Tải lại sẽ đưa về trạng thái hoạt động và có thể lưu được, nhưng mọi thay đổi chưa lưu trong tab này sẽ bị mất.",
     savingStoppedReplacedMessage: "Tab này đã ngừng lưu. Một tab hoặc thiết bị khác đã thay thế dữ liệu đã lưu (một bản sao lưu đã được tải hoặc dữ liệu đã được chuyển sang định dạng mới), nên bản sao của tab này đã lỗi thời và không thể lưu từ tab này. Các thay đổi thực hiện từ bây giờ sẽ không được giữ lại. Tải lại sẽ lấy dữ liệu hiện tại, và mọi thay đổi chưa lưu trong tab này sẽ bị mất.",
     savingStoppedTooLargeBlockMessage: (what: string, limitBytes: number, assetLimitBytes: number) =>
         `Tab này đã ngừng lưu. Máy chủ tự lưu trữ chỉ chấp nhận tối đa ${formatByteLimit(limitBytes)} cho mỗi phần dữ liệu được lưu, chẳng hạn một nhân vật, một cuộc trò chuyện hoặc cài đặt (ít hơn nếu proxy phía trước máy chủ đặt giới hạn thấp hơn), và ${what ? `phần này vượt quá giới hạn đó: ${what}` : 'một phần dữ liệu của bạn vượt quá giới hạn đó; máy chủ không cho biết đó là phần nào'}. Các tệp tài nguyên (hình ảnh, âm thanh và video) có giới hạn riêng là ${formatByteLimit(assetLimitBytes)} cho mỗi tệp và không phải là nguyên nhân. Các thay đổi kể từ lần lưu thành công gần nhất sẽ bị mất khi bạn tải lại. Hãy làm cho phần đó nhỏ hơn, ví dụ bằng cách xóa các cuộc trò chuyện hoặc nội dung trong đó.`,
@@ -4745,9 +4604,7 @@ export const languageVietnamese = {
             : 'một phần dữ liệu của bạn'
         return bytes === null ? words : `${words} (${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB)`
     },
-    saveConversionFailedAlert: "Việc chuyển dữ liệu của bạn sang định dạng lưu mới không thành công sau nhiều lần thử. Không có gì trong dữ liệu đã lưu của bạn bị thay đổi, và tab này đã ngừng lưu. Hãy tải lại trang để thử lại.",
     saveSnapshotSkippedTooLarge: "Dữ liệu của bạn lớn hơn mức máy chủ tự lưu trữ chấp nhận trong một tệp, nên các bản sao lưu tự động bị bỏ qua. Việc lưu không bị ảnh hưởng. Để giữ một bản sao lưu, hãy xuất tệp .bin bằng \"Lưu sao lưu cục bộ\" trong mục \"Sao lưu & Tệp\" ở phần cài đặt.",
-    saveSnapshotSkippedMemory: "Thiết bị này không thể dành đủ bộ nhớ cho một bản sao lưu tự động của dữ liệu của bạn, nên bản đó đã bị bỏ qua. Việc lưu không bị ảnh hưởng.",
     restoreLeftOutConfirm: (items: string) =>
         `Tệp sao lưu này bị hỏng một phần. Chỉ những phần còn nguyên vẹn mới có thể được khôi phục, và những mục sau sẽ bị bỏ qua:\n\n${items}\n\nDữ liệu hiện tại của bạn sẽ bị thay thế bằng các phần còn nguyên vẹn. Bạn có muốn khôi phục không?`,
     restoreNotHappenedNotice: "Dữ liệu đã lưu của bạn đã bị một tab hoặc thiết bị khác thay đổi trong lúc bản sao lưu đang được tải, nên bản sao lưu đã không được tải và không có gì bị thay đổi. Hãy tải lại trang và thử lại.",
@@ -4758,7 +4615,6 @@ export const languageVietnamese = {
             : reason === 'too-large' ? 'Dữ liệu hiện tại của bạn lớn hơn mức máy chủ tự lưu trữ chấp nhận cho một bản sao lưu, nên không thể giữ lại làm bản sao lưu trước lần tải này. '
             : 'Không tìm thấy dữ liệu đã lưu hiện tại để giữ lại làm bản sao lưu trước lần tải này. ')
         + 'Nếu tiếp tục, bạn sẽ không thể quay lại trạng thái đang được lưu hiện giờ từ danh sách sao lưu. Tiếp tục mà không có bản sao lưu?',
-    internalBackupLoadedNoCopy: "Đã tải bản sao lưu. Đang làm mới ứng dụng.",
     store2RestoreNone: "Hiện chưa có phiên bản đã lưu trước đó nào để quay lại. Các thay đổi của bạn được lưu tự động, và một phiên bản trước đó được giữ lại tối đa 5 phút một lần.",
     store2RestoreDateUnknown: "không rõ ngày",
     store2RestoreRowDamaged: (when: string) => `${when} (bị hỏng)`,
@@ -4821,13 +4677,6 @@ export const languageVietnamese = {
     rtbRestoreSettingsNotSaved: "Cài đặt đã được áp dụng nhưng chưa thể lưu. Chúng sẽ được lưu sau, nhưng tùy chọn giao diện chưa được áp dụng. Hãy khôi phục lại bản sao lưu để áp dụng chúng.",
     rtbRestoreSettingsAtStart: "Bản sao lưu này chỉ chứa cài đặt nên không thể thiết lập hồ sơ mới. Chưa có gì được khôi phục. Hãy khôi phục một bản sao lưu đầy đủ tại đây trước, sau đó khôi phục bản sao lưu cài đặt từ trang Dữ liệu.",
     backupFileNotRecognized: "Tệp này không phải là bản sao lưu mà ứng dụng này có thể khôi phục (.bin của RisuAI thượng nguồn hoặc bản sao lưu .rtb của RisuTanium), hoặc bị cắt cụt. Không có gì được khôi phục. Dữ liệu hiện tại của bạn không bị thay đổi.",
-    coldStorageCleanupDateUnknown: "không rõ ngày",
-    coldStorageCleanupKeptConfirm: (dates: string) =>
-        `Khi một bản lưu bị hỏng được thay thế từ bản sao lưu, các bản sao dữ liệu đã lưu cũ hơn được để riêng ra thay vì bị xóa (được tạo ${dates}). Hình ảnh và dữ liệu lưu trữ chỉ chúng sử dụng vẫn được bảo vệ, nên việc dọn dẹp không thể chạy khi chúng còn tồn tại.\n\nXóa các bản sao cũ này rồi dọn dẹp? Không thể khôi phục chúng. Chọn Hủy để giữ lại; khi đó việc dọn dẹp sẽ không chạy.`,
-    coldStorageCleanupLeftoverConfirm: (count: number, dates: string) =>
-        `Tìm thấy ${count} phần dữ liệu đã lưu không sử dụng còn sót lại từ các lần lưu bị gián đoạn (${dates}). Xóa chúng? Đừng làm điều này khi một thiết bị hoặc trình duyệt khác đang lưu vào cùng máy chủ: một lần lưu đang diễn ra ở đó có thể bị mất. Chọn Hủy để giữ lại; khi đó việc dọn dẹp sẽ tiếp tục mà không có chúng.`,
-    coldStorageCleanupCopyConfirm: (name: string, date: string, readable: boolean) =>
-        `${name.charAt(0).toUpperCase()}${name.slice(1)} (${date}) vẫn còn trong bộ lưu trữ của bạn, và các hình ảnh cùng dữ liệu lưu trữ mà nó sử dụng đang được giữ lại cho nó.${readable ? '' : ' Không thể đọc nó, nên việc dọn dẹp không thể chạy khi nó còn tồn tại.'}\n\nXóa bản sao này? Không thể khôi phục, và mọi thứ chỉ nó sử dụng sau đó sẽ bị dọn dẹp. Chọn Hủy để giữ lại${readable ? '; khi đó việc dọn dẹp sẽ tiếp tục và giữ lại những gì nó sử dụng.' : '; khi đó việc dọn dẹp sẽ không chạy.'}`,
     backupAndFiles: "Sao lưu & Tệp",
     cardFileIncomplete: "Tệp thẻ này không đầy đủ hoặc bị hỏng nên không được nhập.",
     cardFileEntryTooLarge: (fileName: string, limitMiB: number) => `Tệp "${fileName}" bên trong thẻ này lớn hơn giới hạn ${limitMiB} MB nên thẻ không được nhập.`,
@@ -5115,11 +4964,9 @@ export const languageVietnamese = {
         noCustomSidebarItems: "Chưa cấu hình mục thanh bên tùy chỉnh nào",
         addItem: "Thêm mục",
         backToList: "Quay lại danh sách",
-        devInfo: "Thông tin nhà phát triển",
         iconAlt: "biểu tượng",
         popupEditor: "Trình chỉnh sửa cửa sổ bật lên",
         beta: "Beta",
-        logoAlt: "logo",
         sidebarItemRemoved: "Đã xóa \"{name}\"",
         sidebarItemRestored: "Đã khôi phục \"{name}\"",
         sidebarItemUndoRefused: "Không thể hoàn tác: \"{name}\" đã có trong danh sách.",
@@ -5153,7 +5000,6 @@ export const languageVietnamese = {
         uploadToRealm: "Tải lên Realm",
         uploadFrameTitle: "tải lên",
         licenseTooltip: "{name}. Giấy phép chỉ áp dụng cho phần văn bản.",
-        creativeCommons: "creative commons",
         licensedWith: "Cấp phép theo {license}",
         importCharacterFromUrlOrId: "Nhập nhân vật từ URL hoặc ID",
         madeBy: "Tạo bởi {name}",

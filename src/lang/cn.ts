@@ -358,7 +358,6 @@ export const languageChinese = {
     "settingsShellDataScopeFull": "全部",
     "settingsShellDataScopePartial": "不含角色资源",
     "settingsShellDataScopePartialHint": "保存数据、头像图片、用户和角色（Persona）图标、背景，以及文件夹和预设图片。表情图片、附加资源、语音文件、聊天图片和其他媒体不会被保存。",
-    "settingsShellDataScopeBinOnly": "只有 .bin 备份可以省略角色资源。",
     "settingsShellDataScopeSettings": "仅设置",
     "settingsShellDataScopeSettingsHint": "保存你的设置、机器人预设、记忆预设和界面偏好设置。不会保存 API 密钥、连接、聊天、角色、模块或任何其他数据，因此不能替代完整备份。",
     "settingsShellDataScopeRtbOnly": "只有 .rtb 备份可以单独保存设置。",
@@ -410,7 +409,6 @@ export const languageChinese = {
     "settingsShellAdvNewOai": "新的 OpenAI 处理方式",
     "settingsShellAdvSayNothing": "输入为空时发送“say nothing”",
     "settingsShellAdvTokCache": "Tokenizer 缓存",
-    "settingsShellAdvAuxModel": "将辅助模型放在模型设置下",
     "settingsShellAdvDisableSeparate": "更换预设时保留独立参数",
     "settingsShellAdvDynamicModelRegistry": "自动更新模型列表",
     "settingsShellAdvNoWaitTrans": "不等待翻译直接发送",
@@ -844,7 +842,6 @@ export const languageChinese = {
         "secretRefNotForeign": (name: string) => `环境变量 ${name} 只会发送给其对应的提供商，因此本次请求未使用它。`,
         "secretRefInRequest": (name: string) => `请求中仍包含环境变量引用 ${name}，该请求未被发送。`,
         "ttsAppKeyForeignHost": "此角色将 TTS 请求发送到其他服务器，因此未发送应用全局的 OpenAI 密钥。要使用该服务器，请在角色的 TTS 设置中输入 API 密钥。",
-        "storageServerNeedsUpdate": "此服务器版本过旧，不支持新的存储格式：必须先更新或重启后才能保存或清理。请重启 Node 服务器（如尚未更新，请先更新），然后重新加载此页面。",
         "coldStorageNamedRestoreFailed": (characterName: string) =>
             `无法加载已归档的角色 ${characterName}：其冷存储数据缺失或无效，可能已永久丢失。未做任何更改。`,
         "coldStorageNamedRestoreUnreadable": (characterName: string) =>
@@ -865,40 +862,6 @@ export const languageChinese = {
             `${characterNames || "未知角色"}的冷存储数据缺失或无效。${unresolvedCount > 0 ? `有 ${unresolvedCount} 个项目无法关联到角色。` : ""}\n\n如果继续，此备份将缺少 ${unavailableCount} 个冷存储项目，受影响的角色或聊天数据可能无法从该备份恢复。\n\n仍要创建不完整的备份吗？`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `无法恢复 ${characterNames || "未知角色"}的冷存储数据。${unresolvedCount > 0 ? `有 ${unresolvedCount} 个项目无法关联到角色。` : ""}\n\n如果继续，${unavailableCount} 个冷存储项目将不可用，受影响的角色或聊天数据可能会永久丢失。\n\n仍要继续不完整的恢复吗？`,
-        "coldStorageCleanupFailed": "冷存储清理中途失败。部分未使用的项目可能未被移除；其他内容未受影响。",
-        "coldStorageCleanupBusy": "由于仍有聊天正在生成，或仍有其他内容正在写入，冷存储清理未开始。请等待其完成或将其停止，然后重试。未删除任何内容。",
-        "coldStorageCleanupSavingStopped": "由于此页面的保存已停止，冷存储清理未开始。请解决保存问题或重新加载页面，然后重试。未删除任何内容。",
-        "coldStorageCleanupNoListing": "由于无法获取此页面加载时记录的已存储文件列表，冷存储清理未开始。请重新加载页面，然后重试。未删除任何内容。",
-        "coldStorageCleanupOtherTab": "由于似乎已打开此应用的其他标签页，冷存储清理未开始。请关闭此应用的所有其他标签页，然后重试。未删除任何内容。",
-        "coldStorageCleanupMainChanged": "由于自此页面上次读取或保存以来，已保存的数据发生了变化，冷存储清理未开始。可能是其他标签页或设备进行了保存。请重新加载页面，然后重试。未删除任何内容。",
-        "coldStorageCleanupMainUnknown": "由于此页面没有可用的主数据文件记录（尚未读取或保存过该文件，或无法计算该记录），冷存储清理未开始。请等待页面完成保存，或重新加载页面，然后重试。未删除任何内容。",
-        "coldStorageCleanupCommittedChanged": "由于自此页面上次加载或保存以来，已保存的数据发生了变化，冷存储清理未开始。可能是其他标签页或设备进行了保存。请重新加载页面，然后重试。未删除任何内容。",
-        "coldStorageCleanupCommittedUnknown": "由于此页面没有可用的已保存数据记录（尚未加载过这些数据，或此后其他标签页或设备更改了数据的存储方式），冷存储清理未开始。请重新加载页面，然后重试。未删除任何内容。",
-        "coldStorageCleanupSourceCommitted": "已保存的数据",
-        "coldStorageCleanupSourcePreConversion": "迁移到新保存格式之前的数据副本",
-        "coldStorageCleanupSourceOlderMain": "另一个名为 database.bin 的主保存文件",
-        "coldStorageCleanupKeptKept": "冷存储清理未运行。数据的较旧已保存副本仍被保留，仅被它们使用的图片和归档数据无法与未使用的项目区分开，因此未删除任何内容。请在设置（清理未使用的归档数据和资源）中再次运行清理，并在不再需要这些副本时选择删除它们。",
-        "coldStorageCleanupCopyUnreadable": (source: string) =>
-            `由于无法完整读取${source}，冷存储清理已停止，未删除任何内容。请再次运行清理，并在不需要该副本时选择删除它。在它被删除或可以读取之前，清理会一直在此处停止。`,
-        "coldStorageCleanupDeleteFailed": "由于某个已保存的数据副本无法被完全删除，或在删除过程中发生了变化，冷存储清理已停止。此前已删除的已保存数据仍保持删除状态，未删除任何未使用的图片和归档数据。请重新加载页面后重试。",
-        "coldStorageCleanupStoppedBusy": "由于有聊天开始生成，或有其他内容开始写入，冷存储清理已停止。",
-        "coldStorageCleanupStoppedSavingStopped": "由于此页面的保存已停止，冷存储清理已停止。",
-        "coldStorageCleanupStoppedFrozen": (characterGroups: string) =>
-            `由于以下角色现在与另一个角色共享内部 ID，且保存已为它们暂停，冷存储清理已停止：${characterGroups || "一个角色"}。`,
-        "coldStorageCleanupSourceLive": "此标签页中打开的数据",
-        "coldStorageCleanupSourceMain": "已保存的主文件（database.bin）",
-        "coldStorageCleanupSaveUnreadable": (source: string) =>
-            `由于无法完整读取${source}，冷存储清理已停止，未删除任何内容。请重新加载页面后重试；如果问题持续出现，请不要运行清理。`,
-        "coldStorageCleanupBlobUnreadable": (characterName: string, source: string) =>
-            `冷存储清理已停止：${source}所使用的 ${characterName || "未知角色"} 的冷存储数据缺失或无法读取，因此未删除任何内容。`,
-        "coldStorageCleanupChatUnreadable": (characterName: string, source: string) =>
-            `冷存储清理已停止：${source}中 ${characterName || "未知角色"} 的聊天所链接的一个已归档聊天无法读取，因此未删除任何内容。请重新加载页面后重试。在该聊天可以读取之前，清理会一直在此停止，不会删除任何内容。`,
-        "coldStorageCleanupStopped": (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\n清理在中途停止：已删除 ${deleted} 个项目${failed > 0 ? `，另有 ${failed} 个项目无法删除` : ""}。`,
-        "coldStorageCleanupPartial": (deleted: number, failed: number) =>
-            `冷存储清理已完成，但有 ${failed} 个项目无法删除。已删除 ${deleted} 个项目。`,
-        "coldStorageBlockedByDuplicateChaId": (characterGroups: string) =>
-            `冷存储清理已跳过，因为以下角色与另一个角色共享内部 ID，保存已为它们暂停：${characterGroups || "一个角色"}。当每个 ID 只由一个角色持有时，保存才会恢复——例如，永久删除多余的角色（先将其移至垃圾桶，再从垃圾桶中删除）——然后再重试清理。`,
         "coldStorageChatStillLoading": "此聊天尚未从冷存储加载完成（仍在加载中，或加载失败——请查看聊天中的提示）。在加载完成前无法发送消息。",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
             `此聊天的存储数据无法加载（键：${coldDataKey}）。这可能是暂时性问题——请尝试切换聊天或重启。如果问题持续出现，数据可能已经丢失，您可以删除此聊天。在此之前，请勿运行"清理冷存储"。`,
@@ -946,7 +909,6 @@ export const languageChinese = {
         "wavespeedNoResultUrl": "任务已完成，但没有结果 URL",
         "audioFetchFailed": "获取或解码音频数据时出错",
         "ttsError": "TTS 错误：{error}",
-        "personaIncomplete": "用户名或人设提示词为空",
         "fileSystemAccessUnsupported": "您的浏览器不支持 File System Access API，而热重载插件文件需要该 API。",
         "promptTypeConflict": "{type} 与 STCHAT 不能同时使用。",
         "stNothingToImport": "此 SillyTavern 文件中没有可导入的部分。",
@@ -1002,9 +964,6 @@ export const languageChinese = {
         "enterNewName": "请输入 {name} 的新名称",
         "wavespeedModelsLoaded": "已加载 {count} 个模型",
         "realmUploadSuccess": "## 上传完成\n\n您的角色已上传到 Realm。\n\n{link}",
-        "characterHasEmotion": "该角色包含表情立绘",
-        "characterHasAssets": "该角色包含额外资源",
-        "characterHasLore": "该角色包含世界书",
         "realmInputUrlOrId": "输入 URL 或 ID",
         "realmReportConfirm": "要举报该角色吗？",
         "realmReportPrompt": "请填写要发送给管理员的举报内容（版权问题请使用电子邮件）",
@@ -1013,8 +972,6 @@ export const languageChinese = {
         "importPluginHotReload": "以热重载方式导入插件",
         "downloadPluginTemplate": "下载插件模板",
         "risumLegacy": "RisuM（旧版）",
-        "loadedAssets": "加载中...（已加载 {count} 个资源）",
-        "loadingFromChub": "正在从 Chub 加载...",
         "exportAsJson": "导出为 JSON",
         "exportAsTxt": "导出为 TXT",
         "exportAsHtmlFile": "导出为 HTML 文件",
@@ -1045,15 +1002,11 @@ export const languageChinese = {
         "stPartsSkipped": "此 SillyTavern 文件的部分内容无法在此处使用，已跳过：{sections}。",
         "presetNotFound": "找不到预设：{name}",
         "readingCard": "加载中...（正在读取）",
-        "loadingAssets": "加载中...（正在加载资源）",
-        "loadingEmotions": "加载中...（正在加载表情立绘）",
-        "loadingVits": "加载中...（正在加载 VITS）",
         "addingEmotions": "加载中...（正在添加表情立绘）",
         "addingAdditionalAssets": "加载中...（正在添加额外资源）",
         "addingVits": "加载中...（正在添加 VITS）",
         "addingCardAssets": "加载中...（正在添加资源）",
         "downloading": "下载中...",
-        "savingAssets": "加载中...（正在保存资源 {done}/{total}）"
     },
     "loadingEllipsis": "加载中...",
     "slashCommandHelp":
@@ -1434,40 +1387,16 @@ export const languageChinese = {
     "setup": {
         "theme": "选择介面主题",
         "welcome": "欢迎使用 Risu（叡苏）！我将引导你进行设置。请问我该如何称呼你？",
-        "welcome2": "你好，{username}！在开始之前，我会问你一些问题，稍后可在设置中进行修改。\n\n首先，请选择 AI 提供者。",
         "openRouterProvider": "OpenRouter 提供许多模型，部分免费且未经内容过滤，但质量不如 OpenAI。",
         "hordeProvider": "Horde 提供免费服务，但回应时间较长且质量较低。",
-        "setupOpenAI": "使用 OpenAI 需要获取 API 密钥（Key）。\n1. 前往 https://beta.openai.com/ \n2. 使用账号登录 \n3. 前往 https://beta.openai.com/account/api-keys \n4. 点击“Create New API Key”，并命名密钥。 \n5. 复制该密钥。 \n6. 返回 RisuTanium\n7. 粘贴密钥并点击“发送”。",
-        "setupClaudeSteps": [
-            "访问此链接并使用 Google 帐户登录",
-            "输入您的信息并点击“继续”（Continue）",
-            "在组织页面，仅在第一个框中输入任意名称，然后点击“创建账户”",
-            "点击“购买积分”（Buy Credits）",
-            "点击“完成设置”（Complete Setup）",
-            "输入如上图所示的内容，但国家／地区部分需自行输入。完成后点击“继续”（Continue）",
-            "添加您的支付方式并点击“继续”（Continue）",
-            "支付完成后，点击“添加资金”（Add Funds），最低需添加 5 美元或设置自动充值",
-            "添加金额后，转到仪表板页面并点击“获取 API 密钥”（Get API Keys）",
-            "点击“创建 API 密钥”（Create API Key）",
-            "按照上图输入信息，然后点击“添加”（Add）",
-            "複製密钥，将其粘贴在此并发送。"
-        ],
-        "setupOpenRouter": "使用 OpenRouter 需要获取 API 密钥（Key）。 \n1. 前往 https://openrouter.ai/keys\n2. 点击“Create Key”\n3. 任意命名密钥名称。\n4. 复制该密钥。\n5. 返回 RisuTanium\n6. 粘贴密钥并点击“发送”。",
-        "allDone": "完成所有设置！请稍待片刻。",
-        "setupLaterMessage": "欢迎，{username}！你希望我引导你完成设置还是自行设置？",
-        "setupMessageOption1": "引导我完成设置",
-        "setupMessageOption1Desc": "推荐新用户使用",
-        "setupMessageOption2": "由我自己完成设置",
         "claudeDesc": "Claude 是由 Anthropic 开发的 AI 模型，是 OpenAI 的竞争对手。如果你希望使用非英语语言，它优于 GPT。",
         "openAIDesc": "OpenAI GPT 是高质量的 AI 模型，但它付费且存在内容过滤，在非英语环境下表现较弱。",
-        "chooseChatType": "很好！现在请选择聊天语言。",
         "chooseChatTypeOption1": "全英语",
         "chooseChatTypeOption1Desc": "推荐英语使用者。AI 将使用英语进行输入和输出。",
         "chooseChatTypeOption2": "英语处理",
         "chooseChatTypeOption2Desc": "推荐非英语使用者。AI 内部使用英语处理，但输入输出为您的语言。",
         "chooseChatTypeOption3": "无语言侧重",
         "chooseChatTypeOption3Desc": "AI 将使用你的语言处理，但可能会降低回应质量。",
-        "chooseCheapOrMemory": "除此之外，你更倾向于记忆功能还是节约成本？",
         "chooseCheapOrMemoryOption1": "记忆功能",
         "chooseCheapOrMemoryOption1Desc": "AI 会记住更多内容，但费用较高。",
         "chooseCheapOrMemoryOption2": "省钱模式",
@@ -1842,7 +1771,6 @@ export const languageChinese = {
         "docsEmpty": "未找到文档",
         "docsEmptyDesc": "文档可用时将显示在这里。",
         "embeddingUrlMissing": "请输入自定义嵌入服务器的 URL。",
-        "embeddingOpenAIKeyMissing": "请输入 OpenAI API 密钥。",
         "requestModel": "请求模型",
         "query": "查询",
         "data": "数据",
@@ -2367,7 +2295,6 @@ export const languageChinese = {
     "blockRealmCreatorConfirm": "要屏蔽 {creator} 在 RisuRealm 上的所有内容吗？",
     "realmCreatorBlocked": "此内容来自已屏蔽的 RisuRealm 创作者，无法使用。",
     "realmCreatorBlockedSuccess": "已屏蔽创作者。",
-    "manageBlockedRealmCreators": "管理已屏蔽的创作者",
     "blockedRealmCreators": "已屏蔽的 RisuRealm 创作者",
     "noBlockedRealmCreators": "没有已屏蔽的 RisuRealm 创作者。",
     "unblockRealmCreator": "取消屏蔽",
@@ -2990,7 +2917,6 @@ export const languageChinese = {
     "studioPresetNewName": "新预设",
     "studioPresetCopySuffix": " 副本",
     "studioPresetRename": "重命名",
-    "studioPresetOpenInStudio": "在 Studio 中编辑",
     "studioPresetRowMenu": (name: string) => `${name} 的操作`,
     "studioPresetClassicOnly": "比较预设和上传到 Realm 请在经典编辑器中进行。",
     "studioPresetFolderNew": "新建文件夹",
@@ -3440,7 +3366,6 @@ export const languageChinese = {
     "ccv3Desc": "V3 角色卡是用于聊天机器人前端的新型格式。",
     "realmDesc": "RisuRealm 是上游 RisuAI 的内容分享平台，你可以将角色分享给其他用户。",
     "license": "授权",
-    "licenseDesc": "你可以设置下载授权，限制角色卡对提示词的使用。",
     "modules": "模块",
     "noModules": "尚未安装任何模块。",
     "createModule": "创建模块",
@@ -3457,11 +3382,6 @@ export const languageChinese = {
     "moduleUseInChat": "在此对话中使用",
     "moduleOnForCharacter": "已为此角色启用",
     "sideMenuRerollButton": "侧栏菜单重新加载",
-    "persistentStorage": "永久存储",
-    "persistentStorageSuccess": "存储已成功永久化",
-    "persistentStorageFail": "存储未能永久化。你是否拒绝了请求，或浏览器不支持？",
-    "persistentStorageRecommended": "建议使用永久存储",
-    "persistentStorageDesc": "你的浏览器支持永久存储，建议激活以提升性能和用户体验。",
     "enable": "激活",
     "postFile": "上传文件",
     "requestInfoInsideChat": "在聊天中显示请求数据",
@@ -3473,12 +3393,6 @@ export const languageChinese = {
     "additionalParams": "额外参数",
     "heightMode": "高度模式",
     "noWaitForTranslate": "不等待翻译",
-    "otherTabSavedTitle": "另一个标签页刚刚保存了更改，而此标签页仍有自己尚未保存的更改。您想怎么做？",
-    "otherTabSavedSaveMine": "保存我的更改（这可能会覆盖另一个标签页保存的内容）",
-    "otherTabSavedDiscardMine": "放弃我的更改并重新加载",
-    "otherTabSavedConflictTitle": "另一个标签页刚刚保存了更改，此标签页的服务器数据副本现已过期。此标签页的更改无法保存；只有重新加载才能恢复到可用、可保存的状态 — 任何未保存的本地更改都将丢失。",
-    "otherTabSavedConflictReload": "立即重新加载",
-    "otherTabSavedConflictStay": "暂时留在这里（此标签页将停止尝试保存；在您重新加载之前，您的更改不会被保存）",
     "savingStoppedStayMessage": "此标签页已停止保存。由于另一个标签页保存了更改后您选择留下，此标签页的数据副本已过期，无法再保存。从现在起所做的更改将不会被保留。重新加载会获取当前的数据 — 任何未保存的本地更改都将丢失。",
     "savingStoppedNodeConflictMessage": "此标签页已停止保存。您的本地数据与自托管服务器上较新的版本发生冲突，因此此标签页已永久停止尝试保存。从现在起所做的更改将不会被保留。请重新加载应用程序以获取当前的数据 — 任何未同步的本地更改都将丢失。",
     "duplicateChaIdSavePausedMessage": (characterGroups: string) =>
@@ -3881,7 +3795,6 @@ export const languageChinese = {
     "all": "全部",
     "showFolderNameInIcon": "在图标中显示文件夹名称",
     "claudeCachingRetrival": "Claude 缓存检索",
-    "claudeCachingRetrivalDesc": "通过每 4 分钟请求一次来延长 Claude 缓存的缓存时间。这可以降低缓存未命中率，但如果不正确使用，可能会增加成本。",
     "automaticCachePoint": "自动缓存点",
     "loadingChatData": "加载聊天数据",
     "outputImageModal": "输出图像模态框",
@@ -4066,23 +3979,6 @@ export const languageChinese = {
     "apply": "应用",
     "add": "追加",
     "nightlyWarning": "## Nightly Builds\n\n您正在连接到软件的每夜构建版本。此版本用于测试，很可能包含错误。**在此版本中，即使您遇到问题，我们也不支持直接解决它们。**",
-    "pluginRiskDetectedAlert": "RisuTanium 检测到可能有害的代码，这可能会窃取您的 API 密钥或个人数据。我们建议您不要安装此插件。",
-    "doNotInstall": "不要安装",
-    "continueAnyway": "仍然继续",
-    "pluginRisksInuserFriendly": {
-        "eval": "从字符串评估代码",
-        "globalAccess": "访问全局变量",
-        "thisOutsideClass": "在类上下文之外使用 'this'",
-        "errorInVerification": "验证过程中出错",
-        "storageAccess": "访问存储"
-    },
-    "pluginRisksInuserFriendlyDesc": {
-        "eval": "该插件尝试从字符串执行代码，字符串可能会被混淆以隐藏恶意代码。",
-        "globalAccess": "该插件尝试访问全局变量，这可能导致意外的副作用或安全漏洞。",
-        "thisOutsideClass": "该插件在类上下文之外使用 'this' 关键字，这可能导致意外行为或安全问题。",
-        "errorInVerification": "插件验证过程中出现错误，表明其功能可能存在问题。",
-        "storageAccess": "该插件尝试访问存储，这可能导致数据泄露或未经授权的数据操作。"
-    },
     "generatedByAIDisclaimer": "此内容由 AI 生成，可能包含不准确信息或偏见。",
     "aiGenerationWarning": "内容将由 AI 生成，可能包含不准确信息或偏见。",
     "bookmark": "书签",
@@ -4429,17 +4325,13 @@ export const languageChinese = {
     "internalBackupUnreadable":"此备份已损坏或不完整，因此未被读取。当前数据未被更改。",
     "internalBackupWriteFailed": "无法保存该备份。当前数据未被更改。",
     "internalBackupListFailed": "无法读取备份列表。未更改任何内容。",
-    "internalBackupPartialConfirm": "此备份部分已损坏。只能读取仍然完好的部分，以下内容将被排除：",
-    "internalBackupPartialConfirmKeep": "您当前的数据会先被保存为最新的内部备份，因此可以从同一列表中恢复。是否读取完好的部分？",
     "internalBackupLeftOutPresets": "所有预设（将改用默认预设）",
     "internalBackupLeftOutModules": "所有模块",
     "internalBackupLeftOutLoadouts": "所有配置组包",
     "internalBackupLeftOutPlugins": "所有插件",
     "internalBackupLeftOutPluginData": "所有插件数据",
     "internalBackupLeftOutUnreadable": "个此版本无法读取的备份部分",
-    "internalBackupNotRebuilt": "无法重建此备份，因此未读取。当前数据未被更改。",
     "internalBackupCopyFailed": "无法将当前数据保存为备份，因此未读取该备份。当前数据未被更改。",
-    "internalBackupLoaded": "备份已读取。您之前的数据已保存为最新的内部备份。正在刷新应用。",
     "pluginProviderNotFound": "检测到未知插件。请更改模型或启用相应的插件。",
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `检测到数据损坏\n\n模块"${name}"的世界书格式已损坏。\n\n损坏的数据类型：${type}`,
@@ -4558,14 +4450,8 @@ export const languageChinese = {
     "cleanUnusedFilesNoTabCheck": "此页面无法检查其他已打开的标签页（它不是通过 HTTPS 或 localhost 打开的），因此无法清理未使用的文件。未删除任何内容。",
     "cleanUnusedFilesBusy": "请等待保存、正在运行的聊天或自动清理完成后再重试。未删除任何内容。",
     "cleanUnusedFilesRefused": "目前无法执行清理（已保存的数据正在更改、正在还原或无法读取）。未删除任何内容。请稍后再试，或先重新加载应用。",
-    "coldStorageCleanupNoLockConfirm": "您的浏览器无法检查是否已打开此应用的其他标签页。如果在清理运行期间此应用的其他标签页处于打开状态，该标签页可能会丢失数据。请先关闭此应用的所有其他标签页，然后再继续。仍要继续吗？",
-    "coldStorageCleanupNodeConfirm": "当另一台设备或浏览器正在使用同一服务器时，请勿运行此清理。它们在清理运行期间保存的任何内容都可能丢失或被删除。是否继续？",
-    "coldStorageCleanupCheckingTabs": "清理前正在检查此应用是否还有其他已打开的标签页...",
-    "coldStorageCleanupReading": "正在检查哪些已存储的数据仍在使用中...",
     "coldStorageCleanupRemoving": (done: number, total: number) =>
         `正在移除未使用的已存储数据（${done} / ${total}）...`,
-    "coldStorageCleanupDone": (deleted: number) =>
-        deleted > 0 ? `冷存储清理已完成：已删除 ${deleted} 个未使用的项目。` : "冷存储清理已完成：没有需要删除的未使用项目。",
     "moveInsteadOfCopyOnCMPConvert": "转换 CMP 时移动而非复制",
     "successfullyConverted": "转换成功。",
     "convertToModule": "转换为模块",
@@ -4590,38 +4476,12 @@ export const languageChinese = {
     "forkPrivacyPolicy": "隐私政策",
     "forkLegalLinksLabel": "法律文件",
     "saveReadFailed": "RisuTanium 无法从存储中读取您保存的数据，因此没有打开任何内容，也没有更改任何内容。请重新加载页面后重试。如果问题持续出现，请检查数据所在的磁盘或服务器是否可以访问。",
-    "saveDamageItem": (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? '指向当前存档的指针'
-            : part === 'root' ? '存档的主要部分（您的设置）'
-            : part === 'pack' ? '已归档角色列表'
-            : part === 'stub' ? `已归档角色“${name}”`
-            : part === 'character' ? `角色“${name}”`
-            : name === 'preset' ? '您的机器人预设'
-            : name === 'modules' ? '您的模块'
-            : name === 'loadouts' ? '您的配置组包'
-            : name === 'plugins' ? '您的插件'
-            : name === 'pluginStorage' ? '您的插件数据'
-            : name === 'config' ? '存档格式记录'
-            : `“${name}”`
-        const problem = kind === 'absent' ? '缺失'
-            : kind === 'empty' ? '为空'
-            : kind === 'unreadable-content' ? '无法读取'
-            : '已损坏'
-        return `${what}${problem}`
-    },
     "saveDamagedNotice": (items: string) => `您保存的数据已损坏，因此 RisuTanium 没有打开它。未更改任何内容。\n\n已损坏的项目：\n${items}`,
-    "saveDamagedKeepNote": "如果您加载备份，已损坏的存档以及您数据的所有旧副本都会保留在磁盘上。在您通过设置中的清理删除这些副本之前，清除未使用图片的功能将保持关闭。",
-    "saveDamagedNoBackup": "没有可以读取的备份，因此唯一的选择是停止。未更改任何内容。",
     "saveDamagedChoiceTitle": "RisuTanium 应该怎么做？",
-    "saveDamagedLoadBackup": (date: string) => `加载最新的备份（保存于 ${date}）`,
-    "saveDamagedStop": "停止，不更改任何内容",
-    "saveDamagedPartialConfirm": (date: string, missing: string) => `未找到完整的备份。可以读取的最新备份（保存于 ${date}）缺少以下内容：\n\n${missing}\n\n仍要加载吗？`,
     "saveDamagedStopped": (items: string) => `RisuTanium 已停止，没有打开您保存的数据，也没有更改任何内容。下次启动时会再次询问。\n\n${items}`,
     "saveDamagedChanged": "在此窗口打开期间，您保存的数据发生了变化，因此没有加载备份，也没有更改任何内容。RisuTanium 将重新检查。",
     "saveDamagedOtherTab": "另一个 RisuTanium 标签页已打开，因此现在无法加载备份。请关闭其他标签页，然后重试。",
-    "saveDamagedRetry": "重试",
     "saveDamagedUnconfirmed": "RisuTanium 无法确认哪个存档是当前存档。请重新加载页面，查看加载的是哪一个。",
-    "saveDamagedTooLarge": "此备份过大，无法一次性加载到此服务器上。未更改任何内容。",
     "saveRetrying": "数据保存失败，正在重试…",
     "saveStorageFull": "浏览器存储空间已满 — 请释放空间（删除旧聊天、角色或备份）后重试。您最新的编辑未能保存。",
     "saveEscalated": "RisuTanium 仍然无法保存您的更改。这些更改只存在于此标签页中。如有可能，请立即备份您的数据，然后重新加载。",
@@ -4639,7 +4499,6 @@ export const languageChinese = {
         `您的存档文件无法读取，因此此页面打开了 ${date} 的备份。它可能比您最新的更改更旧。磁盘上没有任何更改。${items.length === 0 ? '' : `\n\n此备份的部分内容同样无法读取，因此页面在没有以下内容的情况下打开：\n\n${items.join('\n')}`}`,
     "legacyPartialExportConfirm": (date: string | null, items: string[]) =>
         `${date === null ? '' : `此页面打开的是 ${date} 的备份，它可能比您最新的更改更旧。\n\n`}${items.length === 0 ? '' : `此备份文件将不包含此页面无法读取的以下内容：\n\n${items.join('\n')}\n\n`}仍要保存备份吗？目前尚未写入任何内容。`,
-    "otherTabSavedReloadTitle": "另一个标签页或设备更改了保存方式或保存内容，因此此标签页的数据副本已过期，其更改无法从此标签页保存。重新加载可恢复到可正常保存的状态，但此标签页中任何未保存的更改都将丢失。",
     "savingStoppedReplacedMessage": "此标签页已停止保存。另一个标签页或设备替换了已保存的数据（加载了备份，或数据已迁移到新格式），因此此标签页的副本已过期，无法从此标签页保存。从现在起所做的更改将不会被保留。重新加载会获取当前的数据，此标签页中任何未保存的更改都将丢失。",
     "savingStoppedTooLargeBlockMessage": (what: string, limitBytes: number, assetLimitBytes: number) =>
         `此标签页已停止保存。自托管服务器对每个已保存的数据部分（例如角色、聊天或设置）最多接受 ${formatByteLimit(limitBytes)}（如果服务器前的代理设置了更低的限制，则以更低的为准），而${what ? `这部分超出了该限制：${what}` : '您的部分数据超出了该限制；服务器没有说明是哪一部分'}。资源文件（图片、音频和视频）各有单独的限制，每个文件为 ${formatByteLimit(assetLimitBytes)}，它们不是原因。自上次成功保存以来的更改将在重新加载时丢失。请缩减该部分的大小，例如删除其中的聊天或内容。`,
@@ -4746,9 +4605,7 @@ export const languageChinese = {
             : '您的一部分数据'
         return bytes === null ? words : `${words}（${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB）`
     },
-    "saveConversionFailedAlert": "将您的数据迁移到新的保存格式在多次尝试后仍未成功。已保存的数据没有任何更改，且此标签页已停止保存。请重新加载页面以重试。",
     "saveSnapshotSkippedTooLarge": "您的数据超过了自托管服务器单个文件所能接受的大小，因此自动备份副本已被跳过。保存不受影响。若要保留备份，请在设置的“备份 & 文件”下使用“本地保存备份”导出 .bin 文件。",
-    "saveSnapshotSkippedMemory": "此设备无法为您数据的自动备份副本预留足够的内存，因此已跳过。保存不受影响。",
     "restoreLeftOutConfirm": (items: string) =>
         `此备份文件已部分损坏。只能恢复仍然完好的部分，以下内容将被排除：\n\n${items}\n\n您当前的数据将被这些完好的部分替换。要恢复吗？`,
     "restoreNotHappenedNotice": "在读取备份期间，您已保存的数据被其他标签页或设备更改，因此未读取该备份，也没有更改任何内容。请重新加载页面后再试。",
@@ -4759,7 +4616,6 @@ export const languageChinese = {
             : reason === 'too-large' ? '您当前的数据超过了自托管服务器作为单个备份副本所能接受的大小，因此在本次读取之前无法将其保留为备份。'
             : '未找到可在本次读取之前保留为备份副本的当前已保存数据。')
         + '如果继续，您将无法从备份列表中回到当前已保存的状态。要在没有备份副本的情况下继续吗？',
-    "internalBackupLoadedNoCopy": "备份已读取。正在刷新应用。",
     "store2RestoreNone": "目前还没有可回退的更早保存版本。您的更改会自动保存，更早的版本每 5 分钟最多保留一次。",
     "store2RestoreDateUnknown": "日期未知",
     "store2RestoreRowDamaged": (when: string) => `${when}（已损坏）`,
@@ -4822,13 +4678,6 @@ export const languageChinese = {
     "rtbRestoreSettingsNotSaved": "设置已应用，但暂时无法保存。稍后会保存，但界面偏好设置未被应用。请再次还原该备份以应用它们。",
     "rtbRestoreSettingsAtStart": "此备份只包含设置，因此无法建立新的配置文件。未还原任何内容。请先在此处还原完整备份，然后在“数据”页面还原设置备份。",
     "backupFileNotRecognized": "此文件不是此应用可恢复的备份（上游 RisuAI 的 .bin 或 RisuTanium 的 .rtb 备份），或者文件不完整。未恢复任何内容。您当前的数据没有更改。",
-    "coldStorageCleanupDateUnknown": "日期未知",
-    "coldStorageCleanupKeptConfirm": (dates: string) =>
-        `在用备份替换已损坏的已保存数据时，数据的较旧已保存副本被保留下来，而没有被删除（创建于 ${dates}）。仅被它们使用的图片和归档数据仍受保护，因此只要这些副本存在，就无法运行清理。\n\n是否删除这些较旧的副本，然后进行清理？删除后无法恢复。选择“取消”则保留它们，此时不会运行清理。`,
-    "coldStorageCleanupLeftoverConfirm": (count: number, dates: string) =>
-        `发现 ${count} 份因保存中断而遗留的未使用已保存数据（${dates}）。是否删除？当另一台设备或浏览器正在向同一服务器保存时，请勿执行此操作：那里正在进行的保存可能会丢失。选择“取消”则保留它们，清理将在不处理它们的情况下继续。`,
-    "coldStorageCleanupCopyConfirm": (name: string, date: string, readable: boolean) =>
-        `${name}（${date}）仍保留在存储中，它所使用的图片和归档数据也正为其保留。${readable ? '' : '该副本无法读取，因此只要它存在，就无法运行清理。'}\n\n是否删除此副本？删除后无法恢复，且仅被它使用的内容随后将被清理。选择“取消”则保留它${readable ? '；清理将继续，并保留它所使用的内容。' : '；此时不会运行清理。'}`,
     "backupAndFiles": "备份 & 文件",
     "cardFileIncomplete": "此角色卡文件不完整或已损坏，因此未导入。",
     "cardFileEntryTooLarge": (fileName: string, limitMiB: number) => `此角色卡内的文件“${fileName}”超过了 ${limitMiB} MB 的限制，因此该角色卡未导入。`,
@@ -5116,11 +4965,9 @@ export const languageChinese = {
         "noCustomSidebarItems": "尚未配置自定义侧边栏项目",
         "addItem": "添加项目",
         "backToList": "返回列表",
-        "devInfo": "开发信息",
         "iconAlt": "图标",
         "popupEditor": "弹出式编辑器",
         "beta": "测试版",
-        "logoAlt": "标志",
         "sidebarItemRemoved": "已移除“{name}”",
         "sidebarItemRestored": "“{name}”已恢复",
         "sidebarItemUndoRefused": "无法撤销：“{name}”已在列表中。",
@@ -5154,7 +5001,6 @@ export const languageChinese = {
         "uploadToRealm": "上传到 Realm",
         "uploadFrameTitle": "上传",
         "licenseTooltip": "{name}。该授权仅适用于文本。",
-        "creativeCommons": "知识共享",
         "licensedWith": "授权协议：{license}",
         "importCharacterFromUrlOrId": "通过 URL 或 ID 导入角色",
         "madeBy": "作者：{name}",

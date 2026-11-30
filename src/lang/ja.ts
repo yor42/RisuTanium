@@ -358,7 +358,6 @@ export const languageJapanese = {
     settingsShellDataScopeFull: "すべて",
     settingsShellDataScopePartial: "キャラクターアセットを除く",
     settingsShellDataScopePartialHint: "データ、プロフィール画像、ユーザーとペルソナのアイコン、背景、フォルダーとプリセットの画像を保存します。感情画像、追加アセット、音声ファイル、チャット画像、その他のメディアは保存されません。",
-    settingsShellDataScopeBinOnly: "キャラクターアセットを除外できるのは .bin バックアップのみです。",
     settingsShellDataScopeSettings: "設定のみ",
     settingsShellDataScopeSettingsHint: "設定、ボットプリセット、メモリプリセット、インターフェース設定を保存します。API キー、接続、チャット、キャラクター、モジュールなどのデータは保存しないため、完全なバックアップの代わりにはなりません。",
     settingsShellDataScopeRtbOnly: "設定だけを保存できるのは .rtb バックアップのみです。",
@@ -410,7 +409,6 @@ export const languageJapanese = {
     settingsShellAdvNewOai: "新しいOpenAI処理",
     settingsShellAdvSayNothing: "入力が空のとき「何も言わない」を送信",
     settingsShellAdvTokCache: "トークナイザーのキャッシュ",
-    settingsShellAdvAuxModel: "補助モデルをモデル設定の下に配置",
     settingsShellAdvDisableSeparate: "プリセット変更時に個別のパラメーターを維持",
     settingsShellAdvDynamicModelRegistry: "モデル一覧を自動で更新",
     settingsShellAdvNoWaitTrans: "翻訳を待たずに送信",
@@ -850,7 +848,6 @@ export const languageJapanese = {
         secretRefInRequest: (name: string) =>
             `リクエストに環境変数の参照 ${name} がまだ含まれています。送信されませんでした。`,
         ttsAppKeyForeignHost: "このキャラクターはTTSリクエストを別のサーバーに送信するため、アプリ全体のOpenAIキーは送信されませんでした。そのサーバーを使用するには、キャラクターのTTS設定でAPIキーを入力してください。",
-        storageServerNeedsUpdate: "このサーバーは新しいストレージ形式に対して古すぎます：保存やクリーンアップを行う前に、更新または再起動する必要があります。Nodeサーバーを再起動し（まだ更新していない場合は先に更新してください）、このページを再読み込みしてください。",
         coldStorageNamedRestoreFailed: (characterName: string) =>
             `アーカイブされたキャラクター ${characterName} を読み込めませんでした：コールドストレージのデータが見つからないか無効であり、永久に失われた可能性があります。何も変更されていません。`,
         coldStorageNamedRestoreUnreadable: (characterName: string) =>
@@ -871,40 +868,6 @@ export const languageJapanese = {
             `${characterNames || "不明なキャラクター"} のコールドストレージデータが見つからないか無効です。${unresolvedCount > 0 ? ` ${unresolvedCount} 件の項目をキャラクターに関連付けられませんでした。` : ""}\n\n続行すると、このバックアップには ${unavailableCount} 件のコールドストレージ項目が含まれず、影響を受けるキャラクターまたはチャットのデータを復元できなくなる可能性があります。\n\nそれでも不完全なバックアップを作成しますか？`,
         coldStorageIncompleteRestoreConfirm: (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `${characterNames || "不明なキャラクター"} のコールドストレージデータを復元できませんでした。${unresolvedCount > 0 ? ` ${unresolvedCount} 件の項目をキャラクターに関連付けられませんでした。` : ""}\n\n続行すると、${unavailableCount} 件のコールドストレージ項目が利用できないままとなり、影響を受けるキャラクターまたはチャットのデータが永久に失われる可能性があります。\n\nそれでも不完全な復元を続行しますか？`,
-        coldStorageCleanupFailed: "コールドストレージのクリーンアップが途中で失敗しました。一部の未使用項目が削除されていない可能性がありますが、それ以外への影響はありません。",
-        coldStorageCleanupBusy: "チャットが生成中であるか、他の書き込み処理が行われているため、コールドストレージのクリーンアップは開始されませんでした。完了するのを待つか停止してから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupSavingStopped: "このページの保存が停止しているため、コールドストレージのクリーンアップは開始されませんでした。保存の問題を解決するかページを再読み込みしてから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupNoListing: "このページの読み込み時に取得した保存ファイルの一覧が利用できないため、コールドストレージのクリーンアップは開始されませんでした。ページを再読み込みしてから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupOtherTab: "このアプリの別のタブが開いている可能性があるため、コールドストレージのクリーンアップは開始されませんでした。このアプリの他のタブをすべて閉じてから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupMainChanged: "このページで最後に読み込みまたは保存した後に保存データが変更されたため、コールドストレージのクリーンアップは開始されませんでした。別のタブまたは端末で保存された可能性があります。ページを再読み込みしてから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupMainUnknown: "このページにメインデータファイルの使用可能な記録がないため、コールドストレージのクリーンアップは開始されませんでした：まだ読み込みや保存が行われていないか、記録を計算できませんでした。ページの保存が完了するのを待つか、ページを再読み込みしてから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupCommittedChanged: "このページで最後に読み込みまたは保存した後に保存データが変更されたため、コールドストレージのクリーンアップは開始されませんでした。別のタブまたは端末で保存された可能性があります。ページを再読み込みしてから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupCommittedUnknown: "このページに保存データの使用可能な記録がないため、コールドストレージのクリーンアップは開始されませんでした：データが読み込まれていないか、別のタブや端末によってデータの保存方法が変更されました。ページを再読み込みしてから、もう一度お試しください。何も削除されていません。",
-        coldStorageCleanupSourceCommitted: "保存されたデータ",
-        coldStorageCleanupSourcePreConversion: "新しい保存形式へ移行する前のデータのコピー",
-        coldStorageCleanupSourceOlderMain: "database.binという名前の別のメイン保存ファイル",
-        coldStorageCleanupKeptKept: "コールドストレージのクリーンアップは実行されませんでした。以前に保存されたデータのコピーが保持されており、それらのみで使用されている画像やアーカイブデータと未使用のものを区別できないため、何も削除されませんでした。不要になったら、設定（未使用のアーカイブデータとアセットをクリーン）からクリーンアップを再度実行し、それらの削除を選択してください。",
-        coldStorageCleanupCopyUnreadable: (source: string) =>
-            `${source} を完全に読み込めなかったため、コールドストレージのクリーンアップを停止しました。何も削除されていません。そのコピーが不要な場合は、クリーンアップを再度実行してその削除を選択してください。削除されるか読み込めるようになるまで、クリーンアップはここで停止し続けます。`,
-        coldStorageCleanupDeleteFailed: "保存されたデータのコピーを完全に削除できなかったか、削除中に変更されたため、コールドストレージのクリーンアップを停止しました。それ以前に削除された保存データは削除されたままですが、未使用の画像やアーカイブデータは削除されていません。ページを再読み込みして、もう一度お試しください。",
-        coldStorageCleanupStoppedBusy: "チャットが生成を開始したか、他の書き込み処理が開始されたため、コールドストレージのクリーンアップを停止しました。",
-        coldStorageCleanupStoppedSavingStopped: "このページの保存が停止したため、コールドストレージのクリーンアップを停止しました。",
-        coldStorageCleanupStoppedFrozen: (characterGroups: string) =>
-            `次のキャラクターが別のキャラクターと内部IDを共有するようになり、保存が一時停止されたため、コールドストレージのクリーンアップを停止しました：${characterGroups || "いずれかのキャラクター"}。`,
-        coldStorageCleanupSourceLive: "このタブで開いているデータ",
-        coldStorageCleanupSourceMain: "保存されたメインファイル (database.bin)",
-        coldStorageCleanupSaveUnreadable: (source: string) =>
-            `${source} を完全に読み込めなかったため、コールドストレージのクリーンアップを停止しました。何も削除されていません。ページを再読み込みしてもう一度お試しください。問題が解決しない場合は、クリーンアップを実行しないでください。`,
-        coldStorageCleanupBlobUnreadable: (characterName: string, source: string) =>
-            `コールドストレージのクリーンアップを停止しました：${source} で使用されている ${characterName || "不明なキャラクター"} のコールドストレージデータが見つからないか読み込めないため、何も削除されませんでした。`,
-        coldStorageCleanupChatUnreadable: (characterName: string, source: string) =>
-            `コールドストレージのクリーンアップを停止しました：${source} 内の ${characterName || "不明なキャラクター"} のチャットからリンクされているアーカイブされたチャットを読み込めなかったため、何も削除されませんでした。ページを再読み込みしてもう一度お試しください。そのチャットが読み込めるようになるまで、クリーンアップは何も削除せずにここで停止し続けます。`,
-        coldStorageCleanupStopped: (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\nクリーンアップが途中で停止しました：${deleted} 件の項目が削除されました${failed > 0 ? `、${failed} 件の項目は削除できませんでした` : ""}。`,
-        coldStorageCleanupPartial: (deleted: number, failed: number) =>
-            `コールドストレージのクリーンアップが完了しましたが、${failed} 件の項目を削除できませんでした。${deleted} 件の項目が削除されました。`,
-        coldStorageBlockedByDuplicateChaId: (characterGroups: string) =>
-            `次のキャラクターが別のキャラクターと内部IDを共有しており、保存が一時停止されているため、コールドストレージのクリーンアップはスキップされました：${characterGroups || "いずれかのキャラクター"}。重複しているキャラクターを完全に削除するなどして（ゴミ箱に移動した後、ゴミ箱から削除）、各IDを保持するキャラクターが1体のみになると保存が再開されます。その後、クリーンアップを再度お試しください。`,
         coldStorageChatStillLoading: "このチャットはまだコールドストレージから読み込まれていません（現在読み込み中であるか、読み込めませんでした — チャット内の通知をご確認ください）。読み込みが完了するまで送信は無効化されます。",
         coldStorageChatLoadFailed: (coldDataKey: string) =>
             `このチャットの保存データを読み込めませんでした (key: ${coldDataKey})。一時的な問題の可能性があります — チャットを切り替えるか再起動してみてください。失敗が続く場合はデータが失われている可能性があるため、このチャットを削除できます。それまでは「コールドストレージをクリーン」を実行しないでください。`,
@@ -952,7 +915,6 @@ export const languageJapanese = {
         wavespeedNoResultUrl: "タスクは完了しましたが、結果のURLがありません",
         audioFetchFailed: "音声データの取得またはデコード中にエラーが発生しました",
         ttsError: "TTSエラー：{error}",
-        personaIncomplete: "ユーザー名またはペルソナプロンプトが空です",
         fileSystemAccessUnsupported: "お使いのブラウザは、プラグインファイルのホットリロードに必要なFile System Access APIをサポートしていません。",
         promptTypeConflict: "{type} とSTCHATの両方を同時に使用することはサポートされていません。",
         stNothingToImport: "このSillyTavernファイルには、インポート可能な部分がありません。",
@@ -1008,9 +970,6 @@ export const languageJapanese = {
         enterNewName: "{name} の新しい名前を入力してください",
         wavespeedModelsLoaded: "{count} 個のモデルを読み込みました",
         realmUploadSuccess: "## アップロード完了\n\nキャラクターがRealmにアップロードされました。\n\n{link}",
-        characterHasEmotion: "このキャラクターには感情画像が含まれています",
-        characterHasAssets: "このキャラクターには追加アセットが含まれています",
-        characterHasLore: "このキャラクターにはロアブックが含まれています",
         realmInputUrlOrId: "URLまたはIDを入力",
         realmReportConfirm: "このキャラクターを通報しますか？",
         realmReportPrompt: "管理者に送信する通報内容を入力してください（著作権の問題については、メールをご利用ください）",
@@ -1019,8 +978,6 @@ export const languageJapanese = {
         importPluginHotReload: "ホットリロードでプラグインをインポート",
         downloadPluginTemplate: "プラグインテンプレートをダウンロード",
         risumLegacy: "RisuM (レガシー)",
-        loadedAssets: "読み込み中…（{count} 個のアセットを読み込み済み）",
-        loadingFromChub: "Chubから読み込み中…",
         exportAsJson: "JSONとしてエクスポート",
         exportAsTxt: "TXTとしてエクスポート",
         exportAsHtmlFile: "HTMLファイルとしてエクスポート",
@@ -1054,15 +1011,11 @@ export const languageJapanese = {
         stPartsSkipped: "このSillyTavernファイルの一部はここでは使用できないため、スキップされました：{sections}。",
         presetNotFound: "プリセットが見つかりません：{name}",
         readingCard: "読み込み中…（読み取り中）",
-        loadingAssets: "読み込み中…（アセット読み込み中）",
-        loadingEmotions: "読み込み中…（感情画像読み込み中）",
-        loadingVits: "読み込み中…（VITS読み込み中）",
         addingEmotions: "読み込み中…（感情画像追加中）",
         addingAdditionalAssets: "読み込み中…（追加アセット追加中）",
         addingVits: "読み込み中…（VITS追加中）",
         addingCardAssets: "読み込み中…（アセット追加中）",
         downloading: "ダウンロード中…",
-        savingAssets: "読み込み中…（アセット保存中 {done}/{total}）",
     },
     loadingEllipsis: "読み込み中…",
     slashCommandHelp:
@@ -1564,42 +1517,16 @@ export const languageJapanese = {
     setup: {
         theme: "テーマを選択してください",
         welcome: "RisuTaniumへようこそ！私はアイリス、RisuTaniumのセットアップをご案内します。まず、何とお呼びすればよいですか？",
-        welcome2: "こんにちは、{username}さん！始める前に、いくつか質問をさせていただきます。これらの設定は後から設定画面で変更できます。\n\nまずはAIプロバイダを選択してください。",
         openRouterProvider: "OpenRouterには多数のモデルがあり、無修正（アンフィルター）のものや無料のものもありますが、OpenAIほど高性能ではありません。",
         hordeProvider: "Hordeは無料のプロバイダですが、応答時間が長く品質は低めです。",
-        setupOpenAI:
-            "OpenAIを使用するにはAPIキーを取得する必要があります。\n1. https://beta.openai.com/ にアクセスします\n2. アカウントでログインします\n3. https://beta.openai.com/account/api-keys にアクセスします\n4. 「Create New API Key」をクリックし、キーに任意の名前を付けます\n5. ウェブサイト上のキーをコピーします\n6. RisuTaniumに戻ります\n7. それを貼り付けて、送信ボタンをクリックします。",
-        setupClaudeSteps: [
-            "このURLにアクセスし、Googleアカウントでログインします",
-            "情報を入力して「Continue」をクリックします",
-            "組織（Organization）ページで、最初の欄に任意の名前を入力し、「Create Account」をクリックします",
-            "「Buy Credits」ボタンを押します",
-            "「Complete Setup」ボタンを押します",
-            "国の項目にお住まいの国を入力する以外は、上の画像のように入力して「Continue」を押します",
-            "お支払い方法を追加して「Continue」を押します",
-            "お支払い方法が登録されたら、「Add Funds」を押してクレジットを追加します。最低5ドルから追加可能で、自動リロードの設定もできます",
-            "クレジットを追加したら、ダッシュボードページに移動して「Get API Keys」ボタンを押します",
-            '「Create API Key」ボタンを押します',
-            "上の画像のように入力し、「Add」を押します",
-            "キーをコピーしてここに貼り付け、送信してください。",
-        ],
-        setupOpenRouter:
-            "OpenRouterを使用するにはAPIキーを取得する必要があります。\n1. https://openrouter.ai/keys にアクセスします\n2. 「Create Key」をクリックします\n3. キーに任意の名前を設定します\n4. ウェブサイト上のキーをコピーします\n5. RisuTaniumに戻ります\n6. キーを貼り付けて、送信ボタンをクリックします。",
-        allDone: "すべて完了しました！少々お待ちください。",
-        setupLaterMessage: "ようこそ、{username}さん！セットアップの案内を希望しますか？それともご自身で行いますか？",
-        setupMessageOption1: "セットアップの案内を希望する",
-        setupMessageOption1Desc: "初めての方におすすめ",
-        setupMessageOption2: "自分でセットアップする",
         claudeDesc: "ClaudeはAnthropicが開発したAIモデルで、OpenAIの競合です。英語以外の言語で使用する場合、GPTよりも優れています。",
         openAIDesc: "OpenAI GPTは高品質なAIモデルですが、有料でフィルターがあり、英語以外の言語にはやや弱いです。",
-        chooseChatType: "素晴らしい！それではチャットの言語を選択してください。",
         chooseChatTypeOption1: "完全英語",
         chooseChatTypeOption1Desc: "AIが英語を使用し、入力・出力ともに英語になります。英語話者におすすめです。",
         chooseChatTypeOption2: "英語処理",
         chooseChatTypeOption2Desc: "AIが内部的に英語を使用しますが、入力・出力はお使いの言語になります。英語以外の話者におすすめです。",
         chooseChatTypeOption3: "言語指定なし",
         chooseChatTypeOption3Desc: "AIが内部的にお使いの言語を使用しますが、品質が低下する可能性があります。",
-        chooseCheapOrMemory: "ところで、記憶力と低コストのどちらを優先しますか？",
         chooseCheapOrMemoryOption1: "記憶力",
         chooseCheapOrMemoryOption1Desc: "AIの記憶量が増えますが、コストはかなり高くなります。",
         chooseCheapOrMemoryOption2: "低コスト",
@@ -1976,7 +1903,6 @@ export const languageJapanese = {
         docsEmpty: "ドキュメントが見つかりません",
         docsEmptyDesc: "ドキュメントが利用可能になると、ここに表示されます。",
         embeddingUrlMissing: "カスタム埋め込みサーバーのURLを入力してください。",
-        embeddingOpenAIKeyMissing: "OpenAI APIキーを入力してください。",
         requestModel: "リクエストモデル",
         query: "クエリ",
         data: "データ",
@@ -2504,7 +2430,6 @@ export const languageJapanese = {
     blockRealmCreatorConfirm: "{creator} によるすべてのRisuRealmコンテンツをブロックしますか？",
     realmCreatorBlocked: "ブロックされたRisuRealm作者のコンテンツは利用できません。",
     realmCreatorBlockedSuccess: "作者をブロックしました。",
-    manageBlockedRealmCreators: "ブロックした作者の管理",
     blockedRealmCreators: "ブロックしたRisuRealmの作者",
     noBlockedRealmCreators: "ブロックしたRisuRealmの作者はいません。",
     unblockRealmCreator: "ブロック解除",
@@ -3127,7 +3052,6 @@ export const languageJapanese = {
     studioPresetNewName: "新規プリセット",
     studioPresetCopySuffix: " コピー",
     studioPresetRename: "名前を変更",
-    studioPresetOpenInStudio: "スタジオで編集",
     studioPresetRowMenu: (name: string) => `${name}の操作`,
     studioPresetClassicOnly: "プリセットの比較とRealmへのアップロードは従来のエディタで行えます。",
     studioPresetFolderNew: "新しいフォルダ",
@@ -3577,7 +3501,6 @@ export const languageJapanese = {
     ccv3Desc: "Character Card V3は、チャットボットプログラムで使用される次世代フォーマットです。",
     realmDesc: "RisuRealmは、アップストリームのRisuAI向けのコンテンツ共有プラットフォームです。自分のキャラクターを他のユーザーと共有できます。",
     license: "ライセンス",
-    licenseDesc: "ダウンロードしたユーザーによるカードのプロンプト利用を制限するライセンスを選択できます。",
     modules: "モジュール",
     noModules: "インストールされているモジュールはありません。",
     createModule: "モジュールを作成",
@@ -3594,11 +3517,6 @@ export const languageJapanese = {
     moduleUseInChat: "このチャットで使用",
     moduleOnForCharacter: "このキャラクターで有効",
     sideMenuRerollButton: "サイドメニュー再生成ボタン",
-    persistentStorage: "永続ストレージ",
-    persistentStorageSuccess: "ストレージが正常に永続化されました。",
-    persistentStorageFail: "ストレージを永続化できませんでした。リクエストを拒否したか、ブラウザが対応していない可能性があります。",
-    persistentStorageRecommended: "永続ストレージの推奨",
-    persistentStorageDesc: "お使いのブラウザは永続ストレージに対応しています。パフォーマンスとユーザー体験の向上のため、有効化が推奨されます。",
     enable: "有効化",
     postFile: "ファイルをアップロード",
     requestInfoInsideChat: "チャット内にリクエスト情報を表示",
@@ -3610,12 +3528,6 @@ export const languageJapanese = {
     additionalParams: "追加パラメータ",
     heightMode: "高さモード",
     noWaitForTranslate: "翻訳を待機しない",
-    otherTabSavedTitle: "別のタブで変更が保存されましたが、このタブにも未保存の変更があります。どうしますか？",
-    otherTabSavedSaveMine: "自分の変更を保存（別のタブで保存された内容を上書きする可能性があります）",
-    otherTabSavedDiscardMine: "自分の変更を破棄して再読み込み",
-    otherTabSavedConflictTitle: "別のタブで変更が保存されたため、このタブにあるサーバーデータのコピーは古くなっています。ここでの変更はこのタブからは保存できません。再び保存可能な正常な状態に戻すには再読み込みを行う必要があります — 未保存のローカルの変更はすべて失われます。",
-    otherTabSavedConflictReload: "今すぐ再読み込み",
-    otherTabSavedConflictStay: "ひとまずこのまま待機（このタブは保存の試行を停止します。再読み込みするまで変更は保存されません）",
     savingStoppedStayMessage: "このタブは保存を停止しました。別のタブで変更が保存された後にこのまま留まることを選択したため、このタブのデータコピーは古くなり、これ以上保存できなくなりました。今後行われる変更は保持されません。再読み込みすると最新のデータが取得されます — 未保存のローカルの変更はすべて失われます。",
     savingStoppedNodeConflictMessage: "このタブは保存を停止しました。ローカルデータがセルフホストサーバー上の新しいバージョンと衝突したため、このタブは保存の試行を恒久的に停止しました。今後行われる変更は保持されません。最新のデータを取得するにはアプリを再読み込みしてください — 未同期のローカルの変更はすべて失われます。",
     duplicateChaIdSavePausedMessage: (characterGroups: string) =>
@@ -4021,8 +3933,6 @@ export const languageJapanese = {
     all: "すべて",
     showFolderNameInIcon: "アイコンにフォルダ名を表示",
     claudeCachingRetrival: "Claudeキャッシュの再取得",
-    claudeCachingRetrivalDesc:
-        "4分ごとにリクエストを送信してClaudeキャッシュの保持時間を延長します。これによりキャッシュミス率を低減できますが、適切に使用しないとコストが増加する可能性があります。",
     automaticCachePoint: "自動キャッシュポイント",
     loadingChatData: "チャットデータを読み込み中",
     outputImageModal: "出力画像モーダル",
@@ -4208,24 +4118,7 @@ export const languageJapanese = {
     add: "追加",
     nightlyWarning:
         "## ナイトリービルド\n\n本ソフトウェアのナイトリービルドに接続しています。このバージョンはテスト用であり、バグが含まれている可能性が高いです。**このバージョンでは、問題が発生した場合でも直接の解決サポートは行っていません。**",
-    pluginRiskDetectedAlert: "RisuTaniumは、APIキーや個人データが盗まれる恐れのある有害なコードを検出しました。このプラグインは絶対にインストールしないでください。",
-    doNotInstall: "インストールしない",
-    continueAnyway: "無視して続行",
 
-    pluginRisksInuserFriendly: {
-        eval: "文字列からのコード実行",
-        globalAccess: "グローバル変数へのアクセス",
-        thisOutsideClass: "クラスコンテキスト外での「this」の使用",
-        errorInVerification: "検証プロセス中のエラー",
-        storageAccess: "ストレージへのアクセス",
-    },
-    pluginRisksInuserFriendlyDesc: {
-        eval: "プラグインが文字列からコードを実行しようとしています。悪意のあるコードを隠すために文字列が難読化されている可能性があります。",
-        globalAccess: "プラグインがグローバル変数にアクセスしようとしています。これにより予期しない副作用やセキュリティ上の脆弱性が発生する可能性があります。",
-        thisOutsideClass: "プラグインがクラスコンテキスト外で「this」キーワードを使用しています。これにより予期しない動作やセキュリティ上の問題が発生する可能性があります。",
-        errorInVerification: "プラグインの検証プロセス中にエラーが発生しました。機能上の潜在的な問題を示している可能性があります。",
-        storageAccess: "プラグインがストレージにアクセスしようとしています。これによりデータ漏洩や不正なデータ改ざんが発生する可能性があります。",
-    },
     generatedByAIDisclaimer: "このコンテンツはAIによって生成されたものであり、不正確な情報や偏見が含まれている可能性があります。",
     aiGenerationWarning: "コンテンツはAIによって生成され、不正確な情報や偏見が含まれている可能性があります。",
     duplicatePluginFoundUpdateIt: "重複するプラグインが見つかりました。既存のプラグインを更新しますか？",
@@ -4571,17 +4464,13 @@ export const languageJapanese = {
     internalBackupUnreadable: "このバックアップは破損しているか不完全なため、読み込まれませんでした。現在のデータは変更されていません。",
     internalBackupWriteFailed: "バックアップを保存できませんでした。現在のデータは変更されていません。",
     internalBackupListFailed: "バックアップ一覧を読み取ることができませんでした。何も変更されていません。",
-    internalBackupPartialConfirm: "このバックアップは一部が破損しています。破損していない部分のみ読み込むことができ、以下の項目は除外されます：",
-    internalBackupPartialConfirmKeep: "現在のデータはまず最新の内部バックアップとして保持されるため、同じ一覧からいつでも復元できます。破損していない部分を読み込みますか？",
     internalBackupLeftOutPresets: "すべてのプリセット（代わりにデフォルトのプリセットが使用されます）",
     internalBackupLeftOutModules: "すべてのモジュール",
     internalBackupLeftOutLoadouts: "すべてのロードアウト",
     internalBackupLeftOutPlugins: "すべてのプラグイン",
     internalBackupLeftOutPluginData: "すべてのプラグインデータ",
     internalBackupLeftOutUnreadable: "このバージョンでは読み取れないバックアップデータ",
-    internalBackupNotRebuilt: "このバックアップを再構築できなかったため、読み込まれませんでした。現在のデータは変更されていません。",
     internalBackupCopyFailed: "現在のデータをバックアップとして保持できなかったため、バックアップは読み込まれませんでした。現在のデータは変更されていません。",
-    internalBackupLoaded: "バックアップが読み込まれました。以前のデータは最新の内部バックアップとして保持されました。アプリを再読み込みしています。",
     pluginProviderNotFound: "不明なプラグインが検出されました。モデルを変更するか、対応するプラグインを有効にしてください。",
     bootstrap: {
         dataCorruptionDetected: (name: string, type: string) => `データ破損を検出\n\nモジュール「${name}」のロアブック形式が破損しています。\n\n破損したデータ型：${type}`,
@@ -4704,13 +4593,7 @@ export const languageJapanese = {
     cleanUnusedFilesNoTabCheck: "このページでは他に開いているタブを確認できない(HTTPS または localhost で開かれていない)ため、未使用ファイルをクリーンアップできません。何も削除されていません。",
     cleanUnusedFilesBusy: "保存、実行中のチャット、または自動クリーンアップが終わるまで待ってから、もう一度お試しください。何も削除されていません。",
     cleanUnusedFilesRefused: "現在クリーンアップを実行できません(保存データが変更中、復元中、または読み取れません)。何も削除されていません。後でもう一度お試しいただくか、先にアプリを再読み込みしてください。",
-    coldStorageCleanupNoLockConfirm: "お使いのブラウザでは、本アプリの他のタブが開いているか確認できません。クリーンアップの実行中に本アプリの他のタブが開いていると、そのタブでデータが失われる可能性があります。本アプリの他のすべてのタブを閉じてから続行してください。それでも続行しますか？",
-    coldStorageCleanupNodeConfirm: "他の端末やブラウザが同じサーバーを使用している間は、このクリーンアップを実行しないでください。実行中に保存された内容は失われるか削除される可能性があります。続行しますか？",
-    coldStorageCleanupCheckingTabs: "クリーンアップの前に、本アプリの他の開いているタブを確認しています…",
-    coldStorageCleanupReading: "保管されているデータのうち、現在も使用中のものを確認しています…",
     coldStorageCleanupRemoving: (done: number, total: number) => `未使用の保管データを削除しています (${done} / ${total})…`,
-    coldStorageCleanupDone: (deleted: number) =>
-        deleted > 0 ? `コールドストレージのクリーンアップが完了しました：${deleted}件の未使用項目を削除しました。` : "コールドストレージのクリーンアップが完了しました：削除対象の未使用項目はありませんでした。",
     moveInsteadOfCopyOnCMPConvert: "CMP変換時にコピーではなく移動",
     successfullyConverted: "正常に変換されました。",
     convertToModule: "モジュールに変換",
@@ -4735,38 +4618,12 @@ export const languageJapanese = {
     forkPrivacyPolicy: "プライバシーポリシー",
     forkLegalLinksLabel: "法的文書",
     saveReadFailed: "RisuTaniumはストレージからセーブデータを読み込むことができなかったため、何も開かず、何も変更しませんでした。ページを再読み込みして再試行してください。この現象が続く場合は、データが存在するディスクまたはサーバーにアクセスできるか確認してください。",
-    saveDamageItem: (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? '現在のセーブへのポインタ'
-            : part === 'root' ? 'セーブの主要部分（設定）'
-            : part === 'pack' ? 'アーカイブされたキャラクターの一覧'
-            : part === 'stub' ? `アーカイブされたキャラクター「${name}」`
-            : part === 'character' ? `キャラクター「${name}」`
-            : name === 'preset' ? 'ボットプリセット'
-            : name === 'modules' ? 'モジュール'
-            : name === 'loadouts' ? 'ロードアウト'
-            : name === 'plugins' ? 'プラグイン'
-            : name === 'pluginStorage' ? 'プラグインデータ'
-            : name === 'config' ? 'セーブ形式の記録'
-            : `「${name}」`
-        const problem = kind === 'absent' ? 'が見つかりません'
-            : kind === 'empty' ? 'が空です'
-            : kind === 'unreadable-content' ? 'が読み込めません'
-            : 'が破損しています'
-        return `${what}${problem}`
-    },
     saveDamagedNotice: (items: string) => `セーブデータが破損しているため、RisuTaniumはデータを開きませんでした。何も変更されていません。\n\n破損箇所：\n${items}`,
-    saveDamagedKeepNote: "バックアップを読み込んだ場合でも、破損したセーブデータおよび古いデータのコピーはディスク上に保持されます。設定のクリーンアップでそれらのコピーを削除するまで、未使用画像の整理はオフのままになります。",
-    saveDamagedNoBackup: "バックアップを読み込めなかったため、処理を停止する以外に選択肢がありません。何も変更されませんでした。",
     saveDamagedChoiceTitle: "RisuTaniumで何を行いますか？",
-    saveDamagedLoadBackup: (date: string) => `最新のバックアップを読み込む（保存日時：${date}）`,
-    saveDamagedStop: "停止して何も変更しない",
-    saveDamagedPartialConfirm: (date: string, missing: string) => `完全なバックアップが見つかりませんでした。読み込み可能な最新のバックアップ（保存日時：${date}）には以下が不足しています：\n\n${missing}\n\nそれでも読み込みますか？`,
     saveDamagedStopped: (items: string) => `RisuTaniumはセーブデータを開かずに停止し、何も変更しませんでした。次回の起動時に再度確認します。\n\n${items}`,
     saveDamagedChanged: "この画面を開いている間にセーブデータが変更されたため、バックアップは読み込まれず、何も変更されませんでした。RisuTaniumが再度確認します。",
     saveDamagedOtherTab: "別のRisuTaniumタブが開いているため、現在バックアップを読み込むことができません。他のタブを閉じてから再試行してください。",
-    saveDamagedRetry: "再試行",
     saveDamagedUnconfirmed: "RisuTaniumはどのセーブデータが最新であるかを確認できませんでした。ページを再読み込みして、どちらが読み込まれたか確認してください。",
-    saveDamagedTooLarge: "このバックアップは大きすぎるため、このサーバーに一括で読み込むことができません。何も変更されませんでした。",
     saveRetrying: "データの保存に失敗しました。再試行中…",
     saveStorageFull: "ブラウザストレージの容量が一杯です — 空き容量を増やして（古いチャット、キャラクター、バックアップを削除）再度お試しください。最新の編集内容は保存できませんでした。",
     saveEscalated: "RisuTaniumは変更を保存できません。変更内容はこのタブ内にのみ存在します。可能であれば今すぐデータをバックアップし、その後再読み込みしてください。",
@@ -4784,7 +4641,6 @@ export const languageJapanese = {
         `セーブファイルを読み取れなかったため、このページは${date}のバックアップを開きました。最新の変更より古い可能性があります。ディスク上のデータは何も変更されていません。${items.length === 0 ? '' : `\n\nこのバックアップの一部も読み取れなかったため、ページは次の項目なしで開かれました:\n\n${items.join('\n')}`}`,
     legacyPartialExportConfirm: (date: string | null, items: string[]) =>
         `${date === null ? '' : `このページは${date}のバックアップを開いており、最新の変更より古い可能性があります。\n\n`}${items.length === 0 ? '' : `このバックアップファイルには、このページが読み取れなかった次の項目は含まれません:\n\n${items.join('\n')}\n\n`}それでもバックアップを保存しますか？まだ何も書き込まれていません。`,
-    otherTabSavedReloadTitle: "別のタブまたは端末がセーブデータの保存方法または内容を変更したため、このタブ内のデータコピーが古くなり、このタブからの変更を保存できなくなりました。再読み込みすると再び保存可能な正常な状態に戻りますが、このタブ内の未保存の変更は失われます。",
     savingStoppedReplacedMessage: "このタブでの保存を停止しました。別のタブまたは端末がセーブデータを置き換えたため（バックアップが読み込まれたか、データが新しい形式に移行されました）、このタブのコピーは古くなり、このタブから保存できなくなりました。これ以降に行われた変更は保持されません。再読み込みすると現在のデータが取得されますが、このタブ内の未保存の変更は失われます。",
     savingStoppedTooLargeBlockMessage: (what: string, limitBytes: number, assetLimitBytes: number) =>
         `このタブでの保存を停止しました。セルフホストサーバーが受け付けるデータ1部分（キャラクター、チャット、設定など）の最大サイズは ${formatByteLimit(limitBytes)} です（サーバーの手前にあるプロキシがより低い制限を設定している場合はさらに小さくなります）。そして、${what ? `この部分がその制限を超えています：${what}` : 'データの一部がその制限を超えています（サーバーはどの部分かを指定しませんでした）'}。アセットファイル（画像、音声、動画）にはそれぞれ個別に ${formatByteLimit(assetLimitBytes)} の制限があり、原因ではありません。再読み込みすると、最後に成功した保存以降の変更は失われます。チャットやコンテンツを削除するなどして、該当部分のサイズを小さくしてください。`,
@@ -4892,9 +4748,7 @@ export const languageJapanese = {
         // Rounded up, so a body just over the limit never reads as exactly the limit.
         return bytes === null ? words : `${words} (${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB)`
     },
-    saveConversionFailedAlert:"新しい保存形式へのデータの移行に複数回失敗しました。保存データは変更されておらず、このタブでの保存を停止しました。ページを再読み込みして再試行してください。",
     saveSnapshotSkippedTooLarge: "データがセルフホストサーバーが1ファイルで受け入れ可能なサイズを超えているため、自動バックアップコピーはスキップされます。保存には影響ありません。バックアップを保持するには、設定の「バックアップとファイル」にある「ローカルバックアップを保存」から.binファイルをエクスポートしてください。",
-    saveSnapshotSkippedMemory: "この端末でデータの自動バックアップコピーに必要なメモリを確保できなかったため、スキップされました。保存には影響ありません。",
     restoreLeftOutConfirm: (items: string) =>
         `このバックアップファイルは一部が破損しています。破損していない部分のみ復元可能で、以下の項目は除外されます：\n\n${items}\n\n現在のデータは破損していない部分に置き換えられます。復元しますか？`,
     restoreNotHappenedNotice: "バックアップの読み込み中に別のタブまたは端末で保存データが変更されたため、バックアップは読み込まれず、何も変更されませんでした。ページを再読み込みして再試行してください。",
@@ -4905,7 +4759,6 @@ export const languageJapanese = {
             : reason === 'too-large' ? '現在のデータがセルフホストサーバーが1つのバックアップコピーとして受け入れ可能なサイズを超えているため、今回の読み込み前にバックアップとして保持できません。 '
             : '今回の読み込み前にバックアップコピーとして保持する保存データが見つかりませんでした。 ')
         + '続行すると、バックアップ一覧から現在保存されている状態に戻すことはできません。バックアップコピーなしで続行しますか？',
-    internalBackupLoadedNoCopy: "バックアップを読み込みました。アプリを再読み込みしています。",
     store2RestoreNone: "元に戻す以前の保存バージョンがまだありません。変更内容は自動的に保存され、以前のバージョンは最大で5分に1回保持されます。",
     store2RestoreDateUnknown: "日付不明",
     store2RestoreRowDamaged: (when: string) => `${when}（破損）`,
@@ -4968,13 +4821,6 @@ export const languageJapanese = {
     rtbRestoreSettingsNotSaved: "設定は適用されましたが、まだ保存できていません。後で保存されますが、インターフェース設定は適用されていません。適用するには、もう一度バックアップを復元してください。",
     rtbRestoreSettingsAtStart: "このバックアップには設定しか含まれていないため、新しいプロフィールを設定できません。何も復元されていません。まずここで完全なバックアップを復元し、その後データページから設定のバックアップを復元してください。",
     backupFileNotRecognized: "このファイルは、このアプリで復元できるバックアップ（アップストリームのRisuAIの.binまたはRisuTaniumの.rtbバックアップ）ではないか、途中で切れています。何も復元されませんでした。現在のデータは変更されていません。",
-    coldStorageCleanupDateUnknown: "日付不明",
-    coldStorageCleanupKeptConfirm: (dates: string) =>
-        `破損した保存データをバックアップから置き換えた際、古いデータの保存コピーは削除されずに退避されました（作成日時：${dates}）。それらのみが使用している画像やアーカイブデータは保護されたままとなるため、それらが存在する間はクリーンアップを実行できません。\n\nこれらの古いコピーを削除してクリーンアップを実行しますか？これらは復元できません。保持する場合は「キャンセル」を選択してください。その場合、クリーンアップは実行されません。`,
-    coldStorageCleanupLeftoverConfirm: (count: number, dates: string) =>
-        `${count}件の中断された保存処理による未使用の保存データが見つかりました（${dates}）。削除しますか？別の端末やブラウザが同じサーバーに保存を行っている間は実行しないでください。進行中の保存が失われる可能性があります。保持する場合は「キャンセル」を選択してください。その場合、クリーンアップはこれらを除外して続行されます。`,
-    coldStorageCleanupCopyConfirm: (name: string, date: string, readable: boolean) =>
-        `${name.charAt(0).toUpperCase()}${name.slice(1)} (${date})はストレージ内に残っており、これが使用している画像やアーカイブデータは保持されています。${readable ? '' : ' これを読み取れなかったため、これが存在する間はクリーンアップを実行できません。'}\n\nこのコピーを削除しますか？これは復元できず、これのみが使用しているすべてのデータはクリーンアップされます。保持する場合は「キャンセル」を選択してください${readable ? '。クリーンアップは続行され、これが使用しているデータは保持されます。' : '。その場合、クリーンアップは実行されません。'}`,
     backupAndFiles: "バックアップとファイル",
     cardFileIncomplete: "このカードファイルは不完全か破損しているため、インポートされませんでした。",
     cardFileUnsafeLayout: "このファイルには本アプリで安全に読み取れない形式で保存されているコンテンツが含まれているため、何もインポートされませんでした。別のツールでzipファイルとして再保存してから再試行してください。",
@@ -5271,11 +5117,9 @@ export const languageJapanese = {
         noCustomSidebarItems: "カスタムサイドバー項目は設定されていません。",
         addItem: "項目を追加",
         backToList: "一覧に戻る",
-        devInfo: "開発者情報",
         iconAlt: "アイコン",
         popupEditor: "ポップアップエディタ",
         beta: "ベータ",
-        logoAlt: "ロゴ",
         sidebarItemRemoved: "「{name}」を削除しました",
         sidebarItemRestored: "「{name}」を元に戻しました",
         sidebarItemUndoRefused: "元に戻せません。「{name}」はすでにリストにあります。",
@@ -5309,7 +5153,6 @@ export const languageJapanese = {
         uploadToRealm: "Realmにアップロード",
         uploadFrameTitle: "アップロード",
         licenseTooltip: "{name}。ライセンスはテキストにのみ適用されます。",
-        creativeCommons: "クリエイティブ・コモンズ",
         licensedWith: "{license}ライセンス適用",
         importCharacterFromUrlOrId: "URLまたはIDからキャラクターをインポート",
         madeBy: "作者：{name}",

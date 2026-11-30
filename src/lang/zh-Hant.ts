@@ -358,7 +358,6 @@ export const languageChineseTraditional = {
     "settingsShellDataScopeFull": "全部",
     "settingsShellDataScopePartial": "不含角色資源",
     "settingsShellDataScopePartialHint": "儲存資料、頭像圖片、使用者與角色（Persona）圖示、背景，以及資料夾與預設集圖片。表情圖片、附加資源、語音檔案、聊天圖片和其他媒體不會被儲存。",
-    "settingsShellDataScopeBinOnly": "只有 .bin 備份可以省略角色資源。",
     "settingsShellDataScopeSettings": "僅設定",
     "settingsShellDataScopeSettingsHint": "儲存你的設定、機器人預設集、記憶預設集和介面偏好設定。不會儲存 API 金鑰、連線、聊天、角色、模組或任何其他資料，因此不能取代完整備份。",
     "settingsShellDataScopeRtbOnly": "只有 .rtb 備份可以單獨儲存設定。",
@@ -410,7 +409,6 @@ export const languageChineseTraditional = {
     "settingsShellAdvNewOai": "新的 OpenAI 處理方式",
     "settingsShellAdvSayNothing": "輸入為空時傳送「say nothing」",
     "settingsShellAdvTokCache": "Tokenizer 快取",
-    "settingsShellAdvAuxModel": "將輔助模型放在模型設定之下",
     "settingsShellAdvDisableSeparate": "預設集變更時保留獨立參數",
     "settingsShellAdvDynamicModelRegistry": "自動更新模型列表",
     "settingsShellAdvNoWaitTrans": "不等待翻譯直接傳送",
@@ -844,7 +842,6 @@ export const languageChineseTraditional = {
         "secretRefNotForeign": (name: string) => `環境變數 ${name} 只會傳送給其對應的提供者，因此本次請求未使用它。`,
         "secretRefInRequest": (name: string) => `請求中仍包含環境變數參照 ${name}，該請求未被傳送。`,
         "ttsAppKeyForeignHost": "此角色將 TTS 請求傳送到其他伺服器，因此未傳送應用程式全域的 OpenAI 金鑰。若要使用該伺服器，請在角色的 TTS 設定中輸入 API 金鑰。",
-        "storageServerNeedsUpdate": "此伺服器版本過舊，不支援新的儲存格式：必須先更新或重新啟動後才能儲存或清理。請重新啟動 Node 伺服器（若尚未更新，請先更新），然後重新載入此頁面。",
         "coldStorageNamedRestoreFailed": (characterName: string) =>
             `無法載入已封存的角色 ${characterName}：其冷儲存資料遺失或無效，可能已永久遺失。未做任何變更。`,
         "coldStorageNamedRestoreUnreadable": (characterName: string) =>
@@ -865,40 +862,6 @@ export const languageChineseTraditional = {
             `${characterNames || "未知角色"} 的冷儲存資料遺失或無效。${unresolvedCount > 0 ? `有 ${unresolvedCount} 個項目無法連結到角色。` : ""}\n\n若繼續，此備份將缺少 ${unavailableCount} 個冷儲存項目，受影響的角色或對話資料可能無法從此備份復原。\n\n仍要建立不完整的備份嗎？`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `無法復原 ${characterNames || "未知角色"} 的冷儲存資料。${unresolvedCount > 0 ? `有 ${unresolvedCount} 個項目無法連結到角色。` : ""}\n\n若繼續，${unavailableCount} 個冷儲存項目將無法使用，受影響的角色或對話資料可能永久遺失。\n\n仍要繼續不完整的復原嗎？`,
-        "coldStorageCleanupFailed": "冷儲存清理中途失敗。部分未使用的項目可能未被移除；其餘部分未受影響。",
-        "coldStorageCleanupBusy": "由於仍有對話正在產生，或仍有其他內容正在寫入，冷儲存清理未開始。請等待其完成或將其停止，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupSavingStopped": "由於此頁面的儲存已停止，冷儲存清理未開始。請解決儲存問題或重新載入頁面，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupNoListing": "由於無法取得此頁面載入時記錄的已儲存檔案清單，冷儲存清理未開始。請重新載入頁面，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupOtherTab": "由於似乎已開啟此應用程式的其他分頁，冷儲存清理未開始。請關閉此應用程式的所有其他分頁，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupMainChanged": "由於自此頁面上次讀取或儲存以來，已儲存的資料發生了變化，冷儲存清理未開始。可能是其他分頁或裝置進行了儲存。請重新載入頁面，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupMainUnknown": "由於此頁面沒有可用的主資料檔案記錄（尚未讀取或儲存過該檔案，或無法計算該記錄），冷儲存清理未開始。請等待頁面完成儲存，或重新載入頁面，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupCommittedChanged": "由於自此頁面上次載入或儲存以來，已儲存的資料發生了變化，冷儲存清理未開始。可能是其他分頁或裝置進行了儲存。請重新載入頁面，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupCommittedUnknown": "由於此頁面沒有可用的已儲存資料記錄（尚未載入過這些資料，或此後其他分頁或裝置更改了資料的儲存方式），冷儲存清理未開始。請重新載入頁面，然後再試一次。未刪除任何內容。",
-        "coldStorageCleanupSourceCommitted": "已儲存的資料",
-        "coldStorageCleanupSourcePreConversion": "遷移到新儲存格式之前的資料副本",
-        "coldStorageCleanupSourceOlderMain": "另一個名為 database.bin 的主儲存檔案",
-        "coldStorageCleanupKeptKept": "冷儲存清理未執行。資料的較舊已儲存副本仍被保留，僅被它們使用的圖片和封存資料無法與未使用的項目區分開，因此未刪除任何內容。請在設定（清理未使用的封存資料與資源）中再次執行清理，並在不再需要這些副本時選擇刪除它們。",
-        "coldStorageCleanupCopyUnreadable": (source: string) =>
-            `由於無法完整讀取${source}，冷儲存清理已停止，未刪除任何內容。請再次執行清理，並在不需要該副本時選擇刪除它。在它被刪除或可以讀取之前，清理會一直在此處停止。`,
-        "coldStorageCleanupDeleteFailed": "由於某個已儲存的資料副本無法被完全刪除，或在刪除過程中發生了變化，冷儲存清理已停止。此前已刪除的已儲存資料仍保持刪除狀態，未刪除任何未使用的圖片和封存資料。請重新載入頁面後再試一次。",
-        "coldStorageCleanupStoppedBusy": "由於有對話開始產生，或有其他內容開始寫入，冷儲存清理已停止。",
-        "coldStorageCleanupStoppedSavingStopped": "由於此頁面的儲存已停止，冷儲存清理已停止。",
-        "coldStorageCleanupStoppedFrozen": (characterGroups: string) =>
-            `由於下列角色現在與另一個角色共用內部 ID，且已暫停為它們儲存，冷儲存清理已停止：${characterGroups || "一個角色"}。`,
-        "coldStorageCleanupSourceLive": "此分頁中開啟的資料",
-        "coldStorageCleanupSourceMain": "已儲存的主檔案（database.bin）",
-        "coldStorageCleanupSaveUnreadable": (source: string) =>
-            `由於無法完整讀取${source}，冷儲存清理已停止，未刪除任何內容。請重新載入頁面後再試；若問題持續發生，請勿執行清理。`,
-        "coldStorageCleanupBlobUnreadable": (characterName: string, source: string) =>
-            `冷儲存清理已停止：${source}所使用的 ${characterName || "未知角色"} 的冷儲存資料遺失或無法讀取，因此未刪除任何內容。`,
-        "coldStorageCleanupChatUnreadable": (characterName: string, source: string) =>
-            `冷儲存清理已停止：${source}中 ${characterName || "未知角色"} 的對話所連結的一個已封存對話無法讀取，因此未刪除任何內容。請重新載入頁面後再試。在該對話可以讀取之前，清理會一直在此停止，不會刪除任何內容。`,
-        "coldStorageCleanupStopped": (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\n清理在中途停止：已刪除 ${deleted} 個項目${failed > 0 ? `，另有 ${failed} 個項目無法刪除` : ""}。`,
-        "coldStorageCleanupPartial": (deleted: number, failed: number) =>
-            `冷儲存清理已完成，但有 ${failed} 個項目無法刪除。已刪除 ${deleted} 個項目。`,
-        "coldStorageBlockedByDuplicateChaId": (characterGroups: string) =>
-            `冷儲存清理已跳過，因為下列角色與另一個角色共用內部 ID，且已暫停為它們儲存：${characterGroups || "一個角色"}。當每個 ID 僅由一個角色持有時，儲存才會恢復——例如，永久刪除多餘的角色（先將其移至垃圾桶，再從垃圾桶中刪除）——然後再重試清理。`,
         "coldStorageChatStillLoading": "此對話尚未從冷儲存載入完成（仍在載入中，或載入失敗——請參閱對話中的提示）。在載入完成前無法傳送訊息。",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
             `此對話的儲存資料無法載入（金鑰：${coldDataKey}）。這可能是暫時性問題——請嘗試切換對話或重新啟動應用程式。若持續失敗，資料可能已遺失，您可以刪除此對話。在此之前，請勿執行「清理冷儲存」。`,
@@ -946,7 +909,6 @@ export const languageChineseTraditional = {
         "wavespeedNoResultUrl": "任務已完成，但沒有結果 URL",
         "audioFetchFailed": "取得或解碼音訊資料時發生錯誤",
         "ttsError": "TTS 錯誤：{error}",
-        "personaIncomplete": "使用者名稱或人設提示詞為空",
         "fileSystemAccessUnsupported": "您的瀏覽器不支援 File System Access API，而熱重載外掛檔案需要此 API。",
         "promptTypeConflict": "{type} 與 STCHAT 不能同時使用。",
         "stNothingToImport": "此 SillyTavern 檔案中沒有可匯入的部分。",
@@ -1002,9 +964,6 @@ export const languageChineseTraditional = {
         "enterNewName": "請輸入 {name} 的新名稱",
         "wavespeedModelsLoaded": "已載入 {count} 個模型",
         "realmUploadSuccess": "## 上傳完成\n\n您的角色已上傳至 Realm。\n\n{link}",
-        "characterHasEmotion": "此角色包含情緒立繪",
-        "characterHasAssets": "此角色包含額外資源",
-        "characterHasLore": "此角色包含 Lorebook",
         "realmInputUrlOrId": "輸入 URL 或 ID",
         "realmReportConfirm": "要檢舉此角色嗎？",
         "realmReportPrompt": "請填寫要傳送給管理員的檢舉內容（著作權問題請使用電子郵件）",
@@ -1013,8 +972,6 @@ export const languageChineseTraditional = {
         "importPluginHotReload": "以熱重載方式匯入外掛",
         "downloadPluginTemplate": "下載外掛範本",
         "risumLegacy": "RisuM（舊版）",
-        "loadedAssets": "載入中...（已載入 {count} 個資源）",
-        "loadingFromChub": "正在從 Chub 載入...",
         "exportAsJson": "匯出為 JSON",
         "exportAsTxt": "匯出為 TXT",
         "exportAsHtmlFile": "匯出為 HTML 檔案",
@@ -1045,15 +1002,11 @@ export const languageChineseTraditional = {
         "stPartsSkipped": "此 SillyTavern 檔案的部分內容無法在此處使用，已略過：{sections}。",
         "presetNotFound": "找不到預設集：{name}",
         "readingCard": "載入中...（正在讀取）",
-        "loadingAssets": "載入中...（正在載入資源）",
-        "loadingEmotions": "載入中...（正在載入情緒立繪）",
-        "loadingVits": "載入中...（正在載入 VITS）",
         "addingEmotions": "載入中...（正在新增情緒立繪）",
         "addingAdditionalAssets": "載入中...（正在新增額外資源）",
         "addingVits": "載入中...（正在新增 VITS）",
         "addingCardAssets": "載入中...（正在新增資源）",
         "downloading": "下載中...",
-        "savingAssets": "載入中...（正在儲存資源 {done}/{total}）"
     },
     "loadingEllipsis": "載入中...",
     "slashCommandHelp":
@@ -1479,40 +1432,16 @@ export const languageChineseTraditional = {
     "setup": {
         "theme": "選擇主題",
         "welcome": "歡迎使用 RisuTanium！我是 Airisu，會帶您完成 RisuTanium 的初始設定。首先，我該怎麼稱呼您？",
-        "welcome2": "您好，{username}！開始之前，我會先問幾個問題。之後仍可在設定中修改這些選項。\n\n首先請選擇 AI 供應商",
         "openRouterProvider": "OpenRouter 提供許多模型，部分免費且未經內容過濾，但品質不如 OpenAI。",
         "hordeProvider": "Horde 是免費供應商，但回應時間較長、品質也較低",
-        "setupOpenAI": "若要使用 OpenAI，您需要取得 API 金鑰。\n1. 前往 https://beta.openai.com/ \n2. 登入帳號\n3. 前往 https://beta.openai.com/account/api-keys \n4. 按下「Create New API Key」並自行命名\n5. 複製網站上的金鑰\n6. 回到 RisuTanium\n7. 貼上金鑰並按下送出按鈕",
-        "setupClaudeSteps": [
-            "前往此 URL，並使用 Google 帳號登入",
-            "填寫您的資訊後按下「Continue」",
-            "在 Organization 頁面，只需在第一個欄位填入任意名稱，再按下「Create Account」",
-            "按下「Buy Credits」",
-            "按下「Complete Setup」",
-            "除國家欄位需填入您的國家外，其餘依上方圖片填寫，接著按下「Continue」",
-            "加入付款方式後按下「Continue」",
-            "完成付款方式設定後，按下「Add Funds」儲值。最低可儲值 5 美元，也可設定自動儲值",
-            "儲值完成後回到 Dashboard，按下「Get API Keys」",
-            "按下「Create API Key」",
-            "依上方圖片填寫後按下「Add」",
-            "複製金鑰，貼到這裡後送出",
-        ],
-        "setupOpenRouter": "若要使用 OpenRouter，您需要取得 API 金鑰。\n1. 前往 https://openrouter.ai/keys\n2. 按下「Create Key」\n3. 自行設定金鑰名稱\n4. 複製網站上的金鑰\n5. 回到 RisuTanium\n6. 貼上金鑰並按下送出按鈕",
-        "allDone": "全部完成！請稍候片刻",
-        "setupLaterMessage": "歡迎，{username}！您想由我帶您完成設定，還是自行設定？",
-        "setupMessageOption1": "帶我完成設定",
-        "setupMessageOption1Desc": "推薦給新使用者",
-        "setupMessageOption2": "我會自行設定",
         "claudeDesc": "Claude 是 Anthropic 開發的 AI 模型，也是 OpenAI 的競爭者。若使用英語以外的語言，通常比 GPT 更有優勢",
         "openAIDesc": "OpenAI GPT 是高品質 AI 模型，但需要付費、有內容限制，且非英語表現相對較弱",
-        "chooseChatType": "很好！接著請選擇對話語言模式",
         "chooseChatTypeOption1": "全英文",
         "chooseChatTypeOption1Desc": "AI 會在內部使用英文，並以英文進行輸入與輸出。推薦給英語使用者",
         "chooseChatTypeOption2": "英文處理",
         "chooseChatTypeOption2Desc": "AI 內部會使用英文處理，但輸入／輸出使用您的語言。推薦給非英語使用者",
         "chooseChatTypeOption3": "不指定語言",
         "chooseChatTypeOption3Desc": "AI 內部直接使用您的語言處理，但可能降低品質",
-        "chooseCheapOrMemory": "順帶一問，您比較重視記憶能力，還是成本？",
         "chooseCheapOrMemoryOption1": "記憶優先",
         "chooseCheapOrMemoryOption1Desc": "增加 AI 可記住的內容，但成本也會提高",
         "chooseCheapOrMemoryOption2": "成本優先",
@@ -1887,7 +1816,6 @@ export const languageChineseTraditional = {
         "docsEmpty": "找不到文件",
         "docsEmptyDesc": "文件可用時將顯示在這裡。",
         "embeddingUrlMissing": "請輸入自訂嵌入伺服器的 URL。",
-        "embeddingOpenAIKeyMissing": "請輸入 OpenAI API 金鑰。",
         "requestModel": "請求模型",
         "query": "查詢",
         "data": "資料",
@@ -2412,7 +2340,6 @@ export const languageChineseTraditional = {
     "blockRealmCreatorConfirm": "要封鎖 {creator} 在 RisuRealm 上的所有內容嗎？",
     "realmCreatorBlocked": "此內容來自已封鎖的 RisuRealm 創作者，無法使用。",
     "realmCreatorBlockedSuccess": "已封鎖創作者。",
-    "manageBlockedRealmCreators": "管理已封鎖的創作者",
     "blockedRealmCreators": "已封鎖的 RisuRealm 創作者",
     "noBlockedRealmCreators": "沒有已封鎖的 RisuRealm 創作者。",
     "unblockRealmCreator": "解除封鎖",
@@ -3035,7 +2962,6 @@ export const languageChineseTraditional = {
     "studioPresetNewName": "新預設集",
     "studioPresetCopySuffix": " 副本",
     "studioPresetRename": "重新命名",
-    "studioPresetOpenInStudio": "在 Studio 中編輯",
     "studioPresetRowMenu": (name: string) => `${name} 的操作`,
     "studioPresetClassicOnly": "比較預設集與上傳至 Realm 請在經典編輯器中進行。",
     "studioPresetFolderNew": "新增資料夾",
@@ -3485,7 +3411,6 @@ export const languageChineseTraditional = {
     "ccv3Desc": "Character Card V3 是聊天機器人程式使用的次世代格式",
     "realmDesc": "RisuRealm 是上游 RisuAI 的內容分享平台。您可以將您的角色分享給其他使用者。",
     "license": "授權條款",
-    "licenseDesc": "可為卡片指定授權條款，限制下載者修改卡片或重新匯出的權限",
     "modules": "模組",
     "noModules": "尚未安裝任何模組",
     "createModule": "建立模組",
@@ -3502,11 +3427,6 @@ export const languageChineseTraditional = {
     "moduleUseInChat": "在此對話中使用",
     "moduleOnForCharacter": "已為此角色啟用",
     "sideMenuRerollButton": "側邊選單重新產生按鈕",
-    "persistentStorage": "持久性儲存",
-    "persistentStorageSuccess": "已成功啟用持久性儲存",
-    "persistentStorageFail": "無法啟用持久性儲存。可能是您拒絕了權限請求，或瀏覽器不支援此功能",
-    "persistentStorageRecommended": "建議啟用持久性儲存",
-    "persistentStorageDesc": "您的瀏覽器支援持久性儲存。建議啟用以獲得較佳效能與使用體驗",
     "enable": "啟用",
     "postFile": "附加檔案",
     "requestInfoInsideChat": "在對話中顯示請求資訊",
@@ -3518,12 +3438,6 @@ export const languageChineseTraditional = {
     "additionalParams": "額外參數",
     "heightMode": "高度模式",
     "noWaitForTranslate": "不等待翻譯完成",
-    "otherTabSavedTitle": "另一個分頁剛剛儲存了變更，而此分頁仍有自己尚未儲存的變更。您想怎麼做？",
-    "otherTabSavedSaveMine": "儲存我的變更（這可能會覆蓋另一個分頁儲存的內容）",
-    "otherTabSavedDiscardMine": "捨棄我的變更並重新載入",
-    "otherTabSavedConflictTitle": "另一個分頁剛剛儲存了變更，此分頁的伺服器資料副本現已過期。此分頁的變更無法儲存；只有重新載入才能恢復到可運作、可儲存的狀態 — 任何未儲存的本機變更都將遺失。",
-    "otherTabSavedConflictReload": "立即重新載入",
-    "otherTabSavedConflictStay": "暫時留在這裡（此分頁將停止嘗試儲存；在您重新載入之前，您的變更不會被儲存）",
     "savingStoppedStayMessage": "此分頁已停止儲存。由於另一個分頁儲存了變更後您選擇留下，此分頁的資料副本已過期，無法再儲存。從現在起所做的變更將不會被保留。重新載入會取得目前的資料 — 任何未儲存的本機變更都將遺失。",
     "savingStoppedNodeConflictMessage": "此分頁已停止儲存。您的本機資料與自架伺服器上較新的版本發生衝突，因此此分頁已永久停止嘗試儲存。從現在起所做的變更將不會被保留。請重新載入應用程式以取得目前的資料 — 任何未同步的本機變更都將遺失。",
     "duplicateChaIdSavePausedMessage": (characterGroups: string) =>
@@ -3927,7 +3841,6 @@ export const languageChineseTraditional = {
     "all": "全部",
     "showFolderNameInIcon": "在圖示中顯示資料夾名稱",
     "claudeCachingRetrival": "延長 Claude 快取",
-    "claudeCachingRetrivalDesc": "每 4 分鐘送出一次請求，以延長 Claude 快取的有效時間。這可降低快取未命中率，但若使用不當，也可能增加成本",
     "automaticCachePoint": "自動快取點",
     "loadingChatData": "正在載入對話資料",
     "outputImageModal": "輸出圖片視窗",
@@ -4112,23 +4025,6 @@ export const languageChineseTraditional = {
     "apply": "套用",
     "add": "加入",
     "nightlyWarning": "## 測試版\n\n您目前使用的是測試版。此版本僅供測試，可能包含尚未修正的問題。**測試版不提供個別問題排除支援**",
-    "pluginRiskDetectedAlert": "RisuTanium 偵測到可能有害的程式碼，**可能竊取您的 API 金鑰或個人資料**。強烈建議**不要安裝此外掛**",
-    "doNotInstall": "不要安裝",
-    "continueAnyway": "仍要繼續",
-    "pluginRisksInuserFriendly": {
-        "eval": "從字串執行程式碼",
-        "globalAccess": "存取全域變數",
-        "thisOutsideClass": "在 class 範圍外使用 `this`",
-        "errorInVerification": "驗證過程發生錯誤",
-        "storageAccess": "存取儲存空間"
-    },
-    "pluginRisksInuserFriendlyDesc": {
-        "eval": "此外掛嘗試執行字串中的程式碼；字串可能經過混淆，用來隱藏惡意程式碼",
-        "globalAccess": "此外掛嘗試存取全域變數，可能造成非預期副作用或安全漏洞",
-        "thisOutsideClass": "此外掛在 class 範圍外使用 `this`，可能造成非預期行為或安全問題",
-        "errorInVerification": "外掛驗證過程中發生錯誤，可能代表功能或安全性存在問題",
-        "storageAccess": "此外掛嘗試存取儲存空間，可能導致資料外洩或未授權的資料修改"
-    },
     "generatedByAIDisclaimer": "此內容由 AI 生成，可能包含不準確資訊或偏見",
     "aiGenerationWarning": "內容將由 AI 生成，可能包含不準確資訊或偏見",
     "duplicatePluginFoundUpdateIt": "已安裝相同外掛。要更新現有外掛嗎？",
@@ -4473,17 +4369,13 @@ export const languageChineseTraditional = {
     "internalBackupUnreadable":"此備份已損毀或不完整，因此未載入。目前的資料未被變更。",
     "internalBackupWriteFailed": "無法儲存此備份。目前的資料未被變更。",
     "internalBackupListFailed": "無法讀取備份清單。未變更任何內容。",
-    "internalBackupPartialConfirm": "此備份部分已損毀。只能載入仍然完好的部分，以下內容將被排除：",
-    "internalBackupPartialConfirmKeep": "您目前的資料會先被保存為最新的內部備份，因此可以從同一份清單中還原。是否載入完好的部分？",
     "internalBackupLeftOutPresets": "所有預設集（將改用預設的預設集）",
     "internalBackupLeftOutModules": "所有模組",
     "internalBackupLeftOutLoadouts": "所有設定組合",
     "internalBackupLeftOutPlugins": "所有外掛",
     "internalBackupLeftOutPluginData": "所有外掛資料",
     "internalBackupLeftOutUnreadable": "個此版本無法讀取的備份部分",
-    "internalBackupNotRebuilt": "無法重建此備份，因此未載入。目前的資料未被變更。",
     "internalBackupCopyFailed": "無法將目前的資料保存為備份，因此未載入該備份。目前的資料未被變更。",
-    "internalBackupLoaded": "備份已載入。您先前的資料已保存為最新的內部備份。正在重新整理應用程式。",
     "pluginProviderNotFound": "偵測到未知外掛。請更換模型，或啟用對應的外掛",
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `偵測到資料損毀\n\n模組「${name}」的 Lorebook 格式已損毀。\n\n損毀資料類型：${type}`,
@@ -4602,14 +4494,8 @@ export const languageChineseTraditional = {
     "cleanUnusedFilesNoTabCheck": "此頁面無法檢查其他已開啟的分頁（它不是透過 HTTPS 或 localhost 開啟的），因此無法清理未使用的檔案。未刪除任何內容。",
     "cleanUnusedFilesBusy": "請等待儲存、正在執行的聊天或自動清理完成後再重試。未刪除任何內容。",
     "cleanUnusedFilesRefused": "目前無法執行清理（已儲存的資料正在變更、正在還原或無法讀取）。未刪除任何內容。請稍後再試，或先重新載入應用程式。",
-    "coldStorageCleanupNoLockConfirm": "您的瀏覽器無法檢查是否已開啟此應用程式的其他分頁。如果在清理執行期間此應用程式的其他分頁處於開啟狀態，該分頁可能會遺失資料。請先關閉此應用程式的所有其他分頁，然後再繼續。仍要繼續嗎？",
-    "coldStorageCleanupNodeConfirm": "當另一台裝置或瀏覽器正在使用同一個伺服器時，請勿執行此清理。它們在清理執行期間儲存的任何內容都可能遺失或被刪除。是否繼續？",
-    "coldStorageCleanupCheckingTabs": "清理前正在檢查此應用程式是否還有其他已開啟的分頁...",
-    "coldStorageCleanupReading": "正在檢查哪些已儲存的資料仍在使用中...",
     "coldStorageCleanupRemoving": (done: number, total: number) =>
         `正在移除未使用的已儲存資料（${done} / ${total}）...`,
-    "coldStorageCleanupDone": (deleted: number) =>
-        deleted > 0 ? `冷儲存清理已完成：已刪除 ${deleted} 個未使用的項目。` : "冷儲存清理已完成：沒有需要刪除的未使用項目。",
     "moveInsteadOfCopyOnCMPConvert": "轉換 CMP 時移動而非複製",
     "successfullyConverted": "轉換成功。",
     "convertToModule": "轉換為模組",
@@ -4634,38 +4520,12 @@ export const languageChineseTraditional = {
     "forkPrivacyPolicy": "隱私政策",
     "forkLegalLinksLabel": "法律文件",
     "saveReadFailed": "RisuTanium 無法從儲存空間讀取您儲存的資料，因此沒有開啟任何內容，也沒有變更任何內容。請重新載入頁面後再試一次。若問題持續發生，請檢查資料所在的磁碟或伺服器是否可以連線。",
-    "saveDamageItem": (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? '指向目前存檔的指標'
-            : part === 'root' ? '存檔的主要部分（您的設定）'
-            : part === 'pack' ? '已封存的角色清單'
-            : part === 'stub' ? `已封存的角色「${name}」`
-            : part === 'character' ? `角色「${name}」`
-            : name === 'preset' ? '您的機器人預設集'
-            : name === 'modules' ? '您的模組'
-            : name === 'loadouts' ? '您的設定組合'
-            : name === 'plugins' ? '您的外掛'
-            : name === 'pluginStorage' ? '您的外掛資料'
-            : name === 'config' ? '存檔格式記錄'
-            : `「${name}」`
-        const problem = kind === 'absent' ? '遺失'
-            : kind === 'empty' ? '為空'
-            : kind === 'unreadable-content' ? '無法讀取'
-            : '已損毀'
-        return `${what}${problem}`
-    },
     "saveDamagedNotice": (items: string) => `您儲存的資料已損毀，因此 RisuTanium 沒有開啟它。未變更任何內容。\n\n已損毀的項目：\n${items}`,
-    "saveDamagedKeepNote": "若您載入備份，已損毀的存檔以及您資料的所有舊副本都會保留在磁碟上。在您透過設定中的清理刪除這些副本之前，清除未使用圖片的功能會維持關閉。",
-    "saveDamagedNoBackup": "沒有可以讀取的備份，因此唯一的選擇是停止。未變更任何內容。",
     "saveDamagedChoiceTitle": "RisuTanium 應該怎麼做？",
-    "saveDamagedLoadBackup": (date: string) => `載入最新的備份（儲存於 ${date}）`,
-    "saveDamagedStop": "停止，不變更任何內容",
-    "saveDamagedPartialConfirm": (date: string, missing: string) => `找不到完整的備份。可以讀取的最新備份（儲存於 ${date}）缺少以下內容：\n\n${missing}\n\n仍要載入嗎？`,
     "saveDamagedStopped": (items: string) => `RisuTanium 已停止，沒有開啟您儲存的資料，也沒有變更任何內容。下次啟動時會再次詢問。\n\n${items}`,
     "saveDamagedChanged": "在此視窗開啟期間，您儲存的資料發生了變化，因此沒有載入備份，也沒有變更任何內容。RisuTanium 將重新檢查。",
     "saveDamagedOtherTab": "另一個 RisuTanium 分頁已開啟，因此現在無法載入備份。請關閉其他分頁，然後再試一次。",
-    "saveDamagedRetry": "重試",
     "saveDamagedUnconfirmed": "RisuTanium 無法確認哪一個存檔是目前的存檔。請重新載入頁面，查看載入的是哪一個。",
-    "saveDamagedTooLarge": "此備份過大，無法一次性載入到此伺服器上。未變更任何內容。",
     "saveRetrying": "資料儲存失敗，正在重試…",
     "saveStorageFull": "瀏覽器儲存空間已滿 — 請釋放空間（刪除舊聊天、角色或備份）後重試。您最新的編輯未能儲存。",
     "saveEscalated": "RisuTanium 仍然無法儲存您的變更。這些變更只存在於此分頁中。如有可能，請立即備份您的資料，然後重新載入。",
@@ -4683,7 +4543,6 @@ export const languageChineseTraditional = {
         `您的存檔檔案無法讀取，因此此頁面開啟了 ${date} 的備份。它可能比您最新的變更更舊。磁碟上沒有任何變更。${items.length === 0 ? '' : `\n\n此備份的部分內容同樣無法讀取，因此頁面在沒有以下內容的情況下開啟：\n\n${items.join('\n')}`}`,
     "legacyPartialExportConfirm": (date: string | null, items: string[]) =>
         `${date === null ? '' : `此頁面開啟的是 ${date} 的備份，它可能比您最新的變更更舊。\n\n`}${items.length === 0 ? '' : `此備份檔案將不包含此頁面無法讀取的以下內容：\n\n${items.join('\n')}\n\n`}仍要儲存備份嗎？目前尚未寫入任何內容。`,
-    "otherTabSavedReloadTitle": "另一個分頁或裝置變更了儲存方式或儲存內容，因此此分頁的資料副本已過期，其變更無法從此分頁儲存。重新載入可恢復到能正常儲存的狀態，但此分頁中任何未儲存的變更都將遺失。",
     "savingStoppedReplacedMessage": "此分頁已停止儲存。另一個分頁或裝置取代了已儲存的資料（載入了備份，或資料已遷移到新格式），因此此分頁的副本已過期，無法從此分頁儲存。從現在起所做的變更將不會被保留。重新載入會取得目前的資料，此分頁中任何未儲存的變更都將遺失。",
     "savingStoppedTooLargeBlockMessage": (what: string, limitBytes: number, assetLimitBytes: number) =>
         `此分頁已停止儲存。自架伺服器對每個已儲存的資料部分（例如角色、聊天或設定）最多接受 ${formatByteLimit(limitBytes)}（如果伺服器前的代理設定了更低的限制，則以更低的為準），而${what ? `這部分超出了該限制：${what}` : '您的部分資料超出了該限制；伺服器沒有說明是哪一部分'}。資源檔案（圖片、音訊和影片）各有單獨的限制，每個檔案為 ${formatByteLimit(assetLimitBytes)}，它們不是原因。自上次成功儲存以來的變更將在重新載入時遺失。請縮減該部分的大小，例如刪除其中的聊天或內容。`,
@@ -4790,9 +4649,7 @@ export const languageChineseTraditional = {
             : '您的一部分資料'
         return bytes === null ? words : `${words}（${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB）`
     },
-    "saveConversionFailedAlert": "將您的資料遷移到新的儲存格式在多次嘗試後仍未成功。已儲存的資料沒有任何變更，且此分頁已停止儲存。請重新載入頁面以重試。",
     "saveSnapshotSkippedTooLarge": "您的資料超過了自架伺服器單一檔案所能接受的大小，因此自動備份副本已被跳過。儲存不受影響。若要保留備份，請在設定的「備份 & 檔案」下使用「在本機儲存備份」匯出 .bin 檔案。",
-    "saveSnapshotSkippedMemory": "此裝置無法為您資料的自動備份副本預留足夠的記憶體，因此已跳過。儲存不受影響。",
     "restoreLeftOutConfirm": (items: string) =>
         `此備份檔案已部分損毀。只能還原仍然完好的部分，以下內容將被排除：\n\n${items}\n\n您目前的資料將被這些完好的部分取代。要還原嗎？`,
     "restoreNotHappenedNotice": "在載入備份期間，您已儲存的資料被其他分頁或裝置變更，因此未載入該備份，也沒有變更任何內容。請重新載入頁面後再試。",
@@ -4803,7 +4660,6 @@ export const languageChineseTraditional = {
             : reason === 'too-large' ? '您目前的資料超過了自架伺服器作為單一備份副本所能接受的大小，因此在本次載入之前無法將其保留為備份。'
             : '找不到可在本次載入之前保留為備份副本的目前已儲存資料。')
         + '如果繼續，您將無法從備份清單回到目前已儲存的狀態。要在沒有備份副本的情況下繼續嗎？',
-    "internalBackupLoadedNoCopy": "備份已載入。正在重新整理應用程式。",
     "store2RestoreNone": "目前還沒有可回復的較早儲存版本。您的變更會自動儲存，較早的版本每 5 分鐘最多保留一次。",
     "store2RestoreDateUnknown": "日期未知",
     "store2RestoreRowDamaged": (when: string) => `${when}（已損毀）`,
@@ -4866,13 +4722,6 @@ export const languageChineseTraditional = {
     "rtbRestoreSettingsNotSaved": "設定已套用，但暫時無法儲存。稍後會儲存，但介面偏好設定未被套用。請再次還原該備份以套用它們。",
     "rtbRestoreSettingsAtStart": "此備份只包含設定，因此無法建立新的設定檔。未還原任何內容。請先在此處還原完整備份，然後在「資料」頁面還原設定備份。",
     "backupFileNotRecognized": "此檔案不是此應用程式可還原的備份（上游 RisuAI 的 .bin 或 RisuTanium 的 .rtb 備份），或者檔案不完整。未還原任何內容。您目前的資料沒有變更。",
-    "coldStorageCleanupDateUnknown": "日期未知",
-    "coldStorageCleanupKeptConfirm": (dates: string) =>
-        `在用備份取代已損毀的已儲存資料時，資料的較舊已儲存副本被保留下來，而沒有被刪除（建立於 ${dates}）。僅被它們使用的圖片和封存資料仍受保護，因此只要這些副本存在，就無法執行清理。\n\n是否刪除這些較舊的副本，然後進行清理？刪除後無法復原。選擇「取消」則保留它們，此時不會執行清理。`,
-    "coldStorageCleanupLeftoverConfirm": (count: number, dates: string) =>
-        `發現 ${count} 份因儲存中斷而遺留的未使用已儲存資料（${dates}）。是否刪除？當另一台裝置或瀏覽器正在向同一個伺服器儲存時，請勿執行此操作：那裡正在進行的儲存可能會遺失。選擇「取消」則保留它們，清理將在不處理它們的情況下繼續。`,
-    "coldStorageCleanupCopyConfirm": (name: string, date: string, readable: boolean) =>
-        `${name}（${date}）仍保留在儲存空間中，它所使用的圖片和封存資料也正為其保留。${readable ? '' : '該副本無法讀取，因此只要它存在，就無法執行清理。'}\n\n是否刪除此副本？刪除後無法復原，且僅被它使用的內容隨後將被清理。選擇「取消」則保留它${readable ? '；清理將繼續，並保留它所使用的內容。' : '；此時不會執行清理。'}`,
     "backupAndFiles": "備份 & 檔案",
     "cardFileIncomplete": "此角色卡檔案不完整或已損毀，因此未匯入。",
     "cardFileEntryTooLarge": (fileName: string, limitMiB: number) => `此角色卡內的檔案「${fileName}」超過了 ${limitMiB} MB 的限制，因此該角色卡未匯入。`,
@@ -5160,11 +5009,9 @@ export const languageChineseTraditional = {
         "noCustomSidebarItems": "尚未設定自訂側邊欄項目",
         "addItem": "新增項目",
         "backToList": "返回清單",
-        "devInfo": "開發資訊",
         "iconAlt": "圖示",
         "popupEditor": "彈出式編輯器",
         "beta": "Beta",
-        "logoAlt": "標誌",
         "sidebarItemRemoved": "已移除「{name}」",
         "sidebarItemRestored": "「{name}」已還原",
         "sidebarItemUndoRefused": "無法復原：「{name}」已在清單中。",
@@ -5198,7 +5045,6 @@ export const languageChineseTraditional = {
         "uploadToRealm": "上傳到 Realm",
         "uploadFrameTitle": "上傳",
         "licenseTooltip": "{name}。此授權條款僅適用於文字。",
-        "creativeCommons": "創用 CC",
         "licensedWith": "授權條款：{license}",
         "importCharacterFromUrlOrId": "透過 URL 或 ID 匯入角色",
         "madeBy": "作者：{name}",
