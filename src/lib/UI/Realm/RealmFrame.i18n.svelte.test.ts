@@ -91,7 +91,7 @@ describe('RealmFrame upload success message', () => {
         mountAccepted()
         await uploadSucceeds()
         expect(spies.alertMd).toHaveBeenCalledWith(
-            '## Upload Success\n\nYour character has been uploaded to Realm successfully.\n\n' + LINK)
+            '## Upload complete\n\nYour character was uploaded to Realm.\n\n' + LINK)
         expect(languageEnglish.alerts.realmUploadSuccess).toContain('{link}')
     })
 

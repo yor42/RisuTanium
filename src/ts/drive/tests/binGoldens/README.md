@@ -36,7 +36,7 @@ A store2 page installs no `_coldpluginIndex`. `upstream-plugin-index.bin` restor
 ## What the restore does today with the unusable-unit cases
 
 - **Pointer to an absent unit** (`*-missing-unit.bin`): the pointer text stays in `chat.message[0].data`, the unit stays absent, and the restore asks the incomplete-restore question naming the character. The fork has no production writer of `formatColdStorageLoadError` text (the builder is used by tests only), but upstream's `preLoadChat` writes `[Cold storage data could not be loaded. Key: <k>]` into a chat, so `upstream-full.bin` carries one such chat; the restore leaves it as it is.
-- **Object-valued plugin mapping with no entry** (`upstream-plugin-object-no-entry.bin`): the mapping stays, the unit stays absent, and one question is asked ("1 item(s) could not be linked to a character", 1 unit unavailable).
+- **Object-valued plugin mapping with no entry** (`upstream-plugin-object-no-entry.bin`): the mapping stays, the unit stays absent, and one question is asked ("1 item could not be linked to a character", 1 unit unavailable).
 - **Stub whose blob entry is absent or not JSON** (`*-stub-missing-entry.bin`, `*-stub-bad-json.bin`): the stub is installed exactly as the database holds it (`coldstorage` key, `coldStoragedChats`, its one empty placeholder chat). The blob is not stored (status `missing`), the chat unit named by `coldStoragedChats` is absent, and one question names the character with 2 units unavailable.
 - **Stub whose blob entry is JSON of another shape** (`*-stub-wrong-shape.bin`): under the name the exporter writes, any JSON body is stored as a unit (status `ok`), so the stub is installed as above, only the chat unit is unavailable (1 unit), and one question names the character.
 
