@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
 }))
 
 // The checks of the Ooba parameter block by their visible name; every other check on the page is not part of this guard.
-const OOBA_CHECK_NAMES = vi.hoisted(() => new Set(['Do Sample', 'Add BOS Token', 'Ban EOS Token', 'Skip Special Tokens', 'Custom Stop Words', 'Use Name Prefix']))
+const OOBA_CHECK_NAMES = vi.hoisted(() => new Set(['Do Sample', 'Add BOS Token', 'Ban EOS Token', 'Skip Special Tokens', 'Custom stop words', 'Use Name Prefix']))
 
 vi.mock(import('src/ts/alert'), () => {
     const stub: Record<string, unknown> = { alertStore: writable({ type: 'none', msg: '' }) }
@@ -166,7 +166,7 @@ const PARAMS_BLOCK: Observation = {
         'check name="Add BOS Token"',
         'check name="Ban EOS Token"',
         'check name="Skip Special Tokens"',
-        'check name="Custom Stop Words"',
+        'check name="Custom stop words"',
         'chatFormat',
         'check name="Use Name Prefix"',
     ],

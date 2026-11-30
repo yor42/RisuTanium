@@ -78,7 +78,7 @@ const COMMON_LABELS: readonly string[] = ['tokenizer', ...NUMBER_KEYS, ...TEXT_K
 
 const MODE_SELECT = ['mode', 'instruct=Instruct', 'chat=Chat', 'chat-instruct=Chat-Instruct']
 const ACCORDION = 'accordion "Ooba Settings"'
-const STOP_WORDS = 'check name="Custom Stop Words"'
+const STOP_WORDS = 'check name="Custom stop words"'
 
 const CHAT_ROWS = (mode: 'chat' | 'chat-instruct'): { controls: string[], labels: string[] } => {
     const rows = [['name1', 'user prefix'], ['name2', 'bot prefix'], ['context', 'system prefix'], ['greeting', 'start message']]
