@@ -11,14 +11,15 @@
 
 import { DBState } from '../../stores.svelte'
 import type { botPreset } from '../../storage/database.svelte'
+import type { JsonValue } from '../../storage/blockFrame'
 import { toPlainJson } from '../../storage/store2/codec/normalize'
-import type { FieldValue, LiveReader, WriteOp } from '../history/historyModel'
+import { fieldValueEquals, type FieldValue, type LiveReader, type WriteOp } from '../history/historyModel'
 import { OBJ_LIST_FIELDS } from '../history/objectLists'
 import type { ObjWrite } from '../history/objectListOps'
 import { sessionOwnerKey } from '../history/ownerPhase'
-import { cloneValue, valueMatchesKind, valuesEqual } from '../history/fieldAccess'
+import { cloneValue, factsOf, valueMatchesKind } from '../history/fieldAccess'
 import { notePresetEdit } from './presetAck.svelte'
-import { freshPresetContainerSeed, isPresetContainerName, isPresetPath, isSharedPresetContainer, PRESET_FIELDS, type PresetFieldSpec, type PresetPath } from './presetFields'
+import { freshPresetContainerSeed, isEffectivePresetContainer, isPresetContainerName, isPresetPath, isSharedPresetContainer, PRESET_FIELDS, type PresetFieldSpec, type PresetPath } from './presetFields'
 import type { SessionOwnerAdapter } from './sessionAdapters'
 
 export function presetOwnerKey(id: string) {
@@ -76,20 +77,68 @@ function homeOf(resolved: { slot: botPreset; active: boolean }, spec: PresetFiel
     return { holder: bagOf(resolved.slot), property: spec.slot }
 }
 
+// The container a read looks into. An inactive slot with no value of an effective container (`ooba`) reads the working
+// one, because `setPreset` keeps the working value for it.
+function readBoxOf(resolved: { slot: botPreset; active: boolean }, spec: PresetFieldSpec): unknown {
+    const { holder, property } = homeOf(resolved, spec)
+    const own = holder[property]
+    if (!resolved.active && (own === undefined || own === null) && isEffectivePresetContainer(property)) {
+        return bagOf(DBState.db)[spec.db]
+    }
+    return own
+}
+
+// The object that holds a keyed leaf now, or null when the leaf has none: a container that is not a plain object (an
+// array, a string), an effective container that is missing, or a sub-container that is not a plain object. `undefined`
+// is a container the slot does not hold at all, which a plain container reads as its default.
+function leafHolderOf(resolved: { slot: botPreset; active: boolean }, spec: PresetFieldSpec): PropertyBag | null | undefined {
+    const box = readBoxOf(resolved, spec)
+    if (box === undefined || box === null) {
+        return isEffectivePresetContainer(spec.slot) ? null : undefined
+    }
+    if (!isPlainObject(box)) {
+        return null
+    }
+    if (spec.subContainer === undefined) {
+        return box
+    }
+    const sub = box[spec.subContainer]
+    return isPlainObject(sub) ? sub : null
+}
+
+// A stored value of another type as plain JSON, or undefined when the codec cannot store it.
+function foreignJson(raw: unknown): JsonValue | undefined {
+    try {
+        return toPlainJson(raw)
+    } catch {
+        return undefined
+    }
+}
+
 function readPath(resolved: { slot: botPreset; active: boolean }, path: PresetPath): FieldValue {
     const spec = PRESET_FIELDS[path]
     const { holder, property } = homeOf(resolved, spec)
     let raw: unknown = holder[property]
-    if (spec.key !== undefined && raw !== undefined && raw !== null) {
-        // A container that is not a plain object (an array, a string) holds none of its keys.
-        if (!isPlainObject(raw)) {
+    if (spec.key !== undefined) {
+        const leafHolder = leafHolderOf(resolved, spec)
+        if (leafHolder === null) {
             return { had: false }
         }
-        raw = raw[spec.key]
+        raw = leafHolder === undefined ? undefined : leafHolder[spec.key]
     }
     // A list is read as a fresh plain copy: no history op ever holds the live array or a reactive proxy.
     if (valueMatchesKind(path, raw)) {
         return { had: true, value: cloneValue(raw) }
+    }
+    if (raw === undefined) {
+        // An absent leaf of the active preset reads as the working default, so the first edit records a present `before`
+        // and its undo writes the default back (the working copy never loses a `keeps` leaf). Nothing is written on view.
+        if (resolved.active && spec.workingDefault !== undefined) {
+            return { had: true, value: spec.workingDefault }
+        }
+    } else if (factsOf(path).keepForeign === true) {
+        const plain = foreignJson(raw)
+        return plain === undefined ? { had: false } : { had: 'foreign', value: plain }
     }
     if (typeof spec.absent !== 'object') {
         return { had: false }
@@ -117,9 +166,11 @@ export function presetStoredValue(id: string, path: PresetPath): unknown {
         return undefined
     }
     const spec = PRESET_FIELDS[path]
-    const { holder, property } = homeOf(resolved, spec)
-    const raw: unknown = holder[property]
-    return spec.key !== undefined && isPlainObject(raw) ? raw[spec.key] : spec.key !== undefined ? undefined : raw
+    if (spec.key === undefined) {
+        const { holder, property } = homeOf(resolved, spec)
+        return holder[property]
+    }
+    return leafHolderOf(resolved, spec)?.[spec.key]
 }
 
 // The toggle text the builder shows: the live copy's, read on every call.
@@ -262,8 +313,13 @@ function containerBlocked(resolved: { slot: botPreset; active: boolean }, spec: 
         return false
     }
     const { holder, property } = homeOf(resolved, spec)
-    const box = holder[property]
-    return box !== undefined && box !== null && !isPlainObject(box)
+    const own = holder[property]
+    if (own !== undefined && own !== null && !isPlainObject(own)) {
+        return true
+    }
+    // An effective container is written into the slot's own object or a copy of the working one, so one of them must
+    // be a plain object; a nested key also needs its sub-container, which is never created.
+    return (isEffectivePresetContainer(property) || spec.subContainer !== undefined) && leafHolderOf(resolved, spec) === null
 }
 
 // A deep plain copy of a container that another preset or the working settings may still hold as the same object: unknown
@@ -290,6 +346,10 @@ function opAssignable(op: PresetSet, resolved: { slot: botPreset; active: boolea
     const spec = PRESET_FIELDS[op.path]
     if (containerBlocked(resolved, spec)) {
         return false
+    }
+    if (op.value.had === 'foreign') {
+        // A value of another type goes back only on a path that keeps foreign readings, and only as plain JSON.
+        return factsOf(op.path).keepForeign === true && foreignJson(op.value.value) !== undefined
     }
     if (op.value.had) {
         if (writesSharedContainer(op, resolved)) {
@@ -318,11 +378,14 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
         return
     }
     const box = holder[property]
-    if (op.value.had === true) {
-        const wanted = op.value.value
-        const live = readPath(resolved, op.path)
+    if (op.value.had !== false) {
+        // A foreign value is written as a fresh plain copy, never the record's own object.
+        const wanted: unknown = op.value.had === 'foreign' ? foreignJson(op.value.value) : cloneValue(op.value.value)
+        if (wanted === undefined) {
+            return
+        }
         // A container is never created for a value the live reading already holds.
-        if (live.had && valuesEqual(live.value, wanted)) {
+        if (fieldValueEquals(readPath(resolved, op.path), op.value)) {
             return
         }
         if (isSharedPresetContainer(property)) {
@@ -338,17 +401,33 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
                     next[key] = value
                 }
             }
-            next[spec.key] = cloneValue(wanted)
+            next[spec.key] = wanted
             holder[property] = next
         } else if (isPlainObject(box)) {
-            box[spec.key] = cloneValue(wanted)
+            const leafHolder = leafHolderOf(resolved, spec)
+            if (leafHolder) {
+                leafHolder[spec.key] = wanted
+            }
+        } else if (isEffectivePresetContainer(property)) {
+            // The slot has no object of its own: it starts from a plain copy of the whole working one, because a switch
+            // copies the slot's object whole and a one-key object would drop every other key.
+            const working = bagOf(DBState.db)[spec.db]
+            const copy = isPlainObject(working) ? copySharedContainer(working) : null
+            const sub = copy !== null && spec.subContainer !== undefined ? copy[spec.subContainer] : copy
+            if (copy !== null && isPlainObject(sub)) {
+                sub[spec.key] = wanted
+                holder[property] = copy
+            }
         } else if (isPresetContainerName(property)) {
             const seed = freshPresetContainerSeed(property)
-            seed[spec.key] = cloneValue(wanted)
+            seed[spec.key] = wanted
             holder[property] = seed
         }
     } else if (isPlainObject(box)) {
-        delete box[spec.key]
+        const leafHolder = leafHolderOf(resolved, spec)
+        if (leafHolder) {
+            delete leafHolder[spec.key]
+        }
     }
 }
 

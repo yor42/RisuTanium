@@ -35,6 +35,7 @@ import {
     applyChatWrites,
     buildFieldClear,
     buildFieldEdit,
+    buildFieldNull,
     buildGreetingAdd,
     buildGreetingDelete,
     buildGreetingEdit,
@@ -317,6 +318,10 @@ export interface OwnerHistoryService {
     // Leaves a session-only path not set, as a step of its own (a preset's stop strings off). A path a builtin kind holds
     // or an owner kind does not carry is refused precondition; a path that is already not set changes nothing.
     clearField(owner: OwnerKey, path: SetPath): StudioResult
+    // Leaves a session-only optional path stored as `null` (off, the way the classic page writes it), as a step of its
+    // own. A path that does not keep foreign readings is refused precondition; a path that already holds `null`
+    // changes nothing.
+    setNull(owner: OwnerKey, path: SetPath): StudioResult
     greetingAdd(owner: OwnerKey): StudioResult
     // The classic mode switch as one step: the `viewScreen` or inlay switch plus the `newGenData` keys the fill changes.
     screenMode(owner: OwnerKey, change: ScreenModeChange): StudioResult
@@ -483,6 +488,8 @@ type Intent =
     | { kind: 'value'; path: SetPath; value: boolean | number; confirmed?: readonly SetPath[]; coalesce: boolean }
     // Leaves a session-only path not set; like `field` it reads only the live reader and always makes a step of its own.
     | { kind: 'clear'; path: SetPath }
+    // Stores a session-only optional path as `null`; like `clear` it reads only the live reader and makes a step of its own.
+    | { kind: 'null'; path: SetPath }
     | { kind: 'replay'; direction: 'undo' | 'redo'; confirmed?: readonly SetPath[] }
     | { kind: 'revert'; stepId: string; confirmed?: readonly SetPath[] }
     | { kind: 'restore'; keep: ReadonlySet<RestorePath>; confirmed?: readonly SetPath[]; lines?: readonly ObjListName[] }
@@ -1076,7 +1083,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                     }, hashFor),
             }
         }
-        if (intent.kind === 'edit' || intent.kind === 'text' || intent.kind === 'field' || intent.kind === 'value' || intent.kind === 'clear') {
+        if (intent.kind === 'edit' || intent.kind === 'text' || intent.kind === 'field' || intent.kind === 'value' || intent.kind === 'clear' || intent.kind === 'null') {
             const ownerKind = parseOwnerKey(slot.key)?.kind
             if (ownerKind === undefined) {
                 return refused('unknown')
@@ -1090,7 +1097,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                 return refused('precondition')
             }
             // A field intent of a path outside the owner kind's row is refused before the build reads anything.
-            if ((intent.kind === 'field' || intent.kind === 'clear') && !SET_PATHS_BY_KIND[ownerKind].includes(intent.path)) {
+            if ((intent.kind === 'field' || intent.kind === 'clear' || intent.kind === 'null') && !SET_PATHS_BY_KIND[ownerKind].includes(intent.path)) {
                 return refused('precondition')
             }
             // A text, field or value intent reads only the live reader, so it needs no character target: a module owner
@@ -1109,6 +1116,8 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                 built = buildFieldEdit(intent.path, intent.value, live, intent.coalesce)
             } else if (intent.kind === 'clear') {
                 built = buildFieldClear(intent.path, live)
+            } else if (intent.kind === 'null') {
+                built = buildFieldNull(intent.path, live)
             } else if (target === null) {
                 // Unreachable: an edit intent without a target was refused above.
                 built = { ok: false, reason: 'precondition' }
@@ -1776,6 +1785,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
             }),
         editValue: (owner, path, value, options) => applyStudioWrite(owner, { kind: 'value', path, value, confirmed: options?.confirmed, coalesce: options?.coalesce === true }),
         clearField: (owner, path) => applyStudioWrite(owner, { kind: 'clear', path }),
+        setNull: (owner, path) => applyStudioWrite(owner, { kind: 'null', path }),
         editText: (owner, path, value, mode = 'typing') =>
             applyStudioWrite(owner, { kind: 'text', path, value, coalesce: mode === 'typing' }),
         greetingAdd: (owner) => applyStudioWrite(owner, { kind: 'edit', build: (_id, live, target) => buildGreetingAdd(live, target) }),

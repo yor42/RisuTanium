@@ -9,10 +9,12 @@
     import { DISABLED_NUMBER, PRESET_FIELDS, presetValueAllowed, type PresetPath } from '../../ts/studio/edit/presetFields'
     import { modelTakesStopStrings } from '../../ts/studio/edit/presetLists'
     import { presetParamContext, presetResolvedThinkingType, presetSegments, visiblePresetParams } from '../../ts/studio/edit/presetParams'
-    import { chatTemplateOptions, openrouterPathOf, presetProviderView } from '../../ts/studio/edit/presetProvider'
+    import { chatTemplateOptions, oobaArgPathOf, oobaParamPathOf, openrouterPathOf, presetProviderView } from '../../ts/studio/edit/presetProvider'
     import { getOpenRouterProviders } from '../../ts/model/openrouter'
+    import { fillLang } from '../../lang/fill'
+    import { OOBA_ARG_MODE_ROW } from '../../ts/setting/oobaBlocks'
     import { reverseProxyApiFormats } from '../../ts/setting/providerPlacement'
-    import { presetEffectiveModel, presetHasTemplate, presetNameOf, presetOwnerKey, presetStateOf, readPresetField } from '../../ts/studio/edit/presetTarget'
+    import { presetEffectiveModel, presetHasTemplate, presetNameOf, presetOwnerKey, presetStateOf, presetStoredValue, readPresetField } from '../../ts/studio/edit/presetTarget'
     import { exceedsActualMax, formatTokenCount } from '../../ts/model/modelData/openrouterData'
     import { pickPresetIcon } from '../../ts/presetIcon'
     import { refusalTextOf } from '../../ts/studio/edit/studioToasts'
@@ -40,6 +42,7 @@
     import StudioPresetBiasField from './StudioPresetBiasField.svelte'
     import StudioPresetListField from './StudioPresetListField.svelte'
     import StudioPresetOpenrouterModel from './StudioPresetOpenrouterModel.svelte'
+    import StudioPresetOptionalField from './StudioPresetOptionalField.svelte'
 
     // The advanced form of one bot preset, addressed by its stable id. The form holds only the id: every value is read
     // through the preset adapter at render time and every control writes through the history service, which routes
@@ -53,9 +56,22 @@
 
     type SectionId = 'nameIcon' | 'model' | 'parameters' | 'prompt' | 'promptOptions' | 'fallback' | 'provider' | 'other'
     type HelpKey = keyof typeof language.help
+    type SliderOptions = NonNullable<SettingItem['options']>
+    interface SliderRange {
+        min: number
+        max: number
+        step: SliderOptions['step']
+        fixed: SliderOptions['fixed']
+        multiple?: SliderOptions['multiple']
+        disableable?: SliderOptions['disableable']
+    }
 
     const SECTION_ORDER: readonly SectionId[] = ['nameIcon', 'model', 'parameters', 'prompt', 'promptOptions', 'fallback', 'provider', 'other']
     const AUX_PATHS = ['presetAuxMemory', 'presetAuxTranslate', 'presetAuxEmotion', 'presetAuxOtherAx'] as const satisfies readonly PresetPath[]
+    // The Ooba parameters and arguments: the preset paths held in the `ooba` and `reverseProxyOobaArgs` containers.
+    const OOBA_PATHS = (Object.keys(PRESET_FIELDS) as PresetPath[]).filter((path) => PRESET_FIELDS[path].slot === 'ooba' || PRESET_FIELDS[path].slot === 'reverseProxyOobaArgs')
+    // The Ooba parameters the request never sends; the note says so as the other unused fields do.
+    const OOBA_NOT_SENT: readonly PresetPath[] = ['presetOobaTopA', 'presetOobaSkipSpecialTokens', 'presetOobaUseName']
     const SECTION_PATHS: Readonly<Record<SectionId, readonly PresetPath[]>> = {
         nameIcon: ['presetName', 'presetImage'],
         model: ['presetAiModel', 'presetSubModel', ...AUX_PATHS, 'presetModelTools'],
@@ -111,6 +127,7 @@
             'presetOpenrouterOrder',
             'presetOpenrouterOnly',
             'presetOpenrouterIgnore',
+            ...OOBA_PATHS,
             'presetApiType',
         ],
         other: [
@@ -223,8 +240,19 @@
 
     // A field whose slot absence keeps the working value reads "not set" on an inactive preset: switching to it leaves the
     // current value, which the note says. The active preset has no switch to describe.
+    // An Ooba parameter leaf has its own notes (`oobaNoteOf`): its absence does not keep the working value.
     function notSetNoted(path: PresetPath): boolean {
-        return !active && PRESET_FIELDS[path].absent === 'keeps' && !readPresetField(id, path).had
+        return !active && PRESET_FIELDS[path].absent === 'keeps' && PRESET_FIELDS[path].workingDefault === undefined && !readPresetField(id, path).had
+    }
+
+    // What an Ooba parameter leaf says about its stored state: the active preset shows the working default for a leaf it
+    // does not store; an inactive preset's missing leaf is left out of the request; any other type is named.
+    function oobaNoteOf(path: PresetPath): 'foreign' | 'unsaved' | 'leaf-not-set' | null {
+        if (PRESET_FIELDS[path].workingDefault === undefined) return null
+        const read = readPresetField(id, path)
+        if (read.had === 'foreign') return 'foreign'
+        if (active) return read.had === true && presetStoredValue(id, path) === undefined ? 'unsaved' : null
+        return read.had ? null : 'leaf-not-set'
     }
 
     const hasTemplate = $derived(presetHasTemplate(id))
@@ -340,6 +368,7 @@
     // The text an enum option shows: the chat templates carry classic's labels, the roles theirs, any other the value.
     function optionLabel(path: PresetPath, option: string | number): string {
         if (path === 'presetInstructChatTemplate') return chatTemplateOptions().find((candidate) => candidate.value === option)?.label ?? String(option)
+        if (path === 'presetOobaArgsMode') return OOBA_ARG_MODE_ROW.options.find((candidate) => candidate.value === option)?.label ?? String(option)
         return ROLE_LABELS[option] ?? String(option)
     }
 
@@ -492,6 +521,17 @@
 {#snippet notSet(path: PresetPath)}
     {#if notSetNoted(path)}
         <p data-part="studio-preset-not-set" class="text-sm text-textcolor2">{language.studioPresetNotSet}</p>
+    {/if}
+    {@const oobaNote = oobaNoteOf(path)}
+    {#if oobaNote === 'foreign'}
+        <p data-part="studio-preset-ooba-foreign" class="text-sm text-textcolor2">{language.studioPresetOobaForeign(JSON.stringify(presetStoredValue(id, path)))}</p>
+    {:else if oobaNote === 'unsaved'}
+        <p data-part="studio-preset-ooba-unsaved" class="text-sm text-textcolor2">{language.studioPresetOobaUnsaved}</p>
+    {:else if oobaNote === 'leaf-not-set'}
+        <p data-part="studio-preset-ooba-leaf-not-set" class="text-sm text-textcolor2">{language.studioPresetOobaLeafNotSet}</p>
+    {/if}
+    {#if OOBA_NOT_SENT.includes(path)}
+        <p data-part="studio-preset-not-used" class="text-sm text-textcolor2">{language.studioPresetNotUsed}</p>
     {/if}
 {/snippet}
 
@@ -712,6 +752,10 @@
 {/snippet}
 
 {#snippet sliderField(path: PresetPath, item: SettingItem)}
+    {@render sliderBody(path, { min: item.options?.min ?? 0, max: item.options?.max ?? 0, step: item.options?.step, fixed: item.options?.fixed, multiple: item.options?.multiple, disableable: item.options?.disableable })}
+{/snippet}
+
+{#snippet sliderBody(path: PresetPath, range: SliderRange)}
     <div data-path={path} class="flex flex-col gap-1">
         <div class="flex items-center gap-1">
             <span id="{idBase}-{path}-label" class="font-bold">{labelOf(path)}</span>
@@ -725,12 +769,12 @@
             <SliderInput
                 labelId="{idBase}-{path}-label"
                 label={labelOf(path)}
-                min={item.options?.min ?? 0}
-                max={item.options?.max ?? 0}
-                step={item.options?.step}
-                fixed={item.options?.fixed}
-                multiple={item.options?.multiple}
-                disableable={item.options?.disableable}
+                min={range.min}
+                max={range.max}
+                step={range.step}
+                fixed={range.fixed}
+                multiple={range.multiple}
+                disableable={range.disableable}
                 memoryKey={id}
                 bind:value={() => numberOf(path) ?? DISABLED_NUMBER, (value) => writeNumber(path, value, numberOf(path) === null)}
             />
@@ -921,6 +965,30 @@
                             {#if provider.reverseProxy}
                                 {@render lineField('presetCustomProxyRequestModel')}
                                 {@render numberEnumField('presetCustomApiFormat')}
+                            {/if}
+                            {#if provider.oobaParamRows.length > 0}
+                                <p data-part="studio-preset-ooba-params" class="font-bold">{language.studioPresetOobaParams}</p>
+                                {#if provider.oobaInherited}
+                                    <p role="status" data-part="studio-preset-ooba-inherited" class="text-sm text-textcolor2">{language.studioPresetOobaInherited}</p>
+                                {/if}
+                                {#each provider.oobaParamRows as row (row.key)}
+                                    {@const path = oobaParamPathOf(row)}
+                                    {#if row.kind === 'slider'}
+                                        {@render sliderBody(path, { min: row.min, max: row.max, step: row.step, fixed: row.fixed })}
+                                    {:else}
+                                        {@render boolField(path)}
+                                    {/if}
+                                {/each}
+                            {/if}
+                            {#if provider.oobaArgs}
+                                <p data-part="studio-preset-ooba-args" class="font-bold">{fillLang(language.settingsPage.nameSettings, { name: 'Ooba' })}</p>
+                                {#if provider.oobaArgsModeChoice}
+                                    {@render enumField('presetOobaArgsMode')}
+                                {/if}
+                                {#each provider.oobaArgRows as row (row.key)}
+                                    {@const path = oobaArgPathOf(row)}
+                                    <StudioPresetOptionalField presetId={id} {owner} {path} kind={row.kind} label={labelOf(path)} part={partOf(path)} {service} {editable} onresult={onFieldResult} />
+                                {/each}
                             {/if}
                             {#each provider.openrouterRows as row (row.id)}
                                 {@const path = openrouterPathOf(row)}

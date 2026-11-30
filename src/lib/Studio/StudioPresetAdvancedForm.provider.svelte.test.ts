@@ -75,7 +75,7 @@ import { readOwnerFields } from 'src/ts/studio/ownerFields'
 import { createMacroIndex } from 'src/ts/studio/longText/macroIndex'
 import { setMacroIndexForTests } from 'src/ts/studio/longText/macroIndexService'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
-import { PRESET_706A_PATHS, PRESET_706B_LIST_PATHS, PRESET_706B_PATHS } from '../../ts/studio/history/tests/presetPaths.test-helpers'
+import { PRESET_706A_PATHS, PRESET_706B_LIST_PATHS, PRESET_706B_PATHS, PRESET_706C_PATHS } from '../../ts/studio/history/tests/presetPaths.test-helpers'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../../ts/studio/history/ownerHistory.svelte'
 import { resetStudioHistoryAccessorForTests, setStudioHistoryServiceForTests, setStudioVisitAckForTests } from '../../ts/studio/history/studioHistoryService.svelte'
 import { createFakeClock, drainMicrotasks, type FakeClock } from '../../ts/studio/history/tests/historyTestKit.test-helpers'
@@ -221,6 +221,15 @@ afterEach(async () => {
     resetAddedModelsForTests()
 })
 
+// The Ooba rows of stage c, in the order of the registry: the 12 parameters, the mode choice, then the arguments (the four
+// instruct rows, the four chat rows, the chat-instruct row, then the 32 common ones).
+const OOBA_PARAM_PATHS = PRESET_706C_PATHS.slice(0, 12)
+const OOBA_MODE_PATH = PRESET_706C_PATHS[12]
+const OOBA_INSTRUCT_PATHS = PRESET_706C_PATHS.slice(13, 17)
+const OOBA_COMMON_PATHS = PRESET_706C_PATHS.slice(22)
+// The matrix rows whose model carries the Ooba parameter block.
+const OOBA_PARAM_ROWS = ['textgen_webui', 'mancer', 'local', 'hf']
+
 describe('P-aC: the section follows the classic placement, row by row, and holds exactly its nine paths', () => {
     test('over the matrix the chat pair, the Jinja row and the proxy rows show where the classic page showed them', async () => {
         const shown: Record<string, string[]> = {}
@@ -236,13 +245,16 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
                 ...(chat ? ['presetInstructChatTemplate'] : []),
                 ...(chat && row.instructChatTemplate === 'jinja' ? ['presetJinjaTemplate'] : []),
                 ...(golden.proxyRows ? ['presetCustomProxyRequestModel', 'presetCustomApiFormat'] : []),
+                ...(OOBA_PARAM_ROWS.includes(row.name) ? OOBA_PARAM_PATHS : []),
+                ...(golden.ooba === true ? OOBA_COMMON_PATHS : []),
+                ...(golden.ooba === false ? [OOBA_MODE_PATH, ...OOBA_INSTRUCT_PATHS, ...OOBA_COMMON_PATHS] : []),
                 ...(golden.openrouter ? PRESET_706B_LIST_PATHS : []),
                 'presetApiType',
             ]
             await unmountAll()
         }
         expect(shown).toEqual(expected)
-    })
+    }, 60_000)
 
     test('a context that shows every row renders exactly the nine paths, in the order of the section', async () => {
         dbBag().aiModel = 'openrouter'

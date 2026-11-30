@@ -5,12 +5,13 @@
 
 import { language } from '../../../lang'
 import { chatFormatSettingsItems } from '../../setting/chatFormatSettingsData'
+import { OOBA_ARG_MODE_ROW, OOBA_LEAF_ROWS, oobaArgRowsFor, oobaArgsInstructionMode, showsOobaArgs, showsOobaParams, type OobaArgMode, type OobaArgRow, type OobaLeafRow } from '../../setting/oobaBlocks'
 import { isReverseProxyModel, openrouterRowsFor, showsChatFormat, type OPENROUTER_ROWS } from '../../setting/providerPlacement'
 import type { SelectOption } from '../../setting/types'
 import { DBState } from '../../stores.svelte'
 import { PRESET_FIELDS, type PresetPath } from './presetFields'
 import { presetParamContext } from './presetParams'
-import { readPresetField } from './presetTarget'
+import { presetStateOf, readPresetField } from './presetTarget'
 
 export interface PresetProviderView {
     // The chat template choice shows.
@@ -21,9 +22,39 @@ export interface PresetProviderView {
     readonly reverseProxy: boolean
     // The OpenRouter rows the preset's own model pair shows, in classic's order.
     readonly openrouterRows: readonly (typeof OPENROUTER_ROWS)[number][]
+    // The Ooba parameter rows the preset's own model shows, in classic's order.
+    readonly oobaParamRows: readonly OobaLeafRow[]
+    // The preset is not the active one and its slot holds no `ooba` object: its rows read the working values.
+    readonly oobaInherited: boolean
+    // The Ooba argument block shows for the preset's own model and the app-wide Ooba switch.
+    readonly oobaArgs: boolean
+    // The argument mode choice shows: the block is not in instruction mode.
+    readonly oobaArgsModeChoice: boolean
+    // The argument rows for the preset's own model and its own mode, in classic's order.
+    readonly oobaArgRows: readonly OobaArgRow[]
 }
 
-const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [] }
+const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [], oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [] }
+
+function isOobaArgMode(value: unknown): value is OobaArgMode {
+    return OOBA_ARG_MODE_ROW.options.some((option) => option.value === value)
+}
+
+// The mode the preset's own argument block holds; a block without a known mode reads as the module's fallback.
+function oobaModeOf(id: string): OobaArgMode {
+    const read = readPresetField(id, 'presetOobaArgsMode')
+    return read.had === true && isOobaArgMode(read.value) ? read.value : OOBA_ARG_MODE_ROW.fallback
+}
+
+// Whether an inactive preset holds no `ooba` object of its own.
+function oobaInheritedBy(id: string): boolean {
+    if (presetStateOf(id)?.active !== false) {
+        return false
+    }
+    const slot = DBState.db.botPresets?.find((preset) => preset?.id === id)
+    const own: unknown = slot?.ooba
+    return typeof own !== 'object' || own === null || Array.isArray(own)
+}
 
 function jinjaItem() {
     return chatFormatSettingsItems.find((item) => item.id === 'chatFormat.jinjaTemplate')
@@ -40,7 +71,41 @@ export function presetProviderView(id: string): PresetProviderView {
     const template = readPresetField(id, 'presetInstructChatTemplate')
     const instructChatTemplate = template.had && typeof template.value === 'string' ? template.value : DBState.db.instructChatTemplate
     const jinja = chatFormat && (jinjaItem()?.condition?.({ ...ctx, db: { ...ctx.db, instructChatTemplate } }) ?? false)
-    return { chatFormat, jinja, reverseProxy: isReverseProxyModel(ctx.db.aiModel, ctx.db.subModel), openrouterRows: openrouterRowsFor(ctx.db.aiModel, ctx.db.subModel) }
+    const aiModel = ctx.db.aiModel
+    const params = showsOobaParams(aiModel)
+    const switchOn = DBState.db.reverseProxyOobaMode === true
+    return {
+        chatFormat,
+        jinja,
+        reverseProxy: isReverseProxyModel(aiModel, ctx.db.subModel),
+        openrouterRows: openrouterRowsFor(aiModel, ctx.db.subModel),
+        oobaParamRows: params ? OOBA_LEAF_ROWS : [],
+        oobaInherited: params && oobaInheritedBy(id),
+        oobaArgs: showsOobaArgs(aiModel, switchOn),
+        oobaArgsModeChoice: showsOobaArgs(aiModel, switchOn) && !oobaArgsInstructionMode(aiModel),
+        oobaArgRows: oobaArgRowsFor(aiModel, switchOn, oobaModeOf(id)),
+    }
+}
+
+// The preset path an Ooba parameter row edits, looked up from the adapter table by container, key and sub-container.
+export function oobaParamPathOf(row: OobaLeafRow): PresetPath {
+    const subContainer = row.kind === 'nestedCheck' ? row.subContainer : undefined
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+        if (spec.slot === 'ooba' && spec.key === row.key && spec.subContainer === subContainer) {
+            return path
+        }
+    }
+    throw new Error(`No preset path for the Ooba parameter ${row.key}`)
+}
+
+// The preset path an Ooba argument row edits.
+export function oobaArgPathOf(row: OobaArgRow): PresetPath {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+        if (spec.slot === 'reverseProxyOobaArgs' && spec.key === row.key) {
+            return path
+        }
+    }
+    throw new Error(`No preset path for the Ooba argument ${row.key}`)
 }
 
 // The preset path an OpenRouter row edits, looked up from the adapter table: the request model is the slot's own key, a

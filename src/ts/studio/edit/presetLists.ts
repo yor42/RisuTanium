@@ -1,6 +1,7 @@
 // The pure list rules of the preset advanced form: the row operations of the text lists (fallback models, stop strings,
 // model tools, format order), the logit bias value rule and the bias file import. Every builder returns a fresh list and
 // never touches its input; the form hands the result to the history service as one whole-list value.
+import { showsLocalStopStrings } from '../../setting/oobaBlocks'
 import { isBiasList } from '../history/fieldAccess'
 import type { BiasRow } from '../history/fieldRegistry'
 
@@ -12,9 +13,9 @@ export const PRESET_BIAS_MIN = -101
 export const PRESET_BIAS_MAX = 100
 
 // Whether the model takes custom stop strings: classic's condition for them (the local and text generation models),
-// asked of the edited preset's own model.
+// asked of the edited preset's own model. The module owns the model set, which includes ooba.
 export function modelTakesStopStrings(model: string): boolean {
-    return model === 'textgen_webui' || model === 'mancer' || model.startsWith('local_') || model.startsWith('hf:::')
+    return showsLocalStopStrings(model)
 }
 
 export function addEntry(list: readonly string[]): string[] {

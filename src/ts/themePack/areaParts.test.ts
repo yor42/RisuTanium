@@ -21,6 +21,7 @@ const REVIEWED_EXPRESSIONS: Readonly<Record<string, readonly string[]>> = {
 /** A component that renders `data-part={prop}` from a prop: its usages must pass a literal, and those literals belong to the caller's screen. Usages are found by the component's file name as the tag, so an aliased import or a dynamic component is not seen. */
 const FORWARDING_COMPONENTS: Readonly<Record<string, string>> = {
     '/src/lib/Studio/LongTextField.svelte': 'part',
+    '/src/lib/Studio/StudioPresetOptionalField.svelte': 'part',
 }
 
 /** A Studio form whose part names come from the history field registry (`FIELD_PRESENTATION`) through one lookup: the expression is the only non-literal form it renders, and the names it yields are Studio parts, so they never reach a chat screen. */

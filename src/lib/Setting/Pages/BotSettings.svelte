@@ -45,7 +45,8 @@
     import { selectSingleFile } from "src/ts/util";
     import { getModelInfo, LLMFlags, LLMFormat, LLMProvider } from "src/ts/model/modellist";
     import { resolveClaudeThinkingType } from "src/ts/model/types";
-    import { isHordeKoboldModel, isOobaModel, isOobaParamsModel, isReverseProxyModel, openrouterPinnedItems, reverseProxyApiFormats, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from "src/ts/setting/providerPlacement";
+    import { OOBA_PARAM_ROWS, oobaArgsInstructionMode, showsOobaArgs } from "src/ts/setting/oobaBlocks";
+    import { isHordeKoboldModel, isOobaParamsModel, isReverseProxyModel, openrouterPinnedItems, reverseProxyApiFormats, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from "src/ts/setting/providerPlacement";
     import { isLocked } from "src/ts/storage/presetLocks";
     import PresetLocksPanel from "../PresetLocksPanel.svelte";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
@@ -506,71 +507,58 @@
     <!-- Data-driven basic parameters -->
     <SettingRenderer items={allBasicParameterItems} {modelInfo} {subModelInfo} />
     {#if isOobaParamsModel(DBState.db.aiModel)}
-        <span class="text-textcolor" id="{uid}-oobaRepetitionPenalty">Repetition Penalty</span>
-        <SliderInput labelId="{uid}-oobaRepetitionPenalty" min={1} max={1.5} step={0.01} fixed={2} marginBottom bind:value={DBState.db.ooba.repetition_penalty}/>
-        <span class="text-textcolor" id="{uid}-oobaLengthPenalty">Length Penalty</span>
-        <SliderInput labelId="{uid}-oobaLengthPenalty" min={-5} max={5} step={0.05} marginBottom fixed={2} bind:value={DBState.db.ooba.length_penalty}/>
-        <span class="text-textcolor" id="{uid}-oobaTopK">Top K</span>
-        <SliderInput labelId="{uid}-oobaTopK" min={0} max={100} step={1} marginBottom bind:value={DBState.db.ooba.top_k} />
-        <span class="text-textcolor" id="{uid}-oobaTopP">Top P</span>
-        <SliderInput labelId="{uid}-oobaTopP" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.ooba.top_p}/>
-        <span class="text-textcolor" id="{uid}-oobaTypicalP">Typical P</span>
-        <SliderInput labelId="{uid}-oobaTypicalP" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.ooba.typical_p}/>
-        <span class="text-textcolor" id="{uid}-oobaTopA">Top A</span>
-        <SliderInput labelId="{uid}-oobaTopA" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.ooba.top_a}/>
-        <span class="text-textcolor" id="{uid}-oobaNoRepeatNgram">No Repeat n-gram Size</span>
-        <SliderInput labelId="{uid}-oobaNoRepeatNgram" min={0} max={20} step={1} marginBottom bind:value={DBState.db.ooba.no_repeat_ngram_size}/>
-        <div class="flex items-center mt-4">
-            <Check bind:check={DBState.db.ooba.do_sample} name={'Do Sample'}/>
-        </div>
-        <div class="flex items-center mt-4">
-            <Check bind:check={DBState.db.ooba.add_bos_token} name={'Add BOS Token'}/>
-        </div>
-        <div class="flex items-center mt-4">
-            <Check bind:check={DBState.db.ooba.ban_eos_token} name={'Ban EOS Token'}/>
-        </div>
-        <div class="flex items-center mt-4">
-            <Check bind:check={DBState.db.ooba.skip_special_tokens} name={'Skip Special Tokens'}/>
-        </div>
-        <div class="flex items-center mt-4">
-            <Check check={!!DBState.db.localStopStrings} name={language.customStopWords} onChange={() => {
-                if(!DBState.db.localStopStrings){
-                    DBState.db.localStopStrings = []
-                }
-                else{
-                    DBState.db.localStopStrings = null
-                }
-            }} />
-        </div>
-        {#if DBState.db.localStopStrings}
-            <div class="flex flex-col p-2 rounded-sm border border-selected mt-2 gap-1">
-                <div class="p-2">
-                    <button aria-label={language.add} class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-textcolor2 w-full" onclick={() => {
-                        let localStopStrings = DBState.db.localStopStrings
-                        localStopStrings.push('')
-                        DBState.db.localStopStrings = localStopStrings
-                    }}><PlusIcon aria-hidden="true" /></button>
+        {#each OOBA_PARAM_ROWS as row}
+            {#if row.kind === 'slider'}
+                <span class="text-textcolor" id="{uid}-{row.id}">{row.label}</span>
+                <SliderInput labelId="{uid}-{row.id}" min={row.min} max={row.max} step={row.step} fixed={row.fixed} marginBottom bind:value={DBState.db.ooba[row.key]}/>
+            {:else if row.kind === 'check'}
+                <div class="flex items-center mt-4">
+                    <Check bind:check={DBState.db.ooba[row.key]} name={row.label}/>
                 </div>
-                {#each DBState.db.localStopStrings as stopString, i}
-                    <div class="flex w-full">
-                        <div class="grow">
-                            <TextInput label={language.customStopWords} marginBottom bind:value={DBState.db.localStopStrings[i]} fullwidth fullh/>
-                        </div>
-                        <div>
-                            <button aria-label={language.remove} class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-textcolor2 w-full" onclick={() => {
+            {:else if row.kind === 'nestedCheck'}
+                <Check bind:check={DBState.db.ooba[row.subContainer][row.key]} name={language[row.labelKey]}/>
+            {:else if row.marker === 'localStopStrings'}
+                <div class="flex items-center mt-4">
+                    <Check check={!!DBState.db.localStopStrings} name={language.customStopWords} onChange={() => {
+                        if(!DBState.db.localStopStrings){
+                            DBState.db.localStopStrings = []
+                        }
+                        else{
+                            DBState.db.localStopStrings = null
+                        }
+                    }} />
+                </div>
+                {#if DBState.db.localStopStrings}
+                    <div class="flex flex-col p-2 rounded-sm border border-selected mt-2 gap-1">
+                        <div class="p-2">
+                            <button aria-label={language.add} class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-textcolor2 w-full" onclick={() => {
                                 let localStopStrings = DBState.db.localStopStrings
-                                localStopStrings.splice(i, 1)
+                                localStopStrings.push('')
                                 DBState.db.localStopStrings = localStopStrings
-                            }}><TrashIcon aria-hidden="true" /></button>
+                            }}><PlusIcon aria-hidden="true" /></button>
                         </div>
+                        {#each DBState.db.localStopStrings as stopString, i}
+                            <div class="flex w-full">
+                                <div class="grow">
+                                    <TextInput label={language.customStopWords} marginBottom bind:value={DBState.db.localStopStrings[i]} fullwidth fullh/>
+                                </div>
+                                <div>
+                                    <button aria-label={language.remove} class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-textcolor2 w-full" onclick={() => {
+                                        let localStopStrings = DBState.db.localStopStrings
+                                        localStopStrings.splice(i, 1)
+                                        DBState.db.localStopStrings = localStopStrings
+                                    }}><TrashIcon aria-hidden="true" /></button>
+                                </div>
+                            </div>
+                        {/each}
                     </div>
-                {/each}
-            </div>
-        {/if}
-        <div class="flex flex-col p-3 rounded-md border-selected border mt-4">
-            <ChatFormatSettings />
-        </div>
-        <Check bind:check={DBState.db.ooba.formating.useName} name={language.useNamePrefix}/>
+                {/if}
+            {:else}
+                <div class="flex flex-col p-3 rounded-md border-selected border mt-4">
+                    <ChatFormatSettings />
+                </div>
+            {/if}
+        {/each}
     
     {:else if modelInfo.format === LLMFormat.NovelAI}
         <div class="flex flex-col p-3 bg-darkbg mt-4">
@@ -625,8 +613,8 @@
         <!-- Standard parameters now handled by SettingRenderer above -->
     {/if}
 
-    {#if (DBState.db.reverseProxyOobaMode && DBState.db.aiModel === 'reverse_proxy') || (DBState.db.aiModel === 'ooba')}
-        <OobaSettings instructionMode={isOobaModel(DBState.db.aiModel)} />
+    {#if showsOobaArgs(DBState.db.aiModel, DBState.db.reverseProxyOobaMode)}
+        <OobaSettings instructionMode={oobaArgsInstructionMode(DBState.db.aiModel)} />
     {/if}
 
     {#if showsOpenrouterProviderLists(DBState.db.aiModel)}

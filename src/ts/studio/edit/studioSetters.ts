@@ -442,6 +442,30 @@ export function buildFieldClear(path: SetPath, live: LiveReader): EditBuildResul
     }
 }
 
+// A whole-value edit that leaves the path stored as a foreign `null` (an optional key switched off the way the classic
+// page writes it): one `set` op whose `after` is that foreign reading. Only a session-only path that keeps foreign
+// readings can take it; an adapter that refuses the write leaves the copy as it was, and a live value that already is
+// `null` is already what is asked for (`unchanged`).
+export function buildFieldNull(path: SetPath, live: LiveReader): EditBuildResult {
+    const facts = factsOf(path)
+    if (facts.holders.length > 0 || facts.keepForeign !== true) {
+        return { ok: false, reason: 'precondition' }
+    }
+    const before = live.field(path)
+    if (before.had === 'foreign' && before.value === null) {
+        return { ok: false, reason: 'unchanged' }
+    }
+    const after: FieldValue = { had: 'foreign', value: null }
+    return {
+        ok: true,
+        label: { kind: 'field', field: path },
+        ops: [{ op: 'set', path, before, after }],
+        writes: [{ op: 'set', path, value: after }],
+        coalesceKey: null,
+        pageFm: null,
+    }
+}
+
 // The step part that moves the context chat (`chats[chatPage]`) to `after`: its `chatFm` op, the write when the chat
 // has a unique id, and the page write when it has none (the op then records `chatId: null`, which an undo cannot
 // replay). Null when the character has no context chat.
