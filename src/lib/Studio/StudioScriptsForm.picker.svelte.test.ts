@@ -45,7 +45,7 @@ vi.mock('../../lang', async () => {
 import { languageEnglish } from '../../lang/en'
 import { EVENT, HEADER } from '../../ts/studio/edit/tests/triggerOpsFixtures.test-helpers'
 import { displayAllowList, requestAllowList } from '../../ts/process/triggers'
-import { EFFECT_CATEGORIES, V2_EFFECT_SPECS } from '../../ts/studio/edit/triggerV2Specs'
+import { EFFECT_CATEGORIES } from '../../ts/studio/edit/triggerV2Specs'
 import { resetToastHostForTests } from '../../ts/toast/toastHost.svelte'
 import { setStudioEnabled } from '../../ts/studio/studioSwitch.svelte'
 import { charWith, click, dropRig, makeRig, mountForm, part, parts, settle, steps, unmountAll, type LiveDb, type Rig } from './StudioScriptsForm.test-helpers'
@@ -109,7 +109,7 @@ describe('TS33 e: the Control types per event type and Low Level flag', () => {
     test.each(EVENT_TYPES.flatMap((type) => [[type, false], [type, true]] as const))('%s event, Low Level %s: the picker lists the Control types the table says', async (eventType, lowLevel) => {
         await openPicker(eventType, { lowLevelAccess: lowLevel })
         const control = offered().get('Control')
-        const expected = (V2_EFFECT_SPECS.keys())
+        const expected = EFFECT_CATEGORIES.find((category) => category.key === 'Control')!.types
         const want = [...expected].filter((type) => !(HIDDEN_IN[eventType] ?? []).includes(type))
         if (want.length === 0) expect(control).toBeUndefined()
         else expect(control).toEqual(want)
