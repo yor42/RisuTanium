@@ -358,7 +358,6 @@ export const languageKorean = {
     settingsShellDataScopeFull: "전체",
     settingsShellDataScopePartial: "캐릭터 에셋 제외",
     settingsShellDataScopePartialHint: "데이터, 프로필 이미지, 사용자 및 페르소나 아이콘, 배경, 폴더 및 프리셋 이미지를 저장합니다. 감정 이미지, 추가 에셋, 음성 파일, 채팅 이미지와 기타 미디어는 저장되지 않습니다.",
-    settingsShellDataScopeBinOnly: ".bin 백업에서만 캐릭터 에셋을 제외할 수 있습니다.",
     settingsShellDataScopeSettings: "설정만",
     settingsShellDataScopeSettingsHint: "설정, 봇 프리셋, 메모리 프리셋과 인터페이스 설정을 저장합니다. API 키, 연결, 채팅, 캐릭터, 모듈 및 그 외 데이터는 저장하지 않으므로 전체 백업을 대체할 수 없습니다.",
     settingsShellDataScopeRtbOnly: ".rtb 백업에서만 설정만 따로 저장할 수 있습니다.",
@@ -410,7 +409,6 @@ export const languageKorean = {
     settingsShellAdvNewOai: "새 OpenAI 처리 방식",
     settingsShellAdvSayNothing: "입력이 없으면 “아무 말 없음” 보내기",
     settingsShellAdvTokCache: "토크나이저 캐시",
-    settingsShellAdvAuxModel: "보조 모델을 모델 설정 아래에 두기",
     settingsShellAdvDisableSeparate: "프리셋을 바꿔도 따로 둔 파라미터 유지",
     settingsShellAdvDynamicModelRegistry: "모델 목록 자동 갱신",
     settingsShellAdvNoWaitTrans: "번역을 기다리지 않고 보내기",
@@ -844,7 +842,6 @@ export const languageKorean = {
         "secretRefNotForeign": (name: string) => `환경 변수 ${name}은(는) 해당 제공자에게만 전송되므로 이 요청에는 사용되지 않았습니다.`,
         "secretRefInRequest": (name: string) => `요청에 환경 변수 참조 ${name}이(가) 아직 남아 있습니다. 전송되지 않았습니다.`,
         "ttsAppKeyForeignHost": "이 캐릭터는 음성 읽기(TTS) 요청을 다른 서버로 보내므로 앱 전체 OpenAI 키는 전송되지 않았습니다. 해당 서버를 사용하려면 캐릭터의 음성 읽기(TTS) 설정에 API 키를 입력하세요.",
-        "storageServerNeedsUpdate": "이 서버는 새 저장소 형식을 지원하지 않는 이전 버전입니다. 저장하거나 정리하려면 먼저 서버를 업데이트하거나 다시 시작해야 합니다. Node 서버를 다시 시작(아직 업데이트하지 않았다면 먼저 업데이트)한 다음 이 페이지를 새로고침하세요.",
         "coldStorageNamedRestoreFailed": (characterName: string) =>
             `보관된 캐릭터 ${characterName}을(를) 불러올 수 없습니다. 콜드 스토리지 데이터가 없거나 올바르지 않으며, 영구적으로 손실되었을 수 있습니다. 변경된 내용은 없습니다.`,
         "coldStorageNamedRestoreUnreadable": (characterName: string) =>
@@ -865,40 +862,6 @@ export const languageKorean = {
             `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터가 없거나 손상되었습니다.${unresolvedCount > 0 ? ` 데이터를 확인할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 이 백업에서 콜드 스토리지 항목 ${unavailableCount}개가 누락되며, 해당 캐릭터 또는 채팅 데이터를 이 백업으로 복구하지 못할 수 있습니다.\n\n그래도 불완전한 백업을 생성하시겠습니까?`,
         "coldStorageIncompleteRestoreConfirm": (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `${characterNames || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터를 복원하지 못했습니다.${unresolvedCount > 0 ? ` 데이터를 확인할 수 없는 항목이 ${unresolvedCount}개 있습니다.` : ""}\n\n계속하면 콜드 스토리지 항목 ${unavailableCount}개를 사용할 수 없으며, 해당 캐릭터 또는 채팅 데이터가 영구적으로 손실될 수 있습니다.\n\n그래도 불완전한 복원을 계속하시겠습니까?`,
-        "coldStorageCleanupFailed": "콜드 스토리지 정리가 도중에 실패했습니다. 일부 사용하지 않는 항목이 제거되지 않았을 수 있지만, 그 외에는 영향이 없습니다.",
-        "coldStorageCleanupBusy": "채팅이 아직 생성 중이거나 다른 작업이 아직 쓰기 중이어서 콜드 스토리지 정리를 시작하지 않았습니다. 작업이 끝날 때까지 기다리거나 중지한 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupSavingStopped": "이 페이지의 저장이 중지되어 있어 콜드 스토리지 정리를 시작하지 않았습니다. 저장 문제를 해결하거나 페이지를 새로고침한 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupNoListing": "이 페이지를 불러올 때 확인한 저장된 파일 목록을 사용할 수 없어 콜드 스토리지 정리를 시작하지 않았습니다. 페이지를 새로고침한 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupOtherTab": "이 앱의 다른 탭이 열려 있는 것으로 보여 콜드 스토리지 정리를 시작하지 않았습니다. 이 앱의 다른 탭을 모두 닫은 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupMainChanged": "이 페이지가 마지막으로 읽거나 저장한 이후 저장된 데이터가 변경되어 콜드 스토리지 정리를 시작하지 않았습니다. 다른 탭이나 기기에서 저장했을 수 있습니다. 페이지를 새로고침한 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupMainUnknown": "이 페이지에 메인 데이터 파일에 대한 사용 가능한 기록이 없어 콜드 스토리지 정리를 시작하지 않았습니다. 아직 파일을 읽거나 저장하지 않았거나, 기록을 계산하지 못했습니다. 페이지의 저장이 끝날 때까지 기다리거나 페이지를 새로고침한 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupCommittedChanged": "이 페이지가 마지막으로 불러오거나 저장한 이후 저장된 데이터가 변경되어 콜드 스토리지 정리를 시작하지 않았습니다. 다른 탭이나 기기에서 저장했을 수 있습니다. 페이지를 새로고침한 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupCommittedUnknown": "이 페이지에 저장된 데이터에 대한 사용 가능한 기록이 없어 콜드 스토리지 정리를 시작하지 않았습니다. 데이터를 아직 불러오지 않았거나, 그 이후 다른 탭이나 기기에서 데이터가 저장되는 방식을 변경했습니다. 페이지를 새로고침한 뒤 다시 시도하세요. 삭제된 항목은 없습니다.",
-        "coldStorageCleanupSourceCommitted": "저장된 데이터",
-        "coldStorageCleanupSourcePreConversion": "새 저장 형식으로 옮기기 전의 데이터 사본",
-        "coldStorageCleanupSourceOlderMain": "database.bin이라는 다른 메인 저장 파일",
-        "coldStorageCleanupKeptKept": "콜드 스토리지 정리를 실행하지 않았습니다. 이전에 저장된 데이터 사본이 남아 있고, 그 사본만 사용하는 이미지와 보관된 데이터는 사용하지 않는 항목과 구분할 수 없으므로 삭제된 항목은 없습니다. 설정(사용하지 않는 보관 데이터 및 에셋 정리)에서 정리를 다시 실행하고, 사본이 더 이상 필요하지 않을 때 삭제하도록 선택하세요.",
-        "coldStorageCleanupCopyUnreadable": (source: string) =>
-            `${source}을(를) 완전히 읽을 수 없어 콜드 스토리지 정리가 중단되었으며, 삭제된 항목은 없습니다. 정리를 다시 실행하고, 그 사본이 필요하지 않다면 삭제하도록 선택하세요. 삭제하거나 읽을 수 있게 될 때까지 정리는 여기서 계속 중단됩니다.`,
-        "coldStorageCleanupDeleteFailed": "저장된 데이터 사본을 완전히 삭제하지 못했거나 삭제하는 도중 변경되어 콜드 스토리지 정리가 중단되었습니다. 그보다 먼저 삭제된 저장 데이터는 삭제된 상태로 유지되며, 사용하지 않는 이미지와 보관된 데이터는 삭제되지 않았습니다. 페이지를 새로고침한 뒤 다시 시도하세요.",
-        "coldStorageCleanupStoppedBusy": "채팅 생성이 시작되었거나 다른 작업이 쓰기를 시작하여 콜드 스토리지 정리가 중지되었습니다.",
-        "coldStorageCleanupStoppedSavingStopped": "이 페이지의 저장이 중지되어 콜드 스토리지 정리가 중지되었습니다.",
-        "coldStorageCleanupStoppedFrozen": (characterGroups: string) =>
-            `다음 캐릭터가 이제 다른 캐릭터와 내부 ID를 공유하고 있고 해당 캐릭터의 저장이 일시 중지되어 콜드 스토리지 정리가 중지되었습니다: ${characterGroups || "캐릭터 한 개"}.`,
-        "coldStorageCleanupSourceLive": "이 탭에 열려 있는 데이터",
-        "coldStorageCleanupSourceMain": "저장된 메인 파일(database.bin)",
-        "coldStorageCleanupSaveUnreadable": (source: string) =>
-            `${source}을(를) 완전히 읽을 수 없어 콜드 스토리지 정리가 중단되었으며, 삭제된 항목은 없습니다. 페이지를 새로고침한 뒤 다시 시도하세요. 계속 발생하면 정리를 실행하지 마세요.`,
-        "coldStorageCleanupBlobUnreadable": (characterName: string, source: string) =>
-            `콜드 스토리지 정리가 중단되었습니다: ${source}에서 사용하는 ${characterName || "알 수 없는 캐릭터"}의 콜드 스토리지 데이터가 없거나 읽을 수 없어 삭제된 항목은 없습니다.`,
-        "coldStorageCleanupChatUnreadable": (characterName: string, source: string) =>
-            `콜드 스토리지 정리가 중단되었습니다: ${source}에 있는 ${characterName || "알 수 없는 캐릭터"}의 채팅에서 연결된 보관된 채팅을 읽을 수 없어 삭제된 항목은 없습니다. 페이지를 새로고침한 뒤 다시 시도하세요. 해당 채팅을 읽을 수 있게 될 때까지 정리는 여기서 계속 중단되며 아무것도 삭제하지 않습니다.`,
-        "coldStorageCleanupStopped": (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\n정리가 도중에 중단되었습니다: ${deleted}개 항목이 삭제되었습니다${failed > 0 ? `, ${failed}개 항목은 삭제하지 못했습니다` : ""}.`,
-        "coldStorageCleanupPartial": (deleted: number, failed: number) =>
-            `콜드 스토리지 정리가 완료되었지만 ${failed}개 항목을 삭제하지 못했습니다. ${deleted}개 항목이 삭제되었습니다.`,
-        "coldStorageBlockedByDuplicateChaId": (characterGroups: string) =>
-            `콜드 스토리지 정리를 건너뛰었습니다: 다음 캐릭터가 다른 캐릭터와 내부 ID를 공유하고 있어 저장이 중단되었기 때문입니다: ${characterGroups || "캐릭터 한 개"}. 각 ID를 하나의 캐릭터만 갖게 되면 저장이 재개됩니다 — 예를 들어 나머지 캐릭터를 영구적으로 삭제하면 됩니다 (휴지통으로 이동한 뒤 휴지통에서 삭제하세요) — 그런 다음 정리를 다시 시도하세요.`,
         "coldStorageChatStillLoading": "이 채팅은 아직 콜드 스토리지에서 불러오지 못했습니다 (아직 불러오는 중이거나 불러오기에 실패했습니다 — 채팅 안의 안내를 확인하세요). 불러오기가 완료될 때까지 메시지를 보낼 수 없습니다.",
         "coldStorageChatLoadFailed": (coldDataKey: string) =>
             `이 채팅의 저장된 데이터를 불러올 수 없습니다 (키: ${coldDataKey}). 일시적인 문제일 수 있습니다 — 채팅을 전환하거나 앱을 재시작해보세요. 계속 실패한다면 데이터가 손실되었을 수 있으며, 이 채팅을 삭제할 수 있습니다. 그 전까지는 "사용하지 않는 콜드 스토리지 정리"를 실행하지 마세요.`,
@@ -946,7 +909,6 @@ export const languageKorean = {
         "wavespeedNoResultUrl": "작업은 끝났지만 결과 URL이 없습니다",
         "audioFetchFailed": "오디오 데이터를 가져오거나 디코딩하는 중 오류가 발생했습니다",
         "ttsError": "TTS 오류: {error}",
-        "personaIncomplete": "사용자 이름 또는 페르소나 프롬프트가 비어 있습니다",
         "fileSystemAccessUnsupported": "브라우저가 File System Access API를 지원하지 않습니다. 플러그인 파일 핫 리로드에는 이 API가 필요합니다.",
         "promptTypeConflict": "{type}과(와) STCHAT은 함께 사용할 수 없습니다.",
         "stNothingToImport": "이 SillyTavern 파일에는 가져올 수 있는 부분이 없습니다.",
@@ -1002,9 +964,6 @@ export const languageKorean = {
         "enterNewName": "{name}의 새 이름을 입력하세요",
         "wavespeedModelsLoaded": "모델 {count}개를 불러왔습니다",
         "realmUploadSuccess": "## 업로드 완료\n\n캐릭터가 Realm에 업로드되었습니다.\n\n{link}",
-        "characterHasEmotion": "이 캐릭터에는 감정 이미지가 포함되어 있습니다",
-        "characterHasAssets": "이 캐릭터에는 추가 에셋이 포함되어 있습니다",
-        "characterHasLore": "이 캐릭터에는 로어북이 포함되어 있습니다",
         "realmInputUrlOrId": "URL 또는 ID 입력",
         "realmReportConfirm": "이 캐릭터를 신고하시겠습니까?",
         "realmReportPrompt": "관리자에게 전달될 신고 내용을 작성하세요 (저작권 문제는 이메일로 문의해 주세요)",
@@ -1013,8 +972,6 @@ export const languageKorean = {
         "importPluginHotReload": "핫 리로드로 플러그인 가져오기",
         "downloadPluginTemplate": "플러그인 템플릿 다운로드",
         "risumLegacy": "RisuM (레거시)",
-        "loadedAssets": "불러오는 중... (에셋 {count}개 불러옴)",
-        "loadingFromChub": "Chub에서 불러오는 중...",
         "exportAsJson": "JSON으로 내보내기",
         "exportAsTxt": "TXT로 내보내기",
         "exportAsHtmlFile": "HTML 파일로 내보내기",
@@ -1045,15 +1002,11 @@ export const languageKorean = {
         "stPartsSkipped": "이 SillyTavern 파일의 일부는 여기서 사용할 수 없어 건너뛰었습니다: {sections}.",
         "presetNotFound": "프리셋을 찾을 수 없습니다: {name}",
         "readingCard": "불러오는 중... (읽는 중)",
-        "loadingAssets": "불러오는 중... (에셋 불러오는 중)",
-        "loadingEmotions": "불러오는 중... (감정 이미지 불러오는 중)",
-        "loadingVits": "불러오는 중... (VITS 불러오는 중)",
         "addingEmotions": "불러오는 중... (감정 이미지 추가 중)",
         "addingAdditionalAssets": "불러오는 중... (추가 에셋 추가 중)",
         "addingVits": "불러오는 중... (VITS 추가 중)",
         "addingCardAssets": "불러오는 중... (에셋 추가 중)",
         "downloading": "다운로드하는 중...",
-        "savingAssets": "불러오는 중... (에셋 저장 중 {done}/{total})"
     },
     "loadingEllipsis": "불러오는 중...",
     "slashCommandHelp":
@@ -1434,40 +1387,16 @@ export const languageKorean = {
     "setup": {
         "theme": "테마를 입력해 주세요",
         "welcome": "RisuTanium에 오신 것을 환영해요! 저는 RisuTanium 셋업을 도와줄 아이리스라고 해요. 먼저 닉네임을 입력해 주세요!",
-        "welcome2": "{username}님 안녕하세요! RisuTanium을 시작하려면 몇 가지 설정만 하시면 되요. Ai 제공자를 선택해 주세요!",
         "openRouterProvider": "OpenRouter는 여러 무료/유료 모델이 있습니다. 기본적으로 무료로 설정됩니다.",
         "hordeProvider": "Horde는 특별한 설정이 필요없는 무료 모델입니다. 하지만, 성능이 좋지 않습니다.",
-        "setupOpenAI": "OpenAI를 사용하려면, API키가 필요해요. \n1. https://beta.openai.com/ 에 접속해주세요. \n2. 로그인 또는 회원가입 해주세요. \n3. https://beta.openai.com/account/api-keys 에 접속해주세요. \n4. 'Create New API Key'를 눌러주세요. \n5. 키 이름은 아무거나 하셔도 괜찮습니다. \n6.생성된 키를 복사해주세요.\n7. RisuTanium으로 돌아와 주세요.\n8. 입력칸에 붙여넣고, 전송 버튼을 눌러주세요.",
-        "setupClaudeSteps": [
-            "이 URL로 이동하고 구글로 로그인하세요",
-            "정보를 입력하고 'Continue'을 눌러주세요",
-            "조직 페이지에서, 첫 번째 상자에 아무 이름만 입력하고 'Create Account'를 눌러주세요",
-            "'Buy Credits' 버튼을 눌러주세요",
-            "'Complete Setup' 버튼을 눌러주세요",
-            "위 이미지와 같이 입력하되, 국가 부분은 자신의 국가를 입력해주세요. 그리고 'Continue'를 눌러주세요",
-            "결제 방법을 추가하고 'Continue'를 눌러주세요",
-            "결제가 등록되면 'Add Funds'를 눌러 자금을 추가하세요. 최소 5$를 추가할 수 있으며, 자동 추가 재충전을 설정할 수 있습니다.",
-            "자금을 추가한 후, 대시보드 페이지로 이동하여 'Get API Keys' 버튼을 눌러주세요",
-            "'Create API Key' 버튼을 눌러주세요",
-            "위 이미지와 같이 입력하고 'Add'를 눌러주세요",
-            "키를 복사하고, 이곳에 붙여넣고 전송해주세요."
-        ],
-        "setupOpenRouter": "OpenRouter를 사용하려면 API키가 필요합니다. \n1. https://openrouter.ai/keys 에 접속하고 로그인 또는 회원가입 해주세요.\n2. 'Create Key'를 눌러주세요. \n3. 키 이름은 아무거나 하셔도 괜찮습니다.\n4. 생성된 키를 복사해주세요.\n5. RisuTanium으로 돌아와주세요.\n6. 입력칸에 붙여넣고, 전송 버튼을 눌러주세요.",
-        "allDone": "모든 설정이 끝났어요! 잠시만 기다려주세요. 나머지 작업은 제가 처리할게요.",
-        "setupLaterMessage": "{username}님 환영해요! 셋업을 직접 하겠어요? 아니면 제 가이드를 받아보실래요?",
-        "setupMessageOption1": "셋업을 가이드해주세요",
-        "setupMessageOption1Desc": "신규 사용자에게 추천합니다",
-        "setupMessageOption2": "직접 설정하겠습니다",
         "claudeDesc": "Claude는 Anthropic에서 만든 AI 모델로, 영어 이외의 언어를 사용한다면 OpenAI보다 더 나은 선택입니다.",
         "openAIDesc": "OpenAI GPT는 높은 품질의 AI 모델이지만, 유료이며 검열이 있으며, 영어 이외의 언어에서는 약합니다.",
-        "chooseChatType": "채팅 언어를 선택해 주세요! 개인적으론, '언어에 집중하지 않음'을 추천해요!",
         "chooseChatTypeOption1": "전체 영어",
         "chooseChatTypeOption1Desc": "AI가 영어를 사용하고, 입력/출력이 영어로 됩니다. 영어 사용자에게 추천합니다.",
         "chooseChatTypeOption2": "영어 처리",
         "chooseChatTypeOption2Desc": "AI가 내부적으로 영어를 사용하지만, 입력/출력은 사용자의 언어로 됩니다. 영어 이외의 언어 사용자에게 추천합니다.",
         "chooseChatTypeOption3": "언어에 집중하지 않음",
         "chooseChatTypeOption3Desc": "AI가 내부적으로 사용자의 언어를 사용하지만, 품질이 낮아질 수 있습니다.",
-        "chooseCheapOrMemory": "기억력과 가격 중 어느 것을 선호하세요? 잘 모르겠으면 균형으로 해주세요!",
         "chooseCheapOrMemoryOption1": "기억력",
         "chooseCheapOrMemoryOption1Desc": "AI가 더 많이 기억하지만, 비용이 많이 들 수 있습니다.",
         "chooseCheapOrMemoryOption2": "가격",
@@ -1842,7 +1771,6 @@ export const languageKorean = {
         "docsEmpty": "문서를 찾을 수 없습니다",
         "docsEmptyDesc": "문서가 준비되면 여기에 표시됩니다.",
         "embeddingUrlMissing": "커스텀 임베딩 서버의 URL을 입력하세요.",
-        "embeddingOpenAIKeyMissing": "OpenAI API 키를 입력하세요.",
         "requestModel": "요청 모델",
         "query": "쿼리",
         "data": "데이터",
@@ -2367,7 +2295,6 @@ export const languageKorean = {
     "blockRealmCreatorConfirm": "{creator} 제작자의 모든 RisuRealm 콘텐츠를 차단할까요?",
     "realmCreatorBlocked": "차단한 RisuRealm 제작자의 콘텐츠이므로 이용할 수 없습니다.",
     "realmCreatorBlockedSuccess": "제작자를 차단했습니다.",
-    "manageBlockedRealmCreators": "차단한 제작자 관리",
     "blockedRealmCreators": "차단한 RisuRealm 제작자",
     "noBlockedRealmCreators": "차단한 RisuRealm 제작자가 없습니다.",
     "unblockRealmCreator": "차단 해제",
@@ -3011,7 +2938,6 @@ export const languageKorean = {
     "studioPresetNewName": "새 프리셋",
     "studioPresetCopySuffix": " 사본",
     "studioPresetRename": "이름 바꾸기",
-    "studioPresetOpenInStudio": "스튜디오에서 편집",
     "studioPresetRowMenu": (name: string) => `${name} 작업`,
     "studioPresetClassicOnly": "프리셋 비교와 Realm 업로드는 기존 편집기에서 할 수 있어요.",
     "studioPresetFolderNew": "새 폴더",
@@ -3461,7 +3387,6 @@ export const languageKorean = {
     "ccv3Desc": "Character Card V3은 발전된 기능을 제공하는 포맷입니다.",
     "realmDesc": "RisuRealm은 다양한 캐릭터를 공유하고, 다른 사용자의 캐릭터를 사용할 수 있는 플랫폼입니다.",
     "license": "라이센스",
-    "licenseDesc": "라이센스는 다른 사용자가 이 캐릭터를 사용할 수 있는지 결정합니다.",
     "modules": "모듈",
     "noModules": "모듈이 없습니다.",
     "createModule": "모듈 생성",
@@ -3478,11 +3403,6 @@ export const languageKorean = {
     "moduleUseInChat": "이 채팅에서 사용",
     "moduleOnForCharacter": "이 캐릭터에 활성화됨",
     "sideMenuRerollButton": "사이드 메뉴 리롤 버튼",
-    "persistentStorage": "영구 저장소",
-    "persistentStorageSuccess": "저장소가 영구적으로 설정되었습니다.",
-    "persistentStorageFail": "저장소 설정에 실패했습니다. 브라우저에서 거부되었을 수 있습니다.",
-    "persistentStorageRecommended": "영구 저장소 권장됨",
-    "persistentStorageDesc": "당신의 브라우저는 영구 저장소를 지원합니다. 이 기능을 활성화하면, 데이터가 브라우저에 더 오래 남습니다.",
     "enable": "활성화",
     "postFile": "파일 업로드",
     "requestInfoInsideChat": "채팅 내부에서 요청 정보 보이기",
@@ -3494,12 +3414,6 @@ export const languageKorean = {
     "additionalParams": "추가 파라미터",
     "heightMode": "높이 모드",
     "noWaitForTranslate": "번역 기다리지 않기",
-    "otherTabSavedTitle": "다른 탭에서 방금 변경 사항을 저장했고, 이 탭에는 아직 저장되지 않은 변경 사항이 있습니다. 어떻게 하시겠습니까?",
-    "otherTabSavedSaveMine": "내 변경 사항 저장 (다른 탭이 저장한 내용을 덮어쓸 수 있습니다)",
-    "otherTabSavedDiscardMine": "내 변경 사항을 버리고 새로고침",
-    "otherTabSavedConflictTitle": "다른 탭에서 방금 변경 사항을 저장했고, 이 탭이 가지고 있던 서버 데이터 사본은 이제 오래되었습니다. 이 탭에서는 변경 사항을 저장할 수 없습니다. 새로고침해야만 다시 저장 가능한 정상 상태가 됩니다 — 저장되지 않은 로컬 변경 사항은 모두 사라집니다.",
-    "otherTabSavedConflictReload": "지금 새로고침",
-    "otherTabSavedConflictStay": "일단 여기 머무르기 (이 탭은 저장을 시도하지 않게 됩니다. 새로고침 전까지 변경 사항은 저장되지 않습니다)",
     "savingStoppedStayMessage": "이 탭은 저장을 멈췄습니다. 다른 탭이 변경 사항을 저장한 후 머무르기를 선택했기 때문에, 이 탭의 데이터 사본은 오래되었고 더 이상 저장할 수 없습니다. 지금부터 하는 변경 사항은 유지되지 않습니다. 새로고침하면 최신 데이터를 가져오지만, 저장되지 않은 로컬 변경 사항은 모두 사라집니다.",
     "savingStoppedNodeConflictMessage": "이 탭은 저장을 멈췄습니다. 로컬 데이터가 셀프 호스팅 서버의 더 최신 버전과 충돌했기 때문에, 이 탭은 저장 시도를 영구적으로 중단했습니다. 지금부터 하는 변경 사항은 유지되지 않습니다. 최신 데이터를 가져오려면 앱을 새로고침하세요 — 동기화되지 않은 로컬 변경 사항은 모두 사라집니다.",
     "duplicateChaIdSavePausedMessage": (characterGroups: string) =>
@@ -3903,7 +3817,6 @@ export const languageKorean = {
     "all": "모두",
     "showFolderNameInIcon": "아이콘에 폴더 이름 표시",
     "claudeCachingRetrival": "Claude 캐싱 재활용",
-    "claudeCachingRetrivalDesc": "4분마다 요청하여 Claude 캐싱의 캐시 시간을 연장합니다. 캐시 누락률을 줄일 수 있지만, 적절히 사용하지 않으면 비용이 증가할 수 있습니다.",
     "automaticCachePoint": "자동 캐시 포인트",
     "loadingChatData": "채팅 데이터 로딩 중",
     "outputImageModal": "출력 이미지 모달",
@@ -4088,23 +4001,6 @@ export const languageKorean = {
     "apply": "적용",
     "add": "추가",
     "nightlyWarning": "## 나이틀리 빌드\n\n나이틀리 빌드에 연결하려고 합니다. 이 버전은 테스트용이며 버그가 포함되어 있을 수 있습니다. **이 버전에서는 버그 등 문제가 발생하더라도 직접적으로 해결하는 것을 지원하지 않습니다.**",
-    "pluginRiskDetectedAlert": "RisuTanium이 API 키나 개인 데이터를 훔칠 수도 있는 위험한 코드를 감지했습니다. 이 플러그인을 설치하지 않는 것을 권장합니다.",
-    "doNotInstall": "설치하지 않음",
-    "continueAnyway": "무시하고 계속",
-    "pluginRisksInuserFriendly": {
-        "eval": "문자열에서 코드 실행",
-        "globalAccess": "글로벌 변수 접근",
-        "thisOutsideClass": "클래스 컨텍스트 외부에서 'this' 사용",
-        "errorInVerification": "검증 과정 중 오류 발생",
-        "storageAccess": "스토리지 접근"
-    },
-    "pluginRisksInuserFriendlyDesc": {
-        "eval": "플러그인이 문자열에서 코드를 실행하려고 합니다. 악성 코드를 숨기기 위해 문자열이 난독화되었을 수 있습니다.",
-        "globalAccess": "플러그인이 글로벌 변수에 접근하려고 합니다. 이는 의도치 않은 부작용이나 보안 취약점으로 이어질 수 있습니다.",
-        "thisOutsideClass": "플러그인이 클래스 컨텍스트 외부에서 'this' 키워드를 사용하고 있습니다. 이는 의도치 않은 동작이나 보안 문제로 이어질 수 있습니다.",
-        "errorInVerification": "플러그인의 검증 과정 중 오류가 발생했습니다. 이는 기능상의 잠재적인 문제를 나타냅니다.",
-        "storageAccess": "플러그인이 스토리지에 접근하려고 합니다. 이는 데이터 유출이나 무단 데이터 조작으로 이어질 수 있습니다."
-    },
     "generatedByAIDisclaimer": "이 콘텐츠는 AI에 의해 생성되었으며 부정확하거나 편향된 정보가 포함될 수 있습니다.",
     "aiGenerationWarning": "콘텐츠는 AI로 생성되며 부정확하거나 편향된 정보가 포함될 수 있습니다.",
     "autoScrollToNewMessage": "새 메시지로 자동 스크롤",
@@ -4449,17 +4345,13 @@ export const languageKorean = {
     "internalBackupUnreadable":"이 백업이 손상되었거나 불완전하여 불러오지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
     "internalBackupWriteFailed": "백업을 저장할 수 없었습니다. 현재 데이터는 변경되지 않았습니다.",
     "internalBackupListFailed": "백업 목록을 읽을 수 없었습니다. 아무것도 변경되지 않았습니다.",
-    "internalBackupPartialConfirm": "이 백업은 일부가 손상되었습니다. 손상되지 않은 부분만 불러올 수 있으며, 다음 항목은 제외됩니다:",
-    "internalBackupPartialConfirmKeep": "먼저 현재 데이터가 가장 최근 내부 백업으로 보관되므로, 같은 목록에서 다시 되돌릴 수 있습니다. 손상되지 않은 부분을 불러오시겠습니까?",
     "internalBackupLeftOutPresets": "모든 프리셋 (대신 기본 프리셋이 사용됩니다)",
     "internalBackupLeftOutModules": "모든 모듈",
     "internalBackupLeftOutLoadouts": "모든 로드아웃",
     "internalBackupLeftOutPlugins": "모든 플러그인",
     "internalBackupLeftOutPluginData": "모든 플러그인 데이터",
     "internalBackupLeftOutUnreadable": "개의 백업 부분 (이 버전에서 읽을 수 없음)",
-    "internalBackupNotRebuilt": "이 백업을 다시 구성할 수 없어 불러오지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
     "internalBackupCopyFailed": "현재 데이터를 백업으로 보관할 수 없어 백업을 불러오지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
-    "internalBackupLoaded": "백업을 불러왔습니다. 이전 데이터는 가장 최근 내부 백업으로 보관되었습니다. 앱을 새로 고치는 중입니다.",
     "pluginProviderNotFound": "알 수 없는 플러그인이 감지되었습니다. 모델을 변경하거나 해당하는 플러그인을 활성화해주세요.",
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `데이터 손상 감지\n\n모듈 "${name}"의 로어북 형식이 손상되었습니다.\n\n손상된 데이터 타입: ${type}`,
@@ -4579,14 +4471,8 @@ export const languageKorean = {
     cleanUnusedFilesNoTabCheck: "이 페이지는 열려 있는 다른 탭을 확인할 수 없어(HTTPS 또는 localhost로 열려 있지 않음) 사용하지 않는 파일을 정리할 수 없습니다. 아무것도 삭제하지 않았습니다.",
     cleanUnusedFilesBusy: "저장, 진행 중인 채팅 또는 자동 정리가 끝날 때까지 기다린 뒤 다시 시도하세요. 아무것도 삭제하지 않았습니다.",
     cleanUnusedFilesRefused: "지금은 정리를 실행할 수 없습니다(저장된 데이터가 변경 중이거나 복원 중이거나 읽을 수 없음). 아무것도 삭제하지 않았습니다. 나중에 다시 시도하거나 먼저 앱을 새로고침하세요.",
-    coldStorageCleanupNoLockConfirm: "브라우저가 이 앱의 다른 탭이 열려 있는지 확인할 수 없습니다. 정리가 실행되는 동안 이 앱의 다른 탭이 열려 있으면 해당 탭에서 데이터가 손실될 수 있습니다. 먼저 이 앱의 다른 탭을 모두 닫은 뒤 계속하세요. 그래도 계속하시겠습니까?",
-    coldStorageCleanupNodeConfirm: "같은 서버를 다른 기기나 브라우저에서 사용 중일 때는 이 정리를 실행하지 마세요. 정리가 실행되는 동안 그쪽에서 저장한 내용은 손실되거나 삭제될 수 있습니다. 계속하시겠습니까?",
-    coldStorageCleanupCheckingTabs: "정리하기 전에 이 앱의 다른 열린 탭을 확인하는 중...",
-    coldStorageCleanupReading: "저장된 데이터 중 아직 사용 중인 것을 확인하는 중...",
     coldStorageCleanupRemoving: (done: number, total: number) =>
         `사용하지 않는 저장 데이터를 제거하는 중 (${done} / ${total})...`,
-    coldStorageCleanupDone: (deleted: number) =>
-        deleted > 0 ? `콜드 스토리지 정리가 완료되었습니다: 사용하지 않는 항목 ${deleted}개를 삭제했습니다.` : "콜드 스토리지 정리가 완료되었습니다: 삭제할 미사용 항목이 없었습니다.",
     moveInsteadOfCopyOnCMPConvert: "CMP 변환 시 복사 대신 이동",
     successfullyConverted: "성공적으로 변환되었습니다.",
     convertToModule: "모듈로 변환",
@@ -4611,38 +4497,12 @@ export const languageKorean = {
     forkPrivacyPolicy: "개인정보 처리방침",
     forkLegalLinksLabel: "법적 문서",
     saveReadFailed: "RisuTanium이 저장소에서 저장된 데이터를 읽지 못해 아무것도 열지 않았고 아무것도 변경하지 않았습니다. 페이지를 새로고침하여 다시 시도하세요. 계속 이런 일이 발생하면 데이터가 있는 디스크나 서버에 접근할 수 있는지 확인하세요.",
-    saveDamageItem: (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? '현재 저장본을 가리키는 포인터'
-            : part === 'root' ? '저장본의 주요 부분 (설정)'
-            : part === 'pack' ? '보관된 캐릭터 목록'
-            : part === 'stub' ? `보관된 캐릭터 "${name}"`
-            : part === 'character' ? `캐릭터 "${name}"`
-            : name === 'preset' ? '봇 프리셋'
-            : name === 'modules' ? '모듈'
-            : name === 'loadouts' ? '로드아웃'
-            : name === 'plugins' ? '플러그인'
-            : name === 'pluginStorage' ? '플러그인 데이터'
-            : name === 'config' ? '저장 형식 기록'
-            : `"${name}"`
-        const problem = kind === 'absent' ? '누락됨'
-            : kind === 'empty' ? '비어 있음'
-            : kind === 'unreadable-content' ? '읽을 수 없음'
-            : '손상됨'
-        return `${what}: ${problem}`
-    },
     saveDamagedNotice: (items: string) => `저장된 데이터가 손상되어 RisuTanium이 열지 않았습니다. 변경된 것은 없습니다.\n\n손상된 항목:\n${items}`,
-    saveDamagedKeepNote: "백업을 불러와도 손상된 저장본과 이전 데이터 사본은 디스크에 그대로 남습니다. 사용하지 않는 이미지 정리는 설정의 정리에서 해당 사본을 삭제하기 전까지 꺼진 상태로 유지됩니다.",
-    saveDamagedNoBackup: "읽을 수 있는 백업이 없어 중지하는 것 외에 선택지가 없습니다. 변경된 것은 없습니다.",
     saveDamagedChoiceTitle: "RisuTanium이 어떻게 해야 하나요?",
-    saveDamagedLoadBackup: (date: string) => `가장 최근 백업 불러오기 (${date}에 저장됨)`,
-    saveDamagedStop: "중지하고 아무것도 변경하지 않기",
-    saveDamagedPartialConfirm: (date: string, missing: string) => `완전한 백업을 찾지 못했습니다. 읽을 수 있는 가장 최근 백업(${date}에 저장됨)에는 다음이 누락되어 있습니다:\n\n${missing}\n\n그래도 불러오시겠습니까?`,
     saveDamagedStopped: (items: string) => `RisuTanium은 저장된 데이터를 열지 않고 중지했으며 아무것도 변경하지 않았습니다. 다음 시작 때 다시 물어봅니다.\n\n${items}`,
     saveDamagedChanged: "열려 있는 동안 저장된 데이터가 변경되어 백업을 불러오지 않았고 아무것도 변경하지 않았습니다. RisuTanium이 다시 확인합니다.",
     saveDamagedOtherTab: "다른 RisuTanium 탭이 열려 있어 지금은 백업을 불러올 수 없습니다. 다른 탭을 닫은 뒤 다시 시도하세요.",
-    saveDamagedRetry: "다시 시도",
     saveDamagedUnconfirmed: "RisuTanium이 어느 저장본이 현재 것인지 확인하지 못했습니다. 페이지를 새로고침하여 어느 것이 불러와졌는지 확인하세요.",
-    saveDamagedTooLarge: "이 백업은 너무 커서 이 서버에 한 번에 불러올 수 없습니다. 변경된 것은 없습니다.",
     saveRetrying: "데이터 저장에 실패했습니다. 다시 시도하는 중…",
     saveStorageFull: "브라우저 저장 공간이 가득 찼습니다. 공간을 확보한 뒤(오래된 채팅, 캐릭터 또는 백업 삭제) 다시 시도하세요. 가장 최근 편집 내용을 저장하지 못했습니다.",
     saveEscalated: "RisuTanium이 아직도 변경 사항을 저장하지 못하고 있습니다. 변경 사항은 이 탭에만 있습니다. 가능하면 지금 데이터를 백업한 뒤 새로고침하세요.",
@@ -4660,7 +4520,6 @@ export const languageKorean = {
         `저장 파일을 읽을 수 없어 이 페이지가 ${date}의 백업을 열었습니다. 최신 변경 사항보다 오래된 것일 수 있습니다. 디스크에서는 아무것도 변경되지 않았습니다.${items.length === 0 ? '' : `\n\n이 백업의 일부도 읽을 수 없어 이 페이지가 다음 항목 없이 열렸습니다:\n\n${items.join('\n')}`}`,
     legacyPartialExportConfirm: (date: string | null, items: string[]) =>
         `${date === null ? '' : `이 페이지는 ${date}의 백업을 열었으며, 최신 변경 사항보다 오래된 것일 수 있습니다.\n\n`}${items.length === 0 ? '' : `이 백업 파일에는 이 페이지가 읽을 수 없었던 다음 항목이 포함되지 않습니다:\n\n${items.join('\n')}\n\n`}그래도 백업을 저장하시겠습니까? 아직 아무것도 기록되지 않았습니다.`,
-    otherTabSavedReloadTitle: "다른 탭이나 기기에서 저장 방식 또는 저장 내용이 변경되어, 이 탭의 데이터 사본은 오래되었고 이 탭의 변경 사항은 이 탭에서 저장할 수 없습니다. 새로고침하면 저장 가능한 정상 상태로 돌아가지만, 이 탭에서 저장되지 않은 변경 사항은 모두 사라집니다.",
     savingStoppedReplacedMessage: "이 탭은 저장을 멈췄습니다. 다른 탭이나 기기가 저장된 데이터를 교체했기 때문에(백업을 불러왔거나 데이터가 새 형식으로 옮겨졌습니다), 이 탭의 사본은 오래되었고 이 탭에서 저장할 수 없습니다. 지금부터 하는 변경 사항은 유지되지 않습니다. 새로고침하면 최신 데이터를 가져오지만, 이 탭에서 저장되지 않은 변경 사항은 모두 사라집니다.",
     savingStoppedTooLargeBlockMessage: (what: string, limitBytes: number, assetLimitBytes: number) =>
         `이 탭은 저장을 멈췄습니다. 셀프 호스팅 서버는 캐릭터, 채팅, 설정처럼 저장되는 데이터 한 부분당 최대 ${formatByteLimit(limitBytes)}까지만 받으며(서버 앞의 프록시가 더 낮은 한도를 설정했다면 그보다 작게), ${what ? `이 부분이 그 한도를 넘었습니다: ${what}` : '데이터의 일부가 그 한도를 넘었지만, 서버가 어느 부분인지는 알려주지 않았습니다'}. 에셋 파일(이미지, 오디오, 영상)에는 파일당 ${formatByteLimit(assetLimitBytes)}라는 별도 한도가 있으며, 이것은 원인이 아닙니다. 마지막으로 성공한 저장 이후의 변경 사항은 새로고침하면 사라집니다. 채팅이나 콘텐츠를 삭제하는 등으로 해당 부분의 크기를 줄이세요.`,
@@ -4767,9 +4626,7 @@ export const languageKorean = {
             : '데이터의 일부'
         return bytes === null ? words : `${words} (${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB)`
     },
-    saveConversionFailedAlert: "데이터를 새 저장 형식으로 옮기려고 여러 번 시도했지만 성공하지 못했습니다. 저장된 데이터는 전혀 변경되지 않았으며, 이 탭은 저장을 멈췄습니다. 페이지를 새로고침하여 다시 시도하세요.",
     saveSnapshotSkippedTooLarge: "데이터가 셀프 호스팅 서버가 한 파일로 받아들이는 크기보다 커서 자동 백업 사본을 건너뜁니다. 저장에는 영향이 없습니다. 백업을 보관하려면 설정의 \"백업 & 파일\"에서 \"로컬 백업 저장\"으로 .bin 파일을 내보내세요.",
-    saveSnapshotSkippedMemory: "이 기기가 데이터의 자동 백업 사본에 필요한 메모리를 확보하지 못해 건너뛰었습니다. 저장에는 영향이 없습니다.",
     restoreLeftOutConfirm: (items: string) =>
         `이 백업 파일은 일부가 손상되었습니다. 아직 온전한 부분만 복원할 수 있으며, 다음 항목은 제외됩니다:\n\n${items}\n\n현재 데이터는 온전한 부분으로 대체됩니다. 복원하시겠습니까?`,
     restoreNotHappenedNotice: "백업을 불러오는 동안 다른 탭이나 기기에서 저장된 데이터를 변경했기 때문에 백업을 불러오지 않았으며, 아무것도 변경되지 않았습니다. 페이지를 새로고침한 뒤 다시 시도하세요.",
@@ -4780,7 +4637,6 @@ export const languageKorean = {
             : reason === 'too-large' ? '현재 데이터가 셀프 호스팅 서버가 백업 사본 하나로 받아들이는 크기보다 커서, 이번에 불러오기 전에 백업으로 보관할 수 없습니다. '
             : '이번에 불러오기 전에 백업 사본으로 보관할 현재 저장된 데이터를 찾을 수 없습니다. ')
         + '계속하면 백업 목록에서 지금 저장된 상태로 되돌릴 수 없습니다. 백업 사본 없이 계속하시겠습니까?',
-    internalBackupLoadedNoCopy: "백업을 불러왔습니다. 앱을 새로 고치는 중입니다.",
     store2RestoreNone: "아직 되돌아갈 이전 저장 버전이 없습니다. 변경 사항은 자동으로 저장되며, 이전 버전은 5분에 최대 한 번만 보관됩니다.",
     store2RestoreDateUnknown: "날짜 알 수 없음",
     store2RestoreRowDamaged: (when: string) => `${when} (손상됨)`,
@@ -4843,13 +4699,6 @@ export const languageKorean = {
     rtbRestoreSettingsNotSaved: "설정을 적용했지만 아직 저장하지 못했습니다. 나중에 저장되지만 인터페이스 설정은 적용되지 않았습니다. 적용하려면 백업을 다시 복원하세요.",
     rtbRestoreSettingsAtStart: "이 백업에는 설정만 들어 있어 새 프로필을 설정할 수 없습니다. 복원된 것은 없습니다. 먼저 여기서 전체 백업을 복원한 뒤 데이터 페이지에서 설정 백업을 복원하세요.",
     backupFileNotRecognized: "이 파일은 이 앱에서 복원할 수 있는 백업(업스트림 RisuAI .bin 또는 RisuTanium .rtb 백업)이 아니거나, 끝부분이 잘려 있습니다. 아무것도 복원되지 않았습니다. 현재 데이터는 변경되지 않았습니다.",
-    coldStorageCleanupDateUnknown: "날짜 알 수 없음",
-    coldStorageCleanupKeptConfirm: (dates: string) =>
-        `손상된 저장 데이터를 백업으로 교체할 때, 이전에 저장된 데이터 사본이 삭제되지 않고 따로 보관되었습니다(생성: ${dates}). 이 사본만 사용하는 이미지와 보관된 데이터는 계속 보호되므로, 사본이 남아 있는 동안에는 정리를 실행할 수 없습니다.\n\n이 이전 사본을 삭제한 뒤 정리하시겠습니까? 삭제한 사본은 복구할 수 없습니다. 취소를 선택하면 사본을 유지하며, 이 경우 정리는 실행되지 않습니다.`,
-    coldStorageCleanupLeftoverConfirm: (count: number, dates: string) =>
-        `중단된 저장 작업에서 남은 사용하지 않는 저장 데이터 ${count}개가 발견되었습니다(${dates}). 삭제하시겠습니까? 같은 서버에 다른 기기나 브라우저가 저장 중일 때는 삭제하지 마세요. 그쪽에서 진행 중인 저장이 손실될 수 있습니다. 취소를 선택하면 유지하며, 이 경우 정리는 이 항목 없이 계속됩니다.`,
-    coldStorageCleanupCopyConfirm: (name: string, date: string, readable: boolean) =>
-        `${name}(${date})은(는) 아직 저장소에 남아 있으며, 이 사본이 사용하는 이미지와 보관된 데이터는 이 사본을 위해 유지되고 있습니다.${readable ? '' : ' 이 사본을 읽을 수 없으므로 사본이 남아 있는 동안에는 정리를 실행할 수 없습니다.'}\n\n이 사본을 삭제하시겠습니까? 삭제한 사본은 복구할 수 없으며, 이 사본만 사용하던 항목은 이후 정리됩니다. 취소를 선택하면 사본을 유지합니다${readable ? '. 이 경우 정리는 계속되며 사본이 사용하는 항목은 유지됩니다.' : '. 이 경우 정리는 실행되지 않습니다.'}`,
     backupAndFiles: "백업 & 파일",
     cardFileIncomplete: "이 카드 파일이 불완전하거나 손상되어 임포트하지 않았습니다.",
     cardFileEntryTooLarge: (fileName: string, limitMiB: number) => `이 카드 안의 "${fileName}" 파일이 ${limitMiB} MB 제한보다 커서 카드를 임포트하지 않았습니다.`,
@@ -5137,11 +4986,9 @@ export const languageKorean = {
         noCustomSidebarItems: "설정된 커스텀 사이드바 항목이 없습니다",
         addItem: "항목 추가",
         backToList: "목록으로 돌아가기",
-        devInfo: "개발자 정보",
         iconAlt: "아이콘",
         popupEditor: "팝업 편집기",
         beta: "베타",
-        logoAlt: "로고",
         sidebarItemRemoved: "\"{name}\" 항목을 제거했습니다",
         sidebarItemRestored: "\"{name}\" 항목을 되돌렸습니다",
         sidebarItemUndoRefused: "실행 취소할 수 없습니다. \"{name}\" 항목이 이미 목록에 있습니다.",
@@ -5175,7 +5022,6 @@ export const languageKorean = {
         uploadToRealm: "Realm에 업로드",
         uploadFrameTitle: "업로드",
         licenseTooltip: "{name}. 라이선스는 텍스트에만 적용됩니다.",
-        creativeCommons: "크리에이티브 커먼즈",
         licensedWith: "{license} 라이선스 적용",
         importCharacterFromUrlOrId: "URL 또는 ID로 캐릭터 가져오기",
         madeBy: "제작자: {name}",

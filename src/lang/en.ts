@@ -358,7 +358,6 @@ export const languageEnglish = {
     settingsShellDataScopeFull: 'Everything',
     settingsShellDataScopePartial: 'Without character assets',
     settingsShellDataScopePartialHint: 'Saves the data, profile images, user and persona icons, backgrounds, and folder and preset images. Emotion images, additional assets, voice files, chat images and other media are not saved.',
-    settingsShellDataScopeBinOnly: 'Only a .bin backup can leave out character assets.',
     settingsShellDataScopeSettings: 'Settings only',
     settingsShellDataScopeSettingsHint: 'Saves your settings, bot presets, memory presets and the interface preferences. It does not save API keys, connections, chats, characters, modules or any other data, so it cannot replace a full backup.',
     settingsShellDataScopeRtbOnly: 'Only a .rtb backup can save the settings alone.',
@@ -410,7 +409,6 @@ export const languageEnglish = {
     settingsShellAdvNewOai: 'New OpenAI handling',
     settingsShellAdvSayNothing: 'Send “say nothing” when the input is empty',
     settingsShellAdvTokCache: 'Tokenizer caching',
-    settingsShellAdvAuxModel: 'Put the auxiliary model under the model settings',
     settingsShellAdvDisableSeparate: 'Keep separate parameters when the preset changes',
     settingsShellAdvDynamicModelRegistry: 'Update the model list automatically',
     settingsShellAdvNoWaitTrans: 'Send without waiting for translation',
@@ -849,7 +847,6 @@ export const languageEnglish = {
         secretRefInRequest: (name: string) =>
             `A request still contains the environment variable reference ${name}. It was not sent.`,
         ttsAppKeyForeignHost: "This character sends text-to-speech requests to another server, so the app-wide OpenAI key was not sent. Enter an API key in the character's text-to-speech settings to use that server.",
-        storageServerNeedsUpdate: "This server is too old for the new storage format: it must be updated or restarted before it can save or clean up. Restart the Node server (update it first if you have not), then reload this page.",
         coldStorageNamedRestoreFailed: (characterName: string) =>
             `The archived character ${characterName} could not be loaded: its cold storage data is missing or invalid, and may be permanently lost. Nothing was changed.`,
         coldStorageNamedRestoreUnreadable: (characterName: string) =>
@@ -870,40 +867,6 @@ export const languageEnglish = {
             `Cold storage data for ${characterNames || "unknown characters"} is missing or invalid.${unresolvedCount > 0 ? ` ${unresolvedCount} ${unresolvedCount === 1 ? "item" : "items"} could not be linked to a character.` : ""}\n\nIf you continue, this backup will be missing ${unavailableCount} cold storage ${unavailableCount === 1 ? "item" : "items"}, and the affected character or chat data may not be recoverable from it.\n\nCreate the incomplete backup anyway?`,
         coldStorageIncompleteRestoreConfirm: (characterNames: string, unavailableCount: number, unresolvedCount: number) =>
             `Cold storage data for ${characterNames || "unknown characters"} could not be restored.${unresolvedCount > 0 ? ` ${unresolvedCount} ${unresolvedCount === 1 ? "item" : "items"} could not be linked to a character.` : ""}\n\nIf you continue, ${unavailableCount} cold storage ${unavailableCount === 1 ? "item" : "items"} will remain unavailable, and the affected character or chat data may be permanently lost.\n\nContinue with the incomplete restore anyway?`,
-        coldStorageCleanupFailed: "Cold storage cleanup failed partway through. Some unused items may not have been removed; nothing else was affected.",
-        coldStorageCleanupBusy: "Cold storage cleanup was not started because a chat is still generating or something else is still writing. Wait for it to finish or stop it, then try again. Nothing was deleted.",
-        coldStorageCleanupSavingStopped: "Cold storage cleanup was not started because saving is stopped for this page. Resolve the save problem or reload the page, then try again. Nothing was deleted.",
-        coldStorageCleanupNoListing: "Cold storage cleanup was not started because the list of stored files taken when this page loaded is not available. Reload the page, then try again. Nothing was deleted.",
-        coldStorageCleanupOtherTab: "Cold storage cleanup was not started because another tab of this app appears to be open. Close every other tab of this app, then try again. Nothing was deleted.",
-        coldStorageCleanupMainChanged: "Cold storage cleanup was not started because the saved data changed since this page last read or saved it. Another tab or device may have saved. Reload the page, then try again. Nothing was deleted.",
-        coldStorageCleanupMainUnknown: "Cold storage cleanup was not started because this page has no usable record of the main data file: it has not read or saved it yet, or the record could not be computed. Wait for the page to finish saving, or reload the page, then try again. Nothing was deleted.",
-        coldStorageCleanupCommittedChanged: "Cold storage cleanup was not started because the saved data changed since this page last loaded or saved it. Another tab or device may have saved. Reload the page, then try again. Nothing was deleted.",
-        coldStorageCleanupCommittedUnknown: "Cold storage cleanup was not started because this page has no usable record of the saved data: it has not loaded it, or another tab or device changed how the data is stored since. Reload the page, then try again. Nothing was deleted.",
-        coldStorageCleanupSourceCommitted: "the saved data",
-        coldStorageCleanupSourcePreConversion: "the copy of your data from before it moved to the new save format",
-        coldStorageCleanupSourceOlderMain: "another main save file named database.bin",
-        coldStorageCleanupKeptKept: "Cold storage cleanup was not run. The older saved copies of your data are kept, and images and archived data that only they use cannot be told apart from unused ones, so nothing was deleted. Run the cleanup again from Settings (Clean Unused Archived Data and Assets) and choose to delete them once you do not need them anymore.",
-        coldStorageCleanupCopyUnreadable: (source: string) =>
-            `Cold storage cleanup was stopped because ${source} could not be read completely, so nothing was deleted. Run the cleanup again and choose to delete that copy if you do not need it. Until it is deleted or can be read, cleanup will keep stopping here.`,
-        coldStorageCleanupDeleteFailed: "Cold storage cleanup was stopped because a saved copy of your data could not be deleted completely, or changed while it was being deleted. Saved data deleted before it stays deleted, and no unused images or archived data were deleted. Reload the page and try again.",
-        coldStorageCleanupStoppedBusy: "Cold storage cleanup stopped because a chat started generating or something else started writing.",
-        coldStorageCleanupStoppedSavingStopped: "Cold storage cleanup stopped because saving was stopped for this page.",
-        coldStorageCleanupStoppedFrozen: (characterGroups: string) =>
-            `Cold storage cleanup stopped because the following character(s) now share an internal id with another character, and saving is paused for them: ${characterGroups || "a character"}.`,
-        coldStorageCleanupSourceLive: "the data open in this tab",
-        coldStorageCleanupSourceMain: "the saved main file (database.bin)",
-        coldStorageCleanupSaveUnreadable: (source: string) =>
-            `Cold storage cleanup was stopped because ${source} could not be read completely, so nothing was deleted. Reload the page and try again; if it keeps happening, do not run cleanup.`,
-        coldStorageCleanupBlobUnreadable: (characterName: string, source: string) =>
-            `Cold storage cleanup was stopped: the cold storage data of ${characterName || "an unknown character"} that is used by ${source} is missing or unreadable, so nothing was deleted.`,
-        coldStorageCleanupChatUnreadable: (characterName: string, source: string) =>
-            `Cold storage cleanup was stopped: an archived chat linked from the chats of ${characterName || "an unknown character"} in ${source} could not be read, so nothing was deleted. Reload the page and try again. Until that chat can be read, cleanup will keep stopping here without deleting anything.`,
-        coldStorageCleanupStopped: (reason: string, deleted: number, failed: number) =>
-            `${reason}\n\nThe cleanup stopped partway: ${deleted} item(s) were deleted${failed > 0 ? ` and ${failed} item(s) could not be deleted` : ""}.`,
-        coldStorageCleanupPartial: (deleted: number, failed: number) =>
-            `Cold storage cleanup finished, but ${failed} item(s) could not be deleted. ${deleted} item(s) were deleted.`,
-        coldStorageBlockedByDuplicateChaId: (characterGroups: string) =>
-            `Cold storage cleanup was skipped because the following character(s) share an internal id with another character, and saving is paused for them: ${characterGroups || "a character"}. Saving resumes once only one character holds each id -- for example, by permanently deleting the extra ones (move them to the trash, then delete them from the trash) -- then try cleanup again.`,
         coldStorageChatStillLoading: "This chat hasn't loaded from cold storage yet (it is still loading, or it could not be loaded — see the notice in the chat). Sending is disabled until it loads.",
         coldStorageChatLoadFailed: (coldDataKey: string) =>
             `This chat's stored data could not be loaded (key: ${coldDataKey}). It may be a temporary problem — try switching chats or restarting. If it keeps failing, the data may be lost and you can delete this chat. Until then, don't run "clean cold storage".`,
@@ -951,7 +914,6 @@ export const languageEnglish = {
         wavespeedNoResultUrl: "Task finished but no result URL",
         audioFetchFailed: "Error fetching or decoding audio data",
         ttsError: "TTS Error: {error}",
-        personaIncomplete: "username or persona prompt is empty",
         fileSystemAccessUnsupported: "Your browser does not support the File System Access API, which is required for hot-reloading plugin files.",
         promptTypeConflict: "Both {type} and STCHAT are not supported together.",
         stNothingToImport: "This SillyTavern file has no part that can be imported.",
@@ -1007,9 +969,6 @@ export const languageEnglish = {
         enterNewName: "Enter new name for {name}",
         wavespeedModelsLoaded: "Loaded {count} models",
         realmUploadSuccess: "## Upload complete\n\nYour character was uploaded to Realm.\n\n{link}",
-        characterHasEmotion: "This character includes emotion images",
-        characterHasAssets: "This character includes additional assets",
-        characterHasLore: "This character includes lorebook",
         realmInputUrlOrId: "Input URL or ID",
         realmReportConfirm: "Report this character?",
         realmReportPrompt: "Write a report text that would be sent to the admin (for copyright issues, use email)",
@@ -1018,8 +977,6 @@ export const languageEnglish = {
         importPluginHotReload: "Import plugin with hot reload",
         downloadPluginTemplate: "Download plugin template",
         risumLegacy: "RisuM (Legacy)",
-        loadedAssets: "Loading... (Loaded {count} Assets)",
-        loadingFromChub: "Loading from Chub...",
         exportAsJson: "Export as JSON",
         exportAsTxt: "Export as TXT",
         exportAsHtmlFile: "Export as HTML File",
@@ -1053,15 +1010,11 @@ export const languageEnglish = {
         stPartsSkipped: "Some parts of this SillyTavern file cannot be used here and were skipped: {sections}.",
         presetNotFound: "Cannot find preset: {name}",
         readingCard: "Loading... (Reading)",
-        loadingAssets: "Loading... (Loading Assets)",
-        loadingEmotions: "Loading... (Loading Emotions)",
-        loadingVits: "Loading... (Loading VITS)",
         addingEmotions: "Loading... (Adding Emotions)",
         addingAdditionalAssets: "Loading... (Adding Additional Assets)",
         addingVits: "Loading... (Adding VITS)",
         addingCardAssets: "Loading... (Adding Assets)",
         downloading: "Downloading...",
-        savingAssets: "Loading... (Saving Assets {done}/{total})",
     },
     loadingEllipsis: "Loading...",
     slashCommandHelp:
@@ -1563,42 +1516,16 @@ export const languageEnglish = {
     setup: {
         theme: "Select your theme",
         welcome: "Welcome to RisuTanium! I am Airisu, I am here to guide you through the RisuTanium setup. First, what may I call you?",
-        welcome2: "Hello {username}! Before we start, I will ask you some questions. You can change these settings later in settings.\n\nFirst select the AI provider.",
         openRouterProvider: "OpenRouter has a lot of models, some of them unfiltered and some of them free, but it is not as good as OpenAI.",
         hordeProvider: "Horde is a free provider, but the response time is long and the quality is low.",
-        setupOpenAI:
-            "To use OpenAI, you need to get an API key. \n1. Go to https://beta.openai.com/ \n2. Login with your account \n3. Go to https://beta.openai.com/account/api-keys \n4. Click 'Create New API Key' and name your key whatever you want. \n5. Copy the key in the website.\n6. Go back to RisuTanium\n7. Paste it, and click send button.",
-        setupClaudeSteps: [
-            "Go to this URL and Login as Google",
-            "Input your information and click 'Continue'",
-            "On organization page, just input any name only at the first box, and click 'Create Account'",
-            "Press 'Buy Credits' button",
-            "Press 'Complete Setup' button",
-            "Input just like the image above, except the country section, which you need to input your country. then press 'Continue'",
-            "Add your payment method and press 'Continue'",
-            "After payment has been registered, press 'Add Funds' and add funds. you can add minimum 5$, or you can setup auto add reload.",
-            "After adding funds, go to the dashboard page and press 'Get API Keys' button",
-            'Press "Create API Key" button',
-            "Input just like the image above, and press 'Add'",
-            "Copy the key, and paste it in here and send it.",
-        ],
-        setupOpenRouter:
-            "To use OpenRouter, you need to get an API key. \n1. Go to https://openrouter.ai/keys\n2. Click 'Create Key'\n3. Set key name whatever you want.\n4. Copy the key in the website\n5. Go back to RisuTanium\n6. Paste it, and click send button.",
-        allDone: "All Done! Please wait a moment.",
-        setupLaterMessage: "Welcome {username}! Do you want me to guide you to setup or do it yourself?",
-        setupMessageOption1: "Guide me to setup",
-        setupMessageOption1Desc: "Recommended for new users",
-        setupMessageOption2: "I will setup myself",
         claudeDesc: "Claude is a AI model made by Anthropic, competitor to OpenAI. It's better than GPT if you want to use it in other languages than English.",
         openAIDesc: "OpenAI GPT is a high quality AI model, but it is paid and filtered, and weak in other than English.",
-        chooseChatType: "Great! Now select the chat language.",
         chooseChatTypeOption1: "Full English",
         chooseChatTypeOption1Desc: "This will make AI to use English and input/output in English. Recommended for English speakers.",
         chooseChatTypeOption2: "English Processing",
         chooseChatTypeOption2Desc: "This will make AI to use English internaly, but input/output will be in your language. Recommended for non-English speakers.",
         chooseChatTypeOption3: "No Language Focused",
         chooseChatTypeOption3Desc: "This will make AI to use your language internaly, but this could make quality lower.",
-        chooseCheapOrMemory: "By the way, do you prefer memory or cheapness?",
         chooseCheapOrMemoryOption1: "Memory",
         chooseCheapOrMemoryOption1Desc: "This will make AI to remember more, but it will quite expensive.",
         chooseCheapOrMemoryOption2: "Cheap",
@@ -1975,7 +1902,6 @@ export const languageEnglish = {
         docsEmpty: "No documentation found",
         docsEmptyDesc: "Documentation will appear here when available.",
         embeddingUrlMissing: "Enter a URL for the custom embedding server.",
-        embeddingOpenAIKeyMissing: "Enter an OpenAI API key.",
         requestModel: "Request Model",
         query: "Query",
         data: "Data",
@@ -2503,7 +2429,6 @@ export const languageEnglish = {
     blockRealmCreatorConfirm: "Block all RisuRealm content from {creator}?",
     realmCreatorBlocked: "Content from this blocked RisuRealm creator is unavailable.",
     realmCreatorBlockedSuccess: "Creator blocked.",
-    manageBlockedRealmCreators: "Manage Blocked Creators",
     blockedRealmCreators: "Blocked RisuRealm creators",
     noBlockedRealmCreators: "No RisuRealm creators are blocked.",
     unblockRealmCreator: "Unblock",
@@ -3147,7 +3072,6 @@ export const languageEnglish = {
     studioPresetNewName: "New Preset",
     studioPresetCopySuffix: " Copy",
     studioPresetRename: "Rename",
-    studioPresetOpenInStudio: "Edit in Studio",
     studioPresetRowMenu: (name: string) => `Actions for ${name}`,
     studioPresetClassicOnly: "Compare presets and Realm upload are in the classic editor.",
     studioPresetFolderNew: "New folder",
@@ -3597,7 +3521,6 @@ export const languageEnglish = {
     ccv3Desc: "Character Card V3 is a next generation format that is used in chatbot programs.",
     realmDesc: "RisuRealm is a content sharing platform for upstream RisuAI. You can share your character to other users.",
     license: "License",
-    licenseDesc: "You can choose license for the downloaders to limit the usages of your card's prompt.",
     modules: "Modules",
     noModules: "No modules has been installed.",
     createModule: "Create Module",
@@ -3614,11 +3537,6 @@ export const languageEnglish = {
     moduleUseInChat: "Use in this chat",
     moduleOnForCharacter: "On for this character",
     sideMenuRerollButton: "Side Menu Reroll Button",
-    persistentStorage: "Persistent Storage",
-    persistentStorageSuccess: "Storage is successfully persisted",
-    persistentStorageFail: "Storage is not persisted. Did you deny the request?, or is the browser not supported?",
-    persistentStorageRecommended: "Persistent Storage Recommended",
-    persistentStorageDesc: "Your browser supports persistent storage. This is recommended for better performance and user experience.",
     enable: "Enable",
     postFile: "Post File",
     requestInfoInsideChat: "Show Request Info Inside Chat",
@@ -3630,12 +3548,6 @@ export const languageEnglish = {
     additionalParams: "Additional Parameters",
     heightMode: "Height Mode",
     noWaitForTranslate: "No Wait for Translate",
-    otherTabSavedTitle: "Another tab just saved changes, and this tab still has unsaved changes of its own. What would you like to do?",
-    otherTabSavedSaveMine: "Save my changes (this may overwrite what the other tab saved)",
-    otherTabSavedDiscardMine: "Discard my changes and reload",
-    otherTabSavedConflictTitle: "Another tab just saved changes, and this tab's copy of the server data is now out of date. Your changes here can't be saved from this tab; only reloading gets a working, saveable state again — any unsaved local changes will be lost.",
-    otherTabSavedConflictReload: "Reload now",
-    otherTabSavedConflictStay: "Stay here for now (this tab will stop trying to save; your changes won't be saved until you reload)",
     savingStoppedStayMessage: "This tab has stopped saving. You chose to stay after another tab saved changes, so this tab's copy of the data is out of date and can no longer be saved. Changes made from now on will not be kept. Reloading will fetch the current data — any unsaved local changes will be lost.",
     savingStoppedNodeConflictMessage: "This tab has stopped saving. Your local data conflicted with a newer version on the self-hosted server, so this tab has permanently stopped trying to save. Changes made from now on will not be kept. Reload the app to get the current data — any unsynced local changes will be lost.",
     duplicateChaIdSavePausedMessage: (characterGroups: string) =>
@@ -4042,8 +3954,6 @@ export const languageEnglish = {
     all: "All",
     showFolderNameInIcon: "Show Folder Name in Icon",
     claudeCachingRetrival: "Claude Caching Retrival",
-    claudeCachingRetrivalDesc:
-        "Extends the cache time for Claude Caching, by requesting every 4 minutes. This can reduce the cache miss rate, but it can increase the cost if its not used properly.",
     automaticCachePoint: "Automatic Cache Point",
     loadingChatData: "Loading Chat Data",
     outputImageModal: "Output Image Modal",
@@ -4229,24 +4139,7 @@ export const languageEnglish = {
     add: "Add",
     nightlyWarning:
         "## Nightly Builds\n\nYou are connecting to a nightly build of the software. This version is meant for testing and most likely contains bugs. **In this version, even if you encounter issues, we do not support resolving them directly.**",
-    pluginRiskDetectedAlert: "RisuTanium detected code that may be harmful which can STOLE YOUR API KEY OR PERSONAL DATA. We recommend you to NOT INSTALL THIS PLUGIN.",
-    doNotInstall: "Do Not Install",
-    continueAnyway: "Continue Anyway",
 
-    pluginRisksInuserFriendly: {
-        eval: "Evaluating Code from Strings",
-        globalAccess: "Accessing Global Variables",
-        thisOutsideClass: "Using 'this' Outside of Class Context",
-        errorInVerification: "Errors During Verification Process",
-        storageAccess: "Accessing Storage",
-    },
-    pluginRisksInuserFriendlyDesc: {
-        eval: "The plugin attempts to execute code from strings, strings can be obfuscated to hide malicious code.",
-        globalAccess: "The plugin tries to access global variables, which can lead to unintended side effects or security vulnerabilities.",
-        thisOutsideClass: "The plugin uses 'this' keyword outside of class context, which can lead to unintended behavior or security issues.",
-        errorInVerification: "There are errors during the verification process of the plugin, indicating potential issues with its functionality.",
-        storageAccess: "The plugin attempts to access storage, which could lead to data leaks or unauthorized data manipulation.",
-    },
     generatedByAIDisclaimer: "This content was generated by AI and may contain inaccuracies or biases.",
     aiGenerationWarning: "Contents will be AI generated and may contain inaccuracies or biases.",
     duplicatePluginFoundUpdateIt: "Duplicate plugin found. do you want to update the existing plugin?",
@@ -4591,17 +4484,13 @@ export const languageEnglish = {
     internalBackupUnreadable: "This backup is damaged or incomplete, so it was not loaded. Your current data was not changed.",
     internalBackupWriteFailed: "The backup could not be saved. Your current data was not changed.",
     internalBackupListFailed: "The backup list could not be read. Nothing was changed.",
-    internalBackupPartialConfirm: "This backup is partly damaged. Only the parts that are still intact can be loaded, and the following will be left out:",
-    internalBackupPartialConfirmKeep: "Your current data will be kept as the newest internal backup first, so you can go back to it from the same list. Load the intact parts?",
     internalBackupLeftOutPresets: "All presets (the default preset is used instead)",
     internalBackupLeftOutModules: "All modules",
     internalBackupLeftOutLoadouts: "All loadouts",
     internalBackupLeftOutPlugins: "All plugins",
     internalBackupLeftOutPluginData: "All plugin data",
     internalBackupLeftOutUnreadable: "part(s) of the backup this version cannot read",
-    internalBackupNotRebuilt: "This backup could not be rebuilt, so it was not loaded. Your current data was not changed.",
     internalBackupCopyFailed: "Your current data could not be kept as a backup, so the backup was not loaded. Your current data was not changed.",
-    internalBackupLoaded: "The backup was loaded. Your previous data was kept as the newest internal backup. Refreshing your app.",
     pluginProviderNotFound: "Unknown Plugin detected. Please change the model or enable the corresponding plugin.",
     bootstrap: {
         dataCorruptionDetected: (name: string, type: string) => `Data Corruption Detected\n\nModule "${name}" has corrupted lorebook format.\n\nCorrupted data type: ${type}`,
@@ -4724,13 +4613,7 @@ export const languageEnglish = {
     cleanUnusedFilesNoTabCheck: "This page cannot check for other open tabs (it is not opened over HTTPS or localhost), so it cannot clean up unused files. Nothing was deleted.",
     cleanUnusedFilesBusy: "Wait until saving, a running chat or the automatic clean-up has finished, then try again. Nothing was deleted.",
     cleanUnusedFilesRefused: "The clean-up cannot run right now (the saved data is changing, being restored or could not be read). Nothing was deleted. Try again later, or reload the app first.",
-    coldStorageCleanupNoLockConfirm: "Your browser can't check whether another tab of this app is open. If another tab of this app is open while the cleanup runs, that tab can lose data. Close every other tab of this app first, then continue. Continue anyway?",
-    coldStorageCleanupNodeConfirm: "Do not run this cleanup while another device or browser is using the same server. Anything they save while it runs can be lost or deleted. Continue?",
-    coldStorageCleanupCheckingTabs: "Checking for other open tabs of this app before cleaning up...",
-    coldStorageCleanupReading: "Checking which stored data is still in use...",
     coldStorageCleanupRemoving: (done: number, total: number) => `Removing unused stored data (${done} / ${total})...`,
-    coldStorageCleanupDone: (deleted: number) =>
-        deleted > 0 ? `Cold storage cleanup finished: ${deleted} unused item(s) were deleted.` : "Cold storage cleanup finished: there was nothing unused to delete.",
     moveInsteadOfCopyOnCMPConvert: "Move Instead of Copy on CMP Convert",
     successfullyConverted: "Successfully converted.",
     convertToModule: "Convert to Module",
@@ -4755,38 +4638,12 @@ export const languageEnglish = {
     forkPrivacyPolicy: "Privacy Policy",
     forkLegalLinksLabel: "Legal documents",
     saveReadFailed: "RisuTanium could not read your saved data from storage, so it opened nothing and changed nothing. Reload the page to try again. If this keeps happening, check that the disk or the server the data is on can be reached.",
-    saveDamageItem: (part: string, name: string, kind: string) => {
-        const what = part === 'head' ? 'the pointer to your current save'
-            : part === 'root' ? 'the main part of the save (your settings)'
-            : part === 'pack' ? 'the list of archived characters'
-            : part === 'stub' ? `the archived character "${name}"`
-            : part === 'character' ? `the character "${name}"`
-            : name === 'preset' ? 'your bot presets'
-            : name === 'modules' ? 'your modules'
-            : name === 'loadouts' ? 'your loadouts'
-            : name === 'plugins' ? 'your plugins'
-            : name === 'pluginStorage' ? 'your plugin data'
-            : name === 'config' ? 'the save format record'
-            : `"${name}"`
-        const problem = kind === 'absent' ? 'is missing'
-            : kind === 'empty' ? 'is empty'
-            : kind === 'unreadable-content' ? 'cannot be read'
-            : 'is damaged'
-        return `${what} ${problem}`
-    },
     saveDamagedNotice: (items: string) => `Your saved data is damaged, so RisuTanium did not open it. Nothing has been changed.\n\nDamaged:\n${items}`,
-    saveDamagedKeepNote: "If you load a backup, the damaged save and any older copies of your data stay on disk. Clearing out unused images stays off until you delete those copies in the clean-up in the settings.",
-    saveDamagedNoBackup: "No backup could be read, so the only choice is to stop. Nothing was changed.",
     saveDamagedChoiceTitle: "What should RisuTanium do?",
-    saveDamagedLoadBackup: (date: string) => `Load the newest backup (saved ${date})`,
-    saveDamagedStop: "Stop and change nothing",
-    saveDamagedPartialConfirm: (date: string, missing: string) => `No complete backup was found. The newest backup that can be read (saved ${date}) is missing:\n\n${missing}\n\nLoad it anyway?`,
     saveDamagedStopped: (items: string) => `RisuTanium stopped without opening your saved data and changed nothing. The next start will ask again.\n\n${items}`,
     saveDamagedChanged: "Your saved data changed while this was open, so the backup was not loaded and nothing was changed. RisuTanium will check again.",
     saveDamagedOtherTab: "Another RisuTanium tab is open, so the backup cannot be loaded now. Close the other tab, then retry.",
-    saveDamagedRetry: "Retry",
     saveDamagedUnconfirmed: "RisuTanium could not confirm which save is current. Reload the page to see which one loaded.",
-    saveDamagedTooLarge: "This backup is too large to load onto this server in one piece. Nothing was changed.",
     saveRetrying: "Failed to save data, retrying…",
     saveStorageFull: "Your browser storage is full — free up space (delete old chats, characters, or backups) and try again. Your latest edits could not be saved.",
     saveEscalated: "RisuTanium still cannot save your changes. They exist only in this tab. Back up your data now if you can, then reload.",
@@ -4804,7 +4661,6 @@ export const languageEnglish = {
         `Your save file could not be read, so this page opened your backup from ${date}. It may be older than your latest changes. Nothing was changed on disk.${items.length === 0 ? '' : `\n\nPart of this backup could not be read either, so the page opened without:\n\n${items.join('\n')}`}`,
     legacyPartialExportConfirm: (date: string | null, items: string[]) =>
         `${date === null ? '' : `This page opened your backup from ${date}, which may be older than your latest changes.\n\n`}${items.length === 0 ? '' : `This backup file will not include what this page could not read:\n\n${items.join('\n')}\n\n`}Save the backup anyway? Nothing has been written yet.`,
-    otherTabSavedReloadTitle: "Another tab or device changed how or what is saved, so this tab's copy of your data is out of date and its changes cannot be saved from this tab. Reloading gets a working, saveable state again, but any unsaved changes in this tab will be lost.",
     savingStoppedReplacedMessage: "This tab has stopped saving. Another tab or device replaced the saved data (a backup was loaded or the data was moved to a new format), so this tab's copy is out of date and cannot be saved from this tab. Changes made from now on will not be kept. Reloading will fetch the current data, and any unsaved changes in this tab will be lost.",
     savingStoppedTooLargeBlockMessage: (what: string, limitBytes: number, assetLimitBytes: number) =>
         `This tab has stopped saving. The self-hosted server accepts at most ${formatByteLimit(limitBytes)} for one saved part of your data, such as a character, a chat or the settings (less if a proxy in front of the server sets a lower limit), and ${what ? `this part is over that: ${what}` : 'part of your data is over that; the server did not say which part'}. Asset files (images, audio and video) have their own limit of ${formatByteLimit(assetLimitBytes)} each and are not the cause. Changes since the last successful save will be lost when you reload. Make that part smaller, for example by deleting chats or content from it.`,
@@ -4912,9 +4768,7 @@ export const languageEnglish = {
         // Rounded up, so a body just over the limit never reads as exactly the limit.
         return bytes === null ? words : `${words} (${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MiB)`
     },
-    saveConversionFailedAlert:"Moving your data to the new save format did not succeed after several tries. Nothing was changed in your saved data, and this tab has stopped saving. Reload the page to try again.",
     saveSnapshotSkippedTooLarge: "Your data is larger than the self-hosted server accepts in one file, so automatic backup copies are skipped. Saving is not affected. To keep a backup, export a .bin file with \"Save Backup Locally\" under \"Backup & Files\" in the settings.",
-    saveSnapshotSkippedMemory: "This device could not set aside enough memory for an automatic backup copy of your data, so it was skipped. Saving is not affected.",
     restoreLeftOutConfirm: (items: string) =>
         `This backup file is partly damaged. Only the parts that are still intact can be restored, and the following will be left out:\n\n${items}\n\nYour current data will be replaced by the intact parts. Restore them?`,
     restoreNotHappenedNotice: "Your saved data was changed by another tab or device while the backup was being loaded, so the backup was not loaded and nothing was changed. Reload the page and try again.",
@@ -4925,7 +4779,6 @@ export const languageEnglish = {
             : reason === 'too-large' ? 'Your current data is larger than the self-hosted server accepts as one backup copy, so it cannot be kept as a backup before this load. '
             : 'No current saved data was found to keep as a backup copy before this load. ')
         + 'If you continue, you cannot go back to what is saved now from the backup list. Continue without a backup copy?',
-    internalBackupLoadedNoCopy: "The backup was loaded. Refreshing your app.",
     store2RestoreNone: "There is no earlier saved version to go back to yet. Your changes are saved automatically, and an earlier version is kept at most once every 5 minutes.",
     store2RestoreDateUnknown: "unknown date",
     store2RestoreRowDamaged: (when: string) => `${when} (damaged)`,
@@ -4988,13 +4841,6 @@ export const languageEnglish = {
     rtbRestoreSettingsNotSaved: "The settings were applied but could not be saved yet. They are saved later, but the interface preferences were not applied. Restore the backup again to apply them.",
     rtbRestoreSettingsAtStart: "This backup holds settings only, so it cannot set up a new profile. Nothing was restored. Restore a full backup here first, then restore the settings backup from the Data page.",
     backupFileNotRecognized: "This file is not a backup this app can restore (an upstream RisuAI .bin or a RisuTanium .rtb backup), or it is cut short. Nothing was restored. Your current data was not changed.",
-    coldStorageCleanupDateUnknown: "date unknown",
-    coldStorageCleanupKeptConfirm: (dates: string) =>
-        `When a damaged save was replaced from a backup, the older saved copies of your data were set aside instead of being deleted (created ${dates}). Images and archived data that only they use are still protected, so the cleanup cannot run while they exist.\n\nDelete these older copies and then clean up? They cannot be recovered. Choose Cancel to keep them; the cleanup then does not run.`,
-    coldStorageCleanupLeftoverConfirm: (count: number, dates: string) =>
-        `${count} piece(s) of unused saved data left over from interrupted saves were found (${dates}). Delete them? Do not do this while another device or browser is saving to the same server: a save in progress there can be lost. Choose Cancel to keep them; the cleanup then continues without them.`,
-    coldStorageCleanupCopyConfirm: (name: string, date: string, readable: boolean) =>
-        `${name.charAt(0).toUpperCase()}${name.slice(1)} (${date}) is still in your storage, and the images and archived data it uses are being kept for it.${readable ? '' : ' It could not be read, so the cleanup cannot run while it exists.'}\n\nDelete this copy? It cannot be recovered, and anything only it uses will then be cleaned up. Choose Cancel to keep it${readable ? '; the cleanup then continues and keeps what it uses.' : '; the cleanup then does not run.'}`,
     backupAndFiles: "Backup & Files",
     cardFileIncomplete: "This card file is incomplete or damaged, so it was not imported.",
     cardFileUnsafeLayout: "This file stores some of its contents in a way this app cannot read safely, so nothing was imported from it. Re-save it as a zip with another tool and try again.",
@@ -5291,11 +5137,9 @@ export const languageEnglish = {
         noCustomSidebarItems: "No custom sidebar items configured",
         addItem: "Add Item",
         backToList: "Back to List",
-        devInfo: "Dev Info",
         iconAlt: "icon",
         popupEditor: "Popup Editor",
         beta: "Beta",
-        logoAlt: "logo",
         sidebarItemRemoved: "Removed \"{name}\"",
         sidebarItemRestored: "\"{name}\" is back",
         sidebarItemUndoRefused: "Can't undo: \"{name}\" is already in the list.",
@@ -5329,7 +5173,6 @@ export const languageEnglish = {
         uploadToRealm: "Upload to Realm",
         uploadFrameTitle: "upload",
         licenseTooltip: "{name}. The License only applys to the text.",
-        creativeCommons: "creative commons",
         licensedWith: "Licensed with {license}",
         importCharacterFromUrlOrId: "Import character from URL or ID",
         madeBy: "Made by {name}",
