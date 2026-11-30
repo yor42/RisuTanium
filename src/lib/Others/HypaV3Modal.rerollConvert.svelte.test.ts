@@ -425,14 +425,14 @@ describe('HypaV2 to V3 conversion', () => {
         const shown = String(lastNotice())
         expect(shown.startsWith(prefix)).toBe(true)
         expect(shown.length).toBeGreaterThan(prefix.length)
-        expect(shown.startsWith('Failed to convert HypaV2 data to V3: Error occurred: ')).toBe(true)
+        expect(shown.startsWith('Failed to convert HypaV2 data to V3: Unexpected error: ')).toBe(true)
         expect(convertedTexts()).toEqual([])
     })
 
     test('guard: a well-formed HypaV2 history converts and reports success', async () => {
         installConvertDb({ mainChunks: [{ text: 'first', chatMemos: ['m1'] }, { text: 'second', chatMemos: ['m2', 'm3'] }] })
         await clickConvert(await mountModal())
-        expect(lastNotice()).toBe('Successfully converted HypaV2 data to V3')
+        expect(lastNotice()).toBe('Converted HypaV2 data to V3')
         expect(convertedTexts()).toEqual(['first', 'second'])
     })
 
