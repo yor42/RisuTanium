@@ -1799,8 +1799,8 @@ export const languageChineseTraditional = {
         "playground": "Playground",
         "notSupported": "不支援",
         "embeddingSharedSettingsNote": "這兩個欄位是您的長期記憶設定。在此處修改也會同時變更聊天的長期記憶設定。",
-        "inlayDeleteConfirm": "確定要刪除 {name} 嗎？",
-        "inlayDeleteMultipleConfirm": "確定要刪除已選取的 {count} 個資源嗎？",
+        "inlayDeleteConfirm": "刪除 {name}？",
+        "inlayDeleteMultipleConfirm": "刪除已選取的 {count} 個資源？",
         "inlayDeleteSelected": "刪除已選項目",
         "inlayDeselectAll": "取消所有選取",
         "inlayEmpty": "沒有已儲存的內嵌資源",
@@ -4049,7 +4049,7 @@ export const languageChineseTraditional = {
     "generatedByAIDisclaimer": "此內容由 AI 生成，可能包含不準確資訊或偏見",
     "aiGenerationWarning": "內容將由 AI 生成，可能包含不準確資訊或偏見",
     "duplicatePluginFoundUpdateIt": "已安裝相同外掛。要更新現有外掛嗎？",
-    "pluginUpdateFoundInstallIt": "發現外掛更新。要安裝更新嗎？",
+    "pluginUpdateFoundInstallIt": "發現外掛更新。要安裝嗎？",
     "pluginBatchReview": (added: string, updated: string, failed: string) =>
         '請檢查這些外掛檔案。確認後，新外掛會以啟用狀態安裝，已安裝的外掛則會更新並保留其已儲存的設定。失敗的檔案不會被安裝。'
         + (added ? `\n\n新增：\n${added}` : '')

@@ -1754,8 +1754,8 @@ export const languageChinese = {
         "playground": "Playground",
         "notSupported": "不支持",
         "embeddingSharedSettingsNote": "这两个字段是您的长期记忆设置。在此处修改也会同时更改聊天的长期记忆设置。",
-        "inlayDeleteConfirm": "确定要删除\"{name}\"吗？",
-        "inlayDeleteMultipleConfirm": "确定要删除选中的{count}个资源吗？",
+        "inlayDeleteConfirm": "删除\"{name}\"？",
+        "inlayDeleteMultipleConfirm": "删除选中的{count}个资源？",
         "inlayDeleteSelected": "删除选中项",
         "inlayDeselectAll": "取消全选",
         "inlayEmpty": "没有保存的内联资源",
@@ -4005,7 +4005,7 @@ export const languageChinese = {
     "bookmark": "书签",
     "loadMore": "加载更多",
     "playgroundAddReplyMessage": "添加空回复",
-    "pluginUpdateFoundInstallIt": "发现插件更新。是否安装更新？",
+    "pluginUpdateFoundInstallIt": "发现插件更新。是否安装？",
     "pluginBatchReview": (added: string, updated: string, failed: string) =>
         '请检查这些插件文件。确认后，新插件将以启用状态安装，已安装的插件将更新并保留其已保存的设置。失败的文件不会被安装。'
         + (added ? `\n\n新增：\n${added}` : '')

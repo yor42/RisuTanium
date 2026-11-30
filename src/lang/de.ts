@@ -1754,8 +1754,8 @@ export const languageGerman = {
         "playground": "Spielwiese",
         "notSupported": "Nicht unterstützt",
         "embeddingSharedSettingsNote": "Diese beiden Felder sind Ihre Einstellungen für das Langzeitgedächtnis. Änderungen hier wirken sich auch auf das Chat-Gedächtnis aus.",
-        "inlayDeleteConfirm": "Möchten Sie \"{name}\" wirklich löschen?",
-        "inlayDeleteMultipleConfirm": "Möchten Sie die ausgewählten {count} Ressourcen wirklich löschen?",
+        "inlayDeleteConfirm": "\"{name}\" löschen?",
+        "inlayDeleteMultipleConfirm": "Die ausgewählten {count} Ressourcen löschen?",
         "inlayDeleteSelected": "Ausgewählte löschen",
         "inlayDeselectAll": "Alle abwählen",
         "inlayEmpty": "Keine gespeicherten Inlay-Ressourcen",
@@ -4010,7 +4010,7 @@ export const languageGerman = {
     "noRequestLogs": "Keine Anforderungsprotokolle verfügbar.",
     "branchedText": "Dieser Chat wurde von {} abgezweigt.",
     "duplicatePluginFoundUpdateIt": "Doppeltes Plugin gefunden. Möchten Sie das bestehende Plugin aktualisieren?",
-    "pluginUpdateFoundInstallIt": "Plugin-Update gefunden. Möchten Sie das Update installieren?",
+    "pluginUpdateFoundInstallIt": "Plugin-Update gefunden. Installieren?",
     "pluginBatchReview": (added: string, updated: string, failed: string) =>
         'Prüfen Sie diese Plugin-Dateien. Mit der Bestätigung werden neue Plugins eingeschaltet installiert und bereits installierte Plugins aktualisiert, wobei ihre gespeicherten Einstellungen erhalten bleiben. Fehlgeschlagene Dateien werden nicht installiert.'
         + (added ? `\n\nNeu:\n${added}` : '')

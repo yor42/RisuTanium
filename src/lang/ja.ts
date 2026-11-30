@@ -1893,8 +1893,8 @@ export const languageJapanese = {
         inlayUnknownDate: "(日付不明)",
         inlayExplorer: "インレイアセットエクスプローラー",
         inlaySelectAll: "すべて選択",
-        inlayDeleteConfirm: "本当に「{name}」を削除しますか？",
-        inlayDeleteMultipleConfirm: "選択した{count}個のアセットを本当に削除しますか？",
+        inlayDeleteConfirm: "「{name}」を削除しますか？",
+        inlayDeleteMultipleConfirm: "選択した{count}個のアセットを削除しますか？",
         inlayTotalAssets: "合計{count}個のアセット",
         cbsDocsTitle: "CBSドキュメント Beta",
         cbsDoc: "CBSドキュメント",
@@ -4143,7 +4143,7 @@ export const languageJapanese = {
     generatedByAIDisclaimer: "このコンテンツはAIによって生成されたものであり、不正確な情報や偏見が含まれている可能性があります。",
     aiGenerationWarning: "コンテンツはAIによって生成され、不正確な情報や偏見が含まれている可能性があります。",
     duplicatePluginFoundUpdateIt: "重複するプラグインが見つかりました。既存のプラグインを更新しますか？",
-    pluginUpdateFoundInstallIt: "プラグインのアップデートが見つかりました。アップデートをインストールしますか？",
+    pluginUpdateFoundInstallIt: "プラグインのアップデートが見つかりました。インストールしますか？",
     pluginBatchReview: (added: string, updated: string, failed: string) =>
         'これらのプラグインファイルを確認してください。「はい」を押すと、新しいプラグインは有効な状態でインストールされ、インストール済みのプラグインは保存された設定を保持したまま更新されます。失敗したファイルはインストールされません。'
         + (added ? `\n\n新規:\n${added}` : '')

@@ -177,8 +177,8 @@ const LABEL_KEYS = ['chunks', 'requestBody', 'requestHeader', 'response', 'bytes
 type LabelKey = typeof LABEL_KEYS[number]
 const ENGLISH: Record<LabelKey, string> = {
     chunks: 'Chunks',
-    requestBody: 'Request Body',
-    requestHeader: 'Request Header',
+    requestBody: 'Request body',
+    requestHeader: 'Request header',
     response: 'Response',
     bytes: 'Bytes',
 }
