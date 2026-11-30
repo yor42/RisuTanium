@@ -33,6 +33,7 @@ const SettingsMenuIndex = writable(-1)
 const botMakerMode = writable(false)
 const sideBarStore = writable(false)
 const QuickSettings = $state({ open: true })
+const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
 
 // Getters: the statically imported modules are evaluated before these consts are initialised.
 vi.mock('../../ts/stores.svelte', () => ({
@@ -46,7 +47,10 @@ vi.mock('../../ts/stores.svelte', () => ({
     get botMakerMode() { return botMakerMode },
     get sideBarStore() { return sideBarStore },
     get QuickSettings() { return QuickSettings },
+    get popUpEditorStore() { return popUpEditorStore },
 }))
+// The scripts form reaches the download and open-link helpers of the app API, whose module needs the real stores; this suite has none.
+vi.mock('../../ts/globalApi.svelte', () => ({ downloadFile: vi.fn(), openURL: vi.fn(), getSaveMarkCount: () => 0, getFileSrc: async () => '', readImage: async () => undefined }))
 vi.mock('../../ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => false }))
 vi.mock('../../ts/alert', () => ({ alertError: vi.fn() }))
 vi.mock('../../ts/process/moduleRefList', () => ({
@@ -190,7 +194,7 @@ describe('a kind that is one item shows that item', () => {
         }))
     })
 
-    test('choosing the Basic info row and the Scripts row in the tree shows their text', () => {
+    test('choosing the Basic info row shows its text, and the Scripts row mounts its form', () => {
         openStudio(ownerTarget, null)
         show(StudioScreen)
         expect(detailText()).toBe('')
@@ -198,8 +202,9 @@ describe('a kind that is one item shows that item', () => {
         click(row(`k:${CHARACTER}/basic`))
         expect(detailText()).toContain('DESC-TEXT')
 
+        // The Scripts kind has its own form: it mounts there, and the text view of the Basic info row is gone.
         click(row(`k:${CHARACTER}/scripts`))
-        expect(detailText()).toContain('v2Header')
+        expect(document.querySelector('[data-part="studio-scripts-form"]')).not.toBeNull()
         expect(detailText()).not.toContain('DESC-TEXT')
     })
 

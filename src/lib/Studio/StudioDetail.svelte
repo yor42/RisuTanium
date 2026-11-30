@@ -22,6 +22,7 @@
     import StudioCharacterForm from './StudioCharacterForm.svelte'
     import StudioGroupForm from './StudioGroupForm.svelte'
     import StudioCharacterHtmlForm from './StudioCharacterHtmlForm.svelte'
+    import StudioScriptsForm from './StudioScriptsForm.svelte'
     import StudioDisplayForm from './StudioDisplayForm.svelte'
     import StudioAdvancedForm from './StudioAdvancedForm.svelte'
     import StudioExampleForm from './StudioExampleForm.svelte'
@@ -155,7 +156,9 @@
     const exampleFormLive = $derived(owner?.type === 'character' && !owner.restricted && !owner.stub && kindNode?.kind === 'advanced')
     // The 배경 HTML kind of a loaded character mounts its form while the kind has no item yet, so it is part of `formLive` for the status chip.
     const charHtmlFormLive = $derived(owner?.type === 'character' && !owner.restricted && !owner.stub && kindNode?.kind === 'html')
-    const formLive = $derived(characterFormLive || assetFormLive || exampleFormLive || chatFormLive || charHtmlFormLive)
+    // The scripts kind of a loaded character mounts its form while the list is empty too, so it is part of `formLive` for the status chip.
+    const charScriptsFormLive = $derived(owner?.type === 'character' && !owner.restricted && !owner.stub && kindNode?.kind === 'scripts')
+    const formLive = $derived(characterFormLive || assetFormLive || exampleFormLive || chatFormLive || charHtmlFormLive || charScriptsFormLive)
     // The toggle list builder of a character, or of a module while its id is published (loaded, private-free and not a
     // later copy), or of the preset the selection pinned by id.
     const characterToggleBuilderLive = $derived(owner?.type === 'character' && !owner.restricted && !owner.stub && kindNode?.kind === 'toggles')
@@ -171,7 +174,10 @@
     const moduleHtmlFormLive = $derived(openableModuleId !== null && !moduleLaterCopy && kindNode?.kind === 'html')
     const moduleAdvancedCopy = $derived(openableModuleId !== null && moduleLaterCopy && kindNode?.kind === 'advanced')
     const moduleHtmlCopy = $derived(openableModuleId !== null && moduleLaterCopy && kindNode?.kind === 'html')
-    const moduleFormMounted = $derived(moduleAdvancedFormLive || moduleHtmlFormLive || moduleAdvancedCopy || moduleHtmlCopy)
+    // The module's scripts form mounts on the kind in the same way, and a later copy gets it read-only.
+    const moduleScriptsFormLive = $derived(openableModuleId !== null && !moduleLaterCopy && kindNode?.kind === 'scripts')
+    const moduleScriptsCopy = $derived(openableModuleId !== null && moduleLaterCopy && kindNode?.kind === 'scripts')
+    const moduleFormMounted = $derived(moduleAdvancedFormLive || moduleHtmlFormLive || moduleAdvancedCopy || moduleHtmlCopy || moduleScriptsFormLive || moduleScriptsCopy)
     const moduleAssetFormLive = $derived(owner?.type === 'module' && !owner.restricted && !owner.stub && kindNode?.kind === 'display' && moduleRawId !== null && moduleSlotIndex !== null)
     // The lorebook pane of a loaded owner's lore kind: the list while no entry is selected, the entry's form otherwise.
     const lorePaneLive = $derived(owner !== undefined && !owner.restricted && !owner.stub && kindNode?.kind === 'lore' && (owner.type !== 'module' || openableModuleId !== null))
@@ -327,7 +333,7 @@
             {/if}
             {#if kindNode}
                 <p data-part="studio-detail-kind" class="font-bold">{kindLabelOf(kindNode.kind)}</p>
-                {#if kindNode.count + kindNode.folderCount === 0 && !assetFormLive && !moduleAssetFormLive && !toggleBuilderLive && !moduleFormMounted && !lorePaneLive && !regexPaneLive && !charHtmlFormLive}
+                {#if kindNode.count + kindNode.folderCount === 0 && !assetFormLive && !moduleAssetFormLive && !toggleBuilderLive && !moduleFormMounted && !lorePaneLive && !regexPaneLive && !charHtmlFormLive && !charScriptsFormLive}
                     <p class="text-textcolor2">{language.studioEmptyKind}</p>
                 {:else if (kindNode.kind === 'lore' && !lorePaneLive) || (kindNode.kind === 'regex' && !regexPaneLive)}
                     <p class="text-textcolor2">{language.studioItemCount(kindNode.count)}</p>
@@ -336,7 +342,7 @@
             {#if item && !lorePaneLive && !regexPaneLive}
                 <p data-part="studio-detail-item" class="break-words font-bold">{itemLabelOf(item)}</p>
             {/if}
-            {#if itemText && !toggleBuilderLive && !moduleFormMounted && !presetAdvancedFormLive && !lorePaneLive && !regexPaneLive && !charHtmlFormLive}
+            {#if itemText && !toggleBuilderLive && !moduleFormMounted && !presetAdvancedFormLive && !lorePaneLive && !regexPaneLive && !charHtmlFormLive && !charScriptsFormLive}
                 <pre data-part="studio-detail-text" class="whitespace-pre-wrap break-words rounded-md border border-darkborderc bg-darkbg p-3 font-sans">{itemText.shown}</pre>
                 {#if itemText.cut}
                     <p data-part="studio-detail-truncated" class="text-sm text-textcolor2">{language.studioTruncated(DETAIL_TEXT_LIMIT)}</p>
@@ -387,6 +393,10 @@
                     {#key ownerKey}
                         <StudioCharacterHtmlForm chaId={characterId} />
                     {/key}
+                {:else if charScriptsFormLive}
+                    {#key ownerKey}
+                        <StudioScriptsForm ownerType="character" selectionKey={owner.key} chaId={characterId} moduleId={null} slotIndex={null} />
+                    {/key}
                 {:else if owner}
                     <StudioChatNoteForm chaId={studioScreen.chaId} chatId={owner.id} />
                 {/if}
@@ -400,6 +410,19 @@
                     <StudioStatusChip ack={currentModuleAck()} />
                     {#key ownerKey}
                         <StudioModuleAdvancedForm section={moduleAdvancedFormLive ? 'advanced' : 'html'} moduleId={moduleRawId} slotIndex={moduleSlotIndex} />
+                    {/key}
+                {/if}
+            {:else if moduleScriptsFormLive}
+                {#if moduleRawId !== null && moduleSlotIndex !== null}
+                    <StudioStatusChip ack={currentModuleAck()} />
+                    {#key ownerKey}
+                        <StudioScriptsForm ownerType="module" selectionKey={owner.key} chaId={characterId} moduleId={moduleRawId} slotIndex={moduleSlotIndex} />
+                    {/key}
+                {/if}
+            {:else if moduleScriptsCopy}
+                {#if moduleRawId !== null && moduleSlotIndex !== null}
+                    {#key ownerKey}
+                        <StudioScriptsForm ownerType="module" selectionKey={owner.key} chaId={characterId} moduleId={moduleRawId} slotIndex={moduleSlotIndex} readOnlyCopy />
                     {/key}
                 {/if}
             {:else if moduleAdvancedCopy || moduleHtmlCopy}

@@ -16,6 +16,7 @@ vi.mock('src/ts/studio/assets/assetFileState', () => ({
 const db = $state({ db: {} as ReturnType<typeof fixtureDb> })
 const selection = $state({ selId: 0 })
 const quickSettings = $state({ open: true })
+const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
 
 // Getters: the statically imported modules are evaluated before these consts are initialised.
 vi.mock('src/ts/stores.svelte', async () => {
@@ -35,6 +36,7 @@ vi.mock('src/ts/stores.svelte', async () => {
         get DBState() { return db },
         get selIdState() { return selection },
         get QuickSettings() { return quickSettings },
+        get popUpEditorStore() { return popUpEditorStore },
     }
 })
 vi.mock('src/ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => false }))

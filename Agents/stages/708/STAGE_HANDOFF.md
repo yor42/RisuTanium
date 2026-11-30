@@ -1,3 +1,19 @@
+# #708 stage SC-3 handoff (2026-11-30): the Studio scripts form shell
+
+**Completed:** PR "Refs #708" on `claude/708-sc3` (not history-core; the focus parts `studio-scripts-form` / `studio-scripts-charjs` already exist in `fieldRegistry.ts` FIELD_PRESENTATION). New `src/lib/Studio/StudioScriptsForm.svelte` (body predicates `unreadable`/`empty`/`lua`/`legacy`/`v2`/`v1`, chips and mode sheet with recheck, Lua view with popup and Help, legacy view, low-level status, CharacterJS with latch, import with the 3.10 timing and ask, export), `StudioScriptsConfirm.svelte`, `StudioScriptsRows.svelte`; mounts in `StudioDetail.svelte`; `scriptMode.ts` comment fix; 21 en keys plus 7 locales; a display-only default-on `cbsAssist` prop on `LongTextField.svelte` and `LongTextFocus.svelte` (MC-5490). Plan: `Agents/stages/708/SC3_PLAN.md`.
+
+**Mount contract for SC-4/SC-11:** `scriptsBodyOf(list)` (exported from the form's module script). SC-4 mounts only inside the `v2` branch and SC-11 inside `v1`; both are reached only with an editor-readable row 0 (the E4 gate). The V2 and V1 bodies are interim names-only rows (D-SC3-1). The classic link stays on the scripts kinds until SC-12.
+
+**Gates:** Gate 1 rejected round 1 (plain-mode LongTextField chip, four equivalent mutants, missing TS19 owner-gone cells, wrong test census), passed round 2 as editorial. Gate 2 (opus-reviewer, security) rejected round 1 (TS22 at its timeout, silent import catch), passed round 2 as editorial. Mutants: all security and R mutants killed except the post-picker guard alone (equivalent, `planImport` repeats it), the form's row-0 precheck M11 (the builder rechecks; a cell was added) and M9/M14 (defence in depth).
+
+**Known limits (PR body):** two Lua edits read `studioScriptRestoreLine(1)` (journal tail-merge), not 2 as the spec says; English plurals follow spec 6 verbatim ("Imported 1 triggers"); tests build characters with `charWith`, not `createBlankChar`; TS30 popup halves and TS27-U are guards (the popup watch is a destroyed component effect); the 4d text-view safety suite moved to a kind that still shows the text view and the line-757 cell was retired (no loaded character kind lacks a form).
+
+**Leftovers:** carry-overs (d) token chip and (e) hint `aria-describedby` on the 배경 HTML form stay for SC-12 (the `cbsAssist` prop can serve it). Spec owner: TS30 and TS27 class changes, `studioRefusalModuleSharedId` cited but absent, TS36 fixture wording, section 10 PR-C pending rows.
+
+**Next:** SC-4 (V2 event/effect lists, Sonnet) mounts in the `v2` branch. Lane A stages it after the maintainer is asked.
+
+---
+
 # #708 stage SC-2b handoff (2026-11-30): trigger step builders
 
 **Completed:** PR "Refs #708" on `claude/708-sc2b` (not history-core; no UI; no locale keys). New `src/ts/studio/edit/triggerOps.ts`: pure step builders handed to `service.objEdit` as the `regexListOps.ts` builders are: Lua edit and popup close, the mode switch (non-empty: canonical fingerprint, span `list` over the whole list, seam-holdable refusal; empty: untagged template inserts, planned only while the list is still empty), import with its row-0 anchor recheck, V2 events (span `v2` on deletes, rename from row 1, no write to index 0), effect arrays, V1 rows (span `v1` on deletes). Every builder but the switch calls `checkTriggerModeKept`; labels use `replace` with names `lua`/`v2`/`v1`. Each op exposes `refusal()` (`unreadable` / `changedElsewhere` / `modeWouldChange` / `notAllowed`) for SC-3's notices. Tests: `src/ts/studio/edit/tests/triggerOps{,.service.svelte,.module.svelte,.restore.svelte,.cardFixture}.test.ts`, `triggerOpsFixtures.test-helpers.ts`; carry-over (b) closed by a label-only amend of `historyModel.sc1Records.test.ts`. No history-core file changed.

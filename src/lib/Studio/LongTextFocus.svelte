@@ -37,6 +37,8 @@
         // The same display problems and picker source the opening field has.
         extraProblems?: (text: string) => ExtraProblem[]
         extraPicks?: PickSource
+        // The opening field's `cbsAssist`, passed on to the nested field.
+        cbsAssist?: boolean
         // Whether the find bar is showing when the layer opens.
         findOnOpen?: boolean
         // The CBS preview: its source, and the values the opening field owns so the field's chip and the pane share them.
@@ -48,7 +50,7 @@
         onclose: () => void
     }
 
-    let { port, kind, mode, editable, busy, onresult, title, ownerLabel, extraMarks, extraProblems, extraPicks, findOnOpen = false, previewSource, values, onvalues, returnTo, onclose }: Props = $props()
+    let { port, kind, mode, editable, busy, onresult, title, ownerLabel, extraMarks, extraProblems, extraPicks, cbsAssist = true, findOnOpen = false, previewSource, values, onvalues, returnTo, onclose }: Props = $props()
 
     const titleId = $props.id()
     const token = {}
@@ -258,6 +260,7 @@
                 {extraMarks}
                 {extraProblems}
                 {extraPicks}
+                {cbsAssist}
                 {previewSource}
                 previewValues={values}
                 onpreviewvalues={onvalues}

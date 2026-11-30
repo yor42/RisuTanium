@@ -25,6 +25,7 @@ const SettingsMenuIndex = writable(-1)
 const botMakerMode = writable(false)
 const sideBarStore = writable(false)
 const QuickSettings = $state({ open: true })
+const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
 const loader = vi.hoisted(() => ({ load: vi.fn() }))
 
 // Getters: the statically imported modules are evaluated before these consts are initialised.
@@ -39,6 +40,7 @@ vi.mock('../../ts/stores.svelte', () => ({
     get botMakerMode() { return botMakerMode },
     get sideBarStore() { return sideBarStore },
     get QuickSettings() { return QuickSettings },
+    get popUpEditorStore() { return popUpEditorStore },
 }))
 vi.mock('../../ts/globalApi.svelte', () => ({ getFileSrc: async (path: string, use: string) => `blob:${use}:${path}` }))
 vi.mock('../../ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => false }))
