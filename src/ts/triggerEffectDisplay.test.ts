@@ -263,7 +263,7 @@ describe('formatEffectDisplay: unsupported effect', () => {
         ctx.specialEffects = ['v2Comment']
         const effect = { type: 'v2Comment', value: 'irrelevant', indent: 0 } as unknown as triggerEffect
 
-        expect(formatEffectDisplay(effect, ctx)).toBe('<span class="text-red-500">Unsupported Trigger</span>')
+        expect(formatEffectDisplay(effect, ctx)).toBe('<span class="text-red-500">Unsupported trigger</span>')
     })
 })
 
@@ -532,7 +532,7 @@ describe('formatEffectLabel', () => {
         ctx.specialEffects = ['v2Comment']
         const effect = { type: 'v2Comment', value: 'irrelevant', indent: 0 } as unknown as triggerEffect
 
-        expect(formatEffectLabel(effect, ctx)).toBe('Unsupported Trigger')
+        expect(formatEffectLabel(effect, ctx)).toBe('Unsupported trigger')
     })
 
     test('v2Comment is prefixed with "// ", as plain text', () => {
@@ -563,7 +563,7 @@ describe('formatEffectLabel', () => {
             indent: 0,
         } as unknown as triggerEffect
 
-        expect(formatEffectLabel(effect, ctx)).toBe(`Set Lorebook with index "0"'s activation state to true`)
+        expect(formatEffectLabel(effect, ctx)).toBe(`Set lorebook with index "0"'s activation state to true`)
     })
 
     // The security-relevant assertion: a hostile payload comes through as
