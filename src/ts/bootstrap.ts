@@ -132,7 +132,9 @@ export async function loadData() {
                 // directory a key can live in is swept, nested ones included
                 // (`assets/` subfolders, and `blocks/<gen>/c/` of pre-store2 data), and the AppData
                 // root itself (a key without a slash). A directory a write has
-                // not created yet is skipped.
+                // not created yet is skipped. While a native import job exists
+                // the native sweep command leaves `assets/` out, so a reload
+                // never removes the temp of a copy that is still writing.
                 await sweepAllWriteTemps()
                 const store2Boot = await runStore2Boot()
                 if (store2Boot.kind === 'stopped') {

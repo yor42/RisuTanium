@@ -151,6 +151,12 @@ pub trait FileOps {
             Err(error) => Err(error),
         }
     }
+    /// Opens `path` for reading only, for a byte compare against an existing
+    /// target. The caller drops the handle before it writes the same key. A
+    /// substitute may override it to serve the bytes from memory.
+    fn open_read(&self, path: &Path) -> io::Result<Box<dyn io::Read + Send>> {
+        Ok(Box::new(fs::File::open(path)?))
+    }
 }
 
 pub struct RealOps;

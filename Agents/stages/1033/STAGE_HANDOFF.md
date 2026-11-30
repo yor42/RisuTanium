@@ -1,3 +1,59 @@
+# #1033 stage handoff: stage A (Rust engine, URI arm)
+
+Date: 2026-11-30. Base: origin/main `0123ba5ff`. Branch `claude/1033-a`. PR `Refs #1033` (the issue stays open for B, C, D). Next stage: B (Android page wiring, capture, reattach), then C, then D.
+
+## Completed (A)
+- `src-tauri/src/native_import.rs` (new): pure core over two seams (`RangeSource` positioned reads plus `len()` as the fstat; `FileOps` for every write and the compare read), an injectable `Slot` with one process static (`slot()`), job states `opened -> listed -> planned -> copying -> done|changed|sourceRead|failed` (forward only), 7 commands: `native_import_open_uri`, `_sample`, `_list`, `_plan`, `_copy`, `_status`, `_close`. No path command (stage D).
+- `asset_batch.rs`: `write_one_streamed` beside `write_one` (temp `risu-write-<16hex>.tmp`, `create_new`, pieces of at most 1 MiB, sync, `rename_with_retry`; one-piece entries use `create_synced`); `prepare_put`, `DirState`, `lock`, `route_key` made `pub(crate)`.
+- `durable_write.rs`: one defaulted `FileOps::open_read` for the held compare (MC-5611).
+- `app_fs.rs` and `lib.rs`: `StartupSweep::take_or_walk_holding`; the sweep command leaves `assets` out of a fresh walk while the slot holds any job (MC-5614). `bootstrap.ts`: one comment sentence.
+- `copied_bytes()` (bytes copied, or -1 when nothing is copying; no I/O) is ready for the stage C JNI and is `allow(dead_code)` until then.
+- MC-5610..5614 in `Agents/mc/1033-a.md` (block 5610..5619).
+
+## Command surface for stage B (MC-5612)
+- `open_uri(uri) -> {job, size}`: `export_append::check_target(uri, identifier)` before any open, then a read-only plugin-fs `FilePath::Url` open on a blocking worker. Job token: 16-hex string.
+- `sample(job, offsets[<=8]) -> [base64 window of <=4096 bytes]`.
+- `list(job, cursor) -> {entries:[{ordinal, offset, nameLength, dataLength, name (base64 raw bytes)}], status: next|end|truncated, cursor}`; cursor must equal the previous page's `cursor` (0 first). Pages: at most 4096 entries and 1 MiB of names. A name over 64 KiB: `overBound`.
+- `plan(job, [{ordinal, key, compare, group}]) -> {accepted}`, in pages; needs a listing that ended whole; ordinals strictly ascending and listed; key at most 4096 bytes; `group` unchecked.
+- `copy(job, workers?) -> {started: true}`; workers clamped 1..=4, default 1 (MC-5610).
+- `status(job?, invalidFrom?) -> {job, state, size, listed, planned, counts{written, present, invalid}, bytes, current, invalid[{ordinal, reason}], invalidNext, flushFailed, failure}`; no job argument reports the slot (`state: "none"` when empty). The invalid list is in processing order; merge by ordinal.
+- `close(job)`: refused `busy` while copying.
+- Refusals: `busy`, `noJob`, `overBound`, `badState`, `badCursor`, `badOrdinal`, `badKey`, `open-failed`, `sourceRead`, `refused-target: ...`.
+
+## Gate 1 round 3 editorials absorbed
+- 2: T5 probes the temp dir per multi-member group with that group's own member keys (write the first member, stat the others).
+- 3: TG1's workers run uses a rename hook that delays the lower-ordinal member of each fold pair, so split routing fails every run (MG2 and MG3 kill it).
+- 4: the compare read is `FileOps::open_read`; TG1's second run preloads first members with `compare` true, so the compare branch runs through the fake.
+- 7: known limitation, stated on `Shared::halt`: on a stopped import the set of already-renamed orphans can differ from the sequential one (other groups' entries already started on the workers branch; the native fstat every 256 entries); the outcome and message are the same and nothing is committed.
+
+## Tests and evidence
+- Host (Windows, rustc per toolchain, `--target-dir %TEMP%\risu-1033a\target`): `cargo test --lib native_import`: 35 passed. Compatibility guard T21: `asset_batch` 77, `durable_write` 24, `app_fs` 41, `fs_boundary` 52, `store2_gate` 29, `export_append` 20 passed; full `cargo test --lib`: 572 passed, 0 failed, 3 ignored.
+- `cargo check --lib --target aarch64-linux-android`: Finished, no error (needs the NDK 30 llvm `bin` on PATH and `CC_aarch64_linux_android`/`AR_aarch64_linux_android` for `ring`'s build script; without them `ring` fails to find `aarch64-linux-android-clang`). The `cfg(unix)` `read_at` arm compiles there and runs on no host (MC-5486 class).
+- All Rust tests are guards over a new module (they cannot run pre-fix); mutants show they bite. No regression reproducer in this stage.
+- Mutants (scratch `%TEMP%\risu-1033a\mut`, runner `%TEMP%\risu-1033a\mutants.cjs`, results `%TEMP%\risu-1033a\mutants-result.md`): final run after remediation, BASE PASS (35 passed): KILLED M1, M12, M14, M3, M5, M6a/b (compare always/never), M7a/b (sync dropped, multi and single piece), M8, M9, M10, M16a/b (done before the final flush / before the closing fstat), M11, M13 (covers M17), MX1, M15a/b, MB1, M18a/b, MU1, MS1, MF2a..e (reserve not charged, reason cap removed, no interning, over-long reason kept, clear keeps capacity), MG1, MG2 (TG2 and TG1), MG3 (worker loop bypasses group_queues; TG1). None survived. An earlier run had a stale BASE (a reset copy kept an old mtime, so cargo reused the M1 build); only BASE-PASS rows are reported. M4 not run (equivalent, plan).
+- Not tested on host: the Tauri command wrappers (need an app handle; stage B's TS mocks and D1 cover the call path), the lib.rs sweep wiring expression (TS1 drives `take_or_walk_holding` with the same flag).
+
+## Worker count and the device measurement plan (for B/C)
+Default 1 (MC-5610). SP2 put the sequential native copy (17.3 MB/s, about 5.3 ms per file, n=5 loops) next to the JS import (18.3 MB/s, n=1); the per-file cost (temp, `sync_all`, rename) dominated. Workers are kept only if a device row shows they help. Plan for stage B's D3 row (Note 9, synthetic, adb allowed by the device rules of that stage):
+1. Fixture: the spike fixture (`Agents/Tools/save-gen/synth-bin-gen.mjs --scale spike`, seed 1337: 17,076 entries, 1.456 GiB), on the downloads provider, Wi-Fi off, screen on, USB attached (note it), battery level noted.
+2. Build: stage B's APK with a debug-only knob (phase log or CDP global) that sets the `workers` argument of `native_import_copy`; no person-facing setting.
+3. Arms: workers 1, 2, 4; n=3 each, interleaved (1, 4, 2, 4, 2, 1, 2, 1, 4); between runs the app's `assets/` is reset by the stage's reset helper (or `pm clear` on the Note 9 playground), so every run writes all entries (no `present`).
+4. Record per run: copy phase ms (from `native_import_copy` to the terminal status poll), ms per file, MB/s, `bytes` against time from the 500 ms polls (stalls), peak RSS (`dumpsys meminfo` at mid-copy), device temperature if available; one extra screen-off run at the chosen count for stage C (D4).
+5. Decision rule: change the page constant from 1 only if the median copy time at N improves by at least 15 % over workers 1 and the per-run ranges do not overlap; otherwise keep 1. Any change ships in its own small PR with the numbers.
+
+## Unresolved and leftovers
+- INCIDENT (process): the coder ran its own MG1/MG2/MS1 mutant check by editing the worktree file in place and restoring it from a copy, against the scratch-only rule. The worktree file matches the reviewed state (session `cargo test` after the hand-back: 34 passed; Gate 2 read the diff); the session's own mutants ran in scratch only.
+- Gate 2: round 1 [REJECT] (F1 T10 temp-name check was a tautology, M10 survived; F2 the bound did not account the invalid list), remediated; round 2 [EDITORIAL] (R2-1 T13 literal, R2-2 over-long reason case, R2-3 clear frees capacity: applied by the session and killed by MF2a, MF2d, MF2e; R2-4 accounted bytes are a model, not RSS: D3 records RSS; R2-5 mutant label fixed). Reports kept outside the tree: %TEMP%isu-1033agate2-report.md, gate2r2-report.md (copies in `Agents/stages/1033/gate2/`, with the final mutant table `mutants-final.md` plus the MF2 rows above).
+- Known limitations: the lib.rs sweep wiring (`slot_holds_job()`) has no host test (F5; TS1 drives `take_or_walk_holding` with the same flag); vectors sha256 not checked in Rust (no sha2 dependency; T5/TG1 cut bodies with a test-local frame parser); the accounted bytes model the job, not RSS (Vec slack, key allocations), so the 192 MiB constant is checked against D3 RSS.
+- Stage B must build the held judge before `lockCancel`, decode names through `decodeEntryName` from the listing's raw bytes, and cross-check the listing against the page index (plan "Header listing and plan").
+
+## Instructions for the next stage
+1. B: wire `nativeImport.ts` against the command surface above; the page passes `workers` from one constant (1). Read this section, the plan's B rows (T1, T1c, T14..T20, TC1, TJ1, K1, D1..D7, R1) and the A0 section below.
+2. C: `copied_bytes()` is the JNI source (`nativeImportCopiedBytes`).
+3. D: add `native_import_open_path` beside `open_with` as a second opener; the core is source-agnostic.
+
+---
+
 # #1033 stage handoff: stage A0 (TypeScript only)
 
 Date: 2026-11-30. Base: origin/main `9f740d463`. Branch `claude/1033-a0`. PR `Refs #1033` (the issue stays open for the build). Next stage: the Note 9 spike (never merges, MC-5489), then A.

@@ -16,6 +16,7 @@ mod free_space;
 mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
+mod native_import;
 mod net_policy;
 mod reply_notice;
 mod reply_store;
@@ -388,7 +389,11 @@ async fn app_fs_sweep_write_temps(app: AppHandle, directories: Vec<String>) -> R
     let arrival = std::time::SystemTime::now();
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     // A `tauri::State` cannot move into the blocking closure, so the closure takes the state from the handle.
-    tauri::async_runtime::spawn_blocking(move || app.state::<app_fs::StartupSweep>().take_or_walk(&base, &directories, arrival))
+    // The slot is read on the worker: a job that opens after this point only writes temps newer than `arrival`.
+    tauri::async_runtime::spawn_blocking(move || {
+        let hold_assets = native_import::slot_holds_job();
+        app.state::<app_fs::StartupSweep>().take_or_walk_holding(&base, &directories, arrival, hold_assets)
+    })
         .await
         .map_err(|e| format!("the sweep task failed: {}", e))
 }
@@ -727,6 +732,13 @@ pub fn run() {
             avatar_preview,
             avatar_preview_cancel,
             export_append::export_append_b64,
+            native_import::native_import_open_uri,
+            native_import::native_import_sample,
+            native_import::native_import_list,
+            native_import::native_import_plan,
+            native_import::native_import_copy,
+            native_import::native_import_status,
+            native_import::native_import_close,
             streamed_fetch,
             cancel_streamed_fetch,
             cancel_all_streamed_fetch,
