@@ -680,7 +680,6 @@ describe('T13a/c: effect menus and keys through the form', () => {
         expect(effectsNow()).toBe(JSON.stringify(pasteEffects(corpusArray('W2'), 2, copyEffects(corpusArray('W2'), 0)!)))
         rig.service.undo(A)
         await settle()
-        click('studio-scripts-effect-add')
         document.querySelector<HTMLButtonElement>('[data-action="paste-end"]')!.click()
         await settle()
         expect(effectsNow()).toBe(JSON.stringify(pasteEffects(corpusArray('W2'), 4, copyEffects(corpusArray('W2'), 0)!)))
@@ -699,10 +698,11 @@ describe('T13a/c: effect menus and keys through the form', () => {
         await openEffectMenu(0)
         for (const item of document.querySelectorAll<HTMLButtonElement>('[data-menu="effect"] [data-action]')) {
             const action = item.dataset.action as EffectAction
-            const expected = action === 'insert-above' ? false : effectPlan(corpusArray('W3'), 0, action, null) !== null
+            // Insert above and Edit open the effect sheet, so they are enabled wherever the menu shows them.
+            const expected = action === 'insert-above' || action === 'edit' ? true : effectPlan(corpusArray('W3'), 0, action, null) !== null
             expect(item.disabled, action).toBe(!expected)
         }
-        expect(items()).not.toContain('edit')
+        expect(items()).toContain('edit')
     })
 
     test('keys are gated like the menus', async () => {

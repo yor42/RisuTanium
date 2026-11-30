@@ -112,6 +112,7 @@ vi.mock('@tauri-apps/plugin-deep-link', () => ({
 
 import { importCharacterProcess } from 'src/ts/characterCards'
 import { EVENT, HEADER, LUA_ROW, NON_OBJECT_X, NO_EFFECT, V1, cardWith } from '../../ts/studio/edit/tests/triggerOpsFixtures.test-helpers'
+import { SC5_LISTS, SC5_STRING_INDENT, sc5ListOf } from '../../ts/studio/edit/tests/triggerSheetFixtures.test-helpers'
 import { triggerExportText } from './StudioScriptsForm.svelte'
 
 function jsonFile(name: string, obj: unknown): { name: string; data: Uint8Array } {
@@ -190,5 +191,22 @@ describe('FX-S: CharacterJS', () => {
     test('the decoder writes the empty string whatever the card holds, so the CharacterJS cells build it synthetically', async () => {
         const char = await decode(cardWithExtras([], { virtualscript: 'x' }))
         expect(char.virtualscript).toBe('')
+    })
+})
+
+describe('FX-S5: the effect-sheet lists come out of the card decoder as written', () => {
+    test.each(Object.entries(SC5_LISTS))('%s', async (_name, make) => {
+        const list = make()
+        const char = await decode(cardWith(list))
+        expect(char.triggerscript).toEqual(list)
+        expect(JSON.stringify(char.triggerscript)).toBe(JSON.stringify(list))
+    })
+
+    test.each(Object.entries(SC5_STRING_INDENT))('the string-indent list %s', async (_name, make) => {
+        // The list is an event's effect list, so it is decoded as the effect of one event.
+        const whole = sc5ListOf(make())
+        const char = await decode(cardWith(whole))
+        expect(char.triggerscript).toEqual(whole)
+        expect(JSON.stringify(char.triggerscript)).toBe(JSON.stringify(whole))
     })
 })

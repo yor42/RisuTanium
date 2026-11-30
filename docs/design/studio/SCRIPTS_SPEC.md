@@ -758,9 +758,9 @@ Keys go into `en.ts`. Each PR carries its 7 other locales and passes `localePari
 | `studioScriptsEffectPending` | Editing this effect in Studio comes in a later stage. (Interim; SC-12 removes it.) | SC-4 |
 | `studioScriptsOtherType` | (value) => `Other: ${value}` | SC-4 |
 | `studioScriptsSelect` | Select events | SC-4 |
-| `studioScriptsAddElse` | Add an Else branch | SC-5 |
+| `studioScriptsAddElse` | Not built: SC-5 reuses classic `triggerInputLabels.addElse` (MC-5890) | — |
 
-Per stage: SC-0 12, SC-1 1, SC-3 21, SC-4 20, SC-5 1, total 55; SC-12 removes 1.
+Per stage: SC-0 12, SC-1 1, SC-3 21, SC-4 21 (`studioScriptsEventRestored` added, MC-5752), SC-5 0 (MC-5890), total 55; SC-12 removes 1.
 - Draft 5 renamed three keys (`studioScriptsExtraRows`, `studioScriptsExtraEffects`, `studioScriptsEveryTrigger`), reworded three (`studioScriptRestoreModeDiffers`, `studioScriptsLegacyCode`, `studioScriptsUnreadableBlocks`) and added one (`studioScriptsModeWouldChange`).
 - Draft 6 rewords three (`studioScriptsExtraEffects`, `studioScriptsEveryTrigger`, `studioScriptsEffectOtherMode`; Gate 1 R4-E1) and adds two (`studioScriptLegacy`, R4-E5; `studioScriptsHeaderEffects`, R4-2).
 
@@ -798,10 +798,10 @@ SC-0 adds the restore, presentation, refusal and label keys because its table ro
 | SC-1 | `studio-char-html-form`, `studio-char-background` | 2 |
 | SC-3 | `studio-scripts-form`, `studio-scripts-mode`, `studio-scripts-mode-lua`, `studio-scripts-mode-v2`, `studio-scripts-mode-v1`, `studio-scripts-lowlevel`, `studio-scripts-lowlevel-change`, `studio-scripts-import`, `studio-scripts-export`, `studio-scripts-unreadable`, `studio-scripts-unreadable-row`, `studio-scripts-charjs`, `studio-scripts-lua`, `studio-scripts-lua-editor`, `studio-scripts-lua-help`, `studio-scripts-extra`, `studio-scripts-legacy-code`; `studio-scripts-mode-confirm` with `-title`, `-body`, `-cancel`, `-ok`; `studio-scripts-import-confirm` with `-title`, `-body`, `-cancel`, `-ok` | 27 |
 | SC-4 | `studio-scripts-events`, `studio-scripts-event-row`, `studio-scripts-event-menu`, `studio-scripts-event-name`, `studio-scripts-event-on`, `studio-scripts-event-add`, `studio-scripts-every-trigger`, `studio-scripts-select-toggle`, `studio-scripts-selection-delete`, `studio-scripts-selection-copy`, `studio-scripts-effects`, `studio-scripts-effect-row`, `studio-scripts-effect-menu`, `studio-scripts-effect-add`, `studio-scripts-effect-lua`, `studio-scripts-effect-legacy`, `studio-scripts-effect-other`, `studio-scripts-effect-unknown`, `studio-scripts-effect-pending` | 19 |
-| SC-5 | `studio-scripts-effect-sheet`, `-title`, `-picker`, `-category`, `-deprecated`, `-fields`, `-else`, `-save`, `-cancel`; `studio-scripts-field` (one per field, `data-field` naming the key) | 10 |
+| SC-5 | `studio-scripts-effect-sheet`, `-title`, `-picker`, `-category`, `-deprecated`, `-fields`, `-else`, `-save`, `-cancel`; `studio-scripts-field` (one per field, `data-field` naming the key), `studio-scripts-field-text` (the plain text control inside a field; one more than listed at design time) | 11 |
 | SC-11 | `studio-scripts-v1-list`, `studio-scripts-v1-row`, `studio-scripts-v1-add-row`, `studio-scripts-v1-conditions`, `studio-scripts-v1-condition-add`, `studio-scripts-v1-effects`, `studio-scripts-v1-effect-add`, `studio-scripts-v1-warning` | 8 |
 
-**66 names, counting sub-parts; 65 after SC-12 removes `studio-scripts-effect-pending`.**
+**67 names, counting sub-parts; 66 after SC-12 removes `studio-scripts-effect-pending`.**
 - Menu items are not parts. Each carries `data-action` naming its action, which tests drive.
 - The theme-pack `areaParts` allow-list test may need entries. It is a guard file and may need an exact grant (ownership.md).
 

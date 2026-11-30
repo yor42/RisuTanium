@@ -32,8 +32,9 @@
         onclip: (clip: triggerEffect[]) => void
         // Whether a type has a sheet to edit it. Until one exists no row is editable and every ordinary row says so.
         canEdit?: (type: string) => boolean
-        // The picker and the sheet belong to a later stage; absent, Add effect, Insert above and Edit are inert.
-        onpick?: (request: { kind: 'add' } | { kind: 'insert'; index: number } | { kind: 'edit'; index: number }) => void
+        // Opens the effect sheet; absent, Add effect, Insert above and Edit are inert. Insert above and Edit carry the
+        // menu's open-time ref and effect copy, so a change to the event since the menu opened refuses the sheet's Save.
+        onpick?: (request: { kind: 'add' } | { kind: 'insert'; index: number; ref: TriggerRowRef; effects: triggerEffect[] } | { kind: 'edit'; index: number; ref: TriggerRowRef; effects: triggerEffect[] }) => void
     }
 
     let { readRows, eventIndex, editable, lowLevel, run, effectClip, onclip, canEdit = () => false, onpick }: Props = $props()
@@ -277,11 +278,11 @@
         menu = null
         if (open === null || !editable) return
         if (action === 'edit') {
-            if (editShown(open.effects[open.index])) onpick?.({ kind: 'edit', index: open.index })
+            if (editShown(open.effects[open.index])) onpick?.({ kind: 'edit', index: open.index, ref: open.ref, effects: open.effects })
             return
         }
         if (action === 'insert-above') {
-            if (effectActionAllowed(open.effects[open.index], action)) onpick?.({ kind: 'insert', index: open.index })
+            if (effectActionAllowed(open.effects[open.index], action)) onpick?.({ kind: 'insert', index: open.index, ref: open.ref, effects: open.effects })
             return
         }
         perform(action, open.index, open.ref, open.effects)

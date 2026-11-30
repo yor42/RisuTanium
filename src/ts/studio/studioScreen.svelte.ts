@@ -57,8 +57,8 @@ export interface StudioListReturn {
  *   and closes with the visit, an owner or kind change, a cleared selection, the phone list and a layout change.
  * - `toggleEditorPageOpen` is set by the toggle builder while its editor is a page of its own over the list. Detail to
  *   list yields to it, so Back closes the editor page before the phone returns to the list.
- * - `formDetailPageOpen` is set by a form whose detail is a page of its own over its list. Detail to list yields to it,
- *   so Back returns to the list before the phone leaves the item.
+ * - `formDetailPageOpen` is set by a form whose detail is a page of its own over its list, or while a sheet of the form is
+ *   open over its detail. Detail to list yields to it, so Back returns to the list before the phone leaves the item.
  * - `settingsReturn` is the Settings page index a link from Settings left, or null. Leaving the visit reopens Settings
  *   there; every other end of a visit leaves it null, so only the visit the link opened returns.
  * - `targetPending` is true from the open until a pane that has the model places the target.
