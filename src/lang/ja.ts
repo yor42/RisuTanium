@@ -802,6 +802,8 @@ export const languageJapanese = {
     restoreStepRead: "バックアップを読み取り",
     restoreStepTabs: "他のタブを確認",
     restoreStepCopy: "ファイルをコピー",
+    nativeImportReattachTitle: "中断された復元を完了しています",
+    nativeImportReattachDone: "バックアップの復元が中断されました。データは変更されていません。同じバックアップファイルをもう一度復元して完了してください。",
     restoreStepFinishFiles: "ファイルのコピーを完了",
     restoreStepLoad: "バックアップを読み込み",
     restoreStepFinish: "その他の設定を復元",

@@ -1,3 +1,51 @@
+# #1033 stage handoff: stage B (Android page wiring, capture, reattach)
+
+Date: 2026-11-30. Base: origin/main `e66d7bdb0` (stage A merged). Branch `claude/1033-b`. PR `Refs #1033` (the issue stays open for C and D). Next stage: C (Android keep-alive, wake lock), then D (desktop).
+
+## Completed (B)
+- `src/ts/drive/nativeImport.ts` (new): invoke wrappers for the 7 stage A commands, the pre-copy driver (`openNativeImport`: open, size and 8 sample windows against the page's `File`, paged listing, `crossCheckPage` against the page index, marker name), `planNativeImport` (the shared planner with `withGroups`, names through `decodeEntryName`, every planned key noted written-this-page), `runNativeCopy` (500 ms status polls to a terminal state, invalid list paged, close must answer `closed` or the import fails), boot reattach (`nativeImportAtBoot`/follow), the page job flag, the MEASURE-only knobs `risu-measure-native-workers` (1..4, default 1, MC-5610) and `risu-measure-native-identity`.
+- `backuplocal.ts`: native branch before the point of no return (open and identity, held listing, judge built before `lockCancel` and only with a piece source, plan); `assetDeletionSettled` and `writeMayHaveBegun` moved above the route split; the JS asset pass re-indented inside `if (nativePlanned === null)` (`git diff -w` is the review view); outcome mapping (`changed`/`sourceRead` -> `backupFileChangedWhileReading` and refused; `failed` -> throw -> `backupRestoreFailed`; `busy` never falls back); inlays and commit only after the close; `finally` closes a pre-copy job.
+- `backupRouter.ts`: Load Backup arms the capture (128-bit token) and clicks the input in the same turn, never awaiting the arm; takes the URI with the same token after `change` (2 s bound, null -> JS route).
+- `hostBridge.ts`: `importPickArm`/`importPickTake` over the channel and the legacy object. `maintenance.ts`: the asset sweep's live `shouldStop` reads the job flag. `bootstrap.ts`: reattach runs before store2 maintenance. `restoreProgress.ts`: reattach card. `en.ts` + 7 locales: `nativeImportReattachTitle`, `nativeImportReattachDone`. `util/checkReleaseDist.mjs`: both knob keys in `MEASURE_MARKERS`.
+- Kotlin: `ImportPickCapture.kt` (pure policy: GET_CONTENT only; bind in [arm - 2 s, arm + 10 s] (MC-5740), one binding per arm; request-code pairing; `data.data` or one clip item; take once with the token; new arm and new page clear), `ImportPickBridge.kt` (legacy host object), hooks in `MainActivity.kt` (launch override, result after `checkedActivityResult`, `newPage` beside `AppUpdateService.shared.newPage()`), `BridgeScope.kt`/`HostMessageListener.kt` (`importPick` commands), proguard rule.
+- MC-5740 in `Agents/mc/1033-b.md`.
+
+## Gates
+- Designer build plan (Opus) from plan r3: `Agents/stages/1033/b/B-PLAN.md` (AI-authored input).
+- Gate 1 (opus-reviewer): round 1 [EDITORIAL], F1-F8 applied in the coder brief (close answer enforced, settle before copy, release-dist markers, legacy wording, take bound, reattach noJob rule, F8 PR-body line). F4 led to MC-5740.
+- Gate 2 (opus-reviewer): round 1 [REJECT] (S1: native inlay restore and failed outcomes unguarded; reviewer mutants G1, G5, G7 survived), remediated with tests and E1-E4 wording; round 2 [EDITORIAL] (N1 comment placement, N2 doc wording: applied by the session). Reports, the build plan and the mutant table are in `Agents/stages/1033/b/`.
+
+## Tests and evidence
+- Step 0 guard set on the unmodified base: 19 files, 380 passed; after: all pass except localeParity before the translator (then 7/7).
+- Regression reproducers T1a, T1b, T1c (channel), T1c (legacy): fail on the base with the new test and fake copied into a scratch base (no `native_import_open_uri`, asset bytes through the page batch command, no arm before the click); pass after.
+- Guards: `nativeImportRoute.svelte.test.ts`, `nativeImport.test.ts`, `sweepNativeJobStop.test.ts`, `bootstrap.nativeReattachOrder.svelte.test.ts`, `hostBridge.test.ts` (TH1), Kotlin `ImportPickCaptureTest` and `BridgeScopeTest` (KB1): Kotlin 525 tests, 0 failures. svelte-check: 0 errors.
+- Mutants (scratch only, session runner `%TEMP%\risu-1033b\mutants.cjs`): all 18 TS mutants killed (M23a/b, M24, M25, M27, M28, M29, M30, MR1, M31, MA1a/b, MC1, MC2, MC3, MD1, MJ1, M33); all 7 Kotlin mutants killed as test failures (M40a/b, M42, M43, M44, M45a/b). Reviewer mutants after remediation: G1, G2, G3, G5, G6, G7, G10, G11 and G4b (re-targeted) killed; G8, G9, G12 survive (accepted).
+- No Rust change. The stage A Rust tests are unaffected.
+
+## Known limitations
+- Legacy bridge mode: any frame can steal the arm and read the captured URI string (not the bytes), as `OpenedFilesBridge.take()` already exposes opened URIs; LISTENER mode is main-frame-only.
+- A status-call failure during the copy ends the page `failed` while Rust keeps copying; a later JS-route restore on the same page is not refused (needs an IPC failure; asset keys are content-named). Gate 2 E6.
+- The busy text after a native `busy` says a reload ends all work; for a native copy a reload reattaches (Gate 1 F8).
+- An inlay part shorter than its index entry on the native route (G12) has no test of its own; the page's size and listing cross-checks refuse such a file earlier.
+- T18 checks `shouldStop` through `runManualCleanUp` with a recording sweep, not the full `sweepRunFullChain` path (Gate 2 E5).
+- Interim before C: a reloaded page's boot stop may stop the keep-alive service mid-copy; the reattach busy entry starts it again.
+
+## Device rows owed (Note 9, synthetic; lane A queues the run)
+- D1: hand pick in Load Backup in LISTENER mode (the default; the arm path SP1 did not measure): phase note `native route: copy started`, commit, `adb pull` sha256 of `assets/` against the vectors. D1L (optional): the same with the debug force-legacy extra.
+- D2: opened route from the Files app: native mark, commit.
+- D3 (diagnostic): stage A's measurement plan (section below, steps 1-5) on a `VITE_RISU_MEASURE=1` build with `risu-measure-native-workers` = 1, 2, 4 set over CDP; also page heap at the end of planning.
+- D5: `location.reload()` mid-copy: reattach card, outcome `done`, a re-pick counts `present`.
+- D6: kill mid-copy; next launch: no `risu-write-*.tmp`, previous profile intact.
+- D7 (diagnostic): `risu-measure-native-identity` = `mismatch` on the MEASURE build: note `sample mismatch`, JS route result, nothing new shown.
+- R1 (standing release-check row for every later APK build session): a hand pick in Load Backup shows the native route mark (phase note `native route: copy started`); the APK recipe records the resolved wry version from the build's `src-tauri/Cargo.lock`.
+
+## Instructions for the next stage
+1. C: `copied_bytes()` (stage A) is the JNI source `nativeImportCopiedBytes`; the page's reattach busy entry and the boot-stop gap above are what C's stop guard closes. C must not merge before MC-5415..5419 are folded.
+2. D: desktop `native_import_open_path` beside `open_with`; `nativeImport.ts` takes a `{kind: 'path'}` source next to `contentUri`; the page logic is shared.
+3. If D1 fails in LISTENER mode, S1 fails: record it and take the MC-5480 route back to the maintainer (MC-5740 already built the look-back).
+
+---
+
 # #1033 stage handoff: stage A (Rust engine, URI arm)
 
 Date: 2026-11-30. Base: origin/main `0123ba5ff`. Branch `claude/1033-a`. PR `Refs #1033` (the issue stays open for B, C, D). Next stage: B (Android page wiring, capture, reattach), then C, then D.

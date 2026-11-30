@@ -802,6 +802,8 @@ export const languageEnglish = {
     restoreStepRead: 'Read the backup',
     restoreStepTabs: 'Check other tabs',
     restoreStepCopy: 'Copy files',
+    nativeImportReattachTitle: 'Finishing an interrupted restore',
+    nativeImportReattachDone: 'The backup restore was interrupted. Your data is unchanged. Restore the same backup file again to finish.',
     restoreStepFinishFiles: 'Finish copying files',
     restoreStepLoad: 'Load the backup',
     restoreStepFinish: 'Restore other settings',

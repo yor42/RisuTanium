@@ -802,6 +802,8 @@ export const languageChinese = {
     "restoreStepRead": "读取备份",
     "restoreStepTabs": "检查其他标签页",
     "restoreStepCopy": "复制文件",
+    "nativeImportReattachTitle": "正在完成被中断的恢复",
+    "nativeImportReattachDone": "备份恢复已被中断。您的数据未被更改。请再次恢复同一个备份文件以完成。",
     "restoreStepFinishFiles": "完成文件复制",
     "restoreStepLoad": "加载备份",
     "restoreStepFinish": "恢复其他设置",

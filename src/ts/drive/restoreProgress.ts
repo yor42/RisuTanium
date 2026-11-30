@@ -195,6 +195,14 @@ export function rtbBootCardDef(): RestoreCardDef {
     }
 }
 
+/** A copy an earlier page of the app left running: one step, and no Cancel (the card is opened with no token). */
+export function nativeReattachCardDef(): RestoreCardDef {
+    return {
+        title: language.nativeImportReattachTitle,
+        steps: [step('copy', language.restoreStepCopy, { mark: 'transfer_in' })],
+    }
+}
+
 export function restoreCleanupCardDef(): RestoreCardDef {
     return {
         title: language.restoreTaskTitle,

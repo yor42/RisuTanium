@@ -7,6 +7,10 @@ import type { BootImportEnd, BootImportTarget } from '../storage/store2/legacy/b
 import type { OperationOutcome } from './operationEnd'
 import type { RtbRunOptions } from './rtbRestoreEntry'
 import { classifyPrefix } from './rtb/sniff'
+import type { NativeSource } from './nativeImport'
+import { importPickArm, importPickTake } from '../android/hostBridge'
+import { isTauri } from '../platform'
+import { transportKind } from '../storage/tauriByteTransport'
 
 /**
  * The one backup entry in front of both restores (CHORE-128 S12c). It reads the first bytes of the picked file and routes by
@@ -54,6 +58,11 @@ export interface PickedRoute {
     firstRun?: boolean
     /** The restore shows its running phases on the task card, with Cancel offered until its first write. */
     card?: true
+    /**
+     * The content link the host captured for this pick: a link when one was captured, null when the pick was armed and
+     * nothing was captured, undefined when no capture was armed. Only the `.bin` restore reads it.
+     */
+    native?: NativeSource | null
 }
 
 /** The picker's route: also told when a file has been picked. */
@@ -71,7 +80,9 @@ function realRouterDeps(route: PickedRoute): RouterDeps {
         loadBin: (file) => {
             const restore = route.firstRun === true ? { completeFirstSetup: true as const } : undefined
             if (route.card === true) {
-                return LoadPickedLocalBackup(file, restore, { card: true })
+                return route.native === undefined
+                    ? LoadPickedLocalBackup(file, restore, { card: true })
+                    : LoadPickedLocalBackup(file, restore, { card: true, native: route.native })
             }
             return restore === undefined ? LoadPickedLocalBackup(file) : LoadPickedLocalBackup(file, restore)
         },
@@ -279,6 +290,17 @@ export async function routeOpenedBackup(opened: OpenedBin, deps: Partial<OpenedR
 }
 
 /**
+ * Arms the host's capture of the next chooser launch with a fresh 128-bit token (32 lowercase hex characters) and returns
+ * the token, or null when the host cannot capture. Synchronous: the picker opens in the caller's own turn after it.
+ */
+function armImportPickToken(): string | null {
+    const draw = new Uint8Array(16)
+    globalThis.crypto.getRandomValues(draw)
+    const token = Array.from(draw, (byte) => byte.toString(16).padStart(2, '0')).join('')
+    return importPickArm(token) ? token : null
+}
+
+/**
  * Opens the picker and routes the picked file. Resolves once the restore ends, or at once when the person cancels. The
  * picker opens in this call's own turn, after the busy refusal; Android shows every file because its picker may grey out
  * the `.rtb` extension, and the content check makes any picked file safe.
@@ -298,6 +320,10 @@ export function loadBackupFromPicker(deps: Partial<RouterDeps> = {}, route: Pick
         if (accept !== null) {
             input.accept = accept
         }
+        // Armed before the click in this same turn and never awaited: the host binds the chooser the click opens to this
+        // token, and only the page that holds the token can take the link it captured. Null off Android and where the host
+        // cannot capture; the restore then runs the JS route.
+        const pickToken = isTauri && transportKind() === 'android' ? armImportPickToken() : null
         // The handler awaits the whole route, so a caller that awaits `onchange` sees the restore finish.
         input.onchange = async () => {
             const file = input.files?.[0]
@@ -311,7 +337,12 @@ export function loadBackupFromPicker(deps: Partial<RouterDeps> = {}, route: Pick
             } catch (error) {
                 console.error(error)
             }
-            const end = await routePickedBackup(file, deps, { firstRun: route.firstRun, card: route.card })
+            let native: NativeSource | null | undefined
+            if (pickToken !== null) {
+                const uri = await importPickTake(pickToken)
+                native = uri === null ? null : { kind: 'contentUri', uri }
+            }
+            const end = await routePickedBackup(file, deps, { firstRun: route.firstRun, card: route.card, native })
             settle(end.outcome)
         }
         input.addEventListener('cancel', () => {

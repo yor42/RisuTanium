@@ -802,6 +802,8 @@ export const languageVietnamese = {
     restoreStepRead: "Đọc bản sao lưu",
     restoreStepTabs: "Kiểm tra các tab khác",
     restoreStepCopy: "Sao chép tệp",
+    nativeImportReattachTitle: "Đang hoàn tất quá trình khôi phục bị gián đoạn",
+    nativeImportReattachDone: "Việc khôi phục bản sao lưu đã bị gián đoạn. Dữ liệu của bạn không thay đổi. Hãy khôi phục lại cùng tệp sao lưu đó để hoàn tất.",
     restoreStepFinishFiles: "Hoàn tất sao chép tệp",
     restoreStepLoad: "Tải bản sao lưu",
     restoreStepFinish: "Khôi phục các cài đặt khác",

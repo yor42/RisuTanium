@@ -54,3 +54,8 @@
 -keep class io.github.yor42.risutanium.OpenedFilesBridge {
     @android.webkit.JavascriptInterface public <methods>;
 }
+
+# The page arms and takes the import pick capture through its legacy bridge by name the same way.
+-keep class io.github.yor42.risutanium.ImportPickBridge {
+    @android.webkit.JavascriptInterface public <methods>;
+}

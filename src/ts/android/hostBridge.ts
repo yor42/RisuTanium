@@ -29,6 +29,14 @@ declare global {
     interface Window {
         /** Android host: the main-frame message channel. Absent elsewhere and where the separate host objects are used. */
         __risuTaniumHost?: HostChannel
+        /**
+         * Android host, separate-object mode: the capture of the chooser a `.bin` pick opened. Exposed to every frame, so a
+         * frame can replace the arm or read the captured link string; it cannot read the file.
+         */
+        __risuTaniumImportPickHost?: {
+            arm(token: string): boolean
+            take(token: string): string
+        }
     }
 }
 
@@ -546,6 +554,66 @@ export function openedFilesTake(): Promise<OpenedFilesTake> | undefined {
     // Called as a method: the host bridge object needs its receiver.
     const raw: unknown = legacy.take()
     return Promise.resolve({ raw, held: false, confirm: () => { } })
+}
+
+/** The longest the page waits for the host to answer a take of the captured pick. */
+export const IMPORT_PICK_TAKE_BOUND_MS = 2000
+
+/**
+ * Arms the host's capture of the next file chooser launch with `token`. Posts and returns at once, so the caller can open
+ * the picker in the same turn. False when the host has neither the channel nor the separate object, or the post fails; it
+ * never throws.
+ */
+export function importPickArm(token: string): boolean {
+    try {
+        if (bind() !== null) {
+            return hostPost('importPick', 'arm', [token])
+        }
+        const legacy = window.__risuTaniumImportPickHost
+        if (typeof legacy?.arm !== 'function') {
+            return false
+        }
+        // Called as a method: the host object needs its receiver.
+        return legacy.arm(token) === true
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Takes the link the host captured for `token`, once. Null when nothing was captured, the token does not match, the host
+ * has no capture, the call fails, or the host does not answer within `IMPORT_PICK_TAKE_BOUND_MS`.
+ */
+export async function importPickTake(token: string): Promise<string | null> {
+    try {
+        if (bind() !== null) {
+            const request = hostRequest('importPick', 'take', [token])
+            if (request === undefined) {
+                return null
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const bounded = new Promise<null>((resolve) => {
+                timer = setTimeout(() => {
+                    request.cancel()
+                    resolve(null)
+                }, IMPORT_PICK_TAKE_BOUND_MS)
+            })
+            try {
+                const reply = await Promise.race([request.reply, bounded])
+                return typeof reply?.uri === 'string' && reply.uri !== '' ? reply.uri : null
+            } finally {
+                clearTimeout(timer)
+            }
+        }
+        const legacy = window.__risuTaniumImportPickHost
+        if (typeof legacy?.take !== 'function') {
+            return null
+        }
+        const uri: unknown = legacy.take(token)
+        return typeof uri === 'string' && uri !== '' ? uri : null
+    } catch {
+        return null
+    }
 }
 
 bind()

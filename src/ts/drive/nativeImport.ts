@@ -1,0 +1,696 @@
+/**
+ * The page side of the native `.bin` import copy (`src-tauri/src/native_import.rs`): the page opens the file the person
+ * picked by its content link, proves the link is the file the page holds, lists and plans, and Rust copies the assets; no
+ * asset byte travels through the page. Everything here is a driver over seven commands with injected waits, so a test
+ * runs it over a fake of the commands.
+ *
+ * Contracts the callers rely on:
+ * - Nothing is written before the copy starts: open, identity, listing, cross-check and plan only read.
+ * - `runNativeCopy` returns only after the job was closed with the answer `closed`; a close that Rust refuses as busy throws,
+ *   so no caller commits while a copy may still be writing.
+ * - The job flag is set while a job may exist and cleared only after a close that answered `closed`, so the startup asset
+ *   sweep, which reads the flag live, never deletes under a copy.
+ * - A refusal before the copy is `fallback`: the JS route then runs over the same file. `busy` is never a fallback.
+ * - Notes carry counts and states only, never a name, a link or content.
+ */
+import { invoke } from '@tauri-apps/api/core'
+import { language } from 'src/lang'
+import { alertNormal } from '../alert'
+import { beginBusy, type BusyHandle } from '../process/memory/busyActions'
+import { MEASURE } from '../process/memory/measureFlag'
+import { BACKUP_ENCRYPTION_MARKER_NAME, decodeEntryName, type BackupIndexEntry, type BinFile } from './backupContainer'
+import type { HeldAssetJudge } from './binAssetHeld'
+import { createNativeImportPlanner } from './nativeImportPlan'
+import { cardRestoreProgress, nativeReattachCardDef } from './restoreProgress'
+
+/** Where the native side reads the file from. */
+export interface NativeSource {
+    kind: 'contentUri'
+    uri: string
+}
+
+export type NativeState = 'none' | 'opened' | 'listed' | 'planned' | 'copying' | 'done' | 'changed' | 'sourceRead' | 'failed'
+
+export interface NativeStatus {
+    /** The job's token; null when the slot is empty. */
+    job: string | null
+    state: NativeState
+    size: number
+    counts: { written: number, present: number, invalid: number }
+    bytes: number
+    invalid: { ordinal: number, reason: string }[]
+    invalidNext: number | null
+    flushFailed: boolean
+    failure: string | null
+}
+
+export interface NativeListedEntry {
+    ordinal: number
+    offset: number
+    nameLength: number
+    dataLength: number
+    name: Uint8Array
+}
+
+export interface NativePlanItem {
+    ordinal: number
+    key: string
+    compare: boolean
+    group: number
+}
+
+/** A command the native side refused, with its short reason (`busy`, `noJob`, `overBound`, ... or `unavailable`). */
+export class NativeRefusal extends Error {
+    readonly reason: string
+    constructor(reason: string, detail: string) {
+        super(detail)
+        this.reason = reason
+    }
+}
+
+const TERMINAL_STATES: ReadonlySet<NativeState> = new Set<NativeState>(['done', 'changed', 'sourceRead', 'failed'])
+
+/** The longest asset page of a plan call; Rust's own bound is checked on its side. */
+export const NATIVE_PLAN_PAGE = 4096
+export const NATIVE_POLL_MS = 500
+/** The copy's worker count unless a measurement build overrides it. */
+export const NATIVE_IMPORT_WORKERS = 1
+
+const WORKERS_KEY = 'risu-measure-native-workers'
+const IDENTITY_KEY = 'risu-measure-native-identity'
+
+//#region job flag
+
+let jobFlag = false
+
+/** True while a native import job may exist; read live by the startup asset sweep. */
+export function nativeImportJobActive(): boolean {
+    return jobFlag
+}
+
+export function setNativeImportJob(on: boolean): void {
+    jobFlag = on
+}
+
+//#endregion
+
+//#region knobs
+
+/** The worker count a measurement build asks for: `1` to `4`, anything else is the default. Never read in a release build. */
+export function parseNativeWorkersKnob(measure: boolean, raw: string | null): number {
+    if (!measure || raw === null || !/^[1-4]$/.test(raw)) {
+        return NATIVE_IMPORT_WORKERS
+    }
+    return Number(raw)
+}
+
+/** True only in a measurement build whose storage says `mismatch`: the identity check is forced to fail. */
+export function nativeIdentityKnob(measure: boolean, raw: string | null): boolean {
+    return measure && raw === 'mismatch'
+}
+
+function readKnob(key: string): string | null {
+    try {
+        return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
+    } catch {
+        return null
+    }
+}
+
+export function nativeImportWorkers(): number {
+    return MEASURE ? parseNativeWorkersKnob(true, readKnob(WORKERS_KEY)) : NATIVE_IMPORT_WORKERS
+}
+
+function identityForcedToFail(): boolean {
+    return MEASURE ? nativeIdentityKnob(true, readKnob(IDENTITY_KEY)) : false
+}
+
+//#endregion
+
+//#region commands
+
+function refusalOf(error: unknown): NativeRefusal {
+    if (error instanceof NativeRefusal) {
+        return error
+    }
+    const text = typeof error === 'string' ? error : error instanceof Error ? error.message : String(error)
+    if (/not found|not allowed|unknown command/i.test(text) && !/^[A-Za-z]+$/.test(text)) {
+        return new NativeRefusal('unavailable', text)
+    }
+    const reason = /^[A-Za-z]{1,24}/.exec(text)?.[0] ?? 'refused'
+    return new NativeRefusal(reason, text)
+}
+
+async function call(command: string, args: Record<string, unknown>): Promise<unknown> {
+    try {
+        return await invoke<unknown>(command, args)
+    } catch (error) {
+        throw refusalOf(error)
+    }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+    if (typeof value !== 'object' || value === null) {
+        throw new NativeRefusal('badReply', 'the native reply is not an object')
+    }
+    return value as Record<string, unknown>
+}
+
+function numberOf(value: unknown): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new NativeRefusal('badReply', 'a native field is not a number')
+    }
+    return value
+}
+
+function bytesOfBase64(text: unknown): Uint8Array {
+    if (typeof text !== 'string') {
+        throw new NativeRefusal('badReply', 'a native window is not text')
+    }
+    const raw = atob(text)
+    const out = new Uint8Array(raw.length)
+    for (let index = 0; index < raw.length; index++) {
+        out[index] = raw.charCodeAt(index)
+    }
+    return out
+}
+
+export async function nativeOpenUri(uri: string): Promise<{ job: string, size: number }> {
+    const reply = asRecord(await call('native_import_open_uri', { uri }))
+    if (typeof reply.job !== 'string') {
+        throw new NativeRefusal('badReply', 'the native open names no job')
+    }
+    return { job: reply.job, size: numberOf(reply.size) }
+}
+
+export async function nativeSample(job: string, offsets: number[]): Promise<Uint8Array[]> {
+    const reply = await call('native_import_sample', { job, offsets })
+    if (!Array.isArray(reply)) {
+        throw new NativeRefusal('badReply', 'the native samples are not a list')
+    }
+    return reply.map(bytesOfBase64)
+}
+
+export async function nativeList(job: string, cursor: number): Promise<{ entries: NativeListedEntry[], status: 'next' | 'end' | 'truncated', cursor: number }> {
+    const reply = asRecord(await call('native_import_list', { job, cursor }))
+    if (!Array.isArray(reply.entries) || (reply.status !== 'next' && reply.status !== 'end' && reply.status !== 'truncated')) {
+        throw new NativeRefusal('badReply', 'the native listing has no entries or status')
+    }
+    const entries = reply.entries.map((row): NativeListedEntry => {
+        const entry = asRecord(row)
+        return {
+            ordinal: numberOf(entry.ordinal),
+            offset: numberOf(entry.offset),
+            nameLength: numberOf(entry.nameLength),
+            dataLength: numberOf(entry.dataLength),
+            name: bytesOfBase64(entry.name),
+        }
+    })
+    return { entries, status: reply.status, cursor: numberOf(reply.cursor) }
+}
+
+export async function nativePlan(job: string, items: readonly NativePlanItem[]): Promise<void> {
+    await call('native_import_plan', { job, entries: items })
+}
+
+export async function nativeCopy(job: string, workers: number): Promise<void> {
+    await call('native_import_copy', { job, workers })
+}
+
+function readStatus(raw: unknown): NativeStatus {
+    const reply = asRecord(raw)
+    const state = reply.state
+    if (typeof state !== 'string') {
+        throw new NativeRefusal('badReply', 'the native status names no state')
+    }
+    if (state === 'none') {
+        return { job: null, state: 'none', size: 0, counts: { written: 0, present: 0, invalid: 0 }, bytes: 0, invalid: [], invalidNext: null, flushFailed: false, failure: null }
+    }
+    if (!['opened', 'listed', 'planned', 'copying', 'done', 'changed', 'sourceRead', 'failed'].includes(state)) {
+        throw new NativeRefusal('badReply', 'the native status names an unknown state')
+    }
+    const counts = asRecord(reply.counts)
+    const invalid = Array.isArray(reply.invalid) ? reply.invalid.map((row) => {
+        const entry = asRecord(row)
+        return { ordinal: numberOf(entry.ordinal), reason: typeof entry.reason === 'string' ? entry.reason : 'refused' }
+    }) : []
+    return {
+        job: typeof reply.job === 'string' ? reply.job : null,
+        state: state as NativeState,
+        size: numberOf(reply.size),
+        counts: { written: numberOf(counts.written), present: numberOf(counts.present), invalid: numberOf(counts.invalid) },
+        bytes: numberOf(reply.bytes),
+        invalid,
+        invalidNext: typeof reply.invalidNext === 'number' ? reply.invalidNext : null,
+        flushFailed: reply.flushFailed === true,
+        failure: typeof reply.failure === 'string' ? reply.failure : null,
+    }
+}
+
+/** The status of `job`, or of whichever job holds the slot when none is named; `state: 'none'` for an empty slot. */
+export async function nativeStatus(job?: string, invalidFrom?: number): Promise<NativeStatus> {
+    return readStatus(await call('native_import_status', { job: job ?? null, invalidFrom: invalidFrom ?? null }))
+}
+
+/**
+ * Closes `job`. `closed` also covers a job that is already gone (a job that is gone cannot be copying); `busy` means the
+ * copy still runs. Every other refusal throws, so a caller never takes an unknown answer for a closed job.
+ */
+export async function nativeClose(job: string): Promise<'closed' | 'busy'> {
+    try {
+        await call('native_import_close', { job })
+        return 'closed'
+    } catch (error) {
+        const refusal = refusalOf(error)
+        if (refusal.reason === 'noJob') {
+            return 'closed'
+        }
+        if (refusal.reason === 'busy') {
+            return 'busy'
+        }
+        throw refusal
+    }
+}
+
+/** Closes `job` where an exit cannot act on the answer; clears the flag only after a `closed` answer. Never throws. */
+export async function closeNativeJobQuietly(job: string): Promise<boolean> {
+    try {
+        if (await nativeClose(job) === 'closed') {
+            setNativeImportJob(false)
+            return true
+        }
+    } catch (error) {
+        console.error(error)
+    }
+    return false
+}
+
+//#endregion
+
+//#region pure helpers
+
+/** Eight windows spread over the file, the first at 0 and the last at the file's final 4096 bytes. */
+export function sampleOffsets(size: number): number[] {
+    return Array.from({ length: 8 }, (_, k) => Math.max(0, Math.floor(k * (size - 4096) / 7)))
+}
+
+/** The name an entry is routed by: what the container's own decoder makes of the name bytes (a leading byte-order mark is dropped). */
+export function routingName(raw: Uint8Array): string {
+    const framed = new Uint8Array(4 + raw.length)
+    framed.set(raw, 4)
+    return decodeEntryName(framed, raw.length)
+}
+
+/** The routing name of the entry at `entry`, read from the file again. */
+export async function readRoutingName(file: BinFile, entry: Pick<BackupIndexEntry, 'headerOffset' | 'nameLength'>): Promise<string> {
+    const start = entry.headerOffset + 4
+    return routingName(new Uint8Array(await file.slice(start, start + entry.nameLength).arrayBuffer()))
+}
+
+/**
+ * Compares a page of the native listing with the page's own index, by ordinal. The first difference is returned as a note
+ * text, or null when every row agrees. A name that decodes to the encryption marker is a difference: that file is the JS
+ * route's to refuse.
+ */
+export function crossCheckPage(pageEntries: readonly Pick<BackupIndexEntry, 'headerOffset' | 'nameLength' | 'dataLength'>[], rustEntries: readonly NativeListedEntry[]): string | null {
+    for (const row of rustEntries) {
+        const own = pageEntries[row.ordinal]
+        if (own === undefined) {
+            return 'listing count differs'
+        }
+        if (row.offset !== own.headerOffset) {
+            return `listing differs at ordinal ${row.ordinal} (offset)`
+        }
+        if (row.nameLength !== own.nameLength) {
+            return `listing differs at ordinal ${row.ordinal} (nameLength)`
+        }
+        if (row.dataLength !== own.dataLength) {
+            return `listing differs at ordinal ${row.ordinal} (dataLength)`
+        }
+        if (routingName(row.name) === BACKUP_ENCRYPTION_MARKER_NAME) {
+            return 'marker name listed'
+        }
+    }
+    return null
+}
+
+//#endregion
+
+//#region pre-copy
+
+export type NativeNote = (text: string) => void
+
+export interface NativeOpenDeps {
+    uri: string
+    file: BinFile
+    entries: readonly BackupIndexEntry[]
+    cancelRequested: () => boolean
+    note: NativeNote
+}
+
+export type NativeOpenResult =
+    | { kind: 'ready', job: string, names: string[] }
+    | { kind: 'fallback' }
+    | { kind: 'busy' }
+    | { kind: 'canceled' }
+
+function sameWindow(a: Uint8Array, b: Uint8Array): boolean {
+    if (a.length !== b.length) {
+        return false
+    }
+    for (let index = 0; index < a.length; index++) {
+        if (a[index] !== b[index]) {
+            return false
+        }
+    }
+    return true
+}
+
+/**
+ * Opens `uri` natively and proves it is the file the page holds: the same size, the same eight windows, and a listing that
+ * agrees with the page's own index entry by entry. Every refusal closes the job and answers `fallback`; a Cancel closes it
+ * and answers `canceled`; Rust refusing the open as busy answers `busy`. The decoded routing names come back in file order.
+ */
+export async function openNativeImport(deps: NativeOpenDeps): Promise<NativeOpenResult> {
+    let job: string
+    let size: number
+    try {
+        const opened = await nativeOpenUri(deps.uri)
+        job = opened.job
+        size = opened.size
+    } catch (error) {
+        const refusal = refusalOf(error)
+        if (refusal.reason === 'busy') {
+            deps.note('native route: busy')
+            return { kind: 'busy' }
+        }
+        deps.note(`native route: open refused (${refusal.reason})`)
+        return { kind: 'fallback' }
+    }
+    setNativeImportJob(true)
+    const leave = async (result: { kind: 'fallback' } | { kind: 'canceled' }, note: string | null): Promise<NativeOpenResult> => {
+        if (note !== null) {
+            deps.note(note)
+        }
+        await closeNativeJobQuietly(job)
+        return result
+    }
+    try {
+        if (deps.cancelRequested()) {
+            return await leave({ kind: 'canceled' }, null)
+        }
+        if (size !== deps.file.size) {
+            return await leave({ kind: 'fallback' }, 'native route: size mismatch')
+        }
+        const offsets = sampleOffsets(size)
+        const windows = await nativeSample(job, offsets)
+        if (deps.cancelRequested()) {
+            return await leave({ kind: 'canceled' }, null)
+        }
+        let same = windows.length === offsets.length && !identityForcedToFail()
+        for (let index = 0; same && index < offsets.length; index++) {
+            const own = new Uint8Array(await deps.file.slice(offsets[index], Math.min(offsets[index] + 4096, size)).arrayBuffer())
+            same = sameWindow(own, windows[index])
+        }
+        if (!same) {
+            return await leave({ kind: 'fallback' }, 'native route: sample mismatch')
+        }
+        const names: string[] = []
+        let cursor = 0
+        for (;;) {
+            const page = await nativeList(job, cursor)
+            if (deps.cancelRequested()) {
+                return await leave({ kind: 'canceled' }, null)
+            }
+            if (page.entries.length > 0 && page.entries[0].ordinal !== names.length) {
+                return await leave({ kind: 'fallback' }, 'native route: listing count differs')
+            }
+            const difference = crossCheckPage(deps.entries, page.entries)
+            if (difference !== null) {
+                return await leave({ kind: 'fallback' }, `native route: ${difference}`)
+            }
+            for (const row of page.entries) {
+                names.push(routingName(row.name))
+            }
+            if (page.status === 'truncated') {
+                return await leave({ kind: 'fallback' }, 'native route: listing truncated')
+            }
+            if (page.status === 'end') {
+                break
+            }
+            cursor = page.cursor
+        }
+        if (names.length !== deps.entries.length) {
+            return await leave({ kind: 'fallback' }, 'native route: listing count differs')
+        }
+        return { kind: 'ready', job, names }
+    } catch (error) {
+        const refusal = refusalOf(error)
+        return await leave({ kind: 'fallback' }, refusal.reason === 'overBound' ? 'native route: over bound (list)' : `native route: check refused (${refusal.reason})`)
+    }
+}
+
+export interface NativePlanDeps {
+    judge: Pick<HeldAssetJudge, 'observe' | 'listedSize'> | null
+    noteWritten: (key: string) => void
+    /** The page's own size decision for the entry at this ordinal. */
+    tooLarge: (ordinal: number) => boolean
+    entries: readonly BackupIndexEntry[]
+    cancelRequested: () => boolean
+    note: NativeNote
+}
+
+export interface NativeInlayPart {
+    ordinal: number
+    name: string
+    hash: string
+    index: number
+}
+
+export type NativePlanResult =
+    | { kind: 'ready', plannedBytes: number, inlays: NativeInlayPart[], tooLargeNames: string[] }
+    | { kind: 'fallback' }
+    | { kind: 'canceled' }
+
+/**
+ * Routes every entry in file order with the planner the JS loop shares and sends the asset rows to Rust in pages. At least
+ * one plan call is made, an empty page when the file holds no asset, because Rust copies only a planned job. Each sent
+ * page's items are dropped; only the inlay parts and the names left out for size are kept.
+ */
+export async function planNativeImport(job: string, names: readonly string[], deps: NativePlanDeps): Promise<NativePlanResult> {
+    const planner = createNativeImportPlanner({ judge: deps.judge, noteWritten: deps.noteWritten, withGroups: true })
+    const inlays: NativeInlayPart[] = []
+    const tooLargeNames: string[] = []
+    let plannedBytes = 0
+    let page: NativePlanItem[] = []
+    let sent = 0
+    const leave = async (result: { kind: 'fallback' } | { kind: 'canceled' }, note: string | null): Promise<NativePlanResult> => {
+        if (note !== null) {
+            deps.note(note)
+        }
+        await closeNativeJobQuietly(job)
+        return result
+    }
+    try {
+        for (let ordinal = 0; ordinal < names.length; ordinal++) {
+            const entry = deps.entries[ordinal]
+            const planned = planner.route(names[ordinal], entry.dataLength, deps.tooLarge(ordinal))
+            if (planned.kind === 'inlay') {
+                inlays.push({ ordinal, name: names[ordinal], hash: planned.hash, index: planned.index })
+            } else if (planned.kind === 'tooLarge') {
+                tooLargeNames.push(names[ordinal])
+            } else if (planned.kind === 'asset') {
+                page.push({ ordinal, key: planned.key, compare: planned.compare, group: planned.group })
+                plannedBytes += entry.dataLength
+                if (page.length >= NATIVE_PLAN_PAGE) {
+                    await nativePlan(job, page)
+                    sent += 1
+                    page = []
+                    if (deps.cancelRequested()) {
+                        return await leave({ kind: 'canceled' }, null)
+                    }
+                }
+            }
+        }
+        if (page.length > 0 || sent === 0) {
+            await nativePlan(job, page)
+            if (deps.cancelRequested()) {
+                return await leave({ kind: 'canceled' }, null)
+            }
+        }
+        return { kind: 'ready', plannedBytes, inlays, tooLargeNames }
+    } catch (error) {
+        const refusal = refusalOf(error)
+        return await leave({ kind: 'fallback' }, refusal.reason === 'overBound' ? 'native route: over bound (plan)' : `native route: plan refused (${refusal.reason})`)
+    }
+}
+
+//#endregion
+
+//#region copy
+
+const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+let pollSleep: (ms: number) => Promise<void> = realSleep
+
+/** Replaces the wait between two status polls; null restores the real one. For tests. */
+export function overrideNativePollSleepForTests(replacement: ((ms: number) => Promise<void>) | null): void {
+    pollSleep = replacement ?? realSleep
+}
+
+export interface NativeCopyDeps {
+    workers: number
+    /** How many entries the plan names, for the note. */
+    entryCount: number
+    onBytes: (done: number) => void
+    /** The wait between two polls; the page's own wait when absent. */
+    sleep?: (ms: number) => Promise<void>
+    note: NativeNote
+}
+
+export interface NativeCopyEnd {
+    state: 'done' | 'changed' | 'sourceRead' | 'failed'
+    status: NativeStatus
+    /** Every invalid row of the copy, in ordinal order. */
+    invalid: { ordinal: number, reason: string }[]
+}
+
+/**
+ * Starts the copy and waits until Rust ends it, then reads every invalid row and closes the job. Throws when the copy cannot
+ * start, a status call fails, or the closing answer is not `closed`: the caller's own exit then ends the restore as failed
+ * and the flag stays set, which is right while Rust may still be copying.
+ */
+export async function runNativeCopy(job: string, deps: NativeCopyDeps): Promise<NativeCopyEnd> {
+    try {
+        await nativeCopy(job, deps.workers)
+    } catch (error) {
+        await closeNativeJobQuietly(job)
+        throw error
+    }
+    deps.note(`native route: copy started, ${deps.entryCount} entries, workers ${deps.workers}`)
+    let status: NativeStatus
+    for (;;) {
+        await (deps.sleep ?? pollSleep)(NATIVE_POLL_MS)
+        status = await nativeStatus(job)
+        if (status.state === 'none') {
+            throw new NativeRefusal('noJob', 'the native job vanished during the copy')
+        }
+        setNativeImportJob(true)
+        deps.onBytes(status.bytes)
+        if (TERMINAL_STATES.has(status.state)) {
+            break
+        }
+    }
+    const invalid = [...status.invalid]
+    let next = status.invalidNext
+    while (next !== null) {
+        const more = await nativeStatus(job, next)
+        invalid.push(...more.invalid)
+        next = more.invalidNext !== null && more.invalidNext > next ? more.invalidNext : null
+    }
+    deps.note(`native route: copy ended ${status.state}, written ${status.counts.written} present ${status.counts.present} invalid ${status.counts.invalid}`)
+    if (await nativeClose(job) !== 'closed') {
+        throw new NativeRefusal('busy', 'the native job did not close after the copy')
+    }
+    setNativeImportJob(false)
+    return { state: status.state as NativeCopyEnd['state'], status, invalid }
+}
+
+//#endregion
+
+//#region reattach
+
+export interface FollowDeps {
+    sleep?: (ms: number) => Promise<void>
+}
+
+/** Close failures after a terminal state that the follower retries before it gives up and leaves the flag set. */
+const FOLLOW_CLOSE_ATTEMPTS = 20
+
+/**
+ * Follows a copy a previous page of this app left running, on a card with no Cancel, until Rust ends it; then closes the job,
+ * clears the flag, ends the busy entry and tells the person to restore the same file again. A copy is never closed while it
+ * runs. A job that is gone ends the follow; any other failure to read the status keeps polling and keeps the busy entry.
+ */
+export async function followNativeImport(busy: BusyHandle, deps: FollowDeps = {}): Promise<void> {
+    const progress = cardRestoreProgress(nativeReattachCardDef(), null)
+    let closeFailures = 0
+    try {
+        for (;;) {
+            let status: NativeStatus | null = null
+            try {
+                status = await nativeStatus()
+            } catch (error) {
+                if (error instanceof NativeRefusal && error.reason === 'noJob') {
+                    break
+                }
+                console.error(error)
+            }
+            if (status !== null) {
+                if (status.state === 'none') {
+                    break
+                }
+                setNativeImportJob(true)
+                progress.bytes('copy', status.bytes, Math.max(status.size, 1), null)
+                if (TERMINAL_STATES.has(status.state) && status.job !== null) {
+                    try {
+                        if (await nativeClose(status.job) === 'closed') {
+                            break
+                        }
+                    } catch (error) {
+                        console.error(error)
+                    }
+                    closeFailures += 1
+                    if (closeFailures >= FOLLOW_CLOSE_ATTEMPTS) {
+                        busy.end()
+                        progress.leave()
+                        return
+                    }
+                }
+            }
+            await (deps.sleep ?? pollSleep)(NATIVE_POLL_MS)
+        }
+    } catch (error) {
+        console.error(error)
+        busy.end()
+        progress.leave()
+        return
+    }
+    setNativeImportJob(false)
+    busy.end()
+    progress.leave()
+    alertNormal(language.nativeImportReattachDone)
+}
+
+/**
+ * Runs at boot before anything that reads the job flag or the busy entries. A slot left holding a job before its copy began
+ * is closed at once (nothing was written); a copy that runs or has ended is followed on a card. It asks for the status once,
+ * closes at once only a job that never started copying, and leaves a started copy to the follower; never throws.
+ */
+export async function nativeImportAtBoot(deps: FollowDeps = {}): Promise<void> {
+    try {
+        let status: NativeStatus
+        try {
+            status = await nativeStatus()
+        } catch (error) {
+            console.error(error)
+            return
+        }
+        if (status.state === 'none') {
+            return
+        }
+        if (status.state === 'opened' || status.state === 'listed' || status.state === 'planned') {
+            if (status.job !== null) {
+                await closeNativeJobQuietly(status.job)
+            }
+            return
+        }
+        // Both before this function returns, so the maintenance step and the launch drains below see them.
+        setNativeImportJob(true)
+        const busy = beginBusy('backupLoad')
+        void followNativeImport(busy, deps)
+    } catch (error) {
+        console.error(error)
+    }
+}
+
+//#endregion

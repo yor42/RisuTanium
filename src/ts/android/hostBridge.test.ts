@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { createHostChannelFake } from './hostChannelFake'
-import { connectHostBridge, gestureInsetLeft, hasOpenedFilesHost, hostChannelPresent, hostIme, hostRequest, hostPost, hostTouchExploration, keepAliveHost, openedFilesTake, replyNotificationsHost, subscribeAppUpdateProgress, systemBarsHost } from './hostBridge'
+import { connectHostBridge, gestureInsetLeft, hasOpenedFilesHost, hostChannelPresent, hostIme, hostRequest, hostPost, hostTouchExploration, importPickArm, importPickTake, IMPORT_PICK_TAKE_BOUND_MS, keepAliveHost, openedFilesTake, replyNotificationsHost, subscribeAppUpdateProgress, systemBarsHost } from './hostBridge'
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -755,5 +755,94 @@ describe('posting to the host without waiting for a reply', () => {
         connectHostBridge()
         fake.channel.postMessage.mockImplementation(() => { throw new Error('closed') })
         expect(hostPost('appUpdate', 'cancel', [])).toBe(false)
+    })
+})
+
+describe('the import pick capture (TH1)', () => {
+    const token = '0123456789abcdef0123456789abcdef'
+
+    test('the arm is posted on the channel with the token and nothing is awaited', () => {
+        const fake = createHostChannelFake()
+        window.__risuTaniumHost = fake.channel
+        expect(importPickArm(token)).toBe(true)
+        expect(fake.postedTo('importPick', 'arm')).toHaveLength(1)
+        expect(fake.postedTo('importPick', 'arm')[0].args).toEqual([token])
+    })
+
+    test('a take is answered by the reply that names importPick.take and the request id', async () => {
+        const fake = createHostChannelFake()
+        window.__risuTaniumHost = fake.channel
+        const taken = importPickTake(token)
+        const posted = fake.postedTo('importPick', 'take')[0]
+        expect(posted.args).toEqual([token])
+        fake.deliver(JSON.stringify({ id: posted.id, method: 'importPick.take', uri: 'content://example.invalid/doc/1' }))
+        expect(await taken).toBe('content://example.invalid/doc/1')
+    })
+
+    test('a null or empty link is null', async () => {
+        const fake = createHostChannelFake()
+        window.__risuTaniumHost = fake.channel
+        const taken = importPickTake(token)
+        fake.deliver(JSON.stringify({ id: fake.postedTo('importPick', 'take')[0].id, method: 'importPick.take', uri: null }))
+        expect(await taken).toBeNull()
+    })
+
+    test('a reply for another method does not answer the take', async () => {
+        vi.useFakeTimers()
+        try {
+            const fake = createHostChannelFake()
+            window.__risuTaniumHost = fake.channel
+            const taken = importPickTake(token)
+            fake.deliver(JSON.stringify({ id: fake.postedTo('importPick', 'take')[0].id, method: 'keyVault.wrap', uri: 'content://x/1' }))
+            await vi.advanceTimersByTimeAsync(IMPORT_PICK_TAKE_BOUND_MS)
+            expect(await taken).toBeNull()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('a host that never answers is bounded at 2 s and the take is null', async () => {
+        vi.useFakeTimers()
+        try {
+            const fake = createHostChannelFake()
+            window.__risuTaniumHost = fake.channel
+            let result: string | null | undefined
+            void importPickTake(token).then((value) => { result = value })
+            await vi.advanceTimersByTimeAsync(IMPORT_PICK_TAKE_BOUND_MS - 1)
+            expect(result).toBeUndefined()
+            await vi.advanceTimersByTimeAsync(1)
+            expect(result).toBeNull()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('without the channel the legacy object is called as a method; an empty answer is null', async () => {
+        const seen: string[] = []
+        window.__risuTaniumImportPickHost = {
+            armed: '',
+            arm(this: { armed: string }, value: string) { this.armed = value; seen.push(`arm:${value}`); return true },
+            take(this: { armed: string }, value: string) { seen.push(`take:${value}`); return value === this.armed ? 'content://example.invalid/doc/2' : '' },
+        } as unknown as Window['__risuTaniumImportPickHost']
+        try {
+            expect(importPickArm(token)).toBe(true)
+            expect(await importPickTake(token)).toBe('content://example.invalid/doc/2')
+            expect(await importPickTake('f'.repeat(32))).toBeNull()
+        } finally {
+            delete window.__risuTaniumImportPickHost
+        }
+    })
+
+    test('with neither the channel nor the object the arm is false and the take is null', async () => {
+        expect(importPickArm(token)).toBe(false)
+        expect(await importPickTake(token)).toBeNull()
+    })
+
+    test('an arm whose post throws is false and never throws', () => {
+        const fake = createHostChannelFake()
+        window.__risuTaniumHost = fake.channel
+        connectHostBridge()
+        fake.channel.postMessage.mockImplementationOnce(() => { throw new Error('host failed') })
+        expect(importPickArm(token)).toBe(false)
     })
 })
