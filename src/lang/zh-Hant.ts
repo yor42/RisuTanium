@@ -2969,7 +2969,7 @@ export const languageChineseTraditional = {
     "studioRefusalGone": "該角色已無法使用。",
     "studioRefusalNoUniqueChat": "此對話沒有唯一 ID，因此無法在工作室中編輯其備註。",
     "studioRefusalPrecondition": "該值此後已有變動，因此未做任何變更。",
-    "studioRefusalPairSplit": "此步驟同時變更了預設開局訊息和替代開局訊息，而其中之一此後已有變動，因此 Studio 在此停止以保留兩者。未做任何變更。",
+    "studioRefusalPairSplit": "此步驟同時變更了預設開局訊息和替代開局訊息，而其中之一此後已有變動。未做任何變更。",
     "studioRefusalUnknown": "已無法執行該操作。",
     "studioRefusalModuleNotSelected": "該模組已不是目前選取的模組。",
     "studioRefusalModuleGone": "該模組已無法使用。",

@@ -948,7 +948,7 @@ describe('a step that changed the first message together with the alternate firs
 
     test('the explanation texts are the ones the maintainer chose', () => {
         expect(languageEnglish.studioRefusalPairSplit).toBe(
-            'This step changed the default first message together with the alternative first messages, and one of them has changed since, so Studio stopped here to keep both. Nothing was changed.',
+            'This step changed the default first message together with the alternative first messages, and one of them has changed since. Nothing was changed.',
         )
         expect(languageEnglish.studioHistoryRevertPairSkipped).toBe(
             'A step that changed the default first message together with the alternative first messages was left as it is, because one of them changed since.',

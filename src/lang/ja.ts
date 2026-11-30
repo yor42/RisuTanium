@@ -3059,7 +3059,7 @@ export const languageJapanese = {
     studioRefusalGone: "そのキャラクターはもう利用できません。",
     studioRefusalNoUniqueChat: "このチャットには一意のIDがないため、スタジオではそのメモを編集できません。",
     studioRefusalPrecondition: "その後に値が変更されたため、何も変更していません。",
-    studioRefusalPairSplit: "このステップはデフォルトの最初のメッセージと代替の最初のメッセージをまとめて変更しましたが、その後どちらかが変更されたため、両方を保つために Studio はここで停止しました。何も変更していません。",
+    studioRefusalPairSplit: "このステップはデフォルトの最初のメッセージと代替の最初のメッセージをまとめて変更しましたが、その後どちらかが変更されました。何も変更していません。",
     studioRefusalUnknown: "その操作はもう実行できません。",
     studioRefusalModuleNotSelected: "そのモジュールはもう選択されていません。",
     studioRefusalModuleGone: "そのモジュールはもう利用できません。",
