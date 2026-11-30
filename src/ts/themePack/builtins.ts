@@ -67,7 +67,7 @@ export const BUILTIN_PACKS: readonly BuiltinPack[] = [
     {
         id: 'builtin:elemental-ivory', slug: 'elemental-ivory', name: 'Elemental Ivory', version: '1.0.0', license: 'GPL-3.0',
         attribution: 'RisuTanium contributors', modes: ['dark'], mainColor: '#dcb866', secondaryColor: '#12152a',
-        archive: { url: elementalIvoryUrl, size: 124471, sha256: '2b68754114951454134f92f170d72ee23ae2c3a43ae153205bfc8243c2cd0ad8' },
+        archive: { url: elementalIvoryUrl, size: 124502, sha256: '075ef04443ae50d756cb13324873db758d30dbdd3f84dd163bd8c8348583eeae' },
     },
 ]
 

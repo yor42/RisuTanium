@@ -24,7 +24,7 @@ Each `<area>.css` is `preprocessCss` of `docs/design/<area>/themes/<slug>.css` (
 | `office-sheet.risutheme` | 9461 bytes | `a9f291fbcfebe2717949a4a36d28139d170d55bec0728deef4486596db5299e9` |
 | `terran-eclipse.risutheme` | 132491 bytes | `5367245b1a13cc8b27c5d3a9d09374e6622de8eaa23b366fb42949b61add81e6` |
 | `aqua-halo.risutheme` | 348733 bytes | `72b637c276321e0b9bf3d350bdd21d2e5f955d7249b379bc2945153a0045b85a` |
-| `elemental-ivory.risutheme` | 124471 bytes | `2b68754114951454134f92f170d72ee23ae2c3a43ae153205bfc8243c2cd0ad8` |
+| `elemental-ivory.risutheme` | 124502 bytes | `075ef04443ae50d756cb13324873db758d30dbdd3f84dd163bd8c8348583eeae` |
 
 `builtins.test.ts` pins the same sizes and hashes and fails if this table, `builtins.ts` and the files disagree.
 

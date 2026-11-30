@@ -168,7 +168,7 @@
 {/snippet}
 
 <section data-part="home-shelf-section" aria-labelledby="{uid}-h">
-    <h2 id="{uid}-h" class="mb-[var(--home-space-8)] text-[length:var(--home-text-lg)] font-bold tracking-[var(--home-tracking-h1)]">{language.homeStoriesHeading}</h2>
+    <h2 id="{uid}-h" data-part="home-heading" class="mb-[var(--home-space-8)] text-[length:var(--home-text-lg)] font-bold tracking-[var(--home-tracking-h1)]">{language.homeStoriesHeading}</h2>
     <div
         data-part="home-shelf"
         class="grid grid-cols-1 gap-[var(--home-space-4)] @min-[768px]:gap-[var(--home-space-6)] {rows.length > 0 ? '@min-[1000px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : ''}"
