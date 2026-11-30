@@ -71,6 +71,11 @@ sealed class BridgeCommand {
   // A take that has an id but a wrong argument list: it is answered with an empty reply.
   data class OpenedFilesMalformedTake(val id: Int) : BridgeCommand()
   data class OpenedFilesConfirm(val through: Long) : BridgeCommand()
+  // The page arms the capture of its next chooser launch with a token, then takes the captured link once.
+  data class ImportPickArm(val token: String) : BridgeCommand()
+  data class ImportPickTake(val id: Int, val token: String) : BridgeCommand()
+  // A take that has an id but a wrong argument list: it is answered with a null link.
+  data class ImportPickMalformedTake(val id: Int) : BridgeCommand()
   object ReplyNotificationsRefresh : BridgeCommand()
   object ReplyNotificationsEnable : BridgeCommand()
   object ReplyNotificationsDisable : BridgeCommand()
@@ -132,6 +137,7 @@ fun toCommand(bridge: String, method: String, args: List<Any?>, id: Any?): Bridg
   "keepAlive" -> keepAliveCommand(method, args)
   "replyNotifications" -> replyNotificationsCommand(method, args)
   "openedFiles" -> openedFilesCommand(method, args, id)
+  "importPick" -> importPickCommand(method, args, id)
   "keyVault" -> keyVaultCommand(method, args, id)
   "appUpdate" -> appUpdateCommand(method, args, id)
   else -> null
@@ -267,6 +273,28 @@ private fun openedFilesCommand(method: String, args: List<Any?>, id: Any?): Brid
     }
   }
   return null
+}
+
+// The arm needs no id; a take without an integer id has nobody to answer and is dropped. The token's shape is checked
+// by the capture, which refuses anything but 32 lowercase hex characters.
+private fun importPickCommand(method: String, args: List<Any?>, id: Any?): BridgeCommand? {
+  when (method) {
+    "arm" -> {
+      val token = args.singleOrNull() as? String ?: return null
+      return BridgeCommand.ImportPickArm(token)
+    }
+    "take" -> {
+      val takeId = intArg(id) ?: return null
+      val token = args.singleOrNull() as? String ?: return BridgeCommand.ImportPickMalformedTake(takeId)
+      return BridgeCommand.ImportPickTake(takeId, token)
+    }
+  }
+  return null
+}
+
+// The take's reply names its request's id and method; the link is a JSON string, or null when nothing is captured.
+fun encodeImportPickReply(id: Int, uri: String?): String {
+  return "{\"id\":$id,\"method\":\"importPick.take\",\"uri\":${if (uri == null) "null" else jsonString(uri)}}"
 }
 
 // A value that is not a finite number is sent as 0.0.

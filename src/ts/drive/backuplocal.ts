@@ -55,6 +55,7 @@ import { inlayAttachmentLimit } from "../process/files/inlayStore";
 import { parseInlayEntryName } from "./inlayBackupCodec";
 import { ExportReadError, nodePieceOpener, openFirstPiece, writeInlaysToBackup, type PieceOpener, type ReadPiece } from "./inlayBackupExport";
 import { createNativeImportPlanner } from "./nativeImportPlan";
+import { closeNativeJobQuietly, nativeImportWorkers, openNativeImport, planNativeImport, readRoutingName, runNativeCopy, type NativePlanResult, type NativeSource } from "./nativeImport";
 import { chainHeldPieces, createHeldAssetJudge, type HeldAssetJudge, type HeldListingEntry, type HeldSource } from "./binAssetHeld";
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, DESKTOP_PIECE_SOURCE, desktopStreamingUsable, exportTauriPieceSource, nodeAssetPieceSource, nodePieceStore, type AssetPieceSource } from "./assetPieces";
 import { findOversizeAssets, formatMiB, shownPromptNames, UPSTREAM_PROMPT_NAMES_SHOWN } from "./backupUpstreamSizes";
@@ -500,6 +501,19 @@ function heldOpenerOf(open: PieceOpener): (key: string) => Promise<HeldSource | 
     }
 }
 
+/**
+ * The held-asset judge of a page whose store is the Tauri files store: the listing and the reader of held values come from
+ * the same store, and a page with no piece source gets no judge (nothing is compared, every asset is written). A judge keeps
+ * the folds it has observed, so each route builds its own.
+ */
+async function buildTauriHeldJudge(listing: HeldListingEntry[], smallLimit: number): Promise<HeldAssetJudge | null> {
+    const tauriPieces = await exportTauriPieceSource()
+    if (tauriPieces === null) {
+        return null
+    }
+    return createHeldAssetJudge({ listing, openHeld: heldOpenerOf(tauriPieces.open), smallLimit })
+}
+
 /** Large-entry streams at once on Android; the desktop stays at one, where the literal path runs. */
 const ANDROID_ASSET_MAX_STREAMS = 2
 
@@ -552,19 +566,31 @@ function copyMeasureLimits(): Partial<AssetBatchLimits> {
     }
 }
 
-/** The restore's asset writer on the desktop and on Android, or `null` where every asset goes through the store one call at a time. */
-export async function createRestoreAssetPipeline(): Promise<RestoreAssetPipeline | null> {
+/**
+ * The write mode of the restore's asset pipeline on this page, `none` where every asset goes through the store one call at
+ * a time or the page's store is not the Tauri files store. The native route is offered on the same pages.
+ */
+export async function restoreAssetPipelineMode(): Promise<AssetBatchWriteMode> {
     // The raw mode is `isAssetBatchAvailable()` (the desktop's raw-body write); the base64 mode is Android's alone. The
     // export's reads use `isAssetBatchReadAvailable()`, which both apps satisfy.
     const mode: AssetBatchWriteMode = isAssetBatchAvailable() ? 'raw' : assetBatchWriteMode() === 'b64' ? 'b64' : 'none'
     if (mode === 'none') {
-        return null
+        return 'none'
     }
     try {
         if (await getAppStoreKind() !== 'tauri') {
-            return null
+            return 'none'
         }
     } catch {
+        return 'none'
+    }
+    return mode
+}
+
+/** The restore's asset writer on the desktop and on Android, or `null` where every asset goes through the store one call at a time. */
+export async function createRestoreAssetPipeline(): Promise<RestoreAssetPipeline | null> {
+    const mode = await restoreAssetPipelineMode()
+    if (mode === 'none') {
         return null
     }
     const store = await getAppStore()
@@ -2085,7 +2111,11 @@ export async function restoreOpenedBackup(entry: { name: string, path: string })
         }
         runOutcome = 'failed';
         const { routeOpenedBackup } = await import('./backupRouter');
-        const end = await routeOpenedBackup({ source, name: entry.name, lastModified }, {}, { card: true });
+        // Only an Android content link is a file Rust can open itself; a desktop path keeps the JS route.
+        const native: NativeSource | undefined = isTauri && transportKind() === 'android' && entry.path.startsWith('content://')
+            ? { kind: 'contentUri', uri: entry.path }
+            : undefined;
+        const end = await routeOpenedBackup({ source, name: entry.name, lastModified, native }, {}, { card: true });
         runOutcome = end.outcome;
         switch (end.outcome) {
             case 'committed':
@@ -2118,6 +2148,8 @@ export interface OpenedBin {
     source: ImportSource;
     name: string;
     lastModified: number;
+    /** The content link the file was opened from, when the native copy may read it. */
+    native?: NativeSource;
 }
 
 /** How a `.bin` import ended, for the shell's caller. */
@@ -2172,11 +2204,14 @@ export function LoadOpenedLocalBackup(opened: OpenedBin, options?: { card?: true
  * same restore as the picker's own file, so the first-run option and every refusal behave as they do there.
  * With `options.card` the running phases show on the task card, with Cancel offered until the first write.
  */
-export function LoadPickedLocalBackup(file: File, restore?: FirstRunRestore, options?: { card?: true }): Promise<LocalBackupEnd> {
-    return loadLocalBackupWith(undefined, undefined, restore, file, options?.card === true);
+export function LoadPickedLocalBackup(file: File, restore?: FirstRunRestore, options?: { card?: true, native?: NativeSource | null }): Promise<LocalBackupEnd> {
+    return loadLocalBackupWith(undefined, undefined, restore, file, options?.card === true, options?.native);
 }
 
-function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | undefined, restore: FirstRunRestore | undefined, picked: File | undefined, card: boolean = false): Promise<LocalBackupEnd> {
+function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | undefined, restore: FirstRunRestore | undefined, picked: File | undefined, card: boolean = false, pickedNative?: NativeSource | null): Promise<LocalBackupEnd> {
+    // The link the native copy reads: an opened file's own, or the one the host captured for a picked file. `null` is a pick
+    // that was armed and captured nothing; `undefined` is a restore the native route is not offered to.
+    const nativeSource: NativeSource | null | undefined = opened !== undefined ? opened.native : pickedNative;
     // The option applies to the picker restore only: a boot or opened-file restore always keeps the file's own value.
     const completeFirstSetup = restore?.completeFirstSetup === true && boot === undefined && opened === undefined;
     const operation: OperationName = boot === undefined ? 'import' : 'boot-import';
@@ -2482,6 +2517,8 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
             let releaseDbWriteLock: (() => void) | null = null;
             let restoreInstalled = false;
             let writeLockStaysClosed = false;
+            // The native import job this restore holds, from its open until a close that answered `closed`.
+            let nativeJob: string | null = null;
             try {
                 // Inside the try, so the hold taken above is released on a Cancel.
                 if (progress.cancelRequested) {
@@ -2492,11 +2529,53 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 if (store2Import.boot === null && releaseExclusiveHold && !await store2Import.guard.check()) {
                     return declined();
                 }
+                // The native route: Rust copies the assets from the file's content link and this page sends none. Its
+                // open, identity check, listing, cross-check and plan only read and all precede the point of no return
+                // below, so a refusal or a Cancel leaves nothing written and the JS route then runs over the same file.
+                if (nativeSource === null && picked !== undefined) {
+                    noteImportPhase('native source: none captured');
+                }
+                let nativeNames: string[] | null = null;
+                if (nativeSource !== undefined && nativeSource !== null && boot === undefined && store2Target !== null && await restoreAssetPipelineMode() !== 'none') {
+                    const opened = await openNativeImport({ uri: nativeSource.uri, file, entries: backupEntries, cancelRequested: () => progress.cancelRequested, note: noteImportPhase });
+                    if (opened.kind === 'busy') {
+                        // Never a fallback: another copy runs, and a second one must not start beside it.
+                        alertError(language.backupLoadWorkInProgress);
+                        return refused('busy');
+                    }
+                    if (opened.kind === 'canceled') {
+                        return cancelExit();
+                    }
+                    if (opened.kind === 'ready') {
+                        nativeJob = opened.job;
+                        nativeNames = opened.names;
+                    }
+                }
                 // The sized listing the held-asset skip judges against is fetched before the point of no return, so a
                 // Cancel pressed meanwhile is still honoured; it only reads.
                 const heldListing = await heldAssetListing();
                 if (heldListing !== null) {
                     noteImportPhase(`held listing, ${heldListing.sized.length} keys`);
+                }
+                let nativePlanned: Extract<NativePlanResult, { kind: 'ready' }> | null = null;
+                if (nativeJob !== null && nativeNames !== null) {
+                    // A judge of its own: it keeps the folds it observed, so it is never shared with a JS pass that follows a fallback.
+                    const nativeJudge = heldListing?.kind === 'tauri' ? await buildTauriHeldJudge(heldListing.sized, CHUNK_MAX) : null;
+                    const planned = await planNativeImport(nativeJob, nativeNames, {
+                        judge: nativeJudge,
+                        noteWritten: noteAssetWrittenThisPage,
+                        tooLarge: (ordinal) => oversizedAssetNames.has(backupEntries[ordinal].headerOffset),
+                        entries: backupEntries,
+                        cancelRequested: () => progress.cancelRequested,
+                        note: noteImportPhase,
+                    });
+                    nativeNames = null;
+                    if (planned.kind === 'canceled') {
+                        return cancelExit();
+                    }
+                    if (planned.kind === 'ready') {
+                        nativePlanned = planned;
+                    }
                 }
                 // The point of no return: the first asset or inlay write follows. A Cancel that came first wins,
                 // and once the lock is granted none can be accepted, so no cancelled card can follow a write.
@@ -2505,358 +2584,408 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 }
                 const skippedAssets: SkippedAsset[] = [];
                 const skippedInlays: InlaySkipped[] = [];
-                const yieldBudget = createYieldBudget({ budgetMs: RESTORE_YIELD_INTERVAL_MS, yieldFn: yieldToEventLoop });
-                let lastProgressText: string | null = null;
-
-                // This pass reads the file in windows, header-first for an entry
-                // the window does not hold. The walk above cleared the file, but
-                // the file can still change under this pass, so every entry's
-                // header is checked again before anything of it is written: a
-                // marker stops the restore, and so does any header that differs
-                // from the index or a body that cannot be read.
-                //
-                // On the desktop and on Android the assets go out in byte-budgeted batches that
-                // overlap the reading of later entries. Every way out of the
-                // pass -- a stop with a message, a throw, an error answered by a
-                // batch, the end of the entries -- first waits for every batch
-                // in flight to settle, so no message is shown, no database is
-                // written and nothing returns while an asset is still being
-                // written. After a batch fails no further entry is read.
-                // The pass and the inlay restore below write assets and inlays.
+                // Whether the file held an inlay part: the inlays are written after the copy, under the files step.
+                let sawInlayPart = false;
+                // The copy and the inlay restore below write assets and inlays.
                 // A sweep's delete in flight settles before the first asset of this restore is written.
                 await assetDeletionSettled();
                 writeMayHaveBegun = true;
-                // Assets handed to the store; the written count is this less the names the pipeline refused, once it has drained.
-                let assetsSubmitted = 0;
-                const assetPipeline = await createRestoreAssetPipeline();
-                const desktopStreamLargeAssets = assetPipeline !== null || await desktopStreamingUsable();
-                // On a Node page whose server takes pieces, an entry above one chunk goes to the store through its
-                // chunked writer; the rest of the restore is unchanged.
-                const nodeRestoreStore = desktopStreamLargeAssets ? null : await nodePieceStore();
-                const streamLargeAssets = desktopStreamLargeAssets || nodeRestoreStore !== null;
-                const openRestoreStream = (key: string): ChunkedWriter => nodeRestoreStore !== null ? nodeRestoreStore.openWriter!(key) : openAssetStream(key);
-                // Assets the store already held byte for byte: not written, and counted apart from `written`.
-                let assetsPresent = 0;
-                // The listing and the reader always come from the same kind of store; either missing means no judge.
-                let heldJudge: HeldAssetJudge | null = null;
-                if (heldListing !== null) {
-                    const smallLimit = assetPipeline?.batchBytes ?? CHUNK_MAX;
-                    if (heldListing.kind === 'tauri') {
-                        const tauriPieces = await exportTauriPieceSource();
-                        if (tauriPieces !== null) {
-                            heldJudge = createHeldAssetJudge({ listing: heldListing.sized, openHeld: heldOpenerOf(tauriPieces.open), smallLimit });
-                        }
-                    } else {
-                        const nodeStore = await getAppStore();
-                        const touch = nodeStore.touch?.bind(nodeStore);
-                        if (touch !== undefined) {
-                            heldJudge = createHeldAssetJudge({
-                                listing: heldListing.sized,
-                                openHeld: nodeRestoreStore !== null ? heldOpenerOf(nodePieceOpener(nodeRestoreStore)) : undefined,
-                                readWholeSmall: nodeRestoreStore !== null ? undefined : async (key) => (await nodeStore.read(key)).bytes,
-                                touch,
-                                smallLimit,
-                            });
+                if (nativePlanned === null) {
+                    const yieldBudget = createYieldBudget({ budgetMs: RESTORE_YIELD_INTERVAL_MS, yieldFn: yieldToEventLoop });
+                    let lastProgressText: string | null = null;
+
+                    // This pass reads the file in windows, header-first for an entry
+                    // the window does not hold. The walk above cleared the file, but
+                    // the file can still change under this pass, so every entry's
+                    // header is checked again before anything of it is written: a
+                    // marker stops the restore, and so does any header that differs
+                    // from the index or a body that cannot be read.
+                    //
+                    // On the desktop and on Android the assets go out in byte-budgeted batches that
+                    // overlap the reading of later entries. Every way out of the
+                    // pass -- a stop with a message, a throw, an error answered by a
+                    // batch, the end of the entries -- first waits for every batch
+                    // in flight to settle, so no message is shown, no database is
+                    // written and nothing returns while an asset is still being
+                    // written. After a batch fails no further entry is read.
+                    // Assets handed to the store; the written count is this less the names the pipeline refused, once it has drained.
+                    let assetsSubmitted = 0;
+                    const assetPipeline = await createRestoreAssetPipeline();
+                    const desktopStreamLargeAssets = assetPipeline !== null || await desktopStreamingUsable();
+                    // On a Node page whose server takes pieces, an entry above one chunk goes to the store through its
+                    // chunked writer; the rest of the restore is unchanged.
+                    const nodeRestoreStore = desktopStreamLargeAssets ? null : await nodePieceStore();
+                    const streamLargeAssets = desktopStreamLargeAssets || nodeRestoreStore !== null;
+                    const openRestoreStream = (key: string): ChunkedWriter => nodeRestoreStore !== null ? nodeRestoreStore.openWriter!(key) : openAssetStream(key);
+                    // Assets the store already held byte for byte: not written, and counted apart from `written`.
+                    let assetsPresent = 0;
+                    // The listing and the reader always come from the same kind of store; either missing means no judge.
+                    let heldJudge: HeldAssetJudge | null = null;
+                    if (heldListing !== null) {
+                        const smallLimit = assetPipeline?.batchBytes ?? CHUNK_MAX;
+                        if (heldListing.kind === 'tauri') {
+                            heldJudge = await buildTauriHeldJudge(heldListing.sized, smallLimit);
+                        } else {
+                            const nodeStore = await getAppStore();
+                            const touch = nodeStore.touch?.bind(nodeStore);
+                            if (touch !== undefined) {
+                                heldJudge = createHeldAssetJudge({
+                                    listing: heldListing.sized,
+                                    openHeld: nodeRestoreStore !== null ? heldOpenerOf(nodePieceOpener(nodeRestoreStore)) : undefined,
+                                    readWholeSmall: nodeRestoreStore !== null ? undefined : async (key) => (await nodeStore.read(key)).bytes,
+                                    touch,
+                                    smallLimit,
+                                });
+                            }
                         }
                     }
-                }
-                // The routing of every entry by name, shared with the native copy's plan; this loop never reads the fold group.
-                const planner = createNativeImportPlanner({ judge: heldJudge, noteWritten: noteAssetWrittenThisPage });
-                // A stream beside the loop failed or found its source changed: a compare in flight stops between pieces.
-                const heldHalted = (): boolean => Boolean(assetPipeline?.failure) || assetPipeline?.sourceChanged === true;
-                let stopMessage: string | null = null;
-                let passFailure: { error: unknown } | null = null;
-                let visitedEntries = 0;
-                // Pass 2 reads through a reader of its own, built only now: it
-                // shares no window with the walk, so every header below is
-                // compared with the file as it is after the walk finished.
-                const copyWindowBytes = backupCopyWindowBytes();
-                const copyReader = createBlobWindowReader(file, copyWindowBytes);
-                // The card's copy line: a running sum that only ever grows, so two streams reading beside the loop add up.
-                // The loop adds each entry it handles itself once it has passed it; a streamed asset adds its header when it
-                // is handed on and its body slice by slice as the streams read.
-                let copyDone = 0;
-                let pendingShare = 0;
-                const addCopied = (bytes: number): void => {
-                    copyDone += bytes;
-                    progress.bytes('copy', copyDone, file.size, null);
-                };
-                // Whether the file held an inlay part: the inlays are written after the loop, under the files step.
-                let sawInlayPart = false;
-                try {
-                    for (const entry of backupEntries) {
-                        addCopied(pendingShare);
-                        pendingShare = 0;
-                        if (assetPipeline?.failure) {
-                            break;
-                        }
-                        // A stream running beside this loop found its source changed: nothing read from here on can be written.
-                        if (assetPipeline?.sourceChanged) {
-                            stopMessage = language.backupFileChangedWhileReading;
-                            break;
-                        }
-                        visitedEntries++;
-                        if (visitedEntries % IMPORT_COPY_PHASE_EVERY === 0) {
-                            noteImportPhase(`copy ${visitedEntries} of ${backupEntries.length} entries`);
-                        }
-                        const entryEnd = entry.headerOffset + entry.headerLength + entry.dataLength;
-                        const progressText = language.rtbRestoreCopying(Math.floor((entryEnd / file.size) * 100));
-                        const textChanged = progressText !== lastProgressText;
-                        lastProgressText = progressText;
-                        progress.bytes('copy', copyDone, file.size, textChanged ? progressText : null);
-                        pendingShare = entry.headerLength + entry.dataLength;
-
-                        // The header is read and checked first; the data follows only
-                        // for an entry that is not left out. For an asset left out for
-                        // its size, only its header is read, padded to the first 29 bytes
-                        // (MARKER_HEADER_BYTES) of the entry when the header is shorter,
-                        // and never more than the entry holds: enough to
-                        // see a whole marker header wherever the file now has one at
-                        // this position, whatever header the index holds.
-                        const isSkippedForSize = oversizedAssetNames.has(entry.headerOffset);
-                        const dataStart = entry.headerOffset + entry.headerLength;
-                        const headerReadLength = Math.min(entry.headerLength + entry.dataLength, Math.max(entry.headerLength, MARKER_HEADER_BYTES));
-                        // An entry larger than a window is not worth a window of its own: its header is read exactly.
-                        const fillsWindow = entry.headerLength + entry.dataLength <= copyWindowBytes;
-                        let headerBytes: Uint8Array;
-                        try {
-                            headerBytes = await copyReader.view(entry.headerOffset, headerReadLength, fillsWindow);
-                        } catch (error) {
-                            console.error(error);
-                            stopMessage = language.backupFileChangedWhileReading;
-                            break;
-                        }
-
-                        const checked = checkIndexedEntry(headerBytes, entry, headerReadLength);
-                        if (checked.kind === 'marker') {
-                            stopMessage = language.encryptedBackupImportStopped;
-                            break;
-                        }
-                        if (checked.kind === 'changed') {
-                            stopMessage = language.backupFileChangedWhileReading;
-                            break;
-                        }
-                        const name = checked.header.name;
-                        if (name === undefined) {
-                            // parseBackupEntryHeader is called with no name-length
-                            // limit, so every entry name here is always decoded; this
-                            // only narrows the type.
-                            continue;
-                        }
-                        // The entry's name decides its route (nativeImportPlan.ts): an inlay part is routed ahead of the size
-                        // rule and of every asset path, whatever its size: it is held as a slice of the file until all its
-                        // parts are in, and is never an asset. An entry left out for its size is reported. The database was
-                        // decoded above and the cold-storage entries are read from the file on demand: neither is read or
-                        // stored by this pass. A backup never installs a theme pack's file, and the page's own file under that
-                        // name is never replaced by one: the entry is dropped before it is noted, sent or written on any route
-                        // below, and it is not reported as skipped.
-                        const entryClass = planner.classify(name, isSkippedForSize);
-                        if (entryClass.kind === 'inlay') {
-                            sawInlayPart = true;
-                            const partData = file.slice(dataStart, dataStart + entry.dataLength);
-                            const added = partData.size === entry.dataLength
-                                ? await inlayCollector.add(name, entryClass.hash, entryClass.index, partData)
-                                : 'unreadable';
-                            if (added === 'unreadable') {
+                    // The routing of every entry by name, shared with the native copy's plan; this loop never reads the fold group.
+                    const planner = createNativeImportPlanner({ judge: heldJudge, noteWritten: noteAssetWrittenThisPage });
+                    // A stream beside the loop failed or found its source changed: a compare in flight stops between pieces.
+                    const heldHalted = (): boolean => Boolean(assetPipeline?.failure) || assetPipeline?.sourceChanged === true;
+                    let stopMessage: string | null = null;
+                    let passFailure: { error: unknown } | null = null;
+                    let visitedEntries = 0;
+                    // Pass 2 reads through a reader of its own, built only now: it
+                    // shares no window with the walk, so every header below is
+                    // compared with the file as it is after the walk finished.
+                    const copyWindowBytes = backupCopyWindowBytes();
+                    const copyReader = createBlobWindowReader(file, copyWindowBytes);
+                    // The card's copy line: a running sum that only ever grows, so two streams reading beside the loop add up.
+                    // The loop adds each entry it handles itself once it has passed it; a streamed asset adds its header when it
+                    // is handed on and its body slice by slice as the streams read.
+                    let copyDone = 0;
+                    let pendingShare = 0;
+                    const addCopied = (bytes: number): void => {
+                        copyDone += bytes;
+                        progress.bytes('copy', copyDone, file.size, null);
+                    };
+                    try {
+                        for (const entry of backupEntries) {
+                            addCopied(pendingShare);
+                            pendingShare = 0;
+                            if (assetPipeline?.failure) {
+                                break;
+                            }
+                            // A stream running beside this loop found its source changed: nothing read from here on can be written.
+                            if (assetPipeline?.sourceChanged) {
                                 stopMessage = language.backupFileChangedWhileReading;
                                 break;
                             }
-                            await yieldBudget.maybeYield();
-                            continue;
-                        }
-                        if (entryClass.kind === 'tooLarge') {
-                            skippedAssets.push({ name, reason: 'tooLarge' });
-                            await yieldBudget.maybeYield();
-                            continue;
-                        }
-                        if (entryClass.kind !== 'asset') {
-                            await yieldBudget.maybeYield();
-                            continue;
-                        }
-                        // Where streamLargeAssets holds (the desktop, and Android with
-                        // a pipeline), an asset above the pipeline's batch size
-                        // (CHUNK_MAX without a pipeline) is copied to the store in
-                        // slices and is never read whole, and is never handed to
-                        // `add`, which refuses it. The database entry and the
-                        // cold-storage entries never reach this point: they are skipped above.
-                        if (streamLargeAssets && entry.dataLength > (assetPipeline?.batchBytes ?? CHUNK_MAX)) {
-                            // The entry is noted and observed in file order before any test, so a later entry of a fold
-                            // is never judged against what an earlier one left in the store.
-                            const { key: assetKey, observed: mayCompareHeld } = planner.planAsset(name, entry.dataLength);
-                            // The header counts as the entry is handed on; its body counts slice by slice below.
-                            pendingShare = 0;
-                            addCopied(entry.headerLength);
-                            // The body bytes counted so far: the compare's reads and the write's reads share it, so the
-                            // line never counts a byte twice and a skipped entry fills it to the entry's end.
-                            let bodyCounted = 0;
-                            const streamed: StreamedAssetEntry = {
-                                key: assetKey,
-                                name,
-                                index: entry.headerOffset,
-                                size: entry.dataLength,
-                                readSlice: async (start, end) => {
-                                    const slice = new Uint8Array(await file.slice(dataStart + start, dataStart + end).arrayBuffer());
-                                    const reached = start + slice.length;
-                                    if (reached > bodyCounted) {
-                                        addCopied(reached - bodyCounted);
-                                        bodyCounted = reached;
-                                    }
-                                    return slice;
-                                },
-                            };
-                            if (heldJudge !== null && mayCompareHeld) {
-                                const verdict = await heldJudge.judgeStreamed(assetKey, entry.dataLength, streamed.readSlice, heldHalted);
-                                if (verdict === 'held') {
-                                    assetsPresent++;
-                                    addCopied(entry.dataLength - bodyCounted);
-                                    bodyCounted = entry.dataLength;
-                                    await yieldBudget.maybeYield();
-                                    continue;
-                                }
-                                if (verdict === 'source') {
+                            visitedEntries++;
+                            if (visitedEntries % IMPORT_COPY_PHASE_EVERY === 0) {
+                                noteImportPhase(`copy ${visitedEntries} of ${backupEntries.length} entries`);
+                            }
+                            const entryEnd = entry.headerOffset + entry.headerLength + entry.dataLength;
+                            const progressText = language.rtbRestoreCopying(Math.floor((entryEnd / file.size) * 100));
+                            const textChanged = progressText !== lastProgressText;
+                            lastProgressText = progressText;
+                            progress.bytes('copy', copyDone, file.size, textChanged ? progressText : null);
+                            pendingShare = entry.headerLength + entry.dataLength;
+
+                            // The header is read and checked first; the data follows only
+                            // for an entry that is not left out. For an asset left out for
+                            // its size, only its header is read, padded to the first 29 bytes
+                            // (MARKER_HEADER_BYTES) of the entry when the header is shorter,
+                            // and never more than the entry holds: enough to
+                            // see a whole marker header wherever the file now has one at
+                            // this position, whatever header the index holds.
+                            const isSkippedForSize = oversizedAssetNames.has(entry.headerOffset);
+                            const dataStart = entry.headerOffset + entry.headerLength;
+                            const headerReadLength = Math.min(entry.headerLength + entry.dataLength, Math.max(entry.headerLength, MARKER_HEADER_BYTES));
+                            // An entry larger than a window is not worth a window of its own: its header is read exactly.
+                            const fillsWindow = entry.headerLength + entry.dataLength <= copyWindowBytes;
+                            let headerBytes: Uint8Array;
+                            try {
+                                headerBytes = await copyReader.view(entry.headerOffset, headerReadLength, fillsWindow);
+                            } catch (error) {
+                                console.error(error);
+                                stopMessage = language.backupFileChangedWhileReading;
+                                break;
+                            }
+
+                            const checked = checkIndexedEntry(headerBytes, entry, headerReadLength);
+                            if (checked.kind === 'marker') {
+                                stopMessage = language.encryptedBackupImportStopped;
+                                break;
+                            }
+                            if (checked.kind === 'changed') {
+                                stopMessage = language.backupFileChangedWhileReading;
+                                break;
+                            }
+                            const name = checked.header.name;
+                            if (name === undefined) {
+                                // parseBackupEntryHeader is called with no name-length
+                                // limit, so every entry name here is always decoded; this
+                                // only narrows the type.
+                                continue;
+                            }
+                            // The entry's name decides its route (nativeImportPlan.ts): an inlay part is routed ahead of the size
+                            // rule and of every asset path, whatever its size: it is held as a slice of the file until all its
+                            // parts are in, and is never an asset. An entry left out for its size is reported. The database was
+                            // decoded above and the cold-storage entries are read from the file on demand: neither is read or
+                            // stored by this pass. A backup never installs a theme pack's file, and the page's own file under that
+                            // name is never replaced by one: the entry is dropped before it is noted, sent or written on any route
+                            // below, and it is not reported as skipped.
+                            const entryClass = planner.classify(name, isSkippedForSize);
+                            if (entryClass.kind === 'inlay') {
+                                sawInlayPart = true;
+                                const partData = file.slice(dataStart, dataStart + entry.dataLength);
+                                const added = partData.size === entry.dataLength
+                                    ? await inlayCollector.add(name, entryClass.hash, entryClass.index, partData)
+                                    : 'unreadable';
+                                if (added === 'unreadable') {
                                     stopMessage = language.backupFileChangedWhileReading;
                                     break;
                                 }
-                                if (verdict === 'stopped') {
-                                    // The loop-top checks end the pass; on the last entry the drain below does.
-                                    continue;
+                                await yieldBudget.maybeYield();
+                                continue;
+                            }
+                            if (entryClass.kind === 'tooLarge') {
+                                skippedAssets.push({ name, reason: 'tooLarge' });
+                                await yieldBudget.maybeYield();
+                                continue;
+                            }
+                            if (entryClass.kind !== 'asset') {
+                                await yieldBudget.maybeYield();
+                                continue;
+                            }
+                            // Where streamLargeAssets holds (the desktop, and Android with
+                            // a pipeline), an asset above the pipeline's batch size
+                            // (CHUNK_MAX without a pipeline) is copied to the store in
+                            // slices and is never read whole, and is never handed to
+                            // `add`, which refuses it. The database entry and the
+                            // cold-storage entries never reach this point: they are skipped above.
+                            if (streamLargeAssets && entry.dataLength > (assetPipeline?.batchBytes ?? CHUNK_MAX)) {
+                                // The entry is noted and observed in file order before any test, so a later entry of a fold
+                                // is never judged against what an earlier one left in the store.
+                                const { key: assetKey, observed: mayCompareHeld } = planner.planAsset(name, entry.dataLength);
+                                // The header counts as the entry is handed on; its body counts slice by slice below.
+                                pendingShare = 0;
+                                addCopied(entry.headerLength);
+                                // The body bytes counted so far: the compare's reads and the write's reads share it, so the
+                                // line never counts a byte twice and a skipped entry fills it to the entry's end.
+                                let bodyCounted = 0;
+                                const streamed: StreamedAssetEntry = {
+                                    key: assetKey,
+                                    name,
+                                    index: entry.headerOffset,
+                                    size: entry.dataLength,
+                                    readSlice: async (start, end) => {
+                                        const slice = new Uint8Array(await file.slice(dataStart + start, dataStart + end).arrayBuffer());
+                                        const reached = start + slice.length;
+                                        if (reached > bodyCounted) {
+                                            addCopied(reached - bodyCounted);
+                                            bodyCounted = reached;
+                                        }
+                                        return slice;
+                                    },
+                                };
+                                if (heldJudge !== null && mayCompareHeld) {
+                                    const verdict = await heldJudge.judgeStreamed(assetKey, entry.dataLength, streamed.readSlice, heldHalted);
+                                    if (verdict === 'held') {
+                                        assetsPresent++;
+                                        addCopied(entry.dataLength - bodyCounted);
+                                        bodyCounted = entry.dataLength;
+                                        await yieldBudget.maybeYield();
+                                        continue;
+                                    }
+                                    if (verdict === 'source') {
+                                        stopMessage = language.backupFileChangedWhileReading;
+                                        break;
+                                    }
+                                    if (verdict === 'stopped') {
+                                        // The loop-top checks end the pass; on the last entry the drain below does.
+                                        continue;
+                                    }
                                 }
+                                if (assetPipeline) {
+                                    if (await assetPipeline.addStreamed(streamed)) {
+                                        stopMessage = language.backupFileChangedWhileReading;
+                                        break;
+                                    }
+                                    assetsSubmitted++;
+                                } else {
+                                    const outcome = await streamAssetEntry(streamed, openRestoreStream);
+                                    if (outcome.k === 'stopped') {
+                                        // No stop condition is passed here, so this cannot happen; it must not count as written.
+                                        throw new Error('a stream stopped without a stop condition');
+                                    }
+                                    if (outcome.k === 'source') {
+                                        console.error(outcome.error);
+                                        stopMessage = language.backupFileChangedWhileReading;
+                                        break;
+                                    }
+                                    if (outcome.k === 'sink') {
+                                        const shownName = name.length > SKIPPED_ASSET_NAME_CHARS_SHOWN ? name.slice(0, SKIPPED_ASSET_NAME_CHARS_SHOWN) + '...' : name;
+                                        if (nodeRestoreStore !== null && outcome.error instanceof NodeHttpError && outcome.error.status === 413) {
+                                            console.error(outcome.error);
+                                            stopMessage = language.restoreAssetRefusedTooLarge(shownName);
+                                            break;
+                                        }
+                                        if (nodeRestoreStore !== null && (outcome.error instanceof UploadGoneError || outcome.error instanceof UploadCapacityError)) {
+                                            console.error(outcome.error);
+                                            stopMessage = language.restoreAssetUploadStopped(shownName);
+                                            break;
+                                        }
+                                        throw outcome.error;
+                                    }
+                                    if (outcome.k === 'invalid') {
+                                        console.error(`asset ${assetKey} was refused: ${outcome.reason}`);
+                                        skippedAssets.push({ name, reason: 'invalidName' });
+                                    } else {
+                                        assetsSubmitted++;
+                                    }
+                                }
+                                await yieldBudget.maybeYield();
+                                continue;
+                            }
+
+                            let data: Uint8Array;
+                            try {
+                                data = await copyReader.view(dataStart, entry.dataLength, fillsWindow);
+                            } catch (error) {
+                                console.error(error);
+                                stopMessage = language.backupFileChangedWhileReading;
+                                break;
+                            }
+                            if (data.length !== entry.dataLength) {
+                                stopMessage = language.backupFileChangedWhileReading;
+                                break;
+                            }
+
+                            // The entry name comes from the file. A name the store
+                            // cannot hold (a leading dot, a character the desktop
+                            // file system forbids, a reserved temp name) skips that
+                            // entry and is reported when the restore ends;
+                            // a 413 for a body under the Node server's own limit
+                            // means a proxy or the server refused the size, and the
+                            // restore stops saying so; any other failure aborts the
+                            // restore.
+                            const { key: assetKey, observed: mayCompareHeld } = planner.planAsset(name, entry.dataLength)
+                            if (heldJudge !== null && mayCompareHeld && await heldJudge.judgeBytes(assetKey, data) === 'held') {
+                                assetsPresent++
+                                await yieldBudget.maybeYield();
+                                continue;
                             }
                             if (assetPipeline) {
-                                if (await assetPipeline.addStreamed(streamed)) {
-                                    stopMessage = language.backupFileChangedWhileReading;
-                                    break;
-                                }
-                                assetsSubmitted++;
-                            } else {
-                                const outcome = await streamAssetEntry(streamed, openRestoreStream);
-                                if (outcome.k === 'stopped') {
-                                    // No stop condition is passed here, so this cannot happen; it must not count as written.
-                                    throw new Error('a stream stopped without a stop condition');
-                                }
-                                if (outcome.k === 'source') {
-                                    console.error(outcome.error);
-                                    stopMessage = language.backupFileChangedWhileReading;
-                                    break;
-                                }
-                                if (outcome.k === 'sink') {
-                                    const shownName = name.length > SKIPPED_ASSET_NAME_CHARS_SHOWN ? name.slice(0, SKIPPED_ASSET_NAME_CHARS_SHOWN) + '...' : name;
-                                    if (nodeRestoreStore !== null && outcome.error instanceof NodeHttpError && outcome.error.status === 413) {
-                                        console.error(outcome.error);
-                                        stopMessage = language.restoreAssetRefusedTooLarge(shownName);
-                                        break;
-                                    }
-                                    if (nodeRestoreStore !== null && (outcome.error instanceof UploadGoneError || outcome.error instanceof UploadCapacityError)) {
-                                        console.error(outcome.error);
-                                        stopMessage = language.restoreAssetUploadStopped(shownName);
-                                        break;
-                                    }
-                                    throw outcome.error;
-                                }
-                                if (outcome.k === 'invalid') {
-                                    console.error(`asset ${assetKey} was refused: ${outcome.reason}`);
-                                    skippedAssets.push({ name, reason: 'invalidName' });
-                                } else {
-                                    assetsSubmitted++;
-                                }
-                            }
-                            await yieldBudget.maybeYield();
-                            continue;
-                        }
-
-                        let data: Uint8Array;
-                        try {
-                            data = await copyReader.view(dataStart, entry.dataLength, fillsWindow);
-                        } catch (error) {
-                            console.error(error);
-                            stopMessage = language.backupFileChangedWhileReading;
-                            break;
-                        }
-                        if (data.length !== entry.dataLength) {
-                            stopMessage = language.backupFileChangedWhileReading;
-                            break;
-                        }
-
-                        // The entry name comes from the file. A name the store
-                        // cannot hold (a leading dot, a character the desktop
-                        // file system forbids, a reserved temp name) skips that
-                        // entry and is reported when the restore ends;
-                        // a 413 for a body under the Node server's own limit
-                        // means a proxy or the server refused the size, and the
-                        // restore stops saying so; any other failure aborts the
-                        // restore.
-                        const { key: assetKey, observed: mayCompareHeld } = planner.planAsset(name, entry.dataLength)
-                        if (heldJudge !== null && mayCompareHeld && await heldJudge.judgeBytes(assetKey, data) === 'held') {
-                            assetsPresent++
-                            await yieldBudget.maybeYield();
-                            continue;
-                        }
-                        if (assetPipeline) {
-                            // The header offset orders the skip report by position in the file.
-                            // The pipeline holds the entry until its batch is sent, and counts the entry's own bytes
-                            // against its budget, so it gets an owned copy, not a view of the window.
-                            await assetPipeline.add({ key: assetKey, name, index: entry.headerOffset, data: ownedBytes(data) })
-                            assetsSubmitted++
-                        } else {
-                            try {
-                                await (await getAppStore()).write(assetKey, data, 'unconditional')
+                                // The header offset orders the skip report by position in the file.
+                                // The pipeline holds the entry until its batch is sent, and counts the entry's own bytes
+                                // against its budget, so it gets an owned copy, not a view of the window.
+                                await assetPipeline.add({ key: assetKey, name, index: entry.headerOffset, data: ownedBytes(data) })
                                 assetsSubmitted++
-                            } catch (error) {
-                                if (error instanceof NodeHttpError && error.status === 413 && error.operation === 'write') {
+                            } else {
+                                try {
+                                    await (await getAppStore()).write(assetKey, data, 'unconditional')
+                                    assetsSubmitted++
+                                } catch (error) {
+                                    if (error instanceof NodeHttpError && error.status === 413 && error.operation === 'write') {
+                                        console.error(error)
+                                        stopMessage = language.restoreAssetRefusedTooLarge(name.length > SKIPPED_ASSET_NAME_CHARS_SHOWN ? name.slice(0, SKIPPED_ASSET_NAME_CHARS_SHOWN) + '...' : name)
+                                        break
+                                    }
+                                    if (!(error instanceof StoreInvalidKeyError)) {
+                                        throw error
+                                    }
                                     console.error(error)
-                                    stopMessage = language.restoreAssetRefusedTooLarge(name.length > SKIPPED_ASSET_NAME_CHARS_SHOWN ? name.slice(0, SKIPPED_ASSET_NAME_CHARS_SHOWN) + '...' : name)
-                                    break
+                                    skippedAssets.push({ name, reason: 'invalidName' })
                                 }
-                                if (!(error instanceof StoreInvalidKeyError)) {
-                                    throw error
-                                }
-                                console.error(error)
-                                skippedAssets.push({ name, reason: 'invalidName' })
                             }
+                            await yieldBudget.maybeYield();
                         }
-                        await yieldBudget.maybeYield();
+                    } catch (error) {
+                        passFailure = { error };
                     }
-                } catch (error) {
-                    passFailure = { error };
-                }
-                if (stopMessage === null && passFailure === null) {
-                    addCopied(pendingShare);
-                    pendingShare = 0;
-                }
-                if (assetPipeline) {
-                    if (stopMessage !== null || passFailure !== null) {
-                        // The loop ended for its own reason: streams still writing stop at their next chunk instead of finishing whole entries.
-                        assetPipeline.stopStreams();
+                    if (stopMessage === null && passFailure === null) {
+                        addCopied(pendingShare);
+                        pendingShare = 0;
                     }
-                    if (stopMessage === null && passFailure === null && assetPipeline.failure === null
-                            && !assetPipeline.sourceChanged && assetPipeline.outstanding) {
-                        // Every entry has been read; the percentage stays at its last value until the copies end.
-                        progress.phase('files', language.backupRestoreFinishingFiles);
+                    if (assetPipeline) {
+                        if (stopMessage !== null || passFailure !== null) {
+                            // The loop ended for its own reason: streams still writing stop at their next chunk instead of finishing whole entries.
+                            assetPipeline.stopStreams();
+                        }
+                        if (stopMessage === null && passFailure === null && assetPipeline.failure === null
+                                && !assetPipeline.sourceChanged && assetPipeline.outstanding) {
+                            // Every entry has been read; the percentage stays at its last value until the copies end.
+                            progress.phase('files', language.backupRestoreFinishingFiles);
+                        }
+                        await assetPipeline.drain();
+                        if (assetPipeline.sourceChanged && stopMessage === null) {
+                            stopMessage = language.backupFileChangedWhileReading;
+                        }
                     }
-                    await assetPipeline.drain();
-                    if (assetPipeline.sourceChanged && stopMessage === null) {
-                        stopMessage = language.backupFileChangedWhileReading;
+                    if (passFailure) {
+                        throw passFailure.error;
                     }
-                }
-                if (passFailure) {
-                    throw passFailure.error;
-                }
-                if (stopMessage !== null) {
-                    alertError(stopMessage);
-                    return refused();
-                }
-                if (assetPipeline) {
-                    if (assetPipeline.failure) {
-                        throw assetPipeline.failure.error;
+                    if (stopMessage !== null) {
+                        alertError(stopMessage);
+                        return refused();
                     }
-                    for (const refusedAsset of assetPipeline.invalidAssets()) {
-                        skippedAssets.push({ name: refusedAsset.name, reason: 'invalidName' });
+                    if (assetPipeline) {
+                        if (assetPipeline.failure) {
+                            throw assetPipeline.failure.error;
+                        }
+                        for (const refusedAsset of assetPipeline.invalidAssets()) {
+                            skippedAssets.push({ name: refusedAsset.name, reason: 'invalidName' });
+                        }
                     }
+                    // Only now are the streams done, so the line fills here and not at the end of the loop.
+                    progress.bytes('copy', file.size, file.size, null);
+                    // The pipeline has drained: what it was handed less what the store refused by name.
+                    facts.assets = { written: assetsSubmitted - (assetPipeline?.invalidAssets().length ?? 0), present: assetsPresent, skipped: skippedAssets };
+                } else {
+                    // Rust copies the planned assets and the job is closed, answer `closed`, before the first inlay is written
+                    // and before the commit. A copy that cannot be followed to its end or closed throws: the restore then
+                    // ends as failed and the job flag stays set while Rust may still be writing.
+                    const planned = nativePlanned;
+                    const copyTotal = Math.max(planned.plannedBytes, 1);
+                    let lastNativeText: string | null = null;
+                    progress.phase('copy', null);
+                    const copied = await runNativeCopy(nativeJob!, {
+                        workers: nativeImportWorkers(),
+                        entryCount: backupEntries.length,
+                        onBytes: (done) => {
+                            const text = language.rtbRestoreCopying(Math.min(100, Math.floor((done / copyTotal) * 100)));
+                            progress.bytes('copy', done, copyTotal, text !== lastNativeText ? text : null);
+                            lastNativeText = text;
+                        },
+                        note: noteImportPhase,
+                    });
+                    nativeJob = null;
+                    if (copied.state === 'changed' || copied.state === 'sourceRead') {
+                        alertError(language.backupFileChangedWhileReading);
+                        return refused();
+                    }
+                    if (copied.state === 'failed') {
+                        throw new Error(copied.status.failure ?? 'native copy failed');
+                    }
+                    // The order of the JS route: the names left out for size in file order, then the refused keys by position in the file.
+                    for (const name of planned.tooLargeNames) {
+                        skippedAssets.push({ name, reason: 'tooLarge' });
+                    }
+                    for (const refusedRow of [...copied.invalid].sort((a, b) => a.ordinal - b.ordinal)) {
+                        skippedAssets.push({ name: await readRoutingName(file, backupEntries[refusedRow.ordinal]), reason: 'invalidName' });
+                    }
+                    if (copied.status.flushFailed) {
+                        noteImportPhase('native route: flush failed');
+                    }
+                    for (const part of planned.inlays) {
+                        const inlayEntry = backupEntries[part.ordinal];
+                        const partStart = inlayEntry.headerOffset + inlayEntry.headerLength;
+                        const partData = file.slice(partStart, partStart + inlayEntry.dataLength);
+                        const added = partData.size === inlayEntry.dataLength
+                            ? await inlayCollector.add(part.name, part.hash, part.index, partData)
+                            : 'unreadable';
+                        if (added === 'unreadable') {
+                            alertError(language.backupFileChangedWhileReading);
+                            return refused();
+                        }
+                    }
+                    sawInlayPart = planned.inlays.length > 0;
+                    progress.bytes('copy', file.size, file.size, null);
+                    facts.assets = { written: copied.status.counts.written, present: copied.status.counts.present, skipped: skippedAssets };
                 }
-                // Only now are the streams done, so the line fills here and not at the end of the loop.
-                progress.bytes('copy', file.size, file.size, null);
-                // The pipeline has drained: what it was handed less what the store refused by name.
-                facts.assets = { written: assetsSubmitted - (assetPipeline?.invalidAssets().length ?? 0), present: assetsPresent, skipped: skippedAssets };
 
                 // Reached only for a walk that ended on an entry boundary and
                 // holds a database, so every inlay part the file has is
@@ -2985,6 +3114,11 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 }
                 return ended('failed');
             } finally {
+                // First: a job still held here (a Cancel, a refusal, a throw) is closed before anything else is released. A
+                // close Rust answers `busy` leaves the job flag set, which is right while the copy still runs.
+                if (nativeJob !== null) {
+                    await closeNativeJobQuietly(nativeJob);
+                }
                 if (!writeLockStaysClosed) {
                     if (releaseDbWriteLock) {
                         releaseDbWriteLock();

@@ -800,6 +800,8 @@ export const languageKorean = {
     restoreStepRead: "백업 읽기",
     restoreStepTabs: "다른 탭 확인",
     restoreStepCopy: "파일 복사",
+    nativeImportReattachTitle: "중단된 복원을 마무리하는 중",
+    nativeImportReattachDone: "백업 복원이 중단되었습니다. 데이터는 변경되지 않았습니다. 같은 백업 파일로 다시 복원하여 마무리하세요.",
     restoreStepFinishFiles: "파일 복사 마무리",
     restoreStepLoad: "백업 불러오기",
     restoreStepFinish: "나머지 설정 복원",

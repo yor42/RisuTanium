@@ -189,6 +189,9 @@ class HostMessageListener(
       is BridgeCommand.OpenedFilesConfirm -> openedFiles.confirm(command.through)
       is BridgeCommand.OpenedFilesMalformedTake -> reply(replyProxy, encodeTakeReply(command.id, "[]", 0))
       is BridgeCommand.OpenedFilesTake -> take(command.id, replyProxy)
+      is BridgeCommand.ImportPickArm -> ImportPick.capture.arm(command.token)
+      is BridgeCommand.ImportPickTake -> reply(replyProxy, encodeImportPickReply(command.id, ImportPick.capture.take(command.token)))
+      is BridgeCommand.ImportPickMalformedTake -> reply(replyProxy, encodeImportPickReply(command.id, null))
       is BridgeCommand.VaultAvailable -> vault.run(command) { reply(replyProxy, it) }
       is BridgeCommand.VaultWrap -> vault.run(command) { reply(replyProxy, it) }
       is BridgeCommand.VaultUnwrap -> vault.run(command) { reply(replyProxy, it) }

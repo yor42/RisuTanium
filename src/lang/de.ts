@@ -800,6 +800,8 @@ export const languageGerman = {
     "restoreStepRead": "Backup lesen",
     "restoreStepTabs": "Andere Tabs prüfen",
     "restoreStepCopy": "Dateien kopieren",
+    "nativeImportReattachTitle": "Unterbrochene Wiederherstellung wird abgeschlossen",
+    "nativeImportReattachDone": "Die Wiederherstellung des Backups wurde unterbrochen. Ihre Daten sind unverändert. Stellen Sie dieselbe Backup-Datei erneut wieder her, um den Vorgang abzuschließen.",
     "restoreStepFinishFiles": "Dateikopie abschließen",
     "restoreStepLoad": "Backup laden",
     "restoreStepFinish": "Weitere Einstellungen wiederherstellen",

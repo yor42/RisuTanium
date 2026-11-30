@@ -10,6 +10,39 @@ import org.junit.Test
 
 class BridgeScopeTest {
   private val app = "http://tauri.localhost"
+  private val pickToken = "0123456789abcdef0123456789abcdef"
+
+  @Test
+  fun importPickArmNeedsOneStringAndNoId() {
+    assertEquals(BridgeCommand.ImportPickArm(pickToken), toCommand("importPick", "arm", listOf(pickToken), null))
+    assertEquals(BridgeCommand.ImportPickArm(pickToken), toCommand("importPick", "arm", listOf(pickToken), 3))
+    assertNull(toCommand("importPick", "arm", emptyList(), null))
+    assertNull(toCommand("importPick", "arm", listOf(pickToken, pickToken), null))
+    assertNull(toCommand("importPick", "arm", listOf(5), null))
+  }
+
+  @Test
+  fun importPickTakeNeedsAnIdAndAnUnmalformedTakeIsAnswered() {
+    assertEquals(BridgeCommand.ImportPickTake(7, pickToken), toCommand("importPick", "take", listOf(pickToken), 7))
+    assertNull(toCommand("importPick", "take", listOf(pickToken), null))
+    assertNull(toCommand("importPick", "take", listOf(pickToken), "7"))
+    assertEquals(BridgeCommand.ImportPickMalformedTake(4), toCommand("importPick", "take", emptyList(), 4))
+    assertEquals(BridgeCommand.ImportPickMalformedTake(4), toCommand("importPick", "take", listOf(1), 4))
+    assertNull(toCommand("importPick", "peek", listOf(pickToken), 4))
+  }
+
+  @Test
+  fun importPickReplyNamesIdAndMethodAndEscapesTheLink() {
+    assertEquals(
+      "{\"id\":9,\"method\":\"importPick.take\",\"uri\":\"content://a.b/doc/1\"}",
+      encodeImportPickReply(9, "content://a.b/doc/1")
+    )
+    assertEquals("{\"id\":9,\"method\":\"importPick.take\",\"uri\":null}", encodeImportPickReply(9, null))
+    assertEquals(
+      "{\"id\":2,\"method\":\"importPick.take\",\"uri\":\"content://x/a\\\"b\\\\c\"}",
+      encodeImportPickReply(2, "content://x/a\"b\\c")
+    )
+  }
 
   @Test
   fun mainFrameOfTheAppOriginIsAccepted() {

@@ -800,6 +800,8 @@ export const languageSpanish = {
     restoreStepRead: "Leer el respaldo",
     restoreStepTabs: "Comprobar otras pestañas",
     restoreStepCopy: "Copiar archivos",
+    nativeImportReattachTitle: "Finalizando una restauración interrumpida",
+    nativeImportReattachDone: "La restauración de la copia de seguridad se interrumpió. Tus datos no han cambiado. Vuelve a restaurar el mismo archivo de copia de seguridad para terminar.",
     restoreStepFinishFiles: "Terminar de copiar archivos",
     restoreStepLoad: "Cargar el respaldo",
     restoreStepFinish: "Restaurar el resto de ajustes",

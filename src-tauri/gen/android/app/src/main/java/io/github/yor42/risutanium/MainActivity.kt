@@ -299,7 +299,32 @@ class MainActivity : TauriActivity() {
       { it.clipData?.itemCount },
       { intent, n -> intent.clipData?.getItemAt(n)?.uri?.toString() },
     )
+    // Only the checked answer reaches the capture: a refused result is already a cancel here.
+    try {
+      val clip = checked?.clipData
+      val clipUris = ArrayList<String>()
+      if (clip != null) {
+        for (index in 0 until clip.itemCount) {
+          clip.getItemAt(index).uri?.toString()?.let { clipUris.add(it) }
+        }
+      }
+      ImportPick.capture.onResult(requestCode, code, checked?.data?.toString(), clipUris)
+    } catch (error: Exception) {
+      Log.w("MainActivity", "import pick result failed", error)
+    }
     super.onActivityResult(requestCode, code, checked)
+  }
+
+  // Every chooser launch passes the capture before it starts, so the page's armed token can bind to the one the page's own
+  // click opens. It never blocks the launch.
+  @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+  override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+    try {
+      ImportPick.capture.onLaunch(intent.action, requestCode)
+    } catch (error: Exception) {
+      Log.w("MainActivity", "import pick launch failed", error)
+    }
+    super.startActivityForResult(intent, requestCode, options)
   }
 
   // A configuration recreation leaves the superseded WebView alive and running next to the
@@ -315,6 +340,8 @@ class MainActivity : TauriActivity() {
     webView.settings.allowContentAccess = true
     // A new page life ends any update attempt of the old page.
     AppUpdateService.shared.newPage()
+    // A new page life forgets the old page's pick arm and any link it captured.
+    ImportPick.capture.newPage()
     // Until the page paints, the WebView shows the loading screen's colour, so no white or black frame appears.
     webView.setBackgroundColor(ContextCompat.getColor(this, R.color.loading_background))
     hostListener = null
@@ -423,6 +450,7 @@ class MainActivity : TauriActivity() {
     )
     webView.addJavascriptInterface(newReplyNotificationsBridge(), "__risuTaniumReplyNotificationsHost")
     webView.addJavascriptInterface(OpenedFilesBridge(contentResolver), "__risuTaniumOpenedFilesHost")
+    webView.addJavascriptInterface(ImportPickBridge(), "__risuTaniumImportPickHost")
   }
 
   private fun newReplyNotificationsBridge() = ReplyNotificationsBridge(

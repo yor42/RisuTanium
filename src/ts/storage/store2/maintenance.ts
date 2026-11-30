@@ -74,20 +74,22 @@ export type SweepPageFacts = Pick<AssetSweepEnv, 'residentRefs' | 'writtenCount'
 
 /** The page's own modules, loaded when the sweep first needs them so that installing the step costs nothing. */
 async function loadSweepFacts(): Promise<SweepPageFacts> {
-    const [api, database, busy, loop, restore, hold] = await Promise.all([
+    const [api, database, busy, loop, restore, hold, native] = await Promise.all([
         import('../../globalApi.svelte'),
         import('../database.svelte'),
         import('../../process/memory/busyActions'),
         import('./saveLoop'),
         import('../../drive/restoreInProgress'),
         import('../assetDeleteHold'),
+        import('../../drive/nativeImport'),
     ])
     return {
         residentRefs: () => api.getUncleanablesSync(database.getDatabase()),
         writtenCount: () => api.assetsWrittenThisPageCount(),
         writtenThisPage: () => api.listAssetsWrittenThisPage(),
         peers: () => soleTabAnswer({ query: liveLockQuery(), holdsOwnPresence: api.holdsOwnTabPresence }),
-        shouldStop: () => busy.isBusy() || loop.isSaveLoopParked() || !api.isSaveClean() || restore.restoreInProgress(),
+        // A native import job may be copying assets Rust writes outside this page's notes: the flag is read live on every call.
+        shouldStop: () => busy.isBusy() || loop.isSaveLoopParked() || !api.isSaveClean() || restore.restoreInProgress() || native.nativeImportJobActive(),
         release: keys => api.releaseAssetObjectUrl(keys),
         hold: remove => hold.holdAssetDeletion(remove),
     }
