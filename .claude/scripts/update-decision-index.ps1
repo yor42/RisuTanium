@@ -14,11 +14,13 @@ if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
 }
 
 # Every MC heading in a scanned file must have the literal shape, so no decision escapes the index or the duplicate check.
-function Get-McHeadings([string]$Path) {
+function Get-McHeadings([string]$Path, [switch]$AllowNone) {
     $text = [IO.File]::ReadAllText($Path)
     $headings = [regex]::Matches($text, '(?m)^### (MC-\d{3,}) — (.+)\r?$')
-    $allIds = [regex]::Matches($text, '(?m)^#{1,6} MC-\d{3,}\b')
-    if ($headings.Count -ne $allIds.Count -or $headings.Count -eq 0) {
+    # A pending record file may hold no decision at all (a reserved block); an ID in any other shape (bullet, wrong level or dash) still fails.
+    $shape = if ($AllowNone) { '(?m)^(?:#{1,6} |[-*] )MC-(?:\d{3,}|pending|TBD|UNASSIGNED)\b' } else { '(?m)^#{1,6} MC-\d{3,}\b' }
+    $allIds = [regex]::Matches($text, $shape)
+    if ($headings.Count -ne $allIds.Count -or ($headings.Count -eq 0 -and -not $AllowNone)) {
         throw "No MC headings, or an unsupported heading shape in ${Path}. Expected: ### MC-NNN — literal title"
     }
     return $headings
@@ -60,7 +62,7 @@ $pending = [Collections.Generic.List[string]]::new()
 if (Test-Path -LiteralPath $pendingDir -PathType Container) {
     foreach ($file in (Get-ChildItem -LiteralPath $pendingDir -Filter '*.md' -File | Sort-Object Name)) {
         if ($file.Name -ieq 'README.md') { continue }
-        $headings = Get-McHeadings $file.FullName
+        $headings = Get-McHeadings $file.FullName -AllowNone
         foreach ($heading in $headings) {
             $id = $heading.Groups[1].Value
             Add-McId $id "mc/$($file.Name)"
