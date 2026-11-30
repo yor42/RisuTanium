@@ -208,8 +208,9 @@ export function freshPresetContainerSeed(name: PresetContainerName): Record<stri
     return structuredClone(PRESET_CONTAINER_SEEDS[name]) as Record<string, unknown>
 }
 
-// The containers setPreset and presetFromWorkingSettings assign by reference, so a slot and the working settings (and a
-// second slot) can hold one object. A write into one never mutates the live container: it replaces it with a copy.
+// The containers a slot and the working settings may still hold as one object (hand-built state, a plugin write, a test
+// seed): setPreset and presetFromWorkingSettings give each holder its own copy, but nothing forbids sharing. A write into
+// one never mutates the live container: it replaces it with a copy, which also keeps this layer correct without the producers.
 export const PRESET_SHARED_CONTAINERS: readonly PresetContainerName[] = ['openrouterProvider']
 
 export function isSharedPresetContainer(name: string): name is PresetContainerName {

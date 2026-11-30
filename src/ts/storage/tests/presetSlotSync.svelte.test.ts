@@ -22,7 +22,7 @@ vi.mock(import('../../globalApi.svelte'), () => ({
 }) as unknown as typeof import('../../globalApi.svelte'))
 
 import { DBState } from '../../stores.svelte'
-import { presetFromWorkingSettings, savedPresetFor, type botPreset, type Database, type WorkingPresetSource } from '../database.svelte'
+import { appendWorkingSettingsPreset, presetFromWorkingSettings, savedPresetFor, setPreset, type botPreset, type Database, type WorkingPresetSource } from '../database.svelte'
 import { setLocked } from '../presetLocks'
 import { PRESET_RECORD_FIELDS } from '../store2/fastForward/records'
 import { SLOT_SOURCE, resetPresetSlotSyncForTests, slotRefused, syncActivePresetSlot, watchActivePreset, type PresetRecordField, type SlotSyncDeps } from '../presetSlotSync.svelte'
@@ -438,5 +438,32 @@ describe('refused values', () => {
         expect(slotOf(0).mainPrompt).toBe('edited')
         db().botPresetsId = 1
         expect(() => flushSync()).not.toThrow()
+    })
+})
+
+describe('R-D1: a working container edit after a new preset reaches that preset through the sync', () => {
+    test.each(['openrouterProvider', 'formatingOrder'])('R-D1 %s', (field) => {
+        const seed = makeDb()
+        Object.assign((seed.botPresets as Plain[])[0], {
+            openrouterProvider: { order: ['o1'], only: [], ignore: [] },
+            formatingOrder: ['main', 'chats'],
+            NAISettings: { cfg_scale: 1, mirostat_tau: 0, mirostat_lr: 1 },
+        })
+        start(seed)
+        // The slot is read through the root, so the working settings and the appended preset are built from the live proxies.
+        setPreset(DBState.db, slotOf(0) as unknown as botPreset)
+        appendWorkingSettingsPreset(DBState.db)
+        flushSync()
+        pass()
+        const slotZero = copyOf(slotOf(0))
+        const container = db()[field]
+        if (field === 'openrouterProvider') {
+            (container as { order: string[] }).order.push('x')
+        } else {
+            (container as string[]).push('x')
+        }
+        expect(syncActivePresetSlot()).toBe(true)
+        expect(copyOf(slotOf(0))).toEqual(slotZero)
+        expect(JSON.stringify(slotOf(2)[field])).toContain('"x"')
     })
 })

@@ -2,7 +2,8 @@
 // The preset owner's regex list through the real history service, the real preset adapter and the real `changeToPreset`
 // over a real `$state` database: every edit, undo and redo lands in the copy that is live at that moment (`db.presetRegex`
 // for the active preset, the slot's `regex` for any other), a switch between two actions never strands a row, and the
-// working array is never edited in place, so a slot that shares it (setPreset) stays as it was until saveCurrentPreset.
+// working array and its rows are never edited in place: setPreset gives the working settings their own copy, and the array
+// or row captured before an edit keeps its content.
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 
@@ -172,12 +173,17 @@ describe('T17: edits land in the live copy', () => {
 })
 
 describe('T18: the working array is never edited in place', () => {
-    test('T18a: an active add leaves a sharing slot as it was until saveCurrentPreset', () => {
+    test('T18a: an active add leaves the slot and the captured working array as they were until saveCurrentPreset', () => {
         changeToPreset(0, false)
-        expect(DBState.db.presetRegex).toBe(regexOf(0))
+        expect(DBState.db.presetRegex).not.toBe(regexOf(0))
+        expect(DBState.db.presetRegex).toEqual(regexOf(0))
         const shared = regexOf(0)
         const seedJson = JSON.stringify(shared)
+        const before = working()
+        const beforeJson = JSON.stringify(before)
         expect(edit(0, regexAdd())).toEqual({ ok: true })
+        expect(JSON.stringify(before)).toBe(beforeJson)
+        expect(working()).not.toBe(before)
         expect(regexOf(0)).toBe(shared)
         expect(JSON.stringify(shared)).toBe(seedJson)
         expect(working()).not.toBe(shared)
@@ -187,12 +193,17 @@ describe('T18: the working array is never edited in place', () => {
         expect(regexOf(0)).toHaveLength(shared.length + 1)
     })
 
-    test('T31a: an import into the active preset assigns a new db.presetRegex and leaves the sharing slot unchanged', async () => {
+    test('T31a: an import into the active preset assigns a new db.presetRegex and leaves the slot and the captured working array unchanged', async () => {
         changeToPreset(0, false)
         const shared = regexOf(0)
-        expect(DBState.db.presetRegex).toBe(shared)
+        expect(DBState.db.presetRegex).not.toBe(shared)
+        expect(DBState.db.presetRegex).toEqual(shared)
         const sharedJson = JSON.stringify(shared)
+        const before = working()
+        const beforeJson = JSON.stringify(before)
         await importInto(0, [row('I0', { x_future: { a: 1 } }), row('I1', { type: 'edit_future' })])
+        expect(JSON.stringify(before)).toBe(beforeJson)
+        expect(working()).not.toBe(before)
         expect(working()).not.toBe(shared)
         expect(regexOf(0)).toBe(shared)
         expect(JSON.stringify(shared)).toBe(sharedJson)
@@ -222,12 +233,16 @@ describe('T18: the working array is never edited in place', () => {
         expect(JSON.stringify(working())).toBe(workingJson)
     })
 
-    test('T18b: an active field edit leaves the sharing slot row and its unknown key as they were', () => {
+    test('T18b: an active field edit leaves the slot row, the captured working row and their unknown key as they were', () => {
         DBState.db.botPresets[0].regex = [row('S0', { x_future: { a: 1 } })] as never
         changeToPreset(0, false)
         const slotRow = regexOf(0)[0]
         const rowJson = JSON.stringify(slotRow)
+        const workingRow = working()[0]
+        const workingRowJson = JSON.stringify(workingRow)
         expect(edit(0, regexFieldEdit(0, 'in', 'edited', null))).toEqual({ ok: true })
+        expect(JSON.stringify(workingRow)).toBe(workingRowJson)
+        expect(working()[0]).not.toBe(workingRow)
         expect(regexOf(0)[0]).toBe(slotRow)
         expect(JSON.stringify(slotRow)).toBe(rowJson)
         expect(working()[0].in).toBe('edited')

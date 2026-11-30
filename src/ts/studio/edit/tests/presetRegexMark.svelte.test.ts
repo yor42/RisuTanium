@@ -75,7 +75,7 @@ afterEach(() => {
 })
 
 describe('T19: marks per copy', () => {
-    test('T19a: an active regex write counts a mark with no preset flag and no character, also on a shared array', () => {
+    test('T19a: an active regex write counts a mark with no preset flag and no character, and never edits the captured working array in place', () => {
         resetCounters()
         expect(presetAdapter.write(ids[0], [insertOp(2)])).toBe(true)
         expect(workingRegex()).toHaveLength(3)
@@ -84,9 +84,13 @@ describe('T19: marks per copy', () => {
         expect(tracker.character).toEqual([])
 
         changeToPreset(0, false)
-        expect(workingRegex()).toBe(slotRegex(0))
+        expect(workingRegex()).not.toBe(slotRegex(0))
+        expect(workingRegex()).toEqual(slotRegex(0))
+        const before = workingRegex()
+        const beforeJson = JSON.stringify(before)
         resetCounters()
         expect(presetAdapter.write(ids[0], [{ op: 'objSet', list: 'regex', index: 0, field: 'in', value: { had: true, value: 'edited' } }])).toBe(true)
+        expect(JSON.stringify(before)).toBe(beforeJson)
         expect(scheduled).toBeGreaterThan(0)
         expect(tracker.botPreset).toBe(false)
         expect(tracker.character).toEqual([])
