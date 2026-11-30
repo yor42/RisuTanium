@@ -82,7 +82,7 @@ impl Outcome {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -157,7 +157,7 @@ fn guarded_asset_path(base: &Path, key: &str, windows: bool) -> Result<PathBuf, 
 }
 
 /// The target of a write, or the reason the key is refused.
-fn prepare_put(base: &Path, key: &str) -> Result<PathBuf, String> {
+pub(crate) fn prepare_put(base: &Path, key: &str) -> Result<PathBuf, String> {
     if !key.starts_with(ASSET_PREFIX) {
         return Err("a key starts with assets/".to_string());
     }
@@ -217,21 +217,21 @@ fn parse_frames(body: &[u8]) -> Result<Vec<Frame>, String> {
 /// Directories this call has seen or created. A directory is recorded as
 /// created only by the call that made it, so the parent flush covers exactly
 /// the new directory entries.
-struct DirState {
-    inner: Mutex<DirInner>,
+pub(crate) struct DirState {
+    pub(crate) inner: Mutex<DirInner>,
 }
 
-struct DirInner {
+pub(crate) struct DirInner {
     known: HashSet<PathBuf>,
-    created: Vec<PathBuf>,
+    pub(crate) created: Vec<PathBuf>,
 }
 
 impl DirState {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         DirState { inner: Mutex::new(DirInner { known: HashSet::new(), created: Vec::new() }) }
     }
 
-    fn ensure<O: FileOps>(&self, ops: &O, dir: &Path) -> Result<(), String> {
+    pub(crate) fn ensure<O: FileOps>(&self, ops: &O, dir: &Path) -> Result<(), String> {
         let mut inner = lock(&self.inner);
         if inner.known.contains(dir) {
             return Ok(());
@@ -280,6 +280,84 @@ fn write_one<O: FileOps>(ops: &O, dirs: &DirState, target: &Path, bytes: &[u8]) 
     Ok(directory.to_path_buf())
 }
 
+/// Why `write_one_streamed` stopped: the piece source failed (the target and
+/// the temp are untouched), or a step of the write failed.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StreamedFailure {
+    Piece(String),
+    Write(String),
+}
+
+/// Writes one file of `total` bytes that `piece` supplies, never holding more
+/// than `buf.len()` bytes: temp in the target's directory, flush, rename.
+/// `piece(done, buf)` fills a prefix of `buf` with the bytes that follow the
+/// first `done` and returns its length (at least 1 while bytes remain). An entry
+/// that fits one piece is created and flushed in one open; a larger one is
+/// created empty, appended piece by piece and flushed. Returns the target's
+/// directory on success. On failure the target is untouched and the call's own
+/// temp is removed.
+pub(crate) fn write_one_streamed<O: FileOps>(
+    ops: &O,
+    dirs: &DirState,
+    target: &Path,
+    total: u64,
+    buf: &mut [u8],
+    piece: &mut dyn FnMut(u64, &mut [u8]) -> Result<usize, String>,
+) -> Result<PathBuf, StreamedFailure> {
+    let directory = target
+        .parent()
+        .ok_or_else(|| StreamedFailure::Write("the target has no parent directory".to_string()))?;
+    dirs.ensure(ops, directory).map_err(StreamedFailure::Write)?;
+    let temp = directory.join(ops.temp_name());
+    let single = total <= buf.len() as u64;
+    // Set when the create found a temp that this call did not make.
+    let mut foreign = false;
+    let mut done = 0u64;
+    let outcome: Result<(), StreamedFailure> = (|| {
+        let refused = |e: io::Error| StreamedFailure::Write(format!("failed to write {}: {}", temp.display(), e));
+        if single {
+            let length = if total == 0 { 0 } else { piece(0, buf).map_err(StreamedFailure::Piece)? };
+            if length as u64 != total {
+                return Err(StreamedFailure::Piece("a piece is shorter than its entry".to_string()));
+            }
+            return ops.create_synced(&temp, &buf[..length]).map_err(|e| {
+                foreign = e.kind() == io::ErrorKind::AlreadyExists;
+                refused(e)
+            });
+        }
+        ops.create_empty(&temp).map_err(|e| {
+            foreign = e.kind() == io::ErrorKind::AlreadyExists;
+            refused(e)
+        })?;
+        while done < total {
+            let length = piece(done, buf).map_err(StreamedFailure::Piece)?;
+            if length == 0 || length > buf.len() || length as u64 > total - done {
+                return Err(StreamedFailure::Piece("a piece has an unusable length".to_string()));
+            }
+            ops.append(&temp, done, &buf[..length]).map_err(refused)?;
+            done += length as u64;
+        }
+        ops.sync_file(&temp).map_err(refused)
+    })();
+    if let Err(failure) = outcome {
+        // An existing temp is not this call's file and is left alone.
+        if !foreign {
+            let _ = ops.remove(&temp);
+        }
+        return Err(failure);
+    }
+    if let Err(error) = rename_with_retry(ops, &temp, target) {
+        let _ = ops.remove(&temp);
+        return Err(StreamedFailure::Write(format!(
+            "failed to rename {} to {}: {}",
+            temp.display(),
+            target.display(),
+            error
+        )));
+    }
+    Ok(directory.to_path_buf())
+}
+
 struct Entry<'a> {
     key: String,
     data: &'a [u8],
@@ -288,7 +366,7 @@ struct Entry<'a> {
 /// The key a write is routed by. Keys that differ only in letter case, as the
 /// upper-case then lower-case round trip sees it (`ſ` and `s`, `ς` and `σ`,
 /// `µ` and `μ` meet), share a route. Unicode normalization is not applied here.
-fn route_key(key: &str) -> String {
+pub(crate) fn route_key(key: &str) -> String {
     key.to_uppercase().to_lowercase()
 }
 

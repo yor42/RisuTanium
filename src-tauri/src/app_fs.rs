@@ -308,9 +308,30 @@ impl StartupSweep {
     /// goes to every call that waited for it, and otherwise to the first call after
     /// it finished, when the base and the directory list match; every other call
     /// walks fresh and keeps the temps newer than `arrival` minus the margin.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn take_or_walk(&self, base: &Path, directories: &[String], arrival: SystemTime) -> SweepReport {
         self.take_or_walk_with(base, directories, arrival, |base, directories, cutoff| {
             sweep_write_temps_with(base, directories, Some(cutoff))
+        })
+    }
+
+    /// `take_or_walk`, except that with `hold_assets` a fresh walk omits the
+    /// `assets` key and everything below it. A native import job writes its
+    /// temps there from its own thread; a fresh walk that reached them could
+    /// remove a temp whose write is still running. The report of the startup
+    /// walk is delivered as before: its cutoff is the process start (minus the
+    /// margin), so it never reaches a temp this process writes.
+    pub fn take_or_walk_holding(&self, base: &Path, directories: &[String], arrival: SystemTime, hold_assets: bool) -> SweepReport {
+        self.take_or_walk_with(base, directories, arrival, |base, directories, cutoff| {
+            if !hold_assets {
+                return sweep_write_temps_with(base, directories, Some(cutoff));
+            }
+            let kept: Vec<String> = directories
+                .iter()
+                .filter(|key| key.as_str() != "assets" && !key.starts_with("assets/"))
+                .cloned()
+                .collect();
+            sweep_write_temps_with(base, &kept, Some(cutoff))
         })
     }
 
