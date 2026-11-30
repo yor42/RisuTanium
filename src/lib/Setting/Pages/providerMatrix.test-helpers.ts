@@ -82,6 +82,111 @@ export const CLASSIC_GOLDEN: Readonly<Record<string, ClassicObservation>> = {
     'sub-reverse_proxy': { chatFormatMounts: 0, ooba: null, openrouter: false, proxyRows: true },
 }
 
+// The NovelAI and NovelList placement matrix. `NOVEL_GOLDEN` is what the classic BotSettings page rendered for each row
+// before the NovelAI, NovelList and flag blocks were extracted: every control of the blocks in mount order with its id
+// suffix, range, placeholder and the value it is bound to (the fixture gives each stored key its own sentinel), the label
+// spans in front of them, and the two NovelAI flag checks.
+export interface NovelObservation {
+    controls: readonly string[]
+    labels: readonly string[]
+    flags: readonly string[]
+}
+
+export const NOVEL_MATRIX: readonly MatrixRow[] = [
+    row('gpt4o', 'gpt4o'),
+    row('novelai', 'novelai'),
+    row('novelai_kayra', 'novelai_kayra'),
+    row('novellist', 'novellist'),
+    row('novellist_damsel', 'novellist_damsel'),
+    row('sub-novelai', 'gpt4o', { subModel: 'novelai' }),
+    row('sub-novellist', 'gpt4o', { subModel: 'novellist' }),
+    row('novellist-sub-novelai', 'novellist', { subModel: 'novelai' }),
+    row('textgen_webui-sub-novelai', 'textgen_webui', { subModel: 'novelai' }),
+    row('ooba', 'ooba'),
+]
+
+// Recorded by running the classic page on the unmodified base (see BotSettings.novelParams.svelte.test.ts).
+const NAI_BLOCK: NovelObservation = {
+    controls: [
+        'text f13 placeholder="⁂" value="starter-sentinel"',
+        'text f14 placeholder="\\\\n" value="seperator-sentinel"',
+        'slider naiTopP min=0 max=1 step=0.01 fixed=2 marginBottom=true value=1100',
+        'slider naiTopK min=0 max=100 step=1 fixed=undefined marginBottom=true value=1101',
+        'slider naiTopA min=0 max=1 step=0.01 fixed=2 marginBottom=true value=1102',
+        'slider naiTailfree min=0 max=1 step=0.001 fixed=3 marginBottom=true value=1103',
+        'slider naiTypicalP min=0 max=1 step=0.01 fixed=2 marginBottom=true value=1104',
+        'slider naiRepetitionPenalty min=0 max=3 step=0.01 fixed=2 marginBottom=true value=1105',
+        'slider naiRepetitionPenaltyRange min=0 max=8192 step=1 fixed=0 marginBottom=true value=1106',
+        'slider naiRepetitionPenaltySlope min=0 max=10 step=0.01 fixed=2 marginBottom=true value=1107',
+        'slider naiFrequencyPenalty min=-2 max=2 step=0.01 fixed=2 marginBottom=true value=1108',
+        'slider naiPresencePenalty min=-2 max=2 step=0.01 fixed=2 marginBottom=true value=1109',
+        'slider naiMirostatLr min=0 max=1 step=0.01 fixed=2 marginBottom=true value=1110',
+        'slider naiMirostatTau min=0 max=6 step=0.01 fixed=2 marginBottom=true value=1111',
+        'slider naiCfgScale min=1 max=3 step=0.01 fixed=2 marginBottom=true value=1112',
+    ],
+    labels: [
+        'f13=Starter in bg-darkbg',
+        'f14=Separator in bg-darkbg',
+        'naiTopP=Top P',
+        'naiTopK=Top K',
+        'naiTopA=Top A',
+        'naiTailfree=Tailfree Sampling',
+        'naiTypicalP=Typical P',
+        'naiRepetitionPenalty=Repetition Penalty',
+        'naiRepetitionPenaltyRange=Repetition Penalty Range',
+        'naiRepetitionPenaltySlope=Repetition Penalty Slope',
+        'naiFrequencyPenalty=Frequency Penalty',
+        'naiPresencePenalty=Presence Penalty',
+        'naiMirostatLr=Mirostat LR',
+        'naiMirostatTau=Mirostat Tau',
+        'naiCfgScale=Cfg Scale',
+    ],
+    flags: [
+        'flag name="Run as Text Adventure" check=true',
+        'flag name="Append Name on NAI" check=false',
+    ],
+}
+
+const AIN_CONTROLS: readonly string[] = [
+    'slider ainTopP min=0 max=2 step=0.01 fixed=2 marginBottom=true value=2200',
+    'slider ainRepPen min=0 max=2 step=0.01 fixed=2 marginBottom=true value=2201',
+    'slider ainRepPenRange min=0 max=2048 step=1 fixed=2 marginBottom=true value=2202',
+    'slider ainRepPenSlope min=0 max=10 step=0.1 fixed=2 marginBottom=true value=2203',
+    'slider ainTopK min=1 max=500 step=1 fixed=2 marginBottom=true value=2204',
+    'slider ainTopA min=0 max=1 step=0.01 fixed=2 marginBottom=true value=2205',
+    'slider ainTypicalP min=0 max=1 step=0.01 fixed=2 marginBottom=true value=2206',
+]
+const AIN_LABELS: readonly string[] = [
+    'ainTopP=Top P',
+    'ainRepPen=Reputation Penalty',
+    'ainRepPenRange=Reputation Penalty Range',
+    'ainRepPenSlope=Reputation Penalty Slope',
+    'ainTopK=Top K',
+    'ainTopA=Top A',
+    'ainTypicalP=Typical P',
+]
+const FLAG_CHECKS: readonly string[] = [
+    'flag name="Run as Text Adventure" check=true',
+    'flag name="Append Name on NAI" check=false',
+]
+const NOTHING: NovelObservation = { controls: [], labels: [], flags: [] }
+const AIN_BLOCK: NovelObservation = { controls: AIN_CONTROLS, labels: AIN_LABELS, flags: [] }
+
+// A NovelAI model mounts the NovelAI block and, with a NovelAI provider on either side, the two flags; a NovelList
+// model mounts the NovelList block; the Ooba parameter models take the branch before both blocks.
+export const NOVEL_GOLDEN: Readonly<Record<string, NovelObservation>> = {
+    gpt4o: NOTHING,
+    novelai: NAI_BLOCK,
+    novelai_kayra: NAI_BLOCK,
+    novellist: AIN_BLOCK,
+    novellist_damsel: AIN_BLOCK,
+    'sub-novelai': { controls: [], labels: [], flags: FLAG_CHECKS },
+    'sub-novellist': NOTHING,
+    'novellist-sub-novelai': { controls: AIN_CONTROLS, labels: AIN_LABELS, flags: FLAG_CHECKS },
+    'textgen_webui-sub-novelai': { controls: [], labels: [], flags: FLAG_CHECKS },
+    ooba: NOTHING,
+}
+
 // The OpenRouter placement matrix. `OPENROUTER_GOLDEN` is what the classic BotSettings page and OpenrouterSettings block
 // rendered for each row before the OpenRouter predicates were extracted: the request-model grid mounts (the pending grid,
 // then the loaded one) with the pinned ids they carried, and whether the OpenRouter block (the provider lists) mounted.

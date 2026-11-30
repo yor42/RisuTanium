@@ -82,7 +82,7 @@ function homeOf(resolved: { slot: botPreset; active: boolean }, spec: PresetFiel
 function readBoxOf(resolved: { slot: botPreset; active: boolean }, spec: PresetFieldSpec): unknown {
     const { holder, property } = homeOf(resolved, spec)
     const own = holder[property]
-    if (!resolved.active && (own === undefined || own === null) && isEffectivePresetContainer(property)) {
+    if (!resolved.active && (own === undefined || own === null) && isEffectivePresetContainer(spec.slot)) {
         return bagOf(DBState.db)[spec.db]
     }
     return own
@@ -318,8 +318,9 @@ function containerBlocked(resolved: { slot: botPreset; active: boolean }, spec: 
         return true
     }
     // An effective container is written into the slot's own object or a copy of the working one, so one of them must
-    // be a plain object; a nested key also needs its sub-container, which is never created.
-    return (isEffectivePresetContainer(property) || spec.subContainer !== undefined) && leafHolderOf(resolved, spec) === null
+    // be a plain object; a nested key also needs its sub-container, which is never created. The container is classified
+    // by its slot name: the working property may be spelled differently (`NAISettings` / `NAIsettings`).
+    return (isEffectivePresetContainer(spec.slot) || spec.subContainer !== undefined) && leafHolderOf(resolved, spec) === null
 }
 
 // A deep plain copy of a container that another preset or the working settings may still hold as the same object: unknown
@@ -370,6 +371,12 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
     if (spec.key === undefined) {
         if (op.value.had === true) {
             holder[property] = cloneValue(op.value.value)
+        } else if (op.value.had === 'foreign') {
+            // A foreign reading goes back as the fresh plain copy the check verified, never as a deleted key.
+            const wanted = foreignJson(op.value.value)
+            if (wanted !== undefined) {
+                holder[property] = wanted
+            }
         } else if (spec.unset === 'null') {
             holder[property] = null
         } else {
@@ -408,7 +415,7 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
             if (leafHolder) {
                 leafHolder[spec.key] = wanted
             }
-        } else if (isEffectivePresetContainer(property)) {
+        } else if (isEffectivePresetContainer(spec.slot)) {
             // The slot has no object of its own: it starts from a plain copy of the whole working one, because a switch
             // copies the slot's object whole and a one-key object would drop every other key.
             const working = bagOf(DBState.db)[spec.db]

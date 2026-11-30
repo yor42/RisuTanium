@@ -59,7 +59,7 @@ describe('the option lists come from one source', () => {
 })
 
 // The Ooba part of a view whose model carries neither Ooba block.
-const NO_OOBA = { oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [] }
+const NO_OOBA = { oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [], naiFlagRows: [], naiParamRows: [], naiInherited: false, ainParamRows: [], ainInherited: false }
 
 describe('presetProviderView', () => {
     test('a gone preset shows nothing', () => {

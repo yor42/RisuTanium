@@ -194,7 +194,7 @@ export function studioDbOf(input: OwnerModelInput) {
 export function studioLanguageMock(): Record<string, unknown> {
     const withArgument = (key: string) => (...args: (string | number)[]) => `${key}(${args.join(',')})`
     const table: Record<string, unknown> = {
-        settingsPage: { back: 'Back' },
+        settingsPage: { back: 'Back', nameSettings: '{name} Settings' },
         // The trigger editors read these nested tables as real text: an unnamed event, a selection count and the
         // effect descriptions are copy the V2 editor shows.
         sidebarUi: { notAllowed: 'notAllowed', nSelected: languageEnglish.sidebarUi.nSelected, unnamedTrigger: languageEnglish.sidebarUi.unnamedTrigger },

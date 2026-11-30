@@ -46,6 +46,7 @@
     import { getModelInfo, LLMFlags, LLMFormat, LLMProvider } from "src/ts/model/modellist";
     import { resolveClaudeThinkingType } from "src/ts/model/types";
     import { OOBA_PARAM_ROWS, oobaArgsInstructionMode, showsOobaArgs } from "src/ts/setting/oobaBlocks";
+    import { AIN_ROWS, NAI_FLAG_ROWS, NAI_ROWS, showsAinParams, showsNaiFlags, showsNaiParams } from "src/ts/setting/novelBlocks";
     import { isHordeKoboldModel, isOobaParamsModel, isReverseProxyModel, openrouterPinnedItems, reverseProxyApiFormats, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from "src/ts/setting/providerPlacement";
     import { isLocked } from "src/ts/storage/presetLocks";
     import PresetLocksPanel from "../PresetLocksPanel.svelte";
@@ -446,10 +447,10 @@
         {#if DBState.db.aiModel === 'reverse_proxy' || DBState.db.subModel === 'reverse_proxy'}
             <Check bind:check={DBState.db.reverseProxyOobaMode} name={`${language.reverseProxyOobaMode}`}/>
         {/if}
-        {#if modelInfo.provider === LLMProvider.NovelAI || subModelInfo.provider === LLMProvider.NovelAI}
-            <Check bind:check={DBState.db.NAIadventure} name={language.textAdventureNAI}/>
-
-            <Check bind:check={DBState.db.NAIappendName} name={language.appendNameNAI}/>
+        {#if showsNaiFlags(modelInfo.provider === LLMProvider.NovelAI, subModelInfo.provider === LLMProvider.NovelAI)}
+            {#each NAI_FLAG_ROWS as row}
+                <Check bind:check={DBState.db[row.key]} name={language[row.labelKey]}/>
+            {/each}
         {/if}
     </div>
 
@@ -560,55 +561,27 @@
             {/if}
         {/each}
     
-    {:else if modelInfo.format === LLMFormat.NovelAI}
+    {:else if showsNaiParams(DBState.db.aiModel, modelInfo.format)}
         <div class="flex flex-col p-3 bg-darkbg mt-4">
-            <span class="text-textcolor" id="{uid}-f13">{language.settingsPage.starter}</span>
-            <TextInput labelId="{uid}-f13" bind:value={DBState.db.NAIsettings.starter} placeholder={'⁂'} />
-            <span class="text-textcolor" id="{uid}-f14">{language.settingsPage.seperator}</span>
-            <TextInput labelId="{uid}-f14" bind:value={DBState.db.NAIsettings.seperator} placeholder={"\\n"}/>
+            {#each NAI_ROWS as row}
+                {#if row.kind === 'text'}
+                    <span class="text-textcolor" id="{uid}-{row.id}">{language.settingsPage[row.labelKey]}</span>
+                    <TextInput labelId="{uid}-{row.id}" bind:value={DBState.db.NAIsettings[row.key]} placeholder={row.placeholder} />
+                {/if}
+            {/each}
         </div>
-        <span class="text-textcolor" id="{uid}-naiTopP">Top P</span>
-        <SliderInput labelId="{uid}-naiTopP" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.topP}/>
-        <span class="text-textcolor" id="{uid}-naiTopK">Top K</span>
-        <SliderInput labelId="{uid}-naiTopK" min={0} max={100} step={1} marginBottom bind:value={DBState.db.NAIsettings.topK}/>
-        <span class="text-textcolor" id="{uid}-naiTopA">Top A</span>
-        <SliderInput labelId="{uid}-naiTopA" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.topA}/>
-        <span class="text-textcolor" id="{uid}-naiTailfree">Tailfree Sampling</span>
-        <SliderInput labelId="{uid}-naiTailfree" min={0} max={1} step={0.001} marginBottom fixed={3} bind:value={DBState.db.NAIsettings.tailFreeSampling}/>
-        <span class="text-textcolor" id="{uid}-naiTypicalP">Typical P</span>
-        <SliderInput labelId="{uid}-naiTypicalP" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.typicalp}/>
-        <span class="text-textcolor" id="{uid}-naiRepetitionPenalty">Repetition Penalty</span>
-        <SliderInput labelId="{uid}-naiRepetitionPenalty" min={0} max={3} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.repetitionPenalty}/>
-        <span class="text-textcolor" id="{uid}-naiRepetitionPenaltyRange">Repetition Penalty Range</span>
-        <SliderInput labelId="{uid}-naiRepetitionPenaltyRange" min={0} max={8192} step={1} marginBottom fixed={0} bind:value={DBState.db.NAIsettings.repetitionPenaltyRange}/>
-        <span class="text-textcolor" id="{uid}-naiRepetitionPenaltySlope">Repetition Penalty Slope</span>
-        <SliderInput labelId="{uid}-naiRepetitionPenaltySlope" min={0} max={10} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.repetitionPenaltySlope}/>
-        <span class="text-textcolor" id="{uid}-naiFrequencyPenalty">Frequency Penalty</span>
-        <SliderInput labelId="{uid}-naiFrequencyPenalty" min={-2} max={2} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.frequencyPenalty}/>
-        <span class="text-textcolor" id="{uid}-naiPresencePenalty">Presence Penalty</span>
-        <SliderInput labelId="{uid}-naiPresencePenalty" min={-2} max={2} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.presencePenalty}/>
-        <span class="text-textcolor" id="{uid}-naiMirostatLr">Mirostat LR</span>
-        <SliderInput labelId="{uid}-naiMirostatLr" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.mirostat_lr}/>
-        <span class="text-textcolor" id="{uid}-naiMirostatTau">Mirostat Tau</span>
-        <SliderInput labelId="{uid}-naiMirostatTau" min={0} max={6} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.mirostat_tau}/>
-        <span class="text-textcolor" id="{uid}-naiCfgScale">Cfg Scale</span>
-        <SliderInput labelId="{uid}-naiCfgScale" min={1} max={3} step={0.01} marginBottom fixed={2} bind:value={DBState.db.NAIsettings.cfg_scale}/>
+        {#each NAI_ROWS as row}
+            {#if row.kind === 'slider'}
+                <span class="text-textcolor" id="{uid}-{row.id}">{row.label}</span>
+                <SliderInput labelId="{uid}-{row.id}" min={row.min} max={row.max} step={row.step} marginBottom fixed={row.fixed} bind:value={DBState.db.NAIsettings[row.key]}/>
+            {/if}
+        {/each}
 
-    {:else if modelInfo.format === LLMFormat.NovelList}
-        <span class="text-textcolor" id="{uid}-ainTopP">Top P</span>
-        <SliderInput labelId="{uid}-ainTopP" min={0} max={2} step={0.01} marginBottom fixed={2} bind:value={DBState.db.ainconfig.top_p}/>
-        <span class="text-textcolor" id="{uid}-ainRepPen">Reputation Penalty</span>
-        <SliderInput labelId="{uid}-ainRepPen" min={0} max={2} step={0.01} marginBottom fixed={2} bind:value={DBState.db.ainconfig.rep_pen}/>
-        <span class="text-textcolor" id="{uid}-ainRepPenRange">Reputation Penalty Range</span>
-        <SliderInput labelId="{uid}-ainRepPenRange" min={0} max={2048} step={1} marginBottom fixed={2} bind:value={DBState.db.ainconfig.rep_pen_range}/>
-        <span class="text-textcolor" id="{uid}-ainRepPenSlope">Reputation Penalty Slope</span>
-        <SliderInput labelId="{uid}-ainRepPenSlope" min={0} max={10} step={0.1} marginBottom fixed={2} bind:value={DBState.db.ainconfig.rep_pen_slope}/>
-        <span class="text-textcolor" id="{uid}-ainTopK">Top K</span>
-        <SliderInput labelId="{uid}-ainTopK" min={1} max={500} step={1} marginBottom fixed={2} bind:value={DBState.db.ainconfig.top_k}/>
-        <span class="text-textcolor" id="{uid}-ainTopA">Top A</span>
-        <SliderInput labelId="{uid}-ainTopA" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.ainconfig.top_a}/>
-        <span class="text-textcolor" id="{uid}-ainTypicalP">Typical P</span>
-        <SliderInput labelId="{uid}-ainTypicalP" min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={DBState.db.ainconfig.typical_p}/>
+    {:else if showsAinParams(DBState.db.aiModel, modelInfo.format)}
+        {#each AIN_ROWS as row}
+            <span class="text-textcolor" id="{uid}-{row.id}">{row.label}</span>
+            <SliderInput labelId="{uid}-{row.id}" min={row.min} max={row.max} step={row.step} marginBottom fixed={row.fixed} bind:value={DBState.db.ainconfig[row.key]}/>
+        {/each}
     {:else}
         <!-- Standard parameters now handled by SettingRenderer above -->
     {/if}
