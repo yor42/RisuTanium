@@ -125,9 +125,10 @@
     import LongTextField from './LongTextField.svelte'
     import StudioScriptsConfirm from './StudioScriptsConfirm.svelte'
     import StudioScriptsRows, { ROW_JSON_LIMIT, clippedJson } from './StudioScriptsRows.svelte'
+    import StudioTriggerEvents from './StudioTriggerEvents.svelte'
 
     // The scripts form of one character or module: the script type chips, the Low Level Access status, the Lua view or the
-    // legacy view, the interim row lists for V2 and V1, and the character's CharacterJS. Every trigger write is a
+    // legacy view, the V2 event editor, the interim row list for V1, and the character's CharacterJS. Every trigger write is a
     // `triggerOps` builder handed to the history service; CharacterJS goes through `editText`. The owner is read on every
     // render, never kept from mount, because a Studio write replaces the slot object. Nothing here is rendered as markup,
     // and nothing runs a script. The V2 and V1 editors mount only inside their own body branches below, which are reached
@@ -392,7 +393,7 @@
 {/snippet}
 
 {#if holder !== undefined && !hidden}
-    <section data-part="studio-scripts-form" data-phase={view?.phase ?? 'unused'} class="mx-auto flex w-full max-w-3xl flex-col gap-3" aria-busy={editable ? undefined : 'true'}>
+    <section data-part="studio-scripts-form" data-phase={view?.phase ?? 'unused'} class="mx-auto flex w-full {body === 'v2' ? 'max-w-6xl' : 'max-w-3xl'} flex-col gap-3" aria-busy={editable ? undefined : 'true'}>
         {#if banner}
             <p role="status" data-part="studio-form-banner" data-banner={view?.banner} class="rounded-md border border-darkborderc p-2 text-sm text-textcolor2">{banner}</p>
         {/if}
@@ -464,8 +465,8 @@
                 {@render extras()}
             </div>
         {:else if body === 'v2'}
-            <!-- The V2 editor mounts here. Until it does, the event rows are listed as text; row 0 is the header and never listed. -->
-            <StudioScriptsRows {rows} start={1} />
+            <!-- The V2 editor. Row 0 is the header and never listed; its further effects are announced above the list. -->
+            <StudioTriggerEvents readRows={() => rows} {editable} {lowLevel} {owner} {run} />
         {:else}
             <!-- The V1 editor mounts here. Until it does, the rows are listed as text under the deprecation warning. -->
             <p class="text-sm text-textcolor2">{language.triggerV1Warning}</p>
