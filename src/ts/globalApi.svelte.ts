@@ -1326,6 +1326,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         })
         watchActivePreset()
     })
+    setTimeout(() => { void import('./storage/presetKeep/bootPurge').then(m => m.schedulePresetKeepBootPurge({ getBotPresets: () => getDatabase()?.botPresets })).catch(() => {}) }, 0)
     for (const chaId of bootWindowAnswer.selectedChaIds) {
         appendIfAbsent(changeTracker, chaId)
     }
