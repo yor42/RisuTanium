@@ -1,3 +1,11 @@
+# #708 stage SC-6 handoff (2026-11-30): Chat (10) and Alert (3) effect specs
+
+**Completed:** PR "Refs #708" on `claude/708-sc6` (not history-core). 13 rows appended to `V2_EFFECT_SPECS` in `triggerV2Specs.ts`; `FieldLabelKey` widened by `depth`, `conditionLoose`, `conditionStrict`, `conditionRegex` with `fieldLabelText(language, key)` (used by `StudioTriggerField.svelte`), so classic's labels are reused and no en key is added (MC-6020, MC-6021). Tests: `StudioTriggerEffectSheet.chatAlert.svelte.test.ts` (TS33 a/b/d, 82 cells), table-level and classic S12 tests extended to every spec'd type.
+
+**For SC-7 to SC-10:** same recipe: append rows (use `fieldLabelText` for labels outside `triggerInputLabels`); copy the chatAlert test, setting its type list to the new categories. In that test, `pickType` opens the category accordion first, and an enum cell picks an option different from the default.
+
+---
+
 # #708 stage SC-5 handoff (2026-11-30): effect sheet framework and the Control category
 
 **Completed:** PR "Refs #708" on `claude/708-sc5` (not history-core). New pure `ts/studio/edit/triggerV2Specs.ts` (`EFFECT_CATEGORIES`, `V2_EFFECT_SPECS` for the 12 Control types, `hasEffectSpec`, `pickerCategoriesOf`, `elseBranchOf` derived from `replaceEffect`, `planSheetSave`, `displayText`); `StudioTriggerEffectSheet.svelte` (picker then fields, draft copy, Save = one `buildEventEffects` step, modal against Studio root keys and the detail Back layer) and `StudioTriggerField.svelte`; `StudioTriggerEvents.svelte` mounts the sheet and fills the `onpick`/`canEdit` seam (`canEdit = hasEffectSpec`); `StudioTriggerEffects.svelte` `onpick` now carries the row menu's ref and effects snapshot. Zero new en keys (MC-5890); 11 new parts (spec census updated: 67 names, SC-4 keys 21, SC-5 keys 0).

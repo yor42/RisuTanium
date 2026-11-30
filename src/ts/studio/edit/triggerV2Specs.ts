@@ -7,7 +7,22 @@ import { appendEffect, insertEffectBefore, replaceEffect } from './triggerV2Bloc
 import type { V2DefaultType } from './triggerV2Defaults'
 
 /** A key of `triggerInputLabels`, so a label that does not exist fails the type check. */
-export type FieldLabelKey = keyof typeof languageEnglish.triggerInputLabels
+export type TriggerLabelKey = keyof typeof languageEnglish.triggerInputLabels
+
+/** Labels classic takes from elsewhere in the language table; reusing them adds no key. */
+const EXTRA_LABELS = {
+    depth: (table: typeof languageEnglish) => table.depth,
+    conditionLoose: (table: typeof languageEnglish) => table.sidebarUi.conditionLoose,
+    conditionStrict: (table: typeof languageEnglish) => table.sidebarUi.conditionStrict,
+    conditionRegex: (table: typeof languageEnglish) => table.sidebarUi.conditionRegex,
+} as const
+
+export type FieldLabelKey = TriggerLabelKey | keyof typeof EXTRA_LABELS
+
+/** The text of a field or option label in `table`: a trigger label, else the classic label the key names. */
+export function fieldLabelText(table: typeof languageEnglish, key: FieldLabelKey): string {
+    return key in EXTRA_LABELS ? EXTRA_LABELS[key as keyof typeof EXTRA_LABELS](table) : table.triggerInputLabels[key as TriggerLabelKey]
+}
 
 export type FieldKind = 'text' | 'longText' | 'varName' | 'operand' | 'enum' | 'bool' | 'eventName' | 'number' | 'ifTarget'
 
@@ -75,6 +90,8 @@ export const EFFECT_CATEGORIES: readonly EffectCategory[] = [
 const operand = (key: string, typeKey: string, labelKey: FieldLabelKey, extra: Partial<EffectField> = {}): EffectField =>
     ({ key, kind: 'operand', labelKey, typeKey, ...extra })
 
+const OUTPUT_VAR: EffectField = { key: 'outputVar', kind: 'varName', labelKey: 'outputVar' }
+
 const CONTROL_SPECS: ReadonlyArray<readonly [string, readonly EffectField[]]> = [
     ['v2SetVar', [
         { key: 'var', kind: 'varName', labelKey: 'varName' },
@@ -131,10 +148,49 @@ const CONTROL_SPECS: ReadonlyArray<readonly [string, readonly EffectField[]]> = 
     ['v2Comment', [{ key: 'value', kind: 'text', labelKey: 'value' }]],
 ]
 
+const CHAT_ALERT_SPECS: ReadonlyArray<readonly [string, string, readonly EffectField[]]> = [
+    ['Chat', 'v2CutChat', [operand('start', 'startType', 'start'), operand('end', 'endType', 'end')]],
+    ['Chat', 'v2ModifyChat', [operand('index', 'indexType', 'index'), operand('value', 'valueType', 'value', { multiline: true })]],
+    ['Chat', 'v2Impersonate', [
+        {
+            key: 'role', kind: 'enum', labelKey: 'role',
+            options: [{ value: 'user', labelKey: 'roleUser' }, { value: 'char', labelKey: 'roleChar' }],
+        },
+        operand('value', 'valueType', 'value', { multiline: true }),
+    ]],
+    ['Chat', 'v2GetLastMessage', [OUTPUT_VAR]],
+    ['Chat', 'v2GetLastUserMessage', [OUTPUT_VAR]],
+    ['Chat', 'v2GetLastCharMessage', [OUTPUT_VAR]],
+    ['Chat', 'v2GetMessageAtIndex', [operand('index', 'indexType', 'index'), OUTPUT_VAR]],
+    ['Chat', 'v2GetMessageCount', [OUTPUT_VAR]],
+    ['Chat', 'v2GetFirstMessage', [OUTPUT_VAR]],
+    ['Chat', 'v2QuickSearchChat', [
+        operand('value', 'valueType', 'value'),
+        {
+            key: 'condition', kind: 'enum', labelKey: 'condition',
+            options: [
+                { value: 'loose', labelKey: 'conditionLoose' },
+                { value: 'strict', labelKey: 'conditionStrict' },
+                { value: 'regex', labelKey: 'conditionRegex' },
+            ],
+        },
+        operand('depth', 'depthType', 'depth'),
+        OUTPUT_VAR,
+    ]],
+    ['Alert', 'v2ShowAlert', [operand('value', 'valueType', 'alertContent')]],
+    ['Alert', 'v2GetAlertInput', [operand('display', 'displayType', 'alertContent'), OUTPUT_VAR]],
+    ['Alert', 'v2GetAlertSelect', [
+        operand('display', 'displayType', 'alertContent'),
+        operand('value', 'valueType', 'options', { help: 'v2GetAlertSelect' }),
+        OUTPUT_VAR,
+    ]],
+]
+
 /** The form of each effect type that has one, in classic's field order. Look types up with `get` only. */
-export const V2_EFFECT_SPECS: ReadonlyMap<string, EffectSpec> = new Map(
-    CONTROL_SPECS.map(([type, fields]) => [type, { category: 'Control', fields }]),
-)
+export const V2_EFFECT_SPECS: ReadonlyMap<string, EffectSpec> = new Map([
+    ...CONTROL_SPECS.map(([type, fields]) => [type, { category: 'Control', fields }] as const),
+    ...CHAT_ALERT_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
+])
 
 /** Whether the sheet can edit this type. It never asks the engine: an effect the engine rejects stays editable. */
 export function hasEffectSpec(type: string): boolean {

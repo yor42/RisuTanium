@@ -38,7 +38,7 @@ import type { Component } from 'svelte'
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import TriggerV2List from 'src/lib/SideBars/Scripts/TriggerV2List.svelte'
-import { EFFECT_CATEGORIES, V2_EFFECT_SPECS, type EffectField } from '../triggerV2Specs'
+import { EFFECT_CATEGORIES, V2_EFFECT_SPECS, fieldLabelText, type EffectField } from '../triggerV2Specs'
 import { v2DefaultEffect } from '../triggerV2Defaults'
 import {
     buttonByText, categoryButtons, categoryLabelOf, chooseCategory, contextMenuOnRow, mountBound, mountV2Events, openPicker,
@@ -52,7 +52,6 @@ afterAll(async () => {
 })
 
 const COMPONENT = TriggerV2List as unknown as Component<never>
-const labels = language.triggerInputLabels as Record<string, string>
 
 /** Category label to the labels of its type buttons, over every category the picker of this event kind shows. */
 async function offeredByCategory(kind: V2EventKind): Promise<Map<string, string[]>> {
@@ -116,7 +115,7 @@ const operandName = (label: string): string => fillLang(language.triggerInputLab
 function specNames(type: string, condition = '='): string[] {
     const names: string[] = []
     const add = (field: EffectField): void => {
-        const label = labels[field.labelKey]
+        const label = fieldLabelText(language, field.labelKey)
         if (field.kind === 'operand') names.push(operandName(label), label)
         else if (field.kind === 'ifTarget') {
             if (condition === '≡') names.push(label)

@@ -2,7 +2,7 @@
     import { language } from '../../lang'
     import { fillLang } from '../../lang/fill'
     import type { LongTextWritePort } from '../../ts/studio/longText/fieldWrite'
-    import { OPERAND_TYPE_OPTIONS, TRUTHY_CONDITION, TRUTHY_TARGET_OPTIONS, displayText, type EffectField, type FieldOption } from '../../ts/studio/edit/triggerV2Specs'
+    import { OPERAND_TYPE_OPTIONS, TRUTHY_CONDITION, TRUTHY_TARGET_OPTIONS, displayText, fieldLabelText, type EffectField, type FieldOption } from '../../ts/studio/edit/triggerV2Specs'
     import { isSeamHoldable } from '../../ts/studio/scriptMode'
     import LongTextField from './LongTextField.svelte'
     import { ROW_JSON_LIMIT, clipText, clippedJson } from './StudioScriptsRows.svelte'
@@ -26,7 +26,7 @@
 
     const uid = $props.id()
     const labelId = `${uid}-label`
-    const labelOf = (key: FieldOption['labelKey']): string => language.triggerInputLabels[key]
+    const labelOf = (key: FieldOption['labelKey']): string => fieldLabelText(language, key)
     const operandLabel = (): string => fillLang(language.triggerInputLabels.operandType, { label: labelOf(field.labelKey) })
 
     const fieldClass = 'min-h-11 w-full rounded-md border border-darkborderc bg-darkbg px-2 text-textcolor disabled:cursor-default disabled:opacity-50'
