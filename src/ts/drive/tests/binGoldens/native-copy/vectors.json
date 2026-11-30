@@ -1,0 +1,296 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+      "section": "producer",
+      "routingName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+      "size": 300,
+      "sha256": "154db528fbf1fc2990684d367dc81869e58487782f32b6e878e9758a493128cc"
+    },
+    {
+      "name": "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd.webp",
+      "section": "producer",
+      "routingName": "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd.webp",
+      "size": 1048593,
+      "sha256": "511cd923271e14057e0e67bc9e9600125b0a368ef0e15f3966576177ab61ed29"
+    },
+    {
+      "name": "risu-inlay-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff-0.part",
+      "section": "producer",
+      "routingName": "risu-inlay-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff-0.part",
+      "size": 120,
+      "sha256": "0e062f11f09b0a69f7a9bd54ea2651d1dde3c2d451d56cc1a28f86053ba9bda0"
+    },
+    {
+      "name": "coldstorage_00000000-0000-4000-8000-0000000000a1.json",
+      "section": "producer",
+      "routingName": "coldstorage_00000000-0000-4000-8000-0000000000a1.json",
+      "size": 7,
+      "sha256": "afbf9d0f3560b0fd7795e81c42a0a79ee6b6fc67e064f77826aee642cad28d91"
+    },
+    {
+      "name": "﻿bom.png",
+      "section": "hand-placed",
+      "routingName": "bom.png",
+      "size": 40,
+      "sha256": "9cfdae1c8c2b5cda2402ebdd1fd45110c4425ac6ff0cd734cfa119c8e850942c"
+    },
+    {
+      "name": "café.png",
+      "section": "hand-placed",
+      "routingName": "café.png",
+      "size": 50,
+      "sha256": "955f686da01b0f11dba2839bf324f7677ecbe44d58592c58cea530cbf20c14ab"
+    },
+    {
+      "name": "café.png",
+      "section": "hand-placed",
+      "routingName": "café.png",
+      "size": 50,
+      "sha256": "b26841ca7dfd0dee0ab5309bdb1b2698fd72f6aa31b474e64a35ba569b435bbc"
+    },
+    {
+      "name": "Case.png",
+      "section": "hand-placed",
+      "routingName": "Case.png",
+      "size": 60,
+      "sha256": "e94fb2c93a921b4e6cab635866052b93de6c37a00cc8edc5b71b77714cb2c862"
+    },
+    {
+      "name": "case.png",
+      "section": "hand-placed",
+      "routingName": "case.png",
+      "size": 60,
+      "sha256": "1a8b018a0d6f3ac1a3494de097afc7e73c8db0d79de6b385d8e19e96a76fadf4"
+    },
+    {
+      "name": ".hidden.png",
+      "section": "hand-placed",
+      "routingName": ".hidden.png",
+      "size": 25,
+      "sha256": "7a6b48ed45dceead5fefd04a6cb3a9c24f1b3c7bf12b24aa4c19776cc174df35"
+    },
+    {
+      "name": "tp-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+      "section": "hand-placed",
+      "routingName": "tp-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+      "size": 30,
+      "sha256": "4b4164a26347d5dea572af9a08d2ee62dfff90bc513501dbea0a69651b432cf6"
+    },
+    {
+      "name": "listed-mismatch.png",
+      "section": "hand-placed",
+      "routingName": "listed-mismatch.png",
+      "size": 70,
+      "sha256": "995e806b90fcce7efbfefca68fb7ca7ef3d8ce2595a7f1e7957477d1ad433194"
+    },
+    {
+      "name": "database.risudat",
+      "routingName": "database.risudat",
+      "section": "producer",
+      "size": 64,
+      "sha256": "fce86fee869d3d9fd46ec1418246cc7bd1ab090e6b9555b6fb81d370dab5a2d2"
+    }
+  ],
+  "held": [
+    {
+      "key": "assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+      "size": 300
+    },
+    {
+      "key": "assets/café.png",
+      "size": 50
+    },
+    {
+      "key": "assets/Case.png",
+      "size": 60
+    },
+    {
+      "key": "assets/listed-mismatch.png",
+      "size": 69
+    }
+  ],
+  "oversized": [
+    "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd.webp"
+  ],
+  "plan": [
+    {
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+      "kind": "asset",
+      "key": "assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+      "compare": true,
+      "group": 0
+    },
+    {
+      "name": "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd.webp",
+      "kind": "tooLarge"
+    },
+    {
+      "name": "risu-inlay-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff-0.part",
+      "kind": "inlay"
+    },
+    {
+      "name": "coldstorage_00000000-0000-4000-8000-0000000000a1.json",
+      "kind": "skip"
+    },
+    {
+      "name": "bom.png",
+      "kind": "asset",
+      "key": "assets/bom.png",
+      "compare": false,
+      "group": 1
+    },
+    {
+      "name": "café.png",
+      "kind": "asset",
+      "key": "assets/café.png",
+      "compare": true,
+      "group": 2
+    },
+    {
+      "name": "café.png",
+      "kind": "asset",
+      "key": "assets/café.png",
+      "compare": false,
+      "group": 2
+    },
+    {
+      "name": "Case.png",
+      "kind": "asset",
+      "key": "assets/Case.png",
+      "compare": true,
+      "group": 3
+    },
+    {
+      "name": "case.png",
+      "kind": "asset",
+      "key": "assets/case.png",
+      "compare": false,
+      "group": 3
+    },
+    {
+      "name": ".hidden.png",
+      "kind": "asset",
+      "key": "assets/.hidden.png",
+      "compare": false,
+      "group": 4
+    },
+    {
+      "name": "tp-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+      "kind": "pack"
+    },
+    {
+      "name": "listed-mismatch.png",
+      "kind": "asset",
+      "key": "assets/listed-mismatch.png",
+      "compare": false,
+      "group": 5
+    },
+    {
+      "name": "database.risudat",
+      "kind": "skip"
+    }
+  ],
+  "planNoJudge": [
+    {
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+      "kind": "asset",
+      "key": "assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png",
+      "compare": false,
+      "group": 0
+    },
+    {
+      "name": "ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd.webp",
+      "kind": "tooLarge"
+    },
+    {
+      "name": "risu-inlay-ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff-0.part",
+      "kind": "inlay"
+    },
+    {
+      "name": "coldstorage_00000000-0000-4000-8000-0000000000a1.json",
+      "kind": "skip"
+    },
+    {
+      "name": "bom.png",
+      "kind": "asset",
+      "key": "assets/bom.png",
+      "compare": false,
+      "group": 1
+    },
+    {
+      "name": "café.png",
+      "kind": "asset",
+      "key": "assets/café.png",
+      "compare": false,
+      "group": 2
+    },
+    {
+      "name": "café.png",
+      "kind": "asset",
+      "key": "assets/café.png",
+      "compare": false,
+      "group": 2
+    },
+    {
+      "name": "Case.png",
+      "kind": "asset",
+      "key": "assets/Case.png",
+      "compare": false,
+      "group": 3
+    },
+    {
+      "name": "case.png",
+      "kind": "asset",
+      "key": "assets/case.png",
+      "compare": false,
+      "group": 3
+    },
+    {
+      "name": ".hidden.png",
+      "kind": "asset",
+      "key": "assets/.hidden.png",
+      "compare": false,
+      "group": 4
+    },
+    {
+      "name": "tp-eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.png",
+      "kind": "pack"
+    },
+    {
+      "name": "listed-mismatch.png",
+      "kind": "asset",
+      "key": "assets/listed-mismatch.png",
+      "compare": false,
+      "group": 5
+    },
+    {
+      "name": "database.risudat",
+      "kind": "skip"
+    }
+  ],
+  "expected": {
+    "heldPlanted": [
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png"
+    ],
+    "written": 7,
+    "present": 1,
+    "skipped": [
+      {
+        "name": ".hidden.png",
+        "reason": "invalidName"
+      }
+    ],
+    "stored": {
+      "assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png": "154db528fbf1fc2990684d367dc81869e58487782f32b6e878e9758a493128cc",
+      "assets/ccccccccccccccccccccccccccccccccdddddddddddddddddddddddddddddddd.webp": "511cd923271e14057e0e67bc9e9600125b0a368ef0e15f3966576177ab61ed29",
+      "assets/bom.png": "9cfdae1c8c2b5cda2402ebdd1fd45110c4425ac6ff0cd734cfa119c8e850942c",
+      "assets/café.png": "955f686da01b0f11dba2839bf324f7677ecbe44d58592c58cea530cbf20c14ab",
+      "assets/café.png": "b26841ca7dfd0dee0ab5309bdb1b2698fd72f6aa31b474e64a35ba569b435bbc",
+      "assets/Case.png": "e94fb2c93a921b4e6cab635866052b93de6c37a00cc8edc5b71b77714cb2c862",
+      "assets/case.png": "1a8b018a0d6f3ac1a3494de097afc7e73c8db0d79de6b385d8e19e96a76fadf4",
+      "assets/listed-mismatch.png": "995e806b90fcce7efbfefca68fb7ca7ef3d8ce2595a7f1e7957477d1ad433194"
+    }
+  }
+}

@@ -52,6 +52,8 @@ npx vitest run --config Agents/Tools/vitest.harness.config.ts Agents/Tools/save-
 
 The guard is `src/ts/drive/tests/binGoldens.test.ts` (runs under `pnpm test`). It restores each file through the real `LoadLocalBackup` over an in-memory store; modules and presets are compared as full records. It finds the files from the working directory (the repository root; `import.meta.url` is not a `file:` URL under vitest here), and `BIN_GOLDENS_DIR` points it at another directory of the same file names. It says nothing about the Tauri or Node backends.
 
+The subfolder `native-copy/` holds the vectors of the native import copy (its own README); it is not read by `binGoldens.test.ts`.
+
 ## SHA-256
 
 ```

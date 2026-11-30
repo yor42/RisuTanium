@@ -42,6 +42,8 @@ export interface HeldAssetJudge {
      * the same fold was seen; only then may the entry be compared.
      */
     observe(key: string): boolean
+    /** The listed length of an exact key, as the judges' own size tests read it; `undefined` when the key is not listed. */
+    listedSize(key: string): number | undefined
     /** The small route: the entry's bytes are in memory. Answers `held` or `write`. */
     judgeBytes(key: string, data: Uint8Array): Promise<'held' | 'write'>
     /** The large route: slices of the backup file are read as the held pieces arrive. */
@@ -205,6 +207,10 @@ export function createHeldAssetJudge(deps: HeldAssetJudgeDeps): HeldAssetJudge {
                 seenFolds.add(fold)
             }
             return mayCompare
+        },
+
+        listedSize(key) {
+            return sizes.get(key)
         },
 
         async judgeBytes(key, data) {

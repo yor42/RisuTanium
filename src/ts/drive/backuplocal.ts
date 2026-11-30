@@ -54,6 +54,7 @@ import { beginBusy, withBusy, type BusyHandle } from "../process/memory/busyActi
 import { inlayAttachmentLimit } from "../process/files/inlayStore";
 import { parseInlayEntryName } from "./inlayBackupCodec";
 import { ExportReadError, nodePieceOpener, openFirstPiece, writeInlaysToBackup, type PieceOpener, type ReadPiece } from "./inlayBackupExport";
+import { createNativeImportPlanner } from "./nativeImportPlan";
 import { chainHeldPieces, createHeldAssetJudge, type HeldAssetJudge, type HeldListingEntry, type HeldSource } from "./binAssetHeld";
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, DESKTOP_PIECE_SOURCE, desktopStreamingUsable, exportTauriPieceSource, nodeAssetPieceSource, nodePieceStore, type AssetPieceSource } from "./assetPieces";
 import { findOversizeAssets, formatMiB, shownPromptNames, UPSTREAM_PROMPT_NAMES_SHOWN } from "./backupUpstreamSizes";
@@ -2559,6 +2560,8 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         }
                     }
                 }
+                // The routing of every entry by name, shared with the native copy's plan; this loop never reads the fold group.
+                const planner = createNativeImportPlanner({ judge: heldJudge, noteWritten: noteAssetWrittenThisPage });
                 // A stream beside the loop failed or found its source changed: a compare in flight stops between pieces.
                 const heldHalted = (): boolean => Boolean(assetPipeline?.failure) || assetPipeline?.sourceChanged === true;
                 let stopMessage: string | null = null;
@@ -2640,15 +2643,19 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                             // only narrows the type.
                             continue;
                         }
-                        // An inlay part is routed here, ahead of the size rule and of
-                        // every asset path, whatever its size: it is held as a slice
-                        // of the file until all its parts are in, and is never an asset.
-                        const inlayPart = parseInlayEntryName(name);
-                        if (inlayPart !== null) {
+                        // The entry's name decides its route (nativeImportPlan.ts): an inlay part is routed ahead of the size
+                        // rule and of every asset path, whatever its size: it is held as a slice of the file until all its
+                        // parts are in, and is never an asset. An entry left out for its size is reported. The database was
+                        // decoded above and the cold-storage entries are read from the file on demand: neither is read or
+                        // stored by this pass. A backup never installs a theme pack's file, and the page's own file under that
+                        // name is never replaced by one: the entry is dropped before it is noted, sent or written on any route
+                        // below, and it is not reported as skipped.
+                        const entryClass = planner.classify(name, isSkippedForSize);
+                        if (entryClass.kind === 'inlay') {
                             sawInlayPart = true;
                             const partData = file.slice(dataStart, dataStart + entry.dataLength);
                             const added = partData.size === entry.dataLength
-                                ? await inlayCollector.add(name, inlayPart.hash, inlayPart.index, partData)
+                                ? await inlayCollector.add(name, entryClass.hash, entryClass.index, partData)
                                 : 'unreadable';
                             if (added === 'unreadable') {
                                 stopMessage = language.backupFileChangedWhileReading;
@@ -2657,21 +2664,12 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                             await yieldBudget.maybeYield();
                             continue;
                         }
-                        if (isSkippedForSize) {
+                        if (entryClass.kind === 'tooLarge') {
                             skippedAssets.push({ name, reason: 'tooLarge' });
                             await yieldBudget.maybeYield();
                             continue;
                         }
-                        // The database was decoded above and the cold-storage entries are
-                        // read from the file on demand: neither is read or stored by this pass.
-                        if (name === 'database.risudat' || getColdStorageBackupKey(name)) {
-                            await yieldBudget.maybeYield();
-                            continue;
-                        }
-                        // A backup never installs a theme pack's file, and the page's own file under that name is never
-                        // replaced by one: the entry is dropped here, before it is noted, sent or written on any route
-                        // below, and it is not reported as skipped.
-                        if (isPackAssetName(name)) {
+                        if (entryClass.kind !== 'asset') {
                             await yieldBudget.maybeYield();
                             continue;
                         }
@@ -2681,13 +2679,10 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         // slices and is never read whole, and is never handed to
                         // `add`, which refuses it. The database entry and the
                         // cold-storage entries never reach this point: they are skipped above.
-                        if (streamLargeAssets && entry.dataLength > (assetPipeline?.batchBytes ?? CHUNK_MAX)
-                                && name !== 'database.risudat' && !getColdStorageBackupKey(name)) {
-                            const assetKey = 'assets/' + name;
-                            noteAssetWrittenThisPage(assetKey);
-                            // Every asset entry is observed in file order before any test, so a later entry of a fold
+                        if (streamLargeAssets && entry.dataLength > (assetPipeline?.batchBytes ?? CHUNK_MAX)) {
+                            // The entry is noted and observed in file order before any test, so a later entry of a fold
                             // is never judged against what an earlier one left in the store.
-                            const mayCompareHeld = heldJudge !== null && heldJudge.observe(assetKey);
+                            const { key: assetKey, observed: mayCompareHeld } = planner.planAsset(name, entry.dataLength);
                             // The header counts as the entry is handed on; its body counts slice by slice below.
                             pendingShare = 0;
                             addCopied(entry.headerLength);
@@ -2790,9 +2785,7 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         // means a proxy or the server refused the size, and the
                         // restore stops saying so; any other failure aborts the
                         // restore.
-                        const assetKey = 'assets/' + name
-                        noteAssetWrittenThisPage(assetKey)
-                        const mayCompareHeld = heldJudge !== null && heldJudge.observe(assetKey)
+                        const { key: assetKey, observed: mayCompareHeld } = planner.planAsset(name, entry.dataLength)
                         if (heldJudge !== null && mayCompareHeld && await heldJudge.judgeBytes(assetKey, data) === 'held') {
                             assetsPresent++
                             await yieldBudget.maybeYield();
