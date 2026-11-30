@@ -2987,7 +2987,7 @@ export const languageChinese = {
     "studioPresetSectionOther": "其他",
     "studioPresetUsesTemplate": "此预设使用提示词模板，因此不会使用主提示词、越狱、全局备注和格式顺序。",
     "studioPresetEditTemplateItems": "在经典编辑器中编辑模板项目",
-    "studioPresetProviderClassic": "提供商设置（自定义标志、独立参数）仍在经典编辑器中设置。应用全局的回退、middle-out 和 Ooba 模式开关以及密钥在“设置”中。",
+    "studioPresetProviderClassic": "提供商设置（独立参数）仍在经典编辑器中设置。应用全局的回退、middle-out 和 Ooba 模式开关以及密钥在“设置”中。",
     "studioPresetProviderGroup": "提供商设置",
     "studioPresetJinjaTemplate": "Jinja 模板",
     "studioPresetApiType": "API 类型",

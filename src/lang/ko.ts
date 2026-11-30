@@ -2987,7 +2987,7 @@ export const languageKorean = {
     "studioPresetSectionOther": "기타",
     "studioPresetUsesTemplate": "이 프리셋은 프롬프트 템플릿을 사용하므로 메인 프롬프트, 탈옥, 글로벌 노트, 포맷 순서는 사용되지 않아요.",
     "studioPresetEditTemplateItems": "클래식 편집기에서 템플릿 항목 편집",
-    "studioPresetProviderClassic": "제공자 설정(사용자 지정 플래그, 별도 파라미터)은 클래식 편집기에서 설정해요. 앱 전체 대체(폴백), middle-out, Ooba 모드 스위치와 키는 설정에 있어요.",
+    "studioPresetProviderClassic": "제공자 설정(별도 파라미터)은 클래식 편집기에서 설정해요. 앱 전체 대체(폴백), middle-out, Ooba 모드 스위치와 키는 설정에 있어요.",
     "studioPresetProviderGroup": "제공자 설정",
     "studioPresetJinjaTemplate": "Jinja 템플릿",
     "studioPresetApiType": "API 유형",

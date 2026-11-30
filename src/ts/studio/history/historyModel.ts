@@ -203,7 +203,7 @@ export const TEXT_FIELD_PATHS: readonly TextFieldPath[] = [
 // `had: false` is an absent optional key. Writing it deletes the key; it never assigns false or undefined.
 // `had: 'foreign'` is a present value of another type than the path's, as plain JSON; only a path whose facts carry
 // `keepForeign` reads or records it. Writing it puts the stored value back.
-export type FieldValue = { had: false } | { had: true; value: string | boolean | number | string[] | BiasRow[] } | { had: 'foreign'; value: JsonValue }
+export type FieldValue = { had: false } | { had: true; value: string | boolean | number | string[] | BiasRow[] | number[] } | { had: 'foreign'; value: JsonValue }
 export type FmValue = { had: false } | { had: true; value: number }
 
 export function fieldValueEquals(a: FieldValue, b: FieldValue): boolean {

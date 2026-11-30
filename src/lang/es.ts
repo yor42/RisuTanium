@@ -2989,7 +2989,7 @@ export const languageSpanish = {
     "studioPresetSectionOther": "Otros",
     "studioPresetUsesTemplate": "Este preset usa una plantilla de prompt, así que el prompt principal, el jailbreak, la nota global y el orden de formato no se usan.",
     "studioPresetEditTemplateItems": "Editar los elementos de la plantilla en el editor clásico",
-    "studioPresetProviderClassic": "Los ajustes de proveedor (flags personalizados, parámetros separados) siguen en el editor clásico. Los interruptores globales de la app para el respaldo, middle-out y el modo Ooba, y la clave, están en Ajustes.",
+    "studioPresetProviderClassic": "Los ajustes de proveedor (parámetros separados) siguen en el editor clásico. Los interruptores globales de la app para el respaldo, middle-out y el modo Ooba, y la clave, están en Ajustes.",
     "studioPresetProviderGroup": "Ajustes de proveedor",
     "studioPresetJinjaTemplate": "Plantilla Jinja",
     "studioPresetApiType": "Tipo de API",

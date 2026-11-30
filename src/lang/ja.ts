@@ -3122,7 +3122,7 @@ export const languageJapanese = {
     studioPresetSectionOther: "その他",
     studioPresetUsesTemplate: "このプリセットはプロンプトテンプレートを使用しているため、メインプロンプト、ジェイルブレイク、グローバルノート、フォーマット順序は使われません。",
     studioPresetEditTemplateItems: "クラシックエディターでテンプレート項目を編集",
-    studioPresetProviderClassic: "プロバイダー設定（カスタムフラグ、個別パラメーター）はクラシックエディターで設定します。アプリ全体のフォールバック、middle-out、Oobaモードのスイッチ、およびキーは設定にあります。",
+    studioPresetProviderClassic: "プロバイダー設定（個別パラメーター）はクラシックエディターで設定します。アプリ全体のフォールバック、middle-out、Oobaモードのスイッチ、およびキーは設定にあります。",
     studioPresetProviderGroup: "プロバイダー設定",
     studioPresetJinjaTemplate: "Jinja テンプレート",
     studioPresetApiType: "API タイプ",

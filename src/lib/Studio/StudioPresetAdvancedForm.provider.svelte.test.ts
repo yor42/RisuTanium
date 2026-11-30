@@ -249,6 +249,7 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
                 ...(golden.ooba === true ? OOBA_COMMON_PATHS : []),
                 ...(golden.ooba === false ? [OOBA_MODE_PATH, ...OOBA_INSTRUCT_PATHS, ...OOBA_COMMON_PATHS] : []),
                 ...(golden.openrouter ? PRESET_706B_LIST_PATHS : []),
+                'presetEnableCustomFlags',
                 'presetApiType',
             ]
             await unmountAll()
@@ -263,7 +264,7 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
         dbBag().instructChatTemplate = 'jinja'
         await mountPreset(0)
         const stageA = [...PRESET_706A_PATHS]
-        expect(providerPaths()).toEqual([...stageA.slice(0, -1), ...PRESET_706B_PATHS, 'presetApiType'])
+        expect(providerPaths()).toEqual([...stageA.slice(0, -1), ...PRESET_706B_PATHS, 'presetEnableCustomFlags', 'presetApiType'])
     })
 
     test('a context on openrouter/x shows the lists but not the request model row', async () => {
@@ -272,7 +273,7 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
         dbBag().useInstructPrompt = true
         dbBag().instructChatTemplate = 'jinja'
         await mountPreset(0)
-        expect(providerPaths()).toEqual([...PRESET_706A_PATHS.slice(0, -1), ...PRESET_706B_LIST_PATHS, 'presetApiType'])
+        expect(providerPaths()).toEqual([...PRESET_706A_PATHS.slice(0, -1), ...PRESET_706B_LIST_PATHS, 'presetEnableCustomFlags', 'presetApiType'])
     })
 })
 

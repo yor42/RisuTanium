@@ -3032,7 +3032,7 @@ export const languageChineseTraditional = {
     "studioPresetSectionOther": "其他",
     "studioPresetUsesTemplate": "此預設集使用提示詞範本，因此不會使用主提示詞、越獄、全域備註與格式順序。",
     "studioPresetEditTemplateItems": "在經典編輯器中編輯範本項目",
-    "studioPresetProviderClassic": "供應商設定（自訂旗標、獨立參數）仍在經典編輯器中設定。應用程式全域的備援、middle-out 與 Ooba 模式開關以及金鑰在「設定」中。",
+    "studioPresetProviderClassic": "供應商設定（獨立參數）仍在經典編輯器中設定。應用程式全域的備援、middle-out 與 Ooba 模式開關以及金鑰在「設定」中。",
     "studioPresetProviderGroup": "供應商設定",
     "studioPresetJinjaTemplate": "Jinja 範本",
     "studioPresetApiType": "API 類型",

@@ -2987,7 +2987,7 @@ export const languageVietnamese = {
     "studioPresetSectionOther": "Khác",
     "studioPresetUsesTemplate": "Cài đặt trước này dùng mẫu prompt, nên prompt chính, jailbreak, ghi chú toàn cục và thứ tự định dạng sẽ không được dùng.",
     "studioPresetEditTemplateItems": "Chỉnh sửa các mục mẫu trong trình chỉnh sửa cổ điển",
-    "studioPresetProviderClassic": "Thiết lập nhà cung cấp (cờ tùy chỉnh, tham số riêng) vẫn nằm trong trình chỉnh sửa cổ điển. Các công tắc dự phòng, middle-out và chế độ Ooba toàn ứng dụng cùng khóa nằm trong Cài đặt.",
+    "studioPresetProviderClassic": "Thiết lập nhà cung cấp (tham số riêng) vẫn nằm trong trình chỉnh sửa cổ điển. Các công tắc dự phòng, middle-out và chế độ Ooba toàn ứng dụng cùng khóa nằm trong Cài đặt.",
     "studioPresetProviderGroup": "Thiết lập nhà cung cấp",
     "studioPresetJinjaTemplate": "Mẫu Jinja",
     "studioPresetApiType": "Loại API",

@@ -36,7 +36,7 @@ export interface PresetNumberRange {
 export const DISABLED_NUMBER = -1000
 
 export interface PresetFieldSpec {
-    readonly value: 'text' | 'bool' | 'number' | 'textList' | 'biasList'
+    readonly value: 'text' | 'bool' | 'number' | 'textList' | 'biasList' | 'numberList'
     // The `botPreset` property of the slot (the container property for a container key).
     readonly slot: keyof botPreset
     // The working property of the active preset, or `slotOnly` for a value the working settings do not carry.
@@ -347,6 +347,9 @@ export const PRESET_FIELDS: { readonly [P in PresetPath]: PresetFieldSpec } = {
     presetAinTypicalP: inAin('typical_p'),
     presetNaiAdventure: plain('NAIadventure', 'bool', 'notSet'),
     presetNaiAppendName: plain('NAIappendName', 'bool', 'notSet'),
+    presetEnableCustomFlags: plain('enableCustomFlags', 'bool', { default: false }),
+    // The only number-list default is the empty list, which is also a valid `readonly string[]` default.
+    presetCustomFlags: plain('customFlags', 'numberList', { default: [] }),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot

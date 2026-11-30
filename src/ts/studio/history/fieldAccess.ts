@@ -76,11 +76,18 @@ export function isTextList(value: unknown): value is string[] {
     return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
-// A value a registered path may carry: text, a boolean, a finite number, a list of strings or a bias list.
-export type SetValue = string | boolean | number | string[] | BiasRow[]
+// An array of finite numbers (the empty list included). The parse guard of a stored record and the live reader share
+// this one predicate.
+export function isNumberList(value: unknown): value is number[] {
+    return Array.isArray(value) && value.every((item) => typeof item === 'number' && Number.isFinite(item))
+}
 
-// Whether `value` is of the kind the path registers: a string, a boolean, a finite number, a list of strings or a bias
-// list. The one decision every reader, writer, edit builder and intent guard asks, so no code splits "boolean against
+// A value a registered path may carry: text, a boolean, a finite number, a list of strings, a bias list or a list of
+// numbers.
+export type SetValue = string | boolean | number | string[] | BiasRow[] | number[]
+
+// Whether `value` is of the kind the path registers: a string, a boolean, a finite number, a list of strings, a bias
+// list or a list of numbers. The one decision every reader, writer, edit builder and intent guard asks, so no code splits "boolean against
 // everything else" and lets a value of the wrong kind through (a string on a number path, a list on a text path).
 export function valueMatchesKind(path: SetPath, value: unknown): value is SetValue {
     switch (factsOf(path).value) {
@@ -92,6 +99,8 @@ export function valueMatchesKind(path: SetPath, value: unknown): value is SetVal
             return isBiasList(value)
         case 'textList':
             return isTextList(value)
+        case 'numberList':
+            return isNumberList(value)
         case 'text':
             return typeof value === 'string'
     }
@@ -108,6 +117,7 @@ export function typeofKind(path: SetPath): 'string' | 'boolean' | 'number' | nul
             return 'string'
         case 'biasList':
         case 'textList':
+        case 'numberList':
             return null
     }
 }
@@ -123,13 +133,13 @@ export function valuesEqual(a: unknown, b: unknown): boolean {
     return a === b
 }
 
-// A fresh plain copy: a bias list gets new row arrays and a text list a new array, anything else is returned as it is.
-// Never shares an array with the live holder or a reactive proxy.
+// A fresh plain copy: a bias list gets new row arrays, a text or number list a new array, anything else is returned as it
+// is. Never shares an array with the live holder or a reactive proxy.
 export function cloneValue<T extends SetValue>(value: T): T {
     if (!Array.isArray(value)) {
         return value
     }
-    return (value as readonly (string | BiasRow)[]).map((item) => (typeof item === 'string' ? item : [item[0], item[1]])) as T
+    return (value as readonly (string | number | BiasRow)[]).map((item) => (typeof item === 'string' || typeof item === 'number' ? item : [item[0], item[1]])) as T
 }
 
 export function fieldLabelKey(path: SetPath): FieldPresentation['labelKey'] {

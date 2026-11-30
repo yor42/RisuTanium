@@ -3121,7 +3121,7 @@ export const languageEnglish = {
     studioPresetSectionOther: "Other",
     studioPresetUsesTemplate: "This preset uses a prompt template, so the main prompt, jailbreak, global note and formatting order aren't used.",
     studioPresetEditTemplateItems: "Edit template items in the classic editor",
-    studioPresetProviderClassic: "Provider settings (custom flags, separate parameters) stay in the classic editor. The app-wide fallback, middle-out and Ooba Mode switches and the key are in Settings.",
+    studioPresetProviderClassic: "Provider settings (separate parameters) stay in the classic editor. The app-wide fallback, middle-out and Ooba Mode switches and the key are in Settings.",
     studioPresetProviderGroup: "Provider settings",
     studioPresetJinjaTemplate: "Jinja template",
     studioPresetApiType: "API type",

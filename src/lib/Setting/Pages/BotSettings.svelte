@@ -47,6 +47,7 @@
     import { resolveClaudeThinkingType } from "src/ts/model/types";
     import { OOBA_PARAM_ROWS, oobaArgsInstructionMode, showsOobaArgs } from "src/ts/setting/oobaBlocks";
     import { AIN_ROWS, NAI_FLAG_ROWS, NAI_ROWS, showsAinParams, showsNaiFlags, showsNaiParams } from "src/ts/setting/novelBlocks";
+    import { customFlagRowsFor } from "src/ts/setting/customFlagBlocks";
     import { isHordeKoboldModel, isOobaParamsModel, isReverseProxyModel, openrouterPinnedItems, reverseProxyApiFormats, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from "src/ts/setting/providerPlacement";
     import { isLocked } from "src/ts/storage/presetLocks";
     import PresetLocksPanel from "../PresetLocksPanel.svelte";
@@ -723,33 +724,9 @@
         <Check bind:check={DBState.db.enableCustomFlags} name={language.enableCustomFlags}/>
 
 
-        {#if DBState.db.enableCustomFlags}
-            {@render CustomFlagButton('hasImageInput', 0)}
-            {@render CustomFlagButton('hasImageOutput', 1)}
-            {@render CustomFlagButton('hasAudioInput', 2)}
-            {@render CustomFlagButton('hasAudioOutput', 3)}
-            {@render CustomFlagButton('hasPrefill', 4)}
-            {@render CustomFlagButton('hasCache', 5)}
-            {@render CustomFlagButton('hasFullSystemPrompt', 6)}
-            {@render CustomFlagButton('hasFirstSystemPrompt', 7)}
-            {@render CustomFlagButton('hasStreaming', 8)}
-            {@render CustomFlagButton('requiresAlternateRole', 9)}
-            {@render CustomFlagButton('mustStartWithUserInput', 10)}
-            {@render CustomFlagButton('hasVideoInput', 12)}
-            {@render CustomFlagButton('OAICompletionTokens', 13)}
-            {@render CustomFlagButton('DeveloperRole', 14)}
-            {@render CustomFlagButton('geminiThinking', 15)}
-            {@render CustomFlagButton('geminiBlockOff', 16)}
-            {@render CustomFlagButton('deepSeekPrefix', 17)}
-            {@render CustomFlagButton('deepSeekThinkingInput', 18)}
-            {@render CustomFlagButton('deepSeekThinkingOutput', 19)}
-            {@render CustomFlagButton('noCivilIntegrity', 20)}
-            {@render CustomFlagButton('claudeThinking', 21)}
-            {@render CustomFlagButton('claudeAdaptiveThinking', 22)}
-            {@render CustomFlagButton('claudeXHighEffort', 23)}
-            {@render CustomFlagButton('deepSeekThinkingToggle', 24)}
-
-        {/if}
+        {#each customFlagRowsFor(DBState.db.enableCustomFlags) as row (row.flag)}
+            {@render CustomFlagButton(row.name, row.flag)}
+        {/each}
     </Accordion>
 
     <Accordion styled name={language.moduleIntergration} help="moduleIntergration">

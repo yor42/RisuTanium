@@ -23,6 +23,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 import { DBState } from 'src/ts/stores.svelte'
 import { languageEnglish } from 'src/lang/en'
 import { chatFormatSettingsItems } from 'src/ts/setting/chatFormatSettingsData'
+import { CUSTOM_FLAG_ROWS } from 'src/ts/setting/customFlagBlocks'
 import { OPENROUTER_LIST_ROWS, OPENROUTER_REQUEST_MODEL_ROW, openrouterRowsFor, reverseProxyApiFormats } from 'src/ts/setting/providerPlacement'
 import { PRESET_FIELDS } from '../presetFields'
 import { chatTemplateOptions, openrouterPathOf, presetProviderView } from '../presetProvider'
@@ -59,7 +60,7 @@ describe('the option lists come from one source', () => {
 })
 
 // The Ooba part of a view whose model carries neither Ooba block.
-const NO_OOBA = { oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [], naiFlagRows: [], naiParamRows: [], naiInherited: false, ainParamRows: [], ainInherited: false }
+const NO_OOBA = { oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [], naiFlagRows: [], naiParamRows: [], naiInherited: false, ainParamRows: [], ainInherited: false, customFlagsOn: false, customFlagRows: [] }
 
 describe('presetProviderView', () => {
     test('a gone preset shows nothing', () => {
@@ -84,6 +85,32 @@ describe('presetProviderView', () => {
         expect(presetProviderView(ids[0]).reverseProxy).toBe(false)
         dbBag().aiModel = 'reverse_proxy'
         expect(presetProviderView(ids[0]).reverseProxy).toBe(true)
+    })
+})
+
+describe('presetProviderView custom flags (#706 stage e)', () => {
+    test('the flag rows follow the preset\'s own switch, never the working switch of another preset', () => {
+        // Inactive slot on, working switch off.
+        dbBag().enableCustomFlags = false
+        slotBag(1).enableCustomFlags = true
+        expect(presetProviderView(ids[1]).customFlagsOn).toBe(true)
+        expect(presetProviderView(ids[1]).customFlagRows).toEqual(CUSTOM_FLAG_ROWS)
+        // Inactive slot off, working switch on.
+        dbBag().enableCustomFlags = true
+        slotBag(1).enableCustomFlags = false
+        expect(presetProviderView(ids[1]).customFlagsOn).toBe(false)
+        expect(presetProviderView(ids[1]).customFlagRows).toEqual([])
+        // The active preset reads the working switch.
+        expect(presetProviderView(ids[0]).customFlagsOn).toBe(true)
+        dbBag().enableCustomFlags = false
+        expect(presetProviderView(ids[0]).customFlagsOn).toBe(false)
+    })
+
+    test('a slot without the key or with a foreign switch value reads off', () => {
+        delete slotBag(1).enableCustomFlags
+        expect(presetProviderView(ids[1]).customFlagsOn).toBe(false)
+        slotBag(1).enableCustomFlags = 'yes'
+        expect(presetProviderView(ids[1]).customFlagsOn).toBe(false)
     })
 })
 

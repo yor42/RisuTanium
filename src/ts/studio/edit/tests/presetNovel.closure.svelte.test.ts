@@ -68,9 +68,9 @@ describe('C-d1: the module rows, the adapter table, the registry and the session
 
     test('the table, the registry and the session row hold the same 24 paths, in the module order, at the end', () => {
         expect(modulePaths()).toEqual([...PRESET_706D_PATHS])
-        expect(Object.keys(PRESET_FIELDS).slice(-24)).toEqual([...PRESET_706D_PATHS])
-        expect(SESSION_OWNER_KINDS.preset.setPaths.slice(-24)).toEqual([...PRESET_706D_PATHS])
-        expect(Object.keys(FIELD_SPECS).slice(-24)).toEqual([...PRESET_706D_PATHS])
+        expect(Object.keys(PRESET_FIELDS).slice(-26, -2)).toEqual([...PRESET_706D_PATHS])
+        expect(SESSION_OWNER_KINDS.preset.setPaths.slice(-26, -2)).toEqual([...PRESET_706D_PATHS])
+        expect(Object.keys(FIELD_SPECS).slice(-26, -2)).toEqual([...PRESET_706D_PATHS])
     })
 
     test('the kind counts: 20 number paths, 2 texts, 2 booleans', () => {

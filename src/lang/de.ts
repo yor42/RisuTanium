@@ -2989,7 +2989,7 @@ export const languageGerman = {
     "studioPresetSectionOther": "Sonstiges",
     "studioPresetUsesTemplate": "Diese Voreinstellung verwendet eine Prompt-Vorlage, daher werden Haupt-Prompt, Jailbreak, globale Notiz und Formatierungsreihenfolge nicht verwendet.",
     "studioPresetEditTemplateItems": "Vorlagenelemente im klassischen Editor bearbeiten",
-    "studioPresetProviderClassic": "Anbieter-Einstellungen (benutzerdefinierte Flags, separate Parameter) bleiben im klassischen Editor. Die app-weiten Schalter für Fallback, Middle-out und Ooba-Modus sowie der Schlüssel sind in den Einstellungen.",
+    "studioPresetProviderClassic": "Anbieter-Einstellungen (separate Parameter) bleiben im klassischen Editor. Die app-weiten Schalter für Fallback, Middle-out und Ooba-Modus sowie der Schlüssel sind in den Einstellungen.",
     "studioPresetProviderGroup": "Anbieter-Einstellungen",
     "studioPresetJinjaTemplate": "Jinja-Vorlage",
     "studioPresetApiType": "API-Typ",

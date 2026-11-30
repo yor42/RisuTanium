@@ -7,6 +7,7 @@ import { language } from '../../../lang'
 import { chatFormatSettingsItems } from '../../setting/chatFormatSettingsData'
 import { OOBA_ARG_MODE_ROW, OOBA_LEAF_ROWS, oobaArgRowsFor, oobaArgsInstructionMode, showsOobaArgs, showsOobaParams, type OobaArgMode, type OobaArgRow, type OobaLeafRow } from '../../setting/oobaBlocks'
 import { AIN_ROWS, NAI_FLAG_ROWS, NAI_ROWS, showsAinParams, showsNaiFlags, showsNaiParams, type AinSliderRow, type NaiFlagRow, type NaiRow } from '../../setting/novelBlocks'
+import { customFlagRowsFor, type CustomFlagRow } from '../../setting/customFlagBlocks'
 import { LLMProvider } from '../../model/types'
 import { isReverseProxyModel, openrouterRowsFor, showsChatFormat, type OPENROUTER_ROWS } from '../../setting/providerPlacement'
 import type { SelectOption } from '../../setting/types'
@@ -44,9 +45,13 @@ export interface PresetProviderView {
     readonly ainParamRows: readonly AinSliderRow[]
     // The preset is not the active one and its slot holds no `ainconfig` object: its rows read the working values.
     readonly ainInherited: boolean
+    // The preset's OWN custom flags switch is on (never the working switch of another preset).
+    readonly customFlagsOn: boolean
+    // The custom flag buttons the preset's own switch shows, in classic's order.
+    readonly customFlagRows: readonly CustomFlagRow[]
 }
 
-const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [], oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [], naiFlagRows: [], naiParamRows: [], naiInherited: false, ainParamRows: [], ainInherited: false }
+const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [], oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [], naiFlagRows: [], naiParamRows: [], naiInherited: false, ainParamRows: [], ainInherited: false, customFlagsOn: false, customFlagRows: [] }
 
 function isOobaArgMode(value: unknown): value is OobaArgMode {
     return OOBA_ARG_MODE_ROW.options.some((option) => option.value === value)
@@ -88,6 +93,8 @@ export function presetProviderView(id: string): PresetProviderView {
     const switchOn = DBState.db.reverseProxyOobaMode === true
     const naiParams = showsNaiParams(aiModel, ctx.modelInfo.format)
     const ainParams = showsAinParams(aiModel, ctx.modelInfo.format)
+    const flagSwitch = readPresetField(id, 'presetEnableCustomFlags')
+    const customFlagsOn = flagSwitch.had === true && flagSwitch.value === true
     return {
         chatFormat,
         jinja,
@@ -103,6 +110,8 @@ export function presetProviderView(id: string): PresetProviderView {
         naiInherited: naiParams && inheritedBy(id, 'NAISettings'),
         ainParamRows: ainParams ? AIN_ROWS : [],
         ainInherited: ainParams && inheritedBy(id, 'ainconfig'),
+        customFlagsOn,
+        customFlagRows: customFlagRowsFor(customFlagsOn),
     }
 }
 
