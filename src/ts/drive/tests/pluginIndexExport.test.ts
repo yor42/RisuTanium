@@ -432,7 +432,7 @@ describe('SaveLocalBackup of a database that carries the plugin storage index po
         expect(outcome.status).not.toBe('declined')
         const prompts = incompleteBackupPrompts()
         expect(prompts).toHaveLength(1)
-        expect(prompts[0]).toContain('missing 1 cold storage item(s)')
+        expect(prompts[0]).toContain('missing 1 cold storage item,')
     })
 
     test('an index unit that is absent is reported, and declining the question writes no file', async () => {
@@ -444,7 +444,7 @@ describe('SaveLocalBackup of a database that carries the plugin storage index po
         expect(entries).toEqual([])
         const prompts = incompleteBackupPrompts()
         expect(prompts).toHaveLength(1)
-        expect(prompts[0]).toContain('missing 1 cold storage item(s)')
+        expect(prompts[0]).toContain('missing 1 cold storage item,')
     })
 
     test('a unit under the pointer that is not an index is reported and not carried', async () => {

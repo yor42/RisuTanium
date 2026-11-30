@@ -35,7 +35,7 @@ afterEach(() => changeLanguage("en"));
 describe("applyParameters: missing separate parameters error", () => {
     it("compatibility guard: English throws the exact English text with the id and mode", () => {
         expect(run).toThrow(new Error(
-            `No seperate parameters found for model ${modelId} in model mode model. Please set parameters for this model`
+            `No separate parameters found for model ${modelId} in model mode model. Set parameters for this model.`
         ));
     });
 
