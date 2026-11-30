@@ -783,7 +783,7 @@
                 {#if shownBusy || doingChatInputTranslate}
                     <button
                             aria-label={language.chatShellStop}
-                            class="peer-focus:border-textcolor  flex justify-center border-y border-darkborderc items-center text-textcolor p-3 hover:bg-borderc transition-colors" onclick={abortChat}
+                            class="peer-focus:border-textcolor  flex justify-center border-y border-darkborderc items-center text-textcolor p-3 hover:bg-borderc risu-hover-on-borderc transition-colors" onclick={abortChat}
                             style:height={inputHeight}
                     >
                         <div class="loadmove chat-process-stage-{processStageIn(shownOrigin)}" class:autoload={isAutoModeActive()} use:streamTextHold={{ origin: shownOrigin }}></div>
@@ -795,7 +795,7 @@
                             aria-label={language.chatShellSend}
                             title={shownNativeReply ? language.chatShellSendWaitsForNativeReply : undefined}
                             aria-describedby={shownNativeReply ? 'chat-send-blocked-reason' : undefined}
-                            class="flex justify-center border-y border-darkborderc items-center text-textcolor p-3 peer-focus:border-textcolor hover:bg-borderc transition-colors button-icon-send disabled:opacity-50"
+                            class="flex justify-center border-y border-darkborderc items-center text-textcolor p-3 peer-focus:border-textcolor hover:bg-borderc risu-hover-on-borderc transition-colors button-icon-send disabled:opacity-50"
                             style:height={inputHeight}
                     >
                         <Send aria-hidden="true" />
@@ -810,7 +810,7 @@
                         }}
                             aria-label={language.menu}
                             aria-expanded={openMenu}
-                            class="peer-focus:border-textcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-borderc transition-colors"
+                            class="peer-focus:border-textcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-borderc risu-hover-on-borderc transition-colors"
                             style:height={inputHeight}
                     >
                         <MenuIcon aria-hidden="true" />
@@ -824,7 +824,7 @@
                         DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage] = DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage]
                     }}
                          aria-label={language.playgroundAddReplyMessage}
-                         class="peer-focus:border-textcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-borderc transition-colors"
+                         class="peer-focus:border-textcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-borderc risu-hover-on-borderc transition-colors"
                          style:height={inputHeight}
                     >
                         <Plus aria-hidden="true" />
