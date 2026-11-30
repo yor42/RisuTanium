@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * `OtherBotSettings.svelte` exposes the HypaV3 recency option: a "Favor Recent Summaries" checkbox
+ * `OtherBotSettings.svelte` exposes the HypaV3 recency option: a "Favor recent summaries" checkbox
  * bound to `enableRecencyWeighting`, and a half-life number input (days) that exists only while the
  * option is on and is bound to `recencyHalfLifeDays`.
  *
@@ -75,8 +75,8 @@ import OtherBotSettings from './OtherBotSettings.svelte'
 
 //#region helpers
 
-const RECENCY_LABEL = 'Favor Recent Summaries'
-const HALF_LIFE_LABEL = 'Recency Half-Life (Days)'
+const RECENCY_LABEL = 'Favor recent summaries'
+const HALF_LIFE_LABEL = 'Recency half-life (days)'
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -147,7 +147,7 @@ afterEach(async () => {
 
 describe('the HypaV3 recency option on the settings page', () => {
     // regression reproducer: the page had no such control
-    test('UI1: the "Favor Recent Summaries" checkbox starts off and toggles the flag', async () => {
+    test('UI1: the "Favor recent summaries" checkbox starts off and toggles the flag', async () => {
         installDb()
         const root = await mountSettings()
 

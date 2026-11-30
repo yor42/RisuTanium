@@ -700,7 +700,7 @@ describe('the bulk re-summarize and re-roll runs', () => {
         await resummarize(target)
         const failures = noticeMessages.filter((n) => n.name === 'alertNormalWait')
         expect(failures.length).toBe(1)
-        expect(String(failures[0].message)).toMatch(/^Re-summarize Failed: /)
+        expect(String(failures[0].message)).toMatch(/^Re-summarize failed: /)
     })
 
     test('a summary delete while a re-summarize runs drops its result when the summarizer returns', async () => {
