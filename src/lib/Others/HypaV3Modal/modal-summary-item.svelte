@@ -455,7 +455,7 @@
 
       <!-- Add Tag Button -->
       <button data-part="modal-action"
-        class="px-2 py-1 text-xs rounded-full bg-selected hover:bg-borderc text-textcolor transition-colors"
+        class="px-2 py-1 text-xs rounded-full bg-selected hover:bg-borderc risu-hover-on-borderc text-textcolor transition-colors"
         onclick={() => onOpenTagManager?.(summaryIndex)}
         title={language.hypaV3Modal.tagManager}
       >

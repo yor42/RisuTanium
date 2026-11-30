@@ -455,6 +455,17 @@ body {
 }
 
 /*
+ * The hovered text on a control that hovers to the scheme borderc fill. A borderc edge colour cannot
+ * be both a 3:1 ring and a 4.5:1 fill behind text, so the text comes from the derived on-borderc role.
+ * Same media query and fallback as the CBS card above; the unlayered rule outranks the utility colour.
+ */
+@media (hover: hover) {
+  .risu-hover-on-borderc:hover {
+    color: var(--risu-theme-role-on-borderc, #000000);
+  }
+}
+
+/*
  * The classic keyboard focus ring. Classic surfaces stay on the user's colour scheme even while a
  * theme pack is on, so this reads the scheme role and never `--nexus-ring`. The ring is guaranteed
  * on bgcolor, darkbg and darkbutton only. Width and offset stay inside the CHORE-738 ring limits.

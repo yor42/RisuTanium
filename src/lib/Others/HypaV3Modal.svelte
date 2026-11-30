@@ -859,7 +859,7 @@
                     {language.hypaV3Modal.convertLabel}
                   </div>
                   <button data-part="modal-action"
-                    class="px-4 py-2 my-1 font-semibold transition-colors rounded-md sm:my-2 text-textcolor bg-darkbutton hover:bg-borderc"
+                    class="px-4 py-2 my-1 font-semibold transition-colors rounded-md sm:my-2 text-textcolor bg-darkbutton hover:bg-borderc risu-hover-on-borderc"
                     tabindex="-1"
                     onclick={async () => {
                       const conversionResult = convertHypaV2ToV3();
