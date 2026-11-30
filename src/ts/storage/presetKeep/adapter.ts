@@ -1,0 +1,142 @@
+import type { botPreset } from 'src/ts/storage/database.svelte'
+import {
+    UNREADABLE,
+    loadState,
+    planCapture,
+    planDeleteMarkers,
+    planDeletePoint,
+    planPurge,
+    planStampRestore,
+    planTrash,
+    prepareMarker,
+    preparePoints,
+    type CaptureEntry,
+    type CaptureResult,
+    type KeepState,
+    type Plan,
+    type RemovedResult,
+    type Unreadable,
+} from './core'
+import {
+    HEADER_KEY,
+    INDEX_KEY,
+    markerKey,
+    parsePointValue,
+    pointKey,
+    serializeHeader,
+    serializeIndex,
+    type IndexRow,
+} from './layout'
+
+/** What a backend applies: puts and deletes land together or not at all. */
+export interface BackendPlan<T> {
+    puts: [string, string][]
+    deletes: string[]
+    result: T
+}
+
+export interface KeepBackend {
+    /**
+     * One read-write transaction: `readKeys` are read, then `plan` runs
+     * synchronously on them and its writes are applied in the same
+     * transaction. A throwing planner aborts and nothing is written.
+     */
+    run<T>(readKeys: readonly string[], plan: (values: Map<string, string | undefined>) => BackendPlan<T>): Promise<T>
+    /** A plain read outside any write transaction. */
+    read(keys: readonly string[]): Promise<Map<string, string | undefined>>
+}
+
+function toBackendPlan<T>(plan: Plan<T>): BackendPlan<T> {
+    const puts = [...plan.puts]
+    if (plan.hdr) {
+        puts.push([HEADER_KEY, serializeHeader(plan.hdr)])
+    }
+    if (plan.idx) {
+        puts.push([INDEX_KEY, serializeIndex(plan.idx)])
+    }
+    return { puts, deletes: plan.deletes, result: plan.result }
+}
+
+/** A store whose header or index this build cannot read is refused for writes, untouched. */
+function withState<T>(
+    values: ReadonlyMap<string, string | undefined>,
+    planner: (state: KeepState) => Plan<T>,
+): BackendPlan<T | Unreadable> {
+    const state = loadState(values)
+    if (state === null) {
+        return { puts: [], deletes: [], result: UNREADABLE }
+    }
+    return toBackendPlan(planner(state))
+}
+
+const STATE_KEYS = [HEADER_KEY, INDEX_KEY] as const
+
+export type IndexReadResult = { ok: true; rows: IndexRow[] } | Unreadable
+
+export interface PresetKeepStore {
+    capture(
+        entries: readonly CaptureEntry[],
+        opts: { now: number; liveIds: ReadonlySet<string>; protect: readonly { pid: string; n: number }[] },
+    ): Promise<CaptureResult | Unreadable>
+    trash(opts: {
+        pid: string
+        preset: botPreset
+        now: number
+    }): Promise<{ ok: true } | { ok: false; reason: 'noId' | 'unreadable' }>
+    stampRestore(opts: {
+        pid: string
+        now: number
+    }): Promise<{ ok: true; preset: botPreset } | { ok: false; reason: 'gone' | 'unreadable' }>
+    deleteMarkers(opts: { pids: readonly string[]; liveIds: ReadonlySet<string> }): Promise<RemovedResult | Unreadable>
+    purge(opts: { now: number; liveIds: ReadonlySet<string> }): Promise<RemovedResult | Unreadable>
+    deletePoint(opts: { pid: string; n: number }): Promise<{ ok: true; removed: boolean } | Unreadable>
+    readPoint(pid: string, n: number): Promise<{ name: string; slot: botPreset } | null>
+    readIndex(): Promise<IndexReadResult>
+}
+
+/**
+ * Every write op is one transaction. Snapshots are cloned, blanked and
+ * serialized here, synchronously, before the backend is touched.
+ */
+export function createPresetKeepStore(backend: KeepBackend): PresetKeepStore {
+    return {
+        // Async so a clone, blank or stringify failure rejects instead of throwing at the
+        // call site; the body still runs synchronously up to the backend call, so the
+        // snapshot is taken at entry.
+        async capture(entries, opts) {
+            const prepared = preparePoints(entries)
+            return backend.run(STATE_KEYS, (values) => withState(values, (state) => planCapture(state, prepared, opts)))
+        },
+        async trash(opts) {
+            const prepared = prepareMarker(opts.preset)
+            return backend.run([...STATE_KEYS, markerKey(opts.pid)], (values) =>
+                withState(values, (state) =>
+                    planTrash(state, values.get(markerKey(opts.pid)), { pid: opts.pid, prepared, now: opts.now }),
+                ),
+            )
+        },
+        stampRestore(opts) {
+            return backend.run([...STATE_KEYS, markerKey(opts.pid)], (values) =>
+                withState(values, (state) => planStampRestore(state, values.get(markerKey(opts.pid)), opts)),
+            )
+        },
+        deleteMarkers(opts) {
+            return backend.run(STATE_KEYS, (values) => withState(values, (state) => planDeleteMarkers(state, opts)))
+        },
+        purge(opts) {
+            return backend.run(STATE_KEYS, (values) => withState(values, (state) => planPurge(state, opts)))
+        },
+        deletePoint(opts) {
+            return backend.run(STATE_KEYS, (values) => withState(values, (state) => planDeletePoint(state, opts)))
+        },
+        async readPoint(pid, n) {
+            const key = pointKey(pid, n)
+            const values = await backend.read([key])
+            return parsePointValue(values.get(key))
+        },
+        async readIndex() {
+            const state = loadState(await backend.read(STATE_KEYS))
+            return state === null ? UNREADABLE : { ok: true, rows: state.idx.rows }
+        },
+    }
+}
