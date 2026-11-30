@@ -159,7 +159,7 @@ describe('#1113 revealDelta', () => {
 })
 
 describe('#1113 watchFieldReveal', () => {
-    function build(innerHeight: number, viewport: { top: number; height: number }) {
+    function build(viewport: { top: number; height: number }) {
         const panelEl = document.createElement('div')
         const input = document.createElement('input')
         const cancel = document.createElement('button')
@@ -173,13 +173,13 @@ describe('#1113 watchFieldReveal', () => {
         actions.getBoundingClientRect = () => ({ top: 554, bottom: 598 }) as DOMRect
         const listeners = new Set<() => void>()
         const port = { read: () => viewport, subscribe: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb) } } }
-        const stop = watchFieldReveal(panelEl, port, () => innerHeight)
+        const stop = watchFieldReveal(panelEl, port)
         return { panelEl, input, listeners, stop }
     }
     afterEach(() => { document.body.innerHTML = '' })
 
     test('focus with the keyboard up scrolls the panel; a viewport change after focus does too', () => {
-        const r = build(700, { top: 0, height: 445 })
+        const r = build({ top: 0, height: 445 })
         r.input.focus()
         expect(r.panelEl.scrollTop).toBe(161)
         r.panelEl.scrollTop = 0
@@ -189,8 +189,8 @@ describe('#1113 watchFieldReveal', () => {
         expect(r.listeners.size).toBe(0)
     })
 
-    test('guard: no keyboard leaves the scroll alone', () => {
-        const r = build(445, { top: 0, height: 445 })
+    test('guard: a field already visible leaves the scroll alone', () => {
+        const r = build({ top: 0, height: 700 })
         r.input.focus()
         expect(r.panelEl.scrollTop).toBe(0)
         r.stop()

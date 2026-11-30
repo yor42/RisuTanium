@@ -1,7 +1,5 @@
 <script module lang="ts">
-    import { SOFT_KEYBOARD_MIN_INSET } from '../../ts/chatShell/softKeyboard'
-
-    /** The visible part of the screen: what is left above the keyboard. */
+        /** The visible part of the screen: what is left above the keyboard. */
     export interface SheetViewport {
         top: number
         height: number
@@ -31,6 +29,8 @@
         const bottom = Math.min(panel.bottom, viewport.top + viewport.height) - REVEAL_MARGIN
         if (field.top < top) return field.top - top
         const needed = Math.max(0, field.bottom - bottom)
+        // A visible field never moves the sheet, so a tap on it does not jump the actions row up.
+        if (needed === 0) return 0
         if (actions === null) return needed
         // Scrolling by more than this hides the field's top.
         const room = Math.max(0, field.top - top)
@@ -60,15 +60,14 @@
 
     /**
      * Keeps the focused field of `panel` visible while the keyboard is up: on focus, and again when the viewport changes
-     * (the keyboard arrives after the focus). Only the panel's own scroll moves, never the page behind. Nothing moves
-     * while no keyboard shrinks the window, so a tap on a visible field never jumps the sheet.
+     * (the keyboard arrives after the focus), whether it shrinks the layout window or only the visual viewport. Only the
+     * panel's own scroll moves, never the page behind, and a field already visible never moves it.
      */
-    export function watchFieldReveal(panel: HTMLElement, port: SheetViewportPort, windowHeight: () => number = () => window.innerHeight): () => void {
+    export function watchFieldReveal(panel: HTMLElement, port: SheetViewportPort): () => void {
         const reveal = (): void => {
             const active = panel.ownerDocument.activeElement
             if (!(active instanceof HTMLElement) || !panel.contains(active) || !active.matches(FIELD_SELECTOR)) return
             const viewport = port.read()
-            if (windowHeight() - viewport.height < SOFT_KEYBOARD_MIN_INSET) return
             const actions = panel.querySelector<HTMLElement>('[data-part="studio-scripts-effect-sheet-cancel"]')?.parentElement
             const delta = revealDelta(active.getBoundingClientRect(), actions?.getBoundingClientRect() ?? null, panel.getBoundingClientRect(), viewport)
             if (delta !== 0) panel.scrollTop += delta
