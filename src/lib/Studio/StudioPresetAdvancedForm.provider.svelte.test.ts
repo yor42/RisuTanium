@@ -474,6 +474,8 @@ describe('P-a6: the API type row is always shown, says it is not used, and has n
             'ts/process/stPresetFormats.ts',
             'ts/process/templates/templates.ts',
             'ts/storage/database.svelte.ts',
+            // Names every preset key in its classification table; it never reads the value.
+            'ts/storage/presetKeep/fieldClass.ts',
             'ts/storage/store2/fastForward/records.ts',
             'ts/studio/edit/presetFields.ts',
         ]
