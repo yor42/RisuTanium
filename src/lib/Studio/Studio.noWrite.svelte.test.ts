@@ -73,6 +73,7 @@ const SettingsMenuIndex = writable(-1)
 const botMakerMode = writable(false)
 const sideBarStore = writable(false)
 const QuickSettings = $state({ open: true })
+const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
 
 // Getters: the statically imported modules are evaluated before these consts are initialised.
 vi.mock('../../ts/stores.svelte', () => ({
@@ -86,6 +87,7 @@ vi.mock('../../ts/stores.svelte', () => ({
     get botMakerMode() { return botMakerMode },
     get sideBarStore() { return sideBarStore },
     get QuickSettings() { return QuickSettings },
+    get popUpEditorStore() { return popUpEditorStore },
 }))
 vi.mock('../../ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => route.shell }))
 // Selecting a module stub starts its load, which imports process/modules and with it the parser, whose asset-cache

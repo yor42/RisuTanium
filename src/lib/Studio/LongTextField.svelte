@@ -68,6 +68,9 @@
         // Called with `true` when this field opens its full-screen layer and with `false` once when that layer closes or
         // the field is destroyed while it is open. A handler only reads and holds state; it never writes through the field.
         onfocuslayer?: (open: boolean) => void
+        // Display only, on by default. Off, the field is plain code: no token chip (and no count request), no `{ }` insert
+        // button or its Ctrl+Shift+Space shortcut, and no `{{` macro picker. It changes no write path.
+        cbsAssist?: boolean
         // What the CBS preview reads from the open owner. Without it (or in plain mode) there is no Preview button and
         // the token chip counts the text as written.
         previewSource?: () => PreviewSourceInput
@@ -77,7 +80,7 @@
         onresult: (result: StudioResult | null) => void
     }
 
-    let { port, part, index, label, labelId, ariaLabel, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer }: Props = $props()
+    let { port, part, index, label, labelId, ariaLabel, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer, cbsAssist = true }: Props = $props()
 
     const inFocus = $derived(variant === 'focus')
 
@@ -305,7 +308,7 @@
     // Counts the field's current text. A result for text that has since been superseded resolves null and is
     // ignored; one that arrives after the field is gone is dropped.
     function requestCount(): void {
-        if (disposed || seen === null || controller.composing) return
+        if (!cbsAssist || disposed || seen === null || controller.composing) return
         const text = seen
         counted = text
         if (!previewable) {
@@ -344,7 +347,7 @@
     }
 
     function runTokens(): void {
-        if (motionPrefs.lowPower || !(focused || nearby)) return
+        if (!cbsAssist || motionPrefs.lowPower || !(focused || nearby)) return
         requestCount()
     }
 
@@ -364,7 +367,7 @@
     function triggerAtCaret(): (MacroTrigger & { source: PickerSource }) | null {
         if (!area) return null
         const before = surfaceValue().slice(0, area.selectionStart)
-        const macro = macroTrigger(before)
+        const macro = cbsAssist ? macroTrigger(before) : null
         if (macro !== null) return { ...macro, source: 'macro' }
         const extra = extraPicks?.trigger(before) ?? null
         return extra === null ? null : { ...extra, source: 'extra' }
@@ -426,7 +429,7 @@
     }
 
     function openSheet(): void {
-        if (!editable || !area) return
+        if (!cbsAssist || !editable || !area) return
         sheetSelection = { start: area.selectionStart, end: area.selectionEnd }
         closePicker()
         sheetOpen = true
@@ -480,7 +483,7 @@
     // open it reaches the Studio screen unchanged.
     function onKeydown(event: KeyboardEvent): void {
         if (event.isComposing || event.keyCode === 229) return
-        if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.code === 'Space') {
+        if (cbsAssist && (event.ctrlKey || event.metaKey) && event.shiftKey && event.code === 'Space') {
             event.preventDefault()
             openSheet()
             return
@@ -741,22 +744,26 @@
         {#if rows.length > 0}
             <span id={problemCountId} data-part="studio-lt-problem-count" class="text-xs text-textcolor2">{language.ltProblemCount(rows.length)}</span>
         {/if}
-        <LongTextTokens view={chipView} {chipId} panelId={tokenPanelId} onrefresh={requestCount} />
-        <button
-            type="button"
-            data-part="studio-lt-braces"
-            class="rounded bg-darkbg px-2 text-textcolor2 hover:text-textcolor disabled:opacity-50"
-            aria-label={language.ltInsertMacro}
-            aria-haspopup="dialog"
-            aria-expanded={sheetOpen}
-            disabled={!editable}
-            onclick={openSheet}
-        >{'{ }'}</button>
+        {#if cbsAssist}
+            <LongTextTokens view={chipView} {chipId} panelId={tokenPanelId} onrefresh={requestCount} />
+            <button
+                type="button"
+                data-part="studio-lt-braces"
+                class="rounded bg-darkbg px-2 text-textcolor2 hover:text-textcolor disabled:opacity-50"
+                aria-label={language.ltInsertMacro}
+                aria-haspopup="dialog"
+                aria-expanded={sheetOpen}
+                disabled={!editable}
+                onclick={openSheet}
+            >{'{ }'}</button>
+        {/if}
         {#if !inFocus}
+            <!-- Without the chip's auto margin, the first remaining button keeps the row right-aligned. -->
             <button
                 type="button"
                 data-part="studio-lt-find"
                 class="rounded bg-darkbg px-2 text-textcolor2 hover:text-textcolor"
+                class:ms-auto={!cbsAssist}
                 aria-label={language.ltFind}
                 aria-haspopup="dialog"
                 onclick={() => openFocus(true)}
@@ -893,6 +900,7 @@
         {extraMarks}
         {extraProblems}
         {extraPicks}
+        {cbsAssist}
         findOnOpen={focusFind}
         {previewSource}
         {values}

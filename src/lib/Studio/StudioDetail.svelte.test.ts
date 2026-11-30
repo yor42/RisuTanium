@@ -33,6 +33,7 @@ const SettingsMenuIndex = writable(-1)
 const botMakerMode = writable(false)
 const sideBarStore = writable(false)
 const QuickSettings = $state({ open: true })
+const popUpEditorStore = $state({ open: false, value: '', mode: 'default', language: 'markdown' })
 
 // Getters: the statically imported modules are evaluated before these consts are initialised.
 vi.mock('../../ts/stores.svelte', () => ({
@@ -46,7 +47,10 @@ vi.mock('../../ts/stores.svelte', () => ({
     get botMakerMode() { return botMakerMode },
     get sideBarStore() { return sideBarStore },
     get QuickSettings() { return QuickSettings },
+    get popUpEditorStore() { return popUpEditorStore },
 }))
+// The scripts form reaches the download and open-link helpers of the app API, whose module needs the real stores; this suite has none.
+vi.mock('../../ts/globalApi.svelte', () => ({ downloadFile: vi.fn(), openURL: vi.fn(), getSaveMarkCount: () => 0, getFileSrc: async () => '', readImage: async () => undefined, saveAsset: async () => '' }))
 vi.mock('../../ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => false }))
 // The list page reaches the import, export and MCP code, which this suite does not exercise; it has its own suite.
 vi.mock('./StudioModuleList.svelte', () => ({ default: () => {} }))
@@ -109,9 +113,9 @@ function show(): void {
 const part = (name: string) => document.querySelector<HTMLElement>(`[data-part="${name}"]`)
 const loreItem = (index: number) => `cha-1/lore:${index}`
 const loreTarget = (index: number) => ({ owner: { type: 'character', id: 'cha-1' }, kind: 'lore', item: loreItem(index), from: 'chat' }) as const
-// The scripts kind reads as its Lua code and still shows the plain read-only text view, so it carries the tests of that view.
-const scriptsTarget = { owner: { type: 'character', id: 'cha-1' }, kind: 'scripts', item: 'cha-1/scripts:0', from: 'chat' } as const
-const luaOf = (code: string) => [{ effect: [{ type: 'triggerlua', code }] }]
+// The active preset's toggles kind (no pinned id, so no builder) still shows the plain read-only text view, so it carries the tests of that view.
+const presetTextTarget = { owner: { type: 'preset', id: '0' }, kind: 'toggles', item: '0/toggles:0', from: 'chat' } as const
+const presetTextOf = (text: string) => makeInput({ presets: [makePreset('P0', { toggles: text })], activePreset: 0 })
 
 // The history service and the visit's ack are stand-ins here: this suite is about what the detail mounts, and the
 // forms have their own suite over the real service.
@@ -169,8 +173,8 @@ afterEach(async () => {
 
 describe('4d item text is plain text', () => {
     test('markup in an item name renders as characters, never as elements', () => {
-        setDb({ triggerscript: luaOf(MARKUP) })
-        openStudio(scriptsTarget, null)
+        setFull(presetTextOf(MARKUP))
+        openStudio(presetTextTarget, null)
         show()
         const text = part('studio-detail-text')
         expect(text?.textContent).toBe(MARKUP)
@@ -181,24 +185,24 @@ describe('4d item text is plain text', () => {
     })
 
     test('text longer than 2000 characters is cut with a notice', () => {
-        setDb({ triggerscript: luaOf('x'.repeat(2500)) })
-        openStudio(scriptsTarget, null)
+        setFull(presetTextOf('x'.repeat(2500)))
+        openStudio(presetTextTarget, null)
         show()
         expect(part('studio-detail-text')?.textContent?.length).toBe(2000)
         expect(part('studio-detail-truncated')?.textContent).toBe('studioTruncated(2000)')
     })
 
     test('text of exactly 2000 characters is shown whole', () => {
-        setDb({ triggerscript: luaOf('y'.repeat(2000)) })
-        openStudio(scriptsTarget, null)
+        setFull(presetTextOf('y'.repeat(2000)))
+        openStudio(presetTextTarget, null)
         show()
         expect(part('studio-detail-text')?.textContent?.length).toBe(2000)
         expect(part('studio-detail-truncated')).toBeNull()
     })
 
     test('the cut does not split a surrogate pair', () => {
-        setDb({ triggerscript: luaOf(`${'a'.repeat(1999)}\u{1F600}${'b'.repeat(10)}`) })
-        openStudio(scriptsTarget, null)
+        setFull(presetTextOf(`${'a'.repeat(1999)}\u{1F600}${'b'.repeat(10)}`))
+        openStudio(presetTextTarget, null)
         show()
         const shown = part('studio-detail-text')?.textContent ?? ''
         expect(shown).toBe('a'.repeat(1999))
@@ -243,7 +247,7 @@ describe('4d text of each kind of the bound character', () => {
     })
 
     const cases: [string, string, string[]][] = [
-        ['scripts', 'cha-1/scripts:0', ['print("lua-body")']],
+        ['scripts', 'cha-1/scripts:0', []],
         ['html', 'cha-1/html:0', ['<div>BACKGROUND</div>']],
         ['basic', 'cha-1/basic:0', ['DESC-TEXT', 'FIRST-TEXT']],
         ['advanced', 'cha-1/advanced:0', ['SYSTEM-TEXT']],
@@ -259,6 +263,14 @@ describe('4d text of each kind of the bound character', () => {
             expect(part('studio-detail-text')).toBeNull()
             expect(part('studio-detail-readonly')).toBeNull()
             expect(part('studio-detail-classic')).toBeNull()
+            return
+        }
+        if (kind === 'scripts') {
+            // The scripts kind has its own form: no read-only view of the text and no read-only note, and the classic link stays.
+            expect(part('studio-scripts-form')).not.toBeNull()
+            expect(part('studio-detail-text')).toBeNull()
+            expect(part('studio-detail-readonly')).toBeNull()
+            expect(part('studio-detail-classic')).not.toBeNull()
             return
         }
         const shown = part('studio-detail-text')?.textContent ?? ''
@@ -282,11 +294,14 @@ describe('4d text of each kind of the bound character', () => {
         expect(Array.from(document.querySelectorAll('textarea')).map((field) => field.value)).toContain('LORE-BODY')
     })
 
-    test('a trigger list that is not Lua shows its definition as text', () => {
+    // The stored list has no `conditions` on row 0, so the form shows the whole-list view and no text view.
+    test('a V2-looking list whose row 0 lacks conditions mounts the scripts form with its whole-list view, and no text view', () => {
         setFull(makeInput({ character: makeCharacter({ triggerscript: v2Scripts, chats: [makeChat({ id: 'chat-1', name: 'First chat' })] }) }))
         openStudio(ownerItem('character', 'cha-1', 'scripts', 'cha-1/scripts:0'), null)
         show()
-        expect(part('studio-detail-text')?.textContent).toContain('v2Header')
+        expect(part('studio-scripts-form')).not.toBeNull()
+        expect(part('studio-scripts-unreadable')).not.toBeNull()
+        expect(part('studio-detail-text')).toBeNull()
     })
 
     // A live character's regex item opens its editor (loaded on first use): the text sits in fields, never as markup.
@@ -320,7 +335,7 @@ describe('4d text of each kind of the bound character', () => {
         expect(Array.from(document.querySelectorAll('textarea')).map((field) => field.value)).toContain(MARKUP)
     })
 
-    test('reading the text writes nothing', () => {
+    test('opening the scripts kind writes nothing', () => {
         setFull(makeInput({ character: character() }))
         const before = JSON.stringify(db.db)
         openStudio(ownerItem('character', 'cha-1', 'scripts', 'cha-1/scripts:0'), null)
@@ -345,11 +360,7 @@ describe('4d text of the chat, a resident module and a preset', () => {
         expect(Array.from(document.querySelectorAll('textarea')).map((field) => field.value)).toContain('CHAT-LORE-BODY')
     })
 
-    const moduleCases: [string, string, string][] = [
-        ['scripts', 'res/scripts:0', 'module-lua'],
-    ]
-
-    test.each(moduleCases)('a resident module %s shows its text', (kind, itemId, expected) => {
+    test('a resident module scripts mounts the form with its Lua code, and no text view', () => {
         setFull(makeInput({
             character: makeCharacter({ modules: ['res'], chats: [makeChat({ id: 'chat-1', name: 'First chat' })] }),
             modules: [residentModule('res', {
@@ -360,9 +371,11 @@ describe('4d text of the chat, a resident module and a preset', () => {
                 backgroundEmbedding: 'MODULE-HTML',
             })],
         }))
-        openStudio(ownerItem('module', 'res', kind, itemId), null)
+        openStudio(ownerItem('module', 'res', 'scripts', 'res/scripts:0'), null)
         show()
-        expect(part('studio-detail-text')?.textContent).toContain(expected)
+        expect(part('studio-scripts-form')).not.toBeNull()
+        expect(part('studio-detail-text')).toBeNull()
+        expect((part('studio-scripts-lua') as HTMLTextAreaElement | null)?.value).toBe('module-lua')
     })
 
     // A loaded module with an unshared id opens the regex editor; its find and replace text sit in fields.
@@ -752,18 +765,6 @@ describe('the live forms and the save chip in the detail', () => {
         expect(part('studio-detail-classic')).not.toBeNull()
         expect(history.useOwner).toEqual(['character:cha-1'])
         expect(history.setAck).toEqual([['cha-1', stubAck]])
-    })
-
-    test('other kinds of the character and the bare character keep the read-only note and have no form', () => {
-        setDb({ triggerscript: luaScripts })
-        openStudio(ownerItem('character', 'cha-1', 'scripts', 'cha-1/scripts:0'), null)
-        show()
-        flushSync()
-        expect(part('studio-character-form')).toBeNull()
-        expect(part('studio-chat-note-form')).toBeNull()
-        expect(part('studio-chip')).toBeNull()
-        expect(part('studio-detail-readonly')).not.toBeNull()
-        expect(history.useOwner).toEqual([])
     })
 
     test('the chat owner mounts the note form and the chip; a kind of the chat does not', async () => {

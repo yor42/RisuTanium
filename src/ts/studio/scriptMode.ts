@@ -10,8 +10,9 @@ export interface ScriptListEntry {
 }
 
 /**
- * `triggerlua` and `triggercode` both run as Lua in the engine, so both read as `lua`. `v2Header` is the V2 rule
- * list. Any other first effect is a V1 trigger list. A missing or empty list is `empty`, never V1.
+ * `triggerlua` reads as `lua`, and `triggercode` reads as `lua` too for classic parity, although the engine has no
+ * `triggercode` case and runs nothing for it. `v2Header` is the V2 rule list. Any other first effect is a V1 trigger
+ * list. A missing or empty list is `empty`, never V1. Callers that must tell the two apart test the first effect.
  */
 export function scriptModeOf(list: readonly ScriptListEntry[] | undefined | null): ScriptMode {
     if (!list || list.length === 0) return 'empty'
