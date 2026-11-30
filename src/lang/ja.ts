@@ -1157,7 +1157,7 @@ export const languageJapanese = {
         workflow: "ワークフロー",
         timeoutSec: "タイムアウト（秒）",
         comfyFirstImageNotice: "プロンプトによって生成された最初の画像が選択されます。",
-        comfyCorsNotice: "\"ComfyUIを--enable-cors-headerオプション付きで実行してください。\"",
+        comfyCorsNotice: "ComfyUIを--enable-cors-headerオプション付きで実行してください。",
         comfyWorkflowPlaceholder: "有効なComfyUI API JSON（ComfyUIの開発者モードオプションを有効にしてください）",
         positiveNodeId: "ポジティブテキストノード：ID",
         positiveNodeField: "ポジティブテキストノード：入力フィールド名",

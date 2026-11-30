@@ -77,24 +77,24 @@ const COMMON_CONTROLS: readonly string[] = [
 const COMMON_LABELS: readonly string[] = ['tokenizer', ...NUMBER_KEYS, ...TEXT_KEYS, ...BOOL_KEYS].map((key) => `${key}=${key}`)
 
 const MODE_SELECT = ['mode', 'instruct=Instruct', 'chat=Chat', 'chat-instruct=Chat-Instruct']
-const ACCORDION = 'accordion "Ooba Settings"'
+const ACCORDION = 'accordion "Ooba settings"'
 const STOP_WORDS = 'check name="Custom stop words"'
 
 const CHAT_ROWS = (mode: 'chat' | 'chat-instruct'): { controls: string[], labels: string[] } => {
-    const rows = [['name1', 'user prefix'], ['name2', 'bot prefix'], ['context', 'system prefix'], ['greeting', 'start message']]
+    const rows = [['name1', 'User prefix'], ['name2', 'Bot prefix'], ['context', 'System prefix'], ['greeting', 'Start message']]
     if (mode === 'chat-instruct') rows.push(['chat_instruct_command', 'chat_instruct_command'])
     return {
         controls: rows.map(([key, label]) => optional(key, label, 'text')),
-        labels: ['mode=Ooba Mode', ...rows.map(([key, label]) => `${key}=${label}`)],
+        labels: ['mode=Ooba mode', ...rows.map(([key, label]) => `${key}=${label}`)],
     }
 }
 
-const INSTRUCT_ROWS = [['name1_instruct', 'user prefix'], ['name2_instruct', 'bot prefix'], ['context_instruct', 'system prefix'], ['system_message', 'system message']]
+const INSTRUCT_ROWS = [['name1_instruct', 'User prefix'], ['name2_instruct', 'Bot prefix'], ['context_instruct', 'System prefix'], ['system_message', 'System message']]
 
 const GOLDEN: Readonly<Record<string, Observation>> = {
     'chat-block-instruct': {
         controls: [ACCORDION, ...INSTRUCT_ROWS.map(([key, label]) => optional(key, label, 'text')), ...COMMON_CONTROLS],
-        labels: ['mode=Ooba Mode', ...INSTRUCT_ROWS.map(([key, label]) => `${key}=${label}`), ...COMMON_LABELS],
+        labels: ['mode=Ooba mode', ...INSTRUCT_ROWS.map(([key, label]) => `${key}=${label}`), ...COMMON_LABELS],
         select: MODE_SELECT,
     },
     'chat-block-chat': {
