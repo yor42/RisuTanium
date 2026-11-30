@@ -113,7 +113,6 @@
     import { isModuleStub } from '../../ts/storage/moduleStub'
     import { toPlainJson } from '../../ts/storage/store2/codec/normalize'
     import { FORK_WIKI_LUA_SCRIPTING_URL } from '../../ts/forkWikiLinks'
-    import { downloadFile, openURL } from '../../ts/globalApi.svelte'
     import { readStored } from '../../ts/studio/edit/moduleNamespaceNotes'
     import { buildImport, buildLuaEdit, buildLuaPopupClose, buildModeSwitch, switchOfferOf, triggerLuaKey, triggerRowRef, type LuaPopupOpen, type SwitchOffer } from '../../ts/studio/edit/triggerOps'
     import type { TriggerListMode } from '../../ts/studio/edit/triggerTemplates'
@@ -340,7 +339,8 @@
     }
 
     function onExport(): void {
-        void downloadFile(`triggers-${Date.now()}.json`, triggerExportText(rows)).then(
+        // Loaded on use: globalApi pulls in the whole app graph, which no other Studio form needs at mount.
+        void import('../../ts/globalApi.svelte').then(({ downloadFile }) => downloadFile(`triggers-${Date.now()}.json`, triggerExportText(rows))).then(
             (saved) => { if (!saved) postToast({ kind: 'error', text: language.error }) },
             () => { postToast({ kind: 'error', text: language.error }) },
         )
@@ -453,7 +453,7 @@
                 />
                 <div class="flex flex-wrap gap-2">
                     <button type="button" data-part="studio-scripts-lua-editor" class={buttonClass} disabled={!editable} onclick={openPopup}>{language.studioScriptsLuaEditor}</button>
-                    <button type="button" data-part="studio-scripts-lua-help" class={buttonClass} onclick={() => openURL(FORK_WIKI_LUA_SCRIPTING_URL)}>{language.helpBlock}</button>
+                    <button type="button" data-part="studio-scripts-lua-help" class={buttonClass} onclick={() => void import('../../ts/globalApi.svelte').then(({ openURL }) => openURL(FORK_WIKI_LUA_SCRIPTING_URL))}>{language.helpBlock}</button>
                 </div>
                 {@render extras()}
             </div>
