@@ -1,3 +1,17 @@
+# #708 stage SC-4 handoff (2026-11-30): V2 event list and V2 effect list
+
+**Completed:** PR "Refs #708" on `claude/708-sc4` (not history-core). New `StudioTriggerEvents.svelte` (windowed event list, selection mode, row menu, rename cascade, Trigger On, every-trigger marker, row 0 header note, side-by-side or two-level layout, phone Back layer) and `StudioTriggerEffects.svelte` (rows by `effectKindOf`, menus per spec 3.4, delete/unwrap, move, block copy, paste above or at end, pending rows). New pure `triggerMenus.ts` and `triggerSupport.ts` (Special and Low Level type lists, classic drift guard test); `effectSummaryParts` added to `triggerEffectDisplay.ts`; `StudioScriptsForm.svelte` mounts the editor in the `v2` branch; `studioScreen.svelte.ts` and `studioBack.svelte.ts` carry the `formDetailPageOpen` Back flag; 21 en keys plus 7 locales. All writes go through the SC-2b builders and the history seam. No history-core or classic file changed.
+
+**Decisions:** MC-5750..5755 (`Agents/mc/708-sc4.md`): Add effect / Insert above / Edit visible but disabled until SC-5; `triggerSupport.ts`; `studioScriptsEventRestored` key (21 keys, spec census says 20); history-driven focus after undo not built; 1000 px side-by-side threshold on the editor's own width (departs from spec D7's 1280; lane A may veto); the Back flag edits `studioScreen`/`studioBack` (lane A: check #709 for the same lines).
+
+**Gates:** Gate 1 rejected round 1 (phone back layer, checked-set refs, move rule at list ends, effect key gating, three unkillable mutants), passed round 2 as editorial. Gate 2 (opus-reviewer) rejected round 1 on four test gaps only (stale effect menu, T8b effect case, second name commit in one focus, Ctrl+V position), passed round 2 as editorial. Mutants in a scratch copy: 49 of 55 killed on the first pass; the 6 survivors closed by new tests; the Gate 2 reviewers' own mutants killed after the fixes.
+
+**Known limits (PR body):** T15 runs every V2 default in one `start` event rather than the plan's manual/display/request matrix with the flag on and off; defence-in-depth guards masked at the data boundary are untested; undo/redo does not select the changed event (MC-5753); Add effect, Insert above and Edit are inert until SC-5.
+
+**For SC-5:** fill the `onpick` / `canEdit` seam in `StudioTriggerEffects.svelte`; the picker reuses `triggerSupport.ts`; effects with no spec stay pending rows until their category stage.
+
+---
+
 # #708 stage SC-3 handoff (2026-11-30): the Studio scripts form shell
 
 **Completed:** PR "Refs #708" on `claude/708-sc3` (not history-core; the focus parts `studio-scripts-form` / `studio-scripts-charjs` already exist in `fieldRegistry.ts` FIELD_PRESENTATION). New `src/lib/Studio/StudioScriptsForm.svelte` (body predicates `unreadable`/`empty`/`lua`/`legacy`/`v2`/`v1`, chips and mode sheet with recheck, Lua view with popup and Help, legacy view, low-level status, CharacterJS with latch, import with the 3.10 timing and ask, export), `StudioScriptsConfirm.svelte`, `StudioScriptsRows.svelte`; mounts in `StudioDetail.svelte`; `scriptMode.ts` comment fix; 21 en keys plus 7 locales; a display-only default-on `cbsAssist` prop on `LongTextField.svelte` and `LongTextFocus.svelte` (MC-5490). Plan: `Agents/stages/708/SC3_PLAN.md`.

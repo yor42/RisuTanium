@@ -195,7 +195,11 @@ export function studioLanguageMock(): Record<string, unknown> {
     const withArgument = (key: string) => (...args: (string | number)[]) => `${key}(${args.join(',')})`
     const table: Record<string, unknown> = {
         settingsPage: { back: 'Back' },
-        sidebarUi: { notAllowed: 'notAllowed' },
+        // The trigger editors read these nested tables as real text: an unnamed event, a selection count and the
+        // effect descriptions are copy the V2 editor shows.
+        sidebarUi: { notAllowed: 'notAllowed', nSelected: languageEnglish.sidebarUi.nSelected, unnamedTrigger: languageEnglish.sidebarUi.unnamedTrigger },
+        triggerDesc: languageEnglish.triggerDesc,
+        uiCommon: languageEnglish.uiCommon,
     }
     for (const [key, value] of Object.entries(languageEnglish)) {
         if (typeof value === 'function') {
@@ -205,6 +209,17 @@ export function studioLanguageMock(): Record<string, unknown> {
     return new Proxy(table, {
         get: (target, key) => typeof key === 'symbol' ? undefined : key in target ? target[key] : key,
     })
+}
+
+/**
+ * A stand-in for `process/triggers` for suites that mount the scripts form without running a trigger: the effect
+ * summary reads only the two allow-lists, and the real module reaches the whole app graph.
+ */
+export function lightTriggersMock(): Record<string, unknown> {
+    return {
+        displayAllowList: ['v2GetDisplayState', 'v2SetDisplayState', 'v2SetVar'],
+        requestAllowList: ['v2GetRequestState', 'v2SetRequestState', 'v2SetVar'],
+    }
 }
 
 export interface ScaleFixture {

@@ -108,7 +108,7 @@ beforeEach(() => {
     h.runScripted.mockClear()
     h.luaFactory.mockClear()
     h.picked.file = null
-    vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} })
 })
 
 afterEach(async () => {

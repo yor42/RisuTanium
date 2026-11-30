@@ -164,3 +164,77 @@ export const formatEffectLabel = (effect: triggerEffect, context: EffectSupportC
 
     return type === 'v2Comment' ? `// ${txt}` : txt
 }
+
+export type SummaryTone = 'plain' | 'value' | 'literal' | 'variable' | 'localVar' | 'comment' | 'unsupported'
+
+/** One run of an effect's summary text; the tone names the colour classic gives the same run. */
+export interface SummaryPart {
+    text: string
+    tone: SummaryTone
+}
+
+// A summary run is cut so one huge card value cannot stall the page; long enough that no real value is shortened.
+const SUMMARY_VALUE_LIMIT = 2000
+
+const clipSummary = (text: string): string => {
+    if (text.length <= SUMMARY_VALUE_LIMIT) return text
+    let end = SUMMARY_VALUE_LIMIT
+    const last = text.charCodeAt(end - 1)
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1
+    return text.slice(0, end)
+}
+
+// The text of a card value. Classic prints an object as "[object Object]" and a crafted own `toString` would run;
+// here an object is its JSON, and only a primitive goes through `String`.
+const summaryText = (value: unknown): string => {
+    if (typeof value === 'object' && value !== null) {
+        let json: string | undefined
+        try {
+            json = JSON.stringify(value)
+        } catch {
+            json = undefined
+        }
+        return clipSummary(json ?? '')
+    }
+    if (typeof value === 'function' || typeof value === 'symbol') return ''
+    return clipSummary(String(value))
+}
+
+/**
+ * The summary of an effect as runs of plain text, in `formatEffectDisplay`'s branch order and with `formatEffectLabel`'s
+ * text: nothing here is markup, and every card value is cut and read as text only. An effect the context does not
+ * support is one `unsupported` run.
+ */
+export const effectSummaryParts = (effect: triggerEffect, context: EffectSupportContext): SummaryPart[] => {
+    const type: unknown = effect.type
+    if (typeof type !== 'string' || !checkSupported(type, context)) {
+        return [{ text: String(language.triggerDesc.v2UnsupportedTriggerDesc), tone: 'unsupported' }]
+    }
+    const fields = effect as unknown as Record<string, unknown>
+    const known: unknown = language.triggerDesc[type + 'Desc']
+    const template = typeof known === 'string' && known !== '' ? known : clipSummary(type)
+    const parts: SummaryPart[] = []
+    if (type === 'v2Comment') parts.push({ text: '// ', tone: 'plain' })
+    const push = (text: string, tone: SummaryTone): void => { parts.push({ text, tone }) }
+    const orNull = (value: unknown): string => (value ? summaryText(value) : 'null')
+    let from = 0
+    for (const match of template.matchAll(/{{(.+?)}}/g)) {
+        const at = match.index ?? 0
+        if (at > from) push(template.slice(from, at), 'plain')
+        from = at + match[0].length
+        const key = match[1]
+        const d = fields[key]
+        if (type === 'v2Comment' && key === 'value') push(d ? summaryText(d) : '', 'comment')
+        else if (typeof d === 'boolean') push(d ? 'true' : 'false', 'value')
+        else if (key.endsWith('Type')) push(orNull(d), 'value')
+        else if (key === 'condition' || key === 'operator') push(orNull(d), 'literal')
+        else if (fields[key + 'Type'] === 'var') push(orNull(d), 'variable')
+        else if (fields[key + 'Type'] === 'value') push(`"${summaryText(d)}"`, 'literal')
+        else if (type === 'v2If' && key === 'source') push(orNull(d), 'variable')
+        else if (type === 'v2SetVar' && key === 'var') push(orNull(d), 'variable')
+        else if (type === 'v2DeclareLocalVar' && key === 'var') push(orNull(d), 'localVar')
+        else push(orNull(d), 'value')
+    }
+    if (from < template.length) push(template.slice(from), 'plain')
+    return parts
+}

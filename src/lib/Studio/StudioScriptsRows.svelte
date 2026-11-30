@@ -2,6 +2,15 @@
     // Per-row JSON is cut so one huge row cannot stall the page.
     export const ROW_JSON_LIMIT = 2000
 
+    /** A text cut to the limit without ending on half of a surrogate pair. */
+    export function clipText(text: string, limit: number): string {
+        if (text.length <= limit) return text
+        let end = limit
+        const last = text.charCodeAt(end - 1)
+        if (last >= 0xd800 && last <= 0xdbff) end -= 1
+        return text.slice(0, end)
+    }
+
     /** The JSON text of a value, cut to the limit without ending on half of a surrogate pair; empty when it has no JSON form. */
     export function clippedJson(value: unknown): { shown: string, cut: boolean } {
         let text: string | undefined

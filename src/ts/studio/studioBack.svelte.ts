@@ -77,11 +77,12 @@ export function installStudioBack(): void {
     registerStudioBackLayer({ isOpen: () => studioScreen.togglePreviewOpen, close: closeStudioTogglePreview })
     // Detail to list sits below search, the drawer, the History panel and the preview sheet, whichever of them opened
     // last: it registers only while none is open, so it is always the newest handler once they are closed. It also
-    // yields to the toggle builder's editor page, whose own layer closes first: both re-register in one flush when a
-    // layer above them closes, and their effect order must not decide which press is handled first. From an entry opened
-    // in a merged list it returns to that list, which stays a detail, so the snapshot is the screen, not the layer.
+    // yields to the toggle builder's editor page and to a form's detail page, whose own layers close first: both
+    // re-register in one flush when a layer above them closes, and their effect order must not decide which press is
+    // handled first. From an entry opened in a merged list it returns to that list, which stays a detail, so the
+    // snapshot is the screen, not the layer.
     registerStudioBackLayer({
-        isOpen: () => studioViaList() && !studioScreen.searchOpen && !studioScreen.drawerOpen && !studioScreen.historyOpen && !studioScreen.togglePreviewOpen && !studioScreen.toggleEditorPageOpen,
+        isOpen: () => studioViaList() && !studioScreen.searchOpen && !studioScreen.drawerOpen && !studioScreen.historyOpen && !studioScreen.togglePreviewOpen && !studioScreen.toggleEditorPageOpen && !studioScreen.formDetailPageOpen,
         close: studioDetailBack,
         snapshot: studioDetailBackSnapshot,
     })
