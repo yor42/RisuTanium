@@ -390,7 +390,7 @@ describe('the Settings .bin import ends', () => {
         const end = await loadBin(new Uint8Array(0))
 
         expect(end).toMatchObject({ outcome: 'nothing-replaced', cause: null })
-        expect(alertErrorTexts(page)).toContain('Failed, Is file corrupted?')
+        expect(alertErrorTexts(page)).toContain('Restore failed. The file may be corrupted.')
         expect(alertErrorTexts(page)).not.toContain(language.backupFileEndsEarly)
     })
 
@@ -540,7 +540,7 @@ describe('the boot .bin import ends', () => {
 
         expect(bootEnd).toEqual({ kind: 'finished', result: installedResult })
         expect(end).toMatchObject({ operation: 'boot-import', outcome: 'committed', cause: null })
-        expect(alertErrorTexts(page)).toEqual(['Failed, Is file corrupted?'])
+        expect(alertErrorTexts(page)).toEqual(['Restore failed. The file may be corrupted.'])
     })
 
     test('new behaviour: dismissing the picker at boot is canceled and the boot is told cancelled', async () => {

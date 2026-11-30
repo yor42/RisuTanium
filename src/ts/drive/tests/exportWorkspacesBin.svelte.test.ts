@@ -292,7 +292,7 @@ import { buildSmall, fakeLists, seededEnv, type Obj } from 'src/ts/storage/tests
 const decoder = new TextDecoder()
 const NOW = 1_700_000_000_000
 const MARK = 'WORKSPACEMARK'
-const PROMPT = 'utility workspace(s)'
+const PROMPT = 'utility workspace'
 
 const WORKSPACES = [
     { id: 'ws-0', name: 'Notes folder', description: `${MARK} one` },

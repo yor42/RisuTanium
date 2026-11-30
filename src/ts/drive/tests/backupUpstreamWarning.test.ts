@@ -509,7 +509,7 @@ describe('SaveLocalBackup, assets sized by the desktop listing', () => {
         await SaveLocalBackup()
 
         const prompt = upstreamPrompts()[0]
-        expect(prompt).toContain('25 item(s)')
+        expect(prompt).toContain('25 items')
         expect(prompt).toContain('big-19')
         expect(prompt).not.toContain('big-20')
         expect(prompt).toContain('...and 5 more')

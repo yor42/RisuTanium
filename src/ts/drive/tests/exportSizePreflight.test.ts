@@ -523,7 +523,7 @@ describe('SaveLocalBackup, assets sized by the desktop listing', () => {
         expect(oversizePrompts()[0]).toContain(`'Main Image' from ${page.entries[0].name}`)
         expect(oversizePrompts()[0]).toContain('assets/huge-two')
         expect(oversizePrompts()[0]).not.toContain('ok-small')
-        expect(oversizePrompts()[0]).toContain('2 item(s)')
+        expect(oversizePrompts()[0]).toContain('2 items')
     })
 
     test('names an oversize asset and an oversize stub entry together', async () => {
@@ -542,7 +542,7 @@ describe('SaveLocalBackup, assets sized by the desktop listing', () => {
         expect(oversizePrompts()).toHaveLength(1)
         expect(oversizePrompts()[0]).toContain('assets/huge-asset')
         expect(oversizePrompts()[0]).toContain(page.entries[bigger].name)
-        expect(oversizePrompts()[0]).toContain('2 item(s)')
+        expect(oversizePrompts()[0]).toContain('2 items')
     })
 
     test('the limit is exact: 4 GiB less one byte is not named, 4 GiB is', async () => {

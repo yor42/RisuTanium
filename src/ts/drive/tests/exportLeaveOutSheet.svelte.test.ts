@@ -441,8 +441,8 @@ type Fork = 'branches' | 'forkChat' | 'presets' | 'packs' | 'usage' | 'chroMemor
 function forkPromptOf(message: string): Fork | null {
     if (message === language.backupChroMemoryConfirm) return 'chroMemory'
     if (message === language.backupUsageStatsConfirm) return 'usage'
-    if (message.includes('task preset(s)')) return 'presets'
-    if (message.includes('theme pack(s)')) return 'packs'
+    if (message.includes('task preset')) return 'presets'
+    if (message.includes('theme pack')) return 'packs'
     if (message.includes('data that only this app uses')) return 'forkChat'
     if (message.includes('alternative replies')) return 'branches'
     return null
