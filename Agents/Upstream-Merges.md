@@ -597,3 +597,33 @@ Merge commit: the commit that records upstream as merged, last on this branch. P
 
 - None.
 - **Next merge:** `git log --no-merges e81b12038..upstream/main`. Move the suffix in `appSubVer` and `version.json` only when upstream bumps.
+
+## 2026-11-30 — merge of upstream/main `edcd687e2`
+
+Merge commit: the commit that records upstream as merged, last on this branch. Parents: the port commits' head and `edcd687e2`. Like the earlier merges it is `git merge -s ours`: its tree equals the tree of the commit before it. After this merge, `git rev-list --count HEAD..upstream/main` is 0.
+
+**Upstream range:** `e81b12038..edcd687e2`. `edcd687e2` is upstream's PR merge of #1504 "feat(nai): support v4/v4.5 per-character prompts via Lua module API". Its first parent is `e81b12038`, so the net diff `git diff e81b12038 edcd687e2` is the PR alone: four files (`naiCharacterPrompts.ts` and its test, new; `scriptings.ts`; `stableDiff.ts`), 241 insertions, 21 deletions. `git cherry origin/main edcd687e2 e81b12038` marks exactly three commits `+`: `78a1de0d2` (feat), `9a8561e4f` (fix: contain option errors and align with reference clients) and `664ed7b06` (fix: read Lua characters tables as lists). `git log --no-merges e81b12038..upstream/main` lists about 4,900 commits because the PR branch carries older history unreachable from `e81b12038`; it is not a count of new work. None of the three hashes was on `main` (`git log --grep` on the first 8 characters found nothing). Upstream did not bump its version.
+
+**Why.** The maintainer asked for the port-then-`-s ours` flow again (precedent `MC-2976`, `MC-2341`).
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `78a1de0d2` feat: NAI v4/v4.5 per-character prompts via Lua (`naiCharacterPrompts.ts`, `stableDiff.ts`, `scriptings.ts`) | TAKEN-ADAPTED | `generateImage(..., {characters = ...})` reaches the NovelAI request as `characterPrompts`, `v4_prompt.caption.char_captions` and `use_coords`. The fork's `stableDiff.ts` and `scriptings.ts` carry its own credential resolution and the `ScriptingEngineState.char ?? char` runner, so the two conflicting import blocks and the `generateImage` body were merged by hand. |
+| `9a8561e4f` fix: contain option errors, align with reference clients | TAKEN, EXCEPT ONE HUNK | The option validation (`isNAICharacterList`, `Error: Image characters must be a list with no gaps or named keys`) is taken. NOT taken: upstream's `try/catch` around `generateAIImage` and `writeInlayImage` that turns every failure into the string `Error: Image generation failed`. The fork's `scriptings.test.ts` pins that a refused reference (a blocked file path or secret reference) ends the Lua run without an alert and writes no inlay (2 tests fail with the catch in place). Cause: upstream swallows the refusal. Smallest correction: keep the fork's uncaught path. |
+| `664ed7b06` fix: read Lua characters tables as lists | TAKEN | Part of `naiCharacterPrompts.ts` and its test. |
+| `edcd687e2` | NO CHANGE OF ITS OWN | The PR merge's first-parent diff is the three commits above. |
+
+### Persistence
+
+No stored format changes: `characters` is a per-call Lua option and is never saved. Request shape only (NovelAI v4/v4.5 image endpoint); no `.bin`, `.rtb` or migration impact (`MC-175`).
+
+### Evidence
+
+`naiCharacterPrompts.test.ts`, `stableDiff.test.ts` and the `scriptings*` tests: 67 pass; `svelte-check` 0 errors. A live NovelAI request is not run (no probes of external services); the request body is covered by the ported unit tests only.
+
+### Follow-ups
+
+- None.
+- **Next merge:** `git log --first-parent e81b12038..upstream/main` (first-parent, not the full range). Move the suffix in `appSubVer` and `version.json` only when upstream bumps.
