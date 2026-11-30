@@ -9,6 +9,11 @@
     import { PlusIcon, TrashIcon } from "@lucide/svelte";
     import { getOpenRouterProviders } from 'src/ts/model/openrouter'
     import { OPENROUTER_LIST_ROWS } from 'src/ts/setting/providerPlacement'
+
+    // A preset can lack the container; create it whole so the edited list and its siblings all exist.
+    function providerLists() {
+        return DBState.db.openrouterProvider ??= { order: [], only: [], ignore: [] }
+    }
 </script>
 
 <Accordion name={`OpenRouter ${language.settings}`} styled>
@@ -38,14 +43,10 @@
                 {/each}
                 <div class="flex gap-2">
                     <button aria-label={language.add} class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
-                        let value = DBState.db.openrouterProvider[row.field] ?? []
-                        value.push('')
-                        DBState.db.openrouterProvider[row.field] = value
+                        (providerLists()[row.field] ??= []).push('')
                 }}><PlusIcon aria-hidden="true" /></button>
                     <button aria-label={language.remove} class="border border-draculared text-draculared hover:bg-draculared hover:text-bgcolor p-2 rounded-md" onclick={() => {
-                        let value = DBState.db.openrouterProvider[row.field] ?? []
-                        value.pop()
-                        DBState.db.openrouterProvider[row.field] = value
+                        (providerLists()[row.field] ??= []).pop()
                 }}><TrashIcon aria-hidden="true" /></button>
                 </div>
             </Accordion>
