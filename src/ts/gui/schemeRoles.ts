@@ -17,6 +17,8 @@ export interface SchemeRoles {
     'on-selected': string
     /** The text on the `borderc` hover fill of the CBS button card; it stays at least 4.5:1 on `borderc`. */
     'on-borderc': string
+    /** The glyph on a `borderc` disc (a graphical object, not text); it stays at least 3:1 on `borderc`. */
+    'on-borderc-glyph': string
     /** A categorical module state shown as a glyph and a `currentColor` ring; at least 3:1 on the scheme's page and panel colours. */
     'state-amber': string
     /** As `state-amber`, for the other categorical module state. */
@@ -109,6 +111,7 @@ export function deriveSchemeRolesChecked(scheme: ColorScheme): DerivedSchemeRole
         'focus-ring': FALLBACK_ACCENT,
         'on-selected': tx ?? scheme.textcolor,
         'on-borderc': tx ?? scheme.textcolor,
+        'on-borderc-glyph': tx ?? scheme.textcolor,
         'state-amber': STATE_AMBER_SEED,
         'state-violet': STATE_VIOLET_SEED,
         'on-danger': tx ?? scheme.textcolor,
@@ -190,6 +193,9 @@ export function deriveSchemeRolesChecked(scheme: ColorScheme): DerivedSchemeRole
     }
     if (tx !== null && bc !== null) {
         roles['on-borderc'] = cr(parseConcrete(tx)!, parseConcrete(bc)!) >= 4.5 ? tx : toHex(bestExtreme(parseConcrete(bc)!))
+    }
+    if (tx !== null && bc !== null) {
+        roles['on-borderc-glyph'] = cr(parseConcrete(tx)!, parseConcrete(bc)!) >= 3 ? tx : toHex(bestExtreme(parseConcrete(bc)!))
     }
     if (tx !== null) {
         // White is at least 4.77:1 on every danger fill, so the role never falls short.

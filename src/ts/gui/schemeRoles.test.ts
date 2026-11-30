@@ -119,7 +119,7 @@ describe('deriveSchemeRoles', () => {
             'text-secondary': '#bfc6e3', 'text-muted': '#a6b0d4', 'accent': '#6f7fc8', 'accent-rgb': '111 127 200',
             'focus-ring': '#6f7fc8', 'field-border': '#6f7fc8', 'danger': '#ff6b81', 'danger-rgb': '255 107 129', 'warning-rgb': '255 209 102',
             'overlay-rgb': '238 240 255', 'switch-off-alpha': '0.36', 'surface-toast': '#2f3670', 'color-scheme': 'dark',
-            'on-selected': '#eef0ff', 'on-borderc': '#000000', 'state-amber': '#fe9a00', 'state-violet': '#8e51ff', 'on-danger': '#ffffff',
+            'on-selected': '#eef0ff', 'on-borderc': '#000000', 'on-borderc-glyph': '#eef0ff', 'state-amber': '#fe9a00', 'state-violet': '#8e51ff', 'on-danger': '#ffffff',
         })
     })
 
@@ -171,6 +171,22 @@ describe('deriveSchemeRoles', () => {
 
     test.each([['light', '#ffffff'], ['default', '#000000'], ['cherry', '#000000'], ['galaxy', '#000000']])('%s: on-borderc falls to the extreme %s', (name, extreme) => {
         expect(deriveSchemeRoles(colorSchemePresets[name])['on-borderc']).toBe(extreme)
+    })
+
+    test.each(SCHEMES)('%s: on-borderc-glyph reaches 3:1 on borderc and is the text colour where that already holds', (_name, s) => {
+        const role = deriveSchemeRoles(s)['on-borderc-glyph']
+        const bc = c(s.borderc)
+        expect(cr(c(role), bc)).toBeGreaterThanOrEqual(3)
+        if (cr(c(s.textcolor), bc) >= 3) expect(role).toBe(toHex(c(s.textcolor)))
+    })
+
+    test('the Home add button glyph is visible in Light and unchanged in Default and Dark', () => {
+        const light = colorSchemePresets['light']
+        expect(light.textcolor).toBe(light.borderc)
+        expect(deriveSchemeRoles(light)['on-borderc-glyph']).toBe('#ffffff')
+        for (const s of [defaultColorScheme, colorSchemePresets['dark']].filter(Boolean)) {
+            expect(deriveSchemeRoles(s)['on-borderc-glyph']).toBe(toHex(c(s.textcolor)))
+        }
     })
 
     test('an unreadable borderc colour keeps the text colour', () => {

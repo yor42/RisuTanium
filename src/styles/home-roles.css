@@ -14,6 +14,9 @@
   --home-edge: var(--risu-theme-borderc);
   --home-edge-strong: var(--risu-theme-darkborderc);
   --home-danger: var(--risu-theme-draculared);
+  /* the glyph on the --home-edge disc (the add-character button): the scheme text colour where it reaches 3:1 on borderc, else black or white.
+     The pack bases set --home-on-edge at higher specificity, so a pack or the light base still wins. */
+  --home-on-edge: var(--risu-theme-role-on-borderc-glyph, var(--risu-theme-textcolor));
 }
 
 .home-root {

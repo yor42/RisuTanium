@@ -55,7 +55,7 @@ describe('H-7.1 role tokens', () => {
 
     it('the registry gives the add-button glyph role the scheme text colour, so a pack with no home sheet judges against the text it already shows (A16g)', () => {
         expect(registry.get('--home-on-edge')).toBe('var(--risu-theme-textcolor)')
-        expect(app.has('--home-on-edge'), 'no app default: the glyph falls back to the inherited colour').toBe(false)
+        expect(app.get('--home-on-edge'), 'the app default is the 3:1 glyph role, which equals the text colour on the dark reference scheme the registry judges').toBe('var(--risu-theme-role-on-borderc-glyph, var(--risu-theme-textcolor))')
     })
     it('K1: the registry gives the current drawer item its fill (today\'s selected/30 over the panel, as one opaque colour) and its text, and the app declares neither', () => {
         expect(registry.get('--home-drawer-current')).toBe('color-mix(in srgb, var(--risu-theme-selected) 30%, var(--risu-theme-bgcolor))')

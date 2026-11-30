@@ -213,7 +213,7 @@ describe('the trigger computed by updateColorScheme', () => {
         expect(ownColours.on).toBe(false)
     })
 
-    test('an unparseable stored colour fails closed: on, with the 27 root properties still written', () => {
+    test('an unparseable stored colour fails closed: on, with the 28 root properties still written', () => {
         packDb({ ...READABLE, textcolor: 'not-a-colour' })
         updateColorScheme()
         expect(ownColours.on).toBe(true)
@@ -247,7 +247,7 @@ describe('the trigger computed by updateColorScheme', () => {
         expect(ownColours.vars['--risu-theme-bgcolor']).toBe('#800000')
         expect(ownColours.vars['--risu-theme-textcolor']).toBe(colorSchemePresets.ocean.textcolor)
         const painted = Object.keys(ownColours.vars).sort()
-        expect(painted).toHaveLength(27)
+        expect(painted).toHaveLength(28)
         const style = document.documentElement.style
         const all: string[] = []
         for (let i = 0; i < style.length; i++) {

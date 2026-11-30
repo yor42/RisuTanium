@@ -132,7 +132,7 @@ describe('TB1b: derived roles reach the tokens', () => {
         expect(document.documentElement.style.getPropertyValue('--risu-theme-role-text-muted')).not.toBe('')
     })
 
-    test.each(['accent', 'on-borderc', 'on-danger', 'state-amber', 'state-violet'])('the %s role is written by updateColorScheme', (role) => {
+    test.each(['accent', 'on-borderc', 'on-borderc-glyph', 'on-danger', 'state-amber', 'state-violet'])('the %s role is written by updateColorScheme', (role) => {
         apply('light')
         expect(document.documentElement.style.getPropertyValue(`--risu-theme-role-${role}`)).not.toBe('')
     })
@@ -232,6 +232,7 @@ describe('TB7: the derived roles are read only by the token files and the classi
         expect(users).toEqual([
             'src/styles.css',
             'src/styles/chat-tokens.css',
+            'src/styles/home-roles.css',
             'src/styles/nexus-tokens.css',
             'src/styles/own-scheme.css',
             'src/styles/settings-pack-base.css',
@@ -239,6 +240,13 @@ describe('TB7: the derived roles are read only by the token files and the classi
             'src/ts/gui/colorschemeCore.ts',
             'src/ts/gui/schemeRoles.ts',
         ])
+    })
+})
+
+describe('the Home add-character glyph reads a role that clears the disc', () => {
+    test('home-roles.css defaults --home-on-edge to the 3:1 glyph role, not to currentColor', () => {
+        const css = readFileSync(path.join(REPO_ROOT, 'src/styles/home-roles.css'), 'utf8')
+        expect(css).toMatch(/--home-on-edge:\s*var\(--risu-theme-role-on-borderc-glyph/)
     })
 })
 
