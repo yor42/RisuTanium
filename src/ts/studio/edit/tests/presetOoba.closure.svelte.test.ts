@@ -55,9 +55,9 @@ describe('C-c2: the module rows, the adapter table, the registry and the session
         expect(stage).toHaveLength(54)
         expect(stage).toEqual([...PRESET_706C_PATHS].filter((path) => stage.includes(path)).sort((a, b) => PRESET_706C_PATHS.indexOf(a) - PRESET_706C_PATHS.indexOf(b)))
         // The 54 stage c paths sit before the 24 stage d paths at the end.
-        const sessionWindow = SESSION_OWNER_KINDS.preset.setPaths.slice(-78, -24)
+        const sessionWindow = SESSION_OWNER_KINDS.preset.setPaths.slice(-80, -26)
         expect(sessionWindow).toEqual([...PRESET_706C_PATHS])
-        const registryWindow = Object.keys(FIELD_SPECS).slice(-78, -24)
+        const registryWindow = Object.keys(FIELD_SPECS).slice(-80, -26)
         expect(registryWindow).toEqual([...PRESET_706C_PATHS])
     })
 

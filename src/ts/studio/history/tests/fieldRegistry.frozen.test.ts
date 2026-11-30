@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest'
 import { CONTAINER_SEEDS, FIELD_SPECS, type FieldFacts } from '../fieldRegistry'
 import { RESTORE_PATH_ORDER } from '../historyModel'
-import { PRESET_706C_PATHS, PRESET_706D_PATHS } from './presetPaths.test-helpers'
+import { PRESET_706C_PATHS, PRESET_706D_PATHS, PRESET_706E_PATHS } from './presetPaths.test-helpers'
 
 const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['desc', { value: 'text', holders: ['character'], absent: 'keep', editWhenAbsent: true }],
@@ -231,6 +231,8 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['presetAinTypicalP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetNaiAdventure', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetNaiAppendName', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetEnableCustomFlags', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetCustomFlags', { value: 'numberList', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -282,18 +284,18 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
     test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix and the five prompt text fix rows, and only with editWhenAbsent', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         const foreignPaths = Object.keys(specs).filter((path) => specs[path].keepForeign === true)
-        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS])
+        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS])
         const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
         for (const path of foreignPaths) {
             expect(specs[path].editWhenAbsent, path).toBe(true)
-            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS].some((each) => each === path) ? [] : ['module'])
+            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS].some((each) => each === path) ? [] : ['module'])
         }
     })
-    test('F-e: every value type is text, bool, number, textList or biasList; a number or textList path is session-only (no builtin holder)', () => {
+    test('F-e: every value type is text, bool, number, textList, biasList or numberList; a number, textList or numberList path is session-only (no builtin holder)', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         for (const path of Object.keys(specs)) {
-            expect(['text', 'bool', 'number', 'textList', 'biasList'], path).toContain(specs[path].value)
-            if (specs[path].value === 'number' || specs[path].value === 'textList') {
+            expect(['text', 'bool', 'number', 'textList', 'biasList', 'numberList'], path).toContain(specs[path].value)
+            if (specs[path].value === 'number' || specs[path].value === 'textList' || specs[path].value === 'numberList') {
                 expect(specs[path].holders, path).toEqual([])
             }
         }

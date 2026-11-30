@@ -265,6 +265,13 @@ export const PRESET_706D_TEXT_PATHS = ['presetNaiStarter', 'presetNaiSeperator']
 
 export const PRESET_706D_BOOLEAN_PATHS = ['presetNaiAdventure', 'presetNaiAppendName'] as const
 
+// The custom flag paths (#706 stage e), appended after the NovelAI flags: the preset's own enable switch and its flag list.
+export const PRESET_706E_PATHS = ['presetEnableCustomFlags', 'presetCustomFlags'] as const
+
+export const PRESET_706E_BOOLEAN_PATHS = ['presetEnableCustomFlags'] as const
+
+export const PRESET_706E_LIST_PATHS = ['presetCustomFlags'] as const
+
 // The number ones of the S4b paths; every other S4b path carries text.
 export const PRESET_S4B_NUMBER_PATHS = [
     'presetMaxContext',

@@ -40,6 +40,7 @@
     import SliderInput from '../UI/GUI/SliderInput.svelte'
     import LongTextField from './LongTextField.svelte'
     import StudioPresetBiasField from './StudioPresetBiasField.svelte'
+    import StudioPresetCustomFlags from './StudioPresetCustomFlags.svelte'
     import StudioPresetListField from './StudioPresetListField.svelte'
     import StudioPresetOpenrouterModel from './StudioPresetOpenrouterModel.svelte'
     import StudioPresetOptionalField from './StudioPresetOptionalField.svelte'
@@ -132,6 +133,8 @@
             'presetOpenrouterIgnore',
             ...OOBA_PATHS,
             ...NOVEL_PATHS,
+            'presetEnableCustomFlags',
+            'presetCustomFlags',
             'presetApiType',
         ],
         other: [
@@ -255,7 +258,7 @@
     // unsaved and leaf-not-set notes stay keyed to the working default.
     function oobaNoteOf(path: PresetPath): 'foreign' | 'unsaved' | 'leaf-not-set' | null {
         const hasDefault = PRESET_FIELDS[path].workingDefault !== undefined
-        if (!hasDefault && !NOVEL_PATHS.includes(path)) return null
+        if (!hasDefault && !NOVEL_PATHS.includes(path) && path !== 'presetEnableCustomFlags') return null
         const read = readPresetField(id, path)
         if (read.had === 'foreign') return 'foreign'
         if (!hasDefault) return null
@@ -640,6 +643,12 @@
         </div>
         {@render helpText(path)}
         {@render notSet(path)}
+    </div>
+{/snippet}
+
+{#snippet customFlagsGroup(path: PresetPath)}
+    <div data-part={partOf(path)} tabindex="-1" class="outline-none">
+        <StudioPresetCustomFlags presetId={id} {owner} rows={provider.customFlagRows} {service} {editable} />
     </div>
 {/snippet}
 
@@ -1038,6 +1047,10 @@
                                     {/await}
                                 {/if}
                             {/each}
+                            {@render boolField('presetEnableCustomFlags')}
+                            {#if provider.customFlagsOn}
+                                {@render customFlagsGroup('presetCustomFlags')}
+                            {/if}
                             {@render lineField('presetApiType')}
                             <p role="status" data-part="studio-preset-not-used" class="text-sm text-textcolor2">{language.studioPresetNotUsed}</p>
                         {:else}

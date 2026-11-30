@@ -17,7 +17,7 @@ import {
 } from '../historyModel'
 import { characterOwnerKey, chatOwnerKey, moduleOwnerKey, type StoredOwnerKey } from '../ownerPhase'
 import type { SessionOwnerKind } from '../sessionKinds'
-import { PRESET_706A_PATHS, PRESET_706B_PATHS, PRESET_706C_PATHS, PRESET_706D_PATHS, PRESET_FORM_PATHS, PRESET_S4B_PATHS, PRESET_S4C_PATHS, PRESET_S4D_PATHS } from './presetPaths.test-helpers'
+import { PRESET_706A_PATHS, PRESET_706B_PATHS, PRESET_706C_PATHS, PRESET_706D_PATHS, PRESET_706E_PATHS, PRESET_FORM_PATHS, PRESET_S4B_PATHS, PRESET_S4C_PATHS, PRESET_S4D_PATHS } from './presetPaths.test-helpers'
 
 // The stored kinds: a session kind has no stored key, record or restore row.
 type OwnerKind = Exclude<AnyOwnerKind, SessionOwnerKind>
@@ -119,7 +119,7 @@ describe('A2: the set-path table is the only list of what each owner kind accept
 
 describe('A8 (model half): the restore order lists every restore key once, the toggle before hideChatIcon', () => {
     test('RESTORE_PATH_ORDER is the literal order', () => {
-        expect([...RESTORE_PATH_ORDER]).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1_PATHS, ...S5_PATHS, ...PRESET_FORM_PATHS, ...S2A_PATHS, ...S2B_PATHS, ...S2C_PATHS, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A_PATHS, ...SC1_PATHS, ...RISKY_FIX_PATHS, ...BIAS_FIX_PATHS, 'orderByOrder', ...TEXT_FIX_PATHS, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, 'alternateGreetings'])
+        expect([...RESTORE_PATH_ORDER]).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1_PATHS, ...S5_PATHS, ...PRESET_FORM_PATHS, ...S2A_PATHS, ...S2B_PATHS, ...S2C_PATHS, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A_PATHS, ...SC1_PATHS, ...RISKY_FIX_PATHS, ...BIAS_FIX_PATHS, 'orderByOrder', ...TEXT_FIX_PATHS, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, 'alternateGreetings'])
     })
 
     test('every restore key of every owner kind has a place in the order', () => {

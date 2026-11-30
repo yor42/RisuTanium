@@ -175,6 +175,8 @@ export const SESSION_OWNER_KINDS = {
             'presetAinTypicalP',
             'presetNaiAdventure',
             'presetNaiAppendName',
+            'presetEnableCustomFlags',
+            'presetCustomFlags',
         ],
         objLists: ['regex'],
     },
