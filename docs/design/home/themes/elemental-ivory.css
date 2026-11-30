@@ -71,8 +71,9 @@
 /* the night sky: a 256 px star tile (bundled, drawn from a seed) on the background lattice layer, which sits behind every Home block */
 [data-part="home-network"] { background-image: url("images/starfield.png"); background-size: 256px 256px; background-repeat: repeat; }
 
-/* type: Philosopher for the greeting, the shelf titles and the drawer's section titles */
+/* type: Philosopher for the greeting and its title line, the page headings, the shelf titles and the drawer's section titles */
 [data-part="home-greeting"] { font-family: "pack-philosopher", var(--font); font-weight: 700; }
+[data-part="home-greeting-title"], [data-part="home-heading"] { font-family: "pack-philosopher", var(--font); font-weight: 700; }
 [data-part="home-rail-section-title"] { font-family: "pack-philosopher", var(--font); font-weight: 400; }
 /* a shelf title carries the gold rule with a centre lozenge under it: a tapered line, and a gold square whose corners are cut in the page colour */
 [data-part="home-eyebrow"] {
