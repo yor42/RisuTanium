@@ -1,6 +1,6 @@
 # Device-subagent brief template
 
-Fill-in brief for one device subagent (the Haiku `device-runner` for scripted guarded rows, a Sonnet role for judgement or UI rows; see [routing](../../../docs/workflow/routing.md)) that runs rows on a leased Note 9 (#647, MC-3773, MC-3774). The PR's own session fills every `<placeholder>`, copies the checklist sections its rows need inline (a pointer is not enough: [live-checks](../../../docs/workflow/live-checks.md#device-and-pc-checklist) requires the text in the brief), lists the row's own guard forms in section 2 and pastes the whole brief into the dispatch. A brief missing the lease request, token, pinned APK hash, row list or stop conditions is returned unrun.
+Fill-in brief for one device subagent (the `device-runner` (Sonnet) for scripted guarded rows, a Sonnet role for judgement or UI rows; see [routing](../../../docs/workflow/routing.md)) that runs rows on a leased Note 9 (#647, MC-3773, MC-3774). The PR's own session fills every `<placeholder>`, copies the checklist sections its rows need inline (a pointer is not enough: [live-checks](../../../docs/workflow/live-checks.md#device-and-pc-checklist) requires the text in the brief), lists the row's own guard forms in section 2 and pastes the whole brief into the dispatch. A brief missing the lease request, token, pinned APK hash, row list or stop conditions is returned unrun.
 
 Placeholders:
 

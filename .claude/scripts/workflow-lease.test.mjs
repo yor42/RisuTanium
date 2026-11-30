@@ -328,10 +328,10 @@ test('T23 a lapsed dispatch still blocks its non-pool claims', async t => {
   expire(root, 'l1');
   await assert.rejects(register(root, device('d2', ['device:other', `checkout:${checkout}`])), /Declared resource ownership overlaps/);
 });
-test('T19 the device-runner role routes to haiku and other roles stay refused', async t => {
+test('T19 the device-runner role routes to sonnet and other roles stay refused', async t => {
   const { root } = fixture(t);
   const runner = await selectRoute({ root, jobId: 'dr-1', mode: 'implement', workClass: 'device', role: 'device-runner' });
-  assert.equal(runner.model, 'haiku'); assert.equal(runner.role, 'device-runner'); assert.equal(runner.provider, 'claude'); assert.equal(runner.effort, 'low');
+  assert.equal(runner.model, 'sonnet'); assert.equal(runner.role, 'device-runner'); assert.equal(runner.provider, 'claude'); assert.equal(runner.effort, 'low');
   const coder = await selectRoute({ root, jobId: 'dr-2', mode: 'implement', workClass: 'device', role: 'sonnet-coder' });
   assert.equal(coder.model, 'sonnet'); assert.equal(coder.role, 'sonnet-coder');
   assert.equal((await selectRoute({ root, jobId: 'dr-3', mode: 'implement', workClass: 'device' })).model, 'sonnet');

@@ -43180,6 +43180,8 @@ Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never c
 
 ### MC-5418 — Run the unplug row (variant U) now, 2026-11-30
 
+MC-5418: run the unplug row (variant U, arms none, fgs-wakelock, fgs control) now.
+
 Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
 
 ### MC-5419 — Rust D7 accepted (wake lock held only while a native import runs; amends MC-1501) and Slice 1 planning starts, 2026-11-30
