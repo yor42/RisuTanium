@@ -2924,7 +2924,7 @@ export const languageChinese = {
     "studioRefusalGone": "该角色已不可用。",
     "studioRefusalNoUniqueChat": "此聊天没有唯一 ID，因此无法在工作室中编辑其备注。",
     "studioRefusalPrecondition": "该值此后已发生变化，因此未做任何更改。",
-    "studioRefusalPairSplit": "此步骤同时更改了默认初始消息和备选初始消息，而其中之一此后已发生变化，因此 Studio 在此停止以保留两者。未做任何更改。",
+    "studioRefusalPairSplit": "此步骤同时更改了默认初始消息和备选初始消息，而其中之一此后已发生变化。未做任何更改。",
     "studioRefusalUnknown": "已无法执行该操作。",
     "studioRefusalModuleNotSelected": "该模块已不是当前选中的模块。",
     "studioRefusalModuleGone": "该模块已不可用。",
