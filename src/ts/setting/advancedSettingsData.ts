@@ -37,7 +37,7 @@ export const advancedSettingsItems: SettingItem[] = [
     },
     {
         id: 'adv.presetChain', type: 'text', labelKey: 'presetChain', bindKey: 'presetChain',
-        helpKey: 'presetChain', options: { placeholderKey: 'presetChainPlaceholder', placeholder: 'Leave it blank to not use' }
+        helpKey: 'presetChain', options: { placeholderKey: 'presetChainPlaceholder', placeholder: 'Leave blank to disable' }
     },
 
     // Request Settings
