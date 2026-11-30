@@ -460,7 +460,8 @@ body {
  * Same media query and fallback as the CBS card above; the unlayered rule outranks the utility colour.
  */
 @media (hover: hover) {
-  .risu-hover-on-borderc:hover {
+  .risu-hover-on-borderc:hover,
+  [data-risu-hover-on-borderc]:hover {
     color: var(--risu-theme-role-on-borderc, #000000);
   }
 }

@@ -52,15 +52,21 @@ import { colorSchemeList, colorSchemePresets, updateColorScheme } from 'src/ts/g
 let tailwind: ModelSheet
 let rules: RuleSet
 let el: HTMLElement
-const CLASSES = ['text-textcolor', 'bg-darkbutton', 'hover:bg-borderc', 'risu-hover-on-borderc']
+// The same control opting in by class (modal and chat buttons) and by attribute (Sidebar buttons, #1046).
+const OPT_INS = ['class', 'attribute'] as const
+const CLASSES = ['text-textcolor', 'bg-darkbutton', 'hover:bg-borderc']
 
 beforeAll(async () => {
     tailwind = await compileAppStyles(CLASSES)
     rules = compileRules([tailwind])
     el = document.createElement('div')
-    el.className = CLASSES.join(' ')
     document.body.appendChild(el)
 }, 120000)
+
+function optIn(how: typeof OPT_INS[number]): void {
+    el.className = how === 'class' ? [...CLASSES, 'risu-hover-on-borderc'].join(' ') : CLASSES.join(' ')
+    el.toggleAttribute('data-risu-hover-on-borderc', how === 'attribute')
+}
 
 afterAll(() => { el.remove() })
 
@@ -75,8 +81,9 @@ const rgb = (hex8: string) => parseConcrete(hex8.slice(0, 7))!
 const paint = (env: { hovered?: Element | null, hoverMedia?: boolean }): Record<string, string> =>
     new CascadeModel(rules, env).painted(el)
 
-describe('H1: the hovered text reads at 4.5:1 or more on the borderc fill (REPRO)', () => {
+describe.each(OPT_INS)('H1: the hovered text reads at 4.5:1 or more on the borderc fill (REPRO), opt-in by %s', (how) => {
     test.each(colorSchemeList)('%s', (name) => {
+        optIn(how)
         applyScheme(name)
         const p = paint({ hovered: el, hoverMedia: true })
         const fill = hexOf(p['background-color'])
@@ -86,8 +93,9 @@ describe('H1: the hovered text reads at 4.5:1 or more on the borderc fill (REPRO
     })
 })
 
-describe('H2: at rest and on touch the control keeps its text and fill (compatibility guard)', () => {
+describe.each(OPT_INS)('H2: at rest and on touch the control keeps its text and fill (compatibility guard), opt-in by %s', (how) => {
     test.each(colorSchemeList)('%s', (name) => {
+        optIn(how)
         applyScheme(name)
         const scheme = colorSchemePresets[name]
         for (const env of [{}, { hoverMedia: true }, { hovered: el, hoverMedia: false }]) {
@@ -104,5 +112,12 @@ describe('H3: every Svelte hover:bg-borderc control carries the on-borderc class
         const tags = readRepoFile(file).match(/class="[^"]*hover:bg-borderc[^"]*"/g) ?? []
         expect(tags.length).toBeGreaterThan(0)
         for (const t of tags) expect(t).toContain('risu-hover-on-borderc')
+    })
+
+    // The Sidebar class lists are pinned by its home-landing test, so its buttons opt in by attribute instead.
+    test('src/lib/SideBars/Sidebar.svelte', () => {
+        const tags = readRepoFile('src/lib/SideBars/Sidebar.svelte').match(/<button[^>]*class="[^"]*hover:bg-borderc[^"]*"[^>]*>/g) ?? []
+        expect(tags.length).toBe(2)
+        for (const t of tags) expect(t).toContain('data-risu-hover-on-borderc')
     })
 })
