@@ -38,6 +38,27 @@ export function priorMessages(chat, query, condition) {
   return [a, b]
 }
 
+const ASSISTANT_SENTENCES = 8
+
+/**
+ * The recent chat a judge request may carry for a query, oldest first: [assistant, user, assistant] as { role, text }. The
+ * user turn is the message right before the query (priorMessages[1]); each assistant turn is scene filler from its own
+ * random stream, names no fact and shares no sentence with the user messages. Only `neutral` and `lead1` reach that turn.
+ * The assistant reply length is an assumption of the study, not a measurement of real replies.
+ */
+export function contextTurns(chat, query, condition) {
+  if (condition !== 'neutral' && condition !== 'lead1') throw new Error(`no context turns for condition ${condition}`)
+  const assistant = (k) => {
+    const r = mulberry32(hashStr(`asst:${query.id}:${k}`))
+    return Array.from({ length: ASSISTANT_SENTENCES }, () => fillerSentence(r, chat.lang)).join(' ')
+  }
+  return [
+    { role: 'assistant', text: assistant(0) },
+    { role: 'user', text: priorMessages(chat, query, condition)[1] },
+    { role: 'assistant', text: assistant(1) },
+  ]
+}
+
 /** The text of the last `n` user messages (1 = the query alone), oldest first, one per line. */
 export function lastMessages(priors, queryText, n) {
   const all = [...priors, queryText]

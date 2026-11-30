@@ -71,7 +71,26 @@ Verified, from the provider's Decisions guide and #984's `emotion-eval/lib.mjs` 
 
 ## Full judge run (#993): `judge-full-run.mjs`
 
-`judge-full.harness.ts` sends every query (all chats, both languages) to the judge once per engine, 864 requests per model at the default corpus, with a long timeout so latency is not censored. The raw scores of each call go to `calls.jsonl` (no passage text), and the report is computed from them: a wait over a simulated limit (default 800 ms) counts as a fallback, `filter` is swept over thresholds (default 1, 1.5, 2), rows are split by query kind and language, and every delta carries a 95% interval over queries. `--replay DIR` recomputes a report from a saved `calls.jsonl` with no request. The default mode runs against the loopback mock (plumbing only). A paid run needs `--live --spend-ok --max-requests N --max-usd X --model ID` and the key in `OPENROUTER_API_KEY`; both caps are hard (the dollar cap uses the provider's reported `usage.cost`, so a failed call that reports none does not count). The key is read only by `judge.mjs` at request time.
+`judge-full.harness.ts` sends every query (all chats, both languages) to the judge once per engine, 864 requests per model at the default corpus, with a long timeout so latency is not censored. The raw scores of each call go to `calls.jsonl` (no passage text), and the report is computed from them: a wait over a simulated limit (default 800 ms) counts as a fallback, `filter` is swept over thresholds (default 1, 1.5, 2), rows are split by query kind and language, and every delta carries a 95% interval over queries. `--replay DIR` recomputes a report from a saved `calls.jsonl` with no request. The default mode runs against the loopback mock (plumbing only). A paid run needs `--live --spend-ok --max-requests N --max-usd X --model ID` and the key in `OPENROUTER_API_KEY`; both caps are hard (the dollar cap uses the provider's reported `usage.cost`; a 2xx call that reports none is charged a flat 0.001, a failed call that reports none counts 0, so the request cap is what bounds those). The key is read only by `judge.mjs` at request time.
+
+## Judge follow-up (#986): thresholds, top-k, width, context, probe, burst
+
+The full run takes more settings, all off by default so a default run is the #993 run:
+
+| Flag | Meaning |
+|---|---|
+| `--thresholds 0.25,0.5,1` | filter thresholds (any value from 0) |
+| `--topk 5,8,12` | new `top` variant: inject only the k best-scored candidates (integers 1..90) |
+| `--width N` | candidates sent per request, 1..90 (default 30); a replay must use the width the run used |
+| `--context neutral\|lead1` | adds a `Recent chat (oldest first)` block before the newest message: assistant, user, assistant turns from `context.mjs` (`contextTurns`; the assistant reply length is an assumption) |
+| `--mode probe` | one query at each `--probe-widths` (default 30,45,60,90), `--probe-per-width` times (default 2), to find the per-request question limit; writes `probe.jsonl` |
+| `--mode burst` | waves of concurrent requests of one query, `--burst-steps CxW,...` (default `1x4,2x3,4x3,8x2,16x1`, 54 requests); stops at the first 401, 402, 403 or 429 wave; after a 429 whose `Retry-After` is a plain 0..30 second count it waits and sends one follow-up through the same guard; writes `burst.jsonl` |
+| `--mock-mode MODE` | dry run only: `http429`, `refuse-all`, `limit:N`, `ok-then-429:N`, `leaky` (a 429 echoing the key, used to prove nothing is stored) |
+| `--compare DIR2` | with `--replay`: also report this run minus the run in DIR2, paired per query |
+
+Bounds, enforced by `validateLeg` in the launcher and again in the harness (a direct harness run cannot skip them): a live leg needs `--max-requests` and `--max-usd` above 0, `--max-usd` is at most 1, `--max-requests` is at most 1000 (full), 16 (probe) or 60 (burst), widths are integers 1..90, burst concurrency is 1..16 and the steps' total is within the cap, a paid `--url` needs https and no credentials, and `--mock-mode` is refused on a live leg. The launcher drops every inherited `JUDGE_*` variable and, unless the leg is live, the key; a flag is never accepted as another flag's value.
+
+Stored provider text (an error body, `Retry-After`, JSON key names) goes only through `scrub` in `judge.mjs`: it replaces the key, every `sk-or-...` token and the key's first 12 and last 16 characters on the full text, then caps the length, so a key straddling the cap is never left as a fragment. A replay fails by design when the saved calls are of another width than `--width` (each call's width is its stored `width`, else the length of its scores). A plain replay of a run that stopped early on a 429 still works and reports the missing keys in `meta.replayMissingKeys`; a `--compare` replay fails by design when either run is missing any key, because the pairing needs every query.
 
 
 ## Candidate generators (#1002)
