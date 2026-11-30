@@ -419,7 +419,7 @@ armed('the .bin import of a store2 page', () => {
         expect(namesOf(await databaseOf(page, key.current?.key as string))).toEqual(namesOf(expected.tree))
         expect(page.w.store.peek('assets/golden-avatar.png')).not.toBeNull()
         expect(page.reloads.count).toBe(1)
-        expect(page.alert.alertWait).toHaveBeenCalledWith(language.store2ImportDone)
+        expect(page.alert.alertWait).toHaveBeenCalledWith(expect.stringContaining(language.store2ImportDone))
         expect(confirmTexts(page)).toEqual([])
         expect(alertErrorTexts(page)).toEqual([])
     })
@@ -1230,7 +1230,7 @@ for (const windowBytes of [undefined, 16] as const) armed(`the order of the entr
         expect(page.w.store.peek('assets/golden-avatar.png')).not.toBeNull()
         expect(alertErrorTexts(page)).toEqual([])
         expect(confirmTexts(page)).toEqual([])
-        expect(page.alert.alertWait).toHaveBeenCalledWith(language.store2ImportDone)
+        expect(page.alert.alertWait).toHaveBeenCalledWith(expect.stringContaining(language.store2ImportDone))
         return { page, database: await databaseOf(page, key.current?.key as string) }
     }
 

@@ -521,7 +521,7 @@ describe('restoreOpenedBackup on the task card', () => {
         await expect(running).resolves.toBe('pageEnding')
 
         expect(alertWaitMock).not.toHaveBeenCalledWith(language.backupRestoreLoading)
-        expect(alertWaitMock).toHaveBeenCalledWith(language.store2ImportDone)
+        expect(alertWaitMock).toHaveBeenCalledWith(expect.stringContaining(language.store2ImportDone))
         expect(shell.commits).toHaveLength(1)
         expect(taskShown()).toBe(false)
         expect(taskResultShowing()).toBe(false)

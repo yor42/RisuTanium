@@ -2208,6 +2208,12 @@ export function LoadPickedLocalBackup(file: File, restore?: FirstRunRestore, opt
     return loadLocalBackupWith(undefined, undefined, restore, file, options?.card === true, options?.native);
 }
 
+/** The done message's note on how the assets were copied. It names no path, file or count. */
+export function restoreRouteNote(nativeRan: boolean, nativeOffered: boolean): string {
+    if (nativeRan) return language.store2ImportRouteNative;
+    return nativeOffered ? language.store2ImportRouteFallback : language.store2ImportRouteStandard;
+}
+
 function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | undefined, restore: FirstRunRestore | undefined, picked: File | undefined, card: boolean = false, pickedNative?: NativeSource | null): Promise<LocalBackupEnd> {
     // The link the native copy reads: an opened file's own, or the one the host captured for a picked file. `null` is a pick
     // that was armed and captured nothing; `undefined` is a restore the native route is not offered to.
@@ -2536,7 +2542,10 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                     noteImportPhase('native source: none captured');
                 }
                 let nativeNames: string[] | null = null;
+                // Read only: it feeds the route note of the done message and nothing else.
+                let nativeOffered = false;
                 if (nativeSource !== undefined && nativeSource !== null && boot === undefined && store2Target !== null && await restoreAssetPipelineMode() !== 'none') {
+                    nativeOffered = true;
                     const opened = await openNativeImport({ uri: nativeSource.uri, file, entries: backupEntries, cancelRequested: () => progress.cancelRequested, note: noteImportPhase });
                     if (opened.kind === 'busy') {
                         // Never a fallback: another copy runs, and a second one must not start beside it.
@@ -3087,7 +3096,7 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                         facts.incomplete = end.incomplete;
                         // After the flags that keep the write lock closed, in the segment of the first notice.
                         progress.leave();
-                        await announceStore2Import(end, skippedNoticesOf(skippedAssets, skippedInlays, assetLimit), () => reloadOntoRestoredState(releaseExclusiveHold));
+                        await announceStore2Import(end, skippedNoticesOf(skippedAssets, skippedInlays, assetLimit), () => reloadOntoRestoredState(releaseExclusiveHold), restoreRouteNote(nativePlanned !== null, nativeOffered));
                         return ended('committed');
                 }
             } catch (error) {
