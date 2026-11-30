@@ -11,31 +11,31 @@ const { editFolderRemoveConfirm, editMoved } = languageEnglish.othersUi
 describe('R-lang-1 othersUi.editFolderRemoveConfirm (English, exact text)', () => {
     test('one folder', () => {
         expect(editFolderRemoveConfirm(['Alpha'])).toBe(
-            'Remove the folder "Alpha" and move its characters here? Its name, colour and picture are not kept.',
+            'Remove the folder "Alpha" and move its characters here? Its name, color and picture are not kept.',
         )
     })
 
     test('two folders', () => {
         expect(editFolderRemoveConfirm(['Alpha', 'Beta'])).toBe(
-            'Remove the folders "Alpha" and "Beta" and move their characters here? Their names, colours and pictures are not kept.',
+            'Remove the folders "Alpha" and "Beta" and move their characters here? Their names, colors and pictures are not kept.',
         )
     })
 
     test('three folders are all named', () => {
         expect(editFolderRemoveConfirm(['Alpha', 'Beta', 'Gamma'])).toBe(
-            'Remove the folders "Alpha", "Beta" and "Gamma" and move their characters here? Their names, colours and pictures are not kept.',
+            'Remove the folders "Alpha", "Beta" and "Gamma" and move their characters here? Their names, colors and pictures are not kept.',
         )
     })
 
     test('four folders name three and count the rest', () => {
         expect(editFolderRemoveConfirm(['Alpha', 'Beta', 'Gamma', 'Delta'])).toBe(
-            'Remove the folders "Alpha", "Beta", "Gamma" and 1 more, and move their characters here? Their names, colours and pictures are not kept.',
+            'Remove the folders "Alpha", "Beta", "Gamma" and 1 more, and move their characters here? Their names, colors and pictures are not kept.',
         )
     })
 
     test('five folders', () => {
         expect(editFolderRemoveConfirm(['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'])).toBe(
-            'Remove the folders "Alpha", "Beta", "Gamma" and 2 more, and move their characters here? Their names, colours and pictures are not kept.',
+            'Remove the folders "Alpha", "Beta", "Gamma" and 2 more, and move their characters here? Their names, colors and pictures are not kept.',
         )
     })
 

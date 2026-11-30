@@ -287,7 +287,7 @@ describe('PatternTask card', () => {
         h.controller.settleCancel()
         flushSync()
         expect(part(h.target, 'pattern-task-result')!.getAttribute('data-outcome')).toBe('cancelled')
-        expect(part(h.target, 'pattern-task-result-headline')!.textContent).toBe('Cancelled')
+        expect(part(h.target, 'pattern-task-result-headline')!.textContent).toBe('Canceled')
         expect(part(h.target, 'pattern-task-result-summary')!.textContent).toBe('Nothing was changed')
     })
 

@@ -66,3 +66,13 @@ A fresh reviewer checks every changed string against these, with the diff open n
 6. Is the spelling American and the terminology the established one, consistently across the touched area?
 7. Which tests pin the old text, and were they updated in the same PR?
 8. Is any string rendered through markdown, CBS or HTML, and does the new text still render as before?
+
+## Maintainer rulings
+
+Rulings made while the audit batches run. They add to the philosophy and checklist above and do not reword them.
+
+- Sentence case (MC-5630): labels, headings and buttons you write or rewrite use sentence case. Do not mass-convert strings you are not otherwise changing; the batches that touch an area normalize it.
+- Straight quotes (MC-5630): strings you write or rewrite use straight quotes, never curly quotes.
+- Plural "(s)" hack (MC-5631): where the call site has the count, rewrite the string as a proper plural branch. Where it does not, list the string in the PR body and leave it.
+- Brand voice (MC-5633): the Home and welcome greeting strings keep a friendly voice. Everywhere else the no-friendliness rule applies.
+- Dead keys (MC-5632): copy passes skip keys with no call site. Removing them is ticket #1048.
