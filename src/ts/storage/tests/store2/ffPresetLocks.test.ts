@@ -152,3 +152,29 @@ describe('L5 the fast-forward switch check under a lock', () => {
         expect(decideSwitch(base, { ...base, working: { ...base.working, mainPrompt: 'hand' } }, theirs, OPS).kind).toBe('park')
     })
 })
+
+describe('the page save and the replay save agree on a nullish slot key', () => {
+    const EMPTY_PROVIDER = { order: [], only: [], ignore: [] }
+    const baseSlot = (): JsonObject => plain({
+        ...presetFromWorkingSettings(asDb({ NAIsettings: {}, mainPrompt: 'slot' }), 'Slot', ''),
+        NAISettings: {},
+    })
+
+    test('T11 an own undefined key on the page slot is the same as an absent key on the replay slot', () => {
+        const working: JsonObject = { NAIsettings: {}, mainPrompt: 'working', openrouterProvider: EMPTY_PROVIDER }
+        const replaySlot = baseSlot()
+        const pageSlot = { ...replaySlot, openrouterProvider: undefined } as unknown as botPreset
+        const page = plain(savedPresetFor(asDb(structuredClone(working)), pageSlot))
+        expect(page).toEqual(OPS.saveInto(working, replaySlot))
+        expect(Object.hasOwn(page, 'openrouterProvider')).toBe(false)
+    })
+
+    test('T11 a slot with an empty legacy pair and no proxyConnectionId agrees on both sides', () => {
+        const working: JsonObject = { NAIsettings: {}, mainPrompt: 'working', proxyConnectionId: '' }
+        const slot: JsonObject = { ...baseSlot(), proxyKey: '', forceReplaceUrl: '' }
+        delete slot.proxyConnectionId
+        const page = plain(savedPresetFor(asDb(structuredClone(working)), structuredClone(slot) as unknown as botPreset))
+        expect(page).toEqual(OPS.saveInto(working, slot))
+        expect(Object.hasOwn(page, 'proxyConnectionId')).toBe(false)
+    })
+})

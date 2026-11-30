@@ -43,7 +43,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
     readImage: vi.fn(),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
-import { changeToPreset, presetFromWorkingSettings, setPreset, type botPreset, type Database } from 'src/ts/storage/database.svelte'
+import { changeToPreset, savedPresetFor, setPreset, type botPreset, type Database } from 'src/ts/storage/database.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import { changeUserPersona } from 'src/ts/persona'
 import { PERSONA_OPS } from 'src/ts/storage/store2/fastForward/records'
@@ -54,7 +54,7 @@ import { until } from './lineFixtures'
 
 /**
  * The preset record's selection change through the real save loop and the page's own `setPreset`,
- * `presetFromWorkingSettings` and `changeToPreset`: two clean switches from one base keep the last saved one and park
+ * `savedPresetFor` and `changeToPreset`: two clean switches from one base keep the last saved one and park
  * nothing, and a hand edit of the working settings on either side, saved into the slot a switch leaves, still asks.
  */
 
@@ -71,7 +71,7 @@ afterEach(() => {
 function switchPreset(db: Database, to: number): void {
     const from = db.botPresetsId
     const left = db.botPresets[from]
-    db.botPresets[from] = presetFromWorkingSettings(db, left.name, left.image ?? '')
+    db.botPresets[from] = savedPresetFor(db, left)
     setPreset(db, db.botPresets[to] as botPreset)
     db.botPresetsId = to
 }

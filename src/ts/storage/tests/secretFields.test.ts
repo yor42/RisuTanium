@@ -545,7 +545,7 @@ describe('share-safe preset export', () => {
     // Saved through the real producer: `downloadPreset` saves the working settings into preset 0 first.
     function producerDb(): Loose {
         return workingDb({
-            botPresetsId: 0, botPresets: [{ name: 'Src' }], ...endpoints, ...preset.object,
+            botPresetsId: 0, botPresets: [{ name: 'Src', openAIKey: '', proxyKey: '', forceReplaceUrl: '' }], ...endpoints, ...preset.object,
             ainconfig: { stoptokens: '</s>\n###' },
         })
     }

@@ -43,12 +43,12 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
     readImage: vi.fn(),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
-import { presetFromWorkingSettings, savedPresetFor, setPreset, type botPreset, type Database } from 'src/ts/storage/database.svelte'
+import { savedPresetFor, setPreset, type botPreset, type Database } from 'src/ts/storage/database.svelte'
 import { setFastForwardHostForTest } from 'src/ts/storage/store2/fastForward'
 import { bootB, ffSetup, ffTeardown, ffWorld, runLoopWorld, runSpyOf, signal, takenBy, type LoopWorld } from './ffFixtures'
 
 /**
- * The preset record's selection change decided over the page's real `setPreset` and `presetFromWorkingSettings`: the
+ * The preset record's selection change decided over the page's real `setPreset` and `savedPresetFor`: the
  * fast-forward is given no stub host, so the host loads the page's modules and binds its preset operations to the
  * database's own functions. Both pages switched presets from the same base, each saving the working fields into the slot
  * it left, so the lists agree and the last saved switch stays: the page keeps its own selection and takes nothing back.
@@ -68,7 +68,7 @@ afterEach(() => {
 function switchPreset(db: Database, to: number): void {
     const from = db.botPresetsId
     const left = db.botPresets[from]
-    db.botPresets[from] = presetFromWorkingSettings(db, left.name, left.image ?? '')
+    db.botPresets[from] = savedPresetFor(db, left)
     setPreset(db, db.botPresets[to] as botPreset)
     db.botPresetsId = to
 }
