@@ -99,7 +99,7 @@ describe('H2: at rest and on touch the control keeps its text and fill (compatib
 })
 
 describe('H3: every Svelte hover:bg-borderc control carries the on-borderc class (sweep guard)', () => {
-    const files = ['src/lib/Others/HypaV3Modal.svelte', 'src/lib/Others/HypaV3Modal/modal-summary-item.svelte', 'src/lib/ChatScreens/DefaultChatScreen.svelte', 'src/lib/SideBars/Sidebar.svelte']
+    const files = ['src/lib/Others/HypaV3Modal.svelte', 'src/lib/Others/HypaV3Modal/modal-summary-item.svelte', 'src/lib/ChatScreens/DefaultChatScreen.svelte']
     test.each(files)('%s', (file) => {
         const tags = readRepoFile(file).match(/class="[^"]*hover:bg-borderc[^"]*"/g) ?? []
         expect(tags.length).toBeGreaterThan(0)

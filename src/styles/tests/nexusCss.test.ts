@@ -35,7 +35,8 @@ const S0_NEW_PATHS = [
 ]
 
 // Selectors of utilities that UI-S0 may add without a `nexus` class. Every entry needs a stated reason.
-const S0_NEW_UTILITIES: string[] = []
+// .risu-hover-on-borderc:hover is the hovered text of controls that fill with the scheme borderc (#969); it sits under the hover media query and reads only a scheme role, so it adds no Nexus surface.
+const S0_NEW_UTILITIES: string[] = ['.risu-hover-on-borderc:hover']
 
 interface ScanSource { base: string, pattern: string, negated: boolean }
 interface TailwindCompiler {
