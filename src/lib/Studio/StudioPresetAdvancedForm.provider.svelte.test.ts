@@ -55,6 +55,11 @@ vi.mock('src/ts/plugins/plugins.svelte', async () => {
     return { customProviderStore: writable([]), pluginV2: { providerOptions: new Map(), providers: new Map() } }
 })
 vi.mock('src/ts/plugins/apiV3/v3.svelte', () => ({ customV3ProviderMetaStore: [] }))
+vi.mock('src/ts/model/openrouter', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/model/openrouter')>()),
+    getOpenRouterProviders: vi.fn(async () => []),
+    getOpenRouterModels: vi.fn(async () => []),
+}))
 
 import { DBState } from 'src/ts/stores.svelte'
 import { languageEnglish } from 'src/lang/en'
@@ -70,7 +75,7 @@ import { readOwnerFields } from 'src/ts/studio/ownerFields'
 import { createMacroIndex } from 'src/ts/studio/longText/macroIndex'
 import { setMacroIndexForTests } from 'src/ts/studio/longText/macroIndexService'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
-import { PRESET_706A_PATHS } from '../../ts/studio/history/tests/presetPaths.test-helpers'
+import { PRESET_706A_PATHS, PRESET_706B_LIST_PATHS, PRESET_706B_PATHS } from '../../ts/studio/history/tests/presetPaths.test-helpers'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../../ts/studio/history/ownerHistory.svelte'
 import { resetStudioHistoryAccessorForTests, setStudioHistoryServiceForTests, setStudioVisitAckForTests } from '../../ts/studio/history/studioHistoryService.svelte'
 import { createFakeClock, drainMicrotasks, type FakeClock } from '../../ts/studio/history/tests/historyTestKit.test-helpers'
@@ -176,7 +181,8 @@ const section = (name: string) => document.querySelector<HTMLElement>(`[data-par
 const sectionToggle = (name: string) => section(name)?.querySelector<HTMLButtonElement>('[data-part="studio-preset-section-toggle"]') ?? null
 const rowOf = (path: string) => document.querySelector<HTMLElement>(`[data-section="provider"] [data-path="${path}"]`)
 const noteOf = (path: string) => rowOf(path)?.querySelector('[data-part="studio-preset-not-set"]') ?? null
-const providerPaths = (): string[] => [...document.querySelectorAll<HTMLElement>('[data-section="provider"] [data-path]')].map((element) => element.dataset.path ?? '')
+// A list row carries its path on the field wrapper and on the list component inside it: one path, once.
+const providerPaths = (): string[] => [...new Set([...document.querySelectorAll<HTMLElement>('[data-section="provider"] [data-path]')].map((element) => element.dataset.path ?? ''))]
 
 function typeIn(element: HTMLTextAreaElement | HTMLInputElement, value: string): void {
     element.value = value
@@ -215,7 +221,7 @@ afterEach(async () => {
     resetAddedModelsForTests()
 })
 
-describe('P-aC: the section follows the classic placement, row by row, and holds exactly the five paths', () => {
+describe('P-aC: the section follows the classic placement, row by row, and holds exactly its nine paths', () => {
     test('over the matrix the chat pair, the Jinja row and the proxy rows show where the classic page showed them', async () => {
         const shown: Record<string, string[]> = {}
         const expected: Record<string, string[]> = {}
@@ -230,6 +236,7 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
                 ...(chat ? ['presetInstructChatTemplate'] : []),
                 ...(chat && row.instructChatTemplate === 'jinja' ? ['presetJinjaTemplate'] : []),
                 ...(golden.proxyRows ? ['presetCustomProxyRequestModel', 'presetCustomApiFormat'] : []),
+                ...(golden.openrouter ? PRESET_706B_LIST_PATHS : []),
                 'presetApiType',
             ]
             await unmountAll()
@@ -237,13 +244,23 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
         expect(shown).toEqual(expected)
     })
 
-    test('a context that shows every row renders exactly the five paths, in the order of the section', async () => {
+    test('a context that shows every row renders exactly the nine paths, in the order of the section', async () => {
+        dbBag().aiModel = 'openrouter'
+        dbBag().subModel = 'reverse_proxy'
+        dbBag().useInstructPrompt = true
+        dbBag().instructChatTemplate = 'jinja'
+        await mountPreset(0)
+        const stageA = [...PRESET_706A_PATHS]
+        expect(providerPaths()).toEqual([...stageA.slice(0, -1), ...PRESET_706B_PATHS, 'presetApiType'])
+    })
+
+    test('a context on openrouter/x shows the lists but not the request model row', async () => {
         dbBag().aiModel = 'openrouter/x'
         dbBag().subModel = 'reverse_proxy'
         dbBag().useInstructPrompt = true
         dbBag().instructChatTemplate = 'jinja'
         await mountPreset(0)
-        expect(providerPaths()).toEqual([...PRESET_706A_PATHS])
+        expect(providerPaths()).toEqual([...PRESET_706A_PATHS.slice(0, -1), ...PRESET_706B_LIST_PATHS, 'presetApiType'])
     })
 })
 

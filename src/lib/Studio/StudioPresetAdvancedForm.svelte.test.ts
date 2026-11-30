@@ -37,6 +37,12 @@ vi.mock('src/ts/stores.svelte', async () => {
     }
 })
 vi.mock('src/ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => false }))
+// An OpenRouter preset shows the provider rows, which ask the service; no test reaches the network.
+vi.mock('src/ts/model/openrouter', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/model/openrouter')>()),
+    getOpenRouterProviders: vi.fn(async () => []),
+    getOpenRouterModels: vi.fn(async () => []),
+}))
 vi.mock('src/ts/alertPrompts', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/alertPrompts')>()), pageCovered: () => false }))
 vi.mock('src/lang', async () => {
     const helpers = await import('src/ts/studio/studioFixtures.test-helpers')

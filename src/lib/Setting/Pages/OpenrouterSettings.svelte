@@ -8,6 +8,7 @@
     import OpenrouterProviderList from "src/lib/UI/OpenrouterProviderList.svelte";
     import { PlusIcon, TrashIcon } from "@lucide/svelte";
     import { getOpenRouterProviders } from 'src/ts/model/openrouter'
+    import { OPENROUTER_LIST_ROWS } from 'src/ts/setting/providerPlacement'
 </script>
 
 <Accordion name={`OpenRouter ${language.settings}`} styled>
@@ -21,78 +22,34 @@
         <Check bind:check={DBState.db.useInstructPrompt} name={language.useInstructPrompt}/>
     </div>
     {#await getOpenRouterProviders()}
-        <Accordion name={language.openRouterProviderOrder} help="openRouterProviderOrder" styled>
-            <p>{language.loading}...</p>
-        </Accordion>
-        <Accordion name={language.openRouterProviderOnly} help="openRouterProviderOnly" styled>
-            <p>{language.loading}...</p>
-        </Accordion>
-        <Accordion name={language.openRouterProviderIgnore} help="openRouterProviderIgnore" styled>
-            <p>{language.loading}...</p>
-        </Accordion>
+        {#each OPENROUTER_LIST_ROWS as row (row.id)}
+            <Accordion name={language[row.labelKey]} help={row.helpKey} styled>
+                <p>{language.loading}...</p>
+            </Accordion>
+        {/each}
     {:then openRouterProviders}
-        <Accordion name={language.openRouterProviderOrder} help="openRouterProviderOrder" styled>
-            {#each DBState.db.openrouterProvider.order as _, i}
-                <span class="text-textcolor mt-4">
-                    {language.provider} {i + 1}
-                </span>
-                <OpenrouterProviderList bind:value={DBState.db.openrouterProvider.order[i]} options={openRouterProviders} />
-            {/each}
-            <div class="flex gap-2">
-                <button aria-label={language.add} class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
-                    let value = DBState.db.openrouterProvider.order ?? []
-                    value.push('')
-                    DBState.db.openrouterProvider.order = value
-            }}><PlusIcon aria-hidden="true" /></button>
-                <button aria-label={language.remove} class="border border-draculared text-draculared hover:bg-draculared hover:text-bgcolor p-2 rounded-md" onclick={() => {
-                    let value = DBState.db.openrouterProvider.order ?? []
-                    value.pop()
-                    DBState.db.openrouterProvider.order = value
-            }}><TrashIcon aria-hidden="true" /></button>
-            </div>
-        </Accordion>
-
-        <Accordion name={language.openRouterProviderOnly} help="openRouterProviderOnly" styled>
-            {#each DBState.db.openrouterProvider.only as model, i}
-                <span class="text-textcolor mt-4">
-                    {language.provider} {i + 1}
-                </span>
-                <OpenrouterProviderList bind:value={DBState.db.openrouterProvider.only[i]} options={openRouterProviders} />
-            {/each}
-            <div class="flex gap-2">
-                <button aria-label={language.add} class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
-                    let value = DBState.db.openrouterProvider.only ?? []
-                    value.push('')
-                    DBState.db.openrouterProvider.only = value
-            }}><PlusIcon aria-hidden="true" /></button>
-                <button aria-label={language.remove} class="border border-draculared text-draculared hover:bg-draculared hover:text-bgcolor p-2 rounded-md" onclick={() => {
-                    let value = DBState.db.openrouterProvider.only ?? []
-                    value.pop()
-                    DBState.db.openrouterProvider.only = value
-            }}><TrashIcon aria-hidden="true" /></button>
-            </div>
-        </Accordion>
-
-        <Accordion name={language.openRouterProviderIgnore} help="openRouterProviderIgnore" styled>
-            {#each DBState.db.openrouterProvider.ignore as model, i}
-                <span class="text-textcolor mt-4">
-                    {language.provider} {i + 1}
-                </span>
-                <OpenrouterProviderList bind:value={DBState.db.openrouterProvider.ignore[i]} options={openRouterProviders} />
-            {/each}
-            <div class="flex gap-2">
-                <button aria-label={language.add} class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
-                    let value = DBState.db.openrouterProvider.ignore ?? []
-                    value.push('')
-                    DBState.db.openrouterProvider.ignore = value
-            }}><PlusIcon aria-hidden="true" /></button>
-                <button aria-label={language.remove} class="border border-draculared text-draculared hover:bg-draculared hover:text-bgcolor p-2 rounded-md" onclick={() => {
-                    let value = DBState.db.openrouterProvider.ignore ?? []
-                    value.pop()
-                    DBState.db.openrouterProvider.ignore = value
-            }}><TrashIcon aria-hidden="true" /></button>
-            </div>
-        </Accordion>
+        {#each OPENROUTER_LIST_ROWS as row (row.id)}
+            <Accordion name={language[row.labelKey]} help={row.helpKey} styled>
+                {#each DBState.db.openrouterProvider?.[row.field] ?? [] as _, i}
+                    <span class="text-textcolor mt-4">
+                        {language.provider} {i + 1}
+                    </span>
+                    <OpenrouterProviderList bind:value={DBState.db.openrouterProvider[row.field][i]} options={openRouterProviders} />
+                {/each}
+                <div class="flex gap-2">
+                    <button aria-label={language.add} class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
+                        let value = DBState.db.openrouterProvider[row.field] ?? []
+                        value.push('')
+                        DBState.db.openrouterProvider[row.field] = value
+                }}><PlusIcon aria-hidden="true" /></button>
+                    <button aria-label={language.remove} class="border border-draculared text-draculared hover:bg-draculared hover:text-bgcolor p-2 rounded-md" onclick={() => {
+                        let value = DBState.db.openrouterProvider[row.field] ?? []
+                        value.pop()
+                        DBState.db.openrouterProvider[row.field] = value
+                }}><TrashIcon aria-hidden="true" /></button>
+                </div>
+            </Accordion>
+        {/each}
     {/await}
 
     {#if DBState.db.useInstructPrompt}

@@ -12,23 +12,27 @@
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
     import { createCompositionGate } from '../../ts/studio/toggleBuilderModel'
     import ModelList from '../UI/ModelList.svelte'
+    import OpenrouterProviderList from '../UI/OpenrouterProviderList.svelte'
 
     // One text list of a preset, as whole-list steps of the preset owner: the fallback model lists (a picker per row), the
     // custom stop strings (a text row each, with an on and off switch), the model tools (one "Search" switch that keeps
-    // every other entry) and the format order (move only). The list is read through the adapter on every render and each
+    // every other entry), the OpenRouter provider lists (a provider picker per row) and the format order (move only). The
+    // list is read through the adapter on every render and each
     // operation hands the service the whole new list, so one operation is one undoable step.
     interface Props {
         presetId: string
         owner: OwnerKey
         path: PresetPath
-        variant: 'models' | 'stops' | 'tools' | 'order'
+        variant: 'models' | 'stops' | 'tools' | 'providers' | 'order'
         service: OwnerHistoryService | null
         editable: boolean
         // The preset is the active one: a "not set" note describes a switch, which the active preset has none of.
         active: boolean
+        // The providers the OpenRouter service offers (the `providers` variant); empty when the fetch failed or returned none.
+        providers?: { name: string; slug: string }[]
     }
 
-    let { presetId, owner, path, variant, service, editable, active }: Props = $props()
+    let { presetId, owner, path, variant, service, editable, active, providers = [] }: Props = $props()
 
     const NAMES: Readonly<Record<string, string>> = language.formating
     const BUTTON_CLASS = 'min-h-11 min-w-11 rounded-md border border-darkborderc bg-darkbg px-3 text-textcolor hover:bg-selected disabled:opacity-50 cursor-pointer'
@@ -64,6 +68,16 @@
 
     function onModelPick(index: number, model: string): void {
         write(editEntry(shown, index, model), null)
+    }
+
+    function onProviderPick(index: number, slug: string): void {
+        write(editEntry(shown, index, slug), null)
+    }
+
+    // A stored id the service does not offer is kept and labelled. With no offered providers (a failed fetch) nothing is
+    // known, so nothing is labelled; a blank entry is not an id.
+    function unknownProvider(entry: string): boolean {
+        return providers.length > 0 && entry !== '' && !providers.some((provider) => provider.slug === entry)
     }
 
     // Stop strings: off is "not set" (the stored value becomes null), on is an empty list.
@@ -180,6 +194,18 @@
             <input type="checkbox" data-part="studio-preset-tools-search" disabled={locked} checked={shown.includes(SEARCH_TOOL)} onchange={onSearchToggle} />
             <span>{language.search}</span>
         </label>
+    {:else if variant === 'providers'}
+        {#each shown as entry, index (index)}
+            <div data-part="studio-preset-list-row" class="flex flex-col gap-1 rounded-md border border-darkborderc p-2">
+                <span class="text-sm">{language.provider} {index + 1}</span>
+                <OpenrouterProviderList bind:value={() => entry, () => {}} onChange={(picked) => onProviderPick(index, picked)} options={providers} />
+                {#if unknownProvider(entry)}
+                    <span data-part="studio-preset-unknown-provider" class="text-sm text-textcolor2">{language.studioPresetUnknownValue(entry)}</span>
+                {/if}
+                {@render rowButtons(index, true)}
+            </div>
+        {/each}
+        <button type="button" data-part="studio-preset-list-add" class="{BUTTON_CLASS} self-start" disabled={locked} aria-label={language.add} onclick={() => write(addEntry(shown), null)}>{language.add}</button>
     {:else}
         {#each shown as item, index (index)}
             <div data-part="studio-preset-list-row" class="flex items-center justify-between gap-2 rounded-md border border-darkborderc p-2">

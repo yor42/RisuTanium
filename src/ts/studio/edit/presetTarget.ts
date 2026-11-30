@@ -18,7 +18,7 @@ import type { ObjWrite } from '../history/objectListOps'
 import { sessionOwnerKey } from '../history/ownerPhase'
 import { cloneValue, valueMatchesKind, valuesEqual } from '../history/fieldAccess'
 import { notePresetEdit } from './presetAck.svelte'
-import { freshPresetContainerSeed, isPresetContainerName, isPresetPath, PRESET_FIELDS, type PresetFieldSpec, type PresetPath } from './presetFields'
+import { freshPresetContainerSeed, isPresetContainerName, isPresetPath, isSharedPresetContainer, PRESET_FIELDS, type PresetFieldSpec, type PresetPath } from './presetFields'
 import type { SessionOwnerAdapter } from './sessionAdapters'
 
 export function presetOwnerKey(id: string) {
@@ -266,13 +266,38 @@ function containerBlocked(resolved: { slot: botPreset; active: boolean }, spec: 
     return box !== undefined && box !== null && !isPlainObject(box)
 }
 
+// A deep plain copy of a container that may be shared with another preset or the working settings: unknown keys stay, no
+// array or object is shared with the original. Null when the container cannot be copied as plain data.
+function copySharedContainer(box: PropertyBag): PropertyBag | null {
+    try {
+        const copy = toPlainJson(box)
+        return isPlainObject(copy) ? copy : null
+    } catch {
+        return null
+    }
+}
+
+// Whether the op writes into a container that a second holder may share by reference.
+function writesSharedContainer(op: PresetSet, resolved: { slot: botPreset; active: boolean }): boolean {
+    const spec = PRESET_FIELDS[op.path]
+    return spec.key !== undefined && isSharedPresetContainer(homeOf(resolved, spec).property)
+}
+
 // Whether one op may be assigned: a value of the path's kind, or the removal of a key whose absence is a state of its own.
+// A shared container is copied on every write, so it must be copyable before anything is assigned.
 function opAssignable(op: PresetSet, resolved: { slot: botPreset; active: boolean }): boolean {
     const spec = PRESET_FIELDS[op.path]
     if (containerBlocked(resolved, spec)) {
         return false
     }
     if (op.value.had) {
+        if (writesSharedContainer(op, resolved)) {
+            const { holder, property } = homeOf(resolved, spec)
+            const box = holder[property]
+            if (isPlainObject(box) && copySharedContainer(box) === null) {
+                return false
+            }
+        }
         return valueMatchesKind(op.path, op.value.value)
     }
     return typeof spec.absent !== 'object'
@@ -299,7 +324,21 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
         if (live.had && valuesEqual(live.value, wanted)) {
             return
         }
-        if (isPlainObject(box)) {
+        if (isSharedPresetContainer(property)) {
+            // Copy on every write: the live container may be the object another preset or the working settings hold, and
+            // classic edits its arrays in place, so neither the container nor an inner array is ever shared or mutated.
+            const next = isPlainObject(box) ? copySharedContainer(box) : {}
+            if (next === null) {
+                return
+            }
+            for (const [key, value] of Object.entries(freshPresetContainerSeed(property))) {
+                if (!Object.hasOwn(next, key)) {
+                    next[key] = value
+                }
+            }
+            next[spec.key] = cloneValue(wanted)
+            holder[property] = next
+        } else if (isPlainObject(box)) {
             box[spec.key] = cloneValue(wanted)
         } else if (isPresetContainerName(property)) {
             const seed = freshPresetContainerSeed(property)

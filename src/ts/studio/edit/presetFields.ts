@@ -19,7 +19,7 @@ export type PresetPath = (typeof SESSION_OWNER_KINDS.preset.setPaths)[number]
 // - `notSet`: a plain copy or an optional container key; the absence is the value (off) and may be written back.
 export type PresetAbsent = { readonly default: string | boolean | number | readonly string[] } | 'keeps' | 'notSet'
 
-export type PresetContainerName = 'promptSettings' | 'dynamicOutput' | 'seperateModels' | 'fallbackModels'
+export type PresetContainerName = 'promptSettings' | 'dynamicOutput' | 'seperateModels' | 'fallbackModels' | 'openrouterProvider'
 
 // The numbers a form control may write to a number path. `disableable` admits classic's "off" sentinel on top of the
 // range; `integer` refuses a fraction. Undo, redo and restore never check any of it.
@@ -80,6 +80,10 @@ function inFallbackModels(key: keyof Database['fallbackModels'] & string): Prese
 
 function inSeperateModels(key: keyof Database['seperateModels'] & string): PresetFieldSpec {
     return { value: 'text', slot: 'seperateModels', db: 'seperateModels', key, absent: { default: '' } }
+}
+
+function inOpenrouterProvider(key: keyof Database['openrouterProvider'] & string): PresetFieldSpec {
+    return { value: 'textList', slot: 'openrouterProvider', db: 'openrouterProvider', key, absent: { default: [] } }
 }
 
 const REASON_EFFORTS = [-1, 0, 1, 2, 3] as const
@@ -165,6 +169,10 @@ export const PRESET_FIELDS: { readonly [P in PresetPath]: PresetFieldSpec } = {
     // The six formats of the classic reverse-proxy select, as LLMFormat numbers.
     presetCustomApiFormat: plain('customAPIFormat', 'number', { default: 0 }, { options: [0, 18, 2, 4, 5, 8] }),
     presetApiType: plain('apiType', 'text', 'keeps'),
+    presetOpenrouterRequestModel: plain('openrouterRequestModel', 'text', 'keeps'),
+    presetOpenrouterOrder: inOpenrouterProvider('order'),
+    presetOpenrouterOnly: inOpenrouterProvider('only'),
+    presetOpenrouterIgnore: inOpenrouterProvider('ignore'),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot
@@ -182,7 +190,14 @@ const PRESET_CONTAINER_SEEDS = {
     },
     seperateModels: { memory: '', emotion: '', translate: '', otherAx: '' },
     fallbackModels: { memory: [], emotion: [], translate: [], otherAx: [], model: [] },
-} as const satisfies { promptSettings: PromptSettings; dynamicOutput: DynamicOutput; seperateModels: Database['seperateModels']; fallbackModels: { readonly [K in keyof Database['fallbackModels']]: readonly string[] } }
+    openrouterProvider: { order: [], only: [], ignore: [] },
+} as const satisfies {
+    promptSettings: PromptSettings
+    dynamicOutput: DynamicOutput
+    seperateModels: Database['seperateModels']
+    fallbackModels: { readonly [K in keyof Database['fallbackModels']]: readonly string[] }
+    openrouterProvider: { readonly [K in keyof Database['openrouterProvider']]: readonly string[] }
+}
 
 export function isPresetContainerName(name: string): name is PresetContainerName {
     return Object.hasOwn(PRESET_CONTAINER_SEEDS, name)
@@ -191,6 +206,14 @@ export function isPresetContainerName(name: string): name is PresetContainerName
 // A new copy on every call, so no two presets share a container.
 export function freshPresetContainerSeed(name: PresetContainerName): Record<string, unknown> {
     return structuredClone(PRESET_CONTAINER_SEEDS[name]) as Record<string, unknown>
+}
+
+// The containers setPreset and presetFromWorkingSettings assign by reference, so a slot and the working settings (and a
+// second slot) can hold one object. A write into one never mutates the live container: it replaces it with a copy.
+export const PRESET_SHARED_CONTAINERS: readonly PresetContainerName[] = ['openrouterProvider']
+
+export function isSharedPresetContainer(name: string): name is PresetContainerName {
+    return isPresetContainerName(name) && PRESET_SHARED_CONTAINERS.includes(name)
 }
 
 export function isPresetPath(path: string): path is PresetPath {

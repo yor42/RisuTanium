@@ -7,7 +7,8 @@ vi.mock('../model/modellist', async () => ({
     LLMFormat: (await vi.importActual<typeof import('../model/types')>('../model/types')).LLMFormat,
 }))
 
-import { isHordeKoboldModel, isOobaModel, isOobaParamsModel, isOpenrouterModel, isReverseProxyModel, reverseProxyApiFormats, showsChatFormat } from './providerPlacement'
+import { OPENROUTER_LIST_ROWS, OPENROUTER_ROWS, isHordeKoboldModel, isOobaModel, isOobaParamsModel, isOpenrouterModel, isReverseProxyModel, openrouterPinnedItems, openrouterRowsFor, reverseProxyApiFormats, showsChatFormat, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from './providerPlacement'
+import { OPENROUTER_GOLDEN, OPENROUTER_MATRIX } from '../../lib/Setting/Pages/providerMatrix.test-helpers'
 
 // Compatibility guards for the placement predicates the classic page and the Studio form share: each case is what the
 // classic page's own conditions said before they moved here.
@@ -60,5 +61,53 @@ describe('reverseProxyApiFormats', () => {
             { value: LLMFormat.Cohere, label: 'Cohere' },
         ])
         expect(reverseProxyApiFormats().map((format) => format.value)).toEqual([0, 18, 2, 4, 5, 8])
+    })
+})
+
+describe('the OpenRouter predicates and rows', () => {
+    test('the request model shows for the exact name, as main or sub model, and for no prefix match', () => {
+        expect(showsOpenrouterRequestModel('openrouter', 'gpt4o')).toBe(true)
+        expect(showsOpenrouterRequestModel('gpt4o', 'openrouter')).toBe(true)
+        for (const model of ['openrouter/x', 'openrouter-x', 'openrouter2', 'xopenrouter', '']) {
+            expect(showsOpenrouterRequestModel(model, 'gpt4o'), model).toBe(false)
+            expect(showsOpenrouterRequestModel('gpt4o', model), model).toBe(false)
+        }
+    })
+
+    test('the provider lists follow the main model only, for every openrouter model', () => {
+        expect(['openrouter', 'openrouter/x', 'openrouter-x'].map(showsOpenrouterProviderLists)).toEqual([true, true, true])
+        expect(['gpt4o', 'xopenrouter', 'reverse_proxy', ''].map(showsOpenrouterProviderLists)).toEqual([false, false, false, false])
+        expect(openrouterRowsFor('gpt4o', 'openrouter').map((row) => row.id)).toEqual(['requestModel'])
+    })
+
+    test('the pinned items keep their ids and order and are a fresh array every call', () => {
+        expect(openrouterPinnedItems()).toEqual([
+            { id: 'risu/free', displayName: 'Free Auto', providerName: 'Risu' },
+            { id: 'openrouter/auto', displayName: 'OpenRouter Auto', providerName: 'OpenRouter' },
+        ])
+        const first = openrouterPinnedItems()
+        first.pop()
+        expect(openrouterPinnedItems()).toHaveLength(2)
+    })
+
+    test('the rows are the request model then the order, only and ignore lists, with their labels and help keys', () => {
+        expect(OPENROUTER_ROWS.map((row) => [row.id, row.field, row.container, row.labelKey, row.helpKey])).toEqual([
+            ['requestModel', 'openrouterRequestModel', null, 'studioPresetOpenrouterModel', null],
+            ['order', 'order', 'openrouterProvider', 'openRouterProviderOrder', 'openRouterProviderOrder'],
+            ['only', 'only', 'openrouterProvider', 'openRouterProviderOnly', 'openRouterProviderOnly'],
+            ['ignore', 'ignore', 'openrouterProvider', 'openRouterProviderIgnore', 'openRouterProviderIgnore'],
+        ])
+        expect(OPENROUTER_LIST_ROWS.map((row) => row.field)).toEqual(['order', 'only', 'ignore'])
+    })
+
+    test('over the matrix the rows shown are the classic golden: request model when the grid mounts, lists when the block mounts', () => {
+        for (const matrixRow of OPENROUTER_MATRIX) {
+            const golden = OPENROUTER_GOLDEN[matrixRow.name]
+            const ids = openrouterRowsFor(matrixRow.aiModel, matrixRow.subModel).map((row) => row.id)
+            expect(ids, matrixRow.name).toEqual([
+                ...(golden.requestModel.length > 0 ? ['requestModel'] : []),
+                ...(golden.lists ? ['order', 'only', 'ignore'] : []),
+            ])
+        }
     })
 })

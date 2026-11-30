@@ -146,6 +146,11 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['presetCustomProxyRequestModel', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
     ['presetCustomApiFormat', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true }],
     ['presetApiType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
+    // The OpenRouter paths (#706 stage b): session-only; the three lists sit in the openrouterProvider container.
+    ['presetOpenrouterRequestModel', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true }],
+    ['presetOpenrouterOrder', { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true }],
+    ['presetOpenrouterOnly', { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true }],
+    ['presetOpenrouterIgnore', { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so

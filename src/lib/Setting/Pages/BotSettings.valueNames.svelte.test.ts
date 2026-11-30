@@ -107,6 +107,7 @@ vi.mock(import('src/ts/model/modellist'), () => ({
 }) as unknown as typeof import('src/ts/model/modellist'))
 
 vi.mock(import('src/ts/model/types'), () => ({
+    LLMFormat: catalog.LLMFormat,
     resolveClaudeThinkingType: vi.fn((_flags: unknown, current: unknown) => current),
 }) as unknown as typeof import('src/ts/model/types'))
 

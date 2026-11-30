@@ -5,9 +5,10 @@
 
 import { language } from '../../../lang'
 import { chatFormatSettingsItems } from '../../setting/chatFormatSettingsData'
-import { isReverseProxyModel, showsChatFormat } from '../../setting/providerPlacement'
+import { isReverseProxyModel, openrouterRowsFor, showsChatFormat, type OPENROUTER_ROWS } from '../../setting/providerPlacement'
 import type { SelectOption } from '../../setting/types'
 import { DBState } from '../../stores.svelte'
+import { PRESET_FIELDS, type PresetPath } from './presetFields'
 import { presetParamContext } from './presetParams'
 import { readPresetField } from './presetTarget'
 
@@ -18,9 +19,11 @@ export interface PresetProviderView {
     readonly jinja: boolean
     // The proxy request model and the API format show.
     readonly reverseProxy: boolean
+    // The OpenRouter rows the preset's own model pair shows, in classic's order.
+    readonly openrouterRows: readonly (typeof OPENROUTER_ROWS)[number][]
 }
 
-const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false }
+const HIDDEN: PresetProviderView = { chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [] }
 
 function jinjaItem() {
     return chatFormatSettingsItems.find((item) => item.id === 'chatFormat.jinjaTemplate')
@@ -37,7 +40,18 @@ export function presetProviderView(id: string): PresetProviderView {
     const template = readPresetField(id, 'presetInstructChatTemplate')
     const instructChatTemplate = template.had && typeof template.value === 'string' ? template.value : DBState.db.instructChatTemplate
     const jinja = chatFormat && (jinjaItem()?.condition?.({ ...ctx, db: { ...ctx.db, instructChatTemplate } }) ?? false)
-    return { chatFormat, jinja, reverseProxy: isReverseProxyModel(ctx.db.aiModel, ctx.db.subModel) }
+    return { chatFormat, jinja, reverseProxy: isReverseProxyModel(ctx.db.aiModel, ctx.db.subModel), openrouterRows: openrouterRowsFor(ctx.db.aiModel, ctx.db.subModel) }
+}
+
+// The preset path an OpenRouter row edits, looked up from the adapter table: the request model is the slot's own key, a
+// list is a key of the openrouterProvider container.
+export function openrouterPathOf(row: (typeof OPENROUTER_ROWS)[number]): PresetPath {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+        if (row.container === null ? spec.slot === row.field && spec.key === undefined : spec.slot === row.container && spec.key === row.field) {
+            return path
+        }
+    }
+    throw new Error(`No preset path for the OpenRouter row ${row.id}`)
 }
 
 // The chat templates classic offers, with the labels it shows, from the one list the classic page renders.

@@ -224,6 +224,12 @@ export const FIELD_SPECS = {
     presetCustomProxyRequestModel: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
     presetCustomApiFormat: { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true },
     presetApiType: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
+    // Studio #706 stage b: the OpenRouter rows of the preset form. The three lists live in the `openrouterProvider`
+    // container of the slot or the working settings; an absent container reads as empty lists.
+    presetOpenrouterRequestModel: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
+    presetOpenrouterOrder: { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true },
+    presetOpenrouterOnly: { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true },
+    presetOpenrouterIgnore: { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -366,6 +372,10 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     presetCustomProxyRequestModel: { labelKey: 'proxyRequestModel', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetCustomProxyRequestModel' } },
     presetCustomApiFormat: { labelKey: 'format', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetCustomApiFormat' } },
     presetApiType: { labelKey: 'studioPresetApiType', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetApiType' } },
+    presetOpenrouterRequestModel: { labelKey: 'studioPresetOpenrouterModel', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetOpenrouterRequestModel' } },
+    presetOpenrouterOrder: { labelKey: 'openRouterProviderOrder', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetOpenrouterOrder' } },
+    presetOpenrouterOnly: { labelKey: 'openRouterProviderOnly', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetOpenrouterOnly' } },
+    presetOpenrouterIgnore: { labelKey: 'openRouterProviderIgnore', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetOpenrouterIgnore' } },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed

@@ -36,7 +36,6 @@
     import ModelGrid from "src/lib/UI/ModelGrid.svelte";
     import NanoGPTDashboard from "src/lib/UI/NanoGPTDashboard.svelte";
     import NanoGPTProviderPicker from "src/lib/UI/NanoGPTProviderPicker.svelte";
-    import type { ModelGridPinnedItem } from "src/ts/model/modelGrid";
     import OobaSettings from "./OobaSettings.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
     import OpenrouterSettings from "./OpenrouterSettings.svelte";
@@ -46,7 +45,7 @@
     import { selectSingleFile } from "src/ts/util";
     import { getModelInfo, LLMFlags, LLMFormat, LLMProvider } from "src/ts/model/modellist";
     import { resolveClaudeThinkingType } from "src/ts/model/types";
-    import { isHordeKoboldModel, isOobaModel, isOobaParamsModel, isOpenrouterModel, isReverseProxyModel, reverseProxyApiFormats } from "src/ts/setting/providerPlacement";
+    import { isHordeKoboldModel, isOobaModel, isOobaParamsModel, isReverseProxyModel, openrouterPinnedItems, reverseProxyApiFormats, showsOpenrouterProviderLists, showsOpenrouterRequestModel } from "src/ts/setting/providerPlacement";
     import { isLocked } from "src/ts/storage/presetLocks";
     import PresetLocksPanel from "../PresetLocksPanel.svelte";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
@@ -58,10 +57,7 @@
     import { createActivePresetAckHolder } from "src/ts/setting/activePresetAck.svelte";
     import { onDestroy } from "svelte";
     
-    const openrouterPinnedItems: ModelGridPinnedItem[] = [
-        { id: 'risu/free',       displayName: 'Free Auto',       providerName: 'Risu'       },
-        { id: 'openrouter/auto', displayName: 'OpenRouter Auto', providerName: 'OpenRouter' },
-    ]
+    const orPinnedItems = openrouterPinnedItems()
 
     // Reset model selection and display name when subscription mode toggles
     let _nanogptSubModeInitialized = false
@@ -403,15 +399,15 @@
             {/await}
         {/if}
     {/if}
-    {#if DBState.db.aiModel === 'openrouter' || DBState.db.subModel === 'openrouter'}
+    {#if showsOpenrouterRequestModel(DBState.db.aiModel, DBState.db.subModel)}
         <span class="text-textcolor mt-4" id="{uid}-keyOpenRouter">OpenRouter {language.apiKey}</span>
         <SlotKeyField keySlot={'openrouterKey'} labelId="{uid}-keyOpenRouter" />
 
         <span class="text-textcolor mt-4">OpenRouter {language.model}</span>
         {#await getOpenRouterModels()}
-            <ModelGrid bind:value={DBState.db.openrouterRequestModel} pinnedItems={openrouterPinnedItems} loading={true} />
+            <ModelGrid bind:value={DBState.db.openrouterRequestModel} pinnedItems={orPinnedItems} loading={true} />
         {:then m}
-            <ModelGrid bind:value={DBState.db.openrouterRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={openrouterPinnedItems} />
+            <ModelGrid bind:value={DBState.db.openrouterRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={orPinnedItems} />
         {/await}
     {/if}
     {#if DBState.db.aiModel === 'openrouter' || DBState.db.aiModel === 'reverse_proxy'}
@@ -633,7 +629,7 @@
         <OobaSettings instructionMode={isOobaModel(DBState.db.aiModel)} />
     {/if}
 
-    {#if isOpenrouterModel(DBState.db.aiModel)}
+    {#if showsOpenrouterProviderLists(DBState.db.aiModel)}
         <OpenrouterSettings />
     {/if}
 

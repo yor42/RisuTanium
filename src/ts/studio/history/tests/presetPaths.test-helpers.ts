@@ -96,6 +96,12 @@ export const PRESET_706A_PATHS = [
 
 export const PRESET_706A_NUMBER_PATHS = ['presetCustomApiFormat'] as const
 
+// The OpenRouter paths (#706 stage b), appended after the provider paths of stage a: the request model and the three
+// provider lists, which live in the openrouterProvider container.
+export const PRESET_706B_PATHS = ['presetOpenrouterRequestModel', 'presetOpenrouterOrder', 'presetOpenrouterOnly', 'presetOpenrouterIgnore'] as const
+
+export const PRESET_706B_LIST_PATHS = ['presetOpenrouterOrder', 'presetOpenrouterOnly', 'presetOpenrouterIgnore'] as const
+
 // The number ones of the S4b paths; every other S4b path carries text.
 export const PRESET_S4B_NUMBER_PATHS = [
     'presetMaxContext',

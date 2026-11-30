@@ -25,6 +25,7 @@ function makeTracker(): toSaveType {
 }
 
 const textList = (path: 'presetModelTools' | 'presetFallbackMemory' | 'presetLocalStopStrings' | 'presetFormatingOrder', value: string[]): WriteOp => ({ op: 'set', path, value: { had: true, value } })
+const openrouterList = (value: string[]): WriteOp => ({ op: 'set', path: 'presetOpenrouterOnly', value: { had: true, value } })
 const biasList = (value: [string, number][]): WriteOp => ({ op: 'set', path: 'presetBias', value: { had: true, value } })
 
 let tracker: toSaveType
@@ -80,6 +81,33 @@ describe('S4c-T6: marks per copy', () => {
         expect(presetAdapter.write(ids[1], [{ op: 'set', path: 'presetLocalStopStrings', value: { had: false } }])).toBe(true)
         expect(DBState.db.botPresets[1].localStopStrings).toBeNull()
         expect(tracker.botPreset).toBe(true)
+    })
+
+    test('an OpenRouter list written to an inactive slot marks the flag, for a created and for a replaced container (#706 stage b)', () => {
+        const working = DBState.db as unknown as Record<string, unknown>
+        expect(presetAdapter.write(ids[1], [openrouterList(['a'])])).toBe(true)
+        expect(DBState.db.botPresets[1].openrouterProvider).toEqual({ order: [], only: ['a'], ignore: [] })
+        expect(tracker.botPreset).toBe(true)
+        tracker.botPreset = false
+        const created = DBState.db.botPresets[1].openrouterProvider
+        expect(presetAdapter.write(ids[1], [openrouterList(['a', 'b'])])).toBe(true)
+        expect(DBState.db.botPresets[1].openrouterProvider).not.toBe(created)
+        expect(DBState.db.botPresets[1].openrouterProvider).toEqual({ order: [], only: ['a', 'b'], ignore: [] })
+        expect(tracker.botPreset).toBe(true)
+        expect(working.openrouterProvider).toBeUndefined()
+    })
+
+    test('an OpenRouter list written to the working copy counts a mark, for a created and for a replaced container (#706 stage b)', () => {
+        const working = DBState.db as unknown as Record<string, unknown>
+        expect(presetAdapter.write(ids[0], [openrouterList(['a'])])).toBe(true)
+        expect(working.openrouterProvider).toEqual({ order: [], only: ['a'], ignore: [] })
+        expect(scheduled).toBeGreaterThan(0)
+        scheduled = 0
+        const created = working.openrouterProvider
+        expect(presetAdapter.write(ids[0], [openrouterList(['b'])])).toBe(true)
+        expect(working.openrouterProvider).not.toBe(created)
+        expect(scheduled).toBeGreaterThan(0)
+        expect(tracker.botPreset).toBe(false)
     })
 
     test('a refused list marks nothing', () => {
