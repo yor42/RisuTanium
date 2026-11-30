@@ -58,18 +58,21 @@ describe('the option lists come from one source', () => {
     })
 })
 
+// The Ooba part of a view whose model carries neither Ooba block.
+const NO_OOBA = { oobaParamRows: [], oobaInherited: false, oobaArgs: false, oobaArgsModeChoice: false, oobaArgRows: [] }
+
 describe('presetProviderView', () => {
     test('a gone preset shows nothing', () => {
-        expect(presetProviderView('missing')).toEqual({ chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [] })
+        expect(presetProviderView('missing')).toEqual({ chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [], ...NO_OOBA })
     })
 
     test('the chat format and the Jinja text follow the preset\'s own model, instruct switch and template', () => {
         slotBag(1).aiModel = 'openrouter/x'
-        expect(presetProviderView(ids[1])).toEqual({ chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS] })
+        expect(presetProviderView(ids[1])).toEqual({ chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS], ...NO_OOBA })
         slotBag(1).useInstructPrompt = true
-        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: false, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS] })
+        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: false, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS], ...NO_OOBA })
         slotBag(1).instructChatTemplate = 'jinja'
-        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: true, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS] })
+        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: true, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS], ...NO_OOBA })
         delete slotBag(1).instructChatTemplate
         dbBag().instructChatTemplate = 'jinja'
         expect(presetProviderView(ids[1]).jinja).toBe(true)

@@ -4,6 +4,7 @@
     import NumberInput from "./NumberInput.svelte";
     import TextInput from "./TextInput.svelte";
     import { fieldNameIds } from "./fieldNameIds";
+    import { OPTIONAL_OFF, isOptionalOff, optionalOnValue } from "src/ts/setting/oobaBlocks";
     interface Props {
         value: string|number|boolean;
         numberMode?: boolean;
@@ -40,25 +41,17 @@
         <span id={ids.nameId} class="sr-only">{label}</span>
     {/if}
     <div class="flex justify-center items-center border-darkborderc rounded-l-md rounded-t-md rounded-b-md border h-full">
-        <CheckInput hiddenName {label} check={!(value === null || value === undefined)} onChange={() => {
-            if(value === null || value === undefined){
-                if(numberMode){
-                    value = 0
-                }
-                else if(boolMode){
-                    value = false
-                }
-                else{
-                    value = ""
-                }
+        <CheckInput hiddenName {label} check={!isOptionalOff(value)} onChange={() => {
+            if(isOptionalOff(value)){
+                value = optionalOnValue(numberMode ? 'number' : boolMode ? 'bool' : 'text')
             }
             else{
-                value = null
+                value = OPTIONAL_OFF
             }
         }} />
     </div>
 
-    {#if (value === null || value === undefined)}
+    {#if isOptionalOff(value)}
         <TextInput value={language.uiCommon.usingDefault}  className="flex-1" disabled labelId={ids.nameId} {describedBy}/>
     {:else if typeof(value) === 'string'}
         <TextInput bind:value={value}  className="flex-1" labelId={ids.nameId} {describedBy}/>

@@ -5,6 +5,7 @@
 
 import type { PromptSettings } from '../../process/prompt'
 import type { Database, DynamicOutput, FormatingOrderItem, botPreset } from '../../storage/database.svelte'
+import { OOBA_ARG_MODE_ROW, OOBA_ARG_ROWS, OOBA_LEAF_ROWS, type OobaArgRow, type OobaLeafRow } from '../../setting/oobaBlocks'
 import { valueMatchesKind } from '../history/fieldAccess'
 import type { SESSION_OWNER_KINDS } from '../history/sessionKinds'
 
@@ -19,7 +20,7 @@ export type PresetPath = (typeof SESSION_OWNER_KINDS.preset.setPaths)[number]
 // - `notSet`: a plain copy or an optional container key; the absence is the value (off) and may be written back.
 export type PresetAbsent = { readonly default: string | boolean | number | readonly string[] } | 'keeps' | 'notSet'
 
-export type PresetContainerName = 'promptSettings' | 'dynamicOutput' | 'seperateModels' | 'fallbackModels' | 'openrouterProvider'
+export type PresetContainerName = 'promptSettings' | 'dynamicOutput' | 'seperateModels' | 'fallbackModels' | 'openrouterProvider' | 'reverseProxyOobaArgs'
 
 // The numbers a form control may write to a number path. `disableable` admits classic's "off" sentinel on top of the
 // range; `integer` refuses a fraction. Undo, redo and restore never check any of it.
@@ -41,6 +42,13 @@ export interface PresetFieldSpec {
     readonly db: keyof Database | 'slotOnly'
     // The key inside the container named by `slot`; absent for a field of the preset itself.
     readonly key?: string
+    // A container nested one level inside the container named by `slot` (`ooba.formating`): the key sits in it. It is
+    // read and written in place and never created; a leaf whose sub-container is not a plain object reads not set and
+    // refuses every write.
+    readonly subContainer?: string
+    // What an absent leaf of a `keeps` container reads as on the active preset: the working default the first edit
+    // starts from, so the edit records a present `before` and its undo writes it back instead of a refused delete.
+    readonly workingDefault?: number | boolean
     readonly absent: PresetAbsent
     // The values the form offers for an enum; the writer accepts any value of the field's kind so that an imported
     // unknown value can be put back by an undo.
@@ -84,6 +92,52 @@ function inSeperateModels(key: keyof Database['seperateModels'] & string): Prese
 
 function inOpenrouterProvider(key: keyof Database['openrouterProvider'] & string): PresetFieldSpec {
     return { value: 'textList', slot: 'openrouterProvider', db: 'openrouterProvider', key, absent: { default: [] } }
+}
+
+function oobaLeafRow(key: OobaLeafRow['key']): OobaLeafRow {
+    const row = OOBA_LEAF_ROWS.find((each) => each.key === key)
+    if (row === undefined) {
+        throw new Error(`no Ooba parameter row for ${key}`)
+    }
+    return row
+}
+
+// An Ooba parameter: a leaf of `ooba` (`useName` of `ooba.formating`), whose kind, range and working default are the
+// shared module row's. The working copy never loses one, so an absent leaf keeps.
+function inOoba(key: OobaLeafRow['key']): PresetFieldSpec {
+    const row = oobaLeafRow(key)
+    if (row.kind === 'slider') {
+        return { value: 'number', slot: 'ooba', db: 'ooba', key, absent: 'keeps', range: { min: row.min, max: row.max }, workingDefault: row.workingDefault }
+    }
+    if (row.kind === 'nestedCheck') {
+        return { value: 'bool', slot: 'ooba', db: 'ooba', key, subContainer: row.subContainer, absent: 'keeps', workingDefault: row.workingDefault }
+    }
+    return { value: 'bool', slot: 'ooba', db: 'ooba', key, absent: 'keeps', workingDefault: row.workingDefault }
+}
+
+function oobaArgRow(key: OobaArgRow['key']): OobaArgRow {
+    const rows: readonly OobaArgRow[] = OOBA_ARG_ROWS
+    const row = rows.find((each) => each.key === key)
+    if (row === undefined) {
+        throw new Error(`no Ooba argument row for ${key}`)
+    }
+    return row
+}
+
+// An optional Ooba argument: a leaf of `reverseProxyOobaArgs` whose absence (or classic's `null`) is off.
+function inOobaArgs(key: OobaArgRow['key']): PresetFieldSpec {
+    return { value: oobaArgRow(key).kind, slot: 'reverseProxyOobaArgs', db: 'reverseProxyOobaArgs', key, absent: 'notSet' }
+}
+
+function oobaArgsMode(): PresetFieldSpec {
+    return {
+        value: 'text',
+        slot: 'reverseProxyOobaArgs',
+        db: 'reverseProxyOobaArgs',
+        key: OOBA_ARG_MODE_ROW.key,
+        absent: { default: OOBA_ARG_MODE_ROW.fallback },
+        options: OOBA_ARG_MODE_ROW.options.map((option) => option.value),
+    }
 }
 
 const REASON_EFFORTS = [-1, 0, 1, 2, 3] as const
@@ -173,6 +227,61 @@ export const PRESET_FIELDS: { readonly [P in PresetPath]: PresetFieldSpec } = {
     presetOpenrouterOrder: inOpenrouterProvider('order'),
     presetOpenrouterOnly: inOpenrouterProvider('only'),
     presetOpenrouterIgnore: inOpenrouterProvider('ignore'),
+    // Studio #706 stage c: the Ooba parameters and arguments; kind, range, options and defaults come from the shared module.
+    presetOobaRepetitionPenalty: inOoba('repetition_penalty'),
+    presetOobaLengthPenalty: inOoba('length_penalty'),
+    presetOobaTopK: inOoba('top_k'),
+    presetOobaTopP: inOoba('top_p'),
+    presetOobaTypicalP: inOoba('typical_p'),
+    presetOobaTopA: inOoba('top_a'),
+    presetOobaNoRepeatNgramSize: inOoba('no_repeat_ngram_size'),
+    presetOobaDoSample: inOoba('do_sample'),
+    presetOobaAddBosToken: inOoba('add_bos_token'),
+    presetOobaBanEosToken: inOoba('ban_eos_token'),
+    presetOobaSkipSpecialTokens: inOoba('skip_special_tokens'),
+    presetOobaUseName: inOoba('useName'),
+    presetOobaArgsMode: oobaArgsMode(),
+    presetOobaArgName1Instruct: inOobaArgs('name1_instruct'),
+    presetOobaArgName2Instruct: inOobaArgs('name2_instruct'),
+    presetOobaArgContextInstruct: inOobaArgs('context_instruct'),
+    presetOobaArgSystemMessage: inOobaArgs('system_message'),
+    presetOobaArgName1: inOobaArgs('name1'),
+    presetOobaArgName2: inOobaArgs('name2'),
+    presetOobaArgContext: inOobaArgs('context'),
+    presetOobaArgGreeting: inOobaArgs('greeting'),
+    presetOobaArgChatInstructCommand: inOobaArgs('chat_instruct_command'),
+    presetOobaArgTokenizer: inOobaArgs('tokenizer'),
+    presetOobaArgMinP: inOobaArgs('min_p'),
+    presetOobaArgTopK: inOobaArgs('top_k'),
+    presetOobaArgRepetitionPenalty: inOobaArgs('repetition_penalty'),
+    presetOobaArgRepetitionPenaltyRange: inOobaArgs('repetition_penalty_range'),
+    presetOobaArgTypicalP: inOobaArgs('typical_p'),
+    presetOobaArgTfs: inOobaArgs('tfs'),
+    presetOobaArgTopA: inOobaArgs('top_a'),
+    presetOobaArgEpsilonCutoff: inOobaArgs('epsilon_cutoff'),
+    presetOobaArgEtaCutoff: inOobaArgs('eta_cutoff'),
+    presetOobaArgGuidanceScale: inOobaArgs('guidance_scale'),
+    presetOobaArgPenaltyAlpha: inOobaArgs('penalty_alpha'),
+    presetOobaArgMirostatMode: inOobaArgs('mirostat_mode'),
+    presetOobaArgMirostatTau: inOobaArgs('mirostat_tau'),
+    presetOobaArgMirostatEta: inOobaArgs('mirostat_eta'),
+    presetOobaArgEncoderRepetitionPenalty: inOobaArgs('encoder_repetition_penalty'),
+    presetOobaArgNoRepeatNgramSize: inOobaArgs('no_repeat_ngram_size'),
+    presetOobaArgMinLength: inOobaArgs('min_length'),
+    presetOobaArgNumBeams: inOobaArgs('num_beams'),
+    presetOobaArgLengthPenalty: inOobaArgs('length_penalty'),
+    presetOobaArgTruncationLength: inOobaArgs('truncation_length'),
+    presetOobaArgMaxTokensSecond: inOobaArgs('max_tokens_second'),
+    presetOobaArgNegativePrompt: inOobaArgs('negative_prompt'),
+    presetOobaArgCustomTokenBans: inOobaArgs('custom_token_bans'),
+    presetOobaArgGrammarString: inOobaArgs('grammar_string'),
+    presetOobaArgTemperatureLast: inOobaArgs('temperature_last'),
+    presetOobaArgDoSample: inOobaArgs('do_sample'),
+    presetOobaArgEarlyStopping: inOobaArgs('early_stopping'),
+    presetOobaArgAutoMaxNewTokens: inOobaArgs('auto_max_new_tokens'),
+    presetOobaArgBanEosToken: inOobaArgs('ban_eos_token'),
+    presetOobaArgAddBosToken: inOobaArgs('add_bos_token'),
+    presetOobaArgSkipSpecialTokens: inOobaArgs('skip_special_tokens'),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot
@@ -191,12 +300,14 @@ const PRESET_CONTAINER_SEEDS = {
     seperateModels: { memory: '', emotion: '', translate: '', otherAx: '' },
     fallbackModels: { memory: [], emotion: [], translate: [], otherAx: [], model: [] },
     openrouterProvider: { order: [], only: [], ignore: [] },
+    reverseProxyOobaArgs: { mode: 'instruct' },
 } as const satisfies {
     promptSettings: PromptSettings
     dynamicOutput: DynamicOutput
     seperateModels: Database['seperateModels']
     fallbackModels: { readonly [K in keyof Database['fallbackModels']]: readonly string[] }
     openrouterProvider: { readonly [K in keyof Database['openrouterProvider']]: readonly string[] }
+    reverseProxyOobaArgs: Database['reverseProxyOobaArgs']
 }
 
 export function isPresetContainerName(name: string): name is PresetContainerName {
@@ -212,6 +323,15 @@ export function freshPresetContainerSeed(name: PresetContainerName): Record<stri
 // seed): setPreset and presetFromWorkingSettings give each holder its own copy, but nothing forbids sharing. A write into
 // one never mutates the live container: it replaces it with a copy, which also keeps this layer correct without the producers.
 export const PRESET_SHARED_CONTAINERS: readonly PresetContainerName[] = ['openrouterProvider']
+
+// The containers whose absent slot value is the working object (`setPreset` copies `newPres.ooba ?? db.ooba` whole), so a
+// first write into an absent slot container starts from a plain copy of the whole effective object: a one-key object
+// would drop every other key on the next switch.
+export const PRESET_EFFECTIVE_CONTAINERS: readonly string[] = ['ooba']
+
+export function isEffectivePresetContainer(name: string): boolean {
+    return PRESET_EFFECTIVE_CONTAINERS.includes(name)
+}
 
 export function isSharedPresetContainer(name: string): name is PresetContainerName {
     return isPresetContainerName(name) && PRESET_SHARED_CONTAINERS.includes(name)

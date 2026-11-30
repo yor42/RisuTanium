@@ -7,6 +7,7 @@
 import { describe, expect, test } from 'vitest'
 import { CONTAINER_SEEDS, FIELD_SPECS, type FieldFacts } from '../fieldRegistry'
 import { RESTORE_PATH_ORDER } from '../historyModel'
+import { PRESET_706C_PATHS } from './presetPaths.test-helpers'
 
 const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['desc', { value: 'text', holders: ['character'], absent: 'keep', editWhenAbsent: true }],
@@ -151,6 +152,61 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['presetOpenrouterOrder', { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true }],
     ['presetOpenrouterOnly', { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true }],
     ['presetOpenrouterIgnore', { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true }],
+    // The Ooba paths (#706 stage c): session-only; every row keeps a foreign reading (an off argument is a stored null).
+    ['presetOobaRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaLengthPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaTypicalP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaNoRepeatNgramSize', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaDoSample', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaAddBosToken', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaBanEosToken', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaSkipSpecialTokens', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaUseName', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgsMode', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgName1Instruct', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgName2Instruct', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgContextInstruct', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgSystemMessage', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgName1', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgName2', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgContext', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgGreeting', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgChatInstructCommand', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgTokenizer', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgMinP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgRepetitionPenaltyRange', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgTypicalP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgTfs', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgEpsilonCutoff', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgEtaCutoff', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgGuidanceScale', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgPenaltyAlpha', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgMirostatMode', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgMirostatTau', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgMirostatEta', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgEncoderRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgNoRepeatNgramSize', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgMinLength', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgNumBeams', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgLengthPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgTruncationLength', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgMaxTokensSecond', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgNegativePrompt', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgCustomTokenBans', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgGrammarString', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgTemperatureLast', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgDoSample', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgEarlyStopping', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgAutoMaxNewTokens', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgBanEosToken', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgAddBosToken', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetOobaArgSkipSpecialTokens', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -202,11 +258,11 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
     test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix and the five prompt text fix rows, and only with editWhenAbsent', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         const foreignPaths = Object.keys(specs).filter((path) => specs[path].keepForeign === true)
-        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
+        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS])
         const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
         for (const path of foreignPaths) {
             expect(specs[path].editWhenAbsent, path).toBe(true)
-            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : ['module'])
+            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : (PRESET_706C_PATHS as readonly string[]).includes(path) ? [] : ['module'])
         }
     })
     test('F-e: every value type is text, bool, number, textList or biasList; a number or textList path is session-only (no builtin holder)', () => {
