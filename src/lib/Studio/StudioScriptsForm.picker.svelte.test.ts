@@ -200,9 +200,9 @@ describe('S7: the picker structure', () => {
 
     test('a type with no form is listed disabled with the pending text, and picking it does nothing', async () => {
         await openPicker('start', { lowLevelAccess: true })
-        document.querySelector<HTMLElement>('[data-category="Others"]')!.click()
+        document.querySelector<HTMLElement>('[data-category="Low Level"]')!.click()
         flushSync()
-        const button = document.querySelector<HTMLButtonElement>('button[data-type="v2Random"]')!
+        const button = document.querySelector<HTMLButtonElement>('button[data-type="v2SendAIprompt"]')!
         expect(button.disabled).toBe(true)
         expect(button.textContent).toContain(L.studioScriptsEffectPending)
         button.click()

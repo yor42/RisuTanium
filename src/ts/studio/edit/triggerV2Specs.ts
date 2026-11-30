@@ -269,12 +269,52 @@ const ARRAY_DICT_SPECS: ReadonlyArray<readonly [string, string, readonly EffectF
     ['Dictionary', 'v2GetDictValues', [DICT_VAR, OUTPUT_VAR]],
 ]
 
+const LOREBOOK_OTHERS_SPECS: ReadonlyArray<readonly [string, string, readonly EffectField[]]> = [
+    ['Lorebook V2', 'v2GetAllLorebooks', [OUTPUT_VAR]],
+    ['Lorebook V2', 'v2GetLorebookByName', [operand('name', 'nameType', 'name'), OUTPUT_VAR]],
+    ['Lorebook V2', 'v2GetLorebookByIndex', [operand('index', 'indexType', 'index'), OUTPUT_VAR]],
+    ['Lorebook V2', 'v2CreateLorebook', [
+        operand('name', 'nameType', 'name'),
+        operand('key', 'keyType', 'activationKeys'),
+        operand('content', 'contentType', 'prompt', { multiline: true }),
+        operand('insertOrder', 'insertOrderType', 'insertOrder'),
+    ]],
+    ['Lorebook V2', 'v2ModifyLorebookByIndex', [
+        operand('index', 'indexType', 'index'),
+        operand('name', 'nameType', 'name'),
+        operand('key', 'keyType', 'activationKeys'),
+        operand('content', 'contentType', 'prompt', { multiline: true }),
+        operand('insertOrder', 'insertOrderType', 'insertOrder'),
+    ]],
+    ['Lorebook V2', 'v2DeleteLorebookByIndex', [operand('index', 'indexType', 'index')]],
+    ['Lorebook V2', 'v2GetLorebookCountNew', [OUTPUT_VAR]],
+    ['Lorebook V2', 'v2SetLorebookAlwaysActive', [operand('index', 'indexType', 'index'), { key: 'value', kind: 'bool', labelKey: 'alwaysActive' }]],
+    ['Others', 'v2Random', [operand('min', 'minType', 'min'), operand('max', 'maxType', 'max'), OUTPUT_VAR]],
+    ['Others', 'v2UpdateGUI', []],
+    ['Others', 'v2SystemPrompt', [
+        {
+            key: 'location', kind: 'enum', labelKey: 'location',
+            options: [
+                { value: 'start', labelKey: 'sysStart' },
+                { value: 'historyend', labelKey: 'sysHistoryEnd' },
+                { value: 'promptend', labelKey: 'sysPromptEnd' },
+            ],
+        },
+        operand('value', 'valueType', 'value', { multiline: true }),
+    ]],
+    ['Others', 'v2UpdateChatAt', [{ key: 'index', kind: 'text', labelKey: 'index' }]],
+    ['Others', 'v2Wait', [operand('value', 'valueType', 'value')]],
+    ['Others', 'v2StopPromptSending', []],
+    ['Others', 'v2Tokenize', [operand('value', 'valueType', 'value'), OUTPUT_VAR]],
+]
+
 /** The form of each effect type that has one, in classic's field order. Look types up with `get` only. */
 export const V2_EFFECT_SPECS: ReadonlyMap<string, EffectSpec> = new Map([
     ...CONTROL_SPECS.map(([type, fields]) => [type, { category: 'Control', fields }] as const),
     ...CHAT_ALERT_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
     ...STRING_DATA_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
     ...ARRAY_DICT_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
+    ...LOREBOOK_OTHERS_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
 ])
 
 /** Whether the sheet can edit this type. It never asks the engine: an effect the engine rejects stays editable. */
