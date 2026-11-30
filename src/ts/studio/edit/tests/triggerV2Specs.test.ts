@@ -13,14 +13,15 @@ vi.mock('src/ts/process/modules', async (importOriginal) => ({
     moduleUpdate: vi.fn(),
 }))
 
+import { languageEnglish } from '../../../../lang/en'
 import type { triggerEffect, triggerEffectV2 } from '../../../process/triggers'
 import { displayAllowList, requestAllowList } from '../../../process/triggers'
 import { clippedJson } from '../../../../lib/Studio/StudioScriptsRows.svelte'
 import { LOW_LEVEL_EFFECT_TYPES, SPECIAL_EFFECT_TYPES } from '../triggerSupport'
 import { appendEffect, insertEffectBefore, replaceEffect } from '../triggerV2Blocks'
-import { V2_DEFAULT_TYPES, v2DefaultEffect } from '../triggerV2Defaults'
+import { V2_DEFAULT_TYPES, v2DefaultEffect, type V2DefaultType } from '../triggerV2Defaults'
 import {
-    EFFECT_CATEGORIES, V2_EFFECT_SPECS, displayText, elseBranchOf, hasEffectSpec, pickerCategoriesOf, planSheetSave,
+    EFFECT_CATEGORIES, V2_EFFECT_SPECS, displayText, elseBranchOf, fieldLabelText, hasEffectSpec, pickerCategoriesOf, planSheetSave,
 } from '../triggerV2Specs'
 import { CORPUS_IDS, corpusArray } from './triggerBlockCorpus.test-helpers'
 import { SC5_STRING_INDENT, SC5_STRING_INDENT_EXPECTED } from './triggerSheetFixtures.test-helpers'
@@ -54,12 +55,16 @@ describe('S13 the category table against the engine', () => {
 })
 
 describe('TS33 d at table level: a spec covers exactly the keys a default effect carries', () => {
-    test('regression reproducer: the Control types are the 12 with a spec, in classic order', () => {
-        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES])
+    const typesOf = (key: string): readonly string[] => EFFECT_CATEGORIES.find((category) => category.key === key)?.types ?? []
+
+    test('regression reproducer: the types with a spec are Control, Chat and Alert, in classic order', () => {
+        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES, ...typesOf('Chat'), ...typesOf('Alert')])
         expect(CONTROL_TYPES).toHaveLength(12)
+        expect(typesOf('Chat')).toHaveLength(10)
+        expect(typesOf('Alert')).toHaveLength(3)
     })
 
-    test.each(CONTROL_TYPES.map((type) => [type]))('regression reproducer: %s field keys plus operand type keys equal the default keys', (type) => {
+    test.each(([...V2_EFFECT_SPECS.keys()] as V2DefaultType[]).map((type) => [type]))('regression reproducer: %s field keys plus operand type keys equal the default keys', (type) => {
         const spec = V2_EFFECT_SPECS.get(type)!
         const keys = spec.fields.flatMap((field) => field.typeKey === undefined ? [field.key] : [field.key, field.typeKey])
         const defaults = Object.keys(v2DefaultEffect(type)).filter((key) => !['type', 'indent', 'endOfLoop'].includes(key))
@@ -68,7 +73,7 @@ describe('TS33 d at table level: a spec covers exactly the keys a default effect
     })
 
     test('regression reproducer: only v2Loop, v2BreakLoop and v2StopTrigger have no field', () => {
-        const empty = CONTROL_TYPES.filter((type) => V2_EFFECT_SPECS.get(type)!.fields.length === 0)
+        const empty = [...V2_EFFECT_SPECS.keys()].filter((type) => V2_EFFECT_SPECS.get(type)!.fields.length === 0)
         expect([...empty].sort()).toEqual([...NO_CONFIG_TYPES].sort())
     })
 
@@ -92,6 +97,30 @@ describe('TS33 d at table level: a spec covers exactly the keys a default effect
     })
 })
 
+describe('SC-6 Chat and Alert specs', () => {
+    const fieldsOf = (type: string): string[] => V2_EFFECT_SPECS.get(type)!.fields.map((field) => field.key)
+
+    test('regression reproducer: classic field order of the multi-field types', () => {
+        expect(fieldsOf('v2CutChat')).toEqual(['start', 'end'])
+        expect(fieldsOf('v2ModifyChat')).toEqual(['index', 'value'])
+        expect(fieldsOf('v2Impersonate')).toEqual(['role', 'value'])
+        expect(fieldsOf('v2QuickSearchChat')).toEqual(['value', 'condition', 'depth', 'outputVar'])
+        expect(fieldsOf('v2GetAlertSelect')).toEqual(['display', 'value', 'outputVar'])
+    })
+
+    test('regression reproducer: enum options are the classic values', () => {
+        const options = (type: string, key: string): string[] => V2_EFFECT_SPECS.get(type)!.fields.find((field) => field.key === key)!.options!.map((option) => option.value)
+        expect(options('v2Impersonate', 'role')).toEqual(['user', 'char'])
+        expect(options('v2QuickSearchChat', 'condition')).toEqual(['loose', 'strict', 'regex'])
+    })
+
+    test('regression reproducer: fieldLabelText resolves the classic labels outside triggerInputLabels', () => {
+        expect(fieldLabelText(languageEnglish, 'depth')).toBe(languageEnglish.depth)
+        expect(fieldLabelText(languageEnglish, 'conditionRegex')).toBe(languageEnglish.sidebarUi.conditionRegex)
+        expect(fieldLabelText(languageEnglish, 'outputVar')).toBe(languageEnglish.triggerInputLabels.outputVar)
+    })
+})
+
 describe('pickerCategoriesOf', () => {
     test('regression reproducer: every type supported lists all 12 categories, Deprecated last and flagged', () => {
         const categories = pickerCategoriesOf(() => true)
@@ -100,10 +129,11 @@ describe('pickerCategoriesOf', () => {
     })
 
     test('regression reproducer: a category with no supported type is left out and editable follows hasEffectSpec', () => {
-        const categories = pickerCategoriesOf((type) => type === 'v2SetVar' || type === 'v2CutChat')
-        expect(categories.map((category) => category.key)).toEqual(['Control', 'Chat'])
+        const categories = pickerCategoriesOf((type) => type === 'v2SetVar' || type === 'v2CutChat' || type === 'v2RegexTest')
+        expect(categories.map((category) => category.key)).toEqual(['Control', 'Chat', 'String'])
         expect(categories[0].types).toEqual([{ type: 'v2SetVar', editable: true }])
-        expect(categories[1].types).toEqual([{ type: 'v2CutChat', editable: false }])
+        expect(categories[1].types).toEqual([{ type: 'v2CutChat', editable: true }])
+        expect(categories[2].types).toEqual([{ type: 'v2RegexTest', editable: false }])
     })
 
     test('regression reproducer: nothing supported lists nothing', () => {
