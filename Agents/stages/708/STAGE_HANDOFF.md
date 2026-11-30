@@ -1,3 +1,19 @@
+# #708 stage SC-5 handoff (2026-11-30): effect sheet framework and the Control category
+
+**Completed:** PR "Refs #708" on `claude/708-sc5` (not history-core). New pure `ts/studio/edit/triggerV2Specs.ts` (`EFFECT_CATEGORIES`, `V2_EFFECT_SPECS` for the 12 Control types, `hasEffectSpec`, `pickerCategoriesOf`, `elseBranchOf` derived from `replaceEffect`, `planSheetSave`, `displayText`); `StudioTriggerEffectSheet.svelte` (picker then fields, draft copy, Save = one `buildEventEffects` step, modal against Studio root keys and the detail Back layer) and `StudioTriggerField.svelte`; `StudioTriggerEvents.svelte` mounts the sheet and fills the `onpick`/`canEdit` seam (`canEdit = hasEffectSpec`); `StudioTriggerEffects.svelte` `onpick` now carries the row menu's ref and effects snapshot. Zero new en keys (MC-5890); 11 new parts (spec census updated: 67 names, SC-4 keys 21, SC-5 keys 0).
+
+**For SC-6 to SC-10:** add rows to `V2_EFFECT_SPECS` only (field kinds: text, longText, varName, operand, enum, bool, eventName, number, ifTarget; a category stage that meets a new binding adds a kind and names it). A type with a spec becomes editable and pickable by itself; types without one stay pending rows and disabled picker entries (MC-5892). `StudioTriggerEffectSheet.control.svelte.test.ts` is the per-category TS33 pattern. Specs never consult `checkSupported` for edit (Special and Low Level effects stay editable); the picker filters by it. SC-10 owns the Deprecated, Special and Low Level specs; the picker already lists them by `checkSupported` and the live `Boolean(lowLevelAccess)`.
+
+**Decisions:** MC-5890..5894 (`Agents/mc/708-sc5.md`): Else label reuses classic; Dictionary raw key; spec-less types disabled; menu-snapshot refusal; modal sheet.
+
+**Gates:** Gate 1 rejected round 1 (Ctrl+K/Z and the detail Back layer escaped the sheet; `elseBranchOf` must derive from `replaceEffect`; non-string values shown empty), passed round 2 as editorial. Gate 2 (opus-reviewer, security) rejected round 1 on test gaps only (Esc/scrim/Back with a typed draft, redo keys with something to redo, layout-switch Back cells, hostile enum option); round 2 result is in the PR.
+
+**Known limits (PR body):** the full-screen field layer's CSS (no transform/filter/backdrop/contain on the sheet) is device-only; a toast Undo stays live over the sheet; turning Else off on a malformed If pair is a no-op; `backgroundOf` is a private copy of LongTextFocus's helper; classic opening the edit form writes a key on mount (R3, not copied); `packBase.svelte.test.ts` cannot load `@tailwindcss/oxide` through the worktree junction (CI runs it).
+
+**Next:** SC-6 (Chat and Alert specs, Sonnet, Sonnet reviewer) appends rows to `triggerV2Specs.ts`; lane A stages it after the maintainer is asked.
+
+---
+
 # #708 stage SC-4 handoff (2026-11-30): V2 event list and V2 effect list
 
 **Completed:** PR "Refs #708" on `claude/708-sc4` (not history-core). New `StudioTriggerEvents.svelte` (windowed event list, selection mode, row menu, rename cascade, Trigger On, every-trigger marker, row 0 header note, side-by-side or two-level layout, phone Back layer) and `StudioTriggerEffects.svelte` (rows by `effectKindOf`, menus per spec 3.4, delete/unwrap, move, block copy, paste above or at end, pending rows). New pure `triggerMenus.ts` and `triggerSupport.ts` (Special and Low Level type lists, classic drift guard test); `effectSummaryParts` added to `triggerEffectDisplay.ts`; `StudioScriptsForm.svelte` mounts the editor in the `v2` branch; `studioScreen.svelte.ts` and `studioBack.svelte.ts` carry the `formDetailPageOpen` Back flag; 21 en keys plus 7 locales. All writes go through the SC-2b builders and the history seam. No history-core or classic file changed.

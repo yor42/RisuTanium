@@ -90,13 +90,15 @@ describe('T14: pending and Edit gating', () => {
         flushSync()
         document.querySelector<HTMLButtonElement>('[data-action="edit"]')!.click()
         flushSync()
-        expect(onpick).toHaveBeenLastCalledWith({ kind: 'edit', index: 1 })
+        // Insert above and Edit carry the menu's open-time ref and effect copy.
+        const snapshot = { ref: { index: 1, anchor: expect.any(Number) }, effects: MIXED() }
+        expect(onpick).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'edit', index: 1, ...snapshot }))
         document.querySelector<HTMLElement>('[data-part="studio-scripts-effect-menu"][data-index="1"]')!.click()
         await Promise.resolve()
         flushSync()
         document.querySelector<HTMLButtonElement>('[data-action="insert-above"]')!.click()
         flushSync()
-        expect(onpick).toHaveBeenLastCalledWith({ kind: 'insert', index: 1 })
+        expect(onpick).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'insert', index: 1, ...snapshot }))
         ;(document.querySelector('[data-part="studio-scripts-effect-add"]') as HTMLButtonElement).click()
         expect(onpick).toHaveBeenLastCalledWith({ kind: 'add' })
     })

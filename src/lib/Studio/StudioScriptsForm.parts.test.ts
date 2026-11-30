@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest'
 
-// The sources of the five scripts files, as text: the part names are what the theme-pack area guard and the focus
+// The sources of the seven scripts files, as text: the part names are what the theme-pack area guard and the focus
 // targets read, so each must be a literal in them.
-const sources = import.meta.glob(['/src/lib/Studio/StudioScripts{Form,Confirm,Rows}.svelte', '/src/lib/Studio/StudioTrigger{Events,Effects}.svelte'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const sources = import.meta.glob(['/src/lib/Studio/StudioScripts{Form,Confirm,Rows}.svelte', '/src/lib/Studio/StudioTrigger{Events,Effects,EffectSheet,Field}.svelte'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 const PARTS = [
     'studio-scripts-form',
@@ -52,18 +52,30 @@ const PARTS = [
     'studio-scripts-effect-legacy',
     'studio-scripts-effect-other',
     'studio-scripts-effect-unknown',
+    // The V2 effect sheet and its fields (SC-5).
+    'studio-scripts-effect-sheet',
+    'studio-scripts-effect-sheet-title',
+    'studio-scripts-effect-sheet-picker',
+    'studio-scripts-effect-sheet-category',
+    'studio-scripts-effect-sheet-deprecated',
+    'studio-scripts-effect-sheet-fields',
+    'studio-scripts-effect-sheet-else',
+    'studio-scripts-effect-sheet-save',
+    'studio-scripts-effect-sheet-cancel',
+    'studio-scripts-field',
+    'studio-scripts-field-text',
 ] as const
 
 const text = Object.values(sources).join('\n')
 
 describe('the scripts form part names', () => {
-    test('the five files are the whole source set', () => {
-        expect(Object.keys(sources).map((path) => path.split('/').pop()).sort()).toEqual(['StudioScriptsConfirm.svelte', 'StudioScriptsForm.svelte', 'StudioScriptsRows.svelte', 'StudioTriggerEffects.svelte', 'StudioTriggerEvents.svelte'])
+    test('the seven files are the whole source set', () => {
+        expect(Object.keys(sources).map((path) => path.split('/').pop()).sort()).toEqual(['StudioScriptsConfirm.svelte', 'StudioScriptsForm.svelte', 'StudioScriptsRows.svelte', 'StudioTriggerEffectSheet.svelte', 'StudioTriggerEffects.svelte', 'StudioTriggerEvents.svelte', 'StudioTriggerField.svelte'])
     })
 
-    test('there are 46 names, all different', () => {
-        expect(PARTS).toHaveLength(46)
-        expect(new Set(PARTS).size).toBe(46)
+    test('there are 57 names, all different', () => {
+        expect(PARTS).toHaveLength(57)
+        expect(new Set(PARTS).size).toBe(57)
     })
 
     test.each(PARTS)('%s is a literal in the sources', (name) => {

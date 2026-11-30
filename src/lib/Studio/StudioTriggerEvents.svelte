@@ -17,7 +17,8 @@
     import type { triggerEffect, triggerscript } from '../../ts/process/triggers'
     import { toPlainJson } from '../../ts/storage/store2/codec/normalize'
     import { createStudioToasts } from '../../ts/studio/edit/studioToasts'
-    import { buildEventAdd, buildEventDelete, buildEventMove, buildEventPaste, buildEventRename, buildEventType, triggerRowRef, type TriggerOp, type TriggerRowRef } from '../../ts/studio/edit/triggerOps'
+    import { buildEventAdd, buildEventDelete, buildEventEffects, buildEventMove, buildEventPaste, buildEventRename, buildEventType, triggerRowRef, type TriggerOp, type TriggerRowRef } from '../../ts/studio/edit/triggerOps'
+    import { hasEffectSpec, type SheetRequest } from '../../ts/studio/edit/triggerV2Specs'
     import { runsOnEveryTrigger } from '../../ts/studio/edit/triggerKinds'
     import { eventMoveTo, type EventMove } from '../../ts/studio/edit/triggerMenus'
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
@@ -30,6 +31,7 @@
     import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
     import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import { ROW_JSON_LIMIT, clipText, clippedJson } from './StudioScriptsRows.svelte'
+    import StudioTriggerEffectSheet from './StudioTriggerEffectSheet.svelte'
     import StudioTriggerEffects from './StudioTriggerEffects.svelte'
 
     // The V2 event editor of one owner: the windowed event list, selection mode, the row menu, and the selected event's
@@ -79,6 +81,17 @@
     })
     // Which level a narrow layout shows. A side-by-side layout ignores it.
     let level = $state<'list' | 'detail'>('list')
+    // The open effect sheet, if any: what it works on is fixed when the action that opened it started.
+    interface OpenSheet {
+        request: SheetRequest
+        ref: TriggerRowRef
+        // A plain copy of the event's effects.
+        effects: triggerEffect[]
+        eventIndex: number
+        eventType: unknown
+        opener: HTMLElement | null
+    }
+    let sheet = $state.raw<OpenSheet | null>(null)
     let selecting = $state(false)
     // Event index to the anchor taken when it was checked.
     let checked = $state.raw<ReadonlyMap<number, number>>(new Map())
@@ -104,14 +117,15 @@
 
     // The detail as a page of its own over the list: detail to list yields to it, so Back returns to the list before the
     // phone leaves the item. The visit id is read so that a new visit on an editor that stays mounted publishes the flag
-    // again after the reset cleared it.
+    // again after the reset cleared it. An open effect sheet counts as part of the page: the screen's own detail-to-list
+    // layer must not register above the sheet's Back layer in any layout.
     $effect(() => {
         void studioScreen.visitId
-        studioScreen.formDetailPageOpen = detailPageShown
+        studioScreen.formDetailPageOpen = detailPageShown || sheet !== null
     })
     onDestroy(() => { studioScreen.formDetailPageOpen = false })
     registerStudioBackLayer({
-        isOpen: () => detailPageShown && !studioScreen.searchOpen && !studioScreen.drawerOpen && !studioScreen.historyOpen && !studioScreen.togglePreviewOpen,
+        isOpen: () => detailPageShown && sheet === null && !studioScreen.searchOpen && !studioScreen.drawerOpen && !studioScreen.historyOpen && !studioScreen.togglePreviewOpen,
         close: () => {
             const index = selected
             level = 'list'
@@ -248,6 +262,57 @@
         }
         if (copy.length > 0) eventClip = copy
     }
+
+    // ---------------------------------------------------------------- the effect sheet
+
+    // The ref and effect copy of an Add are taken at the click; those of Insert above and Edit come from the effect
+    // menu's open-time snapshot, so any change to the event since the menu opened refuses the Save.
+    type SheetPick = { kind: 'add' } | { kind: 'insert'; index: number; ref: TriggerRowRef; effects: triggerEffect[] } | { kind: 'edit'; index: number; ref: TriggerRowRef; effects: triggerEffect[] }
+
+    function openerOf(pick: SheetPick): HTMLElement | null {
+        const part = pick.kind === 'add' ? 'studio-scripts-effect-add' : 'studio-scripts-effect-menu'
+        const at = pick.kind === 'add' ? '' : `[data-index="${pick.index}"]`
+        return root?.querySelector<HTMLElement>(`[data-part="${part}"]${at}`) ?? null
+    }
+
+    function openSheet(pick: SheetPick): void {
+        if (!editable || selected === null) return
+        const row: unknown = readRows()[selected]
+        if (!isSeamHoldable(row)) return
+        let ref: TriggerRowRef | null
+        let effects: unknown
+        if (pick.kind === 'add') {
+            ref = triggerRowRef(readRows(), selected)
+            effects = toPlainJson(row.effect)
+        } else {
+            ref = pick.ref
+            effects = pick.effects
+        }
+        if (ref === null || !Array.isArray(effects)) return
+        if (pick.kind === 'edit') {
+            const type = (effects[pick.index] as { type?: unknown } | undefined)?.type
+            if (typeof type !== 'string' || !hasEffectSpec(type)) return
+        }
+        const request: SheetRequest = pick.kind === 'add' ? { kind: 'add' } : { kind: pick.kind, index: pick.index }
+        sheet = { request, ref, effects: effects as triggerEffect[], eventIndex: selected, eventType: row.type, opener: openerOf(pick) }
+    }
+
+    // Every way out closes the sheet: a landed step, an unchanged one and a refusal alike. A refusal shows the form's line.
+    function saveSheet(next: triggerEffect[], focus: number): void {
+        const open = sheet
+        if (open === null) return
+        const result = write(buildEventEffects(open.ref, next))
+        sheet = null
+        if (!result.ok) return
+        void afterFlush().then(() => root?.querySelector<HTMLElement>(`[data-part="studio-scripts-effect-menu"][data-index="${focus}"]`)?.focus())
+    }
+
+    // A sheet whose event is gone or unreadable closes without writing.
+    $effect(() => {
+        const open = sheet
+        if (open === null) return
+        if (selected !== open.eventIndex) untrack(() => { sheet = null })
+    })
 
     // ---------------------------------------------------------------- selection mode
 
@@ -522,7 +587,7 @@
                     {/if}
                 </select>
             </label>
-            <StudioTriggerEffects {readRows} eventIndex={selected} {editable} {lowLevel} run={write} {effectClip} onclip={(clip) => { effectClip = clip }} />
+            <StudioTriggerEffects {readRows} eventIndex={selected} {editable} {lowLevel} run={write} {effectClip} onclip={(clip) => { effectClip = clip }} canEdit={hasEffectSpec} onpick={openSheet} />
         </div>
     {/if}
 </div>
@@ -576,6 +641,11 @@
         </div>
     {/if}
 {/snippet}
+
+{#if sheet !== null}
+    {@const open = sheet}
+    <StudioTriggerEffectSheet request={open.request} effects={open.effects} eventType={open.eventType} {lowLevel} {editable} {readRows} opener={open.opener} onsave={saveSheet} oncancel={() => { sheet = null }} />
+{/if}
 
 {#if menu !== null}
     {@const open = menu}
