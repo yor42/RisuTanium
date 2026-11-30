@@ -176,7 +176,7 @@ describe('L-2: the restore sheet names separate-parameter rows with the composed
         )
         expect(labels.get(PAIR)).toBe(languageEnglish.seperateParameters)
         expect(labels.get(rowPath('memory', 'temperature'))).toBe('Temperature (Long Term Memory)')
-        expect(labels.get(rowPath('emotion', 'temperature'))).toBe('Temperature (Emotion Images)')
+        expect(labels.get(rowPath('emotion', 'temperature'))).toBe(`Temperature (${languageEnglish.emotionImage})`)
         expect(labels.get(rowPath('overrides', 'temperature'))).toBe('Temperature (overrides)')
     })
 })

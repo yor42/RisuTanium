@@ -459,7 +459,7 @@ describe('separate-parameter labels (MC-6011): a row repeated per block names it
 
     test('the composed text is the label, then the block in parentheses; the pair and a block literal read as registered', () => {
         expect(fieldLabelText('presetSepParamMemoryTemperature', languageEnglish)).toBe('Temperature (Long Term Memory)')
-        expect(fieldLabelText('presetSepParamEmotionTopK', languageEnglish)).toBe(`${languageEnglish.studioPresetTopK} (Emotion Images)`)
+        expect(fieldLabelText('presetSepParamEmotionTopK', languageEnglish)).toBe(`${languageEnglish.studioPresetTopK} (${languageEnglish.emotionImage})`)
         expect(fieldLabelText('presetSepParamTranslateVerbosity', languageEnglish)).toBe(`${languageEnglish.studioPresetVerbosity} (Translator)`)
         expect(fieldLabelText('presetSepParamOtherAxDeepseekThinkingType', languageEnglish)).toBe('Thinking mode (DeepSeek) (Others)')
         expect(fieldLabelText('presetSepParamOverridesTemperature', languageEnglish)).toBe('Temperature (overrides)')
