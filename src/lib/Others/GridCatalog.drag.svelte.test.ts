@@ -983,7 +983,7 @@ describe('Grid drag: the confirmation before a dragged folder is removed', () =>
             await gesture(rig, { from: centre(1, 0, 3), to: edge(2, 2, 'before', 3) })
             expect(alertConfirmSpy).toHaveBeenCalledTimes(1)
             expect(alertConfirmSpy.mock.calls[0][0]).toBe(language.othersUi.editFolderRemoveConfirm(['F1']))
-            expect(alertConfirmSpy.mock.calls[0][0]).toBe('Remove the folder "F1" and move its characters here? Its name, colour and picture are not kept.')
+            expect(alertConfirmSpy.mock.calls[0][0]).toBe('Remove the folder "F1" and move its characters here? Its name, color and picture are not kept.')
             // Nothing is written while the prompt is open.
             expect(DBState.db.characterOrder).toBe(before)
             expect(checkCharOrderSpy).not.toHaveBeenCalled()
