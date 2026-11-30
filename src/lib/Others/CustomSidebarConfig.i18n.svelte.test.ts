@@ -89,7 +89,7 @@ function openSettingsSubmenu(
     addItemText: string = languageEnglish.othersUi.addItem,
 ): void {
     // The button is found by its translated label, else by the English literal.
-    const addItem = buttonTexts(target).includes(addItemText) ? addItemText : 'Add Item'
+    const addItem = buttonTexts(target).includes(addItemText) ? addItemText : 'Add item'
     buttonWithText(target, addItem).click()
     flushSync()
     buttonWithText(target, settingsText).click()
@@ -175,13 +175,13 @@ describe('custom sidebar settings submenu labels', () => {
         expect(target.textContent).not.toContain('No custom sidebar items configured')
         expect(buttonTexts(target)).toContain(ko.othersUi.addItem)
         expect(buttonTexts(target)).toContain(ko.uiCommon.close)
-        expect(buttonTexts(target)).not.toContain('Add Item')
+        expect(buttonTexts(target)).not.toContain('Add item')
         expect(buttonTexts(target)).not.toContain('Close')
 
         buttonWithText(target, ko.othersUi.addItem).click()
         flushSync()
         expect(buttonTexts(target)).toContain(ko.othersUi.backToList)
-        expect(buttonTexts(target)).not.toContain('Back to List')
+        expect(buttonTexts(target)).not.toContain('Back to list')
 
         DBState.db.customSidebarItems.push({ id: 'x', type: 'model', subType: 'none', label: 'Entry' })
         buttonWithText(target, ko.othersUi.backToList).click()
