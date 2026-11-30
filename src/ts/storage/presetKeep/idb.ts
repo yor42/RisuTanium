@@ -1,4 +1,4 @@
-import { createPresetKeepStore, type BackendPlan, type KeepBackend, type PresetKeepStore } from './adapter'
+import { createPresetKeepStore, type BackendPlan, type KeepBackend, type PresetKeepStore, type RunOpts } from './adapter'
 import { PRESET_KEEP_DB_NAME, PRESET_KEEP_DB_VERSION, PRESET_KEEP_STORE, UNREADABLE_VALUE } from './layout'
 
 function valueOf(result: unknown): string | undefined {
@@ -14,11 +14,15 @@ function failure(error: DOMException | null, fallback: string): Error {
 
 function createIdbBackend(db: IDBDatabase): KeepBackend {
     return {
-        run<T>(readKeys: readonly string[], plan: (values: Map<string, string | undefined>) => BackendPlan<T>): Promise<T> {
+        run<T>(
+            readKeys: readonly string[],
+            plan: (values: Map<string, string | undefined>) => BackendPlan<T>,
+            opts?: RunOpts,
+        ): Promise<T> {
             return new Promise<T>((resolve, reject) => {
                 let tx: IDBTransaction
                 try {
-                    tx = db.transaction(PRESET_KEEP_STORE, 'readwrite')
+                    tx = db.transaction(PRESET_KEEP_STORE, 'readwrite', opts?.durability ? { durability: opts.durability } : undefined)
                 } catch (error) {
                     reject(error)
                     return

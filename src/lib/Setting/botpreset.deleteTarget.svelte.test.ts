@@ -108,10 +108,26 @@ vi.mock(import('src/ts/characterCards'), () => ({
 
 vi.mock('src/lib/Others/PromptDiffModal.svelte', () => ({ default: () => {} }))
 
+// The keep store opens through a function the tests replace: a memory store, none, or a deferred open.
+const keep = vi.hoisted(() => ({ open: undefined as undefined | (() => Promise<unknown>) }))
+vi.mock('src/ts/storage/presetKeep/idb', () => ({ getPresetKeepStore: () => keep.open!() }))
+
+vi.mock('src/ts/storage/presetKeep/deleting', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('src/ts/storage/presetKeep/deleting')>()
+    return { ...actual, withDeleteSkip: vi.fn(actual.withDeleteSkip) }
+})
+
 //#endregion
 
+import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import BotPreset from './botpreset.svelte'
+import { changeToPreset } from 'src/ts/storage/database.svelte'
+import { createPresetKeepStore, type PresetKeepStore } from 'src/ts/storage/presetKeep/adapter'
+import { withDeleteSkip } from 'src/ts/storage/presetKeep/deleting'
+import { markerKey, parseMarkerValue } from 'src/ts/storage/presetKeep/layout'
+import { createMemoryBackend, type MemoryKeepBackend } from 'src/ts/storage/presetKeep/memory'
+import { assignPresetIds } from 'src/ts/storage/presetMeta'
 import { resetPresetSlotSyncForTests, syncActivePresetSlot, watchActivePreset } from 'src/ts/storage/presetSlotSync.svelte'
 
 //#region helpers
@@ -124,7 +140,7 @@ async function settle(): Promise<void> {
 }
 
 /** Preset `Pn` carries the model name `mn`; the live settings start as the selected preset's. */
-function installDb(presetNames: string[], selected = 0): void {
+function installDb(presetNames: string[], selected = 0, withIds = true): void {
     DBState.db = {
         formatversion: 5,
         botPresets: presetNames.map((name) => ({ name, aiModel: 'm' + name.slice(1) })),
@@ -133,7 +149,17 @@ function installDb(presetNames: string[], selected = 0): void {
         NAIsettings: {},
         showPromptComparison: false,
     } as unknown as Database
+    if (withIds) {
+        assignPresetIds(DBState.db)
+    }
 }
+
+let backend: MemoryKeepBackend
+let store: PresetKeepStore
+
+/** The marker stored for the preset id, or undefined when none was kept. */
+const marker = (pid: string) => parseMarkerValue(backend.data.get(markerKey(pid)))?.preset
+const idOf = (name: string) => preset(name)!.id!
 
 const names = () => DBState.db.botPresets.map((p) => p.name)
 const preset = (name: string) => DBState.db.botPresets.find((p) => p.name === name)
@@ -178,6 +204,10 @@ async function answer(value: boolean): Promise<void> {
 
 beforeEach(() => {
     confirms.pending.length = 0
+    backend = createMemoryBackend()
+    store = createPresetKeepStore(backend)
+    keep.open = async () => store
+    vi.mocked(withDeleteSkip).mockClear()
 })
 
 afterEach(async () => {
@@ -317,5 +347,170 @@ describe('a bot preset delete', () => {
             stop()
             resetPresetSlotSyncForTests()
         }
+    })
+})
+
+/** Makes the keep store open only when the returned `release` is called. */
+function deferOpen(): { release: () => void } {
+    let release = (): void => {}
+    keep.open = () => new Promise((resolve) => { release = () => resolve(store) })
+    return { release: () => release() }
+}
+
+describe('a bot preset delete keeps a copy in Recently Deleted', () => {
+    test('R1: the active preset is kept with its unsaved edit, and a non-active preset as it is stored', async () => {
+        installDb(['P0', 'P1', 'P2'], 1)
+        DBState.db.aiModel = 'unsaved-edit'
+        const ids = { p1: idOf('P1'), p2: idOf('P2') }
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        await answer(true)
+        expect(marker(ids.p1)?.aiModel).toBe('unsaved-edit')
+        await clickTrash(target, 'P2')
+        await answer(true)
+        expect(marker(ids.p2)?.aiModel).toBe('m2')
+        expect(names()).toEqual(['P0'])
+    })
+
+    test('R4c-switch-open: edits saved by a switch during the store open are in the marker, and the target is removed', async () => {
+        installDb(['P0', 'P1', 'P2'], 1)
+        DBState.db.aiModel = 'edit-one'
+        const pid = idOf('P1')
+        const open = deferOpen()
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        DBState.db.aiModel = 'edit-two'
+        changeToPreset(2)
+        open.release()
+        await settle()
+        await answer(true)
+        expect(marker(pid)?.aiModel).toBe('edit-two')
+        expect(names()).toEqual(['P0', 'P2'])
+        expect(DBState.db.botPresetsId).toBe(0)
+    })
+
+    test('R4c-switch-open: a switch during the confirm is in the marker too', async () => {
+        installDb(['P0', 'P1', 'P2'], 1)
+        DBState.db.aiModel = 'edit-one'
+        const pid = idOf('P1')
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        DBState.db.aiModel = 'edit-two'
+        changeToPreset(2)
+        await answer(true)
+        expect(marker(pid)?.aiModel).toBe('edit-two')
+        expect(names()).toEqual(['P0', 'P2'])
+    })
+
+    test('R4c-switch-open: a target removed during the confirm keeps no marker and splices nothing else', async () => {
+        installDb(['P0', 'P1', 'P2'], 0)
+        const pid = idOf('P1')
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        DBState.db.botPresets.splice(1, 1)
+        flushSync()
+        await answer(true)
+        expect(marker(pid)).toBeUndefined()
+        expect(names()).toEqual(['P0', 'P2'])
+    })
+
+    test('a target removed during the store open shows no confirm at all', async () => {
+        installDb(['P0', 'P1', 'P2'], 0)
+        const open = deferOpen()
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        DBState.db.botPresets.splice(1, 1)
+        flushSync()
+        open.release()
+        await settle()
+        expect(confirms.pending.length).toBe(0)
+        expect(names()).toEqual(['P0', 'P2'])
+    })
+
+    test('R4: with no store the confirm names permanent loss, is asked once and the preset is removed', async () => {
+        installDb(['P0', 'P1', 'P2'], 0)
+        keep.open = async () => null
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        expect(confirms.pending[0].message).toContain(language.presetDeleteUnrecoverable)
+        await answer(true)
+        expect(confirms.pending.length).toBe(0)
+        expect(names()).toEqual(['P0', 'P2'])
+    })
+
+    test('R4e: a store open that hangs gives the permanent-loss line after the timeout', async () => {
+        installDb(['P0', 'P1'], 0)
+        keep.open = () => new Promise(() => {})
+        const target = await mountPresets()
+        trash(target, 'P1').click()
+        await sleep(1900)
+        expect(confirms.pending.length).toBe(0)
+        await sleep(300)
+        expect(confirms.pending[0].message).toContain(language.presetDeleteUnrecoverable)
+        await answer(true)
+        expect(names()).toEqual(['P0'])
+    })
+
+    test('R4b: a trash that fails asks again; cancel keeps the preset and confirm removes it', async () => {
+        installDb(['P0', 'P1', 'P2'], 0)
+        keep.open = async () => ({ ...store, trash: async () => ({ ok: false as const, reason: 'unreadable' as const }) })
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        await answer(true)
+        expect(confirms.pending[0].message).toBe(language.presetDeleteStoreFailed)
+        await answer(false)
+        expect(names()).toEqual(['P0', 'P1', 'P2'])
+        await clickTrash(target, 'P1')
+        await answer(true)
+        await answer(true)
+        expect(names()).toEqual(['P0', 'P2'])
+    })
+
+    test('R4c: the preset is spliced only after the trash commits', async () => {
+        installDb(['P0', 'P1', 'P2'], 0)
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        const hold = backend.holdNext()
+        await answer(true)
+        expect(names()).toEqual(['P0', 'P1', 'P2'])
+        hold.release()
+        await settle()
+        expect(names()).toEqual(['P0', 'P2'])
+    })
+
+    test('R4c-reorder: a preset inserted or a reorder during the held trash still removes exactly the target', async () => {
+        installDb(['P0', 'P1', 'P2', 'P3'], 0)
+        const target = await mountPresets()
+        await clickTrash(target, 'P2')
+        const hold = backend.holdNext()
+        await answer(true)
+        DBState.db.botPresets.unshift({ name: 'new' } as never)
+        DBState.db.botPresetsId = 1
+        const [moved] = DBState.db.botPresets.splice(4, 1)
+        DBState.db.botPresets.splice(1, 0, moved)
+        flushSync()
+        hold.release()
+        await settle()
+        expect(names()).toEqual(['new', 'P3', 'P0', 'P1'])
+    })
+
+    test('R4f: an id-less preset cannot be kept, so a second confirm is asked and it is removed by identity', async () => {
+        installDb(['P0', 'P1', 'P2'], 0, false)
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        await answer(true)
+        expect(confirms.pending[0].message).toBe(language.presetDeleteStoreFailed)
+        await answer(true)
+        expect(names()).toEqual(['P0', 'P2'])
+        expect([...backend.data.keys()].some((key) => key.startsWith('v1/del/'))).toBe(false)
+    })
+
+    test('R4s: the removal runs under the delete mark of the preset id', async () => {
+        installDb(['P0', 'P1', 'P2'], 0)
+        const pid = idOf('P1')
+        const target = await mountPresets()
+        await clickTrash(target, 'P1')
+        await answer(true)
+        expect(vi.mocked(withDeleteSkip).mock.calls.map((call) => call[0])).toEqual([pid])
     })
 })

@@ -1,52 +1,40 @@
-# #148 STAGE_HANDOFF: build stage A
+# #148 STAGE_HANDOFF: build stage B1a
 
-Completed: stage A PR (branch `claude/148-stage-a`, `Refs #148`): the `presetKeep` device-local store under `src/ts/storage/presetKeep/` and the launch purge hook. Records: `Agents/mc/148-stage-a.md` (MC-5860..5863; MC-5864..5869 unused).
+Completed: stage B1a PR (branch `claude/148-stage-b1`, `Refs #148`): deleting a preset keeps it in Recently Deleted (device store) on both delete paths, and `restoreFromTrash` brings it back. The maintainer split B1 into B1a and B1b (MC-5990). Records: `Agents/mc/148-b1.md` (MC-5990..5992; MC-5993..5999 unused, kept for B1b). Plan: designer file plan r3 (`%TEMP%\risu-148b1\b1-plan.md`, scratch; its B1b section is the starting point for B1b and must be re-read against the repository, not trusted).
 
-## What stage A built
+## What B1a built
 
-- `layout.ts`: the frozen layout of PLAN 3.1. IndexedDB database `risuPresetKeep` version 1, store `records`, keys `v1/hdr`, `v1/idx`, `v1/pt/<encodeURIComponent(pid)>/<n>`, `v1/del/<encodeURIComponent(pid)>`, JSON string values. The golden test `tests/layout.golden.test.ts` pins keys and bytes. No name clash with any other IndexedDB or localforage database in `src`; the removed OPFS/IndexedDB byte store (#509, #542) is neither read nor touched.
-- `fieldClass.ts`: a `satisfies Record<keyof botPreset, ...>` table (`pnpm check` fails on an unclassified field); `blankPresetSecrets` = `stripShareSecrets(clone, 'botPreset')`; `snapshotPreset` clones, then blanks.
-- `core.ts`: pure planners (capture with eviction and a protected-point list, trash, restore stamp, delete markers, purge, delete point) and pure reads (`listedMarkers`, `pointsOf`, `deletedDaysAgo`, `liveIdSet`).
-- `adapter.ts`: `createPresetKeepStore(backend)`. Each op is one readwrite transaction; snapshots are cloned, blanked and serialized at op entry (MC-5860).
-- `idb.ts`: IndexedDB backend; `getPresetKeepStore()` answers `null`, never throws, when IndexedDB is absent, refused, a higher version or evicted (the D4 degrade path).
-- `memory.ts`: memory double with FIFO runs and a hold hook (holds a run before its reads, for B1's R4c).
-- `bootPurge.ts` and one line in `src/ts/globalApi.svelte.ts` after the `$effect.root` holding `watchActivePreset()`: a `setTimeout` that imports `bootPurge`, which waits for a frame and a timer, checks L1 and purges. It is non-throwing by construction and silent when the store is absent (MC-5863).
-
-## Decisions (records in `Agents/mc/148-stage-a.md`)
-
-MC-5860 snapshot at op entry; MC-5861 registry walker for secrets; MC-5862 unreadable header/index refuses writes, unknown rows carried, v>1 values never overwritten but removable by policy; MC-5863 absent store silent at launch. MC-5765 (Studio per-row Restore points entry) was kept by the maintainer on 2026-11-30 (stage C).
-
-## Changed files
-
-New: `src/ts/storage/presetKeep/{layout,fieldClass,core,adapter,idb,memory,bootPurge}.ts`, `src/ts/storage/presetKeep/tests/{layout.golden,fieldClass,core,idb,bootPurge}.test.ts`, `Agents/mc/148-stage-a.md`. Edited: `src/ts/globalApi.svelte.ts` (one line), this file.
+- `presetKeep/adapter.ts`, `idb.ts`, `memory.ts`: `KeepBackend.run` takes `{ durability }`; `trash` runs strict; `stampRestore` is `async`. Layout unchanged (golden passes).
+- `presetKeep/deleteFlow.ts`: `KEEP_OPEN_TIMEOUT_MS` (2000), `keepStoreWithin`, `deleteConfirmText`, `resolveKeepTarget`, `keepThenDelete` (snapshot thunk called synchronously right before `trash`; remove runs under `withDeleteSkip` after the commit or after the permanent-loss confirm).
+- `presetKeep/deleting.ts`: `withDeleteSkip` / the being-deleted id set B1b's overwrite hook reads.
+- `presetKeep/trashRestore.ts`: `restoreFromTrash(pid)` (PLAN 3.4 L4); no UI caller yet (stage C).
+- `lib/Setting/botpreset.svelte` and `studio/presetListActions.ts` `deletePresetById`: both delete paths go through `keepThenDelete`; only the id crosses an await.
+- `src/lang/en.ts` plus 7 locales: `presetDeleteUnrecoverable`, `presetDeleteStoreFailed`.
 
 ## Test results
 
-- `src/ts/storage/presetKeep` suite: 5 files, 68 tests pass (vitest 4.1.12, fake-indexeddb, memory double).
-- Targeted save-loop suites `src/ts/storage/tests/store2/savePassCompat.test.ts` and `saveLoopNetYield.test.ts`: 56 tests pass with the boot hook in place.
-- `pnpm check` (NODE_OPTIONS=--max-old-space-size=8192): 0 errors, 5 warnings that main already has.
-- Mutants, run in a scratch worktree only: 19 of 19 killed (M1, M3, M13, M14, M17, M19, M20, M22 of PLAN section 7, plus A1-A11 of the file plan); Gate 2 reviewer mutants R1-R5 and R11 killed after remediation.
-- Gate 1: round 1 `[REJECT]` (S1 snapshot timing, S2 registry blanking), round 2 `[EDITORIAL]`. Gate 2 (opus-reviewer): round 1 `[REJECT]` (F1, F2: test gaps; code correct), round 2 `[EDITORIAL]`.
-- No local full run (CI covers it).
+- Targeted: `src/ts/storage/presetKeep`, `src/lib/Setting/botpreset*`, `src/ts/studio/presetListActions*`: 20 files, 210 tests pass.
+- Repo-wide scan, G3 and locale set (themePack, src/lang incl. localeParity, StudioPresetAdvancedForm.provider, fieldRegistry, settingLabelKeys, serviceKeyScan, focusRingSweep, androidBoundary.producers, drive rtb and bin goldens, savePassCompat and others): 190 files, 7850 tests pass, 2 skipped.
+- `pnpm check` (8 GB heap): 0 errors, 5 warnings that main already has.
+- Mutants (scratch only): 15 of 15 B1a mutants killed; Gate 2 reviewer mutants killed.
+- Gate 1: r1 `[REJECT]` (S1 withdraw vs form flush, B1b; S2 post-await re-resolution untested), r2 `[REJECT]` (S3 delete snapshot from the tap-time object), r3 `[EDITORIAL]`. Gate 2 (opus-reviewer) round 1 `[EDITORIAL]`: E1 test name fixed; E2 known limitation.
 
 ## Device rows (MC-2713)
 
-- D4 (IndexedDB unavailable shows "cannot be recovered"): owed by B1, which adds the visible line. Stage A's part, `getPresetKeepStore()` answering `null` without a throw and a launch that still saves, is covered by `idb.test.ts` and `bootPurge.test.ts`; no device run in stage A (no UI).
-- D1, D2, D3, D5: not stage A's (B1, B2).
+- D1 (delete in classic and in Studio, force-stop, relaunch; the marker survives): the delete half is B1a's; restore needs stage C's UI, so the full row runs after C.
+- D4 (IndexedDB unavailable shows "cannot be recovered"): B1a's; runnable now.
+- D2, D3, D5: B1b / B2.
 
-## Unresolved, for B1
+## Unresolved, for B1b
 
-- Durability (Gate 2 F7, UNCERTAIN): transactions use the default durability; recent Chromium may default to relaxed, firing `complete` before an fsync. B1 decides whether `trash` (L2: commit, then splice) needs `{ durability: 'strict' }`; `KeepBackend.run` can take it as an option.
-- An `open` that never fires an event stays pending: B1's delete confirm races `getPresetKeepStore()` against its own timeout (Gate 1 E3).
-- Restore keeps current secret values by registry path (the `stripShareSecrets` paths), not by field class (Gate 1 N3).
-- B2's equality skip reads outside the transaction (`readIndex` + `readPoint` of the newest point); a race can only yield a duplicate, never a loss (Gate 1 E2).
-- Gate 2 round 2 N1 (known limitation): `stampRestore` is not `async`, so a preset id that `encodeURIComponent` refuses (a lone surrogate, possible only from a crafted import) throws at the call instead of rejecting; `trash` and `capture` reject for such an id, so no marker for it can exist. B1 treats any `trash` rejection as "not recoverable, do not splice" and may mark `stampRestore` `async` when it touches the adapter.
-- G3 (`.bin`/`.rtb` unchanged) is owed by B1, which touches the settings merge.
+- Gate 1 round 3 E16: restore's entry flush comes before the store waits, so held Studio text typed during those waits is in no point; fix the wording or move the flush.
+- Overlap: `presetTarget.ts`, `StudioDetail.svelte` and `src/lang/*` with #706 stage e; compare with its branch before coding.
+- Durability: B1b's `beforeRestore` and `beforeImport` captures run strict (`capture` gains the option); MC-5991 governs the import failure confirm.
 
-## Instructions for B1
+## Instructions for B1b
 
-Read PLAN.md (3.2-3.4, 3.6, section 8 row B1) and this file; build on `getPresetKeepStore()`, `capture(entries, {now, liveIds, protect})`, `trash`, `stampRestore`, `deleteMarkers`, `readPoint`, `readIndex` without changing the frozen layout (any layout change is a format change under MC-350). Use `memory.ts` for the R4c hold tests. Files still shared with other work: `database.svelte.ts`, `presetSlotSync.svelte.ts`, `botpreset.svelte`, `presetListActions.ts`, `presetTarget.ts`, `rtbSettingsRestore.ts`, `StudioDetail.svelte`, `src/lang/*`. B1 starts only after the maintainer is asked (MC-3621).
+Read PLAN.md (3.2, 3.3, 3.6, row B1), this file, `Agents/mc/148-b1.md` and the B1b section of the designer plan (regenerate it if the scratch file is gone). Build on `keepStoreWithin`, `withDeleteSkip`/the being-deleted set and the strict option. B1b starts only after the maintainer is asked (MC-3621). B2 and C follow as in PLAN section 8.
 
-## Earlier stage
+## Earlier stages
 
-Plan stage: PR #1070 merged (PLAN.md r6, `Agents/mc/148.md` MC-5760..5769).
+Plan: PR #1070. Stage A: PR #1078 (`Agents/mc/148-stage-a.md`).

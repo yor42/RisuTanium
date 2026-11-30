@@ -1870,6 +1870,8 @@ export const languageKorean = {
     "localLoreInfo": "챗 로어북은 이 채팅에만 적용됩니다.",
     "removeConfirm": "정말로 삭제하시겠습니까: ",
     "removeConfirm2": "정말로, 정말로 삭제하시겠습니까: ",
+    "presetDeleteUnrecoverable": "삭제하면 이 프리셋을 복구할 수 없습니다.",
+    "presetDeleteStoreFailed": "이 프리셋을 최근 삭제됨으로 이동하지 못했습니다. 영구적으로 삭제하시겠습니까?",
     "removeChatWhileWorking": "현재 이 채팅에 무언가가 내용을 쓰고 있습니다. 삭제하면 그 작업이 중단되지만, 이미 실행 중인 단계는 그대로 끝날 수도 있습니다.",
     "removeCharacterWhileWorking": "현재 이 캐릭터에 무언가가 내용을 쓰고 있습니다. 삭제하면 그 작업이 중단되지만, 이미 실행 중인 단계는 그대로 끝날 수도 있습니다.",
     "emptyTrash": "휴지통 비우기",

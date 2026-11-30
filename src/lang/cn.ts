@@ -1870,6 +1870,8 @@ export const languageChinese = {
     "localLoreInfo": "聊天世界书仅用于此对话。",
     "removeConfirm": "你确定要删除：",
     "removeConfirm2": "你**真的**确定要删除：",
+    "presetDeleteUnrecoverable": "删除后将无法恢复此预设。",
+    "presetDeleteStoreFailed": "无法将此预设移至“最近删除”。要永久删除吗？",
     "removeChatWhileWorking": "当前有内容正在写入此聊天。删除后会中止该操作，但已在运行的步骤仍可能执行完毕。",
     "removeCharacterWhileWorking": "当前有内容正在写入此角色。删除后会中止该操作，但已在运行的步骤仍可能执行完毕。",
     "emptyTrash": "清空垃圾桶",

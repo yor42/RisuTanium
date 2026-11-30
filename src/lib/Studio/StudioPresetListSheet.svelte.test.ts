@@ -84,6 +84,14 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 
 vi.mock('src/ts/tokenizer', () => ({ tokenizeAccurate: vi.fn(async () => 0) }))
 
+// A working keep store, so a delete shows the plain confirm (the unavailable-store line is covered in presetListActions).
+vi.mock('src/ts/storage/presetKeep/idb', async () => {
+    const { createPresetKeepStore } = await import('src/ts/storage/presetKeep/adapter')
+    const { createMemoryBackend } = await import('src/ts/storage/presetKeep/memory')
+    const store = createPresetKeepStore(createMemoryBackend())
+    return { getPresetKeepStore: async () => store }
+})
+
 vi.mock('src/ts/studio/history/studioHistoryService.svelte', () => ({
     loadStudioHistoryService: vi.fn(async () => history),
     beginOwnerVisit: vi.fn(),
