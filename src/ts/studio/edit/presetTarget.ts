@@ -266,8 +266,8 @@ function containerBlocked(resolved: { slot: botPreset; active: boolean }, spec: 
     return box !== undefined && box !== null && !isPlainObject(box)
 }
 
-// A deep plain copy of a container that may be shared with another preset or the working settings: unknown keys stay, no
-// array or object is shared with the original. Null when the container cannot be copied as plain data.
+// A deep plain copy of a container that another preset or the working settings may still hold as the same object: unknown
+// keys stay, no array or object is shared with the original. Null when the container cannot be copied as plain data.
 function copySharedContainer(box: PropertyBag): PropertyBag | null {
     try {
         const copy = toPlainJson(box)
@@ -277,7 +277,8 @@ function copySharedContainer(box: PropertyBag): PropertyBag | null {
     }
 }
 
-// Whether the op writes into a container that a second holder may share by reference.
+// Whether the op writes into a container that a second holder may still share by reference (the producers copy, but hand-built
+// state can share).
 function writesSharedContainer(op: PresetSet, resolved: { slot: botPreset; active: boolean }): boolean {
     const spec = PRESET_FIELDS[op.path]
     return spec.key !== undefined && isSharedPresetContainer(homeOf(resolved, spec).property)
@@ -325,8 +326,9 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
             return
         }
         if (isSharedPresetContainer(property)) {
-            // Copy on every write: the live container may be the object another preset or the working settings hold, and
-            // classic edits its arrays in place, so neither the container nor an inner array is ever shared or mutated.
+            // Copy on every write: the live container may still be the object another preset or the working settings hold
+            // (the producers copy, hand-built state need not), and classic edits its arrays in place, so neither the
+            // container nor an inner array is ever shared or mutated.
             const next = isPlainObject(box) ? copySharedContainer(box) : {}
             if (next === null) {
                 return

@@ -2350,7 +2350,7 @@ export function presetFromWorkingSettings(db:WorkingPresetSource, name:string, i
         maxResponse: db.maxResponse,
         frequencyPenalty: db.frequencyPenalty,
         PresensePenalty: db.PresensePenalty,
-        formatingOrder: db.formatingOrder,
+        formatingOrder: safeStructuredClone(db.formatingOrder),
         aiModel: db.aiModel,
         subModel: db.subModel,
         currentPluginProvider: db.currentPluginProvider,
@@ -2358,7 +2358,7 @@ export function presetFromWorkingSettings(db:WorkingPresetSource, name:string, i
         textgenWebUIBlockingURL: db.textgenWebUIBlockingURL,
         forceReplaceUrl: '',
         promptPreprocess: db.promptPreprocess,
-        bias: db.bias,
+        bias: safeStructuredClone(db.bias),
         koboldURL: db.koboldURL,
         proxyKey: '',
         proxyConnectionId: db.proxyConnectionId ?? '',
@@ -2370,7 +2370,7 @@ export function presetFromWorkingSettings(db:WorkingPresetSource, name:string, i
         promptTemplate: normalizePromptTemplate(db.promptTemplate) ?? null,
         NAIadventure: db.NAIadventure ?? false,
         NAIappendName: db.NAIappendName ?? false,
-        localStopStrings: db.localStopStrings,
+        localStopStrings: safeStructuredClone(db.localStopStrings),
         autoSuggestPrompt: db.autoSuggestPrompt,
         autoSuggestPrefix: db.autoSuggestPrefix,
         autoSuggestClean: db.autoSuggestClean,
@@ -2381,7 +2381,7 @@ export function presetFromWorkingSettings(db:WorkingPresetSource, name:string, i
         repetition_penalty: db.repetition_penalty,
         min_p: db.min_p,
         top_a: db.top_a,
-        openrouterProvider: db.openrouterProvider,
+        openrouterProvider: safeStructuredClone(db.openrouterProvider),
         useInstructPrompt: db.useInstructPrompt,
         customPromptTemplateToggle: db.customPromptTemplateToggle ?? "",
         templateDefaultVariables: db.templateDefaultVariables ?? "",
@@ -2402,7 +2402,7 @@ export function presetFromWorkingSettings(db:WorkingPresetSource, name:string, i
         systemRoleReplacement: db.systemRoleReplacement,
         customFlags: safeStructuredClone(db.customFlags),
         enableCustomFlags: db.enableCustomFlags,
-        regex: db.presetRegex,
+        regex: safeStructuredClone(db.presetRegex),
         image,
         reasonEffort: db.reasoningEffort ?? 0,
         thinkingTokens: db.thinkingTokens ?? null,
@@ -2417,7 +2417,7 @@ export function presetFromWorkingSettings(db:WorkingPresetSource, name:string, i
         fallbackModels: safeStructuredClone(db.fallbackModels),
         fallbackWhenBlankResponse: db.fallbackWhenBlankResponse ?? false,
         verbosity: db.verbosity ?? 1,
-        dynamicOutput: db.dynamicOutput ?? null
+        dynamicOutput: safeStructuredClone(db.dynamicOutput) ?? null
     }
 }
 
@@ -2508,21 +2508,21 @@ export function setPreset(db:Database, newPres: botPreset){
     db.globalNote = newPres.globalNote ?? db.globalNote
     db.maxContext = newPres.maxContext ?? db.maxContext
     db.maxResponse = newPres.maxResponse ?? db.maxResponse
-    db.formatingOrder = newPres.formatingOrder ?? db.formatingOrder
+    db.formatingOrder = safeStructuredClone(newPres.formatingOrder) ?? db.formatingOrder
     db.aiModel = newPres.aiModel ?? db.aiModel
     db.subModel = newPres.subModel ?? db.subModel
     db.currentPluginProvider = newPres.currentPluginProvider ?? db.currentPluginProvider
     db.textgenWebUIStreamURL = newPres.textgenWebUIStreamURL ?? db.textgenWebUIStreamURL
     db.textgenWebUIBlockingURL = newPres.textgenWebUIBlockingURL ?? db.textgenWebUIBlockingURL
     db.promptPreprocess = newPres.promptPreprocess ?? db.promptPreprocess
-    db.bias = newPres.bias ?? db.bias
+    db.bias = safeStructuredClone(newPres.bias) ?? db.bias
     db.koboldURL = newPres.koboldURL ?? db.koboldURL
     db.proxyConnectionId = presetProxyRef(newPres) ?? db.proxyConnectionId
     db.ooba = safeStructuredClone(newPres.ooba ?? db.ooba)
     db.ainconfig = safeStructuredClone(newPres.ainconfig ?? db.ainconfig)
     db.openrouterRequestModel = newPres.openrouterRequestModel ?? db.openrouterRequestModel
     db.proxyRequestModel = newPres.proxyRequestModel ?? db.proxyRequestModel
-    db.NAIsettings = newPres.NAISettings ?? db.NAIsettings
+    db.NAIsettings = safeStructuredClone(newPres.NAISettings) ?? db.NAIsettings
     db.autoSuggestPrompt = newPres.autoSuggestPrompt ?? db.autoSuggestPrompt
     db.autoSuggestPrefix = newPres.autoSuggestPrefix ?? db.autoSuggestPrefix
     db.autoSuggestClean = newPres.autoSuggestClean ?? db.autoSuggestClean
@@ -2532,7 +2532,7 @@ export function setPreset(db:Database, newPres: botPreset){
     db.NAIsettings.cfg_scale ??= 1
     db.NAIsettings.mirostat_tau ??= 0
     db.NAIsettings.mirostat_lr ??= 1
-    db.localStopStrings = newPres.localStopStrings
+    db.localStopStrings = safeStructuredClone(newPres.localStopStrings)
     db.customProxyRequestModel = newPres.customProxyRequestModel ?? ''
     db.reverseProxyOobaArgs = safeStructuredClone(newPres.reverseProxyOobaArgs) ?? {
         mode: 'instruct'
@@ -2545,7 +2545,7 @@ export function setPreset(db:Database, newPres: botPreset){
         utilOverride: false,
     }
     db.promptSettings.maxThoughtTagDepth ??= -1
-    db.openrouterProvider = newPres.openrouterProvider
+    db.openrouterProvider = safeStructuredClone(newPres.openrouterProvider)
     db.useInstructPrompt = newPres.useInstructPrompt ?? false
     db.customPromptTemplateToggle = newPres.customPromptTemplateToggle ?? ''
     db.templateDefaultVariables = newPres.templateDefaultVariables ?? ''
@@ -2566,7 +2566,7 @@ export function setPreset(db:Database, newPres: botPreset){
     db.systemRoleReplacement = newPres.systemRoleReplacement ?? 'user'
     db.customFlags = safeStructuredClone(newPres.customFlags) ?? []
     db.enableCustomFlags = newPres.enableCustomFlags ?? false
-    db.presetRegex = newPres.regex ?? []
+    db.presetRegex = safeStructuredClone(newPres.regex) ?? []
     db.outputImageModal = newPres.outputImageModal ?? false
     if(!isLocked(db, 'sampling')){
         db.temperature = newPres.temperature ?? db.temperature
@@ -2619,7 +2619,7 @@ export function setPreset(db:Database, newPres: botPreset){
         }   
     }
     db.modelTools = safeStructuredClone(newPres.modelTools ?? [])
-    db.dynamicOutput = newPres.dynamicOutput
+    db.dynamicOutput = safeStructuredClone(newPres.dynamicOutput)
 
     return db
 }

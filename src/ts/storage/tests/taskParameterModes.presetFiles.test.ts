@@ -53,7 +53,7 @@ vi.mock(import('src/ts/translator/presets'), () => ({
 }) as unknown as typeof import('src/ts/translator/presets'))
 
 vi.mock(import('src/ts/polyfill'), () => ({
-    safeStructuredClone: vi.fn((v: unknown) => JSON.parse(JSON.stringify(v))),
+    safeStructuredClone: vi.fn((v: unknown) => v === undefined ? undefined : JSON.parse(JSON.stringify(v))),
 }) as unknown as typeof import('src/ts/polyfill'))
 
 vi.mock('localforage', () => ({

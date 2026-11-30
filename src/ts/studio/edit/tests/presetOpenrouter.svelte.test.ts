@@ -1,7 +1,8 @@
-// The `openrouterProvider` container of a preset: `appendWorkingSettingsPreset` and `setPreset` assign it by reference, so
-// two slots and the working settings can hold one object. Every write of a list path replaces the live container with a
-// deep plain copy, so an edit of one preset never changes another's container or arrays, an unknown key survives, and a
-// container that is not a plain object is refused whole. Real `$state` root, the real adapter and the real producers.
+// The `openrouterProvider` container of a preset: the producers give each holder its own copy, but hand-built state, a
+// plugin write or a test seed can still make two slots and the working settings hold one object. Every write of a list path
+// replaces the live container with a deep plain copy, so an edit of one preset never changes another's container or
+// arrays, an unknown key survives, and a container that is not a plain object is refused whole. Real `$state` root, the
+// real adapter and the real producers.
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import type { WriteOp } from 'src/ts/studio/history/historyModel'
@@ -37,25 +38,34 @@ const dbBag = (): Record<string, unknown> => DBState.db as unknown as Record<str
 const slotBag = (index: number): Record<string, unknown> => DBState.db.botPresets[index] as unknown as Record<string, unknown>
 const providerOf = (holder: Record<string, unknown>): Record<string, unknown> => holder.openrouterProvider as Record<string, unknown>
 
-// The container as the producers leave it: shared by slot 0, the working settings and (through the real append) slot 2.
-// Slot 2 is active afterwards; slot 1 holds none.
+// The container as the tests seed it: slot 0 holds it and the working settings hold the same object (a hand-seed). The real
+// append makes slot 2 a copy of it. Slot 2 is active afterwards; slot 1 holds none.
 let ids: string[]
 const SHARED = () => ({ order: ['o1'], only: ['n1'], ignore: ['i1'], futureKey: { nested: ['f'] } })
 
 beforeEach(() => {
     ids = seedPresetDb([presetNamed('A', 'a'), presetNamed('B', 'b')], 0, 'a')
     slotBag(0).openrouterProvider = SHARED()
-    // Read back through the reactive root, as setPreset does: the working settings then hold the slot's own proxy.
+    // Hand-seeded sharing: the working settings read slot 0's container back through the root and so hold its proxy.
     dbBag().openrouterProvider = providerOf(slotBag(0))
     appendWorkingSettingsPreset(DBState.db as unknown as Database)
     ids = DBState.db.botPresets.map((preset) => preset.id as string)
 })
 
-describe('R-b6: copy on every write of a shared container', () => {
-    test('the real producers really share one object between the slots and the working settings', () => {
+describe('the producers give each holder its own container', () => {
+    test('the appended slot owns a copy of the working container', () => {
         expect(DBState.db.botPresetsId).toBe(2)
-        expect(providerOf(slotBag(0))).toBe(providerOf(slotBag(2)))
-        expect(providerOf(slotBag(0))).toBe(providerOf(dbBag()))
+        expect(providerOf(slotBag(2))).not.toBe(providerOf(dbBag()))
+        expect(providerOf(slotBag(2))).not.toBe(providerOf(slotBag(0)))
+        expect(providerOf(slotBag(2)).order).not.toBe(providerOf(dbBag()).order)
+        expect(providerOf(slotBag(2))).toEqual(SHARED())
+    })
+})
+
+describe('R-b6: copy on every write of a shared container', () => {
+    beforeEach(() => {
+        // A hand-seed standing for a holder that still shares the working container (a plugin write, an older state).
+        slotBag(2).openrouterProvider = providerOf(dbBag())
     })
 
     test('an edit of an inactive slot changes that slot only: container, arrays and unknown key are copies', () => {
