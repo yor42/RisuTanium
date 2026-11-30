@@ -718,6 +718,41 @@ describe('the native route of an Android restore', () => {
         expect(end).toBe('pageEnding')
     })
 
+    // Regression reproducer (#1088): on the base the done message carries no route note.
+    test('#1088: the done message names the native route, and holds no path or file name', async () => {
+        arrangeVectors()
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        const shown = vi.mocked(alertWait).mock.calls.map((call) => String(call[0]))
+        const done = shown.find((text) => text.startsWith(language.store2ImportDone))
+        expect(done).toBe(`${language.store2ImportDone} ${language.store2ImportRouteNative}`)
+        for (const note of [language.store2ImportRouteNative, language.store2ImportRouteStandard, language.store2ImportRouteFallback]) {
+            expect(note).not.toMatch(/backup\.bin|content:|[\\/]/)
+        }
+    })
+
+    test('#1088: a refused native route names the standard route in the done message', async () => {
+        arrangeVectors()
+        nativeFake.ctl.sizeOverride = 1
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        const shown = vi.mocked(alertWait).mock.calls.map((call) => String(call[0]))
+        expect(shown).toContain(`${language.store2ImportDone} ${language.store2ImportRouteFallback}`)
+    })
+
+    test('#1088: a restore the native route was never offered to names the standard route', async () => {
+        const vectors = arrangeVectors()
+
+        const outcome = loadBackupFromPicker({}, { card: true })
+        await pickOnto(new File([asBlobPart(vectors.bin)], 'backup.bin'))
+        await outcome
+
+        const shown = vi.mocked(alertWait).mock.calls.map((call) => String(call[0]))
+        expect(shown).toContain(`${language.store2ImportDone} ${language.store2ImportRouteStandard}`)
+    })
+
     // Regression reproducer (T1b): the same through the opened-file entry that carries the link.
     test('T1b: LoadOpenedLocalBackup with a native source reports the facts of the vectors and stores their bytes', async () => {
         const vectors = arrangeVectors()

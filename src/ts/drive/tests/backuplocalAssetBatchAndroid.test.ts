@@ -1144,7 +1144,7 @@ describe('the message while the copies finish on an Android page', () => {
             const all = waitTexts()
             expect(all.filter((text) => text === FINISHING)).toHaveLength(1)
             expect(all.indexOf(FINISHING)).toBeLessThan(all.lastIndexOf('Loading backup...'))
-            expect(all[all.length - 1]).toBe(language.store2ImportDone)
+            expect(all[all.length - 1]).toContain(language.store2ImportDone)
             expect(alertErrorMock).not.toHaveBeenCalled()
             expectCommittedOnce()
         })

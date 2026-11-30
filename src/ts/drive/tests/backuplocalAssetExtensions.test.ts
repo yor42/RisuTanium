@@ -1040,7 +1040,7 @@ describe.each(ASSET_PATHS)('compatibility guard, $label: restoring a backup onto
             committedWhenShown = commitCalled()
             return new Promise<void>((resolve) => { releaseNotice = resolve })
         })
-        const successShown = () => vi.mocked(alertWait).mock.calls.some((call) => call[0] === language.store2ImportDone)
+        const successShown = () => vi.mocked(alertWait).mock.calls.some((call) => String(call[0]).startsWith(language.store2ImportDone))
 
         const restoring = loadBackupBytes(backupOf(entriesOf(['.DS_Store', KEPT[0]])))
         await vi.waitFor(() => { expect(alertNormalWaitMock).toHaveBeenCalledTimes(1) })

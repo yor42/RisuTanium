@@ -1058,11 +1058,13 @@ export async function commitBootImport(request: {
 /**
  * Tells the person what landed and reloads onto it. `notices` are the shell's own (assets or inlays left out), shown
  * first and awaited, because the reload takes the page away. The write lock stays closed through the reload.
+ * `routeNote` is a read-only sentence naming how the assets were copied; it only extends the done message.
  */
 export async function announceStore2Import(
     end: Extract<Store2ImportEnd, { kind: 'landed' }>,
     notices: readonly string[],
     reload: () => Promise<void>,
+    routeNote: string | null = null,
 ): Promise<void> {
     for (const notice of notices) {
         await alertNormalWait(notice)
@@ -1075,7 +1077,8 @@ export async function announceStore2Import(
         // the start-up re-flush writes the commit key again before anything else.
         await alertNormalWait(language.store2ImportNotFlushed)
     } else {
-        alertWait(language.store2ImportDone)
+        // The route note only extends the message; it changes no write and no order.
+        alertWait(routeNote === null ? language.store2ImportDone : `${language.store2ImportDone} ${routeNote}`)
     }
     await reload()
 }

@@ -326,7 +326,7 @@ describe('the Settings .bin import ends', () => {
         expect(typeof end.detail.flushed === 'boolean' || end.detail.flushed === undefined).toBe(true)
         // Guard: the existing messages are unchanged.
         expect(page.reloads.count).toBe(1)
-        expect(page.alert.alertWait).toHaveBeenCalledWith(language.store2ImportDone)
+        expect(page.alert.alertWait).toHaveBeenCalledWith(expect.stringContaining(language.store2ImportDone))
         expect(alertErrorTexts(page)).toEqual([])
     })
 
@@ -644,7 +644,7 @@ describe('the restore of a store2 page ends', () => {
         expect(end).toMatchObject({ operation: 'restore-numbered', target: new Date(OLD_TIME * 100).toISOString(), outcome: 'committed' })
         expect(end.detail.source).toEqual({ kind: 'numbered', time: OLD_TIME })
         expect(end.detail.repair).toEqual({ dropped: 0, changed: 0, recovered: 0 })
-        expect(page.alert.alertWait).toHaveBeenCalledWith(language.store2ImportDone)
+        expect(page.alert.alertWait).toHaveBeenCalledWith(expect.stringContaining(language.store2ImportDone))
     })
 
     test('new behaviour: declining the no-Web-Locks warning for an old backup is canceled', async () => {

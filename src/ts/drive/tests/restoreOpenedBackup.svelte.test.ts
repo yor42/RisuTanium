@@ -625,7 +625,7 @@ describe('restoreOpenedBackup', () => {
 
         await expect(restoreOpenedBackup(entry)).resolves.toBe('pageEnding')
         expect(shell.commits).toHaveLength(1)
-        expect(alertWaitMock).toHaveBeenCalledWith(language.store2ImportDone)
+        expect(alertWaitMock).toHaveBeenCalledWith(expect.stringContaining(language.store2ImportDone))
         expect(reloadMark.marked).toBe(true)
     })
 
