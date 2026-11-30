@@ -1,7 +1,7 @@
 ---
 name: device-runner
 description: Runs the device rows of one bounded brief on a leased Note 9 through the guard and lease verbs and records observations; never writes repository files or judges acceptance.
-model: haiku
+model: sonnet
 effort: low
 maxTurns: 120
 tools: [PowerShell, Bash, Read, Write]

@@ -3642,3 +3642,249 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-5412](Maintainer-Context.md#mc-5412--708-sc-0-starts-first-on-the-new-account-small-parallel-tickets-staged-beside-it-2026-11-29) | #708 SC-0 starts first on the new account; small parallel tickets staged beside it, 2026-11-29 |
 | [MC-5413](Maintainer-Context.md#mc-5413--device-sessions-orchestrate-and-dispatch-one-device-runner-per-run-runners-never-release-the-lease-wi-fi-off-is-enough-on-synthetic-data-picker-taps-are-the-maintainers-2026-11-29) | Device sessions orchestrate and dispatch one device-runner per run; runners never release the lease; Wi-Fi off is enough on synthetic data; picker taps are the maintainer's, 2026-11-29 |
 | [MC-5420](Maintainer-Context.md#mc-5420--records-fold-2026-11-29-heading-normalisation-assigned-ids-and-the-mc-4169-correction-2026-11-29) | Records fold 2026-11-29: heading normalisation, assigned IDs and the MC-4169 correction, 2026-11-29 |
+| [MC-5380](Maintainer-Context.md#mc-5380--998-the-home-library-lists-add-button-gets-its-own-positioning-context-and-the-list-a-bottom-inset-2026-11-29) | #998: the Home library list's add button gets its own positioning context and the list a bottom inset, 2026-11-29 |
+| [MC-5390](Maintainer-Context.md#mc-5390--968-a-pack-selector-may-name-only-13-data--attributes-every-other-name-is-refused-at-install-2026-11-29) | #968: a pack selector may name only 13 data-* attributes; every other name is refused at install, 2026-11-29 |
+| [MC-5391](Maintainer-Context.md#mc-5391--968-the-refusal-reason-is-an-english-lint-reason-with-no-ents-key-2026-11-29) | #968: the refusal reason is an English lint reason, with no en.ts key, 2026-11-29 |
+| [MC-5392](Maintainer-Context.md#mc-5392--968-frozen-golden-packs-stay-byte-frozen-and-are-asserted-refused-the-two-downloads-are-regenerated-without-dead-rules-2026-11-29) | #968: frozen golden packs stay byte-frozen and are asserted refused; the two downloads are regenerated without dead rules, 2026-11-29 |
+| [MC-5400](Maintainer-Context.md#mc-5400--1000-group-speaker-name-match-ignores-punctuation-korean-particles-stripped-by-a-conservative-list-2026-11-29) | #1000: group speaker name match ignores punctuation; Korean particles stripped by a conservative list, 2026-11-29 |
+| [MC-5414](Maintainer-Context.md#mc-5414--picker-taps-cdp-file-chooser-intercept-first-hand-tap-as-the-fallback-2026-11-30) | Picker taps: CDP file-chooser intercept first, hand tap as the fallback, 2026-11-30 |
+| [MC-5415](Maintainer-Context.md#mc-5415--rust-d2-mc-326-item-4-stays-as-is-import-continues-with-the-screen-off-2026-11-30) | Rust D2: MC-326 item 4 stays as is (import continues with the screen off), 2026-11-30 |
+| [MC-5416](Maintainer-Context.md#mc-5416--rust-d6-a-native-export-snapshots-the-database-before-the-assets-2026-11-30) | Rust D6: a native export snapshots the database before the assets, 2026-11-30 |
+| [MC-5417](Maintainer-Context.md#mc-5417--rust-d7-a-wake-lock-may-be-requested-only-if-an-unplugged-test-shows-it-helps-2026-11-30) | Rust D7: a wake lock may be requested only if an unplugged test shows it helps, 2026-11-30 |
+| [MC-5418](Maintainer-Context.md#mc-5418--run-the-unplug-row-variant-u-now-2026-11-30) | Run the unplug row (variant U) now, 2026-11-30 |
+| [MC-5419](Maintainer-Context.md#mc-5419--rust-d7-accepted-wake-lock-held-only-while-a-native-import-runs-amends-mc-1501-and-slice-1-planning-starts-2026-11-30) | Rust D7 accepted (wake lock held only while a native import runs; amends MC-1501) and Slice 1 planning starts, 2026-11-30 |
+| [MC-5430](Maintainer-Context.md#mc-5430--2026-11-30-maintainer-askuserquestion) | 2026-11-30, maintainer, AskUserQuestion |
+| [MC-5431](Maintainer-Context.md#mc-5431--2026-11-30-maintainer-askuserquestion) | 2026-11-30, maintainer, AskUserQuestion |
+| [MC-5432](Maintainer-Context.md#mc-5432--2026-11-30-session-finding) | 2026-11-30, session finding |
+| [MC-5433](Maintainer-Context.md#mc-5433--2026-11-30-session) | 2026-11-30, session |
+| [MC-5434](Maintainer-Context.md#mc-5434--2026-11-30-session-finding) | 2026-11-30, session finding |
+| [MC-5450](Maintainer-Context.md#mc-5450--708-sc-2b-a-trigger-row-action-re-finds-its-row-by-strict-index-plus-anchor-2026-11-30) | #708 SC-2b: a trigger row action re-finds its row by strict index plus anchor, 2026-11-30 |
+| [MC-5460](Maintainer-Context.md#mc-5460--706-stage-a-classic-placement-rules-win-over-the-spec-and-the-provider-link-row-is-reworded) | #706 stage a: classic placement rules win over the spec, and the provider link row is reworded |
+| [MC-5480](Maintainer-Context.md#mc-5480--2026-11-30-maintainer-askuserquestion-q1-security) | 2026-11-30, maintainer, AskUserQuestion; Q1, security |
+| [MC-5481](Maintainer-Context.md#mc-5481--2026-11-30-maintainer-askuserquestion-q2-product) | 2026-11-30, maintainer, AskUserQuestion; Q2, product |
+| [MC-5482](Maintainer-Context.md#mc-5482--2026-11-30-maintainer-askuserquestion-q3-persisted-format-and-scope) | 2026-11-30, maintainer, AskUserQuestion; Q3, persisted format and scope |
+| [MC-5483](Maintainer-Context.md#mc-5483--2026-11-30-maintainer-askuserquestion-q5-security-within-mc-54175419) | 2026-11-30, maintainer, AskUserQuestion; Q5, security within MC-5417/5419 |
+| [MC-5484](Maintainer-Context.md#mc-5484--2026-11-30-maintainer-askuserquestion-q4-product) | 2026-11-30, maintainer, AskUserQuestion; Q4, product |
+| [MC-5485](Maintainer-Context.md#mc-5485--2026-11-30-maintainer-askuserquestion-q6-scope) | 2026-11-30, maintainer, AskUserQuestion; Q6, scope |
+| [MC-5486](Maintainer-Context.md#mc-5486--2026-11-30-maintainer-askuserquestion-q7-scope) | 2026-11-30, maintainer, AskUserQuestion; Q7, scope |
+| [MC-5487](Maintainer-Context.md#mc-5487--2026-11-30-maintainer-askuserquestion-senior-advisor-m1-and-m2-product-and-scope) | 2026-11-30, maintainer, AskUserQuestion; senior-advisor M1 and M2, product and scope |
+| [MC-5488](Maintainer-Context.md#mc-5488--2026-11-30-maintainer-askuserquestion-senior-advisor-m3-scope-reading-of-mc-328-item-1) | 2026-11-30, maintainer, AskUserQuestion; senior-advisor M3, scope reading of MC-328 item 1 |
+| [MC-5489](Maintainer-Context.md#mc-5489--2026-11-30-maintainer-askuserquestion-senior-advisor-m4-device-and-scope) | 2026-11-30, maintainer, AskUserQuestion; senior-advisor M4, device and scope |
+| [MC-5490](Maintainer-Context.md#mc-5490--708-sc-3-a-display-only-cbsassist-prop-on-longtextfield-for-plain-code-scripts-fields-2026-11-30) | #708 SC-3: a display-only `cbsAssist` prop on LongTextField for plain-code scripts fields, 2026-11-30 |
+| [MC-5500](Maintainer-Context.md#mc-5500--706-stage-b-openrouter-rows-copy-on-write-for-a-shared-preset-container-design-defaults) | #706 stage b: OpenRouter rows, copy-on-write for a shared preset container, design defaults |
+| [MC-5501](Maintainer-Context.md#mc-5501--706-stage-b-every-write-to-openrouterprovider-replaces-the-container-with-a-copy-amends-spec-section-5) | #706 stage b: every write to `openrouterProvider` replaces the container with a copy (amends spec section 5) |
+| [MC-5502](Maintainer-Context.md#mc-5502--706-stage-b-design-defaults-open-to-veto) | #706 stage b: design defaults, open to veto |
+| [MC-5520](Maintainer-Context.md#mc-5520--1036-the-preset-producers-give-every-holder-its-own-container-session-ruling-critical-contract) | #1036: the preset producers give every holder its own container (session ruling, critical contract) |
+| [MC-5521](Maintainer-Context.md#mc-5521--1036-what-stays-out-session-ruling) | #1036: what stays out (session ruling) |
+| [MC-5570](Maintainer-Context.md#mc-5570--2026-11-30-maintainer-askuserquestion-plan-q-r2-1-product-id-to-be-assigned-by-lane-a-block-54805489-used-up) | 2026-11-30, maintainer, AskUserQuestion; plan Q-R2-1, product; ID to be assigned by lane A, block 5480..5489 used up |
+| [MC-5571](Maintainer-Context.md#mc-5571--the-1033-slice-1-plan-pr-1037-is-approved-and-stages-a0-the-note-9-spike-a-b-c-d-are-built-2026-11-30) | The #1033 Slice 1 plan (PR #1037) is approved and stages A0, the Note 9 spike, A, B, C, D are built, 2026-11-30 |
+| [MC-5572](Maintainer-Context.md#mc-5572--adb-touch-on-the-native-file-picker-is-standing-for-note-9-rows-2026-11-30) | adb touch on the native file picker is standing for Note 9 rows, 2026-11-30 |
+| [MC-5573](Maintainer-Context.md#mc-5573--the-10-session-limit-counts-only-coding-sessions-2026-11-30) | The 10-session limit counts only coding sessions, 2026-11-30 |
+| [MC-5574](Maintainer-Context.md#mc-5574--the-maintainer-ui-string-writing-philosophy-is-the-standard-for-all-ui-strings-2026-11-30) | The maintainer UI string writing philosophy is the standard for all UI strings, 2026-11-30 |
+| [MC-5575](Maintainer-Context.md#mc-5575--the-writing-philosophy-lives-in-a-repo-doc-linked-from-agentsmd-and-every-copy-session-brief-carries-it-2026-11-30) | The writing philosophy lives in a repo doc linked from AGENTS.md and every copy session brief carries it, 2026-11-30 |
+| [MC-5576](Maintainer-Context.md#mc-5576--the-ui-writing-philosophy-becomes-the-ui-copy-skill-and-the-translator-loads-it-2026-11-30) | The UI writing philosophy becomes the ui-copy skill and the translator loads it, 2026-11-30 |
+| [MC-5580](Maintainer-Context.md#mc-5580--2026-11-30-session-routing-helper-shape) | 2026-11-30, session; routing helper shape |
+| [MC-5581](Maintainer-Context.md#mc-5581--2026-11-30-session-vector-fixture-shape) | 2026-11-30, session; vector fixture shape |
+| [MC-5600](Maintainer-Context.md#mc-5600--1043-plugin-facing-strings-are-in-scope-for-the-ui-copy-passes-2026-11-30) | #1043: plugin-facing strings are in scope for the UI copy passes, 2026-11-30 |
+| [MC-5601](Maintainer-Context.md#mc-5601--1043-critical-storage-backup-restore-and-security-strings-go-through-the-same-copy-batches-2026-11-30) | #1043: critical storage, backup, restore and security strings go through the same copy batches, 2026-11-30 |
+| [MC-5602](Maintainer-Context.md#mc-5602--1043-the-writing-philosophy-lives-only-in-the-ui-copy-skill-2026-11-30) | #1043: the writing philosophy lives only in the `ui-copy` skill, 2026-11-30 |
+| [MC-5610](Maintainer-Context.md#mc-5610--2026-11-30-session-copy-worker-count) | 2026-11-30, session; copy worker count |
+| [MC-5611](Maintainer-Context.md#mc-5611--2026-11-30-session-compare-read-seam) | 2026-11-30, session; compare read seam |
+| [MC-5612](Maintainer-Context.md#mc-5612--2026-11-30-session-command-surface-for-stage-b) | 2026-11-30, session; command surface for stage B |
+| [MC-5613](Maintainer-Context.md#mc-5613--2026-11-30-session-end-of-copy) | 2026-11-30, session; end of copy |
+| [MC-5614](Maintainer-Context.md#mc-5614--2026-11-30-session-sweep-exclusion-shape) | 2026-11-30, session; sweep exclusion shape |
+| [MC-5630](Maintainer-Context.md#mc-5630--ui-copy-passes-normalize-to-sentence-case-and-straight-quotes-2026-11-30) | UI copy passes normalize to sentence case and straight quotes, 2026-11-30 |
+| [MC-5631](Maintainer-Context.md#mc-5631--the-s-plural-hack-is-rewritten-where-the-call-site-has-a-count-2026-11-30) | The (s) plural hack is rewritten where the call site has a count, 2026-11-30 |
+| [MC-5632](Maintainer-Context.md#mc-5632--dead-keys-copy-passes-skip-them-and-a-removal-ticket-is-filed-2026-11-30) | Dead keys: copy passes skip them and a removal ticket is filed, 2026-11-30 |
+| [MC-5633](Maintainer-Context.md#mc-5633--brand-voice-stays-on-home-and-welcome-strings-only-2026-11-30) | Brand voice stays on Home and welcome strings only, 2026-11-30 |
+| [MC-5634](Maintainer-Context.md#mc-5634--885-closed-report-only-2026-11-30) | #885 closed report-only, 2026-11-30 |
+| [MC-5635](Maintainer-Context.md#mc-5635--688-closed-on-pr-815-and-the-pc-benchmarks-2026-11-30) | #688 closed on PR #815 and the PC benchmarks, 2026-11-30 |
+| [MC-5636](Maintainer-Context.md#mc-5636--194-kept-run-on-phone-2-firefox-2026-11-30) | #194 kept, run on phone 2 Firefox, 2026-11-30 |
+| [MC-5637](Maintainer-Context.md#mc-5637--950-row-dropped-and-950-closed-not-planned-2026-11-30) | #950 row dropped and #950 closed not planned, 2026-11-30 |
+| [MC-5638](Maintainer-Context.md#mc-5638--k3-scratch-white-grain-cost-accepted-as-is-2026-11-30) | K3 Scratch White grain cost accepted as is, 2026-11-30 |
+| [MC-5639](Maintainer-Context.md#mc-5639--elemental-ivory-scroll-cost-accepted-and-noted-as-the-pack-known-cost-2026-11-30) | Elemental Ivory scroll cost accepted and noted as the pack known cost, 2026-11-30 |
+| [MC-5640](Maintainer-Context.md#mc-5640--b0-scope-applied-to-srclangents-only-7-typos-british-to-american-spelling-2026-11-30) | B0 scope applied to src/lang/en.ts only: 7 typos, British to American spelling, 2026-11-30 |
+| [MC-5641](Maintainer-Context.md#mc-5641--the-seven-non-english-locales-and-kots-needed-no-edit-every-grep-hit-for-the-old-spellings-in-them-is-a-key-2026-11-30) | The seven non-English locales and ko.ts needed no edit: every grep hit for the old spellings in them is a key, 2026-11-30 |
+| [MC-5642](Maintainer-Context.md#mc-5642--tests-pinning-old-literals-updated-in-the-same-pr-editfolderremoveconfirmtestts-and-2026-11-30) | Tests pinning old literals updated in the same PR: editFolderRemoveConfirm.test.ts and, 2026-11-30 |
+| [MC-5643](Maintainer-Context.md#mc-5643--ui-copy-skill-gained-a-maintainer-rulings-section-with-mc-5630-2026-11-30) | ui-copy skill gained a "Maintainer rulings" section with MC-5630, 2026-11-30 |
+| [MC-5660](Maintainer-Context.md#mc-5660--706-stage-c-ooba-parameters-and-ooba-args-rows-one-shared-block-module-no-format-change) | #706 stage c: Ooba parameters and Ooba args rows, one shared block module, no format change |
+| [MC-5661](Maintainer-Context.md#mc-5661--706-stage-c-off-encoding-and-absent-leaf-rules-for-the-ooba-rows-spec-42-pinned-on-source) | #706 stage c: off encoding and absent-leaf rules for the Ooba rows (spec 4.2, pinned on source) |
+| [MC-5662](Maintainer-Context.md#mc-5662--706-stage-c-custom-stop-words-show-for-aimodel--ooba-shared-cause-correction-mc-091) | #706 stage c: custom stop words show for `aiModel === 'ooba'` (shared-cause correction, MC-091) |
+| [MC-5663](Maintainer-Context.md#mc-5663--706-stage-c-design-defaults-open-to-veto) | #706 stage c: design defaults, open to veto |
+| [MC-5670](Maintainer-Context.md#mc-5670--b14-rewrote-27-live-keys-in-srclangents-please-removed-2026-11-30) | B14 rewrote 27 live keys in src/lang/en.ts: "Please" removed, 2026-11-30 |
+| [MC-5671](Maintainer-Context.md#mc-5671--dead-keys-skipped-under-mc-5632-no-non-test-reference-to-41-b14-keys-2026-11-30) | Dead keys skipped under MC-5632: no non-test reference to 41 B14 keys, 2026-11-30 |
+| [MC-5672](Maintainer-Context.md#mc-5672--mc-5631-applied-to-errorscoldstorageincompletebackupconfirm-and-coldstorageincompleterestoreconfirm-2026-11-30) | MC-5631 applied to `errors.coldStorageIncompleteBackupConfirm` and `coldStorageIncompleteRestoreConfirm`, 2026-11-30 |
+| [MC-5673](Maintainer-Context.md#mc-5673--literal-pins-updated-pluginindexexporttestts-2026-11-30) | Literal pins updated: pluginIndexExport.test.ts, 2026-11-30 |
+| [MC-5674](Maintainer-Context.md#mc-5674--locales-cn-zh-hant-ja-vi-de-es-updated-by-the-translator-only-where-the-english-meaning-changed-2026-11-30) | Locales cn, zh-Hant, ja, vi, de, es updated by the translator only where the English meaning changed, 2026-11-30 |
+| [MC-5675](Maintainer-Context.md#mc-5675--gate-2-fresh-adversarial-reviewer-editorial-no-reject-notes-applied-dees-verb-agreement-at-count-1-in-2026-11-30) | Gate 2 (fresh adversarial-reviewer, [EDITORIAL], no reject) notes applied: de/es verb agreement at count 1 in, 2026-11-30 |
+| [MC-5690](Maintainer-Context.md#mc-5690--home--glyph-in-light-1054) | Home "+" glyph in Light (#1054) |
+| [MC-5700](Maintainer-Context.md#mc-5700--1046-the-two-sidebar-hoverbg-borderc-buttons-opt-into-the-on-borderc-hover-text-by-attribute-2026-11-30) | #1046: the two Sidebar hover:bg-borderc buttons opt into the on-borderc hover text by attribute, 2026-11-30 |
+| [MC-5710](Maintainer-Context.md#mc-5710--the-chromemory-judge-spike-may-run-paid-legs-with-the-maintainers-openrouter-key-2026-11-30) | the ChroMemory judge spike may run paid legs with the maintainer's OpenRouter key, 2026-11-30 |
+| [MC-5711](Maintainer-Context.md#mc-5711--run-the-larger-paid-follow-up-on-the-items-the-earlier-spike-left-unmeasured-2026-11-30) | run the larger paid follow-up on the items the earlier spike left unmeasured, 2026-11-30 |
+| [MC-5712](Maintainer-Context.md#mc-5712--pr-carries-refs-986-only) | PR carries `Refs #986` only |
+| [MC-5720](Maintainer-Context.md#mc-5720--707-the-existing-template-spec-is-amended-in-place-maintainer-ruling-2026-11-30) | #707: the existing template spec is amended in place (maintainer ruling, 2026-11-30) |
+| [MC-5721](Maintainer-Context.md#mc-5721--707-token-counts-stay-totals-only-maintainer-ruling-2026-11-30) | #707: token counts stay totals only (maintainer ruling, 2026-11-30) |
+| [MC-5722](Maintainer-Context.md#mc-5722--707-one-history-step-name-for-every-template-operation-maintainer-ruling-2026-11-30) | #707: one history step name for every template operation (maintainer ruling, 2026-11-30) |
+| [MC-5730](Maintainer-Context.md#mc-5730--dead-key-rule-applied-to-srclangents-2026-11-30) | Dead-key rule applied to `src/lang/en.ts`, 2026-11-30 |
+| [MC-5731](Maintainer-Context.md#mc-5731--kept-although-no-literal-reference-exists-because-they-are-reached-by-a-computed-key-triggerdesc-2026-11-30) | Kept although no literal reference exists, because they are reached by a computed key: `triggerDesc.*`, 2026-11-30 |
+| [MC-5732](Maintainer-Context.md#mc-5732--pluginrisksinuserfriendly-and-pluginrisksinuserfriendlydesc-were-removed-whole-including-eval-the-2026-11-30) | `pluginRisksInuserFriendly` and `pluginRisksInuserFriendlyDesc` were removed whole including `eval`: the, 2026-11-30 |
+| [MC-5740](Maintainer-Context.md#mc-5740--2026-11-30-maintainer-askuserquestion-security-capture-window) | 2026-11-30, maintainer, AskUserQuestion; security, capture window |
+| [MC-5741](Maintainer-Context.md#mc-5741--2026-11-30-session-known-limitations-accepted-inside-the-plan) | 2026-11-30, session; known limitations accepted inside the plan |
+| [MC-5750](Maintainer-Context.md#mc-5750--708-sc-4-add-effect-insert-above-and-edit-are-visible-but-disabled-until-sc-5-2026-11-30) | #708 SC-4: Add effect, Insert above and Edit are visible but disabled until SC-5, 2026-11-30 |
+| [MC-5751](Maintainer-Context.md#mc-5751--708-sc-4-special-and-low-level-type-lists-move-to-triggersupportts-2026-11-30) | #708 SC-4: Special and Low Level type lists move to `triggerSupport.ts`, 2026-11-30 |
+| [MC-5752](Maintainer-Context.md#mc-5752--708-sc-4-event-deletes-undo-toast-says-event-restored-2026-11-30) | #708 SC-4: event delete's Undo toast says "Event restored", 2026-11-30 |
+| [MC-5753](Maintainer-Context.md#mc-5753--708-sc-4-history-driven-focus-after-undo-is-not-built-2026-11-30) | #708 SC-4: history-driven focus after undo is not built, 2026-11-30 |
+| [MC-5754](Maintainer-Context.md#mc-5754--708-sc-4-the-v2-editor-goes-side-by-side-at-1000-px-of-its-own-width-2026-11-30) | #708 SC-4: the V2 editor goes side by side at 1000 px of its own width, 2026-11-30 |
+| [MC-5755](Maintainer-Context.md#mc-5755--708-sc-4-phone-back-layer-for-the-event-detail-edits-studioscreensveltets-and-studiobacksveltets-2026-11-30) | #708 SC-4: phone back layer for the event detail edits `studioScreen.svelte.ts` and `studioBack.svelte.ts`, 2026-11-30 |
+| [MC-5760](Maintainer-Context.md#mc-5760--148-preset-restore-points-and-recently-deleted-are-stored-on-this-device-only-2026-11-30) | #148 preset restore points and Recently Deleted are stored on this device only, 2026-11-30 |
+| [MC-5761](Maintainer-Context.md#mc-5761--148-a-restore-point-is-taken-automatically-at-safe-moments-plus-a-manual-button-2026-11-30) | #148 a restore point is taken automatically at safe moments plus a manual button, 2026-11-30 |
+| [MC-5762](Maintainer-Context.md#mc-5762--148-restore-and-recently-deleted-live-in-classic-settings-and-studios-manage-presets-sheet-2026-11-30) | #148 restore and Recently Deleted live in classic settings and Studio's Manage presets sheet, 2026-11-30 |
+| [MC-5763](Maintainer-Context.md#mc-5763--148-recently-deleted-is-purged-by-the-app-at-launch-and-when-the-list-opens-2026-11-30) | #148 Recently Deleted is purged by the app at launch and when the list opens, 2026-11-30 |
+| [MC-5764](Maintainer-Context.md#mc-5764--148-a-first-change-restore-point-is-a-design-addition-awaiting-maintainer-veto-2026-11-30) | #148 a first-change restore point is a design addition awaiting maintainer veto, 2026-11-30 |
+| [MC-5765](Maintainer-Context.md#mc-5765--148-studios-manage-presets-sheet-gets-a-per-row-restore-points-entry-2026-11-30) | #148 Studio's Manage presets sheet gets a per-row Restore points entry, 2026-11-30 |
+| [MC-5766](Maintainer-Context.md#mc-5766--148-the-device-store-has-a-32-mb-counted-byte-cap-2026-11-30) | #148 the device store has a 32 MB counted-byte cap, 2026-11-30 |
+| [MC-5767](Maintainer-Context.md#mc-5767--148-the-before-edit-restore-point-replaces-the-leave-point-2026-11-30) | #148 the before-edit restore point replaces the leave point, 2026-11-30 |
+| [MC-5768](Maintainer-Context.md#mc-5768--148-the-32-mb-cap-counts-restore-points-only-2026-11-30) | #148 the 32 MB cap counts restore points only, 2026-11-30 |
+| [MC-5769](Maintainer-Context.md#mc-5769--148-recently-deleted-ages-on-the-plain-device-clock-2026-11-30) | #148 Recently Deleted ages on the plain device clock, 2026-11-30 |
+| [MC-5770](Maintainer-Context.md#mc-5770--237-the-home-realm-card-clip-and-the-trash-200-break-do-not-reproduce-on-main-the-realm-card-body-clipped-its-text-at-a-large-root-font-2026-11-30) | #237: the Home Realm card clip and the Trash 200% break do not reproduce on main; the Realm card body clipped its text at a large root font, 2026-11-30 |
+| [MC-5790](Maintainer-Context.md#mc-5790--b12-rewrote-47-live-leaves-in-srclangents-2026-11-30) | B12 rewrote 47 live leaves in src/lang/en.ts, 2026-11-30 |
+| [MC-5791](Maintainer-Context.md#mc-5791--plugin-and-security-strings-2026-11-30) | Plugin and security strings, 2026-11-30 |
+| [MC-5792](Maintainer-Context.md#mc-5792--dead-keys-skipped-under-mc-5632-pluginspageapiline-and-alertcomppluginimport-have-no-call-site-2026-11-30) | Dead keys skipped under MC-5632: `pluginsPage.apiLine` and `alertComp.pluginImport` have no call site, 2026-11-30 |
+| [MC-5793](Maintainer-Context.md#mc-5793--mc-5631-plural-s-strings-that-cannot-become-a-branch-because-they-are-plain-strings-filled-through-2026-11-30) | MC-5631 plural "(s)" strings that cannot become a branch because they are plain strings filled through, 2026-11-30 |
+| [MC-5794](Maintainer-Context.md#mc-5794--flagged-not-rewritten-playgroundcomingsoon-stillcomingsoon-reallysoon-2026-11-30) | Flagged, not rewritten: `playground.comingSoon`, `stillComingSoon`, `reallySoon`, 2026-11-30 |
+| [MC-5795](Maintainer-Context.md#mc-5795--literal-pins-updated-alertcomptoollabelssveltetestts-2026-11-30) | Literal pins updated: AlertComp.toolLabels.svelte.test.ts, 2026-11-30 |
+| [MC-5796](Maintainer-Context.md#mc-5796--locales-cn-zh-hant-ja-vi-de-es-updated-by-the-translator-only-for-inlaydeleteconfirm-2026-11-30) | Locales cn, zh-Hant, ja, vi, de, es updated by the translator only for inlayDeleteConfirm, 2026-11-30 |
+| [MC-5797](Maintainer-Context.md#mc-5797--gate-2-fresh-adversarial-reviewer-editorial-no-reject-2026-11-30) | Gate 2 (fresh adversarial-reviewer, [EDITORIAL], no reject), 2026-11-30 |
+| [MC-5800](Maintainer-Context.md#mc-5800--1062-elemental-ivory-sets-philosopher-on-the-home-h1-and-page-h2s-through-two-new-home-parts-2026-11-30) | #1062: Elemental Ivory sets Philosopher on the Home h1 and page h2s through two new Home parts, 2026-11-30 |
+| [MC-5810](Maintainer-Context.md#mc-5810--b1-re-derived-88-live-leaves-from-originmain-5c0281868-and-changed-7-strings-in-srclangents-2026-11-30) | B1 re-derived 88 live leaves from origin/main 5c0281868 and changed 7 strings in src/lang/en.ts, 2026-11-30 |
+| [MC-5811](Maintainer-Context.md#mc-5811--distinctions-kept-untouched-studiorefusalprecondition-studiorefusalpairsplit-2026-11-30) | Distinctions kept untouched: `studioRefusalPrecondition`, `studioRefusalPairSplit`, 2026-11-30 |
+| [MC-5812](Maintainer-Context.md#mc-5812--pin-updated-studiohistorypanelsveltetestts-2026-11-30) | Pin updated: StudioHistoryPanel.svelte.test.ts, 2026-11-30 |
+| [MC-5813](Maintainer-Context.md#mc-5813--locales-cn-zh-hant-ja-de-es-vi-lose-the-same-stopped-here-to-keep-both-clause-in-2026-11-30) | Locales: cn, zh-Hant, ja, de, es, vi lose the same "stopped here to keep both" clause in, 2026-11-30 |
+| [MC-5814](Maintainer-Context.md#mc-5814--flagged-not-changed-studiohistorydevicenote-2026-11-30) | Flagged, not changed: `studioHistoryDeviceNote`, 2026-11-30 |
+| [MC-5820](Maintainer-Context.md#mc-5820--b2-size-judgement-and-scope-2026-11-30) | B2 size judgement and scope, 2026-11-30 |
+| [MC-5821](Maintainer-Context.md#mc-5821--wording-changes-dropped-the-trailing-nothing-is-saved-from-studioloretestnothingscanned-only-2026-11-30) | Wording changes. Dropped the trailing "Nothing is saved." from `studioLoreTestNothingScanned` only, 2026-11-30 |
+| [MC-5822](Maintainer-Context.md#mc-5822--mc-5631-plural-branches-added-where-the-signature-already-receives-the-count-and-1-is-reachable-2026-11-30) | MC-5631 plural branches added where the signature already receives the count and 1 is reachable, 2026-11-30 |
+| [MC-5823](Maintainer-Context.md#mc-5823--flagged-for-the-maintainer-not-rewritten-2026-11-30) | Flagged for the maintainer, not rewritten, 2026-11-30 |
+| [MC-5824](Maintainer-Context.md#mc-5824--literal-pins-no-test-asserts-any-old-literal-of-the-24-changed-strings-2026-11-30) | Literal pins. No test asserts any old literal of the 24 changed strings, 2026-11-30 |
+| [MC-5825](Maintainer-Context.md#mc-5825--locales-cn-zh-hant-ja-vi-de-es-updated-by-the-translator-studioloretestnothingscanned-2026-11-30) | Locales cn, zh-Hant, ja, vi, de, es updated by the translator: `studioLoreTestNothingScanned`, 2026-11-30 |
+| [MC-5826](Maintainer-Context.md#mc-5826--gate-2-fresh-adversarial-reviewer-sonnet-editorial-no-reject-2026-11-30) | Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30 |
+| [MC-5830](Maintainer-Context.md#mc-5830--1067-saving-a-preset-keeps-a-key-it-held-as-absent-or-null-when-the-working-value-is-only-the-pages-default-2026-11-30) | #1067: saving a preset keeps a key it held as absent or null when the working value is only the page's default, 2026-11-30 |
+| [MC-5831](Maintainer-Context.md#mc-5831--1067-out-of-scope-by-ruling-2026-11-30) | #1067: out of scope by ruling, 2026-11-30 |
+| [MC-5840](Maintainer-Context.md#mc-5840--the-maintainer-reviewed-the-ko-proposals-of-mc-5796-2026-11-30) | The maintainer reviewed the ko proposals of MC-5796, 2026-11-30 |
+| [MC-5860](Maintainer-Context.md#mc-5860--148-stage-a-snapshots-are-taken-synchronously-at-store-op-entry-2026-11-30) | #148 stage A snapshots are taken synchronously at store-op entry, 2026-11-30 |
+| [MC-5861](Maintainer-Context.md#mc-5861--148-snapshot-secrets-are-blanked-by-the-secret_fields-registry-walker-2026-11-30) | #148 snapshot secrets are blanked by the SECRET_FIELDS registry walker, 2026-11-30 |
+| [MC-5862](Maintainer-Context.md#mc-5862--148-the-device-store-refuses-writes-it-cannot-read-and-may-remove-unreadable-values-by-policy-2026-11-30) | #148 the device store refuses writes it cannot read and may remove unreadable values by policy, 2026-11-30 |
+| [MC-5863](Maintainer-Context.md#mc-5863--148-an-absent-device-store-is-silent-at-launch-2026-11-30) | #148 an absent device store is silent at launch, 2026-11-30 |
+| [MC-5870](Maintainer-Context.md#mc-5870--2026-11-30-session-finding-not-a-decision) | 2026-11-30, session finding, not a decision |
+| [MC-5871](Maintainer-Context.md#mc-5871--2026-11-30-open-question-for-the-maintainer-not-asked-yet) | 2026-11-30, open question for the maintainer, not asked yet |
+| [MC-5880](Maintainer-Context.md#mc-5880--706-stage-d-novelai-novellist-and-the-two-novelai-flags-in-the-studio-preset-form-one-shared-block-module-no-format-change) | #706 stage d: NovelAI, NovelList and the two NovelAI flags in the Studio preset form, one shared block module, no format change |
+| [MC-5881](Maintainer-Context.md#mc-5881--706-stage-d-effective-containers-are-classified-by-slot-name-setpreset-clones-naisettings-spec-text-corrected) | #706 stage d: effective containers are classified by slot name; `setPreset` clones `NAISettings` (spec text corrected) |
+| [MC-5882](Maintainer-Context.md#mc-5882--706-stage-d-absent-leaf-rules-for-the-novelai-and-novellist-rows) | #706 stage d: absent-leaf rules for the NovelAI and NovelList rows |
+| [MC-5883](Maintainer-Context.md#mc-5883--706-stage-d-shared-cause-correction-a-foreign-flag-is-restored-by-undo-mc-091) | #706 stage d: shared-cause correction, a foreign flag is restored by undo (MC-091) |
+| [MC-5884](Maintainer-Context.md#mc-5884--706-stage-d-design-defaults-open-to-veto) | #706 stage d: design defaults, open to veto |
+| [MC-5885](Maintainer-Context.md#mc-5885--706-stage-d-leftover-upstream-behaviour-out-of-scope) | #706 stage d: leftover, upstream behaviour out of scope |
+| [MC-5890](Maintainer-Context.md#mc-5890--708-sc-5-the-else-toggle-reuses-classics-label-zero-new-keys-2026-11-30) | #708 SC-5: the Else toggle reuses classic's label; zero new keys, 2026-11-30 |
+| [MC-5891](Maintainer-Context.md#mc-5891--708-sc-5-the-dictionary-category-shows-its-raw-key-as-in-classic-2026-11-30) | #708 SC-5: the Dictionary category shows its raw key, as in classic, 2026-11-30 |
+| [MC-5892](Maintainer-Context.md#mc-5892--708-sc-5-effect-types-without-a-spec-are-listed-in-the-picker-but-disabled-2026-11-30) | #708 SC-5: effect types without a spec are listed in the picker but disabled, 2026-11-30 |
+| [MC-5893](Maintainer-Context.md#mc-5893--708-sc-5-insert-above-and-edit-refuse-changes-made-since-the-row-menu-opened-2026-11-30) | #708 SC-5: Insert above and Edit refuse changes made since the row menu opened, 2026-11-30 |
+| [MC-5894](Maintainer-Context.md#mc-5894--708-sc-5-the-sheet-is-modal-against-studios-root-keys-and-the-detail-back-layer-2026-11-30) | #708 SC-5: the sheet is modal against Studio's root keys and the detail Back layer, 2026-11-30 |
+| [MC-5900](Maintainer-Context.md#mc-5900--b6-size-judgement-and-scope-2026-11-30) | B6 size judgement and scope, 2026-11-30 |
+| [MC-5901](Maintainer-Context.md#mc-5901--wording-changes-help-grammar-spelling-and-agreement-fixes-2026-11-30) | Wording changes. `help.*`: grammar, spelling and agreement fixes, 2026-11-30 |
+| [MC-5902](Maintainer-Context.md#mc-5902--mc-5631-plural-usagestatsretentionconfirm-2026-11-30) | MC-5631 plural: `usageStats.retentionConfirm`, 2026-11-30 |
+| [MC-5903](Maintainer-Context.md#mc-5903--no-call-site-reported-not-changed-or-deleted-setupwelcome-welcome2-choosechattype-2026-11-30) | No call site, reported not changed or deleted: `setup.welcome`, `welcome2`, `chooseChatType`, 2026-11-30 |
+| [MC-5904](Maintainer-Context.md#mc-5904--flagged-for-the-maintainer-not-rewritten-2026-11-30) | Flagged for the maintainer, not rewritten, 2026-11-30 |
+| [MC-5905](Maintainer-Context.md#mc-5905--literal-pins-no-test-asserts-an-old-literal-of-a-changed-string-2026-11-30) | Literal pins. No `*.test.*` asserts an old literal of a changed string, 2026-11-30 |
+| [MC-5906](Maintainer-Context.md#mc-5906--locales-the-translator-dispatch-2026-11-30) | Locales. The translator dispatch, 2026-11-30 |
+| [MC-5907](Maintainer-Context.md#mc-5907--proposed-ko-changes-not-applied-2026-11-30) | Proposed ko changes, NOT applied, 2026-11-30 |
+| [MC-5908](Maintainer-Context.md#mc-5908--gate-2-fresh-adversarial-reviewer-sonnet-editorial-no-reject-2026-11-30) | Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30 |
+| [MC-5920](Maintainer-Context.md#mc-5920--b9-size-judgement-and-scope-2026-11-30) | B9 size judgement and scope, 2026-11-30 |
+| [MC-5921](Maintainer-Context.md#mc-5921--wording-changes-sentence-case-2026-11-30) | Wording changes. Sentence case, 2026-11-30 |
+| [MC-5922](Maintainer-Context.md#mc-5922--left-unchanged-on-purpose-2026-11-30) | Left unchanged on purpose, 2026-11-30 |
+| [MC-5923](Maintainer-Context.md#mc-5923--mc-5631-plural-the-s-hack-does-not-occur-in-the-b9-key-set-2026-11-30) | MC-5631 plural. The `(s)` hack does not occur in the B9 key set, 2026-11-30 |
+| [MC-5924](Maintainer-Context.md#mc-5924--flagged-for-the-maintainer-not-changed-2026-11-30) | Flagged for the maintainer, not changed, 2026-11-30 |
+| [MC-5925](Maintainer-Context.md#mc-5925--literal-pins-updated-in-the-same-pr-otherbotsettingshypav3recencysveltetestts-2026-11-30) | Literal pins. Updated in the same PR: `OtherBotSettings.hypaV3Recency.svelte.test.ts`, 2026-11-30 |
+| [MC-5926](Maintainer-Context.md#mc-5926--locales-no-locale-edit-no-placeholder-token-or-markup-changed-and-no-change-alters-the-meaning-2026-11-30) | Locales. No locale edit: no placeholder, token or markup changed, and no change alters the meaning, 2026-11-30 |
+| [MC-5927](Maintainer-Context.md#mc-5927--checks-targeted-vitest-from-the-worktree-2026-11-30) | Checks. Targeted vitest from the worktree, 2026-11-30 |
+| [MC-5928](Maintainer-Context.md#mc-5928--gate-2-fresh-adversarial-reviewer-sonnet-editorial-no-reject-2026-11-30) | Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30 |
+| [MC-5930](Maintainer-Context.md#mc-5930--size-and-scope-key-set-re-derived-from-originmain-65854eced-70-top-level-triggerpatterncbs-keys-2026-11-30) | Size and scope. Key set re-derived from origin/main 65854eced: 70 top-level `trigger*`/`pattern*`/`cbs*` keys, 2026-11-30 |
+| [MC-5931](Maintainer-Context.md#mc-5931--wording-beyond-case-v2shiftarrayvar-from-from-typo-2026-11-30) | Wording beyond case. `v2ShiftArrayVar` "from from" typo, 2026-11-30 |
+| [MC-5932](Maintainer-Context.md#mc-5932--left-alone-all-pattern-keys-2026-11-30) | Left alone. All `pattern*` keys, 2026-11-30 |
+| [MC-5933](Maintainer-Context.md#mc-5933--literal-pins-srctstriggereffectdisplaytestts-pinned-unsupported-trigger-2026-11-30) | Literal pins. `src/ts/triggerEffectDisplay.test.ts` pinned "Unsupported Trigger", 2026-11-30 |
+| [MC-5934](Maintainer-Context.md#mc-5934--locales-cn-zh-hant-ja-vi-de-es-no-change-2026-11-30) | Locales cn, zh-Hant, ja, vi, de, es: no change, 2026-11-30 |
+| [MC-5935](Maintainer-Context.md#mc-5935--proposed-ko-changes-not-applied-none-needed-2026-11-30) | Proposed ko changes, NOT applied: none needed, 2026-11-30 |
+| [MC-5936](Maintainer-Context.md#mc-5936--device-look-none-required-2026-11-30) | Device look: none required, 2026-11-30 |
+| [MC-5940](Maintainer-Context.md#mc-5940--b11-size-judgement-and-scope-2026-11-30) | B11 size judgement and scope, 2026-11-30 |
+| [MC-5941](Maintainer-Context.md#mc-5941--wording-changes-irisllmfailed-failed-to-get-response-from-llm-to-could-not-get-a-response-from-the-llm-2026-11-30) | Wording changes. `irisLlmFailed`: "Failed to get response from LLM" to "Could not get a response from the LLM", 2026-11-30 |
+| [MC-5942](Maintainer-Context.md#mc-5942--literal-pins-updated-irismodali18nsveltetestts-2026-11-30) | Literal pins updated: `IrisModal.i18n.svelte.test.ts`, 2026-11-30 |
+| [MC-5943](Maintainer-Context.md#mc-5943--locales-only-themepackrefusepacktoolarge-changed-in-meaning-2026-11-30) | Locales. Only `themePackRefusePackTooLarge` changed in meaning, 2026-11-30 |
+| [MC-5944](Maintainer-Context.md#mc-5944--proposed-ko-changes-not-applied-2026-11-30) | Proposed ko changes, NOT applied, 2026-11-30 |
+| [MC-5945](Maintainer-Context.md#mc-5945--flagged-for-the-maintainer-not-rewritten-2026-11-30) | Flagged for the maintainer, not rewritten, 2026-11-30 |
+| [MC-5950](Maintainer-Context.md#mc-5950--b13-size-judgement-and-scope-2026-11-30) | B13 size judgement and scope, 2026-11-30 |
+| [MC-5951](Maintainer-Context.md#mc-5951--changes-mc-5630-sentence-case-on-23-labels-promptpreprocess-promptstart-promptend-2026-11-30) | Changes. MC-5630 sentence case on 23 labels: `promptPreprocess`, `promptstart`, `promptend`, 2026-11-30 |
+| [MC-5952](Maintainer-Context.md#mc-5952--kept-unchanged-on-purpose-2026-11-30) | Kept unchanged on purpose, 2026-11-30 |
+| [MC-5953](Maintainer-Context.md#mc-5953--mc-5631-plural-listed-not-changed-connectionsusedbypresets-2026-11-30) | MC-5631 plural, listed not changed: `connectionsUsedByPresets`, 2026-11-30 |
+| [MC-5954](Maintainer-Context.md#mc-5954--literal-pins-botsettingsoobaparamssveltetestts-and-oobasettingsrowssveltetestts-pinned-custom-2026-11-30) | Literal pins. `BotSettings.oobaParams.svelte.test.ts` and `OobaSettings.rows.svelte.test.ts` pinned "Custom, 2026-11-30 |
+| [MC-5955](Maintainer-Context.md#mc-5955--locales-no-locale-edit-de-es-cn-ja-vi-zh-hant-2026-11-30) | Locales. No locale edit: de, es, cn, ja, vi, zh-Hant, 2026-11-30 |
+| [MC-5956](Maintainer-Context.md#mc-5956--gate-2-fresh-adversarial-reviewer-sonnet-accept-two-editorial-notes-2026-11-30) | Gate 2 (fresh adversarial-reviewer, Sonnet): ACCEPT, two `[EDITORIAL]` notes, 2026-11-30 |
+| [MC-5960](Maintainer-Context.md#mc-5960--2026-11-30-session-design-within-the-maintainers-decision) | 2026-11-30, session; design within the maintainer's decision |
+| [MC-5961](Maintainer-Context.md#mc-5961--2026-11-30-session-locales) | 2026-11-30, session; locales |
+| [MC-5979](Maintainer-Context.md#mc-5979--tab-s9-ultra-scope-approval-for-this-one-look-2026-11-30) | Tab S9 Ultra scope approval for this one look, 2026-11-30 |
+| [MC-5980](Maintainer-Context.md#mc-5980--706-stage-e-custom-flags-in-the-studio-preset-form-new-numberlist-history-value-kind-no-format-change) | #706 stage e: custom flags in the Studio preset form, new `numberList` history value kind, no format change |
+| [MC-5981](Maintainer-Context.md#mc-5981--706-stage-e-absent-and-foreign-rules-for-the-two-flag-paths) | #706 stage e: absent and foreign rules for the two flag paths |
+| [MC-5982](Maintainer-Context.md#mc-5982--706-stage-e-design-defaults-open-to-veto) | #706 stage e: design defaults, open to veto |
+| [MC-5990](Maintainer-Context.md#mc-5990--148-stage-b1-is-split-into-b1a-and-b1b-2026-11-30) | #148 stage B1 is split into B1a and B1b, 2026-11-30 |
+| [MC-5991](Maintainer-Context.md#mc-5991--148-a-settings-file-merge-asks-before-applying-when-restore-points-cannot-be-saved-2026-11-30) | #148 a settings-file merge asks before applying when restore points cannot be saved, 2026-11-30 |
+| [MC-5992](Maintainer-Context.md#mc-5992--148-b1a-settles-the-open-items-stage-a-left-durability-open-timeout-d4-line-async-stamp-2026-11-30) | #148 B1a settles the open items stage A left (durability, open timeout, D4 line, async stamp), 2026-11-30 |
+| [MC-6010](Maintainer-Context.md#mc-6010--706-stage-f-rows-no-request-reads-are-shown-with-the-not-used-note-2026-11-30) | #706 stage f: rows no request reads are shown with the "not used" note, 2026-11-30 |
+| [MC-6011](Maintainer-Context.md#mc-6011--706-stage-f-separate-parameter-history-entries-name-their-task-2026-11-30) | #706 stage f: separate-parameter history entries name their task, 2026-11-30 |
+| [MC-6012](Maintainer-Context.md#mc-6012--706-stage-f-per-task-parameter-import-accepts-null-2026-11-30) | #706 stage f: per-task parameter import accepts `null`, 2026-11-30 |
+| [MC-6013](Maintainer-Context.md#mc-6013--706-stage-f-the-overrides-block-is-named-by-the-raw-word-2026-11-30) | #706 stage f: the `overrides` block is named by the raw word, 2026-11-30 |
+| [MC-6014](Maintainer-Context.md#mc-6014--706-stage-f-build-gate-disposition-and-leftovers-2026-12-01) | #706 stage f: build, gate disposition and leftovers, 2026-12-01 |
+| [MC-6020](Maintainer-Context.md#mc-6020--708-sc-6-depth-and-the-quicksearch-condition-labels-reuse-classics-strings-zero-new-keys-2026-11-30) | #708 SC-6: Depth and the QuickSearch condition labels reuse classic's strings; zero new keys, 2026-11-30 |
+| [MC-6021](Maintainer-Context.md#mc-6021--708-sc-6-chat-and-alert-specs-follow-classics-field-order-and-kinds-2026-11-30) | #708 SC-6: Chat and Alert specs follow classic's field order and kinds, 2026-11-30 |
+| [MC-6030](Maintainer-Context.md#mc-6030--b3-size-judgement-and-scope-2026-11-30) | B3 size judgement and scope, 2026-11-30 |
+| [MC-6031](Maintainer-Context.md#mc-6031--plural-mc-5631-same-intent-for-count-in-function-keys-2026-11-30) | Plural (MC-5631, same intent for count-in-function keys), 2026-11-30 |
+| [MC-6032](Maintainer-Context.md#mc-6032--consistent-terms-id-to-id-in-studionotapplied-studiotgusessharedid-studiotgusesduplicatecharacter-2026-11-30) | Consistent terms. "id" to "ID" in `studioNotApplied`, `studioTgUsesSharedId`, `studioTgUsesDuplicateCharacter`, 2026-11-30 |
+| [MC-6033](Maintainer-Context.md#mc-6033--left-unchanged-on-purpose-all-banner-chip-and-carry-over-strings-2026-11-30) | Left unchanged on purpose: all banner, chip and carry-over strings, 2026-11-30 |
+| [MC-6034](Maintainer-Context.md#mc-6034--literal-pins-no-test-pins-the-old-english-text-of-a-changed-string-the-studio-tests-mock-language-or-2026-11-30) | Literal pins. No test pins the old English text of a changed string: the Studio tests mock `language` or, 2026-11-30 |
+| [MC-6035](Maintainer-Context.md#mc-6035--locales-no-locale-edit-no-key-placeholder-or-token-changed-and-the-meaning-is-the-same-2026-11-30) | Locales. No locale edit: no key, placeholder or token changed and the meaning is the same, 2026-11-30 |
+| [MC-6036](Maintainer-Context.md#mc-6036--checks-and-gate-2-targeted-vitest-over-srclang-srclibstudio-srctsstudio-and-srclibthemepack-509-2026-11-30) | Checks and Gate 2. Targeted vitest over src/lang, src/lib/Studio, src/ts/studio and src/lib/themePack: 509, 2026-11-30 |
+| [MC-6040](Maintainer-Context.md#mc-6040--b4-size-judgement-and-scope-2026-11-30) | B4 size judgement and scope, 2026-11-30 |
+| [MC-6041](Maintainer-Context.md#mc-6041--mc-5631-plural-branches-2026-11-30) | MC-5631 plural branches, 2026-11-30 |
+| [MC-6042](Maintainer-Context.md#mc-6042--other-wording-settingsshelladvmaybedead-this-may-already-be-dead-2026-11-30) | Other wording. `settingsShellAdvMaybeDead` "This may already be dead, 2026-11-30 |
+| [MC-6043](Maintainer-Context.md#mc-6043--flagged-for-the-maintainer-not-rewritten-2026-11-30) | Flagged for the maintainer, not rewritten, 2026-11-30 |
+| [MC-6044](Maintainer-Context.md#mc-6044--literal-pins-only-dataleaveoutsheettestts-2026-11-30) | Literal pins. Only `dataLeaveOutSheet.test.ts`, 2026-11-30 |
+| [MC-6045](Maintainer-Context.md#mc-6045--locales-cn-zh-hant-ja-vi-de-es-updated-by-the-translator-2026-11-30) | Locales cn, zh-Hant, ja, vi, de, es updated by the translator, 2026-11-30 |
+| [MC-6050](Maintainer-Context.md#mc-6050--b5-size-judgement-and-scope-2026-11-30) | B5 size judgement and scope, 2026-11-30 |
+| [MC-6051](Maintainer-Context.md#mc-6051--wording-per-mc-5630-title-case-labels-to-sentence-case-2026-11-30) | Wording per MC-5630. Title Case labels to sentence case, 2026-11-30 |
+| [MC-6052](Maintainer-Context.md#mc-6052--left-alone-as-effective-or-not-mine-apikeyenvrefnote-webuiagplnotice-oobaversionwarning-2026-11-30) | Left alone as effective or not mine: `apiKeyEnvRefNote`, `webuiAgplNotice`, `oobaVersionWarning`, 2026-11-30 |
+| [MC-6053](Maintainer-Context.md#mc-6053--owed-title-case-leftovers-named-in-the-brief-fall-outside-b5s-key-set-and-are-left-for-their-owners-2026-11-30) | Owed Title Case leftovers named in the brief fall OUTSIDE B5's key set and are left for their owners, 2026-11-30 |
+| [MC-6054](Maintainer-Context.md#mc-6054--no-s-plural-hack-in-the-key-set-2026-11-30) | No `(s)` plural hack in the key set, 2026-11-30 |
+| [MC-6055](Maintainer-Context.md#mc-6055--locales-only-en-changed-meaning-in-comfycorsnotice-2026-11-30) | Locales. Only en changed meaning in `comfyCorsNotice`, 2026-11-30 |
+| [MC-6056](Maintainer-Context.md#mc-6056--proposed-ko-changes-not-applied-2026-11-30) | Proposed ko changes, NOT applied, 2026-11-30 |
+| [MC-6057](Maintainer-Context.md#mc-6057--gate-2-fresh-adversarial-reviewer-sonnet-approve-editorial-notes-only-2026-11-30) | Gate 2 (fresh adversarial-reviewer, Sonnet, `[APPROVE]`, editorial notes only, 2026-11-30 |
+| [MC-6060](Maintainer-Context.md#mc-6060--b7-size-judgement-and-scope-2026-11-30) | B7 size judgement and scope, 2026-11-30 |
+| [MC-6061](Maintainer-Context.md#mc-6061--changes-1-mc-5630-sentence-case-in-the-areas-this-batch-touches-emotion-labels-partialedit-titles-2026-11-30) | Changes. (1) MC-5630 sentence case in the areas this batch touches: `emotion*` labels, `partialEdit` titles, 2026-11-30 |
+| [MC-6062](Maintainer-Context.md#mc-6062--left-alone-on-purpose-2026-11-30) | Left alone on purpose, 2026-11-30 |
+| [MC-6063](Maintainer-Context.md#mc-6063--keepaliverepliesstopped-and-its-siblings-2026-11-30) | `keepAliveRepliesStopped` and its siblings, 2026-11-30 |
+| [MC-6064](Maintainer-Context.md#mc-6064--flagged-for-the-maintainer-not-rewritten-2026-11-30) | Flagged for the maintainer, not rewritten, 2026-11-30 |
+| [MC-6065](Maintainer-Context.md#mc-6065--literal-pins-tests-that-assert-the-changed-english-literals-were-updated-in-the-same-pr-2026-11-30) | Literal pins. Tests that assert the changed English literals were updated in the same PR, 2026-11-30 |
+| [MC-6066](Maintainer-Context.md#mc-6066--locales-every-change-keeps-its-meaning-2026-11-30) | Locales. Every change keeps its meaning, 2026-11-30 |
+| [MC-6067](Maintainer-Context.md#mc-6067--gate-2-fresh-adversarial-reviewer-sonnet-editorial-no-reject-2026-11-30) | Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30 |
+| [MC-6080](Maintainer-Context.md#mc-6080--string-and-data-effect-specs-reuse-classic-labels-operand-type-options-per-field-2026-12-01) | String and Data effect specs reuse classic labels; operand type options per field, 2026-12-01 |
+| [MC-6090](Maintainer-Context.md#mc-6090--b15-key-set-and-size-2026-12-01) | B15 key set and size, 2026-12-01 |
+| [MC-6091](Maintainer-Context.md#mc-6091--what-changed-by-rule-2026-12-01) | What changed, by rule, 2026-12-01 |
+| [MC-6092](Maintainer-Context.md#mc-6092--left-alone-and-listed-for-the-maintainer-2026-12-01) | Left alone and listed for the maintainer, 2026-12-01 |
+| [MC-6093](Maintainer-Context.md#mc-6093--tests-one-literal-pinned-old-text-customsidebarconfigi18nsveltetestts-asserted-the-korean-ui-does-not-2026-12-01) | Tests. One literal pinned old text: `CustomSidebarConfig.i18n.svelte.test.ts` asserted the Korean UI does not, 2026-12-01 |
+| [MC-6094](Maintainer-Context.md#mc-6094--locales-no-meaning-changed-beyond-fixing-the-english-wording-so-the-seven-non-english-locales-are-untouched-2026-12-01) | Locales. No meaning changed beyond fixing the English wording, so the seven non-English locales are untouched, 2026-12-01 |
+| [MC-6100](Maintainer-Context.md#mc-6100--b16-reworded-34-ents-entries-2026-12-01) | B16 reworded 34 en.ts entries, 2026-12-01 |
+| [MC-6101](Maintainer-Context.md#mc-6101--mc-5631-applied-to-20-template-functions-with-the-count-at-the-call-site-backuptaskpresetsconfirm-2026-12-01) | MC-5631 applied to 20 template functions with the count at the call site: backupTaskPresetsConfirm, 2026-12-01 |
+| [MC-6102](Maintainer-Context.md#mc-6102--left-alone-effective-strings-2026-12-01) | Left alone: effective strings, 2026-12-01 |
+| [MC-6103](Maintainer-Context.md#mc-6103--device-look-owed-in-b17-updatepermissionexplain-2026-12-01) | Device look owed in B17: `updatePermissionExplain`, 2026-12-01 |
+| [MC-6104](Maintainer-Context.md#mc-6104--locales-the-non-english-files-quote-their-keys-2026-12-01) | Locales (the non-English files quote their keys, 2026-12-01 |
+| [MC-6105](Maintainer-Context.md#mc-6105--literal-pins-updated-in-19-test-files-under-srctsdrivetests-2026-12-01) | Literal pins updated in 19 test files under src/ts/drive/tests, 2026-12-01 |
+| [MC-6140](Maintainer-Context.md#mc-6140--2026-12-01-maintainer-askuserquestion-via-lane-a-product) | 2026-12-01, maintainer, AskUserQuestion via lane A; product |
+| [MC-6150](Maintainer-Context.md#mc-6150--2026-12-01-session-help-placement) | 2026-12-01, session; help placement |
+| [MC-6151](Maintainer-Context.md#mc-6151--2026-12-01-session-keyboard-reveal) | 2026-12-01, session; keyboard reveal |
+| [MC-6160](Maintainer-Context.md#mc-6160--2026-12-01-session-classification) | 2026-12-01, session; classification |
+| [MC-6180](Maintainer-Context.md#mc-6180--array-and-dictionary-effect-specs-reuse-classic-labels-no-help-2026-12-01) | Array and Dictionary effect specs reuse classic labels; no help, 2026-12-01 |

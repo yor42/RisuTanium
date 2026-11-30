@@ -166,3 +166,7 @@ No PC measurement substitutes for these: PC numbers are best-case hardware and t
 - That a URI grant from the web chooser covers a later native open is inferred; Slice 0 proved it only for the dialog plugin's picker and the Downloads provider (slice0 findings :19).
 - Which wry version an APK build resolves is unknown; only 0.57.1 against 0.57.4 was compared.
 - I did not verify the plan's desktop premises (P11, P12) or the ACL skip (P6). F7 and F8 argue from the plan's own text and would stand either way.
+
+## Correction, 2026-12-01 (records PR; the report above is left as written)
+
+Lines 72 and 157 say CI runs no cargo step and compiles no Rust. That holds for `ci.yml` (no `cargo` match) but not for the repository: `.github/workflows/rust-check.yml` runs `cargo check --all-targets`, `cargo test --lib` and the avatar allocation test on Linux when `src-tauri/**` changes (pull requests, pushes to main, weekly). It is not a required check and does not build the Android target, so the advice stands for Android-only code: a green PR does not prove it compiles; run `cargo check --target aarch64-linux-android` locally.

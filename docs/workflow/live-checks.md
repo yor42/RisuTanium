@@ -66,6 +66,14 @@ Identify a device by serial and model before any command; never run a command ag
 - Radios stay off until the CDP network block is attached and read back: attach as soon as the DevTools socket appears, then read Wi-Fi and mobile data again. Read them before each launch too, not only at the start and end of the run (lane A, 2026-11-22, after a #514 S3 run left about a second between launch and attach).
 - A run that checks a theme-pack safety path (safe start, crash-loop start, install warning) also runs the control row: a plain launch applies the installed pack. Without it, a pack that never applies passes every safety row (the advisor's standing control row on #629, `Agents/stages/629/STAGE_HANDOFF.md`).
 
+**Brief authoring (DQ-R11, DQ-R12, #1097; 2026-12-01).** Each line is a defect a brief caused in a run.
+
+- Launch with `shell am start -n io.github.yor42.risutanium/.MainActivity` through the guard. `shell monkey` is refused (DZ-13, exit 89) and cost DQ-R11 its first run, which had already reset the phone.
+- `--own-ports` takes a comma-separated list (`6271,6272`) and `--out <file>` goes before the `--` that starts the adb arguments (`... --out <run>
+ame.png -- exec-out screencap -p`). A `--out` after `--` reaches adb and the guard refuses the call.
+- Name picker labels as the UI shows them, not code or type keys: the effect picker labels `v2Impersonate` "Send chat" (en.ts), and a brief that said "Impersonate" made DQ-R12 run 2 report it missing. Look the label up in `src/lang/en.ts` and write the starting state (active preset, row counts) from the fixture, not from memory.
+- A generated fixture `.bin` carries working model fields, not only presets. If the working fields stay at load defaults, the first preset switch writes those defaults into the active slot (upstream does the same; #1097), and a row that checks stored preset values then fails for a test-state reason. Set the working model fields the rows read, or name the defaults in the brief.
+
 **Tab S9 and other restricted serials.** Taps only on elements located and identified in the same read (`locate-css` through the CDP DOM, then a scope-file `tap`); a refused verb (exit 95) stops that route, never a reason to improvise another. Never list a folder; touch exact file names only.
 
 **State and data.**
