@@ -4374,7 +4374,7 @@ export const languageChineseTraditional = {
     "themePackRefuseTooManyFiles": (limit: number) => `此主題包包含超過 ${limit} 個檔案，超出主題包可容納的數量。`,
     "themePackRefuseZip64": '此主題包使用了 ZIP64，而主題包並不需要它。請另存為一般 ZIP 檔案。',
     "themePackRefuseFileTooLarge": (name: string, limit: string) => `${name} 大於 ${limit}，這是主題包中單一檔案可容納的上限。`,
-    "themePackRefusePackTooLarge": (limit: string) => `此檔案解壓縮後超過 ${limit}，遠超出任何實際的主題包，因此未開啟。`,
+    "themePackRefusePackTooLarge": (limit: string) => `此檔案解壓縮後超過 ${limit}，即主題包允許的上限，因此未開啟。`,
     "themePackRefuseManifestMissing": '此主題包的最上層沒有 manifest.json。',
     "themePackRefuseManifestUnreadable": '無法將 manifest.json 作為 JSON 文字讀取。',
     "themePackRefuseManifestField": (field: string) => `manifest.json：「${field}」缺少或無效。`,

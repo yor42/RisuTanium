@@ -93,7 +93,7 @@ describe('LoadoutModal option labels', () => {
         for (const label of [ko.modules, ko.loadoutModal.globalVariables, ko.loadoutModal.preset, ko.persona]) {
             expect(texts).toContain(label)
         }
-        for (const english of ['Global Variables', 'Preset']) {
+        for (const english of ['Global variables', 'Preset']) {
             expect(texts).not.toContain(english)
         }
 
@@ -103,7 +103,7 @@ describe('LoadoutModal option labels', () => {
         expect(text).toContain(ko.loadoutModal.allLoadouts)
         expect(text).toContain(ko.loadoutModal.presetLabel)
         expect(text).toContain(ko.uiCommon.save)
-        for (const english of ['Select Loadout', 'Load:', 'All Loadouts', 'Preset:']) {
+        for (const english of ['Select loadout', 'Load:', 'All loadouts', 'Preset:']) {
             expect(text).not.toContain(english)
         }
     })
@@ -131,10 +131,10 @@ describe('LoadoutModal option labels', () => {
     test('guard: English shows the English option labels', () => {
         const target = mountModal()
         const texts = buttonTexts(target)
-        for (const label of ['Modules', 'Global Variables', 'Preset', 'Persona']) {
+        for (const label of ['Modules', 'Global variables', 'Preset', 'Persona']) {
             expect(texts).toContain(label)
         }
-        expect(target.textContent).toContain('Select Loadout')
+        expect(target.textContent).toContain('Select loadout')
         expect(target.textContent).toContain('Load:')
     })
 })

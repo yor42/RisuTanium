@@ -211,7 +211,7 @@ describe('IrisModal intro dialogue', () => {
         const target = await mountIris('en')
         const text = normalized(target)
         expect(text).toContain("Hello there. I've been waiting for you.")
-        expect(text).toContain('Iris can access various data through the RisuTanium system. It uses ax model defined in config.')
+        expect(text).toContain('Iris can access various data through the RisuTanium system. It uses the ax model defined in the config.')
     })
 
     test('guard: a saved dialogue loads as saved in Vietnamese, with no intro line mixed in', async () => {
@@ -236,7 +236,7 @@ describe('IrisModal unsupported-model notice and controls', () => {
         const target = await mountIris('vi', 'plugin-model')
         const text = normalized(target)
         expect(text).toContain(languageVietnamese.iris.unsupportedModel)
-        expect(text).not.toContain("It seems your current model doesn't support me responding")
+        expect(text).not.toContain("Your current model doesn't support me responding")
     })
 
     test('guard: Korean shows the unsupported-model line unchanged', async () => {

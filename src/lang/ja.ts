@@ -4469,7 +4469,7 @@ export const languageJapanese = {
     themePackRefuseTooManyFiles: (limit: number) => `このパックには${limit}個を超えるファイルが含まれており、テーマパックに含められる数を超えています。`,
     themePackRefuseZip64: "このパックはZIP64を使用していますが、テーマパックにZIP64は不要です。通常のZIPファイルとして保存してください。",
     themePackRefuseFileTooLarge: (name: string, limit: string) => `${name} は${limit}より大きく、テーマパック内の1つのファイルに許される最大サイズを超えています。`,
-    themePackRefusePackTooLarge: (limit: string) => `このファイルは展開すると${limit}を超え、実際のテーマパックとしてはあまりに大きいため、開かれませんでした。`,
+    themePackRefusePackTooLarge: (limit: string) => `このファイルは展開すると${limit}を超え、テーマパックの上限であるため、開かれませんでした。`,
     themePackRefuseManifestMissing: "このパックの最上位に manifest.json がありません。",
     themePackRefuseManifestUnreadable: "manifest.json をJSONテキストとして読み取れません。",
     themePackRefuseManifestField: (field: string) => `manifest.json: 「${field}」がないか、無効です。`,
