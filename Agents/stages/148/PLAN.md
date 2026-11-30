@@ -1,0 +1,153 @@
+STATUS: PLAN READY FOR GATE 1 (r6)
+
+# #148 CHORE-574: preset restore points and Recently Deleted - plan r6
+
+Designer plan r6 (2026-11-30), seeded with r5 and Gate 1 round 5 `[REJECT]` (`gate1-report-5.md`: S1 a restore leaves the visit's firstChange flag taken, so the restored state is not captured; ED-1..ED-7), before that with r4 and Gate 1 round 4 `[REJECT]` (`gate1-report-4.md`: S1 overwrites outside the pass lose the pre-edit point, S2 beforeRestore evicts its own target; fixed in 3.2, 3.3, 3.1 and tests R11b, R8d), and before that with r3, Gate 1 rounds 1-3 (`%TEMP%\risu-148\gate1-report-1.md`, `-2.md`, `-3.md`: all `[REJECT]`) and the senior-advisor report `%TEMP%\risu-148\advisor-1.md` (dispatch d148-adv1, after the third rejection). Snapshot: worktree `.claude/worktrees/148-plan` at origin/main `4af903711`; untracked `Agents/stages/148/`, `Agents/mc/148.md`. Read-only; nothing built or run. Labels: V = read in source, E = estimate. Tier 2. Maintainer answers 2026-11-30 (AskUserQuestion): MC-5760..5763 earlier; MC-5767 before-edit point replaces the leave point, MC-5768 32 MB cap on points only, MC-5769 plain device clock and no import headroom line. Cap from MC-2075. Records: `Agents/mc/148.md`.
+
+## r4 changes (advisor, rounds 1-3)
+
+The mechanism was reconsidered at the third rejection. Store, index, points under their own keys, counter order, secret blanking and stages stand (Gate 1 accepted them). The marker state machine is cut: rounds F1, N1, N2, S1 shared one premise (the content of `botPresets` decides when a marker is destroyed, while `botPresets` in memory runs ahead of the saved database for an unbounded time). New invariant in 3.4: no transaction removes a marker because of what `botPresets` contains. Gone: restore flag/unflag, the fresh-id branch and point copy, orphan rows and the orphan timer, the ratchet and two-sighting, the `leave` kind, the headroom line, and marker eviction. Added: `restoredAt` as a retention input only, L1-L8, `visitHasChange`, the equality skip, ED1-ED10 fixes folded into 3.2, 3.3, 3.6.
+
+## 1. What already exists (V)
+
+| Wanted | State on origin/main | Verdict |
+|---|---|---|
+| Preset edits can be undone | Studio only: `preset:<id>` is a session kind (`history/sessionKinds.ts`, `fieldRegistry.ts` `preset*` rows with `holders: []`); undo, redo, one restore point per visit; memory-only (MC-1758, `PRESET_ADVANCED_SPEC.md` 4.8). Classic settings (`botpreset.svelte`, the `db.*` working copy) has none. | Studio form undo COVERED for the page session and stays. Classic undo and anything surviving a reload REMAIN. |
+| 10 restore points per preset, 100 total (MC-2075) | Nothing stored. "Restore point" in code means whole-database points (`drive/internalBackup.ts`) or Studio's one per visit (`StudioRestoreSheet`, `historyModel.RestorePoint`). | REMAINS. |
+| Deleted presets recoverable 30 days | Nothing. Two user delete paths (G1, E1): classic `botpreset.svelte:307-325` and Studio `presetListActions.ts` `deletePresetById` (non-active via `removePresetKeepingActive`). `PRESET_LIST_SPEC.md` 4.4: "#148 hooks the same function". | REMAINS. |
+| Save cost gate | #150 merged (PR #988); maintainer ruled 2026-11-30 the data satisfies the gate. | Met. The only store call inside the save pass is the single hand-out put of 3.2 (measured in D2 against the #150 baseline); everything else runs outside it. |
+
+Superseded by Studio history: nothing (it cannot hold stored points or deleted presets). The issue is not largely delivered, so it is not narrowed or closed.
+
+## 2. Product rulings (MC-5760..5763, MC-2075) and design additions
+
+Rulings: device-local store; automatic safe moments plus manual (the leave point is replaced by the before-edit point, MC-5767); UI in the classic preset page and Studio's Manage presets sheet; 10 per preset, 100 total, oldest first; Recently Deleted 30 days purged by the app at launch and on opening the list on the plain device clock (MC-5769). Design additions the maintainer accepted or can still veto (MC-091): before-edit point (MC-5764, now core), Studio per-row "Restore points" (MC-5765, still vetoable), 32 MB cap on points only (MC-5766 as amended by MC-5768).
+
+
+## 3. Mechanism (sized)
+
+New module family `src/ts/storage/presetKeep/` (pure core, one IndexedDB adapter, memory double, view model). Estimate E: ~800 lines app code, ~1000 lines tests, 4 build PRs (A, B1, B2, C). The adapter runs on the main thread, unlike the `risuStudio` precedent which runs in a module worker so that no IndexedDB request or encode happens on the main thread (V `studioStoreProxy.ts` header, E6): a deliberate deviation, bounded by capturing only at the moments below and measured in D2.
+
+### 3.1 Stored layout (device-local; frozen by golden test)
+
+- Database `risuPresetKeep`, own database, version 1, never raised; not `risuStudio` (version never raised; sharing `records` would entangle its eviction) and not the profile store. One object store `records`, string keys and values. No non-IndexedDB await inside any of its transactions (counter and cap checks rely on IndexedDB serializing readwrite transactions across tabs). Closed by Gate 1 rounds 1-3; r4 does not reopen it.
+- Id encoding: every preset id in a key is `encodeURIComponent(id)`.
+- `v1/hdr` = `{ v:1, counter }`. `v1/idx` = the index, authority for order, size and lifecycle: point row `{ k:'pt', pid, n, kind, at, bytes }`; marker row `{ k:'del', pid, deletedAt, bytes, restoredAt? }`, at most one per `pid`. `v1/pt/<encPid>/<n>` = `{ v:1, name, slot }`; `v1/del/<encPid>` = `{ v:1, preset }`. `at`, `deletedAt`, `restoredAt` live in the index only. A kind the reader does not know shows with a generic label (adding a kind is not a format change). Unknown `v` > 1 values and rows are kept, hidden, never overwritten (MC-350 spirit).
+- A preset's points stay under their own keys for good. Trashing writes a marker only; nothing is copied, moved or renamed, ever (L7).
+- Order is the counter `n`, allocated inside the same readwrite transaction as the put. `at` is the device clock at capture and is display only.
+- Kinds (Q-A, MC-5767): `firstChange`, `quiet`, `manual`, `beforeRestore`, `beforeImport`. No `leave` kind and no beforeDelete point (the marker holds the snapshot).
+- Snapshot content: the slot deep-cloned (`safeStructuredClone`) with secrets blanked to `''` (not deleted: `presetProxyRef` reads their presence, V `connections.ts:300-313`), also applied to a `slotPlain` handed out by reference. List: `SECRET_FIELDS` scope `botPreset` (`openAIKey`, `proxyKey`; V `secretFields.ts:37-38`). `forceReplaceUrl`, `forceReplaceUrl2` are destinations and stay. Guard: a `satisfies Record<keyof botPreset, 'secret'|'destination'|'meta'|'setting'>` table that fails `pnpm check` on a new field, plus a Vitest check of the blanking. A restore keeps the current secret values.
+- Caps (MC-2075, MC-5768): 10 per preset, 100 total, plus a 32 MB byte cap over POINT rows only. Markers are never evicted and a delete is never refused for size. Eviction, one order, inside the capture transaction, never a point written by that same transaction: first the preset's own points beyond 10, oldest `n`; then, while over 100 total or over the byte cap, points whose id is not in the live-id set handed to the transaction, oldest `n`; then all other points, oldest `n`. A point whose id is neither listed nor in the trash is an ordinary point in the first class (no orphan row, no timer).
+- Transactions: capture with eviction, batch capture, trash, restore stamp, delete markers, purge, delete one point.
+
+### 3.2 Capture moments (MC-5761 as amended by MC-5767)
+
+`capture(pid, kind)` builds the snapshot SYNCHRONOUSLY (active preset: its `slotPlain` or `savedPresetFor`; inactive: the slot) before any later write, then does one transaction. The one exception to "outside the save pass" is the first-change hand-out below: a single store call, started inside a try/catch (`syncActivePresetSlot` never throws, V `presetSlotSync.svelte.ts:164-167`), not awaited; the kill window between the pass commit and that put is narrowed, not closed, and is named as accepted. Hooks are registered by `presetKeep` at boot through a small registry in `presetSlotSync`/`database.svelte.ts` (not the save-loop port `beforeSnapshot`), so `database.svelte.ts` imports neither `presetSlotSync` nor `presetKeep`. A VISIT starts at `reconcile`'s re-baseline on an identity change (V `presetSlotSync.svelte.ts:270-276`), which also covers a database replacement and any active-id change that bypasses `changeToPreset`; the `changeToPreset` hook only cancels the outgoing preset's quiet timer.
+
+| Moment | Source and rule |
+|---|---|
+| firstChange, active preset | The pre-change plain slot of the visit, taken at the FIRST OVERWRITE of the active slot, whatever its source. Premise: the active slot is the visit-start state until something overwrites it. Two sources: (1) the first pass of the visit that WRITES hands out its `slotPlain` (V `presetSlotSync.svelte.ts:195`, before the write at `:224-228`) and the capture transaction STARTS at hand-out, right after the synchronous pre-snapshot section, which narrows the window in which a kill keeps the edit and loses its point (accepted, not closed) (D2 measures it); (2) a registered hook `beforeActiveSlotOverwrite(id)`, called from the REPLACE branch of `saveCurrentPreset` only, before the assignment (V `database.svelte.ts:2460-2479`; not the `-1` early return or the append branch), which covers `copyPreset`, `downloadPreset`, bundle export, the settings merge (its write block starts with `saveCurrentPreset()`, V `rtbSettingsRestore.ts:145`, so no separate call is added), self-switch and the classic and Studio delete sequences; and from 3.3 step 2 when the preset is active. The hook captures the CURRENT slot (still the visit-start state) when the visit's flag is not taken and `presetSlotSync.visitHasChange(id)` (working record differs from the baseline, or a pass wrote) is true; it skips the preset being deleted: a module-level id set synchronously around the delete sequence only (`changeToPreset(0)`, splice, `changeToPreset(0, false)`) and cleared in a `finally` (its marker holds the snapshot). A restore RE-ARMS the visit's firstChange (3.3 step 4) so the restored state is captured at the next first edit. List order: points are ordered by `n`; a hook point taken after a `beforeImport` batch or a `beforeRestore` can list as newer than it. This is stated, not repaired (no loss). Once per visit, flag set synchronously at hand-out; a new visit starts at `reconcile`'s re-baseline on an identity change, and a restore re-arms it (3.3 step 4). Skipped when the newest point of the preset holds the same values (`sameJsonValue` on plain values) and when a pass changed only locked groups. |
+| firstChange, Studio non-active | A plain copy taken in `presetAdapter.write` before the first `assignOp` (`presetTarget.ts:389-425`; `noteEdit` runs after the write, V `ownerHistory.svelte.ts:1538-1546`). The once-per-visit flag resets when `quiet` fires for that preset or the preset becomes active. |
+| quiet | 10 quiet minutes: one timer per preset id, armed by a writing pass for the active preset or by `presetAdapter.write` for a non-active one, restarted on every such write, cancelled only by that preset's own switch-in, switch-out or delete; fires only if still dirty and clears dirty. When it fires with the visit's firstChange untaken it first captures the pre-edit slot (so the list keeps pre-edit older than post-burst), then the burst state; the Studio non-active once-per-visit flag resets when quiet fires. The quiet point is the pre-edit state of the next burst. |
+| beforeRestore | `restorePresetPoint` (3.3); always; counts toward the 10. |
+| beforeImport | settings `.rtb` merge (3.6); only presets whose merged content differs. |
+| manual | button; always. |
+
+No leave capture: under #150 the slot already follows the working settings, so the state at a switch equals the live preset. Never captured by a switch: `savecurrent === false`, a self-switch of an unchanged preset, `presetChain` sends of an unchanged preset. The overwrite hook, not the switch, is what covers an edit that no pass has seen.
+
+### 3.3 Restore (restore point, per preset), after #149
+
+`restorePresetPoint(presetId, n)`:
+1. Resolve the id; refuse `gone`.
+2. Read the point body FIRST. Then ONE transaction writes `beforeRestore` and, when the preset is active and the `beforeActiveSlotOverwrite` hook applies (visit flag free and `visitHasChange`), the hook's pre-edit point as well; it protects point `n` and both new points from its own eviction (restoring the oldest of 10, or any point under the 100-total or byte pass, must not evict it) and AWAITS its commit; on failure the visit flag is released, no restore happens and a notice shows. An edit made during the commit await is overwritten by the restore without a point (stated, as in 3.6). Then re-resolve the id and the active state; refuse `gone`. The hook takes the visit flag synchronously, as everywhere.
+3. Write the point's slot into the slot: every key except `id`, `name`, `folderId`, `slot` and secrets; keys absent from the point are DELETED. Locked groups are included (V `PRESET_FIELD_LOCKS_PLAN.md:81,94`). Made OUTSIDE `withQuietPresetSlotWrite` (V `dbWriteHook.ts:44-46`) so it is saved.
+4. Active: `setPreset(db, slot)` (skips the five lock groups, V `database.svelte.ts:2561-2611`), then `presetSlotSync.rebaselineActivePreset()`: re-baselines, clears the visit's pass-wrote and change flags AND the visit's firstChange-taken flag (re-arm). The next writing pass or hook then hands out R as a point; the equality skip against the newest point prevents a duplicate when R equals it. Non-active (Studio): the Studio once-per-visit flag of that preset is cleared. `setPreset`'s normalization is not captured as an edit because the baseline is rebuilt after it.
+5. Studio form open on that preset: a preset analogue of `withdrawOpenModuleId` (`openModuleForm.svelte.ts:27-63`): the open preset id is published; the restore withdraws it in the same synchronous block as the slot write; `presetAdapter.resolve` in `presetTarget.ts` answers `gone` for a withdrawn id; the detail clears with a restore notice and held typing is dropped (MC-3896). Not a Studio history step; `studioSetters.ts` is untouched.
+
+### 3.4 Delete and Recently Deleted (advisor rules L1-L8)
+
+Invariant: **no transaction removes a marker because of what `botPresets` contains.** A marker is removed only by its age (L6), by "Delete permanently" or "Empty" after a confirm (L5), or by a newer delete of the same id replacing it (L2). `botPresets` only decides which markers are listed (L3) and whether a preset's points go with its marker. Reason: `botPresets` in memory runs ahead of the saved database for an unbounded time (no pass while the loop is stopped or parked, V `saveLoop.ts:2712-2721, 2748-2757`), and there is no reliable persisted signal (`storeRestore.ts:66-69`).
+
+- L1 "In the list": the database has loaded, `botPresets` is a valid array, and at least one entry holds the id (a count, not `presetIndexById`, which answers -1 for a shared id). List, Restore, Empty and purge run only after load.
+- L2 Trash, both delete paths (classic; `deletePresetById` active and non-active): snapshot synchronously after the confirm (active: `savedPresetFor`), await ONE transaction that REPLACES any existing marker of that id (value and row together) and clears `restoredAt`, re-resolve the id by id (classic resolves by object identity today, V `botpreset.svelte:316`), then splice. Failure: a second confirm naming permanent loss, or cancel. A store unavailable beforehand adds "cannot be recovered" to the first confirm. A preset with no usable id counts as a failed write (L8).
+- L3 Listing: a marker is listed only while its id is not in the list. A pure read.
+- L4 Restore from Recently Deleted: (1) refuse if the id is in the list; (2) await one transaction that sets `restoredAt = now` on the marker and returns the preset read inside it (`gone` if the marker is absent; on failure nothing is restored and a notice shows); (3) synchronously re-check the id is still absent, then append the preset at the END of `botPresets` with its old id by an ordinary write (not in `withQuietPresetSlotWrite`); a missing folder reads as unfoldered, a hotkey slot held by another preset is dropped, secrets empty, never active. The marker is NOT deleted and carries no hidden flag; its points are the restored preset's points again. A restore that never persists reappears in the list after reload, with a fresh 30 days.
+- L5 "Delete permanently" and "Empty": after the confirm, recompute the listed set synchronously; one transaction deletes those markers and those ids' points. A marker not listed is never touched.
+- L6 Purge: one transaction removes every marker whose age, counted from the later of `deletedAt` and `restoredAt`, is 30 days or more; it removes that id's points too only when the id is not in the list. No other write: no flag is set or cleared.
+- L7 No fresh-id restore, no point copy, no rename. Ids are v4 uuids kept across loads (`presetMeta.ts:25-28, 48-52, 73-76`), so a live id equal to a marker's id is the same preset.
+- L8 As L2's last sentence.
+- Residual, accepted: a stale second tab still listing the entry can "Delete permanently" or "Empty" it, deleting the marker and that id's restore points, while the first tab holds the restore unsaved; that takes an explicit confirm on a preset shown as deleted. Two tabs restoring the same entry insert the same id; the load re-mints shared ids (`presetMeta.ts:73-76`).
+
+### 3.5 Retention and the clock (MC-5763, MC-5769)
+
+- Purge runs at launch after first paint (never on the boot path; wired in stage A's boot hook) and when the list opens, only after load (L1).
+- The plain device clock (MC-5769): stamps and the purge read `Date.now()`. An age below 30 days, including a negative age from a backward clock, never expires; "Deleted N days ago" clamps at 0. No clock state is stored. Accepted risk: a forward clock error present at a purge can remove an already-deleted preset early.
+- Live points have no time expiry, only 10 per preset, 100 total (all points, including those of trashed ids) and the byte cap.
+- Excluded wholesale replaces (conscious): `.bin` import, store restore, full `.rtb` restore, whole-database restore points, load-time repairs, plugin full-database writes, fast-forward peer replay (the trash lives only on the deleting device).
+
+### 3.6 Settings `.rtb` merge
+
+The merge overwrites same-id device presets (V `settingsPayload.ts:751-763`, `rtbSettingsRestore.ts:98-99`) in a synchronous write block. The changed set shown in the confirm comes from the preview plan; the capture set comes from the re-plan after the confirm: presets whose merged content differs from their current slot (the active preset through `savedPresetFor`; secrets and meta excluded; `sameJsonValue`, no hash). They are written in ONE awaited batch transaction that never evicts its own points, before the write block. A batch beyond the 100 total keeps the first 100 in list order (accepted limitation, no confirm line, MC-5769). An edit made during the batch's await is overwritten by the confirmed import without a point (stated). Failure asks a second confirm or cancels. Single-preset and bundle imports only append and need none.
+
+## 4. Persisted-format and compatibility impact
+
+Bytes the fork writes to `.bin`/`.rtb`: unchanged; no field in `Database`, `botPreset`, store2 or manifests; MC-175/223/774 not engaged. Dirty tracking: no new mutation dependency (restore writes through the writers `presetSlotSync` observes). Device data is in no backup and says so once in the UI; lost on app-data clear (MC-5760). MC-350: version stays 1, `v` per value is the format; later changes ship a reader plus forward migration or keep unreadable values. Upstream: nothing exported changes.
+
+## 5. UI (MC-5762, MC-5765)
+
+Classic `botpreset.svelte`: "Restore points" in the active preset header opening a list sheet (time, kind, Restore, Delete point); "Recently deleted" on the preset list with Restore, Delete permanently, Empty; Back closes (`registerBackHandler`). Studio Manage presets sheet (#710): a "Recently deleted" section and (design addition) a per-row "Restore points" entry. One pure view model `presetKeep/view.ts`.
+
+## 6. Copy (ui-copy skill)
+
+Same key table as r1 (the "Deleted {days} days ago" label uses `deletedAt`; expiry counts from the later of `deletedAt` and `restoredAt`, so a restored entry may outlive the label) plus `presetRestoreFailed` ("Could not save a restore point. Nothing was restored.") and `presetDeleteStoreFailed` ("Could not keep a copy. Delete permanently?"). Draft keys: `presetRestorePoints` Restore points; `presetRestorePointSave` Save restore point; `presetRestorePointRestore` Restore; `presetRestorePointConfirm` Restore "{name}" from {time}? Current settings are saved as a restore point first.; `presetRecentlyDeleted` Recently deleted; `presetDeletedExpires` Deleted {days} days ago. Removed after 30 days.; `presetDeleteForever` Delete permanently; `presetDeleteForeverConfirm` Delete "{name}" permanently? This cannot be undone.; `presetDeleteUnrecoverable` This preset cannot be recovered after deletion.; `presetKeepLocalNote` Restore points and deleted presets stay on this device and are not included in backups. All 8 locales and localeParity in the same PR; translator writes non-English (MC-058). The locked-groups toast of r1 is dropped (F5).
+
+## 7. Tests
+
+R = fails on current main, G = guard.
+- R1-R3 deletes (classic, Studio non-active, active) land a marker with id and unsaved working edits; R4 refusal before the confirm adds the line; R4b refusal AFTER the confirm asks the second confirm and splices nothing; R4c splice only after the commit (fake adapter holding the transaction); R4d a trash over an existing marker of the same id leaves one row and counts bytes once.
+- R5 the 11th point of a preset evicts its oldest; R6 the 101st total evicts per the 3.1 order; R7 byte cap on points only, never evict the points written by the same transaction, a delete is never refused for size; R7b ordering by counter under a backward clock.
+- R8 restore: slot gets locked-group values, working copy skips locked groups (#149), secrets kept, absent keys deleted, `beforeRestore` committed first, `gone` refused after the await, the slot write is saved (real `dbChangeEffects`); R8b a `beforeRestore` failure means no restore; R8c a restore of an active preset takes no junk point after it (`rebaselineActivePreset`).
+- R9 restore from trash: id in the list is refused; a failed stamp inserts nothing; a second tap while the id is in the list is refused; hotkey slot taken and folder gone handled; points are the same keys (no copy).
+- R9b (T-N1) restore, then list-open purge and "Empty" in the same session, drop the in-memory list without a save, run the launch purge: the entry is listed again and intact. R9c a marker at 29.99 days is restored, the list is dropped, the purge at 30.01 days leaves it (clock from `restoredAt`). R9d a marker whose id is in the list survives "Empty" and an early purge. R9e a hidden marker reaching 30 days: the marker goes, the points stay.
+- R10 clock: a backward clock expires nothing; "N days ago" clamps at 0.
+- R11 no capture on `savecurrent=false`, a self-switch of an unchanged preset, `presetChain` of an unchanged preset. R11b edit, then Copy, Export or a self-tap or a classic delete of another preset with no pass in between, then a writing pass: exactly one firstChange holding the pre-edit slot (mutant M21: hook only in `changeToPreset`; M24: hook in the append or `-1` branch). Mutants M21-M24 as defined inline in R11b, R8d and R8e/R8f belong to the mutant list.
+- R12 firstChange: pre-edit slot for a writing pass; edit then switch with no pass in between; no duplicate across visits (equality skip); none for a locked-groups-only pass; Studio non-active holds the pre-edit slot; quiet is one timer per preset id and cancelled only by that preset's own switch-in, switch-out or delete; one point per first change. R12e the hand-out put is started in the pass (creation order asserted with fakes) and a throwing start is caught: the slot keys are still written (`wrote === true`) and `slotRefused(id)` is false.
+- R13 the only store call inside `syncActivePresetSlot` is the single hand-out put; no other capture runs there; its added cost is measured in D2 against the #150 baseline.
+- R8d restore the oldest of 10 points AFTER a writing pass in the same visit: it succeeds, the slot equals that point, the point survives, and the first edit after the restore captures R (mutant M23: restore does not re-arm firstChange). R8e the same with an unsaved edit at restore time (the hook branch): `n` and both new points survive in one transaction. R8f the same on a non-active preset with a prior Studio edit. (mutant M22: eviction ignores the target.)
+- R14 `beforeImport` for changed presets only: an identical same-device merge writes nothing; a batch above 100 keeps the first 100; the batch protects its own points.
+- R15 Studio mount test: restore while a form holds typing drops the typing and clears the form.
+- G1 golden bytes (keys incl. an id with `/`, index, values); G2 a `v` 2 value kept and never overwritten; G3 `botPresets` `.bin`/`.rtb` round trip unchanged; G4 localeParity; G5 the `satisfies` table fails `pnpm check` for an unclassified field and no snapshot contains `openAIKey`/`proxyKey`.
+- Mutants (scratch only): M1 secrets kept in snapshot (G5); M2 a delete path skips trash (R1-R3); M3 eviction drops the newest (R7); M6 restore writes by index (R8); M7 restore skips the locked-group rule (R8); M8 a capture other than the hand-out put runs inside the save pass (R13); M9 splice before the await (R4c); M11 no `beforeImport` (R14); M12 no withdraw (R15); M13 order by `at` (R7b); M14 the marker deleted in the restore transaction (R9b); M15 drop the baseline comparison (R12); M16 slot write wrapped in `withQuietPresetSlotWrite` (R8); M17 Empty deletes points of a listed id (R9d); M18 firstChange from `noteEdit` (R12); M19 purge or Empty removes a marker that is not listed and not expired (R9b, R9d); M20 expiry ignores `restoredAt` (R9c).
+
+## 8. Build stages (E sizes)
+
+| Stage | Content | Size | Gate 2 |
+|---|---|---|---|
+| A | `presetKeep` core + IndexedDB adapter + memory double: layout, index, counter, transactions, eviction (with a protected-point parameter), purge and L1-L8 marker rules, secret blanking, the boot purge hook (registered in `src/ts/globalApi.svelte.ts` beside `watchActivePreset()`), goldens | M | opus-reviewer (persisted store contract, security) |
+| B1 | (it owns the visit flag, its re-arm on restore and the Studio once-per-visit flag reset; B2 only adds the automatic captures that use them) trash on both delete paths (L2), restore from trash (L4), restore points writer (3.3, including the single-transaction hook point), the `presetSlotSync` exports `visitHasChange` and `rebaselineActivePreset`, the hook registry and the `beforeActiveSlotOverwrite` call in `saveCurrentPreset` (`database.svelte.ts`), preset open-form withdraw (`lib/Studio/StudioDetail.svelte`, a preset open-form module, `presetTarget.ts` resolve), `beforeImport` in the settings `.rtb` merge (3.6) | L | opus-reviewer (delete path, active-slot writes, locks, dirty tracking) |
+| B2 | automatic captures on top of B1: the pass hand-out put (single store call in the pass), Studio non-active firstChange in `presetAdapter.write`, quiet timers, the `changeToPreset` quiet-cancel hook, visit start at `reconcile` | M | opus-reviewer (dirty tracking dependency of the save path) |
+| C | classic UI, Studio sheet section, view model, strings in 8 locales | M | Sonnet reviewer |
+
+Order A, B1, B2, C; one PR each, `Refs #148`, C closes with its own keyword. Files a build touches (queue behind slot holders at start): `storage/database.svelte.ts` (`changeToPreset`), `lib/Setting/botpreset.svelte`, `studio/presetListActions.ts`, `studio/edit/presetTarget.ts`, `storage/presetSlotSync.svelte.ts`, `drive/rtbSettingsRestore.ts`, `lib/Studio/StudioDetail.svelte`, Manage presets sheet, `src/lang/*`. History-core files (`fieldRegistry.ts`, `historyModel.ts`, `ownerHistory.svelte.ts`, `studioSetters.ts`, `objectLists.ts`, `objectListOps.ts`, `studioHistoryService.svelte.ts`, `studioStoreProtocol.ts`): untouched by every stage. Restore as a Studio history step is rejected (Gate 1 round 1).
+
+## 9. Device rows (Note 9; none for this plan)
+
+D1 delete in classic and Studio, force-stop, relaunch, restore; restore then force-stop before a save and relaunch (the entry is listed again). D2 edit on a 1 MB-class list: `longtask` count not above main (the #150 baseline) and capture ms per first change (main thread). D3 restore on the active preset with a locked group. D4 IndexedDB unavailable shows the "cannot be recovered" line. D5 settings `.rtb` merge with a same-id preset then restore its point. Written by each build PR's own session (MC-2713).
+
+## 10. Risks
+
+| # | Risk | Mitigation |
+|---|---|---|
+| 1 | A path splices `botPresets` outside the two user paths | exclusions named in 3.5; behaviour tests on both callers |
+| 2 | Secrets in the device store | `SECRET_FIELDS` blanking and the `satisfies` table |
+| 3 | A forward clock error at a purge removes a deleted preset early | accepted by MC-5769; only already-deleted presets are at risk |
+| 4 | Capture slows a low-end phone | first change and 10 quiet minutes only; the save pass makes the single hand-out put plus the synchronous snapshot clone, measured by R13 in D2 |
+| 5 | The OS evicts IndexedDB | accepted by MC-5760; the UI says data stays on the device |
+| 6 | Large slots fill the device | 32 MB cap on points; markers uncapped for 30 days (stated) |
+| 7 | Cross-tab races | one transaction per operation; marker never deleted on `botPresets` content (3.4) |
+
+## 11. Open points for Gate 1 round 6
+
+1. The marker invariant of 3.4 against source: does any path still delete a marker because of `botPresets` content or the save state?
+2. firstChange without a leave point (MC-5767): does an active preset edit that never reaches a writing pass and never switches get a pre-edit point (quiet fires from the dirty acknowledgement)?
+3. Restore of a point while the save loop is parked: the slot write is saved later, the store is not touched by that.
