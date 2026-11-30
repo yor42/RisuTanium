@@ -528,6 +528,7 @@ export function updateColorScheme(){
         document.documentElement.style.setProperty("--risu-theme-role-focus-ring", roles['focus-ring']);
         document.documentElement.style.setProperty("--risu-theme-role-on-selected", roles['on-selected']);
         document.documentElement.style.setProperty("--risu-theme-role-on-borderc", roles['on-borderc']);
+        document.documentElement.style.setProperty("--risu-theme-role-on-borderc-glyph", roles['on-borderc-glyph']);
         document.documentElement.style.setProperty("--risu-theme-role-state-amber", roles['state-amber']);
         document.documentElement.style.setProperty("--risu-theme-role-state-violet", roles['state-violet']);
         document.documentElement.style.setProperty("--risu-theme-role-on-danger", roles['on-danger']);
