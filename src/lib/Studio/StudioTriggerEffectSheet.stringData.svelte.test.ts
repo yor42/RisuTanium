@@ -224,3 +224,15 @@ describe('TS33 d: the rendered fields are the keys of the default effect', () =>
         expect(noConfig).toBe(false)
     })
 })
+
+describe('SplitString delimiter type choices', () => {
+    test('regression reproducer: the delimiter offers value, var and regex while the source offers value and var', async () => {
+        await start([v2DefaultEffect('v2SplitString')])
+        await menuAction(0, 'edit')
+        expect([...typeSelect('delimiterType').options].map((option) => option.value)).toEqual(['value', 'var', 'regex'])
+        expect([...typeSelect('sourceType').options].map((option) => option.value)).toEqual(['value', 'var'])
+        chooseIn(typeSelect('delimiterType'), 'regex')
+        await save()
+        expect(effectsOf()[0].delimiterType).toBe('regex')
+    })
+})
