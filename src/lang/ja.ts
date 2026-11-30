@@ -395,7 +395,7 @@ export const languageJapanese = {
     settingsShellDataLeftOutRepeat: (kinds: string) => `直前の .bin ファイルに含まれないもの：${kinds}`,
     settingsShellAdvProToolsLink: "上級者向けツールを表示(入力とアクセシビリティ)",
     settingsShellAdvStillExperimental: "まだ実験的な機能です",
-    settingsShellAdvMaybeDead: "すでに機能していない可能性があります。アプリチームが確認中です。",
+    settingsShellAdvMaybeDead: "すでに何の効果もない可能性があります。",
     settingsShellAdvGenTime: "1回のリクエストあたりの返信数",
     settingsShellAdvGenTimeHint: "対応モデルで、1回のリクエストで求める返信の数です。アプリは0〜4096を受け付けます。",
     settingsShellAdvVisionQual: "画像認識の品質",

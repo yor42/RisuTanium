@@ -395,7 +395,7 @@ export const languageChinese = {
     "settingsShellDataLeftOutRepeat": (kinds: string) => `上一个 .bin 文件中不包含：${kinds}`,
     "settingsShellAdvProToolsLink": "显示高级工具（位于输入与辅助功能）",
     "settingsShellAdvStillExperimental": "仍是实验性功能",
-    "settingsShellAdvMaybeDead": "这可能已经失效。应用团队正在确认。",
+    "settingsShellAdvMaybeDead": "这可能已不再有任何效果。",
     "settingsShellAdvGenTime": "每次请求的回复数",
     "settingsShellAdvGenTimeHint": "在支持的模型上，一次请求要求生成的回复数量。应用接受 0 到 4096。",
     "settingsShellAdvVisionQual": "图像理解质量",
