@@ -678,7 +678,7 @@ describe('restoreOpenedBackup', () => {
 
         await expect(restoreOpenedBackup(entry)).resolves.toBe('pageLive')
 
-        expect(alertErrorMock).toHaveBeenCalledWith('Failed, Is file corrupted?')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
         expectNothingInstalled()
     })
 })
@@ -722,7 +722,7 @@ describe('restoreOpenedBackup routes the opened file by its content', () => {
 
         expect(await restoreOpenedBackup(entry)).toBe('pageLive')
 
-        expect(alertErrorMock).toHaveBeenCalledWith('Failed, Is file corrupted?')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
         expect(restorePhase()).toBe('none')
         expect(probe.closed()).toBe(1)
     })

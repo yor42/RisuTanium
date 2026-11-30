@@ -484,7 +484,7 @@ describe('a refusal by the server for an asset under the limit', () => {
 
         await loadBackupBytes(bytes)
 
-        expect(shownErrors()).toEqual(['Failed, Is file corrupted?'])
+        expect(shownErrors()).toEqual(['Restore failed. The file may be corrupted.'])
         expect(shell.commits).toHaveLength(0)
     })
 })

@@ -291,7 +291,7 @@ import { buildSmall, fakeLists, seededEnv, type Obj } from 'src/ts/storage/tests
 const decoder = new TextDecoder()
 const NOW = 1_700_000_000_000
 const MARK = 'TASKPRESETMARK'
-const PROMPT = 'task preset(s)'
+const PROMPT = 'task preset'
 
 const PRESETS = [
     { id: 'task-0', name: 'Summarize notes', instructions: `${MARK} one`, model: 'm' },

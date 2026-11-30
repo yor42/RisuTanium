@@ -449,8 +449,8 @@ describe.each([
 
         expect(outcome).toMatchObject({ status: 'saved' })
         const order = alertConfirmMock.mock.calls.map((call) => String(call[0]))
-        const preset = order.findIndex((text) => text.includes('task preset(s)'))
-        const pack = order.findIndex((text) => text.includes('theme pack(s)'))
+        const preset = order.findIndex((text) => text.includes('task preset'))
+        const pack = order.findIndex((text) => text.includes('theme pack'))
         const usage = order.findIndex((text) => text.includes(USAGE_PROMPT))
         const chro = order.findIndex((text) => text.includes(CHRO_PROMPT))
         expect(preset).toBeGreaterThanOrEqual(0)

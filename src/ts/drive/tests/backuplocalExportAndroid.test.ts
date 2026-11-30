@@ -380,7 +380,7 @@ import { buildSmall, fakeLists, seededEnv, type Obj } from 'src/ts/storage/tests
 //#region helpers
 
 const MIB = 1024 * 1024
-const OVERSIZE_PROMPT = 'item(s)'
+const OVERSIZE_PROMPT = /\bitems? (?:is|are|in this backup)\b/
 
 function patterned(size: number, seed: number): Uint8Array {
     const out = new Uint8Array(size)
@@ -444,7 +444,7 @@ function expectEveryAssetExported(keys: readonly string[]): void {
 }
 
 const commandCalls = (command: string) => bridge.calls.filter((call) => call.command === command)
-const oversizePrompts = (): string[] => alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => text.includes(OVERSIZE_PROMPT))
+const oversizePrompts = (): string[] => alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => OVERSIZE_PROMPT.test(text))
 
 function ring(): ImportPhaseRingHandle | undefined {
     return (globalThis as { __risuImportPhases?: ImportPhaseRingHandle }).__risuImportPhases
@@ -573,7 +573,7 @@ describe('the oversize question on an Android export', () => {
 
     test('names an asset at the limit; declining writes nothing', async () => {
         plantMixed(2000)
-        alertConfirmMock.mockImplementation(async (message: string) => !message.includes(OVERSIZE_PROMPT))
+        alertConfirmMock.mockImplementation(async (message: string) => !OVERSIZE_PROMPT.test(message))
 
         const outcome = await SaveLocalBackup({ limitBytes: 2000 })
 

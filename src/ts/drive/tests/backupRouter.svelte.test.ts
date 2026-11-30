@@ -42,7 +42,7 @@ type Entry = Record<string, unknown>
 
 const originalLocks = Object.getOwnPropertyDescriptor(window.navigator, 'locks')
 const encoder = new TextEncoder()
-const GENERIC_FAILURE = 'Failed, Is file corrupted?'
+const GENERIC_FAILURE = 'Restore failed. The file may be corrupted.'
 
 beforeAll(() => {
     class FakeChannel {

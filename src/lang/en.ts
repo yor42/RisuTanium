@@ -2020,7 +2020,7 @@ export const languageEnglish = {
     backupRestoreLoading: "Loading backup...",
     backupRestoreReadingDatabase: "Reading the database in the backup...",
     backupRestoreFinishingFiles: "Finishing copying files...",
-    backupRestoreFailed: "Failed, Is file corrupted?",
+    backupRestoreFailed: "Restore failed. The file may be corrupted.",
     insertOrder: "Insertion Order",
     activationKeys: "Activation keys",
     activationKeysInfo: "Comma-separated",
@@ -2032,8 +2032,8 @@ export const languageEnglish = {
     removeCharacter: "Remove Character",
     removeGroup: "Remove Group",
     exportCharacter: "Export Character",
-    successExport: "Successfuly exported and downloaded to your download directory",
-    successExportChosenLocation: "Successfully exported and saved to the location you chose.",
+    successExport: "Exported and downloaded to your download directory",
+    successExportChosenLocation: "Exported and saved to the location you chose.",
     shareExportKeysLeftOut: "API keys and endpoint URLs were left out.",
     exportDownloadStarted: "Download started. Your browser saves the file to your downloads and may first ask you to confirm or keep it.",
     exportHeldInMemory: "This browser cannot save the export as it is made, so it is held in memory until it is finished and then downloaded. A very large export may fail.",
@@ -2048,7 +2048,7 @@ export const languageEnglish = {
     exportCharxAssetTooLarge: (names: string[]) => `Nothing was exported. ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''} ${names.length === 1 ? 'is' : 'are'} larger than a CharX import here takes, so a CharX of this card could not be imported again. Remove or shrink ${names.length === 1 ? 'it' : 'them'} and try again.`,
     exportCheckingAsset: (name: string, readMiB: number, totalMiB: number) => `Checking ${name} (${readMiB} of ${totalMiB} MiB)...`,
     exportStreamingAsset: (name: string, writtenMiB: number, totalMiB: number) => `Writing ${name} (${writtenMiB} of ${totalMiB} MiB)...`,
-    successImport: "Successfuly imported",
+    successImport: "Imported",
     chatImportSkippedLines: (count: number) => count === 1 ? 'Imported the chat. 1 line could not be read and was skipped.' : `Imported the chat. ${count} lines could not be read and were skipped.`,
     chatImportDone: 'Imported the chat.',
     chatImportSwipesNotKept: (count: number) => count === 1 ? 'Only the shown reply was kept for 1 message; its other swipes were not imported.' : `Only the shown reply was kept for ${count} messages; their other swipes were not imported.`,
@@ -2088,7 +2088,7 @@ export const languageEnglish = {
     updateMeteredNotice: "You're on mobile data or a metered connection. The download uses it.",
     updateDownloading: "Downloading the update: {received} of {total}",
     updateDownloadCancelled: "The download was canceled. Nothing was installed.",
-    updatePermissionExplain: "To install updates, RisuTanium needs Android's \"Install unknown apps\" permission. Open the settings, allow RisuTanium, then come back to continue.",
+    updatePermissionExplain: "RisuTanium needs Android's \"Install unknown apps\" permission to install updates.",
     updateOpenSettings: "Open settings",
     updatePermissionStillOff: "\"Install unknown apps\" is still off for RisuTanium, so the update was not installed.",
     updateErrorNetwork: "The download stopped because of a network problem. Nothing was installed.",
@@ -2178,9 +2178,9 @@ export const languageEnglish = {
     },
     createGroupImg: "Generate group icon",
     waifuWidth: "Waifu Chat Width",
-    backupConfirm: "Do you really want to save backup?",
-    backupLoadConfirm: "Do you really want to load backup? All datas will be lost!",
-    backupLoadConfirm2: "Do you really, really want to load backup? All datas will be lost!",
+    backupConfirm: "Save a backup?",
+    backupLoadConfirm: "Load this backup? All current data will be lost.",
+    backupLoadConfirm2: "Are you sure? All current data will be lost.",
     others: "Others",
     presets: "Presets",
     unnamedPreset: "Unnamed Preset",
@@ -3891,14 +3891,14 @@ export const languageEnglish = {
     draftRestored: "Unsaved edit restored",
     draftRevert: "Revert",
     exportTranslationCache: "Export Translation Cache",
-    exportTranslationCacheSuccess: "Translation cache exported successfully.",
+    exportTranslationCacheSuccess: "Translation cache exported.",
     importTranslationCache: "Import Translation Cache",
     importTranslationCacheConfirm: "This will merge entries into your translation cache. Existing keys will be overwritten. Continue?",
     importTranslationCacheSuccess: "Imported {0} translation cache entries.",
     importTranslationCacheFailed: "Imported {0} entries, but {1} entries failed to save. Storage may be full.",
     exportTranslationCacheEmpty: "Translation cache is empty.",
     clearTranslationCache: "Clear Translation Cache",
-    clearTranslationCacheSuccess: "Translation cache cleared successfully.",
+    clearTranslationCacheSuccess: "Translation cache cleared.",
     clearTranslationCacheConfirm: "This will delete all translation cache entries. This cannot be undone. Continue?",
     loading: "Loading",
     autoTranslateCachedOnly: "Auto-translate Cached Messages Only",
@@ -4299,8 +4299,8 @@ export const languageEnglish = {
     pluginV2Warning: "Plugin V2 and V2.1 are considered unsafe and will stop working in future versions. **Do not use these versions of plugins.** If you are the developer of this plugin, update it to V3 as soon as possible.",
     createFolderOnBranch: "Create Folder on Branch",
     hamburgerButtonBottom: "Move Menu Button to Bottom of Sidebar",
-    partialBackupFirstConfirm: "⚠️ WARNING: Partial Local Backup ⚠️\n\nThis backup quickly saves only essential information.\n\nIncluded:\n- Database (chat history, characters, modules, plugins, prompts, settings, etc.)\n- Character profile icons (main images)\n- User icons and custom backgrounds\n- Persona icons\n- Folder images\n- Bot preset images\n\n⚠️ NOT Included:\n- Emotion images\n- Additional character assets\n- VITS voice files\n- All other additional media files\n\nThis backup file does NOT include all character assets!\nIf you need a complete backup, use the regular local backup.\n\nDo you want to continue?",
-    partialBackupSecondConfirm: "⚠️⚠️ FINAL WARNING ⚠️⚠️\n\nThis backup saves only character profile images and does NOT save most other assets!\n\nWhat will be saved:\n- Database (chat history, characters, modules, plugins, prompts, settings, etc.)\n- Character profile icons (main images)\n- User icons and custom backgrounds\n- Persona icons\n- Folder images\n- Bot preset images\n\nWhat will NOT be saved:\n- Emotion images\n- Additional character assets\n- VITS voice files\n- All other media files\n\n⚠️ Proceed ONLY if you don't need character assets in your backup file! ⚠️\n\nAre you really sure you want to proceed with partial backup?",
+    partialBackupFirstConfirm: "Partial local backup\n\nThis backup saves only essential data.\n\nIncluded:\n- Database (chat history, characters, modules, plugins, prompts, settings, etc.)\n- Character profile icons (main images)\n- User icons and custom backgrounds\n- Persona icons\n- Folder images\n- Bot preset images\n\nNot included:\n- Emotion images\n- Additional character assets\n- VITS voice files\n- All other additional media files\n\nThis backup file does not include all character assets. For a complete backup, use the regular local backup.\n\nContinue?",
+    partialBackupSecondConfirm: "Final confirmation: partial backup\n\nThis backup saves only character profile images and does not save most other assets.\n\nWhat will be saved:\n- Database (chat history, characters, modules, plugins, prompts, settings, etc.)\n- Character profile icons (main images)\n- User icons and custom backgrounds\n- Persona icons\n- Folder images\n- Bot preset images\n\nWhat will not be saved:\n- Emotion images\n- Additional character assets\n- VITS voice files\n- All other media files\n\nProceed only if you don't need character assets in your backup file.\n\nSave the partial backup?",
     savePartialLocalBackup: "Save Partial Backup Locally (Excluding Character Assets)",
     encryptedBackupRefused: "This backup was saved on risuai.xyz, which encrypts its full backups so that only risuai.xyz can restore them. It cannot be read here. Nothing was imported.\n\nTo bring this data over, use \"Save Partial Backup Locally (Excluding Character Assets)\" on risuai.xyz. It is not encrypted and keeps every chat, including cold storage. It keeps character, group and persona profile images, the user icon, the background, and folder and preset images. It drops other images and VITS files.\n\nSee the migration guide for details.",
     encryptedBackupImportStopped: "This backup contains an encrypted part and the import stopped. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.",
@@ -4310,7 +4310,7 @@ export const languageEnglish = {
     restoreOtherTabRefused: "Another tab of this app appears to be open. Close every other tab of this app first, then try again. Nothing was restored.",
     restoreNoLockWarningConfirm: "Your browser can't check whether another tab of this app is open before restoring. If another tab of this app is open, it can overwrite the data you're restoring with its own older data the next time it saves -- even if that tab has no unsaved changes of its own. Close every other tab of this app first, then continue. Continue anyway?",
     restoreWriteFailed: "The restored backup could not be saved. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.",
-    restoreSavedReloadOrRestart: "Your backup was restored and saved, but the app could not reload automatically. Please reload the page (or restart the app) to finish.",
+    restoreSavedReloadOrRestart: "Your backup was restored and saved, but the app could not reload automatically. Reload the page (or restart the app) to finish.",
     restoreAssetsSkipped: (count: number, names: string[]) =>
         `The backup was restored, except for ${count} asset file(s) whose names this app cannot store. A character that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreOpenedBackupConfirm: (name: string) => `Restore ${name}? All current data will be replaced.`,
@@ -4320,7 +4320,7 @@ export const languageEnglish = {
         `Not restored: only one backup can be restored at a time. Open it again after the restore has finished.\n\n${names.join('\n')}`,
     backupFileChangedWhileReading: "The backup file changed while it was being read, so the restore stopped. Some images or cold-storage entries may already have been added or replaced. Your current database was not changed.",
     restoreOversizedAssetsConfirm: (count: number, names: string[], limitBytes: number) =>
-        `${count} asset file(s) in this backup are larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset, so they cannot be restored here. A character that uses one of them will show it as missing. Continue without them?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 asset file' : `${count} asset files`} in this backup ${count === 1 ? 'is' : 'are'} larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreAssetsSkippedTooLarge: (count: number, names: string[], limitBytes: number) =>
         `The backup was restored, except for ${count} asset file(s) larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset. A character that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreAssetRefusedTooLarge: (name: string) =>
@@ -4332,18 +4332,18 @@ export const languageEnglish = {
     partialBackupImagesMissingSkipped: "The following profile images were missing and skipped:",
     partialBackupInlaysNotIncluded: "Inlays (chat images, video, audio and signatures) are not included in a partial backup.",
     backupInlaysLeftOut: (count: number, names: string[]) =>
-        `${count} inlay(s) (chat images, video, audio or signatures) could not be read or are not supported, so they are not in the backup. A chat that uses one of them will show it as missing. Left out:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) could not be read or ${count === 1 ? 'is' : 'are'} not supported, so ${count === 1 ? 'it is' : 'they are'} not in the backup. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Left out:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreInlaysInvalid: (count: number, names: string[]) =>
-        `The backup was restored, except for ${count} inlay(s) (chat images, video, audio or signatures) whose entries in the file are incomplete or damaged. A chat that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) whose ${count === 1 ? 'entry in the file is' : 'entries in the file are'} incomplete or damaged. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreInlaysNotStored: (count: number, names: string[]) =>
-        `The backup was restored, except for ${count} inlay(s) (chat images, video, audio or signatures) that this app could not store. A chat that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) that this app could not store. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreInlaysTooLarge: (count: number, names: string[], limitBytes: number) =>
-        `The backup was restored, except for ${count} inlay(s) (chat images, video, audio or signatures) larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this page can store. A chat that uses one of them will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this page can store. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupInlaysOldStoreUnlisted: "The old inlay store of this browser could not be read, so inlays that only it holds are not in the backup.",
     restoreOversizedInlaysConfirm: (count: number, names: string[], limitBytes: number) =>
-        `${count} inlay(s) (chat images, video, audio or signatures) in this backup are larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one inlay, so they cannot be restored here. A chat that uses one of them will show it as missing. Continue without them?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) in this backup ${count === 1 ? 'is' : 'are'} larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one inlay, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreOversizedWithInlaysConfirm: (assetCount: number, assetNames: string[], inlayCount: number, inlayNames: string[], limitBytes: number) =>
-        `${assetCount} asset file(s) and ${inlayCount} inlay(s) (chat images, video, audio or signatures) in this backup are larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset or inlay, so they cannot be restored here. A character or chat that uses one of them will show it as missing. Continue without them?\n\nAsset files:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...and ${assetCount - assetNames.length} more` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...and ${inlayCount - inlayNames.length} more` : ''}`,
+        `${assetCount === 1 ? '1 asset file' : `${assetCount} asset files`} and ${inlayCount === 1 ? '1 inlay' : `${inlayCount} inlays`} (chat images, video, audio or signatures) in this backup ${assetCount + inlayCount === 1 ? 'is' : 'are'} larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this server accepts for one asset or inlay, so ${assetCount + inlayCount === 1 ? 'it cannot' : 'they cannot'} be restored here. A character or chat that uses ${assetCount + inlayCount === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${assetCount + inlayCount === 1 ? 'it' : 'them'}?\n\nAsset files:\n${assetNames.join('\n')}${assetCount > assetNames.length ? `\n...and ${assetCount - assetNames.length} more` : ''}\n\nInlays:\n${inlayNames.join('\n')}${inlayCount > inlayNames.length ? `\n...and ${inlayCount - inlayNames.length} more` : ''}`,
     backupFailedFileDeleted: (asset: string | null) =>
         `${asset === null ? 'The backup failed.' : `The backup stopped because ${asset} changed or could not be read while it was being saved.`} The backup file was incomplete, so it was deleted. Run the backup again.`,
     backupFailedFileKept: (asset: string | null) =>
@@ -4351,20 +4351,20 @@ export const languageEnglish = {
     backupFailedAssetTooLarge: (asset: string, file: 'untouched' | 'deleted' | 'kept') =>
         `The backup stopped because ${asset} is too large for a backup entry (the limit is about 4.29 GB), so it cannot be saved. ${file === 'untouched' ? 'Nothing was written to the file.' : file === 'deleted' ? 'The backup file was incomplete, so it was deleted.' : 'The backup file is incomplete and could not be deleted by the app. Do not use it: delete it yourself.'} The backup cannot include that asset until it is removed or made smaller, and running the backup again fails the same way.`,
     backupOversizeConfirm: (items: string[]) =>
-        `${items.length} item(s) are 4 GiB or more, which is more than one entry of a backup file can hold, so they cannot be saved in it. Create the backup without them? Nothing has been written yet.\n\n${items.join('\n')}`,
+        `${items.length === 1 ? '1 item is' : `${items.length} items are`} 4 GiB or more, which is more than one entry of a backup file can hold, so ${items.length === 1 ? 'it cannot' : 'they cannot'} be saved in it. Create the backup without ${items.length === 1 ? 'it' : 'them'}? Nothing has been written yet.\n\n${items.join('\n')}`,
     backupOversizeLeftOut: (items: string[]) =>
-        `${items.length} item(s) are 4 GiB or more, which is more than one entry of a backup file can hold, so their content is not in the backup (a character keeps only a placeholder):\n\n${items.join('\n')}`,
+        `${items.length === 1 ? '1 item is' : `${items.length} items are`} 4 GiB or more, which is more than one entry of a backup file can hold, so ${items.length === 1 ? 'its' : 'their'} content is not in the backup (a character keeps only a placeholder):\n\n${items.join('\n')}`,
     backupUpstreamOversizeConfirm: (count: number, names: string[]) =>
-        `${count} item(s) in this backup are larger than 100 MiB. An upstream RisuAI Node server cannot restore an item that large, so it would skip them when this backup is restored there; this app and the other platforms restore them. Create the backup with them included? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 item in this backup is' : `${count} items in this backup are`} larger than 100 MiB. An upstream RisuAI Node server cannot restore an item that large, so it would skip ${count === 1 ? 'it' : 'them'} when this backup is restored there; this app and the other platforms restore ${count === 1 ? 'it' : 'them'}. Create the backup with ${count === 1 ? 'it' : 'them'} included? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupSizesUncheckedConfirm: 'The sizes of the assets in this backup could not be checked. An item over 100 MiB, which an upstream RisuAI Node server cannot restore, may be included without being named, and an item of 4 GiB or more would stop the backup partway. Create the backup anyway? If you decline, no backup file is created. Nothing has been written yet.',
     backupTaskPresetsConfirm: (count: number, names: string[]) =>
-        `${count} task preset(s) are saved on this device only, and a backup file has no place for them, so they would be left out of this backup. They stay in this app; only the backup lacks them. Create the backup without them? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 task preset is' : `${count} task presets are`} saved on this device only, and a backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupWorkspacesConfirm: (count: number, names: string[]) =>
-        `${count} utility workspace(s) are saved on this device and in .rtb backups only, and a .bin backup file has no place for them, so they would be left out of this backup. They stay in this app; only the backup lacks them. Create the backup without them? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 utility workspace is' : `${count} utility workspaces are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
-        `${count} theme pack(s) are saved on this device only, and a backup file has no place for them or their files, so they would be left out of this backup. They stay in this app; only the backup lacks them. Create the backup without them? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 theme pack is' : `${count} theme packs are`} saved on this device only, and a backup file has no place for ${count === 1 ? 'it or its files' : 'them or their files'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupChroMemoryConfirm: 'A .bin backup has no place for your ChroMemory choice, its settings or its saved search data, so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?',
-    backupChatDraftsConfirm: (drafts: number, hintChats: number) => `A .bin backup has no place for your unsent message edits or the long-chat hints already shown (${drafts} unsent edit(s), ${hintChats} chat(s) with a hint shown), so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?`,
+    backupChatDraftsConfirm: (drafts: number, hintChats: number) => `A .bin backup has no place for your unsent message edits or the long-chat hints already shown (${drafts === 1 ? '1 unsent edit' : `${drafts} unsent edits`}, ${hintChats === 1 ? '1 chat' : `${hintChats} chats`} with a hint shown), so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?`,
     backupPresetLocksConfirm: (ids: readonly string[]) => `A .bin backup has no place for your preset field locks (${ids.join(', ')}), so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?`,
     backupTaskParametersReplacedBlock: 'replaced block',
     backupTaskParametersConfirm: (names: readonly string[], total: number) => `A .bin backup is read by upstream RisuAI, which has no per-task parameter mode, so this backup writes each task set to "same as main" as a copy of the preset's main values, replaces a stored block that differs, and leaves out a main value that upstream cannot hold for that task. Preset / task / parameter:\n\n${names.join('\n')}${total > names.length ? `\n...and ${total - names.length} more` : ''}\n\nThis device keeps everything as it is, and .rtb backups keep the modes. Create the backup with these changes? If you decline, no backup file is created. Nothing has been written yet.`,
@@ -4584,11 +4584,11 @@ export const languageEnglish = {
     rtbExportUnsavedExcluded: (savedAt: string) =>
         `Your latest changes could not be saved first, so they are not in this backup. It holds what was saved at ${savedAt}.`,
     rtbExportUnitsLeftOut: (count: number) =>
-        `${count} saved item(s) (task presets or alternative replies) are damaged and could not be read, so they are not in the backup.`,
+        count === 1 ? '1 saved item (a task preset or alternative reply) is damaged and could not be read, so it is not in the backup.' : `${count} saved items (task presets or alternative replies) are damaged and could not be read, so they are not in the backup.`,
     rtbExportAssetsLeftOut: (count: number, names: string[]) =>
-        `${count} image or file asset(s) could not be read, so they are not in the backup. A character that uses one of them will show it as missing. Left out:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 image or file asset' : `${count} image or file assets`} could not be read, so ${count === 1 ? 'it is' : 'they are'} not in the backup. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Left out:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     rtbExportSideLeftOut: (count: number) =>
-        `${count} kind(s) of other app data (such as plugin data, search or memory data, or preferences) could not be read, so they are not in the backup.`,
+        `${count === 1 ? '1 kind' : `${count} kinds`} of other app data (such as plugin data, search or memory data, or preferences) could not be read, so ${count === 1 ? 'it is' : 'they are'} not in the backup.`,
     internalBackupUnreadable: "This backup is damaged or incomplete, so it was not loaded. Your current data was not changed.",
     internalBackupWriteFailed: "The backup could not be saved. Your current data was not changed.",
     internalBackupListFailed: "The backup list could not be read. Nothing was changed.",
@@ -4922,7 +4922,7 @@ export const languageEnglish = {
     rtbRestoreNotRtb: "This file is not a RisuTanium .rtb backup, so nothing was restored. Your current data was not changed.",
     rtbRestorePasswordPrompt: "This backup is encrypted. Enter its password.",
     rtbRestorePasswordWrong: "That password does not open this backup. Check it and try again. If you are sure it is right, the file may be damaged.",
-    rtbRestorePasswordUnusable: "This password cannot be used: it is empty or contains broken characters. Type it again.",
+    rtbRestorePasswordUnusable: "This password cannot be used: it is empty or contains invalid characters. Enter it again.",
     rtbRestorePasswordChecking: "Checking the password. This can take several seconds, and every try takes as long.",
     rtbRestoreUnlockFailed: "This device could not run the password check, most likely because it ran out of memory. Nothing was restored. Your current data was not changed.",
     rtbRestorePasswordLabel: "Password",
@@ -4933,7 +4933,7 @@ export const languageEnglish = {
     rtbRestoreTargetNewerConfirm: (targetSaved: string, backupTime: string, exportedAt: string | null, device: string) =>
         `Your current data was saved at ${targetSaved}, which is later than this backup (${backupTime}${exportedAt === null ? '' : `; the file was made at ${exportedAt}`}). The backup came from the device "${device}". Restoring it replaces your current data with the older backup. The data you have now is kept in the list of earlier saved versions, where it ages out like any other. Continue?`,
     rtbRestoreUncreatableConfirm: (count: number, names: string[]) =>
-        `${count} asset file(s) in this backup have names this app's storage cannot create, so they cannot be restored here. A character that uses one of them will show it as missing. Continue without them?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+        `${count === 1 ? '1 asset file in this backup has a name' : `${count} asset files in this backup have names`} this app's storage cannot create, so ${count === 1 ? 'it cannot' : 'they cannot'} be restored here. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Continue without ${count === 1 ? 'it' : 'them'}?\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     rtbRestoreChecking: (percent: number) => `Checking the backup... (${percent}%)`,
     rtbRestoreCopying: (percent: number) => `Restoring the backup... (${percent}%)`,
     rtbRestoreInstalling: "Loading backup...",
@@ -4941,13 +4941,13 @@ export const languageEnglish = {
     toolGrantsClearFailed: (detail: string) => `The backup was not restored. The saved "always allow" approvals for workspace tools could not be cleared (${detail}), and a restore must clear them first so that restored workspaces ask again. Nothing in your current data was changed. You can try again.`,
     rtbRestoreLeftOut: (lines: string[]) => `The backup was restored, except for the following:\n\n${lines.join('\n')}`,
     rtbRestoreLineNewerParts: (names: string[]) => `- Parts made by a newer version of RisuTanium. They were not restored and stay only in the backup file: ${names.join(', ')}`,
-    rtbRestoreLineOmittedUnits: (count: number) => `- ${count} damaged item(s) (task presets or chat alternatives) that the backup was made without`,
+    rtbRestoreLineOmittedUnits: (count: number) => `- ${count === 1 ? '1 damaged item (a task preset or chat alternative)' : `${count} damaged items (task presets or chat alternatives)`} that the backup was made without`,
     rtbRestoreLineOmittedEntries: (names: string[]) => `- Data the backup was made without: ${names.join(', ')}`,
     rtbRestoreLineSideNotRestored: (names: string[]) => `- Data kept on this device that was not restored: ${names.join(', ')}`,
     rtbRestoreLineSideFailed: (names: string[]) => `- Data kept on this device that could not be written completely: ${names.join(', ')}`,
     rtbRestoreSideNames: { iris: "Iris conversations", googleSearch: "Google search key", hypaVector: "memory search data", pluginSafe: "plugin data", pluginSafeLs: "plugin settings", pluginPermissions: "plugin permissions", mcpToolCalls: "MCP tool calls", uiPrefs: "interface preferences", connectionKeys: "connection keys", chroMemoryVectors: "ChroMemory search data" },
     rtbRestoreSettingsConfirm: (fields: number, presets: number, memoryPresets: number, translatorPresets: number, dropped: number) =>
-        `Restore the settings in this backup? ${fields} setting(s), ${presets} bot preset(s), ${memoryPresets} memory preset(s) and ${translatorPresets} new translator preset(s) will be merged into this device. A setting the backup lacks stays as it is. Characters, chats, keys and connections are not touched.${dropped > 0 ? ` ${dropped} value(s) in the backup cannot be used and are skipped.` : ''} The app reloads afterwards.`,
+        `Restore the settings in this backup? ${fields === 1 ? '1 setting' : `${fields} settings`}, ${presets === 1 ? '1 bot preset' : `${presets} bot presets`}, ${memoryPresets === 1 ? '1 memory preset' : `${memoryPresets} memory presets`} and ${translatorPresets === 1 ? '1 new translator preset' : `${translatorPresets} new translator presets`} will be merged into this device. A setting the backup lacks stays as it is. Characters, chats, keys and connections are not touched.${dropped > 0 ? ` ${dropped === 1 ? '1 value in the backup cannot be used and is' : `${dropped} values in the backup cannot be used and are`} skipped.` : ''} The app reloads afterwards.`,
     rtbRestoreSettingsDone: "The settings were restored. The app reloads now.",
     rtbRestoreSettingsNotSaved: "The settings were applied but could not be saved yet. They are saved later, but the interface preferences were not applied. Restore the backup again to apply them.",
     rtbRestoreSettingsAtStart: "This backup holds settings only, so it cannot set up a new profile. Nothing was restored. Restore a full backup here first, then restore the settings backup from the Data page.",

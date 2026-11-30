@@ -708,7 +708,7 @@ describe('a restore on an Android page', () => {
         await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
 
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
-        expect(alertErrorMock).toHaveBeenCalledWith('Failed, Is file corrupted?')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
         expectNotCommitted()
         // The frames of the failing batch around the failed one landed; the failed one did not.
         expect(storedBytes('e0.png')).toBeDefined()
@@ -727,7 +727,7 @@ describe('a restore on an Android page', () => {
         await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
 
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
-        expect(alertErrorMock).toHaveBeenCalledWith('Failed, Is file corrupted?')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
         expectNotCommitted()
         await settleTimers()
         expect(wire.failureSeen).not.toBeNull()
@@ -1058,7 +1058,7 @@ describe('a restore on an Android page with several large-entry streams at once'
         release.release()
         await restoring
 
-        expect(alertErrorMock).toHaveBeenCalledWith('Failed, Is file corrupted?')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
         expect(storedBytes('l1.bin')).toBeUndefined()
         expect(tempFiles()).toEqual([])
         expectNotCommitted()
@@ -1166,7 +1166,7 @@ describe('the message while the copies finish on an Android page', () => {
 
         await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
 
-        expect(alertErrorMock).toHaveBeenCalledWith('Failed, Is file corrupted?')
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
         expect(waitTexts()).not.toContain(FINISHING)
         expect(lastProgressPercent()).toBeLessThan(100)
         expectNotCommitted()

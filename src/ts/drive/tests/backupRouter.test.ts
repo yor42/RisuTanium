@@ -283,7 +283,7 @@ describe('routing by content through routePickedBackup (R1, R2, R3a, R3d)', () =
         const file = new File([rtb as unknown as Uint8Array<ArrayBuffer>], 'a.rtb')
         const end = await routePickedBackup(file, { loadBin, loadRtb })
         expect(end).toEqual({ outcome: 'failed' })
-        expect(vi.mocked(alertError).mock.calls).toEqual([['Failed, Is file corrupted?']])
+        expect(vi.mocked(alertError).mock.calls).toEqual([['Restore failed. The file may be corrupted.']])
         expect(loadBin).not.toHaveBeenCalled()
     })
 })
@@ -389,7 +389,7 @@ describe('routing an opened file by content through routeOpenedBackup (T-R4)', (
         const loadRtb = vi.fn(async (_opened: OpenedBin): Promise<{ outcome: 'committed' }> => { throw new Error('import failed') })
         const loadBin = loaded()
         expect(await routeOpenedBackup(openedOf(rtb, 'a.rtb'), { loadBin, loadRtb })).toEqual({ outcome: 'failed' })
-        expect(vi.mocked(alertError).mock.calls).toEqual([['Failed, Is file corrupted?']])
+        expect(vi.mocked(alertError).mock.calls).toEqual([['Restore failed. The file may be corrupted.']])
         expect(loadBin).not.toHaveBeenCalled()
     })
 

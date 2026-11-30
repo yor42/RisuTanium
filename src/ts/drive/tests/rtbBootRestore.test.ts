@@ -44,7 +44,7 @@ vi.mock('src/ts/stores.svelte', async () => {
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
-const GENERIC = 'Failed, Is file corrupted?'
+const GENERIC = 'Restore failed. The file may be corrupted.'
 const picked = { name: 'a.rtb', size: 1, lastModified: 1, source: null } as unknown as PickedRtb
 const PLAN = {
     store2: { root: ['root-tail', 1, 2] },

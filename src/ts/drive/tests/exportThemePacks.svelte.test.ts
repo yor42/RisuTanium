@@ -332,8 +332,8 @@ const HEX_PACK = 'ab'.repeat(32)
 const HEX_SECOND = '3c'.repeat(32)
 const PACK_KEY = `assets/tp-${HEX_PACK}.risutheme`
 const SECOND_KEY = `assets/tp-${HEX_SECOND}.risutheme`
-const PACK_PROMPT = 'theme pack(s)'
-const OVERSIZE_PROMPT = 'item(s)'
+const PACK_PROMPT = 'theme pack'
+const OVERSIZE_PROMPT = /\bitems? (?:is|are|in this backup)\b/
 
 /**
  * A stored record's shape with a short archive string: msgpackr under Node refuses a string of 64 or more characters, so
@@ -401,7 +401,7 @@ async function databaseText(): Promise<string> {
 }
 
 const packPrompts = (): string[] => alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => text.includes(PACK_PROMPT))
-const oversizePrompts = (): string[] => alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => text.includes(OVERSIZE_PROMPT))
+const oversizePrompts = (): string[] => alertConfirmMock.mock.calls.map((call) => String(call[0])).filter((text) => OVERSIZE_PROMPT.test(text))
 
 type Runner = (options?: BackupExportOptions) => Promise<ExportOutcome>
 
@@ -619,7 +619,7 @@ describe('the packs and the other prompts', () => {
 
         expect(outcome).toMatchObject({ status: 'saved' })
         const order = alertConfirmMock.mock.calls.map((call) => String(call[0]))
-        const preset = order.findIndex((text) => text.includes('task preset(s)'))
+        const preset = order.findIndex((text) => text.includes('task preset'))
         const pack = order.findIndex((text) => text.includes(PACK_PROMPT))
         expect(preset).toBeGreaterThanOrEqual(0)
         expect(pack).toBeGreaterThan(preset)
