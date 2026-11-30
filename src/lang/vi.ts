@@ -1754,8 +1754,8 @@ export const languageVietnamese = {
         "playground": "Playground",
         "notSupported": "Không được hỗ trợ",
         "embeddingSharedSettingsNote": "Hai trường này là cài đặt bộ nhớ dài hạn của bạn. Chỉnh sửa tại đây cũng sẽ thay đổi bộ nhớ dài hạn của cuộc trò chuyện.",
-        "inlayDeleteConfirm": "Bạn có chắc muốn xóa \"{name}\" không?",
-        "inlayDeleteMultipleConfirm": "Bạn có chắc muốn xóa {count} tài sản được chọn không?",
+        "inlayDeleteConfirm": "Xóa \"{name}\"?",
+        "inlayDeleteMultipleConfirm": "Xóa {count} tài sản được chọn?",
         "inlayDeleteSelected": "Xóa mục đã chọn",
         "inlayDeselectAll": "Bỏ chọn tất cả",
         "inlayEmpty": "Không có tài sản nội tuyến đã lưu",
@@ -4005,7 +4005,7 @@ export const languageVietnamese = {
     "noRequestLogs": "Không có nhật ký yêu cầu nào.",
     "bookmark": "Dấu trang",
     "duplicatePluginFoundUpdateIt": "Phát hiện plugin trùng lặp. Bạn có muốn cập nhật plugin hiện có không?",
-    "pluginUpdateFoundInstallIt": "Đã tìm thấy bản cập nhật plugin. Bạn có muốn cài đặt bản cập nhật này không?",
+    "pluginUpdateFoundInstallIt": "Đã tìm thấy bản cập nhật plugin. Cài đặt không?",
     "pluginBatchReview": (added: string, updated: string, failed: string) =>
         'Hãy xem lại các tệp plugin này. Khi xác nhận, các plugin mới sẽ được cài đặt ở trạng thái bật và các plugin đã cài đặt sẽ được cập nhật, giữ nguyên các cài đặt đã lưu của chúng. Các tệp bị lỗi sẽ không được cài đặt.'
         + (added ? `\n\nMới:\n${added}` : '')

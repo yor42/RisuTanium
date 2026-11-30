@@ -233,7 +233,7 @@ describe('the embedding page: the shared custom key and model', () => {
         const target = mountPage()
         await chooseModel(target, 'custom')
         await replaceKey(target, 'Key/Password', 'new-key')
-        await type(field(target, 'Request Model'), 'new-model')
+        await type(field(target, 'Request model'), 'new-model')
         expect(serviceKeyForUi('hypaCustomSettings.key', DBState.db)).toBe('new-key')
         expect(DBState.db.hypaCustomSettings.model).toBe('new-model')
     })

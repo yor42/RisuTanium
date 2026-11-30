@@ -97,7 +97,7 @@ describe('the embedding page follows the UI language', () => {
             expect(shown).toContain(label)
         }
         await chooseModel(target, 'custom')
-        expect(labels(target)).toContain('Request Model')
+        expect(labels(target)).toContain('Request model')
         await runBlank(target)
         expect(spies.alertError).toHaveBeenLastCalledWith('Enter a URL for the custom embedding server.')
     })

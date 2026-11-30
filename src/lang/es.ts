@@ -1754,8 +1754,8 @@ export const languageSpanish = {
         "playground": "Playground",
         "notSupported": "No compatible",
         "embeddingSharedSettingsNote": "Estos dos campos son tu configuración de memoria a largo plazo. Editarlos aquí también cambia la memoria del chat.",
-        "inlayDeleteConfirm": "¿Estás seguro de que deseas eliminar \"{name}\"?",
-        "inlayDeleteMultipleConfirm": "¿Estás seguro de que deseas eliminar los {count} recursos seleccionados?",
+        "inlayDeleteConfirm": "¿Eliminar \"{name}\"?",
+        "inlayDeleteMultipleConfirm": "¿Eliminar los {count} recursos seleccionados?",
         "inlayDeleteSelected": "Eliminar seleccionados",
         "inlayDeselectAll": "Deseleccionar todo",
         "inlayEmpty": "Sin recursos inlay guardados",
@@ -4011,7 +4011,7 @@ export const languageSpanish = {
     "bookmark": "Marcador",
     "duplicatePluginFoundUpdateIt": "Se encontró un plugin duplicado. ¿Deseas actualizar el plugin existente?",
     "branchedText": "Este chat se ha ramificado desde {}.",
-    "pluginUpdateFoundInstallIt": "Se ha encontrado una actualización del plugin. ¿Deseas instalar la actualización?",
+    "pluginUpdateFoundInstallIt": "Se ha encontrado una actualización del plugin. ¿Instalarla?",
     "pluginBatchReview": (added: string, updated: string, failed: string) =>
         'Revisa estos archivos de plugin. Al confirmar, los plugins nuevos se instalan activados y los ya instalados se actualizan, conservando su configuración guardada. Los archivos con error no se instalan.'
         + (added ? `\n\nNuevos:\n${added}` : '')
