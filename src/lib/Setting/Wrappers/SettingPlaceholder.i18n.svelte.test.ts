@@ -110,8 +110,8 @@ describe('text setting placeholder', () => {
 
     test('guard: English shows the exact English adv.emoPrompt placeholder', () => {
         const target = render(SettingText, itemById('adv.emoPrompt'))
-        expect(placeholderOf(target, 'input')).toBe('Leave it blank to use default')
-        expect(languageEnglish.emotionPromptPlaceholder).toBe('Leave it blank to use default')
+        expect(placeholderOf(target, 'input')).toBe('Leave blank to use the default')
+        expect(languageEnglish.emotionPromptPlaceholder).toBe('Leave blank to use the default')
     })
 
     test('guard: a placeholderKey naming a missing key shows the English placeholder', () => {

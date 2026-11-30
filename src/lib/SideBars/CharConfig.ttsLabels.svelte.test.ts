@@ -278,7 +278,7 @@ const CASES: ModeCase[] = [
         name: 'NovelAI with a preset voice',
         mode: 'novelai',
         labels: [
-            { en: 'Custom Voice Seed', ko: 'sidebarUi.ttsCustomVoiceSeed' },
+            { en: 'Custom voice seed', ko: 'sidebarUi.ttsCustomVoiceSeed' },
             { en: 'Voice', ko: 'sidebarUi.ttsVoice' },
             { en: 'Version', ko: 'sidebarUi.ttsVersion' },
             { en: 'v1', ko: null },
@@ -290,7 +290,7 @@ const CASES: ModeCase[] = [
         mode: 'novelai',
         patch: { naittsConfig: { customvoice: true, voice: 'seed', version: 'v2' } },
         labels: [
-            { en: 'Custom Voice Seed', ko: 'sidebarUi.ttsCustomVoiceSeed' },
+            { en: 'Custom voice seed', ko: 'sidebarUi.ttsCustomVoiceSeed' },
             { en: 'Voice', ko: 'sidebarUi.ttsVoice' },
             { en: 'Version', ko: 'sidebarUi.ttsVersion' },
         ],
@@ -309,19 +309,19 @@ const CASES: ModeCase[] = [
         labels: [
             { en: 'Volume', ko: 'sidebarUi.ttsVolume' },
             { en: 'URL', ko: null },
-            { en: 'Use Auto Path', ko: 'sidebarUi.ttsUseAutoPath' },
-            { en: 'Reference Audio Path (e.g. C:/Users/user/Downloads/GPT-SoVITS-v2-240821)', ko: 'sidebarUi.ttsRefAudioPath' },
-            { en: 'Use Long Audio', ko: 'sidebarUi.ttsUseLongAudio' },
-            { en: 'Reference Audio Data (3~10s audio file)', ko: 'sidebarUi.ttsRefAudioData' },
-            { en: 'Text Language', ko: 'sidebarUi.ttsTextLanguage' },
-            { en: 'Use Reference Audio Script', ko: 'sidebarUi.ttsUseRefAudioScript' },
-            { en: 'Reference Audio Script', ko: 'sidebarUi.ttsRefAudioScript' },
-            { en: 'Reference Audio Language', ko: 'sidebarUi.ttsRefAudioLanguage' },
+            { en: 'Use auto path', ko: 'sidebarUi.ttsUseAutoPath' },
+            { en: 'Reference audio path (e.g. C:/Users/user/Downloads/GPT-SoVITS-v2-240821)', ko: 'sidebarUi.ttsRefAudioPath' },
+            { en: 'Use long audio', ko: 'sidebarUi.ttsUseLongAudio' },
+            { en: 'Reference audio data (3~10s audio file)', ko: 'sidebarUi.ttsRefAudioData' },
+            { en: 'Text language', ko: 'sidebarUi.ttsTextLanguage' },
+            { en: 'Use reference audio script', ko: 'sidebarUi.ttsUseRefAudioScript' },
+            { en: 'Reference audio script', ko: 'sidebarUi.ttsRefAudioScript' },
+            { en: 'Reference audio language', ko: 'sidebarUi.ttsRefAudioLanguage' },
             { en: 'Top P', ko: null },
             { en: 'Temperature', ko: 'temperature' },
             { en: 'Speed', ko: 'sidebarUi.ttsSpeed' },
             { en: 'Top K', ko: null },
-            { en: 'Text Split Method', ko: 'sidebarUi.ttsTextSplitMethod' },
+            { en: 'Text split method', ko: 'sidebarUi.ttsTextSplitMethod' },
         ],
     },
     {
@@ -337,13 +337,13 @@ const CASES: ModeCase[] = [
 
 const SOVITS_LANG_VALUES = ['auto', 'auto_yue', 'en', 'zh', 'ja', 'yue', 'ko', 'all_zh', 'all_ja', 'all_yue', 'all_ko']
 const SOVITS_LANG_EN = [
-    'Multi-language Mixed',
-    'Multi-language Mixed (Cantonese)',
+    'Multi-language mixed',
+    'Multi-language mixed (Cantonese)',
     'English',
-    'Chinese-English Mixed',
-    'Japanese-English Mixed',
-    'Cantonese-English Mixed',
-    'Korean-English Mixed',
+    'Chinese-English mixed',
+    'Japanese-English mixed',
+    'Cantonese-English mixed',
+    'Korean-English mixed',
     'Chinese',
     'Japanese',
     'Cantonese',
@@ -364,12 +364,12 @@ const SOVITS_LANG_KO_PATHS = [
 ]
 const SOVITS_CUT_VALUES = ['cut0', 'cut1', 'cut2', 'cut3', 'cut4', 'cut5']
 const SOVITS_CUT_EN = [
-    'Cut 0 (No splitting)',
-    'Cut 1 (Split every 4 sentences)',
-    'Cut 2 (Split every 50 characters)',
-    'Cut 3 (Split by Chinese periods)',
-    'Cut 4 (Split by English periods)',
-    'Cut 5 (Split by various punctuation marks)',
+    'Cut 0 (no splitting)',
+    'Cut 1 (split every 4 sentences)',
+    'Cut 2 (split every 50 characters)',
+    'Cut 3 (split by Chinese periods)',
+    'Cut 4 (split by English periods)',
+    'Cut 5 (split by various punctuation marks)',
 ]
 const SOVITS_CUT_KO_PATHS = ['ttsCut0', 'ttsCut1', 'ttsCut2', 'ttsCut3', 'ttsCut4', 'ttsCut5'].map((k) => 'sidebarUi.' + k)
 
@@ -541,7 +541,7 @@ describe('the Bias section of the advanced tab', () => {
 
 describe('a mode switch on a character without the mode\'s config', () => {
     const GATED = [
-        { mode: 'novelai', configKey: 'naittsConfig', firstLabel: 'Custom Voice Seed' },
+        { mode: 'novelai', configKey: 'naittsConfig', firstLabel: 'Custom voice seed' },
         { mode: 'openai', configKey: 'oaiTTSConfig', firstLabel: 'Advanced (OpenAI-compatible endpoint)' },
         { mode: 'gptsovits', configKey: 'gptSoVitsConfig', firstLabel: 'Volume' },
         { mode: 'fishspeech', configKey: 'fishSpeechConfig', firstLabel: 'Chunk Length' },
