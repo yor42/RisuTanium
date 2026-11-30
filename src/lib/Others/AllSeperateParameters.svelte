@@ -11,6 +11,7 @@
     import { selectSingleFile } from "src/ts/util";
     import { getModelInfo } from "src/ts/model/modellist";
     import { auxSlotModel } from "src/ts/process/request/auxModelSlot";
+    import { clampReasoningEffort, sepLabelText, SEP_PARAM_ROWS, SEP_THINKING_KEYS, type SepSegmentedRow, type SepSliderRow } from "src/ts/setting/separateParamBlocks";
 
     type AuxModelKey = 'memory' | 'emotion' | 'translate' | 'otherAx'
     const auxModelKeys: AuxModelKey[] = ['memory', 'emotion', 'translate', 'otherAx']
@@ -35,68 +36,35 @@
         return paramKey
     })
     let modelInfo = $derived(getModelInfo(effectiveModel))
-    let hasTemperature = $derived(modelInfo.parameters.includes('temperature'))
-    let hasReasoningEffort = $derived(
-        modelInfo.parameters.includes('reasoning_effort') ||
-        modelInfo.parameters.includes('reasoning_effort_min_medium') ||
-        modelInfo.parameters.includes('reasoning_effort_none') ||
-        modelInfo.parameters.includes('reasoning_effort_xhigh')
-    )
-    let hasVerbosity = $derived(modelInfo.parameters.includes('verbosity'))
-    const verbosityOptions = [
-        { value: 0, label: language.optLow },
-        { value: 1, label: language.optMedium },
-        { value: 2, label: language.optHigh },
-    ]
-    let reasoningEffortOptions = $derived([
-        ...(!modelInfo.parameters.includes('reasoning_effort_min_medium') ? [{
-            value: -1,
-            label: modelInfo.parameters.includes('reasoning_effort_none') ? language.none : language.optMinimal,
-        }] : []),
-        ...(!modelInfo.parameters.includes('reasoning_effort_min_medium') ? [{ value: 0, label: language.optLow }] : []),
-        { value: 1, label: language.optMedium },
-        { value: 2, label: language.optHigh },
-        ...(modelInfo.parameters.includes('reasoning_effort_xhigh') ? [{ value: 3, label: 'XHigh' }] : []),
-    ])
+
+    const sliderRows = SEP_PARAM_ROWS.filter((row): row is SepSliderRow => row.kind === 'slider' && !SEP_THINKING_KEYS.includes(row.key))
+    const segmentedRows = SEP_PARAM_ROWS.filter((row): row is SepSegmentedRow => row.kind === 'segmented')
 
     $effect(() => {
-        if (!modelInfo.parameters.includes('reasoning_effort_xhigh') && value.reasoning_effort === 3) {
-            value.reasoning_effort = 2
-        }
-        if (modelInfo.parameters.includes('reasoning_effort_min_medium') && value.reasoning_effort < 1) {
-            value.reasoning_effort = 1
+        const next = clampReasoningEffort(value.reasoning_effort, modelInfo.parameters)
+        if (!Object.is(next, value.reasoning_effort)) {
+            value.reasoning_effort = next
         }
     })
 </script>
 
-{#if hasTemperature}
-<span class="text-textcolor"><span id="{uid}-temperature">{language.temperature}</span> <Help key="tempature"/></span>
-<SliderInput min={0} max={200} marginBottom labelId="{uid}-temperature" label={language.temperature} bind:value={value.temperature} multiple={0.01} fixed={2} memoryKey={value} disableable/>
+{#each sliderRows as row (row.key)}
+{#if row.visible(modelInfo, value)}
+{#if row.key === 'temperature'}
+<span class="text-textcolor"><span id="{uid}-{row.id}">{sepLabelText(row.label, language)}</span> <Help key="tempature"/></span>
+{:else}
+<span id="{uid}-{row.id}" class="text-textcolor">{sepLabelText(row.label, language)}</span>
 {/if}
-<span id="{uid}-top-k" class="text-textcolor">Top K</span>
-<SliderInput min={0} max={100} marginBottom step={1} labelId="{uid}-top-k" label="Top K" bind:value={value.top_k} memoryKey={value} disableable/>
-<span id="{uid}-repetition-penalty" class="text-textcolor">{'Repetition Penalty'}</span>
-<SliderInput min={0} max={2} marginBottom step={0.01} fixed={2} labelId="{uid}-repetition-penalty" label="Repetition Penalty" bind:value={value.repetition_penalty} memoryKey={value} disableable/>
-<span id="{uid}-min-p" class="text-textcolor">Min P</span>
-<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} labelId="{uid}-min-p" label="Min P" bind:value={value.min_p} memoryKey={value} disableable/>
-<span id="{uid}-top-a" class="text-textcolor">Top A</span>
-<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} labelId="{uid}-top-a" label="Top A" bind:value={value.top_a} memoryKey={value} disableable/>
-<span id="{uid}-top-p" class="text-textcolor">Top P</span>
-<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} labelId="{uid}-top-p" label="Top P" bind:value={value.top_p} memoryKey={value} disableable/>
-<span id="{uid}-frequency-penalty" class="text-textcolor">{language.frequencyPenalty}</span>
-<SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} labelId="{uid}-frequency-penalty" label={language.frequencyPenalty} bind:value={value.frequency_penalty} memoryKey={value} disableable/>
-<span id="{uid}-presence-penalty" class="text-textcolor">{language.presensePenalty}</span>
-<SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} labelId="{uid}-presence-penalty" label={language.presensePenalty} bind:value={value.presence_penalty} memoryKey={value} disableable/>
+<SliderInput min={row.min} max={row.max} marginBottom step={row.step} multiple={row.multiple} fixed={row.fixed} labelId="{uid}-{row.id}" label={sepLabelText(row.label, language)} bind:value={value[row.key]} memoryKey={value} disableable/>
+{/if}
+{/each}
 <ClaudeThinkingSeparateParams bind:value={value} {paramKey} />
-{#if hasReasoningEffort}
-<span class="text-textcolor">Reasoning Effort</span>
-<SegmentedControl bind:value={value.reasoning_effort} options={reasoningEffortOptions} />
+{#each segmentedRows as row (row.key)}
+{#if row.visible(modelInfo, value)}
+<span class="text-textcolor">{sepLabelText(row.label, language)}</span>
+<SegmentedControl bind:value={value[row.key]} options={row.options(modelInfo).map((option) => ({ value: option.value, label: sepLabelText(option.label, language) }))} />
 {/if}
-{#if hasVerbosity}
-<span class="text-textcolor">{'Verbosity'}</span>
-<SegmentedControl bind:value={value.verbosity} options={verbosityOptions} />
-{/if}
-
+{/each}
 {#if withImportExport}
     <div class="flex">
         <button class="bg-selected text-textcolor ring-1 ring-borderc hover:ring-2 hover:ring-textcolor2 font-bold py-2 px-4 rounded" aria-label={language.export} onclick={() => {

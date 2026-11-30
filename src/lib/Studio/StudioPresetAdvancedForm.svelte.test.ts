@@ -237,7 +237,9 @@ describe('S4a-T12: what the form shows for the preset\'s own settings', () => {
             expect(section(name), name).not.toBeNull()
         }
         expect(part('studio-preset-connections-link')?.textContent).toBe('connectionsManageLink')
-        expect(part('studio-preset-provider-classic')?.textContent).toBe('studioPresetProviderClassic')
+        expect(part('studio-preset-provider-settings')?.textContent).toBe('studioPresetProviderSettings')
+        expect(part('studio-preset-provider-classic')).toBeNull()
+        expect(part('studio-preset-provider-classic-button')).toBeNull()
         expect(part('studio-preset-toggles-row')?.textContent).toBe('studioPresetTogglesRow(customPromptTemplateToggle,1)')
     })
 })

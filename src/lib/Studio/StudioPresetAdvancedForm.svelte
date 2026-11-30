@@ -6,13 +6,19 @@
     import { defaultAutoSuggestPrompt } from '../../ts/storage/defaultPrompts'
     import { checkSchemaText } from '../../ts/process/templates/jsonSchemaParse'
     import { openInClassicEditor } from '../../ts/studio/classicLinks.svelte'
-    import { DISABLED_NUMBER, PRESET_FIELDS, presetValueAllowed, type PresetPath } from '../../ts/studio/edit/presetFields'
+    import { DISABLED_NUMBER, PRESET_FIELDS, PRESET_SEP_MODES_PATH, presetValueAllowed, type PresetPath } from '../../ts/studio/edit/presetFields'
     import { modelTakesStopStrings } from '../../ts/studio/edit/presetLists'
     import { presetParamContext, presetResolvedThinkingType, presetSegments, visiblePresetParams } from '../../ts/studio/edit/presetParams'
     import { ainPathOf, chatTemplateOptions, naiFlagPathOf, naiPathOf, oobaArgPathOf, oobaParamPathOf, openrouterPathOf, presetProviderView } from '../../ts/studio/edit/presetProvider'
     import { getOpenRouterProviders } from '../../ts/model/openrouter'
     import { fillLang } from '../../lang/fill'
     import { OOBA_ARG_MODE_ROW } from '../../ts/setting/oobaBlocks'
+    import { clampForStudio, parseSepParamsFile, SEP_NOT_SENT_KEYS, SEP_PURPOSES, SEP_ROW_KEYS, sepLabelText, type SepPurpose, type SepRow, type SepSegmentedRow, type SepSelectRow, type SepTaskPurpose } from '../../ts/setting/separateParamBlocks'
+    import { getModelInfo } from '../../ts/model/modellist'
+    import { downloadFile } from '../../ts/globalApi.svelte'
+    import { selectSingleFile } from '../../ts/util'
+    import { exportText, importBuild, modeStepBuild, sepDisplayNumber, sepParamsView, sepValuePath, type SepPurposeView, type SepTaskView } from '../../ts/studio/edit/presetSepParams'
+    import type { TaskMode } from '../../ts/storage/taskParameterModes'
     import { reverseProxyApiFormats } from '../../ts/setting/providerPlacement'
     import { presetEffectiveModel, presetHasTemplate, presetNameOf, presetOwnerKey, presetStateOf, presetStoredValue, readPresetField } from '../../ts/studio/edit/presetTarget'
     import { exceedsActualMax, formatTokenCount } from '../../ts/model/modelData/openrouterData'
@@ -76,6 +82,8 @@
     const NOVEL_PATHS = (Object.keys(PRESET_FIELDS) as PresetPath[]).filter((path) => ['NAISettings', 'ainconfig', 'NAIadventure', 'NAIappendName'].includes(PRESET_FIELDS[path].slot))
     // The Ooba parameters the request never sends; the note says so as the other unused fields do.
     const OOBA_NOT_SENT: readonly PresetPath[] = ['presetOobaTopA', 'presetOobaSkipSpecialTokens', 'presetOobaUseName']
+    // The separate-parameter paths: the mode pair and the value rows of every purpose.
+    const SEP_PATHS: readonly PresetPath[] = [PRESET_SEP_MODES_PATH, ...SEP_PURPOSES.flatMap((entry) => SEP_ROW_KEYS.map((key) => sepValuePath(entry.purpose, key)))]
     const SECTION_PATHS: Readonly<Record<SectionId, readonly PresetPath[]>> = {
         nameIcon: ['presetName', 'presetImage'],
         model: ['presetAiModel', 'presetSubModel', ...AUX_PATHS, 'presetModelTools'],
@@ -135,6 +143,7 @@
             ...NOVEL_PATHS,
             'presetEnableCustomFlags',
             'presetCustomFlags',
+            ...SEP_PATHS,
             'presetApiType',
         ],
         other: [
@@ -276,6 +285,9 @@
     const paramRows = $derived(paramContext === null ? [] : visiblePresetParams(paramContext))
     // Classic's provider rows for this preset's own model, sub model, instruct switch and chat template.
     const provider = $derived(presetProviderView(id))
+    // What the separate-parameter sub-block shows of this preset: the task modes, the rows of every own purpose and the
+    // `overrides` rows while the preset's flag is on. Null while the preset is gone.
+    const sep = $derived(sepParamsView(id))
     const toggleCount = $derived(rowsOf(parseDefinition(textOf('customModuleToggle'))).length)
 
     // The chain-of-thought switch is shown while the unrecommended-fields setting is on, and stays shown for the visit
@@ -421,6 +433,57 @@
         if (!service || !editable || !presetValueAllowed(path, choice)) return
         const result = typeof choice === 'number' ? service.editValue(owner, path, choice) : service.editText(owner, path, choice, 'single')
         if (noted(result)) service.closeOpenStep(owner)
+    }
+
+    // ------------------------------------------------------------ separate parameters
+    // The purpose whose last import file was refused; the note shows beside that purpose's buttons.
+    let sepImportInvalid = $state<SepTaskPurpose | null>(null)
+
+    // A mode change is one step through the session multi-op entry; the builder decides at write time, so a click on the
+    // shown mode writes and records nothing.
+    function writeMode(task: SepTaskPurpose, mode: TaskMode): void {
+        if (!service || !editable) return
+        if (noted(service.sessionEdit(owner, modeStepBuild(task, mode)))) service.closeOpenStep(owner)
+    }
+
+    // A segmented number is clamped for the purpose's model as it is written, never on view.
+    function writeSepSegment(path: PresetPath, row: SepSegmentedRow, model: string, choice: string | number): void {
+        const clamped = typeof choice === 'number' ? clampForStudio(row.key, choice, getModelInfo(model)) : null
+        if (typeof clamped === 'number') writeSegment(path, clamped)
+    }
+
+    function onSepSelectChange(path: PresetPath, row: SepSelectRow, model: string, event: Event & { currentTarget: HTMLSelectElement }): void {
+        const select = event.currentTarget
+        const next = clampForStudio(row.key, select.value, getModelInfo(model))
+        if (typeof next !== 'string' || !service || !editable || !presetValueAllowed(path, next) || !noted(service.editText(owner, path, next, 'single'))) {
+            select.value = textOf(path)
+            return
+        }
+        service.closeOpenStep(owner)
+    }
+
+    function purposeText(purpose: SepPurpose): string {
+        const entry = SEP_PURPOSES.find((candidate) => candidate.purpose === purpose)
+        return entry ? sepLabelText(entry.label, language) : purpose
+    }
+
+    function exportSep(purpose: SepTaskPurpose): void {
+        const text = exportText(id, purpose)
+        if (text !== null) void downloadFile(`parameters-${Date.now()}.json`, text)
+    }
+
+    // The file is validated whole before anything is built; the builder re-checks the target at write time.
+    async function importSep(purpose: SepTaskPurpose): Promise<void> {
+        if (!service || !editable) return
+        const picked = await selectSingleFile(['json'])
+        if (!picked) return
+        const parsed = parseSepParamsFile(new TextDecoder().decode(picked.data))
+        if (!parsed.ok) {
+            sepImportInvalid = purpose
+            return
+        }
+        sepImportInvalid = null
+        if (service && editable && noted(service.sessionEdit(owner, importBuild(purpose, parsed.parsed)))) service.closeOpenStep(owner)
     }
 
     // The icon: one picked image is one step; a cancelled pick writes nothing and records no step. Removing it writes
@@ -858,6 +921,148 @@
     </div>
 {/snippet}
 
+{#snippet sepForeignNote(read: ReturnType<typeof readPresetField>)}
+    {#if read.had === 'foreign'}
+        <p data-part="studio-field-note" class="text-sm text-textcolor2">{language.studioModAdvValueForeign(JSON.stringify(read.value))}</p>
+    {/if}
+{/snippet}
+
+<!-- One value row of a separate-parameter purpose. `notUsed` adds the row's own note (the four thinking selects of a task). -->
+{#snippet sepRowField(path: PresetPath, row: SepRow, model: string, notUsed: boolean)}
+    {@const read = readPresetField(id, path)}
+    {@const info = getModelInfo(model)}
+    <div data-path={path} class="flex flex-col gap-1">
+        {#if row.kind === 'slider'}
+            {@const display = sepDisplayNumber(row.key, read)}
+            <span id="{idBase}-{path}-label" class="font-bold">{labelOf(path)}</span>
+            <div data-part={partOf(path)} tabindex="-1">
+                <SliderInput
+                    labelId="{idBase}-{path}-label"
+                    label={labelOf(path)}
+                    min={row.min}
+                    max={row.max}
+                    step={row.step}
+                    fixed={row.fixed}
+                    multiple={row.multiple}
+                    disableable
+                    memoryKey={id}
+                    bind:value={() => (display.kind === 'on' ? display.value : DISABLED_NUMBER), (value) => writeNumber(path, value, display.kind !== 'on')}
+                />
+            </div>
+            {#if display.kind === 'foreign'}
+                {@render sepForeignNote(read)}
+            {/if}
+        {:else if row.kind === 'segmented'}
+            {@const display = sepDisplayNumber(row.key, read)}
+            {@const stored = display.kind === 'on' ? display.value : ''}
+            {@const offered = row.options(info).map((option) => ({ value: option.value, label: sepLabelText(option.label, language) }))}
+            <span class="font-bold">{labelOf(path)}</span>
+            <div data-part={partOf(path)} tabindex="-1">
+                <SegmentedControl
+                    options={stored !== '' && !offered.some((option) => option.value === stored)
+                        ? [...offered, { value: stored, label: language.studioPresetUnknownValue(String(stored)), disabled: true }]
+                        : offered}
+                    bind:value={() => stored, (choice) => writeSepSegment(path, row, model, choice)}
+                />
+            </div>
+            {#if display.kind === 'foreign'}
+                {@render sepForeignNote(read)}
+            {/if}
+        {:else}
+            {@const current = read.had === true && typeof read.value === 'string' ? read.value : ''}
+            {@const offered = row.options(info)}
+            <label for="{idBase}-{path}" class="font-bold">{labelOf(path)}</label>
+            <select
+                id="{idBase}-{path}"
+                data-part={partOf(path)}
+                class={LINE_CLASS}
+                disabled={!editable}
+                aria-busy={editable ? undefined : 'true'}
+                onchange={(event) => onSepSelectChange(path, row, model, event)}
+            >
+                {#if !offered.some((option) => option.value === current)}
+                    {#if current !== ''}
+                        <option value={current} selected disabled>{language.studioPresetUnknownValue(current)}</option>
+                    {:else}
+                        <!-- The preset holds no value: a blank that cannot be picked, so the control never writes "not set". -->
+                        <option value="" selected disabled>&mdash;</option>
+                    {/if}
+                {/if}
+                {#each offered as option (option.value)}
+                    <option value={option.value} selected={option.value === current}>{sepLabelText(option.label, language)}</option>
+                {/each}
+            </select>
+            {@render sepForeignNote(read)}
+        {/if}
+        {#if notUsed}
+            <p data-part="studio-preset-not-used" class="text-sm text-textcolor2">{language.studioPresetNotUsed}</p>
+        {/if}
+    </div>
+{/snippet}
+
+<!-- The rows of an own task: the model's visible rows, then the block's export and import. -->
+{#snippet sepTaskGroup(task: SepTaskView)}
+    {@const label = purposeText(task.purpose)}
+    <div role="group" aria-label={label} data-part="studio-preset-sep-purpose" data-purpose={task.purpose} class="flex flex-col gap-2 rounded-md border border-darkborderc p-2">
+        <span class="font-bold">{label}</span>
+        {#each task.rows as row (row.key)}
+            {@render sepRowField(sepValuePath(task.purpose, row.key), row, task.model, SEP_NOT_SENT_KEYS.includes(row.key))}
+        {/each}
+        <div class="flex gap-1">
+            <button type="button" data-part="studio-preset-sep-export" class={BUTTON_CLASS} aria-label={language.export} onclick={() => exportSep(task.purpose)}>{language.export}</button>
+            <button type="button" data-part="studio-preset-sep-import" class={BUTTON_CLASS} disabled={!editable} aria-label={language.import} onclick={() => void importSep(task.purpose)}>{language.import}</button>
+        </div>
+        {#if sepImportInvalid === task.purpose}
+            <p role="alert" data-part="studio-preset-sep-import-invalid" class="text-sm text-draculared">{language.studioPresetSepParamsImportInvalid}</p>
+        {/if}
+    </div>
+{/snippet}
+
+<!-- The per-model map: requests read only its model-id entries, so one note at the top of the group covers every row. -->
+{#snippet sepOverridesGroup(view: SepPurposeView)}
+    {@const label = purposeText(view.purpose)}
+    <div role="group" aria-label={label} data-part="studio-preset-sep-purpose" data-purpose={view.purpose} class="flex flex-col gap-2 rounded-md border border-darkborderc p-2">
+        <span class="font-bold">{label}</span>
+        <p role="status" data-part="studio-preset-not-used" class="text-sm text-textcolor2">{language.studioPresetNotUsed}</p>
+        {#each view.rows as row (row.key)}
+            {@render sepRowField(sepValuePath(view.purpose, row.key), row, view.model, false)}
+        {/each}
+    </div>
+{/snippet}
+
+{#snippet sepParamsBlock()}
+    {#if sep}
+        <p data-part="studio-preset-sep-params" class="font-bold">{language.seperateParameters}</p>
+        {@render lockRow('separateParameters')}
+        {@const path = PRESET_SEP_MODES_PATH}
+        <div data-path={path} class="flex flex-col gap-2">
+            <div data-part={partOf(path)} tabindex="-1" class="flex flex-col gap-2 outline-none">
+                {#each sep.tasks as task (task.purpose)}
+                    {@const label = purposeText(task.purpose)}
+                    <div role="group" aria-label={label} data-part="studio-preset-sep-mode" data-purpose={task.purpose} class="flex flex-col gap-1">
+                        <span class="font-bold">{label}</span>
+                        <SegmentedControl
+                            options={[{ value: 'same', label: language.taskParamModes.sameAsMain }, { value: 'own', label: language.taskParamModes.own }]}
+                            bind:value={() => task.mode, (value) => writeMode(task.purpose, value === 'own' ? 'own' : 'same')}
+                        />
+                    </div>
+                {/each}
+            </div>
+        </div>
+        {#if DBState.db.seperateParametersByModel}
+            <p data-part="studio-preset-sep-by-model" class="text-sm text-textcolor2">{language.taskParamModes.byModelNote}</p>
+        {/if}
+        {#each sep.tasks as task (task.purpose)}
+            {#if task.mode === 'own' && task.block !== null}
+                {@render sepTaskGroup(task)}
+            {/if}
+        {/each}
+        {#if sep.overrides !== null && sep.overrides.block !== null}
+            {@render sepOverridesGroup(sep.overrides)}
+        {/if}
+    {/if}
+{/snippet}
+
 {#if !hidden}
     <div data-part="studio-preset-advanced-form" class="flex flex-col gap-3" aria-busy={editable ? undefined : 'true'}>
         {#if loadFailed}
@@ -904,8 +1109,7 @@
                             {@render listField('presetModelTools', 'tools')}
                             <ModelDataRefresh />
                             <button type="button" data-part="studio-preset-connections-link" class="self-start min-h-11 text-sm text-textcolor2 hover:text-textcolor underline cursor-pointer" onclick={openConnections}>{language.connectionsManageLink}</button>
-                            <p data-part="studio-preset-provider-classic" class="text-sm text-textcolor2">{language.studioPresetProviderClassic}</p>
-                            <button type="button" data-part="studio-preset-provider-classic-button" class={BUTTON_CLASS} onclick={() => openInClassicEditor('preset', null)}>{language.studioOpenClassic}</button>
+                            <p data-part="studio-preset-provider-settings" class="text-sm text-textcolor2">{language.studioPresetProviderSettings}</p>
                         {:else if section === 'parameters'}
                             {@render lockRow('sampling')}
                             {@render lockRow('reasoning')}
@@ -1051,6 +1255,7 @@
                             {#if provider.customFlagsOn}
                                 {@render customFlagsGroup('presetCustomFlags')}
                             {/if}
+                            {@render sepParamsBlock()}
                             {@render lineField('presetApiType')}
                             <p role="status" data-part="studio-preset-not-used" class="text-sm text-textcolor2">{language.studioPresetNotUsed}</p>
                         {:else}

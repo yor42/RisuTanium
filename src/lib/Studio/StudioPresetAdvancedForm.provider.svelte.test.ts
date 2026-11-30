@@ -67,7 +67,7 @@ import { changeToPreset } from 'src/ts/storage/database.svelte'
 import { resetAddedModelsForTests } from 'src/ts/model/modelData/addedModels.svelte'
 import { resetModelDataForTests, seedLiteLLMForTests } from 'src/ts/model/modelData/modelDataService.svelte'
 import { createSaveAck, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
-import { presetValueAllowed } from 'src/ts/studio/edit/presetFields'
+import { PRESET_SEP_MODES_PATH, presetValueAllowed } from 'src/ts/studio/edit/presetFields'
 import { presetOwnerKey } from 'src/ts/studio/edit/presetTarget'
 import { presetNamed, seedPresetDb } from 'src/ts/studio/edit/tests/presetFixture.test-helpers'
 import { placeFocusAfterHistory } from 'src/ts/studio/historyFocus'
@@ -250,6 +250,7 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
                 ...(golden.ooba === false ? [OOBA_MODE_PATH, ...OOBA_INSTRUCT_PATHS, ...OOBA_COMMON_PATHS] : []),
                 ...(golden.openrouter ? PRESET_706B_LIST_PATHS : []),
                 'presetEnableCustomFlags',
+                PRESET_SEP_MODES_PATH,
                 'presetApiType',
             ]
             await unmountAll()
@@ -257,14 +258,14 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
         expect(shown).toEqual(expected)
     }, 60_000)
 
-    test('a context that shows every row renders exactly the nine paths, in the order of the section', async () => {
+    test('a context that shows every row renders exactly the nine paths and the mode pair, in the order of the section', async () => {
         dbBag().aiModel = 'openrouter'
         dbBag().subModel = 'reverse_proxy'
         dbBag().useInstructPrompt = true
         dbBag().instructChatTemplate = 'jinja'
         await mountPreset(0)
         const stageA = [...PRESET_706A_PATHS]
-        expect(providerPaths()).toEqual([...stageA.slice(0, -1), ...PRESET_706B_PATHS, 'presetEnableCustomFlags', 'presetApiType'])
+        expect(providerPaths()).toEqual([...stageA.slice(0, -1), ...PRESET_706B_PATHS, 'presetEnableCustomFlags', PRESET_SEP_MODES_PATH, 'presetApiType'])
     })
 
     test('a context on openrouter/x shows the lists but not the request model row', async () => {
@@ -273,7 +274,7 @@ describe('P-aC: the section follows the classic placement, row by row, and holds
         dbBag().useInstructPrompt = true
         dbBag().instructChatTemplate = 'jinja'
         await mountPreset(0)
-        expect(providerPaths()).toEqual([...PRESET_706A_PATHS.slice(0, -1), ...PRESET_706B_LIST_PATHS, 'presetEnableCustomFlags', 'presetApiType'])
+        expect(providerPaths()).toEqual([...PRESET_706A_PATHS.slice(0, -1), ...PRESET_706B_LIST_PATHS, 'presetEnableCustomFlags', PRESET_SEP_MODES_PATH, 'presetApiType'])
     })
 })
 

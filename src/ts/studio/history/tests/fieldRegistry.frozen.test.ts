@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest'
 import { CONTAINER_SEEDS, FIELD_SPECS, type FieldFacts } from '../fieldRegistry'
 import { RESTORE_PATH_ORDER } from '../historyModel'
-import { PRESET_706C_PATHS, PRESET_706D_PATHS, PRESET_706E_PATHS } from './presetPaths.test-helpers'
+import { PRESET_706C_PATHS, PRESET_706D_PATHS, PRESET_706E_PATHS, PRESET_706F_PATHS } from './presetPaths.test-helpers'
 
 const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['desc', { value: 'text', holders: ['character'], absent: 'keep', editWhenAbsent: true }],
@@ -233,6 +233,82 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['presetNaiAppendName', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetEnableCustomFlags', { value: 'bool', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetCustomFlags', { value: 'numberList', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamsModes', { value: 'textList', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryTemperature', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryMinP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryFrequencyPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryPresencePenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryThinkingTokens', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryAdaptiveThinkingEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryDeepseekThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryDeepseekReasoningEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryReasoningEffort', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamMemoryVerbosity', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionTemperature', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionMinP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionFrequencyPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionPresencePenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionThinkingTokens', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionAdaptiveThinkingEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionDeepseekThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionDeepseekReasoningEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionReasoningEffort', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamEmotionVerbosity', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateTemperature', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateMinP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateFrequencyPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslatePresencePenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateThinkingTokens', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateAdaptiveThinkingEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateDeepseekThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateDeepseekReasoningEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateReasoningEffort', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamTranslateVerbosity', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxTemperature', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxMinP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxFrequencyPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxPresencePenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxThinkingTokens', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxAdaptiveThinkingEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxDeepseekThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxDeepseekReasoningEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxReasoningEffort', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOtherAxVerbosity', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesTemperature', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesTopK', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesRepetitionPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesMinP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesTopA', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesTopP', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesFrequencyPenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesPresencePenalty', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesThinkingTokens', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesAdaptiveThinkingEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesDeepseekThinkingType', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesDeepseekReasoningEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesReasoningEffort', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['presetSepParamOverridesVerbosity', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -284,11 +360,11 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
     test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix and the five prompt text fix rows, and only with editWhenAbsent', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         const foreignPaths = Object.keys(specs).filter((path) => specs[path].keepForeign === true)
-        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS])
+        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS])
         const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
         for (const path of foreignPaths) {
             expect(specs[path].editWhenAbsent, path).toBe(true)
-            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS].some((each) => each === path) ? [] : ['module'])
+            expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS].some((each) => each === path) ? [] : ['module'])
         }
     })
     test('F-e: every value type is text, bool, number, textList, biasList or numberList; a number, textList or numberList path is session-only (no builtin holder)', () => {

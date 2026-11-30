@@ -576,14 +576,12 @@ describe('P-c8b: an absent or foreign parameter leaf shows what the writer compa
     })
 })
 
-describe('L-c1: the classic link no longer lists Ooba among the classic-only settings', () => {
-    test('the list of what stays in the classic editor names no Ooba, and the Ooba Mode switch is named with the app-wide switches', () => {
-        const text = languageEnglish.studioPresetProviderClassic
-        const [classicOnly, appWide] = text.split('stay in the classic editor')
-        expect(text).toBe('Provider settings (separate parameters) stay in the classic editor. The app-wide fallback, middle-out and Ooba Mode switches and the key are in Settings.')
-        expect(classicOnly).not.toContain('Ooba')
-        expect(classicOnly).not.toContain('NovelAI')
-        expect(classicOnly).not.toContain('NovelList')
-        expect(appWide).toContain('Ooba Mode')
+describe('L-c1: the provider pointer names the app-wide switches and no classic editor', () => {
+    test('the Settings sentence names the Ooba Mode switch with the app-wide switches and sends nobody to the classic editor', () => {
+        const text = languageEnglish.studioPresetProviderSettings
+        expect(text).toBe('The app-wide fallback, middle-out and Ooba Mode switches and the key are in Settings.')
+        expect(text).toContain('Ooba Mode')
+        expect(text.toLowerCase()).not.toContain('classic editor')
+        expect('studioPresetProviderClassic' in languageEnglish).toBe(false)
     })
 })

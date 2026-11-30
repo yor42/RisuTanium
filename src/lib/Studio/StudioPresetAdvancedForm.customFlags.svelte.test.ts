@@ -290,11 +290,12 @@ describe('F-e2: unknown and foreign stored values', () => {
 })
 
 describe('F-e3: the section order', () => {
-    test('the switch comes after the other provider rows and before the API type; the group never carries a path', async () => {
+    test('the switch comes after the other provider rows and before the separate-parameter mode rows and the API type; the group never carries a path', async () => {
         dbBag().enableCustomFlags = true
         await mountPreset(0)
         const paths = providerPaths()
-        expect(paths.indexOf('presetEnableCustomFlags')).toBe(paths.length - 2)
+        expect(paths.indexOf('presetEnableCustomFlags')).toBe(paths.length - 3)
+        expect(paths.at(-2)).toBe('presetSepParamsModes')
         expect(paths.at(-1)).toBe('presetApiType')
         expect(paths).not.toContain('presetCustomFlags')
     })

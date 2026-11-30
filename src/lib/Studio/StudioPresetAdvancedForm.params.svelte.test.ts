@@ -478,14 +478,14 @@ const lockNote = (id: string) => lockRow(id)?.querySelector<HTMLElement>('[data-
 const lockCheck = (id: string) => lockRow(id)?.querySelector<HTMLInputElement>('input[type="checkbox"]') ?? null
 
 describe('S4b-T8: the lock rows and their notes (compatibility guard for the stage 4 UI; the removed note parts are gone)', () => {
-    test('L10: the parameters section holds the sampling and reasoning rows, the model section the auxiliary one, the fallback section the fallback one, and no row exists for separate parameters', async () => {
+    test('L10: the parameters section holds the sampling and reasoning rows, the model section the auxiliary one, the fallback section the fallback one, and the provider section the separate-parameters one', async () => {
         await mountPreset(1)
         expect(lockRow('auxModels')?.closest('[data-section]')?.getAttribute('data-section')).toBe('model')
         expect(lockRow('fallbackModels')?.closest('[data-section]')?.getAttribute('data-section')).toBe('fallback')
         expect(lockRow('sampling')?.closest('[data-section]')?.getAttribute('data-section')).toBe('parameters')
         expect(lockRow('reasoning')?.closest('[data-section]')?.getAttribute('data-section')).toBe('parameters')
-        expect(lockRow('separateParameters')).toBeNull()
-        expect(document.querySelectorAll('[data-part="studio-preset-lock"]')).toHaveLength(4)
+        expect(lockRow('separateParameters')?.closest('[data-section]')?.getAttribute('data-section')).toBe('provider')
+        expect(document.querySelectorAll('[data-part="studio-preset-lock"]')).toHaveLength(5)
     })
 
     test('L10: the note shows only while the group is locked, with the active text for the active preset and the inactive text for another', async () => {

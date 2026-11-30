@@ -12,7 +12,7 @@ import { LLMProvider } from '../../model/types'
 import { isReverseProxyModel, openrouterRowsFor, showsChatFormat, type OPENROUTER_ROWS } from '../../setting/providerPlacement'
 import type { SelectOption } from '../../setting/types'
 import { DBState } from '../../stores.svelte'
-import { PRESET_FIELDS, type PresetPath } from './presetFields'
+import { PRESET_FIELDS, type PresetFieldPath, type PresetFieldSpec, type PresetPath } from './presetFields'
 import { presetParamContext } from './presetParams'
 import { presetStateOf, readPresetField } from './presetTarget'
 
@@ -117,7 +117,7 @@ export function presetProviderView(id: string): PresetProviderView {
 
 // The preset path a NovelAI parameter row edits, looked up from the adapter table by container and key.
 export function naiPathOf(row: NaiRow): PresetPath {
-    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetFieldPath, PresetFieldSpec][]) {
         if (spec.slot === 'NAISettings' && spec.key === row.key) {
             return path
         }
@@ -127,7 +127,7 @@ export function naiPathOf(row: NaiRow): PresetPath {
 
 // The preset path a NovelList parameter row edits.
 export function ainPathOf(row: AinSliderRow): PresetPath {
-    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetFieldPath, PresetFieldSpec][]) {
         if (spec.slot === 'ainconfig' && spec.key === row.key) {
             return path
         }
@@ -137,7 +137,7 @@ export function ainPathOf(row: AinSliderRow): PresetPath {
 
 // The preset path a NovelAI flag row edits: a flag is a top-level slot field with no key.
 export function naiFlagPathOf(row: NaiFlagRow): PresetPath {
-    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetFieldPath, PresetFieldSpec][]) {
         if (spec.slot === row.key && spec.key === undefined) {
             return path
         }
@@ -148,7 +148,7 @@ export function naiFlagPathOf(row: NaiFlagRow): PresetPath {
 // The preset path an Ooba parameter row edits, looked up from the adapter table by container, key and sub-container.
 export function oobaParamPathOf(row: OobaLeafRow): PresetPath {
     const subContainer = row.kind === 'nestedCheck' ? row.subContainer : undefined
-    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetFieldPath, PresetFieldSpec][]) {
         if (spec.slot === 'ooba' && spec.key === row.key && spec.subContainer === subContainer) {
             return path
         }
@@ -158,7 +158,7 @@ export function oobaParamPathOf(row: OobaLeafRow): PresetPath {
 
 // The preset path an Ooba argument row edits.
 export function oobaArgPathOf(row: OobaArgRow): PresetPath {
-    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetFieldPath, PresetFieldSpec][]) {
         if (spec.slot === 'reverseProxyOobaArgs' && spec.key === row.key) {
             return path
         }
@@ -169,7 +169,7 @@ export function oobaArgPathOf(row: OobaArgRow): PresetPath {
 // The preset path an OpenRouter row edits, looked up from the adapter table: the request model is the slot's own key, a
 // list is a key of the openrouterProvider container.
 export function openrouterPathOf(row: (typeof OPENROUTER_ROWS)[number]): PresetPath {
-    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetPath, (typeof PRESET_FIELDS)[PresetPath]][]) {
+    for (const [path, spec] of Object.entries(PRESET_FIELDS) as [PresetFieldPath, PresetFieldSpec][]) {
         if (row.container === null ? spec.slot === row.field && spec.key === undefined : spec.slot === row.container && spec.key === row.field) {
             return path
         }

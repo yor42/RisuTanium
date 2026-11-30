@@ -7,7 +7,7 @@
     import { askRiskyTurnOn, type RiskyAsk } from '../../ts/studio/edit/riskyConfirm.svelte'
     import { resolveRiskyRefusal } from '../../ts/studio/edit/riskyReplay'
     import { createStudioToasts, refusalTextOf } from '../../ts/studio/edit/studioToasts'
-    import { fieldLabelKey } from '../../ts/studio/history/fieldAccess'
+    import { fieldLabelText } from '../../ts/studio/history/fieldAccess'
     import { listChangedElsewhere, RESTORE_PATH_ORDER, type ObjRefusal, type RestorePath, type SetPath } from '../../ts/studio/history/historyModel'
     import type { ObjListName } from '../../ts/studio/history/objectLists'
     import type { StudioRefusal } from '../../ts/studio/history/ownerHistory.svelte'
@@ -72,7 +72,7 @@
     })
 
     function labelOf(path: RestorePath): string {
-        return path === 'alternateGreetings' ? language.altGreet : language[fieldLabelKey(path)]
+        return path === 'alternateGreetings' ? language.altGreet : fieldLabelText(path, language)
     }
 
     function toggle(path: RestorePath, keep: boolean): void {

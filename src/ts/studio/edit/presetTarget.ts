@@ -12,14 +12,15 @@
 import { DBState } from '../../stores.svelte'
 import type { botPreset } from '../../storage/database.svelte'
 import type { JsonValue } from '../../storage/blockFrame'
-import { toPlainJson } from '../../storage/store2/codec/normalize'
+import { sameJsonValue, toPlainJson } from '../../storage/store2/codec/normalize'
+import type { MainValueFields, TaskCopySource, TaskModeRecord } from '../../storage/taskParameterModes'
 import { fieldValueEquals, type FieldValue, type LiveReader, type WriteOp } from '../history/historyModel'
 import { OBJ_LIST_FIELDS } from '../history/objectLists'
 import type { ObjWrite } from '../history/objectListOps'
 import { sessionOwnerKey } from '../history/ownerPhase'
 import { cloneValue, factsOf, valueMatchesKind } from '../history/fieldAccess'
 import { notePresetEdit } from './presetAck.svelte'
-import { freshPresetContainerSeed, isEffectivePresetContainer, isPresetContainerName, isPresetPath, isSharedPresetContainer, PRESET_FIELDS, type PresetFieldSpec, type PresetPath } from './presetFields'
+import { freshPresetContainerSeed, isEffectivePresetContainer, isPresetContainerName, isPresetPath, isSharedPresetContainer, PRESET_FIELDS, PRESET_SEP_MODES_HOMES, PRESET_SEP_MODES_PATH, type PresetFieldPath, type PresetFieldSpec, type PresetPath } from './presetFields'
 import type { SessionOwnerAdapter } from './sessionAdapters'
 
 export function presetOwnerKey(id: string) {
@@ -115,7 +116,40 @@ function foreignJson(raw: unknown): JsonValue | undefined {
     }
 }
 
-function readPath(resolved: { slot: botPreset; active: boolean }, path: PresetPath): FieldValue {
+// The object that holds the mode pair's two members now: the working settings for the active preset, the slot otherwise.
+function pairHolderOf(resolved: { slot: botPreset; active: boolean }): PropertyBag {
+    return resolved.active ? bagOf(DBState.db) : bagOf(resolved.slot)
+}
+
+function pairHomes(resolved: { active: boolean }): { flag: string; modes: string; modesKey: string } {
+    const side = resolved.active ? 'db' : 'slot'
+    return { flag: PRESET_SEP_MODES_HOMES.flag[side], modes: PRESET_SEP_MODES_HOMES.modes[side], modesKey: PRESET_SEP_MODES_HOMES.modes.key }
+}
+
+// The mode pair as the live copy stores it: always a foreign reading of a plain object with `taskModes` (when the container is
+// a plain object holding the key as an own property) and then `flag` (when the flag is an own property), each as plain JSON;
+// a value the codec refuses is left out. Presence decides, so an absent key is never read as `null` or `false`.
+function readPair(resolved: { slot: botPreset; active: boolean }): FieldValue {
+    const holder = pairHolderOf(resolved)
+    const homes = pairHomes(resolved)
+    const value: Record<string, JsonValue> = {}
+    const container = holder[homes.modes]
+    if (isPlainObject(container) && Object.hasOwn(container, homes.modesKey)) {
+        const modes = foreignJson(container[homes.modesKey])
+        if (modes !== undefined) {
+            value.taskModes = modes
+        }
+    }
+    if (Object.hasOwn(holder, homes.flag)) {
+        const flag = foreignJson(holder[homes.flag])
+        if (flag !== undefined) {
+            value.flag = flag
+        }
+    }
+    return { had: 'foreign', value }
+}
+
+function readPath(resolved: { slot: botPreset; active: boolean }, path: PresetFieldPath): FieldValue {
     const spec = PRESET_FIELDS[path]
     const { holder, property } = homeOf(resolved, spec)
     let raw: unknown = holder[property]
@@ -155,7 +189,7 @@ export function readPresetField(id: string, path: PresetPath): FieldValue {
     if (resolved.ok === false) {
         return path === 'customModuleToggle' ? { had: true, value: '' } : { had: false }
     }
-    return readPath(resolved, path)
+    return path === PRESET_SEP_MODES_PATH ? readPair(resolved) : readPath(resolved, path)
 }
 
 // The value a path holds in the live copy exactly as stored (not validated, not copied); undefined when the preset is
@@ -165,12 +199,50 @@ export function presetStoredValue(id: string, path: PresetPath): unknown {
     if (resolved.ok === false) {
         return undefined
     }
+    if (path === PRESET_SEP_MODES_PATH) {
+        return undefined
+    }
     const spec = PRESET_FIELDS[path]
     if (spec.key === undefined) {
         const { holder, property } = homeOf(resolved, spec)
         return holder[property]
     }
     return leafHolderOf(resolved, spec)?.[spec.key]
+}
+
+// A plain copy of the preset's mode record, for the mode step to run `setTaskMode` on: the enable flag, the whole
+// `seperateParameters` container and the main values a copy reads, from the working settings (active) or the slot (inactive),
+// with the source the copy must read them as. Null when the preset is gone or its container cannot be copied as plain JSON.
+// It reads each value as stored, so `null` stays `null` and an absent value stays absent; nothing is written.
+const MAIN_VALUE_NAMES = ['temperature', 'top_k', 'repetition_penalty', 'min_p', 'top_a', 'top_p', 'frequencyPenalty', 'PresensePenalty', 'reasoningEffort', 'reasonEffort', 'thinkingTokens', 'verbosity'] as const
+
+export function presetModeRecord(id: string): { record: TaskModeRecord & MainValueFields; source: TaskCopySource } | null {
+    const resolved = resolvePreset(id)
+    if (resolved.ok === false) {
+        return null
+    }
+    const holder = pairHolderOf(resolved)
+    const homes = pairHomes(resolved)
+    const copy: PropertyBag = {}
+    for (const name of MAIN_VALUE_NAMES) {
+        if (Object.hasOwn(holder, name)) {
+            const plain = foreignJson(holder[name])
+            if (plain !== undefined) {
+                copy[name] = plain
+            }
+        }
+    }
+    if (Object.hasOwn(holder, homes.flag) && holder[homes.flag] !== undefined) {
+        copy[homes.flag] = foreignJson(holder[homes.flag])
+    }
+    if (Object.hasOwn(holder, homes.modes) && holder[homes.modes] !== undefined) {
+        const container = foreignJson(holder[homes.modes])
+        if (container === undefined) {
+            return null
+        }
+        copy[homes.modes] = container
+    }
+    return { record: copy as TaskModeRecord & MainValueFields, source: resolved.active ? 'working' : 'slot' }
 }
 
 // The toggle text the builder shows: the live copy's, read on every call.
@@ -301,10 +373,27 @@ function buildRegexList(current: readonly unknown[], writes: readonly RegexWrite
     return next
 }
 
-type PresetSet = { op: 'set'; path: PresetPath; value: FieldValue }
+type PresetSet = { op: 'set'; path: PresetFieldPath; value: FieldValue }
+type PairSet = { op: 'set'; path: typeof PRESET_SEP_MODES_PATH; value: FieldValue }
 
-function asPresetSet(write: WriteOp): PresetSet | null {
-    return write.op === 'set' && isPresetPath(write.path) ? { op: 'set', path: write.path, value: write.value } : null
+function asPresetSet(write: WriteOp): PresetSet | PairSet | null {
+    if (write.op !== 'set' || !isPresetPath(write.path)) {
+        return null
+    }
+    return write.path === PRESET_SEP_MODES_PATH ? { op: 'set', path: write.path, value: write.value } : { op: 'set', path: write.path, value: write.value }
+}
+
+// The only write the pair path takes: a foreign reading that is a plain object whose own keys are `taskModes` and `flag`
+// at most. Everything else (`had: true`, `had: false`, an array, an extra member) is refused, so a generic intent can never
+// write half the pair.
+function isPairValue(value: FieldValue): boolean {
+    return value.had === 'foreign' && isPlainObject(value.value) && Object.keys(value.value).every((key) => key === 'taskModes' || key === 'flag')
+}
+
+// The pair's container is present but not a plain object (an absent or null one is created by the first write).
+function pairContainerBlocked(resolved: { slot: botPreset; active: boolean }): boolean {
+    const box = pairHolderOf(resolved)[pairHomes(resolved).modes]
+    return box !== undefined && box !== null && !isPlainObject(box)
 }
 
 // A container the key sits in, when it cannot be written into without loss: not absent and not a plain object.
@@ -320,7 +409,18 @@ function containerBlocked(resolved: { slot: botPreset; active: boolean }, spec: 
     // An effective container is written into the slot's own object or a copy of the working one, so one of them must
     // be a plain object; a nested key also needs its sub-container, which is never created. The container is classified
     // by its slot name: the working property may be spelled differently (`NAISettings` / `NAIsettings`).
-    return (isEffectivePresetContainer(spec.slot) || spec.subContainer !== undefined) && leafHolderOf(resolved, spec) === null
+    if ((isEffectivePresetContainer(spec.slot) || spec.subContainer !== undefined) && leafHolderOf(resolved, spec) === null) {
+        // Only a row that seeds its sub-container (`subSeed`) may find it absent; a sub-container that is present and not a
+        // plain object stays refused for every row.
+        return !(spec.subSeed === 'empty' && subContainerAbsent(resolved, spec))
+    }
+    return false
+}
+
+// Whether the row's container is a plain object that holds no sub-container of the row's name.
+function subContainerAbsent(resolved: { slot: botPreset; active: boolean }, spec: PresetFieldSpec): boolean {
+    const box = readBoxOf(resolved, spec)
+    return spec.subContainer !== undefined && isPlainObject(box) && box[spec.subContainer] === undefined
 }
 
 // A deep plain copy of a container that another preset or the working settings may still hold as the same object: unknown
@@ -363,6 +463,40 @@ function opAssignable(op: PresetSet, resolved: { slot: botPreset; active: boolea
         return valueMatchesKind(op.path, op.value.value)
     }
     return typeof spec.absent !== 'object'
+}
+
+// Whether the pair op may be assigned: a plain pair value the codec can copy, onto a container that is absent, null or plain.
+function pairAssignable(op: PairSet, resolved: { slot: botPreset; active: boolean }): boolean {
+    return isPairValue(op.value) && op.value.had === 'foreign' && foreignJson(op.value.value) !== undefined && !pairContainerBlocked(resolved)
+}
+
+// The one assignment of the pair: nothing when the live reading already equals the value, else both stored members set or
+// deleted together, the container key first and then the flag (the order `setTaskMode` stores them in). A container is
+// created from the seed only for a `taskModes` to set, and is never created for a deletion or deleted.
+function assignPair(op: PairSet, resolved: { slot: botPreset; active: boolean }): void {
+    const wanted = op.value.had === 'foreign' ? foreignJson(op.value.value) : undefined
+    if (!isPlainObject(wanted) || fieldValueEquals(readPair(resolved), op.value)) {
+        return
+    }
+    const holder = pairHolderOf(resolved)
+    const homes = pairHomes(resolved)
+    const box = holder[homes.modes]
+    if (Object.hasOwn(wanted, 'taskModes')) {
+        if (isPlainObject(box)) {
+            box[homes.modesKey] = wanted.taskModes
+        } else {
+            const seed = freshPresetContainerSeed('seperateParameters')
+            seed[homes.modesKey] = wanted.taskModes
+            holder[homes.modes] = seed
+        }
+    } else if (isPlainObject(box) && Object.hasOwn(box, homes.modesKey)) {
+        delete box[homes.modesKey]
+    }
+    if (Object.hasOwn(wanted, 'flag')) {
+        holder[homes.flag] = wanted.flag
+    } else if (Object.hasOwn(holder, homes.flag)) {
+        delete holder[homes.flag]
+    }
 }
 
 function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean }): void {
@@ -411,6 +545,10 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
             next[spec.key] = wanted
             holder[property] = next
         } else if (isPlainObject(box)) {
+            if (spec.subSeed === 'empty' && spec.subContainer !== undefined && subContainerAbsent(resolved, spec)) {
+                // The first changing write into an absent block creates it empty.
+                box[spec.subContainer] = {}
+            }
             const leafHolder = leafHolderOf(resolved, spec)
             if (leafHolder) {
                 leafHolder[spec.key] = wanted
@@ -426,8 +564,13 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
                 holder[property] = copy
             }
         } else if (isPresetContainerName(property)) {
+            // A nested key sits in its sub-container of the seed (the five empty blocks of `seperateParameters`).
             const seed = freshPresetContainerSeed(property)
-            seed[spec.key] = wanted
+            const sub = spec.subContainer === undefined ? seed : seed[spec.subContainer]
+            if (!isPlainObject(sub)) {
+                return
+            }
+            sub[spec.key] = wanted
             holder[property] = seed
         }
     } else if (isPlainObject(box)) {
@@ -450,6 +593,13 @@ export const presetAdapter: SessionOwnerAdapter = {
     // `{ had: false }` write of a field whose slot absence means "keep the working value"), a container that is
     // not a plain object is never written into, and a regex list that is not an array is never replaced.
     check(id, writes) {
+        // The pair's shape is judged before the preset is resolved, so a generic intent that reaches the pair path is a
+        // precondition failure for a gone preset too, never `gone`.
+        for (const write of writes) {
+            if (write.op === 'set' && write.path === PRESET_SEP_MODES_PATH && !isPairValue(write.value)) {
+                return 'precondition'
+            }
+        }
         const resolved = resolvePreset(id)
         if (resolved.ok === false) {
             return 'ok'
@@ -460,6 +610,12 @@ export const presetAdapter: SessionOwnerAdapter = {
         for (const write of writes) {
             const op = asPresetSet(write)
             if (!op) {
+                continue
+            }
+            if (op.path === PRESET_SEP_MODES_PATH) {
+                if (pairContainerBlocked(resolved)) {
+                    return 'precondition'
+                }
                 continue
             }
             const spec = PRESET_FIELDS[op.path]
@@ -477,7 +633,7 @@ export const presetAdapter: SessionOwnerAdapter = {
         if (resolved.ok === false) {
             return false
         }
-        const ops: PresetSet[] = []
+        const ops: (PresetSet | PairSet)[] = []
         const regexWrites: RegexWrite[] = []
         for (const write of writes) {
             if (isRegexWrite(write)) {
@@ -485,7 +641,7 @@ export const presetAdapter: SessionOwnerAdapter = {
                 continue
             }
             const op = asPresetSet(write)
-            if (!op || !opAssignable(op, resolved)) {
+            if (!op || !(op.path === PRESET_SEP_MODES_PATH ? pairAssignable(op, resolved) : opAssignable(op, resolved))) {
                 return false
             }
             ops.push(op)
@@ -502,7 +658,11 @@ export const presetAdapter: SessionOwnerAdapter = {
             }
         }
         for (const op of ops) {
-            assignOp(op, resolved)
+            if (op.path === PRESET_SEP_MODES_PATH) {
+                assignPair(op, resolved)
+            } else {
+                assignOp(op, resolved)
+            }
         }
         if (nextRegex !== null) {
             const home = regexHomeOf(resolved)

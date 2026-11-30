@@ -7,12 +7,28 @@ import type { PromptSettings } from '../../process/prompt'
 import type { Database, DynamicOutput, FormatingOrderItem, botPreset } from '../../storage/database.svelte'
 import { OOBA_ARG_MODE_ROW, OOBA_ARG_ROWS, OOBA_LEAF_ROWS, type OobaArgRow, type OobaLeafRow } from '../../setting/oobaBlocks'
 import { AIN_ROWS, NAI_ROWS, type AinSliderRow, type NaiRow } from '../../setting/novelBlocks'
+import { sepRow, type SepModelInfo, type SepPurpose, type SepRowKey } from '../../setting/separateParamBlocks'
+import { LLMFlags } from '../../model/types'
 import { valueMatchesKind } from '../history/fieldAccess'
 import type { SESSION_OWNER_KINDS } from '../history/sessionKinds'
 
-// Every path of the preset kind's set row; the table below holds exactly these (a missing or extra row fails
-// `pnpm check`).
+// Every path of the preset kind's set row. The table below holds every one of them except the separate-parameter mode pair
+// (`PresetFieldPath`): that path spans two stored properties, so its two homes are named by `PRESET_SEP_MODES_HOMES` and the
+// adapter reads and writes it by its own branch.
 export type PresetPath = (typeof SESSION_OWNER_KINDS.preset.setPaths)[number]
+
+// The path of the mode pair: the four tasks' modes (`taskModes` of `seperateParameters`) and the enable flag.
+export const PRESET_SEP_MODES_PATH = 'presetSepParamsModes' as const satisfies PresetPath
+
+// The paths the table holds; a missing or extra row fails `pnpm check`.
+export type PresetFieldPath = Exclude<PresetPath, typeof PRESET_SEP_MODES_PATH>
+
+// Where the pair's two stored members live, as slot property and working property: the enable flag, and the `taskModes`
+// key of the `seperateParameters` container.
+export const PRESET_SEP_MODES_HOMES = {
+    flag: { slot: 'seperateParametersEnabled', db: 'seperateParametersEnabled' },
+    modes: { slot: 'seperateParameters', db: 'seperateParameters', key: 'taskModes' },
+} as const satisfies { readonly [member: string]: { readonly slot: keyof botPreset; readonly db: keyof Database; readonly key?: string } }
 
 // What a missing, null or wrong-typed value reads as:
 // - `{ default }`: the constant `setPreset` assigns, so the form shows what switching to the preset produces.
@@ -21,7 +37,7 @@ export type PresetPath = (typeof SESSION_OWNER_KINDS.preset.setPaths)[number]
 // - `notSet`: a plain copy or an optional container key; the absence is the value (off) and may be written back.
 export type PresetAbsent = { readonly default: string | boolean | number | readonly string[] } | 'keeps' | 'notSet'
 
-export type PresetContainerName = 'promptSettings' | 'dynamicOutput' | 'seperateModels' | 'fallbackModels' | 'openrouterProvider' | 'reverseProxyOobaArgs'
+export type PresetContainerName = 'promptSettings' | 'dynamicOutput' | 'seperateModels' | 'fallbackModels' | 'openrouterProvider' | 'reverseProxyOobaArgs' | 'seperateParameters'
 
 // The numbers a form control may write to a number path. `disableable` admits classic's "off" sentinel on top of the
 // range; `integer` refuses a fraction. Undo, redo and restore never check any of it.
@@ -47,6 +63,9 @@ export interface PresetFieldSpec {
     // read and written in place and never created; a leaf whose sub-container is not a plain object reads not set and
     // refuses every write.
     readonly subContainer?: string
+    // `empty`: an absent sub-container is writable (the first changing write creates it as an empty object) instead of
+    // refusing the write. Only the separate-parameter rows carry it: their blocks start empty.
+    readonly subSeed?: 'empty'
     // What an absent leaf of a `keeps` container reads as on the active preset: the working default the first edit
     // starts from, so the edit records a present `before` and its undo writes it back instead of a refused delete.
     readonly workingDefault?: number | boolean
@@ -179,11 +198,25 @@ function oobaArgsMode(): PresetFieldSpec {
     }
 }
 
+// A separate-parameter value row: a key of one purpose's block inside `seperateParameters`. The kind, range and offered
+// options come from the shared module row, judged against the widest model so that every value any model offers is allowed.
+const WIDEST_MODEL: SepModelInfo = { parameters: ['reasoning_effort_xhigh'], flags: [LLMFlags.claudeXHighEffort] }
+
+function inSepParam(purpose: SepPurpose, key: SepRowKey): PresetFieldSpec {
+    const row = sepRow(key)
+    const home = { slot: 'seperateParameters', db: 'seperateParameters', subContainer: purpose, key, absent: 'notSet', subSeed: 'empty' } as const
+    if (row.kind === 'slider') {
+        return { ...home, value: 'number', range: { min: row.min, max: row.max, disableable: true } }
+    }
+    const options = row.options(WIDEST_MODEL).map((option) => option.value)
+    return { ...home, value: row.kind === 'select' ? 'text' : 'number', options }
+}
+
 const REASON_EFFORTS = [-1, 0, 1, 2, 3] as const
 const FORMATING_ORDER_ITEMS = ['main', 'jailbreak', 'chats', 'lorebook', 'globalNote', 'authorNote', 'lastChat', 'description', 'postEverything', 'personaPrompt'] as const satisfies readonly FormatingOrderItem[]
 const ADAPTIVE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
-export const PRESET_FIELDS: { readonly [P in PresetPath]: PresetFieldSpec } = {
+export const PRESET_FIELDS: { readonly [P in PresetFieldPath]: PresetFieldSpec } = {
     customModuleToggle: plain('customPromptTemplateToggle', 'text', { default: '' }),
     presetName: { value: 'text', slot: 'name', db: 'slotOnly', absent: { default: '' } },
     presetMainPrompt: plain('mainPrompt', 'text', 'keeps'),
@@ -350,6 +383,81 @@ export const PRESET_FIELDS: { readonly [P in PresetPath]: PresetFieldSpec } = {
     presetEnableCustomFlags: plain('enableCustomFlags', 'bool', { default: false }),
     // The only number-list default is the empty list, which is also a valid `readonly string[]` default.
     presetCustomFlags: plain('customFlags', 'numberList', { default: [] }),
+    presetSepParamMemoryTemperature: inSepParam('memory', 'temperature'),
+    presetSepParamMemoryTopK: inSepParam('memory', 'top_k'),
+    presetSepParamMemoryRepetitionPenalty: inSepParam('memory', 'repetition_penalty'),
+    presetSepParamMemoryMinP: inSepParam('memory', 'min_p'),
+    presetSepParamMemoryTopA: inSepParam('memory', 'top_a'),
+    presetSepParamMemoryTopP: inSepParam('memory', 'top_p'),
+    presetSepParamMemoryFrequencyPenalty: inSepParam('memory', 'frequency_penalty'),
+    presetSepParamMemoryPresencePenalty: inSepParam('memory', 'presence_penalty'),
+    presetSepParamMemoryThinkingType: inSepParam('memory', 'thinking_type'),
+    presetSepParamMemoryThinkingTokens: inSepParam('memory', 'thinking_tokens'),
+    presetSepParamMemoryAdaptiveThinkingEffort: inSepParam('memory', 'adaptive_thinking_effort'),
+    presetSepParamMemoryDeepseekThinkingType: inSepParam('memory', 'deepseek_thinking_type'),
+    presetSepParamMemoryDeepseekReasoningEffort: inSepParam('memory', 'deepseek_reasoning_effort'),
+    presetSepParamMemoryReasoningEffort: inSepParam('memory', 'reasoning_effort'),
+    presetSepParamMemoryVerbosity: inSepParam('memory', 'verbosity'),
+    presetSepParamEmotionTemperature: inSepParam('emotion', 'temperature'),
+    presetSepParamEmotionTopK: inSepParam('emotion', 'top_k'),
+    presetSepParamEmotionRepetitionPenalty: inSepParam('emotion', 'repetition_penalty'),
+    presetSepParamEmotionMinP: inSepParam('emotion', 'min_p'),
+    presetSepParamEmotionTopA: inSepParam('emotion', 'top_a'),
+    presetSepParamEmotionTopP: inSepParam('emotion', 'top_p'),
+    presetSepParamEmotionFrequencyPenalty: inSepParam('emotion', 'frequency_penalty'),
+    presetSepParamEmotionPresencePenalty: inSepParam('emotion', 'presence_penalty'),
+    presetSepParamEmotionThinkingType: inSepParam('emotion', 'thinking_type'),
+    presetSepParamEmotionThinkingTokens: inSepParam('emotion', 'thinking_tokens'),
+    presetSepParamEmotionAdaptiveThinkingEffort: inSepParam('emotion', 'adaptive_thinking_effort'),
+    presetSepParamEmotionDeepseekThinkingType: inSepParam('emotion', 'deepseek_thinking_type'),
+    presetSepParamEmotionDeepseekReasoningEffort: inSepParam('emotion', 'deepseek_reasoning_effort'),
+    presetSepParamEmotionReasoningEffort: inSepParam('emotion', 'reasoning_effort'),
+    presetSepParamEmotionVerbosity: inSepParam('emotion', 'verbosity'),
+    presetSepParamTranslateTemperature: inSepParam('translate', 'temperature'),
+    presetSepParamTranslateTopK: inSepParam('translate', 'top_k'),
+    presetSepParamTranslateRepetitionPenalty: inSepParam('translate', 'repetition_penalty'),
+    presetSepParamTranslateMinP: inSepParam('translate', 'min_p'),
+    presetSepParamTranslateTopA: inSepParam('translate', 'top_a'),
+    presetSepParamTranslateTopP: inSepParam('translate', 'top_p'),
+    presetSepParamTranslateFrequencyPenalty: inSepParam('translate', 'frequency_penalty'),
+    presetSepParamTranslatePresencePenalty: inSepParam('translate', 'presence_penalty'),
+    presetSepParamTranslateThinkingType: inSepParam('translate', 'thinking_type'),
+    presetSepParamTranslateThinkingTokens: inSepParam('translate', 'thinking_tokens'),
+    presetSepParamTranslateAdaptiveThinkingEffort: inSepParam('translate', 'adaptive_thinking_effort'),
+    presetSepParamTranslateDeepseekThinkingType: inSepParam('translate', 'deepseek_thinking_type'),
+    presetSepParamTranslateDeepseekReasoningEffort: inSepParam('translate', 'deepseek_reasoning_effort'),
+    presetSepParamTranslateReasoningEffort: inSepParam('translate', 'reasoning_effort'),
+    presetSepParamTranslateVerbosity: inSepParam('translate', 'verbosity'),
+    presetSepParamOtherAxTemperature: inSepParam('otherAx', 'temperature'),
+    presetSepParamOtherAxTopK: inSepParam('otherAx', 'top_k'),
+    presetSepParamOtherAxRepetitionPenalty: inSepParam('otherAx', 'repetition_penalty'),
+    presetSepParamOtherAxMinP: inSepParam('otherAx', 'min_p'),
+    presetSepParamOtherAxTopA: inSepParam('otherAx', 'top_a'),
+    presetSepParamOtherAxTopP: inSepParam('otherAx', 'top_p'),
+    presetSepParamOtherAxFrequencyPenalty: inSepParam('otherAx', 'frequency_penalty'),
+    presetSepParamOtherAxPresencePenalty: inSepParam('otherAx', 'presence_penalty'),
+    presetSepParamOtherAxThinkingType: inSepParam('otherAx', 'thinking_type'),
+    presetSepParamOtherAxThinkingTokens: inSepParam('otherAx', 'thinking_tokens'),
+    presetSepParamOtherAxAdaptiveThinkingEffort: inSepParam('otherAx', 'adaptive_thinking_effort'),
+    presetSepParamOtherAxDeepseekThinkingType: inSepParam('otherAx', 'deepseek_thinking_type'),
+    presetSepParamOtherAxDeepseekReasoningEffort: inSepParam('otherAx', 'deepseek_reasoning_effort'),
+    presetSepParamOtherAxReasoningEffort: inSepParam('otherAx', 'reasoning_effort'),
+    presetSepParamOtherAxVerbosity: inSepParam('otherAx', 'verbosity'),
+    presetSepParamOverridesTemperature: inSepParam('overrides', 'temperature'),
+    presetSepParamOverridesTopK: inSepParam('overrides', 'top_k'),
+    presetSepParamOverridesRepetitionPenalty: inSepParam('overrides', 'repetition_penalty'),
+    presetSepParamOverridesMinP: inSepParam('overrides', 'min_p'),
+    presetSepParamOverridesTopA: inSepParam('overrides', 'top_a'),
+    presetSepParamOverridesTopP: inSepParam('overrides', 'top_p'),
+    presetSepParamOverridesFrequencyPenalty: inSepParam('overrides', 'frequency_penalty'),
+    presetSepParamOverridesPresencePenalty: inSepParam('overrides', 'presence_penalty'),
+    presetSepParamOverridesThinkingType: inSepParam('overrides', 'thinking_type'),
+    presetSepParamOverridesThinkingTokens: inSepParam('overrides', 'thinking_tokens'),
+    presetSepParamOverridesAdaptiveThinkingEffort: inSepParam('overrides', 'adaptive_thinking_effort'),
+    presetSepParamOverridesDeepseekThinkingType: inSepParam('overrides', 'deepseek_thinking_type'),
+    presetSepParamOverridesDeepseekReasoningEffort: inSepParam('overrides', 'deepseek_reasoning_effort'),
+    presetSepParamOverridesReasoningEffort: inSepParam('overrides', 'reasoning_effort'),
+    presetSepParamOverridesVerbosity: inSepParam('overrides', 'verbosity'),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot
@@ -369,6 +477,8 @@ const PRESET_CONTAINER_SEEDS = {
     fallbackModels: { memory: [], emotion: [], translate: [], otherAx: [], model: [] },
     openrouterProvider: { order: [], only: [], ignore: [] },
     reverseProxyOobaArgs: { mode: 'instruct' },
+    // The five blocks start empty, as `setPreset` and `setTaskMode` create them; `taskModes` is never part of the seed.
+    seperateParameters: { memory: {}, emotion: {}, translate: {}, otherAx: {}, overrides: {} },
 } as const satisfies {
     promptSettings: PromptSettings
     dynamicOutput: DynamicOutput
@@ -376,6 +486,7 @@ const PRESET_CONTAINER_SEEDS = {
     fallbackModels: { readonly [K in keyof Database['fallbackModels']]: readonly string[] }
     openrouterProvider: { readonly [K in keyof Database['openrouterProvider']]: readonly string[] }
     reverseProxyOobaArgs: Database['reverseProxyOobaArgs']
+    seperateParameters: Database['seperateParameters']
 }
 
 export function isPresetContainerName(name: string): name is PresetContainerName {
@@ -406,8 +517,9 @@ export function isSharedPresetContainer(name: string): name is PresetContainerNa
     return isPresetContainerName(name) && PRESET_SHARED_CONTAINERS.includes(name)
 }
 
+// The mode pair is a path of the preset kind but not a row of the table (it spans two stored properties), so it is named first.
 export function isPresetPath(path: string): path is PresetPath {
-    return Object.hasOwn(PRESET_FIELDS, path)
+    return path === PRESET_SEP_MODES_PATH || Object.hasOwn(PRESET_FIELDS, path)
 }
 
 function numberAllowed(range: PresetNumberRange | undefined, value: number): boolean {
@@ -428,7 +540,7 @@ function numberAllowed(range: PresetNumberRange | undefined, value: number): boo
 // offered items or already in `current` (the list the form read). Undo, redo and restore never ask: a value that was
 // read from a slot is put back exactly.
 export function presetValueAllowed(path: PresetPath, value: unknown, current: readonly string[] = []): boolean {
-    if (!valueMatchesKind(path, value)) {
+    if (path === PRESET_SEP_MODES_PATH || !valueMatchesKind(path, value)) {
         return false
     }
     const spec = PRESET_FIELDS[path]

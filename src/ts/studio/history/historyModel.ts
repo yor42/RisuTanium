@@ -40,6 +40,7 @@ import {
 import { OBJ_LIST_ASSET_PREFIX, OBJ_LIST_FIELDS, OBJ_LIST_HOLDERS, OBJ_PROPS, type ObjListName, type PropName } from './objectLists'
 import { triggerRestoreRule } from './triggerRestore'
 import { parseStoredOwnerKey, type OwnerKey, type ParsedOwnerKey, type StoredOwnerKey } from './ownerPhase'
+import { isModeStep } from './modeStep'
 import { SESSION_OWNER_KINDS, type SessionOwnerKind, type SessionOwnerKindSpec } from './sessionKinds'
 
 // Typing in one field extends the open step while each write follows the previous one by less
@@ -1006,6 +1007,9 @@ export interface StepPlan {
     // Revert only: steps left whole because they changed the first message together with the alternate first
     // messages and one of the two no longer fits. Absent when none.
     pairSkipped?: number
+    // Revert only: mode steps (see `isModeStep`) left whole because an op of the step could neither apply nor was already in
+    // place. Never counted in `pairSkipped`. Absent when none.
+    modeSkipped?: number
     // Fingerprints of the live list before the plan's ops and, after them: a revert's final fill, or
     // for a whole expected-side replay the step's other-side fingerprint. They only let the commit or
     // the move reuse a hash the plan already holds; they are never stored or posted.
@@ -1048,7 +1052,7 @@ export interface ObjRefusal {
 export type PlanResult =
     | StepPlan
     | { ok: false; reason: Exclude<ModelRefusal, 'unchanged'>; listReason?: ListSkipReason; obj?: ObjRefusal; linesRefused?: ObjListName[] }
-    | { ok: false; reason: 'unchanged'; listSkipped?: number; listReason?: ListSkipReason; pairSkipped?: number; fmNotRestored?: boolean; goneRows?: string[]; gonePortrait?: true }
+    | { ok: false; reason: 'unchanged'; listSkipped?: number; listReason?: ListSkipReason; pairSkipped?: number; modeSkipped?: number; fmNotRestored?: boolean; goneRows?: string[]; gonePortrait?: true }
 
 // ---------------------------------------------------------------- portrait values
 
@@ -2243,6 +2247,16 @@ export function planReplay(
             return { ok: false, reason: 'pairSplit' }
         }
     }
+    // A mode step lands whole or not at all: an op that neither applied nor is already in place stops the step with nothing
+    // written. Applied and kept ops may mix (a classic toggle back keeps the copies), so a mix lands.
+    const modeStep = isModeStep(step.ops)
+    if (modeStep) {
+        const modeApplied = new Set(applied)
+        const modeKept = new Set(kept)
+        if (step.ops.some((op) => !modeApplied.has(op) && !modeKept.has(op))) {
+            return { ok: false, reason: 'precondition' }
+        }
+    }
     if (real === 0) {
         // Nothing applied: the step moves when every change is already in place (R1), is dropped when the
         // only changes that did not apply cannot be replayed here (R1c), and is refused otherwise (R2).
@@ -2292,8 +2306,9 @@ export function planReplay(
     return {
         ok: true,
         label: step.label,
-        // A mixed step keeps its obj ops, in the step's own order, next to the other ops that applied.
-        ops: objPlanned === null ? applied : step.ops.filter((op) => isObjFamilyOp(op) || appliedSet.has(op)),
+        // A mixed step keeps its obj ops, in the step's own order, next to the other ops that applied. A mode step moves with
+        // every op, kept ones included, in step order: the verdict above left no op unaccounted for.
+        ops: modeStep ? step.ops : objPlanned === null ? applied : step.ops.filter((op) => isObjFamilyOp(op) || appliedSet.has(op)),
         writes: objPlanned === null ? writes : [...objPlanned.writes, ...writes],
         restoreWrites: deriveRestoreWrites(executed, greetingsBefore, textBefore),
         deletedRemove,
@@ -2554,6 +2569,7 @@ export function planRevert(
     let hashStop: ListSkipReason | null = null
     let skippedBeforeHashStop = 0
     let pairSkipped = 0
+    let modeSkipped = 0
     for (const step of above) {
         let side: ListSide = 'none'
         const afterStop = stopped
@@ -2591,6 +2607,17 @@ export function planRevert(
             if (hasInsertOrRemove(step.ops)) {
                 stopped = true
             }
+            continue
+        }
+        // A mode step is decided before any op of it runs, beside the bound-step rule: when an op can neither be reverted
+        // nor is already in place, the step is left whole, so no copy is deleted while the mode stays and no mode is set
+        // back while an edited copy stays. It counts as skipped and as one per-op failure (a revert with nothing else to
+        // apply refuses `precondition`), and in `modeSkipped`, never in `pairSkipped`. Otherwise its ops run through the loop
+        // below, where an op already in place counts as any field op's does.
+        if (isModeStep(step.ops) && step.ops.some((op) => revertOutcomeOf(op, working) === 'failed')) {
+            skipped += step.ops.length
+            failedOther += 1
+            modeSkipped += 1
             continue
         }
         // The bound-step rule, decided before any op of the step runs. A fingerprinted step takes its list half from
@@ -2789,6 +2816,7 @@ export function planRevert(
             ...(listSkipped > 0 ? { listSkipped } : {}),
             ...reason,
             ...(pairSkipped > 0 ? { pairSkipped } : {}),
+            ...(modeSkipped > 0 ? { modeSkipped } : {}),
             ...(fmNotRestored ? { fmNotRestored } : {}),
         }
     }
@@ -2805,6 +2833,7 @@ export function planRevert(
         ...(listSkipped > 0 ? { listSkipped } : {}),
         ...reason,
         ...(pairSkipped > 0 ? { pairSkipped } : {}),
+        ...(modeSkipped > 0 ? { modeSkipped } : {}),
         fmNotRestored,
         // The final fill hashes only the slots the revert changed and is never budgeted.
         ...(tracker && list && liveListHash !== undefined ? { liveListHash, afterListHash: tracker.hash(list) } : {}),
@@ -3553,7 +3582,9 @@ export function commitStep(state: ModelState, commit: StepCommit, hashFor?: List
     }
 }
 
-// Moves the replayed step between the stacks. The moved step carries only the ops that applied.
+// Moves the replayed step between the stacks. The moved step carries only the ops that applied, except a mode step (see
+// `isModeStep`), which `planReplay` hands over with every op in step order, kept ones included: with the kept ops dropped,
+// the next replay of the moved step would leave the mode.
 export function applyReplayMove(
     state: ModelState,
     direction: 'undo' | 'redo',
