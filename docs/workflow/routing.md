@@ -78,7 +78,7 @@ Campaign briefs, reports and replies use English; localized UI strings follow th
 
 Before Gate 1 on substantial work, a fresh agent that is not the designer of the plan lists the product and error-behaviour ambiguities with a recommended option each, and the orchestrator asks the maintainer what existing MCs do not settle (the grilling step, `MC-778`; see [gates](gates.md)). The lister reads and reports; it does not decide.
 
-Shared procedures: `campaign-context`, `evidence-reporting`, `review-change`, `campaign-records`. Main entry: `campaign-workflow`. Parent-routed procedures `search-repository`, `triage-artifacts`, `mechanical-edit` and `draft-commit` dispatch the matching native role; routine supplied-evidence commit drafts use the Haiku records route. Skills remain short procedures; this document and [gates](gates.md) own detailed policy.
+Shared procedures: `campaign-context`, `evidence-reporting`, `review-change`, `campaign-records`, `ui-copy` (user-facing strings; the translator preloads it and a copy PR's Gate 2 uses its question set, [ui-copy](ui-copy.md)). Main entry: `campaign-workflow`. Parent-routed procedures `search-repository`, `triage-artifacts`, `mechanical-edit` and `draft-commit` dispatch the matching native role; routine supplied-evidence commit drafts use the Haiku records route. Skills remain short procedures; this document and [gates](gates.md) own detailed policy.
 
 ## Plans and tests
 

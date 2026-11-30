@@ -31,6 +31,7 @@ RisuTanium is an Android-first product fork of RisuAI: an MVP on the maintainer'
 - Check the actual build's `src-tauri/Cargo.lock` before citing crate source: `Cargo.toml` ranges do not pin resolved versions. Check `package.json` and the installed dependencies rather than copying dated version claims.
 - Sanitized-markup tests use jsdom (`// @vitest-environment jsdom`); happy-dom sanitizer output is not evidence. Prove an identity sanitizer makes relevant assertions fail (MC-239).
 - Translator owns all non-English locales, including Korean; preserve the maintainer's edits, keys, interpolations, CBS tags and line endings (MC-058).
+- User-facing copy (writing or rewording strings) follows [docs/workflow/ui-copy.md](docs/workflow/ui-copy.md) and the `ui-copy` skill (MC-5574 to MC-5576).
 
 ## Gates and evidence
 
