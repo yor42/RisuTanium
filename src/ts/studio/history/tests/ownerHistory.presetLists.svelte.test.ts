@@ -45,7 +45,10 @@ import { typeofKind, valueMatchesKind } from '../fieldAccess'
 import { characterOwnerKey, moduleOwnerKey, type OwnerKey, type StoredOwnerKey } from '../ownerPhase'
 import { createFakeClock, type FakeClock } from './historyTestKit.test-helpers'
 import { createClaimDouble, createMemoryStudioStore } from './studioStoreDoubles'
-import { PRESET_S4C_PATHS } from './presetPaths.test-helpers'
+import { PRESET_706B_LIST_PATHS, PRESET_S4C_PATHS } from './presetPaths.test-helpers'
+
+// The list paths of the form: the S4c lists and the OpenRouter provider lists (#706 stage b).
+const LIST_PATHS = [...PRESET_S4C_PATHS, ...PRESET_706B_LIST_PATHS] as const
 
 let service: OwnerHistoryService
 let clock: FakeClock
@@ -339,7 +342,7 @@ describe('S4c-T8: a list is accepted on no other path or kind', () => {
         await service.whenReady(character)
         const snapshot = JSON.stringify(DBState.db)
         for (const owner of [module, character]) {
-            for (const path of PRESET_S4C_PATHS as readonly SetPath[]) {
+            for (const path of LIST_PATHS as readonly SetPath[]) {
                 const value = path === 'presetBias' ? [['a', 1]] : ['a']
                 expect(service.editField(owner, path, value as never), `${owner} ${path}`).toEqual({ ok: false, reason: 'precondition' })
                 expect(service.clearField(owner, path), `${owner} ${path} clear`).toEqual({ ok: false, reason: 'precondition' })
@@ -358,7 +361,7 @@ describe('S4c-T8: a list is accepted on no other path or kind', () => {
             expect(read(CHARACTER, path, value), `${path} ${JSON.stringify(value)}`).toBeNull()
         }
         // The two list kinds are the preset session kind's: a stored kind refuses its paths whatever the value.
-        for (const path of PRESET_S4C_PATHS) {
+        for (const path of LIST_PATHS) {
             expect(read(CHARACTER, path, path === 'presetBias' ? [['a', 1]] : ['a']), path).toBeNull()
             expect(read(MODULE, path, path === 'presetBias' ? [['a', 1]] : ['a']), path).toBeNull()
         }
@@ -378,7 +381,7 @@ describe('S4c-T8: a list is accepted on no other path or kind', () => {
         expect(valueMatchesKind('presetSendName', ['a'])).toBe(false)
         expect(valueMatchesKind('presetTemperature', ['a'])).toBe(false)
         expect(typeofKind('presetModelTools')).toBeNull()
-        for (const path of PRESET_S4C_PATHS) {
+        for (const path of LIST_PATHS) {
             expect(textPathsFor('preset'), path).not.toContain(path)
             expect(valuePathsFor('preset'), path).not.toContain(path)
             expect(SET_PATHS_BY_KIND.preset, path).toContain(path)

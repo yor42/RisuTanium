@@ -47,6 +47,12 @@ vi.mock('src/ts/alert', async (importOriginal) => ({ ...(await importOriginal<ty
 vi.mock('src/ts/horde/getModels', () => ({ getHordeModels: vi.fn(async () => []) }))
 vi.mock('src/ts/model/modelData/modelDataStore', () => ({ startModelData: vi.fn(), refreshModelDataNow: vi.fn(), refreshAllNow: vi.fn(async () => {}) }))
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false }))
+// An OpenRouter preset shows the provider rows, which ask the service; no test reaches the network.
+vi.mock('src/ts/model/openrouter', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/model/openrouter')>()),
+    getOpenRouterProviders: vi.fn(async () => []),
+    getOpenRouterModels: vi.fn(async () => []),
+}))
 vi.mock('src/ts/plugins/plugins.svelte', async () => {
     const { writable } = await import('svelte/store')
     return { customProviderStore: writable([]), pluginV2: { providerOptions: new Map(), providers: new Map() } }

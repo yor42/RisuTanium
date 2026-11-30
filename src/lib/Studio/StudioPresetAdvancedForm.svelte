@@ -9,7 +9,8 @@
     import { DISABLED_NUMBER, PRESET_FIELDS, presetValueAllowed, type PresetPath } from '../../ts/studio/edit/presetFields'
     import { modelTakesStopStrings } from '../../ts/studio/edit/presetLists'
     import { presetParamContext, presetResolvedThinkingType, presetSegments, visiblePresetParams } from '../../ts/studio/edit/presetParams'
-    import { chatTemplateOptions, presetProviderView } from '../../ts/studio/edit/presetProvider'
+    import { chatTemplateOptions, openrouterPathOf, presetProviderView } from '../../ts/studio/edit/presetProvider'
+    import { getOpenRouterProviders } from '../../ts/model/openrouter'
     import { reverseProxyApiFormats } from '../../ts/setting/providerPlacement'
     import { presetEffectiveModel, presetHasTemplate, presetNameOf, presetOwnerKey, presetStateOf, readPresetField } from '../../ts/studio/edit/presetTarget'
     import { exceedsActualMax, formatTokenCount } from '../../ts/model/modelData/openrouterData'
@@ -38,6 +39,7 @@
     import LongTextField from './LongTextField.svelte'
     import StudioPresetBiasField from './StudioPresetBiasField.svelte'
     import StudioPresetListField from './StudioPresetListField.svelte'
+    import StudioPresetOpenrouterModel from './StudioPresetOpenrouterModel.svelte'
 
     // The advanced form of one bot preset, addressed by its stable id. The form holds only the id: every value is read
     // through the preset adapter at render time and every control writes through the history service, which routes
@@ -100,7 +102,17 @@
             'presetSystemRoleReplacement',
         ],
         fallback: ['presetFallbackWhenBlank', 'presetFallbackModel', 'presetFallbackMemory', 'presetFallbackTranslate', 'presetFallbackEmotion', 'presetFallbackOtherAx'],
-        provider: ['presetInstructChatTemplate', 'presetJinjaTemplate', 'presetCustomProxyRequestModel', 'presetCustomApiFormat', 'presetApiType'],
+        provider: [
+            'presetInstructChatTemplate',
+            'presetJinjaTemplate',
+            'presetCustomProxyRequestModel',
+            'presetCustomApiFormat',
+            'presetOpenrouterRequestModel',
+            'presetOpenrouterOrder',
+            'presetOpenrouterOnly',
+            'presetOpenrouterIgnore',
+            'presetApiType',
+        ],
         other: [
             'presetModuleIntegration',
             'presetUseInstructPrompt',
@@ -143,6 +155,9 @@
         presetDynamicOutputPrompt: 'dynamicOutputPrompt',
         presetDynamicShowTypingEffect: 'showTypingEffect',
         presetDynamicRequest: 'dynamicRequest',
+        presetOpenrouterOrder: 'openRouterProviderOrder',
+        presetOpenrouterOnly: 'openRouterProviderOnly',
+        presetOpenrouterIgnore: 'openRouterProviderIgnore',
     }
     // Classic's hints for an empty field: the auto suggest prompt used when the stored one is empty, and the
     // non-speaker inner format's shape.
@@ -426,6 +441,14 @@
             }
         })
     })
+
+    // ------------------------------------------------------------ OpenRouter providers
+    // The service's provider list is fetched at most once per form, and only when a list row is first shown: the three
+    // lists share the one promise, and a row that stays hidden never asks. The fetch itself answers `[]` on a failure.
+    let providersPromise: ReturnType<typeof getOpenRouterProviders> | null = null
+    function providersOnce(): ReturnType<typeof getOpenRouterProviders> {
+        return (providersPromise ??= getOpenRouterProviders().catch(() => []))
+    }
 
     // ------------------------------------------------------------ help
     let helpOpen = $state<Record<string, boolean>>({})
@@ -716,7 +739,20 @@
     </div>
 {/snippet}
 
-{#snippet listField(path: PresetPath, variant: 'models' | 'stops' | 'tools' | 'order' | null)}
+{#snippet openrouterModelField(path: PresetPath)}
+    <div data-path={path} data-part={partOf(path)} tabindex="-1" class="flex flex-col gap-1 outline-none">
+        <div class="flex items-center gap-1">
+            <span class="font-bold">{labelOf(path)}</span>
+            {@render help(path)}
+        </div>
+        {@render helpText(path)}
+        <StudioPresetOpenrouterModel value={textOf(path)} onpick={(model) => onModelPick(path, model)} busy={!editable} />
+        {@render notSet(path)}
+    </div>
+{/snippet}
+
+<!-- `providers` is undefined while the service's provider list is pending. -->
+{#snippet listField(path: PresetPath, variant: 'models' | 'stops' | 'tools' | 'providers' | 'order' | null, providers?: { name: string; slug: string }[])}
     <div data-path={path} class="flex flex-col gap-1">
         <div class="flex items-center gap-1">
             <span class="font-bold">{labelOf(path)}</span>
@@ -726,8 +762,10 @@
         <div data-part={partOf(path)} tabindex="-1" class="outline-none">
             {#if variant === null}
                 <StudioPresetBiasField presetId={id} {owner} {service} {editable} {active} />
+            {:else if variant === 'providers' && providers === undefined}
+                <p data-part="studio-preset-loading" class="text-sm text-textcolor2">{language.loading + '...'}</p>
             {:else}
-                <StudioPresetListField presetId={id} {owner} {path} {variant} {service} {editable} {active} />
+                <StudioPresetListField presetId={id} {owner} {path} {variant} {service} {editable} {active} {providers} />
             {/if}
         </div>
     </div>
@@ -884,6 +922,18 @@
                                 {@render lineField('presetCustomProxyRequestModel')}
                                 {@render numberEnumField('presetCustomApiFormat')}
                             {/if}
+                            {#each provider.openrouterRows as row (row.id)}
+                                {@const path = openrouterPathOf(row)}
+                                {#if row.container === null}
+                                    {@render openrouterModelField(path)}
+                                {:else}
+                                    {#await providersOnce()}
+                                        {@render listField(path, 'providers', undefined)}
+                                    {:then offered}
+                                        {@render listField(path, 'providers', offered)}
+                                    {/await}
+                                {/if}
+                            {/each}
                             {@render lineField('presetApiType')}
                             <p role="status" data-part="studio-preset-not-used" class="text-sm text-textcolor2">{language.studioPresetNotUsed}</p>
                         {:else}

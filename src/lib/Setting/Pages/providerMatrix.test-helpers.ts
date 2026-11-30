@@ -81,3 +81,43 @@ export const CLASSIC_GOLDEN: Readonly<Record<string, ClassicObservation>> = {
     'sub-ooba': { chatFormatMounts: 0, ooba: null, openrouter: false, proxyRows: false },
     'sub-reverse_proxy': { chatFormatMounts: 0, ooba: null, openrouter: false, proxyRows: true },
 }
+
+// The OpenRouter placement matrix. `OPENROUTER_GOLDEN` is what the classic BotSettings page and OpenrouterSettings block
+// rendered for each row before the OpenRouter predicates were extracted: the request-model grid mounts (the pending grid,
+// then the loaded one) with the pinned ids they carried, and whether the OpenRouter block (the provider lists) mounted.
+export interface OpenrouterObservation {
+    requestModel: readonly string[]
+    pinnedIds: readonly string[]
+    lists: boolean
+}
+
+export const OPENROUTER_MATRIX: readonly MatrixRow[] = [
+    row('gpt4o', 'gpt4o'),
+    row('main-openrouter', 'openrouter'),
+    row('main-openrouter/x', 'openrouter/x'),
+    row('main-openrouter-x', 'openrouter-x'),
+    row('sub-openrouter', 'gpt4o', { subModel: 'openrouter' }),
+    row('sub-openrouter/x', 'gpt4o', { subModel: 'openrouter/x' }),
+    row('main-openrouter/x-sub-openrouter', 'openrouter/x', { subModel: 'openrouter' }),
+    row('reverse_proxy-sub-openrouter', 'reverse_proxy', { subModel: 'openrouter' }),
+    row('reverse_proxy-ooba-mode-sub-openrouter', 'reverse_proxy', { subModel: 'openrouter', reverseProxyOobaMode: true }),
+    row('main-openrouter-sub-reverse_proxy', 'openrouter', { subModel: 'reverse_proxy' }),
+    row('main-openrouter/x-instruct', 'openrouter/x', { useInstructPrompt: true }),
+    row('kobold', 'kobold'),
+]
+
+// Recorded by running the classic page on the unmodified base (see BotSettings.openrouterPlacement.svelte.test.ts).
+export const OPENROUTER_GOLDEN: Readonly<Record<string, OpenrouterObservation>> = {
+    gpt4o: { requestModel: [], pinnedIds: [], lists: false },
+    'main-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
+    'main-openrouter/x': { requestModel: [], pinnedIds: [], lists: true },
+    'main-openrouter-x': { requestModel: [], pinnedIds: [], lists: true },
+    'sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
+    'sub-openrouter/x': { requestModel: [], pinnedIds: [], lists: false },
+    'main-openrouter/x-sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
+    'reverse_proxy-sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
+    'reverse_proxy-ooba-mode-sub-openrouter': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: false },
+    'main-openrouter-sub-reverse_proxy': { requestModel: ['pending', 'loaded'], pinnedIds: ['risu/free', 'openrouter/auto'], lists: true },
+    'main-openrouter/x-instruct': { requestModel: [], pinnedIds: [], lists: true },
+    kobold: { requestModel: [], pinnedIds: [], lists: false },
+}

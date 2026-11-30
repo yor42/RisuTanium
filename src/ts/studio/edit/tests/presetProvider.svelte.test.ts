@@ -23,9 +23,9 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 import { DBState } from 'src/ts/stores.svelte'
 import { languageEnglish } from 'src/lang/en'
 import { chatFormatSettingsItems } from 'src/ts/setting/chatFormatSettingsData'
-import { reverseProxyApiFormats } from 'src/ts/setting/providerPlacement'
+import { OPENROUTER_LIST_ROWS, OPENROUTER_REQUEST_MODEL_ROW, openrouterRowsFor, reverseProxyApiFormats } from 'src/ts/setting/providerPlacement'
 import { PRESET_FIELDS } from '../presetFields'
-import { chatTemplateOptions, presetProviderView } from '../presetProvider'
+import { chatTemplateOptions, openrouterPathOf, presetProviderView } from '../presetProvider'
 import { presetNamed, seedPresetDb } from './presetFixture.test-helpers'
 
 const dbBag = (): Record<string, unknown> => DBState.db as unknown as Record<string, unknown>
@@ -60,16 +60,16 @@ describe('the option lists come from one source', () => {
 
 describe('presetProviderView', () => {
     test('a gone preset shows nothing', () => {
-        expect(presetProviderView('missing')).toEqual({ chatFormat: false, jinja: false, reverseProxy: false })
+        expect(presetProviderView('missing')).toEqual({ chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [] })
     })
 
     test('the chat format and the Jinja text follow the preset\'s own model, instruct switch and template', () => {
         slotBag(1).aiModel = 'openrouter/x'
-        expect(presetProviderView(ids[1])).toEqual({ chatFormat: false, jinja: false, reverseProxy: false })
+        expect(presetProviderView(ids[1])).toEqual({ chatFormat: false, jinja: false, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS] })
         slotBag(1).useInstructPrompt = true
-        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: false, reverseProxy: false })
+        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: false, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS] })
         slotBag(1).instructChatTemplate = 'jinja'
-        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: true, reverseProxy: false })
+        expect(presetProviderView(ids[1])).toEqual({ chatFormat: true, jinja: true, reverseProxy: false, openrouterRows: [...OPENROUTER_LIST_ROWS] })
         delete slotBag(1).instructChatTemplate
         dbBag().instructChatTemplate = 'jinja'
         expect(presetProviderView(ids[1]).jinja).toBe(true)
@@ -81,5 +81,37 @@ describe('presetProviderView', () => {
         expect(presetProviderView(ids[0]).reverseProxy).toBe(false)
         dbBag().aiModel = 'reverse_proxy'
         expect(presetProviderView(ids[0]).reverseProxy).toBe(true)
+    })
+})
+
+describe('presetProviderView OpenRouter rows (#706 stage b)', () => {
+    const rowIds = (id: string): string[] => presetProviderView(id).openrouterRows.map((row) => row.id)
+
+    test('the rows follow the preset\'s own model pair and equal the shared module rows', () => {
+        expect(rowIds(ids[1])).toEqual([])
+        slotBag(1).aiModel = 'openrouter'
+        expect(rowIds(ids[1])).toEqual(['requestModel', 'order', 'only', 'ignore'])
+        slotBag(1).aiModel = 'openrouter/x'
+        expect(rowIds(ids[1])).toEqual(['order', 'only', 'ignore'])
+        slotBag(1).aiModel = 'gpt4o'
+        slotBag(1).subModel = 'openrouter'
+        expect(rowIds(ids[1])).toEqual(['requestModel'])
+        expect(presetProviderView(ids[1]).openrouterRows).toEqual(openrouterRowsFor('gpt4o', 'openrouter'))
+    })
+
+    test('the working models of another preset never decide the rows of a preset', () => {
+        slotBag(1).aiModel = 'gpt4o'
+        dbBag().aiModel = 'openrouter'
+        expect(rowIds(ids[1])).toEqual([])
+        expect(rowIds(ids[0])).toEqual(['requestModel', 'order', 'only', 'ignore'])
+        dbBag().aiModel = 'gpt4o'
+        slotBag(1).aiModel = 'openrouter/x'
+        expect(rowIds(ids[1])).toEqual(['order', 'only', 'ignore'])
+        expect(rowIds(ids[0])).toEqual([])
+    })
+
+    test('every row has a preset path in the adapter table, looked up and not hand-mapped', () => {
+        expect(openrouterPathOf(OPENROUTER_REQUEST_MODEL_ROW)).toBe('presetOpenrouterRequestModel')
+        expect(OPENROUTER_LIST_ROWS.map((row) => openrouterPathOf(row))).toEqual(['presetOpenrouterOrder', 'presetOpenrouterOnly', 'presetOpenrouterIgnore'])
     })
 })
