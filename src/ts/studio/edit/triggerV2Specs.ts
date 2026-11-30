@@ -239,11 +239,42 @@ const STRING_DATA_SPECS: ReadonlyArray<readonly [string, string, readonly Effect
     ['Data', 'v2SetAuthorNote', [operand('value', 'valueType', 'value', { multiline: true })]],
 ]
 
+/** The variable name of an array effect, and of the dictionary effects whose form shows a plain name. */
+const ARRAY_VAR: EffectField = { key: 'var', kind: 'varName', labelKey: 'var' }
+/** A dictionary effect's variable, with the value / var choice classic shows. */
+const DICT_VAR: EffectField = operand('var', 'varType', 'var')
+
+const ARRAY_DICT_SPECS: ReadonlyArray<readonly [string, string, readonly EffectField[]]> = [
+    ['Array', 'v2MakeArrayVar', [ARRAY_VAR]],
+    ['Array', 'v2GetArrayVarLength', [ARRAY_VAR, OUTPUT_VAR]],
+    ['Array', 'v2GetArrayVar', [ARRAY_VAR, operand('index', 'indexType', 'index'), OUTPUT_VAR]],
+    ['Array', 'v2SetArrayVar', [ARRAY_VAR, operand('index', 'indexType', 'index'), operand('value', 'valueType', 'value')]],
+    ['Array', 'v2PushArrayVar', [ARRAY_VAR, operand('value', 'valueType', 'value')]],
+    ['Array', 'v2PopArrayVar', [ARRAY_VAR, OUTPUT_VAR]],
+    ['Array', 'v2ShiftArrayVar', [ARRAY_VAR, OUTPUT_VAR]],
+    ['Array', 'v2UnshiftArrayVar', [ARRAY_VAR, operand('value', 'valueType', 'value')]],
+    ['Array', 'v2SpliceArrayVar', [ARRAY_VAR, operand('start', 'startType', 'start'), operand('item', 'itemType', 'value')]],
+    ['Array', 'v2SliceArrayVar', [ARRAY_VAR, operand('start', 'startType', 'start'), operand('end', 'endType', 'end'), OUTPUT_VAR]],
+    ['Array', 'v2GetIndexOfValueInArrayVar', [ARRAY_VAR, operand('value', 'valueType', 'value'), OUTPUT_VAR]],
+    ['Array', 'v2RemoveIndexFromArrayVar', [ARRAY_VAR, operand('index', 'indexType', 'index')]],
+    ['Array', 'v2JoinArrayVar', [operand('var', 'varType', 'var'), operand('delimiter', 'delimiterType', 'delimiter'), OUTPUT_VAR]],
+    ['Dictionary', 'v2MakeDictVar', [ARRAY_VAR]],
+    ['Dictionary', 'v2GetDictVar', [DICT_VAR, operand('key', 'keyType', 'key'), OUTPUT_VAR]],
+    ['Dictionary', 'v2SetDictVar', [DICT_VAR, operand('key', 'keyType', 'key'), operand('value', 'valueType', 'value')]],
+    ['Dictionary', 'v2DeleteDictKey', [DICT_VAR, operand('key', 'keyType', 'key')]],
+    ['Dictionary', 'v2HasDictKey', [DICT_VAR, operand('key', 'keyType', 'key'), OUTPUT_VAR]],
+    ['Dictionary', 'v2ClearDict', [ARRAY_VAR]],
+    ['Dictionary', 'v2GetDictSize', [DICT_VAR, OUTPUT_VAR]],
+    ['Dictionary', 'v2GetDictKeys', [DICT_VAR, OUTPUT_VAR]],
+    ['Dictionary', 'v2GetDictValues', [DICT_VAR, OUTPUT_VAR]],
+]
+
 /** The form of each effect type that has one, in classic's field order. Look types up with `get` only. */
 export const V2_EFFECT_SPECS: ReadonlyMap<string, EffectSpec> = new Map([
     ...CONTROL_SPECS.map(([type, fields]) => [type, { category: 'Control', fields }] as const),
     ...CHAT_ALERT_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
     ...STRING_DATA_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
+    ...ARRAY_DICT_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
 ])
 
 /** Whether the sheet can edit this type. It never asks the engine: an effect the engine rejects stays editable. */
