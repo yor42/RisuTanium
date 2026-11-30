@@ -1251,32 +1251,32 @@ export const languageEnglish = {
     showHelp: "Show Help",
     help: {
         model: "Model option is a main model used in chat.",
-        submodel: "Auxiliary Model is a model that used in analyzing emotion images and auto suggestions and etc. gpt3.5 is recommended.",
-        oaiapikey: "API key for OpenAI. you can get it in https://platform.openai.com/account/api-keys",
+        submodel: "The Auxiliary Model is used for analyzing emotion images, auto suggestions and similar tasks. gpt3.5 is recommended.",
+        oaiapikey: "API key for OpenAI. You can get one at https://platform.openai.com/account/api-keys",
         mainprompt: "The main prompt option sets the default model behavior.",
         jailbreak: "The jailbreak prompt option activates when jailbreak toggle is on in character.",
         globalNote: "A note that strongly affects model behavior, also known as UJB. Works in all characters.",
         autoSuggest: "Prompts used to generate options when automatically suggesting user responses.",
-        formatOrder: "Formating order of prompt. Lower blocks does more effect to the model.",
-        forceUrl: "If it is not blank, the request will go to the url that you had inputed.",
+        formatOrder: "Order of the prompt blocks. Lower blocks have more effect on the model.",
+        forceUrl: "If not blank, requests go to this URL.",
         tempature:
-            "Lower values make character follow prompts closely, but it will more likely to response like a machine.\nHigher values will result in creative behavior, but the character's response can break down more easily.",
-        frequencyPenalty: "Higher values prevent the use of duplicate words in response, but character's response can break down more easily.",
-        presensePenalty: "Higher values prevent the use of duplicate words in all context, but character's response can break down more easily.",
+            "Lower values make the character follow prompts closely, but it is more likely to respond like a machine.\nHigher values result in more creative behavior, but the character's response can break down more easily.",
+        frequencyPenalty: "Higher values prevent the use of duplicate words in the response, but the character's response can break down more easily.",
+        presensePenalty: "Higher values prevent the use of duplicate words in the whole context, but the character's response can break down more easily.",
         sdProvider: "Provider for image generation.",
-        msgSound: "Plays *ding* sound when character responses",
-        charDesc: "Brief description of the character. This affects characters response.",
-        charFirstMessage: "First message of the character. This highly affects characters response.",
-        lorebook: "Lorebook is a user-made dictionary for AI. AI only sees it when where is an activation keys in the context.",
-        loreName: "Name of the lore. It doesn't affect the Ai.",
-        loreActivationKey: "If one of the activation key exists in context, the lore will be activated and prompt will go in. Separated by commas.",
-        loreorder: "If insert Order is higher, it will effect the model more, and it is less likely to be cut when many lores are activated.",
-        bias: "Bias is a key-value data which modifies the likelihood of string appearing.\nIt can be -100 to 100, higher values will be more likely to appear, and lower values will be more unlikely to appear. \nAdditionally, if its set to -101, it would work as 'strong ban word' for some models. \nWarning: if the tokenizer is wrong, it not work properly.",
+        msgSound: "Plays a *ding* sound when the character responds.",
+        charDesc: "Brief description of the character. This affects the character's responses.",
+        charFirstMessage: "First message of the character. This strongly affects the character's responses.",
+        lorebook: "A lorebook is a user-made dictionary for the AI. The AI sees an entry only when one of its activation keys appears in the context.",
+        loreName: "Name of the lore. It doesn't affect the AI.",
+        loreActivationKey: "If one of the activation keys appears in the context, the lore is activated and its prompt is inserted. Separate keys with commas.",
+        loreorder: "If Insert Order is higher, the lore affects the model more and is less likely to be cut when many lores are activated.",
+        bias: "Bias is key-value data that modifies the likelihood of a string appearing.\nIt can be -100 to 100. Higher values make the string more likely to appear, and lower values make it less likely. \nAdditionally, if it is set to -101, it works as a 'strong ban word' for some models. \nWarning: if the tokenizer is wrong, it does not work properly.",
         emotion:
-            "Emotion Images option shows image depending at character's emotion which is analyzed by character's response. You must input emotion name as words *(like joy, happy, fear and etc.)*. The emotion named **neutral** will be the default emotion if it exists. There must be more than 3 images to work properly.",
+            "The Emotion Images option shows an image depending on the character's emotion, which is analyzed from the character's response. You must enter emotion names as words *(like joy, happy, fear, etc.)*. The emotion named **neutral** is the default emotion if it exists. There must be more than 3 images to work properly.",
         imggen: "After analyzing the chat, apply the prompt to {{slot}}.",
         regexScript:
-            "Regex Script is a custom regex that replaces string that matches IN to OUT.\n\nThere four type options." +
+            "A regex script is a custom regex that replaces text matching IN with OUT.\n\nThere are four type options." +
             "\n\n- **Modify Input** modifies user's input" +
             "\n\n- **Modify Output** modifies character's output" +
             "\n\n- **Modify Request Data** modifies current chat data when sent." +
@@ -1285,54 +1285,54 @@ export const languageEnglish = {
             "\n\n- $$\n\n    - inserts $" +
             "\n\n- $&\n\n    - inserts the matched substring." +
             "\n\n- $`\n\n    - inserts the portion of the string that precedes the matched substring." +
-            "\n\n- $1\n\n    - inserts the first matching group. Works with other number like 2, 3..." +
+            "\n\n- $1\n\n    - inserts the first matching group. Works with other numbers like 2, 3..." +
             "\n\n- $(name)\n\n    - inserts the named group" +
-            "\n\nFor flags, you can not only use native supported flags, but also use these flags, which are designed for advanced users:" +
+            "\n\nIn addition to the native flags, you can use these flags, which are designed for advanced users:" +
             "\n\n- `<inject>` - injects the result to the current string." +
             "\n- `<move_top>` - moves the result to the top of the string." +
             "\n- `<move_bottom>` - moves the result to the bottom of the string." +
             "\n- `<repeat_back>` - if the match is not found, it carries the result from the previous match." +
-            "\n- `<order n>` - sets the order of the result. Higher order will be shown first. `n` is a number. (like `<order 1>`) if this flag is not set, it will be set to 0." +
-            "\n- `<cbs>` - parses curly braced synatxes in IN." +
-            "\n\nTo use with native flags, you can use like `gi<cbs><move_top>`.",
-        experimental: "This is a experimental feature. It might be unstable.",
+            "\n- `<order n>` - sets the order of the result. Higher order will be shown first. `n` is a number. (like `<order 1>`). If this flag is not set, it is 0." +
+            "\n- `<cbs>` - parses curly-brace syntax in IN." +
+            "\n\nTo combine them with native flags, write for example `gi<cbs><move_top>`.",
+        experimental: "This is an experimental feature. It might be unstable.",
         exampleMessage:
-            "Example conversations that affects output of the character. It doesn't uses tokens permanently." +
+            "Example conversations that affect the output of the character. They don't use tokens permanently." +
             "\n\nExample format of conversations:" +
             "\n\n```\n<START>\n{{user}}: hi\n{{char}}: hello\n<START>\n{{user}}: hi\nHaruhi: hello\n```" +
             "\n\n```<START>``` Marks the beginning of a new conversation.",
-        creatorQuotes: "Note that appearances on top of first message. Used to inform users about this character. It doesn't go into prompt.",
-        systemPrompt: "A prompt that replaces main prompt in settings if its not blank.",
-        chatNote: "A note that strongly affects model behavior. Embbedded to current chat, also known as memory or UJB.",
-        personality: "A brief description about character's personality. \n\n**It is not recommended to use this option. Describe it in character description instead.**",
-        scenario: "A brief description about character's scenario. \n\n**It is not recommended to use this option. Describe it in character description instead.**",
-        utilityBot: "When activated, it ignores main prompt, jailbreak and other prompts. Used for bot made for utility, not for roleplay.",
-        loreSelective: "If Selective mode is toggled, both Activation Key and Secondary key should have a match to activate the lore.",
+        creatorQuotes: "A note that appears above the first message. Used to inform users about this character. It doesn't go into the prompt.",
+        systemPrompt: "A prompt that replaces the main prompt in settings if it is not blank.",
+        chatNote: "A note that strongly affects model behavior. Embedded in the current chat, also known as memory or UJB.",
+        personality: "A brief description of the character's personality. \n\n**It is not recommended to use this option. Describe it in character description instead.**",
+        scenario: "A brief description of the character's scenario. \n\n**It is not recommended to use this option. Describe it in character description instead.**",
+        utilityBot: "When activated, it ignores the main prompt, jailbreak and other prompts. Used for bots made for utility, not for roleplay.",
+        loreSelective: "If Selective mode is on, both Activation Key and Secondary Key must match to activate the lore.",
         additionalAssets:
             "Additional assets to display in your chat. \n\n - use `{{raw::<asset name>}}` to use as path.\n - use `{{image::<asset name>}}` to use as image\n - use `{{video::<asset name>}}` to use as video\n - use `{{audio::<asset name>}}` to use as audio\n    - recommended to put in Background HTML",
-        replaceGlobalNote: "If it's not blank, it replaces current global note to this.",
+        replaceGlobalNote: "If not blank, it replaces the current global note.",
         backgroundHTML:
-            "A Markdown/HTML Data that would be injected to the background of chat screen.\n\n You can also use additional assets. for example, you can use `{{audio::<asset name}}` for background music." +
+            "Markdown/HTML data that is injected into the background of the chat screen.\n\n You can also use additional assets. For example, you can use `{{audio::<asset name>}}` for background music." +
             "\n\n Additionally, you can use these with additional assets:" +
             "\n - `{{bg::<asset name>}}`: inject the background as asset",
-        additionalText: "The text that would be added to Character Description only when AI thinks it's needed, so you can put long texts here. Separate with double newlines.",
-        charjs: "A javascript code that would run with character. for example, you can check `https://github.com/yor42/RisuTanium/blob/2f8904e56736a904d3d7b3585a8b8402a61a1185/src/etc/example-char.js` CURRENTLY NOT RECOMMENDED FOR USE DUE TO SECURITY REASONS. EXPORTING WOULD NOT INCLUDE THIS.",
+        additionalText: "The text that is added to the Character Description only when the AI thinks it's needed, so you can put long texts here. Separate with double newlines.",
+        charjs: "JavaScript code that runs with the character. For example, you can check `https://github.com/yor42/RisuTanium/blob/2f8904e56736a904d3d7b3585a8b8402a61a1185/src/etc/example-char.js` CURRENTLY NOT RECOMMENDED FOR USE DUE TO SECURITY REASONS. EXPORTING WOULD NOT INCLUDE THIS.",
         fullWordAsciiBoundary: "Used with Full Word Matching. Like SillyTavern, only English letters, digits and _ make up a word, and any other character ends one, including Korean, Japanese and Chinese letters. A key can then match inside a longer non-English word, such as 앨리스 in 앨리스는. A key with spaces still matches only as a whole phrase.",
         cjkWordStart: "A key that starts with a Korean, Japanese or Chinese letter activates only where a word starts: at the start of the text, after a space or punctuation, and for Japanese and Chinese also where the browser's word dictionary starts a word. Anything may follow, so 앨리스 activates in 앨리스는, but 리스 does not activate in 앨리스. Keys that start with other letters are unchanged. With Full Word Matching on, that rule applies instead. Where the browser has no word dictionary, Japanese and Chinese keys also need a space, punctuation or the start of the text before them.",
-        lorePlus: "LoreBook+ is a experimental feature that uses vectordb instead of just string matching for better bot making experience and better matching performace.",
-        topP: "Top P is a probability threshold for nucleus sampling. Model considers the results of the tokens with top_p probability mass.",
-        sayNothing: "If enabled, it will input 'say nothing' when no string inputed.",
-        showUnrecommended: "If enabled, it will show unrecommended, deprecated settings. It is NOT RECOMMENDED to use these settings.",
+        lorePlus: "LoreBook+ is an experimental feature that uses vectordb instead of plain string matching for better bot making and better matching performance.",
+        topP: "Top P is a probability threshold for nucleus sampling. The model considers the tokens within the top_p probability mass.",
+        sayNothing: "If enabled, 'say nothing' is sent when the input is empty.",
+        showUnrecommended: "If enabled, unrecommended and deprecated settings are shown. Using these settings is NOT RECOMMENDED.",
         streamingDisplayOptimizationMode:
             "Reduces display lag when long responses are streamed with heavy post-processing, such as regex-based scripts. This can help on mobile or low-end devices.\n\n" +
             "Off keeps the normal behavior, but post-processing runs on every token and can add significant overhead.\n\n" +
             "Balanced lowers the load by trying post-processing only at short intervals, about every 0.125 seconds.\n\n" +
             "Strong is similar to Balanced, but skips post-processing while streaming and runs it only once after the stream finishes.\n\n" +
             "This is an experimental feature, and some features may behave unexpectedly because of it.",
-        imageCompression: "If enabled, it will compress images when exporting character. if animated images doesn't works, try disabling this option.",
+        imageCompression: "If enabled, images are compressed when exporting a character. If animated images don't work, try disabling this option.",
         useExperimental: "If enabled, it will show some experimental features.",
-        forceProxyAsOpenAI: "If enabled, it will force to use OpenAI format when using reverse proxy.",
-        autoFillRequestURL: "If enabled, it will autofill request url to match the current model.",
+        forceProxyAsOpenAI: "If enabled, the OpenAI format is forced when using a reverse proxy.",
+        autoFillRequestURL: "If enabled, the request URL is filled in automatically to match the current model.",
         localNetworkModeDesc:
             "Routes private/LAN model URLs through the local runtime path instead of browser direct fetch.\n\n" +
             "**Purpose**\n" +
@@ -1347,114 +1347,114 @@ export const languageEnglish = {
             "- Scope is OpenAI-compatible request paths only.\n" +
             "- This does not bypass Cloudflare origin limits between two public domains.\n" +
             "- Use your self-host URL (where `globalThis.__NODE__ === true`) for this feature to take effect.",
-        chainOfThought: "If enabled, it will add chain of thought prompt to the prompt.",
-        gptVisionQuality: "This option is used to set the quality of the image detection model. The higher the quality, the more accurate the detection, but more tokens are used.",
+        chainOfThought: "If enabled, a chain of thought prompt is added to the prompt.",
+        gptVisionQuality: "Sets the quality of the image detection model. Higher quality is more accurate but uses more tokens.",
         genTimes:
-            "This option is used to set the number of responses to generate on support models. Other then first response will be act as cached reroll. This can reduce the cost of the model, but it can also increase the cost if you use it without reroll.",
-        requestretrys: "This option is used to set the number of request retries when request fails.",
+            "Sets the number of responses to generate on supported models. Responses other than the first act as cached rerolls. This can reduce the cost of the model, but it can also increase the cost if you use it without reroll.",
+        requestretrys: "Sets the number of request retries when a request fails.",
         chatLoadInitialPages: "Number of recent chat messages to render when a chat screen opens. Higher values show more history immediately but can make long chats heavier to open.",
         chatLoadAdditionalPages: "Number of older chat messages to render each time you scroll to the top. Higher values reduce repeated loading but can make each load heavier.",
-        emotionPrompt: "This option is used to set the prompt that is used to detect emotion. If it is blank, it will use the default prompt.",
-        removePunctuationHypa: "If enabled, it will remove punctuation before executing HypaMemory.",
+        emotionPrompt: "Sets the prompt used to detect emotion. If blank, the default prompt is used.",
+        removePunctuationHypa: "If enabled, punctuation is removed before HypaMemory runs.",
         additionalParams:
-            'Additional parameters that would be added to the request body. If you want to exclude some parameters, you can put `{{none}}` to the value. If you want to add a header instead of body, you can put `header::` in front of the key like `header::Authorization`. If you want value as json, you can put `json::` in front of the value like `json::{"key":"value"}`. otherwise, type of the value would be determined automatically.',
+            'Additional parameters that would be added to the request body. If you want to exclude some parameters, you can put `{{none}}` to the value. If you want to add a header instead of body, you can put `header::` in front of the key like `header::Authorization`. If you want value as json, you can put `json::` in front of the value like `json::{"key":"value"}`. Otherwise, the type of the value is determined automatically.',
         antiClaudeOverload:
-            "If Claude overload happens, RisuTanium would try to prevent it by continuing with same prompt, making it less likely to happen. Works only for streamed responses. This could not work for non-official api endpoints.",
+            "If Claude overload happens, RisuTanium would try to prevent it by continuing with same prompt, making it less likely to happen. Works only for streamed responses. This may not work for non-official API endpoints.",
         triggerScript:
-            'Trigger Script is a custom script that runs when a condition is met. It can be used to modify the chat data, run a command, change variable, and etc. the type depends when it is triggered. It can also be run by buttons, which can be used with {{button::Display::TriggerName}}, or HTML buttons with `risu-trigger="<TriggerName>"` attribute.',
-        autoContinueChat: "If enabled, it will try to continue the chat if it doesn't ends with a punctuation. DONT USE THIS WITH LANGUAGES THAT DOESN'T USE PUNCTUATION.",
+            'Trigger Script is a custom script that runs when a condition is met. It can be used to modify the chat data, run a command, change variables and more. The type depends on when it is triggered. It can also be run by buttons, which can be used with {{button::Display::TriggerName}}, or HTML buttons with `risu-trigger="<TriggerName>"` attribute.',
+        autoContinueChat: "If enabled, it tries to continue the chat if it doesn't end with punctuation. DON'T USE THIS WITH LANGUAGES THAT DON'T USE PUNCTUATION.",
         combineTranslation:
-            "If enabled, text that is one sentence but separated by HTML tags will be combined together and translated, then Modify Display script will be reapplied to the translated output.\nThis helps the translator to make the correct translation.\nIf the UI becomes weird when you enable this option, please turn off the option and report it.",
+            "If enabled, text that is one sentence but separated by HTML tags will be combined together and translated, then Modify Display script will be reapplied to the translated output.\nThis helps the translator to make the correct translation.\nIf the UI looks wrong when you enable this option, turn it off and report it.",
         dynamicAssets:
-            "If enabled, if the asset name is not found when processing data, it will try to find the closest asset name by using vector search and replace it with the closest asset name.",
+            "If enabled and an asset name is not found when processing data, it tries to find the closest asset name by vector search and uses it instead.",
         dynamicAssetsEditDisplay: "If enabled, the dynamic assets will be applied to the Modify Display stage too. However, this can cause performance issues.",
-        nickname: "Nickname would used be in {{char}} or <char> in chat instead of character's name if it is set.",
-        useRegexLorebook: "If enabled, it will use regex for lorebook search, instead of string matching. It uses /regex/flags format.",
+        nickname: "If set, the nickname is used for {{char}} or <char> in chat instead of the character's name.",
+        useRegexLorebook: "If enabled, regex is used for lorebook search instead of string matching, in /regex/flags format.",
         caseSensitiveLorebook: "If enabled, plain keys must match the letter case exactly. Regex keys (/regex/flags) use their own flags.",
-        customChainOfThought: "Warning: chain of thought toggle is no longer recommended to use. Put chain of thought prompt in other prompt entries instead.",
+        customChainOfThought: "Warning: the chain of thought toggle is no longer recommended. Put the chain of thought prompt in other prompt entries instead.",
         customPromptTemplateToggle:
-            "Here you can define your own prompt toggles. Use `<toggle variable>=<toggle name>` format, seperated by newline. for example, `cot=Toggle COT`. You can use these toggles in prompt by using `{{getglobalvar::toggle_<toggle variable>}}`. like `{{getglobalvar::toggle_cot}}`. Add `===1` to start a toggle on, like `cot=Toggle COT===1`. A choice is `key=name=select=option1,option2`; add `=option2` after the options to start on that option. These defaults are ignored by upstream RisuAI: there the toggle starts off (a choice shows its first option) and prompts read it as unset.",
+            "Here you can define your own prompt toggles. Use `<toggle variable>=<toggle name>` format, separated by newline. For example, `cot=Toggle COT`. You can use these toggles in a prompt with `{{getglobalvar::toggle_<toggle variable>}}`, like `{{getglobalvar::toggle_cot}}`. Add `===1` to start a toggle on, like `cot=Toggle COT===1`. A choice is `key=name=select=option1,option2`; add `=option2` after the options to start on that option. These defaults are ignored by upstream RisuAI: there the toggle starts off (a choice shows its first option) and prompts read it as unset.",
         defaultVariables:
-            "Here you can define your own default variables. Use `<variable name>=<variable value>` format, seperated by newline. For example, `name=RisuTanium`, which then can be used with trigger scripts and variables CBS like `{{getvar::A}}`, `{{setvar::A::B}}` or `{{? $A + 1}}`. If prompt template's default variable and character's default variable has same name, character's default variable will be used.",
+            "Here you can define your own default variables. Use `<variable name>=<variable value>` format, separated by newline. For example, `name=RisuTanium`, which then can be used with trigger scripts and variables CBS like `{{getvar::A}}`, `{{setvar::A::B}}` or `{{? $A + 1}}`. If a prompt template's default variable and a character's default variable have the same name, the character's default variable is used.",
         lowLevelAccess:
-            "If enabled, it will enable access to features that requires high computing powers and executing AI model via triggers in the character. Do not enable this unless you really need these features.",
+            "If enabled, it allows features that require high computing power and running the AI model via triggers in the character. Do not enable this unless you really need these features.",
         triggerLLMPrompt:
-            "A prompt that would be sent to the model. You can use multi turns and roles by using `@@role user`, `@@role system`, `@@role assistant`. for example, \n```\n@@role system\nrespond as hello\n@@role assistant\nhello\n@@role user\nhi\n```",
+            "A prompt that is sent to the model. You can use multiple turns and roles with `@@role user`, `@@role system`, `@@role assistant`. For example, \n```\n@@role system\nrespond as hello\n@@role assistant\nhello\n@@role user\nhi\n```",
         legacyTranslation:
-            "If enabled, it will use the old translation method, which preprocess markdown and quotes before translations instead of postprocessing after translations.",
+            "If enabled, the old translation method is used, which preprocesses markdown and quotes before translation instead of postprocessing after translation.",
         openAIFlexProcessing:
             "OpenAI Flex responses can be slower than regular responses, but you can get them at a lower price (Batch API pricing). This toggle only applies to official OpenAI Chat Completions requests.",
         claudeCachingExperimental:
-            "Caching in Claude is experimental feature that can reduce the cost of the model, but it can also increase the cost if you use it without reroll. Since this is a experimental feature, it can be unstable and behavior can be changed in the future.",
+            "Caching in Claude is an experimental feature that can reduce the cost of the model, but it can also increase the cost if you use it without reroll. Since it is experimental, it can be unstable and its behavior can change in the future.",
         urllora:
-            "You can use direct download link of the model file. You can make direct url from Google Drive like website like https://sites.google.com/site/gdocs2direct/ , or use CivitAI URL, copy the the AIR (looks like `urn:air:flux1:lora:civitai:180891@776656` or just `civitai:180891@776656`) and paste it.",
+            "You can use a direct download link to the model file. To make a direct URL from Google Drive, use a site like https://sites.google.com/site/gdocs2direct/ . Or use a CivitAI URL: copy the AIR (looks like `urn:air:flux1:lora:civitai:180891@776656` or just `civitai:180891@776656`) and paste it.",
         v2GetAlertSelect: "Options are separated by | (pipe) character.",
         v2RegexTest: "Returns 1 if the regex matches, 0 if it doesn't match.",
         v2Calculate:
             "Evaluates mathematical expressions with support for basic arithmetic (+, -, *, /, %, ^), comparison operators (<, >, <=, >=, =, !=), logical operators (&&, ||, !), parentheses for precedence, and variable substitution using $variableName format. Variables are automatically converted to numbers (defaults to 0 if invalid).",
         namespace:
-            "Namespace is a unique identifier for the module. It is used to prevent conflicts between modules, and for interaction of presets, other modules and etc. If you are not sure what to put, leave it blank.",
+            "Namespace is a unique identifier for the module. It is used to prevent conflicts between modules, and for interaction with presets, other modules and more. If you are not sure what to put, leave it blank.",
         moduleIntergration:
-            "You can enable modules by putting the module namespace in the module intergartion sections. if you want to enable multiple modules, you can seperate them by comma. for example, `module1,module2,module3`. This is for advanced users, who wants to vary the use of modules by presets.",
-        customCSS: "Custom CSS for styling. you can also disable/enable it by pressing (Ctrl + .) if something goes wrong.",
+            "You can enable modules by putting the module namespace in the module integration section. To enable multiple modules, separate them with commas, for example `module1,module2,module3`. This is for advanced users who want to vary the use of modules by preset.",
+        customCSS: "Custom CSS for styling. You can also disable or enable it by pressing (Ctrl + .) if something goes wrong.",
         enableScrollToActiveChar: "If enabled, pressing the hotkey scrolls the sidebar to the currently active character. Folders will be opened automatically if closed.",
-        unrecommended: "This is a unrecommended setting. It is not recommended to use this setting.",
+        unrecommended: "This setting is not recommended.",
         customFont: "Type the name of a font installed on this device, or a font that your custom CSS defines.",
         jsonSchema:
-            "This is a JSON Schema that will be sent to the AI model if AI model supports JSON Schema.\n\nHowever, since JSON Schema is hard to learn, In RisuTanium, you can use subset of TypeScript interface instead of JSON Schema. RisuTanium will convert it in runtime." +
+            "This is a JSON Schema that will be sent to the AI model if AI model supports JSON Schema.\n\nHowever, since JSON Schema is hard to learn, RisuTanium lets you use a subset of TypeScript interfaces instead. RisuTanium converts it at runtime. " +
             'For example, if you want to send a JSON like this:\n\n```js\n{\n  "name": "RisuTanium", //name must be RisuTanium,\n  "age": 1, //age must be number,\n  "icon": "slim", //icon must be \'slim\' or \'rounded\'\n  "thoughts": ["Good View!", "Lorem"] //thoughts must be array of strings\n}\n```\n\n' +
             "You can put this TypeScript interface:\n\n```typescript\ninterface Schema {\n  name: string;\n  age: number;\n  icon: 'slim'|'rounded'\n  thoughts: string[]\n}\n```\n\n" +
-            "Name of the interface doesn't matter. for more information, see the typescript documentation. (https://www.typescriptlang.org/docs/handbook/interfaces.html), and to Check what subset of TypeScript is supported, see the below." +
+            "The name of the interface doesn't matter. For more information, see the TypeScript documentation (https://www.typescriptlang.org/docs/handbook/interfaces.html). The supported subset of TypeScript is listed below." +
             "<details><summary>Supported TypeScript Subset</summary>\n\n" +
             `Supported types are \`boolean\`, \`number\`, \`string\`, \`Array\`. Advanced typing like unit types, intersection types, union types, optional, literal types, and etc. are not supported except for these cases:\n
         - Array of primitive types: (ex. \`string[]\`, \`Array<boolean>)\`
         - Unit types between strings: (ex. \`'slim'|'rounded'\`).
 
-        Properties must be one in a line. if there is multiple properties in a line, it will throw an error. Properties and name of the interface must be only in latin characters, in ASCII range. Name of the properties must not be surrounded by quotes or double quotes. Nesting inside the interface is not supported. It is not allowed to put \`{\` or \`}\` in the line that properties are defined. If you want to use more advanced types, use JSON Schema instead.
+        Write one property per line. A line with multiple properties causes an error. Properties and name of the interface must be only in latin characters, in ASCII range. Name of the properties must not be surrounded by quotes or double quotes. Nesting inside the interface is not supported. It is not allowed to put \`{\` or \`}\` in the line that properties are defined. If you want to use more advanced types, use JSON Schema instead.
         ` +
             "</details>",
-        strictJsonSchema: "If enabled, it will strictly follow the Provided Schema for JSON on some models. If it is disabled, it may ignore the JSON Schema.",
+        strictJsonSchema: "If enabled, some models strictly follow the provided JSON schema. If disabled, the schema may be ignored.",
         extractJson:
-            'If it is not blank, it will extract specific JSON data from the response. For example, if you want to extract `response.text[0]` in response `{"response": {"text": ["hello"]}}`, you can put `response.text.0`.',
+            'If not blank, specific JSON data is extracted from the response. For example, if you want to extract `response.text[0]` in response `{"response": {"text": ["hello"]}}`, you can put `response.text.0`.',
         translatorNote:
             "Here, you can add a unique translation prompt for each character. This option only applies when using the Ax. model for translation. To apply it, include `{{slot::tnote}}` in the language settings. It doesn't work in group chats.",
         groupInnerFormat:
-            "This defines a format that is used in group chat for characters that isn't speaker. If it is not blank, it will use this format instead of the default format. If `Group Other Bot Role` is `assistant`, it will also be applied to the speaker.",
-        groupOtherBotRole: "This defines a role that is used in group chat for characters that isn't speaker.",
+            "This defines a format that is used in group chat for characters that are not the speaker. If not blank, this format is used instead of the default format. If `Group Other Bot Role` is `assistant`, it is also applied to the speaker.",
+        groupOtherBotRole: "This defines a role that is used in group chat for characters that are not the speaker.",
         chatHTML:
-            "A HTML that would be inserted as each chat.\n\nYou can use CBS and special tags.\n- `<risutextbox>`: a textbox that would be used to render text\n- `<risuicon>`: an icon for user or assistant\n- `<risubuttons>`: icon buttons for chat edit, translations and etc.\n- `<risugeninfo>`: generation information button.",
+            "HTML that is inserted for each chat.\n\nYou can use CBS and special tags.\n- `<risutextbox>`: a textbox that would be used to render text\n- `<risuicon>`: an icon for user or assistant\n- `<risubuttons>`: icon buttons for chat edit, translation and more.\n- `<risugeninfo>`: generation information button.",
         systemContentReplacement: "The prompt format that replaces system prompt if the model doesn't support system prompt. `{{slot}}` in it is replaced with the original system prompt (only its first occurrence).",
         systemRoleReplacement: "The role that replaces system role if the model doesn't support system role.",
         summarizationPrompt:
-            "The prompt that is used for summarization. If it is blank, it will use the default prompt. You can also use ChatML formating with {{slot}} for the chat data.",
+            "The prompt that is used for summarization. If blank, the default prompt is used. You can also use ChatML formatting with {{slot}} for the chat data.",
         translatorPrompt:
-            "The prompt that is used for translation. If it is blank, it will use the default prompt. You can also use ChatML formating with {{slot}} for the dest language, {{slot::content}} for the content, and {{slot::tnote}} for the translator note.",
+            "The prompt that is used for translation. If blank, the default prompt is used. You can also use ChatML formatting with {{slot}} for the destination language, {{slot::content}} for the content, and {{slot::tnote}} for the translator note.",
         translateBeforeHTMLFormatting:
-            "If enabled, it will translate the text before Regex scripts and HTML formatting. This could make the token lesser but could break the formatting.",
-        autoTranslateCachedOnly: "If enabled with Auto Translation option on, it will automatically translate only the messages that the user has translated previously.",
+            "If enabled, the text is translated before regex scripts and HTML formatting. This can use fewer tokens but can break the formatting.",
+        autoTranslateCachedOnly: "If enabled with Auto Translation on, only messages you have translated previously are translated automatically.",
         presetChain:
-            "If it is not blank, the preset will be changed and applied randomly every time when user sends a message in the preset list in this input. Preset list should be seperated by comma, for example, `preset1,preset2`.",
-        legacyMediaFindings: "If enabled, it will use the old method to find media assets, without using the additional search algorithm.",
+            "If not blank, the preset is changed to a random one from the list in this input each time you send a message. Separate presets with commas, for example `preset1,preset2`.",
+        legacyMediaFindings: "If enabled, the old method is used to find media assets, without the additional search algorithm.",
         comfyWorkflow:
-            "Put the API workflow of comfy UI. you can get your API workflow in comfy UI by pressing the 'Workflow > Export (API)' button. you must also put {{risu_prompt}} in you workflow text. The {{risu_prompt}} will be replaced with the prompt provided by the Risu.",
-        automaticCachePoint: "Automatically creates cache point after the chat ends, if the caching point doesn't exist.",
+            "Put the API workflow of ComfyUI here. You can get your API workflow in ComfyUI with 'Workflow > Export (API)'. You must also put {{risu_prompt}} in your workflow text. {{risu_prompt}} is replaced with the prompt provided by Risu.",
+        automaticCachePoint: "Automatically creates a cache point after the chat ends, if one doesn't exist.",
         promptInfoInsideChatDesc:
             "When enabled, this stores prompt preset information in the chat metadata. The stored data includes the preset name, active toggles, and the prompt text. This may slightly increase processing time and storage usage.",
-        autoAdjustSchema: "When enabled, it will automatically adjust the JSON schema for Dynamic Output.",
-        dynamicMessages: "When enabled, it will allow the assistant to send multiple messages in a row, instead of one at a time.",
-        dynamicMemory: "When enabled, assistant will make memory notes on response time. Additional prompting is required to utilize this feature.",
-        dynamicResponseTiming: "When enabled, it will adjust the response timing dynamically.",
-        dynamicRequest: "When enabled, it will request to model at random timing without waiting for user input.",
+        autoAdjustSchema: "When enabled, the JSON schema for Dynamic Output is adjusted automatically.",
+        dynamicMessages: "When enabled, the assistant can send multiple messages in a row instead of one at a time.",
+        dynamicMemory: "When enabled, the assistant makes memory notes when it responds. Additional prompting is required to use this feature.",
+        dynamicResponseTiming: "When enabled, the response timing is adjusted dynamically.",
+        dynamicRequest: "When enabled, the model is requested at random times without waiting for user input.",
         settingsCloseButtonSize: "Adjusts the size of the close (X) button in the top right corner of the settings window. Default is 24.",
-        showTypingEffect: "When enabled, it will show a typing indicator while the assistant is generating a response.",
+        showTypingEffect: "When enabled, a typing indicator is shown while the assistant is generating a response.",
         dynamicOutputPrompt: "When enabled, the schema information will be included in the request.",
         realmDirectOpen: "If enabled, clicking a character in RisuRealm preview will directly open the character description.",
         openRouterProviderOrder:
-            "The order of providers to use, the first provider will be used first, if the provider is not available, it will use the next provider. See datail on https://openrouter.ai/docs/guides/routing/provider-selection#ordering-specific-providers",
+            "The order of providers to use. The first provider is tried first; if it is not available, the next one is used. See details at https://openrouter.ai/docs/guides/routing/provider-selection#ordering-specific-providers",
         openRouterProviderOnly:
-            "Only use the providers in this list, if all the provider is not available, the request will failed. See detail on https://openrouter.ai/docs/guides/routing/provider-selection#allowing-only-specific-providers",
+            "Only use the providers in this list. If none of them is available, the request fails. See details at https://openrouter.ai/docs/guides/routing/provider-selection#allowing-only-specific-providers",
         openRouterProviderIgnore:
-            "Ignore the providers in this list, if all the provider is ignored, the request will failed. See detail on https://openrouter.ai/docs/guides/routing/provider-selection#ignoring-providers",
+            "Ignore the providers in this list. If all providers are ignored, the request fails. See details at https://openrouter.ai/docs/guides/routing/provider-selection#ignoring-providers",
         additionalPrompt:
             "Text that gets appended to the Main Prompt when Prompt Preprocess is enabled. Default is 'The assistant must act as {{char}}. user is {{user}}.' This helps set up basic roleplay context.",
         hideAllImagesDesc: "Hides bot icons, bot image assets, and RisuRealm cover images.",
@@ -1468,7 +1468,7 @@ export const languageEnglish = {
             "- **Playground**: Embedding testing in Playground",
         keepSessionAlive:
             "Keeps the tab active and prevents the session from expiring due to inactivity in browsers. This may require refresh to take effect.\n\n" +
-            "- **Via Sound**: Loops an inaudible low-frequency tone to keep the session alive. This method is known as most compatible and effective in most browsers. On Android browsers, a media notification is shown while it is active, and other music apps may pause.\n",
+            "- **Via Sound**: Loops an inaudible low-frequency tone to keep the session alive. This method is the most compatible and effective in most browsers. On Android browsers, a media notification is shown while it is active, and other music apps may pause.\n",
         reSummarizationPrompt:
             "The prompt used when merging multiple selected summaries into one via bulk edit. If blank, the default prompt is used.",
         hypaV3MemoryTokensRatio:
@@ -1520,25 +1520,25 @@ export const languageEnglish = {
         welcome: "Welcome to RisuTanium! I am Airisu, I am here to guide you through the RisuTanium setup. First, what may I call you?",
         openRouterProvider: "OpenRouter has a lot of models, some of them unfiltered and some of them free, but it is not as good as OpenAI.",
         hordeProvider: "Horde is a free provider, but the response time is long and the quality is low.",
-        claudeDesc: "Claude is a AI model made by Anthropic, competitor to OpenAI. It's better than GPT if you want to use it in other languages than English.",
-        openAIDesc: "OpenAI GPT is a high quality AI model, but it is paid and filtered, and weak in other than English.",
+        claudeDesc: "Claude is an AI model made by Anthropic, a competitor of OpenAI. It is better than GPT in languages other than English.",
+        openAIDesc: "OpenAI GPT is a high-quality AI model, but it is paid and filtered, and weak in languages other than English.",
         chooseChatTypeOption1: "Full English",
-        chooseChatTypeOption1Desc: "This will make AI to use English and input/output in English. Recommended for English speakers.",
-        chooseChatTypeOption2: "English Processing",
-        chooseChatTypeOption2Desc: "This will make AI to use English internaly, but input/output will be in your language. Recommended for non-English speakers.",
-        chooseChatTypeOption3: "No Language Focused",
-        chooseChatTypeOption3Desc: "This will make AI to use your language internaly, but this could make quality lower.",
+        chooseChatTypeOption1Desc: "The AI uses English, and input and output are in English. Recommended for English speakers.",
+        chooseChatTypeOption2: "English processing",
+        chooseChatTypeOption2Desc: "The AI uses English internally, but input and output are in your language. Recommended for non-English speakers.",
+        chooseChatTypeOption3: "No language focus",
+        chooseChatTypeOption3Desc: "The AI uses your language internally, which can lower quality.",
         chooseCheapOrMemoryOption1: "Memory",
-        chooseCheapOrMemoryOption1Desc: "This will make AI to remember more, but it will quite expensive.",
+        chooseCheapOrMemoryOption1Desc: "The AI remembers more, but it is quite expensive.",
         chooseCheapOrMemoryOption2: "Cheap",
-        chooseCheapOrMemoryOption2Desc: "This will make AI to remember less, but it will be cheaper.",
+        chooseCheapOrMemoryOption2Desc: "The AI remembers less, but it is cheaper.",
         chooseCheapOrMemoryOption3: "Balanced",
-        chooseCheapOrMemoryOption3Desc: "This will make AI to remember more than cheap, but less than memory.",
+        chooseCheapOrMemoryOption3Desc: "The AI remembers more than Cheap but less than Memory.",
         chooseCheapOrMemoryOption4: "Unlimited",
-        chooseCheapOrMemoryOption4Desc: "This will make AI to remember almost everything, but it will be very expensive.",
+        chooseCheapOrMemoryOption4Desc: "The AI remembers almost everything, but it is very expensive.",
         finally: "Finally, do you want to enable advanced tools?",
         igpPrompt:
-            "if IGP Prompt is not a blank, it will be executed after the main model request, after main model execution, as a emotion model, adding the result after the main model response.",
+            "If the IGP prompt is not blank, it runs after the main model request as an emotion model, and its result is added after the main model response.",
     },
     onboarding: {
         stepOf: (step: number, total: number, name: string) => `Step ${step} of ${total} · ${name}`,
@@ -1549,7 +1549,7 @@ export const languageEnglish = {
         stepReview: "Review",
         welcomeTitle: "Welcome to RisuTanium",
         welcomeLead: "Choose your language. You can change any of this later in Settings.",
-        browserLanguage: "Browser Default",
+        browserLanguage: "Browser default",
         startSetup: "Start setup",
         restoreBackup: "Restore a backup",
         skipSetup: "Skip setup",
@@ -4115,7 +4115,7 @@ export const languageEnglish = {
     hotkey: "Hotkey",
     hotkeyDesc: {
         reroll: "Reroll",
-        unreroll: "Undo Reroll",
+        unreroll: "Undo reroll",
         translate: "Translate",
         remove: "Remove",
         edit: "Edit",
@@ -4123,23 +4123,23 @@ export const languageEnglish = {
         send: "Send",
         settings: "Settings",
         home: "Home",
-        presets: "Quick Presets Select",
-        persona: "Quick Persona Select",
-        modelSelect: "Quick Model Select",
+        presets: "Quick preset select",
+        persona: "Quick persona select",
+        modelSelect: "Quick model select",
         toggleCSS: "Toggle CSS",
-        prevChar: "Previous Character",
-        nextChar: "Next Character",
-        quickMenu: "Quick Menu",
-        quickSettings: "Quick Settings",
-        toggleVoice: "Toggle Voice",
-        toggleLog: "Toggle Log",
-        previewRequest: "Preview Request",
+        prevChar: "Previous character",
+        nextChar: "Next character",
+        quickMenu: "Quick menu",
+        quickSettings: "Quick settings",
+        toggleVoice: "Toggle voice",
+        toggleLog: "Toggle log",
+        previewRequest: "Preview request",
         import: "Import",
         export: "Export",
-        webcam: "Toggle Webcam",
-        focusInput: "Focus Input",
-        scrollToActiveChar: "Scroll to Active Character",
-        popupEditor: "Popup Editor",
+        webcam: "Toggle webcam",
+        focusInput: "Focus input",
+        scrollToActiveChar: "Scroll to active character",
+        popupEditor: "Popup editor",
         loadout: "Loadout",
     },
     screenTooSmall: "Screen is too small to show the interface.",
@@ -4398,7 +4398,7 @@ export const languageEnglish = {
         retentionOff: 'All months (never delete)',
         retentionMonths: (months: number) => `The last ${months} months`,
         retentionHelp: 'Older months are deleted when you choose a period (after you confirm), when the app starts and when a new month begins. This month counts as one of the months kept. The "Over the record limit" row and your prices are never deleted this way.',
-        retentionConfirm: (months: number, count: number) => `Keep only the last ${months} months? ${count} older month(s) of statistics will be deleted now, and older months will keep being deleted as months pass. Your prices are kept. This cannot be undone.`,
+        retentionConfirm: (months: number, count: number) => `Keep only the last ${months} months? ${count} older ${count === 1 ? 'month' : 'months'} of statistics will be deleted now, and older months will keep being deleted as months pass. Your prices are kept. This cannot be undone.`,
         clearScopeLabel: 'Statistics to clear',
         clearScopeAll: 'All months, including the "Over the record limit" row',
         clearScopeBefore: (month: string) => `Every month before ${month}`,
@@ -4571,10 +4571,10 @@ export const languageEnglish = {
     internalBackupCopyFailed: "Your current data could not be kept as a backup, so the backup was not loaded. Your current data was not changed.",
     pluginProviderNotFound: "Unknown plugin. Change the model or enable the corresponding plugin.",
     bootstrap: {
-        dataCorruptionDetected: (name: string, type: string) => `Data Corruption Detected\n\nModule "${name}" has corrupted lorebook format.\n\nCorrupted data type: ${type}`,
-        reportErrorQuestion: "Would you like to report this error to the developer?\nThis helps prevent the same error from happening again.\n(Only includes Corrupted module info, no personal data)",
-        diagnosticInformation: (reportData: string) => `# Diagnostic Information\n\nPlease copy the information below and report it to the developer via GitHub Issues, Discord, or community.\nDouble-check for any sensitive information before reporting.\n\n\`\`\`json\n${reportData}\n\`\`\``,
-        resetLorebookQuestion: "Do you want to reset ONLY the lorebook data in this specific corrupted module?\n(Other modules and character data will NOT be affected)\n\nChoosing \"No\" will keep the data but errors may continue.",
+        dataCorruptionDetected: (name: string, type: string) => `Data corruption detected\n\nModule "${name}" has a corrupted lorebook format.\n\nCorrupted data type: ${type}`,
+        reportErrorQuestion: "Report this error to the developer?\nThis helps prevent the same error from happening again.\n(Includes only corrupted module info, no personal data.)",
+        diagnosticInformation: (reportData: string) => `# Diagnostic Information\n\nCopy the information below and report it to the developer via GitHub Issues, Discord, or the community.\nCheck it for sensitive information before reporting.\n\n\`\`\`json\n${reportData}\n\`\`\``,
+        resetLorebookQuestion: "Reset ONLY the lorebook data in this corrupted module?\n(Other modules and character data will NOT be affected.)\n\nChoosing \"No\" keeps the data, but errors may continue.",
     },
     partialEdit: {
         editButtonTooltip: "Edit",

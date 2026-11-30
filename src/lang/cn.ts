@@ -1277,7 +1277,7 @@ export const languageChinese = {
         "loreSelective": "激活选择性模式后，需同时匹配关键词与次要关键詞，方可激活该条目。",
         "additionalAssets": "在聊天中显示的额外资源。\n\n - 使用 `{{raw::<资源名称>}}` 作为路径。\n - 使用 `{{image::<资源名称>}}` 作为图片。\n - 使用 `{{video::<资源名称>}}` 作为影片。\n - 使用 `{{audio::<资源名称>}}` 作为音频。\n    - 建议放置在背景 HTML 中。",
         "replaceGlobalNote": "此字段不为空时，将替换当前的全局备注为此内容。",
-        "backgroundHTML": "将 Markdown/HTML 注入到聊天画面的背景中。\n\n你也可以使用额外资源。例如，你可以使用 {{audio::<资源名称}} 作为背景音乐。\n\n此外，你还可以与额外资源搭配使用以下格式：\n - {{bg::<资源名称>}}：将资源设为背景。",
+        "backgroundHTML": "将 Markdown/HTML 注入到聊天画面的背景中。\n\n你也可以使用额外资源。例如，你可以使用 {{audio::<资源名称>}} 作为背景音乐。\n\n此外，你还可以与额外资源搭配使用以下格式：\n - {{bg::<资源名称>}}：将资源设为背景。",
         "additionalText": "只有当 AI 认为有必要时，才会将该段文本添加到角色描述中。你可以在此处放置较长的文本。使用双换行进内联容分隔。",
         "charjs": "这是一段会与角色一同运行的 JavaScript。详情请查看：https://github.com/yor42/RisuTanium/blob/2f8904e56736a904d3d7b3585a8b8402a61a1185/src/etc/example-char.js\n**出于安全原因，目前不建议使用。这些代码不会被包含在导出中。**",
         "fullWordAsciiBoundary": "与“完整单词匹配”配合使用。与 SillyTavern 一样，只有英文字母、数字和 _ 构成单词，其他任何字符都会结束单词，包括韩文、日文和中文字符。因此关键词可以在更长的非英文单词内部匹配，例如在 앨리스는 中匹配 앨리스。包含空格的关键词仍然只会作为完整短语匹配。",
@@ -1304,7 +1304,7 @@ export const languageChinese = {
         "antiClaudeOverload": "若 Claude 过载发生，RisuTanium 会透过继续相同的提示来阻止它，以减少过载的概率。此功能仅适用于串流回应（Streamed Responses），对非官方 API 端点可能无效。",
         "triggerScript": "触发器（Trigger）是一个自定义脚本，在符合条件时执行。可用于修改聊天数据、执行命令、更改变量等。类型取决于触发时的情况，也可由按钮触发，如 {{button::Display::TriggerName}} 或带有 risu-trigger=\"<TriggerName>\" 属性的 HTML 按钮。",
         "autoContinueChat": "激活后，当聊天不以标点符号结束时，系统将尝试继续对话。请勿在不使用标点符号的语言中激活此功能。",
-        "combineTranslation": "激活后，将把被 HTML 标签分隔但属于同一句的文本合并后进行翻译，并在翻译结果上重新套用“修改显示”（Modify Display）。这有助于提高翻译的准确性。若激活此后接口出现异常，请关闭此选项并回报问题。",
+        "combineTranslation": "激活后，将把被 HTML 标签分隔但属于同一句的文本合并后进行翻译，并在翻译结果上重新套用“修改显示”（Modify Display）。这有助于提高翻译的准确性。若激活此后接口出现异常，关闭此选项并回报问题。",
         "dynamicAssets": "激活后，若在处理数据时找不到资源名称，系统将使用向量搜索（Vector Search）尝试查找最接近的资源名称并进行替换。",
         "dynamicAssetsEditDisplay": "激活后，动态资源将同样应用于“修改显示”阶段，但这可能会影响性能。",
         "nickname": "设置后，将在聊天中以此昵称取代角色名称，并显示于 {{char}} 和 <char>。",
@@ -4435,7 +4435,7 @@ export const languageChinese = {
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `检测到数据损坏\n\n模块"${name}"的世界书格式已损坏。\n\n损坏的数据类型：${type}`,
         "reportErrorQuestion": "是否要将此错误报告给开发者？\n这有助于防止同样的错误再次发生。\n（仅包含损坏的模块信息，不含个人数据）",
-        "diagnosticInformation": (reportData: string) => `# 诊断信息\n\n请复制以下信息，并通过 GitHub Issues、Discord 或社区将其报告给开发者。\n报告前请仔细检查是否包含任何敏感信息。\n\n\`\`\`json\n${reportData}\n\`\`\``,
+        "diagnosticInformation": (reportData: string) => `# 诊断信息\n\n复制以下信息，并通过 GitHub Issues、Discord 或社区将其报告给开发者。\n报告前请仔细检查是否包含任何敏感信息。\n\n\`\`\`json\n${reportData}\n\`\`\``,
         "resetLorebookQuestion": "是否仅重置该特定损坏模块中的世界书数据？\n（其他模块和角色数据不会受到影响）\n\n选择\"否\"将保留数据，但错误可能会持续出现。"
     },
     "partialEdit": {
