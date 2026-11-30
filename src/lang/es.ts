@@ -4332,7 +4332,7 @@ export const languageSpanish = {
     "themePackRefuseTooManyFiles": (limit: number) => `Este paquete contiene más de ${limit} archivos, más de los que puede contener un paquete de tema.`,
     "themePackRefuseZip64": "Este paquete usa ZIP64, que un paquete de tema nunca necesita. Guárdalo como un archivo ZIP ordinario.",
     "themePackRefuseFileTooLarge": (name: string, limit: string) => `${name} es más grande que ${limit}, el máximo que puede contener un archivo de un paquete de tema.`,
-    "themePackRefusePackTooLarge": (limit: string) => `Este archivo ocupa más de ${limit} al descomprimirse, muy por encima de cualquier paquete de tema real, así que no se abrió.`,
+    "themePackRefusePackTooLarge": (limit: string) => `Este archivo ocupa más de ${limit} al descomprimirse, el máximo de un paquete de tema, así que no se abrió.`,
     "themePackRefuseManifestMissing": "Este paquete no tiene manifest.json en su nivel superior.",
     "themePackRefuseManifestUnreadable": "manifest.json no se puede leer como texto JSON.",
     "themePackRefuseManifestField": (field: string) => `manifest.json: "${field}" falta o no es válido.`,

@@ -4329,7 +4329,7 @@ export const languageVietnamese = {
     "themePackRefuseTooManyFiles": (limit: number) => `Gói này chứa hơn ${limit} tệp, nhiều hơn mức một gói chủ đề được phép chứa.`,
     "themePackRefuseZip64": "Gói này dùng ZIP64, thứ mà gói chủ đề không bao giờ cần. Hãy lưu nó thành tệp ZIP thông thường.",
     "themePackRefuseFileTooLarge": (name: string, limit: string) => `${name} lớn hơn ${limit}, mức tối đa mà một tệp trong gói chủ đề được phép chứa.`,
-    "themePackRefusePackTooLarge": (limit: string) => `Tệp này khi giải nén vượt quá ${limit}, vượt xa mọi gói chủ đề thực tế, nên không được mở.`,
+    "themePackRefusePackTooLarge": (limit: string) => `Tệp này khi giải nén vượt quá ${limit}, là mức tối đa của một gói chủ đề, nên không được mở.`,
     "themePackRefuseManifestMissing": "Gói này không có manifest.json ở cấp cao nhất.",
     "themePackRefuseManifestUnreadable": "Không thể đọc manifest.json như văn bản JSON.",
     "themePackRefuseManifestField": (field: string) => `manifest.json: \"${field}\" bị thiếu hoặc không hợp lệ.`,

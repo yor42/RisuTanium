@@ -4342,7 +4342,7 @@ export const languageGerman = {
     "themePackRefuseFileTooLarge": (name: string, limit: string) =>
         `${name} ist größer als ${limit}, der Höchstgröße für eine einzelne Datei in einem Design-Paket.`,
     "themePackRefusePackTooLarge": (limit: string) =>
-        `Diese Datei umfasst entpackt mehr als ${limit}, weit mehr als jedes echte Design-Paket, daher wurde sie nicht geöffnet.`,
+        `Diese Datei umfasst entpackt mehr als ${limit}, dem Maximum für ein Design-Paket, daher wurde sie nicht geöffnet.`,
     "themePackRefuseManifestMissing": "Dieses Paket hat keine manifest.json auf oberster Ebene.",
     "themePackRefuseManifestUnreadable": "manifest.json kann nicht als JSON-Text gelesen werden.",
     "themePackRefuseManifestField": (field: string) => `manifest.json: „${field}“ fehlt oder ist ungültig.`,
