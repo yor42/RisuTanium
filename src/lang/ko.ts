@@ -1754,8 +1754,8 @@ export const languageKorean = {
         "playground": "플레이그라운드",
         "notSupported": "지원되지 않음",
         "embeddingSharedSettingsNote": "이 두 항목은 장기기억 설정입니다. 여기서 수정하면 채팅의 장기기억 설정도 함께 바뀝니다.",
-        "inlayDeleteConfirm": "\"{name}\"을(를) 정말 삭제하시겠습니까?",
-        "inlayDeleteMultipleConfirm": "선택한 {count}개의 에셋을 정말 삭제하시겠습니까?",
+        "inlayDeleteConfirm": "\"{name}\"을(를) 삭제하시겠습니까?",
+        "inlayDeleteMultipleConfirm": "선택한 {count}개의 에셋을 삭제하시겠습니까?",
         "inlayDeleteSelected": "선택 항목 삭제",
         "inlayDeselectAll": "모두 선택 해제",
         "inlayEmpty": "저장된 인레이 에셋이 없습니다",
@@ -4031,7 +4031,7 @@ export const languageKorean = {
     "duplicatePluginFoundUpdateIt": "중복된 플러그인이 발견되었습니다. 기존 플러그인을 업데이트하시겠습니까?",
     "loadMore": "더 보기",
     "playgroundAddReplyMessage": "빈 답변 추가",
-    "pluginUpdateFoundInstallIt": "플러그인 업데이트가 발견되었습니다. 업데이트를 설치하시겠습니까?",
+    "pluginUpdateFoundInstallIt": "플러그인 업데이트가 발견되었습니다. 설치하시겠습니까?",
     "pluginBatchReview": (added: string, updated: string, failed: string) =>
         '이 플러그인 파일들을 검토하세요. 확인하면 새 플러그인은 켜진 상태로 설치되고, 이미 설치된 플러그인은 저장된 설정을 유지한 채 업데이트됩니다. 실패한 파일은 설치되지 않습니다.'
         + (added ? `\n\n신규:\n${added}` : '')
