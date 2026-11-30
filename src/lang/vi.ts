@@ -407,7 +407,7 @@ export const languageVietnamese = {
     settingsShellAdvForceProxy: "Ép yêu cầu proxy sang định dạng OpenAI",
     settingsShellAdvAutoFill: "Tự điền URL yêu cầu",
     settingsShellAdvNewOai: "Xử lý OpenAI mới",
-    settingsShellAdvSayNothing: "Gửi "say nothing" khi ô nhập trống",
+    settingsShellAdvSayNothing: "Gửi \"say nothing\" khi ô nhập trống",
     settingsShellAdvTokCache: "Lưu đệm Tokenizer",
     settingsShellAdvDisableSeparate: "Giữ các tham số riêng khi đổi cài đặt trước",
     settingsShellAdvDynamicModelRegistry: "Tự động cập nhật danh sách mô hình",
