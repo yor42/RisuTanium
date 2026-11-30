@@ -133,7 +133,6 @@ fn decode_sha256(text: &str) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
-#[cfg(test)]
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
@@ -484,11 +483,15 @@ pub struct LoopStat {
     pub copy_ms: u64,
     pub delete_ms: u64,
     pub bytes: u64,
+    pub files: u64,
 }
 
 impl LoopStat {
     fn to_json(&self) -> Value {
+        let mean_ms = if self.files == 0 { 0.0 } else { self.copy_ms as f64 / self.files as f64 };
         json!({
+            "files": self.files,
+            "meanMsPerFile": mean_ms,
             "loop": self.loop_no,
             "startWallMs": self.start_wall_ms,
             "endWallMs": self.end_wall_ms,
@@ -770,10 +773,16 @@ pub struct JobOpts {
     pub min_seconds: u64,
     pub hash_on_pass: bool,
     pub sync_each_file: bool,
+    /// Write `risu-write-<index>.tmp`, `sync_all`, then rename to the final name (the import's write shape).
+    pub temp_rename: bool,
 }
 
 fn range_file_name(index: usize) -> String {
     format!("r{:04}.bin", index)
+}
+
+fn temp_file_name(index: usize) -> String {
+    format!("risu-write-{:04}.tmp", index)
 }
 
 fn loop_dir_name(n: u64) -> String {
@@ -802,7 +811,8 @@ fn copy_one_range<S: RangeSource>(
     buf: &mut [u8],
     shared: &JobShared,
 ) -> Result<(), String> {
-    let path = loop_dir.join(range_file_name(index));
+    let final_path = loop_dir.join(range_file_name(index));
+    let path = if opts.temp_rename { loop_dir.join(temp_file_name(index)) } else { final_path.clone() };
     let mut out = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -824,8 +834,13 @@ fn copy_one_range<S: RangeSource>(
         shared.bytes.fetch_add(n as u64, Ordering::SeqCst);
         done += n as u64;
     }
-    if opts.sync_each_file {
+    if opts.sync_each_file || opts.temp_rename {
         out.sync_all().map_err(|e| format!("sync-failed: {}", e))?;
+        shared.tick();
+    }
+    if opts.temp_rename {
+        drop(out);
+        fs::rename(&path, &final_path).map_err(|e| format!("rename-failed: {}", e))?;
         shared.tick();
     }
     if let (Some(h), Some(expected)) = (hasher, range.sha256) {
@@ -895,6 +910,7 @@ pub fn run_job<S: RangeSource>(
         remaining_dir = Some(n);
         let copy_start = clock.mono_ms();
         let bytes_before = shared.bytes();
+        let files_before = shared.files();
         for (index, range) in plan.ranges.iter().enumerate() {
             if shared.cancelled() {
                 shared.set_state(JobState::Cancelled);
@@ -921,6 +937,7 @@ pub fn run_job<S: RangeSource>(
             copy_ms,
             delete_ms,
             bytes: shared.bytes() - bytes_before,
+            files: shared.files() - files_before,
         };
         shared.emit_loop_line(&stat);
         shared.push_loop_stat(stat);
@@ -1006,6 +1023,7 @@ pub struct LaunchParams {
     pub hash_on_pass: bool,
     pub verify_last: bool,
     pub sync_each_file: bool,
+    pub temp_rename: bool,
 }
 
 pub type FreeFn = Arc<dyn Fn() -> Result<u64, String> + Send + Sync>;
@@ -1088,6 +1106,7 @@ impl Probe {
             min_seconds: params.min_seconds,
             hash_on_pass: params.hash_on_pass,
             sync_each_file: params.sync_each_file,
+            temp_rename: params.temp_rename,
         };
         let verify_last = params.verify_last;
         let copy_shared = shared.clone();
@@ -1249,6 +1268,8 @@ pub struct StartArgs {
     pub verify_last: bool,
     #[serde(default = "default_true")]
     pub sync_each_file: bool,
+    #[serde(default)]
+    pub temp_rename: bool,
 }
 
 fn default_true() -> bool {
@@ -1296,6 +1317,7 @@ pub async fn diag1011_start(app: AppHandle, args: StartArgs) -> Result<Value, St
             hash_on_pass: args.hash_on_pass,
             verify_last: args.verify_last,
             sync_each_file: args.sync_each_file,
+            temp_rename: args.temp_rename,
         };
         let data_dir = dirs.data_dir.clone();
         let free: FreeFn = Arc::new(move || production_free(&data_dir));
@@ -1309,6 +1331,45 @@ pub async fn diag1011_start(app: AppHandle, args: StartArgs) -> Result<Value, St
             "resolveMs": resolve_ms,
             "startedWallMs": started_wall_ms,
         }))
+    })
+    .await
+}
+
+/// SHA-256 of `len` bytes at each offset; an offset whose read fails (past the end included) is an error entry.
+pub fn sample_source<S: RangeSource>(source: &mut S, offsets: &[u64], len: u32) -> Vec<Value> {
+    let mut buf = vec![0u8; len as usize];
+    offsets
+        .iter()
+        .map(|&offset| match source.read_exact_at(offset, &mut buf) {
+            Ok(()) => json!({ "offset": offset, "ok": true, "sha256": hex(&Sha256::digest(&buf)) }),
+            Err(e) => json!({ "offset": offset, "ok": false, "error": e.to_string() }),
+        })
+        .collect()
+}
+
+/// SP1: opens a captured content URI read-only and hashes 4 KiB windows, to compare with the page's `File` slices.
+#[tauri::command]
+pub async fn diag1033_sample(app: AppHandle, uri: String, offsets: Vec<u64>, len: u32) -> Result<Value, String> {
+    if len == 0 || len > 4096 || offsets.len() > 64 {
+        return Err("refused-sample: len is 1 to 4096 and at most 64 offsets".to_string());
+    }
+    let identifier = app.config().identifier.clone();
+    let task_app = app.clone();
+    run_blocking(&app, move |_probe| {
+        let target = validate_source_uri(&uri, &identifier)?;
+        use tauri_plugin_fs::FsExt;
+        let mut options = tauri_plugin_fs::OpenOptions::new();
+        options.read(true);
+        let open_start = std::time::Instant::now();
+        let file = task_app
+            .fs()
+            .open(tauri_plugin_fs::FilePath::Url(target), options)
+            .map_err(|e| format!("open-failed: {}", e))?;
+        let open_ms = open_start.elapsed().as_millis() as u64;
+        let mut source = FileSource::new(file).map_err(|e| e.to_string())?;
+        let size = source.size();
+        let samples = sample_source(&mut source, &offsets, len);
+        Ok(json!({ "openMs": open_ms, "size": size, "samples": samples }))
     })
     .await
 }
@@ -1476,7 +1537,7 @@ mod tests {
     }
 
     fn opts(loops: u64, min_seconds: u64) -> JobOpts {
-        JobOpts { loops, min_seconds, hash_on_pass: false, sync_each_file: true }
+        JobOpts { loops, min_seconds, hash_on_pass: false, sync_each_file: true, temp_rename: false }
     }
 
     fn params(run_id: &str, ranges: Vec<RangeSpec>, loops: u64, min_seconds: u64) -> LaunchParams {
@@ -1488,6 +1549,7 @@ mod tests {
             hash_on_pass: false,
             verify_last: false,
             sync_each_file: true,
+            temp_rename: false,
         }
     }
 
@@ -2042,9 +2104,43 @@ mod tests {
             "diag_copy_probe::diag1011_cancel",
             "diag_copy_probe::diag1011_samples",
             "diag_copy_probe::diag1011_cleanup",
+            "diag_copy_probe::diag1033_sample",
         ];
         let expected: Vec<String> = main_names.iter().chain(diag_names.iter()).map(|s| s.to_string()).collect();
         assert_eq!(names, expected);
+    }
+
+    // DIAG-1033: the temp+sync+rename write shape leaves only final names.
+    #[test]
+    fn temp_rename_leaves_final_names_only() {
+        let clock = FakeClock::new(1);
+        let (_base, dirs, shared) = job_fixture("t1033", clock.clone());
+        let data = pattern(200_000);
+        let mut source = MemSource::new(data.clone());
+        let plan = plan_ranges(&five_ranges(), source.size()).unwrap();
+        let mut o = opts(1, 0);
+        o.temp_rename = true;
+        let free = || Ok(u64::MAX / 2);
+        let remaining = run_job(&mut source, &plan, &dirs, &o, clock.as_ref(), &free, &shared);
+        assert_eq!(shared.state(), JobState::Done);
+        let loop_dir = dirs.run_dir("t1033").join(loop_dir_name(remaining.unwrap()));
+        let mut names: Vec<String> =
+            fs::read_dir(&loop_dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, vec!["r0000.bin", "r0001.bin", "r0002.bin", "r0003.bin", "r0004.bin"]);
+        assert_eq!(fs::read(loop_dir.join("r0001.bin")).unwrap(), data[1000..5096].to_vec());
+        assert_eq!(shared.loop_stats()[0].files, 5);
+    }
+
+    // DIAG-1033: an offset past the end is an error entry, not a panic.
+    #[test]
+    fn sample_source_reports_past_eof() {
+        let data = pattern(10_000);
+        let mut source = MemSource::new(data.clone());
+        let out = sample_source(&mut source, &[0, 9_000], 4096);
+        assert_eq!(out[0]["ok"], json!(true));
+        assert_eq!(out[0]["sha256"], json!(hex(&Sha256::digest(&data[0..4096]))));
+        assert_eq!(out[1]["ok"], json!(false));
     }
 
     // T18

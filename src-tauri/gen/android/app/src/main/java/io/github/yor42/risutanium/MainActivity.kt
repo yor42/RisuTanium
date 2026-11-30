@@ -299,7 +299,17 @@ class MainActivity : TauriActivity() {
       { it.clipData?.itemCount },
       { intent, n -> intent.clipData?.getItemAt(n)?.uri?.toString() },
     )
+    // DIAG-1033 (claude/1033-spike only, throwaway): capture before the consumer sees the result.
+    Diag1033.result(requestCode, code, checked)
     super.onActivityResult(requestCode, code, checked)
+  }
+
+  // DIAG-1033 (claude/1033-spike only, throwaway): every launch, the platform's two-argument form
+  // included, ends in this three-argument call.
+  @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+  override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+    Diag1033.launch(intent, requestCode)
+    super.startActivityForResult(intent, requestCode, options)
   }
 
   // A configuration recreation leaves the superseded WebView alive and running next to the
@@ -342,6 +352,9 @@ class MainActivity : TauriActivity() {
     // DIAG-1011 (claude/1011-slice0 only, MC-5431): reverted with the diag code before any PR (MC-5430).
     // Registered for both bridge modes.
     webView.addJavascriptInterface(Diag1011Bridge(applicationContext), "__risuDiag1011")
+    // DIAG-1033 (claude/1033-spike only, throwaway). A new page loses any pending arm and capture.
+    Diag1033.newPage()
+    webView.addJavascriptInterface(Diag1033Bridge(applicationContext), "__risuDiag1033")
     if (previous != null && previous !== webView && sameId(previous, webView)) {
       mainHandler.post { retire(previous) }
     }

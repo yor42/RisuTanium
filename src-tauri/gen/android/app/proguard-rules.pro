@@ -60,3 +60,8 @@
 -keep class io.github.yor42.risutanium.Diag1011Bridge {
     @android.webkit.JavascriptInterface public <methods>;
 }
+
+# DIAG-1033 (claude/1033-spike only, throwaway).
+-keep class io.github.yor42.risutanium.Diag1033Bridge {
+    @android.webkit.JavascriptInterface public <methods>;
+}

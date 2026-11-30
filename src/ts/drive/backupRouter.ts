@@ -7,6 +7,7 @@ import type { BootImportEnd, BootImportTarget } from '../storage/store2/legacy/b
 import type { OperationOutcome } from './operationEnd'
 import type { RtbRunOptions } from './rtbRestoreEntry'
 import { classifyPrefix } from './rtb/sniff'
+import { diag1033Pick } from '../diag1033' // DIAG-1033 (spike only)
 
 /**
  * The one backup entry in front of both restores (CHORE-128 S12c). It reads the first bytes of the picked file and routes by
@@ -284,6 +285,7 @@ export async function routeOpenedBackup(opened: OpenedBin, deps: Partial<OpenedR
  * the `.rtb` extension, and the content check makes any picked file safe.
  */
 export function loadBackupFromPicker(deps: Partial<RouterDeps> = {}, route: PickerRoute = {}): Promise<{ outcome: OperationOutcome }> {
+    if ((window as any).__risuDiag1033Mode) return diag1033Pick(deps, route) // DIAG-1033 (spike only)
     let resolveEnd: (end: { outcome: OperationOutcome }) => void = () => { }
     const pending = new Promise<{ outcome: OperationOutcome }>((resolve) => { resolveEnd = resolve })
     const settle = (outcome: OperationOutcome): void => resolveEnd({ outcome })

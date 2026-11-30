@@ -1,6 +1,7 @@
 import "./ts/polyfill";
 import "core-js/actual"
 import "./ts/storage/database.svelte"
+import "./ts/diag1033" // DIAG-1033 (spike only): installs the probe's window hooks
 import App from "./App.svelte";
 import { loadData } from "./ts/bootstrap";
 import { initHotkey } from "./ts/hotkey";

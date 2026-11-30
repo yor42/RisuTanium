@@ -744,7 +744,8 @@ pub fn run() {
             diag_copy_probe::diag1011_status,
             diag_copy_probe::diag1011_cancel,
             diag_copy_probe::diag1011_samples,
-            diag_copy_probe::diag1011_cleanup
+            diag_copy_probe::diag1011_cleanup,
+            diag_copy_probe::diag1033_sample
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
