@@ -105,15 +105,15 @@ describe('leaveOutSheetDef', () => {
     })
 
     test('T2.3 reproducer: the unsent edits are one app item, named by their counts, and add no consequence line', () => {
-        expect(leaveOutSheetDef([DRAFTS]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('3 unsent message edit(s) and long-chat hints already shown in 2 chat(s)')])
-        expect(leaveOutSheetDef([{ kind: 'chatDrafts', drafts: 0, hintChats: 4 }]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('long-chat hints already shown in 4 chat(s)')])
-        expect(leaveOutSheetDef([{ kind: 'chatDrafts', drafts: 1, hintChats: 0 }]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 unsent message edit(s)')])
+        expect(leaveOutSheetDef([DRAFTS]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('3 unsent message edits and long-chat hints already shown in 2 chats')])
+        expect(leaveOutSheetDef([{ kind: 'chatDrafts', drafts: 0, hintChats: 4 }]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('long-chat hints already shown in 4 chats')])
+        expect(leaveOutSheetDef([{ kind: 'chatDrafts', drafts: 1, hintChats: 0 }]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 unsent message edit')])
         expect((leaveOutSheetDef(ALL).consequences ?? []).length).toBe((leaveOutSheetDef(ALL.filter((entry) => entry.kind !== 'chatDrafts')).consequences ?? []).length)
         expect(leftOutKindLabels([DRAFTS])).toEqual(['Unsent message edits and long-chat hints'])
     })
 
     test('L8 reproducer: the fork-only preset locks are one app item with their group ids named in the detail', () => {
-        expect(leaveOutSheetDef([LOCKS]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 preset field lock(s)')])
+        expect(leaveOutSheetDef([LOCKS]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 preset field locks')])
         expect((leaveOutSheetDef([LOCKS]).detail ?? []).some((line) => line.includes('sampling') && line.includes('reasoning'))).toBe(true)
         expect(leftOutKindLabels([LOCKS])).toEqual(['Preset field locks'])
         expect((leaveOutSheetDef(ALL).consequences ?? []).length).toBe((leaveOutSheetDef(ALL.filter((entry) => entry.kind !== 'presetLocks')).consequences ?? []).length)
