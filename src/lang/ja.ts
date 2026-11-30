@@ -2003,6 +2003,8 @@ export const languageJapanese = {
     localLoreInfo: "チャットロアブックは、現在のチャットにのみ適用されます。",
     removeConfirm: "本当に削除しますか： ",
     removeConfirm2: "本当に、本当に削除しますか： ",
+    presetDeleteUnrecoverable: "削除すると、このプリセットは復元できません。",
+    presetDeleteStoreFailed: "このプリセットを「最近削除した項目」に移動できませんでした。完全に削除しますか？",
     removeChatWhileWorking: "現在このチャットに何かが書き込みを行っています。削除すると処理は停止しますが、すでに実行中のステップはそのまま完了する可能性があります。",
     removeCharacterWhileWorking: "現在このキャラクターに何かが書き込みを行っています。削除すると処理は停止しますが、すでに実行中のステップはそのまま完了する可能性があります。",
     emptyTrash: "ゴミ箱を空にする",

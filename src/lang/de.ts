@@ -1870,6 +1870,8 @@ export const languageGerman = {
     "localLoreInfo": "Ein Chat Lore-Buch gilt nur für den aktuellen Chat",
     "removeConfirm": "Bestätigen Sie, dass Sie Folgendes löschen möchten: ",
     "removeConfirm2": "Bitte bestätigen Sie ein weiteres mal, dass Sie Folgendes löschen möchten: ",
+    "presetDeleteUnrecoverable": "Dieses Preset kann nach dem Löschen nicht wiederhergestellt werden.",
+    "presetDeleteStoreFailed": "Dieses Preset konnte nicht nach „Zuletzt gelöscht“ verschoben werden. Endgültig löschen?",
     "removeChatWhileWorking": "Derzeit schreibt etwas in diesen Chat. Das Löschen beendet dies, ein bereits laufender Schritt kann aber trotzdem noch abgeschlossen werden.",
     "removeCharacterWhileWorking": "Derzeit schreibt etwas in diesen Charakter. Das Löschen beendet dies, ein bereits laufender Schritt kann aber trotzdem noch abgeschlossen werden.",
     "emptyTrash": "Papierkorb leeren",

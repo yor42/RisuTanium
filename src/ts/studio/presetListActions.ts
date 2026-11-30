@@ -2,7 +2,8 @@ import { language } from '../../lang'
 import { alertConfirm, alertError } from '../alert'
 import { prebuiltPresets } from '../process/templates/templates'
 import { safeStructuredClone } from '../polyfill'
-import { changeToPreset, copyPreset, downloadPreset, importPreset } from '../storage/database.svelte'
+import { changeToPreset, copyPreset, downloadPreset, importPreset, savedPresetFor } from '../storage/database.svelte'
+import { deleteConfirmText, keepStoreWithin, keepThenDelete, resolveKeepTarget } from '../storage/presetKeep/deleteFlow'
 import { cutFolderName } from '../storage/presetBundle'
 import { postKeptGroupsToast } from '../storage/presetLockToast'
 import { movePresetById, newPresetFromTemplate, presetIndexById, presetOrderIds, removePresetKeepingActive, restorePresetOrder, stepTargetIndex, undoFolderMove } from '../storage/presetListOps'
@@ -63,9 +64,10 @@ export function useInChats(id: string): PresetListResult {
 }
 
 /**
- * Deletes the preset after classic's confirm. The id is resolved again after the confirm, because the list may have
- * changed while it was open. A preset that is not the active one is removed with the active preset kept; the active
- * one goes through classic's sequence (switch to the first preset, remove, reload it).
+ * Deletes the preset after classic's confirm, keeping a copy in Recently Deleted first. Only the id is carried across
+ * the waits: the preset, its index and whether it is active are read again after each one, because the list may have
+ * changed meanwhile. A preset that is not the active one is removed with the active preset kept; the active one goes
+ * through classic's sequence (switch to the first preset, remove, reload it).
  */
 export async function deletePresetById(id: string): Promise<PresetListResult> {
     const before = DBState.db.botPresets.find((preset) => preset?.id === id)
@@ -74,9 +76,28 @@ export async function deletePresetById(id: string): Promise<PresetListResult> {
         alertError(language.errors.onlyOneChat)
         return { ok: false, reason: 'only' }
     }
-    if (!(await alertConfirm(`${language.removeConfirm}${before.name}`))) {
+    const store = await keepStoreWithin()
+    const aimed = resolveKeepTarget(DBState.db, id)
+    if (!aimed) return GONE
+    if (!(await alertConfirm(deleteConfirmText(aimed.slot.name, store)))) {
         return { ok: false, reason: 'cancelled' }
     }
+    const outcome = await keepThenDelete({
+        store,
+        pid: id,
+        snapshot: () => {
+            const db = DBState.db
+            const now = resolveKeepTarget(db, id)
+            return now && (now.active ? savedPresetFor(db, now.slot) : now.slot)
+        },
+        remove: () => removeConfirmedPreset(id),
+    })
+    if (outcome.outcome === 'cancelled') return { ok: false, reason: 'cancelled' }
+    return outcome.outcome === 'gone' ? GONE : outcome.value
+}
+
+/** The removal after the confirm and the kept copy. It reads the list, the index and the active preset now. */
+function removeConfirmedPreset(id: string): PresetListResult {
     const db = DBState.db
     const index = presetIndexById(db.botPresets, id)
     if (index === -1) return GONE

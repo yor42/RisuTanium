@@ -1,7 +1,8 @@
 <script lang="ts">
     import { alertCardExport, alertConfirm, alertError } from "../../ts/alert";
     import { language } from "../../lang";
-    import { changeToPreset, copyPreset, downloadPreset, importPreset } from "../../ts/storage/database.svelte";
+    import { changeToPreset, copyPreset, downloadPreset, importPreset, savedPresetFor, type botPreset } from "../../ts/storage/database.svelte";
+    import { deleteConfirmText, keepStoreWithin, keepThenDelete, resolveKeepTarget } from "src/ts/storage/presetKeep/deleteFlow";
     import { DBState, openPresetList } from 'src/ts/stores.svelte';
     import { get } from "svelte/store";
     import { backCloseHandler, registerBackHandler } from "src/ts/backHandlers";
@@ -62,6 +63,47 @@
         }
         setSelectMode(false)
     }
+    // Only the id (or, for an id-less preset, the object itself) is carried across the waits: the list, the
+    // active preset and the saved working copy are read again after each one.
+    async function removePreset(target: botPreset) {
+        const pid = target.id ?? ''
+        const held = pid === '' ? target : undefined
+        if(DBState.db.botPresets.length === 1){
+            alertError(language.errors.onlyOneChat)
+            return
+        }
+        const store = await keepStoreWithin()
+        const aimed = resolveKeepTarget(DBState.db, pid, held)
+        if(!aimed){
+            return
+        }
+        if(!(await alertConfirm(deleteConfirmText(aimed.slot.name, store)))){
+            return
+        }
+        await keepThenDelete({
+            store,
+            pid,
+            snapshot: () => {
+                const db = DBState.db
+                const now = resolveKeepTarget(db, pid, held)
+                return now && (now.active ? savedPresetFor(db, now.slot) : now.slot)
+            },
+            remove: () => {
+                // The index is read before `changeToPreset(0)`, which replaces the active slot object.
+                const now = resolveKeepTarget(DBState.db, pid, held)
+                if(!now || DBState.db.botPresets.length <= 1){
+                    return 'gone'
+                }
+                changeToPreset(0)
+                let botPresets = DBState.db.botPresets
+                botPresets.splice(now.index, 1)
+                DBState.db.botPresets = botPresets
+                changeToPreset(0, false)
+                return 'done'
+            },
+        })
+    }
+
     let isDragging = $state(false)
     let dragOverIndex = $state(-1)
 
@@ -306,23 +348,7 @@
                     </div>
                     <div class="text-textcolor2 hover:text-textcolor cursor-pointer" data-part="modal-action" role="button" tabindex="0" aria-label={language.remove} onclick={async (e) => {
                         e.stopPropagation()
-                        const target = preset
-                        if(DBState.db.botPresets.length === 1){
-                            alertError(language.errors.onlyOneChat)
-                            return
-                        }
-                        const d = await alertConfirm(`${language.removeConfirm}${target.name}`)
-                        if(d){
-                            const targetIndex = DBState.db.botPresets.indexOf(target)
-                            if(targetIndex === -1 || DBState.db.botPresets.length <= 1){
-                                return
-                            }
-                            changeToPreset(0)
-                            let botPresets = DBState.db.botPresets
-                            botPresets.splice(targetIndex, 1)
-                            DBState.db.botPresets = botPresets
-                            changeToPreset(0, false)
-                        }
+                        await removePreset(preset)
                     }} onkeydown={(e) => {
                         if(e.target !== e.currentTarget) return
                         if((e.key === 'Enter' || e.key === ' ') && e.currentTarget instanceof HTMLElement){

@@ -1870,6 +1870,8 @@ export const languageSpanish = {
     "localLoreInfo": "El Libro de Lore del Chat solo se aplica al chat actual.",
     "removeConfirm": "¿Realmente deseas eliminar: ",
     "removeConfirm2": "¿REALMENTE deseas eliminar: ",
+    "presetDeleteUnrecoverable": "Este preset no se podrá recuperar después de eliminarlo.",
+    "presetDeleteStoreFailed": "No se pudo mover este preset a Eliminados recientemente. ¿Eliminarlo de forma permanente?",
     "removeChatWhileWorking": "Actualmente hay algo escribiendo en este chat. Al eliminarlo se detiene esa tarea, aunque un paso que ya esté en ejecución aún podría terminar.",
     "removeCharacterWhileWorking": "Actualmente hay algo escribiendo en este personaje. Al eliminarlo se detiene esa tarea, aunque un paso que ya esté en ejecución aún podría terminar.",
     "emptyTrash": "Vaciar papelera",

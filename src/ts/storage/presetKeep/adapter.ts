@@ -35,13 +35,22 @@ export interface BackendPlan<T> {
     result: T
 }
 
+/** `strict` asks the backend to flush the transaction to disk before it completes. */
+export interface RunOpts {
+    durability?: 'strict'
+}
+
 export interface KeepBackend {
     /**
      * One read-write transaction: `readKeys` are read, then `plan` runs
      * synchronously on them and its writes are applied in the same
      * transaction. A throwing planner aborts and nothing is written.
      */
-    run<T>(readKeys: readonly string[], plan: (values: Map<string, string | undefined>) => BackendPlan<T>): Promise<T>
+    run<T>(
+        readKeys: readonly string[],
+        plan: (values: Map<string, string | undefined>) => BackendPlan<T>,
+        opts?: RunOpts,
+    ): Promise<T>
     /** A plain read outside any write transaction. */
     read(keys: readonly string[]): Promise<Map<string, string | undefined>>
 }
@@ -107,15 +116,20 @@ export function createPresetKeepStore(backend: KeepBackend): PresetKeepStore {
             const prepared = preparePoints(entries)
             return backend.run(STATE_KEYS, (values) => withState(values, (state) => planCapture(state, prepared, opts)))
         },
+        // A delete is acknowledged only after the marker is flushed, so it runs strict.
         async trash(opts) {
             const prepared = prepareMarker(opts.preset)
-            return backend.run([...STATE_KEYS, markerKey(opts.pid)], (values) =>
-                withState(values, (state) =>
-                    planTrash(state, values.get(markerKey(opts.pid)), { pid: opts.pid, prepared, now: opts.now }),
-                ),
+            return backend.run(
+                [...STATE_KEYS, markerKey(opts.pid)],
+                (values) =>
+                    withState(values, (state) =>
+                        planTrash(state, values.get(markerKey(opts.pid)), { pid: opts.pid, prepared, now: opts.now }),
+                    ),
+                { durability: 'strict' },
             )
         },
-        stampRestore(opts) {
+        // Async so a pid that cannot be keyed rejects instead of throwing at the call site.
+        async stampRestore(opts) {
             return backend.run([...STATE_KEYS, markerKey(opts.pid)], (values) =>
                 withState(values, (state) => planStampRestore(state, values.get(markerKey(opts.pid)), opts)),
             )

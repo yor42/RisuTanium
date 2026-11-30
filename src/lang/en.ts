@@ -2002,6 +2002,8 @@ export const languageEnglish = {
     localLoreInfo: "Chat Lorebook only applies to the current chat.",
     removeConfirm: "Do you really want to remove: ",
     removeConfirm2: "Do you REALLY want to remove: ",
+    presetDeleteUnrecoverable: "This preset cannot be recovered after deletion.",
+    presetDeleteStoreFailed: "Could not move this preset to Recently deleted. Delete it permanently?",
     removeChatWhileWorking: "Something is currently writing into this chat. Deleting it stops that, though a step that is already running may still finish.",
     removeCharacterWhileWorking: "Something is currently writing into this character. Deleting it stops that, though a step that is already running may still finish.",
     emptyTrash: "Empty trash",

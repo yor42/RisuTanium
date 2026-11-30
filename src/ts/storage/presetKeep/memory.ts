@@ -1,8 +1,10 @@
-import type { BackendPlan, KeepBackend } from './adapter'
+import type { BackendPlan, KeepBackend, RunOpts } from './adapter'
 
 export interface MemoryKeepBackend extends KeepBackend {
     /** The stored bytes, keyed exactly as the real store keys them. */
     readonly data: Map<string, string>
+    /** The options of every `run` call, in call order (undefined when a run passed none). */
+    readonly runs: (RunOpts | undefined)[]
     /**
      * Holds the next run before its planner executes, between the store call
      * and the delivery of its reads, until `release` is called. Runs queue
@@ -18,15 +20,22 @@ export interface MemoryKeepBackend extends KeepBackend {
 export function createMemoryBackend(): MemoryKeepBackend {
     const data = new Map<string, string>()
     const holds: Promise<void>[] = []
+    const runs: (RunOpts | undefined)[] = []
     let tail: Promise<unknown> = Promise.resolve()
     return {
         data,
+        runs,
         holdNext() {
             let release = (): void => {}
             holds.push(new Promise<void>((resolve) => (release = resolve)))
             return { release }
         },
-        run<T>(readKeys: readonly string[], plan: (values: Map<string, string | undefined>) => BackendPlan<T>): Promise<T> {
+        run<T>(
+            readKeys: readonly string[],
+            plan: (values: Map<string, string | undefined>) => BackendPlan<T>,
+            opts?: RunOpts,
+        ): Promise<T> {
+            runs.push(opts)
             const hold = holds.shift()
             const job = tail.then(async () => {
                 if (hold) {

@@ -1870,6 +1870,8 @@ export const languageVietnamese = {
     "localLoreInfo": "Chat Lorebook chỉ áp dụng cho cuộc trò chuyện hiện tại.",
     "removeConfirm": "Bạn có thực sự muốn xóa:",
     "removeConfirm2": "Bạn có THỰC SỰ muốn loại bỏ:",
+    "presetDeleteUnrecoverable": "Không thể khôi phục preset này sau khi xóa.",
+    "presetDeleteStoreFailed": "Không thể chuyển preset này vào mục Đã xóa gần đây. Xóa vĩnh viễn?",
     "removeChatWhileWorking": "Hiện có tác vụ đang ghi vào cuộc trò chuyện này. Việc xóa sẽ dừng tác vụ đó, tuy nhiên bước đang chạy có thể vẫn hoàn tất.",
     "removeCharacterWhileWorking": "Hiện có tác vụ đang ghi vào nhân vật này. Việc xóa sẽ dừng tác vụ đó, tuy nhiên bước đang chạy có thể vẫn hoàn tất.",
     "emptyTrash": "Dọn sạch thùng rác",

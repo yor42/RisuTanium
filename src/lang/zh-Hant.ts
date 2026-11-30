@@ -1915,6 +1915,8 @@ export const languageChineseTraditional = {
     "localLoreInfo": "對話 Lorebook 只套用至目前對話",
     "removeConfirm": "確定要移除：",
     "removeConfirm2": "真的確定要移除：",
+    "presetDeleteUnrecoverable": "刪除後將無法復原此預設。",
+    "presetDeleteStoreFailed": "無法將此預設移至「最近刪除」。要永久刪除嗎？",
     "removeChatWhileWorking": "目前有內容正在寫入此對話。刪除後會中止該操作，但已在執行中的步驟仍可能執行完畢。",
     "removeCharacterWhileWorking": "目前有內容正在寫入此角色。刪除後會中止該操作，但已在執行中的步驟仍可能執行完畢。",
     "emptyTrash": "清空垃圾桶",
