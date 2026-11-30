@@ -153,3 +153,9 @@ w.__risuDiag1033SavePick = async () => {
 if (localStorage.getItem(MODE_KEY) === '1') {
     w.__risuDiag1033Mode = true
 }
+
+// Starts the real Load Backup route (diag mode off) from a CDP evaluation that carries a user gesture.
+w.__risuDiag1033RealPick = async () => {
+    const { loadBackupFromPicker } = await import("./drive/backupRouter")
+    return await loadBackupFromPicker()
+}
