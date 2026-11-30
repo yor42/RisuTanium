@@ -339,7 +339,7 @@ const FIELD_EDITS: Record<PresetRecordField, unknown> = {
     useInstructPrompt: true, customPromptTemplateToggle: 'edited', templateDefaultVariables: 'edited', moduleIntergration: 'edited',
     top_k: 7, instructChatTemplate: 'edited', JinjaTemplate: 'edited', jsonSchemaEnabled: true, jsonSchema: 'edited',
     strictJsonSchema: false, extractJson: 'edited', groupOtherBotRole: 'assistant', groupTemplate: 'edited', seperateParametersEnabled: true,
-    customAPIFormat: 3, systemContentReplacement: 'edited', systemRoleReplacement: 'user', customFlags: [1], enableCustomFlags: true,
+    customAPIFormat: 3, systemContentReplacement: 'edited', systemRoleReplacement: 'assistant', customFlags: [1], enableCustomFlags: true,
     presetRegex: [{ comment: 'edited', in: 'a', out: 'b', type: 'editinput' }], reasoningEffort: 2, thinkingTokens: 77, thinkingType: 'adaptive',
     deepseekThinkingType: 'on', adaptiveThinkingEffort: 'low', deepseekReasoningEffort: 'max', outputImageModal: true,
     seperateModelsForAxModels: true, seperateModels: { edited: 'x' }, fallbackModels: { edited: true }, fallbackWhenBlankResponse: true,
@@ -465,5 +465,17 @@ describe('R-D1: a working container edit after a new preset reaches that preset 
         expect(syncActivePresetSlot()).toBe(true)
         expect(copyOf(slotOf(0))).toEqual(slotZero)
         expect(JSON.stringify(slotOf(2)[field])).toContain('"x"')
+    })
+})
+
+describe('a slot that lacks the NAI fills the loader puts into the working copy', () => {
+    test('T4 an edit of another NAI key copies only that key into the slot', () => {
+        const seed = makeDb()
+        seed.NAIsettings = { topK: 3, cfg_scale: 1, mirostat_tau: 0, mirostat_lr: 1 }
+        ;(seed.botPresets as Plain[])[0].NAISettings = { topK: 3 }
+        start(seed)
+        ;(db().NAIsettings as Plain).topK = 4
+        pass()
+        expect(copyOf(slotOf(0).NAISettings)).toEqual({ topK: 4 })
     })
 })

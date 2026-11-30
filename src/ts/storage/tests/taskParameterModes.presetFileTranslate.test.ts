@@ -183,7 +183,7 @@ describe('T-R14 a flag-on preset file carries copies for the same tasks', () => 
 
 describe('T-R15 a flag-off preset file is never translated', () => {
     test.each(['json', 'risupreset', 'return'] as const)('guard: a %s export keeps every block byte for byte and has no key', async (kind) => {
-        DBState.db = workingDb({ seperateParametersEnabled: false, seperateParameters: container({ taskModes: { ...ALL_SAME } }) }) as unknown as typeof DBState.db
+        DBState.db = workingDb({ botPresets: [{ name: 'Src', seperateParametersEnabled: false }], seperateParametersEnabled: false, seperateParameters: container({ taskModes: { ...ALL_SAME } }) }) as unknown as typeof DBState.db
 
         const exported = await exportAs(kind)
 

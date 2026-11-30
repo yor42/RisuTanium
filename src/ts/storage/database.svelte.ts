@@ -42,6 +42,9 @@ import { assignPresetIds, carryPresetMeta, freshPresetMeta, migratePresetSlots, 
 import { translateTaskParameters, type TaskKey } from './taskParameterModes';
 import { DEFAULT_HYPA_MODEL } from '../process/memory/embeddingModels';
 import type { PRESET_RECORD_FIELDS } from './store2/fastForward/records';
+import type { JsonValue } from './blockFrame';
+import { sameJsonValue, toPlainJson } from './store2/codec/normalize';
+import { LLMFormat as PresetFillFormat } from '../model/types';
 
 //APP_VERSION_POINT is to locate the app version in the database file for version bumping
 export let appVer = "0.1.0" //<APP_VERSION_POINT>
@@ -2436,14 +2439,148 @@ export function appendWorkingSettingsPreset(db:Database){
     db.botPresetsId = presets.length - 1
 }
 
+function deepFreezeJson<T extends JsonValue>(value: T): T {
+    if(typeof value === 'object' && value !== null){
+        for(const item of Object.values(value)){
+            deepFreezeJson(item)
+        }
+        Object.freeze(value)
+    }
+    return value
+}
+
+/**
+ * The plain value the builder emits for a preset key after `setPreset` applied a slot that lacks it, for every key whose
+ * value does not depend on the prior working settings: the `?? constant` fills of `setPreset`, the builder's own
+ * fallbacks and its blanked connection fields. A slot that holds such a key nullish reloads to a working value the
+ * builder saves as the same fill, so saving the fill back would only add a key.
+ */
+export const PRESET_NULLISH_FILLS: Readonly<Partial<Record<keyof botPreset, JsonValue>>> = deepFreezeJson({
+    openAIKey: '',
+    forceReplaceUrl: '',
+    proxyKey: '',
+    promptTemplate: null,
+    NAIadventure: false,
+    NAIappendName: false,
+    customProxyRequestModel: '',
+    reverseProxyOobaArgs: { mode: 'instruct' },
+    top_p: 1,
+    promptSettings: {
+        assistantPrefill: '',
+        postEndInnerFormat: '',
+        sendChatAsSystem: false,
+        sendName: false,
+        utilOverride: false,
+        maxThoughtTagDepth: -1,
+    },
+    openrouterProvider: { order: [], only: [], ignore: [] },
+    useInstructPrompt: false,
+    customPromptTemplateToggle: '',
+    templateDefaultVariables: '',
+    moduleIntergration: '',
+    jsonSchemaEnabled: false,
+    jsonSchema: '',
+    strictJsonSchema: true,
+    extractJson: '',
+    groupOtherBotRole: 'user',
+    groupTemplate: '',
+    seperateParametersEnabled: false,
+    seperateParameters: { memory: {}, emotion: {}, translate: {}, otherAx: {}, overrides: {} },
+    customAPIFormat: PresetFillFormat.OpenAICompatible,
+    systemContentReplacement: '',
+    systemRoleReplacement: 'user',
+    customFlags: [],
+    enableCustomFlags: false,
+    regex: [],
+    reasonEffort: 0,
+    thinkingTokens: null,
+    thinkingType: 'budget',
+    deepseekThinkingType: 'off',
+    adaptiveThinkingEffort: 'high',
+    deepseekReasoningEffort: 'high',
+    outputImageModal: false,
+    seperateModelsForAxModels: false,
+    seperateModels: { memory: '', emotion: '', translate: '', otherAx: '' },
+    modelTools: [],
+    fallbackModels: { memory: [], emotion: [], translate: [], otherAx: [], model: [] },
+    fallbackWhenBlankResponse: false,
+    verbosity: 1,
+    dynamicOutput: null,
+})
+
+/** The sub-keys of a carried container that `setPreset` fills when the slot's own container lacks them. */
+export const PRESET_NESTED_FILLS: Readonly<Partial<Record<keyof botPreset, Readonly<Record<string, JsonValue>>>>> = deepFreezeJson({
+    NAISettings: { cfg_scale: 1, mirostat_tau: 0, mirostat_lr: 1 },
+    promptSettings: { maxThoughtTagDepth: -1 },
+})
+
+/** Whether `value` is the fill: any value that cannot be read as plain JSON (a bigint, a cycle) is not, so it is saved as it is. */
+function matchesFill(value: unknown, fill: JsonValue): boolean {
+    try{
+        return sameJsonValue(toPlainJson(value), fill)
+    }
+    catch{
+        return false
+    }
+}
+
+/** An object that is neither null nor a list; a `$state` proxy and a plain object both qualify. */
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Puts back what the slot held for `key`: null where it held null, absent where it held nothing. */
+function restoreSlotNullish(target: object, key: string, slotValue: unknown){
+    if(slotValue === null){
+        Reflect.set(target, key, null)
+    }
+    else{
+        Reflect.deleteProperty(target, key)
+    }
+}
+
+/**
+ * Undoes, on the freshly built `saved`, every fill the working settings carry for a key the slot holds as nullish
+ * (`== null`, never an own-key test: a reactive slot can hold own undefined keys that a replay's plain slot lacks).
+ * A key the user edited to anything but the fill is kept, and so is every key the slot holds. Reads only `slot`, so the
+ * page save and the fast-forward replay decide alike.
+ */
+function keepSlotNullish(saved: botPreset, slot: botPreset){
+    for(const [key, fill] of Object.entries(PRESET_NULLISH_FILLS)){
+        if(fill !== undefined && Reflect.get(slot, key) == null && matchesFill(Reflect.get(saved, key), fill)){
+            restoreSlotNullish(saved, key, Reflect.get(slot, key))
+        }
+    }
+    //a slot with no own legacy pair reloads the carried reference, so only a slot whose pair reloads '' is restored
+    if(slot.proxyConnectionId == null && presetProxyRef(slot) === '' && saved.proxyConnectionId === ''){
+        restoreSlotNullish(saved, 'proxyConnectionId', slot.proxyConnectionId)
+    }
+    for(const [container, fills] of Object.entries(PRESET_NESTED_FILLS)){
+        const slotContainer = Reflect.get(slot, container)
+        const savedContainer = Reflect.get(saved, container)
+        //a slot without the container carried the previous one, which is saved whole
+        if(fills === undefined || !isObjectRecord(slotContainer) || !isObjectRecord(savedContainer)){
+            continue
+        }
+        for(const [sub, fill] of Object.entries(fills)){
+            if(slotContainer[sub] == null && matchesFill(savedContainer[sub], fill)){
+                restoreSlotNullish(savedContainer, sub, slotContainer[sub])
+            }
+        }
+    }
+}
+
 /**
  * The preset that replaces `slot` when the working settings are saved into it: the rebuilt settings with the slot's
  * id, folder and hotkey slot carried over. The page save and the fast-forward replay both use it, so a concurrent
  * switch compares equal on both sides. A locked group is not saved: the saved preset keeps what the slot holds of it
  * (absent when the slot holds nothing), so a lock never erases or overwrites the slot's own value.
+ * A key the slot holds as nullish stays so when the working value is the page's fill for it (or, for `proxyConnectionId`,
+ * when the slot's own legacy pair reloads that value), so switching away from an unedited preset adds no key to it.
  */
 export function savedPresetFor(db:WorkingPresetSource, slot:botPreset):botPreset{
     const saved = carryPresetMeta(presetFromWorkingSettings(db, slot.name, slot.image ?? ''), slot)
+    keepSlotNullish(saved, slot)
     for(const group of lockedGroups(db)){
         for(const key of group.slotKeys){
             if(Object.hasOwn(slot, key)){
