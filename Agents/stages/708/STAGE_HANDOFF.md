@@ -1,3 +1,13 @@
+# #708 stage SC-7 handoff (2026-12-01): String (10) and Data (8) effect specs
+
+**Completed:** PR "Refs #708" on `claude/708-sc7` (not history-core). 18 rows appended to `V2_EFFECT_SPECS` in `triggerV2Specs.ts`; `EffectField.typeOptions` (SplitString delimiter has a `regex` type choice) read by `StudioTriggerField.svelte`. Zero new en keys (MC-6080). Tests: `StudioTriggerEffectSheet.stringData.svelte.test.ts` (copy of the SC-6 pattern for String and Data); `triggerV2Specs.test.ts` and the picker test's pending-type cell moved from String to Array (v2MakeArrayVar) as the spec-less example.
+
+**For SC-8 to SC-10:** same recipe; when a category stage makes a type spec'd, update the picker test's spec-less example and `triggerV2Specs.test.ts` lists (they name the spec'd categories).
+
+**Next:** SC-8 (Array and Dictionary).
+
+---
+
 # #708 stage SC-6 handoff (2026-11-30): Chat (10) and Alert (3) effect specs
 
 **Completed:** PR "Refs #708" on `claude/708-sc6` (not history-core). 13 rows appended to `V2_EFFECT_SPECS` in `triggerV2Specs.ts`; `FieldLabelKey` widened by `depth`, `conditionLoose`, `conditionStrict`, `conditionRegex` with `fieldLabelText(language, key)` (used by `StudioTriggerField.svelte`), so classic's labels are reused and no en key is added (MC-6020, MC-6021). Tests: `StudioTriggerEffectSheet.chatAlert.svelte.test.ts` (TS33 a/b/d, 82 cells), table-level and classic S12 tests extended to every spec'd type.

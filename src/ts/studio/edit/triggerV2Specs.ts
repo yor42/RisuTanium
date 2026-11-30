@@ -37,6 +37,8 @@ export interface EffectField {
     readonly labelKey: FieldLabelKey
     /** An operand's `value` / `var` select writes this key. */
     readonly typeKey?: string
+    /** The choices of an operand's type select; `OPERAND_TYPE_OPTIONS` when absent. */
+    readonly typeOptions?: readonly FieldOption[]
     readonly multiline?: boolean
     readonly options?: readonly FieldOption[]
     /** Choosing an enum value also sets these keys (the If `≡` rule), keyed by the chosen value. */
@@ -89,6 +91,9 @@ export const EFFECT_CATEGORIES: readonly EffectCategory[] = [
 
 const operand = (key: string, typeKey: string, labelKey: FieldLabelKey, extra: Partial<EffectField> = {}): EffectField =>
     ({ key, kind: 'operand', labelKey, typeKey, ...extra })
+
+/** The operand type choices of a delimiter that may also be a regex. */
+const OPERAND_OR_REGEX_OPTIONS: readonly FieldOption[] = [...OPERAND_TYPE_OPTIONS, { value: 'regex', labelKey: 'regex' }]
 
 const OUTPUT_VAR: EffectField = { key: 'outputVar', kind: 'varName', labelKey: 'outputVar' }
 
@@ -186,10 +191,59 @@ const CHAT_ALERT_SPECS: ReadonlyArray<readonly [string, string, readonly EffectF
     ]],
 ]
 
+const STRING_DATA_SPECS: ReadonlyArray<readonly [string, string, readonly EffectField[]]> = [
+    ['String', 'v2RegexTest', [
+        operand('value', 'valueType', 'source'),
+        operand('regex', 'regexType', 'regex'),
+        operand('flags', 'flagsType', 'flags'),
+        { ...OUTPUT_VAR, help: 'v2RegexTest' },
+    ]],
+    ['String', 'v2ExtractRegex', [
+        operand('value', 'valueType', 'source'),
+        operand('regex', 'regexType', 'regex'),
+        operand('result', 'resultType', 'resultFormat'),
+        operand('flags', 'flagsType', 'flags'),
+        OUTPUT_VAR,
+    ]],
+    ['String', 'v2GetCharAt', [operand('source', 'sourceType', 'source'), operand('index', 'indexType', 'index'), OUTPUT_VAR]],
+    ['String', 'v2GetCharCount', [operand('source', 'sourceType', 'source'), OUTPUT_VAR]],
+    ['String', 'v2ToLowerCase', [operand('source', 'sourceType', 'source'), OUTPUT_VAR]],
+    ['String', 'v2ToUpperCase', [operand('source', 'sourceType', 'source'), OUTPUT_VAR]],
+    ['String', 'v2SetCharAt', [
+        operand('source', 'sourceType', 'source'),
+        operand('index', 'indexType', 'index'),
+        operand('value', 'valueType', 'value'),
+        OUTPUT_VAR,
+    ]],
+    ['String', 'v2SplitString', [
+        operand('source', 'sourceType', 'source'),
+        operand('delimiter', 'delimiterType', 'delimiter', { typeOptions: OPERAND_OR_REGEX_OPTIONS }),
+        OUTPUT_VAR,
+    ]],
+    ['String', 'v2ConcatString', [operand('source1', 'source1Type', 'operandA'), operand('source2', 'source2Type', 'operandB'), OUTPUT_VAR]],
+    ['String', 'v2ReplaceString', [
+        operand('source', 'sourceType', 'source'),
+        operand('regex', 'regexType', 'regex'),
+        operand('result', 'resultType', 'resultFormat'),
+        operand('replacement', 'replacementType', 'replacement'),
+        operand('flags', 'flagsType', 'flags'),
+        OUTPUT_VAR,
+    ]],
+    ['Data', 'v2GetCharacterDesc', [OUTPUT_VAR]],
+    ['Data', 'v2SetCharacterDesc', [operand('value', 'valueType', 'value', { multiline: true })]],
+    ['Data', 'v2GetPersonaDesc', [OUTPUT_VAR]],
+    ['Data', 'v2SetPersonaDesc', [operand('value', 'valueType', 'value', { multiline: true })]],
+    ['Data', 'v2GetReplaceGlobalNote', [OUTPUT_VAR]],
+    ['Data', 'v2SetReplaceGlobalNote', [operand('value', 'valueType', 'value', { multiline: true })]],
+    ['Data', 'v2GetAuthorNote', [OUTPUT_VAR]],
+    ['Data', 'v2SetAuthorNote', [operand('value', 'valueType', 'value', { multiline: true })]],
+]
+
 /** The form of each effect type that has one, in classic's field order. Look types up with `get` only. */
 export const V2_EFFECT_SPECS: ReadonlyMap<string, EffectSpec> = new Map([
     ...CONTROL_SPECS.map(([type, fields]) => [type, { category: 'Control', fields }] as const),
     ...CHAT_ALERT_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
+    ...STRING_DATA_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
 ])
 
 /** Whether the sheet can edit this type. It never asks the engine: an effect the engine rejects stays editable. */
