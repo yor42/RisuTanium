@@ -93,19 +93,19 @@ describe('RegexData flag labels', () => {
         const ko = languageKorean.sidebarUi
         const { target } = mountOpenedScript()
         expect(target.textContent).toContain(ko.unnamedScript)
-        expect(target.textContent).not.toContain('Unnamed Script')
+        expect(target.textContent).not.toContain('Unnamed script')
 
         openFlags(target, ko.flagsHeading)
         const text = target.textContent ?? ''
         for (const [translated, english] of [
-            [ko.modificationType, 'Modification Type'],
-            [ko.normalFlag, 'Normal Flag'],
-            [ko.orderFlag, 'Order Flag'],
-            [ko.customFlag, 'Custom Flag'],
+            [ko.modificationType, 'Modification type'],
+            [ko.normalFlag, 'Normal flag'],
+            [ko.orderFlag, 'Order flag'],
+            [ko.customFlag, 'Custom flag'],
             [ko.flagGlobal, 'Global (g)'],
-            [ko.flagCaseInsensitive, 'Case Insensitive (i)'],
-            [ko.flagMoveTop, 'Move Top'],
-            [ko.flagNoNewlineSubfix, 'No Newline Subfix'],
+            [ko.flagCaseInsensitive, 'Case insensitive (i)'],
+            [ko.flagMoveTop, 'Move top'],
+            [ko.flagNoNewlineSubfix, 'No newline subfix'],
         ]) {
             expect(translated).not.toBe(english)
             expect(text).toContain(translated)
@@ -120,11 +120,11 @@ describe('RegexData flag labels', () => {
         const { target, script } = mountOpenedScript()
         openFlags(target, ko.flagsHeading, 'FLAGS')
 
-        buttonWithText(target, ko.flagMoveTop, 'Move Top').click()
+        buttonWithText(target, ko.flagMoveTop, 'Move top').click()
         flushSync()
         expect(script.flag).toBe('g<move_top>')
 
-        buttonWithText(target, ko.flagCaseInsensitive, 'Case Insensitive (i)').click()
+        buttonWithText(target, ko.flagCaseInsensitive, 'Case insensitive (i)').click()
         flushSync()
         expect(script.flag).toBe('g<move_top>i')
 
@@ -135,11 +135,11 @@ describe('RegexData flag labels', () => {
 
     test('guard: English shows the English labels and stores the same flag token', () => {
         const { target, script } = mountOpenedScript()
-        expect(target.textContent).toContain('Unnamed Script')
+        expect(target.textContent).toContain('Unnamed script')
         openFlags(target, 'FLAGS')
         expect(target.textContent).toContain(languageEnglish.sidebarUi.flagMoveTop)
 
-        buttonWithText(target, 'Move Top').click()
+        buttonWithText(target, 'Move top').click()
         flushSync()
         expect(script.flag).toBe('g<move_top>')
     })
