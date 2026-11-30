@@ -13,6 +13,7 @@ Fork difference: Upstream calls this tab "Account & Files". It has a Risu Accoun
 | **Load Backup Locally** | The page always shows it. The app asks two confirms ("Do you really want to load backup? All datas will be lost!", then "Do you really, really want to load backup? All datas will be lost!"). Then it restores from a `.bin` file that you pick. For the full restore behavior, see [Load Backup Locally](#load-backup-locally) below. |
 | **Load Internal Backup** | The page always shows it, with a static label. There is no "server backup" variant. That is an upstream account-sync distinction that this fork does not have. The app asks the same two confirms as above. Then it lists the periodic auto-backups (named `dbbackup-<timestamp>`). It finds them in the `database/` folder of Tauri, or in the Node server storage on other builds. Pick one to load it. The app repairs ids, installs the restored database, and shows "Loaded backup". **This does not reload the app.** |
 | **Clean Unused Cold Storage** | The page always shows it. The app asks you to accept, with a warning that the deletion is permanent. Then it clears the cold-storage entries that no character references any more. It refuses with an error if any character is frozen now (a save is in progress). |
+| **Clean Up Unused Files** | Shown only when the app stores its data in the new file store (Tauri app or Node server). It lists the files in the asset folder that nothing uses any more, asks you to confirm with the count and size, and then deletes it. On a Node server, a file is deleted only after repeated clean-ups at least a day apart, so the first run may delete nothing. See [Files left by an interrupted import](#files-left-by-an-interrupted-import). |
 | **Export Save as Dataset** | The page always shows it. It asks no confirm. It downloads a `dataset.json`. The file has one `{name, description, chats, lorebook}` entry for each saved chat of each character that is not a group. A character with three chats gives three entries. |
 
 <!-- src/lib/Setting/Pages/UserSettings.svelte:12-61; src/ts/drive/backuplocal.ts:22-189; src/ts/process/coldstorage.svelte.ts:437-446; src/ts/storage/exportAsDataset.ts:1-29; src/ts/globalApi.svelte.ts:3141-3191; src/lang/en.ts:1771 -->
@@ -53,3 +54,12 @@ Suppose the refusal comes at the last check of Load Backup Locally. Then the app
 Note: **Load Internal Backup** (in the controls table above) does not go through this streaming restore path. It does not reload the app on its own.
 
 <!-- src/lib/Setting/Pages/UserSettings.svelte:32-48; src/ts/drive/backuplocal.ts; src/ts/storage/storageTabLocks.ts:120-171,283-436 -->
+
+## Files left by an interrupted import
+
+On Android, when you pick a backup file, a store2 import copies the backup's asset files with a fast native copy before it changes the database. If the app is force-stopped or killed during that copy, the files already copied stay in the asset folder, unused. The database is not changed, and no data is lost. The cost is disk space, up to the total size of the backup's assets.
+
+To free that space, use **Settings → Backup & Files → Clean Up Unused Files**. On Tauri, the automatic clean-up also removes the files: its first pass records them, and a later pass at least 24 hours after that deletes them. It runs by itself only for up to 50,000 asset files; above that, use the button. Running the same import again reuses the files that are already there.
+
+<!-- Agents/Findings-2026-12-01-1089-orphan-files.md Q1-Q3; src/lib/Setting/Pages/UserSettings.svelte:53-57; src/ts/storage/cleanUpUnusedFiles.ts:15-21; src/ts/storage/store2/sweep/params.ts:8; src/lang/en.ts:4699 -->
+
