@@ -14,6 +14,7 @@ import random from "lodash/random"
 import { resolveSecret } from "../secretRef"
 import { currentKey, currentServiceKey } from "./request/secretKey"
 import type { ServiceSlot } from "../connections/serviceKeys"
+import { buildNAICharacterPrompts, naiEmphasis, type NAIImageGenOptions } from "./naiCharacterPrompts"
 
 /**
  * The credential to send for an image provider, or null after telling the user why it cannot be
@@ -169,13 +170,10 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
     if(db.sdProvider === 'novelai'){
         const dimensions = applyImageOrientation(db.NAIImgConfig.width, db.NAIImgConfig.height, options?.orientation)
 
-        genPrompt = genPrompt
-            .replaceAll('\\(', "♧")
-            .replaceAll('\\)', "♤")
-            .replaceAll('(','{')
-            .replaceAll(')','}')
-            .replaceAll('♧','(')
-            .replaceAll('♤',')')
+        genPrompt = naiEmphasis(genPrompt)
+
+        // Per-character prompts (NAI v4/v4.5 multi-character prompting), supplied by modules via Lua
+        const { useCoords, posCharCaptions, negCharCaptions, characterPrompts } = buildNAICharacterPrompts(options)
 
         let reqlist:any = {}
 
@@ -207,20 +205,22 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
                     "legacy": false,
                     //add v4
                     "autoSmea": false,
-                    "use_coords": false,
+                    "use_coords": useCoords,
+                    "characterPrompts": characterPrompts,
                     "legacy_uc": db.NAIImgConfig.legacy_uc,
                     "v4_prompt":{
                         caption:{
                             base_caption:genPrompt,
-                            char_captions: []
+                            char_captions: posCharCaptions
                         },
-                        use_coords: false,
+                        use_coords: useCoords,
+                        // novelai-python keeps use_order on even with coordinates enabled
                         use_order: true,
                     },
                     "v4_negative_prompt":{
                         caption:{
                             base_caption:neg,
-                            char_captions: []
+                            char_captions: negCharCaptions
                         },
                         legacy_uc: db.NAIImgConfig.legacy_uc,
                     },
@@ -995,7 +995,7 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
 
 export type ImageOrientation = 'landscape' | 'portrait'
 
-export interface ImageGenerationOptions {
+export interface ImageGenerationOptions extends NAIImageGenOptions {
     orientation?: ImageOrientation
 }
 
