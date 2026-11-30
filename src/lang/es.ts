@@ -1277,7 +1277,7 @@ export const languageSpanish = {
         "loreSelective": "Si el modo Selectivo está activado, tanto la Clave de Activación como la Clave Secundaria deben coincidir para activar el lore.",
         "additionalAssets": "Activos adicionales para mostrar en tu chat. \n\n - usa `{{raw::<nombre del activo>}}` para usar como ruta.\n - usa `{{image::<nombre del activo>}}` para usar como imagen\n - usa `{{video::<nombre del activo>}}` para usar como video\n - usa `{{audio::<nombre del activo>}}` para usar como audio\n    - se recomienda poner en HTML de Fondo",
         "replaceGlobalNote": "Si no está en blanco, reemplaza la nota global actual con esta.",
-        "backgroundHTML": "Datos de Markdown/HTML que se inyectarán en el fondo de la pantalla de chat.\n\n También puedes usar activos adicionales. por ejemplo, puedes usar `{{audio::<nombre del activo}}` para música de fondo.\n\n Además, puedes usar estos con activos adicionales:\n - `{{bg::<nombre del activo>}}`: inyecta el fondo como activo",
+        "backgroundHTML": "Datos de Markdown/HTML que se inyectarán en el fondo de la pantalla de chat.\n\n También puedes usar activos adicionales. por ejemplo, puedes usar `{{audio::<nombre del activo>}}` para música de fondo.\n\n Además, puedes usar estos con activos adicionales:\n - `{{bg::<nombre del activo>}}`: inyecta el fondo como activo",
         "additionalText": "El texto que se agregará a la Descripción del Personaje solo cuando la IA crea que es necesario, por lo que puedes poner textos largos aquí. Sepáralo con doble salto de línea.",
         "charjs": "Un código JavaScript que se ejecutará con el personaje. Por ejemplo, puedes consultar `https://github.com/yor42/RisuTanium/blob/2f8904e56736a904d3d7b3585a8b8402a61a1185/src/etc/example-char.js` ACTUALMENTE NO SE RECOMIENDA USAR DEBIDO A PROBLEMAS DE SEGURIDAD. EXPORTAR NO INCLUIRÁ ESTO.",
         "fullWordAsciiBoundary": "Se usa junto con Coincidencia Completa de Palabras. Igual que SillyTavern, solo las letras inglesas, los dígitos y _ forman una palabra, y cualquier otro carácter la termina, incluidas las letras coreanas, japonesas y chinas. Así, una clave puede coincidir dentro de una palabra más larga que no sea inglesa, como 앨리스 en 앨리스는. Una clave con espacios sigue coincidiendo solo como frase completa.",
@@ -4261,7 +4261,7 @@ export const languageSpanish = {
         "retentionOff": "Todos los meses (no borrar nunca)",
         "retentionMonths": (months: number) => `Los últimos ${months} meses`,
         "retentionHelp": "Los meses más antiguos se borran cuando eliges un período (tras confirmar), al iniciar la app y cuando empieza un mes nuevo. Este mes cuenta como uno de los meses conservados. La fila «Por encima del límite de registros» y tus precios nunca se borran de esta manera.",
-        "retentionConfirm": (months: number, count: number) => `¿Conservar solo los últimos ${months} meses? Ahora se borrarán ${count} mes(es) más antiguo(s) de estadísticas, y los meses más antiguos se seguirán borrando con el paso del tiempo. Tus precios se conservan. Esta acción no se puede deshacer.`,
+        "retentionConfirm": (months: number, count: number) => `¿Conservar solo los últimos ${months} meses? Ahora se ${count === 1 ? 'borrará' : 'borrarán'} ${count} ${count === 1 ? 'mes más antiguo' : 'meses más antiguos'} de estadísticas, y los meses más antiguos se seguirán borrando con el paso del tiempo. Tus precios se conservan. Esta acción no se puede deshacer.`,
         "clearScopeLabel": "Estadísticas que borrar",
         "clearScopeAll": "Todos los meses, incluida la fila «Por encima del límite de registros»",
         "clearScopeBefore": (month: string) => `Todos los meses anteriores a ${month}`,
@@ -4437,7 +4437,7 @@ export const languageSpanish = {
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `Corrupción de Datos Detectada\n\nEl módulo "${name}" tiene un formato de Libro de Lore dañado.\n\nTipo de dato dañado: ${type}`,
         "reportErrorQuestion": "¿Quieres reportar este error al desarrollador?\nEsto ayuda a evitar que el mismo error vuelva a ocurrir.\n(Solo incluye información del módulo dañado, sin datos personales)",
-        "diagnosticInformation": (reportData: string) => `# Información de Diagnóstico\n\nPor favor, copia la información de abajo y repórtala al desarrollador a través de GitHub Issues, Discord o la comunidad.\nVerifica dos veces que no haya información confidencial antes de reportarla.\n\n\`\`\`json\n${reportData}\n\`\`\``,
+        "diagnosticInformation": (reportData: string) => `# Información de Diagnóstico\n\nCopia la información de abajo y repórtala al desarrollador a través de GitHub Issues, Discord o la comunidad.\nVerifica dos veces que no haya información confidencial antes de reportarla.\n\n\`\`\`json\n${reportData}\n\`\`\``,
         "resetLorebookQuestion": "¿Quieres restablecer SOLO los datos del Libro de Lore de este módulo dañado específico?\n(Otros módulos y datos de personajes NO se verán afectados)\n\nElegir \"No\" mantendrá los datos, pero los errores pueden continuar."
     },
     "partialEdit": {

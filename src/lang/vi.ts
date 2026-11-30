@@ -1277,7 +1277,7 @@ export const languageVietnamese = {
         "loreSelective": "Nếu chế độ Chọn lọc được bật, cả Khóa kích hoạt và Khóa phụ phải khớp nhau để kích hoạt truyền thuyết.",
         "additionalAssets": "Nội dung bổ sung để hiển thị trong cuộc trò chuyện của bạn.\n\n - sử dụng `{{raw::<asset name>}}` để dùng làm đường dẫn.\n - sử dụng `{{image::<asset name>}}` để sử dụng làm hình ảnh\n - sử dụng `{{video::<asset name>}}` để sử dụng làm video\n - sử dụng `{{audio::<asset name>}}` để sử dụng làm âm thanh\n    - nên đặt HTML nền",
         "replaceGlobalNote": "Nếu nó không trống, nó sẽ thay thế ghi chú chung hiện tại bằng ghi chú này.",
-        "backgroundHTML": "Dữ liệu Markdown/HTML sẽ được đưa vào nền màn hình trò chuyện.\n\n bạn cũng có thể sử dụng tài sản bổ sung. ví dụ: bạn có thể sử dụng `{{audio::<asset name}}` cho nhạc nền.\n\n Ngoài ra, bạn có thể sử dụng những thứ này với các nội dung bổ sung:\n - `{{bg::<asset name>}}`: thêm nền làm nội dung",
+        "backgroundHTML": "Dữ liệu Markdown/HTML sẽ được đưa vào nền màn hình trò chuyện.\n\n bạn cũng có thể sử dụng tài sản bổ sung. ví dụ: bạn có thể sử dụng `{{audio::<asset name>}}` cho nhạc nền.\n\n Ngoài ra, bạn có thể sử dụng những thứ này với các nội dung bổ sung:\n - `{{bg::<asset name>}}`: thêm nền làm nội dung",
         "additionalText": "Văn bản sẽ được thêm vào Mô tả nhân vật chỉ khi AI cho rằng cần thiết, vì vậy bạn có thể đặt văn bản dài ở đây. Phân tách bằng hai dòng mới.",
         "charjs": "Mã javascript sẽ chạy cùng với nhân vật. Ví dụ, bạn có thể kiểm tra `https://github.com/yor42/RisuTanium/blob/2f8904e56736a904d3d7b3585a8b8402a61a1185/src/etc/example-char.js`. HIỆN TẠI KHÔNG ĐƯỢC KHUYẾN NGHỊ SỬ DỤNG VÌ LÝ DO BẢO MẬT. VIỆC XUẤT SẼ KHÔNG BAO GỒM MÃ NÀY.",
         "fullWordAsciiBoundary": "Dùng cùng với So khớp từ đầy đủ. Giống SillyTavern, chỉ chữ cái tiếng Anh, chữ số và _ tạo thành một từ, còn mọi ký tự khác đều kết thúc từ, kể cả chữ Hàn, Nhật và Trung. Khi đó một khóa có thể khớp bên trong một từ không phải tiếng Anh dài hơn, chẳng hạn 앨리스 trong 앨리스는. Khóa có khoảng trắng vẫn chỉ khớp khi là cả cụm từ.",
@@ -4434,7 +4434,7 @@ export const languageVietnamese = {
     "bootstrap": {
         "dataCorruptionDetected": (name: string, type: string) => `Phát hiện Dữ liệu Bị hỏng\n\nModule "${name}" có định dạng lorebook bị hỏng.\n\nLoại dữ liệu bị hỏng: ${type}`,
         "reportErrorQuestion": "Bạn có muốn báo cáo lỗi này cho nhà phát triển không?\nĐiều này giúp ngăn lỗi tương tự xảy ra lần nữa.\n(Chỉ bao gồm thông tin module bị hỏng, không có dữ liệu cá nhân)",
-        "diagnosticInformation": (reportData: string) => `# Thông tin Chẩn đoán\n\nVui lòng sao chép thông tin bên dưới và báo cáo cho nhà phát triển qua GitHub Issues, Discord hoặc cộng đồng.\nHãy kiểm tra kỹ xem có thông tin nhạy cảm nào trước khi báo cáo.\n\n\`\`\`json\n${reportData}\n\`\`\``,
+        "diagnosticInformation": (reportData: string) => `# Thông tin Chẩn đoán\n\nSao chép thông tin bên dưới và báo cáo cho nhà phát triển qua GitHub Issues, Discord hoặc cộng đồng.\nHãy kiểm tra kỹ xem có thông tin nhạy cảm nào trước khi báo cáo.\n\n\`\`\`json\n${reportData}\n\`\`\``,
         "resetLorebookQuestion": "Bạn có muốn đặt lại CHỈ dữ liệu lorebook trong module bị hỏng cụ thể này không?\n(Các module khác và dữ liệu nhân vật sẽ KHÔNG bị ảnh hưởng)\n\nChọn \"Không\" sẽ giữ lại dữ liệu nhưng lỗi có thể vẫn tiếp diễn."
     },
     "partialEdit": {

@@ -1313,7 +1313,7 @@ export const languageJapanese = {
             "チャット内に表示する追加アセットです。\n\n - パスとして使用するには `{{raw::<asset name>}}` を使用します。\n - 画像として使用するには `{{image::<asset name>}}` を使用します\n - 動画として使用するには `{{video::<asset name>}}` を使用します\n - 音声として使用するには `{{audio::<asset name>}}` を使用します\n    - 背景HTMLに配置することを推奨します",
         replaceGlobalNote: "空欄でない場合、現在のグローバルノートをこれに置き換えます。",
         backgroundHTML:
-            "チャット画面の背景に挿入されるMarkdown/HTMLデータです。\n\n追加アセットを使用することもできます。例えば、BGMとして `{{audio::<asset name}}` を使用できます。" +
+            "チャット画面の背景に挿入されるMarkdown/HTMLデータです。\n\n追加アセットを使用することもできます。例えば、BGMとして `{{audio::<asset name>}}` を使用できます。" +
             "\n\nさらに、追加アセットとともに以下を使用できます：" +
             "\n - `{{bg::<asset name>}}`: 背景をアセットとして挿入します",
         additionalText: "AIが必要と判断した場合にのみキャラクター説明に追加されるテキストです。長文をここに配置できます。2つの改行で区切ります。",
