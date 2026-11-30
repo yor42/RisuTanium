@@ -224,3 +224,15 @@ describe('TS33 d: the rendered fields are the keys of the default effect', () =>
         expect(noConfig).toBe(false)
     })
 })
+
+describe('classic field order and label keys of the multi-field Array and Dictionary types', () => {
+    const shape = (type: string): string[] => V2_EFFECT_SPECS.get(type)!.fields.map((entry) => `${entry.key}:${entry.labelKey}`)
+
+    test('regression reproducer: field order and labels follow classic', () => {
+        expect(shape('v2SpliceArrayVar')).toEqual(['var:var', 'start:start', 'item:value'])
+        expect(shape('v2SliceArrayVar')).toEqual(['var:var', 'start:start', 'end:end', 'outputVar:outputVar'])
+        expect(shape('v2JoinArrayVar')).toEqual(['var:var', 'delimiter:delimiter', 'outputVar:outputVar'])
+        expect(shape('v2SetDictVar')).toEqual(['var:var', 'key:key', 'value:value'])
+        expect(shape('v2GetDictVar')).toEqual(['var:var', 'key:key', 'outputVar:outputVar'])
+    })
+})
