@@ -1,3 +1,86 @@
+<script module lang="ts">
+        /** The visible part of the screen: what is left above the keyboard. */
+    export interface SheetViewport {
+        top: number
+        height: number
+    }
+
+    /** The injectable read of the viewport the sheet reveals fields inside, and the changes that move it. */
+    export interface SheetViewportPort {
+        read: () => SheetViewport
+        subscribe: (onchange: () => void) => () => void
+    }
+
+    /** Where a focused field must sit: clear of the keyboard's edge by this much. */
+    const REVEAL_MARGIN = 8
+
+    interface Box {
+        top: number
+        bottom: number
+    }
+
+    /**
+     * How far the panel scrolls (positive is down) to show the focused `field` inside the part of `panel` the viewport
+     * leaves visible. The actions row (Cancel and Save) comes into view as well while the field's top stays visible; the
+     * field itself wins where both do not fit. 0 when the field is already visible.
+     */
+    export function revealDelta(field: Box, actions: Box | null, panel: Box, viewport: SheetViewport): number {
+        const top = Math.max(panel.top, viewport.top) + REVEAL_MARGIN
+        const bottom = Math.min(panel.bottom, viewport.top + viewport.height) - REVEAL_MARGIN
+        if (field.top < top) return field.top - top
+        const needed = Math.max(0, field.bottom - bottom)
+        // A visible field never moves the sheet, so a tap on it does not jump the actions row up.
+        if (needed === 0) return 0
+        if (actions === null) return needed
+        // Scrolling by more than this hides the field's top.
+        const room = Math.max(0, field.top - top)
+        return Math.max(needed, Math.min(Math.max(0, actions.bottom - bottom), room))
+    }
+
+    /** The port over the page's visual viewport; the layout window where the engine has none. */
+    export function pageViewportPort(win: Window = window): SheetViewportPort {
+        return {
+            read: () => {
+                const viewport = win.visualViewport
+                return viewport ? { top: viewport.offsetTop, height: viewport.height } : { top: 0, height: win.innerHeight }
+            },
+            subscribe: (onchange) => {
+                const viewport = win.visualViewport
+                win.addEventListener('resize', onchange)
+                viewport?.addEventListener('resize', onchange)
+                return () => {
+                    win.removeEventListener('resize', onchange)
+                    viewport?.removeEventListener('resize', onchange)
+                }
+            },
+        }
+    }
+
+    const FIELD_SELECTOR = 'input, select, textarea'
+
+    /**
+     * Keeps the focused field of `panel` visible while the keyboard is up: on focus, and again when the viewport changes
+     * (the keyboard arrives after the focus), whether it shrinks the layout window or only the visual viewport. Only the
+     * panel's own scroll moves, never the page behind, and a field already visible never moves it.
+     */
+    export function watchFieldReveal(panel: HTMLElement, port: SheetViewportPort): () => void {
+        const reveal = (): void => {
+            const active = panel.ownerDocument.activeElement
+            if (!(active instanceof HTMLElement) || !panel.contains(active) || !active.matches(FIELD_SELECTOR)) return
+            const viewport = port.read()
+            const actions = panel.querySelector<HTMLElement>('[data-part="studio-scripts-effect-sheet-cancel"]')?.parentElement
+            const delta = revealDelta(active.getBoundingClientRect(), actions?.getBoundingClientRect() ?? null, panel.getBoundingClientRect(), viewport)
+            if (delta !== 0) panel.scrollTop += delta
+        }
+        panel.addEventListener('focusin', reveal)
+        const unsubscribe = port.subscribe(reveal)
+        return () => {
+            panel.removeEventListener('focusin', reveal)
+            unsubscribe()
+        }
+    }
+</script>
+
 <script lang="ts">
     import { setContext, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
@@ -32,9 +115,11 @@
         // The finished list and the index of the effect it concerns.
         onsave: (next: triggerEffect[], focus: number) => void
         oncancel: () => void
+        // The viewport read behind the keyboard reveal; the page's own by default.
+        viewport?: SheetViewportPort
     }
 
-    let { request, effects, eventType, lowLevel, editable, readRows, opener, onsave, oncancel }: Props = $props()
+    let { request, effects, eventType, lowLevel, editable, readRows, opener, onsave, oncancel, viewport }: Props = $props()
 
     // A field's full-screen layer reads this context for its Undo and Redo buttons; none here, so no replay starts
     // from behind the draft.
@@ -160,7 +245,9 @@
         const unregisterShell = registerShell(token)
         const restoreInert = makeInert(backgroundOf(area))
         const stopWatching = watchFocus(box, box, () => isTopmostShell(token))
+        const stopReveal = watchFieldReveal(box, viewport ?? pageViewportPort())
         return () => {
+            stopReveal()
             stopWatching()
             unregisterShell()
             restoreInert()

@@ -26,6 +26,13 @@
 
     const uid = $props.id()
     const labelId = `${uid}-label`
+    const helpId = `${uid}-help`
+    // The classic help string the spec names, said under the field; a key the language has no text for shows nothing.
+    const helpText = $derived.by((): string => {
+        if (field.help === undefined) return ''
+        const text = (language.help as Record<string, string | undefined>)[field.help]
+        return typeof text === 'string' ? text : ''
+    })
     const labelOf = (key: FieldOption['labelKey']): string => fieldLabelText(language, key)
     const operandLabel = (): string => fillLang(language.triggerInputLabels.operandType, { label: labelOf(field.labelKey) })
 
@@ -127,7 +134,9 @@
     {/if}
 {/snippet}
 
-<div data-part="studio-scripts-field" data-field={field.key} class="flex flex-col gap-1">
+<!-- One group holds the label, the controls (an operand has a select and a text control) and the help, so the help is
+     described to every control of the field, including the long-text textarea that takes no description of its own. -->
+<div data-part="studio-scripts-field" data-field={field.key} role={helpText === '' ? undefined : 'group'} aria-labelledby={helpText === '' ? undefined : labelId} aria-describedby={helpText === '' ? undefined : helpId} class="flex flex-col gap-1">
     <span id={labelId} class="block text-textcolor">{labelOf(field.labelKey)}</span>
     {#if field.kind === 'operand' && field.typeKey !== undefined}
         {@render operandOf(field.key, field.typeKey, field.multiline === true, field.typeOptions)}
@@ -171,5 +180,8 @@
         {@render textBox(field.key, field.kind)}
     {:else}
         {@render textBox(field.key, 'text')}
+    {/if}
+    {#if helpText !== ''}
+        <p id={helpId} class="whitespace-pre-wrap break-words text-sm text-textcolor2">{helpText}</p>
     {/if}
 </div>
