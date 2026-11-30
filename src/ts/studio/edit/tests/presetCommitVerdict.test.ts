@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest'
 import type { SkippedItemScope } from 'src/ts/storage/store2/codec/types'
 import { PRESET_RECORD_FIELDS } from 'src/ts/storage/store2/fastForward/records'
 import { presetCommitVerdict } from '../presetCommitVerdict'
+import { PRESET_SEP_MODES_HOMES } from '../presetFields'
 
 function probe(unsavable: string[], live = true, refusedSlots: string[] = []) {
     const set = new Set(unsavable)
@@ -53,6 +54,13 @@ describe('presetCommitVerdict', () => {
         for (const field of PRESET_RECORD_FIELDS) {
             expect(presetCommitVerdict('p1', probe([`settings:${field}`])), field).toBe('unsavable')
         }
+    })
+
+    test('V-1 both homes of the separate-parameter mode pair are judged: a refused working container or flag is unsavable (guard: passes before and after)', () => {
+        for (const home of Object.values(PRESET_SEP_MODES_HOMES)) {
+            expect(presetCommitVerdict('p1', probe([`settings:${home.db}`])), home.db).toBe('unsavable')
+        }
+        expect(Object.values(PRESET_SEP_MODES_HOMES).map((home) => home.db).sort()).toEqual(['seperateParameters', 'seperateParametersEnabled'])
     })
 
     test('T7c a refused slot sync is unsavable, outranks a carried list and a gone preset, and names only its own preset', () => {

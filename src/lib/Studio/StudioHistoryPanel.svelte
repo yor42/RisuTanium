@@ -9,7 +9,7 @@
     import { loreStepText, memberStepText, objItemPreview, objRefusalText, regexStepText, triggerStepText } from '../../ts/studio/edit/objListCopy'
     import { uniqueChatById } from '../../ts/studio/edit/studioSetters'
     import { createStudioToasts, goneFileText, listReasonText, refusalTextOf, runDismissingConsumed } from '../../ts/studio/edit/studioToasts'
-    import { fieldLabelKey } from '../../ts/studio/history/fieldAccess'
+    import { fieldLabelText } from '../../ts/studio/history/fieldAccess'
     import type { DeletedItem, StepLabel } from '../../ts/studio/history/historyModel'
     import type { OwnerHistoryService, ReplayDesc, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { boundCharacterHides } from '../../ts/studio/history/ownerKindRules'
@@ -196,6 +196,7 @@
         const reason = listReasonText(result.listReason)
         if (reason !== null) notes.push(reason)
         if (result.pairSkipped !== undefined && result.pairSkipped > 0) notes.push(language.studioHistoryRevertPairSkipped)
+        if (result.modeSkipped !== undefined && result.modeSkipped > 0) notes.push(language.studioHistoryRevertModeSkipped)
         if (result.fmNotRestored) notes.push(language.studioToastRestoredFmNotice)
         message = notes.length > 0 ? notes.join(' ') : null
         void placeFocusAfterHistory(before, readOwnerFields(key), () => root?.closest('[data-part="studio"]') ?? null, () => root)
@@ -203,7 +204,7 @@
 
     function stepText(label: StepLabel): string {
         switch (label.kind) {
-            case 'field': return language[fieldLabelKey(label.field)]
+            case 'field': return fieldLabelText(label.field, language)
             case 'greetingAdd': return language.studioStepGreetingAdd
             case 'greetingRemove': return language.studioStepGreetingRemove
             case 'greetingEdit': return language.studioStepGreetingEdit

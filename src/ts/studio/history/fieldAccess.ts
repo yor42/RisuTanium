@@ -145,3 +145,15 @@ export function cloneValue<T extends SetValue>(value: T): T {
 export function fieldLabelKey(path: SetPath): FieldPresentation['labelKey'] {
     return FIELD_PRESENTATION[path].labelKey
 }
+
+// The text of a path's label in the given language table: its label key, followed by the qualifier in parentheses when the
+// row names an owner sub-block. A row without a qualifier reads exactly `table[labelKey]`.
+export function fieldLabelText(path: SetPath, table: Readonly<Record<FieldPresentation['labelKey'], string>>): string {
+    const presentation: FieldPresentation = FIELD_PRESENTATION[path]
+    const base = table[presentation.labelKey]
+    const qualifier = presentation.qualifier
+    if (qualifier === undefined) {
+        return base
+    }
+    return `${base} (${typeof qualifier === 'string' ? table[qualifier] : qualifier.literal})`
+}

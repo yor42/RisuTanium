@@ -28,7 +28,7 @@ import { prebuiltNAIpresets } from 'src/ts/process/templates/templates'
 import { AIN_ROWS, NAI_FLAG_ROWS, NAI_ROWS, type NaiRow } from 'src/ts/setting/novelBlocks'
 import { FIELD_SPECS } from 'src/ts/studio/history/fieldRegistry'
 import { SESSION_OWNER_KINDS } from 'src/ts/studio/history/sessionKinds'
-import { PRESET_706D_BOOLEAN_PATHS, PRESET_706D_NUMBER_PATHS, PRESET_706D_PATHS, PRESET_706D_TEXT_PATHS } from 'src/ts/studio/history/tests/presetPaths.test-helpers'
+import { PRESET_706D_BOOLEAN_PATHS, PRESET_706D_NUMBER_PATHS, PRESET_706D_PATHS, PRESET_706D_TEXT_PATHS, PRESET_706F_PATHS } from 'src/ts/studio/history/tests/presetPaths.test-helpers'
 import { PRESET_FIELDS, type PresetFieldSpec, type PresetPath } from '../presetFields'
 import { presetNamed, seedPresetDb } from './presetFixture.test-helpers'
 
@@ -68,9 +68,12 @@ describe('C-d1: the module rows, the adapter table, the registry and the session
 
     test('the table, the registry and the session row hold the same 24 paths, in the module order, at the end', () => {
         expect(modulePaths()).toEqual([...PRESET_706D_PATHS])
-        expect(Object.keys(PRESET_FIELDS).slice(-26, -2)).toEqual([...PRESET_706D_PATHS])
-        expect(SESSION_OWNER_KINDS.preset.setPaths.slice(-26, -2)).toEqual([...PRESET_706D_PATHS])
-        expect(Object.keys(FIELD_SPECS).slice(-26, -2)).toEqual([...PRESET_706D_PATHS])
+        // The 76 stage f paths end every list; the table lacks the pair, the session row and the registry hold it.
+        const tableAfter = PRESET_706F_PATHS.length - 1
+        const listsAfter = PRESET_706F_PATHS.length
+        expect(Object.keys(PRESET_FIELDS).slice(-26 - tableAfter, -2 - tableAfter)).toEqual([...PRESET_706D_PATHS])
+        expect(SESSION_OWNER_KINDS.preset.setPaths.slice(-26 - listsAfter, -2 - listsAfter)).toEqual([...PRESET_706D_PATHS])
+        expect(Object.keys(FIELD_SPECS).slice(-26 - listsAfter, -2 - listsAfter)).toEqual([...PRESET_706D_PATHS])
     })
 
     test('the kind counts: 20 number paths, 2 texts, 2 booleans', () => {

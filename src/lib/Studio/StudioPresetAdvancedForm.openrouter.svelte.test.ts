@@ -79,6 +79,7 @@ import { languageEnglish } from 'src/lang/en'
 import { resetAddedModelsForTests } from 'src/ts/model/modelData/addedModels.svelte'
 import { resetModelDataForTests } from 'src/ts/model/modelData/modelDataService.svelte'
 import { createSaveAck, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
+import { PRESET_SEP_MODES_PATH } from 'src/ts/studio/edit/presetFields'
 import { presetOwnerKey } from 'src/ts/studio/edit/presetTarget'
 import { presetNamed, seedPresetDb } from 'src/ts/studio/edit/tests/presetFixture.test-helpers'
 import { setMacroIndexForTests } from 'src/ts/studio/longText/macroIndexService'
@@ -322,7 +323,7 @@ describe('R-b5: the rows follow the preset\'s own model pair, as the classic pag
         dbBag().subModel = 'reverse_proxy'
         await mountPreset(0)
         const paths = [...new Set([...document.querySelectorAll<HTMLElement>('[data-section="provider"] [data-path]')].map((element) => element.dataset.path))]
-        expect(paths).toEqual(['presetCustomProxyRequestModel', 'presetCustomApiFormat', ...PRESET_706B_PATHS, 'presetEnableCustomFlags', 'presetApiType'])
+        expect(paths).toEqual(['presetCustomProxyRequestModel', 'presetCustomApiFormat', ...PRESET_706B_PATHS, 'presetEnableCustomFlags', PRESET_SEP_MODES_PATH, 'presetApiType'])
     })
 
     test('an inactive preset on OpenRouter shows them while the active one on another model does not, and the reverse', async () => {

@@ -1,24 +1,23 @@
-# #706 stage handoff: stage e done, stage f next
+# #706 stage handoff: stage f done, #706 complete after merge
 
-Completed: stage e (branch claude/706-stage-e, `Refs #706` only; the PR number is on the PR). Base origin/main 33afa1234 (contains stages c and d and #1067). Decisions: MC-5980..MC-5982 in Agents/mc/706-stage-e.md (stage d: MC-5880..5885, stage c: MC-5660..5663). Next: stage f (per-task mode rows, separate parameters, import/export, lock row, removes the last classic link, closes #706; own spec PRESET_SEPARATE_PARAMS_SPEC.md); start only after the maintainer is asked (MC-3621, MC-3622).
+Completed: stage f (branch claude/706-stage-f, `Closes #706`; the PR number is on the PR). Base origin/main f0f4f4eff (stages a to e merged; stage e was PR #1098). Decisions: MC-6010..MC-6014 in Agents/mc/706-stage-f.md (stage e: MC-5980..5982, stage d: MC-5880..5885, stage c: MC-5660..5663; spec rulings MC-5250..5254). Spec: docs/design/studio/PRESET_SEPARATE_PARAMS_SPEC.md revision 7. There is no next stage of #706; #929 S3 follows (MC-5096).
 
-## What stage e built
-- Two session paths: `presetEnableCustomFlags` (bool) and `presetCustomFlags` (number list). presetFields count 155 -> 157; presetPaths.test-helpers has PRESET_706E_PATHS (+ boolean and list lists).
-- New history value kind `numberList` (every element finite). Touched: history/fieldAccess.ts (`isNumberList`, `SetValue`, `valueMatchesKind`, `typeofKind`, `cloneValue` fixed for number elements), fieldRegistry.ts (kind, two rows, two presentation rows), historyModel.ts (type only), sessionKinds.ts. Session-only: no stored kind accepts the paths.
-- Data module `src/ts/setting/customFlagBlocks.ts` (CUSTOM_FLAG_ROWS, NO_CUSTOM_FLAG_BUTTONS, `customFlagRowsFor`, `toggledFlags`, compile-time closure against `LLMFlags`). Classic BotSettings renders from it; golden G-e1 was recorded on the unmodified base and passes unchanged. Labels are the raw `LLMFlags` key names (no language keys).
-- Form: switch row plus `StudioPresetCustomFlags.svelte` group (shown only while the preset's own switch is on), unknown stored entries as read-only chips, foreign note; `presetProvider` view gains `customFlagsOn`, `customFlagRows`.
-- `studioPresetProviderClassic` reworded in 8 locales (custom flags leave; separate parameters stay). No other new keys.
-- `setPreset`, `savedPresetFor`, `PRESET_NULLISH_FILLS`, `database.svelte.ts`, `presetTarget.ts`, ownerHistory, studioSetters untouched.
+## What stage f built
+- Data module `src/ts/setting/separateParamBlocks.ts` (15 rows in classic order, purposes, purpose model, clamps, `parseSepParamsFile`). Classic `AllSeperateParameters` and `ClaudeThinkingSeparateParams` render from it; goldens G-f1 and G-f2 were recorded on the unmodified base and pass unchanged.
+- Registry: 76 session-only rows appended (pair path `presetSepParamsModes`, nominal `textList`, plus 75 value rows `presetSepParam<Purpose><Key>`, `number` or `text`, all `keepForeign`, `holders: []`). Labels name the task through a `qualifier` facet and `fieldLabelText` (MC-6011; `overrides` literal, MC-6013).
+- Adapter (`presetTarget.ts`): pair read/check/write (one assignment, refuses non-foreign-pair writes before resolving), foreign readings gated on `keepForeign`, `subSeed: 'empty'` for the separate-parameter blocks only, `presetModeRecord`. `PRESET_FIELDS` is keyed by `PresetFieldPath` (all paths except the pair).
+- History: `sessionEdit` multi-op entry on session targets; mode-step shape rule (`modeStep.ts`), replay verdict and whole move, revert pre-decision with `modeSkipped` and the panel note.
+- Studio: `presetSepParams.ts` (view, Q4 null display, mode step, import, export) and the form section in the provider group before the API type row (lock row, mode rows, value rows with MC-6010 notes, `overrides` group, import/export inside own tasks). Classic link removed; `studioPresetProviderSettings` replaces `studioPresetProviderClassic` in 8 locales.
 
-## Lessons for stage f
-- Stage f has its own spec; the `PresetAbsent.default` type allows only string, boolean, number and string lists, because widening it forces `presetTarget.ts` to change (`[...fallback]` read); a stage that needs more widens it together with that file.
-- Add the data-part wrapper in the form through `partOf(path)`: `themePack/areaParts.test.ts` rejects a literal `studio-preset-<path>` name or `data-part={prop}` in a new component.
-- Dispatch hygiene as stage d: register each dispatch from a JSON outside `.claude/scratch/dispatches` (the controller writes the file itself; a pre-existing file is "already used"), cwd inside the worktree, translator registered with workClass code.
-- Provider-section exact-list tests (`providerPaths()`) must gain every new always-shown path in order; run all `StudioPresetAdvancedForm.*` suites.
+## Lessons
+- A session that starts in the main checkout gives its subagents a main-checkout `cwd`, so the automatic worktree write grant does not apply; `cd` into the worktree before dispatching writers, and re-`cd` after any command that runs in the main checkout.
+- Svelte `$state` records do not keep assignment key order; prove key order on plain copies against the real helper.
+- A golden mounted with a plain object cannot catch an effect loop; use a `$state` block for loop guards.
+- Register each dispatch with a fresh `logicalJobId` after a rejected or completed job; `allowedWrites` takes relative paths only.
 
 ## Test results
-Recorded in the PR body (Gate 1: round 1 REJECT on the label premise, a missing dirty-tracking test and an unkilled mutant, all applied as a plan addendum; Gate 2: opus-reviewer verdict and counts).
+Recorded in the PR body (Gate 1 r1 `[REJECT]`, r2 `[EDITORIAL]`; Gate 2 opus-reviewer `[EDITORIAL]`, fixes applied; counts and mutants).
 
 ## Unresolved
 - Device rows (Note 9) are in the PR body; lane A schedules the run.
-- Candidate follow-up: buttons for the four flags classic has none for (MC-5982).
+- Candidate follow-up: buttons for the four flags classic has none for (MC-5982), not built.

@@ -3,8 +3,9 @@
 // diagnostic of the new label accessor.
 import { describe, expect, test } from 'vitest'
 import { languageEnglish } from '../../../../lang/en'
-import { fieldLabelKey } from '../fieldAccess'
-import { FIELD_SPECS, type SetPath } from '../fieldRegistry'
+import { fieldLabelKey, fieldLabelText } from '../fieldAccess'
+import { FIELD_PRESENTATION, FIELD_SPECS, type SetPath } from '../fieldRegistry'
+import { SEP_PARAM_ROWS, SEP_PURPOSES } from '../../../setting/separateParamBlocks'
 import {
     BOOLEAN_SET_PATHS,
     CHARACTER_SET_PATHS,
@@ -19,7 +20,7 @@ import {
 } from '../historyModel'
 import { characterOwnerKey, chatOwnerKey, moduleOwnerKey, type StoredOwnerKey } from '../ownerPhase'
 import type { SessionOwnerKind } from '../sessionKinds'
-import { PRESET_FORM_BOOLEAN_PATHS, PRESET_706A_PATHS, PRESET_706B_PATHS, PRESET_706C_PATHS, PRESET_706C_BOOLEAN_PATHS, PRESET_706D_PATHS, PRESET_706D_BOOLEAN_PATHS, PRESET_706E_PATHS, PRESET_706E_BOOLEAN_PATHS, PRESET_FORM_PATHS, PRESET_S4B_PATHS, PRESET_S4C_PATHS, PRESET_S4D_PATHS } from './presetPaths.test-helpers'
+import { PRESET_FORM_BOOLEAN_PATHS, PRESET_706A_PATHS, PRESET_706B_PATHS, PRESET_706C_PATHS, PRESET_706C_BOOLEAN_PATHS, PRESET_706D_PATHS, PRESET_706D_BOOLEAN_PATHS, PRESET_706E_PATHS, PRESET_706E_BOOLEAN_PATHS, PRESET_706F_PATHS, PRESET_706F_NUMBER_PATHS, PRESET_706F_TEXT_PATHS, PRESET_FORM_PATHS, PRESET_S4B_PATHS, PRESET_S4C_PATHS, PRESET_S4D_PATHS } from './presetPaths.test-helpers'
 import { createMemoryStudioStore, seedOwner, storedRecord } from './studioStoreDoubles'
 
 // The stored kinds: a session kind has no stored key, record or restore row.
@@ -74,7 +75,7 @@ describe('T-P1: the derived tables equal the literal lists (compatibility guard)
         expect(RESTORE_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, 'alternateGreetings'])
         expect(RESTORE_PATHS_BY_KIND.chat).toEqual(['note'])
         expect(RESTORE_PATHS_BY_KIND.module).toEqual(['customModuleToggle', ...S5])
-        expect(RESTORE_PATH_ORDER).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1, ...S5, ...PRESET_FORM_PATHS, ...S2A, ...S2B, ...S2C, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, 'orderByOrder', ...TEXT_FIX, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, 'alternateGreetings'])
+        expect(RESTORE_PATH_ORDER).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1, ...S5, ...PRESET_FORM_PATHS, ...S2A, ...S2B, ...S2C, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, 'orderByOrder', ...TEXT_FIX, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, 'alternateGreetings'])
         expect(BOOLEAN_SET_PATHS).toEqual(['hideChatIcon', 'risutanium_render_when_complete', 'moduleHideIcon', 'moduleLowLevelAccess', ...PRESET_FORM_BOOLEAN_PATHS, 'removedQuotes', ...S2B, 'lorePlus', 'largePortrait', 'inlayViewScreen', 'prebuiltAssetCommand', ...RISKY_FIX, 'orderByOrder', ...PRESET_706C_BOOLEAN_PATHS, ...PRESET_706D_BOOLEAN_PATHS, ...PRESET_706E_BOOLEAN_PATHS])
         expect(textPathsFor('character')).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', ...S1, 'creatorNotes', ...S3A_TEXT, ...SC1, ...TEXT_FIX])
         expect(textPathsFor('chat')).toEqual(['note'])
@@ -349,10 +350,144 @@ describe('T-L1: the label key of every registered path (diagnostic)', () => {
         presetNaiAppendName: 'appendNameNAI',
         presetEnableCustomFlags: 'enableCustomFlags',
         presetCustomFlags: 'customFlags',
+        presetSepParamsModes: 'seperateParameters',
+        presetSepParamMemoryTemperature: 'temperature',
+        presetSepParamMemoryTopK: 'studioPresetTopK',
+        presetSepParamMemoryRepetitionPenalty: 'studioPresetRepetitionPenalty',
+        presetSepParamMemoryMinP: 'studioPresetMinP',
+        presetSepParamMemoryTopA: 'studioPresetTopA',
+        presetSepParamMemoryTopP: 'studioPresetTopP',
+        presetSepParamMemoryFrequencyPenalty: 'frequencyPenalty',
+        presetSepParamMemoryPresencePenalty: 'presensePenalty',
+        presetSepParamMemoryThinkingType: 'thinkingType',
+        presetSepParamMemoryThinkingTokens: 'thinkingTokens',
+        presetSepParamMemoryAdaptiveThinkingEffort: 'adaptiveThinkingEffort',
+        presetSepParamMemoryDeepseekThinkingType: 'studioPresetDeepseekThinking',
+        presetSepParamMemoryDeepseekReasoningEffort: 'studioPresetDeepseekEffort',
+        presetSepParamMemoryReasoningEffort: 'studioPresetReasoningEffort',
+        presetSepParamMemoryVerbosity: 'studioPresetVerbosity',
+        presetSepParamEmotionTemperature: 'temperature',
+        presetSepParamEmotionTopK: 'studioPresetTopK',
+        presetSepParamEmotionRepetitionPenalty: 'studioPresetRepetitionPenalty',
+        presetSepParamEmotionMinP: 'studioPresetMinP',
+        presetSepParamEmotionTopA: 'studioPresetTopA',
+        presetSepParamEmotionTopP: 'studioPresetTopP',
+        presetSepParamEmotionFrequencyPenalty: 'frequencyPenalty',
+        presetSepParamEmotionPresencePenalty: 'presensePenalty',
+        presetSepParamEmotionThinkingType: 'thinkingType',
+        presetSepParamEmotionThinkingTokens: 'thinkingTokens',
+        presetSepParamEmotionAdaptiveThinkingEffort: 'adaptiveThinkingEffort',
+        presetSepParamEmotionDeepseekThinkingType: 'studioPresetDeepseekThinking',
+        presetSepParamEmotionDeepseekReasoningEffort: 'studioPresetDeepseekEffort',
+        presetSepParamEmotionReasoningEffort: 'studioPresetReasoningEffort',
+        presetSepParamEmotionVerbosity: 'studioPresetVerbosity',
+        presetSepParamTranslateTemperature: 'temperature',
+        presetSepParamTranslateTopK: 'studioPresetTopK',
+        presetSepParamTranslateRepetitionPenalty: 'studioPresetRepetitionPenalty',
+        presetSepParamTranslateMinP: 'studioPresetMinP',
+        presetSepParamTranslateTopA: 'studioPresetTopA',
+        presetSepParamTranslateTopP: 'studioPresetTopP',
+        presetSepParamTranslateFrequencyPenalty: 'frequencyPenalty',
+        presetSepParamTranslatePresencePenalty: 'presensePenalty',
+        presetSepParamTranslateThinkingType: 'thinkingType',
+        presetSepParamTranslateThinkingTokens: 'thinkingTokens',
+        presetSepParamTranslateAdaptiveThinkingEffort: 'adaptiveThinkingEffort',
+        presetSepParamTranslateDeepseekThinkingType: 'studioPresetDeepseekThinking',
+        presetSepParamTranslateDeepseekReasoningEffort: 'studioPresetDeepseekEffort',
+        presetSepParamTranslateReasoningEffort: 'studioPresetReasoningEffort',
+        presetSepParamTranslateVerbosity: 'studioPresetVerbosity',
+        presetSepParamOtherAxTemperature: 'temperature',
+        presetSepParamOtherAxTopK: 'studioPresetTopK',
+        presetSepParamOtherAxRepetitionPenalty: 'studioPresetRepetitionPenalty',
+        presetSepParamOtherAxMinP: 'studioPresetMinP',
+        presetSepParamOtherAxTopA: 'studioPresetTopA',
+        presetSepParamOtherAxTopP: 'studioPresetTopP',
+        presetSepParamOtherAxFrequencyPenalty: 'frequencyPenalty',
+        presetSepParamOtherAxPresencePenalty: 'presensePenalty',
+        presetSepParamOtherAxThinkingType: 'thinkingType',
+        presetSepParamOtherAxThinkingTokens: 'thinkingTokens',
+        presetSepParamOtherAxAdaptiveThinkingEffort: 'adaptiveThinkingEffort',
+        presetSepParamOtherAxDeepseekThinkingType: 'studioPresetDeepseekThinking',
+        presetSepParamOtherAxDeepseekReasoningEffort: 'studioPresetDeepseekEffort',
+        presetSepParamOtherAxReasoningEffort: 'studioPresetReasoningEffort',
+        presetSepParamOtherAxVerbosity: 'studioPresetVerbosity',
+        presetSepParamOverridesTemperature: 'temperature',
+        presetSepParamOverridesTopK: 'studioPresetTopK',
+        presetSepParamOverridesRepetitionPenalty: 'studioPresetRepetitionPenalty',
+        presetSepParamOverridesMinP: 'studioPresetMinP',
+        presetSepParamOverridesTopA: 'studioPresetTopA',
+        presetSepParamOverridesTopP: 'studioPresetTopP',
+        presetSepParamOverridesFrequencyPenalty: 'frequencyPenalty',
+        presetSepParamOverridesPresencePenalty: 'presensePenalty',
+        presetSepParamOverridesThinkingType: 'thinkingType',
+        presetSepParamOverridesThinkingTokens: 'thinkingTokens',
+        presetSepParamOverridesAdaptiveThinkingEffort: 'adaptiveThinkingEffort',
+        presetSepParamOverridesDeepseekThinkingType: 'studioPresetDeepseekThinking',
+        presetSepParamOverridesDeepseekReasoningEffort: 'studioPresetDeepseekEffort',
+        presetSepParamOverridesReasoningEffort: 'studioPresetReasoningEffort',
+        presetSepParamOverridesVerbosity: 'studioPresetVerbosity',
     }
 
     test.each(Object.entries(EXPECTED))('%s', (path, key) => {
         expect(fieldLabelKey(path as SetPath)).toBe(key)
         expect(typeof (languageEnglish as Record<string, unknown>)[key]).toBe('string')
+    })
+})
+
+describe('separate-parameter labels (MC-6011): a row repeated per block names its block', () => {
+    const pascal = (key: string): string => key.split('_').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join('')
+    const separatePaths = SEP_PURPOSES.flatMap((purpose) => SEP_PARAM_ROWS.map((row) => ({ purpose, row, path: `presetSepParam${purpose.pathName}${pascal(row.key)}` as SetPath })))
+
+    test('L-3 (compatibility guard, passes before and after): a path outside stage f reads exactly language[labelKey], with no qualifier', () => {
+        const stageF: readonly string[] = PRESET_706F_PATHS
+        const older = (Object.keys(FIELD_SPECS) as SetPath[]).filter((path) => !stageF.includes(path))
+        expect(older.length).toBeGreaterThan(200)
+        for (const path of older) {
+            expect(FIELD_PRESENTATION[path].qualifier, path).toBeUndefined()
+            expect(fieldLabelText(path, languageEnglish), path).toBe(languageEnglish[fieldLabelKey(path)])
+        }
+    })
+
+    test('L-4: the 75 value rows are the module blocks times keys, in order, each qualified by its own block', () => {
+        expect(separatePaths.map((each) => each.path)).toEqual(PRESET_706F_PATHS.slice(1))
+        expect(PRESET_706F_PATHS[0]).toBe('presetSepParamsModes')
+        for (const { purpose, path } of separatePaths) {
+            const expected = 'key' in purpose.label ? purpose.label.key : { literal: purpose.label.literal }
+            expect(FIELD_PRESENTATION[path].qualifier, path).toEqual(expected)
+        }
+    })
+
+    test('the composed text is the label, then the block in parentheses; the pair and a block literal read as registered', () => {
+        expect(fieldLabelText('presetSepParamMemoryTemperature', languageEnglish)).toBe('Temperature (Long Term Memory)')
+        expect(fieldLabelText('presetSepParamEmotionTopK', languageEnglish)).toBe(`${languageEnglish.studioPresetTopK} (${languageEnglish.emotionImage})`)
+        expect(fieldLabelText('presetSepParamTranslateVerbosity', languageEnglish)).toBe(`${languageEnglish.studioPresetVerbosity} (Translator)`)
+        expect(fieldLabelText('presetSepParamOtherAxDeepseekThinkingType', languageEnglish)).toBe('Thinking mode (DeepSeek) (Others)')
+        expect(fieldLabelText('presetSepParamOverridesTemperature', languageEnglish)).toBe('Temperature (overrides)')
+        expect(fieldLabelText('presetSepParamsModes', languageEnglish)).toBe('Separate Parameters')
+        expect(FIELD_PRESENTATION.presetSepParamsModes.qualifier).toBeUndefined()
+    })
+
+    test('the label text is read from the table it is given, so a replaced language changes it', () => {
+        const table = { ...languageEnglish, temperature: 'T', longTermMemory: 'M' }
+        expect(fieldLabelText('presetSepParamMemoryTemperature', table)).toBe('T (M)')
+    })
+
+    test('the kinds: the pair is a nominal textList, 55 number rows and 20 text rows, all session-only and foreign-keeping', () => {
+        expect(FIELD_SPECS.presetSepParamsModes.value).toBe('textList')
+        expect(PRESET_706F_NUMBER_PATHS).toHaveLength(55)
+        expect(PRESET_706F_TEXT_PATHS).toHaveLength(20)
+        for (const { row, path } of separatePaths) {
+            expect(FIELD_SPECS[path].value, path).toBe(row.kind === 'select' ? 'text' : 'number')
+        }
+        const numbers: readonly string[] = PRESET_706F_NUMBER_PATHS
+        const texts: readonly string[] = PRESET_706F_TEXT_PATHS
+        for (const path of PRESET_706F_PATHS) {
+            const facts: { value: string; holders: readonly string[]; absent: string; editWhenAbsent: boolean; keepForeign?: boolean } = FIELD_SPECS[path]
+            expect(facts.holders, path).toEqual([])
+            expect(facts.keepForeign, path).toBe(true)
+            expect(facts.absent, path).toBe('keep')
+            expect(facts.editWhenAbsent, path).toBe(true)
+            expect(numbers.includes(path) ? 'number' : texts.includes(path) ? 'text' : 'textList', path).toBe(facts.value)
+        }
     })
 })

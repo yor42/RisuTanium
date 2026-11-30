@@ -24,7 +24,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 
 import { DBState } from 'src/ts/stores.svelte'
 import { changeToPreset, presetFromWorkingSettings, savedPresetFor, setPreset, type Database } from 'src/ts/storage/database.svelte'
-import { PRESET_FIELDS, presetValueAllowed, type PresetPath } from '../presetFields'
+import { PRESET_FIELDS, PRESET_SEP_MODES_PATH, presetValueAllowed, type PresetPath } from '../presetFields'
 import { presetAdapter, readPresetField } from '../presetTarget'
 import { SESSION_OWNER_KINDS } from 'src/ts/studio/history/sessionKinds'
 import { FIELD_SPECS } from 'src/ts/studio/history/fieldRegistry'
@@ -50,10 +50,10 @@ beforeEach(() => {
 describe('S4a-T1: the table, the registry and the kind rows', () => {
     const presetPaths = SESSION_OWNER_KINDS.preset.setPaths.filter((path) => path !== 'customModuleToggle')
 
-    test('the table holds exactly the preset kind row, and the model row is that list', () => {
-        expect(Object.keys(PRESET_FIELDS)).toEqual([...SESSION_OWNER_KINDS.preset.setPaths])
+    test('the table holds exactly the preset kind row without the mode pair, and the model row is the whole list', () => {
+        expect(Object.keys(PRESET_FIELDS)).toEqual(SESSION_OWNER_KINDS.preset.setPaths.filter((path) => path !== PRESET_SEP_MODES_PATH))
         expect(SET_PATHS_BY_KIND.preset).toEqual([...SESSION_OWNER_KINDS.preset.setPaths])
-        expect(presetPaths).toHaveLength(157)
+        expect(presetPaths).toHaveLength(233)
     })
 
     test('each new path is in the preset row and in no builtin kind row, with no holder and no property', () => {
@@ -82,7 +82,7 @@ describe('S4a-T1: the table, the registry and the kind rows', () => {
         expect(value).toContain('presetSendName')
         expect(value).not.toContain('presetJsonSchema')
         // The list paths (S4c) are edited as whole values through `editField`: in neither row.
-        expect([...text, ...value, ...PRESET_S4C_PATHS, ...PRESET_706B_LIST_PATHS, ...PRESET_706E_LIST_PATHS].sort()).toEqual([...SESSION_OWNER_KINDS.preset.setPaths].sort())
+        expect([...text, ...value, ...PRESET_S4C_PATHS, ...PRESET_706B_LIST_PATHS, ...PRESET_706E_LIST_PATHS, PRESET_SEP_MODES_PATH].sort()).toEqual([...SESSION_OWNER_KINDS.preset.setPaths].sort())
     })
 })
 

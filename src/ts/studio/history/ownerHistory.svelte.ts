@@ -192,6 +192,9 @@ export interface StudioWriteNotes {
     // Revert only: steps left whole because they changed the first message together with the alternate first
     // messages and one of the two no longer fit. Also set on an `unchanged` revert.
     pairSkipped?: number
+    // Revert only: mode steps (a preset's task parameter modes together with the value rows they copied) left whole because
+    // an op of the step no longer fit. Never counted in `pairSkipped`. Also set on an `unchanged` revert.
+    modeSkipped?: number
     // Restore point only: the paths whose live value was changed outside Studio's history.
     changedElsewhere?: RestorePath[]
     // An asset intent that landed: the id of the step it recorded.
@@ -307,6 +310,11 @@ export interface OwnerHistoryService {
     // The ack told of a landed write to module `moduleId`, kept apart from the character acks (which are keyed by chaId).
     setModuleAck(moduleId: string, ack: OwnerAck | null): void
     editField(owner: OwnerKey, path: SetPath, value: SetValue, options?: EditFieldOptions): StudioResult
+    // A multi-op step on a session owner. The builder runs synchronously inside this call with the session's live reader
+    // and target, so every decision it takes reads the live state; its ops then pass Rule K, the risky-flag gate and the
+    // adapter's `check`, and are written and recorded as one step that never coalesces. A refusal (any other owner kind
+    // included) writes, marks and records nothing, and a builder that reports `unchanged` lands `{ ok: true, unchanged: true }`.
+    sessionEdit(owner: OwnerKey, build: (live: LiveReader, target: SessionTarget) => EditBuildResult): StudioResult
     // A whole-value text edit. `typing` coalesces with the previous typing step of the same path; `single` is always its own step.
     editText(owner: OwnerKey, path: SetPath, value: string, mode?: 'typing' | 'single'): StudioResult
     // A whole-value edit of a path whose value is a boolean or a number, as its own step unless `coalesce` joins it to the
@@ -490,6 +498,8 @@ type Intent =
     | { kind: 'clear'; path: SetPath }
     // Stores a session-only optional path as `null`; like `clear` it reads only the live reader and makes a step of its own.
     | { kind: 'null'; path: SetPath }
+    // A multi-op step of a session owner: the builder reads the live reader and the session target at plan time.
+    | { kind: 'sessionEdit'; build: (live: LiveReader, target: SessionTarget) => EditBuildResult }
     | { kind: 'replay'; direction: 'undo' | 'redo'; confirmed?: readonly SetPath[] }
     | { kind: 'revert'; stepId: string; confirmed?: readonly SetPath[] }
     | { kind: 'restore'; keep: ReadonlySet<RestorePath>; confirmed?: readonly SetPath[]; lines?: readonly ObjListName[] }
@@ -973,11 +983,49 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
         })
     }
 
-    function planFor(slot: OwnerSlot, intent: Intent, live: LiveReader, target: LiveTarget | null, at: number, goneRows?: ReadonlySet<string>): Planned | StudioResult {
+    function planFor(slot: OwnerSlot, intent: Intent, live: LiveReader, target: LiveTarget | null, at: number, goneRows?: ReadonlySet<string>, sessionTarget: SessionTarget | null = null): Planned | StudioResult {
         const visitId = getVisitId()
         const record = slot.record
         // A module owner has no greeting list, so no element hashes.
         const hashFor = slot.chaId === null ? undefined : listHashOf(slot.chaId)
+        if (intent.kind === 'sessionEdit') {
+            const sessionOwnerKind = parseOwnerKey(slot.key)?.kind
+            if (sessionOwnerKind === undefined) {
+                return refused('unknown')
+            }
+            // An owner that is not a session has no session target: the builder never runs for it.
+            if (sessionTarget === null) {
+                return refused('precondition')
+            }
+            const built = intent.build(live, sessionTarget)
+            if (built.ok === false) {
+                return built.reason === 'unchanged' ? { ok: true, unchanged: true } : refused('precondition')
+            }
+            // Rule K, as for an edit: an op the owner's own record would refuse on reading is never written, marked or recorded.
+            if (!built.ops.every((op) => isOpAllowedFor(sessionOwnerKind, op))) {
+                return refused('precondition')
+            }
+            const sessionId = stepIdFor(pageSession, ++counter)
+            const sessionGreetings = live.greetings()
+            const sessionRestoreWrites = deriveRestoreWrites(built.ops, sessionGreetings === null ? null : [...sessionGreetings])
+            return {
+                writes: built.writes,
+                pageFm: null,
+                notes: {},
+                // Never coalesced: a multi-op step joins no neighbour, whatever key the builder named.
+                land: (state) =>
+                    commitStep(state, {
+                        id: sessionId,
+                        at,
+                        visitId,
+                        label: built.label,
+                        ops: built.ops,
+                        restoreWrites: sessionRestoreWrites,
+                        coalesceKey: null,
+                        replacesRestore: true,
+                    }, hashFor),
+            }
+        }
         if (intent.kind === 'asset') {
             // Asset intents belong to a character or a module owner, never to one of a character's chats.
             const assetOwnerKind = parseOwnerKey(slot.key)?.kind
@@ -1189,6 +1237,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                     ...(plan.listSkipped === undefined ? {} : { listSkipped: plan.listSkipped }),
                     ...(plan.listReason === undefined ? {} : { listReason: plan.listReason }),
                     ...(plan.pairSkipped === undefined ? {} : { pairSkipped: plan.pairSkipped }),
+                    ...(plan.modeSkipped === undefined ? {} : { modeSkipped: plan.modeSkipped }),
                     ...(plan.fmNotRestored ? { fmNotRestored: true } : {}),
                     ...(plan.goneRows === undefined ? {} : { goneRows: plan.goneRows }),
                     ...(goneName === undefined ? {} : { goneName }),
@@ -1268,6 +1317,9 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
         if (plan.pairSkipped !== undefined && plan.pairSkipped > 0) {
             notes.pairSkipped = plan.pairSkipped
         }
+        if (plan.modeSkipped !== undefined && plan.modeSkipped > 0) {
+            notes.modeSkipped = plan.modeSkipped
+        }
         if (plan.already !== undefined) {
             notes.already = plan.already
         }
@@ -1328,7 +1380,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
         const at = clock.now()
         const characterTarget = isSessionTarget(target) || isModuleTarget(target) ? null : target
         const live = liveReaderOf(target)
-        const planned = planFor(slot, intent, live, characterTarget, at, goneRowsFor(slot, intent))
+        const planned = planFor(slot, intent, live, characterTarget, at, goneRowsFor(slot, intent), isSessionTarget(target) ? target : null)
         if (!('writes' in planned)) {
             return planned
         }
@@ -1784,6 +1836,7 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
                 reportStep: options?.reportStep,
             }),
         editValue: (owner, path, value, options) => applyStudioWrite(owner, { kind: 'value', path, value, confirmed: options?.confirmed, coalesce: options?.coalesce === true }),
+        sessionEdit: (owner, build) => applyStudioWrite(owner, { kind: 'sessionEdit', build }),
         clearField: (owner, path) => applyStudioWrite(owner, { kind: 'clear', path }),
         setNull: (owner, path) => applyStudioWrite(owner, { kind: 'null', path }),
         editText: (owner, path, value, mode = 'typing') =>
