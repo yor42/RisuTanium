@@ -56,11 +56,13 @@
   </h3>
   <p class="text-[length:var(--home-text-sm)] text-[color:var(--home-ink-2)]">{language.hubDescription}</p>
   <!--
-    The body has the same fixed height in every state, so the panel's height never depends on the
-    fetch state or on how the header wraps (MC-053): the list's cap plus its panel padding is the
-    constant, and the status region fills it instead of growing the panel.
+    The body has the same minimum height in every state, so at the default text size the panel's
+    height never depends on the fetch state or on how the header wraps (MC-053): the list's cap plus
+    its panel padding is the constant, and the status region fills it. It is a minimum, not a fixed
+    height, so a status message at a large root font size grows the panel instead of being clipped
+    inside it.
   -->
-  <div data-part="home-realm-body" class="flex h-[calc(var(--home-realm-list-max)+2*var(--home-space-3))] min-h-0 flex-col">
+  <div data-part="home-realm-body" class="flex min-h-[calc(var(--home-realm-list-max)+2*var(--home-space-3))] flex-col">
     {#if $upstreamAccepted && preview.status === 'populated'}
       <!--
         The backing panel is a separate wrapper around the scroller so its padding does not eat into
@@ -83,7 +85,7 @@
       </div>
     {:else}
       <!-- Every non-populated message shares one announced region, so a screen reader hears the transition between them, including into and out of offline. -->
-      <div role="status" aria-live="polite" class="flex h-full flex-col items-center justify-center gap-2 overflow-y-auto text-center text-[color:var(--home-ink-2)]">
+      <div role="status" aria-live="polite" class="flex flex-1 flex-col items-center justify-center gap-2 text-center text-[color:var(--home-ink-2)]">
         {#if !$upstreamAccepted}
           <div data-testid="upstream-consent-placeholder" class="flex flex-col items-center gap-2">
             <span>{language.upstreamConsentPlaceholder}</span>

@@ -287,7 +287,7 @@ function deferred<T>() {
 
 const populated = (html = ''): RisuHubResult => ({ ok: true, cards: [makeChara('one'), makeChara('two')], additionalHTML: html })
 
-const RESERVED_BODY = 'h-[calc(var(--home-realm-list-max)+2*var(--home-space-3))]'
+const RESERVED_BODY = 'min-h-[calc(var(--home-realm-list-max)+2*var(--home-space-3))]'
 
 function has(el: Element | null, ...classes: string[]): boolean {
     return !!el && classes.every((c) => el.classList.contains(c))
@@ -336,6 +336,13 @@ describe('the page grid, the Realm panel and the list container (S2b-2)', () => 
             const body = partOf(target, 'home-realm-body')
             expect(body, 'reserved body').not.toBeNull()
             expect(has(body, RESERVED_BODY), body!.className).toBe(true)
+            // A fixed height would clip a status message inside the card at a large root font size (#237).
+            expect(body!.className.split(/\s+/).some((c) => c.startsWith('h-['))).toBe(false)
+            const status = body!.querySelector('[role="status"]')
+            if (status) {
+                expect(has(status, 'flex-1'), status.className).toBe(true)
+                expect(has(status, 'h-full') || has(status, 'overflow-y-auto'), status.className).toBe(false)
+            }
             return body!
         }
 
