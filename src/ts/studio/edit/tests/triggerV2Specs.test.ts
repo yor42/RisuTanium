@@ -57,13 +57,15 @@ describe('S13 the category table against the engine', () => {
 describe('TS33 d at table level: a spec covers exactly the keys a default effect carries', () => {
     const typesOf = (key: string): readonly string[] => EFFECT_CATEGORIES.find((category) => category.key === key)?.types ?? []
 
-    test('regression reproducer: the types with a spec are Control, Chat, Alert, String and Data, in classic order', () => {
-        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES, ...typesOf('Chat'), ...typesOf('Alert'), ...typesOf('String'), ...typesOf('Data')])
+    test('regression reproducer: the types with a spec are Control, Chat, Alert, String, Data, Array and Dictionary, in classic order', () => {
+        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES, ...typesOf('Chat'), ...typesOf('Alert'), ...typesOf('String'), ...typesOf('Data'), ...typesOf('Array'), ...typesOf('Dictionary')])
         expect(CONTROL_TYPES).toHaveLength(12)
         expect(typesOf('Chat')).toHaveLength(10)
         expect(typesOf('Alert')).toHaveLength(3)
         expect(typesOf('String')).toHaveLength(10)
         expect(typesOf('Data')).toHaveLength(8)
+        expect(typesOf('Array')).toHaveLength(13)
+        expect(typesOf('Dictionary')).toHaveLength(9)
     })
 
     test.each(([...V2_EFFECT_SPECS.keys()] as V2DefaultType[]).map((type) => [type]))('regression reproducer: %s field keys plus operand type keys equal the default keys', (type) => {
@@ -131,11 +133,11 @@ describe('pickerCategoriesOf', () => {
     })
 
     test('regression reproducer: a category with no supported type is left out and editable follows hasEffectSpec', () => {
-        const categories = pickerCategoriesOf((type) => type === 'v2SetVar' || type === 'v2CutChat' || type === 'v2MakeArrayVar')
-        expect(categories.map((category) => category.key)).toEqual(['Control', 'Chat', 'Array'])
+        const categories = pickerCategoriesOf((type) => type === 'v2SetVar' || type === 'v2CutChat' || type === 'v2Random')
+        expect(categories.map((category) => category.key)).toEqual(['Control', 'Chat', 'Others'])
         expect(categories[0].types).toEqual([{ type: 'v2SetVar', editable: true }])
         expect(categories[1].types).toEqual([{ type: 'v2CutChat', editable: true }])
-        expect(categories[2].types).toEqual([{ type: 'v2MakeArrayVar', editable: false }])
+        expect(categories[2].types).toEqual([{ type: 'v2Random', editable: false }])
     })
 
     test('regression reproducer: nothing supported lists nothing', () => {

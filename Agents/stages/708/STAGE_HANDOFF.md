@@ -159,3 +159,9 @@ History-core files (spec section 10): `fieldRegistry.ts`, `historyModel.ts`, `ow
 - Known limits in spec section 11: K10 (MAX_DELETED eviction) and K12 (fallback if S7-0 cannot record absent-list creation).
 
 **Next stage:** lane A schedules SC-1 (can start now, independent of S7-0 but waits for any other history-core edit to merge), then SC-0 after S7-0 merges. Starts only after the maintainer is asked (MC-3621, MC-3622).
+
+## SC-8 (Array and Dictionary)
+
+**Completed:** PR "Refs #708" on `claude/708-sc8` (not history-core). 22 rows appended to `V2_EFFECT_SPECS`; zero new en keys, no `help` (classic has none here; MC-6180). Tests: `StudioTriggerEffectSheet.arrayDict.svelte.test.ts` (SC-7 pattern, 22 types); `triggerV2Specs.test.ts` lists now include Array and Dictionary; the picker test's and the picker-category test's spec-less example moved to `v2Random` (Others).
+**Next:** SC-9 (Others, Low Level, Lorebook V2, Special, Deprecated as the spec lists); spec-less example for the picker tests moves again.
+
