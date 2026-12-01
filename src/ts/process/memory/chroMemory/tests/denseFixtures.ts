@@ -201,7 +201,7 @@ export function paraphraseChat(target: string, query: string, opts: { fillers?: 
     }
     const d0 = texts.length
     const tail = opts.keptTail ?? 5
-    for (let i = 0; i < tail - 1; i++) texts.push(`Tail ${i} keeps going with filler${i}.`)
+    for (let i = 0; i < tail - 1; i++) texts.push(`Tail marker${i} keeps going with filler${i}.`)
     texts.push(query)
     return { texts, d0 }
 }

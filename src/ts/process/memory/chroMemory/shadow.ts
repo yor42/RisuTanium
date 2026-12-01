@@ -23,7 +23,7 @@ import {
 } from './dense'
 import { resetDenseIndexerForTests, scheduleDenseIndexing } from './denseIndexer'
 import { HEADER, SHADOW_COUNT_CAP, VARYING_COUNT_CAP, packUnits, type PackLine, type PackResult } from './pack'
-import { FIRST_MESSAGE_ID, firstRecordOf, recordOf, recordTextOf, type FirstMessageSource, type MessageRecord, type SendCapture } from './records'
+import { FIRST_MESSAGE_ID, firstRecordOf, keywordQueryText, priorUserRefs, recordOf, recordTextOf, type FirstMessageSource, type MessageRecord, type SendCapture } from './records'
 import { readLtmSettings } from './settings'
 import { chroMemoryDiscarded, chroMemoryTrace } from './traceStore'
 import { UNIT_CHARS, splitRecord, type Piece } from './units'
@@ -123,6 +123,8 @@ export interface ShadowInput {
     recordOf(chat: OpenAIChat): MessageRecord | null
     /** The newest captured message; called only when D0 is non-empty. */
     queryRecord(): MessageRecord | null
+    /** The earlier user messages the keyword rank adds to the newest one, oldest first; absent means the newest alone. The vector query never uses them. */
+    priorQueryRecords?(): MessageRecord[]
     budgetTokens: number
     countVaries: boolean
     /** The counter identity; a change clears the line cache. */
@@ -507,7 +509,7 @@ async function shadowOver(input: ShadowInput, deps: ShadowDeps, trace: ChroMemor
         if (q) trace.query = { chatId: q.chatId, terms: [] }
         return
     }
-    const lex = s.index.rank(queryText, RARE_SHARE)
+    const lex = s.index.rank(keywordQueryText(queryText, input.priorQueryRecords?.() ?? []), RARE_SHARE)
     const terms = lex.terms
     let order = lex.order
     trace.query = { chatId: q.chatId, terms }
@@ -695,6 +697,7 @@ export async function runChroMemorySafely(args: ShadowSendArgs, deps: ShadowDeps
                     return ref ? recordOf(ref, userName()) : null
                 },
                 queryRecord: () => (args.capture.newest ? recordOf(args.capture.newest, userName()) : null),
+                priorQueryRecords: () => priorUserRefs(args.capture).map((ref) => recordOf(ref, userName())),
                 budgetTokens,
                 countVaries: args.countVaries,
                 tokenizerKey: args.tokenizerKey(),
