@@ -29,10 +29,16 @@ class KeepAliveBridge(
   // Main thread only.
   private var running = false
 
+  // While a native import copies, the service is kept: the stop is deferred to the service's poll, which
+  // runs it once the copy has ended (NativeImportKeepAlive).
   private val delayedStop = Runnable {
     running = false
     try {
-      KeepAliveService.stop(appContext)
+      if (KeepAliveService.pageStopAllowed(appContext, PageStop.LINGER)) {
+        KeepAliveService.stop(appContext)
+      } else {
+        Log.i(TAG, "keep-alive delayed stop deferred (native import)")
+      }
     } catch (error: Exception) {
       Log.w(TAG, "keep-alive delayed stop failed", error)
     }
@@ -46,6 +52,7 @@ class KeepAliveBridge(
         running = true
         // Only a start that succeeded may drop a pending stop.
         mainHandler.removeCallbacks(delayedStop)
+        KeepAliveService.pageStarted(appContext)
       } catch (error: Exception) {
         running = false
         Log.w(TAG, "keep-alive service start refused", error)
@@ -71,7 +78,11 @@ class KeepAliveBridge(
       mainHandler.removeCallbacks(delayedStop)
       running = false
       try {
-        KeepAliveService.stop(appContext)
+        if (KeepAliveService.pageStopAllowed(appContext, PageStop.STOP)) {
+          KeepAliveService.stop(appContext)
+        } else {
+          Log.i(TAG, "keep-alive service stop deferred (native import)")
+        }
       } catch (error: Exception) {
         Log.w(TAG, "keep-alive service stop failed", error)
       }
@@ -97,6 +108,7 @@ class KeepAliveBridge(
         running = true
         // Only a start that succeeded may drop a pending stop.
         mainHandler.removeCallbacks(delayedStop)
+        KeepAliveService.pageStarted(appContext)
       } catch (error: Exception) {
         running = false
         Log.w(TAG, "keep-alive service start refused", error)

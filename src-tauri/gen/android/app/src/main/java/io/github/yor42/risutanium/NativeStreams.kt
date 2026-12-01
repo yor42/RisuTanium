@@ -19,6 +19,20 @@ object NativeStreams {
       -1
     }
 
+  // The native import's progress (Rust, in memory): the bytes the running copy has written, or -1 when
+  // nothing is copying. It reads two atomics and does no I/O, so it is safe on the main thread.
+  @JvmStatic
+  external fun nativeImportCopiedBytes(): Long
+
+  // -1 when the library or the symbol is missing: nothing then holds the wake lock or defers a stop.
+  fun nativeImportCopiedBytesOrNone(): Long =
+    try {
+      nativeImportCopiedBytes()
+    } catch (error: UnsatisfiedLinkError) {
+      Log.w("KeepAliveService", "Native import progress unavailable", error)
+      -1L
+    }
+
   // The reply-notice hub (Rust, in memory). setHostVisibility takes 0 unknown, 1 visible, 2 hidden.
   // armReplyNotice takes flags >= 0 (bit 0: a notification may be posted) to arm a token and -1 to
   // disarm it; it answers the token's poll answer without consuming it. pollReplyOutcome answers

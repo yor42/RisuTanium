@@ -288,7 +288,7 @@ pub(crate) fn slot() -> &'static Arc<Slot> {
 
 /// The body bytes copied so far while a job is `copying`, else -1. No I/O.
 /// The keep-alive JNI of the Android service reads it.
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
 pub(crate) fn copied_bytes() -> i64 {
     let slot = slot();
     if slot.copying.load(Ordering::SeqCst) {

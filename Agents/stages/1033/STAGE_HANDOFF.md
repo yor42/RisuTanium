@@ -1,3 +1,37 @@
+# #1033 stage handoff: stage C (Android keep-alive, wake lock, boot-stop guard)
+
+Date: 2026-12-01. Base: origin/main `a9ab6352a` (stage D merged). Branch `claude/1033-c`. PR `Refs #1033` (the issue stays open; lane A decides closeout after the device rows). Stage D's desktop open-path code is untouched.
+
+## Completed (C)
+- `NativeImportKeepAlive.kt` (new, pure Kotlin, no android imports): `poll()` (partial lock taken on first sight of a copy and on every change of the byte count, released when nothing copies or after 60 min without progress; returns true when a deferred page stop must run), `pageStop(STOP|LINGER)` (defers while `copiedBytes() >= 0`, except a STOP inside 10 s of a delivered Stop tap, which is honoured and uses up the tap), `pageStarted()`, `stopTapDelivered()`, `serviceGone()`. Clock `SystemClock.elapsedRealtime()`.
+- `KeepAliveService.kt`: process-wide policy; one `schedulePoll` chain (first poll 1 s after create, then 15 s; a hide polls at once); lock released in `onDestroy` and `onTimeout`; `endIfWanted` consults `pageStop(LINGER)` only after `display.endWanted()`; `stopTapDelivered` on DELIVERED or CONFIRMED. Wake lock tag `risutanium:nativeImport`, `setReferenceCounted(false)`.
+- `KeepAliveBridge.kt`: `stop` (STOP) and the delayed stop (LINGER; covers `stopAfter`, `stopAfterWithOutcome`) are deferred while a copy runs; `start`/`startState` call `pageStarted()` after a successful launch. No page-side change: the reloaded page's boot stop is deferred and the reattach busy entry's start clears it.
+- `NativeStreams.kt` + `lib.rs`: JNI `nativeImportCopiedBytes` (`Java_io_github_yor42_risutanium_NativeStreams_nativeImportCopiedBytes`, read-only, panic gives -1, `cfg(target_os = "android")`); `native_import.rs`: `copied_bytes` attribute is now `cfg_attr(not(any(android, test)), allow(dead_code))`. Manifest: `android.permission.WAKE_LOCK` (MC-6300).
+- Gate 1 (opus-reviewer) [EDITORIAL] E1-E8 applied (early-end ordering, one poll chain, named clock, two extra assertions, delayed first poll, E8: stage D rebases on `lib.rs`/`native_import.rs`: already merged). Gate 2 (opus-reviewer) [EDITORIAL] F1-F4: F1 tests and F2 comment applied by the session; F3/F4 below.
+
+## Tests and evidence
+- Kotlin JVM: `NativeImportKeepAliveTest` 15 tests (guards of a new class; no regression reproducer qualifies at JVM level); whole `:app:testUniversalDebugUnitTest`: 537 tests at the coder's run (525 + 12), before the 3 session tests. Gradle ran in a scratch copy (`%TEMP%\risu-1033c\gradle`, JDK 17: the worktree lacks the generated `tauri.settings.gradle`).
+- Rust: `cargo test --lib native_import` 35 passed; `cargo check --all-targets` clean of `copied_bytes` warnings; `cargo check --lib --target aarch64-linux-android` Finished.
+- Mutants (scratch only, `%TEMP%\risu-1033c\mutants.cjs`): 24 of 26 killed first run; MK12b and MK18 (and Gate 2's MX1) survived and are killed by the three added tests (see table in the PR body).
+- Not run by PR CI: ci.yml has no Gradle step, so neither the Kotlin tests nor the Android JNI compile run in CI; the local runs above and the device APK build are the only runs of the new Kotlin and the android `extern`.
+
+## Known limitations
+- E4: a Stop tap whose page hook sends no host `stop` leaves the tap honourable for 10 s; a stop in that window (a reload's boot stop, a legacy-mode frame) ends the service mid-copy. The reattach's start launches a new instance whose first poll takes the lock again.
+- F3: in legacy bridge mode another frame's `stop` can set a deferral during the importing page's commit; before C that call ended the service at once.
+- The wiring (poller, bridge guard, `pageStarted` placement, `onDestroy`/`onTimeout` release, early end, tap mark, JNI symbol at link time) has no JVM test; device rows carry it.
+- Doze deep idle, other phones and OEM battery managers are not covered by run 13.
+
+## Device rows owed (Note 9, synthetic; lane A queues; the session ran none)
+- D4: hand pick of a native copy, USB unplugged (wireless adb or one replug sample after the gap window; adb-over-Wi-Fi may itself affect suspend), screen off 5 min. Pass: largest progress gap under 5 s (progress log read afterwards from logcat), `dumpsys power` during the copy lists a PARTIAL_WAKE_LOCK of uid/package `io.github.yor42.risutanium` (judge by uid and package: findings section 6 leaves the tag text unexplained), none within 15 s after `done`.
+- D8: `location.reload()` mid-copy: no `KeepAliveService: Instance gone` between reload and the copy's end, `dumpsys activity services` lists the service throughout, it ends within 15 s plus the linger after the reattach card closes.
+- D9: kill the process mid-copy (`am kill` after Home): `dumpsys power` shows no lock of the package; next launch passes D6's checks.
+- D10: no import (a chat reply only): service runs, `dumpsys power` shows no lock of the package.
+
+## Instructions for the next stage
+None queued: the plan's stages A0, A, B, C, D are built. Remaining is device-row execution (D1-D10, R1) and lane A's closeout of #1033.
+
+---
+
 # #1033 stage handoff: stage D (desktop path arm)
 
 Date: 2026-12-01. Base: origin/main `fd2288209`. Branch `claude/1033-d`. PR `Refs #1033` (the issue stays open for C, Android keep-alive and wake lock, which waits for MC-5415..5419 to be folded). Next stage: C.
