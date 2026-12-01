@@ -3888,3 +3888,59 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-6151](Maintainer-Context.md#mc-6151--2026-12-01-session-keyboard-reveal) | 2026-12-01, session; keyboard reveal |
 | [MC-6160](Maintainer-Context.md#mc-6160--2026-12-01-session-classification) | 2026-12-01, session; classification |
 | [MC-6180](Maintainer-Context.md#mc-6180--array-and-dictionary-effect-specs-reuse-classic-labels-no-help-2026-12-01) | Array and Dictionary effect specs reuse classic labels; no help, 2026-12-01 |
+| [MC-6370](Maintainer-Context.md#mc-6370--996-revision-revise-the-2026-11-29-findings-in-place-2026-12-01) | #996 revision: revise the 2026-11-29 findings in place, 2026-12-01 |
+| [MC-6371](Maintainer-Context.md#mc-6371--996-revision-a-judge-barely-changes-the-injected-block-at-todays-budget-2026-12-01) | #996 revision: a judge barely changes the injected block at today's budget, 2026-12-01 |
+| [MC-6372](Maintainer-Context.md#mc-6372--996-revision-upstream-comparison-of-the-legacy-engine-survey-2026-12-01) | #996 revision: upstream comparison of the legacy-engine survey, 2026-12-01 |
+| [MC-6373](Maintainer-Context.md#mc-6373--996-revision-price-labels-and-evidence-limits-2026-12-01) | #996 revision: price labels and evidence limits, 2026-12-01 |
+| [MC-6200](Maintainer-Context.md#mc-6200--2026-12-01-lorebook-v2-and-others-effect-specs-use-plain-operands-no-lore-picker) | 2026-12-01: Lorebook V2 and Others effect specs use plain operands; no lore picker |
+| [MC-6230](Maintainer-Context.md#mc-6230--706-stage-f-row-7-the-mode-skipped-note-needs-a-further-landing-step-2026-12-01) | #706 stage f row 7: the mode-skipped note needs a further landing step, 2026-12-01 |
+| [MC-6170](Maintainer-Context.md#mc-6170--148-b1b-restore-takes-its-points-after-the-last-store-wait-2026-12-01) | #148 B1b restore takes its points after the last store wait, 2026-12-01 |
+| [MC-6171](Maintainer-Context.md#mc-6171--148-b1b-import-points-cover-preset-fields-a-settings-file-applies-without-selecting-a-preset-2026-12-01) | #148 B1b import points cover preset fields a settings file applies without selecting a preset, 2026-12-01 |
+| [MC-6172](Maintainer-Context.md#mc-6172--148-b1b-interim-limits-until-b2-2026-12-01) | #148 B1b interim limits until B2, 2026-12-01 |
+| [MC-6220](Maintainer-Context.md#mc-6220--1092-aged-live-run-test-gets-a-fresh-orphan-stock-and-up-to-three-writer-free-rounds-2026-12-01) | #1092: aged live-run test gets a fresh orphan stock and up to three writer-free rounds, 2026-12-01 |
+| [MC-6250](Maintainer-Context.md#mc-6250--2026-12-01-maintainer-ruling-via-askuserquestion-pinned-cancelsave-footer) | 2026-12-01, maintainer ruling via AskUserQuestion; pinned Cancel/Save footer |
+| [MC-6251](Maintainer-Context.md#mc-6251--2026-12-01-session-scroll-container-and-reveal) | 2026-12-01, session; scroll container and reveal |
+| [MC-6260](Maintainer-Context.md#mc-6260--1096-phone-home-band-shortened-to-one-switcher-row-2026-12-01) | #1096: phone Home band shortened to one switcher row, 2026-12-01 |
+| [MC-6270](Maintainer-Context.md#mc-6270--dq-r14-adb-tap-on-the-native-save-picker-for-this-run-2026-12-01) | DQ-R14: adb tap on the native save picker for this run, 2026-12-01 |
+| [MC-6271](Maintainer-Context.md#mc-6271--dq-r14-device-runner-routed-to-sonnet-coder-under-a-written-ruling-2026-12-01) | DQ-R14: device-runner routed to sonnet-coder under a written ruling, 2026-12-01 |
+| [MC-6320](Maintainer-Context.md#mc-6320--2026-12-01-session-b8-scope-and-result) | 2026-12-01, session; B8 scope and result |
+| [MC-6210](Maintainer-Context.md#mc-6210--2026-12-01-session-gate-1-round-1-f1-security-boundary) | 2026-12-01, session; Gate 1 round 1 F1, security boundary |
+| [MC-6211](Maintainer-Context.md#mc-6211--2026-12-01-session-gate-1-round-1-f2-persisted-didfirstsetup) | 2026-12-01, session; Gate 1 round 1 F2, persisted `didFirstSetup` |
+| [MC-6212](Maintainer-Context.md#mc-6212--2026-12-01-session-advisory-not-adopted) | 2026-12-01, session; advisory not adopted |
+| [MC-6213](Maintainer-Context.md#mc-6213--2026-12-01-session-accepted-limitations) | 2026-12-01, session; accepted limitations |
+| [MC-6340](Maintainer-Context.md#mc-6340--2026-12-01-maintainer-ruling-via-askuserquestion-candidate-3-hash-on-the-write-path) | 2026-12-01, maintainer ruling via AskUserQuestion; candidate 3, hash on the write path |
+| [MC-6280](Maintainer-Context.md#mc-6280--1130-studio-row-menus-share-one-viewport-placement-helper-2026-12-01) | #1130: Studio row menus share one viewport placement helper, 2026-12-01 |
+| [MC-6281](Maintainer-Context.md#mc-6281--1130-row-menu-placement-measures-the-keyboard-in-the-visible-band-not-the-layout-height-2026-12-01) | #1130: row-menu placement measures the keyboard in the visible band, not the layout height, 2026-12-01 |
+| [MC-6310](Maintainer-Context.md#mc-6310--2026-12-01) | 2026-12-01 |
+| [MC-6311](Maintainer-Context.md#mc-6311--2026-12-01) | 2026-12-01 |
+| [MC-6312](Maintainer-Context.md#mc-6312--2026-12-01) | 2026-12-01 |
+| [MC-6313](Maintainer-Context.md#mc-6313--2026-12-01) | 2026-12-01 |
+| [MC-6314](Maintainer-Context.md#mc-6314--2026-12-01) | 2026-12-01 |
+| [MC-6350](Maintainer-Context.md#mc-6350--2026-12-01-session-under-the-maintainers-go-ahead-for-row-n8-mechanism) | 2026-12-01, session under the maintainer's go-ahead for row N8; mechanism |
+| [MC-6351](Maintainer-Context.md#mc-6351--2026-12-01-session-what-the-split-can-and-cannot-separate) | 2026-12-01, session; what the split can and cannot separate |
+| [MC-6380](Maintainer-Context.md#mc-6380--1140-android-byte-transport-research-opened-as-a-docs-only-opus-session-2026-12-01) | #1140 Android byte transport research opened as a docs-only Opus session, 2026-12-01 |
+| [MC-6300](Maintainer-Context.md#mc-6300--2026-12-01-maintainer-askuserquestion-security-protected-path) | 2026-12-01, maintainer, AskUserQuestion; security, protected path |
+| [MC-6390](Maintainer-Context.md#mc-6390--996-n1-run-the-free-budget-sweep-first-2026-12-01) | #996 N1: run the free budget sweep first, 2026-12-01 |
+| [MC-6391](Maintainer-Context.md#mc-6391--996-n1-result-the-findings-docs-n1-stop-rule-does-not-fire-on-hybrid-2026-12-01) | #996 N1: result, the findings doc's N1 stop rule does not fire on hybrid, 2026-12-01 |
+| [MC-6400](Maintainer-Context.md#mc-6400--996-n2n3-capped-paid-corpus-and-end-to-end-run-authorised-in-principle-2026-12-01) | #996 N2/N3: capped paid corpus and end-to-end run authorised in principle, 2026-12-01 |
+| [MC-6401](Maintainer-Context.md#mc-6401--996-n2n3-exact-spend-approved-reduced-size-cap-850-2026-12-01) | #996 N2/N3: exact spend approved, Reduced size, cap $8.50, 2026-12-01 |
+| [MC-6402](Maintainer-Context.md#mc-6402--996-n2n3-mix-koreanenglish-row-dropped-5-rows-2026-12-01) | #996 N2/N3: mix (Korean/English) row dropped, 5 rows, 2026-12-01 |
+| [MC-6403](Maintainer-Context.md#mc-6403--996-nodetest-files-under-agentstools-must-not-match-vitests-include-2026-12-01) | #996: node:test files under Agents/Tools must not match vitest's include, 2026-12-01 |
+| [MC-6330](Maintainer-Context.md#mc-6330--1131-native-bin-export-snapshots-the-database-first-2026-12-01) | #1131: native `.bin` export snapshots the database first, 2026-12-01 |
+| [MC-6331](Maintainer-Context.md#mc-6331--1131-native-export-open-failure-falls-back-to-the-js-path-2026-12-01) | #1131: native export open failure falls back to the JS path, 2026-12-01 |
+| [MC-6332](Maintainer-Context.md#mc-6332--1131-android-native-export-writes-through-one-held-descriptor-on-the-picked-file-2026-12-01) | #1131: Android native export writes through one held descriptor on the picked file, 2026-12-01 |
+| [MC-6333](Maintainer-Context.md#mc-6333--1131-a-failed-or-killed-native-export-keeps-todays-partial-file-behaviour-2026-12-01) | #1131: a failed or killed native export keeps today's partial-file behaviour, 2026-12-01 |
+| [MC-6334](Maintainer-Context.md#mc-6334--1131-reloads-during-a-native-export-one-line-done-notice-after-writing-silent-abort-before-start-2026-12-01) | #1131: reloads during a native export: one-line done notice after `writing`, silent abort before `start`, 2026-12-01 |
+| [MC-6335](Maintainer-Context.md#mc-6335--1131-snapshot-taken-after-the-save-dialog-the-snapshot-sentence-always-shows-on-native-completion-2026-12-01) | #1131: snapshot taken after the save dialog; the snapshot sentence always shows on native completion, 2026-12-01 |
+| [MC-6336](Maintainer-Context.md#mc-6336--1131-the-native-export-route-gets-its-own-progress-card-in-its-real-step-order-2026-12-01) | #1131: the native export route gets its own progress card in its real step order, 2026-12-01 |
+| [MC-6337](Maintainer-Context.md#mc-6337--1131-a-failure-to-stage-the-database-snapshot-falls-back-to-the-js-route-2026-12-01) | #1131: a failure to stage the database snapshot falls back to the JS route, 2026-12-01 |
+| [MC-6338](Maintainer-Context.md#mc-6338--1131-ship-order-desktop-then-android-then-keep-alive-reuse-2026-12-01) | #1131: ship order desktop, then Android, then keep-alive reuse, 2026-12-01 |
+| [MC-6339](Maintainer-Context.md#mc-6339--1131-early-sealed-plaintext-database-staging-accepted-stage-a-waits-for-two-measurement-rows-2026-12-01) | #1131: early-sealed plaintext database staging accepted; stage A waits for two measurement rows, 2026-12-01 |
+| [MC-6290](Maintainer-Context.md#mc-6290--148-b2-a-self-tap-of-the-active-preset-keeps-its-pending-quiet-point-2026-12-01) | #148 B2 a self-tap of the active preset keeps its pending quiet point, 2026-12-01 |
+| [MC-6291](Maintainer-Context.md#mc-6291--148-b2-the-pending-quiet-timer-stays-in-memory-2026-12-01) | #148 B2 the pending quiet timer stays in memory, 2026-12-01 |
+| [MC-6292](Maintainer-Context.md#mc-6292--148-b2-automatic-captures-and-scope-amendments-2026-12-01) | #148 B2 automatic captures and scope amendments, 2026-12-01 |
+| [MC-6410](Maintainer-Context.md#mc-6410--2026-12-01-maintainer-brief-personal-device) | 2026-12-01, maintainer, brief; personal device |
+| [MC-6411](Maintainer-Context.md#mc-6411--2026-12-01-maintainer-askuserquestion-personal-device) | 2026-12-01, maintainer, AskUserQuestion; personal device |
+| [MC-6412](Maintainer-Context.md#mc-6412--2026-12-01-device-session-deviation) | 2026-12-01, device session; deviation |
+| [MC-6413](Maintainer-Context.md#mc-6413--2026-12-01-device-session-observation) | 2026-12-01, device session; observation |
+| [MC-6420](Maintainer-Context.md#mc-6420--2026-12-01-session-investigation-result) | 2026-12-01, session; investigation result |
