@@ -3974,3 +3974,14 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-6570](Maintainer-Context.md#mc-6570--2026-12-01-session-scope-of-1171-after-the-stop-to-lane-a) | 2026-12-01, session; scope of #1171 after the stop to lane A |
 | [MC-6571](Maintainer-Context.md#mc-6571--2026-12-01-session-what-changes-and-what-is-left) | 2026-12-01, session; what changes and what is left |
 | [MC-6572](Maintainer-Context.md#mc-6572--2026-12-01-session-ordering-and-memory-contract) | 2026-12-01, session; ordering and memory contract |
+| [MC-6590](Maintainer-Context.md#mc-6590--ivory-home-h1h2-not-in-philosopher-is-intended-only-greeting-header-and-eyebrow-2026-11-30) | Ivory Home H1/H2 not in Philosopher is intended (only greeting header and eyebrow), 2026-11-30 |
+| [MC-6591](Maintainer-Context.md#mc-6591--148-gate-satisfied-by-150-data-plan-session-started-2026-11-30) | #148 gate satisfied by #150 data; plan session started, 2026-11-30 |
+| [MC-6592](Maintainer-Context.md#mc-6592--166-bar-is-127-gb-under-30-min-on-note-9-current-build-2026-11-30) | #166 bar is 1.27 GB under 30 min on Note 9 current build, 2026-11-30 |
+| [MC-6593](Maintainer-Context.md#mc-6593--282-and-195-record-numbers-maintainer-judges-2026-11-30) | #282 and #195 record numbers, maintainer judges, 2026-11-30 |
+| [MC-6594](Maintainer-Context.md#mc-6594--255-and-197-close-on-memory-rows-and-the-chunked-read-row-padded-mp4-ok-2026-11-30) | #255 and #197 close on memory rows and the chunked-read row, padded MP4 ok, 2026-11-30 |
+| [MC-6595](Maintainer-Context.md#mc-6595--237-becomes-a-fix-ticket-tab-s9-look-asked-after-the-fix-2026-11-30) | #237 becomes a fix ticket; Tab S9 look asked after the fix, 2026-11-30 |
+| [MC-6596](Maintainer-Context.md#mc-6596--no-further-note-9-items-join-yet-992-key-notice-session-reads-the-1007-diff-2026-11-30) | no further Note 9 items join yet; #992 key-notice session reads the #1007 diff, 2026-11-30 |
+| [MC-6620](Maintainer-Context.md#mc-6620--2026-12-02-session-reading-of-the-lane-a-brief-no-product-decision) | 2026-12-02, session; reading of the lane A brief, no product decision |
+| [MC-6621](Maintainer-Context.md#mc-6621--2026-12-02-session-scope-reading) | 2026-12-02, session; scope reading |
+| [MC-6560](Maintainer-Context.md#mc-6560--980-scope-swapmerge-and-the-mc-1827-widening-for-first-message-and-example-message-2026-12-01) | #980: scope, swap/merge and the MC-1827 widening for first message and example message, 2026-12-01 |
+| [MC-6561](Maintainer-Context.md#mc-6561--980-the-restore-sheet-keeps-each-field-in-its-original-place-2026-12-01) | #980: the restore sheet keeps each field in its original place, 2026-12-01 |
