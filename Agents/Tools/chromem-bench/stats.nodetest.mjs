@@ -1,4 +1,4 @@
-// Offline tests of stats.mjs. Run: node --test Agents/Tools/chromem-bench/stats.test.mjs
+// Offline tests of stats.mjs. Run: node --test Agents/Tools/chromem-bench/stats.nodetest.mjs
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { mulberry32 } from './dataset.mjs'

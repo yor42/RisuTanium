@@ -1,6 +1,6 @@
 // Offline tests of preflight.mjs (step S0) and of the shared ledger the other scripts require, against a loopback mock: no key,
 // no paid host, no network beyond 127.0.0.1. The key variable holds a fake value; the key never goes to a loopback host.
-// Run: node --test Agents/Tools/chromem-bench/preflight.test.mjs
+// Run: node --test Agents/Tools/chromem-bench/preflight.nodetest.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'

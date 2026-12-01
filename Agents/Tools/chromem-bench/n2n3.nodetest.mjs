@@ -2,7 +2,7 @@
 // format (two facts, one with the marker buried past the first 500 characters of a long record) goes through embed-real.mjs
 // (the real producer of the vector cache), n2.harness.ts (vitest, real-engine and judge()), and n3-answers.mjs. No key, no paid
 // host: the key variable holds a fake value and every request goes to 127.0.0.1.
-// Run: node --test Agents/Tools/chromem-bench/n2n3.test.mjs   (a few minutes: vitest starts five times)
+// Run: node --test Agents/Tools/chromem-bench/n2n3.nodetest.mjs   (a few minutes: vitest starts five times)
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'

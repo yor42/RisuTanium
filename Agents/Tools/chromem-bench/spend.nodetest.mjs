@@ -1,5 +1,5 @@
 // Offline tests of spend.mjs against a loopback mock server: no key, no paid host, no network beyond 127.0.0.1.
-// Run: node --test Agents/Tools/chromem-bench/spend.test.mjs
+// Run: node --test Agents/Tools/chromem-bench/spend.nodetest.mjs
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
