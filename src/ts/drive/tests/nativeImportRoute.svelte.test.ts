@@ -398,7 +398,12 @@ interface SeamCall {
     done: number
     text: string | null
 }
-const seam = vi.hoisted(() => ({ calls: [] as SeamCall[], token: null as { cancel(): void, readonly cancelled: boolean } | null }))
+const seam = vi.hoisted(() => ({
+    calls: [] as SeamCall[],
+    token: null as { cancel(): void, readonly cancelled: boolean } | null,
+    /** Runs when the restore announces a phase, before the card shows it. */
+    onPhase: null as ((step: string) => void) | null,
+}))
 
 // The real card seam, recording the progress calls the restore makes on it. The legacy `LoadLocalBackup()` route never
 // builds a card, so the tests above run as before.
@@ -421,6 +426,7 @@ vi.mock('src/ts/drive/restoreProgress', async (importOriginal) => {
                 },
                 phase(step: string, text: string | null) {
                     seam.calls.push({ kind: 'phase', step, done: -1, text })
+                    seam.onPhase?.(step)
                     real.phase(step, text)
                 },
                 bytes(step: string, done: number, total: number, text: string | null) {
@@ -487,6 +493,45 @@ vi.mock('src/ts/process/files/inlayStore', async (importOriginal) => {
     }
 })
 
+/**
+ * The measurement flag, boxed. Three modes ride on it: REL (`measureBox.on = false`: a release build, asserted on outcomes
+ * only, never on notes), MW (the default: a measurement build, which also walks the file and compares it with the listing)
+ * and NW (a measurement build with the `nowalk` knob: the release checks run with their notes visible and no walk to hide
+ * them). REL switches off only the call-time readers of `MEASURE` (nativeImport.ts, nativeListingCheck.ts, backuplocal.ts
+ * and importPhaseRing.ts); measureFlag.ts's own functions and the values other modules derive from it at import time are not
+ * boxed. That no knob or walk survives in a release build is proven by `checkReleaseDist` (the CI release check) and the
+ * knob unit test (T14).
+ */
+const measureBox = vi.hoisted(() => ({ on: true }))
+vi.mock('src/ts/process/memory/measureFlag', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/process/memory/measureFlag')>()),
+    get MEASURE() { return measureBox.on },
+}))
+
+/** The page's header walks, counted: a walk is the one thing the native route exists to skip. `before` runs at the start of a walk; `throwNext` fails the next one. */
+const walkBox = vi.hoisted(() => ({ count: 0, throwNext: false, before: null as (() => void) | null }))
+vi.mock('src/ts/drive/backupContainer', async (importOriginal) => {
+    const original = await importOriginal<typeof import('src/ts/drive/backupContainer')>()
+    return {
+        ...original,
+        indexBackupEntries: async (...args: Parameters<typeof original.indexBackupEntries>) => {
+            walkBox.count += 1
+            walkBox.before?.()
+            if (walkBox.throwNext) {
+                walkBox.throwNext = false
+                throw new Error('scratch: the walk failed')
+            }
+            return original.indexBackupEntries(...args)
+        },
+    }
+})
+
+// The random part of the header check is the lowest candidates, so the targets that matter sit outside the sample.
+vi.mock('src/ts/drive/nativeListingCheck', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/drive/nativeListingCheck')>()),
+    nativeSampleRandom: () => 0,
+}))
+
 /** Ordered marks of the settle step and the native commands, to prove the settle precedes the copy. */
 const timeline = vi.hoisted(() => ({ marks: [] as string[] }))
 
@@ -507,7 +552,7 @@ import { resetStore2ShellBox, store2ShellMock, useStore2RestorePage, type Store2
 import { LoadOpenedLocalBackup, restoreOpenedBackup } from 'src/ts/drive/backuplocal'
 import { loadBackupFromPicker } from 'src/ts/drive/backupRouter'
 import { dbWriteLock, listAssetsWrittenThisPage } from 'src/ts/globalApi.svelte'
-import { overrideNativePollSleepForTests, nativeImportJobActive, setNativeImportJob } from 'src/ts/drive/nativeImport'
+import { closeNativeJobQuietly, indexOfNativeListing, nativeList, nativeOpenSource, overrideNativePollSleepForTests, nativeImportJobActive, setNativeImportJob, type NativeListedEntry } from 'src/ts/drive/nativeImport'
 import { language } from 'src/lang'
 import { alertWait } from 'src/ts/alert'
 import { importSourceOfBytes } from 'src/ts/importSource'
@@ -517,9 +562,10 @@ import { getAppStore } from 'src/ts/storage/store/appStore'
 import { createTauriFilesStore } from 'src/ts/storage/store/tauriFilesStore'
 import { resetByteTransportForTests } from 'src/ts/storage/tauriByteTransport'
 import { resetAssetBatchAvailabilityForTests } from 'src/ts/storage/tauriAssetBatch'
-import { overrideBackupWindowBytes } from 'src/ts/drive/backupContainer'
+import { BACKUP_ENCRYPTION_MARKER_NAME, indexBackupEntries, overrideBackupWindowBytes } from 'src/ts/drive/backupContainer'
 import { resetBusyActionsForTest } from 'src/ts/process/memory/busyActions'
-import { vectorBytes, type Vectors } from './nativeCopyVectors'
+import { buildPaddedVectorBin, PADDED_DECOY_ORDINAL, PADDED_DECOY_PREFIX, PADDED_INLAY_ID, PADDED_ORDINALS, PADDED_SHORT_NAME, vectorBytes, type PaddedVector, type Vectors } from './nativeCopyVectors'
+import type { FakeListed } from './nativeImportFake'
 import { encodeRisuSaveLegacy } from 'src/ts/storage/risuSave'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
@@ -740,6 +786,11 @@ beforeEach(() => {
     resetStore2ShellBox(shell)
     seam.calls.length = 0
     seam.token = null
+    seam.onPhase = null
+    measureBox.on = true
+    walkBox.count = 0
+    walkBox.throwNext = false
+    walkBox.before = null
     pieceSource.absent = false
     pieceSource.throws = false
     pieceSource.threw = 0
@@ -789,6 +840,7 @@ afterEach(async () => {
     localStorage.removeItem('risu-measure-import')
     localStorage.removeItem('risu-measure-native-workers')
     localStorage.removeItem('risu-measure-native-identity')
+    localStorage.removeItem('risu-measure-native-check')
     vi.mocked(alertWait).mockReset()
     osBox.os = 'android'
     createElementSpy.mockRestore()
@@ -1436,5 +1488,601 @@ describe('the cancel, the held judge and a marker listing on the native route', 
         expect(pageAssetWrites()).toBeGreaterThan(0)
         expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
         expect(shell.commits).toHaveLength(1)
+    })
+})
+
+describe('the native route without the page walk (#1045)', () => {
+    const encoder = new TextEncoder()
+
+    function notes(): string[] {
+        const ring = (globalThis as unknown as { __risuImportPhases?: { snapshot(): { phase: string }[] } }).__risuImportPhases
+        return ring === undefined ? [] : ring.snapshot().map((record) => record.phase)
+    }
+    function runNative(bin: Uint8Array): ReturnType<typeof LoadOpenedLocalBackup> {
+        const source = importSourceOfBytes('backup.bin', bin)
+        const run = LoadOpenedLocalBackup({ source, name: 'backup.bin', lastModified: 0, native: { kind: 'contentUri', uri: URI } } as Parameters<typeof LoadOpenedLocalBackup>[0], { card: true })
+        lastRestore = run
+        return run
+    }
+    /** The padded vectors as a native source and as the file the page holds; `bin` replaces the bytes of both. */
+    function arrangePadded(vector: PaddedVector = buildPaddedVectorBin(), bin: Uint8Array = vector.bin): PaddedVector {
+        nativeFake.sources.set(URI, bin)
+        openedBytes.set(URI, bin)
+        return vector
+    }
+    function markNative(): void {
+        nativeFake.ctl.before = (command) => { timeline.marks.push(`native:${command}`) }
+    }
+    /**
+     * A listing error that keeps every row contiguous and the file's end unchanged: row 17's body one byte short, and row 18
+     * starting one byte early with a name one byte longer. Ordinals 17 and 18 are unsampled by the header check on a draw of 0,
+     * and their names are over 64 bytes, so only a walk (or the page's own later check) can tell.
+     */
+    function compensate(): void {
+        nativeFake.ctl.listTamper = (entry) => entry.ordinal === 17
+            ? { ...entry, dataLength: entry.dataLength - 1 }
+            : entry.ordinal === 18 ? { ...entry, offset: entry.offset - 1, nameLength: entry.nameLength + 1 } : entry
+    }
+    function useKnob(value: 'nowalk' | 'header'): void {
+        localStorage.setItem('risu-measure-native-check', value)
+    }
+    /** The JS route ran over the whole file: no native copy, the page stored every asset, one commit. */
+    function expectJsCommit(stored: Record<string, string>): void {
+        expect(commandsCalled()).not.toContain('native_import_copy')
+        expect(pageAssetWrites()).toBeGreaterThan(0)
+        expect(shell.commits).toHaveLength(1)
+        expect(storedHashes()).toEqual(stored)
+        expect(nativeFake.slotState()).toBe('none')
+        expect(nativeImportJobActive()).toBe(false)
+    }
+    /** Nothing was written and the native job is gone. */
+    function expectNothingWritten(before: Record<string, string> = {}): void {
+        expect(commandsCalled()).not.toContain('native_import_copy')
+        expect(pageAssetWrites()).toBe(0)
+        expect(storedHashes()).toEqual(before)
+        expect(shell.commits).toHaveLength(0)
+        expect(nativeFake.slotState()).toBe('none')
+        expect(nativeImportJobActive()).toBe(false)
+    }
+    function withoutEntry(vector: PaddedVector, ordinal: number): Uint8Array {
+        const entry = vector.entries[ordinal]
+        const end = entry.headerOffset + entry.headerLength + entry.dataLength
+        const out = new Uint8Array(vector.bin.length - (end - entry.headerOffset))
+        out.set(vector.bin.subarray(0, entry.headerOffset), 0)
+        out.set(vector.bin.subarray(end), entry.headerOffset)
+        return out
+    }
+
+    // T1, T2 (regression reproducers, designed against the base: the base walks before it opens, so the counter is 1).
+    test('T1: a release build copies a contentUri file natively and the page walks it 0 times', async () => {
+        measureBox.on = false
+        const vectors = arrangeVectors()
+
+        const end = await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        expect(walkBox.count).toBe(0)
+        expect(commandsCalled()).toContain('native_import_copy')
+        expect(pageAssetWrites()).toBe(0)
+        expect(storedHashes()).toEqual(vectors.json.expected.stored)
+        expect(shell.commits).toHaveLength(1)
+        expect(end).toBe('pageEnding')
+    })
+
+    test('T2: a release build copies a desktop pick by path natively and the page walks it 0 times', async () => {
+        measureBox.on = false
+        const vectors = arrangeDesktopPick()
+        domPick = new File([asBlobPart(vectors.bin)], 'backup.bin')
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(walkBox.count).toBe(0)
+        expect(commandsCalled()[0]).toBe('native_import_open_path')
+        expect(commandsCalled()).toContain('native_import_copy')
+        expect(pageAssetWrites()).toBe(0)
+        expect(storedHashes()).toEqual(vectors.json.expected.stored)
+        expect(end.outcome).toBe('committed')
+    })
+
+    // T3, T4 (order rules; they fail on the base, which opens after the scale question).
+    test('T3: the listing and its check come before the scale question, with the job listed and the flag set at the question', async () => {
+        measureBox.on = false
+        arrangeVectors()
+        markNative()
+        const atQuestion: { marks: string[], slot: string, flag: boolean }[] = []
+        shell.scale = () => {
+            atQuestion.push({ marks: [...timeline.marks], slot: nativeFake.slotState(), flag: nativeImportJobActive() })
+            return true
+        }
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        expect(atQuestion).toHaveLength(1)
+        expect(atQuestion[0].marks).toContain('native:native_import_list')
+        expect(atQuestion[0].slot).toBe('listed')
+        expect(atQuestion[0].flag).toBe(true)
+        expect(commandsCalled()).toContain('native_import_copy')
+    })
+
+    test('T4: a scale question declined after the listing closes the job, clears the flag and writes nothing', async () => {
+        measureBox.on = false
+        arrangeVectors()
+        const before = storedHashes()
+        shell.scale = () => false
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        expect(commandsCalled()).toContain('native_import_open_uri')
+        expect(commandsCalled()).toContain('native_import_close')
+        expect(commandsCalled()).not.toContain('native_import_plan')
+        expect(shell.scaleAsked).toBe(1)
+        expectNothingWritten(before)
+    })
+
+    // T5: every exit after a ready listing and before the point of no return closes the job.
+    describe('T5: an exit after the listing closes the job', () => {
+        test('(a) the left-out question declined (new-rule guard: on the base no job is open there)', async () => {
+            measureBox.on = false
+            const vector = arrangePadded()
+            shell.leftOut = () => false
+
+            await runNative(vector.bin)
+
+            expect(shell.leftOutAsked).toBe(1)
+            expect(commandsCalled()).toContain('native_import_close')
+            expectNothingWritten()
+        })
+
+        test('(b) a database that does not decode, tampered in the source and the page file alike (new-rule guard)', async () => {
+            measureBox.on = false
+            const vector = buildPaddedVectorBin()
+            const database = vector.entries[PADDED_ORDINALS.database]
+            const tampered = vector.bin.slice()
+            tampered.fill(7, database.headerOffset + database.headerLength, database.headerOffset + database.headerLength + database.dataLength)
+            arrangePadded(vector, tampered)
+
+            await runNative(tampered)
+
+            expect(alertErrorMock).toHaveBeenCalledWith(language.backupRestoreFailed)
+            expect(commandsCalled()).toContain('native_import_close')
+            expectNothingWritten()
+        })
+
+        test('(c) a Cancel pressed as the database is read (new-rule guard)', async () => {
+            measureBox.on = false
+            const vector = arrangePadded()
+            seam.onPhase = (step) => { if (step === 'read') { seam.token?.cancel() } }
+
+            const end = await runNative(vector.bin)
+
+            expect(seam.token?.cancelled).toBe(true)
+            expect(end.outcome).toBe('canceled')
+            expect(commandsCalled()).toContain('native_import_close')
+            expectNothingWritten()
+        })
+
+        // Compatibility guard (A3): the throw after a ready open is the existing E1 row's; here it is on the padded file.
+        test('(d) a throw from the held listing (compatibility guard)', async () => {
+            measureBox.on = false
+            const vector = arrangePadded()
+            fakeFs.plant(`assets/${vector.entries[3].name}`, vector.entries[3].bytes)
+            const before = storedHashes()
+            pieceSource.throws = true
+
+            const end = await runNative(vector.bin)
+
+            expect(pieceSource.threw).toBeGreaterThan(0)
+            expect(end.outcome).toBe('failed')
+            expect(commandsCalled()).toContain('native_import_close')
+            expectNothingWritten(before)
+        })
+    })
+
+    // T6, T6b, T7: a listing the stream checks accept and the header check does not; the JS route then stores the file's own bytes.
+    // T6 is a compatibility guard (the base cross-check falls back on the data length too) and kills the rule-(b) mutants.
+    test('T6: a database listed one byte short with its successor starting one byte early falls back, walks once and commits through the JS route', async () => {
+        useKnob('nowalk')
+        const vector = arrangePadded()
+        nativeFake.ctl.listTamper = (entry) => entry.ordinal === PADDED_ORDINALS.database
+            ? { ...entry, dataLength: entry.dataLength - 1 }
+            : entry.ordinal === PADDED_ORDINALS.database + 1 ? { ...entry, offset: entry.offset - 1, nameLength: entry.nameLength + 1 } : entry
+
+        await runNative(vector.bin)
+
+        expect(notes()).toContain('native route: header differs at ordinal 24 (dataLength)')
+        expect(walkBox.count).toBe(1)
+        expectJsCommit(vector.stored)
+    })
+
+    test('T6b: a cold unit listed under another uuid of the same length falls back and the JS route commits', async () => {
+        useKnob('nowalk')
+        const vector = arrangePadded()
+        const other = encoder.encode(vector.entries[PADDED_ORDINALS.cold].name.replace('a1.json', 'b2.json'))
+        nativeFake.ctl.listTamper = (entry) => entry.ordinal === PADDED_ORDINALS.cold ? { ...entry, name: other } : entry
+
+        await runNative(vector.bin)
+
+        expect(notes()).toContain('native route: header differs at ordinal 22 (name)')
+        expect(walkBox.count).toBe(1)
+        expectJsCommit(vector.stored)
+    })
+
+    test('T7: an inlay listed under another hash falls back, and the inlay is stored under the hash the file holds', async () => {
+        useKnob('nowalk')
+        const vector = arrangePadded()
+        const name = vector.entries[PADDED_ORDINALS.inlay].name
+        const other = encoder.encode(name.replace(/^risu-inlay-(.)/, (_all, first: string) => `risu-inlay-${first === '0' ? '1' : '0'}`))
+        expect(other.length).toBe(name.length)
+        nativeFake.ctl.listTamper = (entry) => entry.ordinal === PADDED_ORDINALS.inlay ? { ...entry, name: other } : entry
+
+        const end = await runNative(vector.bin)
+
+        expect(notes()).toContain('native route: header differs at ordinal 21 (name)')
+        expect(commandsCalled()).not.toContain('native_import_copy')
+        expect(end.detail.inlays?.written).toBe(1)
+        expect(await readAppInlayBody(await getAppStore(), PADDED_INLAY_ID)).not.toBeNull()
+        expectJsCommit(vector.stored)
+    })
+
+    // T8 (compatibility guard: the base walk refuses first): a marker the listing hides.
+    for (const mode of ['NW', 'REL'] as const) {
+        test(`T8 (${mode}): a marker entry the listing reports as another 18 bytes is refused as an encrypted backup, with nothing written`, async () => {
+            if (mode === 'NW') {
+                useKnob('nowalk')
+            } else {
+                measureBox.on = false
+            }
+            const marked = buildPaddedVectorBin({ marker: true })
+            arrangePadded(marked)
+            const shown = encoder.encode(PADDED_SHORT_NAME)
+            nativeFake.ctl.listTamper = (entry) => entry.ordinal === PADDED_ORDINALS.short ? { ...entry, name: shown } : entry
+
+            await runNative(marked.bin)
+
+            if (mode === 'NW') {
+                expect(notes()).toContain('native route: header differs at ordinal 23 (marker)')
+            }
+            expect(walkBox.count).toBe(1)
+            expect(alertErrorMock).toHaveBeenCalledWith(language.encryptedBackupRefused)
+            expectNothingWritten()
+        })
+    }
+
+    // T9a, T9b (compatibility guards: the base refuses these files the same way; the notes are new).
+    test('T9a: a file cut inside its last entry notes the listing as truncated, not as ending early, and is refused as ending early', async () => {
+        useKnob('nowalk')
+        const vector = buildPaddedVectorBin()
+        const cut = vector.bin.slice(0, vector.entries[PADDED_ORDINALS.last].headerOffset + 10)
+        arrangePadded(vector, cut)
+
+        await runNative(cut)
+
+        expect(notes()).toContain('native route: listing truncated')
+        expect(notes()).not.toContain('native route: listing ends early')
+        expect(walkBox.count).toBe(1)
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupFileEndsEarly)
+        expectNothingWritten()
+    })
+
+    test('T9b: a file with no database entry notes it and is refused as ending early, with nothing written', async () => {
+        useKnob('nowalk')
+        const vector = buildPaddedVectorBin()
+        const lacking = withoutEntry(vector, PADDED_ORDINALS.database)
+        arrangePadded(vector, lacking)
+
+        await runNative(lacking)
+
+        expect(notes()).toContain('native route: no database listed')
+        expect(walkBox.count).toBe(1)
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupFileEndsEarly)
+        expectNothingWritten()
+    })
+
+    // T11a (compatibility guard: the base cross-check falls back on the count; the end check is what kills the end-equals-size mutant).
+    test('T11a: a listing that answers end one entry early falls back and the JS route stores the missing entry', async () => {
+        measureBox.on = false
+        const vector = arrangePadded()
+        nativeFake.ctl.endAfter = PADDED_ORDINALS.last
+
+        await runNative(vector.bin)
+
+        expect(walkBox.count).toBe(1)
+        expect(storedHashes()[`assets/${vector.entries[PADDED_ORDINALS.last].name}`]).toBeDefined()
+        expectJsCommit(vector.stored)
+    })
+
+    // T11b: the stream checks, each falling back with its own note, the walk run once and the JS route committing.
+    const streamCases: { label: string, change: (entry: FakeListed) => Partial<FakeListed>, note: string }[] = [
+        { label: 'the first offset is not 0', change: (entry) => entry.ordinal === 0 ? { offset: entry.offset + 1 } : {}, note: 'native route: listing differs at ordinal 0 (offset)' },
+        { label: 'an offset gap', change: (entry) => entry.ordinal === 3 ? { offset: entry.offset + 1 } : {}, note: 'native route: listing differs at ordinal 3 (offset)' },
+        { label: 'an ordinal gap', change: (entry) => entry.ordinal === 2 ? { ordinal: 7 } : {}, note: 'native route: listing count differs' },
+        { label: 'a listed marker behind a byte-order mark', change: (entry) => entry.ordinal === 4 ? { name: new Uint8Array([0xEF, 0xBB, 0xBF, ...encoder.encode(BACKUP_ENCRYPTION_MARKER_NAME)]) } : {}, note: 'native route: marker name listed' },
+    ]
+    for (const item of streamCases) {
+        test(`T11b: ${item.label} falls back with its note, walks once and commits through the JS route`, async () => {
+            useKnob('nowalk')
+            const vectors = arrangeVectors()
+            nativeFake.ctl.listTamper = (entry) => ({ ...entry, ...item.change(entry) })
+
+            await runNative(vectors.bin)
+
+            expect(notes()).toContain(item.note)
+            expect(walkBox.count).toBe(1)
+            expect(commandsCalled()).not.toContain('native_import_copy')
+            expect(shell.commits).toHaveLength(1)
+            expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
+            expect(nativeFake.slotState()).toBe('none')
+        })
+    }
+
+    // T13: the measurement build's walk and cross-check.
+    test('T13a: a measurement build walks once, notes the agreement and copies natively', async () => {
+        const vector = arrangePadded()
+
+        await runNative(vector.bin)
+
+        expect(walkBox.count).toBe(1)
+        expect(notes()).toContain('measure cross-check: agreed, 28 entries')
+        expect(commandsCalled()).toContain('native_import_copy')
+        expect(pageAssetWrites()).toBe(0)
+        expect(storedHashes()).toEqual(vector.stored)
+        expect(shell.commits).toHaveLength(1)
+    })
+
+    // Compatibility guard (the base cross-check falls back too); kills the mutant that skips the cross-check.
+    test('T13b: a compensated listing error at unsampled entries falls back from the measurement walk, which is not repeated', async () => {
+        const vector = arrangePadded()
+        compensate()
+
+        await runNative(vector.bin)
+
+        expect(notes()).toContain('native route: listing differs at ordinal 17 (dataLength)')
+        expect(walkBox.count).toBe(1)
+        expectJsCommit(vector.stored)
+    })
+
+    test('T13c: a Cancel that stops the measurement walk ends canceled with the job closed and no second walk', async () => {
+        const vector = arrangePadded()
+        walkBox.before = () => { seam.token?.cancel() }
+
+        const end = await runNative(vector.bin)
+
+        expect(end.outcome).toBe('canceled')
+        expect(walkBox.count).toBe(1)
+        expect(commandsCalled()).toContain('native_import_close')
+        expectNothingWritten()
+    })
+
+    test('T13d: the nowalk knob walks 0 times and still copies natively', async () => {
+        const vectors = arrangeVectors()
+        useKnob('nowalk')
+
+        await runNative(vectors.bin)
+
+        expect(walkBox.count).toBe(0)
+        expect(commandsCalled()).toContain('native_import_copy')
+        expect(storedHashes()).toEqual(vectors.json.expected.stored)
+    })
+
+    test('T13d: the header knob falls back with the forced note, walks once and commits through the JS route', async () => {
+        const vectors = arrangeVectors()
+        useKnob('header')
+
+        await runNative(vectors.bin)
+
+        expect(notes()).toContain('native route: header differs (forced)')
+        expect(walkBox.count).toBe(1)
+        expect(commandsCalled()).not.toContain('native_import_copy')
+        expect(shell.commits).toHaveLength(1)
+        expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
+    })
+
+    // T16 (compatibility guards): a route with no native source still walks, and offers nothing native.
+    test('T16: an OS-opened desktop file walks once and calls no native command', async () => {
+        measureBox.on = false
+        const vectors = arrangeDesktopPick()
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: DPATH })
+
+        expect(walkBox.count).toBe(1)
+        expect(commandsCalled()).toEqual([])
+        expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
+    })
+
+    test('T16: a pick whose link was not captured walks once and calls no native command', async () => {
+        measureBox.on = false
+        const vectors = arrangeVectors()
+        ;(window as unknown as { __risuTaniumImportPickHost: unknown }).__risuTaniumImportPickHost = {
+            arm: () => { order.push('arm'); return true },
+            take: () => '',
+        }
+
+        const outcome = loadBackupFromPicker({}, { card: true })
+        await pickOnto(new File([asBlobPart(vectors.bin)], 'backup.bin'))
+        await outcome
+
+        expect(walkBox.count).toBe(1)
+        expect(commandsCalled()).toEqual([])
+        expect(shell.commits).toHaveLength(1)
+    })
+
+    // T19: Rust refuses the plan after a ready listing; the page walks before any JS pass.
+    // T19a is a compatibility guard (the base walked before the open); it kills the mutant that goes to the JS pass with no walk.
+    test('T19a: a plan refused after ready walks once, asks no question again and commits through the JS route', async () => {
+        measureBox.on = false
+        const vector = arrangePadded()
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+
+        await runNative(vector.bin)
+
+        expect(walkBox.count).toBe(1)
+        expect(shell.scaleAsked).toBe(1)
+        expect(shell.leftOutAsked).toBe(1)
+        expectJsCommit(vector.stored)
+    })
+
+    // A1 (MC-6456): the walk differs from the listing, so the restore is redone from the walk.
+    test('T19b: a plan refused after ready over a listing the walk contradicts redoes the restore from the walk: both questions again, the JS commit, no native copy', async () => {
+        useKnob('nowalk')
+        const vector = arrangePadded()
+        compensate()
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+
+        await runNative(vector.bin)
+
+        expect(notes()).toContain('native route: plan fallback walk differs, 28 vs 28 entries, first at ordinal 17')
+        expect(notes().some((note) => note.startsWith('native route: copy started'))).toBe(false)
+        expect(walkBox.count).toBe(1)
+        expect(shell.scaleAsked).toBe(2)
+        expect(shell.leftOutAsked).toBe(2)
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expectJsCommit(vector.stored)
+    })
+
+    test('T19b (REL): the same redo in a release build, on outcomes only', async () => {
+        measureBox.on = false
+        const vector = arrangePadded()
+        compensate()
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+
+        await runNative(vector.bin)
+
+        expect(walkBox.count).toBe(1)
+        expect(shell.scaleAsked).toBe(2)
+        expect(shell.leftOutAsked).toBe(2)
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expectJsCommit(vector.stored)
+    })
+
+    // A1 (MC-6456, E3): a listing that frames a whole database entry inside an unsampled filler's body passes the header
+    // check, and names a later database offset than the walk. The redo takes the walk's, and none of the listing's values.
+    // Regression reproducer for the redo (base: no redo, the listing's index is used); kills the mutant that reads the
+    // redo's store2Import from the listing's first index.
+    test('T19b (decoy): a plan refused over a listing that frames a database inside a body redoes from the walk and commits the walk\'s database entry', async () => {
+        useKnob('nowalk')
+        const vector = arrangePadded(buildPaddedVectorBin({ decoy: true }))
+        const filler = vector.entries[PADDED_DECOY_ORDINAL]
+        const decoyAt = filler.headerOffset + filler.headerLength + PADDED_DECOY_PREFIX
+        nativeFake.ctl.reframe = (rows) => {
+            const out = rows.slice()
+            const framed = out[PADDED_DECOY_ORDINAL]
+            const inner = out[PADDED_ORDINALS.database]
+            out.splice(PADDED_DECOY_ORDINAL, 1,
+                { ...framed, dataLength: PADDED_DECOY_PREFIX },
+                { ordinal: 0, offset: decoyAt, nameLength: inner.nameLength, dataLength: inner.dataLength, name: inner.name })
+            return out
+        }
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+
+        await runNative(vector.bin)
+
+        expect(notes()).toContain(`native route: plan fallback walk differs, 28 vs 29 entries, first at ordinal ${PADDED_DECOY_ORDINAL}`)
+        expect(shell.scaleAsked).toBe(2)
+        expect(shell.commits).toHaveLength(1)
+        const entry = shell.commits[0].request.stream?.entry
+        expect(entry?.headerOffset).toBe(vector.entries[PADDED_ORDINALS.database].headerOffset)
+        expect(entry?.headerOffset).not.toBe(decoyAt)
+        expectJsCommit(vector.stored)
+    })
+
+    test('T19b: a redo whose second scale question is declined writes nothing and closes the job', async () => {
+        measureBox.on = false
+        const vector = arrangePadded()
+        compensate()
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+        shell.scale = () => shell.scaleAsked === 1
+
+        await runNative(vector.bin)
+
+        expect(shell.scaleAsked).toBe(2)
+        expectNothingWritten()
+    })
+
+    test('T19c: a plan refused after ready and a walk that fails ends as an unreadable file, with nothing written', async () => {
+        measureBox.on = false
+        const vector = arrangePadded()
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+        walkBox.throwNext = true
+
+        await runNative(vector.bin)
+
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupFileUnreadable)
+        expectNothingWritten()
+    })
+
+    // A4: the measurement walk is reused after a plan refusal, so a plan refusal costs no second walk.
+    test('T19d: a measurement build that is refused the plan after ready walks exactly once and commits through the JS route', async () => {
+        const vector = arrangePadded()
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+
+        await runNative(vector.bin)
+
+        expect(walkBox.count).toBe(1)
+        expect(shell.scaleAsked).toBe(1)
+        expectJsCommit(vector.stored)
+    })
+
+    // A2: the job slot is cleared only after a close that answered closed; the plan's own close and the page's close both
+    // fail here, so only the final close of the restore's `finally` ends the job. Kills the mutant that clears the slot
+    // after a close that failed.
+    test('T19e: two closes that are refused after a plan refusal are followed by a third that ends the job and the slot', async () => {
+        measureBox.on = false
+        const vector = arrangePadded()
+        nativeFake.ctl.refuse.set('native_import_plan', 'overBound')
+        let closes = 0
+        nativeFake.ctl.before = (command) => {
+            if (command === 'native_import_close' && (closes += 1) <= 2) {
+                throw 'badState'
+            }
+        }
+
+        await runNative(vector.bin)
+
+        expect(closes).toBeGreaterThanOrEqual(3)
+        expectJsCommit(vector.stored)
+    })
+
+    // T20: a regression reproducer for A6 (a throw before the point of no return closes the native job; the base left it
+    // open) and a compatibility guard for A12 (one restore-failed message: the picker route has no input element, so the
+    // base wrapper already showed exactly one).
+    test('T20: a scale question that throws on the picker path closes the job and shows exactly one restore-failed message', async () => {
+        measureBox.on = false
+        const vectors = arrangeVectors()
+        installChannel(URI)
+        const before = storedHashes()
+        shell.scale = () => { throw new Error('scratch: the question failed') }
+
+        const outcome = loadBackupFromPicker({}, { card: true })
+        await pickOnto(new File([asBlobPart(vectors.bin)], 'backup.bin'))
+        const end = await outcome
+
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupRestoreFailed)
+        expect(end.outcome).toBe('failed')
+        expect(commandsCalled()).toContain('native_import_close')
+        expectNothingWritten(before)
+    })
+
+    // T10 on the padded vectors (the committed vectors and the goldens are in nativeImport.test.ts).
+    test('T10: the padded vectors fold from the listing into the walk\'s index, and into the builder\'s own offsets', async () => {
+        const vector = buildPaddedVectorBin()
+        nativeFake.sources.set(URI, vector.bin)
+        const opened = await nativeOpenSource({ kind: 'contentUri', uri: URI })
+        const rows: NativeListedEntry[] = []
+        for (let cursor = 0; ;) {
+            const page = await nativeList(opened.job, cursor)
+            rows.push(...page.entries)
+            if (page.status !== 'next') {
+                break
+            }
+            cursor = page.cursor
+        }
+        await closeNativeJobQuietly(opened.job)
+
+        const walk = await indexBackupEntries(new File([asBlobPart(vector.bin)], 'padded.bin'))
+        const index = indexOfNativeListing(rows)
+        expect(index.entries).toEqual(walk.entries)
+        expect(index.names).toEqual(walk.names)
+        expect(index.entries).toEqual(vector.entries.map((entry) => ({ headerOffset: entry.headerOffset, nameLength: entry.nameLength, dataLength: entry.dataLength, headerLength: entry.headerLength })))
+        expect(index.routingNames).toEqual(vector.entries.map((entry) => entry.name))
     })
 })

@@ -39,6 +39,8 @@ interface FakeJob {
     cursor: number
     finished: boolean
     truncated: boolean
+    /** The bytes end inside an entry: the listing of such a file ends `truncated`. */
+    tailCut: boolean
     plan: FakePlanItem[]
     pollsLeft: number
     written: number
@@ -60,9 +62,16 @@ export interface NativeFakeControl {
     windowTamper: ((index: number, bytes: Uint8Array) => Uint8Array) | null
     /** Changes a listed header before it is returned. */
     listTamper: ((entry: FakeListed) => FakeListed) | null
+    /**
+     * Replaces the framing the job finds in the bytes at open, as a native framer that parses a header inside an entry's body
+     * does; the rows are renumbered, and the plan, the listing and the copy all follow the replaced rows.
+     */
+    reframe: ((rows: FakeListed[]) => FakeListed[]) | null
     listPageSize: number
     /** The listing ends `truncated` after this many entries. */
     truncateAfter: number | null
+    /** The listing answers `end` after this many entries, as a listing that stops at a wrong place does. */
+    endAfter: number | null
     /** Runs at the start of each native command, before it does anything; it may throw a string to refuse. */
     before: ((command: string, args: Record<string, unknown>) => void | Promise<void>) | null
     /** Status calls that answer `copying` before the copy ends. */
@@ -88,7 +97,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
     return a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0
 }
 
-function walk(bytes: Uint8Array): { entries: FakeListed[], dataStarts: number[] } {
+function walk(bytes: Uint8Array): { entries: FakeListed[], dataStarts: number[], end: number } {
     const entries: FakeListed[] = []
     const dataStarts: number[] = []
     let at = 0
@@ -106,7 +115,7 @@ function walk(bytes: Uint8Array): { entries: FakeListed[], dataStarts: number[] 
         dataStarts.push(dataAt + 4)
         at = dataAt + 4 + dataLength
     }
-    return { entries, dataStarts }
+    return { entries, dataStarts, end: at }
 }
 
 export function createNativeImportFake(files: Map<string, Uint8Array>) {
@@ -124,8 +133,10 @@ export function createNativeImportFake(files: Map<string, Uint8Array>) {
             sizeOverride: null,
             windowTamper: null,
             listTamper: null,
+            reframe: null,
             listPageSize: 4096,
             truncateAfter: null,
+            endAfter: null,
             before: null,
             copyingPolls: 0,
             terminal: 'done',
@@ -195,10 +206,16 @@ export function createNativeImportFake(files: Map<string, Uint8Array>) {
         if (job !== null && job.state === 'copying') {
             throw 'busy'
         }
-        const { entries, dataStarts } = walk(bytes)
+        const walked = walk(bytes)
+        const { end } = walked
+        let { entries, dataStarts } = walked
+        if (ctl.reframe !== null) {
+            entries = ctl.reframe(entries).map((row, ordinal) => ({ ...row, ordinal }))
+            dataStarts = entries.map((row) => row.offset + 8 + row.nameLength)
+        }
         const reported = ctl.sizeOverride ?? bytes.length
         job = {
-            token: newToken(), bytes, state: 'opened', entries, dataStarts, cursor: 0, finished: false, truncated: false,
+            token: newToken(), bytes, state: 'opened', entries, dataStarts, cursor: 0, finished: false, truncated: false, tailCut: end < bytes.length,
             plan: [], pollsLeft: 0, written: 0, present: 0, invalid: [], bytesDone: 0, failure: null, sizeReported: reported,
         }
         return { job: job.token, size: reported }
@@ -237,10 +254,12 @@ export function createNativeImportFake(files: Map<string, Uint8Array>) {
                 const first = current.entries.findIndex((entry) => entry.offset === current.cursor)
                 const from = first < 0 ? current.entries.length : first
                 const limit = ctl.truncateAfter === null ? current.entries.length : Math.min(ctl.truncateAfter, current.entries.length)
-                const to = Math.min(from + ctl.listPageSize, limit)
+                const to = Math.min(from + ctl.listPageSize, limit, ctl.endAfter ?? Infinity)
                 const page = current.entries.slice(from, to).map((entry) => ctl.listTamper === null ? entry : ctl.listTamper(entry))
-                const ended = to >= current.entries.length
-                const cut = !ended && to >= limit
+                // `endAfter` answers `end` early, as a listing that stops at a wrong place; a file whose last entry is cut ends `truncated`.
+                const endsEarly = ctl.endAfter !== null && to >= ctl.endAfter
+                const ended = to >= current.entries.length || endsEarly
+                const cut = !endsEarly && ((!ended && to >= limit) || (ended && current.tailCut))
                 current.cursor = ended ? current.bytes.length : to < current.entries.length ? current.entries[to].offset : current.bytes.length
                 current.finished = ended
                 current.truncated = cut
@@ -336,7 +355,7 @@ export function createNativeImportFake(files: Map<string, Uint8Array>) {
             const bytes = seed.bytes ?? new Uint8Array(0)
             const { entries, dataStarts } = walk(bytes)
             job = {
-                token: newToken(), bytes, state: seed.state, entries, dataStarts, cursor: 0, finished: true, truncated: false,
+                token: newToken(), bytes, state: seed.state, entries, dataStarts, cursor: 0, finished: true, truncated: false, tailCut: false,
                 plan: [], pollsLeft: seed.copyingPolls ?? 0, written: 0, present: 0, invalid: [], bytesDone: seed.bytesDone ?? 0, failure: null,
                 sizeReported: bytes.length,
             }
