@@ -611,6 +611,18 @@ pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_pollReplyOu
     reply_notice::guarded(|| reply_notice::process_notices().poll(token))
 }
 
+// The native import's keep-alive poll. It reads two atomics, does no I/O and
+// does not touch the JNI environment: the bytes the running copy has written,
+// or -1 when nothing is copying. A panic gives -1.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_nativeImportCopiedBytes(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) -> i64 {
+    std::panic::catch_unwind(native_import::copied_bytes).unwrap_or(-1)
+}
+
 /// The plugins every target registers, in registration order. This is the only place the fs plugin is registered: a
 /// later registration under the same name would replace it.
 pub fn app_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>, target_os: &str) -> tauri::Builder<R> {

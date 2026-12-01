@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -88,6 +90,26 @@ class KeepAliveService : Service() {
     syncCountTimer()
   }
 
+  // The native import poll: it keeps the wake lock in line with the copy and runs a page stop that was
+  // deferred while the copy ran. It reschedules before it can stop, and every post goes through
+  // schedulePoll, so exactly one chain is pending.
+  private val nativeImportPoll = Runnable {
+    schedulePoll(NATIVE_IMPORT_POLL_MS)
+    if (nativeImportPolicy(applicationContext).poll()) {
+      Log.i(TAG, "Deferred stop run (native import ended)")
+      try {
+        KeepAliveService.stop(applicationContext)
+      } catch (error: Exception) {
+        Log.w(TAG, "deferred stop failed", error)
+      }
+    }
+  }
+
+  private fun schedulePoll(delayMs: Long) {
+    mainHandler.removeCallbacks(nativeImportPoll)
+    mainHandler.postDelayed(nativeImportPoll, delayMs)
+  }
+
   // The app's visibility is the process lifecycle's STARTED state, so a configuration change that
   // recreates the activity does not read as hidden.
   private val appVisibility = LifecycleEventObserver { _, event ->
@@ -117,10 +139,15 @@ class KeepAliveService : Service() {
     val processLifecycle = ProcessLifecycleOwner.get().lifecycle
     onAppForeground(processLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     processLifecycle.addObserver(appVisibility)
+    // The first poll waits, so it cannot run before onStartCommand's startForeground; it replaces the
+    // immediate poll a hidden start posted above.
+    schedulePoll(FIRST_POLL_DELAY_MS)
   }
 
   override fun onDestroy() {
     ProcessLifecycleOwner.get().lifecycle.removeObserver(appVisibility)
+    mainHandler.removeCallbacks(nativeImportPoll)
+    nativeImportPolicy(applicationContext).serviceGone()
     mainHandler.removeCallbacks(stoppingTimeout)
     mainHandler.removeCallbacks(countLineCheck)
     if (live === this) {
@@ -222,6 +249,10 @@ class KeepAliveService : Service() {
       )
     }
     Log.i(TAG, "Stop delivered $delivery")
+    if (delivery == StopDelivery.DELIVERED || delivery == StopDelivery.CONFIRMED) {
+      // The page's own stop() answers this tap later and is honoured while a copy runs, if it arrives inside the tap window.
+      nativeImportPolicy(applicationContext).stopTapDelivered()
+    }
     if (delivery == StopDelivery.NO_PAGE) {
       // No live page can act on the stop, so nothing is left to keep alive.
       stopSelf()
@@ -286,6 +317,8 @@ class KeepAliveService : Service() {
       }
       ForegroundRepost.NONE -> Unit
     }
+    // A hide polls at once so the lock follows a copy the page started while it was visible.
+    if (!visible) schedulePoll(0L)
     endIfWanted("return")
   }
 
@@ -295,6 +328,12 @@ class KeepAliveService : Service() {
   // current card posted, and nothing posts after a successful stop.
   private fun endIfWanted(site: String) {
     if (!display.endWanted()) return
+    // Consulted only once an end is wanted: a deferral set earlier would stop the importing page's service
+    // when the copy ends, while the page still commits.
+    if (!nativeImportPolicy(applicationContext).pageStop(PageStop.LINGER)) {
+      Log.i(TAG, "Early end deferred (native import)")
+      return
+    }
     if (stopSelfResult(lastStartId)) {
       Log.i(TAG, "Early end at $site")
     } else {
@@ -335,6 +374,7 @@ class KeepAliveService : Service() {
   // The system's time limit for a dataSync service (API 35): the service must end within seconds
   // or the app is stopped. The page is told so its state matches.
   override fun onTimeout(startId: Int, fgsType: Int) {
+    nativeImportPolicy(applicationContext).serviceGone()
     stopSelf()
     MainActivity.deliverKeepAliveTimeout()
   }
@@ -490,6 +530,8 @@ class KeepAliveService : Service() {
     private const val EXTRA_NOTICE = "notice"
     private const val EXTRA_START = "start"
     private const val MAX_CACHED_AVATARS = 8
+    private const val FIRST_POLL_DELAY_MS = 1000L
+    private const val NATIVE_IMPORT_LOCK_TAG = "risutanium:nativeImport"
 
     // The running instance, or null; main thread only.
     private var live: KeepAliveService? = null
@@ -512,6 +554,64 @@ class KeepAliveService : Service() {
         intent.putExtra(EXTRA_NOTICE, noticeJson)
       }
       return intent
+    }
+
+    // The process-wide native import policy; main thread only. Its clock is elapsedRealtime because deep
+    // sleep must count toward the tap window and the lock deadline.
+    private var nativeImport: NativeImportKeepAlive? = null
+
+    private fun nativeImportPolicy(context: Context): NativeImportKeepAlive {
+      nativeImport?.let { return it }
+      val created = NativeImportKeepAlive(
+        { SystemClock.elapsedRealtime() },
+        PowerImportWakeLock(context.applicationContext),
+        { NativeStreams.nativeImportCopiedBytesOrNone() }
+      )
+      nativeImport = created
+      return created
+    }
+
+    // True when the page's stop may end the service now; false while a native copy runs (the stop is
+    // deferred to the first poll after the copy). Main thread only.
+    fun pageStopAllowed(context: Context, kind: PageStop): Boolean =
+      nativeImportPolicy(context).pageStop(kind)
+
+    // The page started work again: a deferred stop no longer applies. Main thread only.
+    fun pageStarted(context: Context) {
+      nativeImportPolicy(context).pageStarted()
+    }
+
+    // The PARTIAL wake lock of a native import. It is not reference counted, and a failure to acquire or
+    // release is logged and never reaches the caller.
+    private class PowerImportWakeLock(context: Context) : ImportWakeLock {
+      private val wakeLock: PowerManager.WakeLock? =
+        try {
+          (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, NATIVE_IMPORT_LOCK_TAG)
+        } catch (error: Exception) {
+          Log.w(TAG, "wake lock unavailable", error)
+          null
+        }
+
+      override fun setReferenceCounted(counted: Boolean) {
+        wakeLock?.setReferenceCounted(counted)
+      }
+
+      override fun acquire(timeoutMs: Long) {
+        try {
+          wakeLock?.acquire(timeoutMs)
+        } catch (error: Exception) {
+          Log.w(TAG, "wake lock acquire failed", error)
+        }
+      }
+
+      override fun release() {
+        try {
+          if (wakeLock?.isHeld == true) wakeLock.release()
+        } catch (error: Exception) {
+          Log.w(TAG, "wake lock release failed", error)
+        }
+      }
     }
 
     // Starts the service with an intent from intentFor or intentForNotice. The start counts as accepted
