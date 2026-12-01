@@ -1,29 +1,59 @@
 # Research: an opt-in "accurate" LTM engine beside ChroMemory (#996)
 
-Written 2026-11-29 by the #996 research session. Research and design sketch only: no application code, setting, persisted format or network call was changed or made by this session, and no paid leg was run. Synthetic data only; no probe of RisuAI or Realm services. Source traced on `origin/main` at `0ed7b4f32` in worktree `RisuAI-996`. MC block 5280-5289 (`Agents/mc/996.md`).
+Written 2026-11-29 by the #996 research session. Research and design sketch only: no application code, setting, persisted format or network call was changed or made by this session, and no paid leg was run. Synthetic data only; no probe of RisuAI or Realm services. Source traced on `origin/main` at `0ed7b4f32` in worktree `RisuAI-996`. MC block 5280-5289 (`Agents/mc/996.md`). The 2026-12-01 revision re-based only the `index.svelte.ts` cites of 2.1 to `84305ee89` (and spot-checked `hypav2.ts:653`, `hypav3.ts:1688-1715`); other file:line cites are as of `0ed7b4f32`.
 
 Read: the issue, `AGENTS.md`, `docs/design/chromemory-spec.md` (r4), `Agents/Findings-2026-11-29-{chromem-baseline,chromem-judge-spike,chromem-judge-live,decision-models-usage,emotion-decision-leg}.md`, `Agents/Tools/chromem-bench/README.md`, and the memory source under `src/ts/process/`. The community plugin `jevarchive-2.0.0.js` was read by a subagent and is described in my own words only (MC-027): nothing from it is quoted, copied, run or shipped.
 
-Labels: **TRACED** = read in source on origin/main (file:line from the four trace reports, four of whose claims I re-read myself: query = newest message `shadow.ts:503-510`, `raceAbort` around HypaV3 `index.svelte.ts:2330`, `writeLtmSettings` keeping unknown keys but accepting only five known patch fields `settings.ts:75-94`, `QUERY_TIMEOUT_MS`/`DENSE_TOP_K`/`RRF_K` in `dense.ts:7-11`; the rest are the subagents' cites, not re-read); **MEASURED** = a number from the earlier findings (synthetic data, one best-case PC, not a phone); **PROPOSED** = a design choice of this document; **UNVERIFIED** = anything else, including every price not listed in an earlier finding. Hardware for every measured latency: i9-13900KF, 63.8 GB, Node 24, Windows 11; a lower bound, not a phone.
+**Revision 2026-12-01** (#996 revision session, worktree `996-ltm-research` on `origin/main` `84305ee89`, MC block 6370-6379, `Agents/mc/996.md`). The maintainer chose to revise this document in place rather than write a second one. This revision: (1) folds in the measurements made after 2026-11-29 (the full M1 judge run of `Agents/Findings-2026-11-29-decision-models-measured.md`, the M0 candidate study of `Agents/Findings-2026-11-29-chromem-candidates.md` (#1002), and the widths, context, top-k and rate-limit legs of `Agents/Findings-2026-11-30-chromem-judge-followup.md`); (2) checks the legacy-engine survey of section 2 against upstream source (`upstream/main` `edcd687e2`, kwaroran/RisuAI, fetched 2026-12-01; section 2.0); (3) dates and labels every price; (4) adds section 10, the decisions in a form ready to put to the maintainer; (5) ran an independent `doc-verifier` pass on the consequential claims and fixed what it found. No model, paid leg or network request to a model service was made in this revision. Public web pages could not be read this session (the workflow hook does not admit the `web-fetch` role), so no price was re-read on 2026-12-01; section 3.6 states each price's source and date.
+
+**Price labels (added 2026-12-01).** **BILLED** = the per-call cost the provider reported in a measured run (the date of the run is given); **VENDOR-LISTED** = OpenRouter's listed price as recorded in an earlier findings document on the date given, not re-read since; **ILLUSTRATIVE** = a price band chosen to show the shape of a formula, from no source, never to be quoted as a price.
+
+Labels: **TRACED** = read in source on origin/main (file:line from the four trace reports, four of whose claims I re-read myself: query = newest message `shadow.ts:503-510`, `raceAbort` around HypaV3 `index.svelte.ts:2330`, `writeLtmSettings` keeping unknown keys but accepting only five known patch fields `settings.ts:75-94`, `QUERY_TIMEOUT_MS`/`DENSE_TOP_K`/`RRF_K` in `dense.ts:7-11`; the rest are the subagents' cites, not re-read); **MEASURED** = a number from the earlier findings (synthetic data, one best-case PC, not a phone); **PROPOSED** = a design choice of this document; **UNVERIFIED** = anything else (prices use the 2026-12-01 labels above: BILLED, VENDOR-LISTED, ILLUSTRATIVE). Hardware for every measured latency: i9-13900KF, 63.8 GB, Node 24, Windows 11; a lower bound, not a phone.
 
 ## 1. Answer in short
 
-1. **The gap is real but narrow, and it is mostly ordering, not coverage.** Baseline hybrid recall is already high by rank 30 for partial queries (R@30 0.931) and middling for direct (0.801); it is poor at the top (partial P@1 0.264, R@10 0.696) and very poor for paraphrase (R@30 0.313). A judge only reorders what retrieval found (R@30 cannot move). So an "accurate" engine has two separable jobs: (a) fix candidate generation (the part a judge cannot fix), (b) reorder or filter candidates with a model.
-2. **The cheapest accurate step is a read-path judge with no new stored data** (tier A below). It reuses the #986 harness, needs one new key and one `ltmSettings` sub-object, and falls back exactly to ChroMemory. The write-path additions (notes, tags, supersession links) are separable tiers with their own persisted data and should be gated on tier A's numbers.
-3. **Money is not the constraint; latency, privacy and format are.** Measured judge cost is about $0.00014-0.00018 per 30-candidate call (about $0.14-0.18 per 1000 sends). Background write work I estimate at $0.05-0.5 per 1000 turns (unverified prices). The send-path price is 400-800 ms on a good PC connection and an unmeasured amount on a phone, plus every ranked passage leaving the device on each send.
-4. **A mode, not a new engine.** The HypaV3 and ChroMemory traces show that a new `MemoryEngine` member touches at least six coupling points (section 5.4). Making deep mode a setting inside ChroMemory (`ltmSettings.deep`) avoids all of them. This is a recommendation for the maintainer (Q2).
-5. **Top three findings for lane A** are in section 9 (the last section).
+Revised 2026-12-01 with the M0 and M1 results; the 2026-11-29 text of this section is replaced, not kept beside it.
+
+1. **A judge ranks better but, at today's budget, changes almost nothing the main model sees.** MEASURED (432 synthetic queries, width 30, rerank): P@1 +0.16 (Jev 1.14) and +0.19 (Decision-1.1) over the hybrid base, P@5 +0.07 and +0.09, every interval clear of zero, but below the suggested P@5 +0.15 starting gate. Packed recall moves about 0, because the pack fills its budget whatever the order (the harness used 2400 tokens, the cap, about 41 of the corpus's short lines), and the assembled block is re-sorted into chat order before injection (TRACED, `pack.ts:113`). Rank order decides only which lines are admitted. The one setting that moved packed recall is Jev at width 60 on the hybrid base, +0.025 [0.009, 0.040] (+0.078 on paraphrase). Two things make real use differ from the harness: the shipped default budget is min(2400, 0.15 × maxContext) (TRACED, `settings.ts` `defaultBudgetTokens`), so an 8k-context chat already runs at 1200 tokens; and real units are up to 1200 characters, so a real block holds far fewer lines. Both make admission, and so order, matter more than this corpus shows.
+2. **`filter` (inject fewer lines) does not pay.** Apart from the one near-free setting below, every threshold or top-k setting that cuts injected tokens by more than about 40% loses packed recall (thresholds 1.0-2.0: -11 to -52 points; top-5: -11 to -20). The only near-free setting is Jev on the lexical base at threshold 0.25-0.5 (-0.3 to -1.1 points for 43-60% fewer tokens). V1 of a judge would be rerank-only.
+3. **Candidate generation, not ordering, bounds recall, and a judge cannot fix it.** M0 (#1002, offline): a union of lexical and dense lists is not better than today's fused order at equal width (fused top 60 ≈ union at 60); about 0.23 of gold is outside every list tried; a perfect reorderer could add at most +0.04 to +0.06 packed recall at widths 42-60. The one free candidate worth a ticket is a keyword query from the last 3 user messages (+0.07 overall and paraphrase +0.30 when an earlier message names the subject; 0.00 overall, paraphrase +0.04 and partial -0.03 when it is filler), which would help default mode too and needs no model. Spec 5.2 already allows one to three queries and S0 chose one; a ticket would revisit that choice.
+4. **So the "accurate" engine's value lies where this corpus cannot show it:** smaller budgets (where order decides admission), real roleplay text, mixed-length and multi-language chats, and end-to-end answer quality. Section 6.4 makes those the next measurements, free ones first.
+5. **Money is not the constraint; latency, privacy and format are.** BILLED (runs of 2026-11-29 and 2026-11-30): $0.00016-0.00020 per width-30 call, $0.00033-0.00040 per width-60 call, so $0.16-0.40 per 1000 sends. Write-path notes are a formula over the user's chosen model price (section 3.6). Latency (best-case PC): Jev p50 390 ms, p95 508 ms; Decision-1.1 p50 718 ms, p95 779 ms at width 30, and mostly over 800 ms at width 60. Phone: not measured. Every candidate passage leaves the device on every send.
+6. **A mode, not a new engine.** A new `MemoryEngine` member touches at least six coupling points (section 5.4); a setting inside ChroMemory (`ltmSettings.deep`) touches none. Recommendation, not a decision (section 10, D2).
+7. **Upstream check (section 2.0).** The 2026-11-29 survey described the fork's copy of the legacy engines; section 2.0 now records where upstream's own source agrees and where the fork differs.
+
+Top three findings for lane A are in section 9; the maintainer decisions are in section 10.
 
 ## 2. Survey: how the existing engines build memory
 
-All TRACED from the fork's `origin/main` unless marked; upstream's own source was not read, so "upstream" behaviour is the fork's copy of it (UNVERIFIED where the fork changed it: supaResume pointer rules, hypaResume, embedding recipes, secretRef keys, raceAbort are fork changes).
+All TRACED from the fork's `origin/main` unless marked; the upstream comparison is in section 2.0 (added 2026-12-01), which lists where the fork changed the behaviour (raceAbort, supaResume pointer rules, hypaResume, embedding recipes, secretRef keys and others).
+
+### 2.0 Upstream check (added 2026-12-01)
+
+A read-only comparison of sections 2.1-2.4 against upstream source (`upstream/main` `edcd687e2`, kwaroran/RisuAI; report by a registered `investigator` dispatch, two of its claims re-read by this session: `abortRace.ts` is absent upstream, and upstream HypaV2 walks `mainChunks` in stored order). Result: **almost every behaviour in 2.2-2.4 is upstream behaviour**; same defaults (Supa chunk 1200; HypaV2 3000/3000; HypaV3 preset 0.2 / 6 / 0.4 / 0.4 / query 3, similarity correction off), same re-summarisation every 3-4 entries, same oldest-retained Hypa query, same summary split, same `isImportant` rule, same persisted fields. The fork differs in these places, which matters when the survey is read as "what upstream users get":
+
+| Behaviour | Fork | Upstream |
+|---|---|---|
+| Stop during memory work | `raceAbort` abandons the await; the send returns at once, the work continues and is billed (`index.svelte.ts:2290,2309,2333,2361`) | no race (`abortRace.ts` absent): the send keeps waiting for the memory work (`index.svelte.ts:1073-1126`) |
+| HypaV2 summary half of the block | newest summaries first (`hypav2.ts:653`) | **oldest** summaries first, stopping at half the allocation (`hypav2.ts:565-573`); section 2.3's "newest summaries" is fork-only |
+| Context trigger | fork removed `currentTokens -= db.maxResponse` | upstream subtracts `maxResponse` in V2 and V3 (`hypav2.ts:355-358`, `hypav3.ts:201,980`) |
+| Resume after edits | `hypaResume` (`findResumeIndex` over all summaries), Supa `supaMemoryCoveredId` and position-based `supaResume` | last summary's last memo by `findIndex`; Supa walks memo ids and errors if the id is gone (`supaMemory.ts:111-118`) |
+| Orphan/invalid summary cleanup | valid set also includes every `room.message` id, so hiding or an allBefore reset does not drop a summary | valid set is only the current `chats` memos (stricter: hiding can drop a summary) |
+| HypaV3 random bucket | unbiased Fisher-Yates shuffle; optional recency weighting (off by default) | `sort(() => Math.random() - 0.5)` (biased) |
+| HypaV2 failure policy | non-retryable failures (key, model) return at once (the "re-walk" of a failed batch reported by the comparison was not traced) | `continue` up to 3 consecutive failures |
+| Keys | `secretRef` / `resolveSecret` | raw `db.supaMemoryKey` |
+| Other fork-only | `createdAt` on V3 summaries; run subject threaded into summariser requests; embedding recipe prefixes inside the processor; Hanurai block cap and whole-prompt dedupe | none |
+
+Hanurai (upstream, one line, in my own words): a retrieval memory with no summariser: it trims oldest messages until the prompt plus a `hanuraiTokens` reserve (default 1000) fits, scores the trimmed text against the last 3 messages by embedding, and re-inserts the best verbatim passages (older messages still inside the prompt are skipped). It is the upstream engine closest to ChroMemory's design.
+
+Not checked in either tree: the call-count estimates, whether the summarised text is the post-processed prompt text, which tree really skips a hole after an orphan drop, and the experimental HypaV3 implementation's rate limiter. The fork's `index.svelte.ts` cites in 2.1 were stale by about 3 lines on `84305ee89` and are corrected below.
 
 ### 2.1 Common shape of the legacy engines
 
 - **No engine summarises per turn.** Each fires only when the prompt would exceed `maxContext`. Below the limit the write side makes zero model calls (HypaV3 `hypav3.ts:252,1052`; SupaMemory `supaMemory.ts:28-30`). HypaV2 has no entry gate and runs its read path (embeddings) on every send while it is on (`hypav2.ts:439-757`).
-- **All memory work is awaited inside the send**, before the main model call (`index.svelte.ts:2279-2378`). Errors abort the send, not just the memory: V2 and Supa return before saving (`:2311-2324,2365-2377`); HypaV3 saves partial summaries first (`:2335-2342`).
-- **Stop does not stop the work.** `raceAbort` abandons the await but the engine functions take no abort signal and no `onLateValue` is passed (`index.svelte.ts:2306,2330,2358`; `abortRace.ts:88-123`). In-flight summaries are billed, then dropped, and redone on the next send. A new engine must pass a real `AbortSignal` to its requests.
-- **Dispatch precedence** is hanurai, hypav2, hypaV3, else supa (`index.svelte.ts:2286-2378`); ChroMemory sits outside it (`memoryTakesChatsOf` is false for it, `memoryEngine.ts:55-59`).
+- **All memory work is awaited inside the send**, before the main model call (`index.svelte.ts:2282-2384` on `84305ee89`; upstream the same, as a plain await). Errors abort the send, not just the memory: V2 and Supa return before saving (`:2314-2319,2368-2371`); HypaV3 saves partial summaries first (`:2338-2348`). Same in upstream.
+- **Stop does not stop the work.** `raceAbort` abandons the await but the engine functions take no abort signal and no `onLateValue` is passed (`index.svelte.ts:2290,2309,2333,2361`; `abortRace.ts:88-123`; fork-only, see 2.0). In-flight summaries are billed, then dropped, and redone on the next send. A new engine must pass a real `AbortSignal` to its requests.
+- **Dispatch precedence** is hanurai, hypav2, hypaV3, else supa (`index.svelte.ts:2289-2361`; same order upstream); ChroMemory sits outside it (`memoryTakesChatsOf` is false for it, `memoryEngine.ts:55-59`).
 
 ### 2.2 SupaMemory (and "HypaMemory" = Supa plus retrieval)
 
@@ -36,7 +66,7 @@ All TRACED from the fork's `origin/main` unless marked; upstream's own source wa
 ### 2.3 HypaV2
 
 - **Write.** Chunks of `hypaChunkSize` 3000 tokens (never the last 4 chats) go to one summary call each; no re-summarisation of summaries. Each summary is split on blank lines into paragraph "chunks" (`hypav2.ts:498-636`). Up to 3 consecutive failures then abort; no retry for a missing model or key.
-- **Read (every send).** Block = newest summaries up to half of a 3000-token virtual allocation, plus the best paragraphs by cosine against the last 3 chats (weighted 1/(i+1)). No dedupe between the two parts, so a paragraph can appear twice (`:649-729`).
+- **Read (every send).** Block = newest summaries (fork; upstream takes the oldest, see 2.0) up to half of a 3000-token virtual allocation, plus the best paragraphs by cosine against the last 3 chats (weighted 1/(i+1)). No dedupe between the two parts, so a paragraph can appear twice (`:649-729`).
 - **Persists** `Chat.hypaV2Data` (main chunks plus paragraph chunks). **A deleted or regenerated source message drops the whole summary** that cites it (`cleanInvalidChunks`, `:349-384`).
 - **Calls (UNVERIFIED):** about 130 summary calls per 1000 turns (about 0.4 M input tokens) plus about 3000 query embeddings and a localforage read per stored paragraph per send.
 
@@ -85,7 +115,7 @@ It treats a decision-style model strictly as a classifier: every call sends a ba
 
 ## 3. Proposed architecture
 
-Working name: **ChroMemory Deep** (a mode, not an engine). PROPOSED; every persisted-format and product choice is a question in section 8.
+Working name: **ChroMemory Deep** (a mode, not an engine). PROPOSED; every persisted-format and product choice is a decision in section 10 (section 8 keeps the 2026-11-29 questions for the record: Q1=D3, Q2=D2, Q3 and Q5=D10, Q4=D4, Q6=D6, Q7=D7, Q8=D8, Q9=D9).
 
 ### 3.1 Principles
 
@@ -99,14 +129,15 @@ Working name: **ChroMemory Deep** (a mode, not an engine). PROPOSED; every persi
 
 Read path, after the engine-off trim and `D0` (spec section 4 steps 1-2 unchanged):
 
-1. **Candidates (new, widened).** Union, not RRF-fused top 30: lexical top N1 (about 30), dense top N2 (about 30, hybrid only), the newest units of D0 (recency floor, about 4), capped at about 60 and deduplicated. Rationale: MEASURED finding 3 of the baseline says RRF over a noisy lexical list pushes paraphrase gold down (hybrid R@30 0.313 vs dense 0.443). A union keeps each source's best and lets the judge decide. Whether the union lifts candidate recall is the first thing to measure (section 6, M0).
-2. **Judge call.** Decisions API, one `score` question per candidate (0..3), with `state` = newest message plus the last K (default 2, PROPOSED) messages for context, so "she said it again" resolves. Candidates are sent in calls of at most 30 questions (the largest size MEASURED to work, 60 not tried), two calls in parallel. The same candidate text (up to 500 characters) the harness used.
+1. **Candidates.** *Revised 2026-12-01:* the fused top W of today's order (W = 30, or 60 with Jev), not a union. The 2026-11-29 draft proposed a union of lexical and dense lists; M0 measured it no better than the fused order at equal width (#1002 recommendation 1), so the code is saved. A recency floor (newest units of D0) is still unmeasured (the corpus places facts at random positions).
+2. **Judge call.** Decisions API, one `score` question per candidate (0..3), with `state` = newest message plus the three previous messages, each cut to its last 1,200 characters (MEASURED cost +6-7% input tokens, no latency change; P@1 about 0 to +0.05 with filler context (Jev hybrid +0.053, interval clear of 0) and +0.10 to +0.22 when the earlier message names the subject, an assumption about how users talk). One call per send: both models answered 90 questions per request (largest tried), so splitting at 30 is not needed. Same candidate text (up to 500 characters) as the harness.
 3. **Order.** Judge score primary, base rank as tie-break; candidates with no score (partial timeout) keep base order after scored ones. If every call fails: ChroMemory's order, unchanged.
-4. **Pack.** Two choices, both MEASURED in #986: `rerank` keeps filling the budget (injected tokens unchanged, packed recall about flat), `filter` drops candidates below a threshold (injected tokens down 55-98%, packed recall down 4-13 points at the untuned 1.5). `filter` frees room that the make-room step gives back to history (spec section 4 step 4). PROPOSED default: `rerank`; `filter` as a second setting, product choice Q6.
+4. **Pack.** *Revised 2026-12-01:* rerank only. `filter` was measured at thresholds 0.25-2.0 and top-k 3-12 and loses recall at every setting that saves more than about 40% of tokens (section 1 item 2). Because the block is re-sorted into chat order (`pack.ts:113`), a rerank judge changes the block only through admission at the budget edge; that is why its measured packed-recall effect is about 0 at width 30 and +0.025 at Jev width 60. A judge is therefore worth more with a smaller `budgetTokens` (an unmeasured interaction, section 6.4 N1).
+4a. **Model.** Jev 1.14 fits a 1000 ms limit at width 30 and 60 (p95 508 / 557 ms); Decision-1.1 is slightly stronger on point estimates at width 30 but is mostly over 800 ms at width 60 and ranks worse there. If one model is chosen, Jev (section 10, D5).
 5. **Cache.** Judge scores cached per (query hash, candidate key) for the session, so a reroll or regenerate of the same turn costs no call and no latency.
 6. **Pause.** After 2 consecutive failures the judge is paused for a cool-down (PROPOSED 10 minutes, shown in the trace); a blocked or dead endpoint then costs one timeout, not one per send. #986 measured that without a pause a late reply costs the full limit on every send (808/812 ms p50/p95 against 800).
 
-Settings: `ltmSettings.deep = { judge: boolean, judgeMode: 'rerank'|'filter', timeoutMs, maxCandidates, contextMessages, minScore, dailyCapUsd, … }` with the decision key in a new `secretRef` slot (Q4). Readers keep unknown keys (spec 3.1); note `writeLtmSettings` today accepts only five named patch fields (`settings.ts:75-94`), so the writer needs the new keys added, and `readLtmSettings` rebuilds from known keys. Engine selection does not change.
+Settings (revised 2026-12-01: `judgeMode` and `minScore` dropped with `filter`): `ltmSettings.deep = { judge: boolean, model, timeoutMs, maxCandidates, contextMessages, dailyCapUsd, … }` with the decision key in a new `secretRef` slot (Q4). Readers keep unknown keys (spec 3.1); note `writeLtmSettings` today accepts only five named patch fields (`settings.ts:75-94`), so the writer needs the new keys added, and `readLtmSettings` rebuilds from known keys. Engine selection does not change.
 
 ### 3.3 Tier B: notes (spec S5) written by a cheap LLM, validated by a decision model
 
@@ -122,7 +153,7 @@ Read path: notes ranked among themselves and injected as a separate block with s
 ### 3.4 Tier C (research only): unit tags and supersession
 
 - **Tags.** Closed-choice calls in the plugin's style, but only over candidates the app can produce reliably: speaker names (the message's own `name` field and persona/char names), note subjects, and optionally rule-extracted capitalised or quoted tokens. Used as an extra candidate source (the cast of the current scene) and as judge context, never as a search key replacing text matching. Language limit: rule-built candidate lists are the plugin's weak point for non-Korean text; this fork has no non-Korean rule set, so tier C should use the speaker/persona/note-subject candidates only (script-neutral) unless measurement shows more is needed.
-- **Supersession ("newer replaces older").** Pairwise yes/no by a decision model for each new unit against its nearest 3 older units (the plugin's shape), stored as a link. Spec non-goals today say supersession "failed in M3 and belongs to stage S6"; a decision-model validator is a new attempt at that gap, gated "must beat S5 on the eval" (spec S6 row). **Not a v1 item.**
+- **Supersession ("newer replaces older").** Pairwise yes/no by a decision model for each new unit against its nearest 3 older units (the plugin's shape), stored as a link. The spec non-goals say "M3 measured supersession marking as failing; this belongs to stage S6"; a decision-model validator is a new attempt at that gap, gated "must beat S5 on the eval" (spec S6 row). **Not a v1 item.**
 - **Ledger** (relations, promises, secrets): out of scope; it overlaps spec S7 (who-knows-what, MC-2591 deferred) and the plugin's extraction of secrets and explicit-content flags is the sharpest privacy exposure in the survey.
 
 ### 3.5 Persisted data, `.bin`/`.rtb` compatibility, migration
@@ -140,24 +171,35 @@ Read path: notes ranked among themselves and injected as a separate block with s
 
 ### 3.6 Cost per turn and per 1000 turns
 
-All formulas; model prices other than the Decisions models' listed $0.042 per 1M input tokens are UNVERIFIED illustrations. A "turn" is one user plus one assistant message.
+All formulas; model prices other than the Decisions models' listed $0.042 per 1M input tokens are ILLUSTRATIVE. A "turn" is one user plus one assistant message.
 
-**Read path (tier A, per send).** MEASURED: reported cost about $0.00014-0.00015 (Decision-1.1) and $0.00018 (Jev) per finished 30-candidate call, which at $0.042/M is about 3.3-4.3 k input tokens (the criteria list is repeated per question). 60 candidates in two calls: about $0.0003-0.00036 (computed). Per 1000 sends: **$0.14-0.18 (30) / $0.28-0.36 (60)**, excluding timed-out calls and the K context messages (a few hundred tokens each call).
-**Possible offset (computed, UNVERIFIED prices):** `filter` mode cut injected tokens 55-98% in #986 (synthetic). At an illustrative main-model price of $1-3 per 1M input tokens, 2000 fewer injected tokens save $0.002-0.006 per send, which is larger than the judge's cost. This is an argument to measure `filter`, not a result.
+**Prices and their sources (revised 2026-12-01).** Decision models: VENDOR-LISTED $0.042 per 1M input tokens and $0 output for both `typesafe/jev-1.14` and `microsoft/microsoft-decision-1.1` (OpenRouter listing, recorded 2026-11-29 in `Agents/Findings-2026-11-29-emotion-decision-leg.md`; not re-read since). BILLED figures below agree with it: 4,752 mean input tokens × $0.042/M = $0.00020, the reported Jev cost per call. The Decisions endpoint is an alpha API (`/api/alpha/decisions`); its price and terms may change without notice. Every other price in this section is ILLUSTRATIVE.
+
+**Read path (tier A, per send).** BILLED (432 queries × 2 bases per model; runs of 2026-11-29 and 2026-11-30):
+
+| width | context | Jev per call | Decision-1.1 per call | per 1000 sends |
+|---|---|---|---|---|
+| 30 | none | $0.00020 (4,752 tok) | $0.00016 (3,792 tok) | $0.16-0.20 |
+| 30 | 3 prior messages | $0.00021 (5,046 tok) | $0.00017 (4,042 tok) | $0.17-0.21 |
+| 60 | none | $0.00040 (9,480 tok) | $0.00033 (7,762 tok) | $0.33-0.40 |
+| 90 | none (probe, 2 calls) | $0.00054 | $0.00045 | $0.45-0.54 |
+
+Excludes timed-out calls (billed but discarded: the per-call cost is still owed) and real-length assistant messages in the context (the harness used 8 filler sentences; real input will be higher). The cost is in input tokens only, so it scales with the candidate text length and the criteria repeated per question.
+**Possible offset (withdrawn 2026-12-01):** the 2026-11-29 text argued `filter` could pay for itself in main-model tokens. M1 and the follow-up measured `filter` losing recall at every setting that saves more than about 40% of tokens, so no offset is claimed.
 
 **Write path (per 1000 turns = 2000 messages; assume 150-400 tokens per message, so 0.3-0.8 M tokens).**
-- Notes pass: windows are capped at 20 messages or 3000 tokens, so at least 100 and about 100-270 calls; input about 0.3-0.8 M tokens plus about 500 tokens prompt and existing notes per call; output at most 8 facts, about 40 tokens each, so about 0.03-0.09 M. At an illustrative $0.10-0.50 per 1M input and $0.40-1.50 per 1M output: **about $0.04-0.5**.
-- Decision validation (tier B step 3): about one call per window, about 1-2 k tokens each, so 0.1-0.5 M tokens at $0.042/M: **about $0.005-0.02**.
-- Tags (tier C): 2000 pieces at 6 per call is about 333 calls of about 1.5 k tokens, 0.5 M tokens at $0.042/M: **about $0.02**.
+- Notes pass (the user's own `memory` sub-model, so its price is the user's choice, not ours): windows are capped at 20 messages or 3000 tokens, so about 100-270 calls; input about 0.3-0.8 M tokens of chat plus about 500 tokens of prompt and existing notes per call, so about 0.35-0.94 M; output at most 8 facts of about 40 tokens, so about 0.03-0.09 M. **Formula: cost ≈ (0.35-0.94) × p_in + (0.03-0.09) × p_out**, with p_in and p_out the model's USD per 1M tokens. At an ILLUSTRATIVE $0.10-0.50 input and $0.40-1.50 output: about $0.05-0.6. Not measured: no notes pass has run.
+- Decision validation (tier B step 3): about one call per window, about 1-2 k tokens each, so 0.1-0.54 M tokens at the VENDOR-LISTED $0.042/M, extrapolated to a yes/no `choice` call shape that has never been run or billed: **about $0.004-0.02**.
+- Tags (tier C): 2000 pieces at 6 per call is about 333 calls of about 1.5 k tokens, 0.5 M tokens at the VENDOR-LISTED $0.042/M, extrapolated (never billed): **about $0.02**.
 
-**Totals per 1000 turns (computed from the above):** A about $0.14-0.36; A+B about $0.2-0.9; A+B+C about $0.2-0.9 plus tags. For comparison (UNVERIFIED estimates): HypaV3 about 333 summary calls and 0.8 M input tokens at the user's chosen model's price (about $0.08-0.4 at $0.10-0.50/M); Supa about 440 calls and 0.63 M tokens; the plugin 4.5 k blocking and 3-6 k background classifier calls, 9-18 M input tokens, which at $0.042/M would be $0.4-0.8 if priced like these models (its own price field is unverified).
+**Totals per 1000 turns (computed; one send per turn):** A $0.16-0.40 (BILLED per-call costs); A+B about $0.2-1.0 (the notes part is ILLUSTRATIVE); A+B+C the same plus about $0.02. For comparison (UNVERIFIED call counts, ILLUSTRATIVE prices): HypaV3 about 333 summary calls and 0.8 M input tokens at the user's chosen model's price (about $0.08-0.4 at an ILLUSTRATIVE $0.10-0.50/M); Supa about 440 calls and 0.63 M tokens; the plugin 4.5 k blocking and 3-6 k background classifier calls, 9-18 M input tokens, which at $0.042/M would be $0.4-0.8 if priced like these models (its own price field is unverified).
 **Spend guard.** The app has a usage ledger tag (`usagePurpose`, `request.ts`); deep mode should count against a user cap (daily USD, PROPOSED) and stop calling when it is reached, as `SpendGuard` does in the harness.
 
 ### 3.7 Latency budget
 
 - **Send path today:** lexical ranking is sub-millisecond to a few ms (MEASURED, best case); hybrid adds the query embedding (spec 9: MiniLM about 90 ms, bge-m3 about 1.2 s; 1500 ms limit).
-- **Judge (MEASURED, 30 questions, PC):** Jev p50 about 400 ms, p95 510-570 ms; Decision-1.1 p50 730-760, p95 about 810 ms and 5 of 18 calls hit the 800 ms limit. 60 candidates in two parallel calls: not measured. Phone network: not measured.
-- **PROPOSED budget:** deep hard timeout 1000 ms (user adjustable, warning above 2000), `AbortSignal` on expiry; target added p95 at most 700 ms for a Jev-class model on a PC, at most 1500 ms in the worst serial case (embed up to 1500 ms **plus** judge up to 1000 ms is 2.5 s, which is why the embed step should be skipped when the dense path is paused, and why a "parallel start" is worth testing: start the judge on the lexical top N1 at the same time as the embedding, and add dense candidates in a second small call only if time allows; that needs a seam check in `shadow.ts`, UNVERIFIED).
+- **Judge (MEASURED, PC, revised 2026-12-01 with the full runs):** width 30, 864 calls each: Jev p50 390 ms, p95 508 ms, max 675 ms, 100% under 800 ms; Decision-1.1 p50 718 ms, p95 779 ms, max 1,616 ms, 96.9% under 800 ms. Width 60: Jev p50 431 ms, p95 557 ms; Decision-1.1 p50 812 ms, p95 907 ms, 29% under 800 ms. Burst up to 16 concurrent calls: no 429, no refusal; Decision-1.1 showed a recurring 1.56-1.64 s tail on 9 of 54 burst calls. Phone network: not measured.
+- **PROPOSED budget:** deep hard timeout 1000 ms (user adjustable, warning above 2000), `AbortSignal` on expiry; target added p95 at most 700 ms for Jev on a PC. The worst serial case is embed up to 1500 ms **plus** judge up to 1000 ms, 2.5 s, which is why the embed step should be skipped when the dense path is paused, and why a "parallel start" is worth testing: start the judge on the lexical top N1 at the same time as the embedding, and add dense candidates in a second small call only if time allows; that needs a seam check in `shadow.ts`, UNVERIFIED).
 - **Alternative if the maintainer will not block the send** (Q7): judge the *previous* turn's candidates in the background and apply them to this send. This is weaker (the query changes every turn) and is not recommended as a first step; it is recorded so the choice is visible.
 - **Write path:** 0 ms on the send path, as spec section 9.
 
@@ -169,7 +211,7 @@ All formulas; model prices other than the Decisions models' listed $0.042 per 1M
 | Timeout, HTTP 5xx, 429 | same; 429 backs off longer; never retried inside the send |
 | Garbage or short answer (fewer scores than candidates) | scored ones used, the rest in base order; if none valid, fallback |
 | Model refuses a question | that candidate unscored |
-| Stop pressed | `AbortSignal` cancels in-flight judge and write-pass requests; a cancelled write pass commits nothing (spec 6.4) |
+| Stop pressed | `AbortSignal` cancels in-flight judge and write-pass requests; a cancelled write pass commits nothing (spec 6.1) |
 | Spend cap reached | deep paused until next day, panel says so |
 | Edited/rerolled/deleted source | notes and tags go off-path/edited-source by hash (spec 3.2); no data is rewritten |
 | Chat in a language the model handles badly | measured per language; the setting can be limited per chat (Q9, optional) |
@@ -195,25 +237,25 @@ All of these assert, per query, "same array, same picked units" against the Chro
 | 3.1 settings | five keys | `deep` sub-object | add under the unknown-keys rule; `writeLtmSettings` patch type extended |
 | 3.2/3.4 `ltmData` | S5 | deep reuses it | no change for notes; tier C tags would add a derived-cache kind (3.4 export rules apply) |
 | 4 send order | steps 1-8 | judge between step 3 retrieve and pack | add "3b. Judge (opt-in)" with the same fallback rule as step 6; I1 and I2 unchanged because a failed judge returns the base order |
-| 5.2 query | newest message | newest plus K messages for the judge's state (and possibly for dense) | amend 5.2 only if M0 shows a multi-message query helps the base too; it would be a free improvement for default mode |
-| 5.6 packing | greedy fill to budget | `filter` makes the block smaller than the budget | amend: a pack may end under budget when the judge drops below-threshold lines; freed room returns to history by make-room |
+| 5.2 query | newest message | judge `state` = newest plus 3 previous messages | *Revised 2026-12-01:* M0 measured a keyword query from the last 3 user messages (vector query unchanged) at 0.00 overall with filler context and +0.07 overall, +0.30 paraphrase when an earlier message names the subject. Spec 5.2 already lets S0 choose one to three queries (queries 2-3 = the last 500 characters of the two newest earlier messages, fused by RRF) and S0 chose one, so this revisits an S0 output rather than amending the spec. It is a default-mode change in its own right (its own ticket, after a real-chat keyword trace), not part of deep mode. Do not widen the vector query (negative under filler in the synthetic embedder) |
+| 5.6 packing | greedy fill to budget, block re-sorted into chat order | rerank only: the judge's order is the walk order; the block stays chronological | *Revised 2026-12-01:* no amendment for rerank-only (the walk already takes any order). The 2026-11-29 `filter` amendment is withdrawn with `filter` |
 | 5.8 trace | no network field | judge outcome, passages sent, scores, ms, cost, pause state | add; no text in the trace |
 | 6 notes (S5) | rule validation only, `memory` route | add decision validator, optional notes slot | amend 6.2/6.3 as optional steps; S5 stays valid without them |
 | 8 provider requirements | embeddings and `memory` route | a Decisions client (endpoint, key slot, model id) | add; the app has one global OpenRouter model id and no per-slot decision model (#993 fact 1) |
-| 9 budgets | note pass 0 ms | add rows: judge p50/p95, timeout rate, $/1000 sends | add as [E] targets set from M1 |
+| 9 budgets | note pass 0 ms | add rows: judge p50/p95, timeout rate, $/1000 sends | add; M1 gives PC values (Jev p95 508 ms, $0.16-0.21 per 1000 sends at width 30); phone values are an [E] from M4 |
 | 10 stages | S0-S7 | new stage "S8 deep" with sub-stages A, B, C | add; depends on S1, S3 (hybrid base) and, for B, S5 |
-| 12 open questions | | the Q1-Q9 below | add |
+| 12 open questions | | the decisions D1-D10 of section 10 | add |
 
 ## 5. Design notes the traces forced
 
 ### 5.1 Candidate generation is the bottleneck a judge cannot fix
-Paraphrase recall under the default lexical engine is R@30 0.043 (MEASURED), so a judge on the lexical base cannot help paraphrase; the hybrid base gives 0.313 and dense alone 0.443, and the judge is bounded by candidate recall. Deep mode therefore needs the hybrid retrieval (an embedding provider) for paraphrase, or a union generator that does not suffer RRF's noise. This must be measured before more is built (M0).
+Paraphrase recall under the default lexical engine is R@30 0.043 (MEASURED), so a judge on the lexical base cannot help paraphrase; the hybrid base gives 0.313 and dense alone 0.443, and the judge is bounded by candidate recall. Deep mode therefore needs the hybrid retrieval (an embedding provider) for paraphrase, or a union generator that does not suffer RRF's noise. This must be measured before more is built (M0). *Measured (#1002, 2026-11-29): a union is no better than the fused order at equal width; if a judge needs more candidates, take the fused top 60.*
 
 ### 5.2 Query quality
-The newest message alone is the query for lexical and dense (`shadow.ts:503-510`). HypaV2 and V3 query with the last 3 messages; the plugin with the user text, the previous reply and newly activated lore. A longer query may help both default and deep modes (UNVERIFIED), and it is free to test offline.
+The newest message alone is the query for lexical and dense (`shadow.ts:503-510`). HypaV2 and V3 query with the last 3 messages; the plugin with the user text, the previous reply and newly activated lore. A longer query may help both default and deep modes (UNVERIFIED), and it is free to test offline. *Measured (#1002): a 3-message keyword query is neutral with filler context and helps paraphrase by +0.30 when an earlier message names the subject; widening the vector query hurt under filler (synthetic embedder).*
 
 ### 5.3 Judge scale and threshold
-Decision models answer a continuous 0..3; the 1.5 threshold is the harness's own choice and was never tuned. The judge's value is mostly in P@1/P@5 and in token savings, not coverage.
+Decision models answer a continuous 0..3; the 1.5 threshold was the harness's own choice. *Revised 2026-12-01:* thresholds 0.25-2.0 and top-k 3-12 were swept (#986 follow-up) and none saves real tokens without losing recall, so the 2026-11-29 token-savings argument is withdrawn. The judge's measured value is P@1/P@5; whether it reaches the injected block depends on the budget (6.4 N1).
 
 ### 5.4 Why a mode and not a new `MemoryEngine`
 Per the HypaV3 trace, a new `MemoryEngine` member needs: the union type (`memoryEngine.ts:4`), a branch in `memoryEngineOf`, a `setMemoryEngine` case clearing the five legacy flags, a decision on `memoryTakesChatsOf`, a new `Database` field plus `rtb/settingsFields.ts`, and the three UI label sites (`DefaultChatScreen.svelte:1193`, `PlusSheet.svelte:312`, `ThisChatSheet.svelte:345`) which would show the V3 modal for an unknown engine. A setting inside ChroMemory touches none of these, inherits ChroMemory's running condition (flag plus per-chat memory switch), and keeps `.bin` stripping in one place.
@@ -224,14 +266,14 @@ No abort signal (Stop pays and discards); whole-summary drop on any edit (HypaV3
 ## 6. Acceptance plan and what to measure first
 
 ### 6.1 Reuse
-`Agents/Tools/chromem-bench` (`engine.ts`, `score.ts`, `metrics.mjs`, `judge.mjs` request builder, timeout, `applyScores`, `SpendGuard`, `judge-run.mjs --live --spend-ok --max-requests N --model <id>`) and the S0/M4 corpora and cluster-bootstrap statistics of `Agents/Tools/ltm-eval/s0/` for notes. New work needed: a union candidate generator, a candidate-count flag, a context-messages flag, new corpus kinds, and per-language and per-length rows.
+`Agents/Tools/chromem-bench` (`engine.ts`, `score.ts`, `metrics.mjs`, `judge.mjs` request builder, timeout, `applyScores`, `SpendGuard`, `judge-run.mjs --live --spend-ok --max-requests N --model <id>`) and the S0/M4 corpora and cluster-bootstrap statistics of `Agents/Tools/ltm-eval/s0/` for notes. New work needed (revised 2026-12-01: no union generator, M0 found it no better than the fused order): a budget flag on `--replay`, a candidate-count flag, a context-messages flag, new corpus kinds, and per-language and per-length rows.
 
 ### 6.2 Corpus plan (synthetic only; no real chat text)
 The #985 corpus is small-vocabulary, hand-built and easy: use it as a regression floor, not as the evidence. Extend or add:
 - **Languages:** English and Korean (existing), plus Japanese, Spanish and Chinese (the emotion study showed the decision models at 0.857-0.929 across seven languages, so a recall judge is not obviously weaker in them), and **code-mixed** Korean/English chat. Report per language, never pooled.
 - **Mixed length:** the spec's two profiles (short-reply: median 220 characters, p90 900; long-reply: median 1000, p90 3000, max 8000) in the same chat, so units split (`UNIT_CHARS` 1200), and chat sizes 600, 2000, 5000 messages.
 - **Roleplay realism the current set lacks:** recurring cast names in nearly every message (so the actor is *not* a rare term and lexical gets weak), pronoun and ellipsis queries ("what did she say about it?"), short replies as queries, updates and contradictions (state changes; the M4 update cases), time references, OOC lines, long descriptive narration with one fact buried inside, and facts stated by one character about another (the M3 attribution error).
-- **Negative controls:** turns that need no memory. The judge should return low scores; measure false-inject rate and token saving. `filter` is only acceptable if this does not cost recall on positives beyond the agreed loss.
+- **Negative controls:** turns that need no memory. The judge should return low scores; measure false-inject rate and token saving. `filter` (withdrawn from v1; this applies only if it is ever reopened) is only acceptable if this does not cost recall on positives beyond the agreed loss.
 - **Robustness:** candidate text that contains instruction-like strings (the judge's `state` is untrusted text); a candidate set with near-duplicates; very long candidates.
 - **Generation:** build planted-fact chats with a cheap LLM from templates (gold is known by construction because the fact and the query are planted by the generator, not discovered afterwards), about 6 chats per language at 1500-2000 messages; paid, bounded, approved through lane A. Real-chat evidence is limited to aggregate analyzer output the maintainer chooses to share (the P0 analyzer pattern); no real text enters the repo.
 - **End-to-end leg (later):** feed the injected block to a main model and grade answer correctness on the planted fact. Expensive, so only for the finalists.
@@ -239,26 +281,31 @@ The #985 corpus is small-vocabulary, hand-built and easy: use it as a regression
 ### 6.3 Metrics and proposed gates (the maintainer sets the final ones)
 Per language and kind, with cluster-bootstrap intervals (chat as the cluster; `ltm-eval/s0/stats.mjs` has it): P@1, P@5, R@10, nDCG@10 (add), `packRecall`, injected tokens, false-inject rate on negatives, judge latency p50/p95, timeout rate, $ per 1000 sends. Suggested starting gates, consistent with #986's: hybrid base P@5 up at least 0.15 with a lower interval bound above 0, in every language row; no language row below baseline; `rerank` packed-recall change within 3 points; timeout rate at most 5% at the chosen limit; p95 added latency at most the budget in 3.7; fallback identity 100% (asserted per query); total cost at most $1 per 1000 turns for A+B. Tier B uses spec 6.6 (current-value accuracy and stale-assertion rate against snippets-only) on one API-class model and the two M3 models.
 
-### 6.4 What to measure first, in order
-- **M0 (free, offline, no key):** (a) oracle ceiling: with a perfect judge, R@K and packed recall for K = 30, 60, 100 under lexical, hybrid, **union** and dense candidate sets; (b) the same with the query built from the last 1, 2 and 3 messages; (c) "oracle filter" token savings. Decides whether a judge has headroom, whether the union generator is needed, and whether a longer query is a free win. Uses only `chromem-bench` and the synthetic embedder (its caveats apply).
-- **M1 (paid, about $0.3 total at the measured per-call cost, estimate; through lane A):** the #993 plan: all 432 queries, hybrid and lexical bases, Jev then Decision-1.1 with a raised timeout so latency is not censored, 30 candidates; then a 60-candidate variant (does a 60-question request work, and what does it cost and take?); a `filter` threshold sweep (1.0, 1.5, 2.0); Korean rows separately.
-- **M2 (paid, small):** the extended corpus (languages, lengths, negatives, injection strings), judge on the finalists.
-- **M3 (paid, small):** tier B notes pass plus decision validator on the M4 update cases, against rule-only validation, then the stale-assertion rate.
-- **M4 (device):** phone round-trip latency of the judge over mobile data and Wi-Fi from a Note 9 (note: the maintainer owns device rulings, lane A routes them); embed-plus-judge serial and parallel-start variants.
-- **Stop rules:** if M0 shows the oracle ceiling is within 0.05 of the baseline on hybrid, stop (there is no headroom). If M1's P@5 gain interval includes 0 on the hybrid base, stop tier A and do not build B or C for accuracy reasons.
+### 6.4 What to measure first, in order (revised 2026-12-01)
+
+**Status of the 2026-11-29 plan.** M0 done (#1002, offline). M1 done (#993 full run, 432 queries, both models, $0.31) and extended (#986 follow-up, 2026-11-30: widths 30-90, thresholds 0.25-2.0, top-k, recent-chat context, bursts; about $1.37). M2-M4 not done. **Stop rules:** rule 2 (P@5 interval includes 0) did not fire for the width-30 rerank runs it was written for: every such P@5 interval is clear of 0. Rule 1 (oracle ceiling within 0.05 of baseline) is **met at width 30** (the candidate ceiling 0.68 is below today's pack, 0.71) and **borderline at widths 42-60** (+0.04 to +0.06; #1002 recommendation 3). Read literally, rule 1 stops tier A at width 30 on this corpus; it was written for the 2400-token harness budget and short synthetic lines, so this revision does not apply it before N1 measures smaller budgets. That is a judgement for the maintainer (D1), not a result. The remaining question is whether real chats or smaller budgets change that, and the next steps are ordered to answer it cheaply.
+
+- **N1 (free, offline, first).** Budget sweep over the **saved** score files (`%TEMP%\jfull-jev2`, `jfull-d11` and the width-60 runs under `%TEMP%\r986`, present on 2026-12-01): packed recall and injected tokens, judge order against base order, at `budgetTokens` 600, 1200 and 2400 (the shipped default is min(2400, 0.15 × maxContext): 1200 for an 8k context, 600 for 4k, so these are real defaults, not only stress values). Rank order decides admission only at the budget edge (`pack.ts:113` re-sorts the block), so this is the measurement that says whether a judge changes what the main model sees. It needs one small harness change (a budget flag on `--replay`; the bench reads `CHROMEM_BUDGET` but the replay path is not checked for it) and no request. If the saved files are gone, recreating them costs about $0.31.
+- **N2 (paid generation, bounded, through lane A).** The mixed-length, multi-language planted-fact corpus of 6.2 (English, Korean, Japanese, Spanish, Chinese, code-mixed; short-reply and long-reply profiles in one chat; recurring cast names; pronoun and short-reply queries; negatives; instruction-like candidate text). Then run the baseline, the 3-message keyword query (#1002), and Jev at width 30 and 60 on it. Rows per language, never pooled.
+- **N3 (paid, small).** End-to-end leg on N2's finalists: give the injected block to a main model and grade answers on the planted fact. This measures what the user sees, which P@k cannot.
+- **N4 (paid, small; old M3).** Tier B notes pass with the decision validator on the M4 update cases, against rule-only validation (spec 6.6).
+- **N5 (device; old M4).** Phone round-trip latency of the judge from a Note 9 over Wi-Fi and mobile data (Note 9 rows only; device rulings go to the maintainer).
+- **Stop rule for N1-N3.** If N1 shows no packed-recall gain above 0.03 at any budget down to 600, and N3 shows no answer-accuracy gain with an interval clear of 0, stop tier A; tier B then stands or falls on its own spec 6.6 gate.
 
 ## 7. Not verified or not done
 
-- No model was run by this session. All model numbers are #986/#990's: synthetic, one PC, n = 9 queries per engine in the live leg.
-- Real chat text; Korean in depth for the judge (first chat only); phone latency; vendor retention terms; the alpha Decisions API's stability, rate limits and question limits above 30; 60-question requests.
-- Upstream source was not read: "upstream behaviour" here is the fork's copy. Whether upstream import tolerates fork additions (`createdAt` on HypaV3 summaries, a new `ltmSettings` key) was not traced.
+- No model was run by either #996 session. All model numbers come from #986, #990, #993 and the #986 follow-up: synthetic corpus, one PC. The 2026-11-29 draft had only the n = 9 live leg; the 2026-12-01 revision uses the full 432-query runs.
+- Real chat text; Korean in depth for the judge (first chat only); phone latency; vendor retention terms; the alpha Decisions API's stability over time; a real 429 or refusal (none seen at up to 16 concurrent calls); question counts above 90.
+- Upstream source was compared on 2026-12-01 (section 2.0); call counts and the post-processed-text claim were not checked in either tree. Whether upstream import tolerates fork additions (`createdAt` on HypaV3 summaries, a new `ltmSettings` key) was not traced.
 - `.bin` and `.rtb` writers for chat fields were not read end to end (the HypaV3 trace found no export-side stripping of `hypaV3Data` in `src/ts`; it is therefore believed to travel unchanged in `.bin`).
 - `requestChatData` cancel and `max_tokens` behaviour, reroll's effect on `chatId` and on alternates, `effectiveMemory`, `chroPreWrap`, the actual size of repeated-summary loss (could be measured with a stub summariser on a synthetic chat), the plugin's non-Korean behaviour and its full network-destination list.
-- Price of any cheap LLM used for notes; every note-pass dollar figure is a formula with illustrative prices.
+- Price of any cheap LLM used for notes: every note-pass dollar figure is a formula with ILLUSTRATIVE prices. No price was re-read on 2026-12-01: this session could not read web pages (the workflow hook does not admit the `web-fetch` role).
 - Whether the judge can start in parallel with the embedding (a seam check in `shadow.ts` not done).
 - Plugin report was a source read of the protected file by a subagent; I did not independently re-read it (MC-027 allows reading, bans quoting and shipping).
 
-## 8. Questions for the maintainer (through lane A), each with a recommendation
+## 8. Questions for the maintainer (2026-11-29 list, superseded by section 10)
+
+Kept for the record because MC-5281 cites Q1-Q9. Section 10 restates them as decisions D1-D10 with the 2026-12-01 evidence; where a recommendation changed, section 10 wins.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -274,8 +321,27 @@ Per language and kind, with cluster-bootstrap intervals (chat as the cluster; `l
 
 No question here is decided by this document.
 
-## 9. Top three findings (for lane A)
+## 9. Top three findings (for lane A), revised 2026-12-01
 
-1. **A judge cannot move recall, only order.** Baseline hybrid R@30 is 0.93 on partial, 0.80 on direct and only 0.31 on paraphrase (lexical 0.04), so deep mode needs a better candidate generator first (union of lexical and dense instead of RRF-fused top 30, plus a multi-message query), measurable offline for free before any paid leg (M0).
-2. **Build deep mode as a setting inside ChroMemory, tier by tier, not as a new engine.** Tier A (read-path judge, no stored data, exact fallback) costs about $0.14-0.36 per 1000 sends and 400-800 ms on a good connection; notes (tier B) reuse spec S5 with a decision-model validator; tags, supersession and a ledger are research only. A new `MemoryEngine` touches six coupling points that a setting avoids.
-3. **The legacy engines teach three things to avoid:** no abort signal (Stop pays and discards work), edit/reroll handling that either keeps stale text or drops whole summaries, and a blocking multi-call fan-out per send (the plugin: 4-5 calls and a 20 s timeout). Keying derived data by `rawHash`, passing an `AbortSignal`, a hard timeout with a pause after failures and exact fallback avoid all three; amendments to goal 8, the reranking non-goal, section 4, 5.6, 5.8, 8, 9 and 10 are listed in section 4.
+1. **A decision-model judge ranks better (P@1 +0.16 to +0.19, P@5 +0.07 to +0.09, width 30, 432 synthetic queries) but barely changes the injected block at the 2400-token budget the harness used (the cap; smaller contexts default to less, `settings.ts`)**, because the block is re-sorted into chat order and the pack fills the budget either way (packed recall about 0; +0.025 for Jev at width 60). `filter` loses recall at every setting that saves real tokens. The free next measurement is a budget sweep over the saved score files (N1); after that, a mixed-length, multi-language corpus and an end-to-end answer leg (N2, N3).
+2. **Build it, if at all, as a rerank-only setting inside ChroMemory, Jev first,** at $0.16-0.21 per 1000 sends (BILLED) and 390/508 ms p50/p95 on a PC, with a hard timeout, failure pause and exact fallback. Notes (tier B) reuse spec S5 with a decision-model validator and are priced by the user's own model; tags, supersession and a ledger stay research.
+3. **Upstream check:** the legacy-engine survey holds for upstream except where the fork changed it (section 2.0): upstream has no Stop race (the send waits for memory work), its HypaV2 block takes the oldest summaries, not the newest, and its resume and orphan rules are stricter. A free default-mode win found on the way: a keyword query from the last 3 user messages (#1002), which needs its own ticket and a real-chat check, not deep mode.
+
+## 10. Decisions for the maintainer (AskUserQuestion-ready, none decided here)
+
+Each row is one question with its options; the first option is this document's recommendation. Product, scope, persisted-format and security choices are the maintainer's (AGENTS.md); this document decides none. Suggested order: D1 first, because if the answer is "measure first", D3-D10 can wait.
+
+| # | Kind | Question | Options (recommended first) |
+|---|---|---|---|
+| D1 | scope | Given that a judge barely changes the injected block at the 2400-token harness budget (smaller contexts default to less, which may change that), what next for deep mode? | (a) Run the free N1 budget sweep first, then decide; (b) also fund N2 corpus generation and N3 end-to-end now; (c) park deep mode; (d) design tier A now anyway |
+| D2 | product/scope | Deep mode as a setting inside ChroMemory, or a separate memory engine? (old Q2) | (a) `ltmSettings.deep` inside ChroMemory; (b) a new `MemoryEngine` (six coupling points, section 5.4) |
+| D3 | security/privacy | May up to 30-60 candidate passages and the last 3 messages go to a decision-model vendor on every send in deep mode? (old Q1) | (a) Yes, opt-in, off by default, enable screen naming the destination, per-character off switch, lore never sent; (b) yes, without a per-character switch; (c) no |
+| D4 | security/format | The decision-endpoint key: where is it stored and exported? (old Q4) | (a) a `secretRef` slot, never in `ltmSettings`, left out of `.bin`, handled like other connection keys in `.rtb` (empty when the Keystore cannot decrypt it, MC-3074/3076); (b) reuse the existing OpenRouter key |
+| D5 | product | Which model for v1? (new) | (a) Jev 1.14 (fits 1000 ms at widths 30 and 60, stronger at 60); (b) Decision-1.1 (slightly higher at width 30, mostly over 800 ms at 60); (c) a user choice of either |
+| D6 | product | Judge mode? (old Q6, recommendation changed) | (a) rerank only; drop `filter` from v1 (measured to lose recall); (b) also offer `filter` at threshold 0.25 for Jev on the lexical base only |
+| D7 | product | Latency policy (old Q7) | (a) block the send up to a user-set timeout (default 1000 ms) with a pause after 2 failures; (b) background judge of the previous turn (weaker) |
+| D8 | product | Spend cap (old Q8) | (a) a small daily cap (for example $0.25) with a visible counter; (b) no cap, usage shown only |
+| D9 | product | Switch granularity (old Q9) | (a) per-character and per-chat, same pattern as the memory switch; (b) global only |
+| D10 | persisted format | If tier B (notes) proceeds: notes model and where tier C tags would live (old Q3, Q5) | (a) notes through the existing `memory` sub-model route and `ltmData` v1 per spec S5; tags (only if tier C proceeds) in a rebuildable byte-store cache with an `.rtb` side section, never in `.bin`; (b) a separate notes-model setting; (c) tags in the chat core `ltmData` |
+
+Separate from deep mode, a candidate for lane A to ticket: the 3-message keyword query for default ChroMemory (#1002 recommendation 2), after an opt-in real-chat keyword trace.
