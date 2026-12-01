@@ -18,6 +18,7 @@ function createIdbBackend(db: IDBDatabase): KeepBackend {
             readKeys: readonly string[],
             plan: (values: Map<string, string | undefined>) => BackendPlan<T>,
             opts?: RunOpts,
+            follow?: (values: ReadonlyMap<string, string | undefined>) => readonly string[],
         ): Promise<T> {
             return new Promise<T>((resolve, reject) => {
                 let tx: IDBTransaction
@@ -33,6 +34,14 @@ function createIdbBackend(db: IDBDatabase): KeepBackend {
                 let pending = readKeys.length
                 // The planner and its writes run inside the last read's success
                 // callback: no promise is awaited between the reads and the writes.
+                const abort = (error: unknown): void => {
+                    try {
+                        tx.abort()
+                    } catch {
+                        // already finished
+                    }
+                    reject(error)
+                }
                 const execute = (): void => {
                     try {
                         const planned = plan(values)
@@ -44,12 +53,34 @@ function createIdbBackend(db: IDBDatabase): KeepBackend {
                         }
                         outcome = { value: planned.result }
                     } catch (error) {
-                        try {
-                            tx.abort()
-                        } catch {
-                            // already finished
+                        abort(error)
+                    }
+                }
+                // The follow reads are issued from the last first-phase callback, so they join the same transaction.
+                const afterFirstReads = (): void => {
+                    if (!follow) {
+                        execute()
+                        return
+                    }
+                    try {
+                        const extra = follow(values).filter((key) => !values.has(key))
+                        if (extra.length === 0) {
+                            execute()
+                            return
                         }
-                        reject(error)
+                        let left = extra.length
+                        for (const key of extra) {
+                            const request = store.get(key)
+                            request.onsuccess = () => {
+                                values.set(key, valueOf(request.result))
+                                left--
+                                if (left === 0) {
+                                    execute()
+                                }
+                            }
+                        }
+                    } catch (error) {
+                        abort(error)
                     }
                 }
                 tx.oncomplete = () => {
@@ -62,7 +93,7 @@ function createIdbBackend(db: IDBDatabase): KeepBackend {
                 tx.onerror = () => reject(failure(tx.error, 'preset keep transaction failed'))
                 tx.onabort = () => reject(failure(tx.error, 'preset keep transaction aborted'))
                 if (pending === 0) {
-                    execute()
+                    afterFirstReads()
                     return
                 }
                 for (const key of readKeys) {
@@ -71,7 +102,7 @@ function createIdbBackend(db: IDBDatabase): KeepBackend {
                         values.set(key, valueOf(request.result))
                         pending--
                         if (pending === 0) {
-                            execute()
+                            afterFirstReads()
                         }
                     }
                 }

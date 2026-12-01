@@ -2,7 +2,7 @@
 // The IndexedDB backend over fake-indexeddb: the pinned database name, version and store, the same op
 // round trip as the memory double, the null degrade path, an aborted planner and the dropped connection.
 // Every case uses a private factory, so no database leaks from one case to the next.
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBDatabase, IDBFactory } from 'fake-indexeddb'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { botPreset } from 'src/ts/storage/database.svelte'
 import { createPresetKeepStore, type KeepBackend, type PresetKeepStore } from '../adapter'
@@ -235,5 +235,33 @@ describe('degrade path', () => {
         expect(await getPresetKeepStore(factory)).toBeNull()
         await expect(backend!.run([HEADER_KEY], () => ({ puts: [], deletes: [], result: 0 }))).rejects.toBeDefined()
         await expect(first!.readIndex()).rejects.toBeDefined()
+    })
+})
+
+describe('a skipIfSame capture', () => {
+    test('RE5 reads the newest point inside the capture transaction and skips an equal one', async () => {
+        const factory = new IDBFactory()
+        const { store } = await openStore(factory)
+        const entry = { pid: 'a', kind: 'quiet', name: 'n', slot: preset('one'), skipIfSame: true } as const
+        await store.capture([entry], { now: 1, liveIds: NONE, protect: [] })
+        const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction')
+        const result = await store.capture([entry], { now: 2, liveIds: NONE, protect: [] })
+        expect(transaction).toHaveBeenCalledTimes(1)
+        transaction.mockRestore()
+        expect(result).toEqual({ ok: true, written: [] })
+        const index = await store.readIndex()
+        expect(index.ok && index.rows.filter(isPointRow)).toHaveLength(1)
+    })
+
+    test('a follow function that throws aborts the transaction and rejects, writing nothing', async () => {
+        const factory = new IDBFactory()
+        const backend = await openPresetKeepIdb(factory)
+        if (!backend) {
+            throw new Error('open failed')
+        }
+        await expect(backend.run([HEADER_KEY], () => ({ puts: [['k', 'v']], deletes: [], result: 1 }), undefined, () => {
+            throw new Error('follow')
+        })).rejects.toThrow('follow')
+        expect(await dump(factory)).toEqual({})
     })
 })

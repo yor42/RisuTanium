@@ -3,6 +3,7 @@ import { flushStudioFields } from '../../studio/fieldFlush'
 import { withdrawOpenPresetId } from '../../studio/edit/openPresetForm.svelte'
 import { savedPresetFor, setPreset, type botPreset } from '../database.svelte'
 import { rebaselineActivePreset, releaseVisitFirstChange, takeVisitFirstChange } from '../presetSlotSync.svelte'
+import { cancelQuiet, clearStudio } from './autoState'
 import { liveIdSet, type CaptureEntry } from './core'
 import { keepStoreWithin, resolveKeepTarget } from './deleteFlow'
 import { PRESET_FIELD_CLASS, type PresetFieldClass } from './fieldClass'
@@ -62,7 +63,7 @@ export async function restorePresetPoint(pid: string, n: number): Promise<Restor
     const now = Date.now()
     const entries: CaptureEntry[] = []
     if (take !== null) {
-        entries.push(pointEntry('firstChange', take.copy))
+        entries.push({ ...pointEntry('firstChange', take.copy), skipIfSame: true })
     }
     entries.push(pointEntry('beforeRestore', before))
     let kept = false
@@ -101,5 +102,8 @@ export async function restorePresetPoint(pid: string, n: number): Promise<Restor
         setPreset(live, slot)
         rebaselineActivePreset()
     }
+    // The strict beforeRestore point already holds the state a pending quiet point would keep.
+    cancelQuiet(pid)
+    clearStudio(pid)
     return { ok: true }
 }

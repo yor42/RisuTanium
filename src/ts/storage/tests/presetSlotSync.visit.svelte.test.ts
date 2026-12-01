@@ -2,10 +2,11 @@
 // The visit's first-change flag of the active preset: when a visit has changed, who may take the one point, and when a
 // failed claim may free the flag again. Over the real reactive database object and the real watcher.
 import { flushSync } from 'svelte'
-import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-vi.mock(import('../../stores.svelte'), () => {
+// The factory loads the store helper itself: the glob below pulls the module under test in ahead of this file's own imports.
+vi.mock(import('../../stores.svelte'), async () => {
+    const { writable } = await import('svelte/store')
     const state = $state({ db: {} as unknown })
     return {
         DBState: state,
@@ -29,10 +30,18 @@ import {
     releaseVisitFirstChange,
     resetPresetSlotSyncForTests,
     syncActivePresetSlot,
+    slotRefused,
     takeVisitFirstChange,
     visitHasChange,
     watchActivePreset,
 } from '../presetSlotSync.svelte'
+
+// The handler setter is reached through a glob so this file's imports stay as before; it is absent until the hand-out exists.
+type WriteHandler = (id: string, firstChange: Plain | null) => void
+const syncModules = import.meta.glob<{ setActiveSlotWriteHandler?: (fn: WriteHandler | null) => void }>('../presetSlotSync.svelte.ts', { eager: true })
+function installHandler(fn: WriteHandler | null): void {
+    Object.values(syncModules).forEach((mod) => mod.setActiveSlotWriteHandler?.(fn))
+}
 
 type Plain = Record<string, unknown>
 
@@ -133,13 +142,32 @@ describe('visitHasChange and takeVisitFirstChange', () => {
         expect(visitHasChange('id-a')).toBe(false)
     })
 
-    test('R12a-interim a writing pass consumes the flag without handing a point out', () => {
+    test('a writing pass takes the flag and hands the pre-write slot to the handler, once per visit', () => {
+        const calls: [string, Plain | null][] = []
         start()
+        installHandler((id, firstChange) => { calls.push([id, firstChange]) })
         db().mainPrompt = 'edited'
         pass()
         expect(slotOf(0).mainPrompt).toBe('edited')
         expect(visitHasChange('id-a')).toBe(true)
         expect(takeVisitFirstChange('id-a')).toBeNull()
+        expect(calls).toHaveLength(1)
+        expect(calls[0][0]).toBe('id-a')
+        expect(calls[0][1]?.mainPrompt).toBe('m0')
+        db().mainPrompt = 'edited again'
+        pass()
+        expect(calls.map((call) => call[1]?.mainPrompt)).toEqual(['m0', undefined])
+    })
+
+    test('R12e-s3 a throwing handler leaves the slot written and the slot sync unrefused', () => {
+        start()
+        installHandler(() => { throw new Error('handler') })
+        db().mainPrompt = 'edited'
+        expect(syncActivePresetSlot()).toBe(true)
+        flushSync()
+        expect(slotOf(0).mainPrompt).toBe('edited')
+        expect(slotRefused('id-a')).toBe(false)
+        expect(syncActivePresetSlot()).toBe(false)
     })
 
     test('the copy of an unreadable slot throws no error and leaves the flag free', () => {
@@ -195,6 +223,14 @@ describe('releaseVisitFirstChange', () => {
         noteActiveSlotOverwrite('id-a')
         releaseVisitFirstChange(taken.token)
         expect(takeVisitFirstChange('id-a')).toBeNull()
+    })
+
+    test('RE1-E1 an overwrite note with no claim held does not block the release of a later claim', () => {
+        start()
+        noteActiveSlotOverwrite('id-a')
+        const taken = takeAfterEdit()
+        releaseVisitFirstChange(taken.token)
+        expect(takeVisitFirstChange('id-a')).not.toBeNull()
     })
 
     test('an overwrite note for another preset changes nothing', () => {

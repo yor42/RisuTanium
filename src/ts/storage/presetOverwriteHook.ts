@@ -21,3 +21,45 @@ export function beforeActiveSlotOverwrite(id: unknown): void {
         console.error(error)
     }
 }
+
+type PresetSwitchHook = (listFrom: unknown, to: unknown) => void
+
+let switchHook: PresetSwitchHook | null = null
+
+/** Registers the handler for a preset switch (or removes it with null). One handler at a time. */
+export function setPresetSwitchHook(fn: PresetSwitchHook | null): void {
+    switchHook = fn
+}
+
+/** Called by `changeToPreset` with the ids of the outgoing and incoming presets as the list holds them. A throw is logged. */
+export function presetSwitching(listFrom: unknown, to: unknown): void {
+    if (switchHook === null) {
+        return
+    }
+    try {
+        switchHook(listFrom, to)
+    } catch (error) {
+        console.error(error)
+    }
+}
+
+type BeforeInactivePresetWrite = (id: string, slot: unknown) => void
+
+let inactiveWriteHook: BeforeInactivePresetWrite | null = null
+
+/** Registers the handler for a Studio write into a preset that is not the active one (or removes it with null). */
+export function setBeforeInactivePresetWrite(fn: BeforeInactivePresetWrite | null): void {
+    inactiveWriteHook = fn
+}
+
+/** Called by the Studio preset adapter before its first assignment into a non-active slot. A throw is logged. */
+export function beforeInactivePresetWrite(id: unknown, slot: unknown): void {
+    if (inactiveWriteHook === null || typeof id !== 'string' || id === '') {
+        return
+    }
+    try {
+        inactiveWriteHook(id, slot)
+    } catch (error) {
+        console.error(error)
+    }
+}

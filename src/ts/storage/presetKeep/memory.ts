@@ -34,6 +34,7 @@ export function createMemoryBackend(): MemoryKeepBackend {
             readKeys: readonly string[],
             plan: (values: Map<string, string | undefined>) => BackendPlan<T>,
             opts?: RunOpts,
+            follow?: (values: ReadonlyMap<string, string | undefined>) => readonly string[],
         ): Promise<T> {
             runs.push(opts)
             const hold = holds.shift()
@@ -44,6 +45,11 @@ export function createMemoryBackend(): MemoryKeepBackend {
                 const values = new Map<string, string | undefined>()
                 for (const key of readKeys) {
                     values.set(key, data.get(key))
+                }
+                if (follow) {
+                    for (const key of follow(values)) {
+                        values.set(key, data.get(key))
+                    }
                 }
                 const planned = plan(values)
                 for (const key of planned.deletes) {

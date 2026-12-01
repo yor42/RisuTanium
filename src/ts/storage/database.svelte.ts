@@ -31,7 +31,7 @@ import { blankSecretRef } from '../secretRef'
 import { shareSafePreset } from '../shareStrip'
 import { safeStructuredClone } from '../polyfill';
 import { isLocked, lockedGroups, type LockHost } from './presetLocks';
-import { beforeActiveSlotOverwrite } from './presetOverwriteHook';
+import { beforeActiveSlotOverwrite, presetSwitching } from './presetOverwriteHook';
 import { AssetList, toAssetList } from './assetList';
 import {
     DEFAULT_CHAT_LOAD_ADDITIONAL_PAGES,
@@ -2634,6 +2634,7 @@ export function changeToPreset(id =0, savecurrent = true){
     let db = DBState.db
     let pres = db.botPresets
     const newPres = pres[id]
+    presetSwitching(pres[db.botPresetsId]?.id, newPres?.id)
     db.botPresetsId = id
     setPreset(db, newPres)
 }

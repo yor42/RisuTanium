@@ -277,6 +277,7 @@ describe('the active preset slot follows the working settings through the save l
             syncActivePresetSlot: () => { throw new Error('hook') },
             watchActivePreset: () => {},
             slotRefused: () => false,
+            setActiveSlotWriteHandler: () => {},
         }))
         const page = await startPage()
         await commitAfter(page, () => { page.db.mainPrompt = 'typed' })

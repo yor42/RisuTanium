@@ -80,8 +80,28 @@ export function slotRefused(presetId: string): boolean {
     return refusedSlots.has(presetId)
 }
 
+/**
+ * Called by a writing pass for the active preset, after the visit flag is settled and before the slot keys are assigned.
+ * `firstChange` is a private plain copy of the slot as it stood before the write when this pass is the first writing pass of
+ * a visit whose flag was free, else null.
+ */
+export type ActiveSlotWriteHandler = (id: string, firstChange: botPreset | null) => void
+
+let writeHandler: ActiveSlotWriteHandler | null = null
+
+/** Registers the handler (or removes it with null). One handler at a time. */
+export function setActiveSlotWriteHandler(fn: ActiveSlotWriteHandler | null): void {
+    writeHandler = fn
+}
+
+/** The id of the preset whose visit the baseline stands for, or null before the first baseline. */
+export function activeVisitId(): string | null {
+    return baseline?.id ?? null
+}
+
 export function resetPresetSlotSyncForTests(): void {
     baseline = null
+    writeHandler = null
     refusedSlots.clear()
     clearPresetSlotEcho()
 }
@@ -233,7 +253,17 @@ export function syncActivePresetSlot(deps: SlotSyncDeps = productionDeps): boole
                     wrote = true
                     // A writing pass consumes the visit's first-change point without taking one.
                     base.passWrote = true
+                    const firstOfVisit = base.taken === null
                     base.taken ??= 'pass'
+                    // Before the slot is written: the first writing pass of a visit hands out the pre-write copy, and every
+                    // writing pass reports the write. The handler never reaches the pass: a throw is recorded and dropped.
+                    if (writeHandler !== null) {
+                        try {
+                            writeHandler(base.id, firstOfVisit ? asPreset(slotPlain) : null)
+                        } catch (error) {
+                            recordCaughtError('presetSlotSync.handOut', error)
+                        }
+                    }
                     // The write hook's own marks for these copies are dropped: this pass encodes them and sets the flag.
                     withQuietPresetSlotWrite(() => {
                         for (const key of keys) {
@@ -333,9 +363,13 @@ export function takeVisitFirstChange(id: string, deps: SlotSyncDeps = production
     return { copy, token }
 }
 
-/** Notes that a save is about to overwrite the active slot of preset `id`; a failed claim then does not free the flag. */
+/**
+ * Notes that a save is about to overwrite the active slot of preset `id`; a failed claim then does not free the flag.
+ * Only while a claim is held: with no claim there is nothing a release could free, and an unchanged overwrite must not
+ * block the release of a later claim.
+ */
 export function noteActiveSlotOverwrite(id: string): void {
-    if (baseline !== null && baseline.id === id) {
+    if (baseline !== null && baseline.id === id && baseline.taken !== null && baseline.taken !== 'pass') {
         baseline.overwritten = true
     }
 }
