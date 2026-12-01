@@ -44615,3 +44615,168 @@ The guard's `am kill io.github.yor42.risutanium` exits 0 but did not end the pro
 
 ### MC-6420 — 2026-12-01, session; investigation result
 The native import copy has no source-level step whose cost grows with files written; the D4 slowdown is not established to be ours. Reason: every per-entry step is constant (Agents/Findings-2026-12-01-1154-native-copy-slowdown.md); kernel create, fsync and rename into one flat `assets/` directory (H1) or a time-based device effect (H2) remain open. Measurement row N1 (M1 to M4) separates them; no fix is proposed until it names a step.
+
+# MC entries: records PR 2026-12-01 (block 6440..6449)
+
+### MC-6440 — #1140 D1: run rows R1, R2 and R4 on a MEASURE build at the next device run, 2026-12-01
+
+- Tag: maintainer answer (AskUserQuestion D1 of section 7 of `Agents/Findings-2026-12-01-android-byte-transport.md`, relayed in the records brief from lane A's session). Date 2026-12-01; exact time UNKNOWN. Related: `#1140`, `MC-6380`.
+
+Option chosen: "Yes, R1+R2+R4 (Recommended)". The three Note 9 rows (R1, R2, R4) run on a MEASURE build at the next device run. Not chosen: also R3a/R3b now, and no measurement.
+
+### MC-6441 — #1140 D2 and D3: binary WebMessage channel is a spike only, with a written go rule, 2026-12-01
+
+- Tag: maintainer answers (AskUserQuestion D2 and D3 of the same section, relayed in the records brief). Date 2026-12-01; exact time UNKNOWN. Related: `#1140`, `MC-6380`, `MC-328` item 1.
+
+D2: a binary WebMessage channel for page-born bytes is a spike only (rows R3a/R3b), decided after the result; planning it is not approved. D3: the go rule is that the binary channel (option B of the findings doc) proceeds only if R3b is at least 3 times the best serial R2 rate and no 4 MiB message blocks the main thread for more than 50 ms.
+
+### MC-6442 — #1140 D4: #1145 filed for native sources of picked asset saves, not staged until after the chunk-size slice, 2026-12-01
+
+- Tag: maintainer answer (AskUserQuestion D4 of the same section, relayed in the records brief). Date 2026-12-01; exact time UNKNOWN. Related: `#1140`, `#1145`, `#1033`.
+
+The ticket for option D (Rust copies and hashes the picked file) is filed as #1145 and is not staged until the chunk-size slice has landed.
+
+### MC-6443 — #1140 D5: the Android chunk ceiling follows the R2 measurement up to 8 MiB, 2026-12-01
+
+- Tag: maintainer answer (AskUserQuestion D5 of the same section, relayed in the records brief). Date 2026-12-01; exact time UNKNOWN. Related: `#1140`, `MC-6440`.
+
+Option chosen: follow R2 up to 8 MiB. Not chosen: cap at 4 MiB, and stay at 1 MiB.
+
+### MC-6444 — #1033 closed by hand with D4 a known gap; follow-ups #1154 and #1155, 2026-12-01
+
+- Tag: maintainer decision (closing an issue by hand, relayed in the records brief; the close comment is on #1033). Date 2026-12-01 (the issue shows closed at 04:55 UTC). Related: `#1033`, `#1154`, `#1155`, `#1153`.
+
+Stages A0, A, B, C and D are merged and #1033 is closed. Known gaps named in the close comment: row D4 (USB unplugged, screen off) was not measured because the unplug was declined, `am kill` did not end the process through the guard so kills were seen only through force-stop, rows D3 and D7 need a measure build, and stage D PC rows P1 and P3 to P6 are still owed on the PC. Follow-ups: #1154 (native import copy slows to about 0.1 MiB/s with 150,000 tiny assets) and #1155 (Samsung My Files does not offer RisuTanium for a .bin backup).
+
+# MC block 6460-6469 (#1137 Ivory scroll cost, 2026-12-01)
+
+Related: DQ-R2 row E findings, MC-5151. Findings: `Agents/Findings-2026-12-01-ivory-scroll-cost.md`.
+
+### MC-6460 — 2026-12-01, session; method
+PC-first investigation ran on a synthetic 200-message chat in the Vite dev build with a 4x CPU throttle. A pack set only through `activeThemePack` stays in shape mode (ornaments stripped); the measurement uses `selectThemePack`. The PC did not reproduce a rule-level cost; the one structural difference is two compositing layers from the header and composer backdrop-filter. No shipped file changed; a look change needs the maintainer.
+
+# MC block 6450-6459 (#1045 plan session, 2026-12-01)
+
+Plan: `Agents/stages/1045/PLAN.md` (designer). Related: MC-5488 (Slice 1 keeps the page walk; removal is a follow-up decided from the spike), MC-5489, MC-081 (no write before the whole file is known to carry no encryption marker), MC-5410 (assets before commit, no journal; JS fallback), MC-5485..5487 (desktop path arm). Evidence: `Agents/Findings-2026-11-30-rust-slice1-spike.md` SP3 (walk at most 35.8 s against about 90 s of native copy on a 1.46 GiB synthetic file, n=1), `Agents/Findings-2026-12-01-dq-r15-device.md` D1/D5/D6 (native route taken, 17,070 assets, 0 missing, 0 extras, 0 temp).
+
+### MC-6450 — 2026-12-01, maintainer, AskUserQuestion; error behavior
+On the native route without the page walk, a page-side check that finds the Rust listing disagreeing with the file closes the native job and runs today's JS route over the same file (full walk and JS copy); nothing has been written at that point, and bad files then get today's messages (encrypted, ends early, no database). The note carries counts only. Option chosen: fall back to the JS route (recommended). Not chosen: refuse the restore; warn and continue with the listing.
+
+### MC-6451 — 2026-12-01, maintainer, AskUserQuestion; scope of the kept check
+The release build keeps, besides the existing identity check (size and 8 sample windows), a targeted header check: the page re-reads and parses from its own file the headers it consumes itself (the database entry, inlay parts, first and last entry, plus a few others) and compares them with the listing. The full walk and the entry-by-entry cross-check stay only in MEASURE builds, for device runs. Option chosen: targeted header check (recommended). Not chosen: identity check only; full walk in MEASURE only with no release check.
+
+### MC-6452 — 2026-12-01, maintainer, AskUserQuestion; scope
+Skipping the walk applies to every native import route: the Android picked file and the desktop path arm (Windows, macOS, Linux). Routes without a native source (OS-opened file, boot import, server/web) keep the walk. Option chosen: all native routes (recommended). Not chosen: Android only first.
+
+### MC-6453 — 2026-12-01, session; reading of MC-6451
+The targeted header check covers every entry the page consumes by name, not only the examples MC-6451 lists: ordinal 0 and the last entry, every entry with a short name (64 bytes or less: the database, every cold-storage unit, and every name long enough to decode to the encryption marker), every inlay part, and 16 random further entries. Reason: MC-6451 asks for the headers the page consumes itself, and the page reads cold units by name in the scan. The read cost for a library with thousands of cold units is an estimate, measured by the plan's device row. Ruling asked of nobody; the maintainer may veto.
+
+### MC-6454 — 2026-12-01, session; reading of MC-6450, Gate 1 round 1 F1
+Every JS fallback runs the walk. When Rust refuses the plan after a listing the page accepted, the page runs the full walk and continues with the JS copy only if the walk's entries and short names equal the ones built from the listing. A walk that refuses gives today's refusal and message. A difference refuses before any write with the existing "backup file unreadable" message and a counts-only note. The dialogs already answered are not asked again. Ruling asked of nobody; the maintainer may veto.
+
+### MC-6455 — 2026-12-01, session; plan r2 open item O1
+The page's native job is closed in one place, the existing restore `try`, which now starts before the native open. A consequence is accepted: an unexpected error before the point of no return on the picker route now shows one "backup restore failed" message, where today it shows none. One message for an unexpected failure is the existing rule for later errors in the same `try`. Nothing is written in either case. Ruling asked of nobody; the maintainer may veto.
+
+### MC-6456 — 2026-12-01, maintainer, AskUserQuestion; error behavior; replaces the refusal branch of MC-6454
+In the rare case where Rust refuses the copy plan after the page accepted its listing, and the full walk then finds an index different from the listing's, the restore is redone from the walk: the scan and database read are rebuilt from the walk's index, the scale and left-out questions are asked again, and the JS copy runs. A good file restores, as today. Option chosen: redo from the walk (recommended). Not chosen: refuse with "backup file unreadable" (MC-6454's earlier branch). Basis: Gate 1 round 2 E1. MC-6454 otherwise stands: when walk and listing agree the JS copy runs at once with no question repeated, and a walk that refuses gives today's message.
+
+# MC block 6480-6489 (#1045 implementation session, 2026-12-01)
+
+Plan: `Agents/stages/1045/PLAN.md` (r2 with amendments A1-A6), merged as PR #1161. Earlier entries: `Agents/mc/1045.md` (MC-6450..6456).
+
+### MC-6480 — 2026-12-01, maintainer; confirms MC-6453, MC-6454, MC-6455
+The maintainer confirmed the three session readings of the plan stage, which are therefore no longer open to veto:
+- **MC-6453**: the release header check covers every entry the page consumes by name: the first and last entries, every entry with a name of 64 bytes or less, every inlay part, and 16 random further entries.
+- **MC-6454**: every JS fallback runs the full walk and continues only if the walk agrees with the listing. A walk that refuses gives today's message. The refusal branch for a walk that differs is replaced by MC-6456 (redo from the walk).
+- **MC-6455**: one restore `try` starts before the native open, so a single `finally` closes the native job. An unexpected error before the point of no return on the picker route shows one "backup restore failed" message.
+Recorded from the lane A staging brief for the implementation session.
+
+### MC-6481 — 2026-12-01, session; record accuracy for MC-6455, Gate 2 E4
+MC-6455 said that an unexpected error before the point of no return on the picker route showed no message before this change. That describes only the `input.onchange` path of `LoadLocalBackup()` called with no argument, and no production caller does that. Every production route already passed through the wrapper that shows one "backup restore failed". So the visible change is none: every path shows exactly one message, and the native job is now also closed. Test T20 is a reproducer for the job close and a compatibility guard for the message count.
+
+# MC block 6490-6499 (#1159 ChroMemory keyword query from the last 3 user messages, 2026-12-01)
+
+Related: #1002 recommendation 2, #996 N2/N3, MC-6400..6403. Findings: `Agents/Findings-2026-11-29-chromem-candidates.md`, `Agents/Findings-2026-12-01-ltm-n2-n3.md`.
+
+### MC-6490 — 2026-12-01, session; scope
+Sized Tier 1: the change touches only the text handed to the keyword rank in `shadow.ts`; no persisted format, no index, vector or settings change. The keyword rank now reads the newest message plus up to the two user-role messages before it (oldest first, newline-joined, hidden thoughts and asset prompts removed); the vector query still embeds the newest message alone. No new setting: the plan found no product risk beyond the measured partial-query drop, which the ticket already records.
+
+### MC-6491 — 2026-12-01, session; evidence limits
+The bench measurement behind this (#1002, synthetic concept embedder) leaves the dense side newest-only; the #996 N3 `kw3` arm in `real-engine.ts` also averages the three dense vectors, so those end-to-end rows do not isolate the keyword-only change. The shipped change matches the #1002 arm (keyword only). The synthetic embedder carries the dense side, the lead conditions are assumed, and nothing here measures real chats.
+
+### MC-6492 — 2026-12-01, session; leftover
+Item 2 (an opt-in trace of the keywords the 3-message query adds on a real chat sample) is not delivered: the maintainer's chats were not read. The synthetic equivalent is the regression reproducer in `chroMemory/tests/keywordQuery.test.ts`; the existing ChroMemory trace already records `query.terms`, so a real trace needs no new mechanism, only the maintainer comparing terms with and without earlier messages on a chat of their choice.
+
+# #148 stage C ticket-session records (block MC-6430..6439)
+
+### MC-6430 — #148 C deleting one restore point asks a confirm, 2026-12-01
+
+- Tag: maintainer ruling (ticket session #148 C, AskUserQuestion, designer open item OQ2). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-2075`.
+
+**Ruling.** Delete on a single restore point first asks "Delete this restore point? This cannot be undone." A cancel deletes nothing.
+
+### MC-6431 — #148 C where restore points open, 2026-12-01
+
+- Tag: maintainer ruling (ticket session #148 C, AskUserQuestion, designer open item OQ4 and the MC-5765 veto question OQ1). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5762`, `MC-5765`.
+
+**Ruling.** The classic preset page offers "Restore points" on the active preset only. Studio's Manage presets sheet keeps the per-row "Restore points" entry for every preset, active or not; MC-5765 is not vetoed.
+
+### MC-6432 — #148 C a manual restore point is always stored, 2026-12-01
+
+- Tag: maintainer ruling (ticket session #148 C, AskUserQuestion, grill item G1). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-2075`.
+
+**Ruling.** "Save restore point" stores a point on every tap, even when it equals the newest point (no equality skip). Repeated taps evict the preset's oldest points under the 10-per-preset cap, as MC-2075 specifies.
+
+### MC-6433 — #148 C the device-only note shows on every list, 2026-12-01
+
+- Tag: maintainer ruling (ticket session #148 C, AskUserQuestion, designer open item OQ3). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5760`.
+
+**Ruling.** The note that restore points and deleted presets stay on this device and are not in backups is one static line at the bottom of the Restore points sheet and of the Recently deleted section, always shown. No UI flag is persisted.
+
+### MC-6434 — #148 stage C closes the issue; device rows stay owed, 2026-12-01
+
+- Tag: maintainer ruling (ticket session #148 C, AskUserQuestion). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-2713`, `MC-2747`.
+
+**Ruling.** The stage C PR uses `Closes #148`. The Note 9 device rows D1-D5 stay owed after the merge: lane A queues the run, and a failing row opens a follow-up issue instead of keeping #148 open.
+
+# MC block 6540-6549 (#363 light-pack apply cost session, 2026-12-01)
+
+### MC-6540 — 2026-12-01, session; re-measure result and no code change for #363
+The step-1 re-measure of the light-pack apply cost on a production build of `origin/main` at `4911bd741` (control: `wantsLightBase` forced false) shows about +18 to 22 percent for the two light built-ins (Office Sheet +23 ms, Scratch White +40 ms, noisy) and nothing for the dark control, against a 50 percent tripwire. The light proofs now ride in the same worker request as the shape jobs, so there is no second judge round to skip or cache. Per the ticket brief, step 2 (cut the second judgement) is therefore not done, and `judgeVariants`, `wantsLightBase` and the install rules are unchanged. The PR carries the measurement note `Agents/Findings-2026-12-01-363-light-apply-remeasure.md` and a harness control; it uses `Refs #363` because N9-D2 (Note 9) is not measured. Recorded for the maintainer to close #363 on the PC evidence or to keep it open for the phone row.
+
+### MC-6541 — 2026-12-01, session; harness `stripLight` is not a control
+`Agents/Tools/apply-cost` `runApply(..., stripLight)` rewrites the built-in descriptor's `modes`, which the apply path ignores (it reads the archive manifest's modes), so it never removed the light jobs. The harness now has a `NOLIGHT=1` build control instead, documented in its README.
+
+# MC block 6530-6539 (#979 Studio depth prompt edits absent or wrong-typed values like classic, 2026-12-01)
+
+Related: #979, #733, MC-4869, MC-3941, MC-1827, MC-011, MC-350.
+
+### MC-6530 — #979: Studio edits an absent or wrong-typed depth_prompt.prompt like classic; container rulings and the MC-1827 widening, 2026-12-01
+
+- Tag: decision (maintainer rulings asked by the #979 session). Date: 2026-12-01. Exact times: UNKNOWN. Related: `#979`, `MC-4869`, `MC-3941`, `MC-1827`, `MC-011`.
+
+**What was decided.** Studio edits `depth_prompt.prompt` of a character like the classic editor, as MC-4869 did for five simple paths: the first edit overwrites a wrong-typed `prompt` and undo restores it exactly; undo of an edit on a missing `prompt` key inside an existing `depth_prompt` object deletes the key. Three maintainer rulings settle the container itself:
+
+1. `depth_prompt` absent: the first edit creates `{depth: 0, prompt: <text>}` and undo leaves `{depth: 0, prompt: ''}` (today's behaviour). Classic never deletes the object either; character selection already creates it by migration.
+2. `depth_prompt` not an object (a string or an array, damaged data): the first edit replaces it with a fresh `{depth: 0, prompt: <text>}` and undo cannot restore the damaged value, as MC-3941 accepted for `additionalData` (MC-011).
+3. The MC-1827 widening is accepted for the one new alias path: an older build refuses a whole history record that names it and keeps its bytes. The history store version is unchanged; no migration.
+
+### MC-6531 — #979: undo after a damaged depth_prompt was replaced leaves {depth: 0}, 2026-12-01
+
+- Tag: decision (maintainer ruling asked by the #979 session). Date: 2026-12-01. Exact times: UNKNOWN. Related: `#979`, `MC-6530`, `MC-3941`.
+
+**What was decided.** When the first Studio edit replaced a non-object `depth_prompt` (MC-6530 item 2), its undo removes the `prompt` key and leaves `{depth: 0}`, not `{depth: 0, prompt: ''}`. It is the mechanism MC-3941 accepted for `additionalData`: the edit read the field as absent, and undo writes that reading through the alias row's `absent: 'delete'`. Both shapes read as "no depth prompt" in prompt assembly and export; no reader special case is added.
+
+# MC block 6570-6579 (#1171 session, 2026-12-01)
+
+### MC-6570 — 2026-12-01, session; scope of #1171 after the stop to lane A
+Lane A re-scoped #1171 to option A (maintainer decision D5, 8 MiB with 4 in flight, measured on 4 scratch KEYS): TS only, no Rust change, no overlap of one file's chunks. Same-file overlap is #1174 (Tier 2). Reason: `RealOps::append` accepts a chunk only at the temp file's current length, so one file's chunks stay serial.
+
+### MC-6571 — 2026-12-01, session; what changes and what is left
+- Changed: `WRITE_CHUNK_BYTES` 1 MiB to 8 MiB (the Rust `MAX_CHUNK_BYTES`). It feeds the Android byte-store writer default, the store2 gate writer (`tauriGateTransport.ts` `writeChunks`), and the asset pipeline's stream slice.
+- Changed: the Android asset batch limits: `batchBytes` = chunk less a 256 KiB frame reserve, `budgetBytes` = 5 x `batchBytes` (4 flights plus the batch being assembled never wait on the budget), `maxFlights` 4, `maxStreams` 2.
+- Changed: `writeAssetBatchB64` rejects a frame body above 8 MiB before the call (the command's cap).
+- Left: the export writer's own 4 MiB chunk (`exportWriters.ts`, Rust `export_append.rs` cap 4 MiB) and the desktop `CHUNK_MAX` 4 MiB: neither uses `WRITE_CHUNK_BYTES` and the command caps differ.
+
+### MC-6572 — 2026-12-01, session; ordering and memory contract
+Unchanged: one file's chunks are sent serially (the writer awaits each chunk), the temp file is renamed only after the last chunk and the flush, a failure of any chunk or batch aborts the write with the temp removed. In flight: up to 4 batch calls carrying different keys; they may finish in any order, as today, because each key has its own temp and commit. Peak bound in code: `androidAssetPeakBytes(ANDROID_ASSET_BATCH_LIMITS)` is at most 240 MiB (about 227 MiB: 38.8 entry MiB, 4 x (7.75 frames + 20.7 base64 plus bridge copies), 2 streams x 37.3; the bridge copy counted at one byte per character, so the device PSS row decides), asserted by test. The device peak PSS row is owed.

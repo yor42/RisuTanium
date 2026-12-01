@@ -3944,3 +3944,33 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-6412](Maintainer-Context.md#mc-6412--2026-12-01-device-session-deviation) | 2026-12-01, device session; deviation |
 | [MC-6413](Maintainer-Context.md#mc-6413--2026-12-01-device-session-observation) | 2026-12-01, device session; observation |
 | [MC-6420](Maintainer-Context.md#mc-6420--2026-12-01-session-investigation-result) | 2026-12-01, session; investigation result |
+| [MC-6440](Maintainer-Context.md#mc-6440--1140-d1-run-rows-r1-r2-and-r4-on-a-measure-build-at-the-next-device-run-2026-12-01) | #1140 D1: run rows R1, R2 and R4 on a MEASURE build at the next device run, 2026-12-01 |
+| [MC-6441](Maintainer-Context.md#mc-6441--1140-d2-and-d3-binary-webmessage-channel-is-a-spike-only-with-a-written-go-rule-2026-12-01) | #1140 D2 and D3: binary WebMessage channel is a spike only, with a written go rule, 2026-12-01 |
+| [MC-6442](Maintainer-Context.md#mc-6442--1140-d4-1145-filed-for-native-sources-of-picked-asset-saves-not-staged-until-after-the-chunk-size-slice-2026-12-01) | #1140 D4: #1145 filed for native sources of picked asset saves, not staged until after the chunk-size slice, 2026-12-01 |
+| [MC-6443](Maintainer-Context.md#mc-6443--1140-d5-the-android-chunk-ceiling-follows-the-r2-measurement-up-to-8-mib-2026-12-01) | #1140 D5: the Android chunk ceiling follows the R2 measurement up to 8 MiB, 2026-12-01 |
+| [MC-6444](Maintainer-Context.md#mc-6444--1033-closed-by-hand-with-d4-a-known-gap-follow-ups-1154-and-1155-2026-12-01) | #1033 closed by hand with D4 a known gap; follow-ups #1154 and #1155, 2026-12-01 |
+| [MC-6460](Maintainer-Context.md#mc-6460--2026-12-01-session-method) | 2026-12-01, session; method |
+| [MC-6450](Maintainer-Context.md#mc-6450--2026-12-01-maintainer-askuserquestion-error-behavior) | 2026-12-01, maintainer, AskUserQuestion; error behavior |
+| [MC-6451](Maintainer-Context.md#mc-6451--2026-12-01-maintainer-askuserquestion-scope-of-the-kept-check) | 2026-12-01, maintainer, AskUserQuestion; scope of the kept check |
+| [MC-6452](Maintainer-Context.md#mc-6452--2026-12-01-maintainer-askuserquestion-scope) | 2026-12-01, maintainer, AskUserQuestion; scope |
+| [MC-6453](Maintainer-Context.md#mc-6453--2026-12-01-session-reading-of-mc-6451) | 2026-12-01, session; reading of MC-6451 |
+| [MC-6454](Maintainer-Context.md#mc-6454--2026-12-01-session-reading-of-mc-6450-gate-1-round-1-f1) | 2026-12-01, session; reading of MC-6450, Gate 1 round 1 F1 |
+| [MC-6455](Maintainer-Context.md#mc-6455--2026-12-01-session-plan-r2-open-item-o1) | 2026-12-01, session; plan r2 open item O1 |
+| [MC-6456](Maintainer-Context.md#mc-6456--2026-12-01-maintainer-askuserquestion-error-behavior-replaces-the-refusal-branch-of-mc-6454) | 2026-12-01, maintainer, AskUserQuestion; error behavior; replaces the refusal branch of MC-6454 |
+| [MC-6480](Maintainer-Context.md#mc-6480--2026-12-01-maintainer-confirms-mc-6453-mc-6454-mc-6455) | 2026-12-01, maintainer; confirms MC-6453, MC-6454, MC-6455 |
+| [MC-6481](Maintainer-Context.md#mc-6481--2026-12-01-session-record-accuracy-for-mc-6455-gate-2-e4) | 2026-12-01, session; record accuracy for MC-6455, Gate 2 E4 |
+| [MC-6490](Maintainer-Context.md#mc-6490--2026-12-01-session-scope) | 2026-12-01, session; scope |
+| [MC-6491](Maintainer-Context.md#mc-6491--2026-12-01-session-evidence-limits) | 2026-12-01, session; evidence limits |
+| [MC-6492](Maintainer-Context.md#mc-6492--2026-12-01-session-leftover) | 2026-12-01, session; leftover |
+| [MC-6430](Maintainer-Context.md#mc-6430--148-c-deleting-one-restore-point-asks-a-confirm-2026-12-01) | #148 C deleting one restore point asks a confirm, 2026-12-01 |
+| [MC-6431](Maintainer-Context.md#mc-6431--148-c-where-restore-points-open-2026-12-01) | #148 C where restore points open, 2026-12-01 |
+| [MC-6432](Maintainer-Context.md#mc-6432--148-c-a-manual-restore-point-is-always-stored-2026-12-01) | #148 C a manual restore point is always stored, 2026-12-01 |
+| [MC-6433](Maintainer-Context.md#mc-6433--148-c-the-device-only-note-shows-on-every-list-2026-12-01) | #148 C the device-only note shows on every list, 2026-12-01 |
+| [MC-6434](Maintainer-Context.md#mc-6434--148-stage-c-closes-the-issue-device-rows-stay-owed-2026-12-01) | #148 stage C closes the issue; device rows stay owed, 2026-12-01 |
+| [MC-6540](Maintainer-Context.md#mc-6540--2026-12-01-session-re-measure-result-and-no-code-change-for-363) | 2026-12-01, session; re-measure result and no code change for #363 |
+| [MC-6541](Maintainer-Context.md#mc-6541--2026-12-01-session-harness-striplight-is-not-a-control) | 2026-12-01, session; harness `stripLight` is not a control |
+| [MC-6530](Maintainer-Context.md#mc-6530--979-studio-edits-an-absent-or-wrong-typed-depth_promptprompt-like-classic-container-rulings-and-the-mc-1827-widening-2026-12-01) | #979: Studio edits an absent or wrong-typed depth_prompt.prompt like classic; container rulings and the MC-1827 widening, 2026-12-01 |
+| [MC-6531](Maintainer-Context.md#mc-6531--979-undo-after-a-damaged-depth_prompt-was-replaced-leaves-depth-0-2026-12-01) | #979: undo after a damaged depth_prompt was replaced leaves {depth: 0}, 2026-12-01 |
+| [MC-6570](Maintainer-Context.md#mc-6570--2026-12-01-session-scope-of-1171-after-the-stop-to-lane-a) | 2026-12-01, session; scope of #1171 after the stop to lane A |
+| [MC-6571](Maintainer-Context.md#mc-6571--2026-12-01-session-what-changes-and-what-is-left) | 2026-12-01, session; what changes and what is left |
+| [MC-6572](Maintainer-Context.md#mc-6572--2026-12-01-session-ordering-and-memory-contract) | 2026-12-01, session; ordering and memory contract |
