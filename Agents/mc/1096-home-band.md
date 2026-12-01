@@ -1,0 +1,7 @@
+### MC-6260 — #1096: phone Home band shortened to one switcher row, 2026-12-01
+
+- Tag: product (maintainer choice, asked with AskUserQuestion) and implementation. Date: 2026-12-01. Exact times: UNKNOWN. Sweep ref: none. Related: `#1096`, `#1074`, `#237`, MC-5871, `src/lib/UI/Home/HomeModeSwitcher.svelte`, `src/lib/UI/Home/HomeModeSwitcher.svelte.test.ts`.
+
+The phone Home band was 168 CSS px tall (about 23% of 740) because the three switcher tiles wrapped to two rows; the "coming later" tags make the Hybrid and Utility tiles 173-187 px wide. A PC render (CDP, synthetic profile, 360x740 and 411x900, en and ko, default font; 1.5x text stand-ins) measured the options. Maintainer ruling: one row with the tag shortened to tight text, target about 116-121 px, accepting that the tag text is not drawn on the phone band (it stays in the DOM as screen-reader-only text and `aria-describedby` still names it; a held tile stays dimmed and disabled).
+
+Change: below 768 px (the phone band) the switcher uses `gap-1.5`, tile `px-2.5` and `gap-1.5`, and the tag takes `sr-only`; before, the tighter spacing applied only below 360 px. Mid and wide are unchanged. No new locale keys, copy unchanged, no persisted format change. Measured with the same values on the PC: 116 px header at 360 (en) and 411 (en, ko); Korean at 360 still wraps to two rows (166 px), accepted. Tiles stay 44 px high. At 1.5x text the band is still taller (about 186-188 px at 360; one row only at 411 en); real Android textZoom was not measured, a Note 9 look is owed.
