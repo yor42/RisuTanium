@@ -10,6 +10,7 @@
     import { effectActionAllowed, effectPlan, type EffectAction } from '../../ts/studio/edit/triggerMenus'
     import { supportContextOf } from '../../ts/studio/edit/triggerSupport'
     import { pasteEffects } from '../../ts/studio/edit/triggerV2Blocks'
+    import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
     import { isSeamHoldable } from '../../ts/studio/scriptMode'
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
@@ -208,8 +209,7 @@
         ref: TriggerRowRef
         // A plain copy of the event's effects as they were when the menu opened.
         effects: triggerEffect[]
-        top: number
-        right: number
+        place: MenuPlacement
     }
     let menu = $state.raw<Anchored | null>(null)
     let menuElement = $state<HTMLElement | undefined>()
@@ -244,7 +244,8 @@
         const copy = toPlainJson(effects)
         if (ref === null || !Array.isArray(copy)) return
         const rect = button.getBoundingClientRect()
-        menu = { index, ref, effects: copy as triggerEffect[], top: rect.bottom, right: Math.max(0, window.innerWidth - rect.right) }
+        const shown = ITEMS.filter(item => actionShown((copy as triggerEffect[])[index], item.action)).length
+        menu = { index, ref, effects: copy as triggerEffect[], place: placeRowMenu(rect, readViewport(), shown) }
         await afterFlush()
         menuElement?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
     }
@@ -299,9 +300,12 @@
         { action: 'delete', label: () => language.uiCommon.delete },
     ]
 
-    function itemShown(open: Anchored, action: EffectAction): boolean {
-        const effect = open.effects[open.index]
+    function actionShown(effect: triggerEffect, action: EffectAction): boolean {
         return action === 'edit' ? editShown(effect) : effectActionAllowed(effect, action)
+    }
+
+    function itemShown(open: Anchored, action: EffectAction): boolean {
+        return actionShown(open.effects[open.index], action)
     }
 
     function itemEnabled(open: Anchored, action: EffectAction): boolean {
@@ -387,8 +391,8 @@
             role="menu"
             tabindex="-1"
             data-menu="effect"
-            class="fixed z-50 flex min-w-48 flex-col overflow-hidden rounded-md border border-darkborderc bg-darkbg text-textcolor"
-            style="top: {open.top}px; right: {open.right}px"
+            class="fixed z-50 flex min-w-48 flex-col overflow-y-auto rounded-md border border-darkborderc bg-darkbg text-textcolor"
+            style={menuStyle(open.place)}
             onkeydown={onMenuKey}
         >
             {#each ITEMS as item (item.action)}

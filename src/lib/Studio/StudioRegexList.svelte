@@ -24,6 +24,7 @@
     import type { RegexRowClass } from '../../ts/studio/edit/regexEntry'
     import { regexProblems } from '../../ts/studio/edit/regexCheck'
     import { orderOf } from '../../ts/studio/edit/regexFlags'
+    import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
     import { createListDrag } from '../../ts/studio/listDrag.svelte'
     import { dropIndexAt, dropLineAt } from '../../ts/windowing/layoutDrop'
@@ -223,15 +224,14 @@
         readable: boolean
         // An element that is not an object: the menu holds Delete alone.
         removeOnly: boolean
-        top: number
-        right: number
+        place: MenuPlacement
     }
     let menu = $state.raw<Anchored | null>(null)
     let menuElement = $state<HTMLElement | undefined>()
 
-    function anchorOf(button: HTMLElement): { top: number; right: number } {
-        const rect = button.getBoundingClientRect()
-        return { top: rect.bottom, right: Math.max(0, window.innerWidth - rect.right) }
+    // Move up, down, top and bottom, then Duplicate where the row is readable, then Delete; a row that is not an object holds Delete alone.
+    function menuItemCount(readable: boolean, removeOnly: boolean): number {
+        return removeOnly ? 1 : 4 + (readable ? 1 : 0) + 1
     }
 
     // A menu whose row is gone, or no longer holds an action, ends without writing.
@@ -266,7 +266,9 @@
             closeMenu(true)
             return
         }
-        menu = { index, target: targetOf(index), readable: classes[index]?.kind === 'ok', removeOnly: classes[index]?.kind === 'inert', ...anchorOf(button) }
+        const readable = classes[index]?.kind === 'ok'
+        const removeOnly = classes[index]?.kind === 'inert'
+        menu = { index, target: targetOf(index), readable, removeOnly, place: placeRowMenu(button.getBoundingClientRect(), readViewport(), menuItemCount(readable, removeOnly)) }
         await afterFlush()
         menuElement?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
     }
@@ -443,8 +445,8 @@
             role="menu"
             tabindex="-1"
             data-part="studio-regex-menu"
-            class="fixed z-50 flex min-w-48 flex-col overflow-hidden rounded-md border border-darkborderc bg-darkbg text-textcolor"
-            style="top: {menu.top}px; right: {menu.right}px"
+            class="fixed z-50 flex min-w-48 flex-col overflow-y-auto rounded-md border border-darkborderc bg-darkbg text-textcolor"
+            style={menuStyle(menu.place)}
             onkeydown={onMenuKey}
         >
             {#if !menu.removeOnly}
