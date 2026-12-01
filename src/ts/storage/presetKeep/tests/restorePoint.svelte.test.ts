@@ -340,6 +340,37 @@ describe('restorePresetPoint: the active preset', () => {
     })
 })
 
+describe('restorePresetPoint: the pending quiet point', () => {
+    test('E3 a restore whose capture fails leaves the quiet timer pending, so the quiet point is still stored', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+            const flush = async (): Promise<void> => {
+                for (let round = 0; round < 5; round++) {
+                    await vi.advanceTimersByTimeAsync(0)
+                }
+            }
+            start()
+            await flush()
+            const n = await seedPoint('id-a', { mainPrompt: 'pointA' })
+            db().mainPrompt = 'edited'
+            expect(syncActivePresetSlot()).toBe(true)
+            await flush()
+            let calls = 0
+            capture = (...args) => (calls++ === 0 ? Promise.reject(new Error('io')) : real.capture(...args))
+            expect(await restorePresetPoint('id-a', n)).toEqual({ ok: false, reason: 'failed' })
+            await vi.advanceTimersByTimeAsync(600_000)
+            await flush()
+            expect((await points()).filter((point) => point.pid === 'id-a').map((point) => [point.kind, point.mainPrompt])).toEqual([
+                ['manual', 'pointA'],
+                ['firstChange', 'a0'],
+                ['quiet', 'edited'],
+            ])
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+})
+
 describe('restorePresetPoint: changes while it waits', () => {
     test('R8-switch A to B during the held capture: only A\'s slot changes, B\'s working copy stays', async () => {
         start()

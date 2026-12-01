@@ -30,6 +30,7 @@
         onmoveopen: () => void
         onselect: () => void
         onexport: () => void
+        onrestorepoints: () => void
         onslotopen: () => void
         onslot: (slot: number | null) => void
         onup: () => void
@@ -42,7 +43,7 @@
         onrenamecancel: () => void
     }
 
-    let { id, active, slot, highlighted, menuOpen, renaming, renameText, busy, folders, folderId, moveOpen, slotOpen, selecting, selected, first, last, onopen, onmenu, onuse, oncopy, onrename, onmoveopen, onselect, onexport, onslotopen, onslot, onup, ondown, ondropon, onmoveto, ondelete, onrenametext, onrenamesubmit, onrenamecancel }: Props = $props()
+    let { id, active, slot, highlighted, menuOpen, renaming, renameText, busy, folders, folderId, moveOpen, slotOpen, selecting, selected, first, last, onopen, onmenu, onuse, oncopy, onrename, onmoveopen, onselect, onexport, onrestorepoints, onslotopen, onslot, onup, ondown, ondropon, onmoveto, ondelete, onrenametext, onrenamesubmit, onrenamecancel }: Props = $props()
 
     const name = $derived(presetNameOf(id))
     const DRAG_TYPE = 'application/x-risu-studio-preset'
@@ -101,6 +102,7 @@
                 <button type="button" role="menuitem" data-part="studio-preset-up" class={itemClass} disabled={busy || first} onclick={onup}>{language.chatShellMoveUp}</button>
                 <button type="button" role="menuitem" data-part="studio-preset-down" class={itemClass} disabled={busy || last} onclick={ondown}>{language.chatShellMoveDown}</button>
                 <button type="button" role="menuitem" data-part="studio-preset-move" class={itemClass} disabled={busy} onclick={onmoveopen}>{language.studioPresetMoveToFolder}</button>
+                <button type="button" role="menuitem" data-part="studio-preset-restore-points" class={itemClass} disabled={busy} onclick={onrestorepoints}>{language.presetRestorePoints}</button>
                 <button type="button" role="menuitem" data-part="studio-preset-export" class={itemClass} disabled={busy} onclick={onexport}>{language.export}</button>
                 <button type="button" role="menuitem" data-part="studio-preset-delete" class="{itemClass} text-draculared" disabled={busy} onclick={ondelete}>{language.remove}</button>
             {/if}

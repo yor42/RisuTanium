@@ -29,6 +29,7 @@ const cases: Case[] = [
     { name: 'chroMemoryLoreRemoved', call: (l, n) => l.chroMemoryLoreRemoved(n), one: '1 recalled lorebook entry left out to make room', five: '5 recalled lorebook entries left out to make room' },
     { name: 'connectionsUsedByPresets', call: (l, n) => l.connectionsUsedByPresets(n), one: 'Used by 1 preset', five: 'Used by 5 presets' },
     { name: 'connectionsUsedByModels', call: (l, n) => l.connectionsUsedByModels(n), one: 'Used by 1 custom model', five: 'Used by 5 custom models' },
+    { name: 'presetTrashEmptyConfirm', call: (l, n) => l.presetTrashEmptyConfirm(n), one: 'Permanently delete 1 preset and its restore points?', five: 'Permanently delete 5 presets and their restore points?' },
     { name: 'hypaV3Modal.bulkApplyConfirm', call: (l, n) => l.hypaV3Modal.bulkApplyConfirm(n + 1, n), one: 'Merge the 2 selected summaries into one? This removes 1 of them. This cannot be undone.', five: 'Merge the 6 selected summaries into one? This removes 5 of them. This cannot be undone.' },
     { name: 'hypaV3Modal.exportToLorebookConfirm', call: (l, n) => l.hypaV3Modal.exportToLorebookConfirm(n), one: 'Add 1 summary to this chat\'s lorebook as a new entry?', five: 'Add 5 summaries to this chat\'s lorebook as new entries?' },
     { name: 'hypaV3Modal.importFromLorebookConfirm', call: (l, n) => l.hypaV3Modal.importFromLorebookConfirm(n), one: 'Add 1 entry from this chat\'s lorebook as a new summary,', five: 'Add 5 entries from this chat\'s lorebook as new summaries,' },

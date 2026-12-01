@@ -6,7 +6,9 @@
     import { DBState, openPresetList } from 'src/ts/stores.svelte';
     import { get } from "svelte/store";
     import { backCloseHandler, registerBackHandler } from "src/ts/backHandlers";
-    import { CopyIcon, Share2Icon, PencilIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon, GitCompare, ListChecksIcon, CheckIcon } from "@lucide/svelte";
+    import { CopyIcon, Share2Icon, PencilIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon, GitCompare, ListChecksIcon, CheckIcon, HistoryIcon } from "@lucide/svelte";
+    import PresetRestorePointsSheet from "../UI/PresetKeep/PresetRestorePointsSheet.svelte";
+    import PresetTrashSection from "../UI/PresetKeep/PresetTrashSection.svelte";
     import { fillLang } from "src/lang/fill";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { prebuiltPresets } from "src/ts/process/templates/templates";
@@ -102,6 +104,22 @@
                 return 'done'
             },
         })
+    }
+
+    // The restore-points sheet is opened for a preset id, never an index, and puts focus back where it was opened.
+    let pointsFor = $state<string | null>(null)
+    let pointsOpener: HTMLElement | null = null
+
+    function openPoints(id: string, opener: HTMLElement) {
+        pointsOpener = opener
+        pointsFor = id
+    }
+
+    function closePoints() {
+        pointsFor = null
+        const back = pointsOpener?.isConnected ? pointsOpener : listRoot?.querySelector<HTMLElement>('[data-part="modal-close"]')
+        pointsOpener = null
+        back?.focus()
     }
 
     let isDragging = $state(false)
@@ -300,6 +318,21 @@
                 {/if}
                 <div class="grow flex justify-end" data-part="modal-controls">
                     {#if !selectMode}
+                    {#if !editMode && i === DBState.db.botPresetsId && typeof preset.id === 'string' && preset.id !== ''}
+                        {@const pointsId = preset.id}
+                        <div class="text-textcolor2 hover:text-textcolor cursor-pointer mr-2" data-part="modal-action" data-preset-keep="points" role="button" tabindex="0" aria-label={language.presetRestorePoints} onclick={(e) => {
+                            e.stopPropagation()
+                            openPoints(pointsId, e.currentTarget)
+                        }} onkeydown={(e) => {
+                            if(e.target !== e.currentTarget) return
+                            if((e.key === 'Enter' || e.key === ' ') && e.currentTarget instanceof HTMLElement){
+                                e.preventDefault()
+                                e.currentTarget.click()
+                            }
+                        }}>
+                            <HistoryIcon size={18} aria-hidden="true"/>
+                        </div>
+                    {/if}
                     {#if DBState.db.showPromptComparison}
                         <div class="{selectedDiffPreset === i ? 'text-textcolor bg-selected ring-1 ring-borderc rounded-sm' : 'text-textcolor2 hover:text-textcolor'} cursor-pointer mr-2" data-part="modal-action" role="button" tabindex="0" aria-label={language.comparePreset} aria-pressed={selectedDiffPreset === i} onclick={(e) => {
                             e.stopPropagation()
@@ -432,6 +465,9 @@
         </div>
         {/if}
         <span class="text-textcolor2 text-sm" data-part="modal-text">{language.quickPreset}</span>
+        {#if !selectMode && !editMode}
+        <PresetTrashSection />
+        {/if}
     </div>
 </div>
 
@@ -441,6 +477,10 @@
     secondPresetId={secondPresetId}
     onClose={closeDiff}
   />
+{/if}
+
+{#if pointsFor !== null}
+  <PresetRestorePointsSheet pid={pointsFor} onclose={closePoints} />
 {/if}
 
 <style>

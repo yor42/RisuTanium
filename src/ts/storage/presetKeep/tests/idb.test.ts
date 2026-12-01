@@ -265,3 +265,44 @@ describe('a skipIfSame capture', () => {
         expect(await dump(factory)).toEqual({})
     })
 })
+
+describe('readMarkerNames', () => {
+    test('T13 names of trashed markers, a rewritten version in unreadable, a missing one in neither, one read and no write', async () => {
+        const backend = createMemoryBackend()
+        const store = createPresetKeepStore(backend)
+        await store.trash({ pid: 'a', preset: preset('Alpha'), now: 1 })
+        await store.trash({ pid: 'b', preset: preset('Beta'), now: 2 })
+        await store.trash({ pid: 'c', preset: preset('Gamma'), now: 3 })
+        backend.data.set(markerKey('b'), JSON.stringify({ v: 2, preset: { name: 'Beta' } }))
+        backend.data.set(markerKey('c'), JSON.stringify({ v: 1, preset: { name: 7 } }))
+        const read = vi.spyOn(backend, 'read')
+        const runs = backend.runs.length
+        const heads = await store.readMarkerNames(['a', 'b', 'c', 'missing'])
+        expect(read).toHaveBeenCalledTimes(1)
+        expect([...heads.names]).toEqual([['a', 'Alpha']])
+        expect([...heads.unreadable]).toEqual(['b'])
+        expect(backend.runs.length).toBe(runs)
+        expect(read).toHaveBeenCalledTimes(1)
+    })
+
+    test('T13 an empty id list reads nothing', async () => {
+        const backend = createMemoryBackend()
+        const store = createPresetKeepStore(backend)
+        const read = vi.spyOn(backend, 'read')
+        const heads = await store.readMarkerNames([])
+        expect(heads.names.size + heads.unreadable.size).toBe(0)
+        expect(read).not.toHaveBeenCalled()
+    })
+
+    test('T13 the same answer from the IndexedDB backend, in one read transaction', async () => {
+        const factory = new IDBFactory()
+        const { store } = await openStore(factory)
+        await store.trash({ pid: 'a', preset: preset('Alpha'), now: 1 })
+        const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction')
+        const heads = await store.readMarkerNames(['a', 'x'])
+        expect(transaction).toHaveBeenCalledTimes(1)
+        transaction.mockRestore()
+        expect([...heads.names]).toEqual([['a', 'Alpha']])
+        expect(heads.unreadable.size).toBe(0)
+    })
+})

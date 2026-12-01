@@ -15,6 +15,8 @@
     import { DBState } from '../../ts/stores.svelte'
     import StudioPresetFolderHeader from './StudioPresetFolderHeader.svelte'
     import StudioPresetRow from './StudioPresetRow.svelte'
+    import PresetRestorePointsSheet from '../UI/PresetKeep/PresetRestorePointsSheet.svelte'
+    import PresetTrashSection from '../UI/PresetKeep/PresetTrashSection.svelte'
 
     // The "Manage presets" sheet over the Studio tree. It holds only ids and UI state; the rows are derived from the
     // preset list on every render, and every action resolves its preset by id when it runs. The page behind it stays
@@ -37,6 +39,8 @@
     let folderText = $state('')
     let collapsed = $state(readCollapsedFolders())
     let closeButton = $state<HTMLButtonElement | undefined>()
+    let layer = $state<HTMLDivElement | undefined>()
+    let pointsFor = $state<string | null>(null)
 
     const presets = $derived(DBState.db.botPresets ?? [])
     // The selection holds preset ids, so a reorder or a removal while selecting never shifts it.
@@ -68,6 +72,21 @@
         renamingId = null
         moveId = null
         slotId = null
+    }
+
+    function openPoints(id: string): void {
+        pointsFor = id
+        reset()
+    }
+
+    // The row's menu item is gone after `reset()`, so focus returns to the row's menu button, found by comparing the id
+    // (an id is any non-empty string and does not belong in a selector).
+    function closePoints(): void {
+        const id = pointsFor
+        pointsFor = null
+        if (id === null) return
+        const row = Array.from(layer?.querySelectorAll<HTMLElement>('[data-part="studio-preset-row"]') ?? []).find((el) => el.dataset.presetId === id)
+        row?.querySelector<HTMLElement>('[data-part="studio-preset-menu-button"]')?.focus()
     }
 
     // A refused action says why; a done one clears the line. A cancelled delete and the only-preset refusal were
@@ -269,7 +288,7 @@
     const buttonClass = 'min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
 </script>
 
-<div data-part="studio-preset-layer" class="absolute inset-0 z-30 flex items-end justify-center bg-black/40 p-3 sm:items-center">
+<div bind:this={layer} data-part="studio-preset-layer" class="absolute inset-0 z-30 flex items-end justify-center bg-black/40 p-3 sm:items-center">
     <div role="dialog" aria-labelledby="studio-preset-list-title" data-part="studio-preset-list-sheet" class="flex max-h-full w-full max-w-md flex-col gap-3 overflow-y-auto rounded-md border border-darkborderc bg-darkbg p-4 text-textcolor">
         <div class="flex items-center gap-2">
             <h2 id="studio-preset-list-title" class="flex-1 text-lg font-bold">{language.studioPresetListManage}</h2>
@@ -354,6 +373,7 @@
                             selected={selectedIds.includes(id)}
                             onselect={() => toggleSelected(id)}
                             onexport={() => { reset(); void guarded(() => exportPresetById(id)) }}
+                            onrestorepoints={() => openPoints(id)}
                             first={rowAt === 0}
                             last={rowAt === section.rows.length - 1}
                             onopen={() => open(id)}
@@ -377,8 +397,12 @@
                 {/if}
             {/each}
         </ul>
+        <PresetTrashSection />
         <p data-part="studio-preset-classic-note" class="text-sm text-textcolor2">{language.studioPresetClassicOnly}</p>
         <button type="button" data-part="studio-preset-classic-button" class={buttonClass} onclick={() => void openClassic()}>{language.studioOpenClassic}</button>
         <p class="text-sm text-textcolor2">{language.quickPreset}</p>
     </div>
 </div>
+{#if pointsFor !== null}
+    <PresetRestorePointsSheet pid={pointsFor} onclose={closePoints} />
+{/if}

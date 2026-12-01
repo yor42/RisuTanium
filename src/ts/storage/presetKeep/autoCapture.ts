@@ -104,15 +104,18 @@ function passHandler(id: string, firstChange: botPreset | null): void {
 
 /** The handler of the first Studio write into a non-active preset of a visit; every write restarts the quiet timer. */
 function studioHandler(id: string, slot: unknown): void {
-    try {
-        if (!studioFlagTaken(id)) {
-            const copy = privateCopy(slot)
-            takeStudio(id)
-            start([entryOf(id, 'firstChange', copy)])
+    // The copy reads the whole slot: untracked, so a caller inside an effect gains no dependency on it.
+    untrack(() => {
+        try {
+            if (!studioFlagTaken(id)) {
+                const copy = privateCopy(slot)
+                takeStudio(id)
+                start([entryOf(id, 'firstChange', copy)])
+            }
+        } finally {
+            armQuiet(id, () => fireQuiet(id))
         }
-    } finally {
-        armQuiet(id, () => fireQuiet(id))
-    }
+    })
 }
 
 function idOrNull(value: unknown): string | null {
