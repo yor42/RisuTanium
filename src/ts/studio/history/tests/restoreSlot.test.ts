@@ -20,6 +20,8 @@ describe('restoreSlotOf over the real registry', () => {
             personality: 'personalityFix',
             scenario: 'scenarioFix',
             'depth_prompt.prompt': 'depthPromptFix',
+            firstMessage: 'firstMessageFix',
+            exampleMessage: 'exampleMessageFix',
         }
         for (const path of registryPaths()) {
             expect(restoreSlotOf(path), path).toBe(slots[path] ?? path)
@@ -31,8 +33,10 @@ describe('restoreSlotOf over the real registry', () => {
         expect(restoreSlotOf('moduleName')).toBe('moduleName')
     })
 
-    test('T3: paths that share a holder property obey the alias rule, and the groups are exactly the three flag pairs, the bias pair, the five prompt text pairs and the depth prompt pair', async () => {
+    test('T3: paths that share a holder property obey the alias rule, and the groups are exactly the three flag pairs, the bias pair, the five prompt text pairs, the depth prompt pair and the first message and example message pairs', async () => {
         expect(await aliasGroups()).toEqual([
+            ['firstMessage', 'firstMessageFix'],
+            ['exampleMessage', 'exampleMessageFix'],
             ['systemPrompt', 'systemPromptFix'],
             ['replaceGlobalNote', 'replaceGlobalNoteFix'],
             ['additionalText', 'additionalTextFix'],

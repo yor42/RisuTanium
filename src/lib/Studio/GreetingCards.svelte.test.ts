@@ -365,6 +365,21 @@ describe('F1-SW and F1-DUP', () => {
         expect(h.marks).toBe(0)
     })
 
+    // Fails on the base for a stored number or array, because the base first-message field cannot render a non-string; passes
+    // after. A first message stored as a non-string is not a swap source either: swap stays refused (MC-6560 item 3).
+    test.each([[5], [null], [['x']]])('F1-SW3 a first message stored as %j refuses the swap and changes nothing', async (stored) => {
+        ;(live() as unknown as Record<string, unknown>).firstMessage = stored
+        const rig = makeRig()
+        mountForm()
+        await settle()
+        await openMenu(1)
+        await pickItem('studio-card-swap')
+        expect(part('studio-form-refusal')?.textContent).toBe(refusalText('precondition'))
+        expect(live().alternateGreetings).toEqual(['A', 'B', 'C'])
+        expect(stepsOf(rig.service)).toHaveLength(0)
+        expect(h.marks).toBe(0)
+    })
+
     test('F1-DUP Duplicate on card 1 appends a copy at the end as one greetingAddMany step and focuses it', async () => {
         const rig = makeRig()
         mountForm()

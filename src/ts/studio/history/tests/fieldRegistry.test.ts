@@ -68,17 +68,18 @@ describe('T-P1: the derived tables equal the literal lists (compatibility guard)
         const BIAS_FIX = ['biasFix']
         const TEXT_FIX = ['systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix']
         const DEPTH_FIX = ['depthPromptFix']
-        expect(SET_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX])
+        const GREETING_FIX = ['firstMessageFix', 'exampleMessageFix']
+        expect(SET_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX])
         expect(SET_PATHS_BY_KIND.chat).toEqual(['note'])
         expect(SET_PATHS_BY_KIND.module).toEqual(['customModuleToggle', ...S5])
         expect(CHARACTER_SET_PATHS).toEqual(SET_PATHS_BY_KIND.character)
         expect(CHAT_SET_PATHS).toEqual(['note'])
-        expect(RESTORE_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX, 'alternateGreetings'])
+        expect(RESTORE_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX, 'alternateGreetings'])
         expect(RESTORE_PATHS_BY_KIND.chat).toEqual(['note'])
         expect(RESTORE_PATHS_BY_KIND.module).toEqual(['customModuleToggle', ...S5])
-        expect(RESTORE_PATH_ORDER).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1, ...S5, ...PRESET_FORM_PATHS, ...S2A, ...S2B, ...S2C, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, 'orderByOrder', ...TEXT_FIX, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, ...DEPTH_FIX, 'alternateGreetings'])
+        expect(RESTORE_PATH_ORDER).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1, ...S5, ...PRESET_FORM_PATHS, ...S2A, ...S2B, ...S2C, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, 'orderByOrder', ...TEXT_FIX, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, ...DEPTH_FIX, ...GREETING_FIX, 'alternateGreetings'])
         expect(BOOLEAN_SET_PATHS).toEqual(['hideChatIcon', 'risutanium_render_when_complete', 'moduleHideIcon', 'moduleLowLevelAccess', ...PRESET_FORM_BOOLEAN_PATHS, 'removedQuotes', ...S2B, 'lorePlus', 'largePortrait', 'inlayViewScreen', 'prebuiltAssetCommand', ...RISKY_FIX, 'orderByOrder', ...PRESET_706C_BOOLEAN_PATHS, ...PRESET_706D_BOOLEAN_PATHS, ...PRESET_706E_BOOLEAN_PATHS])
-        expect(textPathsFor('character')).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', ...S1, 'creatorNotes', ...S3A_TEXT, ...SC1, ...TEXT_FIX, ...DEPTH_FIX])
+        expect(textPathsFor('character')).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', ...S1, 'creatorNotes', ...S3A_TEXT, ...SC1, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX])
         expect(textPathsFor('chat')).toEqual(['note'])
         expect(textPathsFor('module')).toEqual(['customModuleToggle', 'moduleName', 'moduleDescription', 'moduleNamespace', 'backgroundEmbedding'])
         expect(TEXT_FIELD_PATHS).toEqual(['desc', 'firstMessage', 'exampleMessage', 'systemPrompt', 'replaceGlobalNote', 'additionalText', 'personality', 'scenario', 'depth_prompt.prompt', 'defaultVariables', 'translatorNote', 'backgroundEmbedding', 'creatorNotes', 'newGenData.prompt', 'newGenData.negative', 'newGenData.instructions', 'newGenData.emotionInstructions', 'backgroundHTML'])
@@ -263,6 +264,8 @@ describe('T-L1: the label key of every registered path (diagnostic)', () => {
         personalityFix: 'personality',
         scenarioFix: 'scenario',
         depthPromptFix: 'depthPrompt',
+        firstMessageFix: 'firstMessage',
+        exampleMessageFix: 'exampleMessage',
         presetInstructChatTemplate: 'chatFormating',
         presetJinjaTemplate: 'studioPresetJinjaTemplate',
         presetCustomProxyRequestModel: 'proxyRequestModel',

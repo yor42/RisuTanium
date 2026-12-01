@@ -44,7 +44,7 @@ describe('a toggle step and restore key survive a real save and load', () => {
                     ops: [{ op: 'set', path: 'customModuleToggle', before: { had: true, value: 'f' }, after: { had: false } }],
                 },
             ],
-            restoreHolding(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle'], 3),
+            restoreHolding(['desc', 'firstMessageFix', 'exampleMessageFix', 'customModuleToggle'], 3),
         )
         const store = createMemoryStudioStore()
         await store.load(CHARACTER)
@@ -214,7 +214,7 @@ describe('the owner cap against the restore entry', () => {
     })
 
     test('T-1s: a restore point holding the four new text paths over the real owner cap is dropped alone, and just under it stores everything', async () => {
-        const paths: RestorePath[] = ['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle']
+        const paths: RestorePath[] = ['desc', 'firstMessageFix', 'exampleMessageFix', 'customModuleToggle']
         const steps = [setStep('p:1', 'firstMessage', 'a', 'b'), setStep('p:2', 'exampleMessage', 'c', 'd')]
         const over = recordOf(steps, restoreHolding(paths, 140000))
         const overStore = createMemoryStudioStore()

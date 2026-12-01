@@ -142,7 +142,7 @@ export function buildAssetRemoveExtras(array: AssetArrayName, name: string, inde
 type PairTarget = { kind: 'firstMessage' } | { kind: 'greeting'; index: number }
 
 // The two targets a merge writes as whole values: the first message and an alternate first message entry. They are
-// the targets of the bound-step rule, which keys on `set firstMessage` plus the ops on the alternate list.
+// the targets of the bound-step rule, which keys on a `set` of the first message's restore slot plus the ops on the alternate list.
 function pairTargetOf(target: string): PairTarget | null {
     if (target === 'firstMessage') {
         return { kind: 'firstMessage' }

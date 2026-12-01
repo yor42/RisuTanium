@@ -25,12 +25,14 @@ import {
 } from '../historyModel'
 import type { ListElementHash } from '../listFingerprint'
 import { characterOwnerKey } from '../ownerPhase'
+import { propertyOf } from '../fieldAccess'
 
 // ---------------------------------------------------------------- a live character double
 
 interface LiveState {
     desc?: string
     firstMessage?: string
+    exampleMessage?: string
     // null stands for an alternate list that is not an array.
     list: string[] | null
     chats: Record<string, number>
@@ -52,7 +54,7 @@ function createLive(init: Partial<LiveState> = {}) {
     const state: LiveState = { list: [], chats: {}, rows: [], ...init }
     const reader: LiveReader = {
         field(path) {
-            const value = path === 'desc' ? state.desc : path === 'firstMessage' ? state.firstMessage : undefined
+            const value = path === 'desc' ? state.desc : propertyOf(path) === 'firstMessage' ? state.firstMessage : propertyOf(path) === 'exampleMessage' ? state.exampleMessage : undefined
             return value === undefined ? { had: false } : { had: true, value }
         },
         greetings: () => state.list,
@@ -69,8 +71,10 @@ function createLive(init: Partial<LiveState> = {}) {
                 case 'set':
                     if (write.path === 'desc') {
                         state.desc = stringOf(write.value)
-                    } else if (write.path === 'firstMessage') {
+                    } else if (propertyOf(write.path) === 'firstMessage') {
                         state.firstMessage = stringOf(write.value)
+                    } else if (propertyOf(write.path) === 'exampleMessage') {
+                        state.exampleMessage = stringOf(write.value)
                     }
                     break
                 case 'listSet':
@@ -113,8 +117,10 @@ function landOp(state: LiveState, op: Op): void {
         case 'set':
             if (op.path === 'desc') {
                 state.desc = stringOf(op.after)
-            } else if (op.path === 'firstMessage') {
+            } else if (propertyOf(op.path) === 'firstMessage') {
                 state.firstMessage = stringOf(op.after)
+            } else if (propertyOf(op.path) === 'exampleMessage') {
+                state.exampleMessage = stringOf(op.after)
             }
             break
         case 'listSet':
@@ -153,6 +159,7 @@ function landOp(state: LiveState, op: Op): void {
 
 const text = (value: string): FieldValue => ({ had: true, value })
 const setFm = (before: string, after: string): Op => ({ op: 'set', path: 'firstMessage', before: text(before), after: text(after) })
+const setEx = (before: string, after: string): Op => ({ op: 'set', path: 'exampleMessage', before: text(before), after: text(after) })
 const setDesc = (before: string, after: string): Op => ({ op: 'set', path: 'desc', before: text(before), after: text(after) })
 const listSet = (index: number, before: string, after: string): Op => ({ op: 'listSet', index, before, after })
 const listRemove = (index: number, value: string): Op => ({ op: 'listRemove', index, value, deletedId: null })
@@ -344,6 +351,18 @@ describe('a swap step without a fingerprint, decided per entry', () => {
             }
         })
     }
+
+    // The example message is no part of the bound group: a step that swaps the first message and also edits the example message applies whole when nothing moved.
+    test('a swap plus an example message edit applies whole when nothing moved', () => {
+        const live = createLive({ desc: 'd0', firstMessage: 'M', exampleMessage: 'e0', list: ['A', 'G', 'C'] })
+        const chain = new Chain(live)
+        const anchor = chain.land(DESC_LABEL, [setDesc('d0', 'd1')])
+        chain.land(FIRST_MESSAGE_LABEL, [setFm('M', 'G'), listSet(1, 'G', 'M'), setEx('e0', 'e1')])
+        const undo = writesOf(chain.replay('undo'))
+        expect(undo).toContainEqual({ op: 'set', path: 'exampleMessage', value: text('e0') })
+        expect(undo).toContainEqual({ op: 'set', path: 'firstMessage', value: text('M') })
+        expect(writesOf(chain.revertPlan(anchor))).toContainEqual({ op: 'set', path: 'exampleMessage', value: text('e0') })
+    })
 
     test('an undo that applies whole lands both texts and a redo puts them back', () => {
         const { live, chain } = swapChain()

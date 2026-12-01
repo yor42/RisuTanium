@@ -20,6 +20,7 @@ import {
     type WriteOp,
 } from '../historyModel'
 import { characterOwnerKey } from '../ownerPhase'
+import { propertyOf } from '../fieldAccess'
 
 interface Live {
     desc: string
@@ -33,7 +34,7 @@ function readerOf(live: Live): LiveReader {
     return {
         field(path) {
             if (path === 'desc') return text(live.desc)
-            return path === 'firstMessage' ? text(live.firstMessage) : { had: false }
+            return propertyOf(path) === 'firstMessage' ? text(live.firstMessage) : { had: false }
         },
         greetings: () => live.list,
         fmIndex: () => null,
@@ -44,7 +45,7 @@ function applyWrites(live: Live, writes: readonly WriteOp[]): void {
     for (const write of writes) {
         if (write.op === 'set' && write.value.had && typeof write.value.value === 'string') {
             if (write.path === 'desc') live.desc = write.value.value
-            if (write.path === 'firstMessage') live.firstMessage = write.value.value
+            if (propertyOf(write.path) === 'firstMessage') live.firstMessage = write.value.value
         } else if (write.op === 'listSet') {
             live.list[write.index] = write.value
         } else if (write.op === 'listInsert') {
@@ -57,7 +58,7 @@ function applyWrites(live: Live, writes: readonly WriteOp[]): void {
 
 function landOp(live: Live, op: Op): void {
     if (op.op === 'set' && op.path === 'desc' && op.after.had && typeof op.after.value === 'string') live.desc = op.after.value
-    if (op.op === 'set' && op.path === 'firstMessage' && op.after.had && typeof op.after.value === 'string') live.firstMessage = op.after.value
+    if (op.op === 'set' && propertyOf(op.path) === 'firstMessage' && op.after.had && typeof op.after.value === 'string') live.firstMessage = op.after.value
     if (op.op === 'listSet') live.list[op.index] = op.after
     if (op.op === 'listInsert') live.list.splice(op.index, 0, op.value)
     if (op.op === 'listRemove') live.list.splice(op.index, 1)
@@ -127,7 +128,7 @@ function applyOutside(live: Live, edits: readonly Outside[]): void {
 
 function writesBothOrNone(plan: PlanResult): boolean {
     if (!plan.ok) return true
-    const firstMessage = plan.writes.some((write) => write.op === 'set' && write.path === 'firstMessage')
+    const firstMessage = plan.writes.some((write) => write.op === 'set' && propertyOf(write.path) === 'firstMessage')
     const list = plan.writes.some((write) => write.op === 'listSet' || write.op === 'listInsert' || write.op === 'listRemove')
     return firstMessage === list
 }
@@ -178,9 +179,9 @@ describe('bound step liveness without outside edits', () => {
             fc.property(readableShapes, (shape) => {
                 const session = open(shape)
                 const undo = replay(session, 'undo')
-                expect(undo.ok && !undo.already && undo.writes.some((write) => write.op === 'set' && write.path === 'firstMessage')).toBe(true)
+                expect(undo.ok && !undo.already && undo.writes.some((write) => write.op === 'set' && propertyOf(write.path) === 'firstMessage')).toBe(true)
                 const redo = replay(session, 'redo')
-                expect(redo.ok && !redo.already && redo.writes.some((write) => write.op === 'set' && write.path === 'firstMessage')).toBe(true)
+                expect(redo.ok && !redo.already && redo.writes.some((write) => write.op === 'set' && propertyOf(write.path) === 'firstMessage')).toBe(true)
                 expect(session.live.firstMessage).toBe('G')
             }),
         )
@@ -191,7 +192,7 @@ describe('bound step liveness without outside edits', () => {
             fc.property(readableShapes, (shape) => {
                 const session = open(shape)
                 const plan = planRevert(session.state.record, session.anchor, readerOf(session.live))
-                expect(plan.ok && plan.writes.some((write) => write.op === 'set' && write.path === 'firstMessage')).toBe(true)
+                expect(plan.ok && plan.writes.some((write) => write.op === 'set' && propertyOf(write.path) === 'firstMessage')).toBe(true)
                 expect(plan.ok && plan.pairSkipped).toBeUndefined()
             }),
         )

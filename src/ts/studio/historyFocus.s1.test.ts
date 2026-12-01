@@ -76,6 +76,12 @@ describe('T1-FO: focus targets of the S1 text paths', () => {
         expect(document.activeElement).toBe(area)
     })
 
+    test('FO: the first message and example message fix paths have the presentation of their base paths, and a change from 5 to text targets the first message', () => {
+        expect(FIELD_PRESENTATION.firstMessageFix).toEqual(FIELD_PRESENTATION.firstMessage)
+        expect(FIELD_PRESENTATION.exampleMessageFix).toEqual(FIELD_PRESENTATION.exampleMessage)
+        expect(changedFieldTarget(fields({ firstMessage: 'x' }), fields({ firstMessage: 5 as unknown as string }))).toEqual({ kind: 'firstMessage' })
+    })
+
     test('readOwnerFields includes all 11 paths, reading an absent container as undefined', () => {
         studioScreen.chaId = 'A'
         DBState.db.characters = [{ chaId: 'A', type: 'character', name: 'A', systemPrompt: 'sys', depth_prompt: { depth: 0, prompt: 'dp' }, chats: [], chatPage: 0 }] as unknown as typeof DBState.db.characters

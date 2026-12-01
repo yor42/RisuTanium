@@ -32,7 +32,8 @@ function recordOf(ownerKey: StoredOwnerKey, done: Step[], restore: RestorePoint 
     return { ownerKey, touchedAt: 4, done, undone: [], deleted: [], restore }
 }
 
-function restoreOf(...paths: TextFieldPath[]): RestorePoint {
+// The restore key of a text path: the first message and the example message are kept under their fix slots.
+function restoreOf(...paths: (TextFieldPath | 'firstMessageFix' | 'exampleMessageFix')[]): RestorePoint {
     const fields: RestorePoint['fields'] = {}
     for (const path of paths) {
         fields[path] = { before: { had: true, value: 'before' }, last: { had: true, value: 'last' } }
@@ -58,7 +59,7 @@ describe('the character set paths', () => {
         const riskyFix = ['lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix']
         const biasFix = ['biasFix']
         const textFix = ['systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix']
-        const depthFix = ['depthPromptFix']
+        const depthFix = ['depthPromptFix', 'firstMessageFix', 'exampleMessageFix']
         expect(CHARACTER_SET_PATHS).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...s1, ...s2a, ...s2b, ...s2c, 'lorePlus', ...s3a, ...sc1, ...riskyFix, ...biasFix, ...textFix, ...depthFix])
         expect(TEXT_FIELD_PATHS).toEqual(['desc', 'firstMessage', 'exampleMessage', 'systemPrompt', 'replaceGlobalNote', 'additionalText', 'personality', 'scenario', 'depth_prompt.prompt', 'defaultVariables', 'translatorNote', 'backgroundEmbedding', 'creatorNotes', 'newGenData.prompt', 'newGenData.negative', 'newGenData.instructions', 'newGenData.emotionInstructions', 'backgroundHTML'])
         expect(CHAT_SET_PATHS).toEqual(['note'])
@@ -69,7 +70,7 @@ describe('the character set paths', () => {
         const record = recordOf(
             CHARACTER,
             [setStep('p:1', 'firstMessage', 'a', 'b'), setStep('p:2', 'exampleMessage', 'c', 'd')],
-            restoreOf('desc', 'firstMessage', 'exampleMessage'),
+            restoreOf('desc', 'firstMessageFix', 'exampleMessageFix'),
         )
         expect(readBack(record)).toEqual(record)
     })
@@ -124,7 +125,7 @@ describe('the character set paths', () => {
             label: { kind: 'revert', toStepId: 'p:1' },
             ops: [{ op: 'set', path: 'exampleMessage', before: { had: true, value: 'e1' }, after: { had: false } }],
         }
-        const record = recordOf(CHARACTER, [setStep('p:1', 'firstMessage', 'f0', 'f1'), revert], restoreOf('firstMessage'))
+        const record = recordOf(CHARACTER, [setStep('p:1', 'firstMessage', 'f0', 'f1'), revert], restoreOf('firstMessageFix'))
         const store = createMemoryStudioStore()
         await store.load(CHARACTER)
         expect(await store.save(CHARACTER, record, new Set([CHARACTER]))).toMatchObject({ kind: 'ok' })

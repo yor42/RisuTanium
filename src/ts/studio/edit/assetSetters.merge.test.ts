@@ -189,6 +189,18 @@ describe('a model that no longer fits the live owner is refused before an op is 
         expect(refusal(source, model)).toBe('precondition')
     })
 
+    test('an insertion into a first message that is gone or not a string refuses: an empty text is not read as the stored one', () => {
+        const source = subject()
+        const model = modelOf(source)
+        model.textEdits = [
+            { target: 'firstMessage', offset: 0, from: '', to: 'X' },
+            { target: 'alternateGreetings/0', offset: 0, from: 'a', to: 'b' },
+        ]
+        delete source.firstMessage
+        expect(refusal(source, model)).toBe('precondition')
+        source.firstMessage = 5 as unknown as string
+        expect(refusal(source, model)).toBe('precondition')
+    })
     test('an alternate list that cannot be read, or an entry that is gone or not a string, refuses', () => {
         const source = subject()
         const model = modelOf(source)
