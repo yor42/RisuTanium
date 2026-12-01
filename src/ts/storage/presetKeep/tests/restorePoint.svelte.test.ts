@@ -36,6 +36,9 @@ import { createMemoryBackend, type MemoryKeepBackend } from '../memory'
 import { isPointRow } from '../layout'
 import { restorePresetPoint } from '../restorePoint'
 
+// Resolved by a glob so this file never imports the module directly; its reset clears the open store, the pending timers and the flags.
+const autoModules = import.meta.glob<{ resetAutoCaptureForTests?: () => void }>('../autoCapture.ts', { eager: true })
+
 type Plain = Record<string, unknown>
 
 const LIVE: ReadonlySet<string> = new Set(['id-a', 'id-b', 'id-c'])
@@ -125,6 +128,7 @@ afterEach(() => {
     unregister.forEach((off) => off())
     unregister = []
     setBeforeActiveSlotOverwrite(null)
+    Object.values(autoModules).forEach((mod) => mod.resetAutoCaptureForTests?.())
     uninstallDbWriteHook()
     resetCharacterSaveMarksForTest()
     resetPresetSlotSyncForTests()
@@ -213,7 +217,8 @@ describe('restorePresetPoint: the active preset', () => {
     test('R8d the oldest of ten survives the restore, and the next edit and Copy capture the restored state', async () => {
         start()
         const first = await seedPoint('id-a', { mainPrompt: 'oldest' })
-        for (let i = 1; i < 10; i++) {
+        // Nine seeds: the pass's hand-out is the tenth point, so the restore's own points are the first to evict.
+        for (let i = 1; i < 9; i++) {
             await seedPoint('id-a', { mainPrompt: `p${i}` })
         }
         db().mainPrompt = 'edited'
@@ -224,8 +229,48 @@ describe('restorePresetPoint: the active preset', () => {
         db().mainPrompt = 'edited again'
         copyPreset(1)
         await settle()
+        // The Copy's capture is unprotected, so it evicts the oldest seed, which is no longer the restore's point.
         const last = (await points()).filter((point) => point.kind === 'firstChange')
-        expect(last).toEqual([expect.objectContaining({ pid: 'id-a', mainPrompt: 'oldest' })])
+        expect(last).toEqual([
+            expect.objectContaining({ pid: 'id-a', mainPrompt: 'a0' }),
+            expect.objectContaining({ pid: 'id-a', mainPrompt: 'oldest' }),
+        ])
+    })
+
+    test('RE4 a beforeRestore equal to the newest point is still written', async () => {
+        start()
+        const n = await seedPoint('id-b', { mainPrompt: 'pointB' })
+        const same = await real.capture([{ pid: 'id-b', kind: 'manual', name: 'B', slot: slotOf(1) as unknown as botPreset }], { now: 2, liveIds: LIVE, protect: [] })
+        expect(same.ok).toBe(true)
+        expect(await restorePresetPoint('id-b', n)).toEqual({ ok: true })
+        expect((await points()).map((point) => point.kind)).toEqual(['manual', 'manual', 'beforeRestore'])
+    })
+
+    test('R12b-r a pass during the restore claim hands out nothing of its own', async () => {
+        start()
+        const seed = await seedPoint('id-a', { mainPrompt: 'pointA' })
+        db().mainPrompt = 'a1'
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        capture = async (...args) => {
+            const result = await real.capture(...args)
+            if (args[0].some((entry) => entry.kind === 'beforeRestore')) {
+                await gate
+            }
+            return result
+        }
+        const pending = restorePresetPoint('id-a', seed)
+        await settle()
+        db().mainPrompt = 'a2'
+        expect(syncActivePresetSlot()).toBe(true)
+        release()
+        expect(await pending).toEqual({ ok: true })
+        await settle()
+        expect((await points()).map((point) => [point.kind, point.mainPrompt])).toEqual([
+            ['manual', 'pointA'],
+            ['firstChange', 'a0'],
+            ['beforeRestore', 'a1'],
+        ])
     })
 
     test('R8e an unsaved edit: one run writes the first-change point and beforeRestore, and the point survives', async () => {

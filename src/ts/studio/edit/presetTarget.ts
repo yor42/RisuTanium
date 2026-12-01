@@ -12,6 +12,7 @@
 import { DBState } from '../../stores.svelte'
 import type { botPreset } from '../../storage/database.svelte'
 import type { JsonValue } from '../../storage/blockFrame'
+import { beforeInactivePresetWrite } from '../../storage/presetOverwriteHook'
 import { sameJsonValue, toPlainJson } from '../../storage/store2/codec/normalize'
 import type { MainValueFields, TaskCopySource, TaskModeRecord } from '../../storage/taskParameterModes'
 import { fieldValueEquals, type FieldValue, type LiveReader, type WriteOp } from '../history/historyModel'
@@ -663,6 +664,9 @@ export const presetAdapter: SessionOwnerAdapter = {
             if (nextRegex === null) {
                 return false
             }
+        }
+        if (!resolved.active) {
+            beforeInactivePresetWrite(id, resolved.slot)
         }
         for (const op of ops) {
             if (op.path === PRESET_SEP_MODES_PATH) {

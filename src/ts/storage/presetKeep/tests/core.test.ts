@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'vitest'
 import type { botPreset } from 'src/ts/storage/database.svelte'
 import { createPresetKeepStore, type PresetKeepStore } from '../adapter'
+import { snapshotPreset } from '../fieldClass'
 import {
     liveIdSet,
     loadState,
@@ -376,5 +377,63 @@ describe('reads and small planners', () => {
     test('a point row index survives a round trip through serializeIndex unchanged', () => {
         const rows = [{ k: 'pt', pid: 'a', n: 1, kind: 'quiet', at: 1, bytes: 2 }]
         expect(JSON.parse(serializeIndex({ v: 1, rows }))).toEqual({ v: 1, rows })
+    })
+})
+
+describe('skipIfSame: the equality skip of automatic captures', () => {
+    const same = (pid: string, slot: botPreset, kind = 'quiet'): CaptureEntry => ({ pid, kind, name: slot.name, slot, skipIfSame: true })
+    const body = (extra: Partial<botPreset> = {}): botPreset => preset('N', { jailbreak: 'j', ...extra })
+
+    test('RE1 an equal newest point is not stored again; without the flag it is', async () => {
+        const { store } = setup()
+        const first = await capture(store, [same('p', body())])
+        const second = await capture(store, [same('p', body())])
+        expect(first.ok && first.written).toHaveLength(1)
+        expect(second).toEqual({ ok: true, written: [] })
+        expect(ns(await points(store), 'p')).toEqual([1])
+        await capture(store, [{ pid: 'p', kind: 'quiet', name: 'N', slot: body() }])
+        expect(ns(await points(store), 'p')).toEqual([1, 2])
+    })
+
+    test('RE2 only the newest point counts, and an earlier entry of the same batch is the newest', async () => {
+        const { store } = setup()
+        await capture(store, [same('p', body({ mainPrompt: 'one' }))])
+        await capture(store, [same('p', body({ mainPrompt: 'two' }))])
+        await capture(store, [same('p', body({ mainPrompt: 'one' }))])
+        expect(ns(await points(store), 'p')).toEqual([1, 2, 3])
+        await capture(store, [same('q', body()), same('q', body()), same('q', body({ mainPrompt: 'other' })), same('q', body())])
+        expect(ns(await points(store), 'q')).toEqual([4, 5, 6])
+    })
+
+    test('RE3 a newest value of another version or one that does not parse is never skipped over', async () => {
+        const { backend, store } = setup()
+        await capture(store, [same('p', body())])
+        const key = pointKey('p', 1)
+        const stored = backend.data.get(key) as string
+        backend.data.set(key, stored.replace('"v":1', '"v":2'))
+        await capture(store, [same('p', body())])
+        expect(ns(await points(store), 'p')).toEqual([1, 2])
+        backend.data.set(pointKey('p', 2), 'x'.repeat(stored.length))
+        await capture(store, [same('p', body())])
+        expect(ns(await points(store), 'p')).toEqual([1, 2, 3])
+    })
+
+    test('RE6 the same content in another key order, with an own undefined key in the entry, is skipped', async () => {
+        const { store } = setup()
+        // The test setup stubs the clone with a JSON round trip, which drops an undefined key; production keeps it.
+        const stubbed = globalThis.safeStructuredClone
+        globalThis.safeStructuredClone = <T>(value: T): T => structuredClone(value)
+        try {
+            const one = { name: 'N', mainPrompt: 'p', jailbreak: 'j' } as botPreset
+            const two = { jailbreak: 'j', mainPrompt: 'p', name: 'N', rtTestUndefined: undefined } as unknown as botPreset
+            expect(JSON.stringify(one)).not.toBe(JSON.stringify(two))
+            expect(JSON.stringify(one)).toHaveLength(JSON.stringify(two).length)
+            expect(Object.hasOwn(snapshotPreset(two), 'rtTestUndefined')).toBe(true)
+            await capture(store, [same('p', one)])
+            await capture(store, [same('p', two)])
+            expect(await points(store)).toHaveLength(1)
+        } finally {
+            globalThis.safeStructuredClone = stubbed
+        }
     })
 })

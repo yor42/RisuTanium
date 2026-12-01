@@ -2,7 +2,6 @@
 // The first-change point of a visit, taken at the first overwrite of the active slot: the real watcher, the real
 // `saveCurrentPreset` and the real hook over the real keep store on the memory double.
 import { flushSync } from 'svelte'
-import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -16,7 +15,9 @@ vi.mock('src/ts/storage/presetKeep/idb', () => ({
         return mocks.open!()
     },
 }))
-vi.mock(import('../../../stores.svelte'), () => {
+// The factory loads the store helper itself: the glob below pulls the module under test in ahead of this file's own imports.
+vi.mock(import('../../../stores.svelte'), async () => {
+    const { writable } = await import('svelte/store')
     const state = $state({ db: {} as unknown })
     return {
         DBState: state,
@@ -42,6 +43,9 @@ import { withDeleteSkip } from '../deleting'
 import { createMemoryBackend, type MemoryKeepBackend } from '../memory'
 import { isPointRow } from '../layout'
 import { registerPresetKeepHooks } from '../overwriteHook'
+
+// Resolved by a glob so this file never imports the module directly; its reset clears the open store, the pending timers and the flags.
+const autoModules = import.meta.glob<{ resetAutoCaptureForTests?: () => void }>('../autoCapture.ts', { eager: true })
 
 type Plain = Record<string, unknown>
 
@@ -113,6 +117,7 @@ afterEach(() => {
     stopWatcher?.()
     stopWatcher = null
     setBeforeActiveSlotOverwrite(null)
+    Object.values(autoModules).forEach((mod) => mod.resetAutoCaptureForTests?.())
     resetPresetSlotSyncForTests()
     vi.restoreAllMocks()
 })
@@ -147,10 +152,11 @@ describe('the first overwrite of a visit keeps the visit-start slot', () => {
         changeToPreset(1, false)
         await settle()
         expect(capture).not.toHaveBeenCalled()
-        expect(mocks.opens).toBe(0)
+        // The registration warm is the only open.
+        expect(mocks.opens).toBe(1)
     })
 
-    test('R11c the preset being deleted keeps no first-change point, whatever the edit', async () => {
+    test('R11c a save inside the delete-skip scope takes no point', async () => {
         start()
         db().mainPrompt = 'edited'
         withDeleteSkip('id-a', () => saveCurrentPreset())
@@ -168,22 +174,14 @@ describe('the first overwrite of a visit keeps the visit-start slot', () => {
         expect(capture).not.toHaveBeenCalled()
     })
 
-    test('R12a-interim a writing pass consumes the flag: the Copy after it takes no point', async () => {
+    test('R12a a pass then a Copy: one point, from the pass', async () => {
         start()
         db().mainPrompt = 'edited'
         expect(pass()).toBe(true)
         copyPreset(1)
         await settle()
-        expect(capture).not.toHaveBeenCalled()
+        expect(await points()).toEqual([{ pid: 'id-a', kind: 'firstChange', name: 'A', mainPrompt: 'm0' }])
         expect(slotOf(0).mainPrompt).toBe('edited')
-    })
-
-    test('G-pass a pass with the hooks registered never opens the keep store', async () => {
-        start()
-        db().mainPrompt = 'edited'
-        expect(pass()).toBe(true)
-        await settle()
-        expect(mocks.opens).toBe(0)
     })
 
     test('R11f a preset deleted while the store opens is not in the live ids of the capture', async () => {

@@ -1,6 +1,7 @@
 import type { botPreset } from 'src/ts/storage/database.svelte'
 import {
     UNREADABLE,
+    followKeys,
     loadState,
     planCapture,
     planDeleteMarkers,
@@ -45,11 +46,14 @@ export interface KeepBackend {
      * One read-write transaction: `readKeys` are read, then `plan` runs
      * synchronously on them and its writes are applied in the same
      * transaction. A throwing planner aborts and nothing is written.
+     * `follow` names more keys to read, from the values of the first reads, in the same transaction and before `plan`;
+     * a throw there aborts exactly like a throwing planner.
      */
     run<T>(
         readKeys: readonly string[],
         plan: (values: Map<string, string | undefined>) => BackendPlan<T>,
         opts?: RunOpts,
+        follow?: (values: ReadonlyMap<string, string | undefined>) => readonly string[],
     ): Promise<T>
     /** A plain read outside any write transaction. */
     read(keys: readonly string[]): Promise<Map<string, string | undefined>>
@@ -120,10 +124,17 @@ export function createPresetKeepStore(backend: KeepBackend): PresetKeepStore {
         // snapshot is taken at entry.
         async capture(entries, opts) {
             const prepared = preparePoints(entries)
+            const follow = prepared.some((point) => point.skipIfSame)
+                ? (values: ReadonlyMap<string, string | undefined>): string[] => {
+                    const state = loadState(values)
+                    return state === null ? [] : followKeys(state, prepared)
+                }
+                : undefined
             return backend.run(
                 STATE_KEYS,
-                (values) => withState(values, (state) => planCapture(state, prepared, opts)),
+                (values) => withState(values, (state) => planCapture(state, prepared, opts, (key) => values.get(key))),
                 opts.strict ? { durability: 'strict' } : undefined,
+                follow,
             )
         },
         // A delete is acknowledged only after the marker is flushed, so it runs strict.

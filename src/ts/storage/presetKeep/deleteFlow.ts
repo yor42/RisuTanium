@@ -3,6 +3,7 @@ import { alertConfirm } from '../../alert'
 import type { botPreset, Database } from '../database.svelte'
 import { presetIndexById } from '../presetListOps'
 import type { PresetKeepStore } from './adapter'
+import { cancelQuiet, clearStudio } from './autoState'
 import { withDeleteSkip } from './deleting'
 import { getPresetKeepStore } from './idb'
 
@@ -86,5 +87,8 @@ export async function keepThenDelete<R>(args: {
             return { outcome: 'cancelled' }
         }
     }
-    return { outcome: 'removed', value: withDeleteSkip(pid, remove) }
+    const value = withDeleteSkip(pid, remove)
+    cancelQuiet(pid)
+    clearStudio(pid)
+    return { outcome: 'removed', value }
 }

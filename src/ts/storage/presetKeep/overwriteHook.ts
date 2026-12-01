@@ -4,6 +4,7 @@ import { DBState } from '../../stores.svelte'
 import type { botPreset } from '../database.svelte'
 import { setBeforeActiveSlotOverwrite } from '../presetOverwriteHook'
 import { noteActiveSlotOverwrite, takeVisitFirstChange } from '../presetSlotSync.svelte'
+import { registerAutoCapture } from './autoCapture'
 import { liveIdSet, type CaptureEntry } from './core'
 import { keepStoreWithin } from './deleteFlow'
 import { isBeingDeleted } from './deleting'
@@ -34,7 +35,7 @@ export function presetKeepBeforeOverwrite(id: string): void {
         void keepStoreWithin()
             .then((store) =>
                 store
-                    ? store.capture([pointEntry('firstChange', take.copy)], {
+                    ? store.capture([{ ...pointEntry('firstChange', take.copy), skipIfSame: true }], {
                         now,
                         liveIds: liveIdSet(DBState.db.botPresets) ?? new Set<string>(),
                         protect: [],
@@ -45,7 +46,8 @@ export function presetKeepBeforeOverwrite(id: string): void {
     })
 }
 
-/** Registers the keep store's handlers on the save path. Call once at boot, beside the slot-sync watcher. */
+/** Registers the keep store's handlers on the save path, the Studio adapter and the preset switch. Call once at boot, beside the slot-sync watcher. */
 export function registerPresetKeepHooks(): void {
     setBeforeActiveSlotOverwrite(presetKeepBeforeOverwrite)
+    registerAutoCapture()
 }

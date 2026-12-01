@@ -205,9 +205,9 @@ describe('a restore of the preset the detail has open', () => {
         expect(slotText()).toBe('point text')
         expect(presetWriteGated('pid-0')).toBe(true)
 
-        // The detail acknowledges in an effect and clears its selection with the restore notice.
+        // The detail acknowledges in an effect and clears its selection with the restore notice; only microtasks drain here.
         await Promise.resolve()
-        flushSync()
+        await Promise.resolve()
         expect(studioScreen.selectedPresetId).toBeNull()
         expect(studioScreen.notice).toBe('studioPresetRestored')
 
@@ -235,7 +235,7 @@ describe('a restore of the preset the detail has open', () => {
         expect(point).toBeGreaterThan(0)
         expect(await restorePresetPoint('pid-1', result.written[0].n)).toEqual({ ok: true })
         await Promise.resolve()
-        flushSync()
+        await Promise.resolve()
         expect(presetWriteGated('pid-1')).toBe(false)
         expect(presetWriteGated('pid-0')).toBe(false)
         expect(studioScreen.selectedPresetId).toBe('pid-0')

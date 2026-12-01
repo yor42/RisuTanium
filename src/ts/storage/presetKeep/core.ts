@@ -1,4 +1,5 @@
 import type { botPreset } from 'src/ts/storage/database.svelte'
+import { sameJsonValue } from 'src/ts/storage/store2/codec/normalize'
 import { snapshotPreset } from './fieldClass'
 import {
     DAY_MS,
@@ -14,6 +15,7 @@ import {
     parseHeader,
     parseIndex,
     parseMarkerValue,
+    parsePointValue,
     pointKey,
     serializeMarkerValue,
     serializePointValue,
@@ -63,6 +65,8 @@ export interface CaptureEntry {
     kind: string
     name: string
     slot: botPreset
+    /** In memory only: the entry is dropped when the newest point of its preset already holds the same name and slot. */
+    skipIfSame?: true
 }
 
 export interface PreparedPoint {
@@ -70,6 +74,7 @@ export interface PreparedPoint {
     kind: string
     value: string
     bytes: number
+    skipIfSame?: true
 }
 
 export interface PreparedMarker {
@@ -85,8 +90,54 @@ export interface PreparedMarker {
 export function preparePoints(entries: readonly CaptureEntry[]): PreparedPoint[] {
     return entries.slice(0, TOTAL_CAP).map((entry) => {
         const value = serializePointValue(entry.name, snapshotPreset(entry.slot))
-        return { pid: entry.pid, kind: entry.kind, value, bytes: utf8Bytes(value) }
+        const point: PreparedPoint = { pid: entry.pid, kind: entry.kind, value, bytes: utf8Bytes(value) }
+        if (entry.skipIfSame) {
+            point.skipIfSame = true
+        }
+        return point
     })
+}
+
+/** The newest point row of a preset: the highest `n`. */
+function newestRowOf(rows: readonly IndexRow[], pid: string): PointRow | null {
+    let newest: PointRow | null = null
+    for (const row of rows) {
+        if (isPointRow(row) && row.pid === pid && (newest === null || row.n > newest.n)) {
+            newest = row
+        }
+    }
+    return newest
+}
+
+/**
+ * The keys of the stored newest points a `skipIfSame` capture must compare against: one per such entry whose newest
+ * stored row has the same byte length as the prepared value (a different length can never be the same content).
+ */
+export function followKeys(state: KeepState, prepared: readonly PreparedPoint[]): string[] {
+    const keys = new Set<string>()
+    for (const point of prepared) {
+        if (!point.skipIfSame) {
+            continue
+        }
+        const newest = newestRowOf(state.idx.rows, point.pid)
+        if (newest !== null && newest.bytes === point.bytes) {
+            keys.add(pointKey(point.pid, newest.n))
+        }
+    }
+    return [...keys]
+}
+
+/** Whether a stored point value holds the same name and slot as a prepared one; any doubt is false. */
+function sameStoredPoint(stored: string | undefined, point: PreparedPoint): boolean {
+    if (stored === undefined) {
+        return false
+    }
+    if (stored === point.value) {
+        return true
+    }
+    const left = parsePointValue(stored)
+    const right = parsePointValue(point.value)
+    return left !== null && right !== null && sameJsonValue({ name: left.name, slot: left.slot }, { name: right.name, slot: right.slot })
 }
 
 export function prepareMarker(preset: botPreset): PreparedMarker {
@@ -110,7 +161,16 @@ export interface CaptureResult {
     written: { pid: string; n: number }[]
 }
 
-export function planCapture(state: KeepState, prepared: readonly PreparedPoint[], opts: CaptureOpts): Plan<CaptureResult> {
+/**
+ * `newestValue` serves the stored value of a point key for a `skipIfSame` entry (the keys `followKeys` named); without it
+ * such an entry has nothing to compare against stored points and is written.
+ */
+export function planCapture(
+    state: KeepState,
+    prepared: readonly PreparedPoint[],
+    opts: CaptureOpts,
+    newestValue?: (key: string) => string | undefined,
+): Plan<CaptureResult> {
     if (prepared.length === 0) {
         return { puts: [], deletes: [], result: { ok: true, written: [] } }
     }
@@ -120,12 +180,27 @@ export function planCapture(state: KeepState, prepared: readonly PreparedPoint[]
     const deletes: string[] = []
     const written: { pid: string; n: number }[] = []
     const immune = new Set<string>(opts.protect.map((p) => pairKey(p.pid, p.n)))
+    const batchValues = new Map<string, string>()
     for (const point of prepared) {
+        if (point.skipIfSame) {
+            const newest = newestRowOf(rows, point.pid)
+            if (newest !== null) {
+                const key = pointKey(newest.pid, newest.n)
+                const stored = batchValues.get(key) ?? (newest.bytes === point.bytes ? newestValue?.(key) : undefined)
+                if (sameStoredPoint(stored, point)) {
+                    continue
+                }
+            }
+        }
         const n = ++counter
+        batchValues.set(pointKey(point.pid, n), point.value)
         rows.push({ k: 'pt', pid: point.pid, n, kind: point.kind, at: opts.now, bytes: point.bytes })
         puts.push([pointKey(point.pid, n), point.value])
         written.push({ pid: point.pid, n })
         immune.add(pairKey(point.pid, n))
+    }
+    if (written.length === 0) {
+        return { puts: [], deletes: [], result: { ok: true, written } }
     }
 
     const evicted = new Set<string>()
