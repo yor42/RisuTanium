@@ -6,6 +6,7 @@
  * together with its direct parent. The outline tests pin the whole nesting for the list, select mode and edit mode, so a part that is dropped,
  * renamed, swapped with a sibling or its parent, moved into a comment, forwarded through a component tag, or moved inward or outward fails.
  *
+ * The active row carries a fifth action (Restore points) and the list mode ends with the Recently deleted section; select mode and edit mode show neither.
  * Tests starting `acceptance:` fail on the base (every part is absent). Tests starting `guard:` pass before and after.
  * MOCKED: the modules of `botpreset.names.svelte.test.ts` (storage and platform edges, the alert module, `src/ts/stores.svelte`), except
  * PromptDiffModal, which is real. Synthetic presets only.
@@ -183,8 +184,10 @@ const rowOf = (target: HTMLElement, name: string): HTMLElement => byText(target,
 const frameOf = (target: HTMLElement): HTMLElement => target.firstElementChild!.firstElementChild as HTMLElement
 
 const FOUR_ACTIONS = 'modal-action modal-action modal-action modal-action'
-const LIST_OUTLINE = `modal-botpreset(modal-frame(modal-header(modal-title modal-close) modal-row(modal-text modal-text modal-controls(${FOUR_ACTIONS})) `
-    + `modal-row(modal-text modal-controls(${FOUR_ACTIONS})) modal-footer(${FOUR_ACTIONS}) modal-text))`
+// The active row (P1) also carries the Restore points action; the list mode ends with the Recently deleted section.
+const FIVE_ACTIONS = `${FOUR_ACTIONS} modal-action`
+const LIST_OUTLINE = `modal-botpreset(modal-frame(modal-header(modal-title modal-close) modal-row(modal-text modal-text modal-controls(${FIVE_ACTIONS})) `
+    + `modal-row(modal-text modal-controls(${FOUR_ACTIONS})) modal-footer(${FOUR_ACTIONS}) modal-text preset-trash(preset-trash-toggle)))`
 
 describe('botpreset overlay parts', () => {
     test('acceptance: the layer, frame, header, title and close', async () => {
@@ -206,7 +209,7 @@ describe('botpreset overlay parts', () => {
         expect(wrapper.parentElement).toBe(header)
     })
 
-    test('acceptance: each row, its name, slot badge and four tools, and the unparted list structure around it', async () => {
+    test('acceptance: each row, its name, slot badge and tools, and the unparted list structure around it', async () => {
         const target = await mountPresets()
         const frame = frameOf(target)
         for (const name of ['P1', 'P2']) {
@@ -232,6 +235,14 @@ describe('botpreset overlay parts', () => {
                 expect(action.parentElement).toBe(tools)
             }
             for (const gap of Array.from(item.querySelectorAll('[role="listitem"]'))) expect(partOf(gap)).toBeNull()
+            // Only the active row (P1) offers Restore points, and it is the first tool of the group.
+            const points = tools.querySelectorAll(`[aria-label="${language.presetRestorePoints}"]`)
+            expect(points, `${name} Restore points`).toHaveLength(name === 'P1' ? 1 : 0)
+            if (name === 'P1') {
+                expect(points[0]).toBe(tools.firstElementChild)
+                expect(partOf(points[0])).toBe('modal-action')
+                expect(points[0].getAttribute('data-preset-keep')).toBe('points')
+            }
         }
         const badge = byText(rowOf(target, 'P1'), 'span', '1')
         expect(partOf(badge)).toBe('modal-text')
@@ -295,12 +306,12 @@ describe('botpreset overlay parts', () => {
             + `modal-row(modal-controls(${FOUR_ACTIONS})) modal-footer(${FOUR_ACTIONS}) modal-text))`)
     })
 
-    test('acceptance: without the comparison setting each row tool group holds three actions', async () => {
+    test('acceptance: without the comparison setting the active row tool group holds four actions and the other three', async () => {
         const target = await mountPresets({ compare: false })
-        for (const name of ['P1', 'P2']) {
+        for (const [name, count] of [['P1', 4], ['P2', 3]] as const) {
             const tools = rowOf(target, name).lastElementChild as HTMLElement
             expect(partOf(tools)).toBe('modal-controls')
-            expect(Array.from(tools.children).map(partOf)).toEqual(['modal-action', 'modal-action', 'modal-action'])
+            expect(Array.from(tools.children).map(partOf)).toEqual(Array(count).fill('modal-action'))
         }
     })
 

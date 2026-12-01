@@ -106,7 +106,7 @@ vi.mock('src/ts/parser/chatML', () => ({ parseChatML: vi.fn(() => []) }))
 import { realisticDb } from 'src/ts/drive/tests/rtb/settingsTestKit'
 import { changeToPreset, copyPreset, presetFromWorkingSettings } from 'src/ts/storage/database.svelte'
 import { rebaselineActivePreset, resetPresetSlotSyncForTests, syncActivePresetSlot, watchActivePreset } from 'src/ts/storage/presetSlotSync.svelte'
-import { setBeforeActiveSlotOverwrite } from 'src/ts/storage/presetOverwriteHook'
+import { beforeInactivePresetWrite, setBeforeActiveSlotOverwrite } from 'src/ts/storage/presetOverwriteHook'
 import { DBState } from 'src/ts/stores.svelte'
 import { presetAdapter } from 'src/ts/studio/edit/presetTarget'
 import { deletePresetById } from 'src/ts/studio/presetListActions'
@@ -377,6 +377,29 @@ describe('the first Studio write into a preset that is not active', () => {
         writeStudio('id-b', 'm2')
         await settle()
         expect(await viewOf('id-b')).toEqual([['firstChange', 'm0'], ['beforeRestore', 'm1'], ['firstChange', 'm0']])
+    })
+})
+
+describe('the Studio first-write hook inside an effect', () => {
+    test('E4 the capture copy reads the slot untracked: a later field change does not re-run the effect', async () => {
+        start()
+        await settle()
+        const slot = slotOf(1)
+        let runs = 0
+        const stop = $effect.root(() => {
+            $effect(() => {
+                runs++
+                beforeInactivePresetWrite('id-b', slot)
+            })
+        })
+        flushSync()
+        expect(runs).toBe(1)
+        slot.mainPrompt = 'changed'
+        flushSync()
+        expect(runs).toBe(1)
+        stop()
+        await settle()
+        expect(await viewOf('id-b')).toEqual([['firstChange', 'm0']])
     })
 })
 

@@ -22,6 +22,7 @@ import {
     HEADER_KEY,
     INDEX_KEY,
     markerKey,
+    parseMarkerValue,
     parsePointValue,
     pointKey,
     serializeHeader,
@@ -86,6 +87,12 @@ const STATE_KEYS = [HEADER_KEY, INDEX_KEY] as const
 
 export type IndexReadResult = { ok: true; rows: IndexRow[] } | Unreadable
 
+/** What a marker read found: the stored names, and the ids whose stored value this build cannot read. */
+export interface MarkerHeads {
+    names: Map<string, string>
+    unreadable: Set<string>
+}
+
 export interface PresetKeepStore {
     capture(
         entries: readonly CaptureEntry[],
@@ -111,6 +118,11 @@ export interface PresetKeepStore {
     deletePoint(opts: { pid: string; n: number }): Promise<{ ok: true; removed: boolean } | Unreadable>
     readPoint(pid: string, n: number): Promise<{ name: string; slot: botPreset } | null>
     readIndex(): Promise<IndexReadResult>
+    /**
+     * The names of the given deleted presets, in one read. A value that is present but not a version 1 marker is
+     * `unreadable`; an absent value or a non-string name is in neither set. Writes nothing.
+     */
+    readMarkerNames(pids: readonly string[]): Promise<MarkerHeads>
 }
 
 /**
@@ -172,6 +184,27 @@ export function createPresetKeepStore(backend: KeepBackend): PresetKeepStore {
         async readIndex() {
             const state = loadState(await backend.read(STATE_KEYS))
             return state === null ? UNREADABLE : { ok: true, rows: state.idx.rows }
+        },
+        async readMarkerNames(pids) {
+            const heads: MarkerHeads = { names: new Map(), unreadable: new Set() }
+            if (pids.length === 0) {
+                return heads
+            }
+            const keys = pids.map(markerKey)
+            const values = await backend.read(keys)
+            pids.forEach((pid, at) => {
+                const raw = values.get(keys[at])
+                if (raw === undefined) {
+                    return
+                }
+                const parsed = parseMarkerValue(raw)
+                if (parsed === null) {
+                    heads.unreadable.add(pid)
+                } else if (typeof parsed.preset.name === 'string') {
+                    heads.names.set(pid, parsed.preset.name)
+                }
+            })
+            return heads
         },
     }
 }
