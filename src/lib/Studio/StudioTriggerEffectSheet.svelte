@@ -20,21 +20,15 @@
     }
 
     /**
-     * How far the panel scrolls (positive is down) to show the focused `field` inside the part of `panel` the viewport
-     * leaves visible. The actions row (Cancel and Save) comes into view as well while the field's top stays visible; the
-     * field itself wins where both do not fit. 0 when the field is already visible.
+     * How far the scrolling `panel` scrolls (positive is down) to show the focused `field` inside the part of it the
+     * viewport leaves visible. Cancel and Save sit outside the scrolling part, so they never compete for room. 0 when
+     * the field is already visible, so a tap on a visible field never moves the sheet.
      */
-    export function revealDelta(field: Box, actions: Box | null, panel: Box, viewport: SheetViewport): number {
+    export function revealDelta(field: Box, panel: Box, viewport: SheetViewport): number {
         const top = Math.max(panel.top, viewport.top) + REVEAL_MARGIN
         const bottom = Math.min(panel.bottom, viewport.top + viewport.height) - REVEAL_MARGIN
         if (field.top < top) return field.top - top
-        const needed = Math.max(0, field.bottom - bottom)
-        // A visible field never moves the sheet, so a tap on it does not jump the actions row up.
-        if (needed === 0) return 0
-        if (actions === null) return needed
-        // Scrolling by more than this hides the field's top.
-        const room = Math.max(0, field.top - top)
-        return Math.max(needed, Math.min(Math.max(0, actions.bottom - bottom), room))
+        return Math.max(0, field.bottom - bottom)
     }
 
     /** The port over the page's visual viewport; the layout window where the engine has none. */
@@ -59,7 +53,7 @@
     const FIELD_SELECTOR = 'input, select, textarea'
 
     /**
-     * Keeps the focused field of `panel` visible while the keyboard is up: on focus, and again when the viewport changes
+     * Keeps the focused field of the scrolling `panel` visible while the keyboard is up: on focus, and again when the viewport changes
      * (the keyboard arrives after the focus), whether it shrinks the layout window or only the visual viewport. Only the
      * panel's own scroll moves, never the page behind, and a field already visible never moves it.
      */
@@ -68,8 +62,7 @@
             const active = panel.ownerDocument.activeElement
             if (!(active instanceof HTMLElement) || !panel.contains(active) || !active.matches(FIELD_SELECTOR)) return
             const viewport = port.read()
-            const actions = panel.querySelector<HTMLElement>('[data-part="studio-scripts-effect-sheet-cancel"]')?.parentElement
-            const delta = revealDelta(active.getBoundingClientRect(), actions?.getBoundingClientRect() ?? null, panel.getBoundingClientRect(), viewport)
+            const delta = revealDelta(active.getBoundingClientRect(), panel.getBoundingClientRect(), viewport)
             if (delta !== 0) panel.scrollTop += delta
         }
         panel.addEventListener('focusin', reveal)
@@ -219,6 +212,7 @@
 
     let wrapper = $state<HTMLElement | undefined>()
     let panel = $state<HTMLElement | undefined>()
+    let body = $state<HTMLElement | undefined>()
 
     /** Every sibling along the path from `node` up to the Studio root (or the body): the page behind the sheet. */
     function backgroundOf(node: HTMLElement): HTMLElement[] {
@@ -245,7 +239,7 @@
         const unregisterShell = registerShell(token)
         const restoreInert = makeInert(backgroundOf(area))
         const stopWatching = watchFocus(box, box, () => isTopmostShell(token))
-        const stopReveal = watchFieldReveal(box, viewport ?? pageViewportPort())
+        const stopReveal = watchFieldReveal(body ?? box, viewport ?? pageViewportPort())
         return () => {
             stopReveal()
             stopWatching()
@@ -313,8 +307,9 @@
         aria-modal="true"
         aria-labelledby={titleId}
         tabindex="-1"
-        class="flex max-h-[85dvh] w-full max-w-lg flex-col gap-3 overflow-y-auto overflow-x-hidden rounded-t border border-darkborderc bg-bgcolor p-3 text-textcolor outline-none sm:rounded"
+        class="flex max-h-[85dvh] w-full max-w-lg flex-col gap-3 overflow-hidden rounded-t border border-darkborderc bg-bgcolor p-3 text-textcolor outline-none sm:rounded"
     >
+        <div bind:this={body} data-part="studio-scripts-effect-sheet-body" class="-m-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden p-1">
         <h2 id={titleId} data-part="studio-scripts-effect-sheet-title" class="font-bold">{phase === 'picker' ? (request.kind === 'insert' ? language.studioScriptsInsertAbove : language.studioScriptsAddEffect) : descOf(type)}</h2>
         {#if phase === 'picker'}
             <div data-part="studio-scripts-effect-sheet-picker" role="group" aria-label={language.triggerEffectCategory} class="flex flex-col gap-2">
@@ -360,7 +355,8 @@
                 {/if}
             </div>
         {/if}
-        <div class="flex justify-end gap-2">
+        </div>
+        <div data-part="studio-scripts-effect-sheet-actions" class="flex shrink-0 justify-end gap-2">
             <button type="button" data-part="studio-scripts-effect-sheet-cancel" class="min-h-11 rounded bg-darkbutton px-3 hover:bg-selected cursor-pointer" onclick={cancel}>{language.cancel}</button>
             {#if phase === 'fields'}
                 <button type="button" data-part="studio-scripts-effect-sheet-save" class="min-h-11 rounded border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50" disabled={!editable} onclick={save}>{language.uiCommon.save}</button>
