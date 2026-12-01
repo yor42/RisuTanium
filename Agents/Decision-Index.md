@@ -3985,3 +3985,14 @@ Check: `pwsh -NoProfile -File .claude/scripts/update-decision-index.ps1 -Check`
 | [MC-6621](Maintainer-Context.md#mc-6621--2026-12-02-session-scope-reading) | 2026-12-02, session; scope reading |
 | [MC-6560](Maintainer-Context.md#mc-6560--980-scope-swapmerge-and-the-mc-1827-widening-for-first-message-and-example-message-2026-12-01) | #980: scope, swap/merge and the MC-1827 widening for first message and example message, 2026-12-01 |
 | [MC-6561](Maintainer-Context.md#mc-6561--980-the-restore-sheet-keeps-each-field-in-its-original-place-2026-12-01) | #980: the restore sheet keeps each field in its original place, 2026-12-01 |
+| [MC-6610](Maintainer-Context.md#mc-6610--1173-png-and-jpeg-canvas-encodes-use-todataurl-webp-stays-on-toblob-2026-12-02) | #1173: png and jpeg canvas encodes use toDataURL; webp stays on toBlob, 2026-12-02 |
+| [MC-6600](Maintainer-Context.md#mc-6600--1145-multi-file-picks-are-in-scope-as-a-required-stage) | #1145: multi-file picks are in scope as a required stage |
+| [MC-6601](Maintainer-Context.md#mc-6601--1145-a-refused-or-failed-native-copy-falls-back-silently-to-the-page-route) | #1145: a refused or failed native copy falls back silently to the page route |
+| [MC-6602](Maintainer-Context.md#mc-6602--1145-a-reload-or-kill-mid-copy-loses-that-save-silently) | #1145: a reload or kill mid-copy loses that save silently |
+| [MC-6603](Maintainer-Context.md#mc-6603--1145-new-device-storage-full-text-for-app-disk-full) | #1145: new device-storage-full text for app disk-full |
+| [MC-6604](Maintainer-Context.md#mc-6604--1145-a-failed-file-of-a-multi-file-pick-keeps-the-files-already-saved) | #1145: a failed file of a multi-file pick keeps the files already saved |
+| [MC-6605](Maintainer-Context.md#mc-6605--1145-stage-b-merges-only-if-native-64-mib-takes-at-most-half-the-page-route-time) | #1145: stage B merges only if native 64 MiB takes at most half the page-route time |
+| [MC-6606](Maintainer-Context.md#mc-6606--1145-no-wake-lock-for-native-asset-copies) | #1145: no wake lock for native asset copies |
+| [MC-6607](Maintainer-Context.md#mc-6607--1145-ui-pickers-only-no-importers-no-desktop-arm) | #1145: UI pickers only; no importers, no desktop arm |
+| [MC-6608](Maintainer-Context.md#mc-6608--1145-desktop-small-writes-stay-unmapped-superseded-by-mc-6609) | #1145: desktop small writes stay unmapped (superseded by MC-6609) |
+| [MC-6609](Maintainer-Context.md#mc-6609--1145-disk-full-matched-by-os-error-number-mc-6605-baseline-is-main-at-stage-b) | #1145: disk-full matched by os-error number; MC-6605 baseline is main at stage B |

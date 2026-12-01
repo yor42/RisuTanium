@@ -44850,3 +44850,65 @@ Related: #980, #733, #979, MC-4869, MC-4030, MC-1827, MC-6530.
 
 **What was decided.** The Studio restore sheet lists each field at the position of the first registry row of its alias group, not at the position of its restore slot. First message and example message therefore stay right after the description, and the five #733 S1 fields return to their original places. Display only: the stored history and the order of restore ops are unchanged.
 
+
+### MC-6610 — #1173: png and jpeg canvas encodes use toDataURL; webp stays on toBlob, 2026-12-02
+
+- Tag: session reading, no product decision. Date: 2026-12-02. Related: `#1173`, PR #1177.
+
+**What was decided.** toBlob for png/jpeg on the phone is replaced by toDataURL in inlays, charx jpeg export and the NovelAI reference image; webp portraitDisplay stays on toBlob because only png/jpeg were measured. Byte identity to the old encode is unproven off-device; device row owed.
+
+# MC block 6600-6609 (#1145 plan session, 2026-12-02)
+
+Plan: `Agents/stages/1145/PLAN.md` (designer). Sizing: `Agents/stages/1145/gate1/sizing.md`. Related: MC-6442 (option D filed as #1145, not staged until the chunk-size slice landed; #1171 merged 2026-12-01), MC-6340 (hash on the write path; reopen clause (ii), applied here by analogy), MC-5480..5484 (#1033 capture, fallback, reload, cancel, wake lock), MC-6300, MC-754, MC-755, MC-175, MC-350. All rulings below were asked with AskUserQuestion after the MC-778 grilling step.
+
+### MC-6600 — #1145: multi-file picks are in scope as a required stage
+
+2026-12-02, maintainer, AskUserQuestion; scope
+The native route covers multi-file picks in this ticket: the single-URI #1033 capture is extended to return every picked URI, as a required stage, not an optional later one. Option chosen: multi-pick in this ticket. Not chosen: single pick first, multi-file capture later.
+
+### MC-6601 — #1145: a refused or failed native copy falls back silently to the page route
+
+2026-12-02, maintainer, AskUserQuestion; error behavior
+When the native copy is refused or fails before it finishes (capture missed, provider unreadable, file changed, slot busy), the save continues silently on today's page route; the reason goes to the console only. Only an error from the page route itself is shown. Option chosen: silent JS fallback (recommended). Not chosen: show an error and stop.
+
+### MC-6602 — #1145: a reload or kill mid-copy loses that save silently
+
+2026-12-02, maintainer, AskUserQuestion; error behavior
+A reload or kill while Rust copies a picked asset loses that save silently, as on today's page route; the orphan file is cleaned up later and no persisted record of the pick is kept (MC-5482). Option chosen: lost silently (recommended). Not chosen: a re-pick notice like MC-5481.
+
+### MC-6603 — #1145: new device-storage-full text for app disk-full
+
+2026-12-02, maintainer, AskUserQuestion; user text
+A disk-full failure in the app gets a new message worded for device storage (new `en.ts` key plus the 7 non-English locales by the translator), mapped on both the native route and today's Tauri page route. The browser wording of MC-754 stays for the browser. Option chosen: new app-storage text (recommended). Not chosen: reuse the browser text; leave the raw error.
+Scope clarified the same day (maintainer, AskUserQuestion, after Gate 1 F8; no ID left in this block): the new message also covers inlay writes (`writeInlay`), so every app disk-full shows it. Option chosen: include inlays (recommended). Not chosen: asset saves only.
+A second clarification the same day (maintainer, AskUserQuestion, plan r3 item P1): the main-database save-failure dialog and the restore/copy inlay writers (`inlayCopy.ts`, `rtbRestoreCopy.ts`, `inlayBackupImport.ts`) stay out of #1145 and go to a follow-up ticket (#1185). Option chosen: follow-up ticket (recommended). Not chosen: map them in stage S.
+
+### MC-6604 — #1145: a failed file of a multi-file pick keeps the files already saved
+
+2026-12-02, maintainer, AskUserQuestion; error behavior
+If one file of a multi-file pick fails during the native copy, files already saved stay added; the failed and remaining files go to the page route, which shows its own error if it also fails (the shape of MC-755's mixed pick). Option chosen: keep saved, report the rest (recommended). Not chosen: all or nothing.
+
+### MC-6605 — #1145: stage B merges only if native 64 MiB takes at most half the page-route time
+
+2026-12-02, maintainer, AskUserQuestion; go/no-go
+The page wiring merges only if a 64 MiB native save on a Note 9 (Documents provider) takes at most half the same-run page-route time. A provider slower than today's route gets no stall timeout; it runs to completion and is recorded in the device row. Option chosen: at most half the time, no timeout (recommended). Not chosen: same rule plus a stall fallback; merge on any measured gain.
+
+### MC-6606 — #1145: no wake lock for native asset copies
+
+2026-12-02, maintainer, AskUserQuestion; screen off
+A native asset copy holds no wake lock or keep-alive (MC-6300 stays import-only); revisit only if device rows show copies over about 20 s. Option chosen: no wake lock (recommended). Not chosen: extend the import wake lock.
+
+### MC-6607 — #1145: UI pickers only; no importers, no desktop arm
+
+2026-12-02, maintainer, AskUserQuestion; scope
+Only the UI pickers are in scope. Importers (character cards, modules, zip) and a desktop dialog arm stay out (desktop already sends raw bytes without base64). The ticket rests on MC-6442 and MC-6340 clause (ii) by analogy; the chunk-slice condition of MC-6442 is met by #1171. Option chosen: neither extra (recommended). Not chosen: importers as a later stage; desktop arm as a later stage.
+
+### MC-6608 — #1145: desktop small writes stay unmapped (superseded by MC-6609)
+
+2026-12-02, maintainer, AskUserQuestion; MC-6603 coverage
+Superseded by MC-6609 the same day. Desktop whole-file asset writes of 4 MiB or less, which fail inside `tauri-plugin-fs` with no error code the app owns, stay unmapped and keep today's raw error; the PR names this gap. Android writes and desktop chunked writes get the new device-storage message. No OS message-text matching. Option chosen: leave unmapped (recommended). Not chosen: route those writes through the chunked Rust command as one chunk.
+
+### MC-6609 — #1145: disk-full matched by os-error number; MC-6605 baseline is main at stage B
+
+2026-12-02, maintainer, AskUserQuestion; amends MC-6608 and MC-6605
+MC-6608 is reopened and replaced: its premise (desktop small-write errors carry no usable code) was incomplete, since `tauri-plugin-fs` and the chunked Rust writes end their errors in the `(os error N)` suffix that the page already reads in three matchers while ignoring the localized text. Disk-full is recognized page-side by that numeric suffix (the OS disk-full numbers), covering Android, desktop chunked and desktop small writes; stage S needs no Rust change. Option chosen: map by os-error number (recommended). Not chosen: keep MC-6608 as ruled. Separately, the MC-6605 baseline is the page route on main when stage B is measured; the device row also records native against the page route with 4 MiB and with 8 MiB pieces so the margin is visible. Option chosen: main at B's run plus both (recommended). Not chosen: today's route fixed; the best page route known.
