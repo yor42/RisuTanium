@@ -562,7 +562,7 @@ function describeThrown(error: unknown): string {
 /** `suffix` '-quiet' counts what the collector applied after the writers paused apart from what it applied under them. */
 function tallyGc(tally: Tally, result: GcResult, suffix = ''): void {
     if (result.status === 'refused') {
-        tally.add(`gc:refused:${result.reason}`)
+        tally.add(`gc:refused${suffix}:${result.reason}`)
         return
     }
     tally.add(result.stopped === undefined ? 'gc:done' : `gc:done:${result.stopped}`)
