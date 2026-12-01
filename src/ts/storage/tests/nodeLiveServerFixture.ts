@@ -536,8 +536,16 @@ const EXTENSION_SLICE_MS = 5000
  * collector that works applies one within a few passes; the bound is passes, not time, so a slow machine does not exhaust it.
  */
 const QUIET_GC_MAX_PASSES = 30
-/** The writer-free phase of an aged run lasts at most this many minimum ages. */
+/** One writer-free round of an aged run lasts at most this many minimum ages. */
 const AGED_QUIET_AGES = 12
+/**
+ * An aged run's writer-free phase plants this many fresh orphan units at the start of each round, and runs up to this many rounds.
+ * The third sighting needs candidates that no writer names for three minimum ages, and a retire whose reply is dropped removes
+ * the batch it carried without counting as applied, so a round whose natural candidates were all spent that way is repeated with
+ * a fresh stock. The assertion on the retires is unchanged: it still needs one retire sent and answered.
+ */
+const AGED_QUIET_ROUNDS = 3
+const AGED_PLANTED_ORPHANS = 30
 const PARTIAL_RETIRE_TARGET = 3
 const PARTIAL_RETIRE_MAX_ROUNDS = 60
 /** How long after the server answers again a check that began during the restart may still report an unreachable server. */
@@ -752,6 +760,10 @@ export async function runLiveWorkload(fixture: NodeServerFixture, options: LiveO
             await guarded('gc', async () => {
                 const result = await gcPass(gcDepsOf(collector, collectorBackend, options.aged))
                 tallyGc(tally, result, quiet ? '-quiet' : '')
+                if (options.aged !== undefined && result.status === 'done') {
+                    // What each aged pass did with the record, so a run that retired nothing shows why in its report.
+                    tally.add(`age-pass${quiet ? '-quiet' : ''}:${result.age?.phase ?? 'none'}:${result.age?.record ?? 'none'}:${result.stopped ?? 'ok'}`)
+                }
             })
             if (startedQuiet) {
                 quietPasses++
@@ -817,10 +829,19 @@ export async function runLiveWorkload(fixture: NodeServerFixture, options: LiveO
         }
         quietPasses = 0
         // An aged collector needs three sightings a minimum age apart, so its writer-free phase is bounded by time.
-        const quietUntil = Date.now() + (options.aged === undefined ? 0 : AGED_QUIET_AGES * options.aged.minAgeMs)
-        const quietExhausted = (): boolean => options.aged === undefined ? quietPasses >= QUIET_GC_MAX_PASSES : Date.now() >= quietUntil
-        while (tally.get('gc:batches-applied-quiet') === 0 && !quietExhausted()) {
-            await pause(20)
+        const quietRounds = options.aged === undefined ? 1 : AGED_QUIET_ROUNDS
+        for (let quietRound = 0; quietRound < quietRounds && tally.get('gc:batches-applied-quiet') === 0; quietRound++) {
+            if (options.aged !== undefined) {
+                for (let i = 0; i < AGED_PLANTED_ORPHANS; i++) {
+                    await seeder.backend.putUnit(newUnitKey(env), encodeUnit(UNIT_TYPE.preset, { v: 1, tag: 'aged-orphan', quietRound, i }))
+                }
+                tally.add('gc:quiet-rounds')
+            }
+            const quietUntil = Date.now() + (options.aged === undefined ? 0 : AGED_QUIET_AGES * options.aged.minAgeMs)
+            const quietExhausted = (): boolean => options.aged === undefined ? quietPasses >= QUIET_GC_MAX_PASSES : Date.now() >= quietUntil
+            while (tally.get('gc:batches-applied-quiet') === 0 && !quietExhausted()) {
+                await pause(20)
+            }
         }
         tally.add('gc:quiet-passes', quietPasses)
         if (tally.get('gc:batches-applied-quiet') === 0) {
