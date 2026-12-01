@@ -1,0 +1,43 @@
+# Records PR 2026-12-02 (claude/records-1203): leftovers for lane A
+
+Docs only. Source state: `origin/main` at `f2133bca9` (merge of #1175), GitHub state read with `gh --repo yor42/RisuTanium` on 2026-12-02. No merge on 2026-12-02 was visible when this was written: the newest merged PR is #1175 (2026-12-01 14:24 UTC).
+
+## Done
+
+1. **Heading shape.** `Agents/mc/1045-impl.md` failed `-Check` for two reasons: `## MC-n (tag)` headings, and bullets that start with `- MC-6453:`, which the checker reads as a malformed MC heading. Headings became `### MC-n — tag` with the wording kept; the three bullets became `- **MC-6453**:` (bold added, no wording change). Seven pending files had the old heading shape (1045-impl, 1045, 1137, 1159, 1171, 148-c, 363; `148-c.md` also had hyphen headings); 979 and records-1202 were already valid. After the fix `-Check` read: "Decision index is current (3935 entries); 30 pending".
+2. **Fold.** Nine merged record files appended to the end of `Agents/Maintainer-Context.md` in merge order (records-1202, 1137, 1045, 1045-impl, 1159, 148-c, 363, 979, 1171) and deleted with `git rm`: 30 entries, MC-6430..6434, 6440..6444, 6450..6456, 6460, 6480/6481, 6490..6492, 6530/6531, 6540/6541, 6570..6572. Line endings: the record files were CRLF, Maintainer-Context is LF, so CRs were dropped on append (the earlier fold did the same); text is otherwise unchanged. `Decision-Index.md` regenerated. Files named in the brief that do not exist in `Agents/mc/` on main: 1155, 996, pc-rows and phone-rows (those PRs carried no MC file; the phone and PC findings say "no MC entry needed").
+3. **MC-5640..5646 collision.** Tracked `main` holds #1043 B0's MC-5640..5643. Lane A's own rulings of 2026-11-30 (text in the untracked `Agents/Handoffs/laneA-2026-11-29.md`, read only, not copied into the PR) are re-issued as MC-6590..6596 in `Agents/mc/records-1203.md` (pending; lane A folds it). Text copied from the log; nothing added.
+
+## Not done, needs lane A
+
+- **MC-5641..5646 per-ID mapping is unknown.** The log gives the six rulings as one range "MC-5641..5646" without saying which old ID went with which ruling, and the entry for #255/#197 has a garbled scratch path (an escape swallowed characters), so its D2 budget number is missing (`TODO(evidence)` in MC-6594). The new IDs follow the order in the log. No tracked file refers to lane A's texts under the old IDs; MC-5641..5643 exist in tracked files only as #1043 B0 entries (their own references stay valid), and MC-5644..5646 appear only in `Agents/stages/records-1202/LEFTOVERS.md`, so no reference needed renumbering; references to MC-5640 in the handoff are in lane A's untracked file and stay for lane A to edit.
+- **Other lane A texts the log says are still unfolded** (not in this brief, not touched): MC-4900, MC-5321..5329, the #193 and backend-separation texts, the MC-5486 wording. Lane A's log of 2026-12-01 (#1123 line) lists them.
+- **MC-5638 and MC-5639** (lane A's DQ-R2 rulings) are already in Maintainer-Context under those IDs, folded earlier; no collision.
+- **Live-State** is lane A's file; the proposed replacement text is below.
+
+## Differences between the brief and GitHub (read before pasting)
+
+| Brief said | GitHub says (2026-12-02) |
+|---|---|
+| #996 "open" | CLOSED 2026-12-01 02:18 UTC, completed (matches `Agents/stages/records-1202/LEFTOVERS.md`). #1159 (keyword query, PR #1164 merged, `Refs #1159`) is still OPEN. |
+| #1171 "merged" | PR #1175 merged 2026-12-01 14:24 UTC with `Refs #1171`; issue #1171 is still OPEN. |
+| #1134 closed | agrees: CLOSED 2026-12-01 13:20 UTC. |
+| #979 closed, #363 closed, #148 closed, #1033 closed | agree (closed 2026-12-01 13:08, 11:20, 09:07 and 04:55 UTC). |
+| #980 "in progress" | OPEN; no PR for it was merged or open on 2026-12-02. "In progress" comes from the lane log, not from GitHub. |
+
+## Live-State refresh draft (paste-ready; each line carries its source)
+
+Replace the stale first "Current state" bullet and the "Merged work" bullet of `Agents/Live-State.md` with the lines below. `origin/main` is at `f2133bca9`; 30 pending MC entries were folded by this PR, `Agents/mc/` then holds only `README.md` and `records-1203.md` (MC-6590..6596). Next free MC blocks: 6600 onward is not granted in any source I could see; lane A owns the block list.
+
+- **#1033** (Rust Slice 1, native `.bin` import asset copy): CLOSED by hand 2026-12-01 (MC-6444). Stages A0, A, B, C, D merged. Stage D PC rows P1, P3 to P6 done (PRs #1167 and #1169; findings `Agents/Findings-2026-12-01-pc-rows-1033d-1131m2.md` and `Agents/Findings-2026-12-01-pc-p6.md`). Row D4 (USB unplugged, screen off) is still a known gap (not measured; the unplug was declined). Rows D3 and D7 still need a measure build. Source: GitHub issue #1033, PRs #1167 and #1169.
+- **#148** (preset undo, restore points, Recently Deleted): CLOSED 2026-12-01 09:07 UTC; stage C (UI) merged as PR #1165 (MC-6430..6434); B2 merged as PR #1151. Device rows D1 to D5 owed to the maintainer's phone queue; D2 ran in phone-measure-1202 (capture cost met, strict longtask count undecided at n=2); D3 to D5 need stage C's UI and have not run. A failing row opens a follow-up issue (MC-6434). Source: GitHub issue #148, PR #1165 body, `Agents/Findings-2026-12-01-phone-measure-run.md` Row D.
+- **#979** (Studio `depth_prompt.prompt` parity): CLOSED 2026-12-01 13:08 UTC by PR #1170 (MC-6530, MC-6531). **#980** (firstMessage and exampleMessage parity, same family): OPEN, no PR merged. Source: GitHub issues #979 and #980.
+- **#363** (light-pack apply cost): CLOSED 2026-12-01 11:20 UTC by PR #1166, no code change (MC-6540, MC-6541). Source: GitHub issue #363.
+- **#996** (accurate LTM engine research): CLOSED 2026-12-01 (see the table above). N1 sweep (MC-6390, MC-6391) and N2/N3 (PR #1152) merged. Follow-up **#1159** (keyword query from the last 3 user messages): PR #1164 merged 2026-12-01 (MC-6490..6492), issue still OPEN. Source: GitHub issues #996, #1159, PRs #1152, #1164.
+- **#1045** (native import without the page walk): plan PR #1161 and implementation PR #1162 merged 2026-12-01 (MC-6450..6456, MC-6480, MC-6481); issue OPEN. Phone rows DV1 to DV4 ran in phone-measure-1202 with notes and end states as expected (two observations noted in its findings: no `native listed` note, no scale question on the 150k file). Owed: PC1 (Windows path arm) and DV5 (reload during the scale question; not possible on the 150k file). Source: GitHub issue #1045, `Agents/Findings-2026-12-01-phone-measure-run.md` Row E.
+- **#1131** (native `.bin` export writer, candidate 2): OPEN. Plan merged (PR #1150). M2 (PC bytes by class) ran (PR #1167). M1 (Note 9, held `wt`, small files) is still owed. Stage A waits for M1 and M2 with decidable branches (MC-6330..6339). Source: GitHub issue #1131, `Agents/stages/1131/PLAN.md`.
+- **#1140** (Android byte transport): OPEN. R1, R2, R4 ran on a MEASURE build in phone-measure-1202 (PR #1168): page-to-Rust 5 to 10.6 MiB/s serial, up to about 40 MiB/s with four writers in flight at 8 MiB, about 30 MiB/s at 4 MiB; per-call cost about 10 ms. #1171 slice (8 MiB chunk, four batch flights) merged as PR #1175 (MC-6570..6572; peak PSS device row owed); same-file chunk overlap filed as **#1174** (Tier 2, durability contract); **#1145** (native source for picked asset saves) filed, not staged. R3a/R3b (binary channel) not yet run. Source: GitHub issues #1140, #1171, #1174, #1145; `Agents/Findings-2026-12-01-phone-measure-run.md` Row B.
+- **#1134** (Rust thumbnail encode): CLOSED 2026-12-01 13:20 UTC. The #1134 row C measure found that the fixed cost of about 4.0 s is a main-thread blob-encoding wait, not work Rust would remove; follow-up **#1173** (main-thread `toBlob` fixed 4 s on Android) filed. Source: GitHub issues #1134 and #1173, `Agents/Findings-2026-12-01-phone-measure-run.md` Row C.
+- **#1154** (native copy slows to about 0.1 MiB/s at 150,000 tiny assets): OPEN, parked; batch N1 with the next MEASURE-build device run (lane A log, 2026-12-01). **#1155** (My Files does not offer RisuTanium for a `.bin`): findings merged as PR #1163, issue OPEN. Source: GitHub issues #1154 and #1155; `Agents/Findings-2026-12-01-1155-myfiles-bin.md`.
+- **New tickets after the 2026-12-01 records PR:** #1171 (open), #1172 (announce a long copy when the asset count is high), #1173 (main-thread `toBlob` 4 s on Android), #1174 (same-file chunk overlap, Tier 2). Source: GitHub issue list.
+- **Records:** `Agents/mc/` holds only `README.md` and `records-1203.md` (MC-6590..6596, lane A's re-issued 2026-11-30 rulings; pending fold). Lane A's MC-5640..5646 texts are re-issued there; the old IDs are retired.
