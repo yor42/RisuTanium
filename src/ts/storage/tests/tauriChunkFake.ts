@@ -89,6 +89,8 @@ export interface RangeHooks {
 }
 
 export const TRAILER_BYTES = 56
+/** `MAX_CHUNK_BYTES` of `chunked_io.rs`: the most decoded bytes one `write_chunk` call carries. */
+export const WRITE_CHUNK_MAX_BYTES = 8 * 1024 * 1024
 /** `TEXT_RANGE_MAX_BYTES` of `chunked_io.rs`. */
 const TEXT_RANGE_MAX_BYTES = 64 * 1024
 /** `STORE2_BATCH_MAX_KEYS` of `store2_batch.rs`. */
@@ -224,6 +226,9 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
         const temp = tempPath(key, id)
         const bytes = decodeBase64(data)
         chunkSizes.push(bytes.length)
+        if (bytes.length > WRITE_CHUNK_MAX_BYTES) {
+            throw `a chunk of ${bytes.length} bytes is above the ${WRITE_CHUNK_MAX_BYTES} one call carries`
+        }
         const fault = writeFault?.({ key, offset, last, index: calls.length - 1 })
         if (offset === 0) {
             for (let directory = parentOf(key); directory !== ''; directory = parentOf(directory)) {

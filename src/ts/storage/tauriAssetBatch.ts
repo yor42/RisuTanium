@@ -140,6 +140,9 @@ function rethrowCommandError(error: unknown): never {
     throw error
 }
 
+/** The most bytes of frames (keys, lengths and entries) one `put_assets_batch_b64` body may hold: `MAX_B64_BODY_BYTES` in `asset_batch.rs`. */
+export const B64_BATCH_BODY_MAX_BYTES = 8 * 1024 * 1024
+
 /**
  * Builds the body of a `put_assets_batch` call. With `maxEntryBytes`, a list
  * whose entries together hold more bytes than that rejects before anything is
@@ -220,7 +223,12 @@ export async function writeAssetBatch(entries: readonly AssetPutEntry[], maxEntr
  * pipeline that built it. The command takes no path and answers like the raw one.
  */
 export async function writeAssetBatchB64(entries: readonly AssetPutEntry[], maxEntryBytes: number): Promise<AssetPutResult[]> {
-    const body = bytesToBase64(encodePutFrames(entries, maxEntryBytes))
+    const frames = encodePutFrames(entries, maxEntryBytes)
+    if (frames.length > B64_BATCH_BODY_MAX_BYTES) {
+        // The command refuses a larger body after the whole text crossed the bridge; fail before it is encoded.
+        throw new RangeError(`an asset batch body of ${frames.length} bytes is above the ${B64_BATCH_BODY_MAX_BYTES} the command accepts`)
+    }
+    const body = bytesToBase64(frames)
     return parsePutResults(await invoke<unknown>('put_assets_batch_b64', { body }), entries.length)
 }
 
