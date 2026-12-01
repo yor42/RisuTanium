@@ -1,7 +1,9 @@
 import { reconcileChatDrafts, type ChatDraftSlot } from 'src/ts/chatDraftsModel'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { getPageStorageMode } from 'src/ts/storage/pageStorageMode'
+import { measureNotesOn, noteMeasurePhase } from 'src/ts/drive/importPhaseRing'
 import { chroMemoryOn } from '../memoryEngine'
+import { MEASURE } from '../measureFlag'
 import { rawHash } from './records'
 import { readLtmSettings } from './settings'
 
@@ -244,6 +246,21 @@ function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
     return true
 }
 
+/** Measurement builds only: one load-stage note with the milliseconds since `startedAt` and an optional size or count. */
+function noteLoad(stage: string, startedAt: number, detail?: number): void {
+    if (MEASURE) noteMeasurePhase(`vector-load ${stage} ${(performance.now() - startedAt).toFixed(1)}ms${detail === undefined ? '' : ` ${detail}`}`)
+}
+
+/** Measurement builds only: the `read_range` invokes since the last take (their own time, without the JS copies), noted as `stage`; `take` alone clears the window. */
+async function noteInvokes(stage: string | null): Promise<void> {
+    try {
+        const s = (await import('src/ts/storage/tauriByteTransport')).takeRangeReadStats()
+        if (s && stage !== null) noteMeasurePhase(`vector-load ${stage} reads=${s.reads} invokeMs=${s.ms.toFixed(1)} wallMs=${s.wallMs.toFixed(1)} maxInFlight=${s.maxInFlight}`)
+    } catch {
+        // A measurement failure never reaches the load.
+    }
+}
+
 /**
  * Reads a chat's persisted vectors. A folder is imported only when its head is a readable v1 head of this model,
  * owner and chat; a bad or missing listed chunk is dropped and counted while the rest loads. A rejected head read
@@ -252,7 +269,9 @@ function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
 export async function loadPersisted(store: ByteStore, id: { owner: string, chat: string, modelKey: string }): Promise<LoadResult> {
     const result: LoadResult = { kind: 'absent', modelKey: id.modelKey, head: null, rows: [], chunks: [], dropped: 0, rowsRead: 0 }
     const seg = segOf(chatKeyOf(id.owner, id.chat))
+    const tHead = MEASURE ? performance.now() : 0
     const cls = classifyHead((await store.read(headKey(seg))).bytes)
+    noteLoad('head-read', tHead)
     if (cls.kind === 'foreign') return { ...result, kind: 'foreign' }
     if (cls.kind === 'damaged') return result
     const head = cls.head
@@ -261,8 +280,12 @@ export async function loadPersisted(store: ByteStore, id: { owner: string, chat:
     for (const n of head.chunks) {
         let rows: UnitVector[] | null = null
         try {
+            const tRead = MEASURE ? performance.now() : 0
             const bytes = (await store.read(chunkKey(seg, n))).bytes
+            noteLoad('chunk-read', tRead, bytes === null ? -1 : bytes.length)
+            const tDecode = MEASURE ? performance.now() : 0
             rows = bytes === null ? null : decodeChunk(bytes, head.model, head.dim)
+            noteLoad('chunk-decode', tDecode, rows === null ? -1 : rows.length)
         } catch {
             rows = null
         }
@@ -274,9 +297,11 @@ export async function loadPersisted(store: ByteStore, id: { owner: string, chat:
         result.rowsRead += rows.length
         for (const r of rows) byUnit.set(r.key + UNIT_SEPARATOR + r.ordinal, { ...r, seq: n })
     }
+    const tMerge = MEASURE ? performance.now() : 0
     result.kind = 'loaded'
     result.head = head
     result.rows = [...byUnit.values()]
+    noteLoad('merge', tMerge, result.rows.length)
     return result
 }
 
@@ -590,8 +615,16 @@ export async function loadVectors(source: LoadTarget): Promise<void> {
     try {
         // A page whose storage boot has not decided has nothing to read.
         if (isPersistable(source) && source.modelKey !== null && getPageStorageMode().kind !== 'unset') {
+            const tTotal = MEASURE ? performance.now() : 0
             const store = await getAppStore()
-            source.importLoaded(await loadPersisted(store, { owner: source.owner, chat: source.chat, modelKey: source.modelKey }))
+            noteLoad('store-ready', tTotal)
+            if (MEASURE && measureNotesOn()) await noteInvokes(null)
+            const loaded = await loadPersisted(store, { owner: source.owner, chat: source.chat, modelKey: source.modelKey })
+            const tImport = MEASURE ? performance.now() : 0
+            source.importLoaded(loaded)
+            noteLoad('import', tImport)
+            noteLoad('total', tTotal)
+            if (MEASURE && measureNotesOn()) void noteInvokes('invokes')
         }
     } catch {
         // Nothing persisted is usable; the indexer embeds what is missing.
