@@ -35,7 +35,7 @@ One judge model, not two: Decision-1.1 falls back on 47-89% of width-60 calls un
 
 **N3 arms (fixed):** hybrid engine only; budgets **600 and 1200** (2400 changed almost nothing in N1); arms `base`, `kw3`, `jev30`, `jev60`, plus references `none` (no block) and `oracle` (gold unit only). That is 4 x 2 + 2 = 10 blocks per query at most; identical requests are answered once (key = hash of the full request body: block, query and chat context), expected about 7 unique. `jev30@kw3` is N2 only. `short` queries ("so?") are graded like the others on the answer value; the `none` row shows how many are unanswerable by design.
 
-**N3 input size:** block (average about 900 tokens over the two budgets) + the last three chat turns each cut to 600 characters + a fixed 150-token system text = about 1.7k input tokens, 100 out. Per call 1700 x $0.25e-6 + 100 x $0.95e-6 = $0.00052.
+**N3 input size:** block (average about 900 tokens over the two budgets) + the last three chat turns each cut to 200 estimated tokens (the section 4 estimator, so CJK rows are not larger than English ones) + a fixed 150-token system text = about 1.7k input tokens, 100 out. Per call 1700 x $0.25e-6 + 100 x $0.95e-6 = $0.00052.
 
 **Estimates, Full (18 chats, 1620 queries, 1440 positives):**
 
@@ -48,7 +48,7 @@ One judge model, not two: Decision-1.1 falls back on 47-89% of width-60 calls un
 | S3 N2 judge | hybrid 1620 x 3 arms + lexical 1620 x 1 (jev30) = 6480 | $1.50 | $3.70 | 1620 x (0.00018 + 0.00036 + 0.00018) + 1620 x 0.00018, upper at 2.5x passage length; **replaced by the calibrated figure before S3 starts** |
 | S4 N3 answers | 1440 x 7 = 10.1k (upper 1440 x 10 = 14.4k) | $5.20 | $7.50 | x $0.00052 |
 | S4 N3 grading | about 60% of answers | $0.75 | $1.10 | 350 in, 8 out, about $0.000095 per call |
-| Total | | **about $8.2** | **about $13.2** | |
+| Total | | **about $8.2** | **about $14.5** | |
 
 Scale: #993 $0.31, #986 follow-up about $1.37; Full is about 6x the follow-up.
 
@@ -61,19 +61,19 @@ Scale: #993 $0.31, #986 follow-up about $1.37; Full is about 6x the follow-up.
 - **Ledger:** every request appends `{step, model, status, inTok, outTok, cost, flagged, ms}` (no text) to `%TEMP%\risu-996n2\spend.jsonl`; the running total prints every 50 requests. At 100% of a step cap the run stops, writes its state and exits non-zero.
 - **Cache:** each raw result is saved to `%TEMP%\risu-996n2\<step>\<sha1 of the request body>.json` (absolute path outside the repo; the embedding vectors, about 80 MB, live there too); a rerun reads the file instead of calling. A scan test asserts no key text, `sk-or-` token or Authorization header appears in the ledger or any cached file.
 - **Account refusals** (401/402/403/429) stop the run at the first one. Concurrency 8 (the follow-up tested up to 16 with no 429).
-- **Step caps (Full):** S0 $0.10, SC $0.10, S1 $1.80, S2 $0.20, S3 $5.00, S4 answers $8.00, S4 grading $1.50; **overall $15.00**. Request caps per step are set in the launcher from the call counts above plus 25%. A step that hits its cap is reported as incomplete with its n; no cap is raised by this plan.
-- **Stage gates:** S1 stops and reports if more than 25% of episodes in any row fail validation; after S2 the **calibration step SC** runs and S3's cost is re-estimated from it; if the calibrated S3 projection exceeds 1.5x the table's estimate or the S3 cap, the run stops and asks the maintainer again; S3 is run and its numbers written before S4 starts; S4 does not start if S3 left a row with fewer than 60% of its queries judged.
+- **Step caps (Full):** S0 $0.10, SC $0.10, S1 $1.80, S2 $0.20, S3 $5.00, S4 answers $8.00, S4 grading $1.50; **overall $15.00** (Reduced $8.50, N2-only $3.50). Request caps per step are set in the launcher from the call counts above plus 25%. A step that hits its cap is reported as incomplete with its n; no cap is raised by this plan.
+- **Stage gates:** S1 stops and reports if more than 25% of episodes in any row fail validation; after S2 the **calibration step SC** runs and S3's cost is re-estimated from it; if the calibrated S3 projection exceeds 1.5x the table's estimate or the S3 cap, the run stops and asks the maintainer again; the SC-calibrated S4 projection (main and grader per-call cost x unique-request count) must also be within 1.5x the table and the S4 cap, else stop and ask; S3 is run and its numbers written before S4 starts; S4 does not start if S3 left a row with fewer than 60% of its queries judged.
 
 ## 5. Preflight and calibration
 
-**S0 (about $0.01):** one tiny request per endpoint and model id (chat, embeddings, decisions): checks the id exists, reads the real `usage.cost`, and stops before S1 if the observed per-token cost is more than 1.5x the plan's figure (and asks the maintainer). **SC (after S1 and S2, about $0.03):** real width-30 and width-60 judge calls, a main call and a grader call on corpus text: gives the true per-call cost on long and CJK passages, which sets the Decisions reserve and the S3/S4 projection.
+**S0 (about $0.01):** one tiny request per endpoint and model id (chat, embeddings, decisions): checks the id exists, reads the real `usage.cost`, and stops before S1 if the observed per-token cost is more than 1.5x the plan's figure (and asks the maintainer). **SC (after S1 and S2, about $0.03):** real width-30 and width-60 judge calls stratified across the six language rows and both passage profiles (the S0/SC Decisions calls have no reserve basis, so their own dollar and request caps bound them), a main call and a grader call on corpus text: gives the true per-call cost on long and CJK passages, which sets the Decisions reserve and the S3/S4 projection.
 
 ## 6. Measures and analysis
 
 - **N2 arms:** `base` (engine's own order, single-message query), `kw3` (3-message keyword query of #1002, no judge), `jev30`, `jev60` (Jev rerank over the first 30 / 60 candidates of the base order, the 800 ms fallback simulated as in the harness), `jev30@kw3`. Engines `lexical` (jev30 only) and `hybrid` (all arms), rows per language, never pooled. Budgets 600, 1200, 2400 (the app's `packForRoom` through the harness adapter, as N1).
 - **Metrics (per row, per query kind where n allows):** P@1, P@5, R@10, nDCG@10, packed recall, injected tokens, block-changed share, false-inject rate on negatives, instruction-bearing distractor score rate, judge latency p50/p95, fallback share, cost per 1000 queries.
 - **Truncation split:** the judge sees only the first 500 characters of a unit (`CANDIDATE_CHARS`; a bench choice, not checked against the app). Rows are also split by marker position (inside / outside the first 500 characters) and by record profile (short / long), and a loss on the outside or long strata is read as a truncation effect, not judge ability.
-- **N3:** as in section 3, graded on the planted answer value.
+- **N3:** as in section 3, graded on the planted answer value; the N3 accuracy table gets the same marker-position and profile split. False-inject rate on negatives is resampled per chat, with the count of chats printed.
 - **Intervals:** the unit of resampling is the **fact** (the four query kinds of one fact move together, since they share records and answer); paired percentile bootstrap, 5000 resamples, seeded `mulberry32`, 95%. Every table states n_facts per row (Full 60, Reduced 32 per row) and prints the per-chat means with the count of chats whose sign agrees. A chat-level cluster bootstrap with 2-3 chats per row is not offered.
 - **Pre-named primary comparison (one per row, to limit multiplicity):** hybrid, `jev30` vs `base`, budget 600: packed recall (N2) and answer accuracy (N3). All other arms, budgets and the lexical rows are secondary and labelled so; with about 6 rows x 2 budgets x 4 arms at 95% a clear gain will appear somewhere by chance, so a secondary cell alone never supports a conclusion.
 - **Gate checks reported, not applied** (the maintainer sets them): hybrid P@5 up at least 0.15 with a lower bound above 0 in every row; no row below baseline; timeout at most 5%.
@@ -83,15 +83,15 @@ Scale: #993 $0.31, #986 follow-up about $1.37; Full is about 6x the follow-up.
 
 | Option | Chats | Queries | Estimate | Upper | Step caps | Overall cap |
 |---|---|---|---|---|---|---|
-| **Full** | 18 (3/row) | 1620 | about $8.2 | about $13.2 | S0 .10, SC .10, S1 1.80, S2 .20, S3 5.00, S4 answers 8.00, grading 1.50 | **$15.00** |
-| **Reduced (recommended)** | 12 (2/row) | 864 (768 positives) | about $4.6 | about $7.2 | S0 .10, SC .10, S1 1.00, S2 .10, S3 2.50, S4 answers 4.50, grading .80 | **$8.00** |
-| **N2 only** | 12 | 864 | about $1.4 | about $3.0 | S0 .10, SC .10, S1 1.00, S2 .10, S3 2.50 | **$3.50** |
+| **Full** | 18 (3/row) | 1620 | about $8.2 | about $14.5 | S0 .10, SC .10, S1 1.80, S2 .20, S3 5.00, S4 answers 8.00, grading 1.50 | **$15.00** (the upper sum is within 4% of the cap; the caps, not the estimates, bound the spend) |
+| **Reduced (recommended)** | 12 (2/row) | 864 (768 positives) | about $4.6 | about $7.8 | S0 .10, SC .10, S1 1.00, S2 .10, S3 2.50, S4 answers 4.50, grading .80 | **$8.50** |
+| **N2 only** | 12 | 864 | about $1.4 | about $3.2 | S0 .10, SC .10, S1 1.00, S2 .10, S3 2.50 | **$3.50** |
 
 Reduced: S1 $0.55, S2 $0.02, S3 $0.78 (upper $1.95), S4 768 x 7 x $0.00052 = $2.8 + grading $0.4 (upper $4.0 + $0.6). Reduced has 128 positives (32 facts) per row, so only large differences will separate from 0. Recommended: Reduced; it answers the stop-rule question at about 3.4x the follow-up, and N3 can widen later for finalists only.
 
 ## 8. Stop rule (from the findings, labelled as a reinterpretation)
 
-The findings' rule (6.4) stops tier A if N1 shows no packed-recall gain above 0.03 down to 600 **and** N3 shows no answer-accuracy gain with an interval clear of 0. N1's half did **not** fire on the saved hybrid data (synthetic embedder), so the literal rule cannot stop. This plan reads N1's half as "N2 on the real-embedder hybrid shows no packed-recall gain above 0.03" (a reinterpretation; the maintainer's call, D1). Tier A is reported as **stoppable** only if, on the pre-named primary comparison, no language row has an N3 lower bound above 0 **and** N2 packed-recall gain is at most 0.03 in every row; if one half holds, the findings give both halves and the decision is the maintainer's. A row where the judge is below baseline is reported as such, never averaged away.
+The findings' rule (6.4) stops tier A if N1 shows no packed-recall gain above 0.03 down to 600 **and** N3 shows no answer-accuracy gain with an interval clear of 0. N1's half did **not** fire on the saved hybrid data (synthetic embedder), so the literal rule cannot stop. This plan reads N1's half as "N2 on the real-embedder hybrid shows no packed-recall gain above 0.03" (a reinterpretation; the maintainer's call, D1). Tier A is reported as **stoppable** only if the upper bound of the primary N3 gain is also at or below 0.05 absolute accuracy in that row (otherwise the word is "not shown", because 32-60 facts per row cannot separate small effects) and if, on the pre-named primary comparison, no language row has an N3 lower bound above 0 **and** N2 packed-recall gain is at most 0.03 in every row; if one half holds, the findings give both halves and the decision is the maintainer's. A row where the judge is below baseline is reported as such, never averaged away.
 
 
 ## 9. Privacy: what leaves the machine
