@@ -52,6 +52,7 @@
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { loreIndexOfItemId, loreItemIdOf } from '../../ts/studio/ownerModel'
     import { openStudioListRow, studioScreen, takeStudioListReveal } from '../../ts/studio/studioScreen.svelte'
+    import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
     import { createListDrag } from '../../ts/studio/listDrag.svelte'
     import { rowAtY } from '../../ts/windowing/layoutDrop'
@@ -189,8 +190,7 @@
 
     interface Anchored {
         surface: LoreSurface
-        top: number
-        right: number
+        place: MenuPlacement
     }
     let menu = $state.raw<Anchored | null>(null)
     let bulk = $state.raw<Anchored | null>(null)
@@ -203,10 +203,21 @@
         return target === null ? null : { token: { from: 'list', n: listToken }, target, hint: index }
     }
 
-    function anchorOf(button: HTMLElement): { top: number; right: number } {
-        const rect = button.getBoundingClientRect()
-        return { top: rect.bottom, right: Math.max(0, window.innerWidth - rect.right) }
+    // The optional items of a row's menu; the template and the placement count read the same predicates.
+    function offersMoveOut(row: unknown): boolean {
+        return isLoreRow(row) && typeof row.folder === 'string' && row.folder !== ''
     }
+
+    function offersDuplicate(row: unknown): boolean {
+        return isLoreRow(row) && row.mode !== 'folder' && !isLinkRow(row)
+    }
+
+    // Move up, down, top, bottom and to folder, then the optional items, then Delete.
+    function menuItemCount(row: unknown): number {
+        return 5 + (offersMoveOut(row) ? 1 : 0) + (offersDuplicate(row) ? 1 : 0) + 1
+    }
+
+    const BULK_ITEM_COUNT = 2
 
     function closeSurfaces(): void {
         menu = null
@@ -249,7 +260,7 @@
         const surface = listSurface(row.index)
         if (surface === null) return
         closeSurfaces()
-        menu = { surface, ...anchorOf(button) }
+        menu = { surface, place: placeRowMenu(button.getBoundingClientRect(), readViewport(), menuItemCount(rows[row.index])) }
         await afterFlush()
         menuElement?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
     }
@@ -266,7 +277,7 @@
             return
         }
         closeSurfaces()
-        bulk = { surface: { token: { from: 'list', n: listToken }, target: null, hint: -1 }, ...anchorOf(button) }
+        bulk = { surface: { token: { from: 'list', n: listToken }, target: null, hint: -1 }, place: placeRowMenu(button.getBoundingClientRect(), readViewport(), BULK_ITEM_COUNT) }
         await afterFlush()
         menuElement?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
     }
@@ -740,8 +751,8 @@
             role="menu"
             tabindex="-1"
             data-part="studio-lore-menu"
-            class="fixed z-50 flex min-w-48 flex-col overflow-hidden rounded-md border border-darkborderc bg-darkbg text-textcolor"
-            style="top: {menu.top}px; right: {menu.right}px"
+            class="fixed z-50 flex min-w-48 flex-col overflow-y-auto rounded-md border border-darkborderc bg-darkbg text-textcolor"
+            style={menuStyle(menu.place)}
             onkeydown={onMenuKey}
         >
             <button type="button" role="menuitem" data-part="studio-lore-move-up" class={itemClass} onclick={() => moveFromMenu('up')}>{language.studioLoreMoveUp}</button>
@@ -749,10 +760,10 @@
             <button type="button" role="menuitem" data-part="studio-lore-move-top" class={itemClass} onclick={() => moveFromMenu('top')}>{language.studioLoreMoveTop}</button>
             <button type="button" role="menuitem" data-part="studio-lore-move-bottom" class={itemClass} onclick={() => moveFromMenu('bottom')}>{language.studioLoreMoveBottom}</button>
             <button type="button" role="menuitem" data-part="studio-lore-move-to-folder" class={itemClass} onclick={openSheet}>{language.studioLoreMoveToFolder}</button>
-            {#if isLoreRow(menuRow) && typeof menuRow.folder === 'string' && menuRow.folder !== ''}
+            {#if offersMoveOut(menuRow)}
                 <button type="button" role="menuitem" data-part="studio-lore-move-out" class={itemClass} onclick={() => moveFromMenu('out')}>{language.studioLoreMoveOut}</button>
             {/if}
-            {#if isLoreRow(menuRow) && menuRow.mode !== 'folder' && !isLinkRow(menuRow)}
+            {#if offersDuplicate(menuRow)}
                 <button type="button" role="menuitem" data-part="studio-lore-duplicate" class={itemClass} onclick={duplicateFromMenu}>{language.studioLoreDuplicate}</button>
             {/if}
             <button type="button" role="menuitem" data-part="studio-lore-delete" class="{itemClass} text-draculared" onclick={deleteFromMenu}>{language.studioLoreDelete}</button>
@@ -765,8 +776,8 @@
             role="menu"
             tabindex="-1"
             data-part="studio-lore-bulk-list"
-            class="fixed z-50 flex min-w-48 flex-col overflow-hidden rounded-md border border-darkborderc bg-darkbg text-textcolor"
-            style="top: {bulk.top}px; right: {bulk.right}px"
+            class="fixed z-50 flex min-w-48 flex-col overflow-y-auto rounded-md border border-darkborderc bg-darkbg text-textcolor"
+            style={menuStyle(bulk.place)}
             onkeydown={onMenuKey}
         >
             <button type="button" role="menuitem" data-part="studio-lore-bulk-on" class={itemClass} onclick={() => bulkAction(true)}>{language.studioLoreBulkActive}</button>

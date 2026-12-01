@@ -25,6 +25,7 @@
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
     import { getStudioHistoryService } from '../../ts/studio/history/studioHistoryService.svelte'
     import { isEditorReadable, isSeamHoldable } from '../../ts/studio/scriptMode'
+    import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
     import { studioScreen } from '../../ts/studio/studioScreen.svelte'
     import { pruneHeights } from '../../ts/windowing/listWindow'
@@ -392,8 +393,7 @@
         ref: TriggerRowRef
         // A plain copy of the row as it was when the menu opened.
         copy: unknown
-        top: number
-        right: number
+        place: MenuPlacement
     }
     let menu = $state.raw<Anchored | null>(null)
     let menuElement = $state<HTMLElement | undefined>()
@@ -427,7 +427,7 @@
         const ref = triggerRowRef(readRows(), index)
         if (ref === null || !isEditorReadable(readRows()[index])) return
         const rect = button.getBoundingClientRect()
-        menu = { index, ref, copy: toPlainJson(readRows()[index]), top: rect.bottom, right: Math.max(0, window.innerWidth - rect.right) }
+        menu = { index, ref, copy: toPlainJson(readRows()[index]), place: placeRowMenu(rect, readViewport(), ITEMS.length) }
         await afterFlush()
         menuElement?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
     }
@@ -655,8 +655,8 @@
         role="menu"
         tabindex="-1"
         data-menu="event"
-        class="fixed z-50 flex min-w-48 flex-col overflow-hidden rounded-md border border-darkborderc bg-darkbg text-textcolor"
-        style="top: {open.top}px; right: {open.right}px"
+        class="fixed z-50 flex min-w-48 flex-col overflow-y-auto rounded-md border border-darkborderc bg-darkbg text-textcolor"
+        style={menuStyle(open.place)}
         onkeydown={onMenuKey}
     >
         {#each ITEMS as item (item.action)}
