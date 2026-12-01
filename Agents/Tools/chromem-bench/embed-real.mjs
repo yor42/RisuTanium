@@ -1,8 +1,10 @@
 // S2 of #996 N2/N3: embeds every message and query text of a gen-corpus.mjs corpus with openai/text-embedding-3-small through
 // the same spend guard (step S2). Unique texts are embedded once; each chat gets <out>/vec/<chatId>.f32 (Float32, row-major,
 // messages first then queries in file order) and <out>/vec/<chatId>.json ({ model, dims, messages, queries }).
-//   node Agents/Tools/chromem-bench/embed-real.mjs --corpus <dir> --out <abs dir outside the repo> --step-cap-usd X
-//        --overall-cap-usd X --max-requests N [--spend-ok] [--base URL] [--dry]
+//   node Agents/Tools/chromem-bench/embed-real.mjs --corpus <dir> --work <abs dir outside the repo> --step-cap-usd X
+//        --max-requests N [--overall-cap-usd X] [--spend-ok] [--base URL] [--dry]
+// The work directory is the one preflight.mjs (S0) created the shared ledger in; --out is accepted only as an alias equal to
+// --work, and --overall-cap-usd (optional) must equal the ledger header's overall cap. The step cap is at most 0.10 USD.
 // A text longer than MAX_INPUT_TOKENS (the spend estimator, so CJK counts 1 per character) is cut to that length before
 // embedding; the cut is applied the same way for every arm that reuses the vectors. `--dry` prints counts and the projected
 // cost and makes no request. Exit codes: 0 done, 2 refused to start, 3 stopped (cap or account refusal).
@@ -10,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { KEY_ENV } from './judge.mjs'
-import { EMBED_RESERVE_FACTOR, EMBED_USD_PER_TOKEN, MODELS, StepBudget, assertOutDir, embedCall, estimateTokens } from './spend.mjs'
+import { EMBED_RESERVE_FACTOR, EMBED_USD_PER_TOKEN, MODELS, StepBudget, checkLedger, embedCall, estimateTokens, resolveWork } from './spend.mjs'
 
 export const STEP = 'S2'
 const MAX_INPUT_TOKENS = 7000
@@ -56,7 +58,7 @@ const parse = (argv) => {
   const f = new Map()
   const problems = []
   const bool = new Set(['dry', 'spend-ok'])
-  const val = new Set(['corpus', 'out', 'step-cap-usd', 'overall-cap-usd', 'max-requests', 'base'])
+  const val = new Set(['corpus', 'work', 'out', 'step-cap-usd', 'overall-cap-usd', 'max-requests', 'base'])
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     const n = a.slice(2)
@@ -79,12 +81,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   if (!dry) {
     if (!f.has('spend-ok')) problems.push('--spend-ok missing')
     if (!(stepCap > 0)) problems.push('--step-cap-usd missing')
-    if (!(overallCap > 0)) problems.push('--overall-cap-usd missing (the ledger is shared by all steps)')
-    if (!f.get('out')) problems.push('--out missing')
+    if (f.has('overall-cap-usd') && !(overallCap > 0)) problems.push('--overall-cap-usd must be above 0')
+    if (!f.get('work')) problems.push('--work missing')
     if (!f.has('max-requests')) problems.push('--max-requests N missing')
     if (!process.env[KEY_ENV] && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)) problems.push(`${KEY_ENV} is not set in this shell`)
   }
   if (problems.length) { console.log(`embed-real refused: ${problems.join('; ')}`); process.exit(2) }
+  let out
+  if (!dry) {
+    try {
+      out = resolveWork({ work: f.get('work'), aliases: [f.get('out')] })
+      checkLedger(out, overallCap)
+    } catch (e) { console.log(`embed-real refused: ${e.message}`); process.exit(2) }
+  }
   const chats = loadChats(path.resolve(f.get('corpus')))
   const uniq = [...new Set(chats.flatMap((c) => c.texts).map(clip))]
   const batches = makeBatches(uniq)
@@ -92,10 +101,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   console.log(`embed-real: ${chats.length} chats, ${chats.reduce((t, c) => t + c.texts.length, 0)} texts, ${uniq.length} unique, ${batches.length} batches, ${tokens} estimated tokens`)
   console.log(`projected cost ${(tokens * EMBED_USD_PER_TOKEN).toFixed(4)} USD at the claimed 0.02 USD per 1M tokens (estimator is conservative); reserve upper bound ${(tokens * EMBED_USD_PER_TOKEN * EMBED_RESERVE_FACTOR).toFixed(4)} USD`)
   if (dry) process.exit(0)
-  let out
-  try { out = assertOutDir(f.get('out')) } catch (e) { console.log(`embed-real refused: ${e.message}`); process.exit(2) }
+  let budget
+  try { budget = new StepBudget({ dir: out, overallUsd: overallCap, steps: { [STEP]: { usd: stepCap, requests: maxRequests } }, base, allowFree: base !== 'https://openrouter.ai' }) } catch (e) { console.log(`embed-real refused: ${e.message}`); process.exit(2) }
   fs.mkdirSync(path.join(out, 'vec'), { recursive: true })
-  const budget = new StepBudget({ dir: out, overallUsd: overallCap, steps: { [STEP]: { usd: stepCap, requests: maxRequests } }, base, allowFree: base !== 'https://openrouter.ai' })
   let code = 0
   try {
     budget.begin(STEP)

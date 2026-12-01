@@ -1,8 +1,13 @@
 // S4 of #996 N2/N3 (plan sections 3, 4 and 6): does the block a retrieval arm admits make a main model ANSWER correctly?
-//   node Agents/Tools/chromem-bench/n3-answers.mjs --n2 <N2 out dir> [--out <abs dir outside the repo>] [--budgets 600,1200]
-//        --answers-cap-usd X --grading-cap-usd X --overall-cap-usd X --max-requests N [--grading-max-requests N]
+//   node Agents/Tools/chromem-bench/n3-answers.mjs --work <abs dir outside the repo> [--budgets 600,1200]
+//        --answers-cap-usd X --grading-cap-usd X --max-requests N [--grading-max-requests N] [--overall-cap-usd X]
 //        [--spend-ok] [--base URL] [--boot N] [--dry] [--replay]
-// Input: <n2 dir>/n3-blocks.jsonl, written by n2.harness.ts from the N2 judge scores in its call cache (this file never calls the
+// One work directory: it holds the shared ledger (preflight.mjs, S0), the N2 outputs and these. --n2 and --out are accepted only
+// as aliases equal to --work (a dry run may name only --n2); --overall-cap-usd is optional and must equal the ledger header's.
+// Caps are at most 4.50 USD (answers) and 0.80 USD (grading). Gate: a paid run refuses to start unless n2-results.json shows
+// every language row of the hybrid jev30 arm judged (a real score, not a fallback or an error) for at least 60% of its queries;
+// there is no flag to bypass it.
+// Input: <work>/n3-blocks.jsonl, written by n2.harness.ts from the N2 judge scores in its call cache (this file never calls the
 // judge). Per positive query and budget it builds one main-model request per arm: the recalled block of arm base, kw3, jev30, jev60,
 // none (no block) or oracle (the gold unit only), plus the last three turns each cut to 200 estimated tokens (spend.mjs
 // estimator) and a fixed system text; temperature 0, max_tokens 150, reasoning off. Identical request bodies are answered once
@@ -12,13 +17,14 @@
 // against `base` (stats.mjs); the pre-named primary comparison (hybrid jev30 vs base, budget 600) is flagged; every other cell is
 // secondary. Rows are never pooled. Writes n3-results.json and n3-results.md next to the blocks (or into --out).
 // `--dry` prints the unique-request counts and the projected cost from the spend estimator and makes no request. `--replay`
-// recomputes the tables from the spend cache only and fails if any request would be sent. The key is read only by spend.mjs.
+// recomputes the tables from the spend cache only: a cache miss is refused before any request or ledger row. The key is read
+// only by spend.mjs.
 // Exit codes: 0 done, 2 refused to start, 3 stopped (cap or account refusal; partial tables are still written).
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { KEY_ENV } from './judge.mjs'
-import { CapError, LIST_PRICES, MODELS, StepBudget, StopError, assertOutDir, chatCall, chatReserve, estimateTokens, sha1 } from './spend.mjs'
+import { CapError, LIST_PRICES, MODELS, STEP_CEILINGS, StepBudget, StopError, chatCall, chatReserve, checkLedger, estimateTokens, resolveWork, sha1 } from './spend.mjs'
 import { factBootstrap, hashSeed } from './stats.mjs'
 
 export const STEP_ANSWER = 'S4'
@@ -32,6 +38,7 @@ const GRADE_MAX_TOKENS = 5
 const POOL = 8
 const EXPECTED_OUT_TOKENS = 100
 const GRADED_SHARE = 0.6
+export const MIN_JUDGED_SHARE = 0.6
 
 const cut = (t, maxTok) => {
   let out = ''
@@ -60,6 +67,16 @@ export const codeCheck = (answer, value) => { const v = normal(value); return v.
 export const gradeVerdict = (text) => { const t = String(text ?? '').trim().toUpperCase(); return t.startsWith('CORRECT') }
 
 const argsKey = (a) => sha1(JSON.stringify(a))
+
+/**
+ * The reasons the N2 results do not allow a paid N3 run: every row must have a hybrid jev30 coverage entry with at least
+ * MIN_JUDGED_SHARE of its queries judged (a real score; fallbacks, errors and missing calls do not count).
+ */
+export function lowJudgedProblems(n2Results) {
+  const cov = (n2Results?.tables?.coverage ?? []).filter((c) => c.engine === 'hybrid' && c.arm === 'jev30')
+  if (!cov.length) return ['n2-results.json has no judged coverage per row']
+  return cov.filter((c) => !(c.queries > 0 && c.judged / c.queries >= MIN_JUDGED_SHARE)).map((c) => `row ${c.row} has ${c.judged} of ${c.queries} queries judged (below ${MIN_JUDGED_SHARE * 100}%)`)
+}
 
 export function readBlocks(dir) {
   const file = path.join(dir, 'n3-blocks.jsonl')
@@ -162,7 +179,7 @@ const parse = (argv) => {
   const f = new Map()
   const problems = []
   const bool = new Set(['dry', 'replay', 'spend-ok'])
-  const val = new Set(['n2', 'out', 'budgets', 'answers-cap-usd', 'grading-cap-usd', 'overall-cap-usd', 'max-requests', 'grading-max-requests', 'base', 'boot'])
+  const val = new Set(['work', 'n2', 'out', 'budgets', 'answers-cap-usd', 'grading-cap-usd', 'overall-cap-usd', 'max-requests', 'grading-max-requests', 'base', 'boot'])
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     const n = a.slice(2)
@@ -182,23 +199,34 @@ async function main() {
   const loopback = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)
   const budgets = (f.get('budgets') ?? '600,1200').split(',').map(Number)
   const boot = f.has('boot') ? Number(f.get('boot')) : 5000
-  if (!f.get('n2')) problems.push('--n2 missing')
+  if (!f.get('work') && !(dry && f.get('n2'))) problems.push('--work missing')
   if (!budgets.every((b) => Number.isInteger(b) && b > 0)) problems.push('--budgets must be positive integers')
   if (dry && replay) problems.push('--dry and --replay exclude each other')
   const num = (k) => (f.has(k) ? Number(f.get(k)) : undefined)
-  if (!dry) {
-    if (!f.has('out') && !f.get('n2')) problems.push('--out missing')
-    if (!replay) {
-      if (!f.has('spend-ok') && !loopback) problems.push('--spend-ok missing')
-      for (const k of ['answers-cap-usd', 'grading-cap-usd', 'overall-cap-usd']) if (!(num(k) > 0)) problems.push(`--${k} missing`)
-      if (!(num('max-requests') > 0)) problems.push('--max-requests N missing')
-      if (!process.env[KEY_ENV] && !loopback) problems.push(`${KEY_ENV} is not set in this shell`)
-    }
+  if (f.has('overall-cap-usd') && !(num('overall-cap-usd') > 0)) problems.push('--overall-cap-usd must be above 0')
+  if (!dry && !replay) {
+    if (!f.has('spend-ok') && !loopback) problems.push('--spend-ok missing')
+    for (const k of ['answers-cap-usd', 'grading-cap-usd']) if (!(num(k) > 0)) problems.push(`--${k} missing`)
+    if (!(num('max-requests') > 0)) problems.push('--max-requests N missing')
+    if (!process.env[KEY_ENV] && !loopback) problems.push(`${KEY_ENV} is not set in this shell`)
   }
   if (problems.length) { console.log(`n3-answers refused: ${problems.join('; ')}`); return 2 }
-  const n2 = path.resolve(f.get('n2'))
+  let n2
+  if (dry) n2 = path.resolve(f.get('work') ?? f.get('n2'))
+  else {
+    try {
+      n2 = resolveWork({ work: f.get('work'), aliases: [f.get('n2'), f.get('out')] })
+      checkLedger(n2, num('overall-cap-usd'))
+    } catch (e) { console.log(`n3-answers refused: ${e.message}`); return 2 }
+  }
   let queries
   try { queries = readBlocks(n2) } catch (e) { console.log(`n3-answers refused: cannot read n3-blocks.jsonl (${e.message})`); return 2 }
+  if (!dry && !replay) {
+    let n2Results
+    try { n2Results = JSON.parse(fs.readFileSync(path.join(n2, 'n2-results.json'), 'utf8')) } catch (e) { console.log(`n3-answers refused: cannot read n2-results.json (${e.message})`); return 2 }
+    const low = lowJudgedProblems(n2Results)
+    if (low.length) { console.log(`n3-answers refused: N2 judged too few queries: ${low.join('; ')}`); return 2 }
+  }
   if (dry) {
     const p = project(queries, budgets)
     console.log(`n3-answers dry: ${queries.length} positive queries, ${p.items} work items, ${p.unique} unique answer requests`)
@@ -207,11 +235,10 @@ async function main() {
     console.log(`projected grading: about ${Math.round(p.grading.calls)} calls (${GRADED_SHARE * 100}% of the answers), ${p.grading.expectedUsd.toFixed(4)} USD expected, ${p.grading.upperUsd.toFixed(4)} USD upper`)
     return 0
   }
-  let out
-  try { out = assertOutDir(f.get('out') ?? n2) } catch (e) { console.log(`n3-answers refused: ${e.message}`); return 2 }
-  const steps = { [STEP_ANSWER]: { usd: num('answers-cap-usd') ?? 1, requests: num('max-requests') ?? 1 }, [STEP_GRADE]: { usd: num('grading-cap-usd') ?? 1, requests: num('grading-max-requests') ?? num('max-requests') ?? 1 } }
-  const noNet = () => { throw new Error('replay: a request would be sent') }
-  const budget = new StepBudget({ dir: out, overallUsd: num('overall-cap-usd') ?? 1, steps, base, allowFree: base !== 'https://openrouter.ai', ...(replay ? { fetchFn: noNet } : {}) })
+  const out = n2
+  const steps = { [STEP_ANSWER]: { usd: num('answers-cap-usd') ?? STEP_CEILINGS.S4, requests: num('max-requests') ?? 1 }, [STEP_GRADE]: { usd: num('grading-cap-usd') ?? STEP_CEILINGS.S4g, requests: num('grading-max-requests') ?? num('max-requests') ?? 1 } }
+  let budget
+  try { budget = new StepBudget({ dir: out, overallUsd: num('overall-cap-usd'), steps, base, allowFree: base !== 'https://openrouter.ai', replay }) } catch (e) { console.log(`n3-answers refused: ${e.message}`); return 2 }
   let stoppedBy = null
   const stop = () => stoppedBy !== null
   const guarded = async (fn) => {

@@ -4,6 +4,8 @@
 // vectors read from the S2 cache. Nothing here changes src or engine.ts.
 // Vector rule: S2 embeds whole messages and queries, not units. Every unit of a message (a long message splits into several
 // units) is given that message's vector, the same for every arm; a unit-level embedding would split long messages finer.
+// Consequence: long records share one vector across their units, so the dense side cannot tell the units of one long record
+// apart (the long profile and the pos:outside strata); only the lexical side separates them.
 // Query variants: `single` ranks the newest message alone; `kw3` ranks the newest message joined with the two messages before it
 // (prevIdx of the query; context.mjs lastMessages, as the #1002 study does for the lexical side). Its dense vector is the mean
 // of the three unit-normalised vectors, because the joined text is not in the S2 cache.

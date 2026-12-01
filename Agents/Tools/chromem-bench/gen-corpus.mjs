@@ -2,14 +2,16 @@
 // model writes, per language row, a bank of filler replies (short and long, with {A}..{E} cast placeholders) and, per chat, fact
 // episodes in batches of 5 facts (2-3 records, 4 query kinds); code assembles each 500-message chat. Every prompt is built from
 // fixed templates and seeded invented names: there is no file input and no repository or user text anywhere in a prompt.
-//   node Agents/Tools/chromem-bench/gen-corpus.mjs --out <abs dir outside the repo> [--rows en,ko,ja,es,zh,mix]
+//   node Agents/Tools/chromem-bench/gen-corpus.mjs --work <abs dir outside the repo> [--rows en,ko,ja,es,zh,mix]
 //        [--chats-per-row 2] [--facts 16] [--messages 500] [--negatives 8] [--seed N] [--step-cap-usd X]
 //        [--overall-cap-usd X] [--max-requests N] [--spend-ok] [--base URL] [--dry]
 // `--dry` prints the plan, call counts and projected cost with the spend estimator and makes no request. A paid run needs
-// --spend-ok, --step-cap-usd, --max-requests and the key in OPENROUTER_API_KEY (read only by spend.mjs, never printed here).
+// --spend-ok, --step-cap-usd (at most 1.00), --max-requests, the work directory that preflight.mjs (S0) already created the
+// shared ledger in, and the key in OPENROUTER_API_KEY (read only by spend.mjs, never printed here). `--out` is accepted only
+// as an alias equal to --work; --overall-cap-usd is optional and must equal the ledger header's overall cap.
 // Exit codes: 0 done, 2 refused to start, 3 stopped (cap, account refusal, or a row failed validation).
 //
-// Files written to --out (all synthetic):
+// Files written to the work directory (all synthetic):
 //   bank-<lang>.json      { lang, short: [text], long: [text], stats }
 //   episodes-<chatId>.json  validated episodes and per-chat counts
 //   chat-<chatId>.json    the chat file, format below
@@ -30,7 +32,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mulberry32 } from './dataset.mjs'
 import { KEY_ENV } from './judge.mjs'
-import { CapError, LIST_PRICES, MODELS, StepBudget, StopError, assertOutDir, chatCall, chatReserve, estimateTokens } from './spend.mjs'
+import { CapError, LIST_PRICES, MODELS, StepBudget, StopError, checkLedger, chatCall, chatReserve, estimateTokens, resolveWork } from './spend.mjs'
 
 export const STEP = 'S1'
 const TEMPERATURE = 0.7
@@ -583,7 +585,7 @@ async function generate(o) {
 
 // ---- CLI ----------------------------------------------------------------------------------------------------------------
 const BOOL = new Set(['dry', 'spend-ok'])
-const VALUE = new Set(['out', 'rows', 'chats-per-row', 'facts', 'messages', 'negatives', 'seed', 'step-cap-usd', 'overall-cap-usd', 'max-requests', 'base'])
+const VALUE = new Set(['work', 'out', 'rows', 'chats-per-row', 'facts', 'messages', 'negatives', 'seed', 'step-cap-usd', 'overall-cap-usd', 'max-requests', 'base'])
 
 export function parseArgs(argv, env = process.env) {
   const problems = []
@@ -601,13 +603,12 @@ export function parseArgs(argv, env = process.env) {
   }
   const num = (n, d) => (f.has(n) ? Number(f.get(n)) : d)
   const o = {
-    dry: f.has('dry'), spendOk: f.has('spend-ok'), out: f.get('out'),
+    dry: f.has('dry'), spendOk: f.has('spend-ok'), work: f.get('work'), out: f.get('out'),
     rows: (f.get('rows') ?? 'en,ko,ja,es,zh,mix').split(',').map((s) => s.trim()),
     chatsPerRow: num('chats-per-row', 2), facts: num('facts', 16), messages: num('messages', 500), negatives: num('negatives', 8), seed: num('seed', 996),
     stepCap: f.has('step-cap-usd') ? num('step-cap-usd') : undefined, overallCap: f.has('overall-cap-usd') ? num('overall-cap-usd') : undefined,
     maxRequests: f.has('max-requests') ? num('max-requests') : undefined, base: f.get('base') ?? 'https://openrouter.ai',
   }
-  if (o.overallCap === undefined) o.overallCap = o.stepCap
   for (const r of o.rows) if (!LANGS[r]) problems.push(`unknown row ${r}`)
   const int = (n, v, lo, hi) => { if (!(Number.isInteger(v) && v >= lo && v <= hi)) problems.push(`--${n} must be an integer ${lo}..${hi}`) }
   int('chats-per-row', o.chatsPerRow, 1, 10); int('facts', o.facts, 1, 40); int('messages', o.messages, 100, 2000); int('negatives', o.negatives, 0, 30); int('seed', o.seed, 0, 2 ** 31)
@@ -617,7 +618,7 @@ export function parseArgs(argv, env = process.env) {
     if (!o.spendOk) problems.push('--spend-ok missing')
     if (o.stepCap === undefined) problems.push('--step-cap-usd missing')
     if (!(Number.isInteger(o.maxRequests) && o.maxRequests > 0)) problems.push('--max-requests N (positive integer) missing')
-    if (!o.out) problems.push('--out missing')
+    if (!o.work) problems.push('--work missing')
     if (!env[KEY_ENV] && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(o.base)) problems.push(`${KEY_ENV} is not set in this shell`)
   }
   o.allowFree = o.base !== 'https://openrouter.ai'
@@ -628,7 +629,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const { o, problems } = parseArgs(process.argv.slice(2))
   if (problems.length) { console.log(`gen-corpus refused: ${problems.join('; ')}`); process.exit(2) }
   if (o.dry) { printDry(o); process.exit(0) }
-  try { o.out = assertOutDir(o.out) } catch (e) { console.log(`gen-corpus refused: ${e.message}`); process.exit(2) }
-  fs.mkdirSync(o.out, { recursive: true })
+  try {
+    o.out = resolveWork({ work: o.work, aliases: [o.out] })
+    checkLedger(o.out, o.overallCap)
+  } catch (e) { console.log(`gen-corpus refused: ${e.message}`); process.exit(2) }
   process.exit(await generate(o).catch((e) => { console.log(`gen-corpus refused: ${e?.message ?? e}`); return 2 }))
 }

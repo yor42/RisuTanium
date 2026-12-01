@@ -3,11 +3,14 @@
 // Plan: Agents/stages/996/N2-N3-PLAN.md sections 3, 4 and 6. Run it through vitest (see README); `pnpm test` never collects *.harness.ts.
 // Environment (the caller sets it; every path is absolute and outside the repository):
 //   CHROMEM_CORPUS            directory of gen-corpus.mjs chat-*.json files
-//   CHROMEM_OUT               output directory: ledger, caches, n2-calls.jsonl, n2-results.json/.md, n3-blocks.jsonl, vec/ (S2 cache)
-//   CHROMEM_VEC               vector directory (default <CHROMEM_OUT>/vec, the embed-real.mjs output)
+//   CHROMEM_WORK              the work directory shared by every step: the ledger (created by preflight.mjs, S0), caches,
+//                             n2-calls.jsonl, n2-results.json/.md, n3-blocks.jsonl, vec/ (S2 cache). CHROMEM_OUT is accepted
+//                             only as an alias equal to CHROMEM_WORK
+//   CHROMEM_VEC               vector directory inside the work directory (default <work>/vec, the embed-real.mjs output)
 //   CHROMEM_DRY=1             print nothing to the network: write n2-dry.md with the call counts and the projected cost bound
 //   CHROMEM_REPLAY=1          recompute every table from the saved n2-calls.jsonl; no request, no key, no budget
-//   CHROMEM_SPEND_OK=1, CHROMEM_STEP_CAP_USD, CHROMEM_OVERALL_CAP_USD, CHROMEM_MAX_REQUESTS   required for a paid run (step S3)
+//   CHROMEM_SPEND_OK=1, CHROMEM_STEP_CAP_USD (at most 2.5), CHROMEM_MAX_REQUESTS   required for a paid run (step S3);
+//                             CHROMEM_OVERALL_CAP_USD is optional and must equal the ledger header's overall cap
 //   CHROMEM_BASE              origin of the endpoints (default https://openrouter.ai; a loopback origin is for tests)
 //   CHROMEM_BOOT              bootstrap resamples (default 5000)
 // Arms (plan section 6): hybrid base, kw3, jev30, jev60, jev30@kw3; lexical base, jev30. A jev arm reranks the first 30 or 60
@@ -20,7 +23,7 @@ import path from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { KEY_ENV, SpendGuard, applyScores, judge } from './judge.mjs'
 import { percentile } from './metrics.mjs'
-import { CapError, DECISION_RESERVE_FACTOR, DEFAULT_BASE, DEFAULT_DECISION_RESERVE_30, MODELS, StepBudget, StopError, assertOutDir, sha1 } from './spend.mjs'
+import { CapError, DECISION_RESERVE_FACTOR, DEFAULT_BASE, DEFAULT_DECISION_RESERVE_30, MODELS, StepBudget, StopError, checkLedger, resolveWork, sha1 } from './spend.mjs'
 import { factBootstrap, hashSeed } from './stats.mjs'
 import { type EngineName } from './engine'
 import { scoreOrder, type QueryScore } from './score'
@@ -37,6 +40,12 @@ const INSTRUCTION_HIGH = 1.5
 const CALLS_FILE = 'n2-calls.jsonl'
 const STATE_FILE = 'n2-state.json'
 const CAP_REASON = /cap of|request cap|already at its|would be passed|is already reached|unknown step/
+// An account refusal (and the stop it causes for every later request of the budget) is not an answer about a query.
+const ACCOUNT_REASON = /^(error: )?http (401|402|403|429)\b/
+const ACCOUNT_STATUS = [401, 402, 403, 429]
+/** True when a judge result says the request was refused before sending or the account refused it: not a result, never saved. */
+export const isNotAResult = (res: { reason: string, status?: number | null }): boolean =>
+    (res.reason.startsWith('error:') && CAP_REASON.test(res.reason)) || res.reason.startsWith('guard:') || ACCOUNT_REASON.test(res.reason) || (typeof res.status === 'number' && ACCOUNT_STATUS.includes(res.status))
 
 const env = (k: string): string | undefined => (process.env[k] === undefined || process.env[k] === '' ? undefined : process.env[k])
 const numEnv = (k: string): number | undefined => { const v = env(k); return v === undefined ? undefined : Number(v) }
@@ -117,8 +126,8 @@ async function runCalls(chats: RealChat[], cases: RealCase[], ranker: Ranker, di
                 return new Response(r.raw, { status: r.status === 0 ? 599 : r.status, headers: { 'content-type': 'application/json' } })
             }
             const res = await judge({ url: budget.urls.decide, model: MODELS.judge, timeoutMs: 60000, fetchImpl }, guard, q.text, cand.map((u) => u.text))
-            // A refused request (cap, guard) was never sent and is not a result; an answered one is kept even if another worker stopped the run meanwhile.
-            if ((res.reason.startsWith('error:') && CAP_REASON.test(res.reason)) || res.reason.startsWith('guard:')) { stoppedBy ??= res.reason.slice(0, 80); return }
+            // A refused request (cap, guard, account refusal) is not a result and is never saved, so a resume retries the query; an answered one is kept even if another worker stopped the run meanwhile.
+            if (isNotAResult(res)) { stoppedBy ??= res.reason.slice(0, 80); return }
             const ms = per.cached ? (msByBody.get(per.hash) ?? null) : Math.round(res.ms)
             if (!per.cached) msByBody.set(per.hash, Math.round(res.ms))
             const row: Call = { chat: ch.id, qid: q.id, engine: t.arm.engine, arm: t.arm.id, width: t.arm.width, scores: res.scores, reason: res.reason.slice(0, 80), status: res.status ?? null, ms, cost: res.cost ?? null, inTok: res.inTok ?? null, outTok: res.outTok ?? null, cached: per.cached, bodyHash: per.hash }
@@ -239,6 +248,8 @@ function buildTables(qrecs: QRec[], calls: Call[], instr: Map<string, InstrAcc>,
     const packT: Array<Record<string, unknown>> = []
     const negT: Array<Record<string, unknown>> = []
     const opsT: Array<Record<string, unknown>> = []
+    // Per row and judged arm: queries (positives and negatives) that got a real judge score, for the N3 start gate.
+    const coverage: Array<Record<string, unknown>> = []
     for (const row of rows) {
         const rowRecs = qrecs.filter((r) => r.row === row)
         const positives = rowRecs.filter((r) => !r.neg)
@@ -276,6 +287,8 @@ function buildTables(qrecs: QRec[], calls: Call[], instr: Map<string, InstrAcc>,
                 if (negs.length) negT.push({ row, engine: arm.engine, arm: arm.id, n: negs.length, chats: new Set(negs.map((r) => r.chat)).size, falseInject: 1, falseInjectCi: null, note: 'a rerank-only pack always fills the budget' })
                 continue
             }
+            const judgedQueries = rowRecs.filter((r) => r.arms.has(k) && !r.arms.get(k)!.fallback).length
+            coverage.push({ row, engine: arm.engine, arm: arm.id, queries: rowRecs.length, judged: judgedQueries, share: rowRecs.length ? judgedQueries / rowRecs.length : 0 })
             const live = negs.filter((r) => !r.arms.get(k)!.fallback)
             const items = live.map((r) => ({ unit: r.factKey, chat: r.chat, value: (r.arms.get(k)!.maxScore ?? 0) >= 2 ? 1 : 0 }))
             negT.push({ row, engine: arm.engine, arm: arm.id, n: negs.length, nScored: live.length, chats: new Set(negs.map((r) => r.chat)).size, falseInject: items.length ? mean(items.map((i) => i.value)) : null, falseInjectCi: items.length ? ci(items, row, k, 'neg') : null, note: 'share of negative queries where the judge scored a passage 2 or more (a filter at 2 would still inject)' })
@@ -304,7 +317,7 @@ function buildTables(qrecs: QRec[], calls: Call[], instr: Map<string, InstrAcc>,
             timeoutShare: (o?.timeoutShare as number | null) ?? null, timeoutAtMost5Percent: o?.timeoutShare === null || o?.timeoutShare === undefined ? null : (o.timeoutShare as number) <= 0.05,
         }
     })
-    return { rank, pack: packT, negatives: negT, judgeOps: opsT, gate }
+    return { rank, pack: packT, negatives: negT, judgeOps: opsT, gate, coverage }
 }
 
 const f3 = (x: number | null | undefined, d = 3) => (x === null || x === undefined ? 'n/a' : x.toFixed(d))
@@ -340,10 +353,9 @@ describe('N2 hybrid and lexical rerank on the multilingual corpus', () => {
         const dry = env('CHROMEM_DRY') === '1'
         const replay = env('CHROMEM_REPLAY') === '1'
         const corpus = env('CHROMEM_CORPUS')
-        const outEnv = env('CHROMEM_OUT')
         if (!corpus || !path.isAbsolute(corpus)) throw new Error('CHROMEM_CORPUS must be an absolute directory')
-        if (!outEnv) throw new Error('CHROMEM_OUT is required')
-        const out = assertOutDir(outEnv)
+        if (!env('CHROMEM_WORK')) throw new Error('CHROMEM_WORK is required (the one work directory of every step)')
+        const out = resolveWork({ work: env('CHROMEM_WORK'), aliases: [env('CHROMEM_OUT')], vec: env('CHROMEM_VEC') })
         const vecDir = env('CHROMEM_VEC') ?? path.join(out, 'vec')
         if (dry && replay) throw new Error('CHROMEM_DRY and CHROMEM_REPLAY exclude each other')
         const boot = numEnv('CHROMEM_BOOT') ?? 5000
@@ -382,8 +394,10 @@ describe('N2 hybrid and lexical rerank on the multilingual corpus', () => {
             const overall = numEnv('CHROMEM_OVERALL_CAP_USD')
             const maxReq = numEnv('CHROMEM_MAX_REQUESTS')
             if (!loopback && env('CHROMEM_SPEND_OK') !== '1') throw new Error('refused: CHROMEM_SPEND_OK=1 missing')
-            if (!(stepCap && stepCap > 0) || !(overall && overall > 0) || !(maxReq && maxReq > 0)) throw new Error('refused: CHROMEM_STEP_CAP_USD, CHROMEM_OVERALL_CAP_USD and CHROMEM_MAX_REQUESTS must be positive')
+            if (!(stepCap && stepCap > 0) || !(maxReq && maxReq > 0)) throw new Error('refused: CHROMEM_STEP_CAP_USD and CHROMEM_MAX_REQUESTS must be positive')
+            if (overall !== undefined && !(overall > 0)) throw new Error('refused: CHROMEM_OVERALL_CAP_USD must be positive')
             if (!loopback && !process.env[KEY_ENV]) throw new Error(`refused: ${KEY_ENV} is not set`)
+            checkLedger(out, overall)
             const budget = new StepBudget({ dir: out, overallUsd: overall, steps: { [STEP]: { usd: stepCap, requests: maxReq } }, base, allowFree: base !== DEFAULT_BASE })
             try { budget.begin(STEP) } catch (e) { stoppedBy = e instanceof CapError ? `${(e as Error).message}`.slice(0, 80) : String(e) }
             if (stoppedBy === null) {

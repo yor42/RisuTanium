@@ -12,6 +12,9 @@
 // budget is constructed, so a second process refuses a step that is already at its cap; only a new approved spend raises it.
 // Cache: the raw 2xx reply is kept at <dir>/<step>/<sha1 of the request body>.json (key text scrubbed) and read instead of calling.
 // Stop: the first 401, 402, 403 or 429 stops every later request of this budget instance.
+// One ledger: every script takes the same --work directory; its spend.jsonl starts with a header line holding the overall cap,
+// written by preflight.mjs (S0). A later step refuses a missing ledger, a missing header or a different overall cap, and no
+// step cap may exceed STEP_CEILINGS (the plan's Reduced caps).
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,6 +39,10 @@ export const DECISION_RESERVE_FACTOR = 1.5
 export const DEFAULT_DECISION_RESERVE_30 = 0.002
 export const DEFAULT_BASE = 'https://openrouter.ai'
 export const PATHS = { chat: '/api/v1/chat/completions', embed: '/api/v1/embeddings', decide: '/api/alpha/decisions' }
+// The plan's Reduced step caps (USD) and overall cap: no CLI may ask for more, and the overall cap is fixed by the ledger header
+// that the S0 preflight writes (one ledger per work directory, shared by every step).
+export const STEP_CEILINGS = { S0: 0.1, SC: 0.1, S1: 1.0, S2: 0.1, S3: 2.5, S4: 4.5, S4g: 0.8 }
+export const OVERALL_CEILING = 8.5
 
 const FORBIDDEN_HOST = /(^|\.)risuai\.(xyz|net|com)$|(^|\.)realm\./i
 const ALLOWED_PATHS = new Set(Object.values(PATHS))
@@ -80,6 +87,53 @@ export function assertOutDir(dir) {
   return abs
 }
 
+const samePath = (a, b) => {
+  const norm = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p))
+  return norm(a) === norm(b)
+}
+
+/**
+ * The single work directory of a run. Every paid step keeps its ledger, caches and outputs there, so the overall cap cannot
+ * restart at zero in another directory. `aliases` (--out, CHROMEM_OUT, --n2) are accepted only when they resolve to the same
+ * directory; `vec` (CHROMEM_VEC) must lie inside it.
+ */
+export function resolveWork({ work, aliases = [], vec } = {}) {
+  if (!work) throw new Error('--work <absolute directory outside the repository> is required: every step shares one ledger there')
+  const dir = assertOutDir(work)
+  for (const a of aliases) {
+    if (a === undefined || a === null || a === '') continue
+    if (!samePath(assertOutDir(a), dir)) throw new Error(`--out, --n2 and CHROMEM_OUT must equal the work directory ${dir}`)
+  }
+  if (vec && !within(path.resolve(vec), dir)) throw new Error('the vector directory must lie inside the work directory')
+  return dir
+}
+
+/** The ledger header of `dir`: the object, null when a ledger exists without a header line, undefined when there is no ledger. */
+export function readLedgerHeader(dir) {
+  let text
+  try { text = fs.readFileSync(path.join(dir, 'spend.jsonl'), 'utf8') } catch { return undefined }
+  try {
+    const h = JSON.parse(text.split('\n', 1)[0])
+    if (h && h.header === true && Number.isFinite(h.overall_cap_usd) && h.overall_cap_usd > 0) return h
+  } catch { /* no header */ }
+  return null
+}
+
+/**
+ * Throws unless the ledger of `dir` may be used: it must exist (only `init`, the S0 preflight, may create it), carry a header
+ * and, when `overallUsd` is given, hold exactly that overall cap. Returns the header, or null when `init` found no ledger.
+ */
+export function checkLedger(dir, overallUsd, { init = false } = {}) {
+  const h = readLedgerHeader(dir)
+  if (h === undefined) {
+    if (!init) throw new Error(`no ledger at ${path.join(dir, 'spend.jsonl')}: run preflight.mjs (step S0) with this work directory first`)
+    return null
+  }
+  if (h === null) throw new Error('the ledger has no header line: it was not written by preflight.mjs')
+  if (overallUsd !== undefined && overallUsd !== h.overall_cap_usd) throw new Error(`overall cap ${overallUsd} differs from the ledger header's ${h.overall_cap_usd}`)
+  return h
+}
+
 /** The URL object when `url` may be requested: openrouter.ai over https with one of the three exact paths. Loopback and .invalid hosts only with allowFree (tests). */
 export function checkUrl(url, allowFree = false) {
   let u
@@ -122,16 +176,28 @@ export class StepBudget {
    * origin the endpoint URLs are built from (tests pass a loopback origin together with allowFree). `fetchFn`, `log` and
    * `prices` are test seams.
    */
-  constructor({ dir, overallUsd, steps, base = DEFAULT_BASE, allowFree = false, prices = {}, timeoutMs = 60000, fetchFn, log = console.log } = {}) {
+  constructor({ dir, overallUsd, steps, base = DEFAULT_BASE, allowFree = false, prices = {}, timeoutMs = 60000, fetchFn, log = console.log, init = false, ceilings = true, replay = false } = {}) {
     this.dir = assertOutDir(dir)
-    if (!(Number.isFinite(overallUsd) && overallUsd > 0)) throw new Error('overallUsd must be a positive number')
-    this.overallUsd = overallUsd
+    if (overallUsd !== undefined && !(Number.isFinite(overallUsd) && overallUsd > 0)) throw new Error('overallUsd must be a positive number')
     this.steps = {}
     for (const [name, cfg] of Object.entries(steps ?? {})) {
       if (!STEP_NAME.test(name)) throw new Error(`bad step name ${name}`)
       if (!(Number.isFinite(cfg?.usd) && cfg.usd > 0 && Number.isInteger(cfg?.requests) && cfg.requests > 0)) throw new Error(`step ${name} needs a positive usd and an integer requests cap`)
+      // `ceilings: false` is a test seam; no CLI sets it.
+      if (ceilings) {
+        const ceiling = STEP_CEILINGS[name]
+        if (ceiling === undefined) throw new Error(`step ${name} is not a plan step`)
+        if (cfg.usd > ceiling * (1 + CAP_SLACK)) throw new Error(`step ${name} cap ${cfg.usd} USD is above the plan's ${ceiling} USD`)
+      }
       this.steps[name] = { usd: cfg.usd, requests: cfg.requests }
     }
+    // The overall cap lives in the ledger header: S0 (`init`) writes it, every later step must agree with it.
+    this.ledgerPath = path.join(this.dir, 'spend.jsonl')
+    const header = checkLedger(this.dir, overallUsd, { init })
+    if (header === null && overallUsd === undefined) throw new Error('the S0 preflight needs an overall cap')
+    this.overallUsd = header ? header.overall_cap_usd : overallUsd
+    if (ceilings && this.overallUsd > OVERALL_CEILING * (1 + CAP_SLACK)) throw new Error(`overall cap ${this.overallUsd} USD is above the plan's ${OVERALL_CEILING} USD`)
+    this.replay = replay === true
     this.allowFree = allowFree === true
     this.prices = { ...LIST_PRICES, ...prices }
     this.timeoutMs = timeoutMs
@@ -145,7 +211,7 @@ export class StepBudget {
     this.began = new Set()
     this.sentThisRun = 0
     fs.mkdirSync(this.dir, { recursive: true })
-    this.ledgerPath = path.join(this.dir, 'spend.jsonl')
+    if (header === null) fs.writeFileSync(this.ledgerPath, `${JSON.stringify({ header: true, overall_cap_usd: this.overallUsd })}\n`)
     this.decisionReserve = {}
     this.#loadCalibration()
     this.#resum()
@@ -235,6 +301,8 @@ export class StepBudget {
     try {
       return { status: 200, raw: fs.readFileSync(cacheFile, 'utf8'), cached: true, cost: 0 }
     } catch { /* not cached */ }
+    // A replay answers from the cache only: a miss must neither reach the network nor leave a ledger row.
+    if (this.replay) throw new Error('replay: the request is not in the cache')
     if (!this.steps[step]) throw new CapError(`unknown step ${step}`)
     const apiKey = process.env[KEY_ENV]
     if (!apiKey && !isFreeHost(url)) throw new Error(`${KEY_ENV} is not set`)
@@ -246,7 +314,8 @@ export class StepBudget {
     let raw = ''
     let failure = ''
     try {
-      const headers = { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) }
+      // The key goes to a paid host only, never to a loopback or .invalid host (as judge.mjs).
+      const headers = { 'content-type': 'application/json', ...(apiKey && !isFreeHost(url) ? { authorization: `Bearer ${apiKey}` } : {}) }
       const res = await this.fetchFn(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(this.timeoutMs), redirect: 'error' })
       status = res.status
       raw = await res.text()

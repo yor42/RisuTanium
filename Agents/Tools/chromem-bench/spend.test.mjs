@@ -6,8 +6,8 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { after, afterEach, before, describe, it } from 'node:test'
-import { KEY_ENV, SpendGuard, judge } from './judge.mjs'
-import { CapError, StepBudget, StopError, assertOutDir, chatCall, chatReserve, checkUrl, embedCall, estimateTokens } from './spend.mjs'
+import { KEY_ENV, SpendGuard, buildRequest, judge } from './judge.mjs'
+import { CapError, MODELS, StepBudget, StopError, assertOutDir, chatCall, chatReserve, checkLedger, checkUrl, embedCall, estimateTokens, resolveWork } from './spend.mjs'
 
 const FAKE_KEY = `sk-or-v1-${'a1b2c3d4'.repeat(8)}`
 const COST = 0.01
@@ -71,8 +71,12 @@ after(async () => {
 })
 afterEach(() => { seen = []; handler = null })
 
-const makeBudget = (dir, steps, extra = {}) => new StepBudget({ dir, overallUsd: extra.overallUsd ?? 10, steps, base, allowFree: true, log: quiet, ...extra })
-const ledgerOf = (dir) => fs.readFileSync(path.join(dir, 'spend.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+// `ceilings: false` lets these tests use their own step names and caps; `init` lets a fresh directory start its ledger (S0's job).
+const makeBudget = (dir, steps, extra = {}) => new StepBudget({ dir, overallUsd: extra.overallUsd ?? 10, steps, base, allowFree: true, log: quiet, init: true, ceilings: false, ...extra })
+// A budget on the real origin whose transport is `fetchFn`: the only way to see the headers a paid request carries.
+const paidBudget = (dir, steps, fetchFn) => new StepBudget({ dir, overallUsd: 10, steps, fetchFn, log: quiet, init: true, ceilings: false })
+const ledgerOf = (dir) => fs.readFileSync(path.join(dir, 'spend.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => !r.header)
+const okChat = (extra = {}) => new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 1, completion_tokens: 1, cost: 1e-6 }, ...extra }), { status: 200 })
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
 const texts30 = Array.from({ length: 30 }, (_, i) => `passage ${i}`)
 const judgeCfg = (budget, step) => ({ url: budget.urls.decide, model: 'typesafe/jev-1.14', timeoutMs: 5000, fetchImpl: budget.fetchImpl(step) })
@@ -121,17 +125,40 @@ describe('spend guard', () => {
     assert.throws(() => makeBudget(dir, { A: { usd: 1, requests: 10 } }, { overallUsd: 0.01 }).begin('A'), CapError)
   })
 
+  it('sends the key to a paid host only and never to a loopback host', async () => {
+    const dir = scratch()
+    const loop = makeBudget(dir, { S1: { usd: 5, requests: 50 } })
+    await chatCall(loop, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'loop' }], maxTokens: 20 })
+    assert.equal(seen.length, 1)
+    assert.equal(seen[0].auth, undefined, 'the key reached a loopback host')
+    const sent = []
+    const paid = paidBudget(scratch(), { S1: { usd: 5, requests: 50 } }, async (url, init) => { sent.push({ url, auth: init.headers.authorization, redirect: init.redirect }); return okChat() })
+    await chatCall(paid, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'paid' }], maxTokens: 20 })
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].url, 'https://openrouter.ai/api/v1/chat/completions')
+    assert.equal(sent[0].auth, `Bearer ${FAKE_KEY}`)
+    assert.equal(sent[0].redirect, 'error')
+  })
+
   it('stores no key text, sk-or- token or Authorization header in the ledger or cache', async () => {
     const dir = scratch()
-    const budget = makeBudget(dir, { S1: { usd: 5, requests: 50 } })
+    const sent = []
+    // The injected transport echoes the Authorization header it received into every reply, so a leak into a stored file would show.
+    const echo = async (url, init) => {
+      const auth = init.headers.authorization
+      sent.push(auth)
+      if (/other/.test(init.body)) return new Response(JSON.stringify({ error: { message: `bad key ${auth}` } }), { status: 400 })
+      if (url.endsWith('/embeddings')) return new Response(JSON.stringify({ data: [{ index: 0, embedding: [0.1] }, { index: 1, embedding: [0.2] }], usage: { prompt_tokens: 2, cost: 1e-7 }, echo: auth }), { status: 200 })
+      return okChat({ echo: auth })
+    }
+    const budget = paidBudget(dir, { S1: { usd: 5, requests: 50 } }, echo)
     await chatCall(budget, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'hi' }], maxTokens: 20 })
     await embedCall(budget, 'S1', { model: 'openai/text-embedding-3-small', input: ['a', 'b'] })
-    handler = (req, body, res) => jsonReply(res, 400, { error: { message: `bad key ${req.headers.authorization}` } })
     await assert.rejects(() => chatCall(budget, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'other' }], maxTokens: 20 }), (e) => {
       assert.ok(!e.message.includes(FAKE_KEY) && !/sk-or-/.test(e.message))
       return true
     })
-    assert.ok(seen.every((r) => r.auth === `Bearer ${FAKE_KEY}`))
+    assert.ok(sent.length === 3 && sent.every((a) => a === `Bearer ${FAKE_KEY}`))
     const files = walk(dir)
     assert.ok(files.length >= 3)
     for (const f of files) {
@@ -141,6 +168,93 @@ describe('spend guard', () => {
       assert.ok(!/authorization/i.test(t), f)
     }
     for (const row of ledgerOf(dir)) assert.deepEqual(Object.keys(row), ['step', 'model', 'status', 'inTok', 'outTok', 'cost', 'flagged', 'ms'])
+  })
+
+  it('refuses the overall cap in the middle of a run, across steps, with 8 concurrent requests', async () => {
+    const dir = scratch()
+    // Each step could pay two holds (0.02) and both together four (0.04); the overall cap of 0.035 allows three.
+    const budget = makeBudget(dir, { A: { usd: 0.02, requests: 100 }, B: { usd: 0.02, requests: 100 } }, { overallUsd: 0.035 })
+    budget.setDecisionReserve(30, COST)
+    const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => budget.send(i % 2 ? 'A' : 'B', budget.urls.decide, buildRequest(MODELS.judge, `query ${i}`, texts30))))
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 3)
+    assert.equal(seen.length, 3)
+    const refused = results.filter((r) => r.status === 'rejected')
+    assert.equal(refused.length, 5)
+    assert.ok(refused.every((r) => r.reason instanceof CapError))
+    assert.ok(refused.some((r) => /overall cap/.test(r.reason.message)))
+    assert.ok(ledgerOf(dir).reduce((t, r) => t + r.cost, 0) <= 0.035 + 1e-9)
+  })
+
+  it('refuses the request cap with 8 concurrent requests and a cap of 3', async () => {
+    const dir = scratch()
+    const budget = makeBudget(dir, { S1: { usd: 5, requests: 3 } })
+    const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => chatCall(budget, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: `c${i}` }], maxTokens: 20 })))
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 3)
+    assert.equal(seen.length, 3)
+    assert.ok(results.filter((r) => r.status === 'rejected').every((r) => r.reason instanceof CapError && /request cap/.test(r.reason.message)))
+    assert.equal(ledgerOf(dir).length, 3)
+  })
+
+  it('never follows a redirect: the target is not requested and the failed call is charged', async () => {
+    const dir = scratch()
+    const budget = makeBudget(dir, { S1: { usd: 5, requests: 50 } })
+    handler = (req, body, res) => { res.writeHead(302, { location: `${base}/api/v1/chat/completions` }); res.end() }
+    await assert.rejects(() => chatCall(budget, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'redirect me' }], maxTokens: 20 }), /chat http 0|chat http 302/)
+    assert.equal(seen.length, 1)
+    assert.equal(ledgerOf(dir).length, 1)
+  })
+
+  it('refuses a step cap or an overall cap above the plan ceilings', () => {
+    const dir = scratch()
+    const mk = (steps, overallUsd = 8.5) => new StepBudget({ dir, overallUsd, steps, base, allowFree: true, log: quiet, init: true })
+    for (const [step, over] of [['S0', 0.11], ['SC', 0.11], ['S1', 1.01], ['S2', 0.11], ['S3', 2.51], ['S4', 4.51], ['S4g', 0.81]]) {
+      assert.throws(() => mk({ [step]: { usd: over, requests: 5 } }), /above the plan/, step)
+    }
+    assert.throws(() => mk({ S3: { usd: 1, requests: 5 } }, 8.51), /overall cap/)
+    assert.throws(() => mk({ NOTPLAN: { usd: 0.01, requests: 5 } }), /not a plan step/)
+    assert.doesNotThrow(() => mk({ S0: { usd: 0.1, requests: 5 }, SC: { usd: 0.1, requests: 5 }, S1: { usd: 1, requests: 5 }, S2: { usd: 0.1, requests: 5 }, S3: { usd: 2.5, requests: 5 }, S4: { usd: 4.5, requests: 5 }, S4g: { usd: 0.8, requests: 5 } }))
+  })
+
+  it('shares one ledger: the header is written once, a missing ledger or another overall cap is refused', () => {
+    const dir = scratch()
+    const steps = { S1: { usd: 1, requests: 5 } }
+    const open = (extra) => new StepBudget({ dir, steps, base, allowFree: true, log: quiet, ...extra })
+    assert.throws(() => open({ overallUsd: 8.5 }), /no ledger/)
+    assert.equal(fs.existsSync(path.join(dir, 'spend.jsonl')), false, 'a refused step must not create a ledger')
+    const s0 = open({ overallUsd: 8.5, init: true })
+    assert.equal(s0.overallUsd, 8.5)
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'spend.jsonl'), 'utf8').split('\n')[0]), { header: true, overall_cap_usd: 8.5 })
+    assert.equal(open({}).overallUsd, 8.5, 'a later step reads the cap from the header')
+    assert.equal(open({ overallUsd: 8.5 }).overallUsd, 8.5)
+    assert.throws(() => open({ overallUsd: 5 }), /differs from the ledger header/)
+    assert.throws(() => open({ overallUsd: 7, init: true }), /differs from the ledger header/)
+    fs.writeFileSync(path.join(dir, 'spend.jsonl'), '{"step":"S1","cost":0.1}\n')
+    assert.throws(() => open({ overallUsd: 8.5 }), /no header/)
+    assert.throws(() => checkLedger(scratch(), 8.5), /no ledger/)
+  })
+
+  it('names one work directory: an alias, a vector directory or a second directory that differs is refused', () => {
+    const work = scratch()
+    const other = scratch()
+    assert.equal(resolveWork({ work, aliases: [work, undefined, ''], vec: path.join(work, 'vec') }), path.resolve(work))
+    assert.throws(() => resolveWork({ work, aliases: [other] }), /must equal the work directory/)
+    assert.throws(() => resolveWork({ work, vec: path.join(other, 'vec') }), /inside the work directory/)
+    assert.throws(() => resolveWork({}), /--work/)
+    assert.throws(() => resolveWork({ work: 'relative/dir' }))
+  })
+
+  it('a replay answers from the cache and refuses a miss before any request or ledger row', async () => {
+    const dir = scratch()
+    const live = makeBudget(dir, { S1: { usd: 5, requests: 50 } })
+    await chatCall(live, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'cached' }], maxTokens: 20 })
+    const rows = ledgerOf(dir).length
+    const before = seen.length
+    const replay = makeBudget(dir, { S1: { usd: 5, requests: 50 } }, { replay: true })
+    assert.equal((await chatCall(replay, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'cached' }], maxTokens: 20 })).cached, true)
+    await assert.rejects(() => chatCall(replay, 'S1', { model: 'deepseek/deepseek-chat-v3.1', messages: [{ role: 'user', content: 'never asked' }], maxTokens: 20 }), /replay/)
+    assert.equal(seen.length, before)
+    assert.equal(ledgerOf(dir).length, rows)
+    assert.equal(replay.sentThisRun, 0)
   })
 
   it('refuses risuai, realm, plain http, other hosts, other paths and loopback without allowFree', () => {

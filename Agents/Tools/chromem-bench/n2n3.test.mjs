@@ -2,7 +2,7 @@
 // format (two facts, one with the marker buried past the first 500 characters of a long record) goes through embed-real.mjs
 // (the real producer of the vector cache), n2.harness.ts (vitest, real-engine and judge()), and n3-answers.mjs. No key, no paid
 // host: the key variable holds a fake value and every request goes to 127.0.0.1.
-// Run: node --test Agents/Tools/chromem-bench/n2n3.test.mjs   (about two minutes: vitest starts four times)
+// Run: node --test Agents/Tools/chromem-bench/n2n3.test.mjs   (a few minutes: vitest starts five times)
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -58,7 +58,9 @@ const vecOf = (text) => {
   for (const w of String(text).toLowerCase().match(/[a-z]+/g) ?? []) { let h = 0; for (const c of w) h = (h * 31 + c.charCodeAt(0)) >>> 0; v[h % 32] += 1 }
   return v
 }
-const reply = (res, obj) => setTimeout(() => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }, 10)
+const reply = (res, obj, status = 200) => setTimeout(() => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)) }, 10)
+// The Decisions endpoint answers 429 from the (limit + 1)th request on; Infinity switches it off.
+const gate = { limit: Infinity, count: 0 }
 
 const handle = (req, body, res) => {
   const j = JSON.parse(body)
@@ -68,6 +70,7 @@ const handle = (req, body, res) => {
   }
   if (req.url.endsWith('/decisions')) {
     seen.decide++
+    if (++gate.count > gate.limit) return reply(res, { error: { message: 'slow down' } }, 429)
     const query = /Newest chat message:\n([\s\S]*?)\n\nEarlier chat passages:/.exec(j.state)?.[1] ?? ''
     const words = (query.match(/[A-Za-z]{6,}/g) ?? []).map((w) => w.toLowerCase())
     const passages = Object.keys(j.questions).map((k) => new RegExp(`\\[${Number(k.slice(1))}\\] (.*)`).exec(j.state)?.[1] ?? '')
@@ -81,7 +84,8 @@ const handle = (req, body, res) => {
   else if (system.includes('Orrin Vale')) text = 'It is at Orrin Vale.'
   else if (system.includes('Brisk Haven')) text = 'Near the Brisk harbour, I think.'
   else text = 'I do not know.'
-  return reply(res, { choices: [{ message: { content: text } }], usage: { prompt_tokens: 300, completion_tokens: 8, cost: 0.0003 } })
+  // The cost is the plan's price for these tokens, so the S0 preflight sees a ratio of 1.
+  return reply(res, { choices: [{ message: { content: text } }], usage: { prompt_tokens: 300, completion_tokens: 8, cost: 300 * 0.25e-6 + 8 * 0.95e-6 } })
 }
 
 before(async () => {
@@ -123,13 +127,15 @@ const allFiles = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =
 
 describe('N2 and N3 end to end against a loopback mock', () => {
   const root = { corpus: '', out: '' }
-  const common = () => ({ CHROMEM_CORPUS: root.corpus, CHROMEM_OUT: root.out, CHROMEM_BASE: base, CHROMEM_OVERALL_CAP_USD: '5', CHROMEM_MAX_REQUESTS: '200', CHROMEM_BOOT: '300' })
+  const common = () => ({ CHROMEM_CORPUS: root.corpus, CHROMEM_WORK: root.out, CHROMEM_BASE: base, CHROMEM_OVERALL_CAP_USD: '8.5', CHROMEM_MAX_REQUESTS: '200', CHROMEM_BOOT: '300' })
 
-  it('embeds with the real producer, then the dry run counts the calls without a request', async () => {
+  it('runs S0, embeds with the real producer, then the dry run counts the calls without a request', async () => {
     root.corpus = scratch()
     root.out = scratch()
     fs.writeFileSync(path.join(root.corpus, 'chat-t1.json'), JSON.stringify(fixture()))
-    const e = await node(['Agents/Tools/chromem-bench/embed-real.mjs', '--corpus', root.corpus, '--out', root.out, '--step-cap-usd', '1', '--overall-cap-usd', '5', '--max-requests', '50', '--spend-ok', '--base', base])
+    const s0 = await node(['Agents/Tools/chromem-bench/preflight.mjs', '--work', root.out, '--spend-ok', '--base', base])
+    assert.equal(s0.status, 0, s0.stdout + s0.stderr)
+    const e = await node(['Agents/Tools/chromem-bench/embed-real.mjs', '--corpus', root.corpus, '--work', root.out, '--step-cap-usd', '0.1', '--overall-cap-usd', '8.5', '--max-requests', '50', '--spend-ok', '--base', base])
     // embed-real.mjs ends with process.exit, which can abort a Windows Node with a closing-handle assertion after the work is done: judge by its output and files.
     assert.match(e.stdout, /S2 done: \d+ vectors/, e.stdout + e.stderr)
     assert.ok(fs.existsSync(path.join(root.out, 'vec', 't1.f32')))
@@ -148,13 +154,13 @@ describe('N2 and N3 end to end against a loopback mock', () => {
     assert.ok(ledgerTotal(root.out, 'S3') <= 0.005 + 1e-9, `S3 spent ${ledgerTotal(root.out, 'S3')}`)
     const partial = fs.readFileSync(path.join(root.out, 'n2-calls.jsonl'), 'utf8').split('\n').filter(Boolean).length
     assert.ok(partial < 24, `partial ${partial}`)
-    await harness({ ...common(), CHROMEM_STEP_CAP_USD: '1' })
+    await harness({ ...common(), CHROMEM_STEP_CAP_USD: '2.5' })
     assert.equal(readJson(path.join(root.out, 'n2-state.json')).stoppedBy, null)
     const calls = fs.readFileSync(path.join(root.out, 'n2-calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
     assert.equal(calls.length, 24)
     assert.equal(new Set(calls.map((c) => `${c.qid}|${c.engine}|${c.arm}`)).size, 24)
     assert.ok(seen.decide >= 24)
-    assert.ok(ledgerTotal(root.out, 'S3') <= 1 + 1e-9)
+    assert.ok(ledgerTotal(root.out, 'S3') <= 2.5 + 1e-9)
   })
 
   it('writes the N2 tables per row with fact-level intervals and the N3 blocks', async () => {
@@ -193,10 +199,10 @@ describe('N2 and N3 end to end against a loopback mock', () => {
   })
 
   it('N3: dry counts the requests, a run grades with the code check then the grader, a replay is identical', async () => {
-    const dry = await node(['Agents/Tools/chromem-bench/n3-answers.mjs', '--n2', root.out, '--dry'])
+    const dry = await node(['Agents/Tools/chromem-bench/n3-answers.mjs', '--work', root.out, '--dry'])
     assert.equal(dry.status, 0, dry.stdout + dry.stderr)
     assert.match(dry.stdout, /unique answer requests/)
-    const args = ['Agents/Tools/chromem-bench/n3-answers.mjs', '--n2', root.out, '--answers-cap-usd', '1', '--grading-cap-usd', '1', '--overall-cap-usd', '5', '--max-requests', '200', '--base', base, '--boot', '300']
+    const args = ['Agents/Tools/chromem-bench/n3-answers.mjs', '--work', root.out, '--answers-cap-usd', '1', '--grading-cap-usd', '0.5', '--overall-cap-usd', '8.5', '--max-requests', '200', '--base', base, '--boot', '300']
     const chatBefore = seen.chat
     const decideBefore = seen.decide
     const done = await node(args)
@@ -213,9 +219,11 @@ describe('N2 and N3 end to end against a loopback mock', () => {
     assert.ok(j.tables.some((r) => r.group === 'pos:outside'))
     const md = fs.readFileSync(path.join(root.out, 'n3-results.md'), 'utf8')
     const sent = seen.chat
-    const rep = await node([...args.slice(0, 2), root.out, ...args.slice(3), '--replay'])
+    const rows = fs.readFileSync(path.join(root.out, 'spend.jsonl'), 'utf8')
+    const rep = await node([...args, '--replay'])
     assert.equal(rep.status, 0, rep.stdout + rep.stderr)
     assert.equal(seen.chat, sent, 'the replay made a request')
+    assert.equal(fs.readFileSync(path.join(root.out, 'spend.jsonl'), 'utf8'), rows, 'the replay wrote a ledger row')
     assert.equal(fs.readFileSync(path.join(root.out, 'n3-results.md'), 'utf8'), md)
     assert.deepEqual(readJson(path.join(root.out, 'n3-results.json')).tables, j.tables)
   })
@@ -227,5 +235,37 @@ describe('N2 and N3 end to end against a loopback mock', () => {
       const t = fs.readFileSync(f, 'latin1')
       assert.ok(!t.includes(FAKE_KEY) && !/sk-or-/i.test(t) && !/authorization|bearer/i.test(t), `${f} holds key material`)
     }
+  })
+})
+
+describe('an account refusal is not a result', () => {
+  it('a 429 after five Decisions calls is never saved as a call, and a resume retries those queries', async () => {
+    const corpus = scratch()
+    const work = scratch()
+    fs.writeFileSync(path.join(corpus, 'chat-t1.json'), JSON.stringify(fixture()))
+    const env = { CHROMEM_CORPUS: corpus, CHROMEM_WORK: work, CHROMEM_BASE: base, CHROMEM_MAX_REQUESTS: '200', CHROMEM_BOOT: '300', CHROMEM_STEP_CAP_USD: '2.5' }
+    assert.equal((await node(['Agents/Tools/chromem-bench/preflight.mjs', '--work', work, '--spend-ok', '--base', base])).status, 0)
+    const e = await node(['Agents/Tools/chromem-bench/embed-real.mjs', '--corpus', corpus, '--work', work, '--step-cap-usd', '0.1', '--max-requests', '50', '--spend-ok', '--base', base])
+    assert.match(e.stdout, /S2 done/, e.stdout + e.stderr)
+    const callsOf = () => fs.readFileSync(path.join(work, 'n2-calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    gate.count = 0
+    gate.limit = 5
+    try {
+      await harness(env)
+    } finally { gate.limit = Infinity }
+    const state = readJson(path.join(work, 'n2-state.json'))
+    assert.match(state.stoppedBy, /429/, 'the run did not stop on the 429')
+    const partial = callsOf()
+    assert.ok(partial.length >= 1 && partial.length <= 5, `partial ${partial.length}`)
+    assert.ok(partial.every((c) => c.scores !== null && !/429/.test(c.reason) && c.status === 200), 'a refusal was saved as a call')
+    const refusals = fs.readFileSync(path.join(work, 'spend.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.status === 429)
+    assert.ok(refusals.length >= 1 && refusals.every((r) => r.cost === 0), 'a 429 reply must be free in the ledger')
+    gate.count = 0
+    await harness(env)
+    const all = callsOf()
+    assert.equal(all.length, 24)
+    assert.equal(new Set(all.map((c) => `${c.qid}|${c.engine}|${c.arm}`)).size, 24)
+    assert.ok(all.every((c) => c.scores !== null && c.status === 200), 'a resumed run kept a refusal or fallback')
+    assert.equal(readJson(path.join(work, 'n2-state.json')).stoppedBy, null)
   })
 })

@@ -2,16 +2,18 @@
 // approved to start: 20 width-30 and 20 width-60 judge calls stratified over language rows and passage profiles (short and
 // long passages), 10 main-model calls and 10 grader calls. Prints per-call cost statistics and projects S3 and S4 against the
 // plan's table; sets the Decisions reserve (1.5x the highest cost seen per width) in <out>/calibration.json for the later steps.
-//   node Agents/Tools/chromem-bench/calibrate.mjs --corpus <dir> --out <abs dir outside the repo> --spend-ok
-//        [--size reduced|full] [--step-cap-usd 0.10] --overall-cap-usd X [--max-requests 100] [--base URL]
+//   node Agents/Tools/chromem-bench/calibrate.mjs --corpus <dir> --work <abs dir outside the repo> --spend-ok
+//        [--size reduced|full] [--step-cap-usd 0.10] [--overall-cap-usd X] [--max-requests 100] [--base URL]
 // Refuses to run without --spend-ok (and, off loopback, without the key in OPENROUTER_API_KEY, read only by spend.mjs).
+// The work directory is the one preflight.mjs (S0) created the shared ledger in; --out is accepted only as an alias equal to
+// --work, and --overall-cap-usd (optional) must equal the ledger header's overall cap.
 // Exit codes: 0 done and the projection fits, 2 refused to start, 3 stopped (cap or account refusal), 4 done but the
 // projection is above 1.5x the plan's estimate or above a step cap: stop and ask the maintainer.
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { KEY_ENV, SpendGuard, judge } from './judge.mjs'
-import { DECISION_RESERVE_FACTOR, MODELS, StepBudget, assertOutDir, chatCall, estimateTokens } from './spend.mjs'
+import { DECISION_RESERVE_FACTOR, MODELS, StepBudget, chatCall, checkLedger, estimateTokens, resolveWork } from './spend.mjs'
 import { rngFor } from './gen-corpus.mjs'
 
 export const STEP = 'SC'
@@ -64,7 +66,7 @@ function loadCorpus(dir) {
 const parseFlags = (argv) => {
   const f = new Map()
   const problems = []
-  const val = new Set(['corpus', 'out', 'size', 'step-cap-usd', 'overall-cap-usd', 'max-requests', 'base'])
+  const val = new Set(['corpus', 'work', 'out', 'size', 'step-cap-usd', 'overall-cap-usd', 'max-requests', 'base'])
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     const n = a.slice(2)
@@ -85,20 +87,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const maxRequests = f.has('max-requests') ? Number(f.get('max-requests')) : 100
   if (!f.has('spend-ok')) problems.push('--spend-ok missing')
   if (!f.get('corpus')) problems.push('--corpus missing')
-  if (!f.get('out')) problems.push('--out missing')
-  if (!(overallCap > 0)) problems.push('--overall-cap-usd missing (the ledger is shared by all steps, so the overall cap must be given)')
+  if (!f.get('work')) problems.push('--work missing')
+  if (f.has('overall-cap-usd') && !(overallCap > 0)) problems.push('--overall-cap-usd must be above 0')
   if (!PLAN_TABLE[size]) problems.push('--size must be reduced or full')
   if (!(stepCap > 0 && stepCap <= 0.1)) problems.push('--step-cap-usd must be above 0 and at most 0.10 (the plan\'s SC cap)')
   if (!(Number.isInteger(maxRequests) && maxRequests > 0 && maxRequests <= 100)) problems.push('--max-requests must be an integer 1..100')
   if (!process.env[KEY_ENV] && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(base)) problems.push(`${KEY_ENV} is not set in this shell`)
   if (problems.length) { console.log(`calibrate refused: ${problems.join('; ')}`); process.exit(2) }
   let out
-  try { out = assertOutDir(f.get('out')) } catch (e) { console.log(`calibrate refused: ${e.message}`); process.exit(2) }
+  try {
+    out = resolveWork({ work: f.get('work'), aliases: [f.get('out')] })
+    checkLedger(out, overallCap)
+  } catch (e) { console.log(`calibrate refused: ${e.message}`); process.exit(2) }
   const chats = loadCorpus(path.resolve(f.get('corpus')))
   if (!chats.length) { console.log('calibrate refused: no chat-*.json in the corpus'); process.exit(2) }
   const rows = [...new Set(chats.map((c) => c.row))]
   const strata = rows.flatMap((row) => ['short', 'long'].map((profile) => ({ row, profile })))
-  const budget = new StepBudget({ dir: out, overallUsd: overallCap, steps: { [STEP]: { usd: stepCap, requests: maxRequests } }, base, allowFree: base !== 'https://openrouter.ai', timeoutMs: 20000 })
+  let budget
+  try { budget = new StepBudget({ dir: out, overallUsd: overallCap, steps: { [STEP]: { usd: stepCap, requests: maxRequests } }, base, allowFree: base !== 'https://openrouter.ai', timeoutMs: 20000 }) } catch (e) { console.log(`calibrate refused: ${e.message}`); process.exit(2) }
   const guard = new SpendGuard({ spendOk: true, maxRequests })
   const r = rngFor(996, 'calibrate')
   const pickN = (arr, n) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return a.slice(0, n) }
