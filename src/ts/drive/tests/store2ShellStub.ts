@@ -57,6 +57,16 @@ export interface Store2ShellBox {
     batchesSettled?: () => boolean
     /** Called synchronously at each commit call, before the decode; a suite records what it needs to know at that moment. */
     onCommit?: () => void
+    /**
+     * Answers the scale question (`confirmImportScale`) instead of the real one; it may return false to decline or throw.
+     * Absent: the real question is asked.
+     */
+    scale?: () => boolean | Promise<boolean>
+    /** The same for the left-out question (`confirmLeftOut`). */
+    leftOut?: () => boolean | Promise<boolean>
+    /** How many times each question was asked since the box was reset, answered by its hook or by the real one. */
+    scaleAsked?: number
+    leftOutAsked?: number
     /** Every call of the stubbed commit, in call order. */
     commits: Store2StubCommit[]
     /** Free-form ordering events; the stub appends `commit` on each call. */
@@ -85,6 +95,10 @@ export function resetStore2ShellBox(box: Store2ShellBox): void {
     box.end = undefined
     box.batchesSettled = undefined
     box.onCommit = undefined
+    box.scale = undefined
+    box.leftOut = undefined
+    box.scaleAsked = 0
+    box.leftOutAsked = 0
     box.commits.length = 0
     box.events.length = 0
 }
@@ -107,6 +121,14 @@ export function store2ShellMock(box: Store2ShellBox) {
             ...original,
             async checkStore2Import(): Promise<Store2ImportCheck> {
                 return box.check ?? { kind: 'ready', target: box.target ?? FAKE_TARGET }
+            },
+            async confirmImportScale(...args: Parameters<typeof original.confirmImportScale>): Promise<boolean> {
+                box.scaleAsked = (box.scaleAsked ?? 0) + 1
+                return box.scale === undefined ? original.confirmImportScale(...args) : box.scale()
+            },
+            async confirmLeftOut(...args: Parameters<typeof original.confirmLeftOut>): Promise<boolean> {
+                box.leftOutAsked = (box.leftOutAsked ?? 0) + 1
+                return box.leftOut === undefined ? original.confirmLeftOut(...args) : box.leftOut()
             },
             async commitStore2Import(request: Store2ImportRequest): Promise<Store2ImportEnd> {
                 const call: Store2StubCommit = {

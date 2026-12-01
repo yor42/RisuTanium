@@ -5,7 +5,15 @@
  * is gone. A mocked command is not evidence about the native backend; `native_import` in `src-tauri` covers that side.
  */
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import type { BackupIndexEntry } from '../backupContainer'
+import { BACKUP_ENCRYPTION_MARKER_NAME, indexBackupEntries, type BackupIndexEntry, type BackupWalkResult } from '../backupContainer'
+
+// A measurement build (the default here, as under the dev server) walks the file and compares it with the listing; the
+// release rows below switch `MEASURE` off. Only call-time readers of the flag follow it; import-time values do not.
+const measureBox = vi.hoisted(() => ({ on: true }))
+vi.mock('src/ts/process/memory/measureFlag', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/process/memory/measureFlag')>()),
+    get MEASURE() { return measureBox.on },
+}))
 
 const harness = vi.hoisted(() => import('./nativeImportFake').then((module) => module.createNativeImportFake(new Map<string, Uint8Array>())))
 let fake: Awaited<typeof harness>
@@ -27,12 +35,15 @@ vi.mock('../restoreProgress', () => ({
     }),
 }))
 
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { language } from 'src/lang'
 import { beginBusy, resetBusyActionsForTest, isBusy } from '../../process/memory/busyActions'
 import {
-    closeNativeJobQuietly, followNativeImport, nativeClose, nativeImportAtBoot, nativeImportJobActive, nativeImportWorkers,
-    nativeIdentityKnob, openNativeImport, overrideNativePollSleepForTests, parseNativeWorkersKnob, planNativeImport, routingName,
-    runNativeCopy, sampleOffsets, setNativeImportJob,
+    closeNativeJobQuietly, firstIndexDifference, followNativeImport, indexOfNativeListing, nativeCheckKnob, nativeClose, nativeImportAtBoot,
+    nativeImportJobActive, nativeImportWorkers, nativeIdentityKnob, nativeList, nativeOpenSource, openNativeImport, overrideNativePollSleepForTests,
+    parseNativeWorkersKnob, planNativeImport, routingName, runNativeCopy, sampleOffsets, setNativeImportJob,
+    type NativeListedEntry, type NativeOpenDeps,
 } from '../nativeImport'
 
 const URI = 'content://example.invalid/document/1'
@@ -67,12 +78,48 @@ function container(rows: readonly (readonly [string, string])[]): { bytes: Uint8
 
 const ROWS: (readonly [string, string])[] = [['one.png', 'AAAA'], ['two.png', 'BBBBBB'], ['three.png', 'CC']]
 
-function arranged(): { file: File, entries: BackupIndexEntry[], notes: string[], deps: Parameters<typeof openNativeImport>[0] } {
-    const { bytes, entries } = container(ROWS)
+/** An open's dependencies over `rows` (the file the page holds is the file the fake serves): the notes, the walks made and the progress reports are recorded. */
+function arranged(rows: readonly (readonly [string, string])[] = ROWS): {
+    file: File, bytes: Uint8Array, entries: BackupIndexEntry[], notes: string[], walks: { count: number }, progress: [number, number][], deps: NativeOpenDeps
+} {
+    const { bytes, entries } = container(rows)
     fake.sources.set(URI, bytes)
     const notes: string[] = []
+    const progress: [number, number][] = []
+    const walks = { count: 0 }
     const file = new File([bytes as unknown as Uint8Array<ArrayBuffer>], 'backup.bin')
-    return { file, entries, notes, deps: { source: { kind: 'contentUri', uri: URI }, file, entries, cancelRequested: () => false, note: (text) => { notes.push(text) } } }
+    return {
+        file, bytes, entries, notes, walks, progress,
+        deps: {
+            source: { kind: 'contentUri', uri: URI },
+            file,
+            cancelRequested: () => false,
+            note: (text) => { notes.push(text) },
+            onProgress: (covered, total) => { progress.push([covered, total]) },
+            hasDatabase: () => true,
+            measureWalk: async () => {
+                walks.count += 1
+                return indexBackupEntries(file)
+            },
+        },
+    }
+}
+
+/** The rows the fake lists for `bytes`, as the page receives them. */
+async function listedRows(bytes: Uint8Array): Promise<NativeListedEntry[]> {
+    fake.sources.set(URI, bytes)
+    const opened = await nativeOpenSource({ kind: 'contentUri', uri: URI })
+    const rows: NativeListedEntry[] = []
+    for (let cursor = 0; ;) {
+        const page = await nativeList(opened.job, cursor)
+        rows.push(...page.entries)
+        if (page.status !== 'next') {
+            break
+        }
+        cursor = page.cursor
+    }
+    await closeNativeJobQuietly(opened.job)
+    return rows
 }
 
 function commands(): string[] {
@@ -85,6 +132,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
     fake.reset()
+    measureBox.on = true
+    localStorage.removeItem('risu-measure-native-check')
     alerts.normal.length = 0
     cardBox.left = 0
     cardBox.bytes.length = 0
@@ -114,9 +163,18 @@ describe('the measurement knobs', () => {
     test('the default worker count is one', () => {
         expect(nativeImportWorkers()).toBe(1)
     })
+    // T14: a release build never reads the check knob; a measurement build takes exactly the two words.
+    test('T14: a release build ignores the check knob, a measurement build takes header and nowalk only', () => {
+        expect(nativeCheckKnob(false, 'header')).toBeNull()
+        expect(nativeCheckKnob(false, 'nowalk')).toBeNull()
+        expect(nativeCheckKnob(true, 'header')).toBe('header')
+        expect(nativeCheckKnob(true, 'nowalk')).toBe('nowalk')
+        expect(nativeCheckKnob(true, 'walk')).toBeNull()
+        expect(nativeCheckKnob(true, null)).toBeNull()
+    })
 })
 
-describe('openNativeImport (T14, T15)', () => {
+describe('openNativeImport (T15)', () => {
     // TN1: the command follows the source's kind and carries only that kind's argument.
     test('TN1: a path source invokes native_import_open_path with the path only, a link invokes native_import_open_uri only', async () => {
         const { deps, file } = arranged()
@@ -136,11 +194,17 @@ describe('openNativeImport (T14, T15)', () => {
         expect(commands()).not.toContain('native_import_open_path')
     })
 
-    test('a matching file is ready, names come in file order, and the job stays open', async () => {
-        const { deps } = arranged()
+    test('a matching file is ready: the index comes from the listing, names in file order by offset and every name in order, and the job stays open', async () => {
+        const { deps, entries, file, progress } = arranged()
         const opened = await openNativeImport(deps)
         expect(opened.kind).toBe('ready')
-        expect(opened.kind === 'ready' && opened.names).toEqual(['one.png', 'two.png', 'three.png'])
+        if (opened.kind !== 'ready') {
+            throw new Error('not ready')
+        }
+        expect(opened.entries).toEqual(entries)
+        expect(opened.routingNames).toEqual(['one.png', 'two.png', 'three.png'])
+        expect([...opened.names]).toEqual([[entries[0].headerOffset, 'one.png'], [entries[1].headerOffset, 'two.png'], [entries[2].headerOffset, 'three.png']])
+        expect(progress.at(-1)).toEqual([file.size, file.size])
         expect(nativeImportJobActive()).toBe(true)
         expect(fake.slotState()).toBe('listed')
     })
@@ -149,15 +213,20 @@ describe('openNativeImport (T14, T15)', () => {
         { name: 'a reported size that differs', arrange: () => { fake.ctl.sizeOverride = 5 }, note: 'native route: size mismatch' },
         { name: 'a window that differs', arrange: () => { fake.ctl.windowTamper = (_i, bytes) => bytes.map((b) => b ^ 1) }, note: 'native route: sample mismatch' },
         { name: 'a listed offset that differs', arrange: () => { fake.ctl.listTamper = (e) => ({ ...e, offset: e.offset + 1 }) }, note: 'native route: listing differs at ordinal 0 (offset)' },
-        { name: 'a listed name length that differs', arrange: () => { fake.ctl.listTamper = (e) => ({ ...e, nameLength: e.nameLength + 1 }) }, note: 'native route: listing differs at ordinal 0 (nameLength)' },
-        { name: 'a listed data length that differs', arrange: () => { fake.ctl.listTamper = (e) => ({ ...e, dataLength: e.dataLength + 1 }) }, note: 'native route: listing differs at ordinal 0 (dataLength)' },
+        { name: 'a listed name length that leaves a gap before the next entry', arrange: () => { fake.ctl.listTamper = (e) => ({ ...e, nameLength: e.nameLength + 1 }) }, note: 'native route: listing differs at ordinal 1 (offset)' },
+        { name: 'a listed data length that leaves a gap before the next entry', arrange: () => { fake.ctl.listTamper = (e) => ({ ...e, dataLength: e.dataLength + 1 }) }, note: 'native route: listing differs at ordinal 1 (offset)' },
+        { name: 'an offset gap at a later row', arrange: () => { fake.ctl.listTamper = (e) => e.ordinal === 1 ? { ...e, offset: e.offset + 1 } : e }, note: 'native route: listing differs at ordinal 1 (offset)' },
+        { name: 'an ordinal gap', arrange: () => { fake.ctl.listTamper = (e) => e.ordinal === 1 ? { ...e, ordinal: 5 } : e }, note: 'native route: listing count differs' },
         { name: 'a truncated listing', arrange: () => { fake.ctl.truncateAfter = 1 }, note: 'native route: listing truncated' },
+        { name: 'a listing that answers end before the file ends', arrange: () => { fake.ctl.endAfter = 2 }, note: 'native route: listing ends early' },
         { name: 'a list refused as too large', arrange: () => { fake.ctl.refuse.set('native_import_list', 'overBound') }, note: 'native route: over bound (list)' },
         { name: 'a sample refused', arrange: () => { fake.ctl.refuse.set('native_import_sample', 'badState') }, note: 'native route: check refused (badState)' },
+        // The rows frame the file, so the stream checks pass; the page's own re-read of the header is what disagrees.
+        { name: 'a listed name that differs from the header in the file', arrange: () => { fake.ctl.listTamper = (e) => e.ordinal === 0 ? { ...e, name: e.name.map((b, i) => i === 0 ? b ^ 1 : b) } : e }, note: 'native route: header differs at ordinal 0 (name)' },
     ]
     for (const refusal of refusals) {
-        test(`${refusal.name} falls back, names it, closes the job and never copies`, async () => {
-            const { deps, notes } = arranged()
+        test(`${refusal.name} falls back, names it, closes the job, never copies and never walks`, async () => {
+            const { deps, notes, walks } = arranged()
             refusal.arrange()
             const opened = await openNativeImport(deps)
             expect(opened.kind).toBe('fallback')
@@ -165,17 +234,54 @@ describe('openNativeImport (T14, T15)', () => {
             expect(fake.slotState()).toBe('none')
             expect(nativeImportJobActive()).toBe(false)
             expect(commands()).not.toContain('native_import_copy')
+            expect(walks.count).toBe(0)
         })
     }
 
     test('a name that decodes to the encryption marker is a difference', async () => {
         const { deps, notes } = arranged()
-        const { BACKUP_ENCRYPTION_MARKER_NAME } = await import('../backupContainer')
         const marker = container([[BACKUP_ENCRYPTION_MARKER_NAME, 'x']])
         fake.sources.set(URI, marker.bytes)
-        const opened = await openNativeImport({ ...deps, file: new File([marker.bytes as unknown as Uint8Array<ArrayBuffer>], 'm.bin'), entries: marker.entries })
+        const opened = await openNativeImport({ ...deps, file: new File([marker.bytes as unknown as Uint8Array<ArrayBuffer>], 'm.bin') })
         expect(opened.kind).toBe('fallback')
         expect(notes).toContain('native route: marker name listed')
+    })
+
+    // M5: the listed bytes are decoded before they are compared, so a byte-order mark in front of the marker is still the marker here.
+    test('a marker behind a byte-order mark is named as the listed marker, not left to a later check', async () => {
+        const { deps, notes } = arranged()
+        const marker = container([['\uFEFF' + BACKUP_ENCRYPTION_MARKER_NAME, 'x']])
+        fake.sources.set(URI, marker.bytes)
+        const opened = await openNativeImport({ ...deps, file: new File([marker.bytes as unknown as Uint8Array<ArrayBuffer>], 'm.bin') })
+        expect(opened.kind).toBe('fallback')
+        expect(notes).toEqual(['native route: marker name listed'])
+        expect(fake.slotState()).toBe('none')
+    })
+
+    test('a cut file lists truncated and is named so, not as a listing that ends early', async () => {
+        const run = arranged()
+        const cut = run.bytes.slice(0, run.bytes.length - 3)
+        fake.sources.set(URI, cut)
+        const opened = await openNativeImport({ ...run.deps, file: new File([cut as unknown as Uint8Array<ArrayBuffer>], 'cut.bin') })
+        expect(opened.kind).toBe('fallback')
+        expect(run.notes).toEqual(['native route: listing truncated'])
+        expect(fake.slotState()).toBe('none')
+    })
+
+    test('a file with no database listed falls back with its own note, closes the job and walks nothing', async () => {
+        const { deps, notes, walks } = arranged()
+        const seen: { entries: number, names: [number, string][] }[] = []
+        const opened = await openNativeImport({
+            ...deps,
+            hasDatabase: (entries, names) => { seen.push({ entries: entries.length, names: [...names] }); return false },
+        })
+        expect(opened.kind).toBe('fallback')
+        expect(notes).toEqual(['native route: no database listed'])
+        // The question is asked of the listing's own index: every entry and the names by header offset.
+        expect(seen).toEqual([{ entries: 3, names: [[0, 'one.png'], [19, 'two.png'], [40, 'three.png']] }])
+        expect(walks.count).toBe(0)
+        expect(fake.slotState()).toBe('none')
+        expect(nativeImportJobActive()).toBe(false)
     })
 
     test('the identity knob forces a mismatch in a measurement build', async () => {
@@ -209,17 +315,195 @@ describe('openNativeImport (T14, T15)', () => {
         expect(nativeImportJobActive()).toBe(false)
     })
 
-    test('a Cancel at the sample, at a list page and after the open closes the job and copies nothing', async () => {
-        for (const stopAt of [1, 2, 3]) {
+    test('a Cancel at the sample, at a list page, in the header check and after the measurement walk closes the job and copies nothing', async () => {
+        // The checks, in order: before the sample, after it, after the one list page, before each of the three headers, after the walk.
+        for (const stopAt of [1, 2, 3, 4, 5, 6, 7]) {
             fake.reset()
             const { deps } = arranged()
             let asked = 0
             const opened = await openNativeImport({ ...deps, cancelRequested: () => (asked += 1) >= stopAt })
-            expect(opened.kind).toBe('canceled')
+            expect(opened.kind, `stop at check ${stopAt}`).toBe('canceled')
             expect(fake.slotState()).toBe('none')
             expect(nativeImportJobActive()).toBe(false)
             expect(commands()).not.toContain('native_import_copy')
         }
+    })
+})
+
+describe('the release and the measurement check of the listing (T13, T14)', () => {
+    test('a release build reads no knob, walks nothing and notes nothing on the agreeing path', async () => {
+        measureBox.on = false
+        localStorage.setItem('risu-measure-native-check', 'header')
+        const { deps, notes, walks } = arranged()
+        const opened = await openNativeImport(deps)
+        expect(opened.kind).toBe('ready')
+        expect(opened.kind === 'ready' && opened.walk).toBeUndefined()
+        expect(walks.count).toBe(0)
+        expect(notes).toEqual([])
+        expect(fake.slotState()).toBe('listed')
+    })
+
+    test('a release build still falls back on a header that differs, with no walk', async () => {
+        measureBox.on = false
+        const { deps, notes, walks } = arranged()
+        fake.ctl.listTamper = (e) => e.ordinal === 2 ? { ...e, name: e.name.map((b, i) => i === 0 ? b ^ 1 : b) } : e
+        const opened = await openNativeImport(deps)
+        expect(opened.kind).toBe('fallback')
+        expect(notes).toEqual(['native route: header differs at ordinal 2 (name)'])
+        expect(walks.count).toBe(0)
+        expect(fake.slotState()).toBe('none')
+    })
+
+    test('a measurement build walks once, notes the check and the agreement, and hands the walk back on ready', async () => {
+        const { deps, notes, walks } = arranged()
+        const opened = await openNativeImport(deps)
+        expect(opened.kind).toBe('ready')
+        expect(walks.count).toBe(1)
+        expect(opened.kind === 'ready' && opened.walk?.entries).toHaveLength(3)
+        expect(notes).toHaveLength(2)
+        expect(notes[0]).toMatch(/^native check: 3 headers, \d+ reads, \d+ ms$/)
+        expect(notes[1]).toBe('measure cross-check: agreed, 3 entries')
+    })
+
+    const differences: { label: string, change: (walk: BackupWalkResult) => BackupWalkResult, note: string }[] = [
+        { label: 'a data length', change: (walk) => ({ ...walk, entries: walk.entries.map((e, i) => i === 1 ? { ...e, dataLength: e.dataLength + 1 } : e) }), note: 'native route: listing differs at ordinal 1 (dataLength)' },
+        { label: 'a header length', change: (walk) => ({ ...walk, entries: walk.entries.map((e, i) => i === 1 ? { ...e, headerLength: e.headerLength + 1 } : e) }), note: 'native route: listing differs at ordinal 1 (headerLength)' },
+        { label: 'a name', change: (walk) => ({ ...walk, names: new Map<number, string>([...walk.names].map(([at, name]): [number, string] => [at, at === walk.entries[2].headerOffset ? 'other.png' : name])) }), note: 'native route: listing differs at ordinal 2 (name)' },
+        { label: 'a missing entry', change: (walk) => ({ ...walk, entries: walk.entries.slice(0, 2) }), note: 'native route: listing count differs' },
+    ]
+    for (const difference of differences) {
+        test(`a walk that differs from the listing in ${difference.label} falls back with that walk, and the job is closed`, async () => {
+            const { deps, notes, walks } = arranged()
+            let given: BackupWalkResult | null = null
+            const opened = await openNativeImport({
+                ...deps,
+                measureWalk: async () => {
+                    walks.count += 1
+                    given = difference.change(await indexBackupEntries(deps.file))
+                    return given
+                },
+            })
+            expect(opened.kind).toBe('fallback')
+            expect(opened.kind === 'fallback' && opened.walk).toBe(given)
+            expect(notes).toContain(difference.note)
+            expect(walks.count).toBe(1)
+            expect(fake.slotState()).toBe('none')
+            expect(nativeImportJobActive()).toBe(false)
+        })
+    }
+
+    test('a Cancel that stops the measurement walk is canceled, not a fallback', async () => {
+        const { deps } = arranged()
+        let canceled = false
+        const opened = await openNativeImport({
+            ...deps,
+            cancelRequested: () => canceled,
+            measureWalk: async () => { canceled = true; throw new Error('scratch: the walk was stopped') },
+        })
+        expect(opened.kind).toBe('canceled')
+        expect(fake.slotState()).toBe('none')
+        expect(nativeImportJobActive()).toBe(false)
+    })
+
+    test('a measurement walk that fails with no Cancel is a fallback with the job closed', async () => {
+        const { deps } = arranged()
+        const opened = await openNativeImport({ ...deps, measureWalk: async () => { throw new Error('scratch: the file is unreadable') } })
+        expect(opened.kind).toBe('fallback')
+        expect(fake.slotState()).toBe('none')
+        expect(nativeImportJobActive()).toBe(false)
+    })
+
+    test('the nowalk knob skips the measurement walk and keeps the check note', async () => {
+        localStorage.setItem('risu-measure-native-check', 'nowalk')
+        const { deps, notes, walks } = arranged()
+        const opened = await openNativeImport(deps)
+        expect(opened.kind).toBe('ready')
+        expect(opened.kind === 'ready' && opened.walk).toBeUndefined()
+        expect(walks.count).toBe(0)
+        expect(notes).toHaveLength(1)
+        expect(notes[0]).toMatch(/^native check: 3 headers, \d+ reads, \d+ ms$/)
+    })
+
+    test('the header knob forces a disagreement before any header is read, and no walk runs', async () => {
+        localStorage.setItem('risu-measure-native-check', 'header')
+        const { deps, notes, walks } = arranged()
+        const opened = await openNativeImport(deps)
+        expect(opened.kind).toBe('fallback')
+        expect(notes).toEqual(['native route: header differs (forced)'])
+        expect(walks.count).toBe(0)
+        expect(fake.slotState()).toBe('none')
+    })
+})
+
+describe('the listing against the walk (T10)', () => {
+    async function expectListingEqualsWalk(bytes: Uint8Array): Promise<void> {
+        const rows = await listedRows(bytes)
+        const walk = await indexBackupEntries(new File([bytes as unknown as Uint8Array<ArrayBuffer>], 'scratch.bin'))
+        const index = indexOfNativeListing(rows)
+        expect(index.entries).toEqual(walk.entries)
+        expect(index.names).toEqual(walk.names)
+        expect(index.routingNames).toHaveLength(walk.entries.length)
+        expect(firstIndexDifference(walk, index)).toBeNull()
+    }
+
+    test('the producer-shaped container, names of 63, 64 and 65 bytes, and byte-order-mark names agree with the walk', async () => {
+        const rows: (readonly [string, string])[] = [
+            ['x'.repeat(63), 'a'], ['y'.repeat(64), 'bb'], ['z'.repeat(65), 'ccc'], ['\uFEFFbom.png', 'dddd'], ['caf\u00e9.png', 'e'], ['database.risudat', 'ffffff'],
+        ]
+        await expectListingEqualsWalk(container(rows).bytes)
+        const index = indexOfNativeListing(await listedRows(container(rows).bytes))
+        // The short-name cutoff is 64 bytes inclusive; a longer name is routed but not kept in the offset map.
+        expect([...index.names.values()]).toEqual(['x'.repeat(63), 'y'.repeat(64), 'bom.png', 'caf\u00e9.png', 'database.risudat'])
+        expect(index.routingNames).toEqual(['x'.repeat(63), 'y'.repeat(64), 'z'.repeat(65), 'bom.png', 'caf\u00e9.png', 'database.risudat'])
+        expect(index.entries.map((entry) => entry.headerLength)).toEqual([8 + 63, 8 + 64, 8 + 65, 8 + 10, 8 + 9, 8 + 16])
+    })
+
+    test('the shared vectors and every committed .bin golden agree with the walk', async () => {
+        const dir = path.resolve(process.cwd(), 'src/ts/drive/tests/binGoldens')
+        await expectListingEqualsWalk(new Uint8Array(fs.readFileSync(path.join(dir, 'native-copy', 'vectors.bin'))))
+        const goldens = fs.readdirSync(dir).filter((name) => name.endsWith('.bin'))
+        expect(goldens.length).toBeGreaterThan(10)
+        for (const name of goldens) {
+            await expectListingEqualsWalk(new Uint8Array(fs.readFileSync(path.join(dir, name))))
+        }
+    })
+
+    test('firstIndexDifference names the first ordinal and field, and a different count at the first ordinal only one side holds', () => {
+        const entry = (headerOffset: number, nameLength: number, dataLength: number) => ({ headerOffset, nameLength, dataLength, headerLength: 8 + nameLength })
+        const base = { entries: [entry(0, 3, 5), entry(16, 3, 7)], names: new Map([[0, 'aaa'], [16, 'bbb']]) }
+        expect(firstIndexDifference(base, { entries: [...base.entries], names: new Map(base.names) })).toBeNull()
+        expect(firstIndexDifference(base, { ...base, entries: [entry(1, 3, 5), base.entries[1]] })).toEqual({ ordinal: 0, field: 'offset' })
+        expect(firstIndexDifference(base, { ...base, entries: [base.entries[0], entry(16, 4, 7)] })).toEqual({ ordinal: 1, field: 'nameLength' })
+        expect(firstIndexDifference(base, { ...base, entries: [base.entries[0], entry(16, 3, 8)] })).toEqual({ ordinal: 1, field: 'dataLength' })
+        expect(firstIndexDifference(base, { ...base, entries: [base.entries[0], { ...entry(16, 3, 7), headerLength: 12 }] })).toEqual({ ordinal: 1, field: 'headerLength' })
+        expect(firstIndexDifference(base, { ...base, names: new Map([[0, 'aaa'], [16, 'bbc']]) })).toEqual({ ordinal: 1, field: 'name' })
+        expect(firstIndexDifference(base, { ...base, entries: [base.entries[0]] })).toEqual({ ordinal: 1, field: 'count' })
+        expect(firstIndexDifference({ ...base, entries: [base.entries[0]] }, base)).toEqual({ ordinal: 1, field: 'count' })
+    })
+})
+
+describe('the fake of the listing (T17)', () => {
+    test('D: a file cut inside its last entry lists its complete entries and ends truncated; endAfter ends the same listing as end', async () => {
+        const { bytes } = container(ROWS)
+        fake.sources.set(URI, bytes.slice(0, bytes.length - 3))
+        const opened = await nativeOpenSource({ kind: 'contentUri', uri: URI })
+        const cutPage = await nativeList(opened.job, 0)
+        expect(cutPage.entries).toHaveLength(2)
+        expect(cutPage.status).toBe('truncated')
+        await closeNativeJobQuietly(opened.job)
+
+        fake.sources.set(URI, bytes)
+        fake.ctl.endAfter = 2
+        const second = await nativeOpenSource({ kind: 'contentUri', uri: URI })
+        const earlyPage = await nativeList(second.job, 0)
+        expect(earlyPage.entries).toHaveLength(2)
+        expect(earlyPage.status).toBe('end')
+        await closeNativeJobQuietly(second.job)
+
+        fake.ctl.endAfter = null
+        const third = await nativeOpenSource({ kind: 'contentUri', uri: URI })
+        expect((await nativeList(third.job, 0)).status).toBe('end')
+        await closeNativeJobQuietly(third.job)
     })
 })
 
@@ -230,7 +514,7 @@ describe('planNativeImport', () => {
         if (opened.kind !== 'ready') {
             throw new Error('not ready')
         }
-        return { ...arrangedRun, job: opened.job, names: opened.names }
+        return { ...arrangedRun, job: opened.job, names: opened.routingNames }
     }
     function planDeps(run: Awaited<ReturnType<typeof readyJob>>, extra: Partial<Parameters<typeof planNativeImport>[2]> = {}): Parameters<typeof planNativeImport>[2] {
         return { judge: null, noteWritten: () => { }, tooLarge: () => false, entries: run.entries, cancelRequested: () => false, note: (text) => { run.notes.push(text) }, ...extra }
@@ -271,7 +555,7 @@ describe('runNativeCopy (T16, TC1)', () => {
         if (opened.kind !== 'ready') {
             throw new Error('not ready')
         }
-        const planned = await planNativeImport(opened.job, opened.names, {
+        const planned = await planNativeImport(opened.job, opened.routingNames, {
             judge: null, noteWritten: () => { }, tooLarge: () => false, entries: run.entries, cancelRequested: () => false, note: () => { },
         })
         if (planned.kind !== 'ready') {
@@ -296,7 +580,7 @@ describe('runNativeCopy (T16, TC1)', () => {
         expect(flagAtClose).toEqual([true])
         expect(nativeImportJobActive()).toBe(false)
         expect(fake.slotState()).toBe('none')
-        expect(run.notes[0]).toBe('native route: copy started, 3 entries, workers 1')
+        expect(run.notes).toContain('native route: copy started, 3 entries, workers 1')
     })
 
     test('TC1: a close that is refused throws and leaves the flag set', async () => {

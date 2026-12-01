@@ -196,3 +196,128 @@ export function buildVectorJson(): Vectors {
         },
     }
 }
+
+//#region padded vectors
+
+/**
+ * Where the targets of the native listing's header check sit in `buildPaddedVectorBin()`: each is interior, outside the first
+ * and the last entry, and outside the first sixteen unsampled ordinals, so a rule of the check that is dropped leaves the
+ * target unread even when the random sample takes its lowest candidates.
+ */
+export const PADDED_ORDINALS = {
+    /** The first filler. */
+    first: 0,
+    /** Ordinals 1 to 16 are the sample of a random draw of 0; 17 to 20 are not sampled by it. */
+    unsampledFrom: 17,
+    unsampledTo: 20,
+    /** A valid single-part inlay entry. */
+    inlay: 21,
+    /** The cold-storage unit `COLD_NAME`. */
+    cold: 22,
+    /** An asset named by 18 bytes, the length of the encryption marker's name. */
+    short: 23,
+    database: 24,
+    /** Ordinals 25 and 26 are unsampled too; the last is the file's end. */
+    last: 27,
+} as const
+
+export const PADDED_ENTRY_COUNT = 28
+
+/** With `decoy`, the filler after the database (an unsampled ordinal) holds `PADDED_DECOY_PREFIX` bytes and then a whole database entry. */
+export const PADDED_DECOY_ORDINAL = 25
+export const PADDED_DECOY_PREFIX = 11
+
+/** The id of the padded vector's inlay. */
+export const PADDED_INLAY_ID = 'padded-vector-inlay'
+
+/** The 18-byte asset name of `PADDED_ORDINALS.short`; `encryption.risudat` is 18 bytes too. */
+export const PADDED_SHORT_NAME = 'abcdefghijklmn.png'
+
+export interface PaddedEntry {
+    name: string
+    headerOffset: number
+    nameLength: number
+    dataLength: number
+    headerLength: number
+    bytes: Uint8Array
+}
+
+export interface PaddedVector {
+    bin: Uint8Array
+    entries: PaddedEntry[]
+    /** The asset key and the sha256 of its bytes for every entry the JS route stores as an asset. */
+    stored: Record<string, string>
+}
+
+function paddedInlayHash(): string {
+    return createHash('sha256').update(Buffer.from(PADDED_INLAY_ID, 'utf16le')).digest('hex')
+}
+
+/** The padded vector's inlay entry: a one-part body in the format the inlay codec reads. */
+function paddedInlayData(): Uint8Array {
+    const body = patterned(64, 77)
+    const header = encoder.encode(JSON.stringify({
+        v: 1, id: PADDED_INLAY_ID, repr: 'blob', mime: 'image/x', fields: { name: PADDED_INLAY_ID, ext: 'bin', type: 'image' }, len: body.length, parts: 1,
+    }))
+    const data = new Uint8Array(4 + header.length + body.length)
+    new DataView(data.buffer).setUint32(0, header.length, true)
+    data.set(header, 4)
+    data.set(body, 4 + header.length)
+    return data
+}
+
+/** The name of the inlay entry in the padded vector. */
+export function paddedInlayName(): string {
+    return `risu-inlay-${paddedInlayHash()}-0.part`
+}
+
+function fillerName(ordinal: number): string {
+    return `${createHash('sha256').update(`padded-filler-${ordinal}`).digest('hex')}.png`
+}
+
+/**
+ * A 28-entry file framed as the exporter frames it, for the native listing's header check: producer-shaped filler assets
+ * around an inlay part, a cold-storage unit, an 18-byte asset name and the database. `marker` names the 18-byte asset entry
+ * `encryption.risudat`, as an account-sync backup carries that entry. `buildVectorBin` is not touched.
+ */
+export function buildPaddedVectorBin(options: { marker?: boolean, decoy?: boolean } = {}): PaddedVector {
+    const rows: { name: string, bytes: Uint8Array, stores: boolean }[] = []
+    for (let ordinal = 0; ordinal < PADDED_ENTRY_COUNT; ordinal++) {
+        if (ordinal === PADDED_ORDINALS.inlay) {
+            rows.push({ name: paddedInlayName(), bytes: paddedInlayData(), stores: false })
+        } else if (ordinal === PADDED_ORDINALS.cold) {
+            rows.push({ name: COLD_NAME, bytes: encoder.encode('{"v":1}'), stores: false })
+        } else if (ordinal === PADDED_ORDINALS.short) {
+            rows.push({ name: options.marker === true ? 'encryption.risudat' : PADDED_SHORT_NAME, bytes: patterned(33, 90), stores: options.marker !== true })
+        } else if (ordinal === PADDED_ORDINALS.database) {
+            rows.push({ name: 'database.risudat', bytes: databaseEntry(), stores: false })
+        } else if (options.decoy === true && ordinal === PADDED_DECOY_ORDINAL) {
+            // A filler whose body ends in a whole database entry: a framer that parses a header inside a body lists it.
+            const inner = databaseEntry()
+            rows.push({
+                name: fillerName(ordinal),
+                bytes: concat([patterned(PADDED_DECOY_PREFIX, 20 + ordinal), entryHeader(encoder.encode('database.risudat'), inner.length), inner]),
+                stores: true,
+            })
+        } else {
+            rows.push({ name: fillerName(ordinal), bytes: patterned(40 + ordinal, 20 + ordinal), stores: true })
+        }
+    }
+    const parts: Uint8Array[] = []
+    const entries: PaddedEntry[] = []
+    const stored: Record<string, string> = {}
+    let at = 0
+    for (const row of rows) {
+        const nameBytes = encoder.encode(row.name)
+        const header = entryHeader(nameBytes, row.bytes.length)
+        entries.push({ name: row.name, headerOffset: at, nameLength: nameBytes.length, dataLength: row.bytes.length, headerLength: header.length, bytes: row.bytes })
+        parts.push(header, row.bytes)
+        at += header.length + row.bytes.length
+        if (row.stores) {
+            stored['assets/' + row.name] = sha256(row.bytes)
+        }
+    }
+    return { bin: concat(parts), entries, stored }
+}
+
+//#endregion

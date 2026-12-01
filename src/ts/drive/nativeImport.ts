@@ -5,7 +5,7 @@
  * runs it over a fake of the commands.
  *
  * Contracts the callers rely on:
- * - Nothing is written before the copy starts: open, identity, listing, cross-check and plan only read.
+ * - Nothing is written before the copy starts: open, identity, listing, header check and plan only read (measurement builds add a walk and its cross-check).
  * - `runNativeCopy` returns only after the job was closed with the answer `closed`; a close that Rust refuses as busy throws,
  *   so no caller commits while a copy may still be writing.
  * - The job flag is set while a job may exist and cleared only after a close that answered `closed`, so the startup asset
@@ -18,9 +18,10 @@ import { language } from 'src/lang'
 import { alertNormal } from '../alert'
 import { beginBusy, type BusyHandle } from '../process/memory/busyActions'
 import { MEASURE } from '../process/memory/measureFlag'
-import { BACKUP_ENCRYPTION_MARKER_NAME, decodeEntryName, type BackupIndexEntry, type BinFile } from './backupContainer'
+import { BACKUP_ENCRYPTION_MARKER_NAME, BACKUP_INDEX_SHORT_NAME_BYTES, decodeEntryName, type BackupIndexEntry, type BackupWalkResult, type BinFile } from './backupContainer'
 import type { HeldAssetJudge } from './binAssetHeld'
 import { createNativeImportPlanner } from './nativeImportPlan'
+import { checkListedHeaders, nativeSampleRandom } from './nativeListingCheck'
 import { cardRestoreProgress, nativeReattachCardDef } from './restoreProgress'
 
 /** Where the native side reads the file from: a content link (Android) or a path the person picked in the desktop dialog. */
@@ -77,6 +78,7 @@ export const NATIVE_IMPORT_WORKERS = 1
 
 const WORKERS_KEY = 'risu-measure-native-workers'
 const IDENTITY_KEY = 'risu-measure-native-identity'
+const CHECK_KEY = 'risu-measure-native-check'
 
 //#region job flag
 
@@ -106,6 +108,11 @@ export function parseNativeWorkersKnob(measure: boolean, raw: string | null): nu
 /** True only in a measurement build whose storage says `mismatch`: the identity check is forced to fail. */
 export function nativeIdentityKnob(measure: boolean, raw: string | null): boolean {
     return measure && raw === 'mismatch'
+}
+
+/** What a measurement build's check knob asks for: `header` forces a header disagreement, `nowalk` skips the measurement walk. Null in a release build and for any other text. */
+export function nativeCheckKnob(measure: boolean, raw: string | null): 'header' | 'nowalk' | null {
+    return measure && (raw === 'header' || raw === 'nowalk') ? raw : null
 }
 
 function readKnob(key: string): string | null {
@@ -309,52 +316,87 @@ export async function readRoutingName(file: BinFile, entry: Pick<BackupIndexEntr
     return routingName(new Uint8Array(await file.slice(start, start + entry.nameLength).arrayBuffer()))
 }
 
-/**
- * Compares a page of the native listing with the page's own index, by ordinal. The first difference is returned as a note
- * text, or null when every row agrees. A name that decodes to the encryption marker is a difference: that file is the JS
- * route's to refuse.
- */
-export function crossCheckPage(pageEntries: readonly Pick<BackupIndexEntry, 'headerOffset' | 'nameLength' | 'dataLength'>[], rustEntries: readonly NativeListedEntry[]): string | null {
-    for (const row of rustEntries) {
-        const own = pageEntries[row.ordinal]
-        if (own === undefined) {
-            return 'listing count differs'
-        }
-        if (row.offset !== own.headerOffset) {
-            return `listing differs at ordinal ${row.ordinal} (offset)`
-        }
-        if (row.nameLength !== own.nameLength) {
-            return `listing differs at ordinal ${row.ordinal} (nameLength)`
-        }
-        if (row.dataLength !== own.dataLength) {
-            return `listing differs at ordinal ${row.ordinal} (dataLength)`
-        }
-        if (routingName(row.name) === BACKUP_ENCRYPTION_MARKER_NAME) {
-            return 'marker name listed'
-        }
-    }
-    return null
-}
-
 //#endregion
 
 //#region pre-copy
 
 export type NativeNote = (text: string) => void
 
+/** The page's index of a file, as the walk or the listing builds it: names are keyed by the entry's header offset. */
+export interface NativeIndexView {
+    entries: readonly BackupIndexEntry[]
+    names: ReadonlyMap<number, string>
+}
+
+export interface NativeListingIndex {
+    entries: BackupIndexEntry[]
+    /** The routing name of every entry whose name is at most `BACKUP_INDEX_SHORT_NAME_BYTES` long, by header offset. */
+    names: Map<number, string>
+    /** The routing name of every entry, in file order. */
+    routingNames: string[]
+}
+
 export interface NativeOpenDeps {
     source: NativeSource
     file: BinFile
-    entries: readonly BackupIndexEntry[]
     cancelRequested: () => boolean
     note: NativeNote
+    /** Reports the bytes of the file the listing has covered so far and the file's size. */
+    onProgress: (covered: number, total: number) => void
+    /** Whether the index holds the database entry; with none the file is the JS route's to refuse. */
+    hasDatabase: (entries: readonly BackupIndexEntry[], names: ReadonlyMap<number, string>) => boolean
+    /** The page's own header walk, run only in a measurement build, and only to check the listing against. */
+    measureWalk: () => Promise<BackupWalkResult>
 }
 
 export type NativeOpenResult =
-    | { kind: 'ready', job: string, names: string[] }
-    | { kind: 'fallback' }
+    | { kind: 'ready', job: string, entries: BackupIndexEntry[], names: Map<number, string>, routingNames: string[], walk?: BackupWalkResult }
+    | { kind: 'fallback', walk?: BackupWalkResult }
     | { kind: 'busy' }
     | { kind: 'canceled' }
+
+function foldListedRow(index: NativeListingIndex, row: NativeListedEntry): void {
+    const name = routingName(row.name)
+    index.entries.push({ headerOffset: row.offset, nameLength: row.nameLength, dataLength: row.dataLength, headerLength: 8 + row.nameLength })
+    index.routingNames.push(name)
+    if (row.nameLength <= BACKUP_INDEX_SHORT_NAME_BYTES) {
+        index.names.set(row.offset, name)
+    }
+}
+
+/** The page's index of a file as the Rust listing describes it: the walk's entries, and its names for the short-named entries. */
+export function indexOfNativeListing(rows: readonly NativeListedEntry[]): NativeListingIndex {
+    const index: NativeListingIndex = { entries: [], names: new Map(), routingNames: [] }
+    for (const row of rows) {
+        foldListedRow(index, row)
+    }
+    return index
+}
+
+/** The first place two indexes of the same file differ: the ordinal and the field, or null when they are equal. A different count is reported at the first ordinal only one of them holds. */
+export function firstIndexDifference(a: NativeIndexView, b: NativeIndexView): { ordinal: number, field: string } | null {
+    const common = Math.min(a.entries.length, b.entries.length)
+    for (let ordinal = 0; ordinal < common; ordinal++) {
+        const left = a.entries[ordinal]
+        const right = b.entries[ordinal]
+        if (left.headerOffset !== right.headerOffset) {
+            return { ordinal, field: 'offset' }
+        }
+        if (left.nameLength !== right.nameLength) {
+            return { ordinal, field: 'nameLength' }
+        }
+        if (left.dataLength !== right.dataLength) {
+            return { ordinal, field: 'dataLength' }
+        }
+        if (left.headerLength !== right.headerLength) {
+            return { ordinal, field: 'headerLength' }
+        }
+        if (a.names.get(left.headerOffset) !== b.names.get(left.headerOffset)) {
+            return { ordinal, field: 'name' }
+        }
+    }
+    return a.entries.length === b.entries.length ? null : { ordinal: common, field: 'count' }
+}
 
 function sameWindow(a: Uint8Array, b: Uint8Array): boolean {
     if (a.length !== b.length) {
@@ -370,8 +412,11 @@ function sameWindow(a: Uint8Array, b: Uint8Array): boolean {
 
 /**
  * Opens `source` natively and proves it is the file the page holds: the same size, the same eight windows, and a listing that
- * agrees with the page's own index entry by entry. Every refusal closes the job and answers `fallback`; a Cancel closes it
- * and answers `canceled`; Rust refusing the open as busy answers `busy`. The decoded routing names come back in file order.
+ * frames the whole file without a gap, lists no encryption marker, holds the database, and agrees with the headers the page
+ * re-reads from its own file (`checkListedHeaders`). The page's index is built from the listing. A measurement build also walks
+ * the file and compares the two index entry by entry; the walk rides on the answer so a fallback does not repeat it. Every
+ * refusal closes the job and answers `fallback`; a Cancel closes it and answers `canceled`; Rust refusing the open as busy
+ * answers `busy`. A `ready` answer leaves the job open for the caller to close.
  */
 export async function openNativeImport(deps: NativeOpenDeps): Promise<NativeOpenResult> {
     let job: string
@@ -390,7 +435,7 @@ export async function openNativeImport(deps: NativeOpenDeps): Promise<NativeOpen
         return { kind: 'fallback' }
     }
     setNativeImportJob(true)
-    const leave = async (result: { kind: 'fallback' } | { kind: 'canceled' }, note: string | null): Promise<NativeOpenResult> => {
+    const leave = async (result: { kind: 'fallback', walk?: BackupWalkResult } | { kind: 'canceled' }, note: string | null): Promise<NativeOpenResult> => {
         if (note !== null) {
             deps.note(note)
         }
@@ -417,23 +462,30 @@ export async function openNativeImport(deps: NativeOpenDeps): Promise<NativeOpen
         if (!same) {
             return await leave({ kind: 'fallback' }, 'native route: sample mismatch')
         }
-        const names: string[] = []
+        const index: NativeListingIndex = { entries: [], names: new Map(), routingNames: [] }
+        // Where the next listed entry must start: the listing frames the file from byte 0 without a gap or an overlap.
+        let expectedOffset = 0
         let cursor = 0
         for (;;) {
             const page = await nativeList(job, cursor)
             if (deps.cancelRequested()) {
                 return await leave({ kind: 'canceled' }, null)
             }
-            if (page.entries.length > 0 && page.entries[0].ordinal !== names.length) {
-                return await leave({ kind: 'fallback' }, 'native route: listing count differs')
-            }
-            const difference = crossCheckPage(deps.entries, page.entries)
-            if (difference !== null) {
-                return await leave({ kind: 'fallback' }, `native route: ${difference}`)
-            }
             for (const row of page.entries) {
-                names.push(routingName(row.name))
+                if (row.ordinal !== index.entries.length) {
+                    return await leave({ kind: 'fallback' }, 'native route: listing count differs')
+                }
+                if (row.offset !== expectedOffset) {
+                    return await leave({ kind: 'fallback' }, `native route: listing differs at ordinal ${row.ordinal} (offset)`)
+                }
+                // A name that decodes to the encryption marker is a difference: that file is the JS route's to refuse.
+                if (routingName(row.name) === BACKUP_ENCRYPTION_MARKER_NAME) {
+                    return await leave({ kind: 'fallback' }, 'native route: marker name listed')
+                }
+                foldListedRow(index, row)
+                expectedOffset = row.offset + 8 + row.nameLength + row.dataLength
             }
+            deps.onProgress(Math.min(expectedOffset, size), size)
             if (page.status === 'truncated') {
                 return await leave({ kind: 'fallback' }, 'native route: listing truncated')
             }
@@ -442,10 +494,53 @@ export async function openNativeImport(deps: NativeOpenDeps): Promise<NativeOpen
             }
             cursor = page.cursor
         }
-        if (names.length !== deps.entries.length) {
-            return await leave({ kind: 'fallback' }, 'native route: listing count differs')
+        if (expectedOffset !== size) {
+            return await leave({ kind: 'fallback' }, 'native route: listing ends early')
         }
-        return { kind: 'ready', job, names }
+        if (!deps.hasDatabase(index.entries, index.names)) {
+            return await leave({ kind: 'fallback' }, 'native route: no database listed')
+        }
+        const mode = MEASURE ? nativeCheckKnob(true, readKnob(CHECK_KEY)) : null
+        if (MEASURE && mode === 'header') {
+            return await leave({ kind: 'fallback' }, 'native route: header differs (forced)')
+        }
+        const startedAt = MEASURE ? performance.now() : 0
+        const checked = await checkListedHeaders(
+            deps.file,
+            index.entries.map((entry, ordinal) => ({ ...entry, name: index.routingNames[ordinal] })),
+            { random: nativeSampleRandom, cancelRequested: deps.cancelRequested },
+        )
+        if (checked.kind === 'canceled') {
+            return await leave({ kind: 'canceled' }, null)
+        }
+        if (checked.kind === 'differs') {
+            return await leave({ kind: 'fallback' }, `native route: ${checked.note}`)
+        }
+        if (MEASURE) {
+            deps.note(`native check: ${checked.headers} headers, ${checked.reads} reads, ${Math.round(performance.now() - startedAt)} ms`)
+        }
+        if (!MEASURE || mode === 'nowalk') {
+            return { kind: 'ready', job, entries: index.entries, names: index.names, routingNames: index.routingNames }
+        }
+        // Measurement only: the page's own walk, compared with the whole listing.
+        let walk: BackupWalkResult
+        try {
+            walk = await deps.measureWalk()
+        } catch (error) {
+            if (deps.cancelRequested()) {
+                return await leave({ kind: 'canceled' }, null)
+            }
+            throw error
+        }
+        if (deps.cancelRequested()) {
+            return await leave({ kind: 'canceled' }, null)
+        }
+        const difference = firstIndexDifference(walk, index)
+        if (difference !== null) {
+            return await leave({ kind: 'fallback', walk }, difference.field === 'count' ? 'native route: listing count differs' : `native route: listing differs at ordinal ${difference.ordinal} (${difference.field})`)
+        }
+        deps.note(`measure cross-check: agreed, ${index.entries.length} entries`)
+        return { kind: 'ready', job, entries: index.entries, names: index.names, routingNames: index.routingNames, walk }
     } catch (error) {
         const refusal = refusalOf(error)
         return await leave({ kind: 'fallback' }, refusal.reason === 'overBound' ? 'native route: over bound (list)' : `native route: check refused (${refusal.reason})`)

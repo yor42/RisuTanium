@@ -43,7 +43,7 @@ import { collectColdStorageBackupPayloads, confirmIncompleteColdStorageOperation
 import { characterListNeedsRepair, kvBlockNamesOf, collectBackupColdStorage, inlinedCharacter, exportForkOnlyLabels, inlinedFromMinted, lateSettledKeys, mergePluginStorage, pluginStorageForExport, stubEntriesInTree, stubWithMintedKey, leaveOutOversizePayloads, takeStubReadStats, beginModuleSnapshotMark, endModuleSnapshotMark, clearModuleSnapshotMarks, unpackStubEntry, UPSTREAM_HARD_LIMIT_BYTES, type BackupColdStorage, type ExportCollectionOptions, type MintedStubEntry, type OversizeItem } from "./exportInline";
 import { listColdBackupRoots } from "../process/coldstorageData";
 import { v4 } from "uuid";
-import { BACKUP_ENCRYPTION_MARKER_NAME, BACKUP_NAME_PREFIX_BYTES, MAX_MARKER_NAME_BYTES, backupCopyWindowBytes, createBlobWindowReader, decodeEntryName, indexBackupEntries, parseBackupEntryHeader, type BackupEntryHeader, type BackupIndexEntry, type BinFile } from "./backupContainer";
+import { BACKUP_ENCRYPTION_MARKER_NAME, BACKUP_NAME_PREFIX_BYTES, MAX_MARKER_NAME_BYTES, backupCopyWindowBytes, createBlobWindowReader, decodeEntryName, indexBackupEntries, parseBackupEntryHeader, type BackupEntryHeader, type BackupIndexEntry, type BackupWalkResult, type BinFile } from "./backupContainer";
 import { binFileOfSource, type SourceBinFile } from "./binFileSource";
 import { openDesktopImportSource, type ImportSource } from "../importSource";
 import { getStartupCleanup } from "../storage/startupCleanupState";
@@ -55,7 +55,7 @@ import { inlayAttachmentLimit } from "../process/files/inlayStore";
 import { parseInlayEntryName } from "./inlayBackupCodec";
 import { ExportReadError, nodePieceOpener, openFirstPiece, writeInlaysToBackup, type PieceOpener, type ReadPiece } from "./inlayBackupExport";
 import { createNativeImportPlanner } from "./nativeImportPlan";
-import { closeNativeJobQuietly, nativeImportWorkers, openNativeImport, planNativeImport, readRoutingName, runNativeCopy, type NativePlanResult, type NativeSource } from "./nativeImport";
+import { closeNativeJobQuietly, firstIndexDifference, nativeImportWorkers, openNativeImport, planNativeImport, readRoutingName, runNativeCopy, type NativeOpenResult, type NativePlanResult, type NativeSource } from "./nativeImport";
 import { chainHeldPieces, createHeldAssetJudge, type HeldAssetJudge, type HeldListingEntry, type HeldSource } from "./binAssetHeld";
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, DESKTOP_PIECE_SOURCE, desktopStreamingUsable, exportTauriPieceSource, nodeAssetPieceSource, nodePieceStore, type AssetPieceSource } from "./assetPieces";
 import { findOversizeAssets, formatMiB, shownPromptNames, UPSTREAM_PROMPT_NAMES_SHOWN } from "./backupUpstreamSizes";
@@ -2216,6 +2216,24 @@ export function restoreRouteNote(nativeRan: boolean, nativeOffered: boolean): st
     return nativeOffered ? language.store2ImportRouteFallback : language.store2ImportRouteStandard;
 }
 
+/** A native listing the page accepted: the open job and the page's index built from the listing. */
+type NativeListed = Extract<NativeOpenResult, { kind: 'ready' }>;
+
+/** What a restore holds once its questions are answered and before the lock: the file's index, the scan and the decisions. */
+interface PreparedIndex {
+    entries: BackupIndexEntry[];
+    names: ReadonlyMap<number, string>;
+    store2Import: Store2BinImport;
+    oversizedAssetNames: Map<number, string>;
+    inlayCollector: InlayRestoreCollector;
+    /** The native listing the index was built from; null when the index is a walk's. */
+    listed: NativeListed | null;
+}
+
+function isLocalBackupEnd(value: LocalBackupEnd | object): value is LocalBackupEnd {
+    return 'operation' in value;
+}
+
 function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | undefined, restore: FirstRunRestore | undefined, picked: File | undefined, card: boolean = false, pickedNative?: NativeSource | null, pickedSource: boolean = false): Promise<LocalBackupEnd> {
     // The link the native copy reads: an opened file's own, or the one the host captured for a picked file. `null` is a pick
     // that was armed and captured nothing; `undefined` is a restore the native route is not offered to.
@@ -2337,231 +2355,276 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
 
             // Every write below -- an asset or an inlay, and then the
             // store2 commit that carries the database -- must wait until the whole file is known to
-            // carry no encryption.risudat entry (MC-081). A walk exception
-            // means the file could not be confirmed safe, so it is treated
-            // the same as finding the marker: nothing is written. This scan
-            // takes no lock and runs before the cross-tab guard below.
+            // carry no encryption.risudat entry (MC-081). On a native route the Rust listing, its
+            // contiguity and the page's own re-read of the headers stand in for the walk; every other
+            // route walks. A walk exception means the file could not be confirmed safe, so it is
+            // treated the same as finding the marker: nothing is written. This scan takes no lock and
+            // runs before the cross-tab guard below.
             const assetLimit = await nodeRestoreAssetLimit();
-            let hasEncryptionMarker: boolean;
-            let backupTruncatedTail: boolean;
-            let backupEntries: BackupIndexEntry[];
-            let backupNames: ReadonlyMap<number, string>;
-            try {
-                let lastWalkProgressText: string | null = null;
-                const walk = await indexBackupEntries(file, {
-                    oversizeBodyBytes: assetLimit ?? undefined,
-                    onProgress: (scanned, total) => {
-                        const percent = total > 0 ? Math.floor((scanned / total) * 100) : 100
-                        const progressText = language.rtbRestoreChecking(percent);
-                        const changed = progressText !== lastWalkProgressText;
-                        lastWalkProgressText = progressText;
-                        progress.bytes('check', scanned, total, changed ? progressText : null);
-                        // The walk is read-only: a Cancel stops it between two entries, with nothing written.
-                        if (progress.cancelRequested) {
-                            throw new ExportCancelledError();
-                        }
-                    }
-                });
-                hasEncryptionMarker = walk.hasMarker;
-                backupTruncatedTail = walk.truncatedTail;
-                backupEntries = walk.entries;
-                backupNames = walk.names;
-                noteImportPhase(`walked, ${backupEntries.length} entries`);
-            } catch (e) {
-                // A Cancel that stopped the walk is the person's choice, not an unreadable file.
-                if (progress.cancelRequested) {
-                    return cancelExit();
-                }
-                console.error(e);
-                alertError(language.backupFileUnreadable);
-                return refused();
-            }
-            if (progress.cancelRequested) {
-                return cancelExit();
-            }
-            if (hasEncryptionMarker) {
-                alertError(language.encryptedBackupRefused);
-                return refused();
-            }
-
-            // A file whose walk ends inside an entry, or that holds entries but
-            // no database, is refused on every route before any write. The
-            // measurement note carries counts and offsets only, never a name, id
-            // or content.
-            const lastCompleteEntry = backupEntries.length > 0 ? backupEntries[backupEntries.length - 1] : null;
-            const lastCompleteEnd = lastCompleteEntry === null
-                ? 0
-                : lastCompleteEntry.headerOffset + lastCompleteEntry.headerLength + lastCompleteEntry.dataLength;
-            const lacksDatabase = !hasDatabaseEntry(backupEntries, backupNames);
-            if (backupTruncatedTail || (lacksDatabase && backupEntries.length > 0)) {
-                noteImportPhase(`restore refused: ${backupTruncatedTail ? 'truncated tail' : 'no database entry'}, size ${file.size}, ${backupEntries.length} complete entries, last complete end ${lastCompleteEnd}`);
-                alertError(language.backupFileEndsEarly);
-                return refused();
-            }
-            if (lacksDatabase) {
-                alertError(language.backupRestoreFailed);
-                return refused();
-            }
-
-            // A store2 page cannot store the cold-storage entries (it keeps no
-            // legacy units), so they are indexed here and read from the file
-            // when the imported tree names them. The database entry is located
-            // now so that it is decoded, and a large one announced, before the
-            // first asset is written.
-            const scan = scanBinForImport(backupEntries, backupNames);
-            if (scan.database === null) {
-                alertError(language.backupRestoreFailed);
-                return refused();
-            }
-            const store2Import: Store2BinImport = { target: store2Target, boot: boot?.target ?? null, index: scan.index, entry: scan.database, guard: new UnsavedGuard() };
-            noteImportPhase('scanned');
-            if (progress.cancelRequested) {
-                return cancelExit();
-            }
-            if (!await confirmImportScale(file.size, backupEntries.length, store2Import.entry.dataLength, scan.index.estimatedUnitBytes)) {
-                return declined();
-            }
-
-            // On a Node server a body over the server's request limit can never
-            // be stored. Those assets are named before anything is written, and
-            // the restore goes on without them only if the user agrees.
-            const oversizedAssetNames = new Map<number, string>();
-            const inlayCollector = new InlayRestoreCollector(inlayAttachmentLimit);
-            if (assetLimit !== null) {
-                let oversizedInlays: { hash: string, id: string, limit: number }[];
-                try {
-                    for (const { entry, name } of listOversizedAssets(backupEntries, backupNames, assetLimit)) {
-                        oversizedAssetNames.set(entry.headerOffset, name);
-                    }
-                    oversizedInlays = await listOversizedInlays(file, backupEntries, inlayAttachmentLimit);
-                } catch (e) {
-                    console.error(e);
-                    alertError(language.backupFileUnreadable);
-                    return refused();
-                }
-                if (progress.cancelRequested) {
-                    return cancelExit();
-                }
-                if (oversizedAssetNames.size > 0 || oversizedInlays.length > 0) {
-                    const names = Array.from(oversizedAssetNames.values());
-                    const inlayNames = oversizedInlays.map((inlay) => inlay.id);
-                    const question = oversizedInlays.length === 0
-                        ? language.restoreOversizedAssetsConfirm(names.length, shownSkippedNames(names), assetLimit)
-                        : names.length === 0
-                            ? language.restoreOversizedInlaysConfirm(inlayNames.length, shownSkippedNames(inlayNames), inlayAttachmentLimit())
-                            : language.restoreOversizedWithInlaysConfirm(names.length, shownSkippedNames(names), inlayNames.length, shownSkippedNames(inlayNames), inlayAttachmentLimit());
-                    if (!await alertConfirm(question)) {
-                        return declined();
-                    }
-                    for (const inlay of oversizedInlays) {
-                        inlayCollector.preSkip(inlay.hash, inlay.id, inlay.limit);
-                    }
-                }
-            }
-
-            // The database is read and decoded before the tab lock is taken and
-            // before the first asset is written: a file that cannot be decoded,
-            // or whose left-out blocks the person declines, changes nothing.
-            // No database bytes or tree are held across the copy that follows:
-            // the commit reads the entry from the file again.
-            progress.phase('read', language.backupRestoreReadingDatabase);
-            try {
-                const omitted = await readBinDatabaseOmitted(file, store2Import.entry);
-                noteImportPhase('database decoded');
-                if (progress.cancelRequested) {
-                    return cancelExit();
-                }
-                if (!await confirmLeftOut(omitted)) {
-                    return declined();
-                }
-                // The salvage map, kept after the person confirmed it; the decoded tree is never held here.
-                facts.omitted = omitted;
-            } catch (e) {
-                console.error(e);
-                alertError(e instanceof BinFileChangedError ? binChangeText(e) : language.backupRestoreFailed);
-                return refused();
-            }
-
-            // Nothing else on this browser origin may write the database, or
-            // start its own exclusive storage operation, while this restore
-            // runs (MC-093). Tauri is single-instance and skips this check
-            // and its warning entirely. Once granted, `releaseExclusiveHold`
-            // already holds `dbWriteLock` internally for the rest of this
-            // restore -- the write below must NOT acquire it a second time,
-            // which would deadlock against this same hold.
-            let releaseExclusiveHold: ((keepWriteLock?: boolean) => Promise<void>) | null = null;
-            if (progress.cancelRequested) {
-                return cancelExit();
-            }
-            if (!isTauri) {
-                if (locksSupported === false) {
-                    if (!await confirmRestoreWithoutTabCheck()) {
-                        return declined();
-                    }
-                } else {
-                    await tabPresenceLockAcquired;
-                    progress.phase('tabs', language.restoreCheckingOtherTabs);
-                    releaseExclusiveHold = await acquireExclusiveStorageMigrationLock(RESTORE_EXCLUSIVE_LOCK_TIMEOUT_MS);
-                    if (!releaseExclusiveHold) {
-                        // A reload already in flight (this attempt was overtaken
-                        // by another tab's own exclusive operation, MC-091) needs
-                        // no message of its own -- this page is already on its
-                        // way out. Otherwise this is an ordinary refusal: another
-                        // tab is genuinely open.
-                        if (!isAppInitiatedReload()) {
-                            alertError(language.restoreOtherTabRefused);
-                        }
-                        return refused();
-                    }
-                }
-            }
 
             // From here on, every exit that never lands the restored state
             // must show exactly one message, before releasing whatever hold
-            // was taken above -- and every exit that DID land it, or could
+            // was taken below -- and every exit that DID land it, or could
             // not tell whether it landed, keeps that hold's write-lock
             // portion closed forever (a reload or restart is imminent),
             // reporting instead that the restore is saved if anything after
             // the replace fails.
+            let releaseExclusiveHold: ((keepWriteLock?: boolean) => Promise<void>) | null = null;
             let releaseDbWriteLock: (() => void) | null = null;
             let restoreInstalled = false;
             let writeLockStaysClosed = false;
-            // The native import job this restore holds, from its open until a close that answered `closed`.
-            let nativeJob: string | null = null;
+            // The native import job this restore holds, from its open until a close that answered `closed`. The one `finally`
+            // below closes it on every exit that still holds it.
+            let nativeJob = null as string | null;
+            // Read only: it feeds the route note of the done message and nothing else.
+            let nativeOffered = false;
             try {
+                // The 'check' line of the card: the walk's windows and the listing's pages report through the same text.
+                const checkProgress = (throwOnCancel: boolean): ((scanned: number, total: number) => void) => {
+                    let lastText: string | null = null;
+                    return (scanned, total) => {
+                        const percent = total > 0 ? Math.floor((scanned / total) * 100) : 100
+                        const progressText = language.rtbRestoreChecking(percent);
+                        const changed = progressText !== lastText;
+                        lastText = progressText;
+                        progress.bytes('check', scanned, total, changed ? progressText : null);
+                        // The walk is read-only: a Cancel stops it between two entries, with nothing written.
+                        if (throwOnCancel && progress.cancelRequested) {
+                            throw new ExportCancelledError();
+                        }
+                    };
+                };
+                // The page's header walk, as it is: no judgement of what it finds.
+                const rawWalk = (): Promise<BackupWalkResult> => indexBackupEntries(file, {
+                    oversizeBodyBytes: assetLimit ?? undefined,
+                    onProgress: checkProgress(true),
+                });
+                // The walk and its refusals: an unreadable file, a marker, a file that ends inside an entry or holds no
+                // database, an empty file. A walk already made (the measurement walk) is judged instead of walking again.
+                const walkAndJudge = async (made: BackupWalkResult | null): Promise<LocalBackupEnd | BackupWalkResult> => {
+                    let walk: BackupWalkResult;
+                    try {
+                        walk = made ?? await rawWalk();
+                        noteImportPhase(`walked, ${walk.entries.length} entries`);
+                    } catch (e) {
+                        // A Cancel that stopped the walk is the person's choice, not an unreadable file.
+                        if (progress.cancelRequested) {
+                            return cancelExit();
+                        }
+                        console.error(e);
+                        alertError(language.backupFileUnreadable);
+                        return refused();
+                    }
+                    if (progress.cancelRequested) {
+                        return cancelExit();
+                    }
+                    if (walk.hasMarker) {
+                        alertError(language.encryptedBackupRefused);
+                        return refused();
+                    }
+
+                    // A file whose walk ends inside an entry, or that holds entries but
+                    // no database, is refused on every route before any write. The
+                    // measurement note carries counts and offsets only, never a name, id
+                    // or content.
+                    const lastCompleteEntry = walk.entries.length > 0 ? walk.entries[walk.entries.length - 1] : null;
+                    const lastCompleteEnd = lastCompleteEntry === null
+                        ? 0
+                        : lastCompleteEntry.headerOffset + lastCompleteEntry.headerLength + lastCompleteEntry.dataLength;
+                    const lacksDatabase = !hasDatabaseEntry(walk.entries, walk.names);
+                    if (walk.truncatedTail || (lacksDatabase && walk.entries.length > 0)) {
+                        noteImportPhase(`restore refused: ${walk.truncatedTail ? 'truncated tail' : 'no database entry'}, size ${file.size}, ${walk.entries.length} complete entries, last complete end ${lastCompleteEnd}`);
+                        alertError(language.backupFileEndsEarly);
+                        return refused();
+                    }
+                    if (lacksDatabase) {
+                        alertError(language.backupRestoreFailed);
+                        return refused();
+                    }
+                    return walk;
+                };
+                // Everything before the lock: the index of the file (the native listing when `offerNative` and the route
+                // allows it, else a walk, or `judgedWalk` when the caller already has a judged one), the scan, the scale
+                // question, the database decode and the left-out question. It only reads. The native job it opens is held
+                // in `nativeJob`, so every exit of it closes in the `finally` below.
+                const prepareIndex = async (offerNative: boolean, judgedWalk: BackupWalkResult | null): Promise<LocalBackupEnd | PreparedIndex> => {
+                    let listed: NativeListed | null = null;
+                    let measured: BackupWalkResult | null = null;
+                    if (offerNative) {
+                        // The native route: Rust lists, plans and copies the assets from the file's content link or local path and
+                        // this page sends none. Its open, identity check, listing, header check and plan only read and all
+                        // precede the point of no return below, so a refusal or a Cancel leaves nothing written and the JS route
+                        // then runs over the same file.
+                        if (nativeSource === null && picked !== undefined) {
+                            noteImportPhase('native source: none captured');
+                        }
+                        if (nativeSource !== undefined && nativeSource !== null && boot === undefined && store2Target !== null && assetLimit === null && await restoreAssetPipelineMode() !== 'none') {
+                            nativeOffered = true;
+                            const opened = await openNativeImport({
+                                source: nativeSource,
+                                file,
+                                cancelRequested: () => progress.cancelRequested,
+                                note: noteImportPhase,
+                                onProgress: checkProgress(false),
+                                hasDatabase: hasDatabaseEntry,
+                                measureWalk: rawWalk,
+                            });
+                            if (opened.kind === 'busy') {
+                                // Never a fallback: another copy runs, and a second one must not start beside it.
+                                alertError(language.backupLoadWorkInProgress);
+                                return refused('busy');
+                            }
+                            if (opened.kind === 'canceled') {
+                                return cancelExit();
+                            }
+                            if (opened.kind === 'ready') {
+                                nativeJob = opened.job;
+                                listed = opened;
+                            } else {
+                                measured = opened.walk ?? null;
+                            }
+                        }
+                    }
+                    let backupEntries: BackupIndexEntry[];
+                    let backupNames: ReadonlyMap<number, string>;
+                    if (listed !== null) {
+                        backupEntries = listed.entries;
+                        backupNames = listed.names;
+                    } else {
+                        const judged = judgedWalk ?? await walkAndJudge(measured);
+                        if (isLocalBackupEnd(judged)) {
+                            return judged;
+                        }
+                        backupEntries = judged.entries;
+                        backupNames = judged.names;
+                    }
+
+                    // A store2 page cannot store the cold-storage entries (it keeps no
+                    // legacy units), so they are indexed here and read from the file
+                    // when the imported tree names them. The database entry is located
+                    // now so that it is decoded, and a large one announced, before the
+                    // first asset is written.
+                    const scan = scanBinForImport(backupEntries, backupNames);
+                    if (scan.database === null) {
+                        alertError(language.backupRestoreFailed);
+                        return refused();
+                    }
+                    const store2Import: Store2BinImport = { target: store2Target, boot: boot?.target ?? null, index: scan.index, entry: scan.database, guard: new UnsavedGuard() };
+                    noteImportPhase('scanned');
+                    if (progress.cancelRequested) {
+                        return cancelExit();
+                    }
+                    if (!await confirmImportScale(file.size, backupEntries.length, store2Import.entry.dataLength, scan.index.estimatedUnitBytes)) {
+                        return declined();
+                    }
+
+                    // On a Node server a body over the server's request limit can never
+                    // be stored. Those assets are named before anything is written, and
+                    // the restore goes on without them only if the user agrees.
+                    const oversizedAssetNames = new Map<number, string>();
+                    const inlayCollector = new InlayRestoreCollector(inlayAttachmentLimit);
+                    if (assetLimit !== null) {
+                        let oversizedInlays: { hash: string, id: string, limit: number }[];
+                        try {
+                            for (const { entry, name } of listOversizedAssets(backupEntries, backupNames, assetLimit)) {
+                                oversizedAssetNames.set(entry.headerOffset, name);
+                            }
+                            oversizedInlays = await listOversizedInlays(file, backupEntries, inlayAttachmentLimit);
+                        } catch (e) {
+                            console.error(e);
+                            alertError(language.backupFileUnreadable);
+                            return refused();
+                        }
+                        if (progress.cancelRequested) {
+                            return cancelExit();
+                        }
+                        if (oversizedAssetNames.size > 0 || oversizedInlays.length > 0) {
+                            const names = Array.from(oversizedAssetNames.values());
+                            const inlayNames = oversizedInlays.map((inlay) => inlay.id);
+                            const question = oversizedInlays.length === 0
+                                ? language.restoreOversizedAssetsConfirm(names.length, shownSkippedNames(names), assetLimit)
+                                : names.length === 0
+                                    ? language.restoreOversizedInlaysConfirm(inlayNames.length, shownSkippedNames(inlayNames), inlayAttachmentLimit())
+                                    : language.restoreOversizedWithInlaysConfirm(names.length, shownSkippedNames(names), inlayNames.length, shownSkippedNames(inlayNames), inlayAttachmentLimit());
+                            if (!await alertConfirm(question)) {
+                                return declined();
+                            }
+                            for (const inlay of oversizedInlays) {
+                                inlayCollector.preSkip(inlay.hash, inlay.id, inlay.limit);
+                            }
+                        }
+                    }
+
+                    // The database is read and decoded before the tab lock is taken and
+                    // before the first asset is written: a file that cannot be decoded,
+                    // or whose left-out blocks the person declines, changes nothing.
+                    // No database bytes or tree are held across the copy that follows:
+                    // the commit reads the entry from the file again.
+                    progress.phase('read', language.backupRestoreReadingDatabase);
+                    try {
+                        const omitted = await readBinDatabaseOmitted(file, store2Import.entry);
+                        noteImportPhase('database decoded');
+                        if (progress.cancelRequested) {
+                            return cancelExit();
+                        }
+                        if (!await confirmLeftOut(omitted)) {
+                            return declined();
+                        }
+                        // The salvage map, kept after the person confirmed it; the decoded tree is never held here.
+                        facts.omitted = omitted;
+                    } catch (e) {
+                        console.error(e);
+                        alertError(e instanceof BinFileChangedError ? binChangeText(e) : language.backupRestoreFailed);
+                        return refused();
+                    }
+                    return { entries: backupEntries, names: backupNames, store2Import, oversizedAssetNames, inlayCollector, listed };
+                };
+                const first = await prepareIndex(true, null);
+                if (isLocalBackupEnd(first)) {
+                    return first;
+                }
+                let prepared: PreparedIndex = first;
+
+                // Nothing else on this browser origin may write the database, or
+                // start its own exclusive storage operation, while this restore
+                // runs (MC-093). Tauri is single-instance and skips this check
+                // and its warning entirely. Once granted, `releaseExclusiveHold`
+                // already holds `dbWriteLock` internally for the rest of this
+                // restore -- the write below must NOT acquire it a second time,
+                // which would deadlock against this same hold.
+                if (progress.cancelRequested) {
+                    return cancelExit();
+                }
+                if (!isTauri) {
+                    if (locksSupported === false) {
+                        if (!await confirmRestoreWithoutTabCheck()) {
+                            return declined();
+                        }
+                    } else {
+                        await tabPresenceLockAcquired;
+                        progress.phase('tabs', language.restoreCheckingOtherTabs);
+                        releaseExclusiveHold = await acquireExclusiveStorageMigrationLock(RESTORE_EXCLUSIVE_LOCK_TIMEOUT_MS);
+                        if (!releaseExclusiveHold) {
+                            // A reload already in flight (this attempt was overtaken
+                            // by another tab's own exclusive operation, MC-091) needs
+                            // no message of its own -- this page is already on its
+                            // way out. Otherwise this is an ordinary refusal: another
+                            // tab is genuinely open.
+                            if (!isAppInitiatedReload()) {
+                                alertError(language.restoreOtherTabRefused);
+                            }
+                            return refused();
+                        }
+                    }
+                }
                 // Inside the try, so the hold taken above is released on a Cancel.
                 if (progress.cancelRequested) {
                     return cancelExit();
                 }
                 // With the tab lock held, the edits this tab could not save are
                 // asked about before the copy, not after hours of it.
-                if (store2Import.boot === null && releaseExclusiveHold && !await store2Import.guard.check()) {
+                if (prepared.store2Import.boot === null && releaseExclusiveHold && !await prepared.store2Import.guard.check()) {
                     return declined();
-                }
-                // The native route: Rust copies the assets from the file's content link or local path and this page sends none. Its
-                // open, identity check, listing, cross-check and plan only read and all precede the point of no return
-                // below, so a refusal or a Cancel leaves nothing written and the JS route then runs over the same file.
-                if (nativeSource === null && picked !== undefined) {
-                    noteImportPhase('native source: none captured');
-                }
-                let nativeNames: string[] | null = null;
-                // Read only: it feeds the route note of the done message and nothing else.
-                let nativeOffered = false;
-                if (nativeSource !== undefined && nativeSource !== null && boot === undefined && store2Target !== null && await restoreAssetPipelineMode() !== 'none') {
-                    nativeOffered = true;
-                    const opened = await openNativeImport({ source: nativeSource, file, entries: backupEntries, cancelRequested: () => progress.cancelRequested, note: noteImportPhase });
-                    if (opened.kind === 'busy') {
-                        // Never a fallback: another copy runs, and a second one must not start beside it.
-                        alertError(language.backupLoadWorkInProgress);
-                        return refused('busy');
-                    }
-                    if (opened.kind === 'canceled') {
-                        return cancelExit();
-                    }
-                    if (opened.kind === 'ready') {
-                        nativeJob = opened.job;
-                        nativeNames = opened.names;
-                    }
                 }
                 // The sized listing the held-asset skip judges against is fetched before the point of no return, so a
                 // Cancel pressed meanwhile is still honoured; it only reads.
@@ -2570,25 +2633,46 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                     noteImportPhase(`held listing, ${heldListing.sized.length} keys`);
                 }
                 let nativePlanned: Extract<NativePlanResult, { kind: 'ready' }> | null = null;
-                if (nativeJob !== null && nativeNames !== null) {
+                if (first.listed !== null) {
                     // A judge of its own: it keeps the folds it observed, so it is never shared with a JS pass that follows a fallback.
                     const nativeJudge = heldListing?.kind === 'tauri' ? await buildTauriHeldJudge(heldListing.sized, CHUNK_MAX) : null;
-                    const planned = await planNativeImport(nativeJob, nativeNames, {
+                    const planned = await planNativeImport(first.listed.job, first.listed.routingNames, {
                         judge: nativeJudge,
                         noteWritten: noteAssetWrittenThisPage,
-                        tooLarge: (ordinal) => oversizedAssetNames.has(backupEntries[ordinal].headerOffset),
-                        entries: backupEntries,
+                        tooLarge: (ordinal) => first.oversizedAssetNames.has(first.entries[ordinal].headerOffset),
+                        entries: first.entries,
                         cancelRequested: () => progress.cancelRequested,
                         note: noteImportPhase,
                     });
-                    nativeNames = null;
                     if (planned.kind === 'canceled') {
                         return cancelExit();
                     }
                     if (planned.kind === 'ready') {
                         nativePlanned = planned;
+                    } else {
+                        // Rust refused the plan and the job is closed (a close that failed leaves `nativeJob` set, so the
+                        // `finally` retries it). The JS pass must not run over an index only the listing vouches for: the file is
+                        // walked, and the pass runs over the walk. A walk equal to the listing's index goes on at once; a
+                        // different one restarts the questions from the walk. Nothing has been written.
+                        if (nativeJob !== null && await closeNativeJobQuietly(nativeJob)) {
+                            nativeJob = null;
+                        }
+                        const walked = await walkAndJudge(first.listed.walk ?? null);
+                        if (isLocalBackupEnd(walked)) {
+                            return walked;
+                        }
+                        const difference = firstIndexDifference(walked, first);
+                        if (difference !== null) {
+                            noteImportPhase(`native route: plan fallback walk differs, ${walked.entries.length} vs ${first.entries.length} entries, first at ordinal ${difference.ordinal}`);
+                            const redone = await prepareIndex(false, walked);
+                            if (isLocalBackupEnd(redone)) {
+                                return redone;
+                            }
+                            prepared = redone;
+                        }
                     }
                 }
+                const { entries: backupEntries, store2Import, oversizedAssetNames, inlayCollector } = prepared;
                 // The point of no return: the first asset or inlay write follows. A Cancel that came first wins,
                 // and once the lock is granted none can be accepted, so no cancelled card can follow a write.
                 if (!progress.lockCancel()) {
