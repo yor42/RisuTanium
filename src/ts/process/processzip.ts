@@ -7,6 +7,7 @@ import { language } from "src/lang";
 import { fillLang } from "src/lang/fill";
 import { storeAssetLimitBytes } from "../storage/assetLimit";
 import { IMPORT_WINDOW_BYTES, importSourceOfBytes, importSourceOfFile, isImportSource, RangeBatchReader, WindowedReader, type ImportSource } from "../importSource";
+import { canvasToBytes } from "../media/canvasEncode";
 import { IMAGE_TYPE_HEAD_BYTES, IMAGE_TYPE_TAIL_BYTES, imageTypeOfEnds } from "../media/imageType";
 
 const MIB = 1024 * 1024;
@@ -303,7 +304,7 @@ export const charxCodec = {
 
 /**
  * The canvas work of a `charxJpeg` export as one mutable hook: the card portrait re-encoded as JPEG bytes. Resolves to
- * `null` when the page has no 2D canvas context (the archive is then written with no JPEG in front).
+ * `null` when the page has no 2D canvas context or the encode yields nothing (the archive is then written with no JPEG in front).
  */
 export const charxEncode = {
     async jpeg(img:Uint8Array):Promise<Uint8Array|null> {
@@ -320,11 +321,7 @@ export const charxEncode = {
         canvas.width = imgElement.width
         canvas.height = imgElement.height
         ctx.drawImage(imgElement, 0, 0)
-        const blob = await (new Promise((res:BlobCallback, rej) => {
-            canvas.toBlob(res, 'image/jpeg')
-        }))
-        const buf = await blob.arrayBuffer()
-        return new Uint8Array(buf)
+        return canvasToBytes(canvas, 'image/jpeg')
     },
 }
 

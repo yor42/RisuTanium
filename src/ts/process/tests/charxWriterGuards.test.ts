@@ -109,7 +109,7 @@ describe('CharXWriter backstop (new behaviour)', () => {
                         width: 0,
                         height: 0,
                         getContext: () => ({ drawImage: () => { } }),
-                        toBlob: (done: BlobCallback) => done(new Blob([prefix])),
+                        toDataURL: () => `data:image/jpeg;base64,${btoa(String.fromCharCode(...prefix))}`,
                     }
                 }
                 return { src: '', width: 1, height: 1, decode: async () => { } }
