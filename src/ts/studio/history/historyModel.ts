@@ -152,6 +152,20 @@ function objLabelAllowedFor(kind: OwnerKind, label: ObjLabel | PropLabel): boole
 export const CHARACTER_SET_PATHS: readonly SetPath[] = SET_PATHS_BY_KIND.character
 export const CHAT_SET_PATHS: readonly SetPath[] = SET_PATHS_BY_KIND.chat
 export const RESTORE_PATH_ORDER: readonly RestorePath[] = [...REGISTRY_PATHS, LIST_PATH]
+// Display order of the restore sheet only; restore ops, change detection and stored records follow RESTORE_PATH_ORDER.
+// Each path sits at the position of the first registry row of its alias group, so a fix row lists with its base row.
+function restoreDisplayOrder(): readonly RestorePath[] {
+    const firstRow = new Map<SetPath, number>()
+    REGISTRY_PATHS.forEach((path, index) => {
+        const slot = restoreSlotOf(path)
+        if (!firstRow.has(slot)) {
+            firstRow.set(slot, index)
+        }
+    })
+    const rank = (path: SetPath): number => firstRow.get(restoreSlotOf(path)) ?? 0
+    return [...[...REGISTRY_PATHS].sort((a, b) => rank(a) - rank(b)), LIST_PATH]
+}
+export const RESTORE_DISPLAY_ORDER: readonly RestorePath[] = restoreDisplayOrder()
 // The set paths whose value is a boolean; every other set path carries text.
 export const BOOLEAN_SET_PATHS: readonly SetPath[] = REGISTRY_PATHS.filter((path) => factsOf(path).value === 'bool')
 export function isBooleanSetPath(path: SetPath): boolean {
@@ -1861,7 +1875,7 @@ function mixedListOf(steps: readonly Step[], objOps: readonly ObjFamilyOp[]): Ob
 // undo, a redo and a revert alike. The rule keys on the step's ops, never on its label. This block is its one definition:
 // `planReplay` and `planRevert` decide a step through `boundVerdict` and restate nothing.
 //
-// The group is the `set` ops on `firstMessage` plus every op on the alternate list (`touchesGreetingList`). A `chatFm` op is never in the group: a
+// The group is the `set` ops on the first message's restore slot (the base path and its fix row) plus every op on the alternate list (`touchesGreetingList`). A `chatFm` op is never in the group: a
 // skipped chat index never stops a step. The list half (L) is whether the alternate list takes the step's change, the
 // first message half (F) whether the field does:
 //
@@ -1881,10 +1895,12 @@ interface BoundGroup {
     listOps: Op[]
 }
 
+const FIRST_MESSAGE_SLOT: SetPath = restoreSlotOf('firstMessage')
+
 function boundGroupOf(ops: readonly Op[]): BoundGroup | null {
     const fmSets: Extract<Op, { op: 'set' }>[] = []
     for (const op of ops) {
-        if (op.op === 'set' && op.path === 'firstMessage') {
+        if (op.op === 'set' && restoreSlotOf(op.path) === FIRST_MESSAGE_SLOT) {
             fmSets.push(op)
         }
     }

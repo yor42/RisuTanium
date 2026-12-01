@@ -60,6 +60,7 @@ import {
     type WriteOp,
 } from '../historyModel'
 import { fingerprintElement, listFingerprintOf } from '../listFingerprint'
+import { propertyOf } from '../fieldAccess'
 import { characterOwnerKey, chatOwnerKey, moduleOwnerKey } from '../ownerPhase'
 import { retainedPathsOf } from '../retainedPaths'
 import { OWNER_CAP_BYTES, entrySize, serializeEntry } from '../studioHistoryStore'
@@ -5106,7 +5107,7 @@ class FollowWorld {
     constructor(readonly obj: FollowObject) {}
 
     reader: LiveReader = {
-        field: (path) => (path === 'firstMessage' ? { had: true, value: this.obj.firstMessage } : { had: false }),
+        field: (path) => (propertyOf(path) === 'firstMessage' ? { had: true, value: this.obj.firstMessage } : { had: false }),
         greetings: () => this.obj.alternateGreetings,
         fmIndex: (chatId) => {
             const chat = this.obj.chats[chatId]
@@ -5119,7 +5120,7 @@ class FollowWorld {
 
     apply(writes: readonly WriteOp[]) {
         for (const w of writes) {
-            if (w.op === 'set' && w.path === 'firstMessage' && w.value.had && typeof w.value.value === 'string') {
+            if (w.op === 'set' && propertyOf(w.path) === 'firstMessage' && w.value.had && typeof w.value.value === 'string') {
                 this.obj.firstMessage = w.value.value
             } else if (w.op === 'listSet') {
                 this.obj.alternateGreetings[w.index] = w.value

@@ -3,6 +3,7 @@
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
     import { registerStudioField } from '../../ts/studio/fieldFlush'
+    import { readStored } from '../../ts/studio/edit/moduleNamespaceNotes'
     import { createStudioToasts, refusalText } from '../../ts/studio/edit/studioToasts'
     import type { StudioRefusal, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { characterOwnerKey } from '../../ts/studio/history/ownerPhase'
@@ -98,9 +99,12 @@
         closeStep: () => service?.closeOpenStep(owner),
     }
 
+    // A first message stored absent or as a non-string reads as empty text; the note names a non-string. Typing writes
+    // through the fix row, which creates a missing key and keeps a stored non-string for undo.
+    const firstRead = $derived(readStored(live?.firstMessage, 'text'))
     const firstMessagePort: LongTextWritePort = {
-        read: () => live?.firstMessage ?? '',
-        write: (value) => (service && editable ? service.editText(owner, 'firstMessage', value, 'typing') : null),
+        read: () => firstRead.text,
+        write: (value) => (service && editable ? service.editText(owner, 'firstMessageFix', value, 'typing') : null),
         closeStep: () => service?.closeOpenStep(owner),
     }
 
@@ -233,6 +237,9 @@
             fieldClass="min-h-32 w-full rounded-md border border-darkborderc bg-darkbg p-2 text-textcolor"
             onresult={onFieldResult}
         />
+        {#if firstRead.foreign !== null}
+            <p data-part="studio-field-note" data-path="firstMessageFix" class="text-sm text-textcolor2">{language.studioModAdvValueForeign(firstRead.foreign)}</p>
+        {/if}
         <GreetingCards
             {owner}
             {service}

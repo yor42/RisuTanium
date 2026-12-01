@@ -43,6 +43,7 @@ import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/t
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { createSaveAck, PENDING_DELAY_MS, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
 import { refusalText } from 'src/ts/studio/edit/studioToasts'
+import { FM_SLOT } from 'src/ts/studio/history/tests/greetingFix.records.test-helpers'
 import { backCloseHandler, dispatchBack, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { createMacroIndex } from 'src/ts/studio/longText/macroIndex'
 import { setMacroIndexForTests } from 'src/ts/studio/longText/macroIndexService'
@@ -963,20 +964,45 @@ describe('F1 the first-message field', () => {
         expect(h.marks).toBe(3)
         const steps = rig.service.view(A).done
         expect(steps).toHaveLength(1)
-        expect(steps[0].label).toEqual({ kind: 'field', field: 'firstMessage' })
+        expect(steps[0].label).toEqual({ kind: 'field', field: FM_SLOT })
     })
 
-    test('F1-FM3 a character with no first-message key refuses typing: the refusal line shows, nothing is written, marked or recorded', async () => {
+    // Regression reproducer (#980): on the base the first-message row is not editable over an absent key, so typing is refused.
+    test('F1-FM3 a character with no first-message key takes typing: the key is created in one step and undo deletes it', async () => {
         expect('firstMessage' in live()).toBe(false)
         const rig = makeRig()
         mountInto(StudioCharacterForm, { chaId: 'A' })
         await settle()
         expect(firstMessage().readOnly).toBe(false)
         type(firstMessage(), 'typed')
+        expect(live().firstMessage).toBe('typed')
+        expect(part('studio-form-refusal')).toBeNull()
+        expect(h.marks).toBeGreaterThan(0)
+        const steps = rig.service.view(A).done
+        expect(steps).toHaveLength(1)
+        expect(steps[0].label).toEqual({ kind: 'field', field: FM_SLOT })
+        expect(rig.service.undo(A)).toMatchObject({ ok: true })
         expect('firstMessage' in live()).toBe(false)
-        expect(part('studio-form-refusal')?.textContent).toBe(refusalText('precondition'))
-        expect(h.marks).toBe(0)
-        expect(rig.service.view(A).done).toHaveLength(0)
+    })
+
+    // Regression reproducer (#980): on the base the first-message field throws on a stored non-string (the port hands 5 to
+    // the text field).
+    test('F1-FM5 a first message stored as 5 shows empty text and the foreign note; typing replaces it and undo brings both back', async () => {
+        ;(live() as unknown as Record<string, unknown>).firstMessage = 5
+        const rig = makeRig()
+        mountInto(StudioCharacterForm, { chaId: 'A' })
+        await settle()
+        const note = () => document.querySelector<HTMLElement>('[data-part="studio-field-note"][data-path="firstMessageFix"]')
+        expect(firstMessage().value).toBe('')
+        expect(note()?.textContent).toContain('studioModAdvValueForeign(5)')
+        type(firstMessage(), 'typed')
+        expect(live().firstMessage).toBe('typed')
+        expect(note()).toBeNull()
+        expect(rig.service.undo(A)).toMatchObject({ ok: true })
+        await settle()
+        expect((live() as unknown as Record<string, unknown>).firstMessage).toBe(5)
+        expect(firstMessage().value).toBe('')
+        expect(note()?.textContent).toContain('studioModAdvValueForeign(5)')
     })
 
     test('F1-FM4 the field sits between the render-when-complete hint and the alternates, and is read-only while the owner loads', async () => {
@@ -1565,7 +1591,7 @@ const LONG_TARGETS: LongTarget[] = [
         field: firstMessage,
         stored: () => live().firstMessage ?? '',
         seed: (text) => { live().firstMessage = text },
-        edit: (service, text) => { service.editText(A, 'firstMessage', text, 'typing') },
+        edit: (service, text) => { service.editText(A, FM_SLOT, text, 'typing') },
         textOf: (fixture) => FIXTURE_TEXT[fixture].first,
     },
     {

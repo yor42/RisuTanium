@@ -310,6 +310,8 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['presetSepParamOverridesReasoningEffort', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetSepParamOverridesVerbosity', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['depthPromptFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'depth_prompt.prompt', keepForeign: true }],
+    ['firstMessageFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'firstMessage', keepForeign: true }],
+    ['exampleMessageFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'exampleMessage', keepForeign: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -368,11 +370,11 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
         expect(Object.keys(CONTAINER_SEEDS)).toEqual(Object.keys(FROZEN_CONTAINER_SEEDS))
     })
 
-    test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix, the five prompt text fix rows and depthPromptFix, and only with editWhenAbsent', () => {
+    test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix, the five prompt text fix rows, depthPromptFix, firstMessageFix and exampleMessageFix, and only with editWhenAbsent', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         const foreignPaths = Object.keys(specs).filter((path) => specs[path].keepForeign === true)
-        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, 'depthPromptFix'])
-        const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', 'depthPromptFix'])
+        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, 'depthPromptFix', 'firstMessageFix', 'exampleMessageFix'])
+        const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', 'depthPromptFix', 'firstMessageFix', 'exampleMessageFix'])
         for (const path of foreignPaths) {
             expect(specs[path].editWhenAbsent, path).toBe(true)
             expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS].some((each) => each === path) ? [] : ['module'])

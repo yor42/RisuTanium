@@ -8,7 +8,7 @@
     import { resolveRiskyRefusal } from '../../ts/studio/edit/riskyReplay'
     import { createStudioToasts, refusalTextOf } from '../../ts/studio/edit/studioToasts'
     import { fieldLabelText } from '../../ts/studio/history/fieldAccess'
-    import { listChangedElsewhere, RESTORE_PATH_ORDER, type ObjRefusal, type RestorePath, type SetPath } from '../../ts/studio/history/historyModel'
+    import { listChangedElsewhere, RESTORE_DISPLAY_ORDER, type ObjRefusal, type RestorePath, type SetPath } from '../../ts/studio/history/historyModel'
     import type { ObjListName } from '../../ts/studio/history/objectLists'
     import type { StudioRefusal } from '../../ts/studio/history/ownerHistory.svelte'
     import { hasChatNote as hasChatNoteOf } from '../../ts/studio/history/ownerKindRules'
@@ -38,7 +38,7 @@
     const restore = $derived(service && owner !== null ? service.view(owner).restore : null)
     // The note about chats applies to a character's restore point only.
     const hasChatNote = $derived(hasChatNoteOf(parseOwnerKey(owner ?? '')))
-    const paths = $derived(restore ? RESTORE_PATH_ORDER.filter((path) => restore.fields[path] !== undefined) : [])
+    const paths = $derived(restore ? RESTORE_DISPLAY_ORDER.filter((path) => restore.fields[path] !== undefined) : [])
     // Paths whose live value was changed outside Studio's history since the visit.
     const changed = $derived.by((): RestorePath[] => {
         if (!restore || owner === null) return []

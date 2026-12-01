@@ -475,7 +475,7 @@ describe('a revert and a restore point carry the first message and the example m
         }
         expect(plan.ops).toEqual(
             expect.arrayContaining([
-                { op: 'set', path: 'firstMessage', before: { had: true, value: 'first {{image::smile}} message' }, after: { had: true, value: 'first {{image::smile2}} message' } },
+                { op: 'set', path: 'firstMessageFix', before: { had: true, value: 'first {{image::smile}} message' }, after: { had: true, value: 'first {{image::smile2}} message' } },
             ]),
         )
         applyCharacterWrites(asCharacter(c), plan.writes, null)
@@ -514,7 +514,7 @@ describe('a revert and a restore point carry the first message and the example m
             edit('lore/0/content', 14, 'smile2', 'smile'),
         ]).state
         const restore = state.record.restore
-        expect(Object.keys(restore?.fields ?? {})).toEqual(expect.arrayContaining(['desc', 'firstMessage', 'exampleMessage', 'systemPromptFix', 'backgroundHTML']))
+        expect(Object.keys(restore?.fields ?? {})).toEqual(expect.arrayContaining(['desc', 'firstMessageFix', 'exampleMessageFix', 'systemPromptFix', 'backgroundHTML']))
         expect(Object.keys(restore?.fields ?? {})).not.toContain('lore/0/content')
         expect(restore?.fields.backgroundHTML?.before).toEqual({ had: true, value: 'html {{image::smile2}}' })
         expect(restore?.fields.systemPromptFix?.before).toEqual({ had: true, value: 'system {{image::smile2}}' })
@@ -525,8 +525,8 @@ describe('a revert and a restore point carry the first message and the example m
         expect(plan.changedElsewhere).toEqual([])
         expect(plan.writes).toEqual(
             expect.arrayContaining([
-                { op: 'set', path: 'firstMessage', value: { had: true, value: 'first {{image::smile2}} message' } },
-                { op: 'set', path: 'exampleMessage', value: { had: true, value: 'example {{image::smile2}}' } },
+                { op: 'set', path: 'firstMessageFix', value: { had: true, value: 'first {{image::smile2}} message' } },
+                { op: 'set', path: 'exampleMessageFix', value: { had: true, value: 'example {{image::smile2}}' } },
                 { op: 'set', path: 'systemPromptFix', value: { had: true, value: 'system {{image::smile2}}' } },
             ]),
         )

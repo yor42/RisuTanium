@@ -2,7 +2,9 @@
     import { onDestroy, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
+    import { readStored } from '../../ts/studio/edit/moduleNamespaceNotes'
     import { refusalText } from '../../ts/studio/edit/studioToasts'
+    import type { SetPath } from '../../ts/studio/history/historyModel'
     import type { StudioRefusal, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { characterOwnerKey } from '../../ts/studio/history/ownerPhase'
     import { beginOwnerVisit, ensureStudioHistory, getStudioHistoryService, historyBannerText, studioHistoryLoadFailed } from '../../ts/studio/history/studioHistoryService.svelte'
@@ -41,6 +43,8 @@
 
     let { chaId }: Props = $props()
 
+    // The edit path of the example message: the restore slot of the frozen base row.
+    const EXAMPLE_PATH: SetPath = 'exampleMessageFix'
     const owner = characterOwnerKey(untrack(() => chaId))
 
     const service = $derived(getStudioHistoryService())
@@ -63,8 +67,10 @@
     const banner = $derived(view ? historyBannerText(view.banner) : null)
     const loadFailed = $derived(!service && studioHistoryLoadFailed())
 
-    // The stored text as it is. An absent key reads as empty and every write to it is refused by the service.
-    const text = $derived(typeof live?.exampleMessage === 'string' ? live.exampleMessage : '')
+    // The stored text as it is. An absent key or a stored non-string reads as empty; the note names a non-string. Every write goes
+    // through the fix row, which creates a missing key and keeps a stored non-string for undo.
+    const exampleRead = $derived(readStored(live?.exampleMessage, 'text'))
+    const text = $derived(exampleRead.text)
 
     // The held marker: a marker line the user is typing stays body text of its card until the caret leaves its line.
     // `holdBase` is the text the range was made for; it is moved through any outside change before a render uses it.
@@ -205,7 +211,7 @@
                 // The hold is set before the write, so the controller's base refresh reads the merged card.
                 hold = newHold
                 holdBase = whole
-                const result = service.editText(owner, 'exampleMessage', whole, changed ? 'single' : 'typing')
+                const result = service.editText(owner, EXAMPLE_PATH, whole, changed ? 'single' : 'typing')
                 if (!result.ok) {
                     hold = saved.hold
                     holdBase = saved.holdBase
@@ -225,7 +231,7 @@
             if (!service || !editable) return null
             const stored = text
             const next = spliceLf(stored, lf(arg), detectEol(stored))
-            return service.editText(owner, 'exampleMessage', next, splitChanged(stored, next) ? 'single' : 'typing')
+            return service.editText(owner, EXAMPLE_PATH, next, splitChanged(stored, next) ? 'single' : 'typing')
         },
         closeStep: () => service?.closeOpenStep(owner),
     }
@@ -311,14 +317,14 @@
         const next = build(text, index)
         if (next === text) return null
         announcement = ''
-        if (!noted(service.editText(owner, 'exampleMessage', next, 'single'))) return null
+        if (!noted(service.editText(owner, EXAMPLE_PATH, next, 'single'))) return null
         return { index, next }
     }
 
     async function add(): Promise<void> {
         releaseHold()
         if (!service || !editable) return
-        if (!noted(service.editText(owner, 'exampleMessage', addBlock(text), 'single'))) return
+        if (!noted(service.editText(owner, EXAMPLE_PATH, addBlock(text), 'single'))) return
         await afterFlush()
         fieldElements().at(-1)?.focus()
     }
@@ -399,6 +405,9 @@
                 <button type="button" data-part="studio-example-view-text" class="{switchClass} {mode === 'text' ? 'bg-selected' : ''}" aria-pressed={mode === 'text'} onclick={() => show('text')}>{language.ltExViewText}</button>
             </div>
         </div>
+        {#if exampleRead.foreign !== null}
+            <p data-part="studio-field-note" data-path="exampleMessageFix" class="text-sm text-textcolor2">{language.studioModAdvValueForeign(exampleRead.foreign)}</p>
+        {/if}
         <div role="status" aria-live="polite" data-part="studio-example-announce" class="sr-only">{announcement}</div>
         {#if mode === 'text'}
             <LongTextField

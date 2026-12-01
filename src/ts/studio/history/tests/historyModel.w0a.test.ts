@@ -41,7 +41,8 @@ const RISKY_FIX_PATHS: readonly SetPath[] = ['lowLevelAccessFix', 'utilityBotFix
 
 const BIAS_FIX_PATHS: readonly SetPath[] = ['biasFix']
 const TEXT_FIX_PATHS: readonly SetPath[] = ['systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix']
-const DEPTH_FIX_PATHS: readonly SetPath[] = ['depthPromptFix']
+// The depth prompt fix row, then the first message and example message fix rows: the last registry rows.
+const DEPTH_FIX_PATHS: readonly SetPath[] = ['depthPromptFix', 'firstMessageFix', 'exampleMessageFix']
 
 const S5_PATHS: readonly SetPath[] = ['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding']
 

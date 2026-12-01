@@ -831,12 +831,28 @@ describe('a merge edit of a registry text lands in the live owner, undoes and re
         expect(live().firstMessage).toBe('hi {{image::smile}} there')
         expect(live().exampleMessage).toBe('ex {{image::smile}}')
         const fields = harness.service.view(A).restore?.fields
-        expect(fields?.firstMessage).toEqual({ before: { had: true, value: 'hi {{image::smile2}} there' }, last: { had: true, value: 'hi {{image::smile}} there' } })
-        expect(fields?.exampleMessage).toEqual({ before: { had: true, value: 'ex {{image::smile2}}' }, last: { had: true, value: 'ex {{image::smile}}' } })
+        expect(fields?.firstMessageFix).toEqual({ before: { had: true, value: 'hi {{image::smile2}} there' }, last: { had: true, value: 'hi {{image::smile}} there' } })
+        expect(fields?.exampleMessageFix).toEqual({ before: { had: true, value: 'ex {{image::smile2}}' }, last: { had: true, value: 'ex {{image::smile}}' } })
         expect(harness.service.restore(A, new Set()).ok).toBe(true)
         expect(live().desc).toBe('d0')
         expect(live().firstMessage).toBe('hi {{image::smile2}} there')
         expect(live().exampleMessage).toBe('ex {{image::smile2}}')
+    })
+
+    // Compatibility guard (#980, passes before and after): a merge preview made over a string text goes stale when the stored
+    // text became a non-string or the key vanished; the merge is refused and writes nothing.
+    test.each([['firstMessage'], ['exampleMessage']] as const)('G-MG a stale merge of %s over a stored 5 or an absent key is refused and writes nothing', async (field) => {
+        for (const stale of [5, undefined]) {
+            putCharacters(makeCharacter('A', { firstMessage: 'hi {{image::smile2}} there', exampleMessage: 'ex {{image::smile2}}' }))
+            await ready(A)
+            const model = textOnlyModel('additionalAssets', [{ target: field, offset: 12, from: 'smile2', to: 'smile' }])
+            const holder = live() as unknown as Record<string, unknown>
+            if (stale === undefined) delete holder[field]
+            else holder[field] = stale
+            const before = JSON.stringify(holder)
+            expect(harness.service.assetMerge(A, model, byPathOnly)).toEqual({ ok: false, reason: 'precondition' })
+            expect(JSON.stringify(holder)).toBe(before)
+        }
     })
 
     test('a module: the background embedding and a trigger value change once per undo and redo, next to a removed row', async () => {

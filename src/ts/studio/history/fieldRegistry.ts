@@ -416,6 +416,13 @@ export const FIELD_SPECS = {
     // frozen. A base-path restore key of an older record folds onto the slot, and one whose `before` is an absent reading
     // restores through the slot as a deletion of `prompt`. Older builds refuse a record naming this path whole.
     depthPromptFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'depth_prompt.prompt', keepForeign: true },
+    // #980: the first message and the example message stored absent or as a non-string. Each row is the slot of its base row
+    // (`firstMessage`, `exampleMessage`): a missing key is created by the first edit and deleted again by undo, a stored
+    // non-string is kept as a foreign reading that undo puts back. The base rows stay frozen: swap and merge read them and
+    // keep refusing an absent or foreign reading. Restore points and reverts name the slot, so an older build refuses such a
+    // record whole; a base-path restore key of an older record folds onto the slot.
+    firstMessageFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'firstMessage', keepForeign: true },
+    exampleMessageFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'exampleMessage', keepForeign: true },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -723,6 +730,8 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     presetSepParamOverridesReasoningEffort: { labelKey: 'studioPresetReasoningEffort', qualifier: { literal: 'overrides' }, focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetSepParamOverridesReasoningEffort' } },
     presetSepParamOverridesVerbosity: { labelKey: 'studioPresetVerbosity', qualifier: { literal: 'overrides' }, focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetSepParamOverridesVerbosity' } },
     depthPromptFix: { labelKey: 'depthPrompt', focus: { form: 'studio-advanced-form', part: 'studio-form-depth-prompt' } },
+    firstMessageFix: { labelKey: 'firstMessage', focus: 'firstMessage' },
+    exampleMessageFix: { labelKey: 'exampleMessage', focus: 'example' },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed

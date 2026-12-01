@@ -427,12 +427,12 @@ describe('the sheet lists what it restores and lands one step', () => {
         expect([character.firstMessage, character.exampleMessage]).toEqual(['f1', 'e1'])
         click('studio-history-restore-open')
         await settle()
-        expect(parts('studio-restore-field').map((row) => row.dataset.path)).toEqual(['desc', 'firstMessage', 'exampleMessage', 'alternateGreetings'])
+        expect(parts('studio-restore-field').map((row) => row.dataset.path)).toEqual(['desc', 'firstMessageFix', 'exampleMessageFix', 'alternateGreetings'])
         expect(parts('studio-restore-field').map((row) => row.querySelector('span')?.textContent)).toEqual(['description', 'firstMessage', 'exampleMessage', 'altGreet'])
 
         character.firstMessage = 'changed outside Studio'
         flushSync()
-        expect(parts('studio-restore-keep').map((box) => box.dataset.path)).toEqual(['firstMessage'])
+        expect(parts('studio-restore-keep').map((box) => box.dataset.path)).toEqual(['firstMessageFix'])
         click('studio-restore-confirm')
         expect(character.firstMessage).toBe('changed outside Studio')
         expect(character.exampleMessage).toBe('e0')
@@ -457,9 +457,27 @@ describe('the sheet lists what it restores and lands one step', () => {
         click('studio-history-restore-open')
         await settle()
         expect(parts('studio-restore-field').map((row) => row.dataset.path)).toEqual(
-            ['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'alternateGreetings'])
+            ['desc', 'firstMessageFix', 'exampleMessageFix', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'alternateGreetings'])
         expect(parts('studio-restore-field').map((row) => row.querySelector('span')?.textContent)).toEqual(
             ['description', 'firstMessage', 'exampleMessage', 'customPromptTemplateToggle', 'hideChatIcon', 'studioFormRenderWhenComplete', 'altGreet'])
+    })
+
+    // Regression reproducer (#980, MC-6561): the sheet lists a text edited through its base path at the position of the
+    // first row of its alias group, not after every other row. On the base it sorts by the restore order and lists the
+    // system prompt slot after the nickname.
+    test('SH-S1 a system prompt edit sits between the chat icon and the nickname, not last', async () => {
+        ;(live() as unknown as Record<string, unknown>).systemPrompt = 's0'
+        const { service } = await openHistory()
+        expect(service.editField(A, 'systemPrompt', 's1').ok).toBe(true)
+        service.closeOpenStep(A)
+        expect(service.editField(A, 'hideChatIcon', true).ok).toBe(true)
+        service.closeOpenStep(A)
+        expect(service.editField(A, 'nickname', 'n1').ok).toBe(true)
+        service.closeOpenStep(A)
+        click('studio-history-restore-open')
+        await settle()
+        expect(parts('studio-restore-field').map((row) => row.dataset.path)).toEqual(['desc', 'hideChatIcon', 'systemPromptFix', 'nickname', 'alternateGreetings'])
+        expect(parts('studio-restore-field').map((row) => row.querySelector('span')?.textContent)).toEqual(['description', 'hideChatIcon', 'systemPrompt', 'nickname', 'altGreet'])
     })
 
     test('a field changed outside Studio is kept by default, and overwritten when the user unchecks it', async () => {

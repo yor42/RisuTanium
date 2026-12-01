@@ -295,14 +295,14 @@ describe('A6: undo, redo and the restore point bring each new field back', () =>
         harness.service.editText(A, 'exampleMessage', 'e1', 'single')
         harness.service.editText(A, 'customModuleToggle', 't1', 'single')
         const restore = harness.service.view(A).restore
-        expect(Object.keys(restore?.fields ?? {}).sort()).toEqual(['customModuleToggle', 'desc', 'exampleMessage', 'firstMessage'])
+        expect(Object.keys(restore?.fields ?? {}).sort()).toEqual(['customModuleToggle', 'desc', 'exampleMessageFix', 'firstMessageFix'])
         await harness.clock.advance(SAVE_DEBOUNCE_MS)
 
         studioScreen.chaId = 'A'
         const reloaded = build(harness.store.shared)
         harness = reloaded
         await reloaded.service.whenReady(A)
-        expect(Object.keys(reloaded.service.view(A).restore?.fields ?? {}).sort()).toEqual(['customModuleToggle', 'desc', 'exampleMessage', 'firstMessage'])
+        expect(Object.keys(reloaded.service.view(A).restore?.fields ?? {}).sort()).toEqual(['customModuleToggle', 'desc', 'exampleMessageFix', 'firstMessageFix'])
         expect(reloaded.service.restore(A, new Set()).ok).toBe(true)
         expect(live().desc).toBe('d0')
         expect(live().firstMessage).toBe('f0')

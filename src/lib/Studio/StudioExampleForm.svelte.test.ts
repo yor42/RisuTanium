@@ -43,6 +43,7 @@ import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/t
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { createSaveAck, type SaveAck, type SaveAckDeps } from 'src/ts/studio/edit/saveAck.svelte'
 import { refusalText } from 'src/ts/studio/edit/studioToasts'
+import { EX_SLOT } from 'src/ts/studio/history/tests/greetingFix.records.test-helpers'
 import { addBlock, deleteCard, markOpening, moveBlock } from 'src/ts/studio/longText/exampleCards'
 import { V2_CRLF_EXAMPLE } from 'src/ts/studio/longText/exampleFixtures.test-helpers'
 import { createMacroIndex } from 'src/ts/studio/longText/macroIndex'
@@ -281,7 +282,17 @@ describe('F3 viewing and editing example cards', () => {
         expect(h.marks).toBe(3)
         const steps = stepsOf(rig.service)
         expect(steps).toHaveLength(1)
-        expect(steps[0].label).toEqual({ kind: 'field', field: 'exampleMessage' })
+        expect(steps[0].label).toEqual({ kind: 'field', field: EX_SLOT })
+        expect(steps[0].ops.map((op) => (op.op === 'set' ? op.path : op.op))).toEqual([EX_SLOT])
+    })
+
+    test('X-2b moving a card records one step that sets the example message slot', async () => {
+        const rig = await mountWith('<START>\nA\n<START>\nB')
+        await openMenu(1)
+        await pickItem('studio-example-move-up')
+        const steps = stepsOf(rig.service)
+        expect(steps).toHaveLength(1)
+        expect(steps[0].ops.map((op) => (op.op === 'set' ? op.path : op.op))).toEqual([EX_SLOT])
     })
 
     test('X-9 while the owner loads or is not editable the cards are read-only, the controls are disabled and nothing is called', async () => {
@@ -769,23 +780,49 @@ describe('F4 the text view', () => {
 // ---------------------------------------------------------------- absent key
 
 describe('F3 a character without an example text', () => {
-    test('X-20 the form mounts empty; Add and text-view typing are refused with the refusal line and write nothing', async () => {
+    // Regression reproducer (#980): on the base the example row is not editable over an absent key, so Add and typing are refused.
+    test('X-20 the form mounts empty; Add lands and undo deletes the key; text-view typing lands too', async () => {
         const rig = await mountWith(undefined)
         expect(part('studio-example-empty')?.textContent).toBe('ltExEmpty')
         ;(part('studio-example-add') as HTMLButtonElement).click()
         await settle()
-        expect(refusalLine()).toBe(refusalText('precondition'))
+        expect(refusalLine()).toBeUndefined()
+        expect('exampleMessage' in live()).toBe(true)
+        expect(stepsOf(rig.service)).toHaveLength(1)
+        expect(rig.service.undo(A)).toMatchObject({ ok: true })
         expect('exampleMessage' in live()).toBe(false)
         ;(part('studio-example-view-text') as HTMLButtonElement).click()
         await settle()
         typeIn(textView(), 'typed')
-        expect(refusalLine()).toBe(refusalText('precondition'))
-        expect('exampleMessage' in live()).toBe(false)
-        expect(h.marks).toBe(0)
-        expect(stepsOf(rig.service)).toHaveLength(0)
+        expect(refusalLine()).toBeUndefined()
+        expect(live().exampleMessage).toBe('typed')
+    })
+
+    // Regression reproducer (#980): on the base a stored 5 reads as empty text with no note, and Add is refused.
+    test('X-21 an example message stored as 5 shows the foreign note in both views; Add replaces it and undo restores 5 and the note', async () => {
+        const rig = await mountWith(undefined)
+        await unmountAll()
+        ;(live() as unknown as Record<string, unknown>).exampleMessage = 5
+        mountForm()
+        await settle()
+        const note = () => document.querySelector<HTMLElement>('[data-part="studio-field-note"][data-path="exampleMessageFix"]')
+        expect(note()?.textContent).toContain('studioModAdvValueForeign(5)')
+        ;(part('studio-example-view-text') as HTMLButtonElement).click()
+        await settle()
+        expect(note()?.textContent).toContain('studioModAdvValueForeign(5)')
+        expect(textView().value).toBe('')
+        ;(part('studio-example-view-list') as HTMLButtonElement).click()
+        await settle()
+        ;(part('studio-example-add') as HTMLButtonElement).click()
+        await settle()
+        expect(typeof live().exampleMessage).toBe('string')
+        expect(note()).toBeNull()
+        expect(rig.service.undo(A)).toMatchObject({ ok: true })
+        await settle()
+        expect((live() as unknown as Record<string, unknown>).exampleMessage).toBe(5)
+        expect(note()?.textContent).toContain('studioModAdvValueForeign(5)')
     })
 })
-
 // ---------------------------------------------------------------- the focus layer on a card
 
 describe('F3c the focus layer on an example card', () => {
