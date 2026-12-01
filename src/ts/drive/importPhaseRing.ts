@@ -62,7 +62,14 @@ export function measureNotesOn(): boolean {
  * only the flag, so a writer module can use it without joining the import graph of `storeImport.ts`.
  */
 export function noteMeasurePhase(phase: string): void {
-    if (!measureNotesOn()) {
+    if (!MEASURE) {
+        return
+    }
+    try {
+        if (typeof localStorage === 'undefined' || localStorage.getItem(MEASURE_NOTE_KEY) !== 'on') {
+            return
+        }
+    } catch {
         return
     }
     const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize

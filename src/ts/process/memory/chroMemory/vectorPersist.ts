@@ -618,13 +618,13 @@ export async function loadVectors(source: LoadTarget): Promise<void> {
             const tTotal = MEASURE ? performance.now() : 0
             const store = await getAppStore()
             noteLoad('store-ready', tTotal)
-            if (measureNotesOn()) await noteInvokes(null)
+            if (MEASURE && measureNotesOn()) await noteInvokes(null)
             const loaded = await loadPersisted(store, { owner: source.owner, chat: source.chat, modelKey: source.modelKey })
             const tImport = MEASURE ? performance.now() : 0
             source.importLoaded(loaded)
             noteLoad('import', tImport)
             noteLoad('total', tTotal)
-            if (measureNotesOn()) void noteInvokes('invokes')
+            if (MEASURE && measureNotesOn()) void noteInvokes('invokes')
         }
     } catch {
         // Nothing persisted is usable; the indexer embeds what is missing.
