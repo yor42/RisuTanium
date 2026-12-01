@@ -6,6 +6,13 @@
 /** Above this many non-database bytes (assets and unit entries) an Android import is announced. A test replaces it through the module mock. */
 export const IMPORT_TIME_WARNING_BYTES = 1024 * 1024 * 1024
 
+/**
+ * Above this many file entries an Android import is announced even when the bytes are small: each entry costs a fixed
+ * copy time, so a backup of very many small files is slow however few bytes it holds (17,076 entries about 2 minutes,
+ * 150,070 entries 52 minutes; nothing between was measured, so the figure is a judgement). A test replaces it through the module mock.
+ */
+export const IMPORT_TIME_WARNING_ENTRIES = 20_000
+
 const MIB = 1024 * 1024
 
 /** Seconds per file entry visited by the copy, from the 1 KiB runs on the measured phone (0.77 to 1.03 ms). */
