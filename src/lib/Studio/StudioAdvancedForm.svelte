@@ -24,7 +24,7 @@
     // records the step. The history banner, the loading line and the retry button belong to the example form mounted
     // between the two sections under the same condition, so this form shows none of them: its fields are read-only
     // while the owner's history is not editable, and a refused write shows the refusal line of the section.
-    type TextPath = Extract<SetPath, 'systemPromptFix' | 'replaceGlobalNoteFix' | 'additionalTextFix' | 'personalityFix' | 'scenarioFix' | 'depth_prompt.prompt' | 'additionalData.creator' | 'additionalData.character_version' | 'nickname' | 'defaultVariables' | 'translatorNote'>
+    type TextPath = Extract<SetPath, 'systemPromptFix' | 'replaceGlobalNoteFix' | 'additionalTextFix' | 'personalityFix' | 'scenarioFix' | 'depthPromptFix' | 'additionalData.creator' | 'additionalData.character_version' | 'nickname' | 'defaultVariables' | 'translatorNote'>
 
     interface LongSpec {
         path: TextPath
@@ -53,7 +53,7 @@
         { path: 'additionalTextFix', label: () => language.additionalText, mode: 'cbs', gated: false },
         { path: 'personalityFix', label: () => language.personality, mode: 'cbs', gated: true },
         { path: 'scenarioFix', label: () => language.scenario, mode: 'cbs', gated: true },
-        { path: 'depth_prompt.prompt', label: () => language.depthPrompt, mode: 'cbs', gated: false },
+        { path: 'depthPromptFix', label: () => language.depthPrompt, mode: 'cbs', gated: false },
     ]
     const LINES: readonly LineSpec[] = [
         { path: 'additionalData.creator', label: () => language.creator },

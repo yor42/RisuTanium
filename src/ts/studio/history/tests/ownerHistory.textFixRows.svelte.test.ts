@@ -17,6 +17,7 @@ import { createOwnerHistoryService, type OwnerHistoryService } from '../ownerHis
 import { characterOwnerKey } from '../ownerPhase'
 import { createFakeClock } from './historyTestKit.test-helpers'
 import { createClaimDouble, createMemoryStudioStore } from './studioStoreDoubles'
+import { DEPTH_SLOT } from './depthPromptFix.records.test-helpers'
 import { fixOf } from './textFix.records.test-helpers'
 
 const h = vi.hoisted(() => ({ marks: 0 }))
@@ -47,6 +48,7 @@ interface LiveCharacter {
     emotionImages: [string, string][]
     systemPrompt?: string
     replaceGlobalNote?: string
+    depth_prompt?: { depth: number; prompt?: string }
 }
 
 const SMILE: Row = ['smile', 'assets/smile.png', 'png']
@@ -225,6 +227,62 @@ describe('T733-MIX: form edits through the fix path and a merge on one field sta
 
         expect(service.undo(A)).toEqual({ ok: true })
         expect(live().replaceGlobalNote).toBe(MERGED_TYPED)
+        expect(rowNames()).toEqual(['smile', 'wave'])
+    })
+})
+
+describe('R6: depth prompt edits through the fix path and a merge on depth_prompt/prompt stay consistent', () => {
+    // Regression reproducer (#979): on the base the first edit over `{depth: 3}` is refused `precondition`.
+    test('undo all, redo all, revert and the undo of the revert from a container with no prompt key', async () => {
+        putCharacter({ depth_prompt: { depth: 3 } })
+        await service.whenReady(A)
+        expect(service.editText(A, DEPTH_SLOT, 'x {{image::grin}}', 'single')).toEqual({ ok: true })
+        clock.tick(60_000)
+        const first = service.view(A).done[0].id
+        expect(service.assetMerge(A, modelOf(), byPathOnly).ok).toBe(true)
+        expect(live().depth_prompt).toStrictEqual({ depth: 3, prompt: 'x {{image::smile}}' })
+        clock.tick(60_000)
+        expect(service.editText(A, DEPTH_SLOT, 'x {{image::smile}} y', 'single')).toEqual({ ok: true })
+        const MERGED_TYPED = { depth: 3, prompt: 'x {{image::smile}} y' }
+
+        for (let step = 0; step < 3; step += 1) {
+            expect(service.undo(A)).toEqual({ ok: true })
+        }
+        expect(live().depth_prompt).toStrictEqual({ depth: 3 })
+        expect(rowNames()).toEqual(['smile', 'wave', 'grin'])
+        for (let step = 0; step < 3; step += 1) {
+            expect(service.redo(A)).toEqual({ ok: true })
+        }
+        expect(live().depth_prompt).toStrictEqual(MERGED_TYPED)
+        expect(rowNames()).toEqual(['smile', 'wave'])
+
+        expect(service.revertTo(A, first)).toMatchObject({ ok: true })
+        expect(live().depth_prompt).toStrictEqual({ depth: 3, prompt: 'x {{image::grin}}' })
+        expect(rowNames()).toEqual(['smile', 'wave', 'grin'])
+
+        expect(service.undo(A)).toEqual({ ok: true })
+        expect(live().depth_prompt).toStrictEqual(MERGED_TYPED)
+        expect(rowNames()).toEqual(['smile', 'wave'])
+    })
+
+    // The alias `set` names `depth_prompt/prompt` as a text target, so the revert's replay rules treat it as a text op.
+    test('ROWS-t analogue: the undo of a revert across an alias edit and a merge lists a prompt changed elsewhere as not restored', async () => {
+        putCharacter({ depth_prompt: { depth: 3 } })
+        await service.whenReady(A)
+        expect(service.editField(A, 'desc', 'd1').ok).toBe(true)
+        const base = service.view(A).done[0].id
+        clock.tick(60_000)
+        expect(service.editText(A, DEPTH_SLOT, 'x {{image::grin}}', 'single')).toEqual({ ok: true })
+        clock.tick(60_000)
+        expect(service.assetMerge(A, modelOf(), byPathOnly).ok).toBe(true)
+        expect(service.revertTo(A, base)).toMatchObject({ ok: true })
+        expect(live().depth_prompt).toStrictEqual({ depth: 3 })
+        expect(rowNames()).toEqual(['smile', 'wave', 'grin'])
+        live().depth_prompt = { depth: 3, prompt: 'edited elsewhere' }
+
+        expect(service.undo(A)).toEqual({ ok: true, skipped: 1, notRestored: ['depth_prompt/prompt'] })
+
+        expect(live().depth_prompt).toStrictEqual({ depth: 3, prompt: 'edited elsewhere' })
         expect(rowNames()).toEqual(['smile', 'wave'])
     })
 })

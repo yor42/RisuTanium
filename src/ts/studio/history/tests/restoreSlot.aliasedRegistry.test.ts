@@ -23,7 +23,7 @@ describe('restoreSlotOf over the aliased registry', () => {
         expect(restoreSlotOf('desc')).toBe('desc')
     })
 
-    test('T4: the alias groups are the nine real pairs plus the synthetic pair, and the rule holds for them', async () => {
+    test('T4: the alias groups are the ten real pairs plus the synthetic pair, and the rule holds for them', async () => {
         expect(await aliasGroups()).toEqual([
             [SYNTH_BASE, SYNTH_ALIAS],
             ['systemPrompt', 'systemPromptFix'],
@@ -31,6 +31,7 @@ describe('restoreSlotOf over the aliased registry', () => {
             ['additionalText', 'additionalTextFix'],
             ['personality', 'personalityFix'],
             ['scenario', 'scenarioFix'],
+            ['depth_prompt.prompt', 'depthPromptFix'],
             [BASE, FIX],
             ['utilityBot', UTILITY_FIX],
             ['escapeOutput', 'escapeOutputFix'],

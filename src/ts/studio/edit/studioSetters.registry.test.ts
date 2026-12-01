@@ -80,6 +80,7 @@ const VALUE_OF: Record<Exclude<SetPath, `preset${string}` | 'orderByOrder'>, str
     additionalTextFix: 'new additional text',
     personalityFix: 'new personality',
     scenarioFix: 'new scenario',
+    depthPromptFix: 'new depth prompt',
 }
 
 describe('T-W1: the writers of the builtin holders', () => {

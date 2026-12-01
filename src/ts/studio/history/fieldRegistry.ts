@@ -35,6 +35,14 @@
 //   has the same `holders` and `value` and accepts every reading of the earlier rows: `keepForeign` and
 //   `editWhenAbsent: true` whenever an earlier alias has them, and every alias with `editWhenAbsent: true` has the later
 //   row's `absent`. A session kind listing an alias lists the later row. The alias guard test pins this.
+// - A flat alias row may give a registered dotted path as its `property` (`depthPromptFix` over `depth_prompt.prompt`).
+//   It then reads, writes, seeds and folds exactly as that dotted path and is that path's restore slot; the frozen-facts
+//   test pins the exact list of such rows. A non-object container still reads as absent before any foreign
+//   classification, so a replaced damaged container is not restorable: its undo writes the absent reading through the
+//   slot's `absent: 'delete'` into the fresh container and leaves `prompt` out. A record written before the slot existed
+//   holds the base path as its restore key; that key folds onto the slot.
+//   Once this build writes the record again it names the slot, and an older build then refuses the whole record and keeps
+//   its bytes.
 
 import type { languageEnglish } from '../../../lang/en'
 import type { Chat, character } from '../../storage/database.svelte'
@@ -401,6 +409,13 @@ export const FIELD_SPECS = {
     presetSepParamOverridesDeepseekReasoningEffort: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true },
     presetSepParamOverridesReasoningEffort: { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true },
     presetSepParamOverridesVerbosity: { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true },
+    // #979: the depth prompt stored with a missing or non-string `prompt`. The row is the slot of the base row
+    // `depth_prompt.prompt` through that dotted path as its `property`: a missing key inside an object container is edited
+    // in place and deleted again by undo, a stored non-string is kept as a foreign reading that undo puts back, an absent or
+    // null container is seeded and a non-object container is replaced by a fresh one and not restored. The base row stays
+    // frozen. A base-path restore key of an older record folds onto the slot, and one whose `before` is an absent reading
+    // restores through the slot as a deletion of `prompt`. Older builds refuse a record naming this path whole.
+    depthPromptFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'depth_prompt.prompt', keepForeign: true },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -707,6 +722,7 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     presetSepParamOverridesDeepseekReasoningEffort: { labelKey: 'studioPresetDeepseekEffort', qualifier: { literal: 'overrides' }, focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetSepParamOverridesDeepseekReasoningEffort' } },
     presetSepParamOverridesReasoningEffort: { labelKey: 'studioPresetReasoningEffort', qualifier: { literal: 'overrides' }, focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetSepParamOverridesReasoningEffort' } },
     presetSepParamOverridesVerbosity: { labelKey: 'studioPresetVerbosity', qualifier: { literal: 'overrides' }, focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetSepParamOverridesVerbosity' } },
+    depthPromptFix: { labelKey: 'depthPrompt', focus: { form: 'studio-advanced-form', part: 'studio-form-depth-prompt' } },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed
@@ -719,24 +735,32 @@ interface HolderTypes {
 }
 type PropertyNameOf<Specs, P extends keyof Specs> = Specs[P] extends { readonly property: infer Q extends string } ? Q : P
 type HoldersOf<Specs extends Record<string, FieldFacts>, P extends keyof Specs & string> = Specs[P]['holders'][number]
-// The paths of `Specs` whose holder access does not exist. A flat path's property must be a key of each holder. A dotted
-// path `A.B` must name a container `A` of CONTAINER_SEEDS and a key `B` of its seed whose type matches the value type,
-// be held by `character` only and give no `property`.
-export type MissingHolderPropertyOf<Specs extends Record<string, FieldFacts>> = {
-    [P in keyof Specs & string]: P extends `${infer A}.${infer B}`
+// `P` when the container access `Q` (`A.B`) of path `P` does not exist: `A` must be a container of CONTAINER_SEEDS and `B`
+// a key of its seed whose type matches the value type, and the path must be held by `character` only.
+type ContainerAccessMissing<Specs extends Record<string, FieldFacts>, P extends keyof Specs & string, Q extends string> =
+    Q extends `${infer A}.${infer B}`
         ? A extends ContainerName
             ? B extends keyof (typeof CONTAINER_SEEDS)[A]
                 ? HoldersOf<Specs, P> extends 'character'
-                    ? Specs[P] extends { readonly property: string }
-                        ? P
-                        : Specs[P]['value'] extends 'text'
-                          ? (typeof CONTAINER_SEEDS)[A][B] extends string
-                              ? never
-                              : P
-                          : P
+                    ? Specs[P]['value'] extends 'text'
+                        ? (typeof CONTAINER_SEEDS)[A][B] extends string
+                            ? never
+                            : P
+                        : P
                     : P
                 : P
             : P
-        : { [H in HoldersOf<Specs, P>]: PropertyNameOf<Specs, P> extends keyof HolderTypes[H] ? never : P }[HoldersOf<Specs, P>]
+        : P
+// The paths of `Specs` whose holder access does not exist. A flat path's property must be a key of each holder, unless the
+// property is itself a dotted container access, which is checked like a dotted path. A dotted path `A.B` must pass that
+// check and give no `property`.
+export type MissingHolderPropertyOf<Specs extends Record<string, FieldFacts>> = {
+    [P in keyof Specs & string]: P extends `${string}.${string}`
+        ? Specs[P] extends { readonly property: string }
+            ? P
+            : ContainerAccessMissing<Specs, P, P>
+        : PropertyNameOf<Specs, P> extends `${string}.${string}`
+          ? ContainerAccessMissing<Specs, P, PropertyNameOf<Specs, P> & string>
+          : { [H in HoldersOf<Specs, P>]: PropertyNameOf<Specs, P> extends keyof HolderTypes[H] ? never : P }[HoldersOf<Specs, P>]
 }[keyof Specs & string]
 export const HOLDER_PROPERTIES_EXIST: [MissingHolderPropertyOf<typeof FIELD_SPECS>] extends [never] ? true : never = true

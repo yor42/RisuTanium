@@ -80,7 +80,7 @@ describe('T1-SV: the service over the S1 paths', () => {
         expect('depth_prompt.prompt' in live()).toBe(false)
         expect(h.marks).toBeGreaterThan(0)
         expect(service.view(A).done.map((step) => step.label)).toEqual([{ kind: 'field', field: 'depth_prompt.prompt' }])
-        expect(service.view(A).restore?.fields['depth_prompt.prompt']).toEqual({ before: { had: true, value: '' }, last: { had: true, value: 'x' } })
+        expect(service.view(A).restore?.fields[restoreSlotOf('depth_prompt.prompt')]).toEqual({ before: { had: true, value: '' }, last: { had: true, value: 'x' } })
         expect(service.undo(A).ok).toBe(true)
         expect(live().depth_prompt).toStrictEqual({ depth: 0, prompt: '' })
         expect(service.redo(A).ok).toBe(true)
