@@ -21,9 +21,9 @@ vi.mock('@tauri-apps/plugin-os', () => ({ type: () => 'android' }))
 
 import { writeFileAtomic } from 'src/ts/storage/tauriAtomicWrite'
 import { writeFileDurable } from 'src/ts/storage/tauriDurableWrite'
+import { WRITE_CHUNK_BYTES } from 'src/ts/storage/tauriByteTransport'
 
-const ONE_MEGABYTE = 1024 * 1024
-const INPUT_BYTES = 3 * ONE_MEGABYTE + 12345
+const INPUT_BYTES = 2 * WRITE_CHUNK_BYTES + 12345
 
 function input(): Uint8Array {
     return Uint8Array.from({ length: INPUT_BYTES }, (_, i) => (i * 11 + 5) % 251)
@@ -71,7 +71,8 @@ describe('Android payload size', () => {
 
         const payloads = transportedPayloads()
         expect(payloads.reduce((sum, size) => sum + size, 0)).toBe(INPUT_BYTES)
-        expect(Math.max(...payloads)).toBeLessThanOrEqual(ONE_MEGABYTE)
+        expect(Math.max(...payloads)).toBeLessThanOrEqual(WRITE_CHUNK_BYTES)
+        expect(payloads.length).toBeGreaterThanOrEqual(3)
     })
 
     test('writeFileAtomic carries the file in payloads of at most one chunk', async () => {
@@ -79,6 +80,7 @@ describe('Android payload size', () => {
 
         const payloads = transportedPayloads()
         expect(payloads.reduce((sum, size) => sum + size, 0)).toBe(INPUT_BYTES)
-        expect(Math.max(...payloads)).toBeLessThanOrEqual(ONE_MEGABYTE)
+        expect(Math.max(...payloads)).toBeLessThanOrEqual(WRITE_CHUNK_BYTES)
+        expect(payloads.length).toBeGreaterThanOrEqual(3)
     })
 })

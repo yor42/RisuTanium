@@ -40,8 +40,12 @@ export const TEXT_RANGE_MAX_BYTES = 64 * 1024
 /** Most file bytes one desktop IPC call carries, in either direction. */
 export const CHUNK_MAX = 4 * 1024 * 1024
 
-/** The bytes one Android write chunk carries before base64. Each chunk is encoded and decoded on its own. */
-export const WRITE_CHUNK_BYTES = 1024 * 1024
+/**
+ * The bytes one Android write chunk carries before base64: the command's own cap (`MAX_CHUNK_BYTES` in
+ * `chunked_io.rs`), so a chunk of exactly this size is accepted. Each chunk is encoded and decoded on its own, and
+ * the chunks of one file stay serial (the command appends only at the temp file's current length).
+ */
+export const WRITE_CHUNK_BYTES = 8 * 1024 * 1024
 
 /** The bytes one Android read piece asks for. A file this size or smaller costs one call. */
 export const READ_PIECE_BYTES = 8 * 1024 * 1024

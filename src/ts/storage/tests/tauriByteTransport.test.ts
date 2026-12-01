@@ -295,7 +295,40 @@ describe('writeChunked', () => {
             expect(leftoverTemps()).toEqual([])
         })
     })
-})
+
+    // Compatibility guard: the chunk the command accepts at most goes through in one call (the fake refuses a larger one).
+    test('a value of exactly WRITE_CHUNK_BYTES is one write_chunk call carrying all of it', async () => {
+        const bytes = new Uint8Array(WRITE_CHUNK_BYTES).fill(7)
+
+        await writeChunked(KEY, bytes, true)
+
+        expect(h.chunk.callsOf('write_chunk')).toHaveLength(1)
+        expect(h.chunk.chunkSizes).toEqual([8 * 1024 * 1024])
+        expect(h.fs.files.get(KEY)?.length).toBe(WRITE_CHUNK_BYTES)
+        expect(leftoverTemps()).toEqual([])
+    })
+
+    // Compatibility guard on the stand-in: a chunk above the command's cap is refused, so a writer that outgrew
+    // WRITE_CHUNK_BYTES would fail here.
+    test('a chunk one byte above WRITE_CHUNK_BYTES is refused by the stand-in and leaves nothing', async () => {
+        await expect(writeChunked(KEY, new Uint8Array(WRITE_CHUNK_BYTES + 1), true, WRITE_CHUNK_BYTES + 1)).rejects.toMatch(/above the/)
+
+        expect(h.fs.files.has(KEY)).toBe(false)
+        expect(leftoverTemps()).toEqual([])
+    })
+
+    test('a failure of the second WRITE_CHUNK_BYTES chunk rejects, aborts the same write and leaves no file at the key', async () => {
+        h.chunk.failWrites(({ offset }) => (offset === WRITE_CHUNK_BYTES ? 'disk full (os error 28)' : undefined))
+
+        await expect(writeChunked(KEY, new Uint8Array(2 * WRITE_CHUNK_BYTES + 5).fill(3), true)).rejects.toBe('disk full (os error 28)')
+
+        expect(h.chunk.callsOf('write_chunk').map((call) => call.args.offset)).toEqual([0, WRITE_CHUNK_BYTES])
+        const aborts = h.chunk.callsOf('abort_chunked')
+        expect(aborts).toHaveLength(1)
+        expect(aborts[0].args.id).toBe(h.chunk.callsOf('write_chunk')[0].args.id)
+        expect(h.fs.files.has(KEY)).toBe(false)
+        expect(leftoverTemps()).toEqual([])
+    })})
 
 describe('readRanged', () => {
     function plant(length: number): Uint8Array {

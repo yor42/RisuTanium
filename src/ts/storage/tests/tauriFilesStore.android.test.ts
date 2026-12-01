@@ -268,14 +268,16 @@ describe('Tauri files store writeBlob progress on Android', () => {
     // Regression reproducer: a report made before the writer accepts a slice would add one for the slice whose write rejects.
     test('a chunk write that rejects on a later slice reports only the slices the writer accepted, and nothing after', async () => {
         const store = createTauriFilesStore({ platform: 'posix' })
-        const total = 3 * CHUNK_MAX
-        h.chunk.failWrites(({ offset }) => (offset >= 2 * CHUNK_MAX ? 'No space left on device (os error 28)' : undefined))
+        // Each CHUNK_MAX slice is its own writer chunk, sent when the next slice arrives; the send at offset WRITE_CHUNK_BYTES fails, so the slices before the one that triggers it were accepted and the one after it is never read.
+        const total = 2 * WRITE_CHUNK_BYTES + CHUNK_MAX
+        const accepted = (2 * WRITE_CHUNK_BYTES) / CHUNK_MAX - 1
+        h.chunk.failWrites(({ offset }) => (offset >= WRITE_CHUNK_BYTES ? 'No space left on device (os error 28)' : undefined))
         const reports: Array<[number, number]> = []
 
         await expect(store.writeBlob?.(KEY, new Blob([patterned(total) as BlobPart]), 'unconditional', (written, size) => { reports.push([written, size]) })).rejects.toThrow()
         await new Promise((resolve) => setTimeout(resolve, 0))
 
-        expect(reports).toEqual([[CHUNK_MAX, total], [2 * CHUNK_MAX, total]])
+        expect(reports).toEqual(Array.from({ length: accepted }, (_, slice) => [(slice + 1) * CHUNK_MAX, total]))
         expect(h.fs.files.has(KEY)).toBe(false)
     })
 })

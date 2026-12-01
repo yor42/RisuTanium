@@ -416,14 +416,14 @@ vi.mock('src/ts/drive/restoreProgress', async (importOriginal) => {
 import { injectRestoreStore } from './restoreSupport'
 import { isRestoreCopyText, restoreCopyPercent } from './restoreWaitText'
 import { resetStore2ShellBox, store2ShellMock, useStore2RestorePage, type Store2ShellBox } from './store2ShellStub'
-import { LoadLocalBackup, LoadPickedLocalBackup } from 'src/ts/drive/backuplocal'
+import { ANDROID_ASSET_BATCH_LIMITS, LoadLocalBackup, LoadPickedLocalBackup } from 'src/ts/drive/backuplocal'
 import { dbWriteLock } from 'src/ts/globalApi.svelte'
 import { language } from 'src/lang'
 import { alertWait } from 'src/ts/alert'
 import { encodeRisuSaveLegacy } from 'src/ts/storage/risuSave'
 import { createTauriFilesStore } from 'src/ts/storage/store/tauriFilesStore'
 import { CHUNK_MAX, resetByteTransportForTests, WRITE_CHUNK_BYTES } from 'src/ts/storage/tauriByteTransport'
-import { resetAssetBatchAvailabilityForTests } from 'src/ts/storage/tauriAssetBatch'
+import { B64_BATCH_BODY_MAX_BYTES, resetAssetBatchAvailabilityForTests } from 'src/ts/storage/tauriAssetBatch'
 import { overrideBackupWindowBytes } from 'src/ts/drive/backupContainer'
 import { resetBusyActionsForTest } from 'src/ts/process/memory/busyActions'
 import { ANDROID_EXPORT_PIECE_BYTES } from 'src/ts/drive/assetPieces'
@@ -432,6 +432,12 @@ import { ANDROID_EXPORT_PIECE_BYTES } from 'src/ts/drive/assetPieces'
 
 const encoder = new TextEncoder()
 const MIB = 1024 * 1024
+/** The entry bytes one batch call carries on the Android restore path. */
+const BATCH_BYTES = ANDROID_ASSET_BATCH_LIMITS.batchBytes
+/** An entry of a third of a batch: three share a call, a fourth starts the next. */
+const MID_ENTRY = Math.floor(BATCH_BYTES / 3)
+/** An entry above the batch size, streamed in two writer chunks (the second one short). */
+const STREAMED_SIZE = WRITE_CHUNK_BYTES + MIB / 2
 
 function u32le(n: number): Uint8Array {
     const buf = new Uint8Array(4)
@@ -570,6 +576,8 @@ beforeEach(() => {
     platformBox.isTauri = true
     osBox.os = 'android'
     desktop.reset()
+    // The Android chunk command takes WRITE_CHUNK_BYTES per call; the desktop tests below set the desktop bound back.
+    desktop.setCap(WRITE_CHUNK_BYTES)
     wire.batches.length = 0
     wire.chunkKeys.length = 0
     wire.errorKey = null
@@ -665,23 +673,23 @@ describe('a restore on an Android page', () => {
     test('hands the command exactly the pipeline batch size, and no call carries more entry bytes than that', async () => {
         const names = Array.from({ length: 12 }, (_, index) => `m${index}.png`)
 
-        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
+        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(MID_ENTRY, index + 1)])))
 
         expect(wire.batches.length).toBeGreaterThan(1)
         for (const batch of wire.batches) {
-            expect(batch.maxEntryBytes).toBe(WRITE_CHUNK_BYTES)
-            expect(batch.entryBytes).toBeLessThanOrEqual(WRITE_CHUNK_BYTES)
+            expect(batch.maxEntryBytes).toBe(BATCH_BYTES)
+            expect(batch.entryBytes).toBeLessThanOrEqual(BATCH_BYTES)
         }
         expect(alertErrorMock).not.toHaveBeenCalled()
     })
 
-    // The loop used to compare with CHUNK_MAX: a 1 MiB to 4 MiB asset would reach `add` and throw a RangeError.
-    test('streams every asset above the batch size, so an asset between 1 and 4 MiB raises no RangeError', async () => {
+    // The loop used to compare with CHUNK_MAX: an asset between the batch size and CHUNK_MAX would reach `add` and throw a RangeError.
+    test('streams every asset above the batch size, so an asset just above it raises no RangeError', async () => {
         const sizes: [string, number][] = [
-            ['below.bin', MIB - 1],
-            ['exact.bin', MIB],
-            ['above.bin', MIB + 1],
-            ['huge.bin', CHUNK_MAX + 1],
+            ['below.bin', BATCH_BYTES - 1],
+            ['exact.bin', BATCH_BYTES],
+            ['above.bin', BATCH_BYTES + 1],
+            ['huge.bin', WRITE_CHUNK_BYTES + 1],
         ]
         const entries = sizes.map(([name, size], index): [string, Uint8Array] => [name, filled(size, index + 10)])
 
@@ -705,7 +713,7 @@ describe('a restore on an Android page', () => {
         const names = Array.from({ length: 12 }, (_, index) => `e${index}.png`)
         wire.errorKey = 'assets/e1.png'
 
-        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
+        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(MID_ENTRY, index + 1)])))
 
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
         expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
@@ -724,7 +732,7 @@ describe('a restore on an Android page', () => {
         const names = Array.from({ length: 12 }, (_, index) => `r${index}.png`)
         wire.rejectCall = 0
 
-        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
+        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(MID_ENTRY, index + 1)])))
 
         expect(alertErrorMock).toHaveBeenCalledTimes(1)
         expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
@@ -746,7 +754,7 @@ describe('a restore on an Android page', () => {
     // Regression reproducer: a streamed asset (above batchBytes) skips the batch path, and the Android chunked
     // writer does not apply the page key rule, so the refusal used to surface as a whole-import failure.
     test('a streamed asset whose name the store refuses is named in the skip notice and the restore goes on', async () => {
-        await restoreBytes(backupOf([['.bigbad', filled(MIB + 1, 7)], ['good.png', filled(20, 2)]]))
+        await restoreBytes(backupOf([['.bigbad', filled(BATCH_BYTES + 1, 7)], ['good.png', filled(20, 2)]]))
 
         expect(alertErrorMock).not.toHaveBeenCalled()
         expect(alertNormalWaitMock).toHaveBeenCalledWith(language.restoreAssetsSkipped(1, ['.bigbad']))
@@ -767,7 +775,7 @@ describe('a restore on an Android page', () => {
 // layout of one entry is the container's own, the same one the desktop harness's exported backups end up in.
 describe('a restore on an Android page with several large-entry streams at once', () => {
     const KNOB = 'risu-measure-copy'
-    const LARGE_SIZE = MIB + MIB / 2
+    const LARGE_SIZE = STREAMED_SIZE
     const LARGE_NAMES = ['l1.bin', 'l2.bin', 'l3.bin', 'l4.bin', 'l5.bin']
     const SMALL_NAMES = ['s1.png', 's2.png', 's3.png']
 
@@ -911,7 +919,7 @@ describe('a restore on an Android page with several large-entry streams at once'
         const hold = gate()
         wire.batchHold = hold.promise
 
-        const restoring = restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
+        const restoring = restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(MID_ENTRY, index + 1)])))
         await waitForProgress(() => { expect(wire.batchOutstanding).toBe(4) })
         await settleTimers()
 
@@ -922,7 +930,7 @@ describe('a restore on an Android page with several large-entry streams at once'
 
         expect(wire.maxBatchOutstanding).toBe(4)
         for (const [index, name] of names.entries()) {
-            expect(sameBytes(storedBytes(name), filled(300 * 1024, index + 1))).toBe(true)
+            expect(sameBytes(storedBytes(name), filled(MID_ENTRY, index + 1))).toBe(true)
         }
         expect(alertErrorMock).not.toHaveBeenCalled()
         expectCommittedOnce()
@@ -943,7 +951,7 @@ describe('a restore on an Android page with several large-entry streams at once'
     const MIX_FORCED_LARGE = [4, 11, 17, 26, MIX_COUNT - 1]
 
     /**
-     * A phone-like mix built entry by entry: most entries a few KiB, about one in ten between 1 and 4 MiB spread through the
+     * A phone-like mix built entry by entry: most entries a few KiB, about one in ten just above the batch size spread through the
      * file, the last entry before the database a large one, and every body distinct.
      */
     function phoneMix(): { entries: [string, Uint8Array][], largeCount: number } {
@@ -954,7 +962,7 @@ describe('a restore on an Android page with several large-entry streams at once'
             const large = MIX_FORCED_LARGE.includes(index) || random() < 0.08
             if (large) {
                 largeCount++
-                entries.push([`l${index}.bin`, patterned(MIB + 1 + Math.floor(random() * 3 * MIB - 1), index + 1)])
+                entries.push([`l${index}.bin`, patterned(BATCH_BYTES + 1 + Math.floor(random() * MIB / 2), index + 1)])
             } else {
                 entries.push([`s${index}.png`, patterned(1024 + Math.floor(random() * 8 * 1024), index + 1)])
             }
@@ -1016,7 +1024,7 @@ describe('a restore on an Android page with several large-entry streams at once'
         const first = patterned(LARGE_SIZE, 1)
         const second = patterned(LARGE_SIZE, 2)
 
-        await restoreBytes(backupOf([['l1.bin', first], ['.bad1', filled(MIB + 1, 7)], ['l2.bin', second], ['s1.png', filled(40, 3)]]))
+        await restoreBytes(backupOf([['l1.bin', first], ['.bad1', filled(BATCH_BYTES + 1, 7)], ['l2.bin', second], ['s1.png', filled(40, 3)]]))
 
         expect(alertErrorMock).not.toHaveBeenCalled()
         expect(alertNormalWaitMock).toHaveBeenCalledWith(language.restoreAssetsSkipped(1, ['.bad1']))
@@ -1091,7 +1099,7 @@ describe('a restore on an Android page with several large-entry streams at once'
 
 describe('the message while the copies finish on an Android page', () => {
     const FINISHING = 'Finishing copying files...'
-    const LARGE_SIZE = MIB + MIB / 2
+    const LARGE_SIZE = STREAMED_SIZE
 
     function waitTexts(): string[] {
         return vi.mocked(alertWait).mock.calls.map((call) => String(call[0]))
@@ -1161,10 +1169,10 @@ describe('the message while the copies finish on an Android page', () => {
 
     // Guard on the base, which never shows the message; the mutant that drops the failure term turns it red.
     test('shows no finishing message when a failed batch stopped the restore before the end', async () => {
-        const names = Array.from({ length: 60 }, (_, index) => `e${index}.png`)
+        const names = Array.from({ length: 24 }, (_, index) => `e${index}.png`)
         wire.errorKey = 'assets/e1.png'
 
-        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(300 * 1024, index + 1)])))
+        await restoreBytes(backupOf(names.map((name, index): [string, Uint8Array] => [name, filled(MID_ENTRY, index + 1)])))
 
         expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
         expect(waitTexts()).not.toContain(FINISHING)
@@ -1207,6 +1215,7 @@ describe('a restore on a desktop page', () => {
     // Compatibility guard: passes before and after. The desktop keeps the raw command and its 4 MiB batches.
     test('guard: keeps the raw command with the CHUNK_MAX size limit and never the base64 command', async () => {
         osBox.os = 'windows'
+        desktop.setCap(CHUNK_MAX)
 
         await restoreBytes(backupOf([['d1.png', filled(10, 1)], ['d2.png', filled(10, 2)]]))
 
@@ -1221,6 +1230,7 @@ describe('a restore on a desktop page', () => {
     // Compatibility guard: passes before and after. The desktop chunked writer applies the page key rule itself.
     test('guard: a streamed asset whose name the store refuses is named in the skip notice', async () => {
         osBox.os = 'windows'
+        desktop.setCap(CHUNK_MAX)
 
         await restoreBytes(backupOf([['.bigbad', filled(CHUNK_MAX + 1, 7)], ['good.png', filled(20, 2)]]))
 
@@ -1233,7 +1243,7 @@ describe('a restore on a desktop page', () => {
 // The card's copy line (`LoadPickedLocalBackup(file, undefined, { card: true })`): a running byte sum that streams reading
 // beside the copy loop add up. RR = regression reproducer; the base has no card option, so no report is recorded.
 describe('the card copy line of a restore with streamed assets', () => {
-    const LARGE = 2.5 * MIB
+    const LARGE = 2 * WRITE_CHUNK_BYTES + MIB / 2
     const THIRD_SLICE = LARGE - 2 * WRITE_CHUNK_BYTES
     const SMALL_NAMES = ['s1.png', 's2.png', 's3.png']
 
@@ -1330,6 +1340,7 @@ describe('the card copy line of a restore with streamed assets', () => {
     // BR-T13: the desktop's inline streamed path (no pipeline), CG for the legacy texts, RR for the card line.
     test('BR-T13: a streamed desktop asset read in slices raises the line by each slice, never falling', async () => {
         osBox.os = 'windows'
+        desktop.setCap(CHUNK_MAX)
         const bytes = backupOf([['big.bin', filled(4 * CHUNK_MAX + 5, 9)]])
 
         await startCardRestore(bytes)
@@ -1373,7 +1384,7 @@ describe('a restore on an Android page over a store that holds the assets', () =
     test('T2: small and large assets with the held bytes are not sent, the held files stay untouched, and each counts as present', async () => {
         const small = patterned(1000, 1)
         const tiny = filled(40, 2)
-        const big = patterned(5 * MIB + 3, 3)
+        const big = patterned(BATCH_BYTES + 3, 3)
         fakeFs.plant('assets/a.png', small)
         fakeFs.plant('assets/b.png', tiny)
         fakeFs.plant('assets/big.bin', big)
@@ -1389,13 +1400,13 @@ describe('a restore on an Android page over a store that holds the assets', () =
         expect(storedBytes('big.bin')).toBe(before[2])
         expect(assetCounts(end)).toEqual({ written: 0, present: 3 })
         // The large compare reads the held value in the Android piece size, from the start.
-        expect(heldReadOffsets('assets/big.bin')).toEqual([0, ANDROID_EXPORT_PIECE_BYTES, 2 * ANDROID_EXPORT_PIECE_BYTES])
+        expect(heldReadOffsets('assets/big.bin')).toEqual(Array.from({ length: Math.ceil(big.length / ANDROID_EXPORT_PIECE_BYTES) }, (_, piece) => piece * ANDROID_EXPORT_PIECE_BYTES))
         expectCommittedOnce()
         expect(alertErrorMock).not.toHaveBeenCalled()
     })
 
     test('T5 Android: a held large value that differs in its last piece is written through the chunk writer', async () => {
-        const big = patterned(5 * MIB + 3, 3)
+        const big = patterned(BATCH_BYTES + 3, 3)
         const held = big.slice()
         held[held.length - 1] ^= 0xff
         fakeFs.plant('assets/big.bin', held)
@@ -1411,10 +1422,12 @@ describe('a restore on an Android page over a store that holds the assets', () =
     // Regression reproducer (T4): a first import that failed in its second batch left `a` and `b` in the store. On the
     // base the import after it sends `a` and `b` again.
     test('T4: the first import after a partial one skips what landed and writes the rest', async () => {
+        // Two entries fill 80% of a batch; the third starts the second call.
+        const T4_ENTRY = Math.floor(BATCH_BYTES * 0.4)
         const entries: [string, Uint8Array][] = [
-            ['a.png', patterned(400 * 1024, 1)],
-            ['b.png', patterned(400 * 1024, 2)],
-            ['c.png', patterned(400 * 1024, 3)],
+            ['a.png', patterned(T4_ENTRY, 1)],
+            ['b.png', patterned(T4_ENTRY, 2)],
+            ['c.png', patterned(T4_ENTRY, 3)],
         ]
         const bytes = backupOf(entries)
         wire.rejectCall = 1
@@ -1452,7 +1465,7 @@ describe('a restore on an Android page over a store that holds the assets', () =
     // Guard (T7c): a large entry of the key is streamed first, a small entry of the same key follows and the store holds
     // that small value. The later entry must be sent, so the stream cannot be the last writer of the key.
     test('T7c: a large entry streamed first and a small entry of the same key after it: the store ends on the later entry', async () => {
-        const X = patterned(MIB + 5, 1)
+        const X = patterned(BATCH_BYTES + 5, 1)
         const Y = filled(40, 2)
         fakeFs.plant('assets/lk.bin', Y)
         const release = gate()
@@ -1467,6 +1480,89 @@ describe('a restore on an Android page over a store that holds the assets', () =
 
         expect(wire.batches.flatMap((batch) => batch.keys)).toContain('assets/lk.bin')
         expect(sameBytes(storedBytes('lk.bin'), Y)).toBe(true)
+        expectCommittedOnce()
+    })
+})
+
+// Full-size calls: each carries two entries of half a batch, so a call is as large as the pipeline lets it be.
+describe('a restore on an Android page with full-size batch calls', () => {
+    const HALF_BATCH = Math.floor(BATCH_BYTES / 2)
+    const NAMES = Array.from({ length: 10 }, (_, index) => `f${index}.png`)
+
+    function fullBackup(): Uint8Array {
+        return backupOf(NAMES.map((name, index): [string, Uint8Array] => [name, patterned(HALF_BATCH, index + 1)]))
+    }
+
+    /** The bytes of the frames of one recorded call: 8 bytes and the key per entry, plus the entry bytes. */
+    function frameBytes(batch: { keys: string[], entryBytes: number }): number {
+        return batch.entryBytes + batch.keys.reduce((sum, key) => sum + 8 + encoder.encode(key).length, 0)
+    }
+
+    function tempsLeft(): string[] {
+        return [...fakeFs.files.keys()].filter((path) => path.includes('risu-write'))
+    }
+
+    test('four full-size cross-file calls are outstanding at once and a fifth waits, none above the batch size or the body cap', async () => {
+        const hold = gate()
+        wire.batchHold = hold.promise
+
+        const restoring = restoreBytes(fullBackup())
+        await waitForProgress(() => { expect(wire.batchOutstanding).toBe(4) })
+        await settleTimers()
+
+        expect(wire.batchOutstanding).toBe(4)
+        expect(wire.maxBatchOutstanding).toBe(4)
+        hold.release()
+        await restoring
+
+        expect(wire.maxBatchOutstanding).toBe(4)
+        expect(wire.batches.length).toBeGreaterThanOrEqual(5)
+        const [first] = wire.batches
+        expect(first.keys.length).toBeGreaterThan(1)
+        expect(first.entryBytes).toBeGreaterThan(BATCH_BYTES * 0.9)
+        // Absolute, not through the constants: a pipeline back at a 1 MiB chunk carries under 1 MiB a call.
+        expect(first.entryBytes).toBeGreaterThan(7 * MIB)
+        for (const batch of wire.batches) {
+            expect(batch.entryBytes).toBeLessThanOrEqual(BATCH_BYTES)
+            expect(frameBytes(batch)).toBeLessThanOrEqual(B64_BATCH_BODY_MAX_BYTES)
+        }
+        for (const [index, name] of NAMES.entries()) {
+            expect(sameBytes(storedBytes(name), patterned(HALF_BATCH, index + 1))).toBe(true)
+        }
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expectCommittedOnce()
+    })
+
+    test('one of four calls in flight rejecting aborts the restore: nothing is committed, no call starts after it and no temp file stays', async () => {
+        const hold = gate()
+        wire.batchHold = hold.promise
+        wire.rejectCall = 1
+
+        const restoring = restoreBytes(fullBackup())
+        await waitForProgress(() => { expect(wire.batchOutstanding).toBe(4) })
+        await settleTimers()
+        hold.release()
+        await restoring
+
+        expect(alertErrorMock).toHaveBeenCalledTimes(1)
+        expect(alertErrorMock).toHaveBeenCalledWith('Restore failed. The file may be corrupted.')
+        expectNotCommitted()
+        await settleTimers()
+        expect(wire.failureSeen).not.toBeNull()
+        expect(wire.batches.length).toBe(wire.failureSeen)
+        expect(tempsLeft()).toEqual([])
+    })
+
+    // The writer sends one chunk of exactly WRITE_CHUNK_BYTES in one write_chunk call: a streamed entry of that size
+    // goes through the chunk command (cap WRITE_CHUNK_BYTES here) without being cut into smaller calls.
+    test('a streamed entry of exactly two writer chunks is two write_chunk calls of WRITE_CHUNK_BYTES each', async () => {
+        const body = patterned(2 * WRITE_CHUNK_BYTES, 5)
+
+        await restoreBytes(backupOf([['two.bin', body]]))
+
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expect(desktop.chunk.chunkSizes).toEqual([8 * MIB, 8 * MIB])
+        expect(sameBytes(storedBytes('two.bin'), body)).toBe(true)
         expectCommittedOnce()
     })
 })

@@ -517,22 +517,48 @@ async function buildTauriHeldJudge(listing: HeldListingEntry[], smallLimit: numb
 /** Large-entry streams at once on Android; the desktop stays at one, where the literal path runs. */
 const ANDROID_ASSET_MAX_STREAMS = 2
 
+/** Batch calls in flight at once on Android; they carry different files, so no file's chunk order is touched. */
+const ANDROID_ASSET_MAX_FLIGHTS = 4
+
 /**
- * The Android pipeline's limits. A call carries at most one Android chunk of
- * entry bytes as base64 text through the JSON bridge, and four calls overlap
- * beside two streams. A stream reads slices of the writer's chunk size. What is
- * held at once is entry bytes within `budgetBytes` (four calls of one chunk
- * never reach it), plus per call its base64 body and the bridge copy, plus per
- * stream one slice, the chunk the writer holds back, its encoding and the bridge
- * copy.
+ * Room a batch body keeps below the command's 8 MiB body cap for its frames: 8 bytes and the key per entry, at most
+ * `ASSET_BATCH_MAX_ENTRIES` entries. 256 KiB covers keys averaging about 1 KiB; `writeAssetBatchB64` rejects a body
+ * above the cap before the call.
  */
-const ANDROID_ASSET_BATCH_LIMITS: AssetBatchLimits = {
-    batchBytes: WRITE_CHUNK_BYTES,
-    budgetBytes: 8 * 1024 * 1024,
+const ANDROID_BATCH_FRAME_RESERVE_BYTES = 256 * 1024
+
+/**
+ * The Android pipeline's limits. A call carries at most `batchBytes` of entry
+ * bytes (one Android chunk less the frame reserve) as base64 text through the
+ * JSON bridge, and `maxFlights` calls overlap beside two streams. A stream
+ * reads slices of the writer's chunk size. The budget is `(maxFlights + 1)`
+ * batches, so it never binds: the calls in flight and the batch being
+ * assembled fit. What is held at once is those entry bytes (at most 40 MiB),
+ * plus per call its base64 body and the bridge copy (about 2 x 10.4 MiB), plus
+ * per stream one slice, the chunk the writer holds back, its encoding and the
+ * bridge copy (about 8 + 8 + 10.7 + 10.7 MiB); see `androidAssetPeakBytes`.
+ */
+const ANDROID_ASSET_BATCH_BYTES = WRITE_CHUNK_BYTES - ANDROID_BATCH_FRAME_RESERVE_BYTES
+
+export const ANDROID_ASSET_BATCH_LIMITS: AssetBatchLimits = {
+    batchBytes: ANDROID_ASSET_BATCH_BYTES,
+    budgetBytes: (ANDROID_ASSET_MAX_FLIGHTS + 1) * ANDROID_ASSET_BATCH_BYTES,
     maxEntries: ASSET_BATCH_MAX_ENTRIES,
-    maxFlights: 4,
+    maxFlights: ANDROID_ASSET_MAX_FLIGHTS,
     maxStreams: ANDROID_ASSET_MAX_STREAMS,
     streamSliceBytes: WRITE_CHUNK_BYTES,
+}
+
+/**
+ * The most bytes the Android restore holds at once under `limits`, counting every copy: entry bytes within the budget,
+ * per flight the frames buffer (`encodePutFrames`, one batch), the base64 text (4/3 of the batch) and the bridge's copy of it (counted at one byte per character), per stream one slice, the chunk the
+ * writer holds back, its base64 text and the bridge's copy. An upper bound, not a measurement.
+ */
+export function androidAssetPeakBytes(limits: AssetBatchLimits): number {
+    const base64 = (bytes: number): number => Math.ceil(bytes / 3) * 4
+    const perFlight = limits.batchBytes + 2 * base64(limits.batchBytes)
+    const perStream = 2 * limits.streamSliceBytes + 2 * base64(limits.streamSliceBytes)
+    return limits.budgetBytes + limits.maxFlights * perFlight + limits.maxStreams * perStream
 }
 
 /**
