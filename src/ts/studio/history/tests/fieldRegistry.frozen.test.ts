@@ -309,6 +309,7 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['presetSepParamOverridesDeepseekReasoningEffort', { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetSepParamOverridesReasoningEffort', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
     ['presetSepParamOverridesVerbosity', { value: 'number', holders: [], absent: 'keep', editWhenAbsent: true, keepForeign: true }],
+    ['depthPromptFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'depth_prompt.prompt', keepForeign: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -335,10 +336,20 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
         expect(RESTORE_PATH_ORDER).toEqual([...FROZEN_FIELD_FACTS.map(([path]) => path), 'alternateGreetings'])
     })
 
-    test('F-d′: a dotted path names one registered container and a key, is character-held only and has no property; no property has a dot', () => {
+    test('F-d′: a dotted path names one registered container and a key, is character-held only and has no property; a dotted property is allowed only on the listed flat aliases of a registered dotted path', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
+        const dottedProperty = Object.keys(specs).filter((path) => (specs[path].property ?? '').includes('.'))
+        // The exact list: a later flat alias over a dotted path is a deliberate edit of this list.
+        expect(dottedProperty).toEqual(['depthPromptFix'])
+        for (const path of dottedProperty) {
+            const property = specs[path].property as string
+            expect(path, path).not.toContain('.')
+            expect(Object.hasOwn(specs, property), path).toBe(true)
+            expect(property, path).toContain('.')
+            expect(specs[path].holders, path).toEqual(specs[property].holders)
+            expect(specs[path].value, path).toBe(specs[property].value)
+        }
         for (const path of Object.keys(specs)) {
-            expect(specs[path].property ?? '', path).not.toContain('.')
             if (!path.includes('.')) {
                 continue
             }
@@ -357,11 +368,11 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
         expect(Object.keys(CONTAINER_SEEDS)).toEqual(Object.keys(FROZEN_CONTAINER_SEEDS))
     })
 
-    test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix and the five prompt text fix rows, and only with editWhenAbsent', () => {
+    test('F-g: keepForeign is set on the module rows of S5 and on the character rows prebuiltAssetCommand, backgroundHTML, virtualscript, lowLevelAccessFix, utilityBotFix, escapeOutputFix, biasFix, the five prompt text fix rows and depthPromptFix, and only with editWhenAbsent', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         const foreignPaths = Object.keys(specs).filter((path) => specs[path].keepForeign === true)
-        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS])
-        const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix'])
+        expect(foreignPaths).toEqual(['moduleName', 'moduleDescription', 'moduleNamespace', 'moduleHideIcon', 'moduleLowLevelAccess', 'backgroundEmbedding', 'prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, 'depthPromptFix'])
+        const characterForeign = new Set(['prebuiltAssetCommand', 'backgroundHTML', 'virtualscript', 'lowLevelAccessFix', 'utilityBotFix', 'escapeOutputFix', 'biasFix', 'systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix', 'depthPromptFix'])
         for (const path of foreignPaths) {
             expect(specs[path].editWhenAbsent, path).toBe(true)
             expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS].some((each) => each === path) ? [] : ['module'])

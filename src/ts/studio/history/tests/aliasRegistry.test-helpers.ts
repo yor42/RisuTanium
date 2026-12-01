@@ -1,5 +1,5 @@
 // Shared by the restore-slot tests: the real risky-flag fix rows (`lowLevelAccessFix` over `lowLevelAccess`, and so on), `biasFix` over `bias`
-// and the five prompt text fix rows (`systemPromptFix` over `systemPrompt`, and so on) are the aliases of the real registry; `withAliasRows` adds one synthetic alias row over `hideChatIcon`, a holder
+// the five prompt text fix rows (`systemPromptFix` over `systemPrompt`, and so on) and `depthPromptFix` (over the dotted `depth_prompt.prompt`) are the aliases of the real registry; `withAliasRows` adds one synthetic alias row over `hideChatIcon`, a holder
 // property no real row aliases, so a test can show the slot mechanism over a group the real registry does not hold.
 // A `vi.mock` of the registry calls `withAliasRows` through a dynamic import, because a mock factory is hoisted above
 // the static imports of its file. The model fixtures follow.

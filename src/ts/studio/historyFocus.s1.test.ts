@@ -64,6 +64,18 @@ describe('T1-FO: focus targets of the S1 text paths', () => {
         expect(document.activeElement).toBe(area)
     })
 
+    test('FO: the depth prompt fix path has the presentation of its base path, and a change in it alone focuses the same part', async () => {
+        expect(FIELD_PRESENTATION.depthPromptFix).toEqual(FIELD_PRESENTATION['depth_prompt.prompt'])
+        const form = document.createElement('section')
+        form.dataset.part = 'studio-advanced-form'
+        const area = document.createElement('textarea')
+        area.dataset.part = 'studio-form-depth-prompt'
+        form.append(area)
+        document.body.append(form)
+        await placeFocusAfterHistory(fields({ depthPromptFix: 'a' }), fields({ depthPromptFix: 'b' }), () => document, () => null)
+        expect(document.activeElement).toBe(area)
+    })
+
     test('readOwnerFields includes all 11 paths, reading an absent container as undefined', () => {
         studioScreen.chaId = 'A'
         DBState.db.characters = [{ chaId: 'A', type: 'character', name: 'A', systemPrompt: 'sys', depth_prompt: { depth: 0, prompt: 'dp' }, chats: [], chatPage: 0 }] as unknown as typeof DBState.db.characters

@@ -73,7 +73,10 @@ describe('C-d1: the module rows, the adapter table, the registry and the session
         const listsAfter = PRESET_706F_PATHS.length
         expect(Object.keys(PRESET_FIELDS).slice(-26 - tableAfter, -2 - tableAfter)).toEqual([...PRESET_706D_PATHS])
         expect(SESSION_OWNER_KINDS.preset.setPaths.slice(-26 - listsAfter, -2 - listsAfter)).toEqual([...PRESET_706D_PATHS])
-        expect(Object.keys(FIELD_SPECS).slice(-26 - listsAfter, -2 - listsAfter)).toEqual([...PRESET_706D_PATHS])
+        // Non-preset rows may follow the stage f rows in the registry; count the window from the last stage f path.
+        const registryKeys = Object.keys(FIELD_SPECS)
+        const registryAfter = registryKeys.length - 1 - registryKeys.indexOf(PRESET_706F_PATHS[PRESET_706F_PATHS.length - 1]) + listsAfter
+        expect(registryKeys.slice(-26 - registryAfter, -2 - registryAfter)).toEqual([...PRESET_706D_PATHS])
     })
 
     test('the kind counts: 20 number paths, 2 texts, 2 booleans', () => {

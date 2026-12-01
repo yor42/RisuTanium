@@ -57,7 +57,10 @@ describe('C-c2: the module rows, the adapter table, the registry and the session
         // The 54 stage c paths sit before the 24 stage d paths at the end.
         const sessionWindow = SESSION_OWNER_KINDS.preset.setPaths.slice(-80 - PRESET_706F_PATHS.length, -26 - PRESET_706F_PATHS.length)
         expect(sessionWindow).toEqual([...PRESET_706C_PATHS])
-        const registryWindow = Object.keys(FIELD_SPECS).slice(-80 - PRESET_706F_PATHS.length, -26 - PRESET_706F_PATHS.length)
+        // Non-preset rows may follow the stage f rows in the registry; count the window from the last stage f path.
+        const registryKeys = Object.keys(FIELD_SPECS)
+        const registryAfter = registryKeys.length - 1 - registryKeys.indexOf(PRESET_706F_PATHS[PRESET_706F_PATHS.length - 1]) + PRESET_706F_PATHS.length
+        const registryWindow = registryKeys.slice(-80 - registryAfter, -26 - registryAfter)
         expect(registryWindow).toEqual([...PRESET_706C_PATHS])
     })
 

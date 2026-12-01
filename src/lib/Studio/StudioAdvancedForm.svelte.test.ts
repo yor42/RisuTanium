@@ -234,16 +234,46 @@ describe('T1-UI the advanced form text fields', () => {
     })
 
     // Regression reproducer (#733): the note promises that undo puts the value back, which only a keep-foreign path does.
-    test('no foreign note on a path that does not keep a foreign value: defaultVariables and translatorNote (details), depth prompt (prompts)', async () => {
+    test('no foreign note on a path that does not keep a foreign value: defaultVariables and translatorNote (details)', async () => {
         const note = (path: string) => document.querySelector<HTMLElement>(`[data-part="studio-field-note"][data-path="${path}"]`)
         await mountWith('details', { defaultVariables: 5 as unknown as string, translatorNote: 5 as unknown as string })
         expect(part('studio-form-default-variables')).not.toBeNull()
         expect(note('defaultVariables')).toBeNull()
         expect(note('translatorNote')).toBeNull()
-        await unmountAll()
-        await mountWith('prompts', { depth_prompt: { depth: 0, prompt: 5 as unknown as string } })
-        expect(part('studio-form-depth-prompt')).not.toBeNull()
-        expect(note('depth_prompt.prompt')).toBeNull()
+    })
+
+    // Regression reproducer (#979): a stored non-string depth prompt shows the note until the edit replaces it. On the
+    // base the depth prompt path does not keep a foreign value, so no note exists and typing shows the refusal line.
+    test('a stored non-string depth prompt shows the foreign note; the note follows the edit and undo', async () => {
+        const rig = await mountWith('prompts', { depth_prompt: { depth: 3, prompt: 5 as unknown as string } })
+        const notes = () => document.querySelectorAll<HTMLElement>('[data-part="studio-field-note"][data-path="depthPromptFix"]')
+        expect(notes()).toHaveLength(1)
+        expect(notes()[0].textContent).toBe(language.studioModAdvValueForeign('5'))
+        typeIn(area('studio-form-depth-prompt'), 'x')
+        expect(refusalLine()).toBeUndefined()
+        expect(live().depth_prompt).toStrictEqual({ depth: 3, prompt: 'x' })
+        await settle()
+        expect(notes()).toHaveLength(0)
+        rig.clock.tick(60_000)
+        expect(rig.service.undo(A)).toEqual({ ok: true })
+        expect(live().depth_prompt).toStrictEqual({ depth: 3, prompt: 5 })
+        await settle()
+        expect(notes()).toHaveLength(1)
+        expect(notes()[0].textContent).toBe(language.studioModAdvValueForeign('5'))
+    })
+
+    // Regression reproducer (#979): on the base the edit over a missing `prompt` key is refused.
+    test('typing in the depth prompt of a container with no prompt key lands as one step, and undo deletes the key', async () => {
+        const rig = await mountWith('prompts', { depth_prompt: { depth: 3 } })
+        typeIn(area('studio-form-depth-prompt'), 'x')
+        expect(refusalLine()).toBeUndefined()
+        expect(live().depth_prompt).toStrictEqual({ depth: 3, prompt: 'x' })
+        const steps = stepsOf(rig.service)
+        expect(steps).toHaveLength(1)
+        expect(steps[0].label).toEqual({ kind: 'field', field: 'depthPromptFix' })
+        rig.clock.tick(60_000)
+        expect(rig.service.undo(A)).toEqual({ ok: true })
+        expect(live().depth_prompt).toStrictEqual({ depth: 3 })
     })
 
     test('typing in the depth prompt of a character without the container creates the seeded container', async () => {
