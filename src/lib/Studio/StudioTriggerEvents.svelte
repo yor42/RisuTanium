@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-    import { EllipsisIcon, PlusIcon } from '@lucide/svelte'
+    import { EllipsisIcon, GripVerticalIcon, PlusIcon } from '@lucide/svelte'
     import { onDestroy, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
@@ -20,7 +20,9 @@
     import { buildEventAdd, buildEventDelete, buildEventEffects, buildEventMove, buildEventPaste, buildEventRename, buildEventType, triggerRowRef, type TriggerOp, type TriggerRowRef } from '../../ts/studio/edit/triggerOps'
     import { hasEffectSpec, type SheetRequest } from '../../ts/studio/edit/triggerV2Specs'
     import { runsOnEveryTrigger } from '../../ts/studio/edit/triggerKinds'
-    import { eventMoveTo, type EventMove } from '../../ts/studio/edit/triggerMenus'
+    import { eventDropTo, eventMoveTo, type EventMove } from '../../ts/studio/edit/triggerMenus'
+    import { createListDrag } from '../../ts/studio/listDrag.svelte'
+    import { dropIndexAt, dropLineAt } from '../../ts/windowing/layoutDrop'
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
     import { getStudioHistoryService } from '../../ts/studio/history/studioHistoryService.svelte'
@@ -28,7 +30,7 @@
     import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
     import { studioScreen } from '../../ts/studio/studioScreen.svelte'
-    import { pruneHeights } from '../../ts/windowing/listWindow'
+    import { pruneHeights, segmentLayout } from '../../ts/windowing/listWindow'
     import { createWindowHost } from '../../ts/windowing/windowHost.svelte'
     import WindowedSegment from '../UI/Windowed/WindowedSegment.svelte'
     import { ROW_JSON_LIMIT, clipText, clippedJson } from './StudioScriptsRows.svelte'
@@ -230,9 +232,12 @@
     }
 
     function moveEvent(ref: TriggerRowRef, action: EventMove): void {
-        if (!editable) return
-        const to = eventMoveTo(ref.index, readRows().length, action)
-        if (to === null) return
+        moveEventTo(ref, eventMoveTo(ref.index, readRows().length, action))
+    }
+
+    // The one write of a Move and of a drop: the event lands on the post-removal index `to`.
+    function moveEventTo(ref: TriggerRowRef, to: number | null): void {
+        if (!editable || to === null) return
         const op = buildEventMove(ref, to)
         if (!write(op).ok) return
         const landed = op.landed()
@@ -492,6 +497,55 @@
         }
     }
 
+    // ---------------------------------------------------------------- drag
+
+    // `to` is the post-removal event index a Move would land on; `line` is the segment-local y of the boundary it takes.
+    // The segment holds event rows 1.., so its slot `i` is event row `i + 1` and row 0 is never a drop target.
+    interface EventDrop {
+        to: number
+        line: number | null
+    }
+
+    function resolveDrop(clientY: number, source: TriggerRowRef): EventDrop | null {
+        const segment = listRoot?.querySelector<HTMLElement>('[data-part="studio-scripts-event-list"]') ?? null
+        const scroller = windowHost.scroller
+        if (segment === null || scroller === null || rowKeys.length === 0) return null
+        const bounds = scroller.getBoundingClientRect()
+        const clamped = Math.min(Math.max(clientY, bounds.top), bounds.bottom)
+        const localY = clamped - segment.getBoundingClientRect().top
+        const parsed = Number.parseFloat(getComputedStyle(segment).rowGap)
+        const gap = Number.isFinite(parsed) ? parsed : 0
+        const layout = segmentLayout(rowKeys, rowHeights, ROW_FALLBACK_PX, gap)
+        const slot = dropIndexAt(layout, localY, source.index - 1, gap)
+        const to = eventDropTo(source.index, total, slot + 1)
+        if (to === null) return null
+        return { to, line: dropLineAt(layout, source.index - 1, to - 1, gap) }
+    }
+
+    const drag = createListDrag<TriggerRowRef, EventDrop>({
+        scroller: () => windowHost.scroller,
+        resolveDrop,
+        sameDrop: (a, b) => a === b || (a !== null && b !== null && a.to === b.to && a.line === b.line),
+        commit: (source, drop) => moveEventTo(source, drop.to),
+    })
+    onDestroy(() => drag.abort())
+
+    // A change to the list, or losing the right to edit it, ends a drag without writing: the dragged row's index and the
+    // drop are no longer what the person saw.
+    $effect(() => {
+        void total
+        void editable
+        untrack(() => drag.abort())
+    })
+
+    // Only a mouse or a pen drags; touch reorders through the row menu and Alt+Up/Down.
+    function startDrag(event: PointerEvent, index: number): void {
+        if (!editable || (event.pointerType !== 'mouse' && event.pointerType !== 'pen')) return
+        const ref = triggerRowRef(readRows(), index)
+        if (ref === null || !isEditorReadable(readRows()[index])) return
+        drag.start(event, ref)
+    }
+
     // ---------------------------------------------------------------- row keys
 
     // Arrows move the selection, Alt+Up/Down moves the event, Ctrl+C copies, Ctrl+V pastes above. Delete is not bound:
@@ -527,6 +581,8 @@
 
     const buttonClass = 'min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const iconButtonClass = 'flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
+    // Shown where a fine pointer exists; a touch pointer on it starts nothing.
+    const handleClass = 'hidden min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-md hover:bg-selected disabled:cursor-default disabled:opacity-50 [@media(pointer:fine)]:flex'
     const itemClass = 'min-h-11 w-full px-3 text-left hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const fieldClass = 'min-h-11 w-full rounded-md border border-darkborderc bg-darkbg px-2 text-textcolor'
 </script>
@@ -557,7 +613,11 @@
                     keys={rowKeys}
                     height={{ fallback: ROW_FALLBACK_PX, heights: rowHeights }}
                     item={eventRow}
+                    data-part="studio-scripts-event-list"
                 />
+                {#if drag.active?.drop?.line != null}
+                    <div data-part="studio-scripts-event-drop-line" aria-hidden="true" class="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-selected" style="top: {drag.active.drop.line - 1}px"></div>
+                {/if}
             </div>
         </div>
     </div>
@@ -596,7 +656,18 @@
     {@const index = Number(key)}
     {@const row = readRows()[index]}
     {#if isEditorReadable(row)}
-        <div class="flex items-stretch gap-1">
+        {@const dragging = drag.active?.source.index === index}
+        <div class="flex items-stretch gap-1 {dragging ? 'opacity-60' : ''}" data-dragging={dragging ? 'true' : undefined}>
+            <button
+                type="button"
+                data-part="studio-scripts-event-drag-handle"
+                data-panel-gesture="off"
+                tabindex="-1"
+                aria-label={language.studioScriptsDragHandle(nameOf(index))}
+                disabled={!editable}
+                class="{handleClass} cursor-grab"
+                onpointerdown={(event) => startDrag(event, index)}
+            ><GripVerticalIcon size={18} aria-hidden="true" /></button>
             {#if selecting}
                 <input type="checkbox" data-index={index} class="min-h-11 min-w-11" checked={checked.has(index)} disabled={!editable} aria-label={nameOf(index)} onchange={(event) => check(index, event.currentTarget.checked)} />
             {/if}

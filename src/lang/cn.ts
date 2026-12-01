@@ -2435,6 +2435,7 @@ export const languageChinese = {
     "studioScriptsEventRestored": (n: number) => n === 1 ? "事件已恢复" : `已恢复 ${n} 个事件`,
     "studioScriptsMoveUp": "上移",
     "studioScriptsMoveDown": "下移",
+    "studioScriptsDragHandle": (name: string) => `拖动以重新排序 ${name}`,
     "studioScriptsMoveTop": "移至顶部",
     "studioScriptsMoveBottom": "移至底部",
     "studioScriptsAddEffect": "添加效果",

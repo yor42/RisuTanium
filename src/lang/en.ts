@@ -2573,6 +2573,7 @@ export const languageEnglish = {
     studioScriptsEventRestored: (n: number) => n === 1 ? "Event restored" : `${n} events restored`,
     studioScriptsMoveUp: "Move up",
     studioScriptsMoveDown: "Move down",
+    studioScriptsDragHandle: (name: string) => `Drag to reorder ${name}`,
     studioScriptsMoveTop: "Move to top",
     studioScriptsMoveBottom: "Move to bottom",
     studioScriptsAddEffect: "Add effect",

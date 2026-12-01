@@ -2570,6 +2570,7 @@ export const languageJapanese = {
     studioScriptsEventRestored: (n: number) => n === 1 ? "イベントを復元しました" : `${n}件のイベントを復元しました`,
     studioScriptsMoveUp: "上へ移動",
     studioScriptsMoveDown: "下へ移動",
+    studioScriptsDragHandle: (name: string) => `ドラッグして ${name} を並べ替え`,
     studioScriptsMoveTop: "先頭へ移動",
     studioScriptsMoveBottom: "末尾へ移動",
     studioScriptsAddEffect: "効果を追加",

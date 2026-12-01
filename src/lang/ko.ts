@@ -2435,6 +2435,7 @@ export const languageKorean = {
     "studioScriptsEventRestored": (n: number) => n === 1 ? "이벤트 복원됨" : `이벤트 ${n}개 복원됨`,
     "studioScriptsMoveUp": "위로 이동",
     "studioScriptsMoveDown": "아래로 이동",
+    "studioScriptsDragHandle": (name: string) => `${name} 순서를 바꾸려면 드래그해요`,
     "studioScriptsMoveTop": "맨 위로 이동",
     "studioScriptsMoveBottom": "맨 아래로 이동",
     "studioScriptsAddEffect": "효과 추가",
