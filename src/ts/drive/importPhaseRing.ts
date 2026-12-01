@@ -42,6 +42,18 @@ function installGlobal(target: object): void {
 
 const MEASURE_NOTE_KEY = 'risu-measure-import'
 
+/** Whether a note would be recorded: a measurement build whose `localStorage` says `on` under `risu-measure-import`. */
+export function measureNotesOn(): boolean {
+    if (!MEASURE) {
+        return false
+    }
+    try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem(MEASURE_NOTE_KEY) === 'on'
+    } catch {
+        return false
+    }
+}
+
 /**
  * Measurement builds only (`MEASURE`), and only when `localStorage` says `on` under `risu-measure-import`: logs the
  * phase, the time since the page started and, where the engine reports it, the JS heap in use, and records the same in
@@ -50,14 +62,7 @@ const MEASURE_NOTE_KEY = 'risu-measure-import'
  * only the flag, so a writer module can use it without joining the import graph of `storeImport.ts`.
  */
 export function noteMeasurePhase(phase: string): void {
-    if (!MEASURE) {
-        return
-    }
-    try {
-        if (typeof localStorage === 'undefined' || localStorage.getItem(MEASURE_NOTE_KEY) !== 'on') {
-            return
-        }
-    } catch {
+    if (!measureNotesOn()) {
         return
     }
     const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize
