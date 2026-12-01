@@ -72,3 +72,18 @@ describe('every locale renders the count', () => {
         })
     }
 })
+
+describe('German and Spanish singular forms', () => {
+    test('de reads 1 as singular', () => {
+        expect(languageGerman.connectionsUsedByPresets(1)).toBe('Von 1 Voreinstellung verwendet')
+        expect(languageGerman.chroMemoryItemsDropped(1)).toBe('1 gefundener Eintrag passte nicht')
+        expect(languageGerman.hypaV3Modal.importFromLorebookDone(1)).toBe('1 Zusammenfassung wurde hinzugefügt.')
+        expect(languageGerman.hypaV3Modal.bulkApplyConfirm(2, 1)).toContain('Die übrige Zusammenfassung wird entfernt.')
+    })
+    test('es reads 1 as singular', () => {
+        expect(languageSpanish.connectionsUsedByModels(1)).toBe('Usada por 1 modelo personalizado')
+        expect(languageSpanish.chroMemoryItemsDropped(1)).toBe('1 elemento encontrado no cupo')
+        expect(languageSpanish.hypaV3Modal.importFromLorebookDone(1)).toBe('Se añadió 1 resumen.')
+        expect(languageSpanish.hypaV3Modal.bulkApplyConfirm(2, 1)).toContain('El otro resumen se eliminará.')
+    })
+})
