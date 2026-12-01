@@ -137,24 +137,19 @@ describe('#1113 revealDelta', () => {
     const viewport = { top: 0, height: 445 }
 
     test('a field already visible does not move the sheet', () => {
-        expect(revealDelta(box(150, 194), null, panel, viewport)).toBe(0)
+        expect(revealDelta(box(150, 194), panel, viewport)).toBe(0)
     })
 
     test('a field below the keyboard edge scrolls down by what is hidden plus the margin', () => {
-        expect(revealDelta(box(412, 456), null, panel, viewport)).toBe(456 - 437)
+        expect(revealDelta(box(412, 456), panel, viewport)).toBe(456 - 437)
     })
 
-    test('the actions row comes along while the field top stays visible', () => {
-        const delta = revealDelta(box(412, 456), box(554, 598), panel, viewport)
-        expect(delta).toBe(598 - 437)
-    })
-
-    test('the field wins when it alone needs more than the room', () => {
-        expect(revealDelta(box(120, 470), box(480, 520), box(100, 600), viewport)).toBe(470 - 437)
+    test('a tall field scrolls only until its bottom clears the keyboard edge', () => {
+        expect(revealDelta(box(120, 470), box(100, 600), viewport)).toBe(470 - 437)
     })
 
     test('a field above the visible top scrolls up', () => {
-        expect(revealDelta(box(30, 60), null, box(40, 545), viewport)).toBeLessThan(0)
+        expect(revealDelta(box(30, 60), box(40, 545), viewport)).toBeLessThan(0)
     })
 })
 
@@ -162,15 +157,10 @@ describe('#1113 watchFieldReveal', () => {
     function build(viewport: { top: number; height: number }) {
         const panelEl = document.createElement('div')
         const input = document.createElement('input')
-        const cancel = document.createElement('button')
-        cancel.setAttribute('data-part', 'studio-scripts-effect-sheet-cancel')
-        const actions = document.createElement('div')
-        actions.append(cancel)
-        panelEl.append(input, actions)
+        panelEl.append(input)
         document.body.append(panelEl)
         panelEl.getBoundingClientRect = () => ({ top: 100, bottom: 545 }) as DOMRect
         input.getBoundingClientRect = () => ({ top: 412, bottom: 456 }) as DOMRect
-        actions.getBoundingClientRect = () => ({ top: 554, bottom: 598 }) as DOMRect
         const listeners = new Set<() => void>()
         const port = { read: () => viewport, subscribe: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb) } } }
         const stop = watchFieldReveal(panelEl, port)
@@ -181,10 +171,10 @@ describe('#1113 watchFieldReveal', () => {
     test('focus with the keyboard up scrolls the panel; a viewport change after focus does too', () => {
         const r = build({ top: 0, height: 445 })
         r.input.focus()
-        expect(r.panelEl.scrollTop).toBe(161)
+        expect(r.panelEl.scrollTop).toBe(456 - 437)
         r.panelEl.scrollTop = 0
         for (const cb of r.listeners) cb()
-        expect(r.panelEl.scrollTop).toBe(161)
+        expect(r.panelEl.scrollTop).toBe(456 - 437)
         r.stop()
         expect(r.listeners.size).toBe(0)
     })
@@ -194,5 +184,23 @@ describe('#1113 watchFieldReveal', () => {
         r.input.focus()
         expect(r.panelEl.scrollTop).toBe(0)
         r.stop()
+    })
+})
+
+describe('#1122 the pinned actions row', () => {
+    test.each(['picker', 'fields'])('regression reproducer: Cancel (and Save) sit outside the scrolling body in the %s phase', async (phase) => {
+        await start([])
+        click('studio-scripts-effect-add')
+        if (phase === 'fields') await pickType('v2Calculate')
+        const body = part('studio-scripts-effect-sheet-body')!
+        const actions = part('studio-scripts-effect-sheet-actions')!
+        const cancel = part('studio-scripts-effect-sheet-cancel')!
+        expect(body).not.toBeNull()
+        expect(actions.contains(cancel)).toBe(true)
+        expect(body.contains(actions)).toBe(false)
+        expect(sheet()!.contains(body) && sheet()!.contains(actions)).toBe(true)
+        expect(body.className).toContain('overflow-y-auto')
+        expect(sheet()!.className).not.toContain('overflow-y-auto')
+        if (phase === 'fields') expect(body.contains(part('studio-scripts-effect-sheet-fields'))).toBe(true)
     })
 })
