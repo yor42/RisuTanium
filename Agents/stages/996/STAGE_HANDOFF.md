@@ -1,6 +1,8 @@
-# #996 stage handoff: N2/N3 plan stage (2026-12-01)
+# #996 stage handoff: N2/N3 run stage (2026-12-01)
 
-- Completed: the plan `Agents/stages/996/N2-N3-PLAN.md` (corpus design, models, prices with sources, per-step caps, spend control, measures, stop rule, privacy). No spend, no network, no harness code.
-- Decisions made: Reduced recommended (about $4.6, cap $8.50), Full about $8.2 (cap $15.00), N2 only about $1.4 (cap $3.50); Gate 1 round 1 REJECT fixed in plan rev 3; one judge model (Jev); hybrid-only N3; cheap main model; a real multilingual embedder is required because the synthetic embedder cannot embed this corpus.
-- Unresolved: the maintainer's approval of one exact spend (number, models, vendors); whether `engine.ts` accepts supplied vectors without an edit (check at step 3); live prices not fetched (web-fetch role blocked), so the preflight reads `usage.cost`.
-- Next stage (only after the maintainer approves): implement the files listed in plan section 10, run S0..S4 under the caps, save raw outputs to `%TEMP%\risu-996n2`, write `Agents/Findings-2026-12-0x-ltm-n2-n3.md`, docs-only PR `Refs #996`, doc-verifier re-running a sample of cells offline.
+- Completed: harness and generator code (`Agents/Tools/chromem-bench/`), the paid run S0..S4 under the approved caps, and the findings `Agents/Findings-2026-12-01-ltm-n2-n3.md`. Plan stage: `Agents/stages/996/N2-N3-PLAN.md` (merged earlier).
+- Decisions: MC-6400 funded in principle, MC-6401 exact spend (Reduced, cap $8.50), MC-6402 mix row dropped (maintainer answer). SC projection trip ($1.171 vs $1.17 trigger) was put to the maintainer, who chose to run S3 and S4.
+- Result: 5 rows (en, es, ja, ko, zh). hybrid jev30 vs base at budget 600 adds packed recall +0.063..+0.133 (all intervals exclude 0) but N3 answer accuracy only +0.036..+0.065 (intervals touch or include 0). Stop rule not met, usefulness not shown. kw3 (free) matches or beats jev30 on N3 in 4 of 5 rows.
+- Spend: $3.470 of $8.50 (ledger `%TEMP%\risu996n2\run\spend.jsonl`). Raw outputs in `%TEMP%\risu996n2\run\` (not committed).
+- Unresolved: mixed-script row not built; product decision on default-on rerank belongs to the maintainer; stronger main model untested.
+- Next stage (only after the maintainer is asked): optional follow-ups listed in the findings "Open points".
