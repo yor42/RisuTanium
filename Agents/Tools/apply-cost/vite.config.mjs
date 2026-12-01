@@ -12,10 +12,17 @@ const req = createRequire(resolve(WORKTREE, 'package.json'))
 const { svelte } = await import(pathToFileURL(req.resolve('@sveltejs/vite-plugin-svelte')).href)
 const wasm = (await import(pathToFileURL(req.resolve('vite-plugin-wasm')).href)).default
 const { svelteProxyPatch } = await import(pathToFileURL(resolve(WORKTREE, 'patches/svelte-5.57.3/plugin.mjs')).href)
+// NOLIGHT=1 builds a control with wantsLightBase forced false (the light proof jobs are never queued) into dist-nolight.
+// The descriptor's modes are not read by the apply path (the archive manifest is), so stripping them in entry.ts is no control.
+const nolight = { name: 'nolight', transform(code, id) {
+  if (process.env.NOLIGHT && /themePack[\/]lightBase.ts$/.test(id)) {
+    const out = code.replace(/return modes.length === 1.*/, 'return false')
+    if (out === code) throw new Error('nolight patch missed')
+    return out } return null } }
 export default {
   root: SCRATCH,
-  plugins: [svelteProxyPatch(), svelte({ compilerOptions: { experimental: { async: true } } }), wasm()],
+  plugins: [nolight, svelteProxyPatch(), svelte({ compilerOptions: { experimental: { async: true } } }), wasm()],
   resolve: { alias: { src: resolve(WORKTREE, 'src') } },
-  build: { outDir: 'dist', emptyOutDir: true, minify: 'oxc', target: 'baseline-widely-available' },
+  build: { outDir: process.env.NOLIGHT ? 'dist-nolight' : 'dist', emptyOutDir: true, minify: 'oxc', target: 'baseline-widely-available' },
   worker: { format: 'es' }, server: { fs: { strict: false } }
 }

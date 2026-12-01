@@ -7,3 +7,6 @@ Scratch measurement apparatus, not application code; nothing in `src/` imports i
 3. `node drive.mjs <SCRATCH>/dist out.json 15` times built-in applies; `drive3.mjs <dist> <packs> out.json [phases]` times archive applies (env `NOPOLL=1` for timing without RSS sampling, `REPS`, `SLEEP`); `drive4.mjs` samples renderer RSS at stage boundaries.
 
 Chrome is `C:\Program Files\Google\Chrome\Application\chrome.exe` on ports 9731 and 6013.
+
+
+Light-proof control (#363): build once with `NOLIGHT=1` set (output goes to `dist-nolight`; `wantsLightBase` is forced false in that bundle) and once without, then run `drive.mjs` on each and compare the `stripLight: false` rows. The `stripLight` argument of `runApply` is not a control: the apply path reads the archive manifest's modes, not the descriptor's.
