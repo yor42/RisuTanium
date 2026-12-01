@@ -492,6 +492,19 @@ describe('restoreOpenedBackup', () => {
         expect(probe.closed()).toBe(1)
     })
 
+    // Guard (passes before and after the picked-source route): a file another app opened is never a first-run restore, so
+    // the committed database keeps the file's own `didFirstSetup`. Red against a route that marks an OS-opened file as picked.
+    test('an opened .bin whose database has didFirstSetup false commits false', async () => {
+        const database = { characters: [], personas: [], characterOrder: [], botPresets: [], didFirstSetup: false } as unknown as Database
+        const chunk = buildChunk('database.risudat', encodeRisuSaveLegacy(database, 'noCompression'))
+        openSourceMock.mockResolvedValue(probeSource(chunk).source)
+
+        await restoreOpenedBackup(entry)
+
+        expect(shell.commits).toHaveLength(1)
+        expect((shell.commits[0].decoded as Database).didFirstSetup).toBe(false)
+    })
+
     test('the confirmation names the file by its display name, not the URI tail', async () => {
         openSourceMock.mockResolvedValue(probeSource(smallBin()).source)
 

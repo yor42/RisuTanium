@@ -1,5 +1,5 @@
 /**
- * The page-side driver of the native `.bin` copy (`src/ts/drive/nativeImport.ts`) over the TypeScript fake of the seven
+ * The page-side driver of the native `.bin` copy (`src/ts/drive/nativeImport.ts`) over the TypeScript fake of the eight
  * commands: every refusal before the copy closes the job and falls back (or ends as canceled), a Cancel leaves no copy
  * behind, the copy ends only after a close that answered `closed`, and the reattach follow keeps the job flag until the job
  * is gone. A mocked command is not evidence about the native backend; `native_import` in `src-tauri` covers that side.
@@ -72,7 +72,7 @@ function arranged(): { file: File, entries: BackupIndexEntry[], notes: string[],
     fake.sources.set(URI, bytes)
     const notes: string[] = []
     const file = new File([bytes as unknown as Uint8Array<ArrayBuffer>], 'backup.bin')
-    return { file, entries, notes, deps: { uri: URI, file, entries, cancelRequested: () => false, note: (text) => { notes.push(text) } } }
+    return { file, entries, notes, deps: { source: { kind: 'contentUri', uri: URI }, file, entries, cancelRequested: () => false, note: (text) => { notes.push(text) } } }
 }
 
 function commands(): string[] {
@@ -117,6 +117,25 @@ describe('the measurement knobs', () => {
 })
 
 describe('openNativeImport (T14, T15)', () => {
+    // TN1: the command follows the source's kind and carries only that kind's argument.
+    test('TN1: a path source invokes native_import_open_path with the path only, a link invokes native_import_open_uri only', async () => {
+        const { deps, file } = arranged()
+        fake.sources.set('C:\\scratch\\picked.bin', new Uint8Array(await file.arrayBuffer()))
+
+        const byPath = await openNativeImport({ ...deps, source: { kind: 'path', path: 'C:\\scratch\\picked.bin' } })
+        expect(byPath.kind).toBe('ready')
+        expect(fake.calls[0]).toEqual({ command: 'native_import_open_path', args: { path: 'C:\\scratch\\picked.bin' } })
+        expect(commands()).not.toContain('native_import_open_uri')
+
+        fake.calls.length = 0
+        await closeNativeJobQuietly(byPath.kind === 'ready' ? byPath.job : '')
+        fake.calls.length = 0
+        const byLink = await openNativeImport(deps)
+        expect(byLink.kind).toBe('ready')
+        expect(fake.calls[0]).toEqual({ command: 'native_import_open_uri', args: { uri: URI } })
+        expect(commands()).not.toContain('native_import_open_path')
+    })
+
     test('a matching file is ready, names come in file order, and the job stays open', async () => {
         const { deps } = arranged()
         const opened = await openNativeImport(deps)

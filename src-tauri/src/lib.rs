@@ -733,6 +733,7 @@ pub fn run() {
             avatar_preview_cancel,
             export_append::export_append_b64,
             native_import::native_import_open_uri,
+            native_import::native_import_open_path,
             native_import::native_import_sample,
             native_import::native_import_list,
             native_import::native_import_plan,

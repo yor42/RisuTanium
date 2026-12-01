@@ -1,7 +1,7 @@
 /**
  * The page side of the native `.bin` import copy (`src-tauri/src/native_import.rs`): the page opens the file the person
- * picked by its content link, proves the link is the file the page holds, lists and plans, and Rust copies the assets; no
- * asset byte travels through the page. Everything here is a driver over seven commands with injected waits, so a test
+ * picked by its content link or a local path, proves it is the file the page holds, lists and plans, and Rust copies the assets; no
+ * asset byte travels through the page. Everything here is a driver over eight commands with injected waits, so a test
  * runs it over a fake of the commands.
  *
  * Contracts the callers rely on:
@@ -23,11 +23,10 @@ import type { HeldAssetJudge } from './binAssetHeld'
 import { createNativeImportPlanner } from './nativeImportPlan'
 import { cardRestoreProgress, nativeReattachCardDef } from './restoreProgress'
 
-/** Where the native side reads the file from. */
-export interface NativeSource {
-    kind: 'contentUri'
-    uri: string
-}
+/** Where the native side reads the file from: a content link (Android) or a path the person picked in the desktop dialog. */
+export type NativeSource =
+    | { kind: 'contentUri', uri: string }
+    | { kind: 'path', path: string }
 
 export type NativeState = 'none' | 'opened' | 'listed' | 'planned' | 'copying' | 'done' | 'changed' | 'sourceRead' | 'failed'
 
@@ -175,8 +174,11 @@ function bytesOfBase64(text: unknown): Uint8Array {
     return out
 }
 
-export async function nativeOpenUri(uri: string): Promise<{ job: string, size: number }> {
-    const reply = asRecord(await call('native_import_open_uri', { uri }))
+/** Opens `source` by the command that matches its kind; the reply is the same for both. */
+export async function nativeOpenSource(source: NativeSource): Promise<{ job: string, size: number }> {
+    const reply = asRecord(source.kind === 'path'
+        ? await call('native_import_open_path', { path: source.path })
+        : await call('native_import_open_uri', { uri: source.uri }))
     if (typeof reply.job !== 'string') {
         throw new NativeRefusal('badReply', 'the native open names no job')
     }
@@ -341,7 +343,7 @@ export function crossCheckPage(pageEntries: readonly Pick<BackupIndexEntry, 'hea
 export type NativeNote = (text: string) => void
 
 export interface NativeOpenDeps {
-    uri: string
+    source: NativeSource
     file: BinFile
     entries: readonly BackupIndexEntry[]
     cancelRequested: () => boolean
@@ -367,7 +369,7 @@ function sameWindow(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * Opens `uri` natively and proves it is the file the page holds: the same size, the same eight windows, and a listing that
+ * Opens `source` natively and proves it is the file the page holds: the same size, the same eight windows, and a listing that
  * agrees with the page's own index entry by entry. Every refusal closes the job and answers `fallback`; a Cancel closes it
  * and answers `canceled`; Rust refusing the open as busy answers `busy`. The decoded routing names come back in file order.
  */
@@ -375,7 +377,7 @@ export async function openNativeImport(deps: NativeOpenDeps): Promise<NativeOpen
     let job: string
     let size: number
     try {
-        const opened = await nativeOpenUri(deps.uri)
+        const opened = await nativeOpenSource(deps.source)
         job = opened.job
         size = opened.size
     } catch (error) {
