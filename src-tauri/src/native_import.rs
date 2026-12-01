@@ -578,6 +578,282 @@ pub(crate) fn open_with<S: RangeSource + 'static>(
 }
 
 // ---------------------------------------------------------------------------
+// The path opener (desktop)
+// ---------------------------------------------------------------------------
+
+/// What a path names, without following a link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    File,
+    Dir,
+    Link,
+    Other,
+}
+
+/// The identity a path and the handle opened from it must share. Unix: device,
+/// inode. Windows: size, creation time, last write time (the stable metadata
+/// the standard library exposes). The comparison is plain equality.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FileId(pub(crate) u64, pub(crate) u64, pub(crate) u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Meta {
+    pub(crate) kind: Kind,
+    pub(crate) id: FileId,
+}
+
+/// The file system as the path opener uses it, so every rule runs on the host
+/// against a fake. `open_read` answers the opened handle's own metadata.
+pub(crate) trait PathFs {
+    type Source: RangeSource + 'static;
+    /// Metadata of the path itself; a link is reported as `Kind::Link`.
+    fn lstat(&self, path: &Path) -> io::Result<Meta>;
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
+    fn open_read(&self, path: &Path) -> io::Result<(Self::Source, Meta)>;
+}
+
+#[cfg(unix)]
+fn file_id(meta: &fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    FileId(meta.dev(), meta.ino(), 0)
+}
+
+#[cfg(windows)]
+fn file_id(meta: &fs::Metadata) -> FileId {
+    use std::os::windows::fs::MetadataExt;
+    FileId(meta.file_size(), meta.creation_time(), meta.last_write_time())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn file_id(meta: &fs::Metadata) -> FileId {
+    FileId(meta.len(), 0, 0)
+}
+
+fn meta_of(meta: &fs::Metadata) -> Meta {
+    let kind = meta.file_type();
+    let kind = if kind.is_symlink() {
+        Kind::Link
+    } else if kind.is_dir() {
+        Kind::Dir
+    } else if kind.is_file() {
+        Kind::File
+    } else {
+        Kind::Other
+    };
+    Meta { kind, id: file_id(meta) }
+}
+
+/// The real file system. On unix the open refuses a final link (`O_NOFOLLOW`)
+/// and cannot block on a pipe (`O_NONBLOCK`); the flag is cleared again for a
+/// regular file, so reads behave as on any other source. On Windows the
+/// standard share mode applies: the open takes no lock that stops the copy or
+/// another program from writing the file.
+pub(crate) struct RealPathFs;
+
+impl PathFs for RealPathFs {
+    type Source = FileSource;
+
+    fn lstat(&self, path: &Path) -> io::Result<Meta> {
+        fs::symlink_metadata(path).map(|meta| meta_of(&meta))
+    }
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        fs::canonicalize(path)
+    }
+
+    fn open_read(&self, path: &Path) -> io::Result<(FileSource, Meta)> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        let file = options.open(path)?;
+        let meta = meta_of(&file.metadata()?);
+        #[cfg(unix)]
+        if meta.kind == Kind::File {
+            clear_nonblocking(&file)?;
+        }
+        Ok((FileSource(file), meta))
+    }
+}
+
+#[cfg(unix)]
+fn clear_nonblocking(file: &fs::File) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    let fd = file.as_raw_fd();
+    // SAFETY: `fd` is owned by `file`, which outlives both calls.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        if libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK) == -1 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// The longest path text the opener looks at.
+const MAX_PATH_BYTES: usize = 32 * 1024;
+const REFUSED_OUT_OF_SCOPE: &str = "refused-path: not in scope";
+
+fn refused_path(reason: &str) -> String {
+    format!("refused-path: {}", reason)
+}
+
+/// The rules that need no file system. A reason never carries the path.
+fn path_text_refusal(path: &str) -> Option<&'static str> {
+    if path.is_empty() {
+        return Some("empty");
+    }
+    if path.len() > MAX_PATH_BYTES {
+        return Some("too long");
+    }
+    if path.contains('\0') {
+        return Some("contains NUL");
+    }
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return Some("not absolute");
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let mut components = path.components();
+        match components.next() {
+            Some(Component::Prefix(prefix)) => {
+                if !matches!(
+                    prefix.kind(),
+                    Prefix::Disk(_) | Prefix::UNC(..) | Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..)
+                ) {
+                    return Some("unsupported prefix");
+                }
+            }
+            _ => return Some("unsupported prefix"),
+        }
+        // A colon after the prefix names an alternate data stream.
+        if components.any(|component| component.as_os_str().to_string_lossy().contains(':')) {
+            return Some("stream name");
+        }
+    }
+    None
+}
+
+/// Component-wise prefix test; `fold` ignores letter case (Windows).
+fn starts_with_components(path: &Path, root: &Path, fold: bool) -> bool {
+    let same = |a: &std::ffi::OsStr, b: &std::ffi::OsStr| {
+        if fold {
+            a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        } else {
+            a == b
+        }
+    };
+    let mut walk = path.components();
+    for want in root.components() {
+        match walk.next() {
+            Some(have) if same(have.as_os_str(), want.as_os_str()) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Whether the canonical `path` lies in or is the canonical `root`. A file
+/// system that folds case (macOS) is also caught on unix by comparing the
+/// identity of every ancestor with the root's.
+fn under_root<F: PathFs>(fs: &F, path: &Path, root: &Path) -> Result<bool, String> {
+    if starts_with_components(path, root, cfg!(windows)) {
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    {
+        let root_id = fs.lstat(root).map_err(|_| refused_path("unresolvable"))?.id;
+        for ancestor in path.ancestors() {
+            let id = fs.lstat(ancestor).map_err(|_| refused_path("unresolvable"))?.id;
+            if id == root_id {
+                return Ok(true);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = fs;
+    Ok(false)
+}
+
+/// Opens the file at `path` read-only and puts the job in `slot`. The steps run
+/// in this order and each refusal takes the page's own route:
+/// 1. text rules, no file system call; 2. `busy`; 3. `in_scope(path)` before
+/// anything of ours touches the file system, so an answer never tells whether
+/// a path outside the scope exists; 4. `lstat`: a link or a non-file is
+/// refused; 5. the canonical path must lie under none of `app_roots` and still
+/// be in scope; 6. open read-only; 7. the handle must be a regular file with
+/// the identity step 4 saw; 8. install. No refusal text carries the path.
+pub(crate) fn open_path_with<F: PathFs>(
+    slot: &Slot,
+    path: &str,
+    app_data: &Path,
+    app_roots: &[PathBuf],
+    in_scope: impl Fn(&Path) -> bool,
+    fs: &F,
+) -> Result<Value, String> {
+    if let Some(reason) = path_text_refusal(path) {
+        return Err(refused_path(reason));
+    }
+    if slot.copying.load(Ordering::SeqCst) {
+        return Err("busy".to_string());
+    }
+    let target = Path::new(path);
+    if !in_scope(target) {
+        return Err(REFUSED_OUT_OF_SCOPE.to_string());
+    }
+    let seen = fs.lstat(target).map_err(|_| "open-failed".to_string())?;
+    match seen.kind {
+        Kind::Link => return Err(refused_path("a link")),
+        Kind::File => {}
+        Kind::Dir | Kind::Other => return Err(refused_path("not a regular file")),
+    }
+    let canonical = fs.canonicalize(target).map_err(|_| refused_path("unresolvable"))?;
+    for root in app_roots {
+        let root = match fs.canonicalize(root) {
+            Ok(root) => root,
+            // A root that does not exist holds no file.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => return Err(refused_path("unresolvable")),
+        };
+        if under_root(fs, &canonical, &root)? {
+            return Err(refused_path("under app data"));
+        }
+    }
+    if !in_scope(&canonical) {
+        return Err(REFUSED_OUT_OF_SCOPE.to_string());
+    }
+    let (source, opened) = fs.open_read(&canonical).map_err(|_| "open-failed".to_string())?;
+    if opened.kind != Kind::File || opened.id != seen.id {
+        return Err(refused_path("changed while opening"));
+    }
+    let size = source.len().map_err(|_| "open-failed".to_string())?;
+    slot.install(Arc::new(source), size, app_data.to_path_buf())
+}
+
+/// `open_path_with` on the real file system, with the app's runtime fs scope
+/// (grown only by dialog picks and launch files) as the scope rule. The command
+/// reaches the scope check only through here.
+pub(crate) fn open_path_in<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    slot: &Slot,
+    path: &str,
+    app_data: &Path,
+    app_roots: &[PathBuf],
+) -> Result<Value, String> {
+    use tauri_plugin_fs::FsExt;
+    let scope = app.fs_scope();
+    open_path_with(slot, path, app_data, app_roots, |candidate| scope.is_allowed(candidate), &RealPathFs)
+}
+
+// ---------------------------------------------------------------------------
 // Listing
 // ---------------------------------------------------------------------------
 
@@ -1051,6 +1327,34 @@ pub async fn native_import_open_uri(app: tauri::AppHandle, uri: String) -> Resul
             app.fs().open(tauri_plugin_fs::FilePath::Url(target), options).map(FileSource)
         })
     })
+    .await
+    .map_err(|e| format!("the open task failed: {}", e))?
+}
+
+/// The app data directory and every app-owned root the path opener refuses
+/// (app data and app local data, where the webview profile lives on Windows and
+/// Linux). A resolver failure refuses before any file system call.
+fn app_open_roots<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    use tauri::Manager;
+    let resolver = app.path();
+    let (Ok(data), Ok(local)) = (resolver.app_data_dir(), resolver.app_local_data_dir()) else {
+        return Err("open-failed".to_string());
+    };
+    let roots = vec![data.clone(), local];
+    Ok((data, roots))
+}
+
+/// Opens a local file the page picked through the dialog read-only and starts a
+/// job. The answer is `{ job, size }`; `busy` while a copy runs. Desktop only: a
+/// refusal on mobile, where `native_import_open_uri` is the route. The app's own
+/// data and local data directories are never opened.
+#[tauri::command]
+pub async fn native_import_open_path<R: tauri::Runtime>(app: tauri::AppHandle<R>, path: String) -> Result<Value, String> {
+    if cfg!(mobile) {
+        return Err("refused-path: not on this platform".to_string());
+    }
+    let (data, roots) = app_open_roots(&app)?;
+    tauri::async_runtime::spawn_blocking(move || open_path_in(&app, slot(), &path, &data, &roots))
     .await
     .map_err(|e| format!("the open task failed: {}", e))?
 }
@@ -2469,5 +2773,505 @@ mod tests {
         // The process slot is not used by any other test.
         assert_eq!(copied_bytes(), -1);
         assert!(!slot_holds_job());
+    }
+    // -----------------------------------------------------------------------
+    // The path opener: fakes
+    // -----------------------------------------------------------------------
+
+    /// A recording file system: every call is logged by name, a path maps to its
+    /// canonical form (or an error kind) when set and to itself otherwise.
+    struct FakeFs {
+        calls: Mutex<Vec<&'static str>>,
+        seen: Meta,
+        opened: Meta,
+        canon: Vec<(PathBuf, Result<PathBuf, io::ErrorKind>)>,
+        bytes: Vec<u8>,
+    }
+
+    fn file_meta(tag: u64) -> Meta {
+        Meta { kind: Kind::File, id: FileId(tag, 1, 2) }
+    }
+
+    impl FakeFs {
+        fn new() -> FakeFs {
+            FakeFs { calls: Mutex::new(Vec::new()), seen: file_meta(7), opened: file_meta(7), canon: Vec::new(), bytes: vec![9; 11] }
+        }
+
+        fn map(mut self, from: &Path, to: Result<PathBuf, io::ErrorKind>) -> FakeFs {
+            self.canon.push((from.to_path_buf(), to));
+            self
+        }
+
+        fn called(&self) -> Vec<&'static str> {
+            lock(&self.calls).clone()
+        }
+    }
+
+    impl PathFs for FakeFs {
+        type Source = TestHandle;
+
+        /// The first call is the checked file; any later one (a unix ancestor
+        /// walk) answers a directory whose identity is its own path.
+        fn lstat(&self, path: &Path) -> io::Result<Meta> {
+            use std::hash::Hash;
+            let mut calls = lock(&self.calls);
+            let first = !calls.contains(&"lstat");
+            calls.push("lstat");
+            if first {
+                return Ok(self.seen);
+            }
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            path.hash(&mut hasher);
+            Ok(Meta { kind: Kind::Dir, id: FileId(hasher.finish(), 0, 0) })
+        }
+
+        fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+            lock(&self.calls).push("canonicalize");
+            match self.canon.iter().find(|(from, _)| from == path) {
+                Some((_, Ok(to))) => Ok(to.clone()),
+                Some((_, Err(kind))) => Err(io::Error::new(*kind, "fake")),
+                None => Ok(path.to_path_buf()),
+            }
+        }
+
+        fn open_read(&self, _path: &Path) -> io::Result<(TestHandle, Meta)> {
+            lock(&self.calls).push("open_read");
+            Ok((TestSource::new(self.bytes.clone()).clone_source(), self.opened))
+        }
+    }
+
+    /// An absolute path on the host, built from `parts`.
+    fn abs(parts: &[&str]) -> PathBuf {
+        let mut path = PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" });
+        path.extend(parts);
+        path
+    }
+
+    fn open_fake(slot: &Slot, path: &Path, roots: &[PathBuf], in_scope: impl Fn(&Path) -> bool, fs: &FakeFs) -> Result<Value, String> {
+        open_path_with(slot, path.to_str().unwrap(), &abs(&["app", "data"]), roots, in_scope, fs)
+    }
+
+    // -----------------------------------------------------------------------
+    // TW2a: the path rules, on a recording file system
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn tw2a_text_rules_refuse_before_the_scope_predicate_and_before_any_file_system_call() {
+        let mut rows: Vec<(String, Option<&str>)> = vec![
+            (String::new(), Some("refused-path: empty")),
+            (format!("{}{}", abs(&[""]).to_str().unwrap(), "a".repeat(MAX_PATH_BYTES + 1)), Some("refused-path: too long")),
+            (format!("{}\0x", abs(&["d"]).to_str().unwrap()), Some("refused-path: contains NUL")),
+            ("zq-relative/b.bin".to_string(), Some("refused-path: not absolute")),
+        ];
+        if cfg!(windows) {
+            rows.push((r"\\.\x".to_string(), None));
+            rows.push((r"\\?\GLOBALROOT\x".to_string(), Some("refused-path: unsupported prefix")));
+            rows.push((r"C:\a\b.bin:s".to_string(), Some("refused-path: stream name")));
+        }
+        for (text, reason) in rows {
+            let slot = Slot::new();
+            let fs = FakeFs::new();
+            let asked = AtomicUsize::new(0);
+            let error = open_path_with(&slot, &text, &abs(&["app", "data"]), &[], |_| {
+                asked.fetch_add(1, Ordering::SeqCst);
+                true
+            }, &fs)
+            .unwrap_err();
+            assert!(error.starts_with("refused-path: "), "{}", error);
+            if let Some(reason) = reason {
+                assert_eq!(error, reason);
+            }
+            assert_eq!(asked.load(Ordering::SeqCst), 0, "{}", error);
+            assert!(fs.called().is_empty(), "{}", error);
+            assert!(!slot.holds_job());
+        }
+    }
+
+    #[test]
+    fn tw2a_an_out_of_scope_path_gets_one_answer_whether_it_exists_or_not() {
+        let existing = abs(&["zq-exists", "zq-file.bin"]);
+        let missing = abs(&["zq-missing", "zq-none.bin"]);
+        let mut answers = Vec::new();
+        for path in [&existing, &missing] {
+            let slot = Slot::new();
+            let fs = FakeFs::new();
+            let error = open_fake(&slot, path, &[], |_| false, &fs).unwrap_err();
+            assert!(fs.called().is_empty());
+            assert!(!slot.holds_job());
+            answers.push(error);
+        }
+        assert_eq!(answers[0], answers[1]);
+        assert_eq!(answers[0], "refused-path: not in scope");
+    }
+
+    #[test]
+    fn tw2a_an_app_root_is_refused_before_the_file_is_opened() {
+        let data = abs(&["zq-app", "data"]);
+        let local = abs(&["zq-app", "local"]);
+        let roots = vec![data.clone(), local.clone()];
+        for root in [&data, &local] {
+            let inside = root.join("zq-sub").join("zq-x.bin");
+            let slot = Slot::new();
+            let fs = FakeFs::new();
+            let error = open_fake(&slot, &inside, &roots, |_| true, &fs).unwrap_err();
+            assert_eq!(error, "refused-path: under app data");
+            assert!(!fs.called().contains(&"open_read"));
+            assert!(!slot.holds_job());
+        }
+        // A sibling whose name only starts like the root is not under it.
+        let sibling = abs(&["zq-app", "data-other", "zq-x.bin"]);
+        let fs = FakeFs::new();
+        let slot = Slot::new();
+        assert_eq!(open_fake(&slot, &sibling, &roots, |_| true, &fs).unwrap()["size"], 11);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn tw2a_the_app_root_compare_ignores_case_on_windows() {
+        let path = abs(&["zq-picked", "zq-x.bin"]);
+        let canonical_path = PathBuf::from(r"C:\Users\Zq\AppData\Roaming\App\sub\zq-x.bin");
+        let root = PathBuf::from(r"C:\Users\Zq\AppData\Roaming\App");
+        let canonical_root = PathBuf::from(r"c:\users\zq\appdata\roaming\APP");
+        let fs = FakeFs::new().map(&path, Ok(canonical_path)).map(&root, Ok(canonical_root));
+        let slot = Slot::new();
+        let error = open_fake(&slot, &path, &[root], |_| true, &fs).unwrap_err();
+        assert_eq!(error, "refused-path: under app data");
+        assert!(!fs.called().contains(&"open_read"));
+    }
+
+    #[test]
+    fn tw2a_a_root_that_does_not_exist_is_skipped_and_any_other_failure_refuses() {
+        let path = abs(&["zq-picked", "zq-x.bin"]);
+        let root = abs(&["zq-app", "data"]);
+        let fs = FakeFs::new().map(&root, Err(io::ErrorKind::NotFound));
+        let slot = Slot::new();
+        assert_eq!(open_fake(&slot, &path, &[root.clone()], |_| true, &fs).unwrap()["size"], 11);
+        let fs = FakeFs::new().map(&root, Err(io::ErrorKind::PermissionDenied));
+        let slot = Slot::new();
+        let error = open_fake(&slot, &path, &[root.clone()], |_| true, &fs).unwrap_err();
+        assert_eq!(error, "refused-path: unresolvable");
+        assert!(!fs.called().contains(&"open_read"));
+        // The path itself failing to resolve refuses too.
+        let fs = FakeFs::new().map(&path, Err(io::ErrorKind::NotFound));
+        let slot = Slot::new();
+        assert_eq!(open_fake(&slot, &path, &[], |_| true, &fs).unwrap_err(), "refused-path: unresolvable");
+        assert!(!fs.called().contains(&"open_read"));
+    }
+
+    #[test]
+    fn tw2a_the_scope_is_asked_again_about_the_canonical_path() {
+        let path = abs(&["zq-picked", "zq-x.bin"]);
+        let canonical = abs(&["zq-elsewhere", "zq-x.bin"]);
+        let fs = FakeFs::new().map(&path, Ok(canonical.clone()));
+        let slot = Slot::new();
+        let error = open_fake(&slot, &path, &[], |p| p != canonical.as_path(), &fs).unwrap_err();
+        assert_eq!(error, "refused-path: not in scope");
+        assert!(!fs.called().contains(&"open_read"));
+        assert!(!slot.holds_job());
+    }
+
+    #[test]
+    fn tw2a_an_accepted_path_gives_a_job_and_the_size_and_no_refusal_names_the_path() {
+        let path = abs(&["zq-picked", "zq-x.bin"]);
+        let slot = Slot::new();
+        let fs = FakeFs::new();
+        let asked = Mutex::new(Vec::new());
+        let opened = open_fake(&slot, &path, &[abs(&["zq-app"])], |p| {
+            lock(&asked).push(p.to_path_buf());
+            true
+        }, &fs)
+        .unwrap();
+        assert_eq!(opened["size"], 11);
+        assert_eq!(opened["job"].as_str().unwrap().len(), 16);
+        assert_eq!(lock(&asked).first(), Some(&path));
+        let calls = fs.called();
+        assert_eq!(calls.first(), Some(&"lstat"));
+        assert_eq!(calls.last(), Some(&"open_read"));
+        assert_eq!(calls.iter().filter(|call| **call == "canonicalize").count(), 2);
+        assert!(slot.holds_job());
+        // Every refusal path leaves the path and its components out of the text.
+        let hidden = abs(&["zq-hidden-dir", "zq-hidden-file.bin"]);
+        let cases: Vec<Result<Value, String>> = vec![
+            open_fake(&Slot::new(), &hidden, &[], |_| false, &FakeFs::new()),
+            open_fake(&Slot::new(), &hidden, &[hidden.parent().unwrap().to_path_buf()], |_| true, &FakeFs::new()),
+            open_fake(&Slot::new(), &hidden, &[], |_| true, &FakeFs::new().map(&hidden, Err(io::ErrorKind::NotFound))),
+            open_fake(&Slot::new(), &hidden, &[], |_| true, &FakeFs { seen: Meta { kind: Kind::Link, id: FileId(1, 1, 1) }, ..FakeFs::new() }),
+            open_fake(&Slot::new(), &hidden, &[], |_| true, &FakeFs { opened: file_meta(8), ..FakeFs::new() }),
+        ];
+        for outcome in cases {
+            let Err(error) = outcome else { continue };
+            assert!(!error.contains("zq-hidden"), "{}", error);
+            assert!(!error.contains(hidden.to_str().unwrap()), "{}", error);
+        }
+    }
+
+    #[test]
+    fn tw2a_a_running_copy_answers_busy_before_the_scope_predicate() {
+        let slot = new_slot();
+        let base = scratch("tw2a-busy");
+        let (ops, release, arrived) = parked_ops();
+        let source = TestSource::new(container(&[("a", vec![1; 10])]));
+        let token = open_job(&slot, &source, &base);
+        list_all(&slot, &token);
+        slot.plan(&token, vec![item(0, "assets/a.bin", false, 0)]).unwrap();
+        start_copy(&slot, &token, None, Arc::new(ops)).unwrap();
+        arrived.recv_timeout(Duration::from_secs(30)).unwrap();
+        let fs = FakeFs::new();
+        let asked = AtomicUsize::new(0);
+        let error = open_fake(&slot, &abs(&["zq-picked", "zq-x.bin"]), &[], |_| {
+            asked.fetch_add(1, Ordering::SeqCst);
+            true
+        }, &fs)
+        .unwrap_err();
+        assert_eq!(error, "busy");
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        assert!(fs.called().is_empty());
+        release.send(()).unwrap();
+        assert_eq!(wait_terminal(&slot, &token)["state"], "done");
+    }
+
+    // -----------------------------------------------------------------------
+    // TW3: link, directory, and a file that changed between check and open
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn tw3_a_link_a_directory_or_a_non_file_is_refused_with_no_job_and_no_open() {
+        for (kind, reason) in [
+            (Kind::Link, "refused-path: a link"),
+            (Kind::Dir, "refused-path: not a regular file"),
+            (Kind::Other, "refused-path: not a regular file"),
+        ] {
+            let slot = Slot::new();
+            let fs = FakeFs { seen: Meta { kind, id: FileId(7, 1, 2) }, ..FakeFs::new() };
+            let error = open_fake(&slot, &abs(&["zq-picked", "zq-x.bin"]), &[], |_| true, &fs).unwrap_err();
+            assert_eq!(error, reason);
+            assert!(!fs.called().contains(&"open_read"));
+            assert!(!slot.holds_job());
+        }
+    }
+
+    #[test]
+    fn tw3_a_handle_that_is_not_a_regular_file_or_not_the_checked_file_is_refused() {
+        for opened in [Meta { kind: Kind::Dir, id: FileId(7, 1, 2) }, Meta { kind: Kind::Other, id: FileId(7, 1, 2) }, file_meta(8)] {
+            let slot = Slot::new();
+            let fs = FakeFs { opened, ..FakeFs::new() };
+            let error = open_fake(&slot, &abs(&["zq-picked", "zq-x.bin"]), &[], |_| true, &fs).unwrap_err();
+            assert_eq!(error, "refused-path: changed while opening");
+            assert!(fs.called().contains(&"open_read"));
+            assert!(!slot.holds_job());
+        }
+        // Each identity field counts.
+        for opened in [FileId(7, 9, 2), FileId(7, 1, 9)] {
+            let slot = Slot::new();
+            let fs = FakeFs { opened: Meta { kind: Kind::File, id: opened }, ..FakeFs::new() };
+            assert!(open_fake(&slot, &abs(&["zq-picked", "zq-x.bin"]), &[], |_| true, &fs).is_err());
+            assert!(!slot.holds_job());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn tw3_real_windows_a_directory_is_refused_a_symlink_is_refused_and_a_read_only_file_opens() {
+        let dir = scratch("tw3-real");
+        let path_text = |p: &Path| p.to_str().unwrap().to_string();
+        let slot = Slot::new();
+        let error = open_path_with(&slot, &path_text(&dir), &dir, &[], |_| true, &RealPathFs).unwrap_err();
+        assert_eq!(error, "refused-path: not a regular file");
+        assert!(!slot.holds_job());
+
+        let file = dir.join("ro.bin");
+        fs::write(&file, b"read only bytes").unwrap();
+        let mut permissions = fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&file, permissions).unwrap();
+        let opened = open_path_with(&slot, &path_text(&file), &dir, &[], |_| true, &RealPathFs);
+        let mut permissions = fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(false);
+        fs::set_permissions(&file, permissions).unwrap();
+        assert_eq!(opened.unwrap()["size"], 15);
+
+        let link = dir.join("link.bin");
+        match std::os::windows::fs::symlink_file(&file, &link) {
+            Ok(()) => {
+                let other = Slot::new();
+                let error = open_path_with(&other, &path_text(&link), &dir, &[], |_| true, &RealPathFs).unwrap_err();
+                assert_eq!(error, "refused-path: a link");
+                assert!(!other.holds_job());
+            }
+            Err(error) => eprintln!("tw3: symlink creation needs a privilege here, symlink row skipped: {}", error),
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tw3_real_unix_a_final_link_is_refused_by_lstat_and_by_the_open_flag() {
+        let dir = scratch("tw3-unix");
+        let file = dir.join("t.bin");
+        fs::write(&file, b"bytes").unwrap();
+        let link = dir.join("l.bin");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let slot = Slot::new();
+        let error = open_path_with(&slot, link.to_str().unwrap(), &dir, &[], |_| true, &RealPathFs).unwrap_err();
+        assert_eq!(error, "refused-path: a link");
+        // A link swapped in after the check still fails to open.
+        assert!(RealPathFs.open_read(&link).is_err());
+        let (_, meta) = RealPathFs.open_read(&file).unwrap();
+        assert_eq!(meta.kind, Kind::File);
+        assert_eq!(meta.id, RealPathFs.lstat(&file).unwrap().id);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // -----------------------------------------------------------------------
+    // TW4: the open takes no lock that stops a write to the same file
+    // -----------------------------------------------------------------------
+
+    #[cfg(windows)]
+    #[test]
+    fn tw4_a_file_opened_by_path_can_be_rewritten_through_another_handle() {
+        let dir = scratch("tw4");
+        let file = dir.join("held.bin");
+        fs::write(&file, b"first bytes").unwrap();
+        let slot = Slot::new();
+        let opened = open_path_with(&slot, file.to_str().unwrap(), &dir, &[], |_| true, &RealPathFs).unwrap();
+        assert_eq!(opened["size"], 11);
+        // The job still holds the handle; a write over the same target succeeds.
+        fs::write(&file, b"rewritten with more bytes").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"rewritten with more bytes");
+        assert!(slot.holds_job());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // -----------------------------------------------------------------------
+    // TW2b: the real runtime scope of a mock app
+    // -----------------------------------------------------------------------
+
+    struct MockApp {
+        app: tauri::App<tauri::test::MockRuntime>,
+        root: PathBuf,
+        data: PathBuf,
+        local: PathBuf,
+    }
+
+    impl Drop for MockApp {
+        fn drop(&mut self) {
+            if self.root.starts_with(std::env::temp_dir()) {
+                let _ = fs::remove_dir_all(&self.root);
+            }
+        }
+    }
+
+    /// A mock app with the fs plugin and DISTINCT data and local data directories.
+    fn mock_app() -> MockApp {
+        use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime};
+        use tauri::utils::config::{AppDirectoriesOverride, AppDirectoryOverrides};
+        use tauri::Manager;
+        let root = scratch("tw2b");
+        let data = root.join("data");
+        let local = root.join("local-data");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(&local).unwrap();
+        let mut context = mock_context(noop_assets());
+        context.config_mut().identifier = OWN.into();
+        context.config_mut().app.app_directories_override = Some(AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+            data: Some(data.clone()),
+            local_data: Some(local.clone()),
+            ..Default::default()
+        }));
+        let builder = mock_builder().invoke_handler(tauri::generate_handler![native_import_open_path]);
+        let app = crate::app_plugins::<MockRuntime>(builder, "windows").build(context).expect("the mock app builds");
+        assert_eq!(app.path().app_data_dir().unwrap(), data);
+        assert_eq!(app.path().app_local_data_dir().unwrap(), local);
+        MockApp { app, root, data, local }
+    }
+
+    fn open_in_mock(mock: &MockApp, slot: &Slot, path: &Path) -> Result<Value, String> {
+        let (data, roots) = app_open_roots(mock.app.handle()).unwrap();
+        assert_eq!(data, mock.data);
+        assert_eq!(roots, vec![mock.data.clone(), mock.local.clone()]);
+        open_path_in(mock.app.handle(), slot, path.to_str().unwrap(), &data, &roots)
+    }
+
+    #[test]
+    fn tw2b_a_file_is_opened_only_after_the_runtime_scope_allows_it() {
+        use tauri_plugin_fs::FsExt;
+        let mock = mock_app();
+        let picked = mock.root.join("picked");
+        fs::create_dir_all(&picked).unwrap();
+        let file = picked.join("backup.bin");
+        fs::write(&file, b"synthetic").unwrap();
+        let slot = Slot::new();
+        assert_eq!(open_in_mock(&mock, &slot, &file).unwrap_err(), "refused-path: not in scope");
+        assert!(!slot.holds_job());
+        mock.app.fs_scope().allow_file(&file).unwrap();
+        assert_eq!(open_in_mock(&mock, &slot, &file).unwrap()["size"], 9);
+        assert!(slot.holds_job());
+    }
+
+    #[test]
+    fn tw2b_files_in_the_data_or_local_data_directory_are_refused_even_when_allowed() {
+        use tauri_plugin_fs::FsExt;
+        let mock = mock_app();
+        for dir in [&mock.data, &mock.local] {
+            let file = dir.join("inside.bin");
+            fs::write(&file, b"synthetic").unwrap();
+            mock.app.fs_scope().allow_file(&file).unwrap();
+            let slot = Slot::new();
+            assert_eq!(open_in_mock(&mock, &slot, &file).unwrap_err(), "refused-path: under app data");
+            assert!(!slot.holds_job());
+        }
+    }
+
+    #[test]
+    fn tw2b_a_forbidden_file_stays_refused_after_it_is_allowed() {
+        use tauri_plugin_fs::FsExt;
+        let mock = mock_app();
+        let file = mock.root.join("forbidden.bin");
+        fs::write(&file, b"synthetic").unwrap();
+        mock.app.fs_scope().allow_file(&file).unwrap();
+        mock.app.fs_scope().forbid_file(&file).unwrap();
+        let slot = Slot::new();
+        assert_eq!(open_in_mock(&mock, &slot, &file).unwrap_err(), "refused-path: not in scope");
+        assert!(!slot.holds_job());
+    }
+
+    /// The registered command itself, through the IPC layer: its own root
+    /// resolution must refuse the local data directory as well as the data one.
+    #[test]
+    fn tw2b_the_command_refuses_both_app_roots_and_a_file_outside_the_scope() {
+        use tauri::ipc::{CallbackFn, InvokeBody};
+        use tauri::test::{get_ipc_response, INVOKE_KEY};
+        use tauri_plugin_fs::FsExt;
+        let mock = mock_app();
+        let webview = tauri::WebviewWindowBuilder::new(&mock.app, "main", tauri::WebviewUrl::App("index.html".into()))
+            .build()
+            .expect("a mock webview");
+        let local_url = if cfg!(any(windows, target_os = "android")) { "http://tauri.localhost" } else { "tauri://localhost" };
+        let invoke = |path: &Path| {
+            get_ipc_response(
+                &webview,
+                tauri::webview::InvokeRequest {
+                    cmd: "native_import_open_path".into(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: local_url.parse().unwrap(),
+                    body: InvokeBody::Json(json!({ "path": path.to_str().unwrap() })),
+                    headers: tauri::http::HeaderMap::new(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                },
+            )
+        };
+        for dir in [&mock.data, &mock.local] {
+            let file = dir.join("inside.bin");
+            fs::write(&file, b"synthetic").unwrap();
+            mock.app.fs_scope().allow_file(&file).unwrap();
+            let answer = invoke(&file).expect_err("an app root file is refused");
+            assert_eq!(answer, json!("refused-path: under app data"));
+        }
+        let picked = mock.root.join("picked.bin");
+        fs::write(&picked, b"synthetic").unwrap();
+        assert_eq!(invoke(&picked).expect_err("not granted"), json!("refused-path: not in scope"));
+        // A granted ordinary file opens in tw2b through the same root function; the process slot
+        // is left untouched here because another test asserts it stays empty.
     }
 }

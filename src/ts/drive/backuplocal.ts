@@ -2148,7 +2148,7 @@ export interface OpenedBin {
     source: ImportSource;
     name: string;
     lastModified: number;
-    /** The content link the file was opened from, when the native copy may read it. */
+    /** The content link or picked path the file was opened from, when the native copy may read it. */
     native?: NativeSource;
 }
 
@@ -2193,10 +2193,12 @@ export function LoadLocalBackup(boot?: BootBinRun, opened?: OpenedBin, restore?:
 
 /**
  * The `.bin` restore over a file another app opened, as `LoadLocalBackup(undefined, opened)`; with `options.card` the
- * running phases show on the task card, with Cancel offered until the first write.
+ * running phases show on the task card, with Cancel offered until the first write. `options.restore` applies only with
+ * `options.pickedSource`: a file the person picked in the desktop dialog and the router opened. A file another app opened
+ * never carries it, so its own `didFirstSetup` always stays.
  */
-export function LoadOpenedLocalBackup(opened: OpenedBin, options?: { card?: true }): Promise<LocalBackupEnd> {
-    return loadLocalBackupWith(undefined, opened, undefined, undefined, options?.card === true);
+export function LoadOpenedLocalBackup(opened: OpenedBin, options?: { card?: true, restore?: FirstRunRestore, pickedSource?: true }): Promise<LocalBackupEnd> {
+    return loadLocalBackupWith(undefined, opened, options?.restore, undefined, options?.card === true, undefined, options?.pickedSource === true);
 }
 
 /**
@@ -2214,12 +2216,13 @@ export function restoreRouteNote(nativeRan: boolean, nativeOffered: boolean): st
     return nativeOffered ? language.store2ImportRouteFallback : language.store2ImportRouteStandard;
 }
 
-function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | undefined, restore: FirstRunRestore | undefined, picked: File | undefined, card: boolean = false, pickedNative?: NativeSource | null): Promise<LocalBackupEnd> {
+function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | undefined, restore: FirstRunRestore | undefined, picked: File | undefined, card: boolean = false, pickedNative?: NativeSource | null, pickedSource: boolean = false): Promise<LocalBackupEnd> {
     // The link the native copy reads: an opened file's own, or the one the host captured for a picked file. `null` is a pick
     // that was armed and captured nothing; `undefined` is a restore the native route is not offered to.
     const nativeSource: NativeSource | null | undefined = opened !== undefined ? opened.native : pickedNative;
-    // The option applies to the picker restore only: a boot or opened-file restore always keeps the file's own value.
-    const completeFirstSetup = restore?.completeFirstSetup === true && boot === undefined && opened === undefined;
+    // The option applies to a picker restore and to a source the person picked in the desktop dialog; a boot or an
+    // OS-opened-file restore always keeps the file's own value.
+    const completeFirstSetup = restore?.completeFirstSetup === true && boot === undefined && (opened === undefined || pickedSource);
     const operation: OperationName = boot === undefined ? 'import' : 'boot-import';
     // Created before anything can await, so the picker opens in this call's own turn.
     let resolveEnd: (end: LocalBackupEnd) => void = () => { };
@@ -2273,7 +2276,7 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
             const refused = (cause: OperationCause | null = null): LocalBackupEnd => ended('nothing-replaced', cause);
             // The person declined a question: nothing was replaced, and nothing was written only while no write may have begun.
             const declined = (): LocalBackupEnd => ended(writeMayHaveBegun ? 'nothing-replaced' : 'canceled');
-            // What the restore reads: a picked `File`, or the adapter over a file another app opened (which can tell whether it changed).
+            // What the restore reads: a picked `File`, or the adapter over a file another app opened or one picked in the desktop dialog (which can tell whether it changed).
             let file: BinFile;
             let openedFile: SourceBinFile | null = null;
             if (opened !== undefined) {
@@ -2535,7 +2538,7 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 if (store2Import.boot === null && releaseExclusiveHold && !await store2Import.guard.check()) {
                     return declined();
                 }
-                // The native route: Rust copies the assets from the file's content link and this page sends none. Its
+                // The native route: Rust copies the assets from the file's content link or local path and this page sends none. Its
                 // open, identity check, listing, cross-check and plan only read and all precede the point of no return
                 // below, so a refusal or a Cancel leaves nothing written and the JS route then runs over the same file.
                 if (nativeSource === null && picked !== undefined) {
@@ -2546,7 +2549,7 @@ function loadLocalBackupWith(boot: BootBinRun | undefined, opened: OpenedBin | u
                 let nativeOffered = false;
                 if (nativeSource !== undefined && nativeSource !== null && boot === undefined && store2Target !== null && await restoreAssetPipelineMode() !== 'none') {
                     nativeOffered = true;
-                    const opened = await openNativeImport({ uri: nativeSource.uri, file, entries: backupEntries, cancelRequested: () => progress.cancelRequested, note: noteImportPhase });
+                    const opened = await openNativeImport({ source: nativeSource, file, entries: backupEntries, cancelRequested: () => progress.cancelRequested, note: noteImportPhase });
                     if (opened.kind === 'busy') {
                         // Never a fallback: another copy runs, and a second one must not start beside it.
                         alertError(language.backupLoadWorkInProgress);

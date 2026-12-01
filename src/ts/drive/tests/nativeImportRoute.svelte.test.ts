@@ -106,9 +106,36 @@ vi.mock('@tauri-apps/plugin-process', () => ({
     relaunch: vi.fn(async () => { }),
 }))
 
+/** The desktop dialog's `open`: what it answers, and every call's options. */
+const dialogBox = vi.hoisted(() => ({
+    answer: null as (() => Promise<string | string[] | null>) | null,
+    calls: [] as unknown[],
+}))
+
 vi.mock('@tauri-apps/plugin-dialog', () => ({
     save: vi.fn(async () => 'backup-output.bin'),
+    open: async (options: unknown) => {
+        dialogBox.calls.push(options)
+        if (dialogBox.answer === null) {
+            throw new Error('scratch: the dialog was not arranged')
+        }
+        return dialogBox.answer()
+    },
 }))
+
+/** What the `.rtb` restore was asked: the run options of each call. The restore itself is replaced. */
+const rtbBox = vi.hoisted(() => ({ runs: [] as ({ firstRun?: boolean, card?: boolean } | undefined)[] }))
+
+vi.mock('src/ts/drive/rtbRestoreEntry', async (importOriginal) => {
+    const original = await importOriginal<typeof import('src/ts/drive/rtbRestoreEntry')>()
+    return {
+        ...original,
+        runRtbRestore: async (_picked: unknown, _options: unknown, run?: { firstRun?: boolean, card?: boolean }) => {
+            rtbBox.runs.push(run)
+            return { outcome: 'committed', cause: null }
+        },
+    }
+})
 
 /**
  * The batch commands as recording stand-ins over the page's store. The real
@@ -408,11 +435,26 @@ vi.mock('src/ts/drive/restoreProgress', async (importOriginal) => {
 /** The bytes a `content://` link opens for the opened-file route's source. */
 const openedBytes = vi.hoisted(() => new Map<string, Uint8Array>())
 
+/** The desktop sources opened by path: how many, how many were closed, and whether the next open fails. */
+const sourceLog = vi.hoisted(() => ({ opened: [] as string[], closed: 0, failOpen: false }))
+
 vi.mock('src/ts/importSource', async (importOriginal) => {
     const original = await importOriginal<typeof import('src/ts/importSource')>()
     return {
         ...original,
-        openDesktopImportSource: vi.fn(async (path: string) => original.importSourceOfBytes('backup.bin', openedBytes.get(path) ?? new Uint8Array())),
+        openDesktopImportSource: vi.fn(async (path: string) => {
+            sourceLog.opened.push(path)
+            if (sourceLog.failOpen) {
+                throw new Error('scratch: the file cannot be opened')
+            }
+            const source = original.importSourceOfBytes('backup.bin', openedBytes.get(path) ?? new Uint8Array())
+            const close = source.close.bind(source)
+            source.close = async () => {
+                sourceLog.closed += 1
+                await close()
+            }
+            return source
+        }),
     }
 })
 
@@ -478,6 +520,7 @@ import { resetAssetBatchAvailabilityForTests } from 'src/ts/storage/tauriAssetBa
 import { overrideBackupWindowBytes } from 'src/ts/drive/backupContainer'
 import { resetBusyActionsForTest } from 'src/ts/process/memory/busyActions'
 import { vectorBytes, type Vectors } from './nativeCopyVectors'
+import { encodeRisuSaveLegacy } from 'src/ts/storage/risuSave'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -485,6 +528,8 @@ import * as path from 'node:path'
 //#region helpers
 
 const URI = 'content://com.android.providers.downloads.documents/document/1'
+/** A path the desktop dialog answers; synthetic, never read from disk. */
+const DPATH = 'C:\\scratch\\picked\\backup.bin'
 const VECTOR_DIR = path.resolve(process.cwd(), 'src/ts/drive/tests/binGoldens/native-copy')
 
 function sha256Of(bytes: Uint8Array): string {
@@ -555,6 +600,39 @@ async function arrangeVectorsWithInlay(): Promise<{ bin: Uint8Array, json: Vecto
     return { bin, json: vectors.json, id }
 }
 
+/** The vectors as a desktop pick: the same bytes served by path to the native fake and to the page's source. */
+function arrangeDesktopPick(bin?: Uint8Array): { bin: Uint8Array, json: Vectors } {
+    const vectors = arrangeVectors()
+    const bytes = bin ?? vectors.bin
+    osBox.os = 'windows'
+    nativeFake.sources.set(DPATH, bytes)
+    openedBytes.set(DPATH, bytes)
+    dialogBox.answer = async () => DPATH
+    return { bin: bytes, json: vectors.json }
+}
+
+/** The vectors with a database entry in front whose `didFirstSetup` is false, so a first-run restore is visible in the commit. */
+function vectorsWithDatabase(vectorsBin: Uint8Array): Uint8Array {
+    const database = { characters: [], personas: [], characterOrder: [], botPresets: [], didFirstSetup: false } as unknown as Database
+    const body = encodeRisuSaveLegacy(database, 'noCompression')
+    const name = new TextEncoder().encode('database.risudat')
+    const chunk = new Uint8Array(4 + name.length + 4 + body.length)
+    const view = new DataView(chunk.buffer)
+    view.setUint32(0, name.length, true)
+    chunk.set(name, 4)
+    view.setUint32(4 + name.length, body.length, true)
+    chunk.set(body, 8 + name.length)
+    const out = new Uint8Array(chunk.length + vectorsBin.length)
+    out.set(chunk, 0)
+    out.set(vectorsBin, chunk.length)
+    return out
+}
+
+/** A sealed `.rtb` header: classified `rtb` whatever the file is named. */
+function sealedRtb(): Uint8Array {
+    return new Uint8Array([0x52, 0x54, 0x42, 0x58, 0x0D, 0x0A, 0x1A, 0x0A, 1, 0, 9, 9, 9, 9, 9, 9])
+}
+
 /** Runs an opened-file restore that carries the native link of `URI` over `bin`. */
 function loadNative(bin: Uint8Array): ReturnType<typeof LoadOpenedLocalBackup> {
     const source = importSourceOfBytes('backup.bin', bin)
@@ -612,6 +690,8 @@ let capturedInput: HTMLInputElement | null = null
 let createElementSpy: ReturnType<typeof vi.spyOn>
 let dbWriteLockSpy: ReturnType<typeof vi.spyOn>
 let lastRestore: Promise<unknown> | null = null
+/** When set, a click on the router's file input answers with this file, as the person's pick does. */
+let domPick: File | null = null
 
 /** Picks `file` on the input the router opened and runs the router's `change` handler. */
 function pickOnto(file: File): Promise<void> {
@@ -638,6 +718,13 @@ beforeEach(() => {
     desktop.reset()
     nativeFake.reset()
     openedBytes.clear()
+    dialogBox.answer = null
+    dialogBox.calls.length = 0
+    rtbBox.runs.length = 0
+    sourceLog.opened.length = 0
+    sourceLog.closed = 0
+    sourceLog.failOpen = false
+    domPick = null
     posts.length = 0
     order.length = 0
     wire.batches.length = 0
@@ -676,7 +763,13 @@ beforeEach(() => {
         const el = realCreateElement(tag)
         if (tag === 'input') {
             capturedInput = el as HTMLInputElement
-            vi.spyOn(el as HTMLInputElement, 'click').mockImplementation(() => { order.push('click') })
+            vi.spyOn(el as HTMLInputElement, 'click').mockImplementation(() => {
+                order.push('click')
+                if (domPick !== null) {
+                    const file = domPick
+                    setTimeout(() => { void pickOnto(file) }, 0)
+                }
+            })
         }
         return el
     })
@@ -697,6 +790,7 @@ afterEach(async () => {
     localStorage.removeItem('risu-measure-native-workers')
     localStorage.removeItem('risu-measure-native-identity')
     vi.mocked(alertWait).mockReset()
+    osBox.os = 'android'
     createElementSpy.mockRestore()
     dbWriteLockSpy.mockRestore()
     vi.restoreAllMocks()
@@ -967,6 +1061,235 @@ describe('the refusals and the order of the native route', () => {
         expect(commandsCalled()).toEqual([])
         expect(notes()).not.toContain('native source: none captured')
         expect(shell.commits).toHaveLength(1)
+    })
+})
+
+describe('the desktop dialog route', () => {
+    function notes(): string[] {
+        const ring = (globalThis as unknown as { __risuImportPhases?: { snapshot(): { phase: string }[] } }).__risuImportPhases
+        return ring === undefined ? [] : ring.snapshot().map((record) => record.phase)
+    }
+    function committedDatabase(): Database {
+        expect(shell.commits).toHaveLength(1)
+        return shell.commits[0].decoded as Database
+    }
+
+    // Regression reproducer (TD1, S15): on the base the desktop page opens the DOM file input, so the dialog is never asked
+    // and every asset byte crosses the page's batch command.
+    test('TD1: a desktop pick copies natively by path, asks the dialog once, and no asset byte crosses the page', async () => {
+        const vectors = arrangeDesktopPick()
+        domPick = new File([asBlobPart(vectors.bin)], 'backup.bin')
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect.soft(dialogBox.calls).toHaveLength(1)
+        expect.soft(pageAssetWrites()).toBe(0)
+        expect(dialogBox.calls[0]).toEqual({ multiple: false, directory: false, filters: [{ name: 'bin, rtb', extensions: ['bin', 'rtb'] }] })
+        const commands = commandsCalled()
+        expect(commands[0]).toBe('native_import_open_path')
+        expect(nativeFake.calls[0].args).toEqual({ path: DPATH })
+        expect(commands.indexOf('native_import_copy')).toBeGreaterThan(commands.indexOf('native_import_open_path'))
+        expect(commands).not.toContain('native_import_open_uri')
+        expect(order).not.toContain('click')
+        expect(storedHashes()).toEqual(vectors.json.expected.stored)
+        expect(end.outcome).toBe('committed')
+        expect(shell.commits).toHaveLength(1)
+    })
+
+    // Compatibility guards (TD2): they pass on a correct route and fail on the named mutants.
+    test('TD2a: a first-run desktop pick persists didFirstSetup true', async () => {
+        arrangeDesktopPick(vectorsWithDatabase(arrangeVectors().bin))
+
+        const end = await loadBackupFromPicker({}, { firstRun: true, card: true })
+
+        expect(end.outcome).toBe('committed')
+        expect(commandsCalled()).toContain('native_import_open_path')
+        expect(committedDatabase().didFirstSetup).toBe(true)
+    })
+
+    test('TD2a: a desktop pick without first run keeps the file\'s own didFirstSetup', async () => {
+        arrangeDesktopPick(vectorsWithDatabase(arrangeVectors().bin))
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(end.outcome).toBe('committed')
+        expect(committedDatabase().didFirstSetup).not.toBe(true)
+    })
+
+    test('TD2b: a desktop pick of an .rtb reaches the .rtb restore with the first-run and card options', async () => {
+        arrangeDesktopPick(sealedRtb())
+
+        const end = await loadBackupFromPicker({}, { firstRun: true, card: true })
+
+        expect(end.outcome).toBe('committed')
+        expect(rtbBox.runs).toEqual([{ firstRun: true, card: true }])
+        expect(commandsCalled()).toEqual([])
+        expect(sourceLog.closed).toBe(1)
+    })
+
+    test('TD2c: a canceled dialog is canceled with no source opened, no native call and no file input', async () => {
+        arrangeDesktopPick()
+        dialogBox.answer = async () => null
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(end.outcome).toBe('canceled')
+        expect(sourceLog.opened).toEqual([])
+        expect(commandsCalled()).toEqual([])
+        expect(order).toEqual([])
+        expect(capturedInput).toBeNull()
+    })
+
+    test('TD2c: a multiple answer is canceled as well', async () => {
+        arrangeDesktopPick()
+        dialogBox.answer = async () => [DPATH]
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(end.outcome).toBe('canceled')
+        expect(sourceLog.opened).toEqual([])
+    })
+
+    test('TD2d: a dialog that fails opens the file input, and that pick restores through the JS route', async () => {
+        const vectors = arrangeDesktopPick()
+        dialogBox.answer = async () => { throw new Error('scratch: no dialog backend') }
+        domPick = new File([asBlobPart(vectors.bin)], 'backup.bin')
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(dialogBox.calls).toHaveLength(1)
+        expect(order).toEqual(['click'])
+        expect(sourceLog.opened).toEqual([])
+        expect(commandsCalled()).toEqual([])
+        expect(end.outcome).toBe('committed')
+        expect(pageAssetWrites()).toBeGreaterThan(0)
+    })
+
+    test('TD2e: onPicked runs once, after the dialog answered and before the native open', async () => {
+        arrangeDesktopPick()
+        const trace: string[] = []
+        nativeFake.ctl.before = (command) => { trace.push(command) }
+        const original = dialogBox.answer!
+        dialogBox.answer = async () => {
+            trace.push('dialog')
+            return original()
+        }
+
+        await loadBackupFromPicker({}, { card: true, onPicked: () => { trace.push('picked') } })
+
+        expect(trace.filter((mark) => mark === 'picked')).toHaveLength(1)
+        expect(trace.slice(0, 3)).toEqual(['dialog', 'picked', 'native_import_open_path'])
+    })
+
+    test('TD2e: an onPicked that throws does not stop the restore', async () => {
+        const vectors = arrangeDesktopPick()
+
+        const end = await loadBackupFromPicker({}, { card: true, onPicked: () => { throw new Error('scratch: watcher') } })
+
+        expect(end.outcome).toBe('committed')
+        expect(storedHashes()).toEqual(vectors.json.expected.stored)
+    })
+
+    test.each([
+        ['a refused native open', () => { nativeFake.ctl.refuse.set('native_import_open_path', 'refused-path: not in scope') }, 'committed'],
+        ['a copy that ends done', () => { }, 'committed'],
+        ['a file that is not a backup', () => { const junk = new Uint8Array(64).fill(7); nativeFake.sources.set(DPATH, junk); openedBytes.set(DPATH, junk) }, 'nothing-replaced'],
+        ['a copy that fails', () => { nativeFake.ctl.terminal = 'failed' }, 'failed'],
+    ] as const)('TD2f: the source is closed once after %s', async (_label, arrange, outcome) => {
+        arrangeDesktopPick()
+        arrange()
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(end.outcome).toBe(outcome)
+        expect(sourceLog.opened).toEqual([DPATH])
+        expect(sourceLog.closed).toBe(1)
+    })
+
+    test('a path the page cannot open ends nothing-replaced with the unreadable message, no native call and no source to close', async () => {
+        arrangeDesktopPick()
+        sourceLog.failOpen = true
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(end.outcome).toBe('nothing-replaced')
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupFileUnreadable)
+        expect(commandsCalled()).toEqual([])
+        expect(sourceLog.closed).toBe(0)
+        expect(shell.commits).toHaveLength(0)
+    })
+
+    test('TD2g: an Android page never asks the dialog', async () => {
+        const vectors = arrangeVectors()
+        dialogBox.answer = async () => DPATH
+
+        const outcome = loadBackupFromPicker({}, { card: true })
+        await pickOnto(new File([asBlobPart(vectors.bin)], 'backup.bin'))
+        await outcome
+
+        expect(dialogBox.calls).toEqual([])
+        expect(order).toEqual(['click'])
+    })
+
+    test('a page that is not a Tauri page never asks the dialog', async () => {
+        const vectors = arrangeDesktopPick()
+        platformBox.isTauri = false
+
+        const outcome = loadBackupFromPicker({}, { card: true })
+        await pickOnto(new File([asBlobPart(vectors.bin)], 'backup.bin'))
+        await outcome
+
+        expect(dialogBox.calls).toEqual([])
+    })
+
+    // Compatibility guard (TD3, S17): a refusal of the path takes the JS route over the same source and shows nothing new.
+    test('TD3: a refused path open notes it, restores through the JS route and shows no error', async () => {
+        const vectors = arrangeDesktopPick()
+        nativeFake.ctl.refuse.set('native_import_open_path', 'refused-path: not in scope')
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(notes()).toContain('native route: open refused (refused)')
+        expect(end.outcome).toBe('committed')
+        expect(pageAssetWrites()).toBeGreaterThan(0)
+        expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expect(commandsCalled()).not.toContain('native_import_copy')
+    })
+
+    test('TD3: a busy native side refuses the restore, names the work in progress and never falls back', async () => {
+        arrangeDesktopPick()
+        nativeFake.ctl.refuse.set('native_import_open_path', 'busy')
+
+        const end = await loadBackupFromPicker({}, { card: true })
+
+        expect(end.outcome).not.toBe('committed')
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupLoadWorkInProgress)
+        expect(shell.commits).toHaveLength(0)
+        expect(pageAssetWrites()).toBe(0)
+        expect(commandsCalled()).not.toContain('native_import_plan')
+        expect(notes()).toContain('native route: busy')
+        expect(sourceLog.closed).toBe(1)
+    })
+
+    // Compatibility guard (TD4): a file another app opened on desktop takes no native open and is never a first-run restore.
+    test('TD4: an OS-opened desktop file calls no native open command', async () => {
+        const vectors = arrangeDesktopPick()
+
+        const end = await restoreOpenedBackup({ name: 'backup.bin', path: DPATH })
+
+        expect(end).toBe('pageEnding')
+        expect(commandsCalled().filter((command) => command.startsWith('native_import_open_'))).toEqual([])
+        expect(dialogBox.calls).toEqual([])
+        expect(Object.keys(storedHashes()).sort()).toEqual(Object.keys(vectors.json.expected.stored).sort())
+    })
+
+    test('TD4: an OS-opened desktop file keeps its own didFirstSetup', async () => {
+        arrangeDesktopPick(vectorsWithDatabase(arrangeVectors().bin))
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: DPATH })
+
+        expect(committedDatabase().didFirstSetup).not.toBe(true)
     })
 })
 

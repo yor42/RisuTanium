@@ -1,3 +1,32 @@
+# #1033 stage handoff: stage D (desktop path arm)
+
+Date: 2026-12-01. Base: origin/main `fd2288209`. Branch `claude/1033-d`. PR `Refs #1033` (the issue stays open for C, Android keep-alive and wake lock, which waits for MC-5415..5419 to be folded). Next stage: C.
+
+## Completed (D)
+- `src-tauri/src/native_import.rs`: `native_import_open_path` beside `open_with`: `PathFs` seam, `open_path_with`/`open_path_in`, `app_open_roots` (data and local data roots), unix `O_NOFOLLOW|O_NONBLOCK` open then `fcntl` clear, Windows plain read-only open (no lock). `lib.rs`: one handler line. Mobile refuses.
+- Path constraints (I9): string rules (absolute, no NUL, 32 KiB, Windows Disk/UNC/Verbatim prefixes, no stream colons), `app.fs_scope().is_allowed` before any fs call of ours, `lstat` regular file and not a link, canonical path not under `app_data_dir` or `app_local_data_dir` (a missing root is skipped, any other error refuses), `in_scope` on the canonical path, after-open kind and `FileId` equality (unix dev/ino; Windows size and both times). No path in any error.
+- Page: `NativeSource` `{kind:'path'}`; `loadBackupFromPicker` desktop dialog branch (cancel -> canceled, dialog error -> DOM picker, source closed in `finally`); `routePickedSource`; `OpenedRoute.picked`; `pickedSource` first-run marker; `.rtb` and Welcome first-run through the dialog. JS fallback and the OS-opened route unchanged.
+- MC-6210..6213 in `Agents/mc/1033-d.md`.
+
+## Gates
+- Designer plan (Opus) `D-PLAN.md` (AI-authored input, kept outside the tree). Gate 1 (opus-reviewer): round 1 [REJECT] (F1 app-local-data deny-default gap; F2 `completeFirstSetup` widening broke T4-P11), revised; round 2 [EDITORIAL]. Gate 2 (opus-reviewer): [EDITORIAL] (comment wording E1/E2 applied; E3-E5 optional, not applied).
+
+## Tests and evidence
+- Rust (Windows host, `--target-dir %TEMP%\risu-1033d\target`, tauri 2.12.1, plugin-fs 2.6.0, plugin-dialog 2.8.1 from the main checkout's lock): `cargo test --lib native_import` 51 passed; full `cargo test --lib` 588 passed, 0 failed, 3 ignored (stage A baseline 572); `cargo check --lib --target aarch64-linux-android` finished (compiles the unix arm; it runs on no host, MC-5486). CI compiles no Rust.
+- TS: `src/ts/drive` 226 files, 4768 passed, 1 skipped; scan set (areaParts, StudioPresetAdvancedForm.provider, localeParity, fieldRegistry, nativeImport*, backuplocal*, hostBridge*, nativeReplyCommands, storeImportOpenedSource, openedRestoreCard, backupRouter*, restoreOpenedBackup, checkReleaseDist) 46 files, 1274 passed; svelte-check 0 errors.
+- Reproducer TD1 fails on the base (`open` never called and asset bytes cross `put_assets_batch`); other new tests are guards. Mutants in scratch: 13 TS (MT1..MT12 and the opened-clause predicate) and MW1..MW12 killed after BASE PASS; MW12b (command passes only the data root) survived the first run, fixed by `app_open_roots` plus an IPC test, then killed.
+
+## Known limitations
+- The `cfg(unix)` arm runs on no host (MC-5486). Windows identity is metadata (weaker on FAT/exFAT); a local actor with write access to the picked folder can plant identical metadata; loopback-UNC spelling of an app root may not match the compare; on Linux the dialog may return cancel when no backend exists, so the DOM fallback does not trigger. Advisory not adopted: a Rust-owned dialog with a one-shot token (MC-6212).
+
+## PC rows owed (Windows Tauri build, synthetic profile, CDP only; lane A schedules)
+P1 native mark, commit, sha256 of named assets; `.rtb` and Welcome first-run through the dialog (record the route that ran, and whether `app_data_dir` existed). P3 reload mid-copy: card, outcome `done`, re-pick counts `present`. P4 (diagnostic) wall time of the JS fallback via the identity knob and a `.rtb` restore over plugin-fs against the DOM `File` route and native. P5 kill own PID mid-copy: no `assets/` temps, profile intact. P6 (diagnostic, security) CDP invoke of `native_import_open_path` on an unpicked scratch file gives `not in scope`; after a dialog pick (restore cancelled) a job, closed at once; an app-data or local-data path refused even after a pick. No device row: no Kotlin.
+
+## Instructions for the next stage
+C: unchanged from the stage B handoff (item 1); do not start before MC-5415..5419 are folded and the maintainer is asked.
+
+---
+
 # #1033 stage handoff: stage B (Android page wiring, capture, reattach)
 
 Date: 2026-11-30. Base: origin/main `e66d7bdb0` (stage A merged). Branch `claude/1033-b`. PR `Refs #1033` (the issue stays open for C and D). Next stage: C (Android keep-alive, wake lock), then D (desktop).

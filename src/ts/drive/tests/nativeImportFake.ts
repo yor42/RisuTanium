@@ -1,5 +1,5 @@
 /**
- * A TypeScript stand-in of the seven `native_import_*` commands (`src-tauri/src/native_import.rs`) over a byte array, for
+ * A TypeScript stand-in of the eight `native_import_*` commands (`src-tauri/src/native_import.rs`) over a byte array, for
  * the page-side tests of the native `.bin` copy. It lists the headers of the bytes it was given, serves sample windows,
  * records the plan, and writes the planned assets into the in-memory file model the test passes in. A mocked command is
  * not evidence about the native side: the Rust behaviour is covered by the `native_import` tests of `src-tauri`.
@@ -54,7 +54,7 @@ export interface NativeFakeControl {
     refuse: Map<string, string>
     /** Every native command rejects as an unregistered command does. */
     missing: boolean
-    /** The size `open_uri` and `status` report instead of the bytes' own. */
+    /** The size `open_uri`, `open_path` and `status` report instead of the bytes' own. */
     sizeOverride: number | null
     /** Changes a sample window before it is returned. */
     windowTamper: ((index: number, bytes: Uint8Array) => Uint8Array) | null
@@ -110,7 +110,7 @@ function walk(bytes: Uint8Array): { entries: FakeListed[], dataStarts: number[] 
 }
 
 export function createNativeImportFake(files: Map<string, Uint8Array>) {
-    /** The bytes a `content://` URI opens. */
+    /** The bytes a `content://` URI opens, or a picked desktop path (`open_path`). */
     const sources = new Map<string, Uint8Array>()
     const calls: NativeFakeCall[] = []
     let job: FakeJob | null = null
@@ -191,24 +191,35 @@ export function createNativeImportFake(files: Map<string, Uint8Array>) {
         current.state = ctl.terminal
     }
 
+    function openJob(bytes: Uint8Array): { job: string, size: number } {
+        if (job !== null && job.state === 'copying') {
+            throw 'busy'
+        }
+        const { entries, dataStarts } = walk(bytes)
+        const reported = ctl.sizeOverride ?? bytes.length
+        job = {
+            token: newToken(), bytes, state: 'opened', entries, dataStarts, cursor: 0, finished: false, truncated: false,
+            plan: [], pollsLeft: 0, written: 0, present: 0, invalid: [], bytesDone: 0, failure: null, sizeReported: reported,
+        }
+        return { job: job.token, size: reported }
+    }
+
     async function run(command: string, args: Record<string, unknown>): Promise<unknown> {
         switch (command) {
             case 'native_import_open_uri': {
-                const uri = String(args.uri)
-                const bytes = sources.get(uri)
+                const bytes = sources.get(String(args.uri))
                 if (bytes === undefined) {
                     throw 'refused-target: scratch'
                 }
-                if (job !== null && job.state === 'copying') {
-                    throw 'busy'
+                return openJob(bytes)
+            }
+            case 'native_import_open_path': {
+                // The same sources map, keyed by the picked path; a path nothing serves is out of the native scope.
+                const bytes = sources.get(String(args.path))
+                if (bytes === undefined) {
+                    throw 'refused-path: not in scope'
                 }
-                const { entries, dataStarts } = walk(bytes)
-                const reported = ctl.sizeOverride ?? bytes.length
-                job = {
-                    token: newToken(), bytes, state: 'opened', entries, dataStarts, cursor: 0, finished: false, truncated: false,
-                    plan: [], pollsLeft: 0, written: 0, present: 0, invalid: [], bytesDone: 0, failure: null, sizeReported: reported,
-                }
-                return { job: job.token, size: reported }
+                return openJob(bytes)
             }
             case 'native_import_sample': {
                 const current = slotJob(args.job)

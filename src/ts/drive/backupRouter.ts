@@ -28,7 +28,8 @@ import { transportKind } from '../storage/tauriByteTransport'
  * - The router writes nothing and opens no busy entry. Each restore opens its own. So two picker attempts can both be
  *   reading their file at once (a late return of a dismissed picker, then a second pick); each restore's own busy checks
  *   let at most one proceed, possibly neither, and nothing is replaced twice.
- * - The picker opens in the caller's own turn: nothing is awaited before `click()`.
+ * - On the DOM route the picker opens in the caller's own turn: nothing is awaited before `click()`. The desktop dialog
+ *   route awaits the dialog first and never uses injected `RouterDeps`.
  * - Every promise returned here resolves; a rejection of a routed restore is reported as `failed`. That is honest only
  *   because the `.bin` restore never rejects and the `.rtb` restore rejects only before it replaces anything.
  * - At start-up the same holds with a stronger premise: `loadPickedBackupAtBoot` and `runRtbBootRestore` never reject, so
@@ -241,19 +242,41 @@ export interface OpenedRouterDeps {
     loadRtb(opened: OpenedBin): Promise<{ outcome: OperationOutcome }>
 }
 
-/** How an opened file is routed: with `card` each restore shows its running phases on the task card. */
+/**
+ * How an opened file is routed: with `card` each restore shows its running phases on the task card. `firstRun` and `picked`
+ * are set only by `routePickedSource`: a file the person picked in the desktop dialog is the Welcome restore's file, while a
+ * file another app opened is never a first-run restore.
+ */
 export interface OpenedRoute {
     card?: true
+    firstRun?: boolean
+    picked?: true
 }
 
 /** With no route the calls are today's plain calls, with no extra argument. */
 function realOpenedRouterDeps(route: OpenedRoute): OpenedRouterDeps {
     return {
-        loadBin: (opened) => route.card === true ? LoadOpenedLocalBackup(opened, { card: true }) : LoadLocalBackup(undefined, opened),
+        loadBin: (opened) => {
+            if (route.picked === true) {
+                return LoadOpenedLocalBackup(opened, {
+                    ...(route.card === true ? { card: true as const } : {}),
+                    ...(route.firstRun === true ? { restore: { completeFirstSetup: true as const } } : {}),
+                    pickedSource: true,
+                })
+            }
+            return route.card === true ? LoadOpenedLocalBackup(opened, { card: true }) : LoadLocalBackup(undefined, opened)
+        },
         loadRtb: async (opened) => {
             const { runRtbRestore, pickedRtbOfSource } = await import('./rtbRestoreEntry')
-            if (route.card === true) {
-                return runRtbRestore(pickedRtbOfSource(opened), {}, { card: true })
+            if (route.firstRun === true || route.card === true) {
+                const run: RtbRunOptions = {}
+                if (route.firstRun === true) {
+                    run.firstRun = true
+                }
+                if (route.card === true) {
+                    run.card = true
+                }
+                return runRtbRestore(pickedRtbOfSource(opened), {}, run)
             }
             return runRtbRestore(pickedRtbOfSource(opened))
         },
@@ -290,6 +313,22 @@ export async function routeOpenedBackup(opened: OpenedBin, deps: Partial<OpenedR
 }
 
 /**
+ * Routes a file the person picked in the desktop dialog and the page opened by its path: as `routeOpenedBackup`, with the
+ * Welcome restore's `firstRun` and the task card. Only this entry marks the route as picked, so the `.bin` restore may
+ * complete first setup. Never rejects; the caller closes the source.
+ */
+export function routePickedSource(opened: OpenedBin, route: Pick<PickedRoute, 'firstRun' | 'card'> = {}): Promise<{ outcome: OperationOutcome }> {
+    const picked: OpenedRoute = { picked: true }
+    if (route.firstRun === true) {
+        picked.firstRun = true
+    }
+    if (route.card === true) {
+        picked.card = true
+    }
+    return routeOpenedBackup(opened, {}, picked)
+}
+
+/**
  * Arms the host's capture of the next chooser launch with a fresh 128-bit token (32 lowercase hex characters) and returns
  * the token, or null when the host cannot capture. Synchronous: the picker opens in the caller's own turn after it.
  */
@@ -313,6 +352,77 @@ export function loadBackupFromPicker(deps: Partial<RouterDeps> = {}, route: Pick
         settle('nothing-replaced')
         return pending
     }
+    if (isTauri && transportKind() === 'desktop') {
+        void pickOnDesktop(route).then((outcome) => {
+            if (outcome === 'dom') {
+                openDomPicker(deps, route, settle)
+            } else {
+                settle(outcome)
+            }
+        })
+        return pending
+    }
+    openDomPicker(deps, route, settle)
+    return pending
+}
+
+/**
+ * The desktop dialog route: the person picks a path, the page opens it as an `ImportSource` and routes it with the path as
+ * the native copy's source. Answers `dom` only when the dialog itself failed, so the DOM picker follows; a cancel is
+ * `canceled`. The source is closed on every exit before the outcome is returned. Never rejects.
+ */
+async function pickOnDesktop(route: PickerRoute): Promise<OperationOutcome | 'dom'> {
+    let source: ImportSource | null = null
+    try {
+        let picked: string | string[] | null
+        try {
+            // Imported here, not at the top, so router tests that mock the byte transport without CHUNK_MAX never evaluate importSource.
+            const { open } = await import('@tauri-apps/plugin-dialog')
+            picked = await open({ multiple: false, directory: false, filters: [{ name: 'bin, rtb', extensions: ['bin', 'rtb'] }] })
+        } catch (error) {
+            console.error(error)
+            return 'dom'
+        }
+        if (picked === null || Array.isArray(picked)) {
+            return 'canceled'
+        }
+        try {
+            route.onPicked?.()
+        } catch (error) {
+            console.error(error)
+        }
+        try {
+            const { openDesktopImportSource } = await import('../importSource')
+            source = await openDesktopImportSource(picked)
+        } catch (error) {
+            console.error(error)
+            alertError(language.backupFileUnreadable)
+            return 'nothing-replaced'
+        }
+        let lastModified = 0
+        try {
+            lastModified = (await source.stat()).modified ?? 0
+        } catch (error) {
+            console.error(error)
+        }
+        const end = await routePickedSource(
+            { source, name: source.name, lastModified, native: { kind: 'path', path: picked } },
+            { firstRun: route.firstRun, card: route.card },
+        )
+        return end.outcome
+    } catch (error) {
+        console.error(error)
+        alertError(language.backupRestoreFailed)
+        return 'failed'
+    } finally {
+        if (source !== null) {
+            await source.close()
+        }
+    }
+}
+
+/** The page's own file input: the picker opens in the caller's own turn, and the handler routes the picked file. */
+function openDomPicker(deps: Partial<RouterDeps>, route: PickerRoute, settle: (outcome: OperationOutcome) => void): void {
     try {
         const input = document.createElement('input')
         input.type = 'file'
@@ -355,5 +465,4 @@ export function loadBackupFromPicker(deps: Partial<RouterDeps> = {}, route: Pick
         alertError(language.backupRestoreFailed)
         settle('failed')
     }
-    return pending
 }
