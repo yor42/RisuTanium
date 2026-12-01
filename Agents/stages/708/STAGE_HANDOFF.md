@@ -165,3 +165,7 @@ History-core files (spec section 10): `fieldRegistry.ts`, `historyModel.ts`, `ow
 **Completed:** PR "Refs #708" on `claude/708-sc8` (not history-core). 22 rows appended to `V2_EFFECT_SPECS`; zero new en keys, no `help` (classic has none here; MC-6180). Tests: `StudioTriggerEffectSheet.arrayDict.svelte.test.ts` (SC-7 pattern, 22 types); `triggerV2Specs.test.ts` lists now include Array and Dictionary; the picker test's and the picker-category test's spec-less example moved to `v2Random` (Others).
 **Next:** SC-9 (Others, Low Level, Lorebook V2, Special, Deprecated as the spec lists); spec-less example for the picker tests moves again.
 
+## SC-9 (Lorebook V2 and Others)
+
+**Completed:** PR "Refs #708" on `claude/708-sc9` (not history-core). 15 rows appended to `V2_EFFECT_SPECS` (Lorebook V2 8, Others 7); zero new en keys, no `help`, no lore picker (classic has none; MC-6200). Tests: `StudioTriggerEffectSheet.loreOthers.svelte.test.ts` (SC-8 pattern, 15 types, bool touch, empty-form types); `triggerV2Specs.test.ts` lists and no-field list include the new categories; the picker tests' spec-less example moved to `v2SendAIprompt` (Low Level).
+**Next:** SC-10 (Special, Low Level, Deprecated); SC-10 is not yet the last stage (SC-11, SC-12 follow). After SC-10 every V2 type has a spec, so the picker tests' spec-less example is gone.

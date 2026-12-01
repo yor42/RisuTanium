@@ -28,7 +28,7 @@ import { SC5_STRING_INDENT, SC5_STRING_INDENT_EXPECTED } from './triggerSheetFix
 
 // An absent category yields no cells at import; the length assertion below then fails on an assertion, not on a collection error.
 const CONTROL_TYPES = EFFECT_CATEGORIES.find((category) => category.key === 'Control')?.types ?? []
-const NO_CONFIG_TYPES = ['v2Loop', 'v2BreakLoop', 'v2StopTrigger']
+const NO_CONFIG_TYPES = ['v2Loop', 'v2BreakLoop', 'v2StopTrigger', 'v2UpdateGUI', 'v2StopPromptSending']
 const IF_TYPES = ['v2If', 'v2IfAdvanced']
 
 describe('S13 the category table against the engine', () => {
@@ -57,8 +57,8 @@ describe('S13 the category table against the engine', () => {
 describe('TS33 d at table level: a spec covers exactly the keys a default effect carries', () => {
     const typesOf = (key: string): readonly string[] => EFFECT_CATEGORIES.find((category) => category.key === key)?.types ?? []
 
-    test('regression reproducer: the types with a spec are Control, Chat, Alert, String, Data, Array and Dictionary, in classic order', () => {
-        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES, ...typesOf('Chat'), ...typesOf('Alert'), ...typesOf('String'), ...typesOf('Data'), ...typesOf('Array'), ...typesOf('Dictionary')])
+    test('regression reproducer: the types with a spec are Control, Chat, Alert, String, Data, Array, Dictionary, Lorebook V2 and Others, in classic order', () => {
+        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES, ...typesOf('Chat'), ...typesOf('Alert'), ...typesOf('String'), ...typesOf('Data'), ...typesOf('Array'), ...typesOf('Dictionary'), ...typesOf('Lorebook V2'), ...typesOf('Others')])
         expect(CONTROL_TYPES).toHaveLength(12)
         expect(typesOf('Chat')).toHaveLength(10)
         expect(typesOf('Alert')).toHaveLength(3)
@@ -66,6 +66,8 @@ describe('TS33 d at table level: a spec covers exactly the keys a default effect
         expect(typesOf('Data')).toHaveLength(8)
         expect(typesOf('Array')).toHaveLength(13)
         expect(typesOf('Dictionary')).toHaveLength(9)
+        expect(typesOf('Lorebook V2')).toHaveLength(8)
+        expect(typesOf('Others')).toHaveLength(7)
     })
 
     test.each(([...V2_EFFECT_SPECS.keys()] as V2DefaultType[]).map((type) => [type]))('regression reproducer: %s field keys plus operand type keys equal the default keys', (type) => {
@@ -76,7 +78,7 @@ describe('TS33 d at table level: a spec covers exactly the keys a default effect
         expect(new Set(keys).size).toBe(keys.length)
     })
 
-    test('regression reproducer: only v2Loop, v2BreakLoop and v2StopTrigger have no field', () => {
+    test('regression reproducer: only v2Loop, v2BreakLoop, v2StopTrigger, v2UpdateGUI and v2StopPromptSending have no field', () => {
         const empty = [...V2_EFFECT_SPECS.keys()].filter((type) => V2_EFFECT_SPECS.get(type)!.fields.length === 0)
         expect([...empty].sort()).toEqual([...NO_CONFIG_TYPES].sort())
     })
@@ -133,11 +135,11 @@ describe('pickerCategoriesOf', () => {
     })
 
     test('regression reproducer: a category with no supported type is left out and editable follows hasEffectSpec', () => {
-        const categories = pickerCategoriesOf((type) => type === 'v2SetVar' || type === 'v2CutChat' || type === 'v2Random')
-        expect(categories.map((category) => category.key)).toEqual(['Control', 'Chat', 'Others'])
+        const categories = pickerCategoriesOf((type) => type === 'v2SetVar' || type === 'v2CutChat' || type === 'v2SendAIprompt')
+        expect(categories.map((category) => category.key)).toEqual(['Control', 'Chat', 'Low Level'])
         expect(categories[0].types).toEqual([{ type: 'v2SetVar', editable: true }])
         expect(categories[1].types).toEqual([{ type: 'v2CutChat', editable: true }])
-        expect(categories[2].types).toEqual([{ type: 'v2Random', editable: false }])
+        expect(categories[2].types).toEqual([{ type: 'v2SendAIprompt', editable: false }])
     })
 
     test('regression reproducer: nothing supported lists nothing', () => {
