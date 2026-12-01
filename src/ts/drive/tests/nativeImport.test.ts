@@ -41,7 +41,7 @@ import { language } from 'src/lang'
 import { beginBusy, resetBusyActionsForTest, isBusy } from '../../process/memory/busyActions'
 import {
     closeNativeJobQuietly, firstIndexDifference, followNativeImport, indexOfNativeListing, nativeCheckKnob, nativeClose, nativeImportAtBoot,
-    nativeImportJobActive, nativeImportWorkers, nativeIdentityKnob, nativeList, nativeOpenSource, openNativeImport, overrideNativePollSleepForTests,
+    nativeImportJobActive, nativeImportWorkers, nativeIdentityKnob, nativeList, nativeStageNotes, nativeStageTotalNote, nativeOpenSource, openNativeImport, overrideNativePollSleepForTests,
     parseNativeWorkersKnob, planNativeImport, routingName, runNativeCopy, sampleOffsets, setNativeImportJob,
     type NativeListedEntry, type NativeOpenDeps,
 } from '../nativeImport'
@@ -627,6 +627,82 @@ describe('runNativeCopy (T16, TC1)', () => {
         const end = await runNativeCopy(run.job, { workers: 1, entryCount: 3, onBytes: () => { }, note: () => { } })
         expect(end.invalid.map((row) => row.ordinal)).toEqual([...end.invalid.map((row) => row.ordinal)].sort((a, b) => a - b))
         expect(end.invalid.length).toBe(end.status.counts.invalid)
+    })
+})
+
+// The stage timing of a Rust build made with the `measure` feature (#1154 N1): the page notes each closed window once, and
+// the totals once at the end. Release builds never read the block.
+const stageBlock = (us: number, maxUs: number) => ({ n: 1000, us, maxUs })
+function windowRow(index: number, files: number) {
+    return {
+        w: index, files, wallMs: 9000,
+        stages: {
+            sourceRead: stageBlock(1000, 50), create: stageBlock(2_000_000, 9000), write: stageBlock(500_000, 100), sync: stageBlock(4_000_000, 30_000),
+            rename: stageBlock(1_500_000, 8000), dirSync: stageBlock(0, 0), other: stageBlock(20_000, 70), wall: stageBlock(8_021_000, 31_000),
+        },
+    }
+}
+
+describe('the native stage notes (N1)', () => {
+    test('a window becomes one note with the mean milliseconds per file and the slowest call of each stage', () => {
+        const { notes, next } = nativeStageNotes({ windows: [windowRow(0, 1000)] }, 0)
+        expect(next).toBe(1)
+        expect(notes).toEqual([
+            'native stage w0 files=1000 wallMs=9000 sourceRead=0.00ms(max 0.1) create=2.00ms(max 9.0) write=0.50ms(max 0.1) sync=4.00ms(max 30.0) rename=1.50ms(max 8.0) other=0.02ms(max 0.1)',
+        ])
+    })
+
+    test('a row already noted is skipped and the cursor moves past the newest one', () => {
+        const block = { windows: [windowRow(3, 4000), windowRow(4, 5000), windowRow(5, 6000)] }
+        const first = nativeStageNotes(block, 4)
+        expect(first.notes.map((note) => note.split(' ')[3])).toEqual(['files=5000', 'files=6000'])
+        expect(first.next).toBe(6)
+        expect(nativeStageNotes(block, first.next).notes).toEqual([])
+    })
+
+    test('a malformed block gives no note and does not throw', () => {
+        expect(nativeStageNotes(null, 0)).toEqual({ notes: [], next: 0 })
+        expect(nativeStageNotes({ windows: [{ w: 'x' }] }, 2)).toEqual({ notes: [], next: 2 })
+        expect(nativeStageTotalNote({ totals: {} })).toBeNull()
+    })
+
+    test('the totals note names the files, the elapsed time and the directory flush', () => {
+        const note = nativeStageTotalNote({ elapsedMs: 12345, totals: { ...windowRow(0, 1000).stages, dirSync: { n: 1, us: 2500, maxUs: 2500 } } })
+        expect(note).toMatch(/^native stage totals files=1000 elapsedMs=12345 dirSyncMs=2\.5 sourceRead=/)
+    })
+
+    test('a measurement build notes the windows and the totals while it copies; a release build reads none of it', async () => {
+        for (const measure of [true, false]) {
+            fake.reset()
+            measureBox.on = measure
+            const run = arranged()
+            const opened = await openNativeImport(run.deps)
+            if (opened.kind !== 'ready') {
+                throw new Error('not ready')
+            }
+            const planned = await planNativeImport(opened.job, opened.routingNames, {
+                judge: null, noteWritten: () => { }, tooLarge: () => false, entries: run.entries, cancelRequested: () => false, note: () => { },
+            })
+            expect(planned.kind).toBe('ready')
+            fake.ctl.copyingPolls = 2
+            let polls = 0
+            fake.ctl.measure = () => ({
+                elapsedMs: 100, windows: Array.from({ length: ++polls }, (_, i) => windowRow(i, 1000 * (i + 1))),
+                totals: windowRow(0, 1000).stages,
+            })
+            const notes: string[] = []
+            const end = await runNativeCopy(opened.job, { workers: 1, entryCount: 3, onBytes: () => { }, note: (text) => { notes.push(text) } })
+            const staged = notes.filter((note) => note.startsWith('native stage w'))
+            if (measure) {
+                // Three polls: windows 0, 0-1 and 0-2 are on offer; each is noted exactly once.
+                expect(staged.map((note) => note.split(' ')[3])).toEqual(['files=1000', 'files=2000', 'files=3000'])
+                expect(notes.filter((note) => note.startsWith('native stage totals')).length).toBe(1)
+                expect(end.status.measure).toBeDefined()
+            } else {
+                expect(notes.some((note) => note.startsWith('native stage'))).toBe(false)
+                expect(end.status.measure).toBeUndefined()
+            }
+        }
     })
 })
 

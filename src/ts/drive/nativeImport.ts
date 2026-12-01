@@ -42,6 +42,8 @@ export interface NativeStatus {
     invalidNext: number | null
     flushFailed: boolean
     failure: string | null
+    /** The stage timing of a Rust build made with the `measure` feature, kept raw; set only in a measurement build. */
+    measure?: unknown
 }
 
 export interface NativeListedEntry {
@@ -253,6 +255,7 @@ function readStatus(raw: unknown): NativeStatus {
         invalidNext: typeof reply.invalidNext === 'number' ? reply.invalidNext : null,
         flushFailed: reply.flushFailed === true,
         failure: typeof reply.failure === 'string' ? reply.failure : null,
+        ...(MEASURE && reply.measure !== undefined ? { measure: reply.measure } : {}),
     }
 }
 
@@ -634,6 +637,61 @@ export function overrideNativePollSleepForTests(replacement: ((ms: number) => Pr
     pollSleep = replacement ?? realSleep
 }
 
+const STAGE_NAMES = ['sourceRead', 'create', 'write', 'sync', 'rename', 'other'] as const
+
+function stageLine(stages: Record<string, unknown>, files: number): string {
+    return STAGE_NAMES.map((name) => {
+        const stage = asRecord(stages[name])
+        const perFile = files > 0 ? numberOf(stage.us) / files / 1000 : 0
+        return `${name}=${perFile.toFixed(2)}ms(max ${(numberOf(stage.maxUs) / 1000).toFixed(1)})`
+    }).join(' ')
+}
+
+/**
+ * Measurement build only: the notes for the stage rows of the Rust timing that were not noted yet. `next` is the index of the
+ * first row not yet noted; the new value comes back. A row is one window of written files: per stage the mean milliseconds
+ * per file and, in brackets, the slowest single call. A reply that is not the expected shape gives no note and never throws.
+ */
+export function nativeStageNotes(measure: unknown, next: number): { notes: string[], next: number } {
+    const notes: string[] = []
+    if (!MEASURE) {
+        return { notes, next }
+    }
+    try {
+        const block = asRecord(measure)
+        const windows = Array.isArray(block.windows) ? block.windows : []
+        for (const raw of windows) {
+            const row = asRecord(raw)
+            const index = numberOf(row.w)
+            if (index < next) {
+                continue
+            }
+            const stages = asRecord(row.stages)
+            const files = numberOf(asRecord(stages.wall).n)
+            notes.push(`native stage w${index} files=${numberOf(row.files)} wallMs=${numberOf(row.wallMs)} ${stageLine(stages, files)}`)
+            next = index + 1
+        }
+    } catch {
+        // A malformed block is dropped; the copy goes on.
+    }
+    return { notes, next }
+}
+
+/** Measurement build only: one note for the whole copy, from the totals of the last status. */
+export function nativeStageTotalNote(measure: unknown): string | null {
+    if (!MEASURE) {
+        return null
+    }
+    try {
+        const block = asRecord(measure)
+        const totals = asRecord(block.totals)
+        const files = numberOf(asRecord(totals.wall).n)
+        return `native stage totals files=${files} elapsedMs=${numberOf(block.elapsedMs)} dirSyncMs=${(numberOf(asRecord(totals.dirSync).us) / 1000).toFixed(1)} ${stageLine(totals, files)}`
+    } catch {
+        return null
+    }
+}
+
 export interface NativeCopyDeps {
     workers: number
     /** How many entries the plan names, for the note. */
@@ -665,6 +723,7 @@ export async function runNativeCopy(job: string, deps: NativeCopyDeps): Promise<
     }
     deps.note(`native route: copy started, ${deps.entryCount} entries, workers ${deps.workers}`)
     let status: NativeStatus
+    let stageNext = 0
     for (;;) {
         await (deps.sleep ?? pollSleep)(NATIVE_POLL_MS)
         status = await nativeStatus(job)
@@ -673,6 +732,11 @@ export async function runNativeCopy(job: string, deps: NativeCopyDeps): Promise<
         }
         setNativeImportJob(true)
         deps.onBytes(status.bytes)
+        if (MEASURE && status.measure !== undefined) {
+            const staged = nativeStageNotes(status.measure, stageNext)
+            stageNext = staged.next
+            staged.notes.forEach(deps.note)
+        }
         if (TERMINAL_STATES.has(status.state)) {
             break
         }
@@ -683,6 +747,14 @@ export async function runNativeCopy(job: string, deps: NativeCopyDeps): Promise<
         const more = await nativeStatus(job, next)
         invalid.push(...more.invalid)
         next = more.invalidNext !== null && more.invalidNext > next ? more.invalidNext : null
+    }
+    if (MEASURE && status.measure !== undefined) {
+        const staged = nativeStageNotes(status.measure, stageNext)
+        staged.notes.forEach(deps.note)
+        const totals = nativeStageTotalNote(status.measure)
+        if (totals !== null) {
+            deps.note(totals)
+        }
     }
     deps.note(`native route: copy ended ${status.state}, written ${status.counts.written} present ${status.counts.present} invalid ${status.counts.invalid}`)
     if (await nativeClose(job) !== 'closed') {

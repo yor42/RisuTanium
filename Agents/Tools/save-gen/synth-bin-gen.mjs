@@ -1,6 +1,6 @@
 // Deterministic synthetic upstream-compatible .bin generator (MC-471). Plain Node ESM, no src/ imports.
 //
-//   node Agents/Tools/save-gen/synth-bin-gen.mjs --out <path outside the repo> --seed 1337 --scale small|mid|device|device-units|home-1000-shelf|home-1000-noshelf|home-500-shelf [--dry-run] [--p3-modules] [--ltm-bench [short|long]]
+//   node Agents/Tools/save-gen/synth-bin-gen.mjs --out <path outside the repo> --seed 1337 --scale small|mid|device|device-units|home-1000-shelf|home-1000-noshelf|home-500-shelf|assets-only [--assets N] [--asset-bytes MIN[-MAX]] [--dry-run] [--p3-modules] [--ltm-bench [short|long]]
 //
 // Writes <out> (the .bin) and <out>.manifest.json (the expectations synth-bin-verify.mjs compares an exported .bin against).
 //
@@ -16,6 +16,12 @@
 // use a character whose index is not a multiple of 3 (1, 2, 4, 5 among the session characters) or expect [modk-reply].
 // The device-units scale is the device scale with real-sized character units (about 120 MB of character JSON); its comment
 // at SCALES says what it is for and what it cannot show.
+//
+// --assets N and --asset-bytes MIN[-MAX] (any scale; for the #1154 N1 native-copy row) replace the scale's count of additional
+// assets and their size draw: N assets of MIN to MAX bytes each (one number is a fixed size), from the same seeded sequence, so
+// a seed gives one file. Neither flag changes a file made without them. The assets-only scale is the device shape cut down to
+// 20 characters and no modules, so with --assets 150000 --asset-bytes 2048-6144 the file is the tiny assets and a small
+// database and nothing else. An asset is a png whose frame is about 130 bytes, so MIN must be at least 256.
 //
 // --p3-modules (any scale; for P3 of CHORE-205 L3, the module stub and residency work) appends five modules after the
 // regular ones and sets one root field. Without the flag the .bin and the manifest are byte-identical to what this file
@@ -205,6 +211,14 @@ const SCALES = {
 // characters (indexes below sessionCharacters) keep their short device-scale messages and put the message share into
 // lorebook text too. The file is the device file plus the compressed database, so it is far larger than the device scale's;
 // the unit text is random words, so it carries no memory or render conclusion either.
+// assets-only is the device scale with 20 characters, no chats beyond one each, no modules and additional tiny assets: the shape of the
+// #1154 N1 row, where only the number and size of the asset entries matter. Pair it with --assets and --asset-bytes.
+SCALES['assets-only'] = {
+  ...SCALES.device,
+  characters: 20, additional: 1000, modules: 0, luaModules: 0, moduleBytes: undefined, loreShape: undefined,
+  chatCountTable: undefined, sessionCharacters: 0, additionalBytes: [2 * KIB, 6 * KIB],
+}
+
 SCALES['device-units'] = {
   ...SCALES.device,
   unitShape: {
@@ -251,8 +265,33 @@ function realPathOfExisting(target) {
   return path.join(fs.realpathSync(current), ...missing)
 }
 
+const MAX_ASSET_COUNT = 2_000_000
+const MIN_ASSET_BYTES = 256
+
+function parseAssetCount(text) {
+  const count = Number(text)
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(count) || count < 1 || count > MAX_ASSET_COUNT) throw new Error(`--assets must be an integer from 1 to ${MAX_ASSET_COUNT}`)
+  return count
+}
+
+/** MIN or MIN-MAX in bytes; one number is a fixed size. */
+function parseAssetBytes(text) {
+  const match = /^(\d+)(?:-(\d+))?$/.exec(text)
+  if (!match) throw new Error('--asset-bytes must be MIN or MIN-MAX in bytes')
+  const low = Number(match[1])
+  const high = match[2] === undefined ? low : Number(match[2])
+  if (low < MIN_ASSET_BYTES || high < low || high > 64 * MIB) throw new Error(`--asset-bytes needs ${MIN_ASSET_BYTES} <= MIN <= MAX <= 64 MiB`)
+  return [low, high]
+}
+
+/** The scale's config with the --assets and --asset-bytes overrides applied; the scale itself when neither is given. */
+function withAssetOptions(cfg, opt) {
+  if (opt.assets === null && opt.assetBytes === null) return cfg
+  return { ...cfg, ...(opt.assets === null ? {} : { additional: opt.assets }), ...(opt.assetBytes === null ? {} : { additionalBytes: opt.assetBytes }) }
+}
+
 function parseArguments(argv) {
-  const opt = { out: '', seed: 1337, scale: '', dryRun: false, p3Modules: false, ltmBench: null }
+  const opt = { out: '', seed: 1337, scale: '', dryRun: false, p3Modules: false, ltmBench: null, assets: null, assetBytes: null }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--dry-run') { opt.dryRun = true; continue }
@@ -269,6 +308,8 @@ function parseArguments(argv) {
     if (arg === '--out') opt.out = value
     else if (arg === '--seed') opt.seed = Number(value)
     else if (arg === '--scale') opt.scale = value
+    else if (arg === '--assets') opt.assets = parseAssetCount(value)
+    else if (arg === '--asset-bytes') opt.assetBytes = parseAssetBytes(value)
     else throw new Error(`unknown argument ${arg}`)
   }
   if (!Number.isInteger(opt.seed) || opt.seed < 0 || opt.seed > 0xFFFFFFFF) throw new Error('--seed must be an integer from 0 to 4294967295')
@@ -466,6 +507,7 @@ function buildPlan(seed, cfg, p3Modules, ltmBenchMode) {
   const between = (low, high) => low + rnd() * (high - low)
   const imageSize = (lowKiB, highKiB) => between(lowKiB * KIB, highKiB * KIB)
   const additionalSize = () => {
+    if (cfg.additionalBytes) return Math.floor(between(cfg.additionalBytes[0], cfg.additionalBytes[1] + 1))
     const r = rnd()
     if (r < 0.88) return between(16 * KIB, 96 * KIB)
     if (r < 0.995) return between(256 * KIB, 1 * MIB)
@@ -1009,7 +1051,7 @@ function encodeDatabaseEntry(packr, database) {
 
 function main() {
   const opt = parseArguments(process.argv.slice(2))
-  const cfg = SCALES[opt.scale]
+  const cfg = withAssetOptions(SCALES[opt.scale], opt)
   const plan = buildPlan(opt.seed, cfg, opt.p3Modules, opt.ltmBench)
   const packr = new Packr({ useRecords: false })
 

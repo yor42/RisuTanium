@@ -22,6 +22,7 @@
 
 use crate::asset_batch::{lock, prepare_put, write_one_streamed, DirState, StreamedFailure};
 use crate::durable_write::{FileOps, RealOps};
+use crate::native_measure::{self as measure, Stage};
 use crate::store2_gate::ungated_write_refusal;
 use base64::{engine::general_purpose, Engine as _};
 use serde::Deserialize;
@@ -537,7 +538,7 @@ impl Slot {
         let shown = invalid_from.saturating_add(page.len());
         let invalid_next = if shown < invalid.records.len() { json!(shown) } else { Value::Null };
         let current = self.progress.current.load(Ordering::SeqCst);
-        Ok(json!({
+        let mut reply = json!({
             "job": token_text(job.token),
             "state": job.state.name(),
             "size": job.size,
@@ -554,7 +555,11 @@ impl Slot {
             "invalidNext": invalid_next,
             "flushFailed": self.progress.flush_failed.load(Ordering::SeqCst),
             "failure": job.failure,
-        }))
+        });
+        if let Some(block) = measure::status() {
+            reply["measure"] = block;
+        }
+        Ok(reply)
     }
 }
 
@@ -1100,6 +1105,7 @@ fn matches_existing<O: FileOps>(
 
 /// Copies one plan entry. `Ok` covers written, present and refused keys.
 fn process_entry<O: FileOps + Sync>(shared: &Shared<'_, O>, buffers: &mut Buffers, item: &PlanItem) -> Result<(), Stop> {
+    measure::entry_begin();
     let job = shared.job;
     let progress = &shared.slot.progress;
     progress.current.store(u64::from(item.ordinal) + 1, Ordering::SeqCst);
@@ -1119,7 +1125,7 @@ fn process_entry<O: FileOps + Sync>(shared: &Shared<'_, O>, buffers: &mut Buffer
     let data_len = u64::from(listed.data_len);
     let first_len = data_len.min(PIECE_BYTES as u64) as usize;
     let first_read = header_len + first_len;
-    let read = read_full_at(job.source.as_ref(), listed.offset, &mut buffers.piece[..first_read]).map_err(|_| Stop::SourceRead)?;
+    let read = measure::time(Stage::SourceRead, || read_full_at(job.source.as_ref(), listed.offset, &mut buffers.piece[..first_read])).map_err(|_| Stop::SourceRead)?;
     if read < first_read {
         return Err(Stop::SourceRead);
     }
@@ -1157,7 +1163,7 @@ fn process_entry<O: FileOps + Sync>(shared: &Shared<'_, O>, buffers: &mut Buffer
         if done == 0 && first_valid && want == first_len {
             return Ok(want);
         }
-        let read = read_full_at(source, body_at + done, &mut buf[..want]).map_err(|_| "the source cannot be read".to_string())?;
+        let read = measure::time(Stage::SourceRead, || read_full_at(source, body_at + done, &mut buf[..want])).map_err(|_| "the source cannot be read".to_string())?;
         if read < want {
             return Err("the source ended early".to_string());
         }
@@ -1168,6 +1174,7 @@ fn process_entry<O: FileOps + Sync>(shared: &Shared<'_, O>, buffers: &mut Buffer
             lock(&shared.touched).insert(directory);
             progress.written.fetch_add(1, Ordering::SeqCst);
             progress.bytes.fetch_add(data_len, Ordering::SeqCst);
+            measure::entry_end();
             Ok(())
         }
         Err(StreamedFailure::Piece(_)) => Err(Stop::SourceRead),
@@ -1279,6 +1286,7 @@ pub(crate) fn start_copy<O: FileOps + Send + Sync + 'static>(
             plan: std::mem::take(&mut job.plan),
         })
     })?;
+    measure::reset();
     let thread_slot = Arc::clone(slot);
     let spawned = std::thread::Builder::new().name("native-import-copy".to_string()).spawn(move || {
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1384,7 +1392,11 @@ pub async fn native_import_plan(job: String, entries: Vec<PlanItem>) -> Result<V
 /// Starts the copy on its own thread and returns at once.
 #[tauri::command]
 pub async fn native_import_copy(job: String, workers: Option<u32>) -> Result<Value, String> {
-    start_copy(slot(), &job, workers, Arc::new(RealOps))
+    #[cfg(feature = "measure")]
+    let ops = Arc::new(crate::native_measure::MeasuredOps);
+    #[cfg(not(feature = "measure"))]
+    let ops = Arc::new(RealOps);
+    start_copy(slot(), &job, workers, ops)
 }
 
 /// The state of the job, or of the slot when no job is named.

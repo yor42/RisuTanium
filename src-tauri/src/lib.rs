@@ -17,6 +17,7 @@ mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
 mod native_import;
+mod native_measure;
 mod net_policy;
 mod reply_notice;
 mod reply_store;

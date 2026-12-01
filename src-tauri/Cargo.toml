@@ -58,6 +58,8 @@ libc = "0.2"
 # this feature is used for production builds or when `devPath` points to the filesystem
 # DO NOT REMOVE!!
 custom-protocol = ["tauri/custom-protocol"]
+# Stage timing of the native import copy (#1154). Off in every normal and release build.
+measure = []
 
 [lib]
 name = "alib"
