@@ -170,7 +170,7 @@ describe('list and cards (A1)', () => {
         const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-part="settings-connection-card"]'))
         expect(cards.length).toBe(3)
         expect(cards[0].textContent).toContain('•••• 1234')
-        expect(cards[1].textContent).toContain(language.connectionsUsedByPresets.replace('{n}', '2'))
+        expect(cards[1].textContent).toContain(language.connectionsUsedByPresets(2))
         expect(cards[2].textContent).toContain(language.connectionsNotUsed)
         expect(document.body.innerHTML).not.toContain('sk-SYNTH')
     })

@@ -15,7 +15,6 @@ import { get, writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { language } from 'src/lang'
-import { fillLang } from 'src/lang/fill'
 
 //#region module mocks
 
@@ -261,7 +260,7 @@ describe('Last send tab overlay parts', () => {
         expect(meter.children).toHaveLength(1)
         expect(partOf(meter.firstElementChild)).toBeNull()
 
-        const searched = byText(body, 'div', fillLang(language.chroMemorySearched, { records: 30, units: 45 }))
+        const searched = byText(body, 'div', language.chroMemorySearched(30, 45))
         const lines = searched.parentElement as HTMLElement
         expectAll([lines], 'modal-text', body)
         expect(lines.children).toHaveLength(6)

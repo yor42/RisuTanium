@@ -332,7 +332,7 @@
       return;
     }
 
-    if (!(await alertConfirm(fillLang(language.hypaV3Modal.bulkApplyConfirm, { count: sortedIndices.length, removed: sortedIndices.length - 1 })))) return;
+    if (!(await alertConfirm(language.hypaV3Modal.bulkApplyConfirm(sortedIndices.length, sortedIndices.length - 1)))) return;
 
     // Re-resolve after the dialog: the panel or the summaries may have changed while it was open.
     if (!bulkResummaryState || !bulkResummaryState.result) return;
