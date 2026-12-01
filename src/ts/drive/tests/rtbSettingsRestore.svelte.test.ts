@@ -1,5 +1,5 @@
 import { flushSync } from 'svelte'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'
 import type { Database, botPreset } from 'src/ts/storage/database.svelte'
 
@@ -20,12 +20,20 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
     isSaveClean: vi.fn(() => true),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
+// The keep store the merge saves restore points into; happy-dom has no indexedDB, so each test gets a fresh memory one.
+const keep = vi.hoisted(() => ({ open: undefined as undefined | (() => Promise<unknown>) }))
+vi.mock('src/ts/storage/presetKeep/idb', () => ({ getPresetKeepStore: () => keep.open!() }))
+
 import { DBState } from 'src/ts/stores.svelte'
+import { createPresetKeepStore, type PresetKeepStore } from 'src/ts/storage/presetKeep/adapter'
+import { createMemoryBackend, type MemoryKeepBackend } from 'src/ts/storage/presetKeep/memory'
+import { isPointRow } from 'src/ts/storage/presetKeep/layout'
 import { changeToPreset, presetFromWorkingSettings, saveCurrentPreset } from 'src/ts/storage/database.svelte'
 import { registerDbChangeEffects } from 'src/ts/storage/dbChangeEffects.svelte'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { language } from 'src/lang'
 import { applySettingsRestore, type SettingsRestoreDeps } from 'src/ts/drive/rtbSettingsRestore'
+import { keepBeforeImport } from 'src/ts/storage/presetKeep/importCapture'
 import { UI_PREFS_KEYS } from 'src/ts/drive/rtb/sideStoreConfig'
 import { buildSettingsRecords, DEVICE_LIST_KEYS, type SettingsPayloadInput } from 'src/ts/drive/rtb/settingsPayload'
 import { PRESET_SOURCE_FIELDS, SETTINGS_FIELDS } from 'src/ts/drive/rtb/settingsFields'
@@ -71,6 +79,7 @@ function harness(over: Partial<SettingsRestoreDeps> = {}, clean = true): Harness
         changeToPreset,
         tick: async () => {},
         saveFirst: async () => { h.log.push('saveFirst') },
+        keepBeforeImport,
         isSaveClean: () => clean,
         writeUiPref: (key, value) => { h.uiWrites.push({ key, value }) },
         markReload: () => { h.log.push('markReload') },
@@ -115,6 +124,20 @@ const fileSelectingF = (): SettingsPayloadInput => inputOf([
 ])
 
 const dump = (): string => JSON.stringify(DBState.db)
+
+let keepBackend: MemoryKeepBackend
+let keepStore: PresetKeepStore
+beforeEach(() => {
+    keepBackend = createMemoryBackend()
+    keepStore = createPresetKeepStore(keepBackend)
+    keep.open = async () => keepStore
+})
+
+/** The ids of the points in the keep store, in the order they were written. */
+async function keptIds(): Promise<string[]> {
+    const index = await keepStore.readIndex()
+    return index.ok ? index.rows.filter(isPointRow).map((row) => `${row.pid}:${row.kind}`) : []
+}
 
 let cleanup: (() => void) | undefined
 afterEach(() => {
@@ -229,6 +252,8 @@ describe('applySettingsRestore: steps 4 to 6 are one synchronous block', () => {
         installPair()
         const log: string[] = []
         const h = harness({
+            // The restore-point batch has its own tests; the block under test is save, re-plan, change.
+            keepBeforeImport: async () => 'ok',
             saveCurrentPreset: () => {
                 log.push('save')
                 saveCurrentPreset()
@@ -473,5 +498,92 @@ describe('a settings file never brings pack colours onto a device (MC-3760)', ()
         expect(DBState.db.colorSchemeName).toBe('dark')
         expect(plainOf(DBState.db.colorScheme)).toEqual(FILE_PACK)
         expect(plainOf(DBState.db.customColorScheme)).toEqual(FILE_CUSTOM)
+    })
+})
+
+describe('applySettingsRestore: restore points before the merge (#148)', () => {
+    const changesX = (): SettingsPayloadInput => inputOf([{ key: 'botPresets', value: [{ id: 'idX', name: 'X', temperature: 0.9 }] }])
+
+    test('R14a the changed preset is kept strict before the writes, and the merge then applies without an ask', async () => {
+        installPair()
+        const order: string[] = []
+        const h = harness({ saveCurrentPreset: () => { order.push(`runs:${keepBackend.runs.length}`); saveCurrentPreset() } })
+        const end = await applySettingsRestore(changesX(), {}, h.deps)
+        expect(end.outcome).toBe('committed')
+        expect(order).toEqual(['runs:1'])
+        expect(keepBackend.runs).toEqual([{ durability: 'strict' }])
+        expect(await keptIds()).toEqual(['idX:beforeImport'])
+        expect(h.confirms).toHaveLength(1)
+        expect(DBState.db.botPresets.find((entry) => entry.id === 'idX')!.temperature).toBe(0.9)
+    })
+
+    test('R14c an identical merge makes no store call and no extra ask', async () => {
+        installPair()
+        keep.open = async () => null
+        const h = harness()
+        await applySettingsRestore(inputOf([{ key: 'botPresets', value: [{ id: 'idX', name: 'X' }] }]), {}, h.deps)
+        expect(h.confirms).toHaveLength(1)
+        expect(keepBackend.runs).toEqual([])
+    })
+
+    test('R14d a store that cannot open asks once more; cancel applies nothing, accept applies', async () => {
+        installPair()
+        keep.open = async () => null
+        const before = dump()
+        const save = vi.fn()
+        const h = harness({ confirm: async (text) => { h.confirms.push(text); return text !== language.presetImportPointsFailed }, saveCurrentPreset: save })
+        const end = await applySettingsRestore(changesX(), {}, h.deps)
+        expect(end.outcome).toBe('canceled')
+        expect(h.confirms.at(-1)).toBe(language.presetImportPointsFailed)
+        expect(save).not.toHaveBeenCalled()
+        expect(dump()).toBe(before)
+
+        const accept = harness({ confirm: async (text) => { accept.confirms.push(text); return true } })
+        expect((await applySettingsRestore(changesX(), {}, accept.deps)).outcome).toBe('committed')
+        expect(accept.confirms.at(-1)).toBe(language.presetImportPointsFailed)
+        expect(DBState.db.botPresets.find((entry) => entry.id === 'idX')!.temperature).toBe(0.9)
+    })
+
+    test('R14d a rejected capture asks as well, and cancel leaves the presets byte-equal', async () => {
+        installPair()
+        keep.open = async () => ({ ...keepStore, capture: () => Promise.reject(new Error('io')) })
+        const before = JSON.stringify(DBState.db.botPresets)
+        const h = harness({ confirm: async (text) => { h.confirms.push(text); return text !== language.presetImportPointsFailed } })
+        expect((await applySettingsRestore(changesX(), {}, h.deps)).outcome).toBe('canceled')
+        expect(JSON.stringify(DBState.db.botPresets)).toBe(before)
+    })
+
+    test('R14h a file with only a top-level working field keeps the active preset; with no store the ask fires and cancel leaves the field', async () => {
+        installPair()
+        const only = inputOf([{ key: 'temperature', value: 0.55 }])
+        const h = harness()
+        await applySettingsRestore(only, {}, h.deps)
+        expect(await keptIds()).toEqual(['idX:beforeImport'])
+        expect(DBState.db.temperature).toBe(0.55)
+
+        installPair()
+        keep.open = async () => null
+        const before = JSON.stringify(DBState.db.botPresets)
+        const denied = harness({ confirm: async (text) => { denied.confirms.push(text); return text !== language.presetImportPointsFailed } })
+        expect((await applySettingsRestore(only, {}, denied.deps)).outcome).toBe('canceled')
+        expect(DBState.db.temperature).toBe(0.1)
+        expect(JSON.stringify(DBState.db.botPresets)).toBe(before)
+        expect(denied.confirms.at(-1)).toBe(language.presetImportPointsFailed)
+    })
+
+    test('R14h the F-only list with a top-level field keeps X and F in one batch', async () => {
+        installPair()
+        const input = inputOf([{ key: 'temperature', value: 0.55 }, { key: 'botPresets', value: [{ id: 'idF', name: 'F', temperature: 0.9 }] }])
+        await applySettingsRestore(input, {}, harness().deps)
+        expect(keepBackend.runs).toEqual([{ durability: 'strict' }])
+        expect(await keptIds()).toEqual(['idX:beforeImport', 'idF:beforeImport'])
+    })
+
+    test('R14h-eq a top-level value equal to the working one takes no point and no ask', async () => {
+        installPair()
+        keep.open = async () => null
+        const h = harness()
+        await applySettingsRestore(inputOf([{ key: 'temperature', value: 0.1 }]), {}, h.deps)
+        expect(h.confirms).toHaveLength(1)
     })
 })

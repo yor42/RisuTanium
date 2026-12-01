@@ -85,7 +85,13 @@ export type IndexReadResult = { ok: true; rows: IndexRow[] } | Unreadable
 export interface PresetKeepStore {
     capture(
         entries: readonly CaptureEntry[],
-        opts: { now: number; liveIds: ReadonlySet<string>; protect: readonly { pid: string; n: number }[] },
+        opts: {
+            now: number
+            liveIds: ReadonlySet<string>
+            protect: readonly { pid: string; n: number }[]
+            /** Flush the transaction to disk before it completes; a restore and an import commit before they overwrite. */
+            strict?: boolean
+        },
     ): Promise<CaptureResult | Unreadable>
     trash(opts: {
         pid: string
@@ -114,7 +120,11 @@ export function createPresetKeepStore(backend: KeepBackend): PresetKeepStore {
         // snapshot is taken at entry.
         async capture(entries, opts) {
             const prepared = preparePoints(entries)
-            return backend.run(STATE_KEYS, (values) => withState(values, (state) => planCapture(state, prepared, opts)))
+            return backend.run(
+                STATE_KEYS,
+                (values) => withState(values, (state) => planCapture(state, prepared, opts)),
+                opts.strict ? { durability: 'strict' } : undefined,
+            )
         },
         // A delete is acknowledged only after the marker is flushed, so it runs strict.
         async trash(opts) {

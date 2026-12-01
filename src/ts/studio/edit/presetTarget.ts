@@ -19,6 +19,7 @@ import { OBJ_LIST_FIELDS } from '../history/objectLists'
 import type { ObjWrite } from '../history/objectListOps'
 import { sessionOwnerKey } from '../history/ownerPhase'
 import { cloneValue, factsOf, valueMatchesKind } from '../history/fieldAccess'
+import { presetWriteGated } from './openPresetForm.svelte'
 import { notePresetEdit } from './presetAck.svelte'
 import { freshPresetContainerSeed, isEffectivePresetContainer, isPresetContainerName, isPresetPath, isSharedPresetContainer, PRESET_FIELDS, PRESET_SEP_MODES_HOMES, PRESET_SEP_MODES_PATH, type PresetFieldPath, type PresetFieldSpec, type PresetPath } from './presetFields'
 import type { SessionOwnerAdapter } from './sessionAdapters'
@@ -583,6 +584,9 @@ function assignOp(op: PresetSet, resolved: { slot: botPreset; active: boolean })
 
 export const presetAdapter: SessionOwnerAdapter = {
     resolve(id) {
+        if (presetWriteGated(id)) {
+            return { ok: false, reason: 'not-selected' }
+        }
         const resolved = resolvePreset(id)
         if (resolved.ok === false) {
             return { ok: false, reason: resolved.reason }
@@ -629,6 +633,9 @@ export const presetAdapter: SessionOwnerAdapter = {
     // is verified (the sets, then the regex ops on a copy of the list) before the first assignment; the sets are assigned
     // next and the new regex array last, in one assignment.
     write(id, writes) {
+        if (presetWriteGated(id)) {
+            return false
+        }
         const resolved = resolvePreset(id)
         if (resolved.ok === false) {
             return false

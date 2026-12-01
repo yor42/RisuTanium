@@ -58,6 +58,17 @@ interface Baseline {
     refused: Set<string>
     /** Whether each lock group was locked when last looked at. */
     locks: Map<string, boolean>
+    /** Whether a pass wrote into the slot during this visit. */
+    passWrote: boolean
+    /** Whether the active slot was overwritten by a save during this visit. */
+    overwritten: boolean
+    /** Who took the visit's one first-change point: a writing pass, or a hand-out token. Null while it is free. */
+    taken: VisitToken | 'pass' | null
+}
+
+/** The claim on a visit's first-change point; it is bound to the visit it was taken in. */
+export interface VisitToken {
+    readonly base: object
 }
 
 let baseline: Baseline | null = null
@@ -134,7 +145,7 @@ function metaIdOf(db: Database): string {
 
 function baselineOf(db: Database, id: string): Baseline {
     const read = readRecord(db)
-    return { db, id, values: read.values, refused: read.refused, locks: locksOf(db) }
+    return { db, id, values: read.values, refused: read.refused, locks: locksOf(db), passWrote: false, overwritten: false, taken: null }
 }
 
 /**
@@ -220,6 +231,9 @@ export function syncActivePresetSlot(deps: SlotSyncDeps = productionDeps): boole
                 }
                 if (!beltRefused) {
                     wrote = true
+                    // A writing pass consumes the visit's first-change point without taking one.
+                    base.passWrote = true
+                    base.taken ??= 'pass'
                     // The write hook's own marks for these copies are dropped: this pass encodes them and sets the flag.
                     withQuietPresetSlotWrite(() => {
                         for (const key of keys) {
@@ -261,6 +275,86 @@ export function syncActivePresetSlot(deps: SlotSyncDeps = productionDeps): boole
         recordCaughtError('presetSlotSync.sync', error)
     }
     return wrote
+}
+
+/**
+ * Whether the working record of the visit to preset `id` has changed in a way that the next pass would copy into its
+ * slot, or a pass already wrote. Judged by the pass's own test: a field refused now is skipped, a field refused in the
+ * baseline counts, a locked group is left out, any other field counts when its value differs from the baseline.
+ */
+export function visitHasChange(id: string, deps: SlotSyncDeps = productionDeps): boolean {
+    const base = baseline
+    if (base === null || base.id !== id) {
+        return false
+    }
+    const db = deps.db()
+    if (activeSlot(db, base) === null) {
+        return false
+    }
+    if (base.passWrote) {
+        return true
+    }
+    const current = readRecord(db)
+    const lockedKeys = new Set<string>(lockedGroups(db).flatMap((group) => group.dbKeys))
+    for (const field of PRESET_RECORD_FIELDS) {
+        if (current.refused.has(field) || lockedKeys.has(field)) {
+            continue
+        }
+        if (base.refused.has(field) || !sameJsonValue(current.values[field], base.values[field])) {
+            return true
+        }
+    }
+    return false
+}
+
+/**
+ * Takes the visit's first-change point for active preset `id`: a plain copy of the slot, which is the visit-start state
+ * until something overwrites it, and the token that claims the flag. Null when the flag is taken, the preset is not the
+ * active one, nothing changed, or the copy throws (the flag then stays free). The copy is made before the flag is set.
+ */
+export function takeVisitFirstChange(id: string, deps: SlotSyncDeps = productionDeps): { copy: botPreset; token: VisitToken } | null {
+    const base = baseline
+    if (base === null || base.id !== id || base.taken !== null) {
+        return null
+    }
+    const slot = activeSlot(deps.db(), base)
+    if (slot === null || !visitHasChange(id, deps)) {
+        return null
+    }
+    let copy: botPreset
+    try {
+        copy = asPreset(plainObject(slot, 'preset'))
+    } catch (error) {
+        recordCaughtError('presetSlotSync.take', error)
+        return null
+    }
+    const token: VisitToken = { base }
+    base.taken = token
+    return { copy, token }
+}
+
+/** Notes that a save is about to overwrite the active slot of preset `id`; a failed claim then does not free the flag. */
+export function noteActiveSlotOverwrite(id: string): void {
+    if (baseline !== null && baseline.id === id) {
+        baseline.overwritten = true
+    }
+}
+
+/**
+ * Frees the flag a failed restore took. Only when the visit is the same, the claim is still this token, no pass wrote and
+ * no save overwrote the slot since: otherwise the slot no longer holds what the claim copied.
+ */
+export function releaseVisitFirstChange(token: VisitToken): void {
+    const base = baseline
+    if (base !== null && base === token.base && base.taken === token && !base.passWrote && !base.overwritten) {
+        base.taken = null
+    }
+}
+
+/** Starts a new visit of the active preset from the working values as they are now. Never reads or changes `refusedSlots`. */
+export function rebaselineActivePreset(deps: SlotSyncDeps = productionDeps): void {
+    const db = deps.db()
+    baseline = baselineOf(db, metaIdOf(db))
 }
 
 /**

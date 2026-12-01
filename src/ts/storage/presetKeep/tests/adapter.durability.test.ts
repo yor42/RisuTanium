@@ -32,6 +32,23 @@ describe('transaction durability', () => {
         expect(writes.map((call) => call[2])).toEqual([undefined, { durability: 'strict' }])
     })
 
+    test('R4g-b: a capture asked to be strict opens a strict transaction, on IndexedDB and on the memory double', async () => {
+        const backend = await openPresetKeepIdb(new IDBFactory())
+        if (!backend) {
+            throw new Error('open failed')
+        }
+        const entries = [{ pid: 'a', kind: 'beforeRestore', name: 'n', slot: preset('one') }]
+        const spy = vi.spyOn(IDBDatabase.prototype, 'transaction')
+        await createPresetKeepStore(backend).capture(entries, { now: 1, liveIds: NONE, protect: [], strict: true })
+        await createPresetKeepStore(backend).capture(entries, { now: 2, liveIds: NONE, protect: [], strict: false })
+        const writes = spy.mock.calls.filter((call) => call[1] === 'readwrite')
+        expect(writes.map((call) => call[2])).toEqual([{ durability: 'strict' }, undefined])
+
+        const memory = createMemoryBackend()
+        await createPresetKeepStore(memory).capture(entries, { now: 1, liveIds: NONE, protect: [], strict: true })
+        expect(memory.runs).toEqual([{ durability: 'strict' }])
+    })
+
     test('the memory double records each run option, so the same expectation holds without IndexedDB', async () => {
         const backend = createMemoryBackend()
         const store = createPresetKeepStore(backend)
