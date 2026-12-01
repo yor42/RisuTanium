@@ -76,6 +76,8 @@ export interface NativeFakeControl {
     before: ((command: string, args: Record<string, unknown>) => void | Promise<void>) | null
     /** Status calls that answer `copying` before the copy ends. */
     copyingPolls: number
+    /** The `measure` block a Rust build with the measure feature adds to the status; absent otherwise. */
+    measure: (() => unknown) | null
     terminal: 'done' | 'changed' | 'sourceRead' | 'failed'
     failure: string | null
     /** Store keys the copy refuses by name. */
@@ -139,6 +141,7 @@ export function createNativeImportFake(files: Map<string, Uint8Array>) {
             endAfter: null,
             before: null,
             copyingPolls: 0,
+            measure: null,
             terminal: 'done',
             failure: null,
             invalidKeys: new Set(),
@@ -175,6 +178,7 @@ export function createNativeImportFake(files: Map<string, Uint8Array>) {
             invalidNext: shown < current.invalid.length ? shown : null,
             flushFailed: false,
             failure: current.failure,
+            ...(ctl.measure === null ? {} : { measure: ctl.measure() }),
         }
     }
 

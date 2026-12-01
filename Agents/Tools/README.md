@@ -19,6 +19,7 @@ Generates deterministic RisuAI save data at four sizes and measures the cost of
   generators whose `.bin` output imports through the app's load-backup UI. `make-chat-scene-fixture.accept.mjs` is its plain-node
   acceptance test (`node Agents/Tools/save-gen/make-chat-scene-fixture.accept.mjs`; `CHAT_SCENE_GENERATOR` points at a mutant copy).
   It is not collected by `pnpm test`. Its matching reply source is `device/mock-openai.mjs --reply-bytes`.
+- **Tiny-asset .bin (#1154 N1).** `node Agents/Tools/save-gen/synth-bin-gen.mjs --out <path outside the repo> --scale assets-only --assets 150000 --asset-bytes 2048-6144 --seed 1337` writes 150,000 additional assets of 2 to 6 KiB (one number after `--asset-bytes` is a fixed size, minimum 256) next to a 20-character database and nothing else; the same seed gives the same file, and `--assets` / `--asset-bytes` also override any other scale. Its test: `pnpm vitest run Agents/Tools/save-gen/synth-bin-gen.assets.test.mjs`.
 
 ### Running it
 
