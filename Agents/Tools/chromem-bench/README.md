@@ -103,3 +103,7 @@ node node_modules/vitest/vitest.mjs run --config Agents/Tools/chromem-bench/vite
 ```
 
 Prior user messages come from `context.mjs` in three conditions: `neutral` (scene filler), `lead1` and `lead2` (the message one or two back names the fact's actor, item and object). The lead conditions are assumptions about how users talk, not measurements. The dense side is the synthetic concept embedder, so the dense and fused rows are a stand-in, and a multi-message dense query is a concatenation embedded as one string. Latency excludes the in-process query embed call. Columns: `setRecall` is the share of gold inside the candidate list, `setSize` its length, `packRecall`/`packTok` the app's pack over the generator's order, `candTok` the pack over the candidate list only, `goldTok` the approximate tokens of the gold units inside it (what a perfect judge could inject).
+
+## Budget sweep (#996, N1)
+
+`budget-sweep.harness.ts` replays SAVED `calls.jsonl` score files of judge runs (no request, no key, no spend) and packs the base and judge order with the app packer at several `budgetTokens`, reporting packed recall, injected tokens and a paired bootstrap interval per engine and language. Inputs come from `SWEEP_RUNS` (JSON list of { name, dir, model, width }), `SWEEP_BUDGETS`, `SWEEP_LIMITS`, `SWEEP_BOOT`; `SWEEP_OUT` must be outside the repository. Run it like the other harnesses. Results: `Agents/Findings-2026-12-01-ltm-n1-budget-sweep.md`.
