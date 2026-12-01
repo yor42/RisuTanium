@@ -31,6 +31,7 @@ import { blankSecretRef } from '../secretRef'
 import { shareSafePreset } from '../shareStrip'
 import { safeStructuredClone } from '../polyfill';
 import { isLocked, lockedGroups, type LockHost } from './presetLocks';
+import { beforeActiveSlotOverwrite } from './presetOverwriteHook';
 import { AssetList, toAssetList } from './assetList';
 import {
     DEFAULT_CHAT_LOAD_ADDITIONAL_PAGES,
@@ -2611,6 +2612,7 @@ export function saveCurrentPreset(){
         appendWorkingSettingsPreset(db)
         return
     }
+    beforeActiveSlotOverwrite(pres[db.botPresetsId]?.id)
     pres[db.botPresetsId] = savedPresetFor(db, pres[db.botPresetsId])
     db.botPresets = pres
 }

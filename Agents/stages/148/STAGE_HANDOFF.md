@@ -1,40 +1,33 @@
-# #148 STAGE_HANDOFF: build stage B1a
+# #148 STAGE_HANDOFF: build stage B1b
 
-Completed: stage B1a PR (branch `claude/148-stage-b1`, `Refs #148`): deleting a preset keeps it in Recently Deleted (device store) on both delete paths, and `restoreFromTrash` brings it back. The maintainer split B1 into B1a and B1b (MC-5990). Records: `Agents/mc/148-b1.md` (MC-5990..5992; MC-5993..5999 unused, kept for B1b). Plan: designer file plan r3 (`%TEMP%\risu-148b1\b1-plan.md`, scratch; its B1b section is the starting point for B1b and must be re-read against the repository, not trusted).
+Completed: stage B1b PR (branch `claude/148-b1b`, `Refs #148`): restore points (`restorePresetPoint`), the `beforeActiveSlotOverwrite` hook, the Studio preset open-form gate and the strict `beforeImport` batch in the settings `.rtb` merge. Records: `Agents/mc/148-b1b.md` (MC-6170..6172; MC-5993..5999 stay unused). Plan: designer file plan r5 (`%TEMP%\risu-148b1b\b1b-plan.md`, scratch); Gate 1 r1 `[REJECT]` (S1 import set missed top-level working fields without a selection), r2 `[EDITORIAL]`; Gate 2 r1 (opus-reviewer) `[EDITORIAL]`, E1-E4 known limitations.
 
-## What B1a built
+## What B1b built
 
-- `presetKeep/adapter.ts`, `idb.ts`, `memory.ts`: `KeepBackend.run` takes `{ durability }`; `trash` runs strict; `stampRestore` is `async`. Layout unchanged (golden passes).
-- `presetKeep/deleteFlow.ts`: `KEEP_OPEN_TIMEOUT_MS` (2000), `keepStoreWithin`, `deleteConfirmText`, `resolveKeepTarget`, `keepThenDelete` (snapshot thunk called synchronously right before `trash`; remove runs under `withDeleteSkip` after the commit or after the permanent-loss confirm).
-- `presetKeep/deleting.ts`: `withDeleteSkip` / the being-deleted id set B1b's overwrite hook reads.
-- `presetKeep/trashRestore.ts`: `restoreFromTrash(pid)` (PLAN 3.4 L4); no UI caller yet (stage C).
-- `lib/Setting/botpreset.svelte` and `studio/presetListActions.ts` `deletePresetById`: both delete paths go through `keepThenDelete`; only the id crosses an await.
-- `src/lang/en.ts` plus 7 locales: `presetDeleteUnrecoverable`, `presetDeleteStoreFailed`.
+- `presetKeep/adapter.ts`: `capture` takes `strict` (strict durability).
+- `storage/presetSlotSync.svelte.ts`: visit flag (`visitHasChange`, `takeVisitFirstChange`, `releaseVisitFirstChange`, `noteActiveSlotOverwrite`, `rebaselineActivePreset`).
+- `storage/presetOverwriteHook.ts` (leaf registry) and the call in `saveCurrentPreset`'s REPLACE branch (`database.svelte.ts`); `presetKeep/overwriteHook.ts` registers from `globalApi.svelte.ts`, skipping ids in `presetKeep/deleting.ts`'s being-deleted set.
+- `presetKeep/restorePoint.ts restorePresetPoint(pid, n)`: flush after the last await (E16), one strict capture protecting point `n`, slot written after the commit and saved, `setPreset` + `rebaselineActivePreset` for the active preset. No UI caller yet (stage C).
+- `studio/edit/openPresetForm.svelte.ts` plus `presetTarget.ts` gating and two `StudioDetail.svelte` effects: a restore withdraws the open preset form.
+- `presetKeep/importCapture.ts` and `drive/rtbSettingsRestore.ts`: strict `beforeImport` batch; MC-5991 confirm on failure.
+- `src/lang/en.ts` plus 7 locales: `presetImportPointsFailed`, `studioPresetRestored`.
 
-## Test results
+## Unresolved, for B2 / C
 
-- Targeted: `src/ts/storage/presetKeep`, `src/lib/Setting/botpreset*`, `src/ts/studio/presetListActions*`: 20 files, 210 tests pass.
-- Repo-wide scan, G3 and locale set (themePack, src/lang incl. localeParity, StudioPresetAdvancedForm.provider, fieldRegistry, settingLabelKeys, serviceKeyScan, focusRingSweep, androidBoundary.producers, drive rtb and bin goldens, savePassCompat and others): 190 files, 7850 tests pass, 2 skipped.
-- `pnpm check` (8 GB heap): 0 errors, 5 warnings that main already has.
-- Mutants (scratch only): 15 of 15 B1a mutants killed; Gate 2 reviewer mutants killed.
-- Gate 1: r1 `[REJECT]` (S1 withdraw vs form flush, B1b; S2 post-await re-resolution untested), r2 `[REJECT]` (S3 delete snapshot from the tap-time object), r3 `[EDITORIAL]`. Gate 2 (opus-reviewer) round 1 `[EDITORIAL]`: E1 test name fixed; E2 known limitation.
+- B2: the save-pass hand-out put (until then a writing pass takes the visit flag without a point, MC-6172); revisit the `overwritten` precision (Gate 2 E1); Studio non-active firstChange and its clear on restore; quiet timers.
+- Optional test tightening from Gate 2: R8 set-only M16 variant (E2), R15 microtask-only drain (E3), R11c row name (E4).
+- C: UI callers for `restorePresetPoint` and `restoreFromTrash`; `presetRestoreFailed` copy; the selection clears after a restore (confirm when C designs the UI). Korean strings of B1b are translator proposals.
 
 ## Device rows (MC-2713)
 
-- D1 (delete in classic and in Studio, force-stop, relaunch; the marker survives): the delete half is B1a's; restore needs stage C's UI, so the full row runs after C.
-- D4 (IndexedDB unavailable shows "cannot be recovered"): B1a's; runnable now.
-- D2, D3, D5: B1b / B2.
+- D2 (edit cost on a 1 MB-class list): B1b adds no capture inside the save pass; the measured row belongs to B2's hand-out put.
+- D3 (restore on the active preset with a locked group): needs stage C's UI to run on device.
+- D5 (settings `.rtb` merge then restore its point): the merge half is B1b's; restore needs stage C.
 
-## Unresolved, for B1b
+## Instructions for B2
 
-- Gate 1 round 3 E16: restore's entry flush comes before the store waits, so held Studio text typed during those waits is in no point; fix the wording or move the flush.
-- Overlap: `presetTarget.ts`, `StudioDetail.svelte` and `src/lang/*` with #706 stage e; compare with its branch before coding.
-- Durability: B1b's `beforeRestore` and `beforeImport` captures run strict (`capture` gains the option); MC-5991 governs the import failure confirm.
-
-## Instructions for B1b
-
-Read PLAN.md (3.2, 3.3, 3.6, row B1), this file, `Agents/mc/148-b1.md` and the B1b section of the designer plan (regenerate it if the scratch file is gone). Build on `keepStoreWithin`, `withDeleteSkip`/the being-deleted set and the strict option. B1b starts only after the maintainer is asked (MC-3621). B2 and C follow as in PLAN section 8.
+Read PLAN.md (3.2, row B2), this file, `Agents/mc/148-b1b.md`. Build on the visit flag exports and `capture({ strict })`. B2 starts only after the maintainer is asked (MC-3621).
 
 ## Earlier stages
 
-Plan: PR #1070. Stage A: PR #1078 (`Agents/mc/148-stage-a.md`).
+Plan: PR #1070. Stage A: PR #1078 (`Agents/mc/148-stage-a.md`). B1a: `Agents/mc/148-b1.md`.

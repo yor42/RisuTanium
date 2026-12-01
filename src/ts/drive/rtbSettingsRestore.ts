@@ -13,6 +13,7 @@ import { reloadAfterRestore } from './restoreReload'
 import type { RtbRunOptions } from './rtbRestoreEntry'
 import { settingsSource } from './rtbSettingsSource.svelte'
 import { saveFirst, SAVE_FIRST_BOUND_MS } from './storeRestore'
+import { keepBeforeImport, type ImportKeepResult } from '../storage/presetKeep/importCapture'
 
 /**
  * The apply of a settings-only `.rtb` (#161): the decoded file is merged into the device's settings and presets, saved,
@@ -43,6 +44,8 @@ export interface SettingsRestoreDeps {
     changeToPreset(id: number, saveCurrent: boolean): void
     tick(): Promise<void>
     saveFirst(quiet: boolean): Promise<void>
+    /** Keeps the presets the merge would change as restore points; 'failed' when they could not be saved. */
+    keepBeforeImport(read: SettingsRead, lists: () => DeviceLists, db: () => Database): Promise<ImportKeepResult>
     isSaveClean(): boolean
     writeUiPref(key: string, value: string): void
     markReload(): void
@@ -71,6 +74,7 @@ function realDeps(): SettingsRestoreDeps {
         changeToPreset,
         tick,
         saveFirst: (quiet) => quiet ? saveFirst(SAVE_FIRST_BOUND_MS, { quiet: true }) : saveFirst(SAVE_FIRST_BOUND_MS),
+        keepBeforeImport,
         isSaveClean,
         writeUiPref: (key, value) => localStorage.setItem(key, value),
         markReload: markAppInitiatedReload,
@@ -138,6 +142,10 @@ export async function applySettingsRestore(
     const preview = planSettingsMerge(deps.lists(), read)
     const { fields, presets, memoryPresets, translatorPresets, dropped } = preview.counts
     if (!await deps.confirm(language.rtbRestoreSettingsConfirm(fields, presets, memoryPresets, translatorPresets, dropped))) {
+        return { outcome: 'canceled' }
+    }
+    // The presets the merge would change are kept first; when that fails the person decides, and a cancel applies nothing.
+    if (await deps.keepBeforeImport(read, deps.lists, deps.db) === 'failed' && !await deps.confirm(language.presetImportPointsFailed)) {
         return { outcome: 'canceled' }
     }
 

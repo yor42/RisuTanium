@@ -25,6 +25,7 @@ import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from
 import { encodeRisuSaveLegacy, type toSaveType } from "./storage/risuSave";
 import { registerDbChangeEffects } from "./storage/dbChangeEffects.svelte";
 import { slotRefused, syncActivePresetSlot, watchActivePreset } from "./storage/presetSlotSync.svelte";
+import { registerPresetKeepHooks } from "./storage/presetKeep/overwriteHook";
 import { isModuleStub } from "./storage/moduleStub";
 import { retainedNamesOf } from "./storage/store2/lists/assetList";
 import { ASSET_RETAINED_KEY } from "./studio/assets/assetOwnerKeys";
@@ -1325,6 +1326,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
             markContentChanged: (markDirty) => saveTimeoutExecute(markDirty, 'content'),
         })
         watchActivePreset()
+        registerPresetKeepHooks()
     })
     setTimeout(() => { void import('./storage/presetKeep/bootPurge').then(m => m.schedulePresetKeepBootPurge({ getBotPresets: () => getDatabase()?.botPresets })).catch(() => {}) }, 0)
     for (const chaId of bootWindowAnswer.selectedChaIds) {

@@ -14,6 +14,7 @@
     import { isStudioModuleLoading, requestStudioModuleLoad } from '../../ts/studio/assets/moduleStubLoad.svelte'
     import { clearOpenModuleId, clearWithdrawnOpenModuleId, moduleRowOf, publishOpenModuleId, withdrawOpenModuleId, withdrawnOpenModuleId } from '../../ts/studio/assets/openModuleForm.svelte'
     import { moduleSlotsWithId } from '../../ts/studio/edit/assetSetters'
+    import { acknowledgeRestoredPreset, clearOpenPresetId, publishOpenPresetId, restoredPresetNotice } from '../../ts/studio/edit/openPresetForm.svelte'
     import { DBState } from '../../ts/stores.svelte'
     import type { EnabledModuleAssets } from './assets/StudioAssetList.svelte'
     import StudioModuleAssetForm from './assets/StudioModuleAssetForm.svelte'
@@ -108,6 +109,14 @@
         return () => clearOpenModuleId(token)
     })
 
+    // The id of the preset the selection pinned, published so a restore can close the write gate on it. Each run publishes
+    // with a new token and clears by that token; the gate lifts in a task of its own, after the forms below tore down.
+    const openablePresetId = $derived(owner?.type === 'preset' ? studioScreen.selectedPresetId : null)
+    $effect(() => {
+        const token = publishOpenPresetId(openablePresetId)
+        return () => clearOpenPresetId(token)
+    })
+
     // The first holder's place in the list while the selected row is a resident first holder: the holder count and the
     // slot index. Null for no module, a restricted module, a stub and a later copy, so a move from or to null never reads
     // as a change of first holder.
@@ -196,6 +205,17 @@
         untrack(() => {
             clearWithdrawnOpenModuleId()
             clearStudioSelection(language.studioRefusalModuleGone)
+        })
+    })
+
+    // A restore replaced the selected preset's content: the forms still hold text typed before it, which the gate refuses.
+    // The selection is dropped and the notice says why; the gate lifts after the forms are gone.
+    $effect(() => {
+        const restored = restoredPresetNotice()
+        if (restored === null || restored !== studioScreen.selectedPresetId) return
+        untrack(() => {
+            acknowledgeRestoredPreset()
+            clearStudioSelection(language.studioPresetRestored)
         })
     })
 
