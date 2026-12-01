@@ -30,7 +30,7 @@ import type { JsonObject, JsonValue } from '../storage/blockFrame'
 import { usageCarryOf } from '../usage/usageLedger'
 import { noteMeasurePhase } from './importPhaseRing'
 import { yieldToEventLoop } from '../storage/saveYield'
-import { estimateImportSeconds, IMPORT_TIME_WARNING_BYTES, importAssetBytes, importFreeGigabytesText, importFreeSpaceBytes, importGigabytesText, importSpaceVerdict, roundImportMinutes } from './importEstimate'
+import { estimateImportSeconds, IMPORT_TIME_WARNING_BYTES, IMPORT_TIME_WARNING_ENTRIES, importAssetBytes, importFreeGigabytesText, importFreeSpaceBytes, importGigabytesText, importSpaceVerdict, roundImportMinutes } from './importEstimate'
 import { transportKind } from '../storage/tauriByteTransport'
 import { readAppDataFreeBytes } from '../storage/appFreeSpace'
 import type { BusyHandle } from '../process/memory/busyActions'
@@ -461,7 +461,9 @@ export async function confirmDatabaseSize(byteLength: number, copiesFiles: boole
 
 /**
  * The one question before an import writes anything, asked once the file is walked and its database entry located. A
- * store2 page on an Android phone with more than `IMPORT_TIME_WARNING_BYTES` of assets gets the time and space notice,
+ * store2 page on an Android phone with more than `IMPORT_TIME_WARNING_BYTES` of assets gets the time and space notice
+ * with a minutes estimate; one with more than `IMPORT_TIME_WARNING_ENTRIES` entries and fewer bytes gets the same notice
+ * with a qualitative time sentence (no estimate is calibrated for many small files); both true shows the minutes one,
  * which carries the saved-data size sentence when the saved data is over the size threshold too (one prompt, not two).
  * On Android the free bytes under the app data directory are read once (`readAppDataFreeBytes`) and compared with the
  * import's need: the notice says how much is free, or that it is short and the import stops if the phone runs out. At or
@@ -489,7 +491,11 @@ export async function confirmImportScale(fileSize: number, entries: number, data
     const verdict = importSpaceVerdict(freeBytes, neededBytes)
     const freeGigabytes = freeBytes === null ? null : importFreeGigabytesText(freeBytes)
     const databaseMegabytes = savedDataBytes > IMPORT_SIZE_WARNING_BYTES ? Math.ceil(savedDataBytes / 1_000_000) : null
-    if (assetBytes <= IMPORT_TIME_WARNING_BYTES) {
+    const overBytes = assetBytes > IMPORT_TIME_WARNING_BYTES
+    if (!overBytes && entries > IMPORT_TIME_WARNING_ENTRIES) {
+        return await alertConfirm(language.store2ImportCountWarning(entries, importGigabytesText(neededBytes), databaseMegabytes, freeGigabytes, verdict === 'short'))
+    }
+    if (!overBytes) {
         if (verdict !== 'short' || freeGigabytes === null) {
             return await confirmDatabaseSize(savedDataBytes, true)
         }
