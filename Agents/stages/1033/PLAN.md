@@ -48,7 +48,7 @@ Parity rule (r3): for every input, the native route produces the same `facts.ass
 
 No stage that can start a job merges without the code that closes one after a reload (B carries both). Each stage writes `Agents/stages/1033/STAGE_HANDOFF.md` (MC-3621).
 
-Evidence rule for Rust PRs (A, C, D): host `cargo test` output for the touched modules, and `cargo check --target aarch64-linux-android` (CI compiles no Rust, V). Beside the MC-5486 limitation: the unix open pattern ran on device in Slice 0's N5-path row (inherited), and the Android check compiles the `cfg(unix)` arm. A WSL run is optional extra evidence (not checked).
+Evidence rule for Rust PRs (A, C, D): host `cargo test` output for the touched modules, and `cargo check --target aarch64-linux-android` (`ci.yml` compiles no Rust; `.github/workflows/rust-check.yml` runs Linux `cargo check --all-targets` and `cargo test --lib` only when `src-tauri/**` changes, is not a required check and does not build the Android target; corrected 2026-12-01, the plan said "CI compiles no Rust"). Beside the MC-5486 limitation: the unix open pattern ran on device in Slice 0's N5-path row (inherited), and the Android check compiles the `cfg(unix)` arm. A WSL run is optional extra evidence (not checked).
 
 ## Spike (r3; MC-5489)
 

@@ -43119,3 +43119,1213 @@ The sizing survey (read-only; inferences marked in the scratch report) found: `l
 **Correction (not an edit of the log).** Maintainer-Context records some #438 W3 rulings twice, once under the first number and once under a later one. The pairs are MC-4165 and MC-4175, MC-4167 and MC-4180, MC-4168 and MC-4182, MC-4169 and MC-4183 (same ruling, two entries). Wording that cites `MC-4175 and MC-4183` next to MC-4169 therefore means the same rulings; both entries stay as written, with no edit to either.
 
 **Not found.** MC-4900 (history-core, named in lane A's handoff) has no text in the log, `Agents/mc/` or lane A's log; MC-5321 to MC-5329 have no entry either. The records session also found no entry for the #193 and backend-separation rulings named in the handoff (searched Maintainer-Context and the pending files only). None are invented here.
+
+### MC-5380 — #998: the Home library list's add button gets its own positioning context and the list a bottom inset, 2026-11-29
+
+- Tag: records (ticket session; no maintainer choice made, implements the approval of #998). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#998`, `src/lib/Others/CharacterSimpleList.svelte`.
+
+The add button of the library list view was `absolute` with no positioned ancestor in the component, so on Home it anchored to the corner of the landing scroller (a size-contained box, which is a containing block for absolute descendants) and covered the Community rows of the side column. The list root is now `relative` with the button inside it, and the list scroller carries `pb-16` (the grid tab's clearance) so the last row scrolls clear. Owed: a Note 9 look (device row for lane A to schedule). The grid tab's edit button was not changed: it already sits in a `relative` box. K3's related Home rail "+" has no counterpart in the app source (the rail exists only in the `docs/design/home` prototype), so it stays unaddressed here.
+
+### MC-5390 — #968: a pack selector may name only 13 data-* attributes; every other name is refused at install, 2026-11-29
+
+- Tag: product, security-adjacent (maintainer choice, asked with AskUserQuestion). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#968`, `#654`, `MC-3638`, `Agents/mc/968.md`.
+
+The allowlist is data-part, data-role, data-input, data-layout, data-current, data-selected, data-run, data-meta, data-hidden, data-bookmarked, data-fail, data-future and data-undone. The first six are the roots, the part and role attributes and the two #654 V-4 state attributes. data-run, data-meta, data-hidden and data-bookmarked are the chat-message state mirrors the shipped packs use. data-undone is the Studio history mirror scratch-white uses. data-fail and data-future are admitted as reserved names: the app does not emit them yet, aqua-halo and elemental-ivory use them, and they carry no committed value shape. Every other `data-*` name (data-kind, data-state, identity attributes such as data-chat-id, data-uid, data-key, data-index, and data-streaming, data-on, data-open, data-unread, data-status) is a hard install refusal with a reason that names the attribute and the allowed list. data-part-critical and data-own-scheme keep their own reasons. Basis: a census of the 7 bundled packs found only the 13 names.
+
+### MC-5391 — #968: the refusal reason is an English lint reason, with no en.ts key, 2026-11-29
+
+- Tag: product (maintainer choice, asked with AskUserQuestion). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#968`, `MC-058`.
+
+The ticket text asked for the new refusal reason as an en.ts key in all locales. Every install lint reason is an English `why` string shown through the one shared line, so a single localized reason would be inconsistent. The maintainer chose no key and no locale change; localizing all lint reasons would be its own ticket.
+
+### MC-5392 — #968: frozen golden packs stay byte-frozen and are asserted refused; the two downloads are regenerated without dead rules, 2026-11-29
+
+- Tag: product, format (maintainer choice, asked with AskUserQuestion). Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#968`, `MC-5390`.
+
+The frozen golden banana-cocoa.risutheme (data-kind, data-theme, data-size, data-shape, data-changed, data-variant) and the downloadable office-sheet and scratch-white (home `html[data-theme=...]` rules, which match nothing because no app source sets data-theme) use names outside the allowlist. Option A: keep the allowlist strict. The goldens stay byte-frozen and their tests assert "refused, every reason is the allowlist reason naming those names". The two downloads are regenerated without the dead rules (rendering unchanged), with new pins. The maintainer also confirmed no non-bundled pack using these names is installed on the phone; a pack that is installed would show refused at apply and its bytes are kept (MC-350).
+
+Method note (engineering, not a new decision): the downloads were not regenerated by the harness, which cannot reproduce them. A one-off script kept outside every repository edited home.css inside each archive, removing only the trailing block of two dead `html[data-theme=...]` rules and the comment describing them, and re-zipped every entry in its original order with the shared pack builder policy (fflate level 9, fixed DOS time). It first checked that this policy reproduces the shipped archive byte for byte, and afterwards that the manifest and every other entry kept its bytes. The outcome is the one this decision names (rendering unchanged, new pins). Pins: office-sheet 5993 bytes, sha256 8df345f9...0a05; scratch-white 1316976 bytes, sha256 7605a68c...ebef.
+
+### MC-5400 — #1000: group speaker name match ignores punctuation; Korean particles stripped by a conservative list, 2026-11-29
+
+- Tag: product (maintainer choice, asked with AskUserQuestion) and implementation. Date: 2026-11-29. Exact times: UNKNOWN. Sweep ref: none. Related: `#1000`, `#993`, `src/ts/process/group.ts`, `src/ts/process/tests/groupOrder.names.test.ts`.
+
+`groupOrder` matched a member only when a space-separated word of the user's message equalled a word of the member's name, so "Mira," never matched "Mira". Both sides now split on whitespace and Unicode punctuation/symbols (comma, full stop, ?, !, quotes, brackets). Names with spaces keep the word-wise match ("Mira Vale" is matched by "Vale" or "Mira"); no whole-phrase match was added because the chunks already cover it.
+
+Maintainer ruling on Korean particles (option "conservative particle list", recommended): after an exact match fails for every member, a Hangul word may match a name word once one trailing particle is removed (에게, 한테, 께서, 께, 은, 는, 이, 가, 을, 를, 아, 야, 와, 과, 의, 도, 만), and only when the remaining stem has two or more syllables. An exact match always wins, so member "민아" is never read as "민" plus the particle "아"; a one-syllable name followed by a particle is not recognised (accepted: the cost of avoiding false matches). No prefix matching. A member is selected once per message even when two name words (for example "R2-D2") or a repeated mention hit it; before, a repeated mention listed it twice. The dice roll, `talkness` sliders and the one-random-member fallback are unchanged; no persisted format change; no new locale keys. Not in scope and still open for the #993 decision model: addressing by role, reply chains, and another member's name appearing as a trap.
+
+### MC-5414 — Picker taps: CDP file-chooser intercept first, hand tap as the fallback, 2026-11-30
+
+Asked via AskUserQuestion; answer "CDP first, fallback hand tap". Device sessions try the CDP file-chooser intercept (`Page.setInterceptFileChooserDialog` / `DOM.setFileInputFiles`) when the import uses an HTML file input; hand tap only when it cannot; no OS-level adb input to the picker (live-checks.md MC-5413 sentence stays true for the native dialog). Rows with a path-based fixture (Rust N5 from /sdcard) need no picker. Amends the live-checks "ruled per run, not standing policy" text. The Slice 0 session was told. Next: lane A MC block 5410..5419, used 5410..5414; next 5415.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5415 — Rust D2: MC-326 item 4 stays as is (import continues with the screen off), 2026-11-30
+
+MC-5415 (D2): keep MC-326 item 4 as is (continue importing with the screen off). N5 did not fail; revisit after the unplug row (h) and a page-tail check. No amendment to foreground-only.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5416 — Rust D6: a native export snapshots the database before the assets, 2026-11-30
+
+MC-5416 (D6): accept that a native export snapshots the database before the assets (the page does assets first, database last) and document it in the export notice. Applies when candidate 2 is built (candidates 1, 4, 2+3, 6 chosen, MC-5410).
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5417 — Rust D7: a wake lock may be requested only if an unplugged test shows it helps, 2026-11-30
+
+MC-5417 (D7): the app MAY request a wake lock if a later battery-powered (unplugged) test shows it helps; until then MC-1501 stands (no wake lock). Not pre-approved without a measured benefit.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5418 — Run the unplug row (variant U) now, 2026-11-30
+
+MC-5418: run the unplug row (variant U, arms none, fgs-wakelock, fgs control) now.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5419 — Rust D7 accepted (wake lock held only while a native import runs; amends MC-1501) and Slice 1 planning starts, 2026-11-30
+
+Maintainer (AskUserQuestion): accept D7 (wake lock allowed for native import, held only while an import runs; MC-5417 takes effect; amends MC-1501) and PLAN Slice 1 now. Lane A MC-5419 = this pair of rulings.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5430 — 2026-11-30, maintainer, AskUserQuestion
+
+Record file title: MC block 5430-5439 (#1011 Slice 0 session, 2026-11-30)
+Slice 0 diagnostic code is delivered on branch `claude/1011-slice0` only and never merges to main. The APK is built from the pushed branch SHA. A PR to main, if any, carries only the runbook, fixture generator and device results (diag code reverted on the branch). Refs MC-5410.
+
+### MC-5431 — 2026-11-30, maintainer, AskUserQuestion
+
+`dialog:allow-open` may be added to the Android capability on the diagnostic branch only (never main), so rows f and the SAF case obtain a picked content URI; the file tap is by hand (lane A MC-5414: CDP file-input intercept yields a page File, not a native content URI).
+
+### MC-5432 — 2026-11-30, session finding
+
+Premise corrections from the designer (design-plan-1, REOPENED sources): API 29 with targetSdk 36 cannot read a plain /sdcard path, so the path row's fixture lives in the app's external cache dir; run-as is unavailable, so the sampler writes to that dir and is read by adbg pull; the tauri_plugin_fs content-URI open blocks on the Android UI thread, so it runs once at start.
+
+### MC-5433 — 2026-11-30, session
+
+Gate record: Gate 1 r1 REJECT (5 substantive), r2 EDITORIAL; Gate 2 r1 REJECT (1 substantive: dev/ino check), r2 EDITORIAL. Reports under %TEMP%\risu-1011 (design-plan-1/2, gate1-report-1/2, gate2-report-1/2, coder-a/b/fix reports). Deferred to the build-slot holder: Kotlin compile and K1 Gradle test, mutants M21/M22 (Kotlin). PC crate proof PASS (crate-build-proof.md).
+
+### MC-5434 — 2026-11-30, session finding
+
+Device run 12 (Note 9, USB attached): N5-path and N5-SAF native copy ran through 200 s hidden at about 121 MB/s; f survived a page reload (boot stop of KeepAliveService observed, re-arm restored it); c CPU-suspend half inconclusive (suspendedMs 0 under USB), page-edge half not measured. D2, D6, D7 undecided. See `Agents/Findings-2026-11-30-rust-slice0-device-rows.md`.
+
+### MC-5450 — #708 SC-2b: a trigger row action re-finds its row by strict index plus anchor, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion; error behaviour). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, `docs/design/studio/SCRIPTS_SPEC.md` 3.5 and D2, `src/ts/studio/edit/triggerOps.ts`.
+
+When a trigger row action (event delete, move, rename, type, effect edits, V1 row edits) is confirmed after the list has shifted since its menu or sheet opened, the builder acts only if the row at the snapshot index still carries the snapshot anchor; otherwise it refuses with the "changed elsewhere" refusal and writes nothing. The S7 regex rule (follow the unique moved row when the snapshot held no twin) was offered and not chosen. Cost accepted: any shift, even one that leaves the row unique, makes the user reopen the menu.
+
+### MC-5460 — #706 stage a: classic placement rules win over the spec, and the provider link row is reworded
+
+Stage a (provider group shell, chat format pair, reverse proxy rows, apiType) read classic's source and found that PRESET_PROVIDER_SPEC 4.3 and test P-a3 were wrong: classic shows the chat format pair only for horde*/kobold, textgen_webui/mancer/local_*/hf:::*, ooba and openrouter with useInstructPrompt, all on aiModel alone (subModel is ignored), and never for reverse_proxy with the Ooba switch. Studio mirrors classic exactly (MC-4030); the spec text is corrected in the same PR. The placement predicates and the six reverse-proxy API formats now live in one shared module that classic and Studio both call (spec section 2, class CG), guarded by an extraction guard and a closure test. The reverse-proxy rows keep classic's rule (aiModel or subModel is reverse_proxy). Design defaults, open to veto: the classic link row studioPresetProviderClassic is reworded, not removed, in all 8 locales, because Ooba, NovelAI, NovelList, OpenRouter, custom flags and separate parameters are still classic; a kept-from-working value with nothing stored (instructChatTemplate on an inactive preset) shows a blank "not set" option that cannot be written on the active preset; a stored customAPIFormat value classic does not offer shows as a disabled "(unknown)" entry and is never written; the six API format names stay English literals as in classic. No format change, no migration. Merged by stage a; stages b to e follow, then f (PRESET_SEPARATE_PARAMS_SPEC).
+
+### MC-5480 — 2026-11-30, maintainer, AskUserQuestion; Q1, security
+
+Record file title: MC block 5480-5489 (#1033 Slice 1 plan session, 2026-11-30)
+Questions are the designer plan's open questions (`Agents/stages/1033/PLAN.md`, "Open questions for the maintainer"); option texts were written by the session. Related: MC-326, MC-328, MC-5410, MC-5415..5419.
+
+Native import gets the picked document's URI by a Kotlin one-shot capture of the WebView chooser result, armed by the page just before the Load Backup picker opens. No capability change (`dialog:allow-open` stays off main). The page keeps its own `File` for the walk, database decode and commit; Rust checks it is the same document (size and sampled ranges) and the JS route runs on any mismatch. Not chosen: `dialog:allow-open` with the native picker; opened-file route only.
+
+### MC-5481 — 2026-11-30, maintainer, AskUserQuestion; Q2, product
+
+Page reload during a native asset copy: the copy finishes in the background, then a card asks the person to pick the same file again to finish; already-copied assets are skipped by the byte compare. No new persisted state. Not chosen: finish from the held descriptor without a re-pick; stop the copy at reload.
+
+### MC-5482 — 2026-11-30, maintainer, AskUserQuestion; Q3, persisted format and scope
+
+The MC-326 item 2 resume-or-discard prompt after process death, and its persisted progress record, are a separate ticket after this slice, with its own Gate 1. Slice 1 adds no persisted progress record. Not chosen: a 4th stage PR with a versioned localStorage record or an app-data file.
+
+### MC-5483 — 2026-11-30, maintainer, AskUserQuestion; Q5, security within MC-5417/5419
+
+The PARTIAL wake lock is held only while Rust reports the native copy as running (short release poll, bounded timeout re-armed while active), not for the whole `backupLoad` busy entry.
+
+### MC-5484 — 2026-11-30, maintainer, AskUserQuestion; Q4, product
+
+On the native route, Cancel stays refused after the point of no return, as on the JS route today. No new outcome. Not chosen: allow a stop between files.
+
+### MC-5485 — 2026-11-30, maintainer, AskUserQuestion; Q6, scope
+
+Slice 1 also gives the desktop (Tauri) build a native path, with a path-based source, in addition to Android. Not chosen: Android only (the plan's recommendation, citing MC-326 item 9).
+
+### MC-5486 — 2026-11-30, maintainer, AskUserQuestion; Q7, scope
+
+The desktop native route of MC-5485 covers Windows, macOS and Linux in Slice 1. The `cfg(unix)` path arm ships without a host test run (CI runs no cargo tests; the session host is Windows); this is an accepted limitation. Not chosen: Windows only, with macOS and Linux on the JS route until a unix host runs the path tests.
+
+### MC-5487 — 2026-11-30, maintainer, AskUserQuestion; senior-advisor M1 and M2, product and scope
+
+Desktop native import: no sharing lock on the picked `.bin` (Windows included); a file changed mid-import is caught by the same identity, header re-read and size checks as on the other OSes. Desktop Load Backup moves from the web file chooser to the OS open dialog, and the desktop JS fallback and `.rtb` restore then read the file through plugin-fs instead of a WebView `File`; a PC row measures that read path. Consequence of MC-5485 (MC-091 causal link). Not chosen: a Windows deny-write/rename/delete lock; keeping the web chooser.
+
+### MC-5488 — 2026-11-30, maintainer, AskUserQuestion; senior-advisor M3, scope reading of MC-328 item 1
+
+Slice 1 keeps the page's existing index walk over the whole `.bin` before the copy; the asset bytes do not cross the invoke bridge during the copy, and Rust's header listing cross-checks the page index. Removing the page walk on the native route is a follow-up, decided from the spike's measured walk time. Not chosen: dropping the page walk in this slice.
+
+### MC-5489 — 2026-11-30, maintainer, AskUserQuestion; senior-advisor M4, device and scope
+
+Run one Note 9 diagnostic spike before the Rust engine PR, on a branch that never merges (MC-5430 pattern, synthetic data): chooser capture on the Downloads and internal-storage providers, copy rate on real-shape (~90 KB) files, and the page walk time. The maintainer's words: "run that spike, and you can use adb touch to run the file picker yourself if possible." For this spike, adb touch input to the native file picker is allowed (amends the MC-5413 picker-tap rule; the session reads it as scoped to this spike, standing policy elsewhere unchanged unless the maintainer widens it). Not chosen: no spike.
+
+### MC-5490 — #708 SC-3: a display-only `cbsAssist` prop on LongTextField for plain-code scripts fields, 2026-11-30
+
+- Tag: scope (orchestrator decision under MC-091, a technical prerequisite of spec 3.2; not a product trade-off). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, `docs/design/studio/SCRIPTS_SPEC.md` 3.2 and 3.9, MC-4184, Gate 1 round 1 F1 (`Agents/stages/708/SC3_PLAN.md`).
+
+Plain-mode `LongTextField` still rendered the token chip, the `{ }` insert button and the `{{` macro picker, which spec 3.2 forbids for the Lua field. SC-3's limits were amended to add `LongTextField.svelte` and `LongTextFocus.svelte` with a default-on `cbsAssist` prop (off hides the three and changes no write path); the Lua field and CharacterJS pass `false` (CharacterJS: design default D-SC3-4). Every other field is unchanged. `StudioCharacterHtmlForm.svelte` is not touched: carry-overs (d) token chip (MC-4184) and (e) hint `aria-describedby` stay deferred to SC-12, which can use the same prop. Ruling asked of nobody; lane A may veto.
+
+### MC-5500 — #706 stage b: OpenRouter rows, copy-on-write for a shared preset container, design defaults
+
+Stage b adds the OpenRouter request model (`openrouterRequestModel`, shown for the exact model `openrouter` as main or sub model) and the three provider lists (`openrouterProvider.order/only/ignore`, shown for a main model starting with `openrouter`) to the preset form's Provider settings group. Row set, predicates and pinned items live once in `providerPlacement.ts` (class CG); classic's `BotSettings` and `OpenrouterSettings` render from it, guarded by tests recorded on the pre-extraction base, and Studio's closure test ties the module rows to the registry paths. Premise P3 is verified: `request/openAI/requests.ts` reads `openrouterProvider` only for `aiModel === 'openrouter'`, behind an `if` and per-list length checks, so an absent container, `{}` and the empty seed send the same request. Premise P5 is verified: no model-change effect touches these blocks. No format change, no migration, nothing new in `.bin`/`.rtb`.
+
+### MC-5501 — #706 stage b: every write to `openrouterProvider` replaces the container with a copy (amends spec section 5)
+
+`setPreset` and `presetFromWorkingSettings` assign `openrouterProvider` by reference, so after "new preset" a slot, the working settings and a second slot can hold one object, and classic edits its arrays in place. Spec 5 only said the first write copies. Studio now copies on every write to such a container (deep plain copy, missing list keys completed from the seed, unknown keys kept, no inner array shared) and assigns the copy; a non-plain container (old string form, array) is still refused whole. An absent list reads `[]`, so undo of a first write writes `[]` into the created container and leaves a complete container (a delete would leave `{only,ignore}` and classic's page reads `.order` unguarded). The same rule is meant for `NAISettings` in stage d. This touches the persisted slot write path, so Gate 2 for this stage is the opus-reviewer rather than the Sonnet reviewer the spec table names (Gate 1 recommendation).
+
+### MC-5502 — #706 stage b: design defaults, open to veto
+
+(1) When the provider list could not be loaded (empty options), stored ids are shown plain, not as "(unknown)"; the "(unknown)" label shows only when the options list is non-empty and never for a blank entry. (2) The classic link row `studioPresetProviderClassic` no longer names OpenRouter (the lists and request model moved; the app-wide fallback and middle-out switches and the key stay in Settings, MC-4043, MC-3976). (3) Order in the Provider settings group: chat format pair, reverse-proxy rows, OpenRouter rows (request model, order, only, ignore), API type last. (4) Classic's "remove the last entry" button becomes per-row remove and move, as the spec's list rule says. Two pre-existing classic defects are out of scope and left for their own tickets: `OpenrouterSettings` reads the three lists unguarded (a slot without the container throws when classic opens for an `openrouter*` model; the extraction guards only the list read, the add and remove buttons still throw on an absent container), and the two producers sharing the container object between presets (a fix clones at both producers, a critical contract).
+
+### MC-5520 — #1036: the preset producers give every holder its own container (session ruling, critical contract)
+
+`presetFromWorkingSettings` and `setPreset` (storage/database.svelte.ts) now copy every object-valued preset field they move between a slot and the working settings; before, six (producer 1: formatingOrder, bias, localStopStrings, openrouterProvider, regex, dynamicOutput) and seven (setPreset: the same plus NAISettings into NAIsettings) were assigned by reference, so one `$state` proxy was held by a slot and the working settings (and a second slot after "new preset"), an in-place working edit rewrote and persisted a preset the user did not edit, and setPreset's `??=` defaults wrote cfg_scale, mirostat_tau and mirostat_lr into the stored NAISettings. Each line is a per-line `safeStructuredClone` in the shape of the eleven existing ones; every fallback keeps its trigger set (`clone(x) ?? null`, `?? []`, `?? db.X` keeping the working object itself). No persisted-format change, no migration: produced values for the same inputs are identical (value goldens captured on the pre-fix base; byte identity follows because the encoder writes values only), and the only stored-byte differences are the removed spurious rewrites of presets the user did not edit. A working edit now reaches the active slot through the slot sync at the next save pass, like the primitive fields already did. First run (`setPreset(db, prebuiltPresets.OAI2)`) no longer aliases the template constant. A generic guard fails if a future object-valued record field is added to either producer without a copy.
+
+### MC-5521 — #1036: what stays out (session ruling)
+
+Studio's PRESET_SHARED_CONTAINERS copy-on-write stays unchanged (comments reworded): it is identity-independent and still correct as a defence against hand-built or plugin-written sharing; whether #706 stage d still needs NAISettings in it is stage d's call, since producer sharing no longer requires it. `presetFromTemplate`'s shallow spread of the module constant `presetTemplate` is not folded: an imported slot gets its own proxy, writes through it never reach the constant, and after this fix a template container cannot reach the working settings; a one-line hygiene clone is a possible follow-up only. The save-loop reproducer planned in the autosave harness was dropped because the real database module cannot load there (its parser mock lacks `risuChatParser`); the in-memory reproducers and the slot-sync reproducer carry that scenario.
+
+### MC-5570 — 2026-11-30, maintainer, AskUserQuestion; plan Q-R2-1, product; ID to be assigned by lane A, block 5480..5489 used up
+
+ID MC-5570 assigned by lane A (handoff: "MC-5570 = ID for the #1033 MC-pending entry (Q-R2-1)"); the record file headed this entry `MC-pending`, with the original parenthetical `2026-11-30, maintainer, AskUserQuestion; plan Q-R2-1, product; ID to be assigned by lane A, block 5480..5489 used up`.
+When the native import falls back to the JS route because the job would exceed its memory bound (or one entry name is over 64 KiB), the person sees nothing new: the import runs on the JS route as today and the reason goes to the import's phase log only. Not chosen: a one-line notice on the progress card.
+
+### MC-5571 — The #1033 Slice 1 plan (PR #1037) is approved and stages A0, the Note 9 spike, A, B, C, D are built, 2026-11-30
+
+MC-5571 = maintainer (AskUserQuestion) approves the Slice 1 plan (PR #1037) and the build stages A0, Note 9 spike, A, B, C, D.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5572 — adb touch on the native file picker is standing for Note 9 rows, 2026-11-30
+
+MC-5572 = maintainer: adb touch on the native file picker is STANDING for Note 9 rows (Fold 7 never, Tab S9 asked); amends MC-5413/MC-5414 and widens MC-5489 beyond the spike.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5573 — The 10-session limit counts only coding sessions, 2026-11-30
+
+MC-5573 = maintainer (message, mid-turn): the 10-session limit counts only coding sessions; sizing/plan-only tickets may start any time.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5574 — The maintainer UI string writing philosophy is the standard for all UI strings, 2026-11-30
+
+MC-5574 = adopt the maintainer's UI string writing philosophy (verbatim copy %TEMP%\risu-uicopy\philosophy.md) as the standard for all UI strings; rework runs audit first (plan-only, no string edits), then area batches after maintainer approval; each copy PR carries en.ts plus the translator's 7 locales (MC-058); Korean wording stays the maintainer's hand (sessions propose, maintainer edits).
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5575 — The writing philosophy lives in a repo doc linked from AGENTS.md and every copy session brief carries it, 2026-11-30
+
+MC-5575 = philosophy lives in a new repo doc docs/workflow/ui-copy.md, linked from AGENTS.md, and every copy session brief carries it. Audit session below.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5576 — The UI writing philosophy becomes the ui-copy skill and the translator loads it, 2026-11-30
+
+MC-5576 (maintainer message): make the UI writing philosophy a reusable skill .claude/skills/ui-copy/SKILL.md and direct the translator (.claude/agents/translator.md) to load it for all user-facing text; one source of truth; sent to the audit session session_018WJbgkRu7BFYSdjNMaZDEf to include in its docs-only PR (list exact .claude files in the PR body).
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5580 — 2026-11-30, session; routing helper shape
+
+Record file title: MC block 5580-5589 (#1033 stage A0 ticket session, 2026-11-30)
+No maintainer question was needed: the plan and MC-5480..5489 settle the stage. Entries below are session decisions inside that scope.
+
+The planner has two steps, `classify(name, tooLarge)` (pure) and `planAsset(name, dataLength)` (notes the key for the startup sweep, observes it in the held judge, computes `compare` and the fold group), plus `route` that runs both for the native plan. The JS loop calls `classify` where it routed before and `planAsset` exactly where it noted and observed before (before the streamed judge, and after the data read on the small path), so a failed read still leaves the key un-noted as on the base. Fold groups are computed only when `withGroups` is set; the JS loop leaves it off and pays no extra fold per asset.
+
+### MC-5581 — 2026-11-30, session; vector fixture shape
+
+The producer-shaped vector entries are framed with the exporter's header layout and `encodeRisuSaveLegacy`, not a full `SaveLocalBackup` run (the real export needs the 250-line module-mock harness of `binGoldens.harness.ts`; the harness config could not load `risuSave`'s import graph without it). T3 imports the file through the real importer, which pins the framing. The generator is the suite test with `NATIVE_COPY_WRITE=1`, not a `*.harness.ts` file. Expected plan and import result are hand-written in the builder.
+
+### MC-5600 — #1043: plugin-facing strings are in scope for the UI copy passes, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#1043`, MC-5574, MC-5575, MC-5576, `docs/workflow/ui-copy.md`, `Agents/Findings-2026-11-30-ui-copy-audit.md`.
+
+Question: are plugin-facing strings (plugin consent and risk prompts such as `sendChatConsent`, `pluginWarn`, `pluginRisks*`, tool approval dialogs) in scope for the copy passes? The options were out of scope (recommended), in scope for typos and spelling only, and fully in scope. The maintainer chose **fully in scope**: these strings are treated like any other under the writing philosophy, and the Gate 2 reviewer checks that no consequence or permission detail is lost. The audit found no en.ts key passed to plugin code (host alerts and consent prompts only).
+
+### MC-5601 — #1043: critical storage, backup, restore and security strings go through the same copy batches, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#1043`, MC-5574, MC-5575, MC-3074, MC-3076.
+
+Question: how are the about 426 critical storage, backup, restore and security strings (boot recovery, export omissions, partial restore, key handling) handled? The options were a separate batch with the maintainer's own review (recommended), never touch, and the same batches as the rest. The maintainer chose **the same batches as the rest**. The philosophy's risk proportionality still governs: these strings may stay detailed, and a copy change must keep the distinctions between permanent loss, temporary unavailability, partial completion and unchanged data. Because the choice removes the separate Opus gate the audit proposed, the ui-copy review questions (distinctions kept, consequences kept) are the check, and a reviewer treats a lost distinction as a blocking finding.
+
+### MC-5602 — #1043: the writing philosophy lives only in the `ui-copy` skill, 2026-11-30
+
+- Tag: implementation (derived from MC-5576, no new maintainer choice). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#1043`, MC-5576, `.claude/skills/ui-copy/SKILL.md`, `docs/workflow/ui-copy.md`, `.claude/agents/translator.md`.
+
+MC-5576 allowed either the skill or `docs/workflow/ui-copy.md` to hold the philosophy. The skill holds the verbatim text, the checklist and the Gate 2 review questions; `docs/workflow/ui-copy.md` holds the scope and the copy-PR process and links to the skill, so the philosophy exists in one place. The translator profile has no Skill tool in its `tools` list, so it loads the skill through its `skills:` frontmatter, the same way it loads `campaign-context`.
+
+### MC-5610 — 2026-11-30, session; copy worker count
+
+Record file title: MC block 5610-5619 (#1033 stage A ticket session, 2026-11-30)
+No maintainer question was needed: the plan (r3), MC-5480..5489 and MC-5570..5572 settle the stage. Entries below are session decisions inside that scope.
+
+SP2 reached "below ~3x", so stage A ships the plan's workers branch: `native_import_copy(job, workers?)` takes an optional worker count, clamped to 1..=4, default 1 (sequential, plan order). With more than one worker a pure `group_queues` groups plan entries by the page's fold-group id (never `route_key`) and each worker writes whole groups in plan order. TG1 and T5 pass for 1 and 4 workers; TG2, MG2 and MG3 guard the grouping. The default stays 1 because SP2 measured the native copy (17.3 MB/s, sequential) and the JS import (18.3 MB/s; inferred, not measured: its asset writes go through the Rust batch write of up to 4 workers, `asset_batch.rs` `MAX_WORKERS`) at about the same rate, which suggests the per-file storage cost rather than the copy language or thread count; the plan does not fix a count. Stage B passes the count from one page constant; the device rows in the stage handoff decide whether that constant changes.
+
+### MC-5611 — 2026-11-30, session; compare read seam
+
+The held byte compare reads the existing target through a new defaulted `FileOps::open_read` (default: a read-only `std::fs::File`), so the folding test fake serves it and the compare branch runs in TG1 (Gate 1 round 3 editorial 4). Existing `FileOps` implementations are unchanged. The handle is dropped before any write of the same key.
+
+### MC-5612 — 2026-11-30, session; command surface for stage B
+
+The job token is a 16-hex string (a u64 loses precision as a JS number). `native_import_list` requires `cursor` to equal the job's next offset (0 first), else `badCursor`. `native_import_plan` requires a listing that ended whole and untruncated (`badState`), and `native_import_copy` a planned job. `native_import_status()` with no job reports the slot (`state: "none"` when empty), for the stage B reattach. Refusals are short reasons: `busy`, `noJob`, `overBound`, `badState`, `badCursor`, `badOrdinal`, `badKey`, `open-failed`, `sourceRead`, `refused-target: ...`.
+
+### MC-5613 — 2026-11-30, session; end of copy
+
+On a stopped copy (`changed`, `sourceRead`, `failed`) the end-of-job directory flush is skipped: nothing is committed and the renamed files are orphans for the aged sweep (D5). On the path to `done` a flush failure is reported (`flushFailed`) and does not fail the job, as in the batch write. The bytes counter advances per finished entry, not per piece.
+
+### MC-5614 — 2026-11-30, session; sweep exclusion shape
+
+`app_fs_sweep_write_temps` reads the slot on its worker and, while any job exists, walks fresh without the `assets` key and its subkeys; the AppData root walk is not recursive, so it never reaches `assets/`. The startup walk and its report delivery are unchanged: its cutoff is the process start minus the margin, so it never reaches a temp this process writes, whatever a job does meanwhile. A job opened after the command arrived writes only temps newer than its arrival, which the cutoff already keeps.
+
+### MC-5630 — UI copy passes normalize to sentence case and straight quotes, 2026-11-30
+
+MC-5630 = copy passes normalize to sentence case and straight quotes (the ui-copy skill gets these two rules; add in the first copy PR or a small skill PR after #1047)
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5631 — The (s) plural hack is rewritten where the call site has a count, 2026-11-30
+
+MC-5631 = (s) plural hack: rewrite where the call site has a count, list the rest
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5632 — Dead keys: copy passes skip them and a removal ticket is filed, 2026-11-30
+
+MC-5632 = dead keys (80+, retired Airisu setup): copy passes skip them, removal ticket filed (see issue)
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5633 — Brand voice stays on Home and welcome strings only, 2026-11-30
+
+MC-5633 = brand voice kept on Home and welcome strings only (Welcome to RisuTanium!, Continue your story and similar greeting strings), the no-friendliness rule applies everywhere else.
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5634 — #885 closed report-only, 2026-11-30
+
+MC-5634 #885 closed report-only (MC-4761/4762, PC 32 ms PR #897)
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5635 — #688 closed on PR #815 and the PC benchmarks, 2026-11-30
+
+MC-5635 #688 closed on PR #815 + PC benchmarks (#987, #1005), phone rows informational
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5636 — #194 kept, run on phone 2 Firefox, 2026-11-30
+
+MC-5636 #194 KEPT, run on phone 2 Firefox (web build + Node server; adds a run, needs guard forms the template lacks)
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5637 — #950 row dropped and #950 closed not planned, 2026-11-30
+
+MC-5637 #950 row dropped (V2.1 retired, MC-349) and #950 closed not planned (NOTE: its title is about plugin file exports on Android landing in app-private storage via AssetGod blob-anchor download: tell the maintainer it was closed on the V2.1 premise; reopen if the blob-anchor path also serves non-plugin downloads).
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5638 — K3 Scratch White grain cost accepted as is, 2026-11-30
+
+MC-5638 K3 Scratch White grain cost accepted as is (fallback drop ::before stays available; no no-grain window)
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5639 — Elemental Ivory scroll cost accepted and noted as the pack known cost, 2026-11-30
+
+MC-5639 Elemental Ivory scroll cost (+19..25 jank pts, +16..27 MB Graphics PSS on Note 9; Default ~60% jank in the stress script) accepted and noted as the pack known cost, #654 not blocked
+
+Source: lane A handoff `Agents/Handoffs/laneA-2026-11-29.md` (untracked, never committed); text copied unchanged by the records fold 2026-12-01, heading title added by the fold.
+
+### MC-5640 — B0 scope applied to src/lang/en.ts only: 7 typos, British to American spelling, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B0 (ui-copy mechanical fixes), block 5640..5649
+MC-5640 (2026-11-30): B0 scope applied to src/lang/en.ts only: 7 typos, British to American spelling (favorite, color, canceled, capitalize), "any more" to "anymore" (4 strings; studioLoreEntryGone already read "anymore"). Key names that contain the British spelling (chatShellFavouritesUnreadable, patternTaskCancelled, themePackColoursHeld and the like) are unchanged. "obsucated" became "obfuscated".
+
+### MC-5641 — The seven non-English locales and ko.ts needed no edit: every grep hit for the old spellings in them is a key, 2026-11-30
+
+MC-5641 (2026-11-30): The seven non-English locales and ko.ts needed no edit: every grep hit for the old spellings in them is a key name, and no locale text carries the same defect. No ko proposals.
+
+### MC-5642 — Tests pinning old literals updated in the same PR: editFolderRemoveConfirm.test.ts and, 2026-11-30
+
+MC-5642 (2026-11-30): Tests pinning old literals updated in the same PR: editFolderRemoveConfirm.test.ts and GridCatalog.drag.svelte.test.ts ("colour" to "color"). The four audit-named pinned keys are referenced by key in tests, not by literal.
+
+### MC-5643 — ui-copy skill gained a "Maintainer rulings" section with MC-5630, 2026-11-30
+
+MC-5643 (2026-11-30): ui-copy skill gained a "Maintainer rulings" section with MC-5630 (sentence case, straight quotes, only for strings written or rewritten), MC-5631, MC-5632, MC-5633.
+
+### MC-5660 — #706 stage c: Ooba parameters and Ooba args rows, one shared block module, no format change
+
+Stage c adds 54 session paths to the Studio preset form's Provider settings group: 12 Ooba parameter leaves in `ooba` (7 sliders, 4 checks, and `ooba.formating.useName` as a nested key) and `reverseProxyOobaArgs.mode` plus 41 optional args keys. Row sets, order, ranges, labels, predicates and the optional-key encoding live once in `src/ts/setting/oobaBlocks.ts`; classic's `BotSettings` (Ooba branch), `OobaSettings` and `OptionalInput` render from it, guarded by three goldens recorded on the unmodified base (class CG, MC-5460 pattern). One registry path per leaf (spec 4.1). Studio reads the edited preset's own model and mode (MC-3979). Producers already copy `ooba` and `reverseProxyOobaArgs` (MC-5520), so no shared-container copy-on-write is added. No new `botPreset` key, no migration, nothing new in `.bin` or `.rtb`. Gate 2 is the opus-reviewer (persisted slot read/write contract).
+
+### MC-5661 — #706 stage c: off encoding and absent-leaf rules for the Ooba rows (spec 4.2, pinned on source)
+
+Ooba args keep classic's off value `null` (spec 4.2 default; the request code skips `undefined` and `null` alike, so absent and `null` send the same). A stored `null` or any value of another type reads as the existing foreign state and is restored exactly on undo; a new history intent `setNull` writes a literal `null` and nothing ever stores `undefined`. No new value kind: the existing `keepForeign` mechanism carries it. For the 12 Ooba parameter leaves (keeps): an absent leaf on the ACTIVE preset reads the working default (`defaultOoba`), so its first edit records a present `before` and its undo writes the default, as spec 4.2 and 5 require; on an inactive preset that holds its own `ooba`, an absent leaf stays absent (a switch really yields `undefined` there) and undo deletes; an inactive preset with no `ooba` object reads the working object and its first write copies the whole effective object (spec 5, no aliasing of `db.ooba` or `formating`). `ooba.formating` is never created; an absent `formating` reads as not settable. Found by Gate 1 round 1 (the first plan left an unundoable first edit and a -1000 display).
+
+### MC-5662 — #706 stage c: custom stop words show for `aiModel === 'ooba'` (shared-cause correction, MC-091)
+
+Classic shows the custom stop words in the Ooba block for the model `ooba`; Studio's `modelTakesStopStrings` returned false for it, so the S4 stop-words row was hidden where classic shows it. The predicate now delegates to the module's `showsLocalStopStrings` (the five Ooba parameter model classes plus `ooba`). Reproducer P-c3b fails on the old predicate.
+
+### MC-5663 — #706 stage c: design defaults, open to veto
+
+(1) `studioPresetProviderClassic` is reworded: it no longer lists Ooba parameters or args as classic-only and names the app-wide "Ooba Mode" switch among the Settings switches. (2) Labels that repeat across blocks ("Top K", "Top P" in S4, the parameters and the args) keep classic's English text per spec section 8; the Ooba args identifier labels are the snake_case key names, kept verbatim in every locale. (3) A present `reverseProxyOobaArgs` without `mode` reads `instruct` (classic's own default). (4) An active Ooba leaf holding a foreign value (a stored `null`, a string) shows a "this preset holds X" note beside a disabled control; editing replaces it. (5) A note says when a not-stored leaf is left out of the request and when a switch to a preset without `ooba` shows the current values (the first edit saves all of them). (6) `top_a`, `skip_special_tokens` and `useName` carry the existing not-used note (no request code reads them, MC-4033 pattern).
+
+### MC-5670 — B14 rewrote 27 live keys in src/lang/en.ts: "Please" removed, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B14 (ui-copy errors.* and alerts.*), block 5670..5679
+MC-5670 (2026-11-30): B14 rewrote 27 live keys in src/lang/en.ts: "Please" removed (11 keys), typos and grammar fixed (noData, onlyOneChat, networkFetchWeb, requestLogRemovedDesc, separateParamsMissing "seperate", googleTokenRefreshFailed/googleNoAccessToken "google", ttsAutoPathFailed, characterNotFound), "successfully" and "!" dropped (wavespeedModelsLoaded, realmUploadSuccess, mcpModuleImported, presetConverted), assistant voice removed (translationJsonDownloaded), internal mechanism narration removed (emotionDecisionFailed "once per failure kind"). No key renamed; interpolations and Markdown (`##`, `\n`) unchanged.
+
+### MC-5671 — Dead keys skipped under MC-5632: no non-test reference to 41 B14 keys, 2026-11-30
+
+MC-5671 (2026-11-30): Dead keys skipped under MC-5632: no non-test reference to 41 B14 keys (all `errors.coldStorageCleanup*`, `coldStorageBlockedByDuplicateChaId`, `storageServerNeedsUpdate`, `invalidApiKey`, `personaIncomplete`, `alerts.screenshot*`, `characterHas*`, `loading*`, `downloading`, `savingAssets`, `loadedAssets`). Their "Please", "item(s)" and `--` defects wait for #1048 or a ticket that confirms them live.
+
+### MC-5672 — MC-5631 applied to `errors.coldStorageIncompleteBackupConfirm` and `coldStorageIncompleteRestoreConfirm`, 2026-11-30
+
+MC-5672 (2026-11-30): MC-5631 applied to `errors.coldStorageIncompleteBackupConfirm` and `coldStorageIncompleteRestoreConfirm` (counts known): "item(s)" became item/items by count. Not rewritten, listed for the PR body: `character(s)` in the dead `coldStorageCleanupStoppedFrozen`/`BlockedByDuplicateChaId` (string argument, no count) and `errors.moduleAssetsSaveFailed` ("{count} assets", count enters through fillLang, no branch possible).
+
+### MC-5673 — Literal pins updated: pluginIndexExport.test.ts, 2026-11-30
+
+MC-5673 (2026-11-30): Literal pins updated: pluginIndexExport.test.ts ("missing 1 cold storage item,"), shared.i18n.test.ts (separate parameters), RealmFrame.i18n.svelte.test.ts (upload message). Critical cold-storage strings keep every distinction (missing/invalid, unrecoverable, "Nothing was changed"); only the plural form and "Please" changed.
+
+### MC-5674 — Locales cn, zh-Hant, ja, vi, de, es updated by the translator only where the English meaning changed, 2026-11-30
+
+MC-5674 (2026-11-30): Locales cn, zh-Hant, ja, vi, de, es updated by the translator only where the English meaning changed (dropped "Please", "successfully", the once-per-kind sentence, "I will add"); de and es "(e)/(s)" hacks in the two cold-storage confirms became count ternaries. localeParity passes. Proposed ko changes, NOT applied (maintainer's): emotionDecisionFailed drop " 이 알림은 앱을 다시 시작할 때까지 실패 유형별로 한 번만 표시됩니다."; translationJsonDownloaded "디스코드 DM과 이메일로" to "디스코드 DM 또는 이메일로" and "반영하겠습니다." to "반영됩니다."; mcpModuleImported drop the "!"; separateParamsMissing optional final period.
+
+### MC-5675 — Gate 2 (fresh adversarial-reviewer, [EDITORIAL], no reject) notes applied: de/es verb agreement at count 1 in, 2026-11-30
+
+MC-5675 (2026-11-30): Gate 2 (fresh adversarial-reviewer, [EDITORIAL], no reject) notes applied: de/es verb agreement at count 1 in the backup confirm, "another version" restored in networkFetchWeb, binGoldens README quote updated. Untouched leftovers: no `seperat*`/`intergartion` typo sits in a B14 key other than separateParamsMissing (fixed); the rest remain for their batches.
+
+### MC-5690 — Home "+" glyph in Light (#1054)
+
+Record file title: MC entries for #1054 (block 5690..5699)
+Cause: the built-in Light scheme has textcolor == borderc (#0f172a); the glyph fell back to currentColor because `--home-on-edge` was only defined by the theme-pack base files. Fix: derived scheme role `on-borderc-glyph` (text colour where it reaches 3:1 on borderc, else black/white), read by `--home-on-edge` in home-roles.css at lowest specificity (pack and light bases still win). Light glyph #ffffff on #0f172a (about 17:1); Default and Dark keep their text colour (role equals textcolor).
+Device row owed: one Note 9 look at Home "+" under Light, Default and Dark (lane A queues it).
+
+### MC-5700 — #1046: the two Sidebar hover:bg-borderc buttons opt into the on-borderc hover text by attribute, 2026-11-30
+
+- Tag: implementation. Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#1046`, `#969`, `PR #1038`, `src/lib/SideBars/Sidebar.svelte`, `src/styles.css`, `src/styles/tests/hoverOnBorderc.test.ts`.
+
+#1038 left the two Sidebar menu buttons out of `.risu-hover-on-borderc:hover` because Sidebar.homeLanding.svelte.test.ts (S5-G1) pins their flag-off class lists. The pin is unchanged. The rule now has a second selector, `[data-risu-hover-on-borderc]:hover`, and both buttons carry that attribute, so their hovered text reads at 4.5:1 or more on the borderc fill (Scratch White included) while `classTokens` still sees the same classes. `S0_NEW_UTILITIES` in nexusCss.test.ts lists the combined selector head. hoverOnBorderc.test.ts H1/H2 now run for both opt-ins and H3 sweeps Sidebar.svelte. Red on the unmodified base: H1 attribute opt-in fails in 15 scheme rows; the class opt-in passes before and after. No persisted format. Device row owed: one Note 9 look at the Sidebar menu button hover/press under Scratch White (lane A queues it).
+
+### MC-5710 — the ChroMemory judge spike may run paid legs with the maintainer's OpenRouter key, 2026-11-30
+
+Record file title: #986 follow-up (2026-11-30): MC 5710..5719
+MC-5710 (2026-11-30, via lane A, maintainer chat "chromemory can use my paid key"): the ChroMemory judge spike may run paid legs with the maintainer's OpenRouter key (`OPENROUTER_API_KEY`, never read or printed). Cap rule: a leg estimated above 5 USD needs an AskUserQuestion first; the follow-up's whole spend was about 1.4 USD, so none was asked.
+
+### MC-5711 — run the larger paid follow-up on the items the earlier spike left unmeasured, 2026-11-30
+
+MC-5711 (2026-11-30, maintainer through lane A): run the larger paid follow-up on the items the earlier spike left unmeasured. The maintainer's list overlapped with the merged #993 full run (Korean, 432 queries with intervals, thresholds 1/1.5/2, Decision-1.1 at a 2000 ms timeout); on the ticket session's AskUserQuestion the maintainer chose to cite #993 for those and run only: free replay with low thresholds and a keep-top-k rule, a 60-candidate judge list, recent chat in the judge's state, and a rate-limit/refusal burst.
+
+### MC-5712 — PR carries `Refs #986` only
+
+MC-5712: PR carries `Refs #986` only; the maintainer decides whether #986 closes after reading `Agents/Findings-2026-11-30-chromem-judge-followup.md`.
+
+### MC-5720 — #707: the existing template spec is amended in place (maintainer ruling, 2026-11-30)
+
+`docs/design/studio/PRESET_TEMPLATE_SPEC.md` already existed on main (revision 2, PR #876, D3 and D4 answered). The maintainer chose to amend it to revision 3 in place rather than write a new file or rewrite it. Revision 3 adds touch drag through the shared pointer-drag controller (`createListDrag`, as S6 D2 and S7), phone and desktop layouts, accessibility, the exact history operations, the history-core queue (stage a waits behind #706 stages c to f), retention and copy-on-write facts after #1036, copy rules and device rows. The data model and the whole-list `set` step are unchanged.
+
+### MC-5721 — #707: token counts stay totals only (maintainer ruling, 2026-11-30)
+
+The template section shows classic's two totals (fixed and exact) under the list and no per-item token chip. Reaffirms revision 2 section 4.4 and MC-4038 (the chip names the active model).
+
+### MC-5722 — #707: one history step name for every template operation (maintainer ruling, 2026-11-30)
+
+Add, remove, move, type change and field edits all read "Prompt template" in the history list. No new `StepLabel` kind is added, so the build adds no label change to `historyModel.ts` beyond the value kind itself.
+
+### MC-5730 — Dead-key rule applied to `src/lang/en.ts`, 2026-11-30
+
+Record file title: MC entries, ticket #1048 (dead locale keys)
+MC-5730 (2026-11-30): Dead-key rule applied to `src/lang/en.ts` (#1048, MC-5632): a leaf is removed only when its last path segment appears as no identifier or string-literal token in any tracked text file outside the eight locale files, `Agents/` and `docs/planning/` (non-test source, tests, CBS and Markdown docs, server, Tauri and public files all counted), and no computed or whole-object access to its parent exists. 107 leaf paths (99 removal roots, the two plugin-risk objects counted with their `eval` children) were removed from en and the same paths from cn, de, es, ja, ko, vi and zh-Hant; ko lost only those lines.
+
+### MC-5731 — Kept although no literal reference exists, because they are reached by a computed key: `triggerDesc.*`, 2026-11-30
+
+MC-5731 (2026-11-30): Kept although no literal reference exists, because they are reached by a computed key: `triggerDesc.*` (`language.triggerDesc[type + 'Desc']`), `triggerCategories.*` (indexed by category name), `settingsShellSchemeNames.*` (indexed by scheme id) and `utility.workspaces.reason|archive|caps.*` (indexed by error code). The audit count of "at least 80" is a lower bound; keys whose last segment is a common word that also appears elsewhere (for example `title`, `eval`) were not judged and stay.
+
+### MC-5732 — `pluginRisksInuserFriendly` and `pluginRisksInuserFriendlyDesc` were removed whole including `eval`: the, 2026-11-30
+
+MC-5732 (2026-11-30): `pluginRisksInuserFriendly` and `pluginRisksInuserFriendlyDesc` were removed whole including `eval`: the parent names have no reference anywhere, so `eval` matched only the unrelated JavaScript word.
+
+### MC-5740 — 2026-11-30, maintainer, AskUserQuestion; security, capture window
+
+Record file title: MC block 5740-5749 (#1033 stage B ticket session, 2026-11-30)
+Build plan: designer B-PLAN (copy kept outside the tree, summarized in the stage B handoff). Related: MC-5480, MC-5489, MC-5571, MC-5610, MC-5612.
+
+Stage B builds the plan r3 look-back now, not only if device row D1 fails: a GET_CONTENT chooser launch up to 2 s BEFORE the page's arm also binds to that arm, as well as one up to 10 s after it; one binding per arm. Reason: SP1 measured the arm only over the JavaScript-interface bridge, and the order of the default message-channel arm against the chooser launch is unmeasured (Gate 1 round 1 F4). The token, the request-code pairing, the page's size, sample and listing checks and Rust `check_target` still apply. Not chosen: keep the after-the-arm window only and add the look-back in a follow-up PR if D1 fails.
+
+### MC-5741 — 2026-11-30, session; known limitations accepted inside the plan
+
+Not fixed in stage B and named in the PR body instead: (1) after a status-call failure during a native copy the page ends `failed` with its job flag set, and a later JS-route restore on that page is not refused while Rust may still copy (Gate 2 round 1 E6; needs an IPC failure, asset keys are content-named); (2) the native route's refusal of an inlay part shorter than its index entry has no test of its own (reviewer mutant G12), because the page's size, sample and listing checks refuse such a file before the copy; (3) the legacy host object lets any frame take the captured URI string (Gate 1 F5), as `OpenedFilesBridge.take()` already does. Reason: each is outside the plan's acceptance rows, has no data risk on the paths that reach it, and a fix would add scope; a later ticket may refuse any `.bin` load while the job flag is set.
+
+### MC-5750 — #708 SC-4: Add effect, Insert above and Edit are visible but disabled until SC-5, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, `docs/design/studio/SCRIPTS_SPEC.md` 3.4, 3.11.
+
+Until the SC-5 effect sheet exists, the V2 effect list renders Add effect, Insert above and Edit as visible, inert controls behind the `onpick`/`canEdit` seam SC-5 fills. Omitting them was offered and not chosen.
+
+### MC-5751 — #708 SC-4: Special and Low Level type lists move to `triggerSupport.ts`, 2026-11-30
+
+- Tag: scope (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, `src/ts/studio/edit/triggerSupport.ts`.
+
+`checkSupported` needs the Special and Low Level type lists, which existed only inside classic `TriggerV2List.svelte`. A new `triggerSupport.ts` carries them, guarded against classic drift by a classic-driven test; SC-5's picker reuses it. Waiting for SC-5 was offered and not chosen.
+
+### MC-5752 — #708 SC-4: event delete's Undo toast says "Event restored", 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion; copy). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, key `studioScriptsEventRestored`.
+
+One new key (21 SC-4 keys instead of the 20 the spec census lists). Reusing "Script restored" was offered and not chosen.
+
+### MC-5753 — #708 SC-4: history-driven focus after undo is not built, 2026-11-30
+
+- Tag: scope (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, spec 4.3 "Focus after a history action".
+
+`placeFocusAfterHistory` compares `OwnerFields` set paths only and the lore and regex lists get no object focus from it either; building it needs a history-aware hook outside SC-4's files. The existing focus fallback stays. Spec owner to record the gap; a follow-up ticket is optional. Making SC-4 a history-core stage was offered and not chosen.
+
+### MC-5754 — #708 SC-4: the V2 editor goes side by side at 1000 px of its own width, 2026-11-30
+
+- Tag: scope (orchestrator decision under MC-091, design default; not a product trade-off). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, spec D7 and 3.12, `StudioToggleBuilder.svelte` `WIDE_AT`, Gate 1 round 2 editorial.
+
+Spec D7 says side by side from 1280. Studio's form sits in a pane narrower than the window, so a literal 1280 would almost never show two columns. The editor measures its own width (`ResizeObserver`, as the toggle builder does) and uses the exported constant `EVENTS_SIDE_BY_SIDE_AT = 1000`; the form's `max-w-3xl` is lifted to `max-w-6xl` for the v2 body. At a 1280 window the editor therefore shows two levels (list, then detail), which departs from D7. Lane A may veto.
+
+### MC-5755 — #708 SC-4: phone back layer for the event detail edits `studioScreen.svelte.ts` and `studioBack.svelte.ts`, 2026-11-30
+
+- Tag: scope (orchestrator decision under MC-091, a technical prerequisite found at Gate 1 round 1 F1). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, spec 3.12.
+
+A V2 event detail opened on the phone needs Back to return to the event list before the screen's detail-to-list layer fires. SC-4 adds `formDetailPageOpen` to `studioScreen.svelte.ts` (reset in `resetVisitState`) and one `isOpen` clause in `studioBack.svelte.ts`. Neither file is on spec section 10's history-core list. Lane A: check whether #709 edits the same lines.
+
+### MC-5760 — #148 preset restore points and Recently Deleted are stored on this device only, 2026-11-30
+
+Record file title: #148 CHORE-574 ticket-session decisions (block MC-5760..5769)
+
+- Tag: decisions (maintainer via AskUserQuestion, ticket session #148, 'Device-local store (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-2075`, `MC-350`.
+
+**What the maintainer chose.** Restore points and Recently Deleted presets live in a device-local store of their own. No new field in the saved database, `.bin` or `.rtb`; they do not travel with backups.
+
+### MC-5761 — #148 a restore point is taken automatically at safe moments plus a manual button, 2026-11-30
+
+- Tag: decisions (maintainer via AskUserQuestion, 'Automatic at safe moments plus manual (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`.
+
+**What the maintainer chose.** Automatic when leaving a preset after a change, after 10 quiet minutes of editing, and just before a restore, import-overwrite or delete; plus a "Save restore point" button.
+
+### MC-5762 — #148 restore and Recently Deleted live in classic settings and Studio's Manage presets sheet, 2026-11-30
+
+- Tag: decisions (maintainer via AskUserQuestion, 'Classic preset page and Studio Manage presets sheet (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `#710`.
+
+**What the maintainer chose.** A restore-points list on the classic preset page and a Recently deleted section in both classic settings and Studio's Manage presets sheet; no new top-level screen.
+
+### MC-5763 — #148 Recently Deleted is purged by the app at launch and when the list opens, 2026-11-30
+
+- Tag: decisions (maintainer via AskUserQuestion, 'Purge on app start and on opening the list (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-2075`.
+
+**What the maintainer chose.** Expired entries (30 days) are removed by the app itself at launch and when the list opens; a clock set backwards expires nothing early; the oldest restore points are dropped first at the 100 total cap (MC-2075).
+
+### MC-5764 — #148 a first-change restore point is a design addition awaiting maintainer veto, 2026-11-30
+
+- Tag: design (ticket session, plan r2, from Gate 1 F3). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5761`, `MC-091`.
+
+**What the plan adds.** One extra automatic point per visit holding the preset as it was before its first change, so a preset's first edit session can be undone. Not in MC-5761's list.
+
+### MC-5765 — #148 Studio's Manage presets sheet gets a per-row Restore points entry, 2026-11-30
+
+- Tag: design (ticket session, plan r2, from Gate 1 E4). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5762`.
+
+**What the plan adds.** MC-5762 names the classic page for the restore-points list; the Studio per-row entry is an addition the maintainer can veto.
+
+### MC-5766 — #148 the device store has a 32 MB counted-byte cap, 2026-11-30
+
+- Tag: design (ticket session, plan r2, from Gate 1 F9). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-2075`.
+
+**What the plan adds.** Beyond 10 per preset and 100 total, the store evicts the oldest points first by global order when it exceeds 32 MB; trash markers last.
+
+### MC-5767 — #148 the before-edit restore point replaces the leave point, 2026-11-30
+
+- Tag: decisions (maintainer via AskUserQuestion, 'Before-edit point only (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5761`, `MC-5764`, `MC-5240`.
+
+**What the maintainer chose.** No automatic point is taken when leaving an edited preset (presets already save as you type, so that state equals the live preset); the point taken before the first edit of a visit is core. Amends MC-5761's "when leaving a preset after a change".
+
+### MC-5768 — #148 the 32 MB cap counts restore points only, 2026-11-30
+
+- Tag: decisions (maintainer via AskUserQuestion, '32 MB on restore points only (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5766`, `MC-2075`.
+
+**What the maintainer chose.** Oldest points go first over 32 MB; deleted presets are never evicted or refused for size.
+
+### MC-5769 — #148 Recently Deleted ages on the plain device clock, 2026-11-30
+
+- Tag: decisions (maintainer via AskUserQuestion, 'Plain device clock (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5763`.
+
+**What the maintainer chose.** (1) No stored clock state, no second check. A clock set backward expires nothing; a forward error at a purge can remove an already-deleted preset early. (2) No warning line about missing restore points in the settings-file restore confirm (AskUserQuestion 'No warning line (Recommended)'): changed presets get a point first and above 100 changed presets the first 100 in list order are kept.
+
+### MC-5770 — #237: the Home Realm card clip and the Trash 200% break do not reproduce on main; the Realm card body clipped its text at a large root font, 2026-11-30
+
+- Tag: implementation and product (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#237`, `MC-053`, `src/lib/UI/Realm/RealmPanel.svelte`, `src/lib/UI/MainMenu.sideBlock.svelte.test.ts`.
+
+The maintainer ruled on 2026-11-30 that #237 is a fix ticket for the Realm card clip on a tablet at the largest font size and for the Trash tab at 200 percent font size. Both were measured on current `origin/main` (4af903711) before any change.
+
+Run: Chrome headless over CDP, a production `dist` served by the Node server from a scratch directory on port 6237, synthetic data only (eight generated V2 cards imported through the Home import dialog), every non-localhost host blocked by a resolver rule, no device. Viewports were chosen from the Home width bands (mid 768 to 1279, wide from 1280): 800x1280, 834x1194 and 1024x1366 in portrait, and 1280x800 in landscape. The font set was a 32 px root (200 percent) set on the html element. That is the same emulation the UI-S4 closeout run used, so the results are comparable. The real Tab S9 Android font scale was not observed, because no device ran.
+
+Result on main: no horizontal overflow at any of the four viewports, in any of the four library tabs (Simple, Grid, List, Trash): the Home scroller's `scrollWidth` equalled its `clientWidth`, and no element's right edge passed the scroller's. The Trash tab's search field and tab buttons stay on one row and the text wraps normally. The earlier reproduction (page overflow 1665 of 1280) therefore no longer occurs; the Home rail change of 2026-11-22 (#234 S5) and the library tile change (#479) landed after the report. I did not bisect which change fixed it.
+
+What did reproduce: the Realm card's body had a fixed pixel height (`h-[calc(var(--home-realm-list-max)+2*var(--home-space-3))]`, MC-053) and its status region scrolled inside it. At 200 percent the consent message needed 326 px of a 212 px region at 1280 wide and 205 to 253 px of 162 px at the three portrait widths, so the text was cut off inside the card.
+
+Maintainer ruling (asked with AskUserQuestion, option "Fix the Realm body clip only", recommended): fix only that, and treat the two reported defects as already fixed on main. The fix makes the body `min-h` instead of `h`, and the status region `flex-1` with no `h-full` or `overflow-y-auto`. At the default font size the body's height is unchanged (the minimum equals the old fixed height, and a populated list already fits it), so MC-053's no-shift-on-fetch behaviour holds at the default size; at a large root font the card now grows to fit its message. Sizing: Tier 1 (one component, no shared token, no width band).
+
+Evidence: the existing class-pin test in `MainMenu.sideBlock.svelte.test.ts` was updated and now also fails when the body carries an `h-[` class or the status region carries `h-full` or `overflow-y-auto`; run against the unmodified component it failed, with the fix it passes. That test is a source-class guard; the behavioural before and after measurement is the Chrome run above.
+
+### MC-5790 — B12 rewrote 47 live leaves in src/lang/en.ts, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B12 (ui-copy plugin*, module*, devTool.*, playground.*, alertComp.*), block 5790..5799
+MC-5790 (2026-11-30): B12 rewrote 47 live leaves in src/lang/en.ts. Key list re-derived from current origin/main (4e04411b2, after #1048 removed the dead keys): 186 live keys in the area. Wording: "Please" dropped (pluginV2Warning, pluginProviderNotFound, imageSelectFirst), confirmation filler dropped (inlayDeleteConfirm "Delete {name}?", inlayDeleteMultipleConfirm, pluginUpdateFoundInstallIt "Install it?"), grammar fixed (pluginVersionWarn, pluginV2Warning "are", badFile, estimateNote "an estimate ... may differ", noWebGpuSlower, metadatas "Metadata", moduleFileChanged "during import"), "will appear" and "for now" tightened (inlayEmptyDesc, realmShareNotice). Sentence case (MC-5630) applied to the Title Case labels of the touched area (inlay explorer buttons, devTool labels, alertComp request/preset labels, playground labels, moduleIntergration, pluginDevelopMode). No key renamed; interpolations, `{{plugin_version}}`/`{{required_version}}` tokens and the `**` bold in pluginV2Warning unchanged.
+
+### MC-5791 — Plugin and security strings, 2026-11-30
+
+MC-5791 (2026-11-30): Plugin and security strings (MC-5600, risk proportionality). Kept untouched because already effective and carrying every needed fact: pluginWarn (its stronger sibling pluginsPage.warning sits on the new shell page), pluginSettingsFile.exportWarn (plain-text API keys), pluginsPage.removeConfirm (saved data may not come back), pluginBatchReview, pluginIdlessCopyNotice, the dead-end distinctions in module import errors. pluginV2Warning keeps: V2 and V2.1 unsafe, will stop working in future versions, do not use, developers update to V3. pluginVersionWarn keeps: names the API version in use, not compatible with this version of RisuTanium, update to API V3 (rendered for V1 and V2.1 rows by PluginSettings.svelte and PluginRow.svelte; the V2.1 execution retirement of MC-349 is not restated or weakened).
+
+### MC-5792 — Dead keys skipped under MC-5632: `pluginsPage.apiLine` and `alertComp.pluginImport` have no call site, 2026-11-30
+
+MC-5792 (2026-11-30): Dead keys skipped under MC-5632: `pluginsPage.apiLine` and `alertComp.pluginImport` have no call site. Not changed.
+
+### MC-5793 — MC-5631 plural "(s)" strings that cannot become a branch because they are plain strings filled through, 2026-11-30
+
+MC-5793 (2026-11-30): MC-5631 plural "(s)" strings that cannot become a branch because they are plain strings filled through fillLang or `.replace` (a branch would change the signature): `pluginSettingsFile.replaceConfirm`, `pluginSettingsFile.result`, `pluginsPage.accessIpc`, `pluginsPage.resultUpdates`, `devTool.nonTextIncluded`, `devTool.thoughtsIncluded`, plus "{count} assets" in `playground.inlayDeleteMultipleConfirm` and `playground.inlayTotalAssets`. Listed in the PR body, left as they are.
+
+### MC-5794 — Flagged, not rewritten: `playground.comingSoon`, `stillComingSoon`, `reallySoon`, 2026-11-30
+
+MC-5794 (2026-11-30): Flagged, not rewritten: `playground.comingSoon`, `stillComingSoon`, `reallySoon` (an easter-egg tile in PlaygroundMenu with emoji, deliberate playfulness outside Home/welcome; maintainer to say keep or flatten) and `playground.docsEmptyDesc` ("Documentation will appear here when available.", filler under the "No documentation found" heading, possibly redundant). Adjacent plugin prompts outside the B12 key prefixes, left for their batch: `duplicatePluginFoundUpdateIt` (lowercase "do you want"), the `*Consent` prompts (`fetchLogConsent`, `getFullDatabaseConsent`, `dbWriteConsent`, `mainDomAccessConsent`, `replacerPermissionConsent`, `providerPermissionConsent`, `inlayPermissionConsent`, `sendChatConsent`), `providerPermissionDenied`, `noModules` ("No modules has been installed.").
+
+### MC-5795 — Literal pins updated: AlertComp.toolLabels.svelte.test.ts, 2026-11-30
+
+MC-5795 (2026-11-30): Literal pins updated: AlertComp.toolLabels.svelte.test.ts (ENGLISH labels Request body, Request header), PlaygroundEmbedding.i18n.svelte.test.ts and PlaygroundEmbedding.svelte.test.ts ("Request model"). No test pins the other old literals (checked by searching each old string in src outside src/lang); tests that go through `language.<key>` need no change. `alertComp.chunks` stays "Chunks" because tests and the tab label are literal.
+
+### MC-5796 — Locales cn, zh-Hant, ja, vi, de, es updated by the translator only for inlayDeleteConfirm, 2026-11-30
+
+MC-5796 (2026-11-30): Locales cn, zh-Hant, ja, vi, de, es updated by the translator only for inlayDeleteConfirm, inlayDeleteMultipleConfirm and pluginUpdateFoundInstallIt (confirm filler dropped); other changed English strings kept their locale text because the meaning is unchanged (the polite "please" in the V2 warning is register in those locales). localeParity passes. Proposed ko changes, NOT applied (maintainer's): the same confirm shortening for the three keys above ("정말 삭제하시겠습니까?" style filler to a plain "삭제하시겠습니까?", "업데이트를 설치하시겠습니까?" to "설치하시겠습니까?"), pluginV2Warning/pluginVersionWarn unchanged in meaning so no proposal.
+
+### MC-5797 — Gate 2 (fresh adversarial-reviewer, [EDITORIAL], no reject), 2026-11-30
+
+MC-5797 (2026-11-30): Gate 2 (fresh adversarial-reviewer, [EDITORIAL], no reject). Notes: en `studioModAdvNamespaceUnmatchable`, `studioModAdvNamespaceIntegrationOff` and `studioModAdvNamespaceIntegrationOn` still write "Module Integration" (outside B12 prefixes; for the Studio batch); locale "Please" in pluginV2Warning left as register. Checks run: src/lang, AlertComp, Playground, PluginSettings, Module, PluginsShellPage, SideBars and pluginModelUnresolved tests (177 files, 2600 tests pass); svelte-check 0 errors.
+
+### MC-5800 — #1062: Elemental Ivory sets Philosopher on the Home h1 and page h2s through two new Home parts, 2026-11-30
+
+- Tag: decision (maintainer ruling 2026-11-30, reverses the earlier "intended, leave it"). Date: 2026-11-30. Exact times: UNKNOWN. Related: `#1062`, `#654` K5, `MC-5151`, `MC-5801`..`MC-5809`.
+
+**Ruling.** Under Elemental Ivory the Home h1 and the page h2 headings use Philosopher like the Settings headings; chat text stays the system font (MC-5151); Hangul keeps the system fallback.
+
+**Cause.** The area font rule `:where([data-part="home-landing"] *)` matches every Home element, so a family the sheet set on `home-greeting` (or on a shelf container) never reaches the h1 or h2 inside it: each heading computed the area font. A pack selector must name a part on its subject, and the headings had none.
+
+**Effect.** The greeting h1 carries `home-greeting-title` and the library, stories-shelf and empty-hero h2s carry `home-heading` (both added to the Home part census and the safe tier); `elemental-ivory.css` (home) names them. No other sheet names either part, so every other pack and the no-pack case compute the same font. `elemental-ivory.risutheme` is rebuilt and re-pinned; the other six archives are byte-identical. The Home drawer h2 (`text-lg font-semibold`) is not covered. Device row: one Note 9 look at Home under Elemental Ivory (H1, library and stories H2 in Philosopher).
+
+### MC-5810 — B1 re-derived 88 live leaves from origin/main 5c0281868 and changed 7 strings in src/lang/en.ts, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B1 (ui-copy studioHistory*, studioRefusal*, studioToast*, studioMembers*, studioPresetUndo*, studioScriptRestore*, studioScriptRevert*, studioRestore*, studioStep*), block 5810..5819
+MC-5810 (2026-11-30): B1 re-derived 88 live leaves from origin/main 5c0281868 and changed 7 strings in src/lang/en.ts; the rest were already effective (short labels, outcome-first toasts, restore/refusal strings that state what changed and what did not). Changes: `studioRefusalPairSplit` drops "so Studio stopped here to keep both" (narrates an internal safeguard; "Nothing was changed." and the pair/one-changed-since facts stay); `studioPresetUndoFailed` "The change could not be undone" to "Couldn't undo the change" (matches `studioToastRestoreFailed`); `studioRestoreKeep` to sentence case; MC-5631 plural branches added for `studioStepAssetMove`, `studioStepAssetAdd`, `studioStepAssetDeleteMany` and `studioStepAssetRemoveExtras` (the call sites pass the count, and `studioStepAssetMove` is reached with n = 1). No key added, renamed or removed; signatures and interpolations unchanged.
+
+### MC-5811 — Distinctions kept untouched: `studioRefusalPrecondition`, `studioRefusalPairSplit`, 2026-11-30
+
+MC-5811 (2026-11-30): Distinctions kept untouched: `studioRefusalPrecondition`, `studioRefusalPairSplit` (nothing changed), `studioHistoryRevertListSkipped`, `studioHistoryRevertPairSkipped`, `studioHistoryListSaveUnfinished`, `studioScriptRestore*`/`studioMembersRestore*` (left as they are, use History), `studioRestoreChatNote`, `studioToastRestoredFmNotice`. `studioPresetUndo*` keys are owned by B1; `studioPresetUndone` and `studioPresetUndoRefused` unchanged.
+
+### MC-5812 — Pin updated: StudioHistoryPanel.svelte.test.ts, 2026-11-30
+
+MC-5812 (2026-11-30): Pin updated: StudioHistoryPanel.svelte.test.ts (pair-split literal). Other tests go through `language.<key>`.
+
+### MC-5813 — Locales: cn, zh-Hant, ja, de, es, vi lose the same "stopped here to keep both" clause in, 2026-11-30
+
+MC-5813 (2026-11-30): Locales: cn, zh-Hant, ja, de, es, vi lose the same "stopped here to keep both" clause in `studioRefusalPairSplit`; de, es, vi capitalize `studioRestoreKeep`. Plural changes need no locale change (counters or already neutral). Proposed ko changes, NOT applied: drop the sentence "그래서 Studio가 둘 다 지키기 위해 여기서 멈췄어요." from ko `studioRefusalPairSplit`. `studioRestoreKeep` is caseless in Korean, no change.
+
+### MC-5814 — Flagged, not changed: `studioHistoryDeviceNote`, 2026-11-30
+
+MC-5814 (2026-11-30): Flagged, not changed: `studioHistoryDeviceNote` ("in this browser on this device") may be redundant on the Android build; `studioStepGreetingAddMany` is a plain "n first messages added" used for n of 2 or more only, so no plural branch.
+
+### MC-5820 — B2 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B2 (ui-copy studioRegex*, studioPreset*, studioAsset*, studioLore*, studioDisplay*, studioPortrait*, studioGreeting*, studioModAdv*, studioField*, studioEmotion*), block 5820..5829
+MC-5820 (2026-11-30): B2 size judgement and scope. Key set re-derived from origin/main 5c0281868: about 400 live single-line leaves plus the `studioLoreDecoHelp` map, excluding the 3 `studioPresetUndo*` keys (B1 owns them). The audit sample found the area mostly effective short labels and history step names, so the PR changes 24 leaves in `src/lang/en.ts`; the rest were read against their component usage and left alone (checklist item 3). One PR is reviewable; no split proposed.
+
+### MC-5821 — Wording changes. Dropped the trailing "Nothing is saved." from `studioLoreTestNothingScanned` only, 2026-11-30
+
+MC-5821 (2026-11-30): Wording changes. Dropped the trailing "Nothing is saved." from `studioLoreTestNothingScanned` only (the audit flag; kept on the three scope strings, where it tells the user that the typed test message is not sent into the chat). `studioLoreTestStale` hyphen-as-dash to two sentences. `studioRegexRestoreTaken` and `studioRegexRevertMixed` "Can not" to "Can't" (matches `studioLoreRestoreIdTaken`). `studioModAdvNamespaceUnmatchable/IntegrationOff/IntegrationOn` "Module Integration" to "Module integration" (matches `moduleIntergration` and `studioBadgeIntegration`, MC-5630). `studioPresetSchemaMacros` loses the "so it is" cause clause. Sentence case (MC-5630) for `studioPresetAutoSuggestPrefix`, `studioPresetAutoSuggestClean`, `studioPresetDynamicOutput`. `studioAssetRefusalNoUndo` "Cannot keep undo right now" (internal wording, did not say what happened) to "Not removed: undo isn't available right now": the only call sites are removal refusals (`removalRefusal` in ownerHistory), so the unchanged-data fact is kept and stated. `studioPresetFolderDeleteConfirm` drops the invented word "unfoldered": "N presets move out of this folder to "No folder". No preset is deleted." with a 1/many branch.
+
+### MC-5822 — MC-5631 plural branches added where the signature already receives the count and 1 is reachable, 2026-11-30
+
+MC-5822 (2026-11-30): MC-5631 plural branches added where the signature already receives the count and 1 is reachable: `studioLoreTestTokens`, `studioLoreTestModulesSkipped`, `studioAssetEmotionsElsewhere` (a test already renders count 1), `studioAssetNotRestored`, `studioAssetDupUnreadableCount`, `studioAssetDeletedMany`, `studioEmotionDeletedMany`, `studioAssetMergeChats`, `studioAssetMergeArchivedChats`, `studioAssetMergeCharacters`, `studioAssetMergeArchivedCharacters`. Signatures unchanged. No `(s)` hack strings exist in the key set.
+
+### MC-5823 — Flagged for the maintainer, not rewritten, 2026-11-30
+
+MC-5823 (2026-11-30): Flagged for the maintainer, not rewritten. `studioRegexWhyAbleFlag` ("ableFlag is not true or false") and `studioRegexWhyFlag`/`studioRegexWhyField` name raw JSON fields of a malformed regex row; the audit flagged the internal name, but a replacement label would be invented copy and the row is a data diagnostic. `studioRegexStage` "When it runs" (borderline; "Stage" is the standard term; pinned by history label tests; left). `studioAssetPoolWarning` keeps its consequence and needs a device look (toast length). `studioPresetNewName` "New Preset" and `studioPresetCopySuffix` " Copy" are stored as a preset's default name, so a case change is a data-visible change; left. `studioPortrait*` say "photo" while `studioDisplaySegPhoto` and `studioStepPortrait*` say "portrait": a terminology choice for the maintainer. `studioRiskyAskLow` (outside B2, "Low-level access") disagrees with the established "Low Level Access" feature name (`lowLevelAccess`, `studioModAdvLowLevelAskTitle`); for the batch that owns it. `studioLoreRestoreChanged` and `studioRegexRestoreChanged` keep their "left as they are" clause: it states the unchanged-data fact (the "Use History" remedy repeats across restore refusals; B1 owns the sibling Script and Members strings).
+
+### MC-5824 — Literal pins. No test asserts any old literal of the 24 changed strings, 2026-11-30
+
+MC-5824 (2026-11-30): Literal pins. No test asserts any old literal of the 24 changed strings (searched each old string in `*.test.*` and `src` outside `src/lang`); tests go through `language.<key>` or key stubs, so none changed.
+
+### MC-5825 — Locales cn, zh-Hant, ja, vi, de, es updated by the translator: `studioLoreTestNothingScanned`, 2026-11-30
+
+MC-5825 (2026-11-30): Locales cn, zh-Hant, ja, vi, de, es updated by the translator: `studioLoreTestNothingScanned` (final sentence dropped), `studioAssetRefusalNoUndo`, `studioPresetFolderDeleteConfirm` in all six; singular branches for the 11 plural keys only in de and es (the other four have no singular/plural grammar). The three `studioModAdvNamespace*` strings already used each locale's `moduleIntergration` term. localeParity passes. Proposed ko changes, NOT applied (maintainer's): the same three meaning changes (drop the final "저장되지 않습니다" style sentence of the empty-scan note; refusal "삭제되지 않음: 지금은 실행 취소를 사용할 수 없습니다" style; folder-delete confirm saying the presets move to "폴더 없음" and none is deleted), and "Module Integration" casing wherever ko mirrors it.
+
+### MC-5826 — Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30
+
+MC-5826 (2026-11-30): Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject; report Temp b2 gate2.md). Notes: "Nothing is saved." deliberately stays on the three sibling lore-test scope strings; "at least 1 chats" for the string-typed count in the merge-count strings predates this change. Checks: src/lang, src/lib/Studio and src/ts/studio vitest (483 files, 10287 passed, 2 failed) run from a scratch worktree outside the main checkout, because a worktree under the main checkout hits a Vite wasm "Denied ID" through the node_modules junction. The 2 failures: `StudioPresetAdvancedForm.provider` fails identically on unpatched origin/main (55 s test), and `GreetingCards.window` passed on rerun (load flake). svelte-check 0 errors.
+
+### MC-5830 — #1067: saving a preset keeps a key it held as absent or null when the working value is only the page's default, 2026-11-30
+
+Record file title: #1067 stored preset unchanged on switch-away: MC 5830..5839
+
+- Tag: product (maintainer choice, asked with AskUserQuestion) and implementation. Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#1067`, `#1036`, `#1034`, MC-5501, `src/ts/storage/database.svelte.ts` (`savedPresetFor`), `Agents/Findings-2026-11-30-device-run-dq-r3.md` (DQ-R3-I part 2).
+
+Ruling of 2026-11-30: a stored preset must not change unless the user edits it. Cause: every slot write (switch-away save, slot sync, fast-forward replay `saveInto`, `.rtb` export) rebuilds the whole preset from the working settings, and `setPreset` and the loader fill defaults into the working copy for keys the slot lacked (NAI `cfg_scale`, `mirostat_tau`, `mirostat_lr`, `promptSettings.maxThoughtTagDepth`, top-level `?? constant` fills), so the defaults were written back. Maintainer scope choice (option "all default keys", recommended): `savedPresetFor` keeps a key the slot holds as absent or null in that state when the rebuilt value equals the constant the page fills for it, covering every constant fill of `setPreset` and the builder (pinned by a derived test), the empty OpenRouter provider container, and `proxyConnectionId: ''` when the slot owns an empty legacy proxy pair. Stateless and pure, so the page and the replay stay equal; no format change, no migration.
+
+### MC-5831 — #1067: out of scope by ruling, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Related: MC-5830, MC-011.
+
+Leave keys earlier builds already wrote into presets (no cleanup, MC-011). Leave the carry-over of fields the slot lacks entirely (`newPres.x ?? db.x`: model, prompts, the `ooba` and `NAISettings` containers when absent, `autoSuggestPrefix/Clean`, a carried `proxyConnectionId`), which is upstream behaviour. Leave the loader-only fills written after a reload (`repetition_penalty`, `min_p`, `top_a`; the orchestrator classed `NAIappendName`, `systemContentReplacement`, the loader's `promptSettings` default, `NAIsettings.starter` and `seperateParameters.overrides` with them) and the loader's `localNetworkMode`/timeout migration of stored presets. Accepted limitation: setting a key the preset lacks to exactly its default is not stored; the shown and sent value is the same. Known limitation: an explicit "no connection" choice on a pair-less upstream-derived preset is no longer exported in `.bin` as an owned empty pair. Residual of that class (Gate 2): a preset file that lacks `NAIappendName` (only old or hand-made files; neither producer writes one) now stays without it, so after a restart while it is active the loader's `??= true` turns NovelAI name appending on, and the next switch-away stores `true`; before, the first switch-away pinned `false`.
+
+### MC-5840 — The maintainer reviewed the ko proposals of MC-5796, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B12 ko follow-up, block 5840..5849
+MC-5840 (2026-11-30): The maintainer reviewed the ko proposals of MC-5796 ("reviewed; looks fine to me") and they are applied to src/lang/ko.ts, nothing else: `playground.inlayDeleteConfirm` drops "정말" ("\"{name}\"을(를) 삭제하시겠습니까?"), `playground.inlayDeleteMultipleConfirm` drops "정말" ("선택한 {count}개의 에셋을 삭제하시겠습니까?"), `pluginUpdateFoundInstallIt` becomes "플러그인 업데이트가 발견되었습니다. 설치하시겠습니까?". No key added, renamed or removed; interpolations and CRLF line endings unchanged; localeParity and src/lang tests pass.
+
+### MC-5860 — #148 stage A snapshots are taken synchronously at store-op entry, 2026-11-30
+
+Record file title: #148 stage A ticket-session records (block MC-5860..5869)
+
+- Tag: design (ticket session #148 stage A, Gate 1 round 1 S1). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5760`.
+
+**What the build does.** `capture` and `trash` clone, blank and serialize every snapshot before any IndexedDB request; the planners receive finished value strings and never read caller objects, so a save pass that mutates the live slot during the transaction cannot change a stored point.
+
+### MC-5861 — #148 snapshot secrets are blanked by the SECRET_FIELDS registry walker, 2026-11-30
+
+- Tag: design (ticket session #148 stage A, Gate 1 round 1 S2). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5760`.
+
+**What the build does.** Snapshots go through `stripShareSecrets(clone, 'botPreset')`, the walker preset share export uses (every `SECRET_FIELDS` botPreset entry without `notCredential`, any class or sub path, blanked to `''`, never created). A `satisfies Record<keyof botPreset, ...>` table fails `pnpm check` on an unclassified field; a test ties its `secret` keys to the registry.
+
+### MC-5862 — #148 the device store refuses writes it cannot read and may remove unreadable values by policy, 2026-11-30
+
+- Tag: design (ticket session #148 stage A, Gate 1 rounds 1-2 E1, E5). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-350`.
+
+**What the build does.** A header or index whose `v` is not 1 makes every write answer `unreadable` and write nothing. Unknown index rows, and unknown properties on known rows, are carried through every write that does not remove or replace that row; a trash replaces the preset's marker row fresh. A marker value this build cannot read is never overwritten by a delete (the trash answers `unreadable`). Eviction, expiry and an explicit permanent delete may remove such a value through its version 1 index row; that is removal, not overwrite.
+
+### MC-5863 — #148 an absent device store is silent at launch, 2026-11-30
+
+- Tag: design (ticket session #148 stage A, Gate 1 round 1 E6). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5763`.
+
+**What the build does.** The launch purge is scheduled after first paint from the save loop's start and never throws; when IndexedDB is absent or cannot be opened it does nothing and logs nothing. The person-facing "cannot be recovered" line is stage B1's (device row D4).
+
+### MC-5870 — 2026-11-30, session finding, not a decision
+
+Record file title: MC block 5870-5879 (#1074 Home header band investigation, 2026-11-30)
+Related: `#1074`, `Agents/Findings-2026-11-30-home-header-band.md`, `Agents/Findings-2026-11-30-device-run-dq-r8.md`, MC-1345, MC-1145, MC-1440.
+
+The Home header band is `HomeTopBar.svelte` (phone band). On the PC at 360 and 411 CSS px (Elemental Ivory at both, default theme at 360) it is 168 CSS px tall with 44 px tap targets and no transform, zoom or clipping, and its layout box matches the DQ-R8 frames; the painted band in those frames is about a quarter of that height. The PC does not show the cause. Status NEEDS DEVICE, with one read-only Note 9 row proposed in the findings file.
+
+### MC-5871 — 2026-11-30, open question for the maintainer, not asked yet
+
+No MC states the intended height of the phone Home band. At 168 of 740 CSS px it is tall because the mode switcher wraps to two rows (Hybrid and Utility carry "coming later" chips). Whether to keep, shrink or collapse it is a product choice left open.
+
+### MC-5880 — #706 stage d: NovelAI, NovelList and the two NovelAI flags in the Studio preset form, one shared block module, no format change
+
+Stage d adds 24 session paths to the Provider settings group: 15 NovelAI leaves of `NAISettings` (db `NAIsettings`: the text `starter` and `seperator` and 13 sliders), 7 NovelList leaves of `ainconfig`, and the checks `NAIadventure` and `NAIappendName`. Rows, order, ranges, labels, placeholders and predicates live once in `src/ts/setting/novelBlocks.ts`; classic `BotSettings` renders its NovelAI branch, NovelList branch and flag checks from it, guarded by goldens recorded on the unmodified base (G-d1, G-d2; the guard also records the value each control is bound to, which closes stage c's accepted note (b) for this block). Studio shows the blocks for the edited preset's own main and sub model (MC-3979). `NAISettings` in `.bin`/`.rtb` is unchanged: no new `botPreset` key, no migration. Only `fieldRegistry.ts` of the history core changed. `showsNaiFlags` takes two booleans (the caller compares each model's provider with the NovelAI id) so the module imports no model-list value (a value import broke a registry probe test that mocks `globalApi`). Gate 2 is the opus-reviewer (persisted slot write classification).
+
+### MC-5881 — #706 stage d: effective containers are classified by slot name; `setPreset` clones `NAISettings` (spec text corrected)
+
+`PRESET_EFFECTIVE_CONTAINERS` is now `['ooba', 'NAISettings', 'ainconfig']` (slot names) and `presetTarget.ts` classifies by `spec.slot` in `readBoxOf`, `containerBlocked` and the `assignOp` effective branch. Before, an active write used the db spelling `NAIsettings`, so with a null or absent `db.NAIsettings` an op was judged assignable and recorded while nothing was written; now it is refused (P-d7). An absent inactive slot reads the working object and the first write copies a deep plain clone, never an alias (P-d4, P-d4b). `NAISettings` does not join `PRESET_SHARED_CONTAINERS`: `setPreset` has cloned it since #1036, as it clones `ooba` (MC-5660). `PRESET_PROVIDER_SPEC` sections 4.2 and 5 said "assigned by reference"; corrected in this PR. `setPreset`, `savedPresetFor`, `PRESET_NULLISH_FILLS` and `database.svelte.ts` are untouched, so #1067's invariant holds (a stored preset gains no default-filled keys on switch-away; P-d6 R1).
+
+### MC-5882 — #706 stage d: absent-leaf rules for the NovelAI and NovelList rows
+
+Ordinary sliders (`topP`... `presencePenalty`, all `ainconfig` leaves) are keeps with a working default, as the Ooba parameters (MC-5661): an absent leaf on the active preset reads the default so its first edit is undoable; an inactive own container keeps `{had:false}` and undo deletes. `cfg_scale`, `mirostat_tau` and `mirostat_lr` read 1, 0, 1 when absent on any preset and are never deleted by the editor (`absent: {default}`); on an inactive own container, edit then undo leaves the value stored where it was absent, which is lossless (the request reads `?? 1/0/1`) and does not touch the switch-away strip. The two text rows read `''` when absent. The flags are `notSet` (absent reads off, undo of the first toggle deletes the key, `undefined` is never written). Foreign values (a stored `null`, a string) show the foreign note and are restored exactly.
+
+### MC-5883 — #706 stage d: shared-cause correction, a foreign flag is restored by undo (MC-091)
+
+`assignOp`'s keyless branch (the two flags) deleted the key for a recorded foreign `before` because only `had: true` was handled, so undoing an edit of a stored `null` or string flag deleted it. No earlier keepForeign path was keyless. The branch now assigns the recorded foreign value; pinned by a presetNovel test and a history test.
+
+### MC-5884 — #706 stage d: design defaults, open to veto
+
+(1) "Reputation Penalty" labels of the NovelList rows keep classic's English text verbatim in every locale (a likely classic typo for "Repetition"). (2) The NovelAI and NovelList blocks reuse the `studioPresetOobaInherited`, `Unsaved`, `LeafNotSet` and `Foreign` note texts (block-neutral wording) and their `data-part` names, which keep "ooba" in them. (3) Slider labels follow stage c's treatment per locale: Top P/K/A and Typical P stay English, Repetition Penalty (+Range, +Slope) is translated, the rest stay English. (4) Korean proposals (maintainer's wording wins, MC-058): studioPresetNaiStarter 시작 문구, studioPresetNaiSeperator 구분자, studioPresetNaiRepetitionPenalty 반복 페널티, studioPresetNaiRepetitionPenaltyRange 반복 페널티 범위, studioPresetNaiRepetitionPenaltySlope 반복 페널티 기울기, `studioPresetProviderClassic` 제공자 설정(사용자 지정 플래그, 별도 파라미터)은 클래식 편집기에서 설정해요.; all other new keys are English as in en.ts. (5) `studioPresetProviderClassic` no longer lists NovelAI and NovelList; it still lists custom flags and separate parameters (stages e and f).
+
+### MC-5885 — #706 stage d: leftover, upstream behaviour out of scope
+
+`src/ts/process/models/nai.ts` calls `replaceAll` on `NAISettings.starter` and `.seperator` without a fallback, so a switch to a preset whose `NAISettings` lacks them can throw at request time. Studio now reads an absent text leaf as `''` and an edit stores a string, which removes the trigger only for presets edited there. Not fixed here (request code is outside the ticket). Candidate follow-up ticket for lane A. Also: the three accepted notes of stage c (a, b) carry over; (b) is closed for the NovelAI block only.
+
+### MC-5890 — #708 SC-5: the Else toggle reuses classic's label; zero new keys, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion; copy). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, spec 3.5 and 6, `triggerInputLabels.addElse`.
+
+The If effect sheet's Else toggle reads classic's existing `addElse` label, so the spec's `studioScriptsAddElse` key is not built and SC-5 adds no locale key. The new key was offered and not chosen.
+
+### MC-5891 — #708 SC-5: the Dictionary category shows its raw key, as in classic, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion; copy). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, `language.triggerCategories`.
+
+Classic has no `triggerCategories.Dictionary` entry and shows the raw word in every language; the picker does the same. Adding a translated label (which classic would also pick up) was offered and not chosen. A later stage or the maintainer may add it.
+
+### MC-5892 — #708 SC-5: effect types without a spec are listed in the picker but disabled, 2026-11-30
+
+- Tag: product (maintainer choice, asked with AskUserQuestion). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, MC-5750, `studioScriptsEffectPending`.
+
+Until SC-6 to SC-10 add their specs, types outside Control appear in the picker disabled with the pending text, so the list stays complete. Hiding them or inserting their default without a form were offered and not chosen.
+
+### MC-5893 — #708 SC-5: Insert above and Edit refuse changes made since the row menu opened, 2026-11-30
+
+- Tag: scope (orchestrator decision under MC-091, Gate 1 round 1 F4). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, `StudioTriggerEffects.svelte`, MC-5750.
+
+`onpick` carries the row menu's open-time ref and effects snapshot (a seam extension to an SC-4 file), so an outside edit or undo between opening the menu and choosing Insert above or Edit is refused as changed elsewhere instead of landing on the row now at that index.
+
+### MC-5894 — #708 SC-5: the sheet is modal against Studio's root keys and the detail Back layer, 2026-11-30
+
+- Tag: scope (technical prerequisite, Gate 1 round 1 F1). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, spec 3.5, `studioScreen.svelte.ts`.
+
+Ctrl+K, Ctrl+Z/Y and Esc are stopped at the sheet, the detail-page Back layer yields while the sheet is open (`formDetailPageOpen` is also true then), and the history context is overridden so a nested long-text field shows no Undo. The mouse back button still closes the sheet.
+
+Korean proposals: none (no new keys).
+
+### MC-5900 — B6 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B6 (ui-copy help.*, setup.*, onboarding.*, usageStats.*, hotkeyDesc.*, bootstrap), block 5900..5909
+MC-5900 (2026-11-30): B6 size judgement and scope. Key set re-derived from origin/main 6de988559: `help.*` (about 240 leaves), `setup.*` (22), `onboarding.*` (about 50), `hotkeyDesc.*` (28), `usageStats.*` (about 55), `bootstrap` (4). The audit sample found `onboarding.*`, `usageStats.*` and most of `hotkeyDesc.*` effective, and `help.*` full of grammar and spelling defects, so the PR changes about 130 leaves in `src/lang/en.ts`, all wording. One PR is reviewable; no split proposed.
+
+### MC-5901 — Wording changes. `help.*`: grammar, spelling and agreement fixes, 2026-11-30
+
+MC-5901 (2026-11-30): Wording changes. `help.*`: grammar, spelling and agreement fixes ("Formating", "intergartion", "seperated", "Embbedded", "a experimental", "does more effect"), passive "it will ..." rewritten to the plain present, "and etc." to "and more", "please" dropped from `help.combineTranslation`, the `help.backgroundHTML` code span `{{audio::<asset name}}` got its missing `>` (token typo; the same fix in all six locales), `help.jsonSchema` gets a space where two concatenated segments ran together ("runtime.For example"). `setup.*` descriptions "This will make AI to ..." to "The AI ..." with the same relations kept (Memory > Balanced > Cheap; Unlimited almost everything); `chooseChatTypeOption2/3` labels to sentence case. `onboarding.browserLanguage` and the `hotkeyDesc.*` labels to sentence case (MC-5630). `bootstrap.*`: "Would you like to report" and "Do you want to reset" to direct questions, "Please" dropped from `diagnosticInformation`, "Data Corruption Detected" to sentence case; `resetLorebookQuestion` keeps ONLY/NOT, the other-modules-unaffected line and the "No keeps the data, errors may continue" consequence; `reportErrorQuestion` keeps "no personal data".
+
+### MC-5902 — MC-5631 plural: `usageStats.retentionConfirm`, 2026-11-30
+
+MC-5902 (2026-11-30): MC-5631 plural: `usageStats.retentionConfirm` ("N older month(s) of statistics") has the count, 1 is reachable (count > 0), so it gets a 1/many branch; `months` is 3, 6, 12 or 24 so it needs none. The `(s)` hack existed only in en, de (`Monat(e)`) and es (`mes(es) ... antiguo(s)`); de and es got the branch, cn, zh-Hant, ja, vi, ko have no hack.
+
+### MC-5903 — No call site, reported not changed or deleted: `setup.welcome`, `welcome2`, `chooseChatType`, 2026-11-30
+
+MC-5903 (2026-11-30): No call site, reported not changed or deleted: `setup.welcome`, `welcome2`, `chooseChatType`, `setupLaterMessage` (the audit's four; `welcome2`, `chooseChatType` and `setupLaterMessage` no longer exist in the live key list, so only `welcome` remains of them), and also `setup.theme`, `setup.finally`, `setup.igpPrompt` (no reference outside `src/lang`). `setup.welcome` and `setup.finally` are left as they are; #1048 can remove them.
+
+### MC-5904 — Flagged for the maintainer, not rewritten, 2026-11-30
+
+MC-5904 (2026-11-30): Flagged for the maintainer, not rewritten. `help.charjs` keeps its all-caps security warning (security string, MC-5601). `help.gptVisionQuality`, `help.submodel` ("gpt3.5 is recommended") state a recommendation that looks dated; content, not wording. `help.unrecommended` was "This is a unrecommended setting. It is not recommended to use this setting."; shortened to one sentence (it says the same thing twice). `usageStats.note` and `usageStats.priceSource` were read and left unchanged (effective), so no device look is needed for them. `setup.openRouterProvider`, `hordeProvider`, `claudeDesc`, `openAIDesc` carry quality and price opinions ("not as good as OpenAI", "better than GPT"); kept (the Welcome provider cards show them) but they are product claims for the maintainer. `help.regexScript` and `help.localNetworkModeDesc` are long but effective; untouched. `help.hypaV3*`, `help.coldstorage`, `help.dynamicModelRegistry` already follow the philosophy; untouched.
+
+### MC-5905 — Literal pins. No `*.test.*` asserts an old literal of a changed string, 2026-11-30
+
+MC-5905 (2026-11-30): Literal pins. No `*.test.*` asserts an old literal of a changed string (searched the distinctive old fragments); tests go through `language.<key>`. `scrollToActiveHelp.test.ts` pins `help.enableScrollToActiveChar`, unchanged.
+
+### MC-5906 — Locales. The translator dispatch, 2026-11-30
+
+MC-5906 (2026-11-30): Locales. The translator dispatch (b6-translator-1) was denied every edit because it ran in the main checkout (worktree none), so the orchestrator applied the small set with the guarded Edit tool in the worktree: `help.backgroundHTML` token `>` in cn, de, es, ja, vi, zh-Hant; `retentionConfirm` singular branch in de and es; "please" dropped in `bootstrap.diagnosticInformation` for de, es, cn, vi, zh-Hant (ja keeps ください, its plain polite imperative) and in `help.combineTranslation` for de, cn, zh-Hant. All other changes are grammar or style fixes whose meaning did not change, so the existing translations stay. localeParity passes.
+
+### MC-5907 — Proposed ko changes, NOT applied, 2026-11-30
+
+MC-5907 (2026-11-30): Proposed ko changes, NOT applied (maintainer's): no ko change is required. `bootstrap.diagnosticInformation` and `help.combineTranslation` end in the polite `-해주세요` / `-해 주세요` form, which is Korean's ordinary register, not a separate "please" word, so the English drop has no counterpart; `hotkeyDesc` casing does not apply to Hangul; `retentionConfirm` ko already has no plural hack. `help.backgroundHTML` ko already has the correct `>`. The setup option labels `chooseChatTypeOption2/3` ("English processing", "No language focus") have no ko casing change.
+
+### MC-5908 — Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30
+
+MC-5908 (2026-11-30): Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject; report Temp b6 gate2-report.md). Three nits, all fixed in the PR: `help.combineTranslation` "weird" became "breaks" (now "looks wrong"), `help.dynamicAssets` lost its "try to" hedge (restored as "it tries to find"), the es `help.backgroundHTML` token `>` was missing (fixed). Checks: targeted vitest (src/lang incl. localeParity, Welcome, UsageStatisticsPage, moduleLorebookRepair, Setting/Wrappers, ts/usage, themePack areaParts: 41 files, 475 tests passed) and svelte-check (0 errors) from the worktree. No Studio suite was run, no string in `studio*` changed. No device look is required.
+
+### MC-5920 — B9 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B9 (ui-copy lt*, chro*, hypa*, cold*), block 5920..5929
+MC-5920 (2026-11-30): B9 size judgement and scope. Key set re-derived from origin/main 65854eced by leaf-key prefix: `lt*` (about 100 leaves incl. `ltMacroRows`), `chro*` (about 75), `hypa*` (the `hypaV3Settings.*` and `hypaV3Modal.*` objects, `hypaV2Desc`, `hypaAllocatedTokens`, `hypaChunkSize`, the three `hypaV3*` toggle labels, `hypaMemoryV2/V3Modal`, `hypaV2NoSummaryModel`; the `help.hypaV3*` descriptions and `help.coldstorage` belong to B6 and were left), `cold*` (the 14 `alertMsgs`-style `coldStorage*` strings, `coldStorage`, `coldStorageCleanupRemoving`). The audit sample found most of it already effective (the `lt*`, `chro*` and `coldStorage*` strings were written recently and already follow the philosophy), so the PR changes 37 leaves in `src/lang/en.ts`, all wording. One PR is reviewable; no split proposed.
+
+### MC-5921 — Wording changes. Sentence case, 2026-11-30
+
+MC-5921 (2026-11-30): Wording changes. Sentence case (MC-5630) for the area's labels: `hypaAllocatedTokens`, `hypaChunkSize`, all `hypaV3Settings.*Label`s, and the `hypaV3Modal` labels ("Rerolled summary", "Connected messages", "First message", "No message ID", "Tag manager" and so on). Grammar: `hypaV2Desc` "that use" to "that uses". `supaMemoryPromptPlaceHolder` "Leave it blank to use default" to "Leave blank to use the default". Filler removed: `convertSuccessMessage` drops "Successfully", `resetConfirmSecondMessage` "Do you really, really want to reset" to "Reset HypaV3 data?" (keeps "irreversible" and "HypaV3 data"), `deleteAfterConfirmSecondMessage` "Are you really sure?" to "Continue?" (keeps "cannot be undone"), `convertLabel` "but you may" to "You can", `convertErrorUnexpected` "Error occurred" to "Unexpected error". `bulkApplyConfirm` "The other {removed} summaries are removed" always read "The other 1 summaries" for the smallest merge (count 2); now "This removes {removed} of them", with `{count}` and `{removed}` kept.
+
+### MC-5922 — Left unchanged on purpose, 2026-11-30
+
+MC-5922 (2026-11-30): Left unchanged on purpose (already effective, or content rather than wording): every `chro*` string, every `lt*` string, all `coldStorage*` alert strings (they keep their loss / unavailable / unchanged / damaged distinctions; critical storage strings, MC-5601), `hypaV3Modal` confirm strings that state a consequence (`categoryDeleteConfirm`, `exportToLorebookConfirm`, `importFromLorebookConfirm`).
+
+### MC-5923 — MC-5631 plural. The `(s)` hack does not occur in the B9 key set, 2026-11-30
+
+MC-5923 (2026-11-30): MC-5631 plural. The `(s)` hack does not occur in the B9 key set. Several strings use a `{count}`-style placeholder filled by `fillLang` and so read "1 summaries" at a count of 1: `hypaV3Modal.exportToLorebookConfirm`, `exportToLorebookDone`, `importFromLorebookDone`, `importFromLorebookConfirm`, `lorebookTransferSkippedNote`, `chroMemorySearched`, `chroMemoryMadeRoom`, `chroMemoryItemsDropped`, `chroMemoryLoreRemoved`, `chroMemoryCountCapped`. A proper plural branch needs the key to become a function and the call site to change; that is code, not wording, so they are listed here and left. Maintainer decision wanted: a follow-up ticket for these 10.
+
+### MC-5924 — Flagged for the maintainer, not changed, 2026-11-30
+
+MC-5924 (2026-11-30): Flagged for the maintainer, not changed. (a) "Modal" in `chroMemoryModal` ("ChroMemory Modal"), `hypaMemoryV2Modal`, `hypaMemoryV3Modal`, `showMenuHypaMemoryModal` is developer jargon on a menu row and a dialog title; the replacement ("ChroMemory", "HypaMemory V3") is a naming call and changes the pinned `chroMemoryModal` in several tests. (b) `hypaV3Modal.nextSummarizationNoMessagesFoundLabel` and `emptySelectedFirstMessageLabel` start with "WARN:"; the span is red, so the prefix is the only non-color severity cue and stays. (c) `hypaV3Modal.convertErrorChunkNotArray` / `convertErrorChunkEmpty` expose the internal field name `chatMemos`; they diagnose damaged HypaV2 data and are kept. (d) `ltMacroRows.pick` "Pick one, steadily" is obscure; the meaning (seeded, stable pick) needs the maintainer's term. (e) `coldStorageChatLoadFailed` tells the user not to run "clean cold storage", but the button's label is `cleanColdStorage` "Clean Unused Archived Data and Assets" (not a B9 key; B9 does not own it). (f) `cleanColdStorage*` and `cleanUnusedFiles*` are outside the batch's prefixes and untouched.
+
+### MC-5925 — Literal pins. Updated in the same PR: `OtherBotSettings.hypaV3Recency.svelte.test.ts`, 2026-11-30
+
+MC-5925 (2026-11-30): Literal pins. Updated in the same PR: `OtherBotSettings.hypaV3Recency.svelte.test.ts` (`Favor recent summaries`, `Recency half-life (days)`), `HypaV3Modal.rerollConvert.svelte.test.ts` (`Converted HypaV2 data to V3`, `Unexpected error: `), `HypaV3Modal.targets.svelte.test.ts` (`/^Re-summarize failed: /`). Tests that go through `language.<key>` need no change. `SettingPlaceholder.i18n.svelte.test.ts` pins `emotionPromptPlaceholder`, a different key; unchanged.
+
+### MC-5926 — Locales. No locale edit: no placeholder, token or markup changed, and no change alters the meaning, 2026-11-30
+
+MC-5926 (2026-11-30): Locales. No locale edit: no placeholder, token or markup changed, and no change alters the meaning (casing, grammar and filler removal only; `bulkApplyConfirm`, `resetConfirmSecondMessage` and `deleteAfterConfirmSecondMessage` keep the same facts and consequence in cn, zh-Hant, ja, vi, de, es). localeParity passes. No translator dispatch was needed, so the worktree-grant problem from B6 did not arise. Proposed ko changes, NOT applied (maintainer's): none; ko has no title-case or filler counterparts.
+
+### MC-5927 — Checks. Targeted vitest from the worktree, 2026-11-30
+
+MC-5927 (2026-11-30): Checks. Targeted vitest from the worktree (`node vitest.mjs`, junction to the main node_modules, no wasm error): src/lang (localeParity, scrollToActiveHelp), HypaV3Modal, ChroMemoryModal, OtherBotSettings (35 files, 401 tests) and themePack areaParts, OtherBotSettings, longText/LongTextField, MemoryModal, CharConfig, Toggles.memoryLabel, memoryLabels (80 files, 1588 tests) passed; svelte-check 0 errors. Device look: none required; every changed string is a label or a confirm in the HypaV3 modal and Other Bots settings, shorter or equal in length.
+
+### MC-5928 — Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30
+
+MC-5928 (2026-11-30): Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject; report Temp b9-gate2-report.md). All 8 review questions answered clean; keys, placeholders and CRLF unchanged; no locale edit needed. Three editorial notes, left as they are: `docs/wiki/HypaMemory-V3.md` and `docs/wiki/Settings-Other-Bots.md` still name "Max Memory Tokens Ratio (Estimated)" in title case (documentation pass); `doNotSummarizeUserMessageLabel` now reads "user messages" (plural, same meaning); `src/ts/process/memory/hypav3.ts` developer errors still say "Recent Memory Ratio and Similar Memory Ratio" in title case (not an en.ts key; #1048 or a follow-up).
+
+### MC-5930 — Size and scope. Key set re-derived from origin/main 65854eced: 70 top-level `trigger*`/`pattern*`/`cbs*` keys, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B10 (ui-copy trigger*, pattern*, cbs*), block 5930..5939
+MC-5930 (2026-11-30): Size and scope. Key set re-derived from origin/main 65854eced: 70 top-level `trigger*`/`pattern*`/`cbs*` keys plus the nested `triggerCategories` (11), `triggerDesc` (about 250) and `triggerInputLabels` (about 70) leaves. One PR is reviewable; no split. The `triggerDesc`/`triggerInputLabels` labels were left alone for wording by the audit (0 of 26 sampled flagged) but were Title Case, so MC-5630 (the batch that touches an area normalizes it) applies: 202 labels and effect descriptions became sentence case, tokens (`{{...}}`, `${}`, `{name}`) untouched, acronyms (GUI, AI, V2, N) kept. Operators and brand/setting names kept (`Low Level Access`, `Lorebook V2`). Case-only for all but the items in MC-5931.
+
+### MC-5931 — Wording beyond case. `v2ShiftArrayVar` "from from" typo, 2026-11-30
+
+MC-5931 (2026-11-30): Wording beyond case. `v2ShiftArrayVar` "from from" typo. `cbsUnknown` "The app doesn't know this macro" to "Unknown macro" (assistant-style self reference, audit F). `cbsUnclosedMacro`, `cbsStrayMacroClose`, `cbsMisplacedElse`, `cbsSlotOutside`: curly quotes to straight (MC-5630); no other word changed, so the "closes nothing and is shown as text" distinction stays. `triggerSwitchWarn` "If you change the trigger type, current triggers will be lost. Do you want to continue?" to "Changing the trigger type discards the current triggers. Continue?" (still says what is lost). `triggerLowLevelOnly` drops the repeated "To enable this trigger, enable" (requirement and remedy kept).
+
+### MC-5932 — Left alone. All `pattern*` keys, 2026-11-30
+
+MC-5932 (2026-11-30): Left alone. All `pattern*` keys (read against PatternTask/PatternWarning/PatternPrompt/ToastHost usage): outcome strings (`patternTaskDataSame`, `patternTaskDataPartial`, `patternTaskDataUnknown`, `patternTaskNothingChanged`) carry unchanged/partial/unknown-state distinctions and are effective; `patternWarningNeedsAction` and `patternWarningNeedsCancelAndPrimary` are developer-contract messages. `cbsUnclosed*`, `cbsNotABlock`, `cbsDeprecated`, `cbsNotStatic` effective. `triggerStart`..`triggerOutput` wording kept (only case). Not in the prefix set, so untouched and flagged for the maintainer: `ltTokNoteRaw` (audit 5.7, `lt*` key), `lowLevelAccessConfirm` ("Access. which means" has a stray period and a lowercase continuation), and the unprefixed trigger-block labels `searchDepth`, `notEqual`, `greaterEqual`, `lessEqual` ("Not Equal to" etc. still Title Case).
+
+### MC-5933 — Literal pins. `src/ts/triggerEffectDisplay.test.ts` pinned "Unsupported Trigger", 2026-11-30
+
+MC-5933 (2026-11-30): Literal pins. `src/ts/triggerEffectDisplay.test.ts` pinned "Unsupported Trigger" (x2) and "Set Lorebook with index ..." (x1): updated to the new case. No test pins any `cbs*`, `triggerSwitchWarn` or `triggerLowLevelOnly` literal.
+
+### MC-5934 — Locales cn, zh-Hant, ja, vi, de, es: no change, 2026-11-30
+
+MC-5934 (2026-11-30): Locales cn, zh-Hant, ja, vi, de, es: no change. Letter case is English-only, and the three rewordings keep their meaning, so the existing translations stay correct; localeParity passes. No translator dispatch was needed (the B6 denial does not arise).
+
+### MC-5935 — Proposed ko changes, NOT applied: none needed, 2026-11-30
+
+MC-5935 (2026-11-30): Proposed ko changes, NOT applied: none needed (Hangul has no case; `cbsUnknown`, `triggerSwitchWarn`, `triggerLowLevelOnly` meaning unchanged).
+
+### MC-5936 — Device look: none required, 2026-11-30
+
+MC-5936 (2026-11-30): Device look: none required. Effect labels in the trigger lists are the same length or shorter in words; no boot or recovery screen.
+
+### MC-5940 — B11 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B11 (ui-copy theme*, seasonal*, classic*, iris*, loadout*, promptDiff*), block 5940..5949
+MC-5940 (2026-11-30): B11 size judgement and scope. Key set re-derived from origin/main 65854eced: about 110 top-level keys plus the nested `loadoutModal`, `promptDiff` and `iris` leaves (about 194). The audit sample found most of it effective (the `themePack*` install, refusal and warning text already states what is safe, skipped and why, and keeps every remedy), so the PR changes 12 strings in `src/lang/en.ts`, all wording. One PR is reviewable; no split.
+
+### MC-5941 — Wording changes. `irisLlmFailed`: "Failed to get response from LLM" to "Could not get a response from the LLM", 2026-11-30
+
+MC-5941 (2026-11-30): Wording changes. `irisLlmFailed`: "Failed to get response from LLM" to "Could not get a response from the LLM". `iris.introTip`: "uses ax model defined in config" to "uses the ax model defined in the config" (articles). `iris.unsupportedModel`: "It seems ..." and "Please" dropped, same condition and remedy. `loadoutModal` labels to sentence case (MC-5630): Global variables, Select loadout, Recently used, Recently used with this character, All loadouts. `seasonalGameHint`: "Escape closes." to "Press Escape to close." `themePackLargeConfirm`: "exceptionally" to "very"; the "Nothing has been written yet" distinction kept. `themePackRefuseTooManyFiles` and `themePackRefusePackTooLarge`: the redundant "more than a theme pack may hold" and "far beyond any real theme pack" became "the maximum for a theme pack" and "the most a theme pack may hold"; the refusal, the limit and "so it was not opened" stay. Every other `themePack*` string is unchanged: the install-risk confirm (security), the remove confirm ("deleted by a later storage cleanup"), the busy, write-failed, list-unreadable and read-back-failed refusals keep their unchanged-data and nothing-installed distinctions.
+
+### MC-5942 — Literal pins updated: `IrisModal.i18n.svelte.test.ts`, 2026-11-30
+
+MC-5942 (2026-11-30): Literal pins updated: `IrisModal.i18n.svelte.test.ts` (introTip English literal, the old unsupported-model literal) and `LoadoutModal.i18n.svelte.test.ts` (Global variables, Select loadout, All loadouts). `themePackInstallFlow` and `ThemePackRow` tests go through `language.<key>` and needed no change.
+
+### MC-5943 — Locales. Only `themePackRefusePackTooLarge` changed in meaning, 2026-11-30
+
+MC-5943 (2026-11-30): Locales. Only `themePackRefusePackTooLarge` changed in meaning (the "far beyond any real pack" clause is gone): updated in cn, zh-Hant, ja, vi, de, es with the guarded Edit tool (no translator dispatch; the B6 session's translator was denied edits in the main checkout). Casing, articles and the dropped "Please"/"It seems" have no counterpart that needs a change; `de` keeps its noun capitalization. localeParity passes.
+
+### MC-5944 — Proposed ko changes, NOT applied, 2026-11-30
+
+MC-5944 (2026-11-30): Proposed ko changes, NOT applied (maintainer's): none required. `loadoutModal` casing does not apply to Hangul; the other changes are English article and register fixes; ko `packTooLarge` is not touched here, and if its "far beyond" clause exists the maintainer may drop it to match.
+
+### MC-5945 — Flagged for the maintainer, not rewritten, 2026-11-30
+
+MC-5945 (2026-11-30): Flagged for the maintainer, not rewritten. `theme` (setup, "Select your theme") has no call site (MC-5632, ticket #1048). `iris.introText` and the rest of Iris's lines are character voice (MC-5633 spirit), left. `themePackColoursHeld` and `themePackRefuseSvg`/`NotUtf8` are effective. `seasonalSantaHat` ("Santa hat, a hidden game") reads as a reveal label; left. No string is redundant in context.
+
+### MC-5950 — B13 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B13 (ui-copy connections*, nano*, model*, preset*, toolApproval*, prompt*, custom*), block 5950..5959
+MC-5950 (2026-11-30): B13 size judgement and scope. Key set re-derived from origin/main 65854eced: 167 top-level keys with the prefixes `connections`, `nano`, `model`, `preset`, `toolApproval`, `prompt`, `custom` (about 262 leaves with the nested `promptDiff`, `modelStatus`, `modelSource`). The set was already effective: the PR changes 26 leaves in `src/lang/en.ts`, all wording. One reviewable PR; no split proposed.
+
+### MC-5951 — Changes. MC-5630 sentence case on 23 labels: `promptPreprocess`, `promptstart`, `promptend`, 2026-11-30
+
+MC-5951 (2026-11-30): Changes. MC-5630 sentence case on 23 labels: `promptPreprocess`, `promptstart`, `promptend`, `promptTemplate`, `customInnerFormat`, `customStopWords`, `customPromptTemplateToggle`, `promptConvertion`, `customQuotes`, `customFlags`, `presetChain`, `customModels`, `promptInfoInsideChat`, `promptTextInfoInsideChat`, `nanoGPTCreditBalance`, `nanoGPTWeeklyTokensLabel`, `nanoGPTDailyTokensLabel`, `nanoGPTDailyImagesLabel`, `nanoGPTSelectFromList`, `nanoGPTManualInput`, `nanoGPTManualModelSelect`, `customSidebarConfig`, `customChainOfThought` (also "Chain of Thoughts" to "chain of thought"). Wording: `presetLockHelp` second sentence "The value each preset holds for it is left as it is." to "Each preset keeps its own stored value." (same consequence); `presetLockKept` "Kept the current: X" to "Kept current values: X"; `presetChainPlaceholder` "Leave it blank to not use" to "Leave blank to disable" (an empty `presetChain` skips the chain, checked in process code), with its fallback literal in `src/ts/setting/advancedSettingsData.ts`.
+
+### MC-5952 — Kept unchanged on purpose, 2026-11-30
+
+MC-5952 (2026-11-30): Kept unchanged on purpose. All `toolApproval*` (they state what a tool call writes, replaces or deletes and that deletion cannot be undone), all `connections*` (key-local, no-undo, Vertex/NanoGPT clear effects, test results), `model*`/`modelStatus`/`modelSource` warnings, `presetExportTaskParametersConfirm` (export omission, critical), `promptDiff.promptNameFallback` ("{type} Prompt": the type is upper-cased by the caller, sentence case would read oddly). No `toolApproval*` meaning changed, so Gate 2 ran on Sonnet.
+
+### MC-5953 — MC-5631 plural, listed not changed: `connectionsUsedByPresets`, 2026-11-30
+
+MC-5953 (2026-11-30): MC-5631 plural, listed not changed: `connectionsUsedByPresets` ("Used by {n} presets"), `connectionsUsedByModels`, `connectionsKeyCount` ("{n} keys") and `connectionsAndMore` are plain strings filled through `fillLang`; a branch would change the signature. At n=1 the first three read "1 presets", "1 custom models" (keyCount only shows for count > 1, so it is fine).
+
+### MC-5954 — Literal pins. `BotSettings.oobaParams.svelte.test.ts` and `OobaSettings.rows.svelte.test.ts` pinned "Custom, 2026-11-30
+
+MC-5954 (2026-11-30): Literal pins. `BotSettings.oobaParams.svelte.test.ts` and `OobaSettings.rows.svelte.test.ts` pinned "Custom Stop Words" (updated). Other tests go through `language.<key>`. Left for the maintainer, outside this batch's keys: `usePromptTemplate` ("Use Prompt Template") and `enableCustomFlags` ("Enable Custom Flags") stay Title Case next to the changed headers; `docs/wiki/*` quote the old Title Case labels (documentation, out of scope).
+
+### MC-5955 — Locales. No locale edit: de, es, cn, ja, vi, zh-Hant, 2026-11-30
+
+MC-5955 (2026-11-30): Locales. No locale edit: de, es, cn, ja, vi, zh-Hant (and ko) translations of `presetLockHelp`, `presetLockKept` and `presetChainPlaceholder` already carry the new meaning, and case changes do not apply. localeParity passes. Proposed ko changes: none.
+
+### MC-5956 — Gate 2 (fresh adversarial-reviewer, Sonnet): ACCEPT, two `[EDITORIAL]` notes, 2026-11-30
+
+MC-5956 (2026-11-30): Gate 2 (fresh adversarial-reviewer, Sonnet): ACCEPT, two `[EDITORIAL]` notes (the sibling Title Case keys and wiki docs of MC-5954). Checks: targeted vitest (src/lang incl. localeParity, ConnectionsShellPage, Ooba/BotSettings, src/ts/setting, preset lock tests, plus 278 test files referencing the touched keys and themePack areaParts; the only failures were timeouts of MCP tool-loop tests under load, which pass alone: 7 files, 277 tests) and svelte-check (0 errors). No device look is required.
+
+### MC-5960 — 2026-11-30, session; design within the maintainer's decision
+
+Record file title: MC block 5960-5969 (#1088 ticket session, 2026-11-30)
+Related: maintainer decision on #1088 (2026-11-30), #1033 stage B.
+
+The route note extends the Load Backup done message (`store2ImportDone`, the wait card shown after the commit and before the reload) with one sentence from three new keys: `store2ImportRouteNative` (native copy ran), `store2ImportRouteFallback` (a native copy was offered, then refused, so the page route ran) and `store2ImportRouteStandard` (no native copy was offered). Values come from the already-known `nativePlanned` and a read-only `nativeOffered` flag; no path, name or count, no setting, no change to writes, order or the restore result. Not shown on boot imports, restore points or `.rtb`. Because the page reloads right after, a CDP reader must read the alert text before the reload; the `[phase]` note path of the MEASURE build is unchanged.
+
+### MC-5961 — 2026-11-30, session; locales
+
+New keys applied to all seven non-English locales by a line-ending-preserving script run in this worktree (no translator dispatch); `ko` is a minimal literal translation and is a proposal for the maintainer to edit: "파일을 앱에서 직접 복사했습니다." / "파일을 표준 방식으로 복사했습니다." / "이 파일은 직접 복사를 사용할 수 없어 파일을 표준 방식으로 복사했습니다."
+
+### MC-5979 — Tab S9 Ultra scope approval for this one look, 2026-11-30
+
+Record file title: #237 Tab S9 look (2026-11-30): MC 5970..5979
+Reserved block for the #237 Tab S9 device session (docs only: `Agents/Findings-2026-11-30-device-look-237-tabs9.md`). Only MC-5979 is used.
+
+
+The maintainer approved, through lane A (AskUserQuestion answer 2026-11-30), a guard scope file for the Tab S9 Ultra (`R54WA00L3WH`, SM-X916N) for this run only: classes `tap`, `keyevent`, `am-start`, `install`. Nothing is permanent: the guard code is unchanged, the serial stays restricted, no Tab S9 lease exists, and `settings`, `logcat`, `net-status`, `input text`, `pm clear` and `uninstall` stay closed. The maintainer set and restored the system font size, Wi-Fi, Do Not Disturb and rotation lock by hand. When the first install was refused for a signer mismatch with an existing RisuTanium build, the maintainer chose to uninstall it by hand (deleting its data); the test build stays installed until the maintainer removes it. Consumed by: the findings file above. Refs #237.
+
+### MC-5980 — #706 stage e: custom flags in the Studio preset form, new `numberList` history value kind, no format change
+
+Stage e adds two session paths to the Provider settings group: `presetEnableCustomFlags` (bool, db `enableCustomFlags`, absent reads off) and `presetCustomFlags` (number list, db `customFlags`, absent reads `[]`). The flag rows (24, classic's order and names) live once in `src/ts/setting/customFlagBlocks.ts` with the visibility rule `customFlagRowsFor` and the pure `toggledFlags` (an absent flag is appended; a present flag leaves with every equal entry; unknown entries and the order of the rest stay); classic `BotSettings` renders its buttons from the module, guarded by golden G-e1 recorded on the unmodified base. The button label is the raw `LLMFlags` key name in both pages, untranslated, as classic does (no language keys exist). Studio shows the buttons only while the edited preset's own switch is on; hiding never changes the stored list. The new history kind `numberList` (`readonly number[]`, every element finite) widens `valueMatchesKind`, `typeofKind`, `SetValue` and `FieldValue`, and fixes `cloneValue`, which mapped a non-string element to `[item[0], item[1]]`; `valuesEqual` was already structural. Both paths are session-only (`holders: []`, `keepForeign`), so no stored kind accepts them and nothing changes in `.bin`/`.rtb` or the saved preset (`setPreset`, `savedPresetFor`, `PRESET_NULLISH_FILLS` and `database.svelte.ts` untouched, #1067 holds). History-core files changed: `fieldRegistry.ts`, `historyModel.ts` (type only), `sessionKinds.ts` and `history/fieldAccess.ts`; `ownerHistory`, `studioSetters`, `objectLists*`, `studioHistoryService`, `studioStoreProtocol` unchanged. Gate 2 is the opus-reviewer (shared history value type).
+
+### MC-5981 — #706 stage e: absent and foreign rules for the two flag paths
+
+Both rows are `absent: {default}` (false, `[]`) with `keepForeign`: an absent key reads off or empty so its first edit records a present `before` and undo writes the default, never a delete on the active copy; this equals what `setPreset` fills. A stored foreign value (a string, `null`, a list holding a non-number, a non-boolean switch) shows the foreign note and is restored exactly by undo. Named deviation: classic treats any truthy `enableCustomFlags` as on; Studio reads only `true` as on and shows the foreign note otherwise. The only number-list default is the empty list, so `PresetAbsent.default` keeps its type (a wider type forced a change to `presetTarget.ts`, a #148 B1 file, which this stage does not touch).
+
+### MC-5982 — #706 stage e: design defaults, open to veto
+
+(1) The enable switch and the flag group mount directly before the API type row (after the NovelAI flags and the other provider rows), always showing the switch, as classic. (2) Flags classic has no button for (`poolSupported` 11, `noStructuredOutput` 25, `geminiThinkingNoMinimal` 26, `claudeThinkingOnByDefault` 27) get none here either; a stored entry for one shows as a read-only unknown chip and survives every toggle. Candidate follow-up for lane A: whether they should get buttons in both pages. (3) `studioPresetProviderClassic` drops "custom flags" in all 8 locales and still lists separate parameters (stage f removes the link). Korean (maintainer's wording wins, MC-058): 제공자 설정(별도 파라미터)은 클래식 편집기에서 설정해요. 앱 전체 대체(폴백), middle-out, Ooba 모드 스위치와 키는 설정에 있어요. No other new `en.ts` keys. (4) The group wrapper's `data-part` sits in the form (`partOf(path)`), because `areaParts.test.ts` accepts no literal part name in a component.
+
+### MC-5990 — #148 stage B1 is split into B1a and B1b, 2026-11-30
+
+Record file title: #148 stage B1 ticket-session decisions (block MC-5990..5999)
+
+- Tag: decisions (maintainer via AskUserQuestion, ticket session #148 B1, 'Split B1a then B1b (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-2746`.
+
+**What the maintainer chose.** B1 ships as two PRs, each `Refs #148`. B1a: trash on both delete paths (PLAN 3.4 L2), restore from Recently Deleted (L4), the store-open timeout, trash durability and an `async` `stampRestore`. B1b: the visit firstChange flag and the `beforeActiveSlotOverwrite` hook, `restorePresetPoint` (3.3), the Studio preset open-form withdraw and the `beforeImport` batch (3.6). B1b starts only after the maintainer is asked (MC-3621).
+
+### MC-5991 — #148 a settings-file merge asks before applying when restore points cannot be saved, 2026-11-30
+
+- Tag: decisions (maintainer via AskUserQuestion, 'Ask before applying (Recommended)'). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5769`.
+
+**What the maintainer chose.** When the settings `.rtb` merge would overwrite same-id presets with different content and the restore-point store is unavailable, does not open within its timeout, or the batch write fails, a confirm asks whether to apply the settings file anyway; cancel applies nothing. Draft copy: "Could not save restore points for the changed presets. Apply the settings file anyway?" MC-5769 (2) still rules the over-100 case (no line).
+
+### MC-5992 — #148 B1a settles the open items stage A left (durability, open timeout, D4 line, async stamp), 2026-11-30
+
+- Tag: design (ticket session #148 B1, designer plan r3 accepted at Gate 1 round 3, Gate 2 round 1 `[EDITORIAL]`). Date: 2026-11-30. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5860`, `MC-5862`.
+
+**What B1a does.** (1) `trash` runs with `{ durability: 'strict' }` (an option on `KeepBackend.run`); other operations keep the default. B1b's `beforeRestore` and `beforeImport` captures are planned strict too. (2) Both delete paths wait for `getPresetKeepStore()` at most 2000 ms (`keepStoreWithin`); a timeout, refusal or absence reads as "store unavailable" and the first confirm adds "This preset cannot be recovered after deletion."; the pending open is not dropped. (3) A failed or rejected trash asks "Could not move this preset to Recently deleted. Delete it permanently?"; cancel leaves the preset. (4) `stampRestore` is `async`, so an unkeyable id rejects. (5) Only the preset id (and, for an id-less classic preset, the held object) crosses an await; the marker snapshot is taken synchronously right before `trash`, after the last await, and the splice re-resolves by id. Known limitations: a rejected trash's cause is not recorded (Gate 2 E2); a classic delete of a preset whose id is shared is a no-op until reload re-mints the id (Gate 1 E18).
+
+**Copy proposals for the maintainer (not applied).** Korean: list name "최근 삭제한 항목" or "휴지통" instead of "최근 삭제됨"; "영구 삭제하시겠습니까?" as a shorter ending. "Recently deleted" is translated fresh in every locale; stage C's list label must match it.
+
+### MC-6010 — #706 stage f: rows no request reads are shown with the "not used" note, 2026-11-30
+
+- Tag: maintainer decision (AskUserQuestion, ticket session). Related: `#706`, `MC-4033`, `MC-4721`, `PRESET_SEPARATE_PARAMS_SPEC.md` section 2 and 9.
+
+The top-level rows of the `overrides` block (requests read only the per-model map `overrides[<model>]`) and the four thinking selects of each task block (`thinking_type`, `adaptive_thinking_effort`, `deepseek_thinking_type`, `deepseek_reasoning_effort`; no request reads them, premise P-S1 confirmed on f0f4f4eff) are shown and editable in Studio with the existing `studioPresetNotUsed` note. Not chosen: no note (classic parity); omitting the rows (contradicts MC-4721).
+
+### MC-6011 — #706 stage f: separate-parameter history entries name their task, 2026-11-30
+
+- Tag: maintainer decision (AskUserQuestion, ticket session). Related: `#706`.
+
+The separate-parameter value rows repeat the same parameters for each of the four tasks and `overrides`. Their Studio history labels name the task as well as the parameter (for example "Temperature (Long-term memory)"), composed from existing label keys. Not chosen: the parameter name only, which stage c used for Ooba rows and which leaves the entries indistinguishable here.
+
+### MC-6012 — #706 stage f: per-task parameter import accepts `null`, 2026-11-30
+
+- Tag: maintainer decision (AskUserQuestion, ticket session); amends `PRESET_SEPARATE_PARAMS_SPEC.md` section 3.7 import validation. Related: `#706`, `MC-4042`, `MC-5095`, `MC-5251` (Q4).
+
+Failure: setting a task to own copies the main values verbatim (`mainValuesAsBlock`), and both copy sources commonly hold `null` (`thinkingTokens`), so an ordinary exported block holds `"thinking_tokens": null`, which the spec's "every key of the right type" rule would refuse on re-import. Correction: `null` is accepted on the eleven request-parameter keys of `BLOCK_PARAMETERS` and stored exactly as `null` (a foreign reading on its row); the clamps leave `null` untouched. A key outside `SeparateParameters` (including `taskModes`) and every other wrong type still refuse the file whole (MC-4042 stands). Not chosen: refusing `null`, which would refuse Studio's and classic's own exports of copied blocks.
+
+### MC-6013 — #706 stage f: the `overrides` block is named by the raw word, 2026-11-30
+
+- Tag: maintainer decision (AskUserQuestion, ticket session). Related: `#706`, `MC-6011`.
+
+No language key names the `overrides` purpose. Its history qualifier and its Studio section heading use the raw word `overrides`, as classic's heading does (for example "Temperature (overrides)"). No new key. Not chosen: a new translated key in 8 locales.
+
+### MC-6014 — #706 stage f: build, gate disposition and leftovers, 2026-12-01
+
+- Tag: records. Related: `#706`, `MC-5250`..`MC-5254`, `MC-6010`..`MC-6013`, `MC-5982`.
+
+Stage f builds `PRESET_SEPARATE_PARAMS_SPEC.md` (now revision 7): four per-task mode rows on one session-only pair path `presetSepParamsModes`, 75 separate-parameter value rows (`keepForeign`), a session multi-op history entry, the mode-step replay and revert rules with `modeSkipped` and `studioHistoryRevertModeSkipped`, per-task JSON import and export, the `separateParameters` lock row, and a shared data module (`src/ts/setting/separateParamBlocks.ts`) that classic's editors now render from. The last classic link of the Studio preset form is removed; `studioPresetProviderClassic` is replaced by `studioPresetProviderSettings` (the Settings sentence, each locale's existing wording kept). No persisted format change: preset history stays memory-only and the new rows are `holders: []`; Studio writes the stored shape classic writes. Gate 1: round 1 `[REJECT]` (import unknown keys and `null`, an unkilled mutant), round 2 `[EDITORIAL]`. Gate 2 (opus-reviewer): `[EDITORIAL]`, three findings (spec wording, a reactive NaN test, a trailing newline) fixed in this PR. Known limits: on Svelte `$state` records JSON key order does not follow assignment order, so the spec's key-order statements are proven on plain copies only; equality is raw (MC-5251 Q1 cost). Leftovers: the four custom flags without buttons (MC-5982) stay a candidate follow-up, not built. The two new Korean strings were confirmed by the maintainer.
+
+### MC-6020 — #708 SC-6: Depth and the QuickSearch condition labels reuse classic's strings; zero new keys, 2026-11-30
+
+- Tag: technical (no product change). Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, MC-5890, `language.depth`, `language.sidebarUi.conditionLoose/Strict/Regex`.
+
+Classic takes the Depth label and the loose/strict/regex option labels from outside `triggerInputLabels`. Rather than add keys (7 locales), `FieldLabelKey` widens by four named keys and `fieldLabelText(language, key)` resolves them, so the sheet shows exactly classic's text in every language. SC-6 adds no en key.
+
+### MC-6021 — #708 SC-6: Chat and Alert specs follow classic's field order and kinds, 2026-11-30
+
+- Tag: technical. Date: 2026-11-30. Exact times: UNKNOWN. Sweep ref: none. Related: `#708`, SC-5 handoff, spec stage table.
+
+The 13 types (10 Chat, 3 Alert) are rows only: operand, enum and varName kinds already exist, so no new field kind. Output variables use the `varName` kind as Control's Calculate does. v2Impersonate and v2QuickSearchChat carry enum options (user/char; loose/strict/regex).
+
+### MC-6030 — B3 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B3 (ui-copy `studioTg*` and remaining `studio*`), block 6030..6039
+MC-6030 (2026-11-30): B3 size judgement and scope. Key set re-derived from origin/main f0f4f4eff: every `studio*` leaf in `src/lang/en.ts` outside the B1 and B2 prefixes (`studioTg*` 170, `studioScripts*` 44, `studioModule*`, `studioRisky*`, `studioKind*`, `studioBanner*`, `studioOwner*`, `studioBias*`, `studioChip*`, `studioBadge*`, `studioSearch*` and the small remainder). Tier 1 (wording only, one file). The audit expected no change; the strings are mostly already effective, so the PR changes 16 leaves, all wording.
+
+### MC-6031 — Plural (MC-5631, same intent for count-in-function keys), 2026-11-30
+
+MC-6031 (2026-11-30): Plural (MC-5631, same intent for count-in-function keys). Twelve strings are functions whose call site passes the count and read "1 triggers", "1 uses" and so on at a count of 1. Each gets an `n === 1` branch, the pattern already used by `studioScriptsHeaderEffects`, `studioScriptsEventDeleted` and `studioPngNote`: `studioScriptsImportAskBody`, `studioScriptsImported`, `studioScriptsExtraRows`, `studioScriptsExtraEffects`, `studioSearchMore`, `studioSearchUnloaded`, `studioMergedPartial`, `studioTgUpdated`, `studioTgUsesSkipped`, `studioTgPreviewGroupCount`, `studioTgPreviewHidden`, `studioTgUnreadableCount`. Signatures, interpolation and the plural-count text are unchanged; the n !== 1 text is byte-identical to before.
+
+### MC-6032 — Consistent terms. "id" to "ID" in `studioNotApplied`, `studioTgUsesSharedId`, `studioTgUsesDuplicateCharacter`, 2026-11-30
+
+MC-6032 (2026-11-30): Consistent terms. "id" to "ID" in `studioNotApplied`, `studioTgUsesSharedId`, `studioTgUsesDuplicateCharacter` (the area's `studioModuleSharedIdCopy` and `studioModuleOwnId` already write "ID"). `studioRiskyAskLow` "Low-level access" to "Low Level Access", the established setting name (`lowLevelAccess`, `studioModAdvLowLevelAskTitle`, `studioScriptsImportAskTitle`).
+
+### MC-6033 — Left unchanged on purpose: all banner, chip and carry-over strings, 2026-11-30
+
+MC-6033 (2026-11-30): Left unchanged on purpose: all banner, chip and carry-over strings (critical storage and saved-value distinctions kept: unreadable, kept untouched, nothing changed, undo refused, MC-5601); the `studioTgMark*` and `studioTgErr*` validation strings; short labels and type names. Curly quotes in `studioTg*` (`‘ ’ “ ”`) are left alone: MC-5630 says do not mass-convert strings that are not otherwise changed. Flagged for the maintainer, not changed: `studioTgCarryOk` "OK" and `studioTgCarryCancelled` "anymore" are fine; `studioTgFormatIntro` and `studioTgDefaultUpstream` mention "upstream RisuAI", a fork-boundary fact kept as is.
+
+### MC-6034 — Literal pins. No test pins the old English text of a changed string: the Studio tests mock `language` or, 2026-11-30
+
+MC-6034 (2026-11-30): Literal pins. No test pins the old English text of a changed string: the Studio tests mock `language` or assert `studioX(n)` placeholders, and `StudioScriptsForm.modes` checks `still run` only at counts 1 and 2 (`It still runs` and `They still run` both contain it). No test edit.
+
+### MC-6035 — Locales. No locale edit: no key, placeholder or token changed and the meaning is the same, 2026-11-30
+
+MC-6035 (2026-11-30): Locales. No locale edit: no key, placeholder or token changed and the meaning is the same. de and es keep the same plural-form gap for the 12 MC-6031 keys (for example de `studioTgUpdated` reads "1 Verwendungen aktualisiert"); a translator dispatch to add singular branches was blocked by the write grant for worktree locale files (hook saw the main checkout), so it is listed here as a leftover for a follow-up. cn, zh-Hant, ja and vi have no plural forms. Proposed ko changes, NOT applied (maintainer's): none.
+
+### MC-6036 — Checks and Gate 2. Targeted vitest over src/lang, src/lib/Studio, src/ts/studio and src/lib/themePack: 509, 2026-11-30
+
+MC-6036 (2026-11-30): Checks and Gate 2. Targeted vitest over src/lang, src/lib/Studio, src/ts/studio and src/lib/themePack: 509 files, 11013 passed; `studioStoreBin.test.ts` (T-BIN1) failed once under load and passes alone (3/3), unrelated to wording. Gate 2: fresh adversarial-reviewer (Sonnet), `[ACCEPT]`, no blockers: all 8 review questions clean for the 16 leaves; the n !== 1 text is byte-identical; CRLF kept; no test pins the old text; a count of 0 takes the plural branch. Editorial, left: the de/es plural gap (MC-6035) and lowercase "id" in the non-English locales. Device look: none; every string is a label, note or toast and singular forms are shorter.
+
+### MC-6040 — B4 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B4 (ui-copy `settingsShell*`), block 6040..6049
+MC-6040 (2026-11-30): B4 size judgement and scope. Key set re-derived from origin/main f0f4f4eff: 412 `settingsShell*` lines in `src/lang/en.ts` (the audit estimated 472 with nested map leaves). The area is short, outcome-oriented labels and hints, so the PR changes 17 keys; everything else was read against its component usage and left alone (checklist item 3). One PR is reviewable; no split proposed. No key overlaps B3, B5 or B7.
+
+### MC-6041 — MC-5631 plural branches, 2026-11-30
+
+MC-6041 (2026-11-30): MC-5631 plural branches. The `(s)` hack was replaced by 1/many branches in `settingsShellDataLeaveOutAlternatives` (branch count singular: `1 saved as an extra "(Branch)" chat`), `ForkChat`, `TaskPresets`, `Workspaces`, `ThemePacks`, `ChatDrafts` (edits and chats counted independently), `PresetLocks`, `TaskParameters`. All eight sit in the `.bin` leave-out sheet; their call sites already pass the count and 1 is reachable. No consequence, count or loss distinction changed. `settingsShellHkResetAllQ` and `settingsShellHkResetAllDone` get a singular branch (a single changed shortcut makes `plan.length` 1). `settingsShellPersonaBoundQ` with count 1 said "they follow"; the singular now says "it follows". Signatures unchanged.
+
+### MC-6042 — Other wording. `settingsShellAdvMaybeDead` "This may already be dead, 2026-11-30
+
+MC-6042 (2026-11-30): Other wording. `settingsShellAdvMaybeDead` "This may already be dead. The app team is confirming." to "This may no longer have any effect." (the old text narrated internal status and used slang; both call sites are the two legacy rows in `advancedShellSettingsData.ts`). MC-5630 straight quotes in the four strings that carried curly quotes around a placeholder or phrase: `settingsShellAdvSayNothing`, `settingsShellHkConflict`, `settingsShellHkAlso`, `settingsShellHkSwapOutcome`. No test pins either.
+
+### MC-6043 — Flagged for the maintainer, not rewritten, 2026-11-30
+
+MC-6043 (2026-11-30): Flagged for the maintainer, not rewritten. `settingsShellDataMakeBackupHint` ("Saves your data to a file you can restore later.") is redundant in context: `DataBackupRow.svelte` renders it directly under the button labeled "Make a backup", and the next row's hint already says what restore does; nothing in it is lost if removed. `settingsShellModesBannerSub` ("You can show the others again below.") points at a control that is visible beside it (audit D). `settingsShellInputSwipeHint` ("Swipe a reply sideways to make a new one") restates the label "Swipe to regenerate" (audit P). `settingsShellPersonaBuilderPersonalityHelp` ("How you act and what you care about.") glosses the field label (audit P). `settingsShellPersonaBuilderStep1/2/3` ("Who are you?", "Tell characters about you", "Check and finish") are conversational step titles (audit F); a replacement title would be invented copy, and `PersonasShellPage.builder.svelte.test.ts` goes through `language.<key>`. `settingsShellAdvHeightModeHint` explains vh/dvh/svh/lvh in plain English; the labels already carry the unit names. `settingsShellPageData` "Backup & Files" is Title Case but `settingsPages.test.ts` pins it equal to `backupAndFiles` in every locale (not a B4 key); sentence-casing both belongs to the batch that owns `backupAndFiles`.
+
+### MC-6044 — Literal pins. Only `dataLeaveOutSheet.test.ts`, 2026-11-30
+
+MC-6044 (2026-11-30): Literal pins. Only `dataLeaveOutSheet.test.ts` (4 expectations: chat drafts and preset locks) pinned an old literal and was updated. The `task preset(s)`, `theme pack(s)` and `utility workspace(s)` matchers in the export*.test.ts files match the separate `backupTaskPresetsConfirm`, `backupWorkspacesConfirm` and `backupThemePacksConfirm` keys (not B4 keys) and stay as they are; those keys still carry the `(s)` hack for their own batch.
+
+### MC-6045 — Locales cn, zh-Hant, ja, vi, de, es updated by the translator, 2026-11-30
+
+MC-6045 (2026-11-30): Locales cn, zh-Hant, ja, vi, de, es updated by the translator (see the PR body for the per-locale list). Proposed ko changes, NOT applied (maintainer's): `settingsShellAdvMaybeDead` drop the "being confirmed" clause and say it may no longer have any effect; plural/singular is not a Korean concern, so the eight leave-out strings and the shortcut-reset strings need no ko change beyond removing any literal "(s)"-style marker if ko has one; straight quotes where ko mirrors the four curly-quote strings.
+
+### MC-6050 — B5 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B5 (ui-copy settingsPage.*, formating, opt*, taskParam*), block 6050..6059
+MC-6050 (2026-11-30): B5 size judgement and scope. Key set from origin/main f0f4f4eff: `settingsPage.*` (about 170 leaves), `formating.*` (12), `opt*` (16), `taskParamModes.*` (3); `language*` holds only language names (`languageName*`) plus `language: "Language"`, all out of scope or effective. Tier 1 (wording only, no logic); 79 leaves changed in `src/lang/en.ts`, none added, removed or renamed.
+
+### MC-6051 — Wording per MC-5630. Title Case labels to sentence case, 2026-11-30
+
+MC-6051 (2026-11-30): Wording per MC-5630. Title Case labels to sentence case (`settingsPage.name*` provider-name templates, the Novel AI / ComfyUI / Stable Diffusion field labels, rate-limit labels, color and text-style labels, `formating.*` block names, `optBudgetManualTokens`, `optViaSound`, `taskParamModes.byModelNote` opening); lowercase labels capitalized (`userPrefix`, `botPrefix`, `systemPrefix`, `systemMessage`, `startMessage`); product names keep their form (ComfyUI, LoRA, Gemini, WebUI, HypaMemory). Other fixes: `vibeTransfer` typo "Trasfer", `uploadingImage` ".." to "...", `webuiTunnelNotice` grammar, `comfyCorsNotice` lost its surrounding quotes and "Please", `comfyWorkflowPlaceholder` and `proxyKeyPlaceholder` grammar, `nodeIdExample`/`nodeFieldExample` "eg." to "e.g.,", `loraNotSupported`/`imageInputNotSupported` dropped the dangling "Or", `personaPromptPlaceholder` "20-year-old". The audit's typos `textSpliting` and `seperator` are KEY names; their values were already correct ("Text splitting", "Separator").
+
+### MC-6052 — Left alone as effective or not mine: `apiKeyEnvRefNote`, `webuiAgplNotice`, `oobaVersionWarning`, 2026-11-30
+
+MC-6052 (2026-11-30): Left alone as effective or not mine: `apiKeyEnvRefNote`, `webuiAgplNotice`, `oobaVersionWarning`, `echoMessagePlaceholder`, `loraFileSupport`, `useCharacterDefaultImage` (audit flagged it redundant under "Use character image"; it is a tooltip in context, listed for the maintainer, not rewritten), `optAxModel` ("Ax. Model": `languageSettingsData.svelte.ts` carries the same literal as a fallback label, and Help calls it "Auxiliary Model"; the maintainer picks "Auxiliary model" or keeps the abbreviation), `settingsPage.helpTab`/`hotBadge`/`iconAlt`. `language*`: language names out of scope per the brief.
+
+### MC-6053 — Owed Title Case leftovers named in the brief fall OUTSIDE B5's key set and are left for their owners, 2026-11-30
+
+MC-6053 (2026-11-30): Owed Title Case leftovers named in the brief fall OUTSIDE B5's key set and are left for their owners: `searchDepth`, `notEqual`, `greaterEqual`, `lessEqual` (trigger condition labels, top-level keys, B15 "everything else"; B10 owns `trigger*` only), `lowLevelAccessConfirm` stray period ("Low Level Access. which means") and `ltTokNoteRaw` (B9 `lt*`, already merged without the change). Listed in the PR body.
+
+### MC-6054 — No `(s)` plural hack in the key set, 2026-11-30
+
+MC-6054 (2026-11-30): No `(s)` plural hack in the key set (MC-5631 n/a). No dead keys checked beyond the audit's list (MC-5632).
+
+### MC-6055 — Locales. Only en changed meaning in `comfyCorsNotice`, 2026-11-30
+
+MC-6055 (2026-11-30): Locales. Only en changed meaning in `comfyCorsNotice` (quotes and "Please" dropped) and `uploadingImage` (three dots): applied by the orchestrator (comfyCorsNotice in cn, de, es, ja, vi, zh-Hant; uploadingImage in cn, de, es, vi, zh-Hant, ja already had the ellipsis character) (small, mechanical; precedent MC-5906). Casing changes need no locale change. No test pins an old literal (searched the changed strings).
+
+### MC-6056 — Proposed ko changes, NOT applied, 2026-11-30
+
+MC-6056 (2026-11-30): Proposed ko changes, NOT applied (maintainer's): `comfyCorsNotice` drop the surrounding quotes and the polite-request ending is ordinary Korean, so only the quotes: `"ComfyUI를 --enable-cors-header 옵션과 함께 실행해 주세요."` without the escaped quotes; `uploadingImage` "이미지 업로드 중.." to "이미지 업로드 중...". Nothing else.
+
+### MC-6057 — Gate 2 (fresh adversarial-reviewer, Sonnet, `[APPROVE]`, editorial notes only, 2026-11-30
+
+MC-6057 (2026-11-30): Gate 2 (fresh adversarial-reviewer, Sonnet, `[APPROVE]`, editorial notes only; report Temp b5 gate2.md). Evidence: vitest over src/lang, src/lib/Setting, src/ts/setting, src/ts/themePack, src/lib/Others, src/lib/UI (621 files, 11777 tests passed), svelte-check 0 errors. One test pinned old text: `OobaSettings.rows.svelte.test.ts` golden (updated). Editorial leftovers outside the key set: `reverseProxyOobaMode` ("Ooba Mode") and `studioPresetProviderClassic` still Title Case, so the Ooba mode row reads inconsistently until their batch normalizes them; hard-coded 'OpenAI API Key' (PlaygroundEmbedding.svelte) and 'DeepSeek Thinking Mode' (ClaudeThinkingSeparateParams.svelte) are not locale keys. No device look needed.
+
+### MC-6060 — B7 size judgement and scope, 2026-11-30
+
+Record file title: MC entries: ticket #1043 B7 (ui-copy chat shell and sidebar: chatShell*, sb*, sidebarUi.*, partialEdit.*, keepAlive*, reply*, emotion*), block 6060..6069
+MC-6060 (2026-11-30): B7 size judgement and scope. About 450 leaves read against their components; the audit sample found `chatShell*`, `reply*`, `keepAlive*` and most `sb*` effective, so the PR changes 58 leaves in `src/lang/en.ts`, wording only, no key renamed, removed or added. One PR; no split (B7a/B7b) proposed.
+
+### MC-6061 — Changes. (1) MC-5630 sentence case in the areas this batch touches: `emotion*` labels, `partialEdit` titles, 2026-11-30
+
+MC-6061 (2026-11-30): Changes. (1) MC-5630 sentence case in the areas this batch touches: `emotion*` labels, `partialEdit` titles, and the legacy `sidebarUi` labels (character/group names, regex flag names, script and trigger labels, the GPT-SoVITS TTS labels and language/cut options). Proper nouns and terms (CBS, VITS, GPT-SoVITS, Cantonese) keep their form. (2) `partialEdit.matchFailedMessage`: "Unable to locate precisely ... Please use the full message edit feature" became "Couldn't locate this text precisely in the original message, which can happen with very long sentences or duplicate content. Use the full message edit instead." (drops "Please"; keeps the cause and the remedy). `partialEdit.matchFailedTitle` "Cannot Partial Edit" became "Partial edit unavailable". (3) `sidebarUi.modelsFetchError` "An error occurred while fetching the models." became "Couldn't fetch the models." (4) `sbWrites` "... · only inside the preview" became "... in the preview" (same scope, no reassurance clause); `sbCopyNoChat` drops the internal term "owner". (5) `emotionPromptPlaceholder` "Leave it blank to use default" became "Leave blank to use the default".
+
+### MC-6062 — Left alone on purpose, 2026-11-30
+
+MC-6062 (2026-11-30): Left alone on purpose. `chatShellStopDeleteChanged` and `chatShellStopDeleteCannot` ("...; nothing was deleted."): the audit flagged them as D, but they state the unchanged-data distinction of a failed destructive action, so they stay (skill risk proportionality). `chatShellFavouritesUnreadable` (data-integrity distinction, "left as they are"), `emotionDecisionPrivacy` (spend and privacy disclosure) and `emotionDecisionRestore` (the audit's I: it states the `.bin` upstream-compatibility behavior; a persisted-format consequence, the maintainer's call, listed below). `sidebarUi.defaultFolderName` ("New Folder") is written as the stored name of a new folder in `GridCatalog.svelte`, so changing its casing would change saved data; left. `sidebarUi.flagsHeading` ("FLAGS") is a deliberate heading style; left. The British spellings in the audit's chat keys were already fixed by B0.
+
+### MC-6063 — `keepAliveRepliesStopped` and its siblings, 2026-11-30
+
+MC-6063 (2026-11-30): `keepAliveRepliesStopped` and its siblings. Read `keepAliveService.ts`: the three `{count}` strings are only passed to `fillLang` (no comparison, no parsing), and the doc comments there say they are used when two or more replies write, failed or stopped, so a singular form is unreachable. No change; MC-5631 does not apply (no `1` case exists at the call site).
+
+### MC-6064 — Flagged for the maintainer, not rewritten, 2026-11-30
+
+MC-6064 (2026-11-30): Flagged for the maintainer, not rewritten. `chatShellToggleScopeInherit` ("A cleared text goes back to the shared value.") is flagged redundant in context (it sits next to `chatShellTogglesRevertShared` and the scope note) and is listed in the PR body. `emotionDecisionRestore` as above. Hard-to-reach / layout-sensitive strings for the B17 device look: none of the changes sit on a boot or recovery screen; the longer `partialEdit.matchFailedMessage` appears in an alert and the longer `sbWrites` in the Studio preview panel, both wrap normally.
+
+### MC-6065 — Literal pins. Tests that assert the changed English literals were updated in the same PR, 2026-11-30
+
+MC-6065 (2026-11-30): Literal pins. Tests that assert the changed English literals were updated in the same PR: `CharConfig.ttsLabels.svelte.test.ts` (the `en` labels and the language/cut option lists), `RegexData.i18n.svelte.test.ts`, `SettingPlaceholder.i18n.svelte.test.ts`. Other hits for the old literals are test-local language mocks or test titles and do not read `en.ts`.
+
+### MC-6066 — Locales. Every change keeps its meaning, 2026-11-30
+
+MC-6066 (2026-11-30): Locales. Every change keeps its meaning (casing, a dropped "Please", a shorter phrasing), so the seven existing translations stay correct and no locale string is edited; `localeParity` passes. Proposed ko changes, NOT applied: none required (Hangul has no casing; the ko `matchFailedMessage` already uses the plain polite form).
+
+### MC-6067 — Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject, 2026-11-30
+
+MC-6067 (2026-11-30): Gate 2 (fresh adversarial-reviewer, Sonnet, `[EDITORIAL]`, no reject; report Temp risu-b7 gate2-report.md). Two known-limitation leftovers, not changed: the sibling `settingsPage.leaveBlankDefault` and the fallback placeholder in `advancedSettingsData.ts` still read "Leave it blank to use default" (B5 owns `settingsPage.*`); running help text and `regex.cbs` docs keep the old Title Case names (MC-5630: no mass conversion of strings not otherwise changed). Checks: targeted vitest 263 files (14 process/sendChat files timed out on hooks under load and passed on a re-run, 445 tests), svelte-check.
+
+### MC-6080 — String and Data effect specs reuse classic labels; operand type options per field, 2026-12-01
+
+Record file title: MC entries, #708 stage SC-7 (block 6080..6089)
+SC-7 appends 18 rows to `V2_EFFECT_SPECS` (String 10, Data 8) with classic's field order and labels; no en key is added. SplitString's delimiter is the one operand with a third type choice (`regex`), so `EffectField` gains an optional `typeOptions` (default the value/var pair) that `StudioTriggerField.svelte` reads. No history-core file changed.
+
+### MC-6090 — B15 key set and size, 2026-12-01
+
+Record file title: MC entries: ticket #1043 B15 (ui-copy shared labels), block 6090..6099
+MC-6090 (2026-12-01): B15 key set and size. Tier 1, wording only. Key set = every `en.ts` key not owned by B0 to B14 or by B16 (backup, import, export, restore, update, rtb, save and related families) or by B17 (`store2Boot*`, 221 boot and recovery strings, critical copy): the upstream-inherited short labels, `utility.*`, `othersUi.*`, `uiCommon.*` and the loose top-level keys. 37 values changed in `src/lang/en.ts`, none added, removed or renamed; no `(s)` plural hack and no "Please" in the set (MC-5631 n/a).
+
+### MC-6091 — What changed, by rule, 2026-12-01
+
+MC-6091 (2026-12-01): What changed, by rule. Typos: `presensePenalty`, `activationKeysInfo`, `requestretrys`, `tokenWarning`, `chatFormating`, `reSummarizationPrompt` (top-level label; `help.reSummarizationPrompt` is B6's), `claudeCachingRetrival`, `uiCommon.performance*`. Grammar: `globalLoreInfo`, `groupLoreInfo`, `uiCommon.licenseTooltip` (applys), `invaildTriggerEffect`, `sayNothing`, `advancedSettingsWarn`, `setNodePassword`, `inputNodePassword`, `instantRemove`, `noModules`, `supaDesc`, `personaBindedSuccess`/`personaUnbindedSuccess` ("bound"), `duplicatePluginFoundUpdateIt` (sentence start), `lowLevelAccessConfirm` (stray period after "Low Level Access"; every distinction and the import question kept), `subtitlesWarning1`/`2` and `noWebGPU` (named candidates; same facts, no "You must"). Title Case to sentence case (MC-5630) for the leftovers named in the B5 hand-off: `searchDepth`, `notEqual`, `greaterEqual`, `lessEqual`, `reverseProxyOobaMode`, plus `localNetworkMode`, `localNetworkTimeout` (audit open question 1), `othersUi.addItem`, `othersUi.backToList`, `uiCommon.autoModel`. Other Title Case labels in the set were not mass-converted (MC-5630).
+
+### MC-6092 — Left alone and listed for the maintainer, 2026-12-01
+
+MC-6092 (2026-12-01): Left alone and listed for the maintainer. `optAxModel` ("Ax. Model") and `useCharacterDefaultImage` (flagged by B5, not rewritten). `sidebarWelcome` and `sidebarWelcomeHint` (welcome strings keep brand voice, MC-5633). `generatedByAIDisclaimer` and `aiGenerationWarning` (factual notices shown in AlertComp; wording effective). `studioPresetProviderClassic` (B2 key, merged) still says "Ooba Mode" while the label is now "Ooba mode"; `StudioPresetAdvancedForm.ooba.svelte.test.ts` pins the sentence, so it needs its own edit. `TriggerSetToVar` to `TriggerDivToVar` (deprecated Trigger V1 effect names: "Multiply to Variable" and "Divide from Variable" are ungrammatical and the group is Title Case; the right replacement ("Multiply by", "Divide by") is a wording choice for the group). `popularityLevelDesc` ("about 1 downloads", formula wording unclear). `fixedChatTextarea` (missing space before the parenthesis and a confusing Shift + Enter clause), `quickPreset`, `askLoadFirstMsg` ("Shall we..."), `removeConfirm2` ("REALLY"), `uiCommon.imageAlt` ("img") and `othersUi.iconAlt` ("icon") alt texts, `v2Warning`, `nightlyWarning`. `utility.*`: nothing to change.
+
+### MC-6093 — Tests. One literal pinned old text: `CustomSidebarConfig.i18n.svelte.test.ts` asserted the Korean UI does not, 2026-12-01
+
+MC-6093 (2026-12-01): Tests. One literal pinned old text: `CustomSidebarConfig.i18n.svelte.test.ts` asserted the Korean UI does not show 'Add Item' and 'Back to List' (and fell back to 'Add Item'); updated to the new casing so the assertions stay meaningful. All other tests read `language.<key>`.
+
+### MC-6094 — Locales. No meaning changed beyond fixing the English wording, so the seven non-English locales are untouched, 2026-12-01
+
+MC-6094 (2026-12-01): Locales. No meaning changed beyond fixing the English wording, so the seven non-English locales are untouched (precedent MC-6055); the localeParity test passes. Korean: no change proposed.
+
+### MC-6100 — B16 reworded 34 en.ts entries, 2026-12-01
+
+Record file title: MC entries: ticket #1043 B16 (ui-copy backup, import, export, restore, update; non-critical part), block 6100..6109
+MC-6100 (2026-12-01): B16 reworded 34 en.ts entries (14 plain keys and the 20 functions of MC-6101): "Successfuly"/"successfully" dropped (successExport, successExportChosenLocation, successImport, exportTranslationCacheSuccess, clearTranslationCacheSuccess), `backupRestoreFailed` ("Restore failed. The file may be corrupted."), `backupConfirm`/`backupLoadConfirm`/`backupLoadConfirm2` ("datas" fixed, "!" dropped, the loss of current data kept), `partialBackupFirstConfirm`/`partialBackupSecondConfirm` (emoji, WARNING/FINAL WARNING and caps dropped; Included/Not included lists and the not-all-assets consequence kept), `restoreSavedReloadOrRestart` ("Please" dropped), `rtbRestorePasswordUnusable` ("broken" became "invalid"), `updatePermissionExplain` shortened to the permission statement (the OS screen shows the steps). No key renamed; interpolations unchanged.
+
+### MC-6101 — MC-5631 applied to 20 template functions with the count at the call site: backupTaskPresetsConfirm, 2026-12-01
+
+MC-6101 (2026-12-01): MC-5631 applied to 20 template functions with the count at the call site: backupTaskPresetsConfirm, backupWorkspacesConfirm, backupThemePacksConfirm, backupChatDraftsConfirm, backupOversizeConfirm, backupOversizeLeftOut, backupUpstreamOversizeConfirm, restoreOversizedAssetsConfirm, restoreOversizedInlaysConfirm, restoreOversizedWithInlaysConfirm, restoreInlaysInvalid/NotStored/TooLarge, backupInlaysLeftOut, rtbExportUnitsLeftOut/AssetsLeftOut/SideLeftOut, rtbRestoreUncreatableConfirm, rtbRestoreLineOmittedUnits, rtbRestoreSettingsConfirm. Only the plural wording changed; every count, list, "left out" and "Nothing has been written yet" distinction stays.
+
+### MC-6102 — Left alone: effective strings, 2026-12-01
+
+MC-6102 (2026-12-01): Left alone: effective strings (importTask*/exportTask*/backupTask*/restoreStep*, chatImport*, export*, rtbExport*/rtbRestore* not listed above, card/module file errors), the dead key `internalBackupLoaded` (MC-5632), the critical families (B17), `restoreAssetsSkippedTooLarge` (critical family, "(s)" kept), `internalBackupLeftOutUnreadable` ("part(s)", no count at the key). Title Case labels (loadBackupLocal, exportAsDataset, loadInternalBackup) not mass-converted. Listed for the maintainer, not changed: `backupRestoreLoading` and `rtbRestoreInstalling` are the identical text "Loading backup..."; `activationKeysInfo` has "seperated" (not a B16 key).
+
+### MC-6103 — Device look owed in B17: `updatePermissionExplain`, 2026-12-01
+
+MC-6103 (2026-12-01): Device look owed in B17: `updatePermissionExplain` (shown beside Android's "Install unknown apps" screen).
+
+### MC-6104 — Locales (the non-English files quote their keys, 2026-12-01
+
+MC-6104 (2026-12-01): Locales (the non-English files quote their keys; all 34 changed keys exist in cn, de, es, ja, vi, zh-Hant and ko). ja dropped the emphasis, "successfully", "Please", emoji framing and "datas" wording, and all locales got the shortened updatePermissionExplain; cn, zh-Hant, vi, de and es kept "successfully", "Please" and "really, really" as meaning-kept (ordinary politeness, no edit); es and de turned the "(s)"/"(en)" hacks of all 20 functions into count branches; counter-based locales need none. Meaning-preserving rewordings were left unedited. localeParity passes. Proposed ko changes, NOT applied (maintainer's): updatePermissionExplain drop the "open settings, allow, come back" sentence; rtbRestorePasswordUnusable "깨진 문자" to "올바르지 않은 문자"; backupLoadConfirm/backupLoadConfirm2/backupConfirm mirror the shortened English ("datas", "!" and "정말로, 정말로" gone); successExport, successExportChosenLocation, successImport and the two translation-cache success strings drop "성공적으로"; backupRestoreFailed "복원에 실패했습니다. 파일이 손상되었을 수 있습니다."; partialBackupFirstConfirm/SecondConfirm drop the emoji and "최종 경고" framing. Exact wording is the maintainer's; the full list is in the PR body.
+
+### MC-6105 — Literal pins updated in 19 test files under src/ts/drive/tests, 2026-12-01
+
+MC-6105 (2026-12-01): Literal pins updated in 19 test files under src/ts/drive/tests (the old "Failed, Is file corrupted?" literal, and the "task preset(s)", "theme pack(s)", "utility workspace(s)" and OVERSIZE_PROMPT substring discriminators). Repo-wide source-scan tests (164 files) pass.
+
+### MC-6140 — 2026-12-01, maintainer, AskUserQuestion via lane A; product
+
+Record file title: MC block 6140-6149 (#1089 closeout, 2026-12-01)
+Files left in `assets/` after a force-stop or kill in the middle of the native store2 import copy are accepted as wasted space (option 0 of `Agents/Findings-2026-12-01-1089-orphan-files.md`): no marker, notice, earlier sweep, pre-import cleanup, journal or quarantine directory. The existing Clean Up Unused Files button and the 24 h automatic pass remove them. Documented in `docs/wiki/Settings-Backup-and-Files.md` and the device checklist. Not chosen: options 1 to 5 of the findings (boot notice with persisted marker, earlier sweep, pre-import cleanup, Rust journal, quarantine directory). Closes #1089.
+
+### MC-6150 — 2026-12-01, session; help placement
+
+Record file title: MC block 6150-6159 (#1112 and #1113 ticket session, 2026-12-01)
+No maintainer question was needed: the maintainer ruled 2026-12-01 to fix both before SC-8. Entries below are session decisions inside that scope.
+
+SCRIPTS_SPEC.md is silent on where an effect field's help sits, and `EffectField.help` says only "beside the label". The ticket says "under the field with aria-describedby", so the help is a plain paragraph under the controls (no popup: classic's Help button opens an alert layer, which would stack over the inert modal sheet; StudioCharacterHtmlForm already shows its help inline). The text is `language.help[field.help]`; no new key. A field with help becomes a `role="group"` named by its label and described by the paragraph, because one group covers an operand's select and text control and the long-text textarea, which takes no description of its own and is outside this ticket's files. No new `data-part` names.
+
+### MC-6151 — 2026-12-01, session; keyboard reveal
+
+The sheet scrolls its own panel (never the page) when a field inside it takes focus or the viewport changes while a field has focus,. The field comes fully into the visible part of the panel; the Cancel/Save row comes along while the field's top stays visible. The viewport read is the `viewport` prop (`SheetViewportPort`, default over `visualViewport`), so jsdom tests drive it. The sheet's max height is unchanged.
+
+### MC-6160 — 2026-12-01, session; classification
+
+Record file title: MC block 6160-6169 (#1114 investigation session, 2026-12-01)
+The classic delete of a non-active preset resets the active index to 0 in upstream's code (`upstream/main` `botpreset.svelte`: `changeToPreset(0)`, splice, `changeToPreset(0, false)`, unchanged since `96ad8b493`, 2023) and in the pre-#148-B1a fork code; B1a kept the three calls. Classified: upstream behaviour, not a regression. Studio's non-active delete keeps the active preset (`removePresetKeepingActive`) by design; its active delete resets to 0 like classic. Whether classic should match Studio is the maintainer's product choice; nothing was changed. See Agents/Findings-2026-12-01-1114-delete-active-index.md.
+
+### MC-6180 — Array and Dictionary effect specs reuse classic labels; no help, 2026-12-01
+
+Record file title: MC entries, #708 stage SC-8 (block 6180..6189)
+SC-8 appends 22 rows to `V2_EFFECT_SPECS` (Array 13, Dictionary 9) in classic's field order. No en key is added: every label is an existing trigger label. Classic shows no Help on any of these effects, so no field sets `help`. Dictionary effects whose classic form shows a bare name (Make, Clear) use a name field; the others use the value/var operand on `var`. No history-core file changed.

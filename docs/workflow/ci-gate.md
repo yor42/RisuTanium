@@ -26,7 +26,7 @@ Set only after this PR is merged and a push run on main shows `CI gate` (GitHub 
 - Require status checks: context `CI gate`, integration GitHub Actions, so no other app or API status can satisfy it. "Require branches to be up to date" stays off: strict mode would force an update and rerun loop on every merge, and the merge-ref run plus the post-merge push run cover the interaction (MC-4491).
 - Keep the existing `default` ruleset (deletion, non-fast-forward).
 - Enable the repository setting "Allow auto-merge"; `--auto` needs it.
-- `rust-check` and `docker-check` keep their path filters, `codeql` runs on a schedule; all stay non-required; making them required brings the never-reports problem back.
+- `rust-check` and `docker-check` keep their path filters, `codeql` runs on a schedule; all stay non-required; making them required brings the never-reports problem back. Rust coverage, exactly (checked against the workflow files 2026-12-01): `ci.yml` compiles no Rust; `rust-check.yml` runs `cargo check --all-targets`, `cargo test --lib` and the avatar allocation test on Linux only when `src-tauri/**` changes (and weekly), and does not build the Android target, so a green PR does not prove an Android-only (`cfg(target_os = "android")`) change compiles; that needs a local `cargo check --target aarch64-linux-android`.
 
 ## Merging with the gate
 

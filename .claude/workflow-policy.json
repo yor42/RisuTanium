@@ -42,7 +42,7 @@
   "nativeModelChoices": { "designer": ["sonnet"] },
   "nativeFallbackRoles": {
     "scout": { "investigator": "sonnet", "code-reader": "sonnet", "code-searcher": "haiku", "haiku-triager": "haiku", "perf-analyzer": "sonnet" },
-    "implement": { "sonnet-coder": "sonnet", "haiku-editor": "haiku", "doc-writer": "sonnet", "record-clerk": "haiku", "translator": "sonnet", "test-warrior": "sonnet", "device-runner": "haiku" },
+    "implement": { "sonnet-coder": "sonnet", "haiku-editor": "haiku", "doc-writer": "sonnet", "record-clerk": "haiku", "translator": "sonnet", "test-warrior": "sonnet", "device-runner": "sonnet" },
     "review": { "adversarial-reviewer": "sonnet", "doc-verifier": "sonnet", "test-warrior": "sonnet" }
   },
   "nativePaidUsage": false,
