@@ -44329,3 +44329,289 @@ The classic delete of a non-active preset resets the active index to 0 in upstre
 
 Record file title: MC entries, #708 stage SC-8 (block 6180..6189)
 SC-8 appends 22 rows to `V2_EFFECT_SPECS` (Array 13, Dictionary 9) in classic's field order. No en key is added: every label is an existing trigger label. Classic shows no Help on any of these effects, so no field sets `help`. Dictionary effects whose classic form shows a bare name (Make, Clear) use a name field; the others use the value/var operand on `var`. No history-core file changed.
+
+### MC-6370 — #996 revision: revise the 2026-11-29 findings in place, 2026-12-01
+
+- Tag: maintainer answer in the session (AskUserQuestion). Related: `#996`, `MC-5280`, PR `#1001`.
+
+The revision session found that #996's deliverable already existed (PR #1001, `Agents/Findings-2026-11-29-accurate-ltm-engine.md`). Asked what to do, the maintainer chose "Revise in place": fold in the later measurements, check the survey against upstream source, date and label prices, run a doc-verifier, and write no second document.
+
+### MC-6371 — #996 revision: a judge barely changes the injected block at today's budget, 2026-12-01
+
+- Tag: records (finding; no maintainer choice). Related: `#996`, `#993`, `#986`, `#1002`.
+
+The ChroMemory pack re-sorts the block into chat order (`pack.ts`) and fills its budget (2400 tokens in the harness; the shipped default is min(2400, 0.15 x maxContext)), so a rerank judge changes only which lines are admitted at the budget edge. The measured packed-recall effect is about 0 at width 30 and +0.025 for Jev at width 60, against P@1 gains of +0.16 to +0.19. `filter` loses recall at every setting that saves real tokens. The next measurement is a free budget sweep over the saved score files (findings 6.4 N1).
+
+### MC-6372 — #996 revision: upstream comparison of the legacy-engine survey, 2026-12-01
+
+- Tag: records. Related: `#996`, `MC-5282`.
+
+Checked against `upstream/main` `edcd687e2`: the survey holds for upstream except where the fork changed it. Upstream has no Stop race (the send waits for memory work), its HypaV2 block takes the oldest summaries rather than the newest, it subtracts `maxResponse` in V2 and V3, and its resume and orphan rules are stricter. Call-count estimates stay unverified in both trees.
+
+### MC-6373 — #996 revision: price labels and evidence limits, 2026-12-01
+
+- Tag: records. Related: `#996`.
+
+Decision-model prices are the OpenRouter listing recorded on 2026-11-29 ($0.042 per 1M input, $0 output), consistent with billed per-call costs; no price was re-read on 2026-12-01 because the workflow hook does not admit the `web-fetch` role. Note-pass costs are a formula over the user's own model price, with illustrative bands only. Section 10 of the findings lists decisions D1-D10 for the maintainer; none is decided.
+
+### MC-6200 — 2026-12-01: Lorebook V2 and Others effect specs use plain operands; no lore picker
+SC-9 appends 15 rows to `V2_EFFECT_SPECS` (Lorebook V2 8, Others 7) in classic's field order. Classic's Lorebook V2 forms offer no entry or folder picker: the index and name are plain value/var operands, so the sheet mirrors that and adds none. No en key is added (every label is an existing trigger label) and no field sets `help` (classic shows none here). `v2SetLorebookAlwaysActive` uses the `bool` field kind; `v2UpdateGUI` and `v2StopPromptSending` have no fields, like Break Loop. No history-core file changed.
+
+### MC-6230 — #706 stage f row 7: the mode-skipped note needs a further landing step, 2026-12-01
+
+- Tag: investigation finding (no maintainer decision). Related: `#706`, `MC-5251` (Q1), `PRESET_SEPARATE_PARAMS_SPEC.md` section 3.6.
+
+`modeSkipped` fires only when a mode step lies in the reverted range, one of its ops matches neither its recorded `before` nor its `after` (a write outside the history, compared raw), and another step in the range lands; with nothing else landing the revert refuses `precondition` with no note. DQ-R13's sequences held mode steps only, so the note was unreachable by them. The code works as specified; PR #1117's row 7 wording omits the conditions. The sequence that shows it and the evidence are in `Agents/Findings-2026-12-01-706-row7-mode-skipped.md`.
+
+MC-5993..5999 were reserved for B1b in `Agents/mc/148-b1.md` and stay unused; B1b records use this block.
+
+### MC-6170 — #148 B1b restore takes its points after the last store wait, 2026-12-01
+
+- Tag: design (ticket session #148 B1b, designer plan r5, Gate 1 round 2 `[EDITORIAL]`, Gate 2 round 1 `[EDITORIAL]`). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5990`, `MC-5992`, `MC-3896`.
+
+**What the build does.** `restorePresetPoint` flushes held Studio fields, resolves the preset again and takes its snapshots synchronously after the last store wait (closes B1 Gate 1 round 3 E16), so typing made during the waits is in the `beforeRestore` point. One strict transaction writes `beforeRestore` (and, for the active preset with an unsaved change, the first-change point) and protects the restored point from its own eviction; the slot is written only after that commit, outside the quiet slot-write scope, so it is saved. A failure writes nothing and releases the visit flag. The open Studio preset form is withdrawn in the same synchronous block (held typing dropped, a notice shown). No UI calls it until stage C.
+
+### MC-6171 — #148 B1b import points cover preset fields a settings file applies without selecting a preset, 2026-12-01
+
+- Tag: design (ticket session #148 B1b, Gate 1 round 1 S1). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5991`, `MC-5769`.
+
+**What the build does.** The strict `beforeImport` batch includes the active preset when the file's top-level working fields would change its slot at the next save even though the file selects no preset, in addition to same-id presets the merge replaces. An empty set never asks; a failed batch asks the MC-5991 confirm and cancel applies nothing.
+
+### MC-6172 — #148 B1b interim limits until B2, 2026-12-01
+
+- Tag: design (ticket session #148 B1b, Gate 1 round 1 focus 3, Gate 2 round 1 E1). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5767`.
+
+**What the build does.** Until B2 adds the save-pass hand-out, a writing save pass takes the visit's first-change flag without storing a point; only an overwrite before any pass (copy, export, self-switch, settings merge) stores one. Any REPLACE of the active slot marks the visit overwritten, so a failed restore capture after it keeps the flag taken (conservative: no false point is stored). B2 revisits the precision.
+
+### MC-6220 — #1092: aged live-run test gets a fresh orphan stock and up to three writer-free rounds, 2026-12-01
+
+- Tag: test-only hardening, mechanism not proven. Date: 2026-12-01. Exact times: UNKNOWN. Sweep ref: none. Related: `#1092`, `#1033`, `src/ts/storage/tests/nodeLiveServerFixture.ts`, `src/ts/storage/tests/nodeLiveServer.test.ts`.
+
+Evidence: one failure in the last 200 CI runs of `ci.yml` (run 46399291633 attempt 1, PR #706 stage D, shard 2/3): the writers committed 206 times, no batch applied live, the writer-free phase ran its full 18 s (36 passes, `gc:quiet-exhausted`), and no retire was ever sent (`agedWindow.retired` 0, no `gc:done:unknown-outcome` or `commit-conflict`). The re-run passed on the same head. The other six failed runs of that window failed elsewhere. The aged retire needs three sightings 1500 ms apart, so it is sensitive to wall-clock windows, but a loaded runner does not explain this failure: 14 local runs of the test passed unloaded, under 64 spinning processes on 32 cores, in 4 parallel copies pinned to 2 cores and in 2 copies of the whole storage directory pinned to 4 cores; the one shape that matches the failure (no live batch, 200 passes) retired in its writer-free phase every time (25 to 75 keys). The cause of the one failure is therefore UNKNOWN; the candidate explanations are an empty natural orphan stock at the start of the writer-free phase, or a standing marker or repeated record-write stalls in the writer-free phase (the failing counts show no dropped-reply retire, which rules that explanation out). Only the first is addressed by the change.
+
+Change (fixture only, no production code, no seam): the aged run's writer-free phase plants 30 fresh orphan units through the seeder at the start of each round and runs up to three rounds while no batch has applied; every pass tallies `age-pass[-quiet]:<phase>:<record>:<stopped>` and a quiet refusal tallies `gc:refused-quiet:<reason>` so a recurrence shows what each pass did with the record. The assertions are unchanged (I1, an applied retire, no retire within the minimum age of an observed naming). Planted units are never named, so the ledger does not judge them; the retires are judged exactly as before; planted units are counted but, never being named, not judged. Status: hardening and diagnostics, not a proven fix; the PR uses `Refs #1092` and the issue stays open until a CI window passes without a recurrence or the new `age-pass` tallies explain one.
+
+### MC-6250 — 2026-12-01, maintainer ruling via AskUserQuestion; pinned Cancel/Save footer
+With the keyboard up the effect sheet keeps Cancel and Save in a footer row outside the scrolling part, so they stay reachable whichever field has focus. The DQ-R13 numbers (window 445 px, panel 85dvh = 378 px, top at 67) put the footer at about 385-445 px, and Quick search chat's Value (196-240), Depth (250-294) and Output variable (about 304-348) all sit above it at scroll 0. The sheet's max height is unchanged. UI copy unchanged.
+
+### MC-6251 — 2026-12-01, session; scroll container and reveal
+The title and fields scroll inside `studio-scripts-effect-sheet-body`; the panel itself no longer scrolls. `revealDelta` therefore drops the actions-row argument (the row is outside the scrolling part and never competes for room), and `watchFieldReveal` watches the body. Two new part names, `studio-scripts-effect-sheet-body` and `studio-scripts-effect-sheet-actions`.
+
+### MC-6260 — #1096: phone Home band shortened to one switcher row, 2026-12-01
+
+- Tag: product (maintainer choice, asked with AskUserQuestion) and implementation. Date: 2026-12-01. Exact times: UNKNOWN. Sweep ref: none. Related: `#1096`, `#1074`, `#237`, MC-5871, `src/lib/UI/Home/HomeModeSwitcher.svelte`, `src/lib/UI/Home/HomeModeSwitcher.svelte.test.ts`.
+
+The phone Home band was 168 CSS px tall (about 23% of 740) because the three switcher tiles wrapped to two rows; the "coming later" tags make the Hybrid and Utility tiles 173-187 px wide. A PC render (CDP, synthetic profile, 360x740 and 411x900, en and ko, default font; 1.5x text stand-ins) measured the options. Maintainer ruling: one row with the tag shortened to tight text, target about 116-121 px, accepting that the tag text is not drawn on the phone band (it stays in the DOM as screen-reader-only text and `aria-describedby` still names it; a held tile stays dimmed and disabled).
+
+Change: below 768 px (the phone band) the switcher uses `gap-1.5`, tile `px-2.5` and `gap-1.5`, and the tag takes `sr-only`; before, the tighter spacing applied only below 360 px. Mid and wide are unchanged. No new locale keys, copy unchanged, no persisted format change. Measured with the same values on the PC: 116 px header at 360 (en) and 411 (en, ko); Korean at 360 still wraps to two rows (166 px), accepted. Tiles stay 44 px high. At 1.5x text the band is still taller (about 186-188 px at 360; one row only at 411 en); real Android textZoom was not measured, a Note 9 look is owed.
+
+### MC-6270 — DQ-R14: adb tap on the native save picker for this run, 2026-12-01
+
+- Tag: maintainer answer in the session (row D question). Related: `MC-5572`, `#706`.
+
+Asked whether they could tap the save picker, the maintainer answered that the Note 9 is a sandbox and asked whether adb tap was possible. Per MC-5572 it is, so row D ran with one `adb shell input tap` on Save after a guard screencap of the same step; no further ask was needed.
+
+### MC-6271 — DQ-R14: device-runner routed to sonnet-coder under a written ruling, 2026-12-01
+
+- Tag: routing record (no maintainer decision). Related: `routing.md`, records PR `#1123`.
+
+Records PR #1123, which moves the device-runner route to Sonnet, was still open at dispatch, so both runs were registered on the sonnet-coder device route with the written ruling, as DQ-R13 did.
+
+### MC-6320 — 2026-12-01, session; B8 scope and result
+B8 keys: `home*`, `hub*`, `realm*` (84 leaves). Changed in `en.ts` only: `hubLoadFailed` (drops "Please", "Couldn't load"), `homeLinkGithubTitle` ("Source and issues", sentence case), `homeSourceUpstreamLabel` ("Upstream"), `realmInputUrlOrId` ("Enter URL or ID"), `realmReportPrompt` (imperative, two sentences), `realmDesc` (grammar: "share your characters with other users"). No key added or removed, no interpolation touched. Left alone as effective: the greeting and empty-state strings (brand voice, MC-5633), `homeStoryJustNow` (feeds the relative-time formatter with other lowercase fragments), `realmDetailMore`, the Tasks strings. No string touches data-loss, partial-completion or unavailability meaning, so no opus-reviewer. Non-English locales: only `ja` defines these keys and its wording already carries the meaning, so no locale change; ko untouched, no ko proposal.
+
+Plan: designer D-PLAN (copy kept outside the tree, summarized in the stage D handoff). Related: MC-5485, MC-5486, MC-5487, MC-5410, MC-5612. No maintainer question was needed: MC-5485..5487 already decide the desktop path arm, its OSes and the dialog move.
+
+### MC-6210 — 2026-12-01, session; Gate 1 round 1 F1, security boundary
+`native_import_open_path` excludes every app-owned root by canonical compare: `app_data_dir` and `app_local_data_dir`. Reason: plugin-fs refuses paths matching the capability's `fs:deny-default` (Windows `$APPLOCALDATA/EBWebView/**`, Linux webview data under `$APPLOCALDATA`), but `app.fs_scope().is_allowed` never sees capability denies, so a dialog pick of a WebView2 profile file would have opened natively while plugin-fs refuses it. Reach is now the runtime scope minus both roots, no wider than plugin-fs for the app's own roots. A root that does not exist is skipped (NotFound only); any other canonicalize error, and any resolver error, refuses.
+
+### MC-6211 — 2026-12-01, session; Gate 1 round 1 F2, persisted `didFirstSetup`
+The first-run option reaches the committed `didFirstSetup` only through an explicit `pickedSource` marker set by `routePickedSource` alone, not by dropping the `opened === undefined` clause. Reason: the guard "an opened-file restore never takes the first-run option" (T4-P11) must keep holding for the OS-opened route and for any forced caller.
+
+### MC-6212 — 2026-12-01, session; advisory not adopted
+Gate 1's advisory alternative (Rust shows the dialog and hands the page a one-shot token instead of a path) was not adopted: MC-5485..5487 designed the path arm, and Gate 1 accepted the mechanism once MC-6210 holds. It stays a follow-up option if the page-supplied path class is ever to be removed.
+
+### MC-6213 — 2026-12-01, session; accepted limitations
+Named in the PR body, not fixed: the `cfg(unix)` open arm runs on no host (compile-checked for aarch64-linux-android; MC-5486); the Windows identity after open is metadata (size, creation and last-write time), weaker on FAT/exFAT; a local actor with write access to the picked folder can plant identical metadata; the loopback-UNC spelling of an app root may not match the component compare; on Linux the dialog may return cancel instead of an error when no backend exists, so the DOM fallback does not trigger; the page's dynamic imports of plugin-dialog and importSource in `loadBackupFromPicker` keep the existing router tests' mocks valid.
+
+### MC-6340 — 2026-12-01, maintainer ruling via AskUserQuestion; candidate 3, hash on the write path
+Close #1132 as not planned. In-page SHA-256 is 5-14 % of a 64 MiB asset save on Android (the base64 bridge is the rest), so a Rust hash gains at most about 0.8 s in the foreground on a rare save; the import copy never hashes (the key is the container name), a unit digest is synchronous in a sync encode, and a screen-off save stays page-driven. No Note 9 rows are queued. Reopen only if Android writes stop going through base64 and a measured 64 MiB save puts the JS hash at 25 % or more of wall time, or a native importer reads asset bytes that never enter JS (the hash then belongs in that importer's slice). The parked slice (`digest_chunked`) and its tests are in `Agents/stages/1132/PLAN.md`. Note for the Findings owner: the #301 profile is a PC Chrome debug build, not a Note 9 profile (`large-save-301.md:9,24`), and resolved `sha2 0.10.9` has a hardware path on aarch64 only with feature `asm`.
+
+### MC-6280 — #1130: Studio row menus share one viewport placement helper, 2026-12-01
+
+- Tag: implementation record (no new product decision). Related: `#1130`, `#708`, DQ-R14 observation O1.
+
+The effects, trigger-events, regex, lore and lore-bulk row menus all placed themselves with `top: rect.bottom` and no viewport check, so a menu for a lower row ran past the bottom of a 773 px phone viewport and Delete could not be tapped. They now call `placeRowMenu` in `src/ts/studio/menuPlacement.ts`: open below when the menu fits, else upward, else on the larger side with a capped height that scrolls. No action is dropped, items stay 44 px high and no UI copy changed.
+
+### MC-6281 — #1130: row-menu placement measures the keyboard in the visible band, not the layout height, 2026-12-01
+
+- Tag: Gate 2 round 1 finding, remediated. Related: `MC-6280`.
+
+An upward menu's CSS `bottom` and `getBoundingClientRect` are in layout-viewport coordinates, while the soft keyboard shrinks only the visual viewport. The helper therefore takes room above and below from the visible band (`visibleTop`..`visibleBottom`) and computes `bottom` from the layout height. Known limitation: an anchor scrolled fully outside the visible band can leave the menu partly off-band; a tap on a visible button cannot reach that state.
+
+### MC-6310 — 2026-12-01
+Mechanism. Followed the B16 precedent (#1118): each affected key becomes a count-taking function in `en.ts` and in all 7 locales, with a `count === 1` branch where the language distinguishes. `fillLang` and the lookup path are unchanged (Tier 1); call sites call the function directly. No saved data touched.
+### MC-6311 — 2026-12-01
+Keys (12): `chroMemorySearched`, `chroMemoryMadeRoom`, `chroMemoryItemsDropped`, `chroMemoryLoreRemoved`, `connectionsUsedByPresets`, `connectionsUsedByModels`, `hypaV3Modal.{bulkApplyConfirm, exportToLorebookConfirm, importFromLorebookConfirm, lorebookTransferSkippedNote, exportToLorebookDone, importFromLorebookDone}`. B3's 12 plural/de-es gap keys (MC-6035) were not part of this set; none of them is touched.
+### MC-6312 — 2026-12-01
+Left as plain strings on purpose: `chroMemoryCountCapped` (the count is a fixed large limit, never 1) and `connectionsKeyCount` (shown only above 1). `bulkApplyConfirm` always has count >= 2; only its `removed` count reaches 1 (de/es branch on it; the English wording "removes 1 of them" is already correct).
+### MC-6313 — 2026-12-01
+Locales. cn, zh-Hant, ja, ko, vi have no singular/plural distinction: one form, wrapped as a function with unchanged wording (ko wording is the maintainer's and is unchanged; the wrap is structural only). de and es got singular branches from the translator. Low confidence: de `lorebookTransferSkippedNote` at 1 reads "1 bereits vorhandener Eintrag wird übersprungen." (noun added for gender agreement). Proposed ko changes: none.
+### MC-6314 — 2026-12-01
+Tests. New `src/lang/pluralCounts.test.ts` (count 0, 1, 5 for all 12 keys in English; all 7 locales render the count with no leftover `{x}`); existing tests that went through `fillLang(language.<key>, ...)` now call the function. Targeted run: src/lang, themePack areaParts, StudioPresetAdvancedForm.provider, fieldRegistry, settingLabelKeys, src/lib/Others, src/lib/SettingsShell, src/ts/process/memory (383 files, 10261 passed); svelte-check 0 errors. Device look: none (strings are shorter or equal in length; no layout change).
+
+### MC-6350 — 2026-12-01, session under the maintainer's go-ahead for row N8; mechanism
+The #885 load split reuses the existing measurement pattern: the `MEASURE` constant, `noteMeasurePhase` and its ring (`__risuImportPhases`, switch `localStorage['risu-measure-import'] = 'on'`) and `takeRangeReadStats`. No new flag, global, persisted datum or string. `measureNotesOn()` was extracted from `noteMeasurePhase` (same condition, same behaviour) so the load can ask the switch before it clears the invoke window. In a normal build every added branch is under `MEASURE` and folds away; with the switch off in a measurement build nothing is recorded.
+
+### MC-6351 — 2026-12-01, session; what the split can and cannot separate
+From JS the `read_range` invoke is one interval: IPC and the Rust file read are inseparable. The marks give the invoke's own time (`invokes`, `invokeMs`), the whole `store.read` (invoke plus the JS reply copy), the tiny head read as the closest reading of the invoke floor, `decodeChunk`, merge and import. Isolating the Rust file read needs an empty-command invoke (row N7) or a Rust-side mark; neither is in this PR. The device brief `Agents/device-briefs/n8-vector-load-split.md` records and judges nothing.
+
+### MC-6380 — #1140 Android byte transport research opened as a docs-only Opus session, 2026-12-01
+
+- Tag: decisions (maintainer go-ahead through lane A's AskUserQuestion, "File ticket + Opus research session", 2026-12-01, after the #1132 hash result). Exact time: UNKNOWN. Related: `MC-6340`, `MC-328` item 1, `MC-198`, #1140, #1131, #1132, #1011, #885.
+
+**What the maintainer chose.** The Android page-to-Rust byte transport (the base64 bridge) is the next lever after the hash. The deliverable is research and a plan sketch only: `Agents/Findings-2026-12-01-android-byte-transport.md`, with no app code, no device run and no paid call, delivered as a docs-only PR with `Refs #1140`. The issue closes by hand once the maintainer accepts the findings.
+
+**Notes that are not the maintainer's words.** The session recommends a first slice: Note 9 rows R1, R2 and R4, then larger base64 chunks (option A). It also proposes decisions D1 to D5 in section 7 of the findings doc. None of these are decided. They are recorded here only so that the answers, once given, take IDs from this block (MC-6381 onward).
+
+Plan: designer C-PLAN (Opus; copy kept outside the tree, summarized in the stage C handoff). Related: MC-5415, MC-5417, MC-5419, MC-5483, MC-1501.
+
+### MC-6300 — 2026-12-01, maintainer, AskUserQuestion; security, protected path
+Add `android.permission.WAKE_LOCK` to the Android manifest for the native import's partial wake lock (held only while Rust reports a native copy running, 60 minute bound re-armed only on progress, released on every end path). Option chosen: add it (recommended). Not chosen: keep MC-1501 (no wake lock) with only the keep-alive and boot-stop guard. Basis: MC-5417/5419 (device run 13 measured 0 ms suspended with the lock against about 340 s without, one phone, one run per arm), MC-5483.
+
+### MC-6390 — #996 N1: run the free budget sweep first, 2026-12-01
+
+- Tag: maintainer answer (AskUserQuestion D1: "Run the free N1 budget sweep first"). Related: `#996`, `MC-6371`, row N1 of `Agents/Findings-2026-11-29-accurate-ltm-engine.md`.
+
+The maintainer chose option (a) of D1: run the offline N1 budget sweep over the saved score files before deciding on N2/N3 or on deep mode. The session ran it with no request and no spend; the report is `Agents/Findings-2026-12-01-ltm-n1-budget-sweep.md`.
+
+### MC-6391 — #996 N1: result, the findings doc's N1 stop rule does not fire on hybrid, 2026-12-01
+
+- Tag: records (measurement; no maintainer choice). Related: `#996`, `MC-6390`, `MC-6371`.
+
+On the saved synthetic runs (Jev 1.14 and Decision-1.1, widths 30 and 60, 432 queries per engine), a rerank judge adds packed recall at the small budgets the app ships for 4k and 8k contexts: hybrid +0.069 to +0.136 at budget 600 (lower 95% bound at least +0.043), smaller at 1200, about 0 to +0.03 at 2400; lexical at most +0.031 at 600 and neutral or negative at 1200. The literal stop-rule condition (no gain above 0.03 at any budget down to 600) is not met for hybrid and is borderline for lexical; hybrid rests on the synthetic embedder. Under a simulated 800 ms limit Decision-1.1 at width 60 mostly falls back. Whether to continue tier A stays the maintainer's decision.
+
+### MC-6400 — #996 N2/N3: capped paid corpus and end-to-end run authorised in principle, 2026-12-01
+
+- Tag: maintainer answer (AskUserQuestion 'Fund N2 corpus + N3 end-to-end, capped', relayed in the ticket brief). Related: `MC-027`, `#986`, `#993`, `#996`.
+
+The maintainer funded rows N2 (planted-fact multilingual corpus, baseline vs 3-message keyword query vs Jev at width 30 and 60) and N3 (main-model answers on the injected block) of the #996 research, capped. The exact number, models and destination vendors are NOT yet approved: the plan (`Agents/stages/996/N2-N3-PLAN.md`) is reviewed first and the maintainer is then asked for the number. Nothing paid or networked runs before that answer.
+
+### MC-6401 — #996 N2/N3: exact spend approved, Reduced size, cap $8.50, 2026-12-01
+
+- Tag: maintainer answer (AskUserQuestion, option 'Reduced, cap $8.50'). Related: `MC-6400`, plan PR `#1149`.
+
+Approved: the Reduced option of `Agents/stages/996/N2-N3-PLAN.md` (12 chats, 864 queries, N2 and N3), overall hard cap $8.50 (step caps S0 .10, SC .10, S1 1.00, S2 .10, S3 2.50, S4 answers 4.50, grading .80), models `deepseek/deepseek-chat-v3.1`, `openai/text-embedding-3-small`, `typesafe/jev-1.14`, destination openrouter.ai only, synthetic text only. A projection above 1.5x the plan's estimate at the calibration step stops the run for a new ask.
+
+### MC-6402 — #996 N2/N3: mix (Korean/English) row dropped, 5 rows, 2026-12-01
+
+- Tag: maintainer answer (AskUserQuestion, option 'Drop mix row'). Related: `MC-6401`.
+
+The generator could not build the mixed Korean/English row: 13 of 32 episodes were dropped after one regeneration (limit 25%) after two prompt and pool fixes; the main cause was paraphrase queries that name the invented item. N2 and N3 run on 5 rows (en, ko, ja, es, zh; 10 chats, 640 queries). The findings must state that the mixed-language row was not built and why, and report the first-pass failure rates per row; the row gate uses the dropped rate after one regeneration.
+
+### MC-6403 — #996: node:test files under Agents/Tools must not match vitest's include, 2026-12-01
+
+- Tag: CI finding (PR #1152 shard 2/3 red). Related: `MC-6401`.
+
+vitest's default include (`**/*.{test,spec}.?(c|m)[jt]s?(x)`) collects any `*.test.mjs` in the repository, so node:test files in `Agents/Tools/chromem-bench` failed CI ("No test suite found", and `import.meta.url` is not a file URL under vitest). Those four files are named `*.nodetest.mjs` and run with `node --test`; later node-only tests under `Agents/Tools` use the same suffix and `*.harness.ts` stays the name for vitest-driven harnesses.
+
+### MC-6330 — #1131: native `.bin` export snapshots the database first, 2026-12-01
+
+- Tag: product decision (D6). Date: 2026-12-01. Asked with AskUserQuestion in the #1131 plan session. Related: `#1131`, `#1011`, `#1033`, Findings-2026-11-29-rust-migration-feasibility.md D6, Findings-2026-11-28-backend-separation-study.md decision 7.
+
+Decision: the native `.bin` export encodes the database at the start of the export (a snapshot of that moment) and then copies the assets natively, so the native job can finish with the page asleep once the page has handed over its entries. Assets and chats added or edited during the export are not in the file; the export notice says so. Recommended option, chosen. Today's JS path (assets first, database last) is unchanged where it still runs (web, Node, fallback).
+
+### MC-6331 — #1131: native export open failure falls back to the JS path, 2026-12-01
+
+- Tag: product/error behaviour. Date: 2026-12-01. Asked with AskUserQuestion. Related: `#1131`, `#1033` (same fallback shape as the native import).
+
+Decision: if the native writer cannot open the output before any byte is written (for example a storage provider refuses a held write descriptor), the export falls back silently to the existing JS export path. After the first byte is written a failure is an export failure; there is no switch of route in the middle of an export. Recommended option, chosen.
+
+### MC-6332 — #1131: Android native export writes through one held descriptor on the picked file, 2026-12-01
+
+- Tag: product/technical trade-off. Date: 2026-12-01. Asked with AskUserQuestion. Related: `#1131`, `#949`, `#255`.
+
+Decision: on Android the native export writes straight into the document the user picked through one write descriptor held for the whole export, not to app-private storage followed by a copy (which would need free space for a second full copy and roughly double the write time). Each storage provider the export is used with needs its own device row. Recommended option, chosen.
+
+### MC-6333 — #1131: a failed or killed native export keeps today's partial-file behaviour, 2026-12-01
+
+- Tag: product/error behaviour. Date: 2026-12-01. Asked with AskUserQuestion. Related: `#1131`, MC-011.
+
+Decision: a failed export shows the existing "file kept, do not use it" message; a killed export shows no notice; no marker, record or `.bin` format change is added. Recommended option, chosen.
+
+### MC-6334 — #1131: reloads during a native export: one-line done notice after `writing`, silent abort before `start`, 2026-12-01
+
+- Tag: product/error behaviour. Date: 2026-12-01. Asked with AskUserQuestion (grilling step). Related: `#1131`, MC-6333.
+
+Decision: if the page reloads while the native job is writing and the job then finishes, the page shows one new sentence: the export finished while the app reloaded, the file is complete, but the list of skipped items could not be shown. A failure after such a reload shows the existing deleted/kept failure texts. If the page reloads or crashes after the file was picked but before the native copy starts, the export is aborted silently like a kill (MC-6333): desktop removes the picked file, Android leaves the document as it is, and no notice follows. Recommended options, chosen.
+
+### MC-6335 — #1131: snapshot taken after the save dialog; the snapshot sentence always shows on native completion, 2026-12-01
+
+- Tag: product decision. Date: 2026-12-01. Asked with AskUserQuestion. Related: `#1131`, MC-6330.
+
+Decision: the MC-6330 database snapshot is taken right after the user picks the output file and the native open succeeds; a cancelled dialog costs no encode. Whenever the native route completes, the done summary carries one sentence, proposed in English as "The file reflects your data at the start of the export; changes made while it ran are not included." The sentence shows without tracking whether anything changed. The Korean wording is the maintainer's. Recommended options, chosen.
+
+### MC-6336 — #1131: the native export route gets its own progress card in its real step order, 2026-12-01
+
+- Tag: product decision (UI). Date: 2026-12-01. Asked with AskUserQuestion. Related: `#1131`, MC-058.
+
+Decision: the native route uses its own card definition whose steps follow its real order (database, page entries, assets, finish), with new step strings carried in all 7 non-English locales, rather than reusing the JS route's card, whose step bar would jump out of order. Recommended option, chosen.
+
+### MC-6337 — #1131: a failure to stage the database snapshot falls back to the JS route, 2026-12-01
+
+- Tag: product/error behaviour. Date: 2026-12-01. Asked with AskUserQuestion. Related: `#1131`, MC-6331.
+
+Decision: the database snapshot is staged in an app-private temporary file so that it can still be written as the last entry, which older upstream readers need. If staging fails (cannot create the file, or no space) before any byte reaches the output file, the export falls back silently to the JS route, as MC-6331 does for an open failure. Recommended option, chosen.
+
+### MC-6338 — #1131: ship order desktop, then Android, then keep-alive reuse, 2026-12-01
+
+- Tag: scope/sequencing. Date: 2026-12-01. Asked with AskUserQuestion. Related: `#1131`, `#1033`, MC-326.
+
+Decision: stage A (Rust core and the desktop path) ships first; stage B (Android, held descriptor) follows with today's foreground-service keep-alive, and Android keeps the JS route until stage B has passed its Note 9 rows; the PR states the interim keep-alive limitation. Stage C (keep-alive reuse) follows after `#1033` stage C merges. Each stage is its own PR. Recommended option, chosen.
+
+### MC-6339 — #1131: early-sealed plaintext database staging accepted; stage A waits for two measurement rows, 2026-12-01
+
+- Tag: security choice and scope/sequencing. Date: 2026-12-01. Asked with AskUserQuestion after Gate 1 round 1 and the senior-advisor challenge. Related: `#1131`, `#1033`, `#1140`, MC-3071, MC-3072, MC-3074, MC-6330, MC-6337, MC-6338.
+
+Decision 1 (security): the export's database, which carries connection keys in plain text as the `.bin` itself does, may be staged in app-private storage through the shared chunked writer, with an early seal: the staging file has a name only while the database is being written, is then unlinked and held open until the export ends, and a leftover from a kill during that write is deleted at the next app start. Recommended option, chosen over an unnamed Rust-side temp with its own byte command.
+
+Decision 2 (sequencing): stage A starts only after two measurement rows pass or the maintainer rules on them: (1) a Note 9 spike row measuring a native small-file export into a held SAF write descriptor on two storage providers (once with the screen off) against today's JS export of the same profile; (2) a PC row giving the bytes by class (assets, inlays, cold units and stubs, database) of a JS export of a large synthetic profile. If the native rate is under 3x the JS rate, the maintainer decides whether finishing while the page sleeps alone justifies the native export. Recommended option, chosen.
+
+### MC-6290 — #148 B2 a self-tap of the active preset keeps its pending quiet point, 2026-12-01
+
+- Tag: maintainer ruling (ticket session #148 B2, AskUserQuestion, designer open item OI-1). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5767`.
+
+**Ruling.** Tapping the preset that is already active does not start a new visit and does not cancel that preset's pending 10-minute quiet timer; the burst still gets its quiet point 10 quiet minutes after its last edit. Only a switch to another preset (in or out), a delete or a successful restore of that preset (MC-6292 (a)) cancels it.
+
+### MC-6291 — #148 B2 the pending quiet timer stays in memory, 2026-12-01
+
+- Tag: maintainer ruling (ticket session #148 B2, AskUserQuestion, designer open item OI-2). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-5768`.
+
+**Ruling.** An app kill or reload within 10 minutes of the last edit loses that burst's pending quiet point; the edit itself is saved and the before-edit point was already taken. Accepted and stated as a known limitation; no stored timer state (the 3.1 layout stays frozen).
+
+### MC-6292 — #148 B2 automatic captures and scope amendments, 2026-12-01
+
+- Tag: design (ticket session #148 B2, designer plan r3, Gate 1 rounds 1-2 `[REJECT]`, round 3 `[EDITORIAL]`). Date: 2026-12-01. Exact times: UNKNOWN. Related: `CHORE-574`, `MC-6172`, `MC-091`.
+
+**What the build does.** The first writing save pass of a visit hands out its pre-write plain slot and starts one non-strict capture in a try/catch, not awaited; this closes the MC-6172 interim. A Studio edit of a non-active preset takes a first-change point in `presetAdapter.write`. One 10-minute quiet timer per preset id. A switch hook in `changeToPreset`, registered through the leaf registry, cancels the quiet timers of the outgoing and incoming presets. The newest point holding equal values skips a new automatic point. B1b's `overwritten` flag is set only while a visit claim (token) is held, by a restore, the overwrite hook or an active quiet fire; only a restore ever releases a token (B1b Gate 2 E1).
+
+**Scope amendments to PLAN 3.2 (MC-091, not a product trade-off).** (a) A successful restore of a preset also cancels its pending quiet timer and frees its Studio flag, because the restore's strict `beforeRestore` point already holds the burst state. (b) The equality skip applies to automatic `quiet` entries as well as `firstChange` entries; `beforeRestore`, `manual` and `beforeImport` are never skipped. (c) The switch hook also cancels the incoming preset's timer and clears its flag, per the PLAN 3.2 quiet and Studio rows, which win over the intro's "only cancels the outgoing preset's quiet timer".
+
+**Orchestrator rulings.** The D2 device row reports the hand-out cost and fails only if the longtask count rises above the base build's. The equality skip of PLAN 3.2, built by no earlier stage, ships in B2.
+
+Related: MC-6300 (WAKE_LOCK), MC-5242 (Wi-Fi off is the network block), MC-5572, MC-2776. Findings: `Agents/Findings-2026-12-01-dq-r15-device.md`.
+
+### MC-6410 — 2026-12-01, maintainer, brief; personal device
+DQ-R15 runs a normal release APK of `origin/main` `a6f0884fa` on phone 2 (Galaxy Note 9) only. Fold 7 is never touched and the Tab S9 is not part of this run. One device session, one phone lease, one device-runner at a time; the runners record and lane A judges.
+
+### MC-6411 — 2026-12-01, maintainer, AskUserQuestion; personal device
+Row D4 (stage C: USB unplugged, screen off at least 5 minutes during a native copy) needs a physical cable pull on phone 2. Asked with AskUserQuestion at about 12:50; the maintainer chose "Skip D4". D4 as specified is not run in DQ-R15; the plugged screen-off and screen-on observations from the same dispatch are recorded as extra, not as the D4 result. Not chosen: unplug now.
+
+### MC-6412 — 2026-12-01, device session; deviation
+The helper `workflow-device-reset.mjs end` was run without a prior `start` for this request, so it stopped with "no start baseline" and the lease was released without `--clean` (`needsReset: true`, `released-unchecked`). The next holder of phone 2 owes a reset.
+
+### MC-6413 — 2026-12-01, device session; observation
+The guard's `am kill io.github.yor42.risutanium` exits 0 but did not end the process in run1b arm B (pid 30591) or run4 D9 (pid 2199). `am force-stop` was used for the real kill in D9 (a deviation from the brief, which allows it only after a refusal). Observation only.
+
+### MC-6420 — 2026-12-01, session; investigation result
+The native import copy has no source-level step whose cost grows with files written; the D4 slowdown is not established to be ours. Reason: every per-entry step is constant (Agents/Findings-2026-12-01-1154-native-copy-slowdown.md); kernel create, fsync and rename into one flat `assets/` directory (H1) or a time-based device effect (H2) remain open. Measurement row N1 (M1 to M4) separates them; no fix is proposed until it names a step.
