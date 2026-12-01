@@ -28,9 +28,7 @@ vi.spyOn(document, 'createElement').mockImplementation((tag: string, options?: a
     const el = origCreateElement(tag, options)
     if (tag === 'canvas') {
         ;(el as HTMLCanvasElement).getContext = (() => fakeCtx) as any
-        ;(el as HTMLCanvasElement).toBlob = ((cb: BlobCallback) => {
-            cb(new Blob(['fake-png'], { type: 'image/png' }))
-        }) as any
+        ;(el as HTMLCanvasElement).toDataURL = (() => `data:image/png;base64,${btoa('fake-png')}`) as any
     }
     return el
 })

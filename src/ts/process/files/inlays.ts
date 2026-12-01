@@ -3,6 +3,7 @@ import { getImageType } from "src/ts/media";
 import { getDatabase } from "../../storage/database.svelte";
 import { getModelInfo, LLMFlags, LLMFormat } from "src/ts/model/modellist";
 import { asBuffer } from "../../util";
+import { canvasToBytes } from "../../media/canvasEncode";
 import { getAppStore } from "../../storage/store/appStore";
 import { language } from "src/lang";
 import type { ByteStore } from "../../storage/store/contract";
@@ -170,10 +171,11 @@ export async function writeInlayImage(imgObj:HTMLImageElement, arg:{name?:string
             resolve(null)
         }
     })
-    const imageBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-    if(imageBlob === null){
+    const imageBytes = canvasToBytes(canvas, 'image/png')
+    if(imageBytes === null){
         throw new Error('The image could not be encoded.')
     }
+    const imageBlob = new Blob([asBuffer(imageBytes)], {type: 'image/png'})
 
     const imgid = arg.id ?? v4()
 

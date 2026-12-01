@@ -14,6 +14,7 @@ import random from "lodash/random"
 import { resolveSecret } from "../secretRef"
 import { currentKey, currentServiceKey } from "./request/secretKey"
 import type { ServiceSlot } from "../connections/serviceKeys"
+import { canvasToBase64 } from "../media/canvasEncode"
 import { buildNAICharacterPrompts, naiEmphasis, type NAIImageGenOptions } from "./naiCharacterPrompts"
 
 /**
@@ -340,13 +341,10 @@ async function generateAIImageUntracked(genPrompt:string, currentChar:character,
                 
                 ctx.drawImage(imageObj, x, y, scaledWidth, scaledHeight);
                 
-                const blob = await new Promise<Blob>((resolve) => {
-                    canvas.toBlob(resolve, 'image/png');
-                });
+                const encoded = canvasToBase64(canvas, 'image/png');
                 
-                if (blob) {
-                    const arrayBuffer = await blob.arrayBuffer();
-                    base64img = Buffer.from(arrayBuffer).toString('base64');
+                if (encoded) {
+                    base64img = encoded;
                 }
             } catch (error) {
                 console.warn('Image resize failed, using original:', error);

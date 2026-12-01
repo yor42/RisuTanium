@@ -418,7 +418,7 @@ describe('the attachment size limit', () => {
             if (tag === 'canvas') {
                 Object.assign(element, {
                     getContext: () => ({ drawImage: () => { } }),
-                    toBlob: (done: BlobCallback) => done(new Blob(['png'], { type: 'image/png' })),
+                    toDataURL: () => `data:image/png;base64,${btoa('png')}`,
                 })
             }
             return element
