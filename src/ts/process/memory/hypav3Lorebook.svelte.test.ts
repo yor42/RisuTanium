@@ -33,7 +33,6 @@ import { alertConfirm, alertNormal } from 'src/ts/alert'
 import { markCharacterForSave } from 'src/ts/storage/characterSaveMarks'
 import { describeDbWriteMark, installDbWriteHook, uninstallDbWriteHook } from 'src/ts/storage/dbWriteHook'
 import { language } from 'src/lang'
-import { fillLang } from 'src/lang/fill'
 import { findResumeIndex } from './hypaResume'
 import {
     exportSummariesToChatLore,
@@ -289,7 +288,7 @@ describe('export runner', () => {
         expect(chat.localLore[1].key).toBe('t')
         expect(markCharacterForSave).toHaveBeenCalledTimes(1)
         expect(markCharacterForSave).toHaveBeenCalledWith('c0')
-        expect(alertNormal).toHaveBeenCalledWith(fillLang(language.hypaV3Modal.exportToLorebookDone, { count: 2 }))
+        expect(alertNormal).toHaveBeenCalledWith(language.hypaV3Modal.exportToLorebookDone(2))
     })
 
     test('R1b a chat whose lorebook is not an array gets a new array', async () => {
@@ -320,7 +319,7 @@ describe('export runner', () => {
         vi.mocked(alertConfirm).mockImplementationOnce(async () => { chat.localLore.push(entry('s1')); return true })
         await exportSummariesToChatLore(char, chat)
         expect(chat.localLore.map((e) => e.content)).toEqual(['s1', 's2'])
-        expect(alertNormal).toHaveBeenCalledWith(fillLang(language.hypaV3Modal.exportToLorebookDone, { count: 1 }))
+        expect(alertNormal).toHaveBeenCalledWith(language.hypaV3Modal.exportToLorebookDone(1))
     })
 
     test('R5 confirm no: nothing is written, marked or announced', async () => {
@@ -357,14 +356,14 @@ describe('export runner', () => {
         let { char, chat } = target()
         await exportSummariesToChatLore(char, chat)
         const withNote = vi.mocked(alertConfirm).mock.calls[0][0]
-        expect(withNote).toContain(fillLang(language.hypaV3Modal.lorebookTransferSkippedNote, { skipped: 1 }))
-        expect(withNote).toContain(fillLang(language.hypaV3Modal.exportToLorebookConfirm, { count: 1 }))
+        expect(withNote).toContain(language.hypaV3Modal.lorebookTransferSkippedNote(1))
+        expect(withNote).toContain(language.hypaV3Modal.exportToLorebookConfirm(1))
 
         installDb({ hypaV3Data: { summaries: [summary('s1')] } })
         ;({ char, chat } = target())
         await exportSummariesToChatLore(char, chat)
         const withoutNote = vi.mocked(alertConfirm).mock.calls[1][0]
-        expect(withoutNote).toBe(fillLang(language.hypaV3Modal.exportToLorebookConfirm, { count: 1 }))
+        expect(withoutNote).toBe(language.hypaV3Modal.exportToLorebookConfirm(1))
     })
 })
 
@@ -391,7 +390,7 @@ describe('import runner', () => {
         expect(first.chatMemos).toEqual(['m1'])
         expect(markCharacterForSave).toHaveBeenCalledTimes(1)
         expect(markCharacterForSave).toHaveBeenCalledWith('c0')
-        expect(alertNormal).toHaveBeenCalledWith(fillLang(language.hypaV3Modal.importFromLorebookDone, { count: 2 }))
+        expect(alertNormal).toHaveBeenCalledWith(language.hypaV3Modal.importFromLorebookDone(2))
     })
 
     test('I7 the metrics indices shift by the number added and name the same summaries', async () => {
@@ -433,7 +432,7 @@ describe('import runner', () => {
         vi.mocked(alertConfirm).mockImplementationOnce(async () => { chat.hypaV3Data!.summaries.push(summary('x')); return true })
         await importChatLoreAsSummaries(char, chat)
         expect(chat.hypaV3Data!.summaries.map((s) => s.text)).toEqual(['y', 'x'])
-        expect(alertNormal).toHaveBeenCalledWith(fillLang(language.hypaV3Modal.importFromLorebookDone, { count: 1 }))
+        expect(alertNormal).toHaveBeenCalledWith(language.hypaV3Modal.importFromLorebookDone(1))
     })
 
     test('R5i confirm no: nothing is written, marked or announced', async () => {
@@ -469,14 +468,14 @@ describe('import runner', () => {
         const { char, chat } = target()
         await importChatLoreAsSummaries(char, chat)
         expect(vi.mocked(alertConfirm).mock.calls[0][0]).toBe(
-            fillLang(language.hypaV3Modal.importFromLorebookConfirm, { count: 1 })
-            + '\n' + fillLang(language.hypaV3Modal.lorebookTransferSkippedNote, { skipped: 1 }),
+            language.hypaV3Modal.importFromLorebookConfirm(1)
+            + '\n' + language.hypaV3Modal.lorebookTransferSkippedNote(1),
         )
 
         installDb({ localLore: [entry('x')], hypaV3Data: { summaries: [] } })
         const second = target()
         await importChatLoreAsSummaries(second.char, second.chat)
-        expect(vi.mocked(alertConfirm).mock.calls[1][0]).toBe(fillLang(language.hypaV3Modal.importFromLorebookConfirm, { count: 1 }))
+        expect(vi.mocked(alertConfirm).mock.calls[1][0]).toBe(language.hypaV3Modal.importFromLorebookConfirm(1))
     })
 })
 

@@ -17,7 +17,6 @@ import { writable } from 'svelte/store'
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { language } from 'src/lang'
-import { fillLang } from 'src/lang/fill'
 
 //#region module mocks
 
@@ -433,7 +432,7 @@ describe('the bulk re-summarize apply', () => {
         applyResult(target)!.click()
         await settle()
         expect(confirms.pending.length).toBe(1)
-        expect(confirms.pending[0].message).toBe(fillLang(language.hypaV3Modal.bulkApplyConfirm, { count: 3, removed: 2 }))
+        expect(confirms.pending[0].message).toBe(language.hypaV3Modal.bulkApplyConfirm(3, 2))
         expect(texts()).toEqual(['s0', 's1', 's2', 's3', 's4', 's5'])
         await answer(true)
         expect(texts()).toEqual(['s0', 's1', 'merged', 's5'])

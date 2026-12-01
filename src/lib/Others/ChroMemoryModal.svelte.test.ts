@@ -167,10 +167,10 @@ describe('Last send tab', () => {
         expect(text).toContain(language.chroMemoryOutcomeInjected)
         expect(text).toContain(fillLang(language.chroMemoryTokensOf, { tokens: 450, budget: 900 }))
         expect(text).toContain(fillLang(language.chroMemoryMs, { ms: 12 }))
-        expect(text).toContain(fillLang(language.chroMemorySearched, { records: 30, units: 45 }))
+        expect(text).toContain(language.chroMemorySearched(30, 45))
         expect(text).toContain('alpha, beta')
-        expect(text).toContain(fillLang(language.chroMemoryMadeRoom, { chats: 3, tokens: 321 }))
-        expect(text).toContain(fillLang(language.chroMemoryItemsDropped, { count: 2 }))
+        expect(text).toContain(language.chroMemoryMadeRoom(3, 321))
+        expect(text).toContain(language.chroMemoryItemsDropped(2))
         expect(text).toContain('#2')
         expect(text).toContain(fillLang(language.chroMemoryItemMeta, { tokens: 100, rank: 1 }))
         expect(text).toContain(language.chroMemoryItemFirst)
@@ -368,11 +368,11 @@ describe('Recalled lore (S18)', () => {
     test('S18 (R): the removed-at-trim count shows only when entries were removed', () => {
         chroLoreTrace.set(loreTraceFor(KEY, { trimmed: { removed: 2 } }))
         const { target, destroy } = mountModal()
-        expect(target.textContent).toContain(fillLang(language.chroMemoryLoreRemoved, { count: 2 }))
+        expect(target.textContent).toContain(language.chroMemoryLoreRemoved(2))
         destroy()
         chroLoreTrace.set(loreTraceFor(KEY, { trimmed: { removed: 0 } }))
         const second = mountModal()
-        expect(second.target.textContent).not.toContain(fillLang(language.chroMemoryLoreRemoved, { count: 0 }))
+        expect(second.target.textContent).not.toContain(language.chroMemoryLoreRemoved(0))
     })
 
     test('S18 (R): each of the ten outcomes maps to its own text; an error shows in the error colour', () => {

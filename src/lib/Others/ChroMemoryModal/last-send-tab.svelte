@@ -119,16 +119,16 @@
 
   <div data-part="modal-text" class="flex flex-col gap-1 text-sm text-textcolor2">
     {#if trace.d0.records > 0}
-      <div>{fillLang(language.chroMemorySearched, { records: trace.d0.records, units: trace.d0.units })}</div>
+      <div>{language.chroMemorySearched(trace.d0.records, trace.d0.units)}</div>
     {/if}
     {#if trace.query && trace.query.terms.length > 0}
       <div><span>{language.chroMemoryTerms}:</span> <span class="text-textcolor">{trace.query.terms.join(", ")}</span></div>
     {/if}
     {#if trace.makeRoom && trace.makeRoom.evictedChats > 0}
-      <div>{fillLang(language.chroMemoryMadeRoom, { chats: trace.makeRoom.evictedChats, tokens: trace.makeRoom.evictedTokens })}</div>
+      <div>{language.chroMemoryMadeRoom(trace.makeRoom.evictedChats, trace.makeRoom.evictedTokens)}</div>
     {/if}
     {#if trace.makeRoom && trace.makeRoom.itemsDropped > 0}
-      <div>{fillLang(language.chroMemoryItemsDropped, { count: trace.makeRoom.itemsDropped })}</div>
+      <div>{language.chroMemoryItemsDropped(trace.makeRoom.itemsDropped)}</div>
     {/if}
     {#if trace.countCapped}
       <div>{fillLang(language.chroMemoryCountCapped, { count: trace.countCap })}</div>
@@ -164,7 +164,7 @@
       <div data-part="modal-text" class="text-sm font-semibold wrap-break-word {loreTrace.outcome === 'error' ? 'text-draculared' : 'text-textcolor'}">{loreOutcomeText(loreTrace)}</div>
       <div data-part="modal-text" class="mt-1 text-sm tabular-nums text-textcolor2">{fillLang(language.chroMemoryLoreUsed, { used: loreTrace.budget.used, limit: loreTrace.budget.limit })}</div>
       {#if loreTrace.trimmed && loreTrace.trimmed.removed > 0}
-        <div data-part="modal-text" class="mt-1 text-sm text-textcolor2">{fillLang(language.chroMemoryLoreRemoved, { count: loreTrace.trimmed.removed })}</div>
+        <div data-part="modal-text" class="mt-1 text-sm text-textcolor2">{language.chroMemoryLoreRemoved(loreTrace.trimmed.removed)}</div>
       {/if}
     </div>
     {#if loreTrace.items.length > 0}

@@ -55,11 +55,11 @@
         if (users.kind === 'presets') {
             const parts: string[] = []
             if (users.working) parts.push(language.connectionsUsedByCurrent)
-            if (users.presets.length > 0) parts.push(fillLang(language.connectionsUsedByPresets, { n: users.presets.length }))
+            if (users.presets.length > 0) parts.push(language.connectionsUsedByPresets(users.presets.length))
             return parts.length > 0 ? parts.join(' · ') : language.connectionsNotUsed
         }
         if (users.kind === 'models') {
-            return users.models.length > 0 ? fillLang(language.connectionsUsedByModels, { n: users.models.length }) : language.connectionsNotUsed
+            return users.models.length > 0 ? language.connectionsUsedByModels(users.models.length) : language.connectionsNotUsed
         }
         if (users.kind === 'shadowed') {
             return fillLang(language.connectionsShadowed, { provider: providerLabel(conn.provider) })

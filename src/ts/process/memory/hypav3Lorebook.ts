@@ -153,15 +153,13 @@ function commentOf(n: number): string {
     return fillLang(language.hypaV3Modal.lorebookEntryComment, { index: n });
 }
 
-function confirmText(template: string, count: number, skipped: number): string {
-    const text = fillLang(template, { count });
+function confirmText(template: (count: number) => string, count: number, skipped: number): string {
+    const text = template(count);
 
     return skipped > 0
         ? text +
               "\n" +
-              fillLang(language.hypaV3Modal.lorebookTransferSkippedNote, {
-                  skipped,
-              })
+              language.hypaV3Modal.lorebookTransferSkippedNote(skipped)
         : text;
 }
 
@@ -215,9 +213,7 @@ export async function exportSummariesToChatLore(
     chat.localLore.push(...fresh.entries);
     markCharacterForSave(char.chaId);
     alertNormal(
-        fillLang(language.hypaV3Modal.exportToLorebookDone, {
-            count: fresh.entries.length,
-        })
+        language.hypaV3Modal.exportToLorebookDone(fresh.entries.length)
     );
 
     return fresh.entries.length;
@@ -282,7 +278,7 @@ export async function importChatLoreAsSummaries(
     }
 
     markCharacterForSave(char.chaId);
-    alertNormal(fillLang(language.hypaV3Modal.importFromLorebookDone, { count: added }));
+    alertNormal(language.hypaV3Modal.importFromLorebookDone(added));
 
     return added;
 }

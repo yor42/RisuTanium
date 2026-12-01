@@ -1,0 +1,89 @@
+/**
+ * Count-branching strings (#1091): at a count of 1 English must not read "1 summaries",
+ * "1 presets" or "1 custom models", and every locale must still render the count at 0 and many.
+ */
+import { describe, test, expect } from 'vitest'
+import { languageEnglish } from './en'
+import { languageKorean } from './ko'
+import { languageChinese } from './cn'
+import { languageChineseTraditional } from './zh-Hant'
+import { languageVietnamese } from './vi'
+import { languageGerman } from './de'
+import { languageSpanish } from './es'
+import { languageJapanese } from './ja'
+
+type Lang = typeof languageEnglish
+
+interface Case {
+    name: string
+    call: (l: Lang, n: number) => string
+    /** English text at a count of 1, and a fragment the plural form must contain at 5. */
+    one: string
+    five: string
+}
+
+const cases: Case[] = [
+    { name: 'chroMemorySearched', call: (l, n) => l.chroMemorySearched(n, n), one: 'Searched 1 older message (1 piece)', five: 'Searched 5 older messages (5 pieces)' },
+    { name: 'chroMemoryMadeRoom', call: (l, n) => l.chroMemoryMadeRoom(n, n), one: 'Left out 1 more message (1 token) to make room', five: 'Left out 5 more messages (5 tokens) to make room' },
+    { name: 'chroMemoryItemsDropped', call: (l, n) => l.chroMemoryItemsDropped(n), one: '1 found item did not fit', five: '5 found items did not fit' },
+    { name: 'chroMemoryLoreRemoved', call: (l, n) => l.chroMemoryLoreRemoved(n), one: '1 recalled lorebook entry left out to make room', five: '5 recalled lorebook entries left out to make room' },
+    { name: 'connectionsUsedByPresets', call: (l, n) => l.connectionsUsedByPresets(n), one: 'Used by 1 preset', five: 'Used by 5 presets' },
+    { name: 'connectionsUsedByModels', call: (l, n) => l.connectionsUsedByModels(n), one: 'Used by 1 custom model', five: 'Used by 5 custom models' },
+    { name: 'hypaV3Modal.bulkApplyConfirm', call: (l, n) => l.hypaV3Modal.bulkApplyConfirm(n + 1, n), one: 'Merge the 2 selected summaries into one? This removes 1 of them. This cannot be undone.', five: 'Merge the 6 selected summaries into one? This removes 5 of them. This cannot be undone.' },
+    { name: 'hypaV3Modal.exportToLorebookConfirm', call: (l, n) => l.hypaV3Modal.exportToLorebookConfirm(n), one: 'Add 1 summary to this chat\'s lorebook as a new entry?', five: 'Add 5 summaries to this chat\'s lorebook as new entries?' },
+    { name: 'hypaV3Modal.importFromLorebookConfirm', call: (l, n) => l.hypaV3Modal.importFromLorebookConfirm(n), one: 'Add 1 entry from this chat\'s lorebook as a new summary,', five: 'Add 5 entries from this chat\'s lorebook as new summaries,' },
+    { name: 'hypaV3Modal.lorebookTransferSkippedNote', call: (l, n) => l.hypaV3Modal.lorebookTransferSkippedNote(n), one: '1 already present will be skipped.', five: '5 already present will be skipped.' },
+    { name: 'hypaV3Modal.exportToLorebookDone', call: (l, n) => l.hypaV3Modal.exportToLorebookDone(n), one: 'Added 1 entry to this chat\'s lorebook.', five: 'Added 5 entries to this chat\'s lorebook.' },
+    { name: 'hypaV3Modal.importFromLorebookDone', call: (l, n) => l.hypaV3Modal.importFromLorebookDone(n), one: 'Added 1 summary.', five: 'Added 5 summaries.' },
+]
+
+const locales: Array<[string, Lang]> = [
+    ['ko', languageKorean as unknown as Lang],
+    ['cn', languageChinese as unknown as Lang],
+    ['zh-Hant', languageChineseTraditional as unknown as Lang],
+    ['vi', languageVietnamese as unknown as Lang],
+    ['de', languageGerman as unknown as Lang],
+    ['es', languageSpanish as unknown as Lang],
+    ['ja', languageJapanese as unknown as Lang],
+]
+
+describe('English count-branching strings', () => {
+    test.each(cases)('$name: 1 is singular, 5 is plural', ({ call, one, five }) => {
+        expect(call(languageEnglish, 1)).toContain(one)
+        expect(call(languageEnglish, 5)).toContain(five)
+    })
+
+    test.each(cases.filter(c => c.name !== 'hypaV3Modal.bulkApplyConfirm'))('$name: 0 keeps the plural form', ({ call, five }) => {
+        const zero = call(languageEnglish, 0)
+        expect(zero).toContain(five.replace(/5/g, '0'))
+    })
+})
+
+describe('every locale renders the count', () => {
+    for (const [code, lang] of locales) {
+        test.each(cases)(`${code} $name`, ({ name, call }) => {
+            for (const n of [0, 1, 5]) {
+                const text = call(lang, n)
+                expect(typeof text).toBe('string')
+                // bulkApplyConfirm shows the merged count (n + 1); its removed count may read as a word at 1.
+                expect(text).toContain(String(name === 'hypaV3Modal.bulkApplyConfirm' ? n + 1 : n))
+                expect(text).not.toMatch(/undefined|NaN|\{\w+\}/)
+            }
+        })
+    }
+})
+
+describe('German and Spanish singular forms', () => {
+    test('de reads 1 as singular', () => {
+        expect(languageGerman.connectionsUsedByPresets(1)).toBe('Von 1 Voreinstellung verwendet')
+        expect(languageGerman.chroMemoryItemsDropped(1)).toBe('1 gefundener Eintrag passte nicht')
+        expect(languageGerman.hypaV3Modal.importFromLorebookDone(1)).toBe('1 Zusammenfassung wurde hinzugefügt.')
+        expect(languageGerman.hypaV3Modal.bulkApplyConfirm(2, 1)).toContain('Die übrige Zusammenfassung wird entfernt.')
+    })
+    test('es reads 1 as singular', () => {
+        expect(languageSpanish.connectionsUsedByModels(1)).toBe('Usada por 1 modelo personalizado')
+        expect(languageSpanish.chroMemoryItemsDropped(1)).toBe('1 elemento encontrado no cupo')
+        expect(languageSpanish.hypaV3Modal.importFromLorebookDone(1)).toBe('Se añadió 1 resumen.')
+        expect(languageSpanish.hypaV3Modal.bulkApplyConfirm(2, 1)).toContain('El otro resumen se eliminará.')
+    })
+})
