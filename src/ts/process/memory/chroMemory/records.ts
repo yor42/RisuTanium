@@ -85,6 +85,27 @@ export function recordTextOf(preWrap: string): string {
     return preWrap.replace(THOUGHTS, '').replace(ASSET_PROMPT, '')
 }
 
+/** How many of the newest user messages feed the keyword rank (the newest plus the ones before it); the vector query always stays on the newest alone. */
+export const KEYWORD_QUERY_MESSAGES = 3
+
+/** The user-role captured messages before the newest one, oldest first, at most KEYWORD_QUERY_MESSAGES - 1. */
+export function priorUserRefs(capture: SendCapture): CapturedMessage[] {
+    const out: CapturedMessage[] = []
+    const all = [...capture.refs.values()]
+    const end = capture.newest ? all.lastIndexOf(capture.newest) : -1
+    for (let i = end - 1; i >= 0 && out.length < KEYWORD_QUERY_MESSAGES - 1; i--) {
+        if (all[i].msg.role === 'user') out.unshift(all[i])
+    }
+    return out
+}
+
+/** The text handed to the keyword rank: the earlier messages' text oldest first, then the newest, newline-joined; empty texts are skipped. */
+export function keywordQueryText(newestText: string, priors: readonly MessageRecord[]): string {
+    const parts = priors.map((p) => recordTextOf(p.preWrap)).filter((t) => t)
+    parts.push(newestText)
+    return parts.join('\n')
+}
+
 export function recordOf(ref: CapturedMessage, userName: string): MessageRecord {
     return {
         chatId: ref.msg.chatId ?? '',
