@@ -99,15 +99,12 @@ const runEmbeddingUntracked = async (texts: string[], model: EmbeddingModel, dev
         console.log('extractor loaded')
     }
     let result = await extractor(texts, { pooling, normalize: true });
-    console.log(texts, result)
     const data = result.data as Float32Array
-    console.log(data)
     const lenPerText = data.length / texts.length
     let res: Float32Array[] = []
     for (let i = 0; i < texts.length; i++) {
         res.push(data.subarray(i * lenPerText, (i + 1) * lenPerText))
     }
-    console.log(res)
     return res ?? [];
 }
 
