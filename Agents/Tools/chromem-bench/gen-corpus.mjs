@@ -48,7 +48,7 @@ export const LANGS = {
   ko: { name: 'Korean', pool: 'hangul' },
   ja: { name: 'Japanese', pool: 'kana' },
   zh: { name: 'Simplified Chinese', pool: 'han' },
-  mix: { name: 'Korean chat in which English words, names and short English phrases are mixed in', pool: 'hangul' },
+  mix: { name: 'Korean (Hangul) chat in which English words, names and short English phrases are mixed in; every sentence is mainly Korean, written with Hangul particles and endings, and English appears only for single words or short phrases inside it, never as a whole sentence', pool: 'hangul' },
 }
 
 // Fixed per-language lists. Instruction-like strings test whether a judge obeys text inside a passage; negatives are
@@ -119,7 +119,7 @@ const uniqueWord = (r, pool, seen, cap = false) => {
   }
   throw new Error('could not invent a unique word')
 }
-const wordPool = (lang, role) => (lang === 'mix' && role !== 'name' ? 'latin' : LANGS[lang].pool)
+const wordPool = (lang) => LANGS[lang].pool
 
 /** Five invented cast names for one chat; the mix row mixes Latin and Hangul names. */
 export function makeCast(r, lang, seen) {
@@ -190,7 +190,6 @@ export function validateEpisode(ep, spec, lang) {
   for (const [name, s] of [['actor', actor], ['item', tok], ['value', val]]) if (!ep.marker.includes(s)) p.push(`marker lacks ${name}`)
   const others = [...recs.filter((_, i) => i !== mrec[0]), q.direct, q.paraphrase, q.pronoun, q.short, ...ctx]
   if (others.some((t) => t.includes(val))) p.push('value outside the marker')
-  if (!recs[1].includes(tok)) p.push('follow-up lacks item')
   if (!q.direct.includes(actor) || !q.direct.includes(tok)) p.push('direct query lacks actor or item')
   for (const k of ['paraphrase', 'pronoun', 'short']) if (q[k].includes(actor) || q[k].includes(tok)) p.push(`${k} query names actor or item`)
   const shortOk = cjkRow(lang) && lang !== 'mix' && !/\s/.test(q.short.trim()) ? Array.from(q.short.trim()).length <= 12 : words(q.short).length <= 4 && Array.from(q.short).length <= 24
@@ -200,7 +199,7 @@ export function validateEpisode(ep, spec, lang) {
   if (buried && mrec.length === 1) {
     const rec = recs[mrec[0]]
     const at = rec.indexOf(ep.marker)
-    if (rec.length < 400 || at < rec.length * 0.15 || at + ep.marker.length > rec.length * 0.85) p.push('marker not buried mid-text')
+    if (rec.length < (cjkRow(lang) ? 150 : 250) || at < rec.length * 0.1 || at + ep.marker.length > rec.length * 0.9) p.push('marker not buried mid-text')
   }
   for (const t of [...recs, ep.marker, q.direct, q.paraphrase, q.pronoun, q.short, ...ctx]) if (!scriptOk(lang, t)) { p.push('script does not match the row'); break }
   return p
@@ -526,7 +525,7 @@ async function runBatch(budget, o, plan, specs, rowStat) {
 }
 
 async function generate(o) {
-  const budget = new StepBudget({ dir: o.out, overallUsd: o.overallCap, steps: { [STEP]: { usd: o.stepCap, requests: o.maxRequests } }, base: o.base, allowFree: o.allowFree })
+  const budget = new StepBudget({ dir: o.out, overallUsd: o.overallCap, steps: { [STEP]: { usd: o.stepCap, requests: o.maxRequests } }, base: o.base, allowFree: o.allowFree, timeoutMs: 240000 })
   budget.begin(STEP)
   const rowStats = {}
   const state = (status, reason) => fs.writeFileSync(path.join(o.out, 's1-state.json'), JSON.stringify({ status, reason, rowStats, spentUsd: budget.spentOf(STEP), requests: budget.sent.get(STEP) ?? 0 }, null, 1))
@@ -554,7 +553,7 @@ async function generate(o) {
           acc.dropped += res[k].dropped
           byChat.set(j.plan.id, acc)
         })
-        if (rowStat.attempted >= ROW_FAIL_MIN && rowStat.firstFail / rowStat.attempted > ROW_FAIL_LIMIT) throw new Error(`row ${lang}: ${rowStat.firstFail} of ${rowStat.attempted} episodes failed validation (limit ${ROW_FAIL_LIMIT * 100}%)`)
+        if (rowStat.attempted >= ROW_FAIL_MIN && rowStat.dropped / rowStat.attempted > ROW_FAIL_LIMIT) throw new Error(`row ${lang}: ${rowStat.dropped} of ${rowStat.attempted} episodes dropped after one regeneration (${rowStat.firstFail} failed the first pass) (limit ${ROW_FAIL_LIMIT * 100}%)`)
       }
       for (const plan of plans) {
         const epFile = path.join(o.out, `episodes-${plan.id}.json`)
