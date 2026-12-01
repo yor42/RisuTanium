@@ -67,8 +67,16 @@ function fingerprint(text: string): string {
     return Array.from(sha256(new TextEncoder().encode(text)).slice(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** Sanity check only (Google validates the account): the domain after the last '@' must be gserviceaccount.com or a subdomain of it. */
+export function isServiceAccountEmail(email: string): boolean {
+    const at = email.lastIndexOf('@')
+    if (at < 1) return false
+    const domain = email.slice(at + 1).toLowerCase()
+    return domain === 'gserviceaccount.com' || domain.endsWith('.gserviceaccount.com')
+}
+
 async function mintToken(email: string, key: string): Promise<string> {
-    if (!email.includes('gserviceaccount.com')) {
+    if (!isServiceAccountEmail(email)) {
         throw new Error(language.errors.vertexInvalidClientEmail)
     }
     if (!key.includes('-----BEGIN PRIVATE KEY-----') ||

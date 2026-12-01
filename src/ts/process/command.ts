@@ -314,11 +314,9 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
             return ''
         }
         case 'setvar':{
-            console.log(namedArg, arg)
             const chat = resolved.chat
             chat.scriptstate = chat.scriptstate ?? {}
             chat.scriptstate['$' + namedArg['key']] = arg
-            console.log(chat.scriptstate)
 
             subject.mark()
             return ''
