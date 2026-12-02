@@ -269,7 +269,7 @@
     <!-- Close button (mobile only) -->
     <button
         onclick={closeIris}
-        class="absolute right-4 top-4 flex items-center gap-1 rounded-md bg-black/40 px-2 py-1 text-xs text-white/50 transition hover:bg-black/60 hover:text-white/80"
+        class="risu-focus-ring absolute right-4 top-4 flex min-h-11 items-center gap-1.5 rounded-lg border border-darkborderc bg-darkbg px-3 text-sm text-textcolor hover:bg-darkbutton"
         aria-label={language.uiCommon.close}
         data-part="modal-close"
     >
@@ -282,7 +282,7 @@
     <!-- Back to the chat view -->
     <button
         onclick={() => { irisStore.view = "sheet"; }}
-        class="absolute left-4 top-4 flex items-center gap-1 rounded-md bg-black/40 px-2 py-1 text-xs text-white/50 transition hover:bg-black/60 hover:text-white/80"
+        class="risu-focus-ring absolute left-4 top-4 flex min-h-11 items-center gap-1.5 rounded-lg border border-darkborderc bg-darkbg px-3 text-sm text-textcolor hover:bg-darkbutton"
         data-part="modal-action"
     >
         {language.iris.chatView}
@@ -307,18 +307,18 @@
             transition:fade={{ duration: 200 }}
         >
             <div
-                class="flex w-full max-w-2xl flex-col rounded-2xl border border-white/15 bg-black/90 shadow-2xl"
+                class="flex w-full max-w-2xl flex-col rounded-2xl border border-darkborderc bg-darkbg shadow-2xl"
                 style="max-height: 70vh;"
                 data-part="modal-frame"
                 transition:fly={{ y: -20, duration: 250 }}
             >
                 <!-- Header -->
                 <div
-                    class="flex items-center justify-end border-b border-white/10 px-6 py-3 gap-3"
+                    class="flex items-center justify-end border-b border-darkborderc px-3 py-1 gap-3"
                     data-part="modal-header"
                 >
                     <button
-                        class="text-white/40 transition hover:text-white/80"
+                        class="risu-focus-ring flex h-11 w-11 items-center justify-center rounded-lg text-textcolor2 hover:bg-darkbutton hover:text-textcolor"
                         aria-label={language.reset}
                         data-part="modal-action"
                         onclick={async () => {
@@ -342,7 +342,7 @@
                     </button>
                     <button
                         onclick={closeBacklog}
-                        class="text-white/40 transition hover:text-white/80"
+                        class="risu-focus-ring flex h-11 w-11 items-center justify-center rounded-lg text-textcolor2 hover:bg-darkbutton hover:text-textcolor"
                         aria-label={language.iris.closeBacklog}
                         data-part="modal-close"
                     >
@@ -377,20 +377,17 @@
                             data-part="modal-row"
                         >
                             <span
-                                class="text-xs font-semibold {line.speaker ===
-                                'You'
-                                    ? 'text-emerald-400'
-                                    : 'text-indigo-400'}"
+                                class="text-xs font-semibold text-textcolor2"
                                 data-part="modal-text"
                             >
                                 {line.speaker}
                             </span>
                             <div
-                                class="max-w-prose rounded-xl px-4 py-2 text-sm leading-relaxed text-white/90
+                                class="max-w-prose rounded-xl px-4 py-2 text-sm leading-relaxed text-textcolor
                 {line.speaker === 'You'
-                                    ? 'rounded-tr-sm bg-emerald-900/60'
-                                    : 'rounded-tl-sm bg-indigo-900/60'}
-                {i === currentIndex ? 'ring-1 ring-white/20' : ''}"
+                                    ? 'rounded-tr-sm border border-darkborderc bg-selected'
+                                    : 'rounded-tl-sm border border-darkborderc bg-bgcolor'}
+                {i === currentIndex ? 'ring-2 ring-borderc' : ''}"
                                 data-part="modal-text"
                             >
                                 {line.text}
@@ -408,7 +405,7 @@
         transition:fly={{ y: 40, duration: 300 }}
     >
         <div
-            class="relative rounded-xl border border-white/20 bg-black/80 px-8 py-6 shadow-2xl"
+            class="relative rounded-xl border border-darkborderc bg-darkbg/95 px-5 py-5 shadow-2xl sm:px-8 sm:py-6"
             data-part="modal-frame"
         >
             <!-- Backlog button -->
@@ -416,7 +413,7 @@
                 onclick={openBacklog}
                 title={language.iris.viewBacklog}
                 data-part="modal-action"
-                class="absolute right-4 top-4 flex items-center gap-1 rounded-md px-2 py-1 text-xs text-white/40 transition hover:bg-white/10 hover:text-white/70"
+                class="risu-focus-ring absolute right-2 top-2 flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm text-textcolor2 hover:bg-darkbutton hover:text-textcolor"
             >
                 <svg
                     class="h-3.5 w-3.5"
@@ -437,10 +434,10 @@
             <!-- Speaker name tag -->
             {#if current?.speaker}
                 <div
-                    class="absolute -top-5 left-6 rounded-md px-4 py-1 text-sm font-semibold tracking-wide text-white shadow-lg
+                    class="absolute -top-5 left-6 rounded-md border border-borderc px-4 py-1 text-sm font-semibold tracking-wide shadow-lg
             {current.speaker === 'You'
-                        ? 'bg-emerald-600'
-                        : 'bg-indigo-600'}"
+                        ? 'bg-selected risu-on-selected'
+                        : 'bg-bgcolor text-textcolor'}"
                     data-part="modal-title"
                 >
                     {current.speaker}
@@ -456,24 +453,24 @@
                 aria-label={isTyping || !current ? language.iris.dialogueLoading : fillLang(language.iris.dialogueAriaLabel, { speaker: current.speaker, text: displayedText })}
                 aria-live="polite"
                 aria-atomic="true"
-                class="min-h-20 cursor-pointer select-none text-base leading-relaxed text-white/90"
+                class="min-h-20 cursor-pointer select-none text-base leading-relaxed text-textcolor"
                 data-part="modal-body"
             >
                 {displayedText}
                 {#if isTyping}
                     <span class="animate-pulse" aria-hidden="true">▌</span>
                 {:else if current?.tip}
-                    <div class="mt-2 rounded-md bg-white/10 px-3 py-2 text-sm text-white/70" data-part="modal-text">
+                    <div class="mt-2 rounded-md border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor2" data-part="modal-text">
                         {current.tip}
                     </div>
                 {/if}
                 {#if isUnsupportedModel}
-                    <div class="mt-2 rounded-md bg-red-600/80 px-3 py-2 text-sm text-white" data-part="modal-text">
+                    <div class="mt-2 rounded-md border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text">
                         {language.iris.unsupportedModel}
                     </div>
                 {/if}
                 {#if irisSession.status === "failed"}
-                    <div class="mt-2 rounded-md bg-red-600/80 px-3 py-2 text-sm text-white" data-part="modal-text">
+                    <div class="mt-2 rounded-md border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text">
                         {language.iris.loadFailed}
                     </div>
                 {/if}
@@ -485,17 +482,17 @@
                     class="mt-1 flex items-center gap-2"
                     transition:fade={{ duration: 150 }}
                 >
-                    <span class="text-xs text-white/40">{language.iris.typing}</span
+                    <span class="text-xs text-textcolor2">{language.iris.typing}</span
                     >
                     <span class="flex gap-1">
                         <span
-                            class="h-1.5 w-1.5 animate-bounce rounded-full bg-indigo-400 [animation-delay:0ms]"
+                            class="iris-wait-dot h-1.5 w-1.5 animate-bounce rounded-full bg-borderc [animation-delay:0ms]"
                         ></span>
                         <span
-                            class="h-1.5 w-1.5 animate-bounce rounded-full bg-indigo-400 [animation-delay:150ms]"
+                            class="iris-wait-dot h-1.5 w-1.5 animate-bounce rounded-full bg-borderc [animation-delay:150ms]"
                         ></span>
                         <span
-                            class="h-1.5 w-1.5 animate-bounce rounded-full bg-indigo-400 [animation-delay:300ms]"
+                            class="iris-wait-dot h-1.5 w-1.5 animate-bounce rounded-full bg-borderc [animation-delay:300ms]"
                         ></span>
                     </span>
                 </div>
@@ -503,13 +500,13 @@
 
             <!-- The tool-round limit: the question stays, and Continue asks again -->
             {#if irisSession.capped}
-                <div class="mt-2 flex items-center gap-2 text-sm text-white/70">
+                <div class="mt-2 flex items-center gap-2 text-sm text-textcolor2">
                     <span class="flex-1" data-part="modal-text">
                         {fillLang(language.errors.toolLoopLimit, { rounds: TOOL_LOOP_MAX_ROUNDS })}
                     </span>
                     <button
                         onclick={() => { void continueIris(); }}
-                        class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+                        class="risu-focus-ring min-h-11 rounded-lg border border-borderc bg-selected px-4 text-sm font-medium risu-on-selected disabled:opacity-40"
                         data-part="modal-action"
                     >
                         {language.iris.continue}
@@ -533,12 +530,12 @@
                             ? language.iris.waitingForReply
                             : language.iris.typeMessage}
                         disabled={waitingForReply || !ready}
-                        class="flex-1 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm text-white placeholder-white/30 outline-none transition focus:border-indigo-400 focus:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="risu-focus-ring min-h-11 flex-1 rounded-lg border border-borderc bg-bgcolor px-3 text-sm text-textcolor placeholder:text-textcolor2 disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     {#if irisSession.running}
                         <button
                             onclick={stopIris}
-                            class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+                            class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc px-4 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
                             data-part="modal-action"
                         >
                             {language.utility.stop}
@@ -547,7 +544,7 @@
                         <button
                             onclick={submitUserInput}
                             disabled={!userInput.trim() || waitingForReply || isUnsupportedModel || !ready}
-                            class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
+                            class="risu-focus-ring min-h-11 rounded-lg border border-borderc bg-selected px-4 text-sm font-medium risu-on-selected disabled:opacity-40"
                             data-part="modal-action"
                         >
                             {language.uiCommon.send}
@@ -570,3 +567,8 @@
 {:else}
     <IrisSheet />
 {/if}
+
+<style>
+    @media (prefers-reduced-motion: reduce) { :global(html:not(.rm-off)) .iris-wait-dot { animation: none; } }
+    :global(html.rm) .iris-wait-dot, :global(html[data-low-power]) .iris-wait-dot, :global(html.nexus-low-power) .iris-wait-dot { animation: none; }
+</style>

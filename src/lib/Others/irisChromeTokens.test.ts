@@ -35,3 +35,15 @@ describe('T11 the sheet and the card read the scheme utilities only', () => {
         expect(source).not.toContain('--nexus')
     })
 })
+
+describe('T11 the novel modal reads the scheme utilities except for its two scrims', () => {
+    test('regression reproducer: no raw colour is left but the root and backlog scrims, and no token is read', () => {
+        const source = read('src/lib/Others/IrisModal.svelte')
+        const found = rawColours(source)
+        expect(found.filter((token) => token !== 'bg-black/60' && token !== 'bg-black/70')).toEqual([])
+        expect(found.filter((token) => token === 'bg-black/60')).toHaveLength(1)
+        expect(found.filter((token) => token === 'bg-black/70')).toHaveLength(1)
+        expect(source).not.toContain('var(--')
+        expect(source).not.toContain('--nexus')
+    })
+})

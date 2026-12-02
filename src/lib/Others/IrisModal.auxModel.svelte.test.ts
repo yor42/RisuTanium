@@ -90,7 +90,7 @@ async function noticeShown(db: Record<string, unknown>): Promise<boolean> {
     mounted.push({ target, app })
     await vi.advanceTimersByTimeAsync(5000)
     flushSync()
-    return target.querySelector('[class*="bg-red-600"]') !== null
+    return target.querySelector('[class*="border-s-draculared"]') !== null
 }
 
 beforeEach(() => {
