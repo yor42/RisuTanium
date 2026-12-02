@@ -33,13 +33,8 @@ import { readEntry, type ZipIndex } from './zip64Reader'
 /** A block over this many uncompressed bytes is damaged (A3.1). */
 export const BLOCK_MAX_BYTES = 1024 * 1024 * 1024
 
-/** Side sections are read through only when their restore items total at most this many bytes. */
-export const SIDE_PRECHECK_CAP_BYTES = 64 * 1024 * 1024
-
 export interface VerifyOptions {
     manifestCap?: number
-    /** Test seam: the cap on the side sections' total bytes. */
-    sideCheckCapBytes?: number
     /** Called as the units pass advances, with a whole percent of the blocks read. */
     onProgress?: (percent: number) => void
 }
@@ -72,8 +67,6 @@ export interface Store2Plan {
 
 export interface SidePlanItem {
     action: SideAction
-    precheck: 'ok' | 'corrupt' | 'not-checked'
-    reason: string | null
 }
 
 export interface VerifiedRtb {
@@ -280,32 +273,9 @@ async function readInlayMetas(source: RangeSource, index: ZipIndex, pairs: reado
     return null
 }
 
-/** The side items: a restore item's data entry is read through when the restore items total at most `cap` bytes. */
-async function planSide(source: RangeSource, index: ZipIndex, rows: readonly SectionRow[], manifest: RtbManifest, cap: number): Promise<SidePlanItem[]> {
-    const actions = decideSideSections(rows, manifest.omitted)
-    let total = 0
-    for (const action of actions) {
-        if (action.kind === 'restore') {
-            total += action.row.bytes
-        }
-    }
-    const items: SidePlanItem[] = []
-    for (const action of actions) {
-        if (action.kind !== 'restore' || total > cap) {
-            items.push({ action, precheck: 'not-checked', reason: null })
-            continue
-        }
-        const found = index.find(sideDataName(action.id) as string)
-        if (found.length !== 1) {
-            items.push({ action, precheck: 'corrupt', reason: `${action.id} has no single data entry` })
-            continue
-        }
-        const read = await readEntry(source, index, found[0], () => { })
-        items.push(read.ok === false
-            ? { action, precheck: 'corrupt', reason: `${read.finding.code}: ${read.finding.detail}` }
-            : { action, precheck: 'ok', reason: null })
-    }
-    return items
+/** The side items: the decided actions. Side entries are validated by the restore itself before any store is cleared. */
+function planSide(rows: readonly SectionRow[], manifest: RtbManifest): SidePlanItem[] {
+    return decideSideSections(rows, manifest.omitted).map((action) => ({ action }))
 }
 
 type EntryBytes = { ok: true, bytes: Uint8Array } | { ok: false, reason: string }
@@ -428,7 +398,7 @@ async function verifyUnguarded(source: RangeSource, options: VerifyOptions): Pro
         return { kind: 'damaged', reason: metaProblem }
     }
 
-    const side = await planSide(source, index, rows, manifest, options.sideCheckCapBytes ?? SIDE_PRECHECK_CAP_BYTES)
+    const side = planSide(rows, manifest)
 
     return {
         kind: 'ok',

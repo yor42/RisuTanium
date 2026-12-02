@@ -153,7 +153,7 @@ describe('the accepted file', () => {
         const ok = verified(await verify(file.bytes))
         expect(ok.inlays.map((pair) => pair.id)).toEqual([INLAY_ID])
         expect(ok.side.length).toBe(10)
-        expect(ok.side.find((item) => item.action.id === 'side.iris')?.precheck).toBe('ok')
+        expect(ok.side.find((item) => item.action.id === 'side.iris')?.action).toMatchObject({ kind: 'restore' })
         expect(await namesOf(file.bytes)).toContain(assetEntryName(`${'a1'.repeat(32)}.png`))
     })
 })
@@ -244,17 +244,16 @@ describe('refusals by site (T2)', () => {
         expect(verdict).toMatchObject({ kind: 'newer', item: { why: 'unit' } })
     })
 
-    test('could not read: at the end records, in a block, in an inlay meta and in a side entry (guard)', async () => {
+    test('could not read: at the end records, in a block and in an inlay meta (guard)', async () => {
         const file = await writeRtbFile({
             world,
             inlays: [inlayFixture(INLAY_ID, 'inlay-bytes')],
-            sides: { 'side.iris': { records: iterate([{ key: 'k1', value: { a: 1 } }]) } },
         })
         const size = file.bytes.length
         const cut = loggedSource(file.bytes, (offset, length) => offset + length === size)
         expect((await verifyRtb(cut.source)).kind).toBe('could-not-read')
         const names = await namesOf(file.bytes)
-        for (const name of [names.find((n) => n.startsWith('u/')) as string, inlayEntryNames(INLAY_ID).metaName, 's/iris/data.jsonl']) {
+        for (const name of [names.find((n) => n.startsWith('u/')) as string, inlayEntryNames(INLAY_ID).metaName]) {
             const range = await dataRangeOf(file.bytes, name)
             const log = loggedSource(file.bytes, (offset) => offset === range.start)
             expect((await verifyRtb(log.source)).kind, name).toBe('could-not-read')
@@ -387,16 +386,28 @@ describe('side sections (T15)', () => {
         'side.iris': { records: iterate([{ key: 'k1', value: { a: 1 } }]) },
     })
 
-    test('a bad checksum under the cap is corrupt and not a refusal; over a lowered cap it is not checked (guard)', async () => {
+    test('verify does not read any side data entry: a bad checksum still verifies ok with the same actions, and the restore validates it (reproducer)', async () => {
         const file = await writeRtbFile({ world, sides: sides() })
+        reads.entries.length = 0
+        const good = verified(await verify(file.bytes))
+        const sideEntry = good.index.find('s/iris/data.jsonl')[0]
+        expect(reads.entries).not.toContain(sideEntry)
         const broken = await withBrokenCrc(file.bytes, 's/iris/data.jsonl')
-        const corrupt = verified(await verify(broken)).side.find((item) => item.action.id === 'side.iris')
-        expect(corrupt?.precheck).toBe('corrupt')
-        expect(corrupt?.reason).not.toBeNull()
-        const skipped = verified(await verify(broken, { sideCheckCapBytes: 1 })).side.find((item) => item.action.id === 'side.iris')
-        expect(skipped?.precheck).toBe('not-checked')
-        const good = verified(await verify(file.bytes)).side.find((item) => item.action.id === 'side.iris')
-        expect(good?.precheck).toBe('ok')
+        reads.entries.length = 0
+        const bad = verified(await verify(broken))
+        expect(reads.entries).not.toContain(bad.index.find('s/iris/data.jsonl')[0])
+        expect(bad.side.map((item) => item.action)).toEqual(good.side.map((item) => item.action))
+        expect(bad.side.find((item) => item.action.id === 'side.iris')?.action).toMatchObject({ kind: 'restore' })
+    })
+
+    test('a side entry that cannot be read does not fail verify: it still verifies ok with the same actions (MC-6970)', async () => {
+        const file = await writeRtbFile({ world, sides: sides() })
+        const baseline = verified(await verify(file.bytes)).side.map((item) => item.action)
+        const range = await dataRangeOf(file.bytes, 's/iris/data.jsonl')
+        const log = loggedSource(file.bytes, (offset) => offset === range.start)
+        const result = await verifyRtb(log.source)
+        expect(result.kind).toBe('ok')
+        expect(verified(result).side.map((item) => item.action)).toEqual(baseline)
     })
 
     test('a row that is also omitted is left and named; an unreadable store that is omitted is left alone (guard)', async () => {
