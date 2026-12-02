@@ -192,6 +192,9 @@ class HostMessageListener(
       is BridgeCommand.ImportPickArm -> ImportPick.capture.arm(command.token)
       is BridgeCommand.ImportPickTake -> reply(replyProxy, encodeImportPickReply(command.id, ImportPick.capture.take(command.token)))
       is BridgeCommand.ImportPickMalformedTake -> reply(replyProxy, encodeImportPickReply(command.id, null))
+      is BridgeCommand.ImportPickTakeAll ->
+        reply(replyProxy, encodeImportPickAllReply(command.id, ImportPick.capture.takeAll(command.token)))
+      is BridgeCommand.ImportPickMalformedTakeAll -> reply(replyProxy, encodeImportPickAllReply(command.id, emptyList()))
       is BridgeCommand.VaultAvailable -> vault.run(command) { reply(replyProxy, it) }
       is BridgeCommand.VaultWrap -> vault.run(command) { reply(replyProxy, it) }
       is BridgeCommand.VaultUnwrap -> vault.run(command) { reply(replyProxy, it) }

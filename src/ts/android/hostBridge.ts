@@ -31,11 +31,13 @@ declare global {
         __risuTaniumHost?: HostChannel
         /**
          * Android host, separate-object mode: the capture of the chooser a `.bin` pick opened. Exposed to every frame, so a
-         * frame can replace the arm or read the captured link string; it cannot read the file.
+         * frame can replace the arm or read the captured link strings; whether it can also load their bytes is not verified.
          */
         __risuTaniumImportPickHost?: {
             arm(token: string): boolean
             take(token: string): string
+            /** Every captured link as JSON array text; absent on an older host. */
+            takeAll?(token: string): string
         }
     }
 }
@@ -613,6 +615,64 @@ export async function importPickTake(token: string): Promise<string | null> {
         return typeof uri === 'string' && uri !== '' ? uri : null
     } catch {
         return null
+    }
+}
+
+/** The most links a takeAll answer may hold, and the longest link it may hold; the host applies the same caps. */
+export const IMPORT_PICK_MAX_URIS = 64
+export const IMPORT_PICK_MAX_URI_CHARS = 4096
+
+/** The links when `value` is an array of 1..64 non-empty strings of at most 4096 characters, else none. */
+function readPickUris(value: unknown): string[] {
+    if (!Array.isArray(value) || value.length === 0 || value.length > IMPORT_PICK_MAX_URIS) {
+        return []
+    }
+    const uris: string[] = []
+    for (const entry of value) {
+        if (typeof entry !== 'string' || entry === '' || entry.length > IMPORT_PICK_MAX_URI_CHARS) {
+            return []
+        }
+        uris.push(entry)
+    }
+    return uris
+}
+
+/**
+ * Takes every link the host captured for `token`, once, in the order the chooser returned them. It shares the one-shot
+ * capture with `importPickTake`. Empty when nothing was captured, the token does not match, the host has no capture or
+ * an older host lacks the call, the answer is not 1..64 non-empty links within the length cap, the call fails, or the
+ * host does not answer within `IMPORT_PICK_TAKE_BOUND_MS`. It never throws.
+ */
+export async function importPickTakeAll(token: string): Promise<string[]> {
+    try {
+        if (bind() !== null) {
+            const request = hostRequest('importPick', 'takeAll', [token])
+            if (request === undefined) {
+                return []
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const bounded = new Promise<null>((resolve) => {
+                timer = setTimeout(() => {
+                    request.cancel()
+                    resolve(null)
+                }, IMPORT_PICK_TAKE_BOUND_MS)
+            })
+            try {
+                const reply = await Promise.race([request.reply, bounded])
+                return readPickUris(reply?.uris)
+            } finally {
+                clearTimeout(timer)
+            }
+        }
+        const legacy = window.__risuTaniumImportPickHost
+        if (typeof legacy?.takeAll !== 'function') {
+            return []
+        }
+        // Called as a method: the host object needs its receiver.
+        const text: unknown = legacy.takeAll(token)
+        return typeof text === 'string' ? readPickUris(JSON.parse(text)) : []
+    } catch {
+        return []
     }
 }
 

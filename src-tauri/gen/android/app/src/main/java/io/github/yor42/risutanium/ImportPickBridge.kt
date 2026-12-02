@@ -9,13 +9,19 @@ object ImportPick {
 }
 
 // The separate-object path, for a WebView without message-listener support. Any frame of the page can reach a legacy
-// object, so a frame can replace the arm or read the captured URI string (not the file bytes); the listener path is
-// answered for the main frame only.
-class ImportPickBridge {
+// object, so a frame can replace the arm or read the captured URI strings; whether a frame can also load their bytes is
+// not verified. The listener path is answered for the main frame only. The capture is a parameter so JVM tests can drive
+// the object without the process-wide one.
+class ImportPickBridge(private val capture: ImportPickCapture = ImportPick.capture) {
   @JavascriptInterface
-  fun arm(token: String): Boolean = ImportPick.capture.arm(token)
+  fun arm(token: String): Boolean = capture.arm(token)
 
   // "" when nothing is captured for the token.
   @JavascriptInterface
-  fun take(token: String): String = ImportPick.capture.take(token) ?: ""
+  fun take(token: String): String = capture.take(token) ?: ""
+
+  // Every captured link for the token as JSON array text, the same array the channel reply carries; "[]" when nothing
+  // is captured.
+  @JavascriptInterface
+  fun takeAll(token: String): String = encodeImportPickUris(capture.takeAll(token))
 }

@@ -137,7 +137,7 @@ class ImportPickCaptureTest {
   }
 
   @Test
-  fun severalClipItemsOrACancelCaptureNothing() {
+  fun takeAnswersNullForSeveralClipItemsOrACancel() {
     capture.arm(token)
     capture.onLaunch(get, 5)
     result(data = null, clip = listOf(uri, uri + "1"))
@@ -155,6 +155,118 @@ class ImportPickCaptureTest {
     result()
     assertNull(capture.take(other))
     assertEquals(uri, capture.take(token))
+  }
+
+  private fun bound() {
+    capture.arm(token)
+    capture.onLaunch(get, 5)
+  }
+
+  // KC1
+  @Test
+  fun takeAllAnswersTheClipLinksInOrderElseTheDataLink() {
+    val clip = listOf(uri + "a", uri + "b", uri + "c")
+    bound()
+    result(data = null, clip = clip)
+    assertEquals(clip, capture.takeAll(token))
+    bound()
+    result(data = uri, clip = clip)
+    assertEquals(clip, capture.takeAll(token))
+    bound()
+    result(data = uri)
+    assertEquals(listOf(uri), capture.takeAll(token))
+    bound()
+    result(data = uri, clip = clip)
+    assertEquals(uri, capture.take(token))
+    bound()
+    result(data = null)
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    bound()
+    result(code = 0, data = null, clip = clip)
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+  }
+
+  // KC2
+  @Test
+  fun aPickOverEitherCapAnswersNoLinks() {
+    bound()
+    result(data = null, clip = (1..IMPORT_PICK_MAX_URIS).map { "$uri/$it" })
+    assertEquals(IMPORT_PICK_MAX_URIS, capture.takeAll(token).size)
+    bound()
+    result(data = uri, clip = (1..IMPORT_PICK_MAX_URIS + 1).map { "$uri/$it" })
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    assertNull(capture.take(token))
+    val longest = "content://a/" + "x".repeat(IMPORT_PICK_MAX_URI_CHARS - 12)
+    bound()
+    result(data = null, clip = listOf(uri, longest))
+    assertEquals(listOf(uri, longest), capture.takeAll(token))
+    bound()
+    result(data = null, clip = listOf(uri, longest + "x"))
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    bound()
+    result(data = longest + "x")
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+  }
+
+  // KC3
+  @Test
+  fun takeAndTakeAllShareOneOneShotCapture() {
+    val clip = listOf(uri + "a", uri + "b")
+    bound()
+    result(data = null, clip = clip)
+    assertEquals(clip, capture.takeAll(token))
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    bound()
+    result()
+    assertEquals(listOf(uri), capture.takeAll(token))
+    assertNull(capture.take(token))
+    bound()
+    result()
+    assertEquals(uri, capture.take(token))
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    bound()
+    result(data = null, clip = clip)
+    assertNull(capture.take(token))
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+  }
+
+  // KC3
+  @Test
+  fun takeAllForAWrongTokenTakesNothingAndLeavesTheCapture() {
+    val clip = listOf(uri + "a", uri + "b")
+    bound()
+    result(data = null, clip = clip)
+    assertEquals(emptyList<String>(), capture.takeAll(other))
+    assertEquals(clip, capture.takeAll(token))
+  }
+
+  // KC3
+  @Test
+  fun takeAllIsClearedByANewPageOrANewArmAndNeedsABinding() {
+    val clip = listOf(uri + "a", uri + "b")
+    bound()
+    result(data = null, clip = clip)
+    capture.newPage()
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    bound()
+    result(data = null, clip = clip)
+    capture.arm(token)
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    capture.arm(token)
+    result(data = null, clip = clip)
+    assertEquals(emptyList<String>(), capture.takeAll(token))
+    capture.newPage()
+    assertEquals(emptyList<String>(), capture.takeAll(""))
+  }
+
+  // KC3: a later change to the caller's list does not change the capture.
+  @Test
+  fun theCaptureKeepsItsOwnCopyOfTheClipList() {
+    val clip = mutableListOf(uri + "a", uri + "b")
+    bound()
+    result(data = null, clip = clip)
+    clip.add(uri + "c")
+    assertEquals(listOf(uri + "a", uri + "b"), capture.takeAll(token))
   }
 
   @Test
