@@ -4,15 +4,27 @@ import type { MCPToolCallContext } from '../mcplib'
 import type { RunSubject } from '../../chatOrigin'
 import { readArchivedCharacter, restoreArchivedForWrite } from '../../coldCharacterAccess'
 import { findChaIdHolders } from '../../coldCharacterRestore'
+import { matchCharacters } from './writeRules'
+
+/** An `id` that names more than one character; `callTool` and the handlers report its text as an Error. */
+export class CharacterMatchError extends Error {}
 
 /**
- * With an `id`, the character with that id or name. Without one, the subject's owner when the call
+ * With an `id`, the character whose chaId is `id`, else the one whose name is `id`; several matches in either
+ * pass throw a `CharacterMatchError` naming them. Without an `id`, the subject's owner when the call
  * carries a subject (undefined when the subject is gone or ambiguous -- never the selection), and the
  * selected character when it does not.
  */
 export function getCharacter(id: string, subject?: RunSubject): character | groupChat {
   if (id) {
-    return DBState.db.characters.find((c) => c.chaId === id || c.name === id)
+    const match = matchCharacters(DBState.db.characters, id)
+    if (match.ok) {
+      return DBState.db.characters[match.index]
+    }
+    if ('error' in match && match.error !== null) {
+      throw new CharacterMatchError(match.error.replace(/^Error: /, ''))
+    }
+    return undefined
   }
   if (subject) {
     return subject.resolve()?.owner
@@ -51,9 +63,10 @@ export function getCharacterForWrite(id: string, ctx: MCPToolCallContext): chara
 
 /**
  * Fork-specific internal API (CHORE-01): the character a mutating tool writes, resolved again before the
- * write. Records its chaId in the per-call context (`touched`); the save marks of a whole call
- * are flushed in one place, `RisuAccessClient.callTool`'s `finally` (client.ts), which also covers a
- * handler that throws after a partial write. A refused write records nothing.
+ * write. The save marks of a whole call are flushed in one place, `RisuAccessClient.callTool`'s `finally`
+ * (client.ts), which also covers a handler that throws after a partial write. Only an archive restore records
+ * its chaId here; the handler records the write itself with `noteWrite` once every check has passed, so a
+ * refused write on a warm character marks nothing.
  *
  * A call that carries a subject and no `id` resolves the subject again: null when it is gone or
  * ambiguous. The check that the result still has the chaId chosen earlier is defensive only, since a
@@ -81,11 +94,22 @@ export async function recheckCharacterForWrite(id: string, ctx: MCPToolCallConte
       return null
     }
     current = ready.character as character
-  }
-  if (current.chaId) {
-    ctx.touched.add(current.chaId)
+    // The restore itself rewrites the stored unit, so it is marked even when the write is then refused.
+    if (current.chaId) {
+      ctx.touched.add(current.chaId)
+    }
   }
   return current
+}
+
+/**
+ * Marks `char` for save in the per-call context, right before a write applies. A refused call never reaches
+ * this, so it marks nothing (an archive restore marks itself in `recheckCharacterForWrite`).
+ */
+export function noteWrite(ctx: MCPToolCallContext, char: character): void {
+  if (char.chaId) {
+    ctx.touched.add(char.chaId)
+  }
 }
 
 /**

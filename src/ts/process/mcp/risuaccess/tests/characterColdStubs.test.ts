@@ -27,7 +27,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 vi.mock(import('katex'), () => ({}))
 vi.mock(import('src/ts/lite'), () => ({}))
 
-const alertConfirmMock = vi.hoisted(() => vi.fn(async () => true))
+const alertToolApprovalMock = vi.hoisted(() => vi.fn(async (): Promise<'once' | 'deny'> => 'once'))
 const readColdStorageItemMock = vi.hoisted(() => vi.fn())
 /** Every text shown to the user, except the approval prompt and progress notices. */
 const notices = vi.hoisted(() => ({ texts: [] as string[] }))
@@ -35,7 +35,8 @@ const notices = vi.hoisted(() => ({ texts: [] as string[] }))
 vi.mock(import('src/ts/alert'), () => {
     const show = (msg: string | Error) => { notices.texts.push(msg instanceof Error ? msg.message : String(msg)) }
     return {
-        alertConfirm: alertConfirmMock,
+        alertConfirm: vi.fn(async () => true),
+        alertToolApproval: alertToolApprovalMock,
         alertError: vi.fn(show),
         alertErrorWait: vi.fn(async (msg: string) => { show(msg) }),
         alertNormal: vi.fn(show),
@@ -102,6 +103,7 @@ import { buildColdStub } from 'src/ts/process/tests/coldStubFixture'
 import { restoreColdCharacter } from 'src/ts/process/coldCharacterRestore'
 import type { RunSubject } from 'src/ts/process/chatOrigin'
 import { authorizeToolCall } from '../../toolAuthorize'
+import { asUserCall } from './writeAuthoritySupport'
 
 //#region fixtures
 
@@ -240,7 +242,7 @@ async function callGated(client: RisuAccessClient, name: string, args: Record<st
 
 /** Lets the call reach its approval prompt. */
 async function untilPrompted(): Promise<void> {
-    for (let i = 0; i < 50 && alertConfirmMock.mock.calls.length === 0; i++) {
+    for (let i = 0; i < 50 && alertToolApprovalMock.mock.calls.length === 0; i++) {
         await tick()
     }
 }
@@ -251,8 +253,8 @@ beforeEach(() => {
     notices.texts.length = 0
     readColdStorageItemMock.mockReset()
     installUnitReader()
-    alertConfirmMock.mockReset()
-    alertConfirmMock.mockImplementation(async () => true)
+    alertToolApprovalMock.mockReset()
+    alertToolApprovalMock.mockImplementation(async () => 'once')
     vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
@@ -329,7 +331,7 @@ const writeCases: { name: string, args: Record<string, unknown>, assertWritten: 
     },
     {
         name: 'risu-set-character-lorebook',
-        args: { id: 'hero', name: 'entry2', content: 'added by tool', keys: ['k2'] },
+        args: { id: 'hero', name: 'entry2', content: 'added by tool', keys: ['k2'], create: true },
         assertWritten: (char) => {
             expect(char.globalLore.map((e) => e.comment)).toEqual(['entry1', 'entry2'])
             expect(char.globalLore[1].content).toBe('added by tool')
@@ -342,7 +344,7 @@ const writeCases: { name: string, args: Record<string, unknown>, assertWritten: 
     },
     {
         name: 'risu-set-character-regex-scripts',
-        args: { id: 'hero', name: 'script2', in: 'foo', out: 'bar' },
+        args: { id: 'hero', name: 'script2', in: 'foo', out: 'bar', create: true },
         assertWritten: (char) => expect(char.customscript.map((s) => s.comment)).toEqual(['script1', 'script2']),
     },
     {
@@ -373,7 +375,7 @@ describe('risuaccess write tools on an archived character', () => {
             tracker.character = []
             const client = new RisuAccessClient()
 
-            const text = textOf(await client.callTool(writeCase.name, writeCase.args))
+            const text = textOf(await client.callTool(writeCase.name, asUserCall(writeCase.args)))
 
             expect(text).toMatch(/^Successfully/)
             const hero = liveOf('hero')
@@ -399,7 +401,7 @@ describe('risuaccess write tools on an archived character', () => {
             const stubJson = JSON.stringify(stubBefore)
             const client = new RisuAccessClient()
 
-            const text = textOf(await client.callTool(writeCase.name, writeCase.args))
+            const text = textOf(await client.callTool(writeCase.name, asUserCall(writeCase.args)))
 
             expect(text).not.toContain('Successfully')
             expect(text).toMatch(/^Error/)
@@ -417,7 +419,7 @@ describe('risuaccess write tools on an archived character', () => {
         const stubBefore = DBState.db.characters[1]
         const client = new RisuAccessClient()
 
-        const text = textOf(await client.callTool('risu-set-character-lorebook', { id: 'hero', name: 'entry2', content: 'added by tool' }))
+        const text = textOf(await client.callTool('risu-set-character-lorebook', asUserCall({ id: 'hero', name: 'entry2', content: 'added by tool', create: true })))
 
         expect(text).not.toContain('Successfully')
         expect(DBState.db.characters[1]).toBe(stubBefore)
@@ -428,15 +430,15 @@ describe('risuaccess write tools on an archived character', () => {
 
     test('a character restored by another path while the approval is pending receives the write in the list', async () => {
         installDb()
-        const gate = deferred<boolean>()
-        alertConfirmMock.mockImplementationOnce(() => gate.promise)
+        const gate = deferred<'once' | 'deny'>()
+        alertToolApprovalMock.mockImplementationOnce(() => gate.promise)
         const client = new RisuAccessClient()
 
-        const call = callGated(client, 'risu-set-character-lorebook', { id: 'hero', name: 'entry2', content: 'added by tool' })
+        const call = callGated(client, 'risu-set-character-lorebook', { id: 'hero', name: 'entry2', content: 'added by tool', create: true })
         await untilPrompted()
         const outcome = await restoreColdCharacter(DBState.db.characters[1])
         expect(outcome.status).toBe('restored')
-        gate.resolve(true)
+        gate.resolve('once')
         const text = textOf(await call)
 
         expect(text).toMatch(/^Successfully/)
@@ -454,14 +456,14 @@ describe('risuaccess write tools on an archived character', () => {
             const outcome = await restoreColdCharacter(DBState.db.characters[1])
             expect(outcome.status).toBe('restored')
         }
-        const gate = deferred<boolean>()
-        alertConfirmMock.mockImplementationOnce(() => gate.promise)
+        const gate = deferred<'once' | 'deny'>()
+        alertToolApprovalMock.mockImplementationOnce(() => gate.promise)
         const client = new RisuAccessClient()
 
-        const call = callGated(client, 'risu-set-character-lorebook', { id: 'hero', name: 'entry2', content: 'added by tool' })
+        const call = callGated(client, 'risu-set-character-lorebook', { id: 'hero', name: 'entry2', content: 'added by tool', create: true })
         await untilPrompted()
         DBState.db.characters.splice(1, 1)
-        gate.resolve(true)
+        gate.resolve('once')
         const text = textOf(await call)
 
         expect(text).toContain(NOT_FOUND_TEXT)
@@ -475,24 +477,38 @@ describe('risuaccess write tools on an archived character', () => {
         const owner = DBState.db.characters[1]
         let alive = true
         const subject = { resolve: () => (alive ? { owner } : undefined) } as unknown as RunSubject
-        const gate = deferred<boolean>()
-        alertConfirmMock.mockImplementationOnce(() => gate.promise)
+        const gate = deferred<'once' | 'deny'>()
+        alertToolApprovalMock.mockImplementationOnce(() => gate.promise)
         const client = new RisuAccessClient()
 
-        const call = callGated(client, 'risu-set-character-lorebook', { id: '', name: 'entry2', content: 'added by tool' }, { subject })
+        const call = callGated(client, 'risu-set-character-lorebook', { id: '', name: 'entry2', content: 'added by tool', create: true }, { subject })
         await untilPrompted()
         alive = false
-        gate.resolve(true)
+        gate.resolve('once')
         const text = textOf(await call)
 
         expect(text).toContain(NOT_FOUND_TEXT)
+    })
+
+    test('guard: an archived character restored for a write that then finds no such entry stays marked for save', async () => {
+        installDb()
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: () => {} })
+        const client = new RisuAccessClient()
+
+        const text = textOf(await client.callTool('risu-delete-character-lorebook', asUserCall({ id: 'hero', name: 'no such entry' })))
+
+        expect(text).toMatch(/^Error/)
+        expect(liveOf('hero').coldstorage).toBeUndefined()
+        expect(liveOf('hero').globalLore.map((e) => e.comment)).toEqual(['entry1'])
+        expect(tracker.character).toContain('hero')
     })
 
     test('guard: a write to a full character does not read a unit and reports success', async () => {
         installDb()
         const client = new RisuAccessClient()
 
-        const text = textOf(await client.callTool('risu-set-character-info', { id: 'warm', data: { description: 'rewritten by tool' } }))
+        const text = textOf(await client.callTool('risu-set-character-info', asUserCall({ id: 'warm', data: { description: 'rewritten by tool' } })))
 
         expect(text).toMatch(/^Successfully/)
         expect(liveOf('warm').desc).toBe('rewritten by tool')

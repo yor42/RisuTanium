@@ -2,14 +2,15 @@ import { DBState } from 'src/ts/stores.svelte'
 import { pickHashRand } from 'src/ts/util'
 import type { RisuModule } from 'src/ts/process/modules'
 import { acquireModule, ModuleAcquireError } from 'src/ts/storage/store2/moduleAcquire'
+import { REGEX_STAGES } from 'src/ts/studio/edit/regexEntry'
 import { type MCPTool, MCPToolHandler, type RPCToolCallContent } from '../mcplib'
+import { bindingProblem, type RisuWriteContext } from './approvalBinding'
+import { applyLoreSet, applyRegexSet, locateLore, locateRegex, MODULE_LUA_REFUSAL, moduleNotFound as moduleNotFoundText, renamedNote } from './writePlan'
+import { loreDisplayName, parseWriteArgs, regexDisplayName, type WriteArgs } from './writeRules'
 
-const moduleNotFound = (id: string): RPCToolCallContent[] => [
-  {
-    type: 'text',
-    text: `Error: Module with ID ${id} not found.`,
-  }
-]
+const reply = (text: string): RPCToolCallContent[] => [{ type: 'text', text }]
+
+const moduleNotFound = (id: string): RPCToolCallContent[] => reply(moduleNotFoundText(id))
 
 export class ModuleHandler extends MCPToolHandler {
   /**
@@ -39,6 +40,24 @@ export class ModuleHandler extends MCPToolHandler {
     } finally {
       acquired.release()
     }
+  }
+
+  /**
+   * The shared shape of a module write: validate the arguments first (before any lookup or load), load the module,
+   * then run the synchronous part (address, binding check, apply) with no await in between, so the binding is
+   * compared against the very state it is applied to.
+   */
+  private async writeModule(
+    tool: string,
+    rawArgs: unknown,
+    run: (module: RisuModule, a: WriteArgs) => RPCToolCallContent[],
+  ): Promise<RPCToolCallContent[]> {
+    const parsed = parseWriteArgs(tool, rawArgs)
+    if ('error' in parsed) {
+      return reply(parsed.error)
+    }
+    const a = parsed.args
+    return this.withModule(a.id, async (module) => run(module, a))
   }
 
   getTools(): MCPTool[] {
@@ -94,17 +113,18 @@ export class ModuleHandler extends MCPToolHandler {
         name: 'risu-get-module-info',
       },
       {
-        description: 'Set information about a specific RisuTanium module.',
+        description: 'Set information about a specific RisuTanium module. lowLevelAccess is read-only here: the user changes it in the module settings.',
         inputSchema: {
+          additionalProperties: false,
           properties: {
             data: {
-              description: 'A map of fields to their new values.',
+              additionalProperties: false,
+              description: 'A map of fields to their new values. All fields are written, or none; it must set at least one.',
               properties: {
                 backgroundEmbedding: { type: 'string' },
                 customModuleToggle: { type: 'string' },
                 description: { type: 'string' },
                 enabled: { type: 'boolean' },
-                lowLevelAccess: { type: 'boolean' },
                 name: { type: 'string' },
               },
               type: 'object',
@@ -163,21 +183,29 @@ export class ModuleHandler extends MCPToolHandler {
         name: 'risu-get-module-lorebook',
       },
       {
-        description: 'Update an existing lorebook of a RisuTanium module, or create a new one if it does not exist.',
+        description: 'Update an existing lorebook of a RisuTanium module, or create a new one when "create" is true. A name that does not exist is refused unless "create" is true.',
         inputSchema: {
+          additionalProperties: false,
           properties: {
             alwaysActive: {
-              default: false,
-              description: 'If true, the lorebook is always active regardless of keywords.',
+              description: 'If true, the lorebook is always active regardless of keywords. The keys are kept.',
               type: 'boolean',
             },
             content: {
               description: 'The text content to be inserted into the context.',
               type: 'string',
             },
+            create: {
+              description: 'Set to true to add a new lorebook named "name". Refused when one with that name exists.',
+              type: 'boolean',
+            },
             id: {
               description: 'The ID of the module.',
               type: 'string',
+            },
+            index: {
+              description: 'The position of the lorebook in the list, from the list tool. Required when several lorebooks share the name.',
+              type: 'integer',
             },
             keys: {
               description: 'An array of keywords that activate this lorebook.',
@@ -201,10 +229,15 @@ export class ModuleHandler extends MCPToolHandler {
       {
         description: 'Delete a lorebook from a RisuTanium module.',
         inputSchema: {
+          additionalProperties: false,
           properties: {
             id: {
               description: 'The ID of the module.',
               type: 'string',
+            },
+            index: {
+              description: 'The position of the lorebook in the list. Required when several lorebooks share the name.',
+              type: 'integer',
             },
             name: {
               description: 'The name of the lorebook to delete.',
@@ -231,12 +264,16 @@ export class ModuleHandler extends MCPToolHandler {
         name: 'risu-get-module-regex-scripts',
       },
       {
-        description: 'Update an existing regex script in a RisuTanium module, or create a new one if it does not exist.',
+        description: 'Update an existing regex script in a RisuTanium module, or create a new one when "create" is true. A name that does not exist is refused unless "create" is true.',
         inputSchema: {
+          additionalProperties: false,
           properties: {
             ableFlag: {
-              default: false,
               description: 'Set to true to use the custom "flag" string.',
+              type: 'boolean',
+            },
+            create: {
+              description: 'Set to true to add a new script named "name". Refused when one with that name exists.',
               type: 'boolean',
             },
             flag: {
@@ -250,6 +287,10 @@ export class ModuleHandler extends MCPToolHandler {
             in: {
               description: 'The regex pattern to match.',
               type: 'string',
+            },
+            index: {
+              description: 'The position of the script in the list, from the list tool. Required when several scripts share the name.',
+              type: 'integer',
             },
             name: {
               description: 'The name of the script to update.',
@@ -265,7 +306,7 @@ export class ModuleHandler extends MCPToolHandler {
             },
             type: {
               description: 'The hook where the regex is applied.',
-              enum: ['editdisplay', 'editinput', 'editoutput', 'editprocess'],
+              enum: [...REGEX_STAGES],
               type: 'string',
             },
           },
@@ -277,10 +318,15 @@ export class ModuleHandler extends MCPToolHandler {
       {
         description: 'Delete a regex script from a RisuTanium module.',
         inputSchema: {
+          additionalProperties: false,
           properties: {
             id: {
               description: 'The ID of the module.',
               type: 'string',
+            },
+            index: {
+              description: 'The position of the script in the list. Required when several scripts share the name.',
+              type: 'integer',
             },
             name: {
               description: 'The name of the regex script to delete.',
@@ -307,8 +353,9 @@ export class ModuleHandler extends MCPToolHandler {
         name: 'risu-get-module-lua-script',
       },
       {
-        description: 'Update the Lua script of a RisuTanium module.',
+        description: 'Update the Lua script of a RisuTanium module. An empty "code" clears the script.',
         inputSchema: {
+          additionalProperties: false,
           properties: {
             code: {
               description: 'The new Lua code.',
@@ -327,41 +374,32 @@ export class ModuleHandler extends MCPToolHandler {
     ]
   }
 
-  async handle(toolName: string, args: Record<string, any>): Promise<RPCToolCallContent[] | null> {
+  async handle(toolName: string, args: Record<string, any>, ctx?: RisuWriteContext): Promise<RPCToolCallContent[] | null> {
     switch (toolName) {
       case 'risu-list-modules':
         return await this.listModules(args.count, args.offset)
       case 'risu-get-module-info':
         return await this.getModuleInfo(args.id, args.fields)
       case 'risu-set-module-info':
-        return await this.setModuleInfo(args.id, args.data)
+        return await this.setModuleInfo(args, ctx)
       case 'risu-list-module-lorebooks':
         return await this.listModuleLorebooks(args.id, args.count, args.offset)
       case 'risu-get-module-lorebook':
         return await this.getModuleLorebook(args.id, args.names)
       case 'risu-set-module-lorebook':
-        return await this.setModuleLorebook(args.id, args.name, args.content, args.keys, args.newName, args.alwaysActive)
+        return await this.setModuleLorebook(args, ctx)
       case 'risu-delete-module-lorebook':
-        return await this.deleteModuleLorebook(args.id, args.name)
+        return await this.deleteModuleLorebook(args, ctx)
       case 'risu-get-module-regex-scripts':
         return await this.getModuleRegexScripts(args.id)
       case 'risu-set-module-regex-script':
-        return await this.setModuleRegexScript(
-          args.id,
-          args.name,
-          args.newName,
-          args.in,
-          args.out,
-          args.type,
-          args.flag,
-          args.ableFlag
-        )
+        return await this.setModuleRegexScript(args, ctx)
       case 'risu-delete-module-regex-script':
-        return await this.deleteModuleRegexScript(args.id, args.name)
+        return await this.deleteModuleRegexScript(args, ctx)
       case 'risu-get-module-lua-script':
         return await this.getModuleLuaScript(args.id)
       case 'risu-set-module-lua-script':
-        return await this.setModuleLuaScript(args.id, args.code)
+        return await this.setModuleLuaScript(args, ctx)
     }
     return null
   }
@@ -432,41 +470,33 @@ export class ModuleHandler extends MCPToolHandler {
     })
   }
 
-  async setModuleInfo(id: string, data: any): Promise<RPCToolCallContent[]> {
-    return this.withModule(id, async (module) => {
-
-      const allowedFields = [
-        'name',
-        'description',
-        'enabled',
-        'lowLevelAccess',
-        'backgroundEmbedding',
-        'customModuleToggle',
-      ]
-
-      for (const [key, value] of Object.entries(data)) {
-        if (!allowedFields.includes(key)) continue
-
-        if (key === 'enabled') {
-          const enabledModules = new Set(DBState.db.enabledModules || [])
-          if (value) {
-            enabledModules.add(id)
-          } else {
-            enabledModules.delete(id)
-          }
-          DBState.db.enabledModules = Array.from(enabledModules)
-        } else {
-          // @ts-ignore
-          module[key] = value
-        }
+  async setModuleInfo(rawArgs: unknown, ctx?: RisuWriteContext): Promise<RPCToolCallContent[]> {
+    return this.writeModule('risu-set-module-info', rawArgs, (module, a) => {
+      const data = a.data ?? {}
+      // Enabling runs the module's Lua with whatever lowLevelAccess it has, so the approved value is bound.
+      const problem = bindingProblem(ctx?.writeAuthority, {
+        target: module.id, entry: null, lowLevelAccess: data.enabled === true ? module.lowLevelAccess === true : null,
+      })
+      if (problem) {
+        return reply(problem)
       }
 
-      return [
-        {
-          type: 'text',
-          text: `Successfully updated module ${module.name || id}`,
-        },
-      ]
+      // Every field was validated up front, so the fields are applied together.
+      if (data.name !== undefined) module.name = data.name
+      if (data.description !== undefined) module.description = data.description
+      if (data.backgroundEmbedding !== undefined) module.backgroundEmbedding = data.backgroundEmbedding
+      if (data.customModuleToggle !== undefined) module.customModuleToggle = data.customModuleToggle
+      if (data.enabled !== undefined) {
+        const enabledModules = new Set(DBState.db.enabledModules || [])
+        if (data.enabled) {
+          enabledModules.add(a.id)
+        } else {
+          enabledModules.delete(a.id)
+        }
+        DBState.db.enabledModules = Array.from(enabledModules)
+      }
+
+      return reply(`Successfully updated module ${module.name || a.id}`)
     })
   }
 
@@ -478,8 +508,9 @@ export class ModuleHandler extends MCPToolHandler {
       if (offset < 0) offset = 0
 
       const lorebook = (module.lorebook || []).slice(offset, offset + count)
-      const organized = lorebook.map((entry) => {
+      const organized = lorebook.map((entry, i) => {
         return {
+          index: offset + i,
           alwaysActive: entry.alwaysActive,
           keys: entry.key,
           name: entry.comment || 'Unnamed ' + pickHashRand(5515, entry.content),
@@ -498,9 +529,9 @@ export class ModuleHandler extends MCPToolHandler {
   async getModuleLorebook(id: string, names: string[]): Promise<RPCToolCallContent[]> {
     return this.withModule(id, async (module) => {
 
-      const entries = (module.lorebook || []).filter((l) => {
+      const entries = (module.lorebook || []).flatMap((l, index) => {
         const displayName = l.comment || 'Unnamed ' + pickHashRand(5515, l.content)
-        return names.includes(displayName)
+        return names.includes(displayName) ? [{ entry: l, index }] : []
       })
 
       if (entries.length === 0) {
@@ -512,7 +543,8 @@ export class ModuleHandler extends MCPToolHandler {
         ]
       }
 
-      const result = entries.map((entry) => ({
+      const result = entries.map(({ entry, index }) => ({
+        index,
         alwaysActive: entry.alwaysActive,
         content: entry.content,
         keys: entry.key,
@@ -528,109 +560,55 @@ export class ModuleHandler extends MCPToolHandler {
     })
   }
 
-  async setModuleLorebook(
-    id: string,
-    name: string,
-    content?: string,
-    keys?: string[],
-    newName?: string,
-    alwaysActive?: boolean
-  ): Promise<RPCToolCallContent[]> {
-    return this.withModule(id, async (module) => {
+  async setModuleLorebook(rawArgs: unknown, ctx?: RisuWriteContext): Promise<RPCToolCallContent[]> {
+    const tool = 'risu-set-module-lorebook'
+    return this.writeModule(tool, rawArgs, (module, a) => {
+      const name = a.name ?? ''
+      const where = locateLore(module.lorebook ?? [], tool, a)
+      if ('error' in where) {
+        return reply(where.error)
+      }
+      const problem = bindingProblem(ctx?.writeAuthority, { target: module.id, entry: where.binding, lowLevelAccess: null })
+      if (problem) {
+        return reply(problem)
+      }
 
       if (!module.lorebook) {
         module.lorebook = []
       }
-
-      const index = module.lorebook.findIndex((l) => {
-        const displayName = l.comment || 'Unnamed ' + pickHashRand(5515, l.content)
-        return displayName === name
-      })
-
-      if (index === -1) {
-        const newEntry = {
-          key: alwaysActive ? '' : keys?.join(',') || '',
-          content: content || '',
-          comment: newName || name,
-          alwaysActive: alwaysActive || false,
-          secondkey: '',
-          selective: false,
-          insertorder: 100,
-          mode: 'normal' as const,
-        }
-        module.lorebook.push(newEntry)
-        return [
-          {
-            type: 'text',
-            text: `Successfully added lorebook entry "${newName || name}" to module ${module.name}`,
-          },
-        ]
+      applyLoreSet(module.lorebook, where, a)
+      if (where.mode === 'create') {
+        return reply(`Successfully added lorebook entry "${name}" to module ${module.name}`)
       }
-
-      const entry = module.lorebook[index]
-
-      if (content !== undefined) {
-        entry.content = content
-      }
-      if (keys !== undefined) {
-        entry.key = alwaysActive ? '' : keys.join(',')
-      }
-      if (newName !== undefined) {
-        entry.comment = newName
-      }
-      if (alwaysActive !== undefined) {
-        entry.alwaysActive = alwaysActive
-        if (alwaysActive) {
-          entry.key = ''
-        }
-      }
-
-      return [
-        {
-          type: 'text',
-          text: `Successfully updated lorebook entry "${name}" in module ${module.name}`,
-        },
-      ]
+      const list = module.lorebook
+      return reply(`Successfully updated lorebook entry "${name}" in module ${module.name}${renamedNote(name, () => loreDisplayName(list[where.index]))}`)
     })
   }
 
-  async deleteModuleLorebook(id: string, name: string): Promise<RPCToolCallContent[]> {
-    return this.withModule(id, async (module) => {
-
-      if (!module.lorebook) {
-        module.lorebook = []
+  async deleteModuleLorebook(rawArgs: unknown, ctx?: RisuWriteContext): Promise<RPCToolCallContent[]> {
+    const tool = 'risu-delete-module-lorebook'
+    return this.writeModule(tool, rawArgs, (module, a) => {
+      const where = locateLore(module.lorebook ?? [], tool, a)
+      if ('error' in where || where.mode !== 'existing') {
+        return reply('error' in where ? where.error : 'Error: Lorebook entry not found.')
+      }
+      const problem = bindingProblem(ctx?.writeAuthority, { target: module.id, entry: where.binding, lowLevelAccess: null })
+      if (problem) {
+        return reply(problem)
       }
 
-      const index = module.lorebook.findIndex((l) => {
-        const displayName = l.comment || 'Unnamed ' + pickHashRand(5515, l.content)
-        return displayName === name
-      })
+      module.lorebook.splice(where.index, 1)
 
-      if (index === -1) {
-        return [
-          {
-            type: 'text',
-            text: `Error: Lorebook entry with name "${name}" not found.`,
-          },
-        ]
-      }
-
-      module.lorebook.splice(index, 1)
-
-      return [
-        {
-          type: 'text',
-          text: `Successfully deleted lorebook entry "${name}" from module ${module.name}`,
-        },
-      ]
+      return reply(`Successfully deleted lorebook entry "${a.name}" from module ${module.name}`)
     })
   }
 
   async getModuleRegexScripts(id: string): Promise<RPCToolCallContent[]> {
     return this.withModule(id, async (module) => {
 
-      const organized = (module.regex || []).map((script) => {
+      const organized = (module.regex || []).map((script, index) => {
         return {
+          index,
           comment: script.comment || 'Unnamed ' + pickHashRand(5515, script.in + script.out),
           in: script.in,
           out: script.out,
@@ -649,92 +627,46 @@ export class ModuleHandler extends MCPToolHandler {
     })
   }
 
-  async setModuleRegexScript(
-    id: string,
-    name: string,
-    newName?: string,
-    regexIn?: string,
-    regexOut?: string,
-    type?: string,
-    flag?: string,
-    ableFlag?: boolean
-  ): Promise<RPCToolCallContent[]> {
-    return this.withModule(id, async (module) => {
+  async setModuleRegexScript(rawArgs: unknown, ctx?: RisuWriteContext): Promise<RPCToolCallContent[]> {
+    const tool = 'risu-set-module-regex-script'
+    return this.writeModule(tool, rawArgs, (module, a) => {
+      const name = a.name ?? ''
+      const where = locateRegex(module.regex ?? [], tool, a)
+      if ('error' in where) {
+        return reply(where.error)
+      }
+      const problem = bindingProblem(ctx?.writeAuthority, { target: module.id, entry: where.binding, lowLevelAccess: null })
+      if (problem) {
+        return reply(problem)
+      }
 
       if (!module.regex) {
         module.regex = []
       }
-
-      const index = module.regex.findIndex((r) => {
-        const displayName = r.comment || 'Unnamed ' + pickHashRand(5515, r.in + r.out)
-        return displayName === name
-      })
-
-      if (index === -1) {
-        const newScript = {
-          comment: newName || name,
-          in: regexIn || '',
-          out: regexOut || '',
-          type: type || 'editdisplay',
-          flag: flag || '',
-          ableFlag: ableFlag !== undefined ? ableFlag : true,
-        }
-        module.regex.push(newScript)
-        return [
-          {
-            type: 'text',
-            text: `Successfully added regex script "${newName || name}" to module ${module.name}`,
-          },
-        ]
+      applyRegexSet(module.regex, where, a)
+      if (where.mode === 'create') {
+        return reply(`Successfully added regex script "${name}" to module ${module.name}`)
       }
-
-      const script = module.regex[index]
-
-      if (newName !== undefined) script.comment = newName
-      if (regexIn !== undefined) script.in = regexIn
-      if (regexOut !== undefined) script.out = regexOut
-      if (type !== undefined) script.type = type
-      if (flag !== undefined) script.flag = flag
-      if (ableFlag !== undefined) script.ableFlag = ableFlag
-
-      return [
-        {
-          type: 'text',
-          text: `Successfully updated regex script "${name}" in module ${module.name}`,
-        },
-      ]
+      const list = module.regex
+      return reply(`Successfully updated regex script "${name}" in module ${module.name}${renamedNote(name, () => regexDisplayName(list[where.index]))}`)
     })
   }
 
-  async deleteModuleRegexScript(id: string, name: string): Promise<RPCToolCallContent[]> {
-    return this.withModule(id, async (module) => {
-
-      if (!module.regex) {
-        module.regex = []
+  async deleteModuleRegexScript(rawArgs: unknown, ctx?: RisuWriteContext): Promise<RPCToolCallContent[]> {
+    const tool = 'risu-delete-module-regex-script'
+    return this.writeModule(tool, rawArgs, (module, a) => {
+      const where = locateRegex(module.regex ?? [], tool, a)
+      if ('error' in where || where.mode !== 'existing') {
+        return reply('error' in where ? where.error : 'Error: Regex script not found.')
+      }
+      const problem = bindingProblem(ctx?.writeAuthority, { target: module.id, entry: where.binding, lowLevelAccess: null })
+      if (problem) {
+        return reply(problem)
       }
 
-      const index = module.regex.findIndex((r) => {
-        const displayName = r.comment || 'Unnamed ' + pickHashRand(5515, r.in + r.out)
-        return displayName === name
-      })
+      module.regex.splice(where.index, 1)
 
-      if (index === -1) {
-        return [
-          {
-            type: 'text',
-            text: `Error: Regex script with name "${name}" not found.`,
-          },
-        ]
-      }
-
-      module.regex.splice(index, 1)
-
-      return [
-        {
-          type: 'text',
-          text: `Successfully deleted regex script "${name}" from module ${module.name}`,
-        },
-      ]
+      return reply(`Successfully deleted regex script "${a.name}" from module ${module.name}`)
     })
   }
 
@@ -760,27 +692,20 @@ export class ModuleHandler extends MCPToolHandler {
     })
   }
 
-  async setModuleLuaScript(id: string, code: string): Promise<RPCToolCallContent[]> {
-    return this.withModule(id, async (module) => {
-
-      const firstTrigger = module.trigger?.[0]
-      if (firstTrigger?.effect?.[0]?.type === 'triggerlua') {
-        // @ts-ignore
-        firstTrigger.effect[0].code = code
-        return [
-          {
-            type: 'text',
-            text: `Successfully updated Lua script for module ${module.name}`,
-          },
-        ]
+  async setModuleLuaScript(rawArgs: unknown, ctx?: RisuWriteContext): Promise<RPCToolCallContent[]> {
+    return this.writeModule('risu-set-module-lua-script', rawArgs, (module, a) => {
+      const first = module.trigger?.[0]?.effect?.[0]
+      if (first?.type !== 'triggerlua') {
+        return reply(MODULE_LUA_REFUSAL)
+      }
+      // The approval showed the lowLevelAccess this Lua runs with; a change since then is refused.
+      const problem = bindingProblem(ctx?.writeAuthority, { target: module.id, entry: null, lowLevelAccess: module.lowLevelAccess === true })
+      if (problem) {
+        return reply(problem)
       }
 
-      return [
-        {
-          type: 'text',
-          text: 'Error: User must first change the trigger type to Lua manually.',
-        },
-      ]
+      first.code = a.code ?? ''
+      return reply(`Successfully updated Lua script for module ${module.name}`)
     })
   }
 }

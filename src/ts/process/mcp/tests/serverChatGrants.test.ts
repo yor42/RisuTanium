@@ -30,6 +30,8 @@ vi.mock('../toolApproval', () => ({
     }),
 }))
 
+import { DBState } from 'src/ts/stores.svelte'
+import type { Database } from 'src/ts/storage/database.svelte'
 import { authorizeToolCall } from '../toolAuthorize'
 import { noteVisibleChat, resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { resetToolGrantsForTests } from '../toolGrants'
@@ -176,11 +178,14 @@ describe('no server option', () => {
 
     test('an internal mutating tool outside a workspace keeps once and deny', async () => {
         h.answer = 'server'
-        await callAs(here, 'internal:risuai', 'risu-set-character-info')
-        await callAs(here, 'internal:risuai', 'risu-set-character-info')
+        DBState.db = { characters: [{ chaId: 'c1', name: 'C', type: 'character' }], modules: [] } as unknown as Database
+        const call = () => authorizeToolCall('risu-set-character-info', { id: 'c1', data: { name: 'x' } }, { mcpURL: 'internal:risuai', subject: here })
+        await call()
+        await call()
         expect(h.asked).toHaveLength(2)
         for (const request of h.asked) {
             expect(request.view?.offerServer).toBeFalsy()
+            expect(request.view?.offerAlways).toBe(false)
         }
     })
 

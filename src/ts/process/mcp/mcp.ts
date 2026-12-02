@@ -19,6 +19,7 @@ import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
 import { reportToolStep, type ToolLoopState, type ToolStepOutcome } from "../request/toolLoop";
 import { authorizeToolCall } from "./toolAuthorize";
+import { markUserCall } from "./risuaccess/approvalBinding";
 import { raceAbort } from "../abortRace";
 
 export type MCPToolWithURL = MCPTool & {
@@ -501,9 +502,11 @@ function dispatchOutcome(methodName:string, result:RPCToolCallContent[], toolLoo
 
 /**
  * A call the user made on purpose from the Playground: it asks no approval and is never classified, because
- * the user typed the arguments and pressed the button.
+ * the user typed the arguments and pressed the button. The arguments object is marked as the user's own call,
+ * which is the only authority besides an approval record that lets a mutating `internal:risuai` tool write.
  */
 export async function callMCPToolByUser(mcpURL:string, methodName:string, args:any):Promise<RPCToolCallContent[]> {
+    markUserCall(args);
     return await dispatchToClient(mcpURL, methodName, args, undefined, undefined);
 }
 

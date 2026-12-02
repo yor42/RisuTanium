@@ -3,7 +3,8 @@
  * `callMCPTool` before any client): a handler prompts nothing itself, so a call never asks twice. Drives the
  * real `RisuAccessClient` with its real handlers and the real gate; the confirm dialog is a double.
  *
- * - One prompt per mutating call through the gate, none when the client is called directly.
+ * - One prompt per mutating call through the gate, none for a Playground (user-call) call.
+ * - A mutating call that reaches the client with no approval record and no user mark is refused.
  * - A denied call leaves the data untouched.
  * - The classification matches the client's real tool list: the 13 setters and deleters are mutating, every
  *   get, list and chat-history tool is read, so no handler needs an inline prompt to stay safe.
@@ -13,10 +14,11 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 vi.mock(import('katex'), () => ({}))
 vi.mock(import('src/ts/lite'), () => ({}))
 
-const alertConfirmMock = vi.hoisted(() => vi.fn(async (_text: string, _options?: unknown) => true))
+const alertToolApprovalMock = vi.hoisted(() => vi.fn(async (_view: { summary: string }, _options?: unknown): Promise<'once' | 'deny'> => 'once'))
 
 vi.mock(import('src/ts/alert'), () => ({
-    alertConfirm: alertConfirmMock,
+    alertConfirm: vi.fn(async () => true),
+    alertToolApproval: alertToolApprovalMock,
 }))
 
 vi.mock(import('src/ts/stores.svelte'), () => {
@@ -56,6 +58,7 @@ import { DBState } from 'src/ts/stores.svelte'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import { RisuAccessClient } from '../risuaccess'
+import { asUserCall } from '../risuaccess/tests/writeAuthoritySupport'
 import { authorizeToolCall } from '../toolAuthorize'
 import { classifyTool } from '../toolPermission'
 
@@ -120,8 +123,8 @@ function textOf(result: { type: string, text?: string }[]): string {
 beforeEach(() => {
     resetCharacterSaveMarksForTest()
     installCharacterSaveMarks({ tracker: { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false }, schedule: () => {} })
-    alertConfirmMock.mockReset()
-    alertConfirmMock.mockImplementation(async () => true)
+    alertToolApprovalMock.mockReset()
+    alertToolApprovalMock.mockImplementation(async () => 'once')
     installDb()
 })
 
@@ -129,26 +132,36 @@ describe('mutating risuaccess tools are approved once, at the gate', () => {
     test.each(mutatingCases)('$name: one prompt through the gate, and the tool runs', async ({ name, args }) => {
         const result = textOf(await callGated(new RisuAccessClient(), name, args))
 
-        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
-        expect(String(alertConfirmMock.mock.calls[0][0])).toContain(name)
+        expect(alertToolApprovalMock).toHaveBeenCalledTimes(1)
+        expect(alertToolApprovalMock.mock.calls[0][0].summary).toContain(name)
         expect(result).not.toMatch(/^Error|denied/i)
     })
 
-    test.each(mutatingCases)('$name: the client alone asks nothing', async ({ name, args }) => {
-        const result = textOf(await new RisuAccessClient().callTool(name, args))
+    test.each(mutatingCases)('$name: a user (Playground) call through the client asks nothing and runs', async ({ name, args }) => {
+        const result = textOf(await new RisuAccessClient().callTool(name, asUserCall({ ...args })))
 
-        expect(alertConfirmMock).not.toHaveBeenCalled()
+        expect(alertToolApprovalMock).not.toHaveBeenCalled()
         expect(result).not.toMatch(/^Error|denied/i)
+    })
+
+    test.each(mutatingCases)('$name: the client with no approval and no user mark refuses and writes nothing (new-rule)', async ({ name, args }) => {
+        const before = JSON.stringify(DBState.db)
+
+        const result = textOf(await new RisuAccessClient().callTool(name, { ...args }))
+
+        expect(alertToolApprovalMock).not.toHaveBeenCalled()
+        expect(result).toMatch(/^Error: this change was not approved/)
+        expect(JSON.stringify(DBState.db)).toBe(before)
     })
 
     test.each(mutatingCases)('$name: a denial runs nothing and leaves the data untouched', async ({ name, args }) => {
-        alertConfirmMock.mockImplementation(async () => false)
+        alertToolApprovalMock.mockImplementation(async () => 'deny')
         const before = JSON.stringify(DBState.db)
 
         const result = textOf(await callGated(new RisuAccessClient(), name, args))
 
         expect(result).toBe(`Denied by the user: ${name}`)
-        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+        expect(alertToolApprovalMock).toHaveBeenCalledTimes(1)
         expect(JSON.stringify(DBState.db)).toBe(before)
     })
 })
@@ -166,7 +179,7 @@ describe('the risuaccess classification matches the real tool list', () => {
             expect(classifyTool(URL, name)).toBe('read')
             expect(await authorizeToolCall(name, {}, { mcpURL: URL })).toBeNull()
         }
-        expect(alertConfirmMock).not.toHaveBeenCalled()
+        expect(alertToolApprovalMock).not.toHaveBeenCalled()
     })
 
     test('every tool named like a setter or deleter is mutating, whatever the table says about reads', async () => {

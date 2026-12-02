@@ -16,6 +16,7 @@ import { registerModuleLoader, unregisterModuleLoader } from 'src/ts/storage/sto
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { RPCToolCallTextContent } from '../../mcplib'
 import { ModuleHandler } from '../modules'
+import { userWriteContext } from './writeAuthoritySupport'
 
 //#region module mocks
 
@@ -130,9 +131,9 @@ test('risuaccess-edit-persists-in-live-slot: set lorebook, regex and lua on a st
   DBState.db.modules = [stubOf('A'), stubOf('B'), stubOf('C')]
   const instance = new ModuleHandler()
 
-  await instance.handle('risu-set-module-lorebook', { id: 'A', name: 'entry', content: 'edited' })
-  await instance.handle('risu-set-module-regex-script', { id: 'B', name: 'script', regexIn: undefined, in: 'editedIn' })
-  await instance.handle('risu-set-module-lua-script', { id: 'C', code: 'print("new")' })
+  await instance.handle('risu-set-module-lorebook', { id: 'A', name: 'entry', content: 'edited' }, userWriteContext())
+  await instance.handle('risu-set-module-regex-script', { id: 'B', name: 'script', in: 'editedIn' }, userWriteContext())
+  await instance.handle('risu-set-module-lua-script', { id: 'C', code: 'print("new")' }, userWriteContext())
 
   expect(DBState.db.modules.map((m) => isModuleStub(m))).toEqual([false, false, false])
   expect(DBState.db.modules[0].lorebook?.[0].content).toBe('edited')
@@ -148,7 +149,7 @@ test('risuaccess-load-failure-is-error-text: a loader rejection is the tool erro
   const instance = new ModuleHandler()
 
   const read = await instance.handle('risu-get-module-lorebook', { id: 'A', names: ['entry'] })
-  const write = await instance.handle('risu-set-module-lua-script', { id: 'A', code: 'x' })
+  const write = await instance.handle('risu-set-module-lua-script', { id: 'A', code: 'x' }, userWriteContext())
 
   for (const response of [read, write]) {
     expect(text(response)).toMatch(/^Error: /)
@@ -201,7 +202,7 @@ test('risuaccess-mcp-module-is-not-found: a resident mcp module and an mcp stub 
   const instance = new ModuleHandler()
 
   for (const id of ['R', 'S']) {
-    const response = await instance.handle('risu-set-module-lua-script', { id, code: 'x' })
+    const response = await instance.handle('risu-set-module-lua-script', { id, code: 'x' }, userWriteContext())
     expect(text(response)).toBe(`Error: Module with ID ${id} not found.`)
   }
 
