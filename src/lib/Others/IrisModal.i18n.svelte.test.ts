@@ -215,7 +215,7 @@ describe('IrisModal intro dialogue', () => {
         const target = await mountIris('en')
         const text = normalized(target)
         expect(text).toContain("Hello there. I've been waiting for you.")
-        expect(text).toContain('In RisuTanium, Iris reads the open character and its current chat to help you edit it. She cannot change anything.')
+        expect(text).toContain('In RisuTanium, Iris reads the open character and its current chat to help you edit it. She can suggest changes to some of its fields, and nothing changes until you tap Apply.')
     })
 
     test('guard: a saved dialogue loads as saved in Vietnamese, with no intro line mixed in', async () => {

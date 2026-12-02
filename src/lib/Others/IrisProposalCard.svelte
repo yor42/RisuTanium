@@ -43,15 +43,15 @@
     class="flex w-full max-w-full flex-col gap-2 rounded-xl border border-darkborderc bg-darkbg px-3 py-2 text-sm text-textcolor"
     data-part="iris-proposal"
 >
-    <div class="font-semibold break-words" data-part="modal-text">
+    <div class="font-semibold break-words" data-part="iris-proposal-text">
         {fillLang(language.iris.proposalTitle, { name: shown(proposal.characterName, true) })}
     </div>
 
     {#each proposal.changes as change, index (change.path)}
         {@const single = change.path === "name"}
-        <div class="flex flex-col gap-1" data-part="modal-row">
-            <div class="font-semibold break-words text-textcolor2" data-part="modal-text">{shown(change.label, true)}</div>
-            <div class="text-xs text-textcolor2" data-part="modal-text">
+        <div class="flex flex-col gap-1" data-part="iris-proposal-row">
+            <div class="font-semibold break-words text-textcolor2" data-part="iris-proposal-text">{shown(change.label, true)}</div>
+            <div class="text-xs text-textcolor2" data-part="iris-proposal-text">
                 {fillLang(language.iris.proposalSize, {
                     before: change.beforeSize.chars,
                     beforeLines: change.beforeSize.lines,
@@ -64,12 +64,12 @@
                 { id: `${index}-after`, title: language.iris.proposalAfter, text: change.after },
             ] as side (side.id)}
                 {@const escaped = shown(side.text, single)}
-                <div class="text-xs font-semibold text-textcolor2" data-part="modal-text">{side.title}</div>
-                <div class="max-w-full whitespace-pre-wrap break-words rounded-md bg-bgcolor px-2 py-1 text-sm" data-part="modal-text">{escaped === "" ? language.iris.proposalEmpty : body(escaped, side.id)}</div>
+                <div class="text-xs font-semibold text-textcolor2" data-part="iris-proposal-text">{side.title}</div>
+                <div class="max-w-full whitespace-pre-wrap break-words rounded-md bg-bgcolor px-2 py-1 text-sm" data-part="iris-proposal-text">{escaped === "" ? language.iris.proposalEmpty : body(escaped, side.id)}</div>
                 {#if escaped.length > COLLAPSE_OVER}
                     <button
                         class="self-start text-xs text-textcolor2 underline"
-                        data-part="modal-action"
+                        data-part="iris-proposal-toggle"
                         onclick={() => { expanded[side.id] = !expanded[side.id]; }}
                     >
                         {expanded[side.id] ? language.othersUi.showLess : language.othersUi.showMore}

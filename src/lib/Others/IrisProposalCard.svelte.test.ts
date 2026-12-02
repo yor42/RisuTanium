@@ -69,7 +69,7 @@ describe('the suggestion card', () => {
     test('the character name in the title and the field label are shown escaped, never as raw reordering characters', () => {
         const labelled = { ...change('desc', 'x'), label: 'La\u202Ebel' } as IrisChange
         const root = show(cardOf([labelled], { name: 'Al\u202Eice' }))
-        const parts = Array.from(root.querySelectorAll('[data-part="modal-text"]')).map((node) => node.textContent ?? '')
+        const parts = Array.from(root.querySelectorAll('[data-part="iris-proposal-text"]')).map((node) => node.textContent ?? '')
         expect(parts.some((text) => text.includes('Al\\u202eice'))).toBe(true)
         expect(parts.some((text) => text.includes('La\\u202ebel'))).toBe(true)
         expect(root.textContent).not.toContain('\u202E')
@@ -79,7 +79,7 @@ describe('the suggestion card', () => {
         const root = show(cardOf([change('desc', 'z'.repeat(5000))]))
         expect(root.textContent).toContain('5000')
         expect(root.textContent).not.toContain('z'.repeat(401))
-        const toggle = root.querySelector('[data-part="modal-action"]') as HTMLButtonElement
+        const toggle = root.querySelector('[data-part="iris-proposal-toggle"]') as HTMLButtonElement
         expect(toggle).not.toBeNull()
         toggle.click()
         flushSync()
@@ -89,7 +89,7 @@ describe('the suggestion card', () => {
     test('a 401-character background embedding shows its size line and a toggle', () => {
         const root = show(cardOf([change('backgroundHTML', 'b'.repeat(401), null)]))
         expect(root.textContent).toContain('401')
-        expect(root.querySelector('[data-part="modal-action"]')).not.toBeNull()
+        expect(root.querySelector('[data-part="iris-proposal-toggle"]')).not.toBeNull()
     })
 
     test('the link line names the hosts, escapes a reordering character, and is absent when empty', () => {
