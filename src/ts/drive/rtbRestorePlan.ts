@@ -139,8 +139,6 @@ export interface RtbPrepareDeps {
 export interface RtbPrepareOptions {
     /** Test seam: how long `saveFirst` may wait. */
     saveBoundMs?: number
-    /** Test seam: the cap on the side sections the verification reads through. */
-    sideCheckCapBytes?: number
     /** Called once when the lock is granted. */
     onHoldGranted?: () => void
     /**
@@ -302,7 +300,7 @@ export function realVerifyDeps(): RtbVerifyDeps {
  * Any decryption of the file belongs inside this function (in `verifyRtb` or here, carried by `VerifiedRtb.source`), never
  * in `prepareRtbRestore` or in the restore run: the start-up restore shares this middle and would otherwise need a second copy.
  */
-export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, options: { newerBase: BaseRead | null, sideCheckCapBytes?: number, beforeAssetPlan?: () => Promise<RtbEnded | null>, cancel?: RestoreCancelGate }): Promise<RtbVerifyEnd> {
+export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, options: { newerBase: BaseRead | null, beforeAssetPlan?: () => Promise<RtbEnded | null>, cancel?: RestoreCancelGate }): Promise<RtbVerifyEnd> {
     // A Cancel pressed before the next prompt or read ends the run here; the caller's `finally` releases what it holds.
     const stopped = (): RtbEnded | null => options.cancel?.cancelRequested === true ? ended('canceled', 'cancelled') : null
     // V: the file.
@@ -317,7 +315,6 @@ export async function verifyAndConfirm(picked: PickedRtb, deps: RtbVerifyDeps, o
     }
     const source = opened.source
     const verdict = sealedVerdict(opened, await deps.verify(source, {
-        sideCheckCapBytes: options.sideCheckCapBytes,
         onProgress: (percent) => {
             if (percent !== lastPercent) {
                 lastPercent = percent
@@ -627,7 +624,6 @@ export async function prepareRtbRestore(picked: PickedRtb, busy: BusyHandle, opt
         }
         const verifiedEnd = await verifyAndConfirm(picked, deps, {
             newerBase: options.firstRun === true ? null : base,
-            sideCheckCapBytes: options.sideCheckCapBytes,
             beforeAssetPlan: deps.heldMarker() ? holdMarker : undefined,
             cancel: options.cancel,
         })
