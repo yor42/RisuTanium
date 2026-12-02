@@ -1152,13 +1152,14 @@
                             {@render listField('presetBias', null)}
                         {:else if section === 'prompt'}
                             {#if hasTemplate}
-                                <p role="status" data-part="studio-preset-uses-template" class="text-sm text-textcolor2">{language.studioPresetUsesTemplate}</p>
-                                <button type="button" data-part="studio-preset-edit-template" class={BUTTON_CLASS} onclick={() => openInClassicEditor('preset', 'advanced')}>{language.studioPresetEditTemplateItems}</button>
                                 {#if templateReadable}
                                     {@const path = 'presetPromptTemplate'}
                                     <div data-part={partOf(path)} tabindex="-1" class="outline-none">
                                         <StudioPresetTemplate presetId={id} {owner} {service} {editable} ownerLabel={presetNameOf(id)} fieldClass={FIELD_CLASS} lineClass={LINE_CLASS} buttonClass={BUTTON_CLASS} />
                                     </div>
+                                {:else}
+                                    <p role="status" data-part="studio-preset-uses-template" class="text-sm text-textcolor2">{language.studioPresetUsesTemplate}</p>
+                                    <button type="button" data-part="studio-preset-edit-template" class={BUTTON_CLASS} onclick={() => openInClassicEditor('preset', 'advanced')}>{language.studioPresetEditTemplateItems}</button>
                                 {/if}
                             {:else}
                                 {@const path = 'presetPromptTemplate'}

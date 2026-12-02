@@ -133,6 +133,12 @@ async function mountPreset(index: number): Promise<void> {
     mounted.push({ app, host })
     flushSync()
     await settle()
+    // Cards start collapsed; the field tests read their fields, so every card is opened once.
+    const expandAll = host.querySelector<HTMLButtonElement>('[data-part="studio-preset-template-expand-all"]')
+    if (expandAll && !expandAll.disabled) {
+        expandAll.click()
+        await settle()
+    }
 }
 
 async function unmountAll(): Promise<void> {
