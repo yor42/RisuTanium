@@ -16,6 +16,7 @@ mod free_space;
 mod fs_boundary_tests;
 mod fs_guard;
 mod launch_inputs;
+mod native_asset;
 mod native_import;
 mod native_measure;
 mod net_policy;
@@ -753,6 +754,7 @@ pub fn run() {
             native_import::native_import_copy,
             native_import::native_import_status,
             native_import::native_import_close,
+            native_asset::native_asset_fill,
             streamed_fetch,
             cancel_streamed_fetch,
             cancel_all_streamed_fetch,

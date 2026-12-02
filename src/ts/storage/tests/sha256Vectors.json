@@ -1,0 +1,51 @@
+{
+  "rule": "xorshift32: s = seed (u32); for byte i, when i % 4 == 0: s ^= s << 13; s ^= s >> 17; s ^= s << 5 (all u32, >> logical); byte i = (s >> (8 * (i % 4))) & 0xff. An entry with `ascii` hashes that text instead.",
+  "vectors": [
+    {
+      "name": "empty",
+      "ascii": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "abc",
+      "ascii": "abc",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "name": "1 MiB",
+      "seed": 1,
+      "length": 1048576,
+      "sha256": "0ecb850fce5b65a04282a0faa4bb46b985c9726dbca042e0bbc83a31f10f03ff"
+    },
+    {
+      "name": "4 MiB - 1",
+      "seed": 2,
+      "length": 4194303,
+      "sha256": "91b2a42655493ef75b34749d37b0650396b2f9e7cdf839c10d949cdfb16587f0"
+    },
+    {
+      "name": "4 MiB",
+      "seed": 3,
+      "length": 4194304,
+      "sha256": "723ea8cc3a2b4643dd34ef3c1578f7916bf31edfbf84930effdbebdf9b93860f"
+    },
+    {
+      "name": "4 MiB + 1",
+      "seed": 4,
+      "length": 4194305,
+      "sha256": "42dc831f7dfb364182e587862663616d249b6405298e7fc4f93492c60facc833"
+    },
+    {
+      "name": "3 MiB + 5",
+      "seed": 6,
+      "length": 3145733,
+      "sha256": "b8a6d0b09af2560d89c3a3364036acfb5868fa9cab6a3faa14ab8095aef503b4"
+    },
+    {
+      "name": "9 MiB",
+      "seed": 5,
+      "length": 9437184,
+      "sha256": "892f70774847dd48a665e6fa11af6b8d0d49230b31eac13ab1f5d926a0a26007"
+    }
+  ]
+}
