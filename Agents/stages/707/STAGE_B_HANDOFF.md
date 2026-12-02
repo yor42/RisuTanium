@@ -26,7 +26,7 @@ Date: 2026-12-02. Session: #707 stage b ticket session (lane A staging prompt `t
 
 - Cards are always expanded and there is no drag, token total, warning box or per-item button names (stage c).
 - The add picker is still the native select of stage a (R1 judges it).
-- The Gate 2 report is `gate2-707-b.md` in the lane scratch folder (see the PR body for the verdict).
+- Gate 2 (fresh native Sonnet adversarial-reviewer, `%TEMP%\risu-b715\gate2-707-b.md`): **[EDITORIAL]**, no substantive finding. Leftovers, all known limitations: E1 the refused-write reset of selects, switches and the gate input is untested (only the integer reset is); E2 classic's `PromptDataItem` call site of `applyClassicTypeChange` is not mounted in a test (one line, read by the reviewer); E3 a wrong-typed `name` shows empty with no foreign note (the first edit replaces it).
 
 ## Device row owed (R2; not run, lane A queues it)
 
