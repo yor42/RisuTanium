@@ -46,6 +46,7 @@ import { effectKindOf, runsOnEveryTrigger } from '../../ts/studio/edit/triggerKi
 import { effectPlan, type EffectAction } from '../../ts/studio/edit/triggerMenus'
 import { buildEventEffects, buildEventMove, triggerRowRef } from '../../ts/studio/edit/triggerOps'
 import { copyEffects, deleteEffect, moveEffectDown, pasteEffects } from '../../ts/studio/edit/triggerV2Blocks'
+import { setStudioHistoryServiceForTests } from '../../ts/studio/history/studioHistoryService.svelte'
 import { resetToastHostForTests, toastHost } from '../../ts/toast/toastHost.svelte'
 import { setStudioEnabled } from '../../ts/studio/studioSwitch.svelte'
 import { A, charWith, click, dropRig, keyOn, listBytes, makeRig, mountForm, part, parts, settle, steps, unmountAll, type LiveDb, type Rig } from './StudioScriptsForm.test-helpers'
@@ -162,6 +163,21 @@ describe('T2: selection delete', () => {
         await settle()
         expect(bytes()).toBe(before)
         expect(toastHost.visible.map((toast) => toast.text)).toEqual([L.studioScriptsEventRestored(2)])
+    })
+
+    test('an Undo that throws shows the event text, not the first-message text (#1197)', async () => {
+        await start(four())
+        click('studio-scripts-select-toggle')
+        check(1)
+        check(2)
+        click('studio-scripts-selection-delete')
+        await settle()
+        setStudioHistoryServiceForTests(new Proxy(rig.service, {
+            get: (target, property) => (property === 'restoreDeleted' ? () => { throw new Error('boom') } : Reflect.get(target, property)),
+        }))
+        await toastHost.activate(toastHost.visible[0].id)
+        await settle()
+        expect(toastHost.visible.map((toast) => toast.text)).toEqual([L.studioScriptsEventRestoreFailed(2)])
     })
 
     test('an unnamed single event is named by the unnamed label', async () => {

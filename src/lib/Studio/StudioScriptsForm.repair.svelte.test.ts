@@ -61,6 +61,7 @@ import {
 } from '../../ts/studio/edit/tests/triggerOpsFixtures.test-helpers'
 import { resetToastHostForTests, toastHost } from '../../ts/toast/toastHost.svelte'
 import { setStudioEnabled } from '../../ts/studio/studioSwitch.svelte'
+import { setStudioHistoryServiceForTests } from '../../ts/studio/history/studioHistoryService.svelte'
 import { A, charWith, dropRig, listBytes, makeRig, mountForm, part, parts, settle, steps, unmountAll, type LiveDb, type Rig } from './StudioScriptsForm.test-helpers'
 
 type Row = Record<string, unknown>
@@ -247,6 +248,15 @@ describe('RA15: one toast per repair, and its action', () => {
         expect(deleted()).toBe(1)
         expect(await runToast()).toBe(L.studioScriptsRowRestored)
         expect(bytes()).toBe(original)
+    })
+
+    test('an Undo that throws shows the trigger text, not the first-message text (#1197)', async () => {
+        await start(V1_DAMAGED())
+        await press(removes().find((button) => button.dataset.index === '1')!)
+        setStudioHistoryServiceForTests(new Proxy(rig.service, {
+            get: (target, property) => (property === 'restoreDeleted' ? () => { throw new Error('boom') } : Reflect.get(target, property)),
+        }))
+        expect(await runToast()).toBe(L.studioScriptsRowRestoreFailed)
     })
 
     // Undo rows: the action undoes the step while it is on top.

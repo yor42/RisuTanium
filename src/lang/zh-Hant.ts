@@ -2473,6 +2473,7 @@ export const languageChineseTraditional = {
     "studioScriptsListReplaced": "已將腳本清單取代為空白清單",
     "studioScriptsRowRemoved": (name: string) => `已移除「${name}」`,
     "studioScriptsRowRestored": "觸發器已還原",
+    "studioScriptsRowRestoreFailed": "無法還原觸發器。",
     "studioScriptsChangedElsewhere": "腳本已在別處變更，因此此次變更未儲存。正在顯示目前的腳本。",
     "studioScriptsImportAskTitle": "要在開啟 Low Level Access 的情況下匯入嗎？",
     "studioScriptsImportAskBody": (name: string, n: number) => `「${name}」已開啟 Low Level Access，因此匯入的 ${n} 個觸發器可以直接存取 AI 模型和您的儲存空間。`,
@@ -2484,6 +2485,7 @@ export const languageChineseTraditional = {
     "studioScriptsAddEvent": "新增事件",
     "studioScriptsEventDeleted": (name: string, n: number) => n === 1 ? `已刪除「${name}」` : `已刪除 ${n} 個事件`,
     "studioScriptsEventRestored": (n: number) => n === 1 ? "事件已還原" : `已還原 ${n} 個事件`,
+    "studioScriptsEventRestoreFailed": (n: number) => n === 1 ? "無法還原該事件。" : `無法還原 ${n} 個事件。`,
     "studioScriptsMoveUp": "上移",
     "studioScriptsMoveDown": "下移",
     "studioScriptsDragHandle": (name: string) => `拖曳以重新排序 ${name}`,
@@ -2787,6 +2789,7 @@ export const languageChineseTraditional = {
     "studioLoreDelete": "刪除",
     "studioLoreDeleted": (name: string) => `已刪除「${name}」`,
     "studioLoreToastRestored": "Lorebook 已還原",
+    "studioLoreToastRestoreFailed": "無法還原 Lorebook。",
     "studioLoreFolderDeleteConfirm": (name: string, n: number, f: number) => {
         const parts = [n > 0 ? `${n} 個條目` : "", f > 0 ? `${f} 個資料夾` : ""].filter((part) => part !== "")
         return parts.length === 0 ? `刪除資料夾「${name}」？可以復原。` : `刪除內含${parts.join("和")}的資料夾「${name}」？可以復原。`
@@ -2940,6 +2943,7 @@ export const languageChineseTraditional = {
     "studioRegexDelete": "刪除",
     "studioRegexDeleted": (name: string) => `已刪除「${name}」`,
     "studioRegexToastRestored": "腳本已還原",
+    "studioRegexToastRestoreFailed": "無法還原腳本。",
     "studioRegexRowMenu": (name: string) => `「${name}」的更多操作`,
     "studioRegexMoved": (n: number, total: number) => `已移至第 ${n} 位(共 ${total} 位)`,
     "studioRegexStepAdd": (name: string) => `已新增「${name}」`,

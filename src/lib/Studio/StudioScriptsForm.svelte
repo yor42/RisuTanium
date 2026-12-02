@@ -117,7 +117,7 @@
         const name = clipText(typeof comment === 'string' && comment !== '' ? comment : language.sidebarUi.unnamedTrigger, NAME_LIMIT)
         const text = language.studioScriptsRowRemoved(name)
         const deletedId = op.landedDeletedId()
-        if (deletedId !== null && liveSpanOf(liveAfter) === op.landedSpan()) toasts.postDeleted(owner, deletedId, text, language.studioScriptsRowRestored)
+        if (deletedId !== null && liveSpanOf(liveAfter) === op.landedSpan()) toasts.postDeleted(owner, deletedId, text, language.studioScriptsRowRestored, language.studioScriptsRowRestoreFailed)
         else toasts.postAssetAction(owner, result.stepId, text)
     }
 </script>

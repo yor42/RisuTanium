@@ -2428,6 +2428,7 @@ export const languageChinese = {
     "studioScriptsListReplaced": "已将脚本列表替换为空列表",
     "studioScriptsRowRemoved": (name: string) => `已移除“${name}”`,
     "studioScriptsRowRestored": "触发器已恢复",
+    "studioScriptsRowRestoreFailed": "无法恢复触发器。",
     "studioScriptsChangedElsewhere": "脚本已在别处更改，因此此次更改未保存。正在显示当前脚本。",
     "studioScriptsImportAskTitle": "要在开启 Low Level Access 的情况下导入吗？",
     "studioScriptsImportAskBody": (name: string, n: number) => `"${name}"已开启 Low Level Access，因此导入的 ${n} 个触发器可以直接访问 AI 模型和您的存储空间。`,
@@ -2439,6 +2440,7 @@ export const languageChinese = {
     "studioScriptsAddEvent": "添加事件",
     "studioScriptsEventDeleted": (name: string, n: number) => n === 1 ? `已删除“${name}”` : `已删除 ${n} 个事件`,
     "studioScriptsEventRestored": (n: number) => n === 1 ? "事件已恢复" : `已恢复 ${n} 个事件`,
+    "studioScriptsEventRestoreFailed": (n: number) => n === 1 ? "无法恢复该事件。" : `无法恢复 ${n} 个事件。`,
     "studioScriptsMoveUp": "上移",
     "studioScriptsMoveDown": "下移",
     "studioScriptsDragHandle": (name: string) => `拖动以重新排序 ${name}`,
@@ -2742,6 +2744,7 @@ export const languageChinese = {
     "studioLoreDelete": "删除",
     "studioLoreDeleted": (name: string) => `已删除"${name}"`,
     "studioLoreToastRestored": "世界书已恢复",
+    "studioLoreToastRestoreFailed": "无法恢复世界书。",
     "studioLoreFolderDeleteConfirm": (name: string, n: number, f: number) => {
         const parts = [n > 0 ? `${n} 个条目` : "", f > 0 ? `${f} 个文件夹` : ""].filter((part) => part !== "")
         return parts.length === 0 ? `删除文件夹"${name}"？可以撤销。` : `删除包含${parts.join("和")}的文件夹"${name}"？可以撤销。`
@@ -2895,6 +2898,7 @@ export const languageChinese = {
     "studioRegexDelete": "删除",
     "studioRegexDeleted": (name: string) => `已删除"${name}"`,
     "studioRegexToastRestored": "脚本已恢复",
+    "studioRegexToastRestoreFailed": "无法恢复脚本。",
     "studioRegexRowMenu": (name: string) => `"${name}"的更多操作`,
     "studioRegexMoved": (n: number, total: number) => `已移至第 ${n} 位(共 ${total} 位)`,
     "studioRegexStepAdd": (name: string) => `已添加"${name}"`,

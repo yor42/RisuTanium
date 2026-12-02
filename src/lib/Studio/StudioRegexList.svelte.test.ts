@@ -174,6 +174,19 @@ describe('T8, T11 (UI): operations through the menu', () => {
         expect(toastHost.visible.map((toast) => toast.text)).toEqual([language.studioRegexToastRestored])
     })
 
+    test.each(HOSTS)('an Undo that throws shows the script text, not the first-message text (%s, #1197)', async (host) => {
+        await start(host, [addShape('a'), addShape('b')])
+        await mountRegex(host)
+        await click(menuButton(0))
+        await chooseItem('studio-regex-delete')
+        setStudioHistoryServiceForTests(new Proxy(service, {
+            get: (target, property) => (property === 'restoreDeleted' ? () => { throw new Error('boom') } : Reflect.get(target, property)),
+        }))
+        await toastHost.activate(toastHost.visible[0].id)
+        await settle()
+        expect(toastHost.visible.map((toast) => toast.text)).toEqual([language.studioRegexToastRestoreFailed])
+    })
+
     test('after a delete focus goes to the next row, else the previous one, else the list', async () => {
         await start('character', [addShape('a'), addShape('b')])
         await mountRegex('character')

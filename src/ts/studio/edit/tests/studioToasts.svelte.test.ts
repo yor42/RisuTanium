@@ -212,6 +212,21 @@ describe('T-UI5 the Undo action', () => {
         expect(host.visible[0].text).toBe('studioToastRestoreFailed')
         expect(host.visible[0].kind).toBe('info')
     })
+
+    test('a throwing service shows the failed text the caller passed (#1197)', async () => {
+        const toasts = createStudioToasts({
+            service: () => ({
+                restoreDeleted() {
+                    throw new Error('boom')
+                },
+                view: unusedAssetPath,
+                replay: unusedAssetPath,
+            }),
+            host,
+        })
+        await host.activate(toasts.postDeleted(A, 'd1', 'lore deleted', 'lore restored', 'lore failed'))
+        expect(host.visible[0].text).toBe('lore failed')
+    })
 })
 
 describe('suspension', () => {

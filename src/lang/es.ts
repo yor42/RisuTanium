@@ -2434,6 +2434,7 @@ export const languageSpanish = {
     "studioScriptsListReplaced": "Se reemplazó la lista de scripts por una lista vacía",
     "studioScriptsRowRemoved": (name: string) => `Se quitó "${name}"`,
     "studioScriptsRowRestored": "Activador restaurado",
+    "studioScriptsRowRestoreFailed": "No se pudo restaurar el activador.",
     "studioScriptsChangedElsewhere": "Los scripts cambiaron en otro lugar, así que este cambio no se guardó. Se muestran los scripts actuales.",
     "studioScriptsImportAskTitle": "¿Importar con Low Level Access activado?",
     "studioScriptsImportAskBody": (name: string, n: number) => `"${name}" tiene Low Level Access activado, así que los ${n} activadores importados pueden acceder directamente a los modelos de IA y a tu almacenamiento.`,
@@ -2445,6 +2446,7 @@ export const languageSpanish = {
     "studioScriptsAddEvent": "Añadir evento",
     "studioScriptsEventDeleted": (name: string, n: number) => n === 1 ? `Se eliminó "${name}"` : `Se eliminaron ${n} eventos`,
     "studioScriptsEventRestored": (n: number) => n === 1 ? "Evento restaurado" : `${n} eventos restaurados`,
+    "studioScriptsEventRestoreFailed": (n: number) => n === 1 ? "No se pudo restaurar el evento." : `No se pudieron restaurar ${n} eventos.`,
     "studioScriptsMoveUp": "Mover arriba",
     "studioScriptsMoveDown": "Mover abajo",
     "studioScriptsDragHandle": (name: string) => `Arrastra para reordenar ${name}`,
@@ -2748,6 +2750,7 @@ export const languageSpanish = {
     "studioLoreDelete": "Eliminar",
     "studioLoreDeleted": (name: string) => `Se eliminó "${name}"`,
     "studioLoreToastRestored": "Lore restaurado",
+    "studioLoreToastRestoreFailed": "No se pudo restaurar el lore.",
     "studioLoreFolderDeleteConfirm": (name: string, n: number, f: number) => {
         const parts = [n > 0 ? (n === 1 ? "1 entrada" : `${n} entradas`) : "", f > 0 ? (f === 1 ? "1 carpeta" : `${f} carpetas`) : ""].filter((part) => part !== "")
         return parts.length === 0 ? `¿Eliminar la carpeta "${name}"? Puedes deshacerlo.` : `¿Eliminar la carpeta "${name}" con ${parts.join(" y ")} dentro? Puedes deshacerlo.`
@@ -2901,6 +2904,7 @@ export const languageSpanish = {
     "studioRegexDelete": "Eliminar",
     "studioRegexDeleted": (name: string) => `Se eliminó "${name}"`,
     "studioRegexToastRestored": "Script restaurado",
+    "studioRegexToastRestoreFailed": "No se pudo restaurar el script.",
     "studioRegexRowMenu": (name: string) => `Más acciones para "${name}"`,
     "studioRegexMoved": (n: number, total: number) => `Movido a la posición ${n} de ${total}`,
     "studioRegexStepAdd": (name: string) => `Se añadió "${name}"`,

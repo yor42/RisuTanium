@@ -271,6 +271,18 @@ describe('TF: focus after a delete', () => {
         expect(comments()).toEqual(['Row 0', 'Row 1'])
         expect(toastHost.visible.map((toast) => toast.text)).toEqual([language.studioLoreToastRestored])
     })
+    test('an Undo that throws shows the lore text, not the first-message text (#1197)', async () => {
+        await startCharacter([row(0), row(1)])
+        await mountPane()
+        await openMenuOf('@1')
+        await choose('studio-lore-delete')
+        setStudioHistoryServiceForTests(new Proxy(service, {
+            get: (target, property) => (property === 'restoreDeleted' ? () => { throw new Error('boom') } : Reflect.get(target, property)),
+        }))
+        await toastHost.activate(toastHost.visible[0].id)
+        await settle()
+        expect(toastHost.visible.map((toast) => toast.text)).toEqual([language.studioLoreToastRestoreFailed])
+    })
 })
 
 describe('TE1: a refused or unchanged op changes nothing else', () => {
