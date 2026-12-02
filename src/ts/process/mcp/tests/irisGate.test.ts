@@ -10,6 +10,8 @@ import type { RunSubject } from '../../chatOrigin'
 const h = vi.hoisted(() => ({
     prompts: 0,
     accessCalls: [] as Array<{ name: string, args: Record<string, unknown> }>,
+    applyCalls: 0,
+    serviceLoads: 0,
 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
@@ -31,7 +33,7 @@ vi.mock('../../../stores.svelte', async () => {
 })
 vi.mock('../../../alert', () => ({ alertError: vi.fn(), alertInput: vi.fn(async () => ''), alertNormal: vi.fn() }))
 vi.mock('../../../util', () => ({ sleep: async () => {} }))
-vi.mock('../../modules', () => ({ getModuleMcpEntries: () => [], getModuleMcps: () => [] }))
+vi.mock('../../modules', () => ({ getModuleMcpEntries: () => [], getModuleMcps: () => [], getModuleAssets: () => [] }))
 vi.mock('../mcplib', () => ({ MCPClient: class {} }))
 vi.mock('../toolApproval', () => ({
     TOOL_SUMMARY_LIMIT: 800,
@@ -46,6 +48,29 @@ vi.mock('../risuaccess', () => ({
     },
 }))
 
+vi.mock('../../../iris/irisApply', () => ({ applyIrisProposal: async () => { h.applyCalls++; return { kind: 'failed' } } }))
+vi.mock('../../../studio/history/studioHistoryService.svelte', () => ({ loadStudioHistoryService: async () => { h.serviceLoads++; throw new Error('not loaded here') } }))
+// The proposal module is replaced by a fixed result, so the handler's own effects are the only thing observed.
+vi.mock('../../../iris/irisProposal', () => {
+    const proposal = Object.freeze({
+        id: 'iris-test',
+        key: 'dialogue:cha-a',
+        chaId: 'cha-a',
+        characterName: 'Alice',
+        changes: Object.freeze([Object.freeze({
+            kind: 'field', arg: 'description', path: 'desc', label: 'Description',
+            before: Object.freeze({ had: true, value: 'old' }), after: 'new',
+            beforeSize: Object.freeze({ chars: 3, lines: 1 }), afterSize: Object.freeze({ chars: 3, lines: 1 }),
+        })]),
+        addedHosts: Object.freeze([]),
+        addedMore: 0,
+    })
+    return {
+        parseProposalArgs: () => ({ ok: true, parsed: { entries: [] } }),
+        snapshotProposal: () => ({ ok: true, proposal }),
+    }
+})
+
 let mcp: typeof import('../mcp')
 let irisclient: typeof import('../irisclient')
 
@@ -53,6 +78,8 @@ beforeEach(async () => {
     vi.resetModules()
     h.prompts = 0
     h.accessCalls.length = 0
+    h.applyCalls = 0
+    h.serviceLoads = 0
     mcp = await import('../mcp')
     irisclient = await import('../irisclient')
 }, 60_000)
@@ -69,7 +96,7 @@ const subject = {
 function irisLoop() {
     const steps: ToolStep[] = []
     const toolLoop = newToolLoop(new AbortController().signal)
-    toolLoop.advertised = new Set(['risu-get-chat-history', 'iris-read-skill'].map((name) => advertisedToolKey(name, 'internal:iris')))
+    toolLoop.advertised = new Set(['risu-get-chat-history', 'iris-read-skill', 'iris-propose-character-edit'].map((name) => advertisedToolKey(name, 'internal:iris')))
     toolLoop.onStep = (step) => { steps.push(step) }
     return { steps, toolLoop }
 }
@@ -107,5 +134,52 @@ describe('Iris calls through the gate', () => {
         const result = await mcp.callMCPTool('risu-set-character-info', { id: 'cha-a' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
         expect(textOf(result)).toMatch(/^Error: /)
         expect(h.accessCalls).toEqual([])
+    })
+
+    test('T4 the propose tool runs through the gate with no prompt, and with no sink for the run it answers Error', async () => {
+        // Regression reproducer: on the base the tool is unlisted, so the gate classifies it mutating and asks (prompts is 1).
+        const { steps, toolLoop } = irisLoop()
+        const result = await mcp.callMCPTool('iris-propose-character-edit', { description: 'new' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(textOf(result)).toMatch(/^Error: /)
+        expect(h.prompts).toBe(0)
+        expect(h.accessCalls).toEqual([])
+        // An Error: text is the run's error outcome; the gate neither refused nor denied the call.
+        expect(steps.map((step) => step.outcome)).toEqual(['error'])
+    })
+
+    test('T4b a delivered proposal reaches the sink and the handler writes nothing and loads neither apply nor history', async () => {
+        const stores = await import('../../../stores.svelte')
+        stores.DBState.db = { characters: [{ type: 'character', chaId: 'cha-a', name: 'Alice', desc: 'old' }] } as never
+        stores.selIdState.selId = 0
+        const before = structuredClone(stores.DBState.db.characters)
+        const local = {
+            ...subject,
+            resolve: () => ({ owner: stores.DBState.db.characters[0] }),
+        } as unknown as RunSubject
+        const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
+        const { steps, toolLoop } = irisLoop()
+        const delivered: unknown[] = []
+        registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
+        const result = await mcp.callMCPTool('iris-propose-character-edit', { description: 'new' }, { mcpURL: irisclient.IRIS_URL, subject: local, toolLoop })
+        expect(textOf(result)).toContain('Shown to the user as a suggestion card for "Alice": Description')
+        expect(textOf(result)).toContain('Nothing has changed')
+        expect(textOf(result)).not.toContain('new')
+        expect(steps.map((step) => step.outcome)).toEqual(['ran'])
+        expect(delivered).toHaveLength(1)
+        expect(h.prompts).toBe(0)
+        expect(stores.DBState.db.characters).toEqual(before)
+        expect((stores.DBState.db.characters[0] as { desc?: string }).desc).toBe('old')
+        expect(h.applyCalls).toBe(0)
+        expect(h.serviceLoads).toBe(0)
+    })
+
+    test('a sink that refuses makes the tool say the suggestion was not shown', async () => {
+        const stores = await import('../../../stores.svelte')
+        stores.DBState.db = { characters: [{ type: 'character', chaId: 'cha-a', name: 'Alice', desc: 'old' }] } as never
+        const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
+        const { toolLoop } = irisLoop()
+        registerIrisProposalSink(toolLoop, () => false)
+        const result = await mcp.callMCPTool('iris-propose-character-edit', { description: 'new' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(textOf(result)).toMatch(/^Error: .*not shown/)
     })
 })

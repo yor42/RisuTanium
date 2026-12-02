@@ -14,11 +14,15 @@ import { auxSlotModel } from '../process/request/auxModelSlot'
 import { getIrisSystemPrompt } from '../iris'
 import { irisToolList, IRIS_URL } from '../process/mcp/irisclient'
 import { irisSkillIndex } from './irisSkills'
+import { registerIrisProposalSink } from './irisProposalSink'
+import type { IrisProposal } from './irisProposal'
+import type { IrisApplyOutcome } from './irisApply'
 import {
     buildIntroDialogue,
     clearIrisStore,
     irisBucketKey,
     irisRequestWindow,
+    IRIS_NOTE_SPEAKER,
     loadIrisBucket,
     saveIrisLines,
     IRIS_GENERAL_KEY,
@@ -62,8 +66,49 @@ export const irisSession = $state<{
     status: 'loading' | 'ready' | 'failed'
     lines: IrisLine[]
     running: boolean
+    /** An Apply is in flight; Send and Continue wait for it. */
+    applying: boolean
     capped: boolean
-}>({ key: null, status: 'loading', lines: [], running: false, capped: false })
+}>({ key: null, status: 'loading', lines: [], running: false, applying: false, capped: false })
+
+/**
+ * A suggestion of Iris waiting for, or showing the outcome of, the user's decision. Cards live in memory only: they
+ * are never stored, and every end of the conversation view drops them. `proposal` is the frozen object the tool
+ * delivered, never copied or proxied, so the card shows exactly what Apply writes.
+ */
+export type IrisCard = {
+    proposal: IrisProposal
+    state: 'pending' | 'applying' | 'applied' | 'refused'
+    message: string
+}
+
+/** The most suggestions that can wait for a decision at once. */
+const MAX_UNDECIDED_CARDS = 3
+
+let cards = $state.raw<readonly IrisCard[]>([])
+
+export function irisCardList(): readonly IrisCard[] {
+    return cards
+}
+
+function cardOf(proposal: IrisProposal, state: IrisCard['state'], message: string): IrisCard {
+    return Object.freeze({ proposal, state, message })
+}
+
+function undecided(card: IrisCard): boolean {
+    return card.state === 'pending' || card.state === 'applying'
+}
+
+function setCardState(id: string, state: IrisCard['state'], message: string): void {
+    cards = cards.map((card) => card.proposal.id === id ? cardOf(card.proposal, state, message) : card)
+}
+
+/** Drops every card with no note: a card that ends without a tap leaves nothing in the conversation. */
+function discardAllProposals(): void {
+    if (cards.length > 0) {
+        cards = []
+    }
+}
 
 /** One load per key and open session; a bucket is `ready` or `failed`. */
 const buckets = new Map<string, Promise<IrisBucket>>()
@@ -244,6 +289,13 @@ async function runRequest(current: Run): Promise<void> {
         const tools = listed.map((tool) => ({ ...tool, mcpURL: IRIS_URL }))
         const loop = newToolLoop(signal)
         loop.advertised = new Set(tools.map((tool) => advertisedToolKey(tool.name, IRIS_URL)))
+        registerIrisProposalSink(loop, (proposal) => {
+            if (signal.aborted || run !== current || irisSession.key !== current.key || cards.filter(undecided).length >= MAX_UNDECIDED_CARDS) {
+                return false
+            }
+            cards = [...cards, cardOf(proposal, 'pending', '')]
+            return true
+        })
         current.loop = loop
         const system = await getIrisSystemPrompt({
             characterName: current.binding.characterName,
@@ -297,7 +349,7 @@ async function runRequest(current: Run): Promise<void> {
  */
 export async function sendIris(text: string): Promise<void> {
     const trimmed = text.trim()
-    if (trimmed === '' || run !== null || irisModelUnsupported()) {
+    if (trimmed === '' || run !== null || irisSession.applying || irisModelUnsupported()) {
         return
     }
     const entry = currentEntry()
@@ -313,6 +365,7 @@ export async function sendIris(text: string): Promise<void> {
     run = current
     irisSession.running = true
     clearCapped()
+    cards = cards.filter(undecided)
     bucket.lines.push(question)
     refresh(key)
     enqueueSave(key)
@@ -322,7 +375,7 @@ export async function sendIris(text: string): Promise<void> {
 /** Asks again after the tool-round limit: the same bucket, binding and question, with a fresh loop and signal. */
 export async function continueIris(): Promise<void> {
     const previous = cappedRun
-    if (previous === null || run !== null || irisSession.status !== 'ready' || irisSession.key !== previous.key
+    if (previous === null || run !== null || irisSession.applying || irisSession.status !== 'ready' || irisSession.key !== previous.key
         || settled.get(previous.key) !== previous.bucket) {
         return
     }
@@ -337,6 +390,7 @@ export async function continueIris(): Promise<void> {
 
 /** Stops the run in flight and takes its question back out of the conversation. */
 export function stopIris(): void {
+    discardAllProposals()
     const current = run
     clearCapped()
     if (current === null) {
@@ -392,6 +446,7 @@ export async function deleteAllIrisConversations(): Promise<void> {
     if (!await alertConfirm(language.iris.deleteAllConfirm)) {
         return
     }
+    discardAllProposals()
     const current = run
     if (current !== null) {
         current.controller.abort()
@@ -413,4 +468,109 @@ export async function deleteAllIrisConversations(): Promise<void> {
     } else if (!failed) {
         resetView()
     }
+}
+
+/** Appends a note line to `key`'s ready bucket and saves it, when that bucket is the one shown. */
+function appendNote(key: string, text: string): void {
+    const bucket = settled.get(key)
+    if (irisSession.key !== key || irisSession.status !== 'ready' || bucket?.status !== 'ready') {
+        return
+    }
+    bucket.lines.push({ speaker: IRIS_NOTE_SPEAKER, text })
+    refresh(key)
+    enqueueSave(key)
+}
+
+function fieldsOf(labels: readonly string[]): string {
+    return labels.join(', ')
+}
+
+/** The card state and text of an outcome; `note` is the line the conversation keeps, or null for none. */
+function settledCard(proposal: IrisProposal, outcome: IrisApplyOutcome | null): { state: IrisCard['state'], message: string, note: string | null } | null {
+    const name = proposal.characterName
+    if (outcome === null || outcome.kind === 'failed') {
+        const message = language.iris.proposalFailed
+        return { state: 'refused', message, note: message }
+    }
+    switch (outcome.kind) {
+        case 'discarded':
+            return null
+        case 'wrong-character': {
+            const message = fillLang(language.iris.proposalWrongCharacter, { name })
+            return { state: 'refused', message, note: message }
+        }
+        case 'stale': {
+            const message = fillLang(language.iris.proposalStale, { fields: fieldsOf(outcome.labels) })
+            return { state: 'refused', message, note: message }
+        }
+        case 'partial': {
+            const text = outcome.studioReachable ? language.iris.proposalPartial : language.iris.proposalPartialStudioOff
+            const message = fillLang(text, { fields: fieldsOf(outcome.labels) })
+            return { state: 'refused', message, note: message }
+        }
+        case 'applied': {
+            const text = outcome.studioReachable ? language.iris.proposalApplied : language.iris.proposalAppliedStudioOff
+            return {
+                state: 'applied',
+                message: outcome.banner === null ? text : `${text}\n${outcome.banner}`,
+                note: fillLang(language.iris.noteApplied, { name, fields: fieldsOf(outcome.labels) }),
+            }
+        }
+    }
+}
+
+/**
+ * Applies the pending card `id` after the user's tap. The card is `applying` before the first await, so a second tap
+ * does nothing; it is never left `applying` when this returns. The apply module is loaded only now.
+ */
+export async function applyIrisCard(id: string): Promise<void> {
+    const card = cards.find((each) => each.proposal.id === id)
+    if (card === undefined || card.state !== 'pending' || irisSession.running || irisSession.applying
+        || irisSession.status !== 'ready' || irisSession.key !== card.proposal.key) {
+        return
+    }
+    const proposal = card.proposal
+    setCardState(id, 'applying', '')
+    irisSession.applying = true
+    const isLive = () => cards.some((each) => each.proposal.id === proposal.id && each.state === 'applying')
+    let outcome: IrisApplyOutcome | null = null
+    try {
+        const { applyIrisProposal } = await import('./irisApply')
+        outcome = await applyIrisProposal(proposal, isLive)
+    } catch {
+        outcome = null
+    } finally {
+        irisSession.applying = false
+        const listed = cards.find((each) => each.proposal.id === proposal.id)
+        if (listed !== undefined && listed.state === 'applying') {
+            const settledAs = settledCard(proposal, outcome)
+            if (settledAs === null) {
+                cards = cards.filter((each) => each !== listed)
+            } else {
+                setCardState(id, settledAs.state, settledAs.message)
+                if (settledAs.note !== null) {
+                    appendNote(proposal.key, settledAs.note)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The user's Discard. A pending card can be discarded only while no run is in flight; an `applying` card can always
+ * be, which stops its apply before the first write. The only card end that leaves a note.
+ */
+export function discardIrisCard(id: string): void {
+    const card = cards.find((each) => each.proposal.id === id)
+    if (card === undefined) {
+        return
+    }
+    if (card.state === 'pending' ? irisSession.running : card.state !== 'applying') {
+        return
+    }
+    cards = cards.filter((each) => each !== card)
+    appendNote(card.proposal.key, fillLang(language.iris.noteDiscarded, {
+        name: card.proposal.characterName,
+        fields: fieldsOf(card.proposal.changes.map((change) => change.label)),
+    }))
 }

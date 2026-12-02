@@ -41,7 +41,7 @@ vi.mock('localforage', () => ({
 }))
 
 import {
-    IRIS_GENERAL_KEY, IRIS_MAX_CHARS, IRIS_MAX_LINES, IRIS_WINDOW_CHARS, IRIS_WINDOW_MESSAGES,
+    IRIS_GENERAL_KEY, IRIS_NOTE_SPEAKER, IRIS_MAX_CHARS, IRIS_MAX_LINES, IRIS_WINDOW_CHARS, IRIS_WINDOW_MESSAGES,
     capIrisLines, clearIrisStore, irisBucketKey, irisHistoryPresent, irisRequestWindow, loadIrisBucket, saveIrisLines,
     splitSentences, trimDialogueMeta, type IrisLine,
 } from '../irisDialogue'
@@ -207,6 +207,35 @@ describe('the request window', () => {
         ])
         expect(big).toEqual([{ role: 'user', content: 'z'.repeat(IRIS_WINDOW_CHARS + 50) }])
         expect(irisRequestWindow([{ speaker: 'Iris', text: 'only intro' }])).toEqual([])
+    })
+
+    test('T8 a Note line is sent as a user-side [Note] line merged into the next user message', () => {
+        // Regression reproducer: on the base a Note line is dropped, so the user content is the question only.
+        expect(IRIS_NOTE_SPEAKER).toBe('Note')
+        const window = irisRequestWindow([
+            { speaker: 'You', text: 'change it' },
+            { speaker: 'Iris', text: 'Suggested.' },
+            { speaker: 'Note', text: 'Applied to Alice: Description' },
+            { speaker: 'You', text: 'thanks' },
+        ])
+        expect(window).toEqual([
+            { role: 'user', content: 'change it' },
+            { role: 'assistant', content: 'Suggested.' },
+            { role: 'user', content: '[Note] Applied to Alice: Description\nthanks' },
+        ])
+    })
+
+    test('a lone Note line is a user message, and a Note before a question merges into it', () => {
+        expect(irisRequestWindow([{ speaker: 'Note', text: 'only a note' }])).toEqual([{ role: 'user', content: '[Note] only a note' }])
+        expect(irisRequestWindow([{ speaker: 'Iris', text: 'hi' }, { speaker: 'Note', text: 'n' }, { speaker: 'You', text: 'q' }]))
+            .toEqual([{ role: 'user', content: '[Note] n\nq' }])
+    })
+
+    test('T8 guard: a Note line is saved and loaded like any other line', async () => {
+        // Passes on the base too: the stored shape is unchanged.
+        const stored: IrisLine[] = [{ speaker: 'You', text: 'q' }, { speaker: 'Note', text: 'Discarded the suggestion for Alice: Name' }]
+        await saveIrisLines('dialogue:n', stored)
+        expect(await loadIrisBucket('dialogue:n')).toEqual({ status: 'ready', lines: stored })
     })
 })
 

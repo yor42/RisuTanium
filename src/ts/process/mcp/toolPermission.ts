@@ -84,7 +84,8 @@ const INTERNAL_TOOLS: Readonly<Record<string, InternalTable>> = {
         read: ['list_files', 'read_file', 'search_files'],
         mutating: ['write_file', 'edit_file', 'delete_file', 'move_file'],
     },
-    // The Iris assistant: reads of the one bound character and chat, and the built-in skill texts. No write is listed.
+    // The Iris assistant: reads of the one bound character and chat, and the built-in skill texts. No write is listed:
+    // the propose tool only hands a suggestion card to the user, and the user's Apply tap is the only write.
     'internal:iris': {
         read: [
             'risu-get-chat-history',
@@ -95,7 +96,9 @@ const INTERNAL_TOOLS: Readonly<Record<string, InternalTable>> = {
             'risu-get-character-additional-assets',
             'risu-get-character-lua-script',
             'iris-read-skill',
+            'iris-read-creator-notes',
         ],
+        free: ['iris-propose-character-edit'],
     },
 }
 

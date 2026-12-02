@@ -175,9 +175,11 @@ describe('the Iris client binding', () => {
         expect(JSON.parse(second).name).toBe('Alice')
     })
 
-    test('B9 the tool list has exactly the 8 names with no required id, and the source tools stay unchanged', async () => {
+    test('B9 the tool list is the 7 reads, the creator-notes read, propose and skill, with no required id and no setter', async () => {
+        // Regression reproducer for the two new names; the no-setter assertions pass before and after.
         const listed = await irisToolList(true)
-        expect(listed.map((tool) => tool.name).sort()).toEqual([...IRIS_READ_TOOLS, 'iris-read-skill'].sort())
+        expect(listed.map((tool) => tool.name).sort()).toEqual([...IRIS_READ_TOOLS, 'iris-read-skill', 'iris-read-creator-notes', 'iris-propose-character-edit'].sort())
+        expect(listed.some((tool) => tool.name.startsWith('risu-set-') || tool.name.startsWith('risu-delete-'))).toBe(false)
         for (const tool of listed.filter((entry) => entry.name !== 'iris-read-skill')) {
             expect(tool.inputSchema.required ?? []).not.toContain('id')
             expect(tool.inputSchema.properties.id.description).toMatch(/Leave empty/)
@@ -187,6 +189,29 @@ describe('the Iris client binding', () => {
         const only = await irisToolList(false)
         expect(only.map((tool) => tool.name)).toEqual(['iris-read-skill'])
         expect(await new IrisClient().getToolList()).toEqual([])
+    })
+
+    test('T6 the creator-notes read returns the bound character\'s sections only, and refuses another id or no subject', async () => {
+        const alice = { ...character('cha-a', 'Alice'), creatorNotes: 'plain english\n# `ko`\n안녕' }
+        const bob = { ...character('cha-b', 'Bob'), creatorNotes: 'bob notes' }
+        install([alice, bob])
+        const client = new IrisClient()
+        const result = JSON.parse(textOf(await client.callTool('iris-read-creator-notes', { id: '' }, { subject: subjectOf(0) })))
+        expect(result.character).toBe('Alice')
+        expect(result.sections.map((section: { language: string }) => section.language)).toEqual(['ko', 'en'])
+        expect(result.sections.find((section: { language: string }) => section.language === 'ko').text).toBe('안녕')
+        expect(JSON.stringify(result)).not.toContain('bob notes')
+        expect(textOf(await client.callTool('iris-read-creator-notes', { id: 'cha-b' }, { subject: subjectOf(0) }))).toMatch(/^Error: .*Alice/)
+        expect(textOf(await client.callTool('iris-read-creator-notes', {}, {}))).toMatch(/^Error: /)
+        expect(accessSpy).not.toHaveBeenCalled()
+    })
+
+    test('the propose tool refuses with no subject and, with no sink for the run, says suggestions are unavailable', async () => {
+        const client = new IrisClient()
+        expect(textOf(await client.callTool('iris-propose-character-edit', { description: 'x' }, {}))).toMatch(/^Error: /)
+        expect(textOf(await client.callTool('iris-propose-character-edit', { description: 'x' }, { subject: subjectOf(0) })))
+            .toBe('Error: suggestions are not available in this run')
+        expect((DBState.db.characters[0] as { desc?: string }).desc).toBe('desc of cha-a')
     })
 
     test('the skill tool is served with no subject and never reaches RisuAccess', async () => {

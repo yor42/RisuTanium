@@ -23,6 +23,8 @@ export type IrisBucket =
 export type IrisRequestMessage = { role: 'user' | 'assistant', content: string }
 
 export const IRIS_GENERAL_KEY = 'current_dialogue'
+/** The speaker of a line the app wrote about a suggestion's outcome; a request carries it as a user-side `[Note]`. */
+export const IRIS_NOTE_SPEAKER = 'Note'
 const BUCKET_PREFIX = 'dialogue:'
 const UNREADABLE_PREFIX = 'unreadable:'
 
@@ -146,22 +148,23 @@ export async function irisHistoryPresent(): Promise<boolean> {
 }
 
 /**
- * The messages of one request from a bucket: only the user's and Iris's lines, consecutive lines of one speaker
- * merged, starting with a user message. At most `IRIS_WINDOW_MESSAGES` messages and `IRIS_WINDOW_CHARS` characters,
+ * The messages of one request from a bucket: the user's and Iris's lines and the app's note lines (sent as the user's,
+ * each as `[Note] <text>`), consecutive lines of one role merged, starting with a user message. At most `IRIS_WINDOW_MESSAGES` messages and `IRIS_WINDOW_CHARS` characters,
  * but the newest user message and what follows it are always carried.
  */
 export function irisRequestWindow(lines: readonly IrisLine[]): IrisRequestMessage[] {
     const merged: IrisRequestMessage[] = []
     for (const line of lines) {
-        if (line.speaker !== 'You' && line.speaker !== 'Iris') {
+        if (line.speaker !== 'You' && line.speaker !== 'Iris' && line.speaker !== IRIS_NOTE_SPEAKER) {
             continue
         }
-        const role = line.speaker === 'You' ? 'user' : 'assistant'
+        const role = line.speaker === 'Iris' ? 'assistant' : 'user'
+        const text = line.speaker === IRIS_NOTE_SPEAKER ? `[Note] ${line.text}` : line.text
         const last = merged[merged.length - 1]
         if (last?.role === role) {
-            last.content = `${last.content}\n${line.text}`
+            last.content = `${last.content}\n${text}`
         } else {
-            merged.push({ role, content: line.text })
+            merged.push({ role, content: text })
         }
     }
     let newestUser = -1
