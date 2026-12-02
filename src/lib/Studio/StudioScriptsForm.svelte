@@ -146,9 +146,10 @@
     import StudioScriptsConfirm from './StudioScriptsConfirm.svelte'
     import StudioScriptsRows, { ROW_JSON_LIMIT, clippedJson } from './StudioScriptsRows.svelte'
     import StudioTriggerEvents from './StudioTriggerEvents.svelte'
+    import StudioTriggerV1 from './StudioTriggerV1.svelte'
 
     // The scripts form of one character or module: the script type chips, the Low Level Access status, the Lua view or the
-    // legacy view, the V2 event editor, the interim row list for V1, and the character's CharacterJS. Every trigger write is a
+    // legacy view, the V2 event editor, the V1 editor, and the character's CharacterJS. Every trigger write is a
     // `triggerOps` builder handed to the history service; CharacterJS goes through `editText`. The owner is read on every
     // render, never kept from mount, because a Studio write replaces the slot object. Nothing here is rendered as markup,
     // and nothing runs a script. The V2 and V1 editors mount only inside their own body branches below, which are reached
@@ -256,7 +257,7 @@
         return formRoot ? [...formRoot.querySelectorAll<HTMLElement>('[data-part="studio-scripts-unreadable-remove"]')] : []
     }
 
-    // The Remove of an inert row in the whole-list body, the interim V1 body and the Lua and legacy bodies. After a landed
+    // The Remove of an inert row in the whole-list body, the V1 body and the Lua and legacy bodies. After a landed
     // repair focus goes to the next Remove of the same view, else the previous one, else the mode group: the body may
     // have changed with the new row 0.
     function removeRow(index: number, row: unknown): void {
@@ -497,8 +498,6 @@
                     {/if}
                 {/if}
             </div>
-        {:else if body === 'empty'}
-            <p class="text-sm text-textcolor2">{language.studioScriptsModeEmpty}</p>
         {:else if body === 'lua'}
             <div class="flex flex-col gap-2">
                 <LongTextField
@@ -532,9 +531,13 @@
             <!-- The V2 editor. Row 0 is the header and never listed; its further effects are announced above the list. -->
             <StudioTriggerEvents readRows={() => rows} {editable} {lowLevel} {owner} {run} onrepair={(op, result, row) => postRepairToast(toasts, owner, op, result, rows, row)} />
         {:else}
-            <!-- The V1 editor mounts here. Until it does, the rows are listed as text under the deprecation warning. -->
-            <p class="text-sm text-textcolor2">{language.triggerV1Warning}</p>
-            <StudioScriptsRows {rows} {editable} onremove={removeRow} />
+            <!-- The V1 editor, for an empty list and a V1 list alike: only the text above it changes, so the editor survives a change between the two. -->
+            {#if body === 'empty'}
+                <p class="text-sm text-textcolor2">{language.studioScriptsModeEmpty}</p>
+            {:else}
+                <p class="text-sm text-textcolor2">{language.triggerV1Warning}</p>
+            {/if}
+            <StudioTriggerV1 readRows={() => rows} {editable} {lowLevel} {owner} {run} onremove={removeRow} />
         {/if}
 
         {#if charjsVisible}
