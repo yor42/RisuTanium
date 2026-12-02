@@ -522,3 +522,20 @@ export function buildUnreadableRemove(index: number, expected: unknown): RepairO
         return { kind: 'built', label: label('delete', nameOf(row), { count: 1 }), drafts, key: null, landed: null, deleted: span !== null, ...(span === null ? {} : { span }) }
     }))
 }
+
+/**
+ * Replaces a trigger list that is stored as something other than a list with an empty list. The stored value must still
+ * be exactly the text the caller saw (`expected`, its canonical JSON); it is neither a list nor absent. It bypasses
+ * `withRows`, which refuses that very state, and the mode gate: an empty list has no mode to keep. One undoable step.
+ */
+export function buildListReset(expected: string): TriggerOp {
+    return makeOp((_id, live) => {
+        const raw = live.objListRaw?.('trigger') ?? null
+        if (raw === null) return refused('unreadable')
+        const value = raw.value
+        if (value === undefined || value === null || Array.isArray(value)) return refused('changedElsewhere')
+        const text = canonicalJson(value)
+        if (text === null || text !== expected) return refused('changedElsewhere')
+        return { kind: 'built', label: label('reset', null), drafts: [{ op: 'objListSet', list: 'trigger', after: [] }], key: null, landed: null, deleted: false }
+    })
+}

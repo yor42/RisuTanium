@@ -841,3 +841,38 @@ describe('the strict reader and the folder ops of a stored step', () => {
         }
     })
 })
+// ---------------------------------------------------------------- a later op kind (objListSet) in an older build (RB8a)
+
+describe('a record holding an op kind the reader does not know', () => {
+    // The unknown kind stands for `objListSet` as an older build sees it: its parser refuses the step, so the owner
+    // reads as unreadable and nothing is rewritten in place.
+    const laterStep = { id: 'p:1', at: 1, label: { kind: 'obj', list: 'trigger', action: 'reset', name: null }, ops: [{ op: 'objListSetLater', list: 'trigger', before: { a: 1 }, after: [] }] } as unknown as Step
+
+    test('it loads as unreadable, the first save copies the header aside and keeps every key, the later saves persist', async () => {
+        const shared = new Map<string, string>()
+        const store = createMemoryStudioStore({ shared })
+        const seeded = seedOwner(shared, recordOf(X, 1, [laterStep]), 'later:1')
+        const keysBefore = [...shared.entries()]
+        const headerText = shared.get(headerKey(X)) as string
+
+        expect(await store.load(X)).toEqual({ kind: 'unreadable' })
+        const mine = sized(X, 9, 800, 'm')
+        expect(await store.save(X, mine, new Set([X]))).toEqual({ kind: 'ok', asided: true, trimmed: false })
+        expect(shared.get(asideMarkKey(X))).toBe(headerText)
+        for (const [key, value] of keysBefore) {
+            if (key !== headerKey(X)) {
+                expect(shared.get(key), key).toBe(value)
+            }
+        }
+        expect(seeded.gen).not.toBe(storedRecord(shared, X)?.header.gen)
+        expect(storedRecord(shared, X)?.record).toEqual(mine)
+    })
+
+    test('an unloaded owner in that state is evicted whole, header and generation together', () => {
+        const shared = new Map<string, string>()
+        const seeded = seedOwner(shared, recordOf(Y, 1, [laterStep]), 'later:1')
+        const victims = evictionPlan([seeded], X, 5000, 5000, new Set([X]))
+        expect(victims.map((victim) => victim.ownerKey)).toEqual([Y])
+        expect(victims[0].gen).toBe(seeded.gen)
+    })
+})

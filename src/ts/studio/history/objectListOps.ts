@@ -98,7 +98,11 @@ export type ObjSetOp = {
     anchorAfter: number
 }
 export type PropSetOp = { op: 'propSet'; prop: PropName; before: PropValue; after: PropValue }
-export type ObjFamilyOp = ObjInsertOp | ObjRemoveOp | ObjSetOp | PropSetOp
+// Replaces a stored list property that is not an array with an empty list, or back: exactly one side is the empty array
+// and the other is a plain JSON value that is neither an array nor `null`. Any object list takes it, on every owner kind
+// that holds the list. It carries no tag, span or `created`, so it never lists a deleted item.
+export type ObjListSetOp = { op: 'objListSet'; list: ObjListName; before: JsonValue; after: JsonValue }
+export type ObjFamilyOp = ObjInsertOp | ObjRemoveOp | ObjSetOp | PropSetOp | ObjListSetOp
 
 // The writes a plan hands to a host writer. Never stored or posted.
 export type ObjWrite =
@@ -106,6 +110,7 @@ export type ObjWrite =
     | { op: 'objRemove'; list: ObjListName; index: number; created?: true }
     | { op: 'objSet'; list: ObjListName; index: number; field: string; value: ObjFieldValue }
     | { op: 'propSet'; prop: PropName; value: PropValue }
+    | { op: 'objListSet'; list: ObjListName; value: JsonValue }
 
 export interface ObjItemEntry {
     index: number
@@ -149,6 +154,7 @@ export type ObjAction =
     | 'newId'
     | 'link'
     | 'unlink'
+    | 'reset'
 const OBJ_ACTIONS: readonly string[] = [
     'add',
     'delete',
@@ -165,6 +171,7 @@ const OBJ_ACTIONS: readonly string[] = [
     'newId',
     'link',
     'unlink',
+    'reset',
 ]
 function isObjAction(value: unknown): value is ObjAction {
     return typeof value === 'string' && OBJ_ACTIONS.includes(value)
@@ -173,7 +180,17 @@ export type ObjLabel = { kind: 'obj'; list: ObjListName; action: ObjAction; name
 export type PropLabel = { kind: 'prop'; prop: PropName }
 
 export function isObjFamilyOp(op: { op: string }): op is ObjFamilyOp {
-    return op.op === 'objInsert' || op.op === 'objRemove' || op.op === 'objSet' || op.op === 'propSet'
+    return op.op === 'objInsert' || op.op === 'objRemove' || op.op === 'objSet' || op.op === 'propSet' || op.op === 'objListSet'
+}
+
+// Whether the value is the empty array, the one canonical side of an `objListSet`.
+function isEmptyArray(value: unknown): boolean {
+    return Array.isArray(value) && value.length === 0
+}
+
+// Whether the value is a plain JSON value an `objListSet` may name as its non-list side: not an array, not `null`.
+function isNonListValue(value: JsonValue): boolean {
+    return value !== null && !Array.isArray(value)
 }
 
 export function isObjListName(value: unknown): value is ObjListName {
@@ -431,6 +448,8 @@ export function invertObjOp(op: ObjFamilyOp): ObjFamilyOp {
             }
         case 'propSet':
             return { op: 'propSet', prop: op.prop, before: op.after, after: op.before }
+        case 'objListSet':
+            return { op: 'objListSet', list: op.list, before: op.after, after: op.before }
     }
 }
 
@@ -673,6 +692,25 @@ export function parseObjOp(value: unknown): ObjFamilyOp | null {
             const after = parsePropValue(value.after)
             return before === null || after === null ? null : { op: 'propSet', prop: value.prop, before, after }
         }
+        case 'objListSet': {
+            if (
+                !hasOnlyKeys(value, ['op', 'list', 'before', 'after']) ||
+                !isObjListName(value.list) ||
+                !Object.hasOwn(value, 'before') ||
+                !Object.hasOwn(value, 'after')
+            ) {
+                return null
+            }
+            const before = parseElement(value.before)
+            const after = parseElement(value.after)
+            if (before === null || after === null) {
+                return null
+            }
+            // Exactly one side is the empty list; the other is a JSON value that is neither a list nor `null`.
+            const forward = isEmptyArray(after.value) && isNonListValue(before.value)
+            const inverse = isEmptyArray(before.value) && isNonListValue(after.value)
+            return forward || inverse ? { op: 'objListSet', list: value.list, before: before.value, after: after.value } : null
+        }
         default:
             return null
     }
@@ -765,6 +803,9 @@ export type ObjDraft =
     | { op: 'objRemove'; list: ObjListName; index: number; deletedId?: string; nonEntry?: true; span?: TriggerSpan }
     | { op: 'objSet'; list: ObjListName; index: number; field: string; after: ObjFieldValue }
     | { op: 'propSet'; prop: PropName; after: PropValue }
+    // Replaces a list property that is stored as something other than a list with an empty list. Completion reads the
+    // stored value and records it as `before`.
+    | { op: 'objListSet'; list: ObjListName; after: [] }
 
 function defineOwn(target: Record<string, unknown>, key: string, value: unknown): void {
     Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
@@ -816,10 +857,11 @@ export type ObjCompletion = { ok: true; ops: ObjFamilyOp[] } | { ok: false; reas
 
 // The first list named by a draft (other than a property draft) that has a restore rule and that the live reader cannot
 // read as a list, or null. Checked before completion, which refuses an unreadable list without naming it. A draft
-// naming an unknown list is skipped; completion refuses it.
+// naming an unknown list is skipped; completion refuses it. A list replacement is the repair of that very state, so it
+// is skipped; every other draft on the list is still named.
 export function unreadableTableListOf(drafts: readonly ObjDraft[], live: LiveReader): ObjListName | null {
     for (const draft of drafts) {
-        if (draft.op === 'propSet' || !isObjListName(draft.list)) {
+        if (draft.op === 'propSet' || draft.op === 'objListSet' || !isObjListName(draft.list)) {
             continue
         }
         if (rulesOf(draft.list).restore !== null && (live.objList?.(draft.list) ?? null) === null) {
@@ -902,6 +944,22 @@ export function completeObjOps(drafts: readonly ObjDraft[], live: LiveReader): O
         }
         if (!isObjListName(draft.list)) {
             return { ok: false, reason: 'precondition' }
+        }
+        if (draft.op === 'objListSet') {
+            // Read before `listOf`, which answers null for the very state this op replaces. A reader that cannot give
+            // the raw value (a session reader) refuses.
+            const raw = live.objListRaw?.(draft.list) ?? null
+            const stored = raw === null || raw.value === undefined ? null : parseElement(raw.value)
+            if (!Array.isArray(draft.after) || draft.after.length !== 0 || stored === null || !isNonListValue(stored.value) || listOf(draft.list) !== null) {
+                return { ok: false, reason: 'precondition' }
+            }
+            const text = canonicalJson(stored.value)
+            if (text === null || text !== canonicalJson(raw?.value)) {
+                return { ok: false, reason: 'precondition' }
+            }
+            lists.set(draft.list, [])
+            ops.push({ op: 'objListSet', list: draft.list, before: stored.value, after: [] })
+            continue
         }
         const rows = listOf(draft.list)
         if (rows === null) {
@@ -1059,6 +1117,18 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
         }
         return props.get(name) ?? null
     }
+    // The per-list working state of a list replacement is the rows in `lists` (null while the list is a non-array) plus,
+    // while it is a non-array, its value in `nonLists`. The raw reading seeds both once, with whether the property was
+    // present at seeding; `presentNow` overrides that once an earlier op of the plan made the property a list.
+    const raws = new Map<ObjListName, { present: boolean; value: JsonValue | undefined } | null>()
+    const nonLists = new Map<ObjListName, JsonValue>()
+    const presentNow = new Map<ObjListName, boolean>()
+    const rawOf = (name: ObjListName): { present: boolean; value: JsonValue | undefined } | null => {
+        if (!raws.has(name)) {
+            raws.set(name, live.objListRaw?.(name) ?? null)
+        }
+        return raws.get(name) ?? null
+    }
     // T1: a list with a restore rule that the owner does not hold as a list is refused whole, on every route.
     const unreadable = (list: ObjListName, at: number): ObjFailure | null =>
         rulesOf(list).restore !== null && listOf(list) === null ? { kind: 'unreadable', list, at } : null
@@ -1066,6 +1136,37 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
     const touchesHeader = (op: ObjInsertOp | ObjRemoveOp): boolean =>
         op.index === 0 && op.span !== undefined && rulesOf(op.list).span?.noIndexZero.includes(op.span) === true
     const applyOne = (op: ObjFamilyOp, at: number): ObjFailure | null => {
+        // A list replacement is the repair of the state T1 refuses, so it is decided on the working state alone.
+        if (op.op === 'objListSet') {
+            const raw = rawOf(op.list)
+            const rows = listOf(op.list)
+            if (raw === null) {
+                return { kind: 'changed', list: op.list, at }
+            }
+            if (isEmptyArray(op.after)) {
+                // Non-list value -> empty list: the working state must still be that very value.
+                const current = nonLists.has(op.list) ? nonLists.get(op.list) : raw.value
+                const wanted = canonicalJson(op.before)
+                if (rows !== null || current === undefined || wanted === null || wanted !== canonicalJson(current)) {
+                    return { kind: 'changed', list: op.list, at }
+                }
+                lists.set(op.list, [])
+                nonLists.delete(op.list)
+                presentNow.set(op.list, true)
+                writes.push({ op: 'objListSet', list: op.list, value: op.after })
+                return null
+            }
+            // Empty list -> non-list value. The working rows decide, never the live value: earlier removes of the same
+            // plan may have emptied the rows while the live list still holds them. Where the empty list would be
+            // merely absent or the witness (`tags` off) would pass on any empty list, it proves nothing and is refused.
+            if (!tags || rows === null || rows.length !== 0 || !(presentNow.get(op.list) ?? (raw.present && raw.value !== null))) {
+                return { kind: 'changed', list: op.list, at }
+            }
+            lists.set(op.list, null)
+            nonLists.set(op.list, op.after)
+            writes.push({ op: 'objListSet', list: op.list, value: op.after })
+            return null
+        }
         if (op.op !== 'propSet') {
             const refused = unreadable(op.list, at)
             if (refused !== null) {
@@ -1177,7 +1278,7 @@ export function planObjStep(ops: readonly ObjFamilyOp[], live: LiveReader, liste
             }
             for (let k = i; k <= end; k++) {
                 const member = ops[k]
-                if (member.op === 'propSet' || member.op === 'objSet' || member.list !== op.list || !isJsonObject(member.entry)) {
+                if (member.op === 'propSet' || member.op === 'objSet' || member.op === 'objListSet' || member.list !== op.list || !isJsonObject(member.entry)) {
                     return { ok: false, failure: { kind: 'changed', list: op.list, at: k } }
                 }
                 const failure = applyOne(member, k)

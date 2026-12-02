@@ -12,6 +12,7 @@
     import { studioLayoutOf } from '../../ts/studio/studioLayout'
     import { askRiskyTurnOn, cancelRiskyQuestion, cancelRiskyQuestionIfMoved, riskyQuestion } from '../../ts/studio/edit/riskyConfirm.svelte'
     import { pinnedDesc, withRiskyConfirm } from '../../ts/studio/edit/riskyReplay'
+    import { objRefusalText } from '../../ts/studio/edit/objListCopy'
     import { createStudioToasts, goneFileText, refusalTextOf, runDismissingConsumed, withListReason } from '../../ts/studio/edit/studioToasts'
     import type { OwnerHistoryService, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
@@ -193,7 +194,7 @@
         // that finds nothing left to replay says nothing: the key was already taken.
         const goneText = result.ok ? goneFileText(result) : null
         if (result.ok === false) {
-            if (result.reason !== 'empty') setStudioNotice(refusalTextOf(result))
+            if (result.reason !== 'empty') setStudioNotice(objRefusalText(result) ?? refusalTextOf(result))
         } else if (goneText !== null) setStudioNotice(goneText)
         else if (direction === 'undo' && result.notRestored !== undefined && result.notRestored.length > 0) setStudioNotRestoredNotice(owner, language.studioAssetNotRestored(result.notRestored.length), result.notRestored)
         else if (result.already === 'undo') setStudioNotice(withListReason(language.studioHistoryAlreadyUndone, result.listReason))

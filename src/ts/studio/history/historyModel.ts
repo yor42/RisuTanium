@@ -531,6 +531,7 @@ export function isOpAllowedFor(kind: OwnerKind, op: Op): boolean {
             // `created` is held only by the owner kinds the list's rules row names.
             return holdsObjList(kind, op.list) && (op.created === undefined || createsObjList(kind, op.list))
         case 'objSet':
+        case 'objListSet':
             return holdsObjList(kind, op.list)
         case 'propSet':
             return holdsObjProp(kind, op.prop)
@@ -957,6 +958,10 @@ export interface LiveReader {
     // Whether the owner holds no property for the list at all (not an own key, or `undefined`), as opposed to holding
     // an empty one. Absent on a reader whose owner kind never creates the list.
     objListAbsent?(list: ObjListName): boolean
+    // The raw stored value of the list's property as a plain JSON copy (`value` is undefined when the property holds
+    // nothing, and `present` is false then), or null when the owner has no such property or the value has no JSON form.
+    // Absent on a reader that cannot name a stored non-list, which then never plans or completes a list replacement.
+    objListRaw?(list: ObjListName): { present: boolean; value: JsonValue | undefined } | null
     // The owner's object-family property, or null when it cannot be read.
     prop?(prop: PropName): PropValue | null
     // The owner's portrait as plain copies, or null when it cannot be read (a non-string image, or alternates that are not
@@ -1060,7 +1065,7 @@ export interface StepPlan {
 // list with a restore rule adds `unreadable` (the owner does not hold it as a list), `modeDiffers` and `modeWouldChange`.
 export interface ObjRefusal {
     list: ObjListName
-    kind: 'changed' | 'idTaken' | 'mixed' | 'unreadable' | 'modeDiffers' | 'modeWouldChange'
+    kind: 'changed' | 'idTaken' | 'mixed' | 'unreadable' | 'modeDiffers' | 'modeWouldChange' | 'tooLarge'
 }
 
 export type PlanResult =
@@ -1323,6 +1328,7 @@ export function invertOp(op: Op): Op {
         case 'objRemove':
         case 'objSet':
         case 'propSet':
+        case 'objListSet':
             return invertObjOp(op)
     }
 }
@@ -1672,6 +1678,7 @@ function applyForward(op: Op, working: Working): ApplyOutcome {
         case 'objRemove':
         case 'objSet':
         case 'propSet':
+        case 'objListSet':
             // Obj-family ops are planned whole by `planObjStep` and never enter the per-op loops.
             return { kind: 'failed' }
     }
@@ -1729,6 +1736,7 @@ function holdsResultOf(op: Op, working: Working): boolean {
         case 'objRemove':
         case 'objSet':
         case 'propSet':
+        case 'objListSet':
             // Obj-family ops never enter the per-op loops (see `applyForward`).
             return false
     }

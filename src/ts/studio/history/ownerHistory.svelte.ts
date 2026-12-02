@@ -107,6 +107,7 @@ import {
     isWaitingPhase,
     nextPhase,
     parseOwnerKey,
+    isStoredOwnerKey,
     parseStoredOwnerKey,
     READY_DEADLINE_MS,
     SAVE_DEBOUNCE_MS,
@@ -145,6 +146,7 @@ import type {
     StudioClaimPort,
     StudioHistoryStore,
 } from './studioHistoryStore'
+import { CAP_BYTES, ownerCapFor, planFull, stepPart } from './studioHistoryStore'
 
 // The asset refusals: a removal-type write needs a working undo, and these are the states that cannot give one. A
 // replay that would put a row back is refused too when the file's state could not be confirmed.
@@ -297,6 +299,9 @@ export interface OwnerHistoryDeps {
     // Called after a module's slot is replaced by a Studio write: the production port resets the `getModules` memo and
     // tells module screens, as the module loader does. Default: nothing (a service with no module reads).
     onModuleSlotReplaced?: ModuleSlotReplaced
+    // The cap of the store's counted bytes that an emptying list replacement is measured against. Default: the cap the
+    // production store is built with. A suite that injects a smaller cap builds its store double with the same one.
+    historyCapBytes?: number
 }
 
 export interface OwnerHistoryService {
@@ -509,6 +514,7 @@ type Intent =
 
 export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryService {
     const { store, claim, clock } = deps
+    const historyCapBytes = deps.historyCapBytes ?? CAP_BYTES
     const tauri = deps.tauri ?? false
     const getMarkCount = deps.getMarkCount ?? getSaveMarkCount
     const getVisitId = deps.getVisitId ?? (() => studioScreen.visitId)
@@ -1393,6 +1399,15 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
             const pin = riskyPinOf(slot, intent)
             return { ok: false, reason: 'riskyConfirm', paths: unconfirmed, ...(pin === null ? {} : { pin }) }
         }
+        // An emptying landing (a list replacement whose result is the empty list) must leave a History that can undo it:
+        // where History stores nothing, it is refused here, before the session branch and before anything is written.
+        const emptyingOp = planned.objExecuted?.find((op) => op.op === 'objListSet' && Array.isArray(op.after) && op.after.length === 0)
+        if (emptyingOp !== undefined) {
+            const phaseRefusal = removalRefusal(phase, undefined, !isSessionTarget(target) && isModuleTarget(target))
+            if (phaseRefusal) {
+                return refused(phaseRefusal)
+            }
+        }
         if (isSessionTarget(target)) {
             return applySessionWrite(owner, slot, target, planned)
         }
@@ -1455,6 +1470,18 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
             slot.open = null
         }
         const next = planned.land({ record: slot.record, open: slot.open })
+        if (emptyingOp !== undefined && emptyingOp.op === 'objListSet') {
+            // The step this landing carried is the top of `undone` for an undo, else the top of `done`. It must be a
+            // kept part of the record as the store would save it, or the replaced value could not be undone later.
+            const carried = (intent.kind === 'replay' && intent.direction === 'undo' ? next.record.undone : next.record.done).at(-1)
+            const kept =
+                carried !== undefined &&
+                isStoredOwnerKey(owner) &&
+                planFull({ ...next.record, ownerKey: owner }, 'probe', ownerCapFor(historyCapBytes), new WeakMap()).baseline.parts.has(stepPart(carried.id))
+            if (!kept) {
+                return { ok: false, reason: 'precondition', obj: { list: emptyingOp.list, kind: 'tooLarge' } }
+            }
+        }
         if (extras) {
             const kind = phase.kind === 'ready' ? 'ready' : 'memoryOnly'
             // `ready` keeps exactly what memory, the acknowledged save and the unsettled saves name; `memoryOnly`
@@ -1491,8 +1518,8 @@ export function createOwnerHistoryService(deps: OwnerHistoryDeps): OwnerHistoryS
         slot.open = next.open
         noteJournal(slot, planned)
         if (phase.kind === 'ready') {
-            // A removal-type write saves at once; any other waits for the debounce.
-            if (assetWrite && removal) {
+            // A removal-type write and an emptying list replacement save at once; any other waits for the debounce.
+            if ((assetWrite && removal) || emptyingOp !== undefined) {
                 fireSave(slot)
             } else {
                 requestSave(slot)

@@ -473,6 +473,7 @@ A choice marked **(design default)** in section 13 was made here, inside intent 
 | Any V2 effect action | `edit` | `field: 'effect'`; `name`: the event's name |
 | V1 condition or effect change | `edit` | `field: 'conditions'` or `'effect'` |
 | Restore from History (also the inverse replace) | S7's `{kind: 'restoreDeleted', deletedId}` | — |
+| Replace a stored non-list with an empty list (#745) | **`reset`** (appended to `ObjAction`) | `name`: none. Accepted on every list the owner kind holds, not only `trigger`; the button and its texts are trigger-only |
 
 A build with S7 but without #708 refuses `list: 'trigger'`, `replace` and `span` whole (MC-1827 (a), S7 R8). The restore sheet's earlier-visit note now covers the trigger list with lore and regex (`studioScriptRestoreEarlierVisit`). On the restore line, a list that the owner does not hold as an array (T1) is shown as the line's `changed` note. A module whose stored `trigger` is null (not absent) reads as an empty list, not as an absent one: no step records `created` for it, so undoing its first insert leaves `trigger: []` rather than null (K-line: accepted limitation; no known producer writes null).
 
@@ -527,6 +528,7 @@ A build with S7 but without #708 refuses `list: 'trigger'`, `replace` and `span`
 
 *Invariants.*
 - **T1. The mode is a function of live row 0 only.** It is read by `scriptModeOf` and stored nowhere else. A trigger list that is present but not an array (E-a′) refuses every trigger plan, the restore rule included, with `studioScriptsUnreadableBlocks` (R3-E2). `scriptModeOf` would give such a value a mode (§3.2), so the planner tests it first.
+  - **The one exception is the list replacement `objListSet` (#745, MC-6703).** It is the repair of exactly this state: it is decided on the working state alone (the list must still be that very non-list value, canonically equal to the step's `before`), never through the T1 check, and it is the only op the unreadable check lets through. An insert or remove in the same step is still refused. Its inverse (empty list back to the old value) needs `tags` on, the working rows empty and the property present, and checks the working rows, never the live value. A reader without the raw value reads as `changed`.
 - **T2. An item's span is a function of its tagged ops only, on every route.** No route reads row content or the label to decide it.
 - **T3. Only three plans built now may change the mode: the mode switch, the restore of a `list` item and the repair remove of a row that is not editor-readable (#745).** Every other plan built now leaves the mode unchanged and, in V2, leaves row 0's anchor unchanged. Every plan built now except the repair starts from the mode it was offered in; the repair has no offered mode, reads the mode of the live rows when it is built, and its only precondition is the strict reference (MC-5450: the integer index, with the row's canonical JSON equal to the expected row).
   - "Built now" means every editor builder (3.2 to 3.7, 3.10), the import and Restore from History.
@@ -632,8 +634,10 @@ A build with S7 but without #708 refuses `list: 'trigger'`, `replace` and `span`
 | `span: 'list' \| 'v1' \| 'v2'` on every tagged trigger `objRemove` / `objInsert`, and on a trigger deleted item (derived from its ops). It replaces draft 4's `whole`. | yes |
 | The creation record (N3; Gate 1 R5-E2): `created: true` on the `objInsert` that creates an absent module `trigger` list, and on its inverse `objRemove`. It rides on the op, so inversion, the journal, revert and the restore line carry it, and the inverse remove deletes the property when it leaves the list empty. It applies to `list: 'trigger'` only; other module-held lists keep merged S7-0's behaviour, so the cost to older builds stays that of the trigger row. | yes |
 | Registry paths `backgroundHTML`, `virtualscript` | yes |
+| Op `objListSet` `{op, list, before, after}` with label action `reset` (#745): exactly one side is the canonical empty list, the other a JSON value that is neither an array nor `null`, kept as the producer stored it. Accepted for every list the owner kind holds (MC-6703 clarification). | yes |
 
-- The version stays 2. Older builds refuse each new shape whole, and the set-aside keeps the bytes (MC-1827 (c)). No migration.
+- The version stays 2. Older builds refuse each new shape whole, and the set-aside keeps the bytes (MC-1827 (c)). No migration. An older build refuses a record holding `objListSet` whole in the same way.
+- **A replace is refused before any write when History would not keep it (MC-6707).** An emptying `objListSet` lands only when the step it carries is a kept part of the stored-record walk of the record as it would be committed. A reset, a redo of it and a revert that re-empties are checked; the reset's own undo is not. The refusal is `precondition` with the `tooLarge` kind and `studioHistoryNoRoom`, and nothing is written, marked or saved. For a stored owner in a phase where History stores nothing (`memoryOnly`, or `ready` with an unwritable store) the replace is refused with `removalRefusal`'s answer before the session branch. A session owner (preset regex, group members) has no raw list reader, so its replace is refused at completion with `precondition` and never reaches a write. An emptying landing saves at once instead of waiting for the debounce.
 - **Cost of `span`.** It appears only on `list: 'trigger'` ops and items, which any build without #708 already refuses whole. So it costs older builds nothing beyond what the trigger row costs.
 
 ### 4.6 What this spec needs from merged S7-0 (N1 to N11)
@@ -812,8 +816,9 @@ SC-0 adds the restore, presentation, refusal and label keys because its table ro
 | SC-5 | `studio-scripts-effect-sheet`, `-title`, `-picker`, `-category`, `-deprecated`, `-fields`, `-else`, `-save`, `-cancel`; `studio-scripts-field` (one per field, `data-field` naming the key), `studio-scripts-field-text` (the plain text control inside a field; one more than listed at design time) | 11 |
 | SC-11 | `studio-scripts-v1-list`, `studio-scripts-v1-row`, `studio-scripts-v1-add-row`, `studio-scripts-v1-conditions`, `studio-scripts-v1-condition-add`, `studio-scripts-v1-effects`, `studio-scripts-v1-effect-add`, `studio-scripts-v1-warning` | 8 |
 | #745 A | `studio-scripts-unreadable-remove` (one per inert row, `data-index` naming the row) | 1 |
+| #745 B | `studio-scripts-unreadable-reset` (the one button of the non-list body) | 1 |
 
-**68 names, counting sub-parts; 67 after SC-12 removes `studio-scripts-effect-pending`.**
+**69 names, counting sub-parts; 68 after SC-12 removes `studio-scripts-effect-pending`.**
 - Menu items are not parts. Each carries `data-action` naming its action, which tests drive.
 - The theme-pack `areaParts` allow-list test may need entries. It is a guard file and may need an exact grant (ownership.md).
 
@@ -1083,6 +1088,7 @@ S6a/b, S7-1, #681's S3a and #709's L2 also touch `StudioDetail.svelte`, so they 
   - A `list` item D evicted past 50 makes Undo of its switch take `dropStep` (S7 §4.4 known limitation), and the old list is then gone.
   - Each whole restore lists one more item E, so a long chain of restores evicts older items sooner.
   - "Recoverable" in this spec therefore means "while the item stays listed".
+  - The keep guarantee of a list replace (`objListSet`, MC-6707) holds at landing only. The old value can still leave History later: after 100 newer steps, when newer steps or deleted items fill the owner's share, or when edits to other owners push the store past its cap, which evicts the least recently touched owner whole. History is in no backup and on no other device.
 - **K12 Absent module list (only if the merged seam cannot carry the `created` op key, N3).** The undo of the step that created a module's `trigger` leaves `trigger: []`. Studio reads both as `empty` (`scriptMode.ts`), but the bytes differ.
 
 ## 12. Product decisions (answered 2026-11-24)
@@ -1114,7 +1120,7 @@ MC-4114's consequence names "a `whole` item flag" and says "a restore never prod
 - **D10** Keyboard as classic: on effects, arrows, Alt+↑/↓ (Move up / down), Ctrl+C / Ctrl+V and Delete; on events, the same **without Delete**. Ctrl+Z stays Studio's history key.
 - **D12** CharacterJS latches once shown (the `StudioAdvancedForm` precedent).
 - **D13** A `triggercode` list shows as read-only legacy code. Classic showed it in the V1 editor, where it was neither readable nor useful; this build never runs it.
-- **D14** E-a′: a list that is not an array refuses every trigger plan (T1). A list whose row 0 is not editor-readable is inert as a whole in the editors, because the mode comes from row 0. Its mode switch stays offered while every row is seam-holdable, so it can be replaced and its old content kept as a History item. Any other row that is not editor-readable is inert alone. Only a row that is not seam-holdable blocks the mode switch and a `list` restore (R3-4).
+- **D14** E-a′: a list that is not an array refuses every trigger plan (T1). A list whose row 0 is not editor-readable is inert as a whole in the editors, because the mode comes from row 0. Its mode switch stays offered while every row is seam-holdable, so it can be replaced and its old content kept as a History item. Any other row that is not editor-readable is inert alone. Only a row that is not seam-holdable blocks the mode switch and a `list` restore (R3-4). A list that is not an array has one repair, `Replace with an empty list`: one undoable step with no confirm sheet, whose old value stays in the step (#745, MC-6703, MC-6708).
 - **D15** A whole restore into a list of the same mode is still an inverse replace. It is not merged into the live list, and the replaced rows become item E.
 - **D16** T3 applies to editor builders as well as to Restore from History: a V1 edit that would change the list's mode is refused with `studioScriptsModeWouldChange` (3.7). Classic lets such an edit flip the mode silently; only lists that already mix kinds reach it. If Gate 1 vetoes D16:
   - T3 applies to the restore rule only;
