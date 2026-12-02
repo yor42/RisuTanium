@@ -54,7 +54,7 @@ vi.mock('src/ts/process/memory/chroMemory/vectorPersist', async (importOriginal)
 
 //#endregion
 
-import { dropVectorsUnlessWanted } from 'src/ts/process/memory/chroMemory/vectorPersist'
+import { FOLDER_CAP, dropVectorsUnlessWanted } from 'src/ts/process/memory/chroMemory/vectorPersist'
 import { DBState, hypaV3ModalOpen, selectedCharID } from 'src/ts/stores.svelte'
 import { installBackGuard, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { chroLoreTrace, chroMemoryDiscarded, chroMemoryTrace } from 'src/ts/process/memory/chroMemory/traceStore'
@@ -470,7 +470,7 @@ describe('Hybrid retrieval (#688 S3)', () => {
         expect(JSON.stringify(DBState.db.ltmSettings)).toBe(before)
         const hybrid = target.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[2]
         expect(hybrid.checked).toBe(false)
-        expect(target.textContent).toContain(language.chroMemoryHybridDesc)
+        expect(target.textContent).toContain(fillLang(language.chroMemoryHybridDesc, { cap: FOLDER_CAP }))
         hybrid.click()
         flushSync()
         expect(DBState.db.ltmSettings).toEqual({ budgetTokens: 900, future: { x: 1 }, retrieval: 'hybrid' })

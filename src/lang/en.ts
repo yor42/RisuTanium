@@ -3783,7 +3783,9 @@ export const languageEnglish = {
     chroMemorySearchLore: "Search lorebooks",
     chroMemorySearchLoreDesc: "Also bring back lorebook entries whose keywords did not match, when they fit what you just wrote. Applies to all chats.",
     chroMemoryHybrid: "Search by meaning too",
-    chroMemoryHybridDesc: "Also rank older messages by how close their meaning is to what you just wrote, using your memory embedding model. A send waits up to 1.5 seconds for this, then falls back to keywords only. Meaning vectors are rebuilt after a restart. Applies to all chats.",
+    chroMemoryHybridDesc: "Also rank older messages by how close their meaning is to what you just wrote, using your memory embedding model. A send waits up to 1.5 seconds for this, then falls back to keywords only. Meaning vectors are saved on this device for the {cap} chats updated most recently; any other chat is rebuilt when needed, which uses your embedding model. Applies to all chats.",
+    chroMemoryVectorsEvicted: (count: number, cap: number) =>
+        count === 1 ? `Meaning vectors of 1 older chat were removed to stay within the limit of ${cap} chats. They are rebuilt when needed.` : `Meaning vectors of ${count} older chats were removed to stay within the limit of ${cap} chats. They are rebuilt when needed.`,
     chroMemoryHybridEnglishOnly: "This embedding model understands English only; Korean and other languages will match poorly by meaning.",
     chroMemoryDense: "Meaning vectors",
     chroMemoryDenseCount: "{vectors} of {units}",
@@ -4637,6 +4639,8 @@ export const languageEnglish = {
     rtbExportButton: "Save RisuTanium Backup (.rtb)",
     rtbExportConfirm: (bin: string) =>
         `Save a RisuTanium backup (.rtb)? Only RisuTanium can restore it. To move your data to upstream RisuAI, use "${bin}" instead.`,
+    rtbExportVectorsNote: (chats: number, megabytes: number) =>
+        chats === 1 ? `It includes saved meaning vectors for 1 chat, up to about ${megabytes} MB.` : `It includes saved meaning vectors for ${chats} chats, up to about ${megabytes} MB.`,
     rtbExportRefusedReadOnly: (bin: string) =>
         `This page is read-only, so it cannot make an .rtb backup. Use "${bin}" to save a .bin backup instead.`,
     rtbExportUnavailable: (bin: string) =>

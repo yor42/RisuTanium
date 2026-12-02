@@ -131,6 +131,21 @@ describe('the confirm and the run (T-S9-5)', () => {
         expect(deps.calls.clear).not.toHaveBeenCalled()
     })
 
+    test('reproducer: the confirm adds how many chats have saved search vectors and about how large they are', async () => {
+        const deps = entryDeps({ vectors: async () => ({ chats: 3, bytes: 94_371_840 }) })
+        await startRtbExport(deps)
+        expect(deps.calls.confirm).toHaveBeenCalledWith(`${language.rtbExportConfirm(bin)}
+
+${language.rtbExportVectorsNote(3, 94)}`)
+        expect(language.rtbExportVectorsNote(3, 94)).toMatch(/3[\s\S]*94/)
+    })
+
+    test('guard: no saved vectors leaves the confirm text unchanged', async () => {
+        const deps = entryDeps({ vectors: async () => ({ chats: 0, bytes: 0 }) })
+        await startRtbExport(deps)
+        expect(deps.calls.confirm).toHaveBeenCalledWith(language.rtbExportConfirm(bin))
+    })
+
     test('the confirm names the .bin button and the run gets the progress texts', async () => {
         const deps = entryDeps()
         await startRtbExport(deps)

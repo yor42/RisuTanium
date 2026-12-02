@@ -3690,7 +3690,9 @@ export const languageChineseTraditional = {
     "chroMemorySearchLore": "搜尋 Lorebook",
     "chroMemorySearchLoreDesc": "當 Lorebook 條目的關鍵字未比對到、但與你剛寫的內容相符時，也將其召回。適用於所有聊天。",
     "chroMemoryHybrid": "同時依語意搜尋",
-    "chroMemoryHybridDesc": "使用你的記憶嵌入模型，依含義與你剛寫內容的接近程度，對較早的訊息進行排序。傳送時最多等待 1.5 秒，逾時則僅使用關鍵字。語意向量會在重新啟動後重新建立。適用於所有聊天。",
+    "chroMemoryHybridDesc": "使用你的記憶嵌入模型，依含義與你剛寫內容的接近程度，對較早的訊息進行排序。傳送時最多等待 1.5 秒，逾時則僅使用關鍵字。語意向量會儲存在這部裝置上，對應最近更新的 {cap} 個聊天；其他聊天會在需要時重新建立，這會用到你的嵌入模型。適用於所有聊天。",
+    "chroMemoryVectorsEvicted": (count: number, cap: number) =>
+        count === 1 ? `為將聊天數量控制在 ${cap} 個的上限內，1 個較早聊天的語意向量已被移除。需要時會重新建立。` : `為將聊天數量控制在 ${cap} 個的上限內，${count} 個較早聊天的語意向量已被移除。需要時會重新建立。`,
     "chroMemoryHybridEnglishOnly": "此嵌入模型僅理解英語；韓語及其他語言在語意比對上效果較差。",
     "chroMemoryDense": "語意向量",
     "chroMemoryDenseCount": "{vectors} / {units}",
@@ -4539,6 +4541,8 @@ export const languageChineseTraditional = {
     "rtbExportButton": "儲存 RisuTanium 備份 (.rtb)",
     "rtbExportConfirm": (bin: string) =>
         `儲存 RisuTanium 備份 (.rtb)？只有 RisuTanium 可以還原它。若要將資料移至 RisuAI，請改用「${bin}」。`,
+    "rtbExportVectorsNote": (chats: number, megabytes: number) =>
+        chats === 1 ? `其中包含 1 個聊天已儲存的語意向量，最多約 ${megabytes} MB。` : `其中包含 ${chats} 個聊天已儲存的語意向量，最多約 ${megabytes} MB。`,
     "rtbExportRefusedReadOnly": (bin: string) =>
         `此頁面為唯讀，無法建立 .rtb 備份。請改用「${bin}」儲存 .bin 備份。`,
     "rtbExportUnavailable": (bin: string) =>

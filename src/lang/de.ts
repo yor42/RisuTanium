@@ -3651,7 +3651,9 @@ export const languageGerman = {
     "chroMemorySearchLore": "Lore-Bücher durchsuchen",
     "chroMemorySearchLoreDesc": "Holt auch Lore-Buch-Einträge zurück, deren Schlüsselwörter nicht gepasst haben, wenn sie zu dem passen, was du gerade geschrieben hast. Gilt für alle Chats.",
     "chroMemoryHybrid": "Auch nach Bedeutung suchen",
-    "chroMemoryHybridDesc": "Ordnet ältere Nachrichten zusätzlich danach, wie nah ihre Bedeutung an dem liegt, was du gerade geschrieben hast, mit deinem Speicher-Embedding-Modell. Ein Senden wartet dafür bis zu 1,5 Sekunden und nutzt danach nur Schlüsselwörter. Bedeutungsvektoren werden nach einem Neustart neu aufgebaut. Gilt für alle Chats.",
+    "chroMemoryHybridDesc": "Ordnet ältere Nachrichten zusätzlich danach, wie nah ihre Bedeutung an dem liegt, was du gerade geschrieben hast, mit deinem Speicher-Embedding-Modell. Ein Senden wartet dafür bis zu 1,5 Sekunden und nutzt danach nur Schlüsselwörter. Bedeutungsvektoren werden auf diesem Gerät für die {cap} zuletzt aktualisierten Chats gespeichert; jeder andere Chat wird bei Bedarf neu aufgebaut, was dein Embedding-Modell nutzt. Gilt für alle Chats.",
+    "chroMemoryVectorsEvicted": (count: number, cap: number) =>
+        count === 1 ? `Die Bedeutungsvektoren von 1 älteren Chat wurden entfernt, um das Limit von ${cap} Chats einzuhalten. Sie werden bei Bedarf neu aufgebaut.` : `Die Bedeutungsvektoren von ${count} älteren Chats wurden entfernt, um das Limit von ${cap} Chats einzuhalten. Sie werden bei Bedarf neu aufgebaut.`,
     "chroMemoryHybridEnglishOnly": "Dieses Embedding-Modell versteht nur Englisch; Koreanisch und andere Sprachen werden nach Bedeutung schlecht gefunden.",
     "chroMemoryDense": "Bedeutungsvektoren",
     "chroMemoryDenseCount": "{vectors} von {units}",
@@ -4518,6 +4520,8 @@ export const languageGerman = {
     "rtbExportButton": "RisuTanium-Backup speichern (.rtb)",
     "rtbExportConfirm": (bin: string) =>
         `Ein RisuTanium-Backup (.rtb) speichern? Nur RisuTanium kann es wiederherstellen. Um Ihre Daten zu RisuAI zu übertragen, verwenden Sie stattdessen "${bin}".`,
+    "rtbExportVectorsNote": (chats: number, megabytes: number) =>
+        chats === 1 ? `Enthalten sind gespeicherte Bedeutungsvektoren für 1 Chat, bis zu etwa ${megabytes} MB.` : `Enthalten sind gespeicherte Bedeutungsvektoren für ${chats} Chats, bis zu etwa ${megabytes} MB.`,
     "rtbExportRefusedReadOnly": (bin: string) =>
         `Diese Seite ist schreibgeschützt und kann kein .rtb-Backup erstellen. Verwenden Sie "${bin}", um stattdessen ein .bin-Backup zu speichern.`,
     "rtbExportUnavailable": (bin: string) =>

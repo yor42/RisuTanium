@@ -11,6 +11,7 @@
  */
 import { language } from 'src/lang'
 import { isTauri } from 'src/ts/platform'
+import type { SavedVectorsSummary } from '../process/memory/chroMemory/vectorSummary'
 import { alertClear, alertConfirm, alertError, alertNormal } from '../alert'
 import { shownPromptNames } from './backupUpstreamSizes'
 import { exportKeysLateText } from './exportKeys'
@@ -24,6 +25,8 @@ import {
 export interface RtbEntryDeps {
     refusal(): Promise<RtbExportRefusal | null>
     confirm(msg: string): Promise<boolean>
+    /** The saved search vectors the file would carry; absent reads as none. Never rejects. */
+    vectors?(): Promise<SavedVectorsSummary>
     run(options: RtbExportOptions): Promise<RtbExportResult>
     error(msg: string): void
     normal(msg: string): void
@@ -120,10 +123,34 @@ function rtbExportCard(isTauriPage: boolean): RtbExportCard {
     }
 }
 
+async function liveSavedVectors(): Promise<SavedVectorsSummary> {
+    try {
+        const [{ getAppStore }, { summarizeSavedVectors }] = await Promise.all([
+            import('../storage/store/appStore'),
+            import('../process/memory/chroMemory/vectorSummary'),
+        ])
+        return await summarizeSavedVectors(await getAppStore())
+    } catch {
+        return { chats: 0, bytes: 0 }
+    }
+}
+
+/** The confirm text: the fixed question, then, when search vectors are saved, how many chats and about how much they add. */
+export function rtbConfirmText(vectors: SavedVectorsSummary): string {
+    const base = language.rtbExportConfirm(language.saveBackupLocal)
+    if (vectors.chats <= 0) {
+        return base
+    }
+    return `${base}
+
+${language.rtbExportVectorsNote(vectors.chats, Math.max(1, Math.round(vectors.bytes / 1_000_000)))}`
+}
+
 export function liveRtbEntryDeps(): RtbEntryDeps {
     return {
         refusal: () => rtbExportRefusal(),
         confirm: alertConfirm,
+        vectors: liveSavedVectors,
         run: exportRtb,
         error: alertError,
         normal: alertNormal,
@@ -146,7 +173,8 @@ export async function startRtbExport(deps: RtbEntryDeps = liveRtbEntryDeps(), op
             deps.error(rtbRefusalText(reason))
             return null
         }
-        if (!await deps.confirm(language.rtbExportConfirm(language.saveBackupLocal))) {
+        const vectors = deps.vectors === undefined ? { chats: 0, bytes: 0 } : await deps.vectors()
+        if (!await deps.confirm(rtbConfirmText(vectors))) {
             return null
         }
         // The run's task card carries every ending: the saved text, a report notice and the failures. The entry posts

@@ -3780,7 +3780,9 @@ export const languageJapanese = {
     chroMemorySearchLore: "ロアブック検索",
     chroMemorySearchLoreDesc: "キーワードが一致しなかったロアブックの項目も、直前に書いた内容に合うものがあれば呼び戻します。すべてのチャットに適用されます。",
     chroMemoryHybrid: "意味でも検索",
-    chroMemoryHybridDesc: "メモリ用の埋め込みモデルを使い、直前に書いた内容と意味がどれだけ近いかで過去のメッセージも順位付けします。送信時はこの処理を最大1.5秒待ち、間に合わなければキーワードのみになります。意味ベクトルは再起動後に再構築されます。すべてのチャットに適用されます。",
+    chroMemoryHybridDesc: "メモリ用の埋め込みモデルを使い、直前に書いた内容と意味がどれだけ近いかで過去のメッセージも順位付けします。送信時はこの処理を最大1.5秒待ち、間に合わなければキーワードのみになります。意味ベクトルは、最近更新された{cap}件のチャットについてこの端末に保存されます。それ以外のチャットは必要に応じて再構築され、その際に埋め込みモデルが使われます。すべてのチャットに適用されます。",
+    chroMemoryVectorsEvicted: (count: number, cap: number) =>
+        count === 1 ? `上限の${cap}件のチャットに収めるため、古い1件のチャットの意味ベクトルを削除しました。必要に応じて再構築されます。` : `上限の${cap}件のチャットに収めるため、古い${count}件のチャットの意味ベクトルを削除しました。必要に応じて再構築されます。`,
     chroMemoryHybridEnglishOnly: "この埋め込みモデルは英語のみに対応しています。韓国語など他の言語は意味での一致精度が低くなります。",
     chroMemoryDense: "意味ベクトル",
     chroMemoryDenseCount: "{units} 件中 {vectors} 件",
@@ -4634,6 +4636,8 @@ export const languageJapanese = {
     rtbExportButton: "RisuTanium バックアップを保存 (.rtb)",
     rtbExportConfirm: (bin: string) =>
         `RisuTanium バックアップ (.rtb) を保存しますか？復元できるのは RisuTanium だけです。データを RisuAI に移す場合は、代わりに「${bin}」を使用してください。`,
+    rtbExportVectorsNote: (chats: number, megabytes: number) =>
+        chats === 1 ? `1件のチャットの保存済み意味ベクトルが含まれ、最大で約${megabytes} MBです。` : `${chats}件のチャットの保存済み意味ベクトルが含まれ、最大で約${megabytes} MBです。`,
     rtbExportRefusedReadOnly: (bin: string) =>
         `このページは読み取り専用のため、.rtb バックアップを作成できません。代わりに「${bin}」で .bin バックアップを保存してください。`,
     rtbExportUnavailable: (bin: string) =>
