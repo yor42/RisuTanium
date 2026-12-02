@@ -29,7 +29,7 @@ const CHAT_PART_NAMES: readonly string[] = [
     'chat-critical-header', 'chat-critical-title', 'chat-customize-action', 'chat-customize-preview', 'chat-drag-handle', 'chat-drop-indicator', 'chat-extras-strip',
     'chat-failed-card', 'chat-find-bar', 'chat-find-empty', 'chat-find-field', 'chat-find-filters', 'chat-find-results', 'chat-first-message', 'chat-floating-actions', 'chat-folder', 'chat-folder-actions', 'chat-folder-count', 'chat-folder-editing', 'chat-folder-host', 'chat-folder-menu', 'chat-folder-name',
     'chat-folder-name-input', 'chat-gen-strip', 'chat-generate-reply', 'chat-header', 'chat-header-avatar', 'chat-header-back', 'chat-header-chat', 'chat-header-heading',
-    'chat-header-host', 'chat-header-menu', 'chat-header-title', 'chat-jump-bookmarks', 'chat-jump-date', 'chat-jump-number', 'chat-legacy-cold-notice', 'chat-list', 'chat-list-character', 'chat-list-folder', 'chat-list-row',
+    'chat-header-host', 'chat-header-menu', 'chat-header-title', 'chat-iris-handle', 'chat-jump-bookmarks', 'chat-jump-date', 'chat-jump-number', 'chat-legacy-cold-notice', 'chat-list', 'chat-list-character', 'chat-list-folder', 'chat-list-row',
     'chat-list-row-count', 'chat-list-row-last', 'chat-list-row-main', 'chat-list-row-mark', 'chat-list-row-menu', 'chat-list-row-name', 'chat-list-row-time',
     'chat-list-scroller', 'chat-load-more', 'chat-long-hint', 'chat-long-press-ring', 'chat-message', 'chat-message-actions', 'chat-message-actions-float', 'chat-message-actions-hover',
     'chat-message-alts', 'chat-message-avatar', 'chat-message-badges', 'chat-message-body', 'chat-message-branch-origin', 'chat-message-container',

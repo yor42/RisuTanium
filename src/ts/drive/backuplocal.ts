@@ -79,6 +79,7 @@ import { binLeaveOutSummary, type BinLeaveOutEntry } from "./binLeaveOut";
 import { chroMemoryOn } from "../process/memory/memoryEngine";
 import { forkOnlyLockIds } from "../storage/presetLocks";
 import { vectorsPresent } from "../process/memory/chroMemory/vectorPersist";
+import { irisHistoryPresent } from "../iris/irisDialogue";
 import { countChatDrafts } from "../chatDraftsModel";
 import { flushPersistedDrafts } from "../draftContentOrphanGate";
 
@@ -316,6 +317,8 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     delete plain.presetFieldLocks
     // The statistics retention period is a fork-only device preference: left out silently, so an import ends with it off.
     delete plain.usageRetentionMonths
+    // The Iris switch is a fork-only device preference: left out silently, so an import ends with Iris off.
+    delete plain.irisEnabled
     // The ChroMemory choice and its settings are fork-only and have no place in a `.bin` (the export confirm names the engine
     // first); both keys are removed, not set to undefined. The legacy engine fields stay as stored, and the page keeps its values.
     delete plain.ltmEngine
@@ -1030,6 +1033,15 @@ async function confirmOmitChroMemory(session: ExportSession, present: boolean): 
 }
 
 /**
+ * Asks, before the writer opens, whether to create the backup without the Iris conversations (a `.bin` has no place for
+ * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
+ * writes nothing.
+ */
+async function confirmOmitIrisHistory(session: ExportSession, present: boolean): Promise<boolean> {
+    return await confirmDuringExport(session, present, async () => !present || await alertConfirm(language.backupIrisHistoryConfirm))
+}
+
+/**
  * What the export leaves out of the unsent message edits and hint flags, counted over the entries a reader can key; both zero when
  * the profile holds none, so nothing is asked.
  */
@@ -1089,7 +1101,7 @@ async function confirmOmitTaskParameters(session: ExportSession, left: { lines: 
 }
 
 /**
- * The fork-only consent before the writer opens: the ten per-kind prompts, or one answer to `options.askLeaveOut` that
+ * The fork-only consent before the writer opens: the eleven per-kind prompts, or one answer to `options.askLeaveOut` that
  * names every present kind. A summary with nothing in it asks nothing. An unanswered summary (`null`) falls back to the
  * per-kind prompts, so a sheet that could not be shown never turns the consent silent. `true` when the export may go on.
  */
@@ -1102,6 +1114,7 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
     }
     // Probed once, so both the per-kind prompt and the summary judge the same store.
     const vectors = await vectorsPresent()
+    const irisHistory = await irisHistoryPresent()
     const perKind = async (): Promise<boolean> => await confirmOmitAlternatives(session, alternativeChatLabels(forkOnlyLabels))
         && await confirmOmitForkChatData(session, forkChatDataLines(forkOnlyLabels))
         && await confirmOmitTaskPresets(session, taskPresetLabels(db))
@@ -1112,11 +1125,12 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitChatDrafts(session, chatDraftsLeftOut(db))
         && await confirmOmitPresetLocks(session, forkOnlyLockIds(db))
         && await confirmOmitTaskParameters(session, taskParameterLeaveOut(db))
+        && await confirmOmitIrisHistory(session, irisHistory)
     const ask = options.askLeaveOut
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory })
     if (summary.length === 0) {
         return true
     }

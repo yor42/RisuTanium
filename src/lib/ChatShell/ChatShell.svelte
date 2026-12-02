@@ -5,7 +5,7 @@
     import '../../styles/chat-pack-base.css'
     import '../../styles/chat-light-base.css'
     import { get } from 'svelte/store'
-    import { DBState, alertStore, selIdState, sideBarStore } from '../../ts/stores.svelte'
+    import { DBState, alertStore, irisStore, selIdState, sideBarStore } from '../../ts/stores.svelte'
     import { language } from '../../lang'
     import { appDateFormat, appIntlTag } from '../../ts/appIntl.svelte'
     import { postToast } from '../../ts/toast/toastHost.svelte'
@@ -1151,7 +1151,7 @@
         {#if Scrubber}{#key chatKeyNow()}<Scrubber count={shownChat?.message.length ?? 0} fraction={scrubFraction} visible={scrubVisible} trackInteractive={scrubInteractive} formatter={scrubFormatter} label={scrubLabel} timeAt={(index) => shownChat?.message[index]?.time} onrelease={(index) => void jumpAndOffer(index, { focus: false })} onpage={scrubPage} onhover={setScrubHover} ondrag={scrubDrag} onwheel={scrubWheel} />{/key}{/if}
         {#if ReturnChip && chipState.origin}<ReturnChip onreturn={() => void returnFromChip()} onhold={(kind, on) => chip.hold(kind, on)} />{/if}
         {#if hintState.count !== null}<LongChatHint line={hintLine(hintState.count)} />{/if}
-        {#if ShellFloatingButtons}<ShellFloatingButtons visible={latestButtonVisible({ atBottom, far: farFromLatest, unread, count: newCount })} count={newCount} onclick={jumpFromButton} />{/if}
+        {#if ShellFloatingButtons}<ShellFloatingButtons visible={latestButtonVisible({ atBottom, far: farFromLatest, unread, count: newCount })} count={newCount} onclick={jumpFromButton} iris={DBState.db.irisEnabled === true ? () => { irisStore.open = true } : null} />{/if}
     </div>
     <div bind:this={composer} data-part="chat-composer-host" inert={switchPending ? true : undefined}>
         {#if SendFailureCard && sendFailure}<SendFailureCard failure={sendFailure} onfix={fixSendFailure} onretry={retryShownSendFailure} />{/if}

@@ -155,6 +155,11 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
                 client = new WorkspaceClient();
                 break;
             }
+            case 'internal:iris':{
+                const { IrisClient } = await import('./irisclient');
+                client = new IrisClient();
+                break;
+            }
             default:
                 throw new Error(`Unknown internal MCP: ${mcp}`);
         }

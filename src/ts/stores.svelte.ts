@@ -187,8 +187,10 @@ export const loadoutModalStore = $state({
     open: false
 })
 
-export const irisStore = $state({
-    open: false
+// `view` is the presentation of the open Iris: the chat sheet, or the visual-novel skin. In memory only.
+export const irisStore = $state<{ open: boolean, view: 'sheet' | 'novel' }>({
+    open: false,
+    view: 'sheet'
 })
 
 export const customSideBarConfigDialogStore = $state({

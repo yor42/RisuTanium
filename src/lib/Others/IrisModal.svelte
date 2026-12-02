@@ -1,47 +1,34 @@
 <script lang="ts">
     import { fade, fly } from "svelte/transition";
-    import { onMount } from "svelte";
+    import { untrack } from "svelte";
     import IrisImage from "../../etc/Airisu.webp";
-    import { DBState, irisStore } from "src/ts/stores.svelte";
-    import { requestChatData } from "src/ts/process/request/request";
-    import { alertError } from "src/ts/alert";
-    import { ensureCurrentModulesOrAlert } from "src/ts/process/moduleEnsure";
-    import { hasModuleStubs } from "src/ts/process/moduleRefList";
+    import { DBState, irisStore, selIdState } from "src/ts/stores.svelte";
     import { language } from "src/lang";
     import { fillLang } from "src/lang/fill";
-    import { getIrisSystemPrompt } from "src/ts/iris";
     import { keyEventBlocked } from "src/ts/keyEventBlocked";
     import { isImeComposing } from "src/ts/ime/compositionGuard";
-    import { RisuAccessClient } from "src/ts/process/mcp/risuaccess";
-    import localforage from "localforage";
-    import { IRIS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
-    import { getModelInfo, LLMFormat } from "src/ts/model/modellist";
-    import { auxSlotModel } from "src/ts/process/request/auxModelSlot";
+    import { irisBucketKey, splitSentences, trimDialogueMeta } from "src/ts/iris/irisDialogue";
+    import {
+        closeIris,
+        continueIris,
+        irisModelUnsupported,
+        irisSession,
+        resetIris,
+        sendIris,
+        stopIris,
+        syncIrisEntry,
+        teardownIris,
+    } from "src/ts/iris/irisSession.svelte";
+    import { TOOL_LOOP_MAX_ROUNDS } from "src/ts/process/request/toolLoop";
     import { backCloseHandler, registerBackHandler } from "src/ts/backHandlers";
+    import IrisSheet from "./IrisSheet.svelte";
 
-    interface DialogueLine {
+    /** One line of the novel view: a user line, or one sentence of an Iris reply. */
+    interface NovelLine {
         speaker: string;
         text: string;
-        tip?: string; // Optional tooltip for the line
+        tip?: string;
     }
-
-    interface OpenAIChat {
-        role: 'system' | 'user' | 'assistant';
-        content: string;
-    }
-
-    // Built fresh on every call: the dialogue array is mutated by pushDialogue, so it must never be shared.
-    function buildIntroDialogue(): DialogueLine[] {
-        return [
-            { speaker: "Iris", text: language.iris.introText, tip: language.iris.introTip },
-        ];
-    }
-
-    const forageInstance = localforage.createInstance(IRIS_STORE);
-
-    let dialogue = $state<DialogueLine[]>(
-        buildIntroDialogue()
-    );
 
     let currentIndex = $state(0);
     let displayedText = $state("");
@@ -52,27 +39,45 @@
     // User input state
     let userInput = $state("");
     let userInputEl = $state<HTMLInputElement | null>(null);
-    
-    let isUnsupportedModel = $derived.by(() => {
-        const currentModel = auxSlotModel(DBState.db.seperateModels, 'otherAx') || DBState.db.subModel;
-        const modelInfo = getModelInfo(currentModel);
-        return !(
-            modelInfo.format === LLMFormat.Anthropic ||
-            modelInfo.format === LLMFormat.OpenAICompatible ||
-            modelInfo.format === LLMFormat.VertexAIGemini ||
-            modelInfo.format === LLMFormat.GoogleCloud
-        )
-    })
+
+    const isUnsupportedModel = $derived(irisModelUnsupported());
+    const ready = $derived(irisSession.status === "ready");
+
+    // The session lines, as the typewriter shows them: an Iris reply without its asides and tags, one sentence per line.
+    // The session keeps the raw reply; only this view derives from it.
+    const dialogue = $derived.by<NovelLine[]>(() => {
+        const out: NovelLine[] = [];
+        for (const line of irisSession.lines) {
+            if (line.speaker === "You") {
+                out.push({ speaker: line.speaker, text: line.text });
+                continue;
+            }
+            // The intro carries its tip and stays one line; a stored reply is split sentence by sentence.
+            const trimmed = trimDialogueMeta(line.text);
+            const sentences = line.tip ? [trimmed] : splitSentences(trimmed);
+            if (sentences.length === 0) {
+                sentences.push("…");
+            }
+            sentences.forEach((text, index) => {
+                const shown: NovelLine = { speaker: line.speaker, text };
+                if (index === sentences.length - 1 && line.tip) shown.tip = line.tip;
+                out.push(shown);
+            });
+        }
+        return out;
+    });
+    const current = $derived<NovelLine | undefined>(dialogue[currentIndex]);
 
     let typingTimeout: ReturnType<typeof setTimeout> | null = null;
 
     const atEnd = $derived(!isTyping && currentIndex >= dialogue.length - 1);
     const waitingForReply = $derived(
-        atEnd && dialogue[dialogue.length - 1]?.speaker === "You",
+        atEnd && irisSession.running,
     );
     const seenDialogue = $derived(dialogue.slice(0, currentIndex + 1));
 
     function startTyping(text: string) {
+        if (typingTimeout) clearTimeout(typingTimeout);
         displayedText = "";
         isTyping = true;
         let i = 0;
@@ -90,25 +95,80 @@
         typeNext();
     }
 
-    function hide() {
-        irisStore.open = false;
+    function showAtOnce(text: string) {
+        if (typingTimeout) clearTimeout(typingTimeout);
+        displayedText = text;
+        isTyping = false;
     }
+
+    // Follows the session. A conversation that has just loaded types its last line; a line added at the end moves the
+    // reader on when the reader was at the end; a line taken away (a stopped question, a reset) shows what is now last.
+    let seenKey: string | null = null;
+    let seenLength = 0;
+    function followSession(key: string | null, status: string, length: number) {
+        if (status !== "ready") {
+            seenKey = null;
+            seenLength = 0;
+            currentIndex = 0;
+            showAtOnce("");
+            return;
+        }
+        if (key !== seenKey) {
+            seenKey = key;
+            seenLength = length;
+            currentIndex = Math.max(length - 1, 0);
+            if (dialogue[currentIndex]) startTyping(dialogue[currentIndex].text);
+            return;
+        }
+        if (length > seenLength) {
+            const wasAtEnd = currentIndex === seenLength - 1;
+            seenLength = length;
+            if (wasAtEnd) {
+                currentIndex++;
+                startTyping(dialogue[currentIndex].text);
+            }
+        } else if (length < seenLength) {
+            seenLength = length;
+            currentIndex = Math.max(length - 1, 0);
+            showAtOnce(dialogue[currentIndex]?.text ?? "");
+        }
+    }
+
+    $effect(() => {
+        const key = irisSession.key;
+        const status = irisSession.status;
+        const length = dialogue.length;
+        untrack(() => followSession(key, status, length));
+    });
+
+    // The host follows the open entry: a character switch shows that character's conversation. Only the entry's bucket
+    // key is tracked; the session's own state is read untracked, so the sync never re-triggers itself.
+    $effect(() => {
+        void irisBucketKey(DBState.db.characters?.[selIdState.selId]);
+        untrack(syncIrisEntry);
+    });
+
+    // No run, no loaded bucket and no timer outlives the host.
+    $effect(() => () => {
+        if (typingTimeout) clearTimeout(typingTimeout);
+        teardownIris();
+    });
 
     function closeBacklog() {
         showBacklog = false;
     }
 
-    // Back does what the visible close controls do: the backlog's close button while the backlog
-    // covers the dialogue, the Close button otherwise. During the fade-out irisStore.open is
-    // already false, so a Back then is not handled. The effect reads no reactive state.
+    // Back does what the visible close controls do: in the novel view the backlog's close button while the backlog
+    // covers the dialogue, the Close button otherwise; in the chat view the Close button. During the fade-out
+    // irisStore.open is already false, so a Back then is not handled. The effect reads no reactive state.
     $effect(() => registerBackHandler(backCloseHandler({
         isOpen: () => irisStore.open,
-        snapshot: () => `${irisStore.open}|${showBacklog}`,
+        snapshot: () => `${irisStore.open}|${irisStore.view}|${showBacklog}`,
         close: () => {
-            if (showBacklog) {
+            if (irisStore.view === "novel" && showBacklog) {
                 closeBacklog();
             } else {
-                hide();
+                closeIris();
             }
         },
     })));
@@ -117,9 +177,7 @@
         if (showBacklog || atEnd) return;
 
         if (isTyping) {
-            if (typingTimeout) clearTimeout(typingTimeout);
-            displayedText = dialogue[currentIndex].text;
-            isTyping = false;
+            showAtOnce(dialogue[currentIndex].text);
             return;
         }
 
@@ -129,77 +187,24 @@
         }
     }
 
-    function splitSentences(text: string): string[] {
-        const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
-        return Array.from(segmenter.segment(text))
-            .map(s => s.segment.trim())
-            .filter(s => s.length > 0);
-    }
-
-    function trimDialogueMeta(text: string): string {
-        //
-        return text.replace(/|\(.*?\)|\{\{.*?\}\}/g, '').replace(/<.*?>(.*?)<\/.*?>/g, '').trim()
-    }
-
-    /** Push a new line and immediately advance to it.
-     *  Iris lines are split into individual sentences. */
-    export function pushDialogue(line: DialogueLine) {
-        line.text = trimDialogueMeta(line.text);
-        const sentences = line.speaker !== 'You'
-            ? splitSentences(line.text)
-            : [line.text];
-
-        const wasAtEnd = currentIndex === dialogue.length - 1;
-
-        for (const text of sentences) {
-            dialogue.push({ speaker: line.speaker, text });
-        }
-
-        if (wasAtEnd) {
-            currentIndex++;
-            startTyping(dialogue[currentIndex].text);
-        }
-
-        saveDialogue();
-    }
-
-    function saveDialogue() {
-        forageInstance.setItem("current_dialogue", safeStructuredClone(dialogue)).catch((e) => {
-            
-            console.warn("Failed to save dialogue to localforage.", e);
-        });
-    }
-
-    async function submitUserInput() {
+    function submitUserInput() {
         const trimmed = userInput.trim();
-        if (!trimmed) return;
-        if (isUnsupportedModel) return
-        pushDialogue({ speaker: "You", text: trimmed });
+        if (!trimmed || isUnsupportedModel || !ready || irisSession.running) return;
         userInput = "";
-
-        const history: OpenAIChat[] = [
-            { role: 'system', content: await getIrisSystemPrompt() },
-            ...dialogue
-                .filter(l => l.speaker === 'You' || l.speaker === 'Iris')
-                .map(l => ({
-                    role: (l.speaker === 'You' ? 'user' : 'assistant') as 'user' | 'assistant',
-                    content: l.text,
-                })),
-        ];
-
-        await requestLLM(history);
+        void sendIris(trimmed);
     }
 
     function handleKey(e: KeyboardEvent) {
         if (keyEventBlocked(e)) return;
         if (e.key === "Escape") {
-            if (showBacklog) {
+            if (irisStore.view === "novel" && showBacklog) {
                 showBacklog = false;
                 return;
             }
-            hide()
+            closeIris();
             return;
         }
+        if (irisStore.view !== "novel") return;
         if (e.key === "l" || e.key === "L") {
             showBacklog = !showBacklog;
             return;
@@ -232,59 +237,6 @@
         );
     }
 
-    // Drops the line submitUserInput pushed and returns the view to the line before it: currentIndex must never point
-    // past the end of the dialogue, or the template reads a line that is gone. The saved copy must drop it too: a reopened
-    // modal that still ends on the question waits for a reply that will never come.
-    function dropUnansweredLine() {
-        dialogue.pop();
-        currentIndex = dialogue.length - 1;
-        if (typingTimeout) clearTimeout(typingTimeout);
-        displayedText = dialogue[currentIndex].text;
-        isTyping = false;
-        saveDialogue();
-    }
-
-    async function requestLLM(chat:OpenAIChat[]) {
-        // A failed wait has already alerted.
-        if(hasModuleStubs() && !(await ensureCurrentModulesOrAlert())){
-            dropUnansweredLine();
-            return;
-        }
-        const res = await requestChatData({
-            formated: chat,
-            bias: {},
-            tools: await (new RisuAccessClient()).getToolList(),
-        }, 'otherAx');
-        if(res.type === 'success') {
-            pushDialogue({speaker: 'Iris', text: res.result});
-        } else {
-            alertError(fillLang(language.errors.irisLlmFailed, { error: `${res.result}` }));
-            dropUnansweredLine();
-        }
-    }
-
-    onMount(() => {
-
-        //get dialogue from localforage if exists
-        forageInstance.getItem<DialogueLine[]>("current_dialogue").then((saved) => {
-            if (saved && saved.length > 0) {
-                dialogue = saved;
-                currentIndex = dialogue.length - 1;
-            } else {
-                dialogue = buildIntroDialogue();
-                currentIndex = 0;
-            }
-            startTyping(dialogue[currentIndex].text);
-        }).catch(() => {
-            dialogue = buildIntroDialogue();
-            currentIndex = 0;
-            startTyping(dialogue[currentIndex].text);
-        });
-
-        
-
-    });
-
     $effect(() => {
         if (atEnd && userInputEl) userInputEl.focus();
     });
@@ -302,17 +254,11 @@
             );
         }
     });
-
-    function resetDialogue() {
-        dialogue = buildIntroDialogue();
-        currentIndex = 0;
-        saveDialogue();
-        startTyping(dialogue[0].text);
-    }
 </script>
 
 <svelte:window onkeydown={handleKey} />
 
+{#if irisStore.view === "novel"}
 <div
     class="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
     transition:fade={{ duration: 300 }}
@@ -322,7 +268,7 @@
 
     <!-- Close button (mobile only) -->
     <button
-        onclick={hide}
+        onclick={closeIris}
         class="absolute right-4 top-4 flex items-center gap-1 rounded-md bg-black/40 px-2 py-1 text-xs text-white/50 transition hover:bg-black/60 hover:text-white/80"
         aria-label={language.uiCommon.close}
         data-part="modal-close"
@@ -331,6 +277,15 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
         </svg>
         {language.uiCommon.close}
+    </button>
+
+    <!-- Back to the chat view -->
+    <button
+        onclick={() => { irisStore.view = "sheet"; }}
+        class="absolute left-4 top-4 flex items-center gap-1 rounded-md bg-black/40 px-2 py-1 text-xs text-white/50 transition hover:bg-black/60 hover:text-white/80"
+        data-part="modal-action"
+    >
+        {language.iris.chatView}
     </button>
 
     <!-- Character sprite -->
@@ -366,8 +321,8 @@
                         class="text-white/40 transition hover:text-white/80"
                         aria-label={language.reset}
                         data-part="modal-action"
-                        onclick={() => {
-                            resetDialogue();
+                        onclick={async () => {
+                            await resetIris();
                             showBacklog = false;
                         }}
                     >
@@ -480,15 +435,15 @@
             </button>
 
             <!-- Speaker name tag -->
-            {#if dialogue[currentIndex].speaker}
+            {#if current?.speaker}
                 <div
                     class="absolute -top-5 left-6 rounded-md px-4 py-1 text-sm font-semibold tracking-wide text-white shadow-lg
-            {dialogue[currentIndex].speaker === 'You'
+            {current.speaker === 'You'
                         ? 'bg-emerald-600'
                         : 'bg-indigo-600'}"
                     data-part="modal-title"
                 >
-                    {dialogue[currentIndex].speaker}
+                    {current.speaker}
                 </div>
             {/if}
 
@@ -498,7 +453,7 @@
                 role="button"
                 tabindex="0"
                 onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); advance(); } }}
-                aria-label={isTyping ? language.iris.dialogueLoading : fillLang(language.iris.dialogueAriaLabel, { speaker: dialogue[currentIndex].speaker, text: displayedText })}
+                aria-label={isTyping || !current ? language.iris.dialogueLoading : fillLang(language.iris.dialogueAriaLabel, { speaker: current.speaker, text: displayedText })}
                 aria-live="polite"
                 aria-atomic="true"
                 class="min-h-20 cursor-pointer select-none text-base leading-relaxed text-white/90"
@@ -507,9 +462,9 @@
                 {displayedText}
                 {#if isTyping}
                     <span class="animate-pulse" aria-hidden="true">▌</span>
-                {:else if dialogue[currentIndex].tip}
+                {:else if current?.tip}
                     <div class="mt-2 rounded-md bg-white/10 px-3 py-2 text-sm text-white/70" data-part="modal-text">
-                        {dialogue[currentIndex].tip}
+                        {current.tip}
                     </div>
                 {/if}
                 {#if isUnsupportedModel}
@@ -517,10 +472,15 @@
                         {language.iris.unsupportedModel}
                     </div>
                 {/if}
+                {#if irisSession.status === "failed"}
+                    <div class="mt-2 rounded-md bg-red-600/80 px-3 py-2 text-sm text-white" data-part="modal-text">
+                        {language.iris.loadFailed}
+                    </div>
+                {/if}
             </div>
 
             <!-- Waiting-for-reply loading dots -->
-            {#if waitingForReply}
+            {#if waitingForReply && !irisSession.capped}
                 <div
                     class="mt-1 flex items-center gap-2"
                     transition:fade={{ duration: 150 }}
@@ -541,6 +501,22 @@
                 </div>
             {/if}
 
+            <!-- The tool-round limit: the question stays, and Continue asks again -->
+            {#if irisSession.capped}
+                <div class="mt-2 flex items-center gap-2 text-sm text-white/70">
+                    <span class="flex-1" data-part="modal-text">
+                        {fillLang(language.errors.toolLoopLimit, { rounds: TOOL_LOOP_MAX_ROUNDS })}
+                    </span>
+                    <button
+                        onclick={() => { void continueIris(); }}
+                        class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+                        data-part="modal-action"
+                    >
+                        {language.iris.continue}
+                    </button>
+                </div>
+            {/if}
+
             {#if atEnd}
                 <div
                     class="mt-4 flex items-center gap-2"
@@ -556,17 +532,27 @@
                         placeholder={waitingForReply
                             ? language.iris.waitingForReply
                             : language.iris.typeMessage}
-                        disabled={waitingForReply}
+                        disabled={waitingForReply || !ready}
                         class="flex-1 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-sm text-white placeholder-white/30 outline-none transition focus:border-indigo-400 focus:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
                     />
-                    <button
-                        onclick={submitUserInput}
-                        disabled={!userInput.trim() || waitingForReply || isUnsupportedModel}
-                        class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
-                        data-part="modal-action"
-                    >
-                        {language.uiCommon.send}
-                    </button>
+                    {#if irisSession.running}
+                        <button
+                            onclick={stopIris}
+                            class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500"
+                            data-part="modal-action"
+                        >
+                            {language.utility.stop}
+                        </button>
+                    {:else}
+                        <button
+                            onclick={submitUserInput}
+                            disabled={!userInput.trim() || waitingForReply || isUnsupportedModel || !ready}
+                            class="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40"
+                            data-part="modal-action"
+                        >
+                            {language.uiCommon.send}
+                        </button>
+                    {/if}
                 </div>
             {/if}
         </div>
@@ -581,3 +567,6 @@
         ></button>
     {/if}
 </div>
+{:else}
+    <IrisSheet />
+{/if}

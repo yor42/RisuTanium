@@ -727,6 +727,9 @@ describe('real writer output round-trips (T19, R)', () => {
 
     function seed(fakes: Fakes): void {
         fakes.forage(IRIS_STORE).data.set('current_dialogue', [{ speaker: 'Iris', text: 'hi', tip: undefined }])
+        fakes.forage(IRIS_STORE).data.set('dialogue:c1', [{ speaker: 'Iris', text: 'hi', tip: 'tip' }, { speaker: 'You', text: 'question' }])
+        fakes.forage(IRIS_STORE).data.set('dialogue:g1', [{ speaker: 'You', text: 'group' }])
+        fakes.forage(IRIS_STORE).data.set('unreadable:dialogue:c2', { odd: [1, 2] })
         fakes.forage(GOOGLE_SEARCH_STORE).data.set('google-search-creds', { apiKey: 'k', searchEngineId: 'e' })
         fakes.forage(HYPA_VECTOR_STORE).data.set('vec-1', new Float32Array([0.25, -0, 1.5]))
         fakes.forage(HYPA_VECTOR_STORE).data.set('vec-2', { content: 'text', embedding: [0.5, 1] })
@@ -806,6 +809,18 @@ describe('real writer output round-trips (T19, R)', () => {
         expect(target.storage.data.get('safe_plugin_ls')).toBe('value')
         expect(target.storage.data.get('risuChatShell.reducedMotion')).toBe('true')
         expect(target.storage.data.get('risuauth')).toBe('device-token')
+    })
+
+    test('T-RTB1 the per-bucket Iris keys and the preserved unreadable copy round-trip equal (guard: the section is generic)', async () => {
+        const source = makeFakes()
+        seed(source)
+        const bytes = await exportBytes(await readSideStores(source.backends))
+        const target = makeFakes()
+        await restoreAll(bytes, target)
+        const restored = target.forage(IRIS_STORE).data
+        for (const key of ['dialogue:c1', 'dialogue:g1', 'unreadable:dialogue:c2']) {
+            expect(restored.get(key), key).toStrictEqual(source.forage(IRIS_STORE).data.get(key))
+        }
     })
 
     test('an unreadable store is omitted and the target store is left alone', async () => {

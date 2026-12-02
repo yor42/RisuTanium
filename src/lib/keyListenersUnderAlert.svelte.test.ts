@@ -73,7 +73,7 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
 vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: { characters: [] } as unknown as Record<string, unknown> })
     const selId = $state({ selId: 0 })
-    const iris = $state({ open: true })
+    const iris = $state({ open: true, view: 'novel' })
     const scrollTo = $state({ value: -1 })
     return {
         DBState: state,

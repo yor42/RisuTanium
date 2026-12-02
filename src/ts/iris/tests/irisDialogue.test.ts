@@ -1,0 +1,270 @@
+// @vitest-environment node
+/**
+ * The Iris conversation store: per-bucket caps, a load that never writes the bucket key, preserved unreadable
+ * values, failed loads that stay failed, the request window and the `.bin` probe. The store is an in-memory
+ * stand-in for localforage that structured-clones every write (a reactive proxy would throw there, as on a device).
+ */
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+
+const forage = vi.hoisted(() => ({
+    values: new Map<string, unknown>(),
+    calls: [] as string[],
+    failGet: new Set<string>(),
+    failSet: new Set<string>(),
+    failKeys: false,
+}))
+
+vi.mock('localforage', () => ({
+    default: {
+        createInstance: () => ({
+            getItem: async (key: string) => {
+                forage.calls.push(`getItem:${key}`)
+                if (forage.failGet.has(key)) throw new Error('read failed')
+                return forage.values.has(key) ? structuredClone(forage.values.get(key)) : null
+            },
+            setItem: async (key: string, value: unknown) => {
+                forage.calls.push(`setItem:${key}`)
+                if (forage.failSet.has(key)) throw new Error('write failed')
+                forage.values.set(key, structuredClone(value))
+            },
+            keys: async () => {
+                forage.calls.push('keys')
+                if (forage.failKeys) throw new Error('keys failed')
+                return [...forage.values.keys()]
+            },
+            clear: async () => {
+                forage.calls.push('clear')
+                forage.values.clear()
+            },
+        }),
+    },
+}))
+
+import {
+    IRIS_GENERAL_KEY, IRIS_MAX_CHARS, IRIS_MAX_LINES, IRIS_WINDOW_CHARS, IRIS_WINDOW_MESSAGES,
+    capIrisLines, clearIrisStore, irisBucketKey, irisHistoryPresent, irisRequestWindow, loadIrisBucket, saveIrisLines,
+    splitSentences, trimDialogueMeta, type IrisLine,
+} from '../irisDialogue'
+
+const lines = (count: number, prefix = 'm'): IrisLine[] =>
+    Array.from({ length: count }, (_, i) => ({ speaker: i % 2 === 0 ? 'You' : 'Iris', text: `${prefix}${i}` }))
+
+beforeEach(() => {
+    forage.values.clear()
+    forage.calls.length = 0
+    forage.failGet.clear()
+    forage.failSet.clear()
+    forage.failKeys = false
+})
+
+describe('buckets and caps', () => {
+    test('T-H7 the key follows the open entry', () => {
+        expect(irisBucketKey({ chaId: 'cha-1' })).toBe('dialogue:cha-1')
+        expect(irisBucketKey({ chaId: 'grp-1' })).toBe('dialogue:grp-1')
+        expect(irisBucketKey(undefined)).toBe(IRIS_GENERAL_KEY)
+        expect(irisBucketKey({ chaId: '' })).toBe(IRIS_GENERAL_KEY)
+        expect(irisBucketKey({})).toBe(IRIS_GENERAL_KEY)
+    })
+
+    test('T-H1 250 saves keep the newest 200 lines, and other keys stay untouched', async () => {
+        forage.values.set('dialogue:b', lines(3, 'b'))
+        const growing: IrisLine[] = []
+        for (let i = 0; i < 250; i++) {
+            growing.push({ speaker: 'You', text: `line ${i}` })
+            await saveIrisLines('dialogue:a', growing)
+        }
+        const stored = forage.values.get('dialogue:a') as IrisLine[]
+        expect(stored).toHaveLength(IRIS_MAX_LINES)
+        expect(stored[stored.length - 1].text).toBe('line 249')
+        expect(stored[0].text).toBe('line 50')
+        expect(forage.values.get('dialogue:b')).toEqual(lines(3, 'b'))
+    })
+
+    test('T-H6 the character cap keeps the newest line even when it alone is long', () => {
+        const long = (text: string): IrisLine => ({ speaker: 'Iris', text: text.repeat(60_000) })
+        const kept = capIrisLines([long('a'), long('b'), long('c')])
+        expect(kept).toHaveLength(1)
+        expect(kept[0].text.startsWith('c')).toBe(true)
+        const fits = capIrisLines([long('a'), long('b'), { speaker: 'You', text: 'x' }])
+        expect(fits.map((line) => line.speaker)).toEqual(['Iris', 'You'])
+        expect(fits[0].text.startsWith('b')).toBe(true)
+        expect(IRIS_MAX_CHARS).toBe(100_000)
+    })
+
+    test('a save writes plain objects: a proxy-like line reaches storage as data', async () => {
+        const proxied = new Proxy({ speaker: 'You', text: 'hi' } as IrisLine, {})
+        await saveIrisLines('dialogue:a', [proxied])
+        expect(forage.values.get('dialogue:a')).toEqual([{ speaker: 'You', text: 'hi' }])
+    })
+
+    test('T-H8 saving one bucket and loading another leaves the first alone', async () => {
+        await saveIrisLines('dialogue:a', lines(2))
+        const before = structuredClone(forage.values.get('dialogue:a'))
+        const loaded = await loadIrisBucket('dialogue:b')
+        expect(loaded.status).toBe('ready')
+        expect(loaded.status === 'ready' && loaded.lines).toHaveLength(1)
+        expect(forage.values.get('dialogue:a')).toEqual(before)
+        expect(forage.values.has('dialogue:b')).toBe(false)
+    })
+})
+
+describe('loading', () => {
+    test('T-H2 an old single array of 1,000 lines loads as its last 200 and is not written back', async () => {
+        const old = Array.from({ length: 1000 }, (_, i) => ({ speaker: i % 2 ? 'Iris' : 'You', text: `old ${i}` }))
+        forage.values.set(IRIS_GENERAL_KEY, structuredClone(old))
+        const loaded = await loadIrisBucket(IRIS_GENERAL_KEY)
+        expect(loaded.status === 'ready' && loaded.lines).toHaveLength(200)
+        expect(loaded.status === 'ready' && loaded.lines[199].text).toBe('old 999')
+        expect(forage.values.get(IRIS_GENERAL_KEY)).toEqual(old)
+        expect(forage.calls.filter((call) => call.startsWith('setItem'))).toEqual([])
+    })
+
+    test('T-H9 an old array keeps its intro tip when it has one', async () => {
+        const old = [{ speaker: 'Iris', text: 'Hello.', tip: 'A tip.' }, { speaker: 'You', text: 'hi' }]
+        forage.values.set(IRIS_GENERAL_KEY, old)
+        const loaded = await loadIrisBucket(IRIS_GENERAL_KEY)
+        expect(loaded.status === 'ready' && loaded.lines[0].tip).toBe('A tip.')
+    })
+
+    test('a missing bucket opens as the intro and an empty array too, with nothing written', async () => {
+        for (const stored of [undefined, [] as unknown[]]) {
+            forage.values.clear()
+            if (stored) forage.values.set('dialogue:a', stored)
+            const loaded = await loadIrisBucket('dialogue:a')
+            expect(loaded.status === 'ready' && loaded.lines.map((line) => line.speaker)).toEqual(['Iris'])
+            expect(forage.calls.filter((call) => call.startsWith('setItem'))).toEqual([])
+        }
+    })
+
+    test.each([
+        ['an object', {}],
+        ['a string', 'x'],
+        ['an array with an entry lacking text', [{ speaker: 'You', text: 'ok' }, { speaker: 'Iris' }]],
+    ])('T-H3 %s is copied once to unreadable:<key> and the bucket key is not written', async (_label, raw) => {
+        forage.values.set('dialogue:a', raw)
+        const first = await loadIrisBucket('dialogue:a')
+        expect(first.status).toBe('ready')
+        expect(forage.values.get('unreadable:dialogue:a')).toEqual(raw)
+        expect(forage.values.get('dialogue:a')).toEqual(raw)
+        const changed = { other: 1 }
+        forage.values.set('dialogue:a', changed)
+        await loadIrisBucket('dialogue:a')
+        expect(forage.values.get('unreadable:dialogue:a')).toEqual(raw)
+        expect(forage.calls.filter((call) => call === 'setItem:dialogue:a')).toEqual([])
+    })
+
+    test('T-H11 a rejected read is failed and nothing is written', async () => {
+        forage.values.set('dialogue:a', lines(2))
+        forage.failGet.add('dialogue:a')
+        expect((await loadIrisBucket('dialogue:a')).status).toBe('failed')
+        expect(forage.calls.filter((call) => call.startsWith('setItem'))).toEqual([])
+        expect(forage.values.get('dialogue:a')).toEqual(lines(2))
+    })
+
+    test('T-H12 an unreadable value whose copy write rejects is failed, and the bucket key is never written', async () => {
+        forage.values.set('dialogue:a', { broken: true })
+        forage.failSet.add('unreadable:dialogue:a')
+        expect((await loadIrisBucket('dialogue:a')).status).toBe('failed')
+        expect(forage.calls).not.toContain('setItem:dialogue:a')
+        expect(forage.values.get('dialogue:a')).toEqual({ broken: true })
+        forage.failSet.clear()
+        forage.failGet.add('unreadable:dialogue:a')
+        expect((await loadIrisBucket('dialogue:a')).status).toBe('failed')
+    })
+})
+
+describe('the request window', () => {
+    test('T-H4 merges runs, drops tips and other speakers, and starts with the user', () => {
+        const window = irisRequestWindow([
+            { speaker: 'Iris', text: 'Hello.', tip: 'tip' },
+            { speaker: 'Iris', text: 'Welcome.' },
+            { speaker: 'Narrator', text: 'ignored' },
+            { speaker: 'You', text: 'a' },
+            { speaker: 'You', text: 'b' },
+            { speaker: 'Iris', text: 'c' },
+            { speaker: 'You', text: 'd' },
+        ])
+        expect(window).toEqual([
+            { role: 'user', content: 'a\nb' },
+            { role: 'assistant', content: 'c' },
+            { role: 'user', content: 'd' },
+        ])
+    })
+
+    test('T-H4 at most 40 messages and 16,000 characters, but the newest user message always stays', () => {
+        const many: IrisLine[] = []
+        for (let i = 0; i < 100; i++) {
+            many.push({ speaker: 'You', text: `q${i}` }, { speaker: 'Iris', text: `a${i}` })
+        }
+        const window = irisRequestWindow(many)
+        expect(window.length).toBeLessThanOrEqual(IRIS_WINDOW_MESSAGES)
+        expect(window[0].role).toBe('user')
+        expect(window[window.length - 1]).toEqual({ role: 'assistant', content: 'a99' })
+
+        const big = irisRequestWindow([
+            { speaker: 'You', text: 'old' }, { speaker: 'Iris', text: 'x'.repeat(IRIS_WINDOW_CHARS) },
+            { speaker: 'You', text: 'z'.repeat(IRIS_WINDOW_CHARS + 50) },
+        ])
+        expect(big).toEqual([{ role: 'user', content: 'z'.repeat(IRIS_WINDOW_CHARS + 50) }])
+        expect(irisRequestWindow([{ speaker: 'Iris', text: 'only intro' }])).toEqual([])
+    })
+})
+
+describe('the .bin probe', () => {
+    test('T-H5 empty, intro-only and a failing store are all false', async () => {
+        expect(await irisHistoryPresent()).toBe(false)
+        forage.values.set('dialogue:a', [{ speaker: 'Iris', text: 'Hello.', tip: 't' }])
+        expect(await irisHistoryPresent()).toBe(false)
+        forage.failKeys = true
+        expect(await irisHistoryPresent()).toBe(false)
+        forage.failKeys = false
+        forage.failGet.add('dialogue:a')
+        expect(await irisHistoryPresent()).toBe(false)
+    })
+
+    test('T-H5 a user line in any bucket, or only an unreadable copy, is present', async () => {
+        forage.values.set(IRIS_GENERAL_KEY, [{ speaker: 'You', text: 'hi' }])
+        expect(await irisHistoryPresent()).toBe(true)
+        forage.values.clear()
+        forage.values.set('dialogue:x', [{ speaker: 'Iris', text: 'a' }, { speaker: 'You', text: 'hi' }])
+        expect(await irisHistoryPresent()).toBe(true)
+        forage.values.clear()
+        forage.values.set('unreadable:dialogue:x', { odd: true })
+        expect(await irisHistoryPresent()).toBe(true)
+    })
+
+    test('T-H5 keys are read first; an unreadable copy needs no value read; the scan stops at the first user line', async () => {
+        forage.values.set('unreadable:dialogue:x', 1)
+        forage.values.set('dialogue:a', [{ speaker: 'You', text: 'hi' }])
+        forage.calls.length = 0
+        await irisHistoryPresent()
+        expect(forage.calls).toEqual(['keys'])
+
+        forage.values.clear()
+        forage.values.set('dialogue:a', [{ speaker: 'You', text: 'hi' }])
+        forage.values.set('dialogue:b', [{ speaker: 'You', text: 'hi' }])
+        forage.values.set('dialogue:c', [{ speaker: 'You', text: 'hi' }])
+        forage.calls.length = 0
+        expect(await irisHistoryPresent()).toBe(true)
+        expect(forage.calls).toEqual(['keys', 'getItem:dialogue:a'])
+    })
+
+    test('T-DEL2 after the store is cleared the probe is false', async () => {
+        forage.values.set('dialogue:a', [{ speaker: 'You', text: 'hi' }])
+        forage.values.set('unreadable:dialogue:a', 1)
+        await clearIrisStore()
+        expect(forage.values.size).toBe(0)
+        expect(await irisHistoryPresent()).toBe(false)
+    })
+})
+
+describe('the novel view helpers', () => {
+    test('trimDialogueMeta strips asides, CBS tags and tagged spans', () => {
+        expect(trimDialogueMeta('Hi (waves) {{user}} <b>x</b> there')).toBe('Hi    there')
+        expect(trimDialogueMeta('  plain  ')).toBe('plain')
+    })
+
+    test('splitSentences splits on sentence ends and drops blanks', () => {
+        expect(splitSentences('One. Two!  ')).toEqual(['One.', 'Two!'])
+    })
+})

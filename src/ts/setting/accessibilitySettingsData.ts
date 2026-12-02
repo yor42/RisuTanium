@@ -231,6 +231,22 @@ export const accessibilitySettingsItems: SettingItem[] = [
         bindKey: 'enableRisuaiProTools',
         keywords: ['pro', 'tools', 'accessibility'],
     },
+    {
+        id: 'acc.irisEnabled',
+        type: 'check',
+        labelKey: 'settingsShellInputIris',
+        bindKey: 'irisEnabled',
+        helpKey: 'irisPrivacy',
+        keywords: ['iris', 'assistant', 'airisu'],
+    },
+    {
+        id: 'acc.irisDeleteAll',
+        type: 'button',
+        labelKey: 'settingsShellInputIrisDeleteAll',
+        // Imported on click: the session module is not needed to list the settings.
+        options: { onClick: async () => (await import('../iris/irisSession.svelte')).deleteAllIrisConversations() },
+        keywords: ['iris', 'delete', 'conversations', 'clear'],
+    },
     { type: 'custom', id: 'acc.customSidebarConfig', componentId: 'CustomSidebarConfig' },
 
 ];

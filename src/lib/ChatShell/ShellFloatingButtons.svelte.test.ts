@@ -8,10 +8,10 @@ vi.mock('../../ts/stores.svelte', () => {
     const chatPanelStore = $state([{ id: 'panel', pluginName: 'Plugin', html: '<b>Panel</b>' }])
     return { DBState, additionalFloatingActionButtons, chatPanelStore }
 })
-vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new` } }))
+vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new`, iris: { open: 'Open Iris' } } }))
 vi.mock('../Others/PluginDefinedIcon.svelte', () => ({ default: () => ({}) }))
 
-async function render(props: { visible: boolean, count: number, onclick: () => void }) {
+async function render(props: { visible: boolean, count: number, onclick: () => void, iris?: (() => void) | null }) {
     const { default: ShellFloatingButtons } = await import('./ShellFloatingButtons.svelte')
     const target = document.createElement('div')
     const app = mount(ShellFloatingButtons, { target, props })
@@ -51,6 +51,24 @@ describe('ShellFloatingButtons', () => {
         const { target, app, button } = await render({ visible: false, count: 4, onclick: vi.fn() })
         expect(button()).toBeNull()
         expect(target.querySelector('[data-plugin-chat-panel]')?.textContent).toBe('Panel')
+        expect(target.querySelector('[aria-label="Plugin action"]')).not.toBeNull()
+        await unmount(app)
+    })
+    // T-HANDLE-R: the base component has no `iris` prop, so the handle never renders there.
+    test('T-HANDLE-R: the Iris handle renders first in the floating column and calls the opener', async () => {
+        const iris = vi.fn()
+        const { target, app } = await render({ visible: false, count: 0, onclick: vi.fn(), iris })
+        const column = target.querySelector('[data-part="chat-floating-actions"]')
+        const handle = target.querySelector<HTMLButtonElement>('[data-part="chat-iris-handle"]')
+        expect(handle?.getAttribute('aria-label')).toBe('Open Iris')
+        expect(column?.firstElementChild).toBe(handle)
+        handle?.click()
+        expect(iris).toHaveBeenCalledOnce()
+        await unmount(app)
+    })
+    test('guard: without the opener there is no handle, and the plugin actions still render', async () => {
+        const { target, app } = await render({ visible: false, count: 0, onclick: vi.fn(), iris: null })
+        expect(target.querySelector('[data-part="chat-iris-handle"]')).toBeNull()
         expect(target.querySelector('[aria-label="Plugin action"]')).not.toBeNull()
         await unmount(app)
     })

@@ -1,0 +1,45 @@
+// @vitest-environment node
+/**
+ * The Iris system prompt: it carries the skill index only when the skill tool is offered, names the bound character
+ * or says why nothing can be read, and carries no tool schema text.
+ */
+import { describe, expect, test } from 'vitest'
+import { getIrisSystemPrompt } from '../../iris'
+import { IRIS_SKILLS, irisSkillIndex, type IrisSkillIndexEntry } from '../irisSkills'
+
+const base = { characterName: 'Alice', group: false, afterCap: false }
+
+describe('getIrisSystemPrompt', () => {
+    test('T-K8 the Skills lines equal the registry, in order', async () => {
+        const prompt = await getIrisSystemPrompt({ ...base, skills: irisSkillIndex() })
+        const lines = prompt.split('\n').filter((line) => line.startsWith('- ') && IRIS_SKILLS.some((skill) => line.startsWith(`- ${skill.name}:`)))
+        expect(lines).toEqual(IRIS_SKILLS.map((skill) => `- ${skill.name}: ${skill.description}`))
+        expect(prompt).toContain('iris-read-skill')
+        expect(prompt).not.toContain('inputSchema')
+    })
+
+    test('T-K8 an injected index is listed as given, and an empty index leaves no Skills block', async () => {
+        const injected: IrisSkillIndexEntry[] = [{ name: 'alpha', description: 'first' }, { name: 'beta', description: 'second' }]
+        const prompt = await getIrisSystemPrompt({ ...base, skills: injected })
+        expect(prompt).toContain('- alpha: first\n- beta: second')
+        expect(prompt).not.toContain('cbs-basics')
+        const none = await getIrisSystemPrompt({ ...base, skills: [] })
+        expect(none).not.toContain('Skills (')
+        expect(none).not.toContain('iris-read-skill')
+    })
+
+    test('the situation names the bound character, a group, or no character', async () => {
+        expect(await getIrisSystemPrompt({ ...base, skills: [] })).toContain('"Alice"')
+        const group = await getIrisSystemPrompt({ characterName: null, group: true, afterCap: false, skills: irisSkillIndex() })
+        expect(group).toContain('group chat')
+        expect(group).toContain('cannot read anything')
+        expect(group).toContain('- cbs-basics:')
+        const none = await getIrisSystemPrompt({ characterName: null, group: false, afterCap: false, skills: [] })
+        expect(none).toContain('No character is open')
+    })
+
+    test('the after-cap note appears only after a capped reply', async () => {
+        expect(await getIrisSystemPrompt({ ...base, skills: [] })).not.toContain('most tool rounds')
+        expect(await getIrisSystemPrompt({ ...base, afterCap: true, skills: [] })).toContain('most tool rounds')
+    })
+})

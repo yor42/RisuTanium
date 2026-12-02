@@ -25,7 +25,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const easyPanel = $state({ open: false })
     const popUpEditor = $state({ open: false, value: '', mode: 'default', language: '' })
     const loadout = $state({ open: false })
-    const iris = $state({ open: false })
+    const iris = $state({ open: false, view: 'novel' })
     const customSideBar = $state({ open: false })
     return {
         DBState: state,
@@ -37,6 +37,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         popUpEditorStore: popUpEditor,
         loadoutModalStore: loadout,
         irisStore: iris,
+        selIdState: { selId: -1 },
         customSideBarConfigDialogStore: customSideBar,
         alertStore: writable({ type: 'none', msg: '' }),
     } as unknown as typeof import('src/ts/stores.svelte')

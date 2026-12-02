@@ -25,7 +25,7 @@ export const POPUPS_FILES: string[] = ['src/lib/Nexus/pattern/PatternDialog.svel
     'src/lib/Others/CustomSidebarConfig.svelte', 'src/lib/Others/HypaV3Modal.svelte', 'src/lib/Others/HypaV3Modal/bulk-edit-actions.svelte', 'src/lib/Others/HypaV3Modal/bulk-resummary-result.svelte',
     'src/lib/Others/HypaV3Modal/category-manager-modal.svelte', 'src/lib/Others/HypaV3Modal/modal-footer.svelte', 'src/lib/Others/HypaV3Modal/modal-header.svelte',
     'src/lib/Others/HypaV3Modal/modal-summary-item.svelte', 'src/lib/Others/HypaV3Modal/tag-manager-modal.svelte', 'src/lib/Others/HypaV3Progress.svelte',
-    'src/lib/Others/IrisModal.svelte', 'src/lib/Others/LoadoutModal.svelte', 'src/lib/Others/ParkedReplyPrompt.svelte', 'src/lib/Others/PasswordPrompt.svelte',
+    'src/lib/Others/IrisModal.svelte', 'src/lib/Others/IrisSheet.svelte', 'src/lib/Others/LoadoutModal.svelte', 'src/lib/Others/ParkedReplyPrompt.svelte', 'src/lib/Others/PasswordPrompt.svelte',
     'src/lib/Others/PeerConflicts.svelte', 'src/lib/Others/PopupEditor.svelte', 'src/lib/Others/PresetBundlePrompt.svelte',
     'src/lib/Others/ProTools/EasyPanel.svelte', 'src/lib/Others/PromptDiffModal.svelte', 'src/lib/Others/SavePopupIcon.svelte', 'src/lib/Others/SelectCharCard.svelte', 'src/lib/Others/SelectCharGrid.svelte',
     'src/lib/Others/UpdateOfferPrompt.svelte', 'src/lib/Setting/botpreset.svelte', 'src/lib/Setting/listedPersona.svelte',

@@ -1,12 +1,13 @@
 <script lang="ts">
     import ArrowDownIcon from '@lucide/svelte/icons/arrow-down'
+    import SparklesIcon from '@lucide/svelte/icons/sparkles'
     import { additionalFloatingActionButtons, chatPanelStore } from '../../ts/stores.svelte'
     import { language } from '../../lang'
     import { badgeText } from '../../ts/chatShell/jumpTarget'
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte'
 
-    interface Props { visible: boolean; count: number; onclick: () => void }
-    let { visible, count, onclick }: Props = $props()
+    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null }
+    let { visible, count, onclick, iris = null }: Props = $props()
     // The count is part of the accessible name: a new reply is never announced while the reader is scrolled back.
     let label = $derived(count > 0 ? `${language.chatShellJumpLatest}, ${language.chatShellNewCount(count)}` : language.chatShellJumpLatest)
 </script>
@@ -23,8 +24,11 @@
 {#if visible}
     <button data-part="chat-new-message" aria-label={label} {onclick}><ArrowDownIcon aria-hidden="true" />{#if count > 0}<span class="badge">{badgeText(count)}</span>{/if}</button>
 {/if}
-{#if additionalFloatingActionButtons.length > 0}
+{#if iris || additionalFloatingActionButtons.length > 0}
     <div data-part="chat-floating-actions">
+        {#if iris}
+            <button data-part="chat-iris-handle" aria-label={language.iris.open} onclick={() => iris()}><SparklesIcon aria-hidden="true" />{language.iris.open}</button>
+        {/if}
         {#each additionalFloatingActionButtons as button (button.id)}
             <button aria-label={button.name} onclick={() => button.callback()}><PluginDefinedIcon ico={button} />{button.name}</button>
         {/each}

@@ -34,7 +34,10 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { GraphMemClient } = await import('../graphmem')
     const { DiceClient } = await import('../dice')
     const { WORKSPACE_TOOLS } = await import('../workspaceclient')
+    const { irisToolList } = await import('../irisclient')
     return {
+        // The Iris client lists no tools itself; the run advertises `irisToolList`.
+        'internal:iris': { getToolList: async () => irisToolList(true) },
         // The workspace client lists no tools itself; the run advertises this constant.
         'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS] },
         'internal:risuai': new RisuAccessClient(),
@@ -99,6 +102,19 @@ describe('the tool classification table', () => {
         }
         for(const name of ['write_file', 'edit_file', 'delete_file', 'move_file']) {
             expect(classifyTool('internal:workspace', name)).toBe('mutating')
+        }
+    })
+
+    test('T-P1 the Iris tools are read, and a setter named under the Iris client is mutating', () => {
+        const eight = [
+            'risu-get-chat-history', 'risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook',
+            'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'iris-read-skill',
+        ]
+        for(const name of eight) {
+            expect(classifyTool('internal:iris', name)).toBe('read')
+        }
+        for(const name of ['risu-set-character-info', 'risu-list-characters', 'risu-list-modules', 'risu-get-module-info', 'risu-delete-character-lorebook']) {
+            expect(classifyTool('internal:iris', name)).toBe('mutating')
         }
     })
 
