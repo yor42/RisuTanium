@@ -10,6 +10,7 @@
     import TextInput from "./GUI/TextInput.svelte";
     import { DBState } from 'src/ts/stores.svelte';
     import { RISU_PROMPT_DRAG_TYPE } from "src/ts/dragTypes";
+    import { applyClassicTypeChange } from "src/ts/process/promptItemDefaults";
     
     interface Props {
         promptItem: PromptItem;
@@ -56,10 +57,6 @@
 
     const hasPromptBlockRole = (promptItem: PromptItem): promptItem is PromptItem & { role2?: PromptRole } => {
         return promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'
-    }
-
-    const isPromptRole = (role: unknown): role is PromptRole => {
-        return role === 'user' || role === 'bot' || role === 'system' || role === 'assistant'
     }
 
     function getName(promptItem:PromptItem){
@@ -251,21 +248,7 @@
         <TextInput labelId="{uid}-name" bind:value={promptItem.name} />
         <span class="mt-2" id="{uid}-type">{language.type}</span> 
         <SelectInput labelId="{uid}-type" bind:value={promptItem.type} onchange={() => {
-            if(promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'){
-                promptItem.text = ""
-                promptItem.role = "system"
-            }
-            if(promptItem.type === 'cache'){
-                promptItem.depth = 1
-                promptItem.role = 'all'
-            }
-            if(promptItem.type === 'chat'){
-                promptItem.rangeStart = -1000
-                promptItem.rangeEnd = 'end'
-            }
-            if(hasPromptBlockRole(promptItem) && !isPromptRole(promptItem.role2)){
-                promptItem.role2 = 'system'
-            }
+            applyClassicTypeChange(promptItem)
         }} >
             <OptionInput value="plain">{language.formating.plain}</OptionInput>
             <OptionInput value="jailbreak">{language.formating.jailbreak}</OptionInput>
