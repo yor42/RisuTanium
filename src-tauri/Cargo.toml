@@ -40,6 +40,9 @@ tauri-plugin-http = "~2.8.0"
 # transitive inflate and rayon crates float until Cargo.lock is tracked.
 png = "=0.18.1"
 jpeg-decoder = { version = "=0.3.2", default-features = false, features = ["platform_independent", "rayon"] }
+# SHA-256 of a natively filled asset (native_asset, #1145): runtime-dispatched
+# hardware hashing on aarch64 and x86. Other crates still pull in 0.10.
+sha2 = "0.11"
 [target."cfg(any(target_os = \"macos\", windows, target_os = \"linux\"))".dependencies]
 tauri-plugin-deep-link = "~2.6.1"
 
