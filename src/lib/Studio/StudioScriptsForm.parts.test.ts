@@ -40,12 +40,17 @@ const PARTS = [
     'studio-scripts-selection-copy',
     'studio-scripts-event-row',
     'studio-scripts-event-menu',
+    'studio-scripts-event-list',
+    'studio-scripts-event-drag-handle',
+    'studio-scripts-event-drop-line',
     'studio-scripts-event-name',
     'studio-scripts-event-on',
     'studio-scripts-every-trigger',
     'studio-scripts-effects',
     'studio-scripts-effect-row',
     'studio-scripts-effect-menu',
+    'studio-scripts-effect-drag-handle',
+    'studio-scripts-effect-drop-line',
     'studio-scripts-effect-add',
     'studio-scripts-effect-pending',
     'studio-scripts-effect-lua',
@@ -75,9 +80,9 @@ describe('the scripts form part names', () => {
         expect(Object.keys(sources).map((path) => path.split('/').pop()).sort()).toEqual(['StudioScriptsConfirm.svelte', 'StudioScriptsForm.svelte', 'StudioScriptsRows.svelte', 'StudioTriggerEffectSheet.svelte', 'StudioTriggerEffects.svelte', 'StudioTriggerEvents.svelte', 'StudioTriggerField.svelte'])
     })
 
-    test('there are 59 names, all different', () => {
-        expect(PARTS).toHaveLength(59)
-        expect(new Set(PARTS).size).toBe(59)
+    test('there are 64 names, all different', () => {
+        expect(PARTS).toHaveLength(64)
+        expect(new Set(PARTS).size).toBe(64)
     })
 
     test.each(PARTS)('%s is a literal in the sources', (name) => {

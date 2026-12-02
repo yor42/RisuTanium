@@ -16,3 +16,6 @@ Branch `claude/746-drag`, closes #746. Tier 1: a gesture layer over the existing
 
 ## Owed
 PC pointer-drag row in a real browser (jsdom has no layout or pointer capture). No phone row.
+
+## Source-scan guard
+`StudioScriptsForm.parts.test.ts` lists every `studio-scripts-*` data-part in the seven form sources; a new part trips it. This ticket added five (`event-list`, `event-drag-handle`, `event-drop-line`, `effect-drag-handle`, `effect-drop-line`), so the list and its count (59 to 64) were updated. Include the file in the pre-push source-scan set.
