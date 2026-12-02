@@ -33,6 +33,12 @@
         return flag.had === true && flag.value === true
     })
 
+    // The preset's own `sendChatAsSystem`, which decides whether a chat item offers `chatAsOriginalOnSystem`.
+    const sendAsSystem = $derived.by(() => {
+        const flag = readPresetField(presetId, 'presetSendChatAsSystem')
+        return flag.had === true && flag.value === true
+    })
+
     let refusal = $state<StudioRefusal | null>(null)
     function noted(result: StudioResult | null): boolean {
         if (result === null) {
@@ -70,7 +76,8 @@
 
     // A field write: the whole next list through `editField`, so typing coalesces by path into one step. The guard runs on
     // the live list in the same call.
-    function editItem(index: number, patch: Record<string, PromptTemplateEntry>, expected: PromptTemplateEntry): StudioResult | null {
+    // `discrete` (a select, a switch or a number) is a step of its own; typing coalesces.
+    function editItem(index: number, patch: Record<string, PromptTemplateEntry>, expected: PromptTemplateEntry, discrete: boolean): StudioResult | null {
         if (!service || !editable) {
             return null
         }
@@ -82,7 +89,7 @@
         if (result.ok === false) {
             return result.reason === 'unchanged' ? { ok: true, unchanged: true } : { ok: false, reason: 'precondition' }
         }
-        return service.editField(owner, TEMPLATE_PATH, result.list)
+        return discrete ? service.editField(owner, TEMPLATE_PATH, result.list, { coalesceKey: null }) : service.editField(owner, TEMPLATE_PATH, result.list)
     }
 
     function typeLabel(type: TemplateItemType): string {
@@ -127,10 +134,11 @@
             {editable}
             {ownerLabel}
             customChainOfThought={cot}
+            sendChatAsSystem={sendAsSystem}
             {fieldClass}
             {lineClass}
             {buttonClass}
-            onedit={(patch, expected) => editItem(index, patch, expected)}
+            onedit={(patch, expected, discrete) => editItem(index, patch, expected, discrete)}
             onmove={(to) => structural(index, item, (live, expected) => templateMove(live, index, to, expected))}
             onremove={() => structural(index, item, (live, expected) => templateRemove(live, index, expected))}
             onretype={(type) => structural(index, item, (live, expected) => templateRetype(live, index, expected, type))}

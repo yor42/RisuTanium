@@ -8,6 +8,7 @@
 // other entry and every other key of the addressed item is carried as read (unknown types, unknown roles, a string
 // `rangeEnd`, a stale key, a non-object entry), and nothing is normalized.
 
+import { promptItemDefaults } from '../../process/promptItemDefaults'
 import type { JsonObject } from '../../storage/blockFrame'
 import { sameJsonValue, toPlainJson } from '../../storage/store2/codec/normalize'
 import { cloneValue, type PromptTemplateEntry } from '../history/fieldAccess'
@@ -48,10 +49,10 @@ export const TEMPLATE_ADD_TYPES: readonly TemplateItemType[] = [
     'cot',
 ]
 
-const PLAIN_LIKE: readonly string[] = ['plain', 'jailbreak', 'cot']
-const ROLE_OPTIONS: readonly string[] = ['user', 'bot', 'system']
-const TYPE2_OPTIONS: readonly string[] = ['normal', 'main', 'globalNote']
-const CACHE_ROLE_OPTIONS: readonly string[] = ['all', 'user', 'assistant', 'system']
+// The option values the controls offer; the card shows a stored value outside them as an "(unknown)" option.
+export const ROLE_OPTIONS: readonly string[] = ['user', 'bot', 'system']
+export const TYPE2_OPTIONS: readonly string[] = ['normal', 'main', 'globalNote']
+export const CACHE_ROLE_OPTIONS: readonly string[] = ['all', 'user', 'assistant', 'system']
 
 // The keys each known type owns besides `name`, which every type has.
 const TYPE_KEYS: Readonly<Record<TemplateItemType, readonly string[]>> = {
@@ -128,24 +129,7 @@ export function templateFieldAllowed(type: TemplateItemType, key: string, value:
 
 // A new item of `type` with its defaults: the stored shape complete.
 export function templateDefaultItem(type: TemplateItemType): JsonObject {
-    if (PLAIN_LIKE.includes(type)) {
-        return { type, type2: 'normal', text: '', role: 'system' }
-    }
-    switch (type) {
-        case 'chatML':
-            return { type, text: '' }
-        case 'cache':
-            return { type, name: '', depth: 1, role: 'all' }
-        case 'chat':
-            return { type, rangeStart: -1000, rangeEnd: 'end' }
-        case 'persona':
-        case 'description':
-        case 'memory':
-        case 'authornote':
-            return { type, role2: 'system' }
-        default:
-            return { type }
-    }
+    return promptItemDefaults(type)
 }
 
 // The item at `index` when the list is an array, the position exists and the live item deep-equals `expected`.
