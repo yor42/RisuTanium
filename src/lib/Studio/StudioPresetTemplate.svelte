@@ -1,5 +1,13 @@
 <script lang="ts">
+    import { flushSync, onDestroy, untrack } from 'svelte'
+    import { ChevronsDownUpIcon, ChevronsUpDownIcon } from '@lucide/svelte'
+    import { afterFlush } from '../../ts/afterFlush'
+    import { keyEventBlocked } from '../../ts/keyEventBlocked'
     import { language } from '../../lang'
+    import { createListDrag } from '../../ts/studio/listDrag.svelte'
+    import { dropIndexAt, dropLineAt } from '../../ts/windowing/layoutDrop'
+    import { pruneHeights, segmentLayout } from '../../ts/windowing/listWindow'
+    import { nearestScroller } from '../../ts/windowing/windowHost.svelte'
     import { sameJsonValue } from '../../ts/storage/store2/codec/normalize'
     import { refusalTextOf } from '../../ts/studio/edit/studioToasts'
     import { readPresetField } from '../../ts/studio/edit/presetTarget'
@@ -8,6 +16,10 @@
     import type { OwnerHistoryService, StudioRefusal, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
     import { flushStudioFields } from '../../ts/studio/fieldFlush'
+    import { DBState } from '../../ts/stores.svelte'
+    import { templateWarnings, type TemplateWarning } from '../../ts/process/templates/templateCheck'
+    import { createPauseScheduler } from '../../ts/studio/longText/pauseScheduler'
+    import { requestPresetTotals, type PresetTotals } from '../../ts/studio/presetTemplateTokens'
     import StudioPromptItemCard from './StudioPromptItemCard.svelte'
 
     // The item list of one preset's prompt template. The list is one history value: the list is read through the adapter on
@@ -39,6 +51,60 @@
         return flag.had === true && flag.value === true
     })
 
+    // Template check findings of the live list, for any preset. They never gate a write.
+    const warnings = $derived(templateWarnings(list))
+    function warningText(warning: TemplateWarning): string {
+        switch (warning.code) {
+            case 'noMain': return language.studioPresetTemplateWarnNoMain
+            case 'multipleMain': return language.studioPresetTemplateWarnMultipleMain
+            case 'noGlobalNote': return language.studioPresetTemplateWarnNoGlobalNote
+            case 'multipleGlobalNote': return language.studioPresetTemplateWarnMultipleGlobalNote
+            case 'noDescription': return language.studioPresetTemplateWarnNoDescription
+            case 'noLorebook': return language.studioPresetTemplateWarnNoLorebook
+            case 'noChatEnd': return language.studioPresetTemplateWarnNoChatEnd
+            case 'unconnected': return language.studioPresetTemplateWarnUnconnected(warning.ranges.join(', '))
+        }
+    }
+
+    // The two totals count the preset's own list with the ACTIVE model's tokenizer, a pause after the last change of the
+    // list or of the settings that pick the tokenizer. A result that is not the latest request's is dropped.
+    const TOTALS_PAUSE_MS = 500
+    let totals = $state.raw<PresetTotals | null>(null)
+    let totalsRequest = 0
+    const totalsSchedule = createPauseScheduler(TOTALS_PAUSE_MS, () => {
+        const request = ++totalsRequest
+        void requestPresetTotals(list).then((result) => {
+            if (request === totalsRequest && result !== null) {
+                totals = result
+            }
+        })
+    })
+    $effect(() => {
+        void list
+        void DBState.db.aiModel
+        void DBState.db.customTokenizer
+        void DBState.db.currentPluginProvider
+        void DBState.db.googleClaudeTokenizing
+        // A request already in flight counted the previous list or settings; its result is dropped.
+        totalsRequest++
+        totalsSchedule.touch()
+    })
+    $effect(() => () => {
+        totalsSchedule.cancel()
+        totalsRequest++
+    })
+    function totalText(count: number, estimate: boolean): string {
+        return estimate ? `≈ ${count}` : String(count)
+    }
+    function totalsChip(result: PresetTotals): string {
+        switch (result.estimate) {
+            case 'online-only': return language.ltTokEstOnline(result.model)
+            case 'unavailable': return language.ltTokEstUnavailable(result.model)
+            case 'error': return language.ltTokEstError(result.model)
+            default: return language.studioPresetTemplateTokensModel(result.model)
+        }
+    }
+
     let refusal = $state<StudioRefusal | null>(null)
     function noted(result: StudioResult | null): boolean {
         if (result === null) {
@@ -61,7 +127,9 @@
     // `shown` is the item the click was made on. When the live item at the position is that item before the flush, the
     // flush may only have landed the card's own held text on it, so the operation names the item as the flush left it;
     // when it is not (an outside change the card has not rendered yet), the operation names the item shown and is refused.
-    function structural(index: number, shown: PromptTemplateEntry, compute: (live: PromptTemplateEntry[], expected: PromptTemplateEntry) => TemplateResult): void {
+    // `landed` runs after a step that changed the list was recorded, so the open set, the announcement and the focus follow
+    // only a real change.
+    function structural(index: number, shown: PromptTemplateEntry, compute: (live: PromptTemplateEntry[], expected: PromptTemplateEntry) => TemplateResult, landed?: () => void): void {
         if (!service || !editable) {
             return
         }
@@ -69,9 +137,199 @@
         const unchanged = before !== null && index < before.length && sameJsonValue(before[index], shown)
         leaveFocusedField()
         const build = templateEdit((live) => compute(live, unchanged && index < live.length ? live[index] : shown))
-        if (noted(service.sessionEdit(owner, build))) {
+        const result = service.sessionEdit(owner, build)
+        if (noted(result)) {
             service.closeOpenStep(owner)
+            if (result !== null && result.ok && result.unchanged !== true) {
+                landed?.()
+            }
         }
+    }
+
+    // ---------------------------------------------------------------- open state, announcements and focus
+
+    let root = $state<HTMLElement | null>(null)
+
+    // The open cards by position. Every move and removal re-maps it, so a card keeps its state with its item.
+    let opened = $state.raw<ReadonlySet<number>>(new Set())
+    const allOpen = $derived(list.length > 0 && list.every((_, at) => opened.has(at)))
+
+    function afterMove(positions: ReadonlySet<number>, from: number, to: number): Set<number> {
+        const next = new Set<number>()
+        for (const at of positions) {
+            if (at === from) {
+                next.add(to)
+            } else if (from < to && at > from && at <= to) {
+                next.add(at - 1)
+            } else if (to < from && at >= to && at < from) {
+                next.add(at + 1)
+            } else {
+                next.add(at)
+            }
+        }
+        return next
+    }
+
+    function afterRemove(positions: ReadonlySet<number>, removed: number): Set<number> {
+        const next = new Set<number>()
+        for (const at of positions) {
+            if (at < removed) {
+                next.add(at)
+            } else if (at > removed) {
+                next.add(at - 1)
+            }
+        }
+        return next
+    }
+
+    function toggleOpen(index: number): void {
+        const next = new Set(opened)
+        if (!next.delete(index)) {
+            next.add(index)
+        }
+        opened = next
+    }
+
+    function toggleAll(): void {
+        opened = allOpen ? new Set() : new Set(list.map((_, at) => at))
+    }
+
+    function onDocumentKey(event: KeyboardEvent): void {
+        if (keyEventBlocked(event)) {
+            return
+        }
+        if (event.ctrlKey && event.altKey && event.key.toLowerCase() === 'o') {
+            toggleAll()
+        }
+    }
+
+    // A visually hidden line, cleared first so the same text announced twice in a row is read twice.
+    let announcement = $state('')
+    function announce(text: string): void {
+        announcement = ''
+        void afterFlush().then(() => { announcement = text })
+    }
+
+    function headerFocus(at: number): HTMLElement | null {
+        return root?.querySelector<HTMLElement>(`[data-part="studio-preset-template-item"][data-index="${at}"] [data-part="studio-preset-template-item-toggle"]`) ?? null
+    }
+
+    // After a move: the control that was used (its card moved with it), else the card's other move button, else its header.
+    async function focusAfterMove(to: number, via: 'up' | 'down' | 'key'): Promise<void> {
+        await afterFlush()
+        const card = root?.querySelector<HTMLElement>(`[data-part="studio-preset-template-item"][data-index="${to}"]`) ?? null
+        const control = (part: string): HTMLButtonElement | null => card?.querySelector<HTMLButtonElement>(`[data-part="${part}"]`) ?? null
+        const used = via === 'up' ? control('studio-preset-template-up') : control('studio-preset-template-down')
+        const other = via === 'up' ? control('studio-preset-template-down') : control('studio-preset-template-up')
+        const target = via === 'key' ? null : used !== null && !used.disabled ? used : other !== null && !other.disabled ? other : null
+        ;(target ?? headerFocus(to))?.focus()
+    }
+
+    // After a remove: the card now at the removed position, else the previous card, else the add control.
+    async function focusAfterRemove(removed: number, remaining: number): Promise<void> {
+        await afterFlush()
+        const at = removed < remaining ? removed : remaining - 1
+        const target = at >= 0 ? headerFocus(at) : root?.querySelector<HTMLElement>('[data-part="studio-preset-template-add"]') ?? null
+        target?.focus()
+    }
+
+    // A drag leaves focus where it is; the three other ways to move place it by `focusAfterMove`.
+    function moveItem(index: number, item: PromptTemplateEntry, to: number, via: 'up' | 'down' | 'key' | 'drag'): void {
+        structural(index, item, (live, expected) => templateMove(live, index, to, expected), () => {
+            opened = afterMove(opened, index, to)
+            announce(language.studioPresetTemplateMoved(to + 1, list.length))
+            if (via !== 'drag') {
+                void focusAfterMove(to, via)
+            }
+        })
+    }
+
+    function removeItem(index: number, item: PromptTemplateEntry): void {
+        structural(index, item, (live, expected) => templateRemove(live, index, expected), () => {
+            const remaining = list.length
+            opened = afterRemove(opened, index)
+            announce(language.studioItemCount(remaining))
+            void focusAfterRemove(index, remaining)
+        })
+    }
+
+    // ---------------------------------------------------------------- drag
+
+    // The dragged card as the live list held it once the structural flush had landed every held write.
+    interface TemplateSource {
+        index: number
+        item: PromptTemplateEntry
+    }
+    // `to` is the builder's post-removal index; `line` is the list-local y of the boundary the card would take.
+    interface TemplateDrop {
+        to: number
+        line: number | null
+    }
+
+    // Cards open and collapsed differ in height, so a drop is computed from the measured card heights.
+    const CARD_FALLBACK_PX = 56
+    let listElement = $state<HTMLElement | null>(null)
+    const cardHeights = new Map<string, number>()
+    const cardKeys = $derived(list.map((_, at) => String(at)))
+    $effect(() => {
+        const live = cardKeys
+        untrack(() => pruneHeights(cardHeights, live))
+    })
+
+    function resolveDrop(clientY: number, source: TemplateSource): TemplateDrop | null {
+        const scroller = listElement === null ? null : nearestScroller(listElement)
+        if (listElement === null || scroller === null || cardKeys.length === 0) {
+            return null
+        }
+        const cards = listElement.querySelectorAll<HTMLElement>(':scope > [data-part="studio-preset-template-item"]')
+        for (const card of cards) {
+            cardHeights.set(String(card.dataset.index), card.getBoundingClientRect().height)
+        }
+        const bounds = scroller.getBoundingClientRect()
+        const clamped = Math.min(Math.max(clientY, bounds.top), bounds.bottom)
+        const localY = clamped - listElement.getBoundingClientRect().top
+        const parsed = Number.parseFloat(getComputedStyle(listElement).rowGap)
+        const gap = Number.isFinite(parsed) ? parsed : 0
+        const layout = segmentLayout(cardKeys, cardHeights, CARD_FALLBACK_PX, gap)
+        const to = dropIndexAt(layout, localY, source.index, gap)
+        return { to, line: dropLineAt(layout, source.index, to, gap) }
+    }
+
+    function commitDrop(source: TemplateSource, drop: TemplateDrop): void {
+        if (drop.to === source.index) {
+            return
+        }
+        moveItem(source.index, source.item, drop.to, 'drag')
+    }
+
+    const drag = createListDrag<TemplateSource, TemplateDrop>({
+        scroller: () => (listElement === null ? null : nearestScroller(listElement)),
+        resolveDrop,
+        sameDrop: (a, b) => a === b || (a !== null && b !== null && a.to === b.to && a.line === b.line),
+        commit: commitDrop,
+    })
+    onDestroy(() => drag.abort())
+
+    // A change to the list, or losing the right to edit it, ends a drag without writing: the dragged card's position and
+    // the drop are no longer what the person saw.
+    $effect(() => {
+        void list
+        void editable
+        untrack(() => drag.abort())
+    })
+
+    // The held writes land first, to completion and inside `flushSync`, so the effect above has already seen the flush's own
+    // write before the drag starts; the dragged item and its position are then read from the live list.
+    function startDrag(event: PointerEvent, index: number): void {
+        if (!service || !editable || !event.isPrimary || event.button !== 0) {
+            return
+        }
+        flushSync(() => leaveFocusedField())
+        const live = templateListOf(readPresetField(presetId, TEMPLATE_PATH))
+        if (live === null || index >= live.length) {
+            return
+        }
+        drag.start(event, { index, item: live[index] })
     }
 
     // A field write: the whole next list through `editField`, so typing coalesces by path into one step. The guard runs on
@@ -114,44 +372,92 @@
         const type = TEMPLATE_ADD_TYPES.find((candidate) => candidate === select.value)
         select.value = ''
         if (type !== undefined) {
-            structural(-1, null, (live) => templateAdd(live, type, { customChainOfThought: cot }))
+            // The added item is appended and opens.
+            let appended = 0
+            structural(-1, null, (live) => {
+                appended = live.length
+                return templateAdd(live, type, { customChainOfThought: cot })
+            }, () => {
+                opened = new Set([...opened, appended])
+                announce(language.studioItemCount(list.length))
+            })
         }
     }
 </script>
 
-<div data-part="studio-preset-template" class="flex flex-col gap-2">
+<svelte:document onkeydown={onDocumentKey} />
+<div bind:this={root} data-part="studio-preset-template" class="flex flex-col gap-2">
     <div class="flex items-center gap-2">
         <span data-part="studio-preset-template-count" class="font-bold">{language.promptTemplate} ({language.studioItemCount(list.length)})</span>
+        <button type="button" data-part="studio-preset-template-expand-all" class="{buttonClass} ml-auto flex items-center gap-1" disabled={list.length === 0} onclick={toggleAll}>
+            {#if allOpen}
+                <ChevronsDownUpIcon size={16} aria-hidden="true" />
+            {:else}
+                <ChevronsUpDownIcon size={16} aria-hidden="true" />
+            {/if}
+            <span>{allOpen ? language.studioPresetTemplateCollapseAll : language.studioPresetTemplateExpandAll}</span>
+        </button>
+    </div>
+    <div data-part="studio-preset-template-warnings" role="status" aria-live="polite">
+        {#if warnings.length > 0}
+            <div data-part="studio-preset-template-warnings-box" class="flex flex-col gap-1 rounded-md border border-draculared bg-draculared/10 p-2 text-sm text-draculared">
+                <span class="font-bold">{language.settingsPage.warning}</span>
+                <ul class="list-disc pl-5">
+                    {#each warnings as warning (warning.code)}
+                        <li data-part="studio-preset-template-warning" data-code={warning.code}>{warningText(warning)}</li>
+                    {/each}
+                </ul>
+            </div>
+        {/if}
     </div>
     {#if list.length === 0}
         <p data-part="studio-preset-template-empty" class="text-sm text-textcolor2">{language.settingsPage.noFormat}</p>
     {/if}
-    {#each list as item, index (index)}
-        <StudioPromptItemCard
-            {item}
-            {index}
-            count={list.length}
-            {editable}
-            {ownerLabel}
-            customChainOfThought={cot}
-            sendChatAsSystem={sendAsSystem}
-            {fieldClass}
-            {lineClass}
-            {buttonClass}
-            onedit={(patch, expected, discrete) => editItem(index, patch, expected, discrete)}
-            onmove={(to) => structural(index, item, (live, expected) => templateMove(live, index, to, expected))}
-            onremove={() => structural(index, item, (live, expected) => templateRemove(live, index, expected))}
-            onretype={(type) => structural(index, item, (live, expected) => templateRetype(live, index, expected, type))}
-            onclose={() => service?.closeOpenStep(owner)}
-            onresult={(result) => { if (result) noted(result) }}
-        />
-    {/each}
+    <div class="relative">
+        <ul bind:this={listElement} data-part="studio-preset-template-list" class="flex flex-col gap-2">
+            {#each list as item, index (index)}
+                <StudioPromptItemCard
+                    {item}
+                    {index}
+                    count={list.length}
+                    {editable}
+                    {ownerLabel}
+                    customChainOfThought={cot}
+                    sendChatAsSystem={sendAsSystem}
+                    {fieldClass}
+                    {lineClass}
+                    {buttonClass}
+                    open={opened.has(index)}
+                    dragging={drag.active?.source.index === index}
+                    ontoggle={() => toggleOpen(index)}
+                    onhandle={(event) => startDrag(event, index)}
+                    onedit={(patch, expected, discrete) => editItem(index, patch, expected, discrete)}
+                    onmove={(to, via) => moveItem(index, item, to, via)}
+                    onremove={() => removeItem(index, item)}
+                    onretype={(type) => structural(index, item, (live, expected) => templateRetype(live, index, expected, type))}
+                    onclose={() => service?.closeOpenStep(owner)}
+                    onresult={(result) => { if (result) noted(result) }}
+                />
+            {/each}
+        </ul>
+        {#if drag.active?.drop?.line != null}
+            <div data-part="studio-preset-template-drop-line" aria-hidden="true" class="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-selected" style="top: {drag.active.drop.line - 1}px"></div>
+        {/if}
+    </div>
+    <div role="status" aria-live="polite" data-part="studio-preset-template-announce" class="sr-only">{announcement}</div>
     <select data-part="studio-preset-template-add" class={lineClass} disabled={!editable} aria-label={language.studioPresetTemplateAddTitle} onchange={onAdd}>
         <option value="" selected disabled>{language.studioPresetTemplateAddTitle}</option>
         {#each TEMPLATE_ADD_TYPES.filter((type) => type !== 'cot' || cot) as type (type)}
             <option value={type}>{typeLabel(type)}</option>
         {/each}
     </select>
+    <div data-part="studio-preset-template-totals" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-textcolor2">
+        {#if totals}
+            <span data-part="studio-preset-template-tokens-fixed">{totalText(totals.fixed, totals.estimate !== null)} {language.fixedTokens}</span>
+            <span data-part="studio-preset-template-tokens-exact">{totalText(totals.exact, totals.estimate !== null)} {language.exactTokens}</span>
+            <span data-part="studio-preset-template-tokens-model">{totalsChip(totals)}</span>
+        {/if}
+    </div>
     {#if refusal}
         <p role="alert" data-part="studio-form-refusal" class="text-sm text-draculared">{refusalTextOf({ reason: refusal }, owner)}</p>
     {/if}

@@ -193,8 +193,10 @@ describe('S4a-T12: what the form shows for the preset\'s own settings', () => {
         makeService()
         await mountPreset(1)
         expect(Array.isArray(slotBag(1).promptTemplate)).toBe(true)
-        expect(part('studio-preset-uses-template')?.textContent).toBe('studioPresetUsesTemplate')
-        expect(part('studio-preset-edit-template')).not.toBeNull()
+        // T-c8: a template the kind can read is edited in the form, so the classic button and its note are gone.
+        expect(part('studio-preset-template')).not.toBeNull()
+        expect(part('studio-preset-uses-template')).toBeNull()
+        expect(part('studio-preset-edit-template')).toBeNull()
         expect(field('presetMainPrompt')).toBeNull()
         expect(field('presetJailbreak')).toBeNull()
         // The prompt options show whatever the template.

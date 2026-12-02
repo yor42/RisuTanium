@@ -220,7 +220,7 @@ function schedule(callback: () => void): () => void {
 
 //#endregion
 
-function nearestScroller(root: HTMLElement): HTMLElement | null {
+export function nearestScroller(root: HTMLElement): HTMLElement | null {
     for (let parent = root.parentElement; parent; parent = parent.parentElement) {
         const overflow = getComputedStyle(parent).overflowY
         if (overflow === 'auto' || overflow === 'scroll') {

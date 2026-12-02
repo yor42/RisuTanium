@@ -133,6 +133,12 @@ async function mountPreset(index: number): Promise<void> {
     mounted.push({ app, host })
     flushSync()
     await settle()
+    // Cards start collapsed; the field tests read their fields, so every card is opened once.
+    const expandAll = host.querySelector<HTMLButtonElement>('[data-part="studio-preset-template-expand-all"]')
+    if (expandAll && !expandAll.disabled) {
+        expandAll.click()
+        await settle()
+    }
 }
 
 async function unmountAll(): Promise<void> {
@@ -522,8 +528,10 @@ describe('T-a11: held writes land on their own item or are refused', () => {
         const select = parts('studio-preset-template-type')[0] as HTMLSelectElement
         select.focus()
         expect(document.activeElement).toBe(select)
-        await click(parts('studio-preset-template-down')[1])
-        expect(stored().map((each) => each.text)).toEqual(['a', 'c', 'b'])
+        // A type change is the structural operation that keeps focus on the select (a move places focus by 4.9).
+        select.value = 'jailbreak'
+        await fire(select, new Event('change', { bubbles: true }))
+        expect(stored().map((each) => each.type)).toEqual(['jailbreak', 'plain', 'plain'])
         expect(document.activeElement).toBe(select)
     })
 })

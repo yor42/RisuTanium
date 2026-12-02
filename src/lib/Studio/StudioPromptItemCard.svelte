@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ArrowDownIcon, ArrowUpIcon, Trash2Icon } from '@lucide/svelte'
+    import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, GripVerticalIcon, Trash2Icon } from '@lucide/svelte'
     import { onMount } from 'svelte'
     import { language } from '../../lang'
     import { CACHE_ROLE_OPTIONS, createItemAnchor, isObjectEntry, ROLE_OPTIONS, TEMPLATE_ADD_TYPES, templateItemType, TYPE2_OPTIONS, type ItemAnchor, type TemplateItemType } from '../../ts/studio/edit/promptTemplateOps'
@@ -28,15 +28,25 @@
         fieldClass: string
         lineClass: string
         buttonClass: string
+        // Whether the card shows its fields, and whether a drag of this card is live (the card is dimmed).
+        open: boolean
+        dragging: boolean
+        ontoggle: () => void
+        // The press on the grip handle; the list decides whether it starts a drag.
+        onhandle: (event: PointerEvent) => void
         onedit: (patch: Record<string, PromptTemplateEntry>, expected: PromptTemplateEntry, discrete: boolean) => StudioResult | null
-        onmove: (to: number) => void
+        // `to` is the post-removal position; `via` is the control used, which decides where focus goes afterwards.
+        onmove: (to: number, via: 'up' | 'down' | 'key') => void
         onremove: () => void
         onretype: (type: TemplateItemType) => void
         onclose: () => void
         onresult: (result: StudioResult | null) => void
     }
 
-    let { item, index, count, editable, ownerLabel, customChainOfThought, sendChatAsSystem, fieldClass, lineClass, buttonClass, onedit, onmove, onremove, onretype, onclose, onresult }: Props = $props()
+    let { item, index, count, editable, ownerLabel, customChainOfThought, sendChatAsSystem, fieldClass, lineClass, buttonClass, open, dragging, ontoggle, onhandle, onedit, onmove, onremove, onretype, onclose, onresult }: Props = $props()
+
+    const uid = $props.id()
+    const bodyId = `studio-preset-template-body-${uid}`
 
     const TYPE_LABELS: Readonly<Record<TemplateItemType, () => string>> = {
         plain: () => language.formating.plain,
@@ -80,6 +90,23 @@
     const title = $derived(name !== '' ? name : type !== null ? TYPE_LABELS[type]() : language.studioPresetTemplateItemFallback(index + 1))
     const typeOptions = $derived(TEMPLATE_ADD_TYPES.filter((candidate) => candidate !== 'cot' || customChainOfThought || type === 'cot'))
     const locked = $derived(!editable)
+
+    // Alt+ArrowUp and Alt+ArrowDown on the header move the card one step, as the move buttons do; Delete is not bound.
+    function onHeaderKey(event: KeyboardEvent): void {
+        if (event.isComposing || event.keyCode === 229 || locked) {
+            return
+        }
+        if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+            return
+        }
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            const to = event.key === 'ArrowUp' ? index - 1 : index + 1
+            if (to >= 0 && to < count) {
+                onmove(to, 'key')
+            }
+        }
+    }
     const plainLike = $derived(type === 'plain' || type === 'jailbreak' || type === 'cot')
     const hasText = $derived(plainLike || type === 'chatML')
     const hasInnerFormat = $derived(type === 'persona' || type === 'description' || type === 'authornote' || type === 'memory')
@@ -301,19 +328,42 @@
     </label>
 {/snippet}
 
-<div data-part="studio-preset-template-item" data-index={index} data-type={type ?? 'unknown'} class="flex flex-col gap-2 rounded-md border border-darkborderc p-2" aria-busy={locked ? 'true' : undefined}>
-    <div class="flex items-center gap-1">
-        <span data-part="studio-preset-template-item-title" class="min-w-0 flex-1 truncate font-bold">{title}</span>
-        <button type="button" data-part="studio-preset-template-up" class="{buttonClass} min-w-11" disabled={locked || index === 0} aria-label={language.chatShellMoveUp} title={language.chatShellMoveUp} onclick={() => onmove(index - 1)}>
+<li data-part="studio-preset-template-item" data-index={index} data-type={type ?? 'unknown'} data-dragging={dragging ? 'true' : undefined} class="flex flex-col gap-2 rounded-md border border-darkborderc p-2 {dragging ? 'opacity-60' : ''}" aria-busy={locked ? 'true' : undefined}>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div data-part="studio-preset-template-item-header" class="flex items-center gap-1" onkeydown={onHeaderKey}>
+        <button
+            type="button"
+            data-part="studio-preset-template-drag-handle"
+            data-panel-gesture="off"
+            tabindex="-1"
+            aria-hidden="true"
+            disabled={locked}
+            class="flex min-h-11 min-w-11 cursor-grab touch-none select-none items-center justify-center rounded-md hover:bg-selected disabled:cursor-default disabled:opacity-50"
+            onpointerdown={onhandle}
+        ><GripVerticalIcon size={18} aria-hidden="true" /></button>
+        <button type="button" data-part="studio-preset-template-item-toggle" class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md text-left hover:bg-selected" aria-expanded={open} aria-controls={bodyId} onclick={ontoggle}>
+            {#if open}
+                <ChevronDownIcon size={16} aria-hidden="true" />
+            {:else}
+                <ChevronRightIcon size={16} aria-hidden="true" />
+            {/if}
+            <span data-part="studio-preset-template-item-title" class="min-w-0 truncate font-bold">{title}</span>
+            {#if name !== '' && type !== null}
+                <span data-part="studio-preset-template-item-type" class="shrink-0 text-xs text-textcolor2">{TYPE_LABELS[type]()}</span>
+            {/if}
+        </button>
+        <button type="button" data-part="studio-preset-template-up" class="{buttonClass} min-w-11" disabled={locked || index === 0} aria-label={language.studioPresetTemplateMoveUpItem(title)} title={language.chatShellMoveUp} onclick={() => onmove(index - 1, 'up')}>
             <ArrowUpIcon size={16} aria-hidden="true" />
         </button>
-        <button type="button" data-part="studio-preset-template-down" class="{buttonClass} min-w-11" disabled={locked || index === count - 1} aria-label={language.chatShellMoveDown} title={language.chatShellMoveDown} onclick={() => onmove(index + 1)}>
+        <button type="button" data-part="studio-preset-template-down" class="{buttonClass} min-w-11" disabled={locked || index === count - 1} aria-label={language.studioPresetTemplateMoveDownItem(title)} title={language.chatShellMoveDown} onclick={() => onmove(index + 1, 'down')}>
             <ArrowDownIcon size={16} aria-hidden="true" />
         </button>
-        <button type="button" data-part="studio-preset-template-remove" class="{buttonClass} min-w-11" disabled={locked} aria-label={language.remove} title={language.remove} onclick={onremove}>
+        <button type="button" data-part="studio-preset-template-remove" class="{buttonClass} min-w-11" disabled={locked} aria-label={language.studioPresetTemplateRemoveItem(title)} title={language.remove} onclick={onremove}>
             <Trash2Icon size={16} aria-hidden="true" />
         </button>
     </div>
+    <div id={bodyId} data-part="studio-preset-template-item-body" class={open ? 'flex flex-col gap-2' : ''} hidden={!open}>
+    {#if open}
     {#if type === null}
         {#if storedType !== null}
             <p data-part="studio-preset-template-unknown" class="text-sm text-textcolor2">{language.studioPresetUnknownValue(storedType)}</p>
@@ -423,4 +473,6 @@
             <div data-part="studio-preset-template-role2">{@render enumSelect('role2', language.role, ROLE_OPTIONS, ROLE_LABELS, 'system')}</div>
         {/if}
     {/if}
-</div>
+    {/if}
+    </div>
+</li>
