@@ -200,7 +200,7 @@
             return
         }
         const deletedId = op.landedDeletedId()
-        if (deletedId !== null && owner !== null) toasts.postDeleted(owner, deletedId, language.studioRegexDeleted(nameOfRow(row)), language.studioRegexToastRestored)
+        if (deletedId !== null && owner !== null) toasts.postDeleted(owner, deletedId, language.studioRegexDeleted(nameOfRow(row)), language.studioRegexToastRestored, language.studioRegexToastRestoreFailed)
         focusRequest = { index: index < count - 1 ? index : index > 0 ? index - 1 : null, control: 'name' }
     }
 

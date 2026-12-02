@@ -2563,6 +2563,7 @@ export const languageJapanese = {
     studioScriptsListReplaced: "スクリプトリストを空のリストに置き換えました",
     studioScriptsRowRemoved: (name: string) => `「${name}」を削除しました`,
     studioScriptsRowRestored: "トリガーを復元しました",
+    studioScriptsRowRestoreFailed: "トリガーを復元できませんでした。",
     studioScriptsChangedElsewhere: "スクリプトが別の場所で変更されたため、この変更は保存されませんでした。現在のスクリプトを表示しています。",
     studioScriptsImportAskTitle: "Low Level Accessをオンにしたままインポートしますか？",
     studioScriptsImportAskBody: (name: string, n: number) => `「${name}」はLow Level Accessがオンのため、インポートした${n}件のトリガーはAIモデルやストレージを直接使用できます。`,
@@ -2574,6 +2575,7 @@ export const languageJapanese = {
     studioScriptsAddEvent: "イベントを追加",
     studioScriptsEventDeleted: (name: string, n: number) => n === 1 ? `「${name}」を削除しました` : `${n}件のイベントを削除しました`,
     studioScriptsEventRestored: (n: number) => n === 1 ? "イベントを復元しました" : `${n}件のイベントを復元しました`,
+    studioScriptsEventRestoreFailed: (n: number) => n === 1 ? "イベントを復元できませんでした。" : `${n}件のイベントを復元できませんでした。`,
     studioScriptsMoveUp: "上へ移動",
     studioScriptsMoveDown: "下へ移動",
     studioScriptsDragHandle: (name: string) => `ドラッグして ${name} を並べ替え`,
@@ -2877,6 +2879,7 @@ export const languageJapanese = {
     studioLoreDelete: "削除",
     studioLoreDeleted: (name: string) => `"${name}"を削除しました`,
     studioLoreToastRestored: "ロアを復元しました",
+    studioLoreToastRestoreFailed: "ロアを復元できませんでした。",
     studioLoreFolderDeleteConfirm: (name: string, n: number, f: number) => {
         const parts = [n > 0 ? `${n}件のエントリ` : "", f > 0 ? `${f}個のフォルダ` : ""].filter((part) => part !== "")
         return parts.length === 0 ? `フォルダ"${name}"を削除しますか？元に戻せます。` : `${parts.join("と")}が入ったフォルダ"${name}"を削除しますか？元に戻せます。`
@@ -3030,6 +3033,7 @@ export const languageJapanese = {
     studioRegexDelete: "削除",
     studioRegexDeleted: (name: string) => `"${name}"を削除しました`,
     studioRegexToastRestored: "スクリプトを復元しました",
+    studioRegexToastRestoreFailed: "スクリプトを復元できませんでした。",
     studioRegexRowMenu: (name: string) => `"${name}"のその他の操作`,
     studioRegexMoved: (n: number, total: number) => `${total}件中${n}番目に移動しました`,
     studioRegexStepAdd: (name: string) => `"${name}"を追加しました`,

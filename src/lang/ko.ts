@@ -2428,6 +2428,7 @@ export const languageKorean = {
     "studioScriptsListReplaced": "스크립트 목록을 빈 목록으로 바꿈",
     "studioScriptsRowRemoved": (name: string) => `"${name}" 제거함`,
     "studioScriptsRowRestored": "트리거 복원함",
+    "studioScriptsRowRestoreFailed": "트리거를 복원하지 못했습니다.",
     "studioScriptsChangedElsewhere": "스크립트가 다른 곳에서 변경되어 이 변경은 저장되지 않았습니다. 현재 스크립트를 표시합니다.",
     "studioScriptsImportAskTitle": "Low Level Access가 켜진 상태로 임포트할까요?",
     "studioScriptsImportAskBody": (name: string, n: number) => `"${name}"에는 Low Level Access가 켜져 있어, 임포트한 트리거 ${n}개가 AI 모델과 저장소를 직접 사용할 수 있습니다.`,
@@ -2439,6 +2440,7 @@ export const languageKorean = {
     "studioScriptsAddEvent": "이벤트 추가",
     "studioScriptsEventDeleted": (name: string, n: number) => n === 1 ? `"${name}" 삭제됨` : `이벤트 ${n}개 삭제됨`,
     "studioScriptsEventRestored": (n: number) => n === 1 ? "이벤트 복원됨" : `이벤트 ${n}개 복원됨`,
+    "studioScriptsEventRestoreFailed": (n: number) => n === 1 ? "이벤트를 복원하지 못했습니다." : `이벤트 ${n}개를 복원하지 못했습니다.`,
     "studioScriptsMoveUp": "위로 이동",
     "studioScriptsMoveDown": "아래로 이동",
     "studioScriptsDragHandle": (name: string) => `${name} 순서를 바꾸려면 드래그해요`,
@@ -2742,6 +2744,7 @@ export const languageKorean = {
     "studioLoreDelete": "삭제",
     "studioLoreDeleted": (name: string) => `"${name}" 삭제됨`,
     "studioLoreToastRestored": "로어 복원됨",
+    "studioLoreToastRestoreFailed": "로어를 복원하지 못했습니다.",
     "studioLoreFolderDeleteConfirm": (name: string, n: number, f: number) => {
         const parts = [n > 0 ? `항목 ${n}개` : "", f > 0 ? `폴더 ${f}개` : ""].filter((part) => part !== "")
         return parts.length === 0 ? `폴더 "${name}"을(를) 삭제할까요? 실행 취소할 수 있습니다.` : `${parts.join(" 및 ")}이(가) 들어 있는 폴더 "${name}"을(를) 삭제할까요? 실행 취소할 수 있습니다.`
@@ -2895,6 +2898,7 @@ export const languageKorean = {
     "studioRegexDelete": "삭제",
     "studioRegexDeleted": (name: string) => `"${name}" 삭제됨`,
     "studioRegexToastRestored": "스크립트 복원됨",
+    "studioRegexToastRestoreFailed": "스크립트를 복원하지 못했습니다.",
     "studioRegexRowMenu": (name: string) => `"${name}"의 추가 작업`,
     "studioRegexMoved": (n: number, total: number) => `${total}개 중 ${n}번째 위치로 이동함`,
     "studioRegexStepAdd": (name: string) => `"${name}" 추가함`,

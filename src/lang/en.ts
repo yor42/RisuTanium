@@ -2566,6 +2566,7 @@ export const languageEnglish = {
     studioScriptsListReplaced: "Replaced the script list with an empty list",
     studioScriptsRowRemoved: (name: string) => `Removed "${name}"`,
     studioScriptsRowRestored: "Trigger restored",
+    studioScriptsRowRestoreFailed: "Couldn't restore the trigger.",
     studioScriptsChangedElsewhere: "The scripts changed elsewhere, so this change wasn't saved. Showing the current scripts.",
     studioScriptsImportAskTitle: "Import with Low Level Access on?",
     studioScriptsImportAskBody: (name: string, n: number) => n === 1 ? `"${name}" has Low Level Access on, so the imported trigger can access AI models and your storage directly.` : `"${name}" has Low Level Access on, so the ${n} imported triggers can access AI models and your storage directly.`,
@@ -2577,6 +2578,7 @@ export const languageEnglish = {
     studioScriptsAddEvent: "Add event",
     studioScriptsEventDeleted: (name: string, n: number) => n === 1 ? `Deleted "${name}"` : `Deleted ${n} events`,
     studioScriptsEventRestored: (n: number) => n === 1 ? "Event restored" : `${n} events restored`,
+    studioScriptsEventRestoreFailed: (n: number) => n === 1 ? "Couldn't restore the event." : `Couldn't restore the ${n} events.`,
     studioScriptsMoveUp: "Move up",
     studioScriptsMoveDown: "Move down",
     studioScriptsDragHandle: (name: string) => `Drag to reorder ${name}`,
@@ -2880,6 +2882,7 @@ export const languageEnglish = {
     studioLoreDelete: "Delete",
     studioLoreDeleted: (name: string) => `Deleted "${name}"`,
     studioLoreToastRestored: "Lore restored",
+    studioLoreToastRestoreFailed: "Couldn't restore the lore entry.",
     studioLoreFolderDeleteConfirm: (name: string, n: number, f: number) => {
         const parts = [n > 0 ? (n === 1 ? "1 entry" : `${n} entries`) : "", f > 0 ? (f === 1 ? "1 folder" : `${f} folders`) : ""].filter((part) => part !== "")
         return parts.length === 0 ? `Delete folder "${name}"? You can undo this.` : `Delete folder "${name}" with ${parts.join(" and ")} in it? You can undo this.`
@@ -3033,6 +3036,7 @@ export const languageEnglish = {
     studioRegexDelete: "Delete",
     studioRegexDeleted: (name: string) => `Deleted "${name}"`,
     studioRegexToastRestored: "Script restored",
+    studioRegexToastRestoreFailed: "Couldn't restore the script.",
     studioRegexRowMenu: (name: string) => `More actions for "${name}"`,
     studioRegexMoved: (n: number, total: number) => `Moved to position ${n} of ${total}`,
     studioRegexStepAdd: (name: string) => `Added "${name}"`,

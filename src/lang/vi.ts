@@ -2428,6 +2428,7 @@ export const languageVietnamese = {
     "studioScriptsListReplaced": "Đã thay danh sách tập lệnh bằng danh sách trống",
     "studioScriptsRowRemoved": (name: string) => `Đã xóa "${name}"`,
     "studioScriptsRowRestored": "Đã khôi phục trigger",
+    "studioScriptsRowRestoreFailed": "Không thể khôi phục trigger.",
     "studioScriptsChangedElsewhere": "Các tập lệnh đã thay đổi ở nơi khác nên thay đổi này không được lưu. Đang hiển thị các tập lệnh hiện tại.",
     "studioScriptsImportAskTitle": "Nhập khi Low Level Access đang bật?",
     "studioScriptsImportAskBody": (name: string, n: number) => `"${name}" đang bật Low Level Access, nên ${n} trigger được nhập có thể truy cập trực tiếp các mô hình AI và bộ nhớ của bạn.`,
@@ -2439,6 +2440,7 @@ export const languageVietnamese = {
     "studioScriptsAddEvent": "Thêm sự kiện",
     "studioScriptsEventDeleted": (name: string, n: number) => n === 1 ? `Đã xóa "${name}"` : `Đã xóa ${n} sự kiện`,
     "studioScriptsEventRestored": (n: number) => n === 1 ? "Đã khôi phục sự kiện" : `Đã khôi phục ${n} sự kiện`,
+    "studioScriptsEventRestoreFailed": (n: number) => n === 1 ? "Không thể khôi phục sự kiện." : `Không thể khôi phục ${n} sự kiện.`,
     "studioScriptsMoveUp": "Di chuyển lên",
     "studioScriptsMoveDown": "Di chuyển xuống",
     "studioScriptsDragHandle": (name: string) => `Kéo để sắp xếp lại ${name}`,
@@ -2742,6 +2744,7 @@ export const languageVietnamese = {
     "studioLoreDelete": "Xóa",
     "studioLoreDeleted": (name: string) => `Đã xóa "${name}"`,
     "studioLoreToastRestored": "Đã khôi phục lore",
+    "studioLoreToastRestoreFailed": "Không thể khôi phục lore.",
     "studioLoreFolderDeleteConfirm": (name: string, n: number, f: number) => {
         const parts = [n > 0 ? `${n} mục` : "", f > 0 ? `${f} thư mục` : ""].filter((part) => part !== "")
         return parts.length === 0 ? `Xóa thư mục "${name}"? Bạn có thể hoàn tác.` : `Xóa thư mục "${name}" cùng ${parts.join(" và ")} bên trong? Bạn có thể hoàn tác.`
@@ -2895,6 +2898,7 @@ export const languageVietnamese = {
     "studioRegexDelete": "Xóa",
     "studioRegexDeleted": (name: string) => `Đã xóa "${name}"`,
     "studioRegexToastRestored": "Đã khôi phục tập lệnh",
+    "studioRegexToastRestoreFailed": "Không thể khôi phục tập lệnh.",
     "studioRegexRowMenu": (name: string) => `Thêm thao tác cho "${name}"`,
     "studioRegexMoved": (n: number, total: number) => `Đã chuyển đến vị trí ${n} trên ${total}`,
     "studioRegexStepAdd": (name: string) => `Đã thêm "${name}"`,

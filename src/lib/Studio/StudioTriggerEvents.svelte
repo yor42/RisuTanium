@@ -225,7 +225,7 @@
         const op = buildEventDelete(refs)
         if (!write(op).ok) return
         const deletedId = op.landedDeletedId()
-        if (deletedId !== null) toasts.postDeleted(owner, deletedId, language.studioScriptsEventDeleted(name, refs.length), language.studioScriptsEventRestored(refs.length))
+        if (deletedId !== null) toasts.postDeleted(owner, deletedId, language.studioScriptsEventDeleted(name, refs.length), language.studioScriptsEventRestored(refs.length), language.studioScriptsEventRestoreFailed(refs.length))
         selectedRaw = null
         level = 'list'
         const length = readRows().length

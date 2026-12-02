@@ -2434,6 +2434,7 @@ export const languageGerman = {
     "studioScriptsListReplaced": "Skriptliste durch eine leere Liste ersetzt",
     "studioScriptsRowRemoved": (name: string) => `„${name}“ entfernt`,
     "studioScriptsRowRestored": "Trigger wiederhergestellt",
+    "studioScriptsRowRestoreFailed": "Der Trigger konnte nicht wiederhergestellt werden.",
     "studioScriptsChangedElsewhere": "Die Skripte wurden an anderer Stelle geändert, daher wurde diese Änderung nicht gespeichert. Die aktuellen Skripte werden angezeigt.",
     "studioScriptsImportAskTitle": "Mit aktiviertem Low Level Access importieren?",
     "studioScriptsImportAskBody": (name: string, n: number) => `„${name}“ hat Low Level Access aktiviert, daher können die ${n} importierten Trigger direkt auf KI-Modelle und deinen Speicher zugreifen.`,
@@ -2445,6 +2446,7 @@ export const languageGerman = {
     "studioScriptsAddEvent": "Ereignis hinzufügen",
     "studioScriptsEventDeleted": (name: string, n: number) => n === 1 ? `"${name}" gelöscht` : `${n} Ereignisse gelöscht`,
     "studioScriptsEventRestored": (n: number) => n === 1 ? "Ereignis wiederhergestellt" : `${n} Ereignisse wiederhergestellt`,
+    "studioScriptsEventRestoreFailed": (n: number) => n === 1 ? "Das Ereignis konnte nicht wiederhergestellt werden." : `${n} Ereignisse konnten nicht wiederhergestellt werden.`,
     "studioScriptsMoveUp": "Nach oben",
     "studioScriptsMoveDown": "Nach unten",
     "studioScriptsDragHandle": (name: string) => `Ziehen, um ${name} neu anzuordnen`,
@@ -2748,6 +2750,7 @@ export const languageGerman = {
     "studioLoreDelete": "Löschen",
     "studioLoreDeleted": (name: string) => `"${name}" gelöscht`,
     "studioLoreToastRestored": "Lore wiederhergestellt",
+    "studioLoreToastRestoreFailed": "Die Lore konnte nicht wiederhergestellt werden.",
     "studioLoreFolderDeleteConfirm": (name: string, n: number, f: number) => {
         const parts = [n > 0 ? (n === 1 ? "1 Eintrag" : `${n} Einträgen`) : "", f > 0 ? (f === 1 ? "1 Ordner" : `${f} Ordnern`) : ""].filter((part) => part !== "")
         return parts.length === 0 ? `Ordner "${name}" löschen? Du kannst das rückgängig machen.` : `Ordner "${name}" mit ${parts.join(" und ")} darin löschen? Du kannst das rückgängig machen.`
@@ -2901,6 +2904,7 @@ export const languageGerman = {
     "studioRegexDelete": "Löschen",
     "studioRegexDeleted": (name: string) => `"${name}" gelöscht`,
     "studioRegexToastRestored": "Skript wiederhergestellt",
+    "studioRegexToastRestoreFailed": "Das Skript konnte nicht wiederhergestellt werden.",
     "studioRegexRowMenu": (name: string) => `Weitere Aktionen für "${name}"`,
     "studioRegexMoved": (n: number, total: number) => `Verschoben auf Position ${n} von ${total}`,
     "studioRegexStepAdd": (name: string) => `"${name}" hinzugefügt`,
