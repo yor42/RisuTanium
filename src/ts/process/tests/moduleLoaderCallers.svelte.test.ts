@@ -65,6 +65,7 @@ import { language } from 'src/lang'
 import { ExportModuleUnreadableError, snapshotModuleList } from 'src/ts/drive/exportModules'
 import { useModuleById } from 'src/ts/process/moduleUse'
 import { ModuleHandler } from 'src/ts/process/mcp/risuaccess/modules'
+import { userWriteContext } from 'src/ts/process/mcp/risuaccess/tests/writeAuthoritySupport'
 import type { RPCToolCallTextContent } from 'src/ts/process/mcp/mcplib'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { isModuleStub } from 'src/ts/storage/moduleStub'
@@ -206,7 +207,7 @@ describe('a caller gets the live slot of the list', () => {
         const world = await bootWorld([moduleBody('a'), moduleBody('b'), moduleBody('c')])
         const handler = new ModuleHandler()
         expect(JSON.parse(text(await handler.getModuleInfo(world.ids[1], ['name', 'description'])))).toEqual({ name: 'b', description: 'about b' })
-        expect(text(await handler.setModuleInfo(world.ids[1], { description: 'rewritten by a tool' }))).toContain('Successfully updated')
+        expect(text(await handler.setModuleInfo({ id: world.ids[1], data: { description: 'rewritten by a tool' } }, userWriteContext()))).toContain('Successfully updated')
         expect(world.live.modules[1].description).toBe('rewritten by a tool')
     })
 
@@ -249,7 +250,7 @@ describe('a stub deleted during its load while another module holds its id fails
     test('the risuaccess tool answers with the loader\'s reason as error text and changes nothing', async () => {
         const { world, release } = await replacedDuringLoad()
         const handler = new ModuleHandler()
-        const loading = handler.setModuleInfo(world.ids[1], { description: 'must not land' })
+        const loading = handler.setModuleInfo({ id: world.ids[1], data: { description: 'must not land' } }, userWriteContext())
         await sleep(10)
         swapStubForOtherHolder(world)
         release()

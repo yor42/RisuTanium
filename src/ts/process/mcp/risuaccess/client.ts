@@ -1,8 +1,10 @@
 import { MCPClientLike } from '../internalmcp'
-import type { MCPTool, MCPToolHandler, MCPToolCallContext, RPCToolCallContent } from '../mcplib'
+import type { MCPTool, MCPToolHandler, RPCToolCallContent } from '../mcplib'
+import { NOT_APPROVED, RISUACCESS_WRITE_TOOLS, takeWriteAuthority, TARGET_CHANGED, type RisuWriteContext } from './approvalBinding'
 import { CharacterHandler } from './characters'
 import { ChatHandler } from './chats'
 import { ModuleHandler } from './modules'
+import { checkArgsObject } from './writeRules'
 import { markCharacterForSave } from '../../../storage/characterSaveMarks'
 import type { RunSubject } from '../../chatOrigin'
 import { beginBusy } from '../../memory/busyActions'
@@ -28,7 +30,7 @@ Modules are independant packages of lorebooks and scripts. Fields:
 - 'trigger': Array of trigger scripts.
 - 'backgroundEmbedding': See below.
 - 'mcp': Optional MCP server URL.
-- 'lowLevelAccess': Must be true to allow LLM or network requests in Lua scripts.
+- 'lowLevelAccess': Must be true to allow LLM or network requests in Lua scripts. Read-only: no tool can change it; the user changes it in the module settings.
 - 'customModuleToggle': User settings configuration, simply called "toggles". Format: key=label=type=options=default
   - Types:
     - (omit): Checkbox, '0'|'1'.
@@ -54,6 +56,7 @@ Regex Scripts are used to replace text in the chat based on regex patterns. Fiel
   - 'editprocess': Modifies the text before sending the HTTP request.
   - 'editdisplay': Modifies the text before displaying it in the chat.
   - 'edittrans': Modifies the text after translation.
+  - 'disabled': The script is switched off and runs nowhere.
 - 'in': The regex pattern to match, without the leading and trailing slashes and flags. Should be a valid ECMAScript regex.
 - 'out': The replacement text for the matches. It can use $1, $2, or $<name> (for named capture groups) to refer to the captured groups.
   - Note: It can accept Markdown and HTML, even <style> tags which will be prepended and deduplicated. One can use regex scripts for decoration with 'editdisplay' type. Same restriction as backgroundEmbedding applies; see below.
@@ -66,6 +69,8 @@ Lorebooks are texts containing various information about the character with cond
 - 'key': The key that will activate this lorebook. Multiple keys can be specified separated by commas. If one of the keys is in the chat history, the entry will be included in the next prompt.
 - 'content': The content of the entry.
 - 'name': The name of the lorebook. Used for identifying the entry in the list.
+
+Lorebook entries, regex scripts and additional assets are addressed by 'name'. A name that does not exist is refused: pass 'create: true' to add a new entry, which is refused when the name already exists. When several entries share a name the call is refused: pass 'index' (the position the list tools report) to pick one. Every call is checked as a whole before anything is written, and unknown or mistyped arguments are refused.
 
 backgroundEmbedding is an HTML string mainly for custom styling. It can, and mostly include <style> tags with CSS. Note that all selectors will be prefixed with '.chattext ' so they cannot escape the chat boundary - No html, body, :root access.
 `
@@ -87,6 +92,34 @@ backgroundEmbedding is an HTML string mainly for custom styling. It can, and mos
     return tools
   }
 
+  /** Takes the write authority of `args` into `ctx`; the refusal text when there is none or it no longer fits. */
+  private takeAuthority(toolName: string, args: unknown, ctx: RisuWriteContext): string | null {
+    const notObject = checkArgsObject(args)
+    if (notObject) {
+      return notObject
+    }
+    const authority = takeWriteAuthority(args)
+    if (!authority) {
+      return NOT_APPROVED
+    }
+    if (authority.kind === 'approved') {
+      if (authority.binding.tool !== toolName) {
+        return NOT_APPROVED
+      }
+      let current: string
+      try {
+        current = JSON.stringify(args)
+      } catch {
+        return TARGET_CHANGED
+      }
+      if (current !== authority.binding.argsJson) {
+        return TARGET_CHANGED
+      }
+    }
+    ctx.writeAuthority = authority
+    return null
+  }
+
   async callTool(toolName: string, args: any, callCtx?: { subject?: RunSubject }): Promise<RPCToolCallContent[]> {
     // Fork-specific internal API (CHORE-01): per-call context,
     // not a module-level one, so overlapping calls touching different
@@ -97,7 +130,16 @@ backgroundEmbedding is an HTML string mainly for custom styling. It can, and mos
     // the id. The user's approval is asked by the gate in callMCPTool before
     // this method runs, so no handler prompts and the busy span covers only
     // the write.
-    const ctx: MCPToolCallContext = { touched: new Set(), subject: callCtx?.subject }
+    const ctx: RisuWriteContext = { touched: new Set(), subject: callCtx?.subject }
+    // The one production entry to the 13 mutating tools: without an approval record for this very arguments
+    // object, or the Playground's user-call mark, nothing runs. The arguments are compared with the approved
+    // ones right here, before any await, so the handler validates exactly what was approved.
+    if (RISUACCESS_WRITE_TOOLS.has(toolName)) {
+      const refusal = this.takeAuthority(toolName, args, ctx)
+      if (refusal) {
+        return [{ type: 'text', text: refusal }]
+      }
+    }
     const busy = beginBusy('mcpWrite')
     try {
       for (const handler of this.handlers) {

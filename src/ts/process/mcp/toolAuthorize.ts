@@ -8,7 +8,7 @@ import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from '.
 import { addToolGrant, hasToolGrant, toolGrantsOffered } from './toolGrants'
 import { addServerChatGrant, chatKeyOf, hasServerChatGrant, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart } from 'src/ts/alert'
-import { DBState } from 'src/ts/stores.svelte'
+import { recordApproval } from './risuaccess/approvalBinding'
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
@@ -53,55 +53,8 @@ function argText(args: unknown, key: string): string {
     return typeof value === 'string' ? value : ''
 }
 
-/** What each mutating `internal:risuai` tool does, with `{target}` for the character or module and `{item}` for the named part. */
-const RISUACCESS_ACTIONS: Readonly<Record<string, { kind: 'character' | 'module', action: string, item?: string }>> = {
-    'risu-set-character-info': { kind: 'character', action: 'modify character ({target}) information' },
-    'risu-set-character-lorebook': { kind: 'character', action: 'add/modify character ({target}) global lorebook ({item})', item: 'name' },
-    'risu-delete-character-lorebook': { kind: 'character', action: 'delete character ({target}) global lorebook ({item})', item: 'name' },
-    'risu-set-character-regex-scripts': { kind: 'character', action: 'add/modify character ({target}) regex script ({item})', item: 'name' },
-    'risu-delete-character-regex-scripts': { kind: 'character', action: 'delete character ({target}) regex script ({item})', item: 'name' },
-    'risu-delete-character-additional-assets': { kind: 'character', action: 'delete character ({target}) additional asset ({item})', item: 'assetName' },
-    'risu-set-character-lua-script': { kind: 'character', action: 'modify character ({target}) lua script' },
-    'risu-set-module-info': { kind: 'module', action: 'modify module ({target}) information' },
-    'risu-set-module-lorebook': { kind: 'module', action: 'add/modify module ({target}) lorebook ({item})', item: 'name' },
-    'risu-delete-module-lorebook': { kind: 'module', action: 'delete module ({target}) lorebook ({item})', item: 'name' },
-    'risu-set-module-regex-script': { kind: 'module', action: 'add/modify module ({target}) regex script ({item})', item: 'name' },
-    'risu-delete-module-regex-script': { kind: 'module', action: 'delete module ({target}) regex script ({item})', item: 'name' },
-    'risu-set-module-lua-script': { kind: 'module', action: 'modify module ({target}) lua script' },
-}
-
-/**
- * The action line of a mutating `internal:risuai` call naming the character or module it targets, found by a
- * read-only lookup in the loaded lists: nothing is loaded, restored or marked, so a placeholder is named by its
- * own name. Undefined for any other tool.
- */
-export function describeRisuaccessAction(name: string, args: unknown, subject?: RunSubject): string | undefined {
-    const entry = RISUACCESS_ACTIONS[name]
-    if(!entry) {
-        return undefined
-    }
-    const id = argText(args, 'id')
-    let target = id
-    try {
-        if(entry.kind === 'module') {
-            target = DBState.db?.modules?.find(m => m.id === id)?.name ?? id
-        } else if(id) {
-            target = DBState.db?.characters?.find(c => c.chaId === id || c.name === id)?.name ?? id
-        } else {
-            target = subject?.resolve()?.owner?.name ?? 'the current character'
-        }
-    } catch {
-        target = id
-    }
-    return entry.action
-        .replace('{target}', () => target)
-        .replace('{item}', () => argText(args, entry.item ?? ''))
-}
-
-function actionOf(name: string, args: unknown, url: string, subject?: RunSubject): string | undefined {
-    if(url === 'internal:risuai') {
-        return describeRisuaccessAction(name, args, subject)
-    }
+/** The action line of a mutating `internal:workspace` call; the `internal:risuai` writes carry their own structured approval. */
+function actionOf(name: string, args: unknown, url: string): string | undefined {
     return url === 'internal:workspace' ? describeWorkspaceAction(name, args) : undefined
 }
 
@@ -237,6 +190,14 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(stopped()) {
         return stoppedBefore(name)
     }
+    // A mutating risuai tool is planned against the live data first: a call that cannot run is refused here with
+    // no dialog, and the plan supplies the structured approval and the binding the handler holds the write to.
+    // The planner is loaded only for this server: it pulls in the character and module stores, which every other
+    // caller of this gate must not have to load.
+    const risuPlan = url === 'internal:risuai' ? (await import('./risuaccess/writePlan')).planRisuaccessWrite(name, args, info.subject) : null
+    if(risuPlan && 'error' in risuPlan) {
+        return { content: refused(risuPlan.error), outcome: 'error' }
+    }
     const workspaceId = url === 'internal:workspace' ? info.toolLoop?.workspace?.id : undefined
     // A grant covers one tool in the bound workspace, never a move that overwrites (MC-3409, MC-3614).
     const grantable = workspaceId !== undefined && kind === 'mutating' && !isOverwriteMove(name, args)
@@ -253,7 +214,17 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         tool: name,
         url,
         kind,
-        summary: describeToolCall(name, args, actionOf(name, args, url, info.subject)),
+        // describeToolCall is skipped for a planned risuai write: it would stringify arguments of up to millions of characters.
+        summary: risuPlan?.ok ? risuPlan.summary : describeToolCall(name, args, actionOf(name, args, url)),
+    }
+    if(risuPlan?.ok) {
+        request.view = {
+            action: risuPlan.action,
+            instructionTarget: false,
+            replacement: null,
+            offerAlways: false,
+            offerServer: false,
+        }
     }
     if(offerServer) {
         request.view = {
@@ -287,6 +258,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(decision === 'server' && offerServer) {
         // Recorded only while this is still the chat on screen; if the user left it meanwhile this call runs once.
         addServerChatGrant(serverKey, url)
+    }
+    if(risuPlan?.ok) {
+        // Only the user's yes for this very arguments object lets the risuai client write.
+        recordApproval(args, risuPlan.binding)
     }
     return GO
 }

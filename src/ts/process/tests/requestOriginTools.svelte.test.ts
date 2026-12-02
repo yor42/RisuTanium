@@ -540,6 +540,12 @@ describe('risuaccess with no id acts on the call\'s subject', () => {
         return new RisuAccessClient()
     }
 
+    /** Marks `args` as a Playground call; imported here because `vi.resetModules()` gives each test its own module graph. */
+    async function asUserCall<T>(args: T): Promise<T> {
+        const support = await import('../mcp/risuaccess/tests/writeAuthoritySupport')
+        return support.asUserCall(args)
+    }
+
     test('the chat history after the character moved to another chat is the subject\'s chat', async () => {
         const A = makeChar('a', 'AliceName', [chat('cA', {}, { message: [msg('FROM-SEND-CHAT')] }), chat('cA2', {}, { message: [msg('FROM-OTHER-CHAT')] })], [])
         installDb([A]); selectedCharID.set(0)
@@ -577,7 +583,7 @@ describe('risuaccess with no id acts on the call\'s subject', () => {
         const B = makeChar('b', 'SentinelBob', [chat('cB')], [])
         installDb([A, B]); selectedCharID.set(1)
 
-        await (await risuClient()).callTool('risu-set-character-info', { id: '', data: { name: 'Renamed' } }, { subject: subjectAt(0) })
+        await (await risuClient()).callTool('risu-set-character-info', await asUserCall({ id: '', data: { name: 'Renamed' } }), { subject: subjectAt(0) })
 
         expect(nameOf(0)).toBe('Renamed')
         expect(nameOf(1)).toBe('SentinelBob')
@@ -588,7 +594,7 @@ describe('risuaccess with no id acts on the call\'s subject', () => {
         const A = makeChar('a', 'AliceName', [chat('cA')], [])
         installDb([A]); selectedCharID.set(-1)
 
-        await (await risuClient()).callTool('risu-set-character-info', { id: '', data: { name: 'Renamed' } }, { subject: subjectAt(0) })
+        await (await risuClient()).callTool('risu-set-character-info', await asUserCall({ id: '', data: { name: 'Renamed' } }), { subject: subjectAt(0) })
 
         expect(nameOf(0)).toBe('Renamed')
     })
@@ -618,8 +624,8 @@ describe('risuaccess with no id acts on the call\'s subject', () => {
         await callGated('risu-set-character-info', { id: '', data: { name: 'Renamed' } }, subject)
 
         expect(asked.mock.calls).toHaveLength(callsBefore + 1)
-        const request = asked.mock.calls[callsBefore][0] as { url: string, summary: string }
-        expect(request.summary).toContain('AliceName')
+        const request = asked.mock.calls[callsBefore][0] as { url: string, summary: string, view?: { action: Array<{ text: string }> } }
+        expect(request.view?.action.map((part) => part.text).join('')).toBe('modify character ("AliceName" (chaId a)) information')
         expect(request.summary).toContain('risu-set-character-info')
         expect(request.summary).toContain('Renamed')
         expect(nameOf(0)).toBe('Renamed')
@@ -628,15 +634,18 @@ describe('risuaccess with no id acts on the call\'s subject', () => {
 
     test('the approval names the character a chaId argument selects, whatever the selection', async () => {
         const A = makeChar('a', 'AliceName', [chat('cA')], [])
-        const B = makeChar('b', 'SentinelBob', [chat('cB')], [])
+        const B = makeChar('b', 'SentinelBob', [chat('cB')], [
+            { comment: 'lua', type: 'start', conditions: [], lowLevelAccess: true, effect: [{ type: 'triggerlua', code: 'old' }] },
+        ])
         installDb([A, B]); selectedCharID.set(0)
         const asked = await approvalDoes(() => {})
         const callsBefore = asked.mock.calls.length
 
         await callGated('risu-set-character-lua-script', { id: 'b', code: 'x' }, subjectAt(0))
 
-        const request = asked.mock.calls[callsBefore][0] as { summary: string }
-        expect(request.summary).toContain('modify character (SentinelBob) lua script')
+        const request = asked.mock.calls[callsBefore][0] as { summary: string, view?: { action: Array<{ text: string }> } }
+        const action = request.view?.action.map((part) => part.text).join('')
+        expect(action).toBe('modify character ("SentinelBob" (chaId b)) lua script')
         expect(request.summary).not.toContain('AliceName')
     })
 

@@ -5,6 +5,7 @@ import { DBState } from 'src/ts/stores.svelte'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { RPCToolCallTextContent } from '../../mcplib'
 import { ModuleHandler } from '../modules'
+import { userWriteContext } from './writeAuthoritySupport'
 
 //#region module mocks
 
@@ -235,7 +236,21 @@ test('errs if module not found', async () => {
     'risu-set-module-lua-script',
   ] as const
 
-  const errors = await Promise.all(subjects.map((tool) => instance.handle(tool, { id: 'zzz' })))
+  // Every call is parsed before the module is looked up, so each tool gets arguments that are valid for it.
+  const argsFor = (tool: (typeof subjects)[number]): Record<string, unknown> => {
+    switch (tool) {
+      case 'risu-set-module-info': return { id: 'zzz', data: { description: 'x' } }
+      case 'risu-get-module-lorebook': return { id: 'zzz', names: ['a'] }
+      case 'risu-set-module-lorebook':
+      case 'risu-delete-module-lorebook':
+      case 'risu-set-module-regex-script':
+      case 'risu-delete-module-regex-script': return { id: 'zzz', name: 'a' }
+      case 'risu-set-module-lua-script': return { id: 'zzz', code: 'x' }
+      default: return { id: 'zzz' }
+    }
+  }
+
+  const errors = await Promise.all(subjects.map((tool) => instance.handle(tool, argsFor(tool), userWriteContext())))
 
   expect(errors.length).toBe(subjects.length)
   expect(

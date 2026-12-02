@@ -30,10 +30,11 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 vi.mock(import('katex'), () => ({}))
 vi.mock(import('src/ts/lite'), () => ({}))
 
-const alertConfirmMock = vi.hoisted(() => vi.fn(async () => true))
+const alertToolApprovalMock = vi.hoisted(() => vi.fn(async (): Promise<'once' | 'deny'> => 'once'))
 
 vi.mock(import('src/ts/alert'), () => ({
-    alertConfirm: alertConfirmMock,
+    alertConfirm: vi.fn(async () => true),
+    alertToolApproval: alertToolApprovalMock,
 }))
 
 // Matches modules.test.ts's own (already-proven) minimal mock set for this
@@ -95,6 +96,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import type { toSaveType } from 'src/ts/storage/risuSave'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import { authorizeToolCall } from '../../toolAuthorize'
+import { asUserCall } from './writeAuthoritySupport'
 
 //#region fixtures
 
@@ -159,7 +161,8 @@ async function callGated(client: RisuAccessClient, name: string, args: Record<st
 
 beforeEach(() => {
     resetCharacterSaveMarksForTest()
-    alertConfirmMock.mockReset()
+    alertToolApprovalMock.mockReset()
+    alertToolApprovalMock.mockImplementation(async () => 'once')
 })
 
 //#endregion
@@ -178,7 +181,7 @@ const mutatingToolCases: {
     },
     {
         name: 'risu-set-character-lorebook',
-        args: { id: 'char-1', name: 'entry1', content: 'lore content', keys: ['k'] },
+        args: { id: 'char-1', name: 'entry1', content: 'lore content', keys: ['k'], create: true },
         assertMutated: (char) => expect((char as any).globalLore?.[0]?.content).toBe('lore content'),
     },
     {
@@ -188,7 +191,7 @@ const mutatingToolCases: {
     },
     {
         name: 'risu-set-character-regex-scripts',
-        args: { id: 'char-1', name: 'script1', in: 'foo', out: 'bar' },
+        args: { id: 'char-1', name: 'script1', in: 'foo', out: 'bar', create: true },
         assertMutated: (char) => expect((char as any).customscript?.[0]?.out).toBe('bar'),
     },
     {
@@ -232,8 +235,8 @@ describe('risuaccess mutating character tools', () => {
             tracker.character = []
 
             const client = new RisuAccessClient()
-            const gate = deferred<boolean>()
-            alertConfirmMock.mockImplementationOnce(() => gate.promise)
+            const gate = deferred<'once' | 'deny'>()
+            alertToolApprovalMock.mockImplementationOnce(() => gate.promise)
 
             const callPromise = callGated(client, toolCase.name, toolCase.args)
 
@@ -245,9 +248,9 @@ describe('risuaccess mutating character tools', () => {
             tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
             expect(raceToSave.character).not.toContain('char-1') // nothing to mark yet -- handler hasn't run
 
-            gate.resolve(true)
+            gate.resolve('once')
             await callPromise
-            expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+            expect(alertToolApprovalMock).toHaveBeenCalledTimes(1)
 
             // THE MARK -- made in callTool's finally, AFTER the handler (and
             // its mutation) settled, so it lands in the tracker AFTER the
@@ -273,21 +276,21 @@ describe('risuaccess mutating character tools', () => {
         tracker.character = []
 
         const client = new RisuAccessClient()
-        const gateA = deferred<boolean>()
-        const gateB = deferred<boolean>()
-        alertConfirmMock.mockImplementationOnce(() => gateA.promise)
-        alertConfirmMock.mockImplementationOnce(() => gateB.promise)
+        const gateA = deferred<'once' | 'deny'>()
+        const gateB = deferred<'once' | 'deny'>()
+        alertToolApprovalMock.mockImplementationOnce(() => gateA.promise)
+        alertToolApprovalMock.mockImplementationOnce(() => gateB.promise)
 
         const callA = callGated(client, 'risu-set-character-info', { id: 'char-0', data: { name: 'A edited' } })
         const callB = callGated(client, 'risu-set-character-info', { id: 'char-1', data: { name: 'B edited' } })
 
         // Resolve B first, then A -- overlapping, out of order.
-        gateB.resolve(true)
+        gateB.resolve('once')
         await callB
         expect(tracker.character).toContain('char-1')
         expect(tracker.character).not.toContain('char-0') // A hasn't settled yet
 
-        gateA.resolve(true)
+        gateA.resolve('once')
         await callA
         expect(tracker.character).toContain('char-0')
         expect(tracker.character).toContain('char-1') // still present -- B's mark wasn't clobbered by A's call
@@ -309,8 +312,6 @@ describe('risuaccess mutating character tools', () => {
      * whole file exists to catch.
      */
     test('every registered tool that actually mutates a non-selected character\'s data (detected by diffing state, not by which internal helper it calls) is in the table above and marks the character it wrote', async () => {
-        alertConfirmMock.mockImplementation(async () => true)
-
         const client = new RisuAccessClient()
         const registeredTools = new CharacterHandler().getTools()
 
@@ -352,8 +353,10 @@ describe('risuaccess mutating character tools', () => {
             // first-required-field set (id/name/code/assetName/data).
             const args = knownCase ? knownCase.args : { id: 'char-1', name: 'probe', code: 'x', assetName: 'probe', data: {} }
 
+            // Without the user-call mark every write tool refuses, `actuallyWriting` stays empty and the equality
+            // below fails, so the guard still tests what each tool writes.
             try {
-                await client.callTool(tool.name, args)
+                await client.callTool(tool.name, asUserCall(args))
             } catch (error) {
                 // A tool that throws on this probe's args never reaches a
                 // write -- treated as non-mutating for this probe.
@@ -377,7 +380,7 @@ describe('risuaccess mutating character tools', () => {
         // whether the table above already knew about this tool.
         expect(wroteWithoutMarking).toEqual([])
         // The client alone asks nothing: approval belongs to the gate.
-        expect(alertConfirmMock).not.toHaveBeenCalled()
+        expect(alertToolApprovalMock).not.toHaveBeenCalled()
 
         const expectedWriting = new Set(mutatingToolCases.map((c) => c.name))
         expect(actuallyWriting).toEqual(expectedWriting)
