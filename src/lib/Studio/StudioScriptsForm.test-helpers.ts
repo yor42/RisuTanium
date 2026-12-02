@@ -8,7 +8,7 @@ import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from '../..
 import type { toSaveType } from '../../ts/storage/risuSave'
 import type { SaveAck } from '../../ts/studio/edit/saveAck.svelte'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../../ts/studio/history/ownerHistory.svelte'
-import { characterOwnerKey, moduleOwnerKey } from '../../ts/studio/history/ownerPhase'
+import { characterOwnerKey, moduleOwnerKey, type OwnerKey } from '../../ts/studio/history/ownerPhase'
 import {
     resetStudioHistoryAccessorForTests,
     setStudioHistoryServiceForTests,
@@ -55,7 +55,7 @@ export function charWith(over: Record<string, unknown> = {}): Record<string, unk
 }
 
 /** Installs a fresh service, the visit ack stand-in and the save-mark counter; the characters are the caller's. */
-export function makeRig(db: LiveDb, characters: Record<string, unknown>[], modules: Record<string, unknown>[] = [], marks: { count: number } = { count: 0 }, keepDb = false): Rig {
+export function makeRig(db: LiveDb, characters: Record<string, unknown>[], modules: Record<string, unknown>[] = [], marks: { count: number } = { count: 0 }, keepDb = false, onLanded?: (owner: OwnerKey, topStepId: string | null) => void): Rig {
     marks.count = 0
     resetCharacterSaveMarksForTest()
     installCharacterSaveMarks({ tracker, schedule: () => { marks.count += 1 } })
@@ -76,6 +76,7 @@ export function makeRig(db: LiveDb, characters: Record<string, unknown>[], modul
         registerLeaveFlush: () => () => {},
         openModuleId: () => open.module,
         onModuleSlotReplaced: () => {},
+        onLanded,
     })
     setStudioHistoryServiceForTests(service)
     setStudioVisitAckForTests(stubAck)

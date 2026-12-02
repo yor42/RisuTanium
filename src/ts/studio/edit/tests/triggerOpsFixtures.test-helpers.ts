@@ -38,7 +38,49 @@ export const LUA_EXTRAS = (): Row[] => [
     V1('extra'),
 ]
 
+const withoutConditions = (row: Row): Row => {
+    const copy = { ...row }
+    delete copy.conditions
+    return copy
+}
+const LEGACY_ROW = (): Row => ({ ...LUA_ROW(), effect: [{ type: 'triggercode', code: 'legacy()' }] })
+
+// Lists for the repair of an inert row; the card decoder keeps each one as written (`triggerOps.cardFixture.test.ts`).
+/** A V1 row, then an object row the editors cannot read (no `conditions`/`effect` arrays). */
+export const V1_DAMAGED = (): unknown[] => [V1('R0'), { comment: 'd', type: 'start', conditions: [] }]
+/** A V1-mode row 0 that is damaged (no `conditions`), then a readable V1 row. */
+export const V1_ROW0_DAMAGED = (): unknown[] => [{ comment: 'd', effect: [{ type: 'x' }] }, V1('R1')]
+/** The only row, damaged. */
+export const ONE_DAMAGED = (): unknown[] => [{ comment: 'd' }]
+/** A damaged V1-mode row 0 followed by a Lua row: removing row 0 makes the list Lua. */
+export const DAMAGED_THEN_LUA = (): unknown[] => [{ comment: 'd', effect: [{ type: 'x' }] }, LUA_ROW()]
+/** A damaged row 0, a readable row, and a damaged row 2: row 0 stays damaged after removing row 2. */
+export const DAMAGED_TWICE = (): unknown[] => [{ comment: 'd0', effect: [{ type: 'x' }] }, V1('R1'), { comment: 'd2' }]
+/** Row 0 is not an object, so the list reads as V1 although row 1 is Lua. */
+export const X_LUA_DAMAGED = (): unknown[] => ['x', LUA_ROW(), { comment: 'd' }]
+/** A V2 list whose header lost its `conditions`, and an event. */
+export const V2_ROW0_DAMAGED = (): unknown[] => [withoutConditions(HEADER()), EVENT('E1')]
+/** A Lua row 0 that lost its `conditions`, and a readable row. */
+export const LUA_ROW0_DAMAGED = (): unknown[] => [withoutConditions(LUA_ROW()), V1('R1')]
+/** A readable Lua list with a string, a readable row and a damaged object. */
+export const LUA_NONHEAD = (): unknown[] => [LUA_ROW(), V1('R'), 'x', { comment: 'd' }]
+/** A readable legacy list with a string row. */
+export const LEGACY_NONHEAD = (): unknown[] => [LEGACY_ROW(), 'x']
+/** The only V2 event is damaged. */
+export const HEADER_ONLY_DAMAGED = (): unknown[] => [HEADER(), { ...EVENT('S'), effect: 'oops' }]
+
 export const CARD_LISTS = {
+    V1_DAMAGED,
+    V1_ROW0_DAMAGED,
+    ONE_DAMAGED,
+    DAMAGED_THEN_LUA,
+    DAMAGED_TWICE,
+    X_LUA_DAMAGED,
+    V2_ROW0_DAMAGED,
+    LUA_ROW0_DAMAGED,
+    LUA_NONHEAD,
+    LEGACY_NONHEAD,
+    HEADER_ONLY_DAMAGED,
     MIXED_V1_LUA,
     MIXED_V1_CODE,
     MIXED_V1_HEADER,

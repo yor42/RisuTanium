@@ -3,7 +3,7 @@
 // only (completion supplies counts, anchors, `before` values and `created`; the planner checks T1, T4 and P3; the
 // parser checks the span rules) and is a fresh object per action, never reused.
 //
-// A builder refuses unless the list reads as an array (T1). Every builder except the mode switch then gates its drafts
+// A builder refuses unless the list reads as an array (T1). Every builder except the mode switch and the repair remove then gates its drafts
 // on `checkTriggerModeKept` (D16): the list must still be in the mode the action was offered in, the plan must not
 // change the mode and, in V2, must not change row 0's anchor. A row action finds its row by the strict index plus
 // anchor the caller took when the input started, and never searches for a moved row (MC-5450).
@@ -43,6 +43,12 @@ export interface TriggerOp {
     landed: () => number | null
     /** The deleted-item id the last ok build was given, for a non-empty switch and both deletes; else null. */
     landedDeletedId: () => string | null
+}
+
+/** The op of `buildUnreadableRemove`: it also says which span its deleted item was stamped with. */
+export interface RepairOp extends TriggerOp {
+    /** The span the last ok build stamped on its deleted item (`v1` or `v2`); null for an untagged remove and before a build. */
+    landedSpan: () => 'v1' | 'v2' | null
 }
 
 /** A row as the user saw it when the input started: its index and the anchor of its content. */
@@ -101,6 +107,7 @@ interface Built {
     key: string | null
     landed: number | null
     deleted: boolean
+    span?: 'v1' | 'v2'
 }
 type Outcome = Built | { kind: 'refused'; why: TriggerRefusal } | { kind: 'unchanged' }
 
@@ -110,15 +117,17 @@ function refused(why: TriggerRefusal): Outcome {
     return { kind: 'refused', why }
 }
 
-function makeOp(run: (id: string, live: LiveReader) => Outcome): TriggerOp {
+function makeOp(run: (id: string, live: LiveReader) => Outcome): RepairOp {
     let why: TriggerRefusal | null = null
     let landing: number | null = null
     let deletedId: string | null = null
+    let span: 'v1' | 'v2' | null = null
     return {
         build: (id, live) => {
             why = null
             landing = null
             deletedId = null
+            span = null
             const outcome = run(id, live)
             if (outcome.kind === 'refused') {
                 why = outcome.why
@@ -127,11 +136,13 @@ function makeOp(run: (id: string, live: LiveReader) => Outcome): TriggerOp {
             if (outcome.kind === 'unchanged') return { ok: false, reason: 'unchanged' }
             landing = outcome.landed
             deletedId = outcome.deleted ? id : null
+            span = outcome.span ?? null
             return { ok: true, label: outcome.label, drafts: outcome.drafts, coalesceKey: outcome.key }
         },
         refusal: () => why,
         landed: () => landing,
         landedDeletedId: () => deletedId,
+        landedSpan: () => span,
     }
 }
 
@@ -480,5 +491,34 @@ export function buildV1Array(ref: TriggerRowRef, field: 'conditions' | 'effect',
         const value = plainArray(next)
         if (value === null) return refused('notAllowed')
         return finish(rows, 'v1', label('edit', nameOf(at.row), { field }), [setField(ref.index, field, value)], { landed: ref.index })
+    }))
+}
+
+// ---------------------------------------------------------------- repair
+
+/**
+ * Removes the row at `index`, which must be a row no editor reads and must still be exactly the row the caller saw
+ * (`expected`): the strict index plus exact text, never a search. One undoable step. The draft follows the live mode at
+ * build time and the index:
+ * - a row that is not an object: untagged `nonEntry`;
+ * - an object row no span can name (row 0 of a V2 list, any row of a Lua or legacy list): untagged;
+ * - any other object row: a deleted item, span `v2` at index 1 or more of a V2 list, `v1` in a V1 list.
+ * A list whose row 0 is not an object reads as V1. The repair is exempt from the mode gate (T3): the mode follows the new
+ * row 0, and the last-event limit of `buildEventDelete` does not apply. `landed()` is null; the caller drops its refs.
+ */
+export function buildUnreadableRemove(index: number, expected: unknown): RepairOp {
+    return makeOp((id, live) => withRows(live, (rows) => {
+        if (!Number.isInteger(index) || index < 0 || index >= rows.length) return refused('changedElsewhere')
+        const row: unknown = rows[index]
+        const text = canonicalJson(row)
+        if (text === null || text !== canonicalJson(expected)) return refused('changedElsewhere')
+        if (isEditorReadable(row)) return refused('notAllowed')
+        if (!isSeamHoldable(row)) {
+            return { kind: 'built', label: label('delete', null, { count: 1 }), drafts: [{ op: 'objRemove', list: 'trigger', index, nonEntry: true }], key: null, landed: null, deleted: false }
+        }
+        const mode = modeOfRows(rows)
+        const span: 'v1' | 'v2' | null = mode === 'v2' ? (index >= 1 ? 'v2' : null) : mode === 'lua' ? null : 'v1'
+        const drafts = [span === null ? removeAt(index) : removeAt(index, { deletedId: id, span })]
+        return { kind: 'built', label: label('delete', nameOf(row), { count: 1 }), drafts, key: null, landed: null, deleted: span !== null, ...(span === null ? {} : { span }) }
     }))
 }

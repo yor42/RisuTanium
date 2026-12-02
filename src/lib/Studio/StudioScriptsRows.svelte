@@ -30,17 +30,26 @@
 
 <script lang="ts">
     import { language } from '../../lang'
+    import { canonicalJson } from '../../ts/studio/history/objectListOps'
     import { isEditorReadable, isSeamHoldable } from '../../ts/studio/scriptMode'
 
     // The rows of a trigger list as text only: an editor-readable row by its name, any other row as an inert marked row
     // with its clipped JSON. Nothing here is a menu or an editor, and no value becomes markup. `start` skips the rows
-    // before it (the V2 header row is never listed).
+    // before it (the V2 header row is never listed). `unreadableOnly` lists only the rows no editor reads. An inert row
+    // gets a Remove button when `onremove` is given and the row has a JSON form; the button is disabled while `editable`
+    // is false.
     interface Props {
         rows: readonly unknown[]
         start?: number
+        editable?: boolean
+        onremove?: (index: number, row: unknown) => void
+        unreadableOnly?: boolean
     }
 
-    let { rows, start = 0 }: Props = $props()
+    let { rows, start = 0, editable = false, onremove, unreadableOnly = false }: Props = $props()
+
+    const anyShown = $derived(rows.some((row, index) => index >= start && !isEditorReadable(row)))
+    const buttonClass = 'min-h-11 self-start rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
 
     function nameOf(row: unknown): string {
         const comment = isSeamHoldable(row) ? row.comment : undefined
@@ -48,11 +57,14 @@
     }
 </script>
 
+{#if !unreadableOnly || anyShown}
 <ul class="flex flex-col gap-1">
     {#each rows as row, index}
         {#if index >= start}
             {#if isEditorReadable(row)}
-                <li class="break-words rounded-md border border-darkborderc p-2">{nameOf(row)}</li>
+                {#if !unreadableOnly}
+                    <li class="break-words rounded-md border border-darkborderc p-2">{nameOf(row)}</li>
+                {/if}
             {:else}
                 {@const json = clippedJson(row)}
                 <li data-part="studio-scripts-unreadable-row" class="flex flex-col gap-1 rounded-md border border-darkborderc p-2">
@@ -61,8 +73,12 @@
                     {#if json.cut}
                         <p class="text-sm text-textcolor2">{language.studioTruncated(ROW_JSON_LIMIT)}</p>
                     {/if}
+                    {#if onremove !== undefined && canonicalJson(row) !== null}
+                        <button type="button" data-part="studio-scripts-unreadable-remove" data-index={index} class={buttonClass} aria-label={language.studioScriptsUnreadableRemoveName(index + 1)} aria-disabled={!editable} disabled={!editable} onclick={() => onremove?.(index, row)}>{language.studioScriptsUnreadableRemove}</button>
+                    {/if}
                 </li>
             {/if}
         {/if}
     {/each}
 </ul>
+{/if}
