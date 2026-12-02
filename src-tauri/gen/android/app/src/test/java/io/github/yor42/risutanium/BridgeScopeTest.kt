@@ -44,6 +44,29 @@ class BridgeScopeTest {
     )
   }
 
+  // BS1
+  @Test
+  fun importPickTakeAllNeedsAnIdAndAMalformedOneIsAnswered() {
+    assertEquals(BridgeCommand.ImportPickTakeAll(7, pickToken), toCommand("importPick", "takeAll", listOf(pickToken), 7))
+    assertNull(toCommand("importPick", "takeAll", listOf(pickToken), null))
+    assertNull(toCommand("importPick", "takeAll", listOf(pickToken), "7"))
+    assertNull(toCommand("importPick", "takeAll", listOf(pickToken), 7.5))
+    assertEquals(BridgeCommand.ImportPickMalformedTakeAll(4), toCommand("importPick", "takeAll", emptyList(), 4))
+    assertEquals(BridgeCommand.ImportPickMalformedTakeAll(4), toCommand("importPick", "takeAll", listOf(1), 4))
+    assertEquals(BridgeCommand.ImportPickMalformedTakeAll(4), toCommand("importPick", "takeAll", listOf(pickToken, pickToken), 4))
+  }
+
+  // BS1: the channel reply carries the encoded array; ImportPickBridgeTest checks the legacy text against it.
+  @Test
+  fun importPickTakeAllReplyNamesIdAndMethodAndEscapesEachLink() {
+    val uris = listOf("content://a.b/doc/1", "content://x/a\"b\\c", "content://x/ ")
+    val array = "[\"content://a.b/doc/1\",\"content://x/a\\\"b\\\\c\",\"content://x/\\u2028\"]"
+    assertEquals(array, encodeImportPickUris(uris))
+    assertEquals("{\"id\":9,\"method\":\"importPick.takeAll\",\"uris\":$array}", encodeImportPickAllReply(9, uris))
+    assertEquals("[]", encodeImportPickUris(emptyList()))
+    assertEquals("{\"id\":3,\"method\":\"importPick.takeAll\",\"uris\":[]}", encodeImportPickAllReply(3, emptyList()))
+  }
+
   @Test
   fun mainFrameOfTheAppOriginIsAccepted() {
     assertTrue(acceptsBridgeMessage(true, app, app))

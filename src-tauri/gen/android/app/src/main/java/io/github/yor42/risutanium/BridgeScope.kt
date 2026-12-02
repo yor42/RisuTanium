@@ -76,6 +76,9 @@ sealed class BridgeCommand {
   data class ImportPickTake(val id: Int, val token: String) : BridgeCommand()
   // A take that has an id but a wrong argument list: it is answered with a null link.
   data class ImportPickMalformedTake(val id: Int) : BridgeCommand()
+  // The take of every captured link; a malformed one is answered with no links.
+  data class ImportPickTakeAll(val id: Int, val token: String) : BridgeCommand()
+  data class ImportPickMalformedTakeAll(val id: Int) : BridgeCommand()
   object ReplyNotificationsRefresh : BridgeCommand()
   object ReplyNotificationsEnable : BridgeCommand()
   object ReplyNotificationsDisable : BridgeCommand()
@@ -288,6 +291,11 @@ private fun importPickCommand(method: String, args: List<Any?>, id: Any?): Bridg
       val token = args.singleOrNull() as? String ?: return BridgeCommand.ImportPickMalformedTake(takeId)
       return BridgeCommand.ImportPickTake(takeId, token)
     }
+    "takeAll" -> {
+      val takeId = intArg(id) ?: return null
+      val token = args.singleOrNull() as? String ?: return BridgeCommand.ImportPickMalformedTakeAll(takeId)
+      return BridgeCommand.ImportPickTakeAll(takeId, token)
+    }
   }
   return null
 }
@@ -295,6 +303,14 @@ private fun importPickCommand(method: String, args: List<Any?>, id: Any?): Bridg
 // The take's reply names its request's id and method; the link is a JSON string, or null when nothing is captured.
 fun encodeImportPickReply(id: Int, uri: String?): String {
   return "{\"id\":$id,\"method\":\"importPick.take\",\"uri\":${if (uri == null) "null" else jsonString(uri)}}"
+}
+
+// The links as a JSON array of strings, in order; the legacy object returns this text as it is.
+fun encodeImportPickUris(uris: List<String>): String = uris.joinToString(",", "[", "]") { jsonString(it) }
+
+// The takeAll reply names its request's id and method; the links are a JSON array, empty when nothing is captured.
+fun encodeImportPickAllReply(id: Int, uris: List<String>): String {
+  return "{\"id\":$id,\"method\":\"importPick.takeAll\",\"uris\":${encodeImportPickUris(uris)}}"
 }
 
 // A value that is not a finite number is sent as 0.0.
