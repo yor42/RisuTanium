@@ -3645,7 +3645,9 @@ export const languageKorean = {
     "chroMemorySearchLore": "로어북 검색",
     "chroMemorySearchLoreDesc": "키워드가 맞지 않았더라도 방금 쓴 내용과 어울리는 로어북 항목을 함께 불러와요. 모든 채팅에 적용돼요.",
     "chroMemoryHybrid": "의미로도 검색",
-    "chroMemoryHybridDesc": "메모리 임베딩 모델을 사용해, 방금 쓴 내용과 의미가 얼마나 가까운지에 따라 오래된 메시지의 순위도 매겨요. 전송 시 최대 1.5초간 이 작업을 기다린 뒤, 시간이 지나면 키워드만 사용해요. 의미 벡터는 재시작 후 다시 만들어져요. 모든 채팅에 적용돼요.",
+    "chroMemoryHybridDesc": "메모리 임베딩 모델을 사용해, 방금 쓴 내용과 의미가 얼마나 가까운지에 따라 오래된 메시지의 순위도 매겨요. 전송 시 최대 1.5초간 이 작업을 기다린 뒤, 시간이 지나면 키워드만 사용해요. 의미 벡터는 가장 최근에 업데이트된 채팅 {cap}개에 대해 이 기기에 저장돼요. 그 밖의 채팅은 필요할 때 다시 만들어지며, 이때 임베딩 모델을 사용해요. 모든 채팅에 적용돼요.",
+    "chroMemoryVectorsEvicted": (count: number, cap: number) =>
+        count === 1 ? `채팅 ${cap}개 한도를 지키기 위해 오래된 채팅 1개의 의미 벡터를 삭제했어요. 필요할 때 다시 만들어져요.` : `채팅 ${cap}개 한도를 지키기 위해 오래된 채팅 ${count}개의 의미 벡터를 삭제했어요. 필요할 때 다시 만들어져요.`,
     "chroMemoryHybridEnglishOnly": "이 임베딩 모델은 영어만 이해해요. 한국어 등 다른 언어는 의미 기준으로 잘 맞지 않을 수 있어요.",
     "chroMemoryDense": "의미 벡터",
     "chroMemoryDenseCount": "{units}개 중 {vectors}개",
@@ -4494,6 +4496,8 @@ export const languageKorean = {
     "rtbExportButton": "RisuTanium 백업 저장 (.rtb)",
     "rtbExportConfirm": (bin: string) =>
         `RisuTanium 백업(.rtb)을 저장하시겠습니까? 복원은 RisuTanium에서만 할 수 있습니다. 데이터를 RisuAI로 옮기려면 대신 "${bin}"을(를) 사용하세요.`,
+    "rtbExportVectorsNote": (chats: number, megabytes: number) =>
+        chats === 1 ? `채팅 1개에 저장된 의미 벡터가 포함되며, 최대 약 ${megabytes} MB예요.` : `채팅 ${chats}개에 저장된 의미 벡터가 포함되며, 최대 약 ${megabytes} MB예요.`,
     "rtbExportRefusedReadOnly": (bin: string) =>
         `이 페이지는 읽기 전용이라 .rtb 백업을 만들 수 없습니다. 대신 "${bin}"을(를) 사용해 .bin 백업을 저장하세요.`,
     "rtbExportUnavailable": (bin: string) =>

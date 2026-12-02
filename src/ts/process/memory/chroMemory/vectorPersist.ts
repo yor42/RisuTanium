@@ -6,6 +6,7 @@ import { chroMemoryOn } from '../memoryEngine'
 import { MEASURE } from '../measureFlag'
 import { rawHash } from './records'
 import { readLtmSettings } from './settings'
+import { announceVectorsEvicted } from './vectorEvictNotice'
 
 /**
  * The search-vector cache of the hybrid retrieval: one folder per chat under the page's byte store, a head naming the
@@ -585,7 +586,8 @@ async function runPersist(source: PersistSource, given: PersistRow[] | null, seg
             const top = written[written.length - 1].n
             for (const n of grammar) if (n < top && !chunks.includes(n)) await store.delete(chunkKey(seg, n), 'unconditional')
         }
-        await evictOverCap(store, liveSegs())
+        const evicted = await evictOverCap(store, liveSegs())
+        if (evicted.length > 0) void announceVectorsEvicted(evicted.length, FOLDER_CAP)
     } catch (e) {
         console.warn('chromemory vector cleanup failed', e)
     }

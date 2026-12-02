@@ -1,5 +1,6 @@
 <script lang="ts">
   import { language } from "src/lang";
+  import { fillLang } from "src/lang/fill";
   import Button from "src/lib/UI/GUI/Button.svelte";
   import Check from "src/lib/UI/GUI/CheckInput.svelte";
   import { DBState } from "src/ts/stores.svelte";
@@ -7,7 +8,7 @@
   import type { ChroLoreTrace } from "src/ts/process/memory/chroMemory/loreRecall";
   import { readLtmSettings, writeLtmSettings } from "src/ts/process/memory/chroMemory/settings";
   import { isEnglishOnlyHypaModel } from "src/ts/process/memory/chroMemory/dense";
-  import { dropVectorsUnlessWanted } from "src/ts/process/memory/chroMemory/vectorPersist";
+  import { FOLDER_CAP, dropVectorsUnlessWanted } from "src/ts/process/memory/chroMemory/vectorPersist";
   import { DEFAULT_HYPA_MODEL } from "src/ts/process/memory/embeddingModels";
 
   interface Props {
@@ -97,7 +98,7 @@
     // Switching hybrid off deletes the saved search vectors at once.
     void dropVectorsUnlessWanted();
   }} />
-  <span data-part="modal-text" class="text-sm text-textcolor2">{language.chroMemoryHybridDesc}</span>
+  <span data-part="modal-text" class="text-sm text-textcolor2">{fillLang(language.chroMemoryHybridDesc, { cap: FOLDER_CAP })}</span>
   {#if englishOnlyModel}
     <span data-part="modal-text" class="text-sm text-draculared" role="status">{language.chroMemoryHybridEnglishOnly}</span>
   {/if}

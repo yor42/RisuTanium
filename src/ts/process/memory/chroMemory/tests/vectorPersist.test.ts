@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 const h = vi.hoisted(() => ({
     db: { ltmEngine: true as boolean | undefined, ltmSettings: { retrieval: 'hybrid' } as unknown },
     store: null as unknown,
+    toasts: [] as string[],
 }))
+vi.mock('src/ts/alert', () => ({ alertToast: (msg: string) => { h.toasts.push(msg) } }))
 vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: () => h.db, appVer: '9.9.9' }))
 // The real selector pulls the whole app's reactive state in; the byte store a page would resolve is what the tests inject.
 vi.mock('src/ts/storage/store/appStore', () => ({
@@ -19,6 +21,7 @@ import { nodeCreatableViolation, tauriCreatableViolation } from 'src/ts/storage/
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { recordKeysOf, type IndexedUnit } from '../chatIndex'
 import { DenseStore } from '../dense'
+import { language } from 'src/lang'
 import { rawHash, type MessageRecord } from '../records'
 import {
     FOLDER_CAP,
@@ -66,6 +69,7 @@ beforeEach(() => {
     setPageStorageMode({ kind: 'store2' })
     resetVectorPersistForTests()
     h.db = { ltmEngine: true, ltmSettings: { retrieval: 'hybrid' } }
+    h.toasts = []
     setVisibility('visible')
 })
 afterEach(() => {
@@ -544,6 +548,31 @@ describe('G20 the cap', () => {
         expect(mem.files.has(chunkKey('seg0', 1))).toBe(false)
         expect(mem.files.has(headKey('foreign'))).toBe(true)
         expect((await listFolders(mem)).filter((f) => f.kind === 'readable')).toHaveLength(FOLDER_CAP)
+    })
+
+    test('reproducer: a ninth chat that evicts the oldest folder tells the user once, with the cap', async () => {
+        for (let i = 0; i < 8; i++) putHead(`seg${i}`, { at: 2000 + i })
+        const s = newStore()
+        fill(s, 2)
+        await persist(s)
+        await vi.waitFor(() => expect(h.toasts).toEqual([language.chroMemoryVectorsEvicted(1, FOLDER_CAP)]))
+        expect(h.toasts[0]).toContain(String(FOLDER_CAP))
+    })
+
+    test('guard: the oldest head goes first whatever the listing order, and equal ages go by segment name', async () => {
+        const ages = [5000, 1000, 4000, 3000, 3000, 6000, 7000, 8000]
+        ages.forEach((at, i) => putHead(`seg${i}`, { at }))
+        const evicted = await evictOverCap(mem, new Set(), 6)
+        expect(evicted).toEqual(['seg1', 'seg3'])
+    })
+
+    test('guard: a persist under the cap and a persist whose only candidates are live tell nothing', async () => {
+        for (let i = 0; i < 3; i++) putHead(`seg${i}`, { at: 2000 + i })
+        const s = newStore()
+        fill(s, 2)
+        await persist(s)
+        await new Promise((r) => setTimeout(r, 20))
+        expect(h.toasts).toEqual([])
     })
 
     test('guard: a folder of a live store is never evicted (G23c)', async () => {

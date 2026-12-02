@@ -3645,7 +3645,9 @@ export const languageVietnamese = {
     "chroMemorySearchLore": "Tìm trong lorebook",
     "chroMemorySearchLoreDesc": "Cũng gọi lại các mục lorebook có từ khóa không khớp, khi chúng phù hợp với nội dung bạn vừa viết. Áp dụng cho tất cả cuộc trò chuyện.",
     "chroMemoryHybrid": "Cũng tìm theo ý nghĩa",
-    "chroMemoryHybridDesc": "Cũng xếp hạng các tin nhắn cũ theo mức độ gần về ý nghĩa với nội dung bạn vừa viết, dùng mô hình embedding bộ nhớ của bạn. Một lần gửi sẽ chờ tối đa 1,5 giây cho việc này, sau đó chỉ dùng từ khóa. Vector ý nghĩa được xây dựng lại sau khi khởi động lại. Áp dụng cho tất cả cuộc trò chuyện.",
+    "chroMemoryHybridDesc": "Cũng xếp hạng các tin nhắn cũ theo mức độ gần về ý nghĩa với nội dung bạn vừa viết, dùng mô hình embedding bộ nhớ của bạn. Một lần gửi sẽ chờ tối đa 1,5 giây cho việc này, sau đó chỉ dùng từ khóa. Vector ý nghĩa được lưu trên thiết bị này cho {cap} cuộc trò chuyện được cập nhật gần đây nhất; các cuộc trò chuyện khác được xây dựng lại khi cần, việc này dùng mô hình embedding của bạn. Áp dụng cho tất cả cuộc trò chuyện.",
+    "chroMemoryVectorsEvicted": (count: number, cap: number) =>
+        count === 1 ? `Vector ý nghĩa của 1 cuộc trò chuyện cũ đã bị xóa để giữ trong giới hạn ${cap} cuộc trò chuyện. Chúng sẽ được xây dựng lại khi cần.` : `Vector ý nghĩa của ${count} cuộc trò chuyện cũ đã bị xóa để giữ trong giới hạn ${cap} cuộc trò chuyện. Chúng sẽ được xây dựng lại khi cần.`,
     "chroMemoryHybridEnglishOnly": "Mô hình embedding này chỉ hiểu tiếng Anh; tiếng Hàn và các ngôn ngữ khác sẽ khớp theo ý nghĩa kém.",
     "chroMemoryDense": "Vector ý nghĩa",
     "chroMemoryDenseCount": "{vectors} trên {units}",
@@ -4494,6 +4496,8 @@ export const languageVietnamese = {
     "rtbExportButton": "Lưu bản sao lưu RisuTanium (.rtb)",
     "rtbExportConfirm": (bin: string) =>
         `Lưu bản sao lưu RisuTanium (.rtb)? Chỉ RisuTanium mới khôi phục được bản này. Để chuyển dữ liệu sang RisuAI, hãy dùng "${bin}" thay thế.`,
+    "rtbExportVectorsNote": (chats: number, megabytes: number) =>
+        chats === 1 ? `Bao gồm vector ý nghĩa đã lưu của 1 cuộc trò chuyện, tối đa khoảng ${megabytes} MB.` : `Bao gồm vector ý nghĩa đã lưu của ${chats} cuộc trò chuyện, tối đa khoảng ${megabytes} MB.`,
     "rtbExportRefusedReadOnly": (bin: string) =>
         `Trang này ở chế độ chỉ đọc nên không thể tạo bản sao lưu .rtb. Hãy dùng "${bin}" để lưu bản sao lưu .bin thay thế.`,
     "rtbExportUnavailable": (bin: string) =>

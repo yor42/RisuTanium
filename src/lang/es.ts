@@ -3651,7 +3651,9 @@ export const languageSpanish = {
     "chroMemorySearchLore": "Buscar en los Libros de Lore",
     "chroMemorySearchLoreDesc": "También recupera las entradas de Libro de Lore cuyas palabras clave no coincidieron, cuando encajan con lo que acabas de escribir. Se aplica a todos los chats.",
     "chroMemoryHybrid": "Buscar también por significado",
-    "chroMemoryHybridDesc": "También ordena los mensajes antiguos según lo cerca que esté su significado de lo que acabas de escribir, usando tu modelo de embeddings de memoria. Un envío espera hasta 1,5 segundos por esto y luego recurre solo a las palabras clave. Los vectores de significado se reconstruyen tras reiniciar. Se aplica a todos los chats.",
+    "chroMemoryHybridDesc": "También ordena los mensajes antiguos según lo cerca que esté su significado de lo que acabas de escribir, usando tu modelo de embeddings de memoria. Un envío espera hasta 1,5 segundos por esto y luego recurre solo a las palabras clave. Los vectores de significado se guardan en este dispositivo para los {cap} chats actualizados más recientemente; cualquier otro chat se reconstruye cuando hace falta, lo que usa tu modelo de embeddings. Se aplica a todos los chats.",
+    "chroMemoryVectorsEvicted": (count: number, cap: number) =>
+        count === 1 ? `Se eliminaron los vectores de significado de 1 chat antiguo para mantenerse dentro del límite de ${cap} chats. Se reconstruyen cuando hace falta.` : `Se eliminaron los vectores de significado de ${count} chats antiguos para mantenerse dentro del límite de ${cap} chats. Se reconstruyen cuando hace falta.`,
     "chroMemoryHybridEnglishOnly": "Este modelo de embeddings solo entiende inglés; el coreano y otros idiomas coincidirán mal por significado.",
     "chroMemoryDense": "Vectores de significado",
     "chroMemoryDenseCount": "{vectors} de {units}",
@@ -4501,6 +4503,8 @@ export const languageSpanish = {
     "rtbExportButton": "Guardar Respaldo de RisuTanium (.rtb)",
     "rtbExportConfirm": (bin: string) =>
         `¿Guardar un respaldo de RisuTanium (.rtb)? Solo RisuTanium puede restaurarlo. Para mover tus datos a RisuAI, usa "${bin}" en su lugar.`,
+    "rtbExportVectorsNote": (chats: number, megabytes: number) =>
+        chats === 1 ? `Incluye los vectores de significado guardados de 1 chat, hasta unos ${megabytes} MB.` : `Incluye los vectores de significado guardados de ${chats} chats, hasta unos ${megabytes} MB.`,
     "rtbExportRefusedReadOnly": (bin: string) =>
         `Esta página es de solo lectura, así que no puede crear un respaldo .rtb. Usa "${bin}" para guardar un respaldo .bin en su lugar.`,
     "rtbExportUnavailable": (bin: string) =>
