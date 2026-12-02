@@ -108,13 +108,6 @@
         return typeof type === 'string' ? clipText(type, ROW_JSON_LIMIT) : ''
     }
 
-    // A row Studio cannot edit until a sheet exists: an ordinary V2 type with no sheet. Header, Else and End never are.
-    function pending(effect: unknown): boolean {
-        const type = typeOf(effect)
-        if (effectKindOf(type) !== 'v2' || !effectActionAllowed(effect, 'edit')) return false
-        return typeof type === 'string' && !canEdit(type)
-    }
-
     function editShown(effect: unknown): boolean {
         const type = typeOf(effect)
         return effectActionAllowed(effect, 'edit') && typeof type === 'string' && effectKindOf(type) === 'v2' && canEdit(type)
@@ -442,9 +435,6 @@
                         {:else}
                             {@const parts = summaries === null ? [{ text: typeText(effect), tone: 'plain' as const }] : summaries.effectSummaryParts(effect as triggerEffect, support)}
                             <span class="line-clamp-4 break-words {type === 'v2Comment' ? 'italic text-textcolor2' : ''}">{#each parts as part}<span class={TONE_CLASS[part.tone]}>{part.text}</span>{/each}</span>
-                        {/if}
-                        {#if pending(effect)}
-                            <span data-part="studio-scripts-effect-pending" class="text-sm text-textcolor2">{language.studioScriptsEffectPending}</span>
                         {/if}
                     {:else if kind === 'lua'}
                         <span data-part="studio-scripts-effect-lua" class="flex flex-col gap-1">

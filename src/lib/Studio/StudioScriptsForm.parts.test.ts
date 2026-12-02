@@ -54,7 +54,6 @@ const PARTS = [
     'studio-scripts-effect-drag-handle',
     'studio-scripts-effect-drop-line',
     'studio-scripts-effect-add',
-    'studio-scripts-effect-pending',
     'studio-scripts-effect-lua',
     'studio-scripts-effect-legacy',
     'studio-scripts-effect-other',
@@ -95,9 +94,9 @@ describe('the scripts form part names', () => {
         expect(Object.keys(sources).map((path) => path.split('/').pop()).sort()).toEqual(['StudioScriptsConfirm.svelte', 'StudioScriptsForm.svelte', 'StudioScriptsRows.svelte', 'StudioTriggerEffectSheet.svelte', 'StudioTriggerEffects.svelte', 'StudioTriggerEvents.svelte', 'StudioTriggerField.svelte', 'StudioTriggerV1.svelte', 'StudioTriggerV1Field.svelte'])
     })
 
-    test('there are 78 names, all different', () => {
-        expect(PARTS).toHaveLength(78)
-        expect(new Set(PARTS).size).toBe(78)
+    test('there are 77 names, all different', () => {
+        expect(PARTS).toHaveLength(77)
+        expect(new Set(PARTS).size).toBe(77)
     })
 
     test.each(PARTS)('%s is a literal in the sources', (name) => {

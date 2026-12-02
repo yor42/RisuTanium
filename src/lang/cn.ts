@@ -2461,7 +2461,6 @@ export const languageChinese = {
     "studioScriptsEffectOtherMode": (kind: string, type: string) => `一个 ${kind} 效果(${type})。它在此触发器运行时运行(底层效果仅在底层访问开启时运行);Studio 只能在 ${kind} 列表中编辑它。`,
     "studioScriptsEveryTrigger": "以脚本代码开头,因此无论“触发时机”如何设置,每次触发都会检查它。其条件仍然适用。",
     "studioScriptsHeaderEffects": (n: number, on: string) => n === 1 ? `此列表的隐藏首行还包含 1 个效果。当其触发时机(${on})触发且条件满足时运行。它将保持原样。` : `此列表的隐藏首行还包含 ${n} 个效果。当其触发时机(${on})触发且条件满足时运行。它们将保持原样。`,
-    "studioScriptsEffectPending": "Studio 暂时无法编辑此效果。",
     "studioScriptsOtherType": (value: string) => `其他:${value}`,
     "studioScriptsSelect": "选择事件",
     "studioScriptStep": {

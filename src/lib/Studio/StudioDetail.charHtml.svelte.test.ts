@@ -410,6 +410,16 @@ describe('T11: crafted markup in 배경 HTML never becomes elements', () => {
     })
 })
 
+describe('T-CBS: the 배경 HTML field carries no CBS assist', () => {
+    test('no token chip and no insert button, even with the field focused', async () => {
+        await open({ backgroundHTML: '<div>{{user}}</div>' })
+        area()!.focus()
+        flushSync()
+        expect(part('studio-lt-tokens')).toBeNull()
+        expect(part('studio-lt-braces')).toBeNull()
+    })
+})
+
 describe('T12: no classic link on the character 배경 HTML kind', () => {
     test('the kind has no link in the detail, and the destination is null', async () => {
         await open({ backgroundHTML: 'h0' })

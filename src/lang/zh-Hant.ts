@@ -2506,7 +2506,6 @@ export const languageChineseTraditional = {
     "studioScriptsEffectOtherMode": (kind: string, type: string) => `一個 ${kind} 效果(${type})。它在此觸發器執行時執行(低階效果僅在低階存取開啟時執行);Studio 只能在 ${kind} 清單中編輯它。`,
     "studioScriptsEveryTrigger": "以腳本程式碼開頭,因此無論「觸發時機」如何設定,每次觸發都會檢查它。其條件仍然適用。",
     "studioScriptsHeaderEffects": (n: number, on: string) => n === 1 ? `此清單的隱藏首列還包含 1 個效果。當其觸發時機(${on})觸發且條件滿足時執行。它將保持原樣。` : `此清單的隱藏首列還包含 ${n} 個效果。當其觸發時機(${on})觸發且條件滿足時執行。它們將保持原樣。`,
-    "studioScriptsEffectPending": "Studio 暫時無法編輯此效果。",
     "studioScriptsOtherType": (value: string) => `其他:${value}`,
     "studioScriptsSelect": "選擇事件",
     "studioScriptStep": {

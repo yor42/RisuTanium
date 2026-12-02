@@ -266,11 +266,11 @@ describe('4d text of each kind of the bound character', () => {
             return
         }
         if (kind === 'scripts') {
-            // The scripts kind has its own form: no read-only view of the text and no read-only note, and the classic link stays.
+            // The scripts kind has its own form: no read-only view of the text and no read-only note, and no classic link.
             expect(part('studio-scripts-form')).not.toBeNull()
             expect(part('studio-detail-text')).toBeNull()
             expect(part('studio-detail-readonly')).toBeNull()
-            expect(part('studio-detail-classic')).not.toBeNull()
+            expect(part('studio-detail-classic')).toBeNull()
             return
         }
         const shown = part('studio-detail-text')?.textContent ?? ''

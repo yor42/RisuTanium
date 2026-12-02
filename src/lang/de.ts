@@ -2467,7 +2467,6 @@ export const languageGerman = {
     "studioScriptsEffectOtherMode": (kind: string, type: string) => `Ein ${kind}-Effekt (${type}). Er wird ausgeführt, wenn dieser Trigger läuft (ein Low-Level-Effekt nur bei aktivem Low-Level-Zugriff); Studio bearbeitet ihn nur in einer ${kind}-Liste.`,
     "studioScriptsEveryTrigger": "Beginnt mit Skriptcode und wird daher bei jedem Trigger geprüft, unabhängig von „Trigger bei“. Seine Bedingungen gelten weiterhin.",
     "studioScriptsHeaderEffects": (n: number, on: string) => n === 1 ? `Die verborgene erste Zeile dieser Liste enthält außerdem 1 Effekt. Er wird ausgeführt, wenn sein Trigger bei (${on}) auslöst und seine Bedingungen erfüllt sind. Er bleibt unverändert.` : `Die verborgene erste Zeile dieser Liste enthält außerdem ${n} Effekte. Sie werden ausgeführt, wenn ihr Trigger bei (${on}) auslöst und ihre Bedingungen erfüllt sind. Sie bleiben unverändert.`,
-    "studioScriptsEffectPending": "Studio kann diesen Effekt noch nicht bearbeiten.",
     "studioScriptsOtherType": (value: string) => `Andere: ${value}`,
     "studioScriptsSelect": "Ereignisse auswählen",
     "studioScriptStep": {

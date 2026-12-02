@@ -75,11 +75,10 @@ async function itemsOf(index: number): Promise<Record<string, boolean>> {
     return state
 }
 
-describe('T14: pending and Edit gating', () => {
-    test('with canEdit and onpick: Edit and Insert above are live on ordinary V2 rows, absent where the kind has no sheet, no pending note', async () => {
+describe('T14: Edit gating', () => {
+    test('with canEdit and onpick: Edit and Insert above are live on ordinary V2 rows, absent where the kind has no sheet', async () => {
         const onpick = vi.fn()
         mountEffects(MIXED(), { canEdit: () => true, onpick })
-        expect(rowParts('studio-scripts-effect-pending')).toEqual([])
         const items = async (index: number): Promise<string[]> => Object.keys(await itemsOf(index))
         expect(await items(1)).toContain('edit')
         expect((await itemsOf(1)).edit).toBe(true)
@@ -103,16 +102,19 @@ describe('T14: pending and Edit gating', () => {
         expect(onpick).toHaveBeenLastCalledWith({ kind: 'add' })
     })
 
-    test('by default every ordinary V2 row says it cannot be edited yet; header, else and end do not; Add and Insert are inert', async () => {
+    test('a stored effect of a type outside the known set shows its own unknown row, never a pending marker, and offers no Edit', async () => {
+        mountEffects([{ type: 'v2FutureVersionType', indent: 0 }], { canEdit: () => true, onpick: vi.fn() })
+        const row = rowParts('studio-scripts-effect-row')[0]
+        expect(row.querySelector('[data-part="studio-scripts-effect-unknown"]')).not.toBeNull()
+        expect(row.querySelector('[data-part="studio-scripts-effect-pending"]')).toBeNull()
+        expect(Object.keys(await itemsOf(0))).not.toContain('edit')
+    })
+
+    test('by default no ordinary V2 row offers Edit and none shows a pending marker; header, else and end do not; Add and Insert are inert', async () => {
         const ordinary = V2_DEFAULT_TYPES.filter((type) => type !== 'v2Else').map((type) => v2DefaultEffect(type) as triggerEffect)
         const { run } = mountEffects([{ type: 'v2Header', indent: 0 }, ...ordinary, { type: 'v2Else', indent: 0 }, { type: 'v2EndIndent', indent: 0 }])
         const rows = rowParts('studio-scripts-effect-row')
-        const flagged = rows.filter((row) => row.querySelector('[data-part="studio-scripts-effect-pending"]') !== null)
-        expect(flagged.length).toBe(ordinary.length)
-        expect(rows[0].querySelector('[data-part="studio-scripts-effect-pending"]')).toBeNull()
-        expect(rows[rows.length - 1].querySelector('[data-part="studio-scripts-effect-pending"]')).toBeNull()
-        expect(rows[rows.length - 2].querySelector('[data-part="studio-scripts-effect-pending"]')).toBeNull()
-        expect(flagged[0].textContent).toContain(L.studioScriptsEffectPending)
+        for (const row of rows) expect(row.querySelector('[data-part="studio-scripts-effect-pending"]')).toBeNull()
         const state = await itemsOf(1)
         expect(Object.keys(state)).not.toContain('edit')
         expect(state['insert-above']).toBe(false)

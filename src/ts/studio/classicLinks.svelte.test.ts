@@ -65,7 +65,7 @@ afterEach(() => {
 
 describe('4e destinations', () => {
     const characterTabs: [StudioKind, number][] = [
-        ['basic', 0], ['display', 1], ['advanced', 2], ['toggles', 2], ['lore', 3], ['scripts', 4], ['regex', 4],
+        ['basic', 0], ['display', 1], ['advanced', 2], ['toggles', 2], ['lore', 3], ['regex', 4],
     ]
 
     test.each(characterTabs)('character %s opens character settings tab %i', (kind, tab) => {
@@ -77,6 +77,15 @@ describe('4e destinations', () => {
         expect(openInClassicEditor('character', 'html')).toBe(false)
         expect(get(studioOpen)).toBe(true)
         expect(get(CharConfigSubMenu)).toBe(0)
+    })
+
+    test('no scripts kind offers a classic link, character or module; the module 배경 HTML kind keeps its interim link (#709)', () => {
+        expect(classicDestinationOf('character', 'scripts')).toBeNull()
+        expect(classicDestinationOf('module', 'scripts')).toBeNull()
+        expect(openInClassicEditor('character', 'scripts')).toBe(false)
+        expect(openInClassicEditor('module', 'scripts')).toBe(false)
+        expect(get(studioOpen)).toBe(true)
+        expect(classicDestinationOf('module', 'html')).toEqual({ where: 'settings', index: 14 })
     })
 
     test('the chat lore opens the lorebook tab, whatever the kind asked', () => {
@@ -175,7 +184,7 @@ describe('the character link-out flag', () => {
 describe('4f route selection', () => {
     test('without the new shell the classic buttons are pressed and no request is stored', () => {
         expect(routeOf()).toBe('classic')
-        openInClassicEditor('character', 'scripts')
+        openInClassicEditor('character', 'regex')
         expect(get(CharConfigSubMenu)).toBe(4)
         expect(get(botMakerMode)).toBe(true)
         expect(QuickSettings.open).toBe(false)
