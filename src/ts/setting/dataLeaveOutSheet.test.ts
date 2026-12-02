@@ -28,7 +28,8 @@ const CHRO: BinLeaveOutEntry = { kind: 'chroMemory', count: 1 }
 const DRAFTS: BinLeaveOutEntry = { kind: 'chatDrafts', drafts: 3, hintChats: 2 }
 const LOCKS: BinLeaveOutEntry = { kind: 'presetLocks', ids: ['sampling', 'reasoning'] }
 const TASK_PARAMETERS: BinLeaveOutEntry = { kind: 'taskParameters', presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens', 'Mix / otherAx / replaced block'] }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS]
+const IRIS: BinLeaveOutEntry = { kind: 'irisHistory', count: 1 }
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -43,6 +44,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'chatDrafts': return language.settingsShellDataLeaveOutChatDrafts(entry.drafts, entry.hintChats)
         case 'presetLocks': return language.settingsShellDataLeaveOutPresetLocks(entry.ids.length)
         case 'taskParameters': return language.settingsShellDataLeaveOutTaskParameters(entry.presets.length)
+        case 'irisHistory': return language.settingsShellDataKindIrisHistory
     }
 }
 
@@ -55,8 +57,13 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 1023 non-empty combinations of the ten kinds', () => {
-        expect(subsets()).toHaveLength(1023)
+    test('there are 2047 non-empty combinations of the eleven kinds', () => {
+        expect(subsets()).toHaveLength(2047)
+    })
+
+    test('T-X2 the Iris conversations are named on the app-data line and labelled in the result line', () => {
+        expect(leaveOutSheetDef([IRIS]).consequences ?? []).toEqual([`This app's own data: ${language.settingsShellDataKindIrisHistory}`])
+        expect(leftOutKindLabels([IRIS])).toEqual([language.settingsShellDataKindIrisHistory])
     })
 
     test('for every combination at most VISIBLE_CONSEQUENCES lines, and every present kind is named on one of them', () => {
@@ -152,6 +159,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindChatDrafts,
             language.settingsShellDataKindPresetLocks,
             language.settingsShellDataKindTaskParameters,
+            language.settingsShellDataKindIrisHistory,
         ])
     })
 })

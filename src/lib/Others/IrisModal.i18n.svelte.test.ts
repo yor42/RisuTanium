@@ -9,7 +9,7 @@
  *
  * Mounts the REAL component with fake timers, so the typewriter finishes on demand.
  * MOCKED: `localforage` (an in-memory `current_dialogue` item), the model list lookup,
- * `requestChatData`, `RisuAccessClient`, the Iris system prompt, the alert module and the
+ * `requestChatDataMain`, `RisuAccessClient`, the Iris system prompt, the alert module and the
  * key-event filter. No request is sent.
  *
  * Tests whose title starts with `guard:` pass with or without the translation work.
@@ -42,7 +42,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return {
         DBState: state,
-        irisStore: { open: true },
+        irisStore: { open: true, view: 'novel' },
+        selIdState: { selId: -1 },
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
@@ -52,7 +53,7 @@ vi.mock(import('src/ts/model/modellist'), () => ({
 }) as unknown as typeof import('src/ts/model/modellist'))
 
 vi.mock(import('src/ts/process/request/request'), () => ({
-    requestChatData: vi.fn(),
+    requestChatDataMain: vi.fn(),
 }) as unknown as typeof import('src/ts/process/request/request'))
 
 const moduleWait = vi.hoisted(() => ({
@@ -78,6 +79,7 @@ vi.mock(import('src/ts/iris'), () => ({
 
 vi.mock(import('src/ts/alert'), () => ({
     alertError: vi.fn(),
+    alertConfirm: vi.fn(async () => true),
 }) as unknown as typeof import('src/ts/alert'))
 
 vi.mock(import('src/ts/keyEventBlocked'), () => ({
@@ -85,7 +87,7 @@ vi.mock(import('src/ts/keyEventBlocked'), () => ({
 }) as unknown as typeof import('src/ts/keyEventBlocked'))
 
 import { DBState } from 'src/ts/stores.svelte'
-import { requestChatData } from 'src/ts/process/request/request'
+import { requestChatDataMain } from 'src/ts/process/request/request'
 import { alertError } from 'src/ts/alert'
 import { changeLanguage, language } from 'src/lang'
 import { languageEnglish } from 'src/lang/en'
@@ -146,8 +148,8 @@ beforeEach(() => {
     moduleWait.hasStubs.mockReturnValue(false)
     moduleWait.ensure.mockReset()
     moduleWait.ensure.mockResolvedValue(true)
-    vi.mocked(requestChatData).mockReset()
-    vi.mocked(requestChatData).mockResolvedValue({ type: 'success', result: 'Answer.' })
+    vi.mocked(requestChatDataMain).mockReset()
+    vi.mocked(requestChatDataMain).mockResolvedValue({ type: 'success', result: 'Answer.' })
     vi.mocked(alertError).mockClear()
 })
 
@@ -171,10 +173,12 @@ describe('IrisModal intro dialogue', () => {
         expect(text).not.toContain("Hello there. I've been waiting for you.")
     })
 
-    test('regression reproducer: a Vietnamese dialogue falls back to the Vietnamese intro when storage fails', async () => {
+    test('guard: a dialogue whose storage fails shows the load-failed notice and no intro, and cannot be added to', async () => {
         forage.fail = true
-        const target = await mountIris('vi')
-        expect(normalized(target)).toContain(languageVietnamese.iris.introText)
+        const target = await mountIris('en')
+        expect(normalized(target)).toContain(languageEnglish.iris.loadFailed)
+        expect(normalized(target)).not.toContain(languageEnglish.iris.introText)
+        expect((target.querySelector('input') as HTMLInputElement).disabled).toBe(true)
     })
 
     test('regression reproducer: resetting a Vietnamese dialogue rebuilds the Vietnamese intro', async () => {
@@ -211,7 +215,7 @@ describe('IrisModal intro dialogue', () => {
         const target = await mountIris('en')
         const text = normalized(target)
         expect(text).toContain("Hello there. I've been waiting for you.")
-        expect(text).toContain('Iris can access various data through the RisuTanium system. It uses the ax model defined in the config.')
+        expect(text).toContain('In RisuTanium, Iris reads the open character and its current chat to help you edit it. She cannot change anything.')
     })
 
     test('guard: a saved dialogue loads as saved in Vietnamese, with no intro line mixed in', async () => {
@@ -292,11 +296,11 @@ describe('IrisModal module wait before the request', () => {
 
         await ask(target, 'Where is it?')
         expect(moduleWait.ensure).toHaveBeenCalledTimes(1)
-        expect(requestChatData).not.toHaveBeenCalled()
+        expect(requestChatDataMain).not.toHaveBeenCalled()
 
         release(true)
-        await vi.advanceTimersByTimeAsync(50)
-        expect(requestChatData).toHaveBeenCalledTimes(1)
+        // The tool list is loaded through dynamic imports, which fake timers do not advance.
+        await vi.waitFor(() => expect(requestChatDataMain).toHaveBeenCalledTimes(1), { timeout: 8000 })
     })
 
     test('iris-does-not-request-when-a-module-fails-and-drops-the-question-line', async () => {
@@ -307,7 +311,7 @@ describe('IrisModal module wait before the request', () => {
         await ask(target, 'Where is it?')
 
         expect(moduleWait.ensure).toHaveBeenCalledTimes(1)
-        expect(requestChatData).not.toHaveBeenCalled()
+        expect(requestChatDataMain).not.toHaveBeenCalled()
         expect(alertError).not.toHaveBeenCalled()
         expect(normalized(target)).toContain(languageEnglish.iris.introText)
         expect((target.querySelector('input') as HTMLInputElement).disabled).toBe(false)
@@ -338,10 +342,12 @@ describe('IrisModal module wait before the request', () => {
     })
 
     test('iris-reopened-after-a-failed-request-has-no-question-line-and-accepts-input', async () => {
-        vi.mocked(requestChatData).mockResolvedValue({ type: 'fail', result: 'boom' })
+        vi.mocked(requestChatDataMain).mockResolvedValue({ type: 'fail', result: 'boom' })
         const target = await mountIris('en')
 
         await ask(target, 'Where is it?')
+        await vi.waitFor(() => expect(requestChatDataMain).toHaveBeenCalledTimes(1), { timeout: 8000 })
+        await vi.advanceTimersByTimeAsync(50)
         const saved = forage.saved as Array<{ speaker: string, text: string }>
         expect(saved[saved.length - 1].speaker).not.toBe('You')
 
@@ -351,12 +357,14 @@ describe('IrisModal module wait before the request', () => {
     })
 
     test('iris-failed-request-pops-the-question-line-and-keeps-the-view-in-range', async () => {
-        vi.mocked(requestChatData).mockResolvedValue({ type: 'fail', result: 'boom' })
+        vi.mocked(requestChatDataMain).mockResolvedValue({ type: 'fail', result: 'boom' })
         const target = await mountIris('en')
 
         await ask(target, 'Where is it?')
 
-        expect(requestChatData).toHaveBeenCalledTimes(1)
+        await vi.waitFor(() => expect(requestChatDataMain).toHaveBeenCalledTimes(1), { timeout: 8000 })
+        await vi.advanceTimersByTimeAsync(50)
+        flushSync()
         expect(normalized(target)).toContain(languageEnglish.iris.introText)
         expect((target.querySelector('input') as HTMLInputElement).disabled).toBe(false)
         expect(await backlogText(target)).not.toContain('Where is it?')
@@ -368,6 +376,6 @@ describe('IrisModal module wait before the request', () => {
         await ask(target, 'Where is it?')
 
         expect(moduleWait.ensure).not.toHaveBeenCalled()
-        expect(requestChatData).toHaveBeenCalledTimes(1)
+        await vi.waitFor(() => expect(requestChatDataMain).toHaveBeenCalledTimes(1), { timeout: 8000 })
     })
 })

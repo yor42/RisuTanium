@@ -84,6 +84,19 @@ const INTERNAL_TOOLS: Readonly<Record<string, InternalTable>> = {
         read: ['list_files', 'read_file', 'search_files'],
         mutating: ['write_file', 'edit_file', 'delete_file', 'move_file'],
     },
+    // The Iris assistant: reads of the one bound character and chat, and the built-in skill texts. No write is listed.
+    'internal:iris': {
+        read: [
+            'risu-get-chat-history',
+            'risu-get-character-info',
+            'risu-list-character-lorebooks',
+            'risu-get-character-lorebook',
+            'risu-get-character-regex-scripts',
+            'risu-get-character-additional-assets',
+            'risu-get-character-lua-script',
+            'iris-read-skill',
+        ],
+    },
 }
 
 /** The URLs of the built-in clients that have a classification table. */

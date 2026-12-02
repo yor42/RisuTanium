@@ -84,6 +84,8 @@ export const INPUT_SHELL_SECTIONS: readonly ShellSection[] = [
             relabelled('acc.botSettingAtStart', 'settingsShellInputBotAtStart'),
             plain('acc.customSidebarConfig', { hintKey: 'settingsShellInputCustomSidebarHint' }),
             relabelled('acc.enableRisuaiProTools', 'settingsShellInputProTools', { hintKey: 'settingsShellInputProToolsHint' }),
+            plain('acc.irisEnabled', { hintKey: 'settingsShellInputIrisHint' }),
+            plain('acc.irisDeleteAll'),
         ],
     },
     {

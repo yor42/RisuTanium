@@ -1,0 +1,164 @@
+<script lang="ts">
+    import { tick } from "svelte";
+    import { irisStore } from "src/ts/stores.svelte";
+    import { language } from "src/lang";
+    import { fillLang } from "src/lang/fill";
+    import { getModelInfo } from "src/ts/model/modellist";
+    import { isImeComposing } from "src/ts/ime/compositionGuard";
+    import { TOOL_LOOP_MAX_ROUNDS } from "src/ts/process/request/toolLoop";
+    import {
+        closeIris,
+        continueIris,
+        irisModelId,
+        irisModelUnsupported,
+        irisSession,
+        resetIris,
+        sendIris,
+        stopIris,
+    } from "src/ts/iris/irisSession.svelte";
+
+    let draft = $state("");
+    let listEl = $state<HTMLDivElement | null>(null);
+
+    const unsupported = $derived(irisModelUnsupported());
+    const modelName = $derived(getModelInfo(irisModelId()).name);
+    const ready = $derived(irisSession.status === "ready");
+    const canSend = $derived(ready && !irisSession.running && !unsupported && draft.trim() !== "");
+
+    // The newest line is always in view: the list follows the conversation as it grows.
+    $effect(() => {
+        void irisSession.lines.length;
+        void irisSession.running;
+        tick().then(() => {
+            if (listEl) listEl.scrollTop = listEl.scrollHeight;
+        });
+    });
+
+    function submit() {
+        if (!canSend) return;
+        const text = draft;
+        draft = "";
+        void sendIris(text);
+    }
+
+    // Enter sends; Shift+Enter is a new line, and an Enter that confirms an IME composition sends nothing.
+    function onFieldKey(e: KeyboardEvent) {
+        if (e.key === "Enter" && !e.shiftKey && !isImeComposing(e)) {
+            e.preventDefault();
+            submit();
+        }
+        e.stopPropagation();
+    }
+</script>
+
+<div
+    class="fixed inset-0 z-50 flex flex-col bg-bgcolor text-textcolor"
+    role="dialog"
+    aria-modal="true"
+    aria-label={language.iris.open}
+    data-part="modal-iris"
+>
+    <div class="flex flex-wrap items-center gap-2 border-b border-darkborderc bg-darkbg px-3 py-2" data-part="modal-header">
+        <div class="min-w-0 flex-1">
+            <div class="font-semibold" data-part="modal-title">Iris</div>
+            <div class="truncate text-xs text-textcolor2" data-part="modal-text">
+                {fillLang(language.iris.modelLine, { model: modelName })}
+            </div>
+        </div>
+        <button
+            class="rounded-md bg-darkbutton px-3 py-2 text-sm text-textcolor hover:bg-selected"
+            data-part="modal-action"
+            onclick={() => { irisStore.view = "novel"; }}
+        >
+            {language.iris.novelView}
+        </button>
+        <button
+            class="rounded-md bg-darkbutton px-3 py-2 text-sm text-textcolor hover:bg-selected disabled:opacity-40"
+            data-part="modal-action"
+            disabled={!ready}
+            onclick={() => { void resetIris(); }}
+        >
+            {language.reset}
+        </button>
+        <button
+            class="rounded-md bg-darkbutton px-3 py-2 text-sm text-textcolor hover:bg-selected"
+            aria-label={language.uiCommon.close}
+            data-part="modal-close"
+            onclick={closeIris}
+        >
+            {language.uiCommon.close}
+        </button>
+    </div>
+
+    <div bind:this={listEl} class="flex-1 space-y-3 overflow-y-auto px-3 py-3" data-part="modal-list">
+        {#if irisSession.status === "loading"}
+            <div class="text-sm text-textcolor2" data-part="modal-text">{language.iris.dialogueLoading}</div>
+        {/if}
+        {#each irisSession.lines as line, i (i)}
+            <div class="flex flex-col gap-0.5 {line.speaker === 'You' ? 'items-end' : 'items-start'}" data-part="modal-row">
+                <span class="text-xs font-semibold text-textcolor2" data-part="modal-text">{line.speaker}</span>
+                <div
+                    class="max-w-full whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm leading-relaxed {line.speaker === 'You' ? 'bg-selected' : 'bg-darkbutton'}"
+                    data-part="modal-text"
+                >{line.text}</div>
+                {#if line.tip}
+                    <div class="max-w-full whitespace-pre-wrap break-words text-xs text-textcolor2" data-part="modal-text">{line.tip}</div>
+                {/if}
+            </div>
+        {/each}
+        {#if irisSession.running}
+            <div class="text-xs text-textcolor2" data-part="modal-text">{language.iris.typing}</div>
+        {/if}
+    </div>
+
+    {#if unsupported}
+        <div class="border-t border-darkborderc px-3 py-2 text-sm text-draculared" data-part="modal-text">{language.iris.unsupportedModel}</div>
+    {/if}
+    {#if irisSession.status === "failed"}
+        <div class="border-t border-darkborderc px-3 py-2 text-sm text-draculared" data-part="modal-text">{language.iris.loadFailed}</div>
+    {/if}
+    {#if irisSession.capped}
+        <div class="flex items-center gap-2 border-t border-darkborderc px-3 py-2" data-part="modal-row">
+            <span class="flex-1 text-sm text-textcolor2" data-part="modal-text">
+                {fillLang(language.errors.toolLoopLimit, { rounds: TOOL_LOOP_MAX_ROUNDS })}
+            </span>
+            <button
+                class="rounded-md bg-darkbutton px-3 py-2 text-sm text-textcolor hover:bg-selected"
+                data-part="modal-action"
+                onclick={() => { void continueIris(); }}
+            >
+                {language.iris.continue}
+            </button>
+        </div>
+    {/if}
+
+    <div class="flex items-end gap-2 border-t border-darkborderc bg-darkbg px-3 py-2" data-part="modal-controls">
+        <textarea
+            bind:value={draft}
+            onkeydown={onFieldKey}
+            rows="2"
+            placeholder={language.iris.typeMessage}
+            disabled={!ready}
+            data-part="modal-field"
+            class="min-h-11 flex-1 resize-none rounded-lg border border-darkborderc bg-bgcolor px-3 py-2 text-sm text-textcolor outline-none focus:border-selected disabled:opacity-50"
+        ></textarea>
+        {#if irisSession.running}
+            <button
+                class="rounded-lg bg-darkbutton px-4 py-2 text-sm text-textcolor hover:bg-selected"
+                data-part="modal-action"
+                onclick={stopIris}
+            >
+                {language.utility.stop}
+            </button>
+        {:else}
+            <button
+                class="rounded-lg bg-selected px-4 py-2 text-sm text-textcolor disabled:opacity-40"
+                data-part="modal-action"
+                disabled={!canSend}
+                onclick={submit}
+            >
+                {language.uiCommon.send}
+            </button>
+        {/if}
+    </div>
+</div>

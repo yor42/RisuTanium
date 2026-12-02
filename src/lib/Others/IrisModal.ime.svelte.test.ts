@@ -29,7 +29,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return {
         DBState: state,
-        irisStore: { open: true },
+        irisStore: { open: true, view: 'novel' },
+        selIdState: { selId: -1 },
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
@@ -39,7 +40,7 @@ vi.mock(import('src/ts/model/modellist'), () => ({
 }) as unknown as typeof import('src/ts/model/modellist'))
 
 vi.mock(import('src/ts/process/request/request'), () => ({
-    requestChatData: vi.fn(),
+    requestChatDataMain: vi.fn(),
 }) as unknown as typeof import('src/ts/process/request/request'))
 
 vi.mock(import('src/ts/process/moduleRefList'), () => ({
@@ -67,7 +68,7 @@ vi.mock(import('src/ts/keyEventBlocked'), () => ({
 }) as unknown as typeof import('src/ts/keyEventBlocked'))
 
 import { DBState } from 'src/ts/stores.svelte'
-import { requestChatData } from 'src/ts/process/request/request'
+import { requestChatDataMain } from 'src/ts/process/request/request'
 import { enterKeydown, imeEventSequence } from 'src/ts/ime/tests/imeEventSequence'
 import IrisModal from './IrisModal.svelte'
 
@@ -100,8 +101,8 @@ async function mountIris(): Promise<HTMLInputElement> {
 
 beforeEach(() => {
     vi.useFakeTimers()
-    vi.mocked(requestChatData).mockReset()
-    vi.mocked(requestChatData).mockResolvedValue({ type: 'success', result: 'Answer.' })
+    vi.mocked(requestChatDataMain).mockReset()
+    vi.mocked(requestChatDataMain).mockResolvedValue({ type: 'success', result: 'Answer.' })
 })
 
 afterEach(async () => {
@@ -126,7 +127,8 @@ describe('T-R-Iris the Enter that follows a composition end', () => {
         await vi.advanceTimersByTimeAsync(50)
         flushSync()
         expect(press.defaultPrevented).toBe(true)
-        expect(requestChatData).toHaveBeenCalledTimes(1)
+        // The tool list is loaded through dynamic imports, which fake timers do not advance.
+        await vi.waitFor(() => expect(requestChatDataMain).toHaveBeenCalledTimes(1), { timeout: 8000 })
     })
 
     test.each([
@@ -141,7 +143,7 @@ describe('T-R-Iris the Enter that follows a composition end', () => {
         await vi.advanceTimersByTimeAsync(50)
         window.removeEventListener('keydown', onWindow)
         expect(composing.defaultPrevented).toBe(false)
-        expect(requestChatData).not.toHaveBeenCalled()
+        expect(requestChatDataMain).not.toHaveBeenCalled()
         expect(onWindow).not.toHaveBeenCalled()
     })
 })

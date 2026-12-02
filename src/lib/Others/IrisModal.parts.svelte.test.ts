@@ -33,7 +33,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return {
         DBState: state,
-        irisStore: { open: true },
+        irisStore: { open: true, view: 'novel' },
+        selIdState: { selId: -1 },
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
@@ -161,7 +162,7 @@ async function openBacklog(target: HTMLElement): Promise<void> {
 }
 
 describe('IrisModal overlay parts', () => {
-    test('acceptance: the finished dialogue carries the root, close, frame, backlog button, speaker tag, text, tip, field and send', async () => {
+    test('acceptance: the finished dialogue carries the root, close, chat view, frame, backlog button, speaker tag, text, tip, field and send', async () => {
         const target = await mountIris()
         const root = rootOf(target)
         expect(partOf(root)).toBe('modal-iris')
@@ -191,7 +192,7 @@ describe('IrisModal overlay parts', () => {
         expect(partOf(controls)).toBe('modal-controls')
         expect(send.parentElement).toBe(controls)
         expect(controls.parentElement).toBe(frame)
-        expect(outline(target)).toBe('modal-iris(modal-close modal-frame(modal-action modal-title modal-body(modal-text) modal-controls(modal-field modal-action)))')
+        expect(outline(target)).toBe('modal-iris(modal-close modal-action modal-frame(modal-action modal-title modal-body(modal-text) modal-controls(modal-field modal-action)))')
     })
 
     test('acceptance: the unsupported-model notice is a text part inside the dialogue body', async () => {
@@ -200,7 +201,7 @@ describe('IrisModal overlay parts', () => {
         expect(partOf(notice)).toBe('modal-text')
         expect(notice.parentElement).toBe(dialogueOf(target))
         expect(partOf(dialogueOf(target))).toBe('modal-body')
-        expect(outline(target)).toBe('modal-iris(modal-close modal-frame(modal-action modal-title modal-body(modal-text modal-text) modal-controls(modal-field modal-action)))')
+        expect(outline(target)).toBe('modal-iris(modal-close modal-action modal-frame(modal-action modal-title modal-body(modal-text modal-text) modal-controls(modal-field modal-action)))')
     })
 
     test('acceptance: the backlog panel carries the header, Reset, close, list, line and its texts', async () => {
@@ -230,7 +231,7 @@ describe('IrisModal overlay parts', () => {
         const line = byText(list, 'div', language.iris.introText)
         expect(partOf(line)).toBe('modal-text')
         expect(line.parentElement).toBe(row)
-        expect(outline(target)).toBe('modal-iris(modal-close modal-frame(modal-header(modal-action modal-close) modal-list(modal-row(modal-text modal-text))) modal-frame(modal-action modal-title modal-body(modal-text) modal-controls(modal-field modal-action)))')
+        expect(outline(target)).toBe('modal-iris(modal-close modal-action modal-frame(modal-header(modal-action modal-close) modal-list(modal-row(modal-text modal-text))) modal-frame(modal-action modal-title modal-body(modal-text) modal-controls(modal-field modal-action)))')
     })
 
     test('acceptance: while typing only the root, close, frame, backlog button, speaker tag and dialogue body carry parts', async () => {
@@ -239,7 +240,7 @@ describe('IrisModal overlay parts', () => {
         const advanceOverlay = target.querySelector(`button[aria-label="${language.iris.advanceDialogue}"]`) as HTMLElement
         expect(advanceOverlay).toBeTruthy()
         expect(partOf(advanceOverlay)).toBeNull()
-        expect(outline(target)).toBe('modal-iris(modal-close modal-frame(modal-action modal-title modal-body))')
+        expect(outline(target)).toBe('modal-iris(modal-close modal-action modal-frame(modal-action modal-title modal-body))')
     })
 
     test('guard: the sprite, its image, the dialogue position wrapper, the backlog scrim and the typing cursor carry no part', async () => {

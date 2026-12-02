@@ -25,7 +25,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return {
         DBState: state,
-        irisStore: { open: true },
+        irisStore: { open: true, view: 'novel' },
+        selIdState: { selId: -1 },
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 

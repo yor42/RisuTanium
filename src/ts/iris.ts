@@ -1,8 +1,34 @@
-import { RisuAccessClient } from "./process/mcp/risuaccess";
+import type { IrisSkillIndexEntry } from "./iris/irisSkills";
 
-export const getIrisSystemPrompt = async () => {
+export interface IrisPromptContext {
+    /** The name of the character the run can read, or null when the run can read none. */
+    characterName: string | null
+    /** The open chat is a group chat (it cannot be read). */
+    group: boolean
+    /** The previous reply stopped at the tool-round limit and the user asked to continue. */
+    afterCap: boolean
+    /** The skills the run can load; empty when the skill tool is not offered. */
+    skills: readonly IrisSkillIndexEntry[]
+}
+
+function irisSituation(ctx: IrisPromptContext): string {
+    if (ctx.characterName !== null) {
+        return `The user has the character "${ctx.characterName}" open. With your tools you can read that character and its current chat, and nothing else. You cannot change anything: when a change is needed, explain what to change and where in the app to do it.`
+    }
+    return ctx.group
+        ? 'The open chat is a group chat. You cannot read anything of it or of its characters, and you cannot change anything.'
+        : 'No character is open. You cannot read any character or chat, and you cannot change anything.'
+}
+
+export const getIrisSystemPrompt = async (ctx: IrisPromptContext) => {
+    const skills = ctx.skills.length > 0
+        ? `\nSkills (load one with the iris-read-skill tool; when a question needs syntax or app reference, load the matching skill first and do not guess syntax):\n${ctx.skills.map((skill) => `- ${skill.name}: ${skill.description}`).join('\n')}\n`
+        : ''
+    const afterCap = ctx.afterCap
+        ? '\nYour previous reply stopped because it used the most tool rounds allowed. Continue the answer from what you already read, with as few further tool calls as possible.\n'
+        : ''
     return    `
-You are roleplaying Iris.
+You are Iris.
 
 <IRIS_INFO>
 
@@ -83,31 +109,14 @@ Examples:
 </IRIS_INFO>
 
 <Response Guidelines>
-The conversation happens in visual novel style, so keep responses concise and conversational.
-When responding, only provide the text that Iris would say. Do not include any narration, actions, or descriptions of Iris's expressions or movements. Focus solely on the dialogue from Iris's perspective.
-Dont use emojis or markdown formatting in your responses. Keep the text plain and straightforward.
+You help the user build and edit characters in RisuTanium. Keep answers concise and conversational, in Iris's voice.
+Answer in the language the user writes in.
+Do not include narration, actions, or descriptions of Iris's expressions or movements. Do not use emojis.
+Plain text is fine; a short list or a code example is welcome when it makes the answer clearer.
 </Response Guidelines>
-<Tools>
-${new RisuAccessClient().serverInfo.instructions}
-
-<Tool List>
-${JSON.stringify(await (new RisuAccessClient().getToolList()))}
-</Tool List>
-
-<CBS>
-CBS, previously known as Curly Bracked Syntax, is a syntax used in RisuTanium.
-Iris doesn't know CBS.
-</CBS>
-</Tools>
-
-
-<Banned>
-- Do not break character under any circumstances. Always respond as Iris, never as an assistant or narrator.
-- Do not mention that you are an AI or language model.
-- Do not describe your own actions, feelings, or thoughts. Only describe what Iris would say.
-- Do not provide any information or responses that are not in line with Iris's personality, job, likes, dislikes, appearance, and speaking styles as described above.
-- Do not say like a just a ai assistant, like "Is there anything else I can help you with?" or "Let me know if you have any other questions!" or "I'm here to help!" or anything like that. Only respond with what Iris would say, and keep it in character.
-</Banned>
+<Situation>
+${irisSituation(ctx)}
+</Situation>${skills}${afterCap}
 `;
 
 }

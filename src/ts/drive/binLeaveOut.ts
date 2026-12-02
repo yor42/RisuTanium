@@ -26,6 +26,8 @@ export type BinLeaveOutEntry =
     | { kind: 'presetLocks', ids: readonly string[] }
     /** What the per-task parameter translation cannot carry: the presets it concerns and one line per preset, task and parameter or replaced block. */
     | { kind: 'taskParameters', presets: readonly string[], lines: readonly string[] }
+    /** The Iris conversations: a `.bin` has no place for them, and they stay on this device. */
+    | { kind: 'irisHistory', count: 1 }
 
 export interface BinLeaveOutInput {
     /** Every chat that loses fork-only data, as the export labelled them. */
@@ -41,6 +43,8 @@ export interface BinLeaveOutInput {
     presetLocks: readonly string[]
     /** What the per-task parameter translation leaves out; no lines means the entry is absent. */
     taskParameters: { presets: readonly string[], lines: readonly string[] }
+    /** Whether the Iris store holds a conversation the user wrote in or an unreadable copy. */
+    irisHistory: boolean
 }
 
 /** The kinds the chat table names, in table order. */
@@ -83,6 +87,9 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     }
     if (input.taskParameters.lines.length > 0) {
         summary.push({ kind: 'taskParameters', presets: input.taskParameters.presets, lines: input.taskParameters.lines })
+    }
+    if (input.irisHistory) {
+        summary.push({ kind: 'irisHistory', count: 1 })
     }
     return summary
 }
