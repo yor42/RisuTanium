@@ -179,7 +179,7 @@ S5 finalises this shape after its own measurements. Earlier stages define none o
 - Cold storage most likely leaves the field on the hot chat object. [C coldstorage.svelte.ts:905-916]
 - S5 settles this with a cold round-trip guard test.
 
-### 3.3 Indexes and caches (device-local, rebuildable, not persisted in v1)
+### 3.3 Indexes and caches (device-local, rebuildable)
 
 **Lexical chat index**
 
@@ -189,10 +189,14 @@ S5 finalises this shape after its own measurements. Earlier stages define none o
   - units for ids no longer in the dropped set are removed.
 - Keying on the raw hash means dynamic CBS, regex or variables cannot churn the index. A unit's text refreshes only when the message itself changes. [P; challenge r2 N8]
 
-**Vectors (S3)**
+**Vectors (shipped, #816)**
 
-- The existing `hypaVector` store is used provisionally.
-- S3 measures load time, RAM and store size on the 5,000-message profile. It then decides whether to keep this store or use an engine-owned store with eviction, and whether vectors belong in `.rtb`.
+- The engine owns its vector cache; `hypaVector` is not used. Vectors are f32, saved per chat under `derived/chromemory-vectors/<seg>/` in the page's byte store. `head` is written last as the commit point; chunks are `c<n>`, each record at most 4 MiB, each unit carrying its text hash. A damaged chunk or head is dropped and re-embedded.
+- The cache is rebuildable. The 8 most recent chats are kept (oldest head by time is evicted). A boot sweep removes folders whose chat is gone, and turning the engine or hybrid retrieval off deletes the readable and damaged folders. Stub, trashed and cold-body chats are kept. Nothing persists while the page is hidden, read-only, held or storeless; export and restore hold persist.
+- A folder whose head carries `v >= 2` is a newer build's. It is never written, swept or evicted; only an explicit `.rtb` restore replaces it, and a restore now spares it too (MC-6930), skipping a backup record under the same seg as `foreign-folder` (MC-6931).
+- `.rtb` carries the cache as one optional side row, `side.chromemory-vectors`, copied record for record as raw bytes and omitted when empty so existing files stay byte-identical. A restore clears the readable and damaged folders first, then writes the backup's records; a file with no row clears them too. Equality of keys and bytes after a restore is guarded by `vectorsSection.test.ts` and `vectorsEquality*.test.ts`; folders a boot sweep would drop (engine off, no matching chat) can disappear at the next boot.
+- `.bin` omits the vectors and its pre-export warning names the omission when the engine is on or vectors are saved (MC-223, MC-774). A `.bin` import never touches the vector prefix; stale folders leave only through the boot sweep, and whether one survives it depends on the engine being wanted and a chat holding it.
+- Decisions: MC-4390..MC-4394 (design, answers, native key set, lifecycle, evidence) and MC-6930..MC-6933 (restore spares foreign folders).
 
 **Lore index (S4)**
 
@@ -769,7 +773,7 @@ P0's analyzer replaces these distributions with the maintainer's real aggregate 
 
 **Technical (resolved at the named stage)**
 
-4. Whether to keep the vector store or replace it, and whether vectors go in `.rtb` (S3).
+4. Resolved: an engine-owned byte-store cache, carried in `.rtb` as one optional row and omitted from `.bin` with a warning [D MC-4390..MC-4394].
 5. Whether to persist the lexical index per device (S1 measurement).
 6. Embedding input truncation in transformers.js for long units (S3).
 7. Tracing of single-chat export, chat duplicate and character-with-chats export (S5).
