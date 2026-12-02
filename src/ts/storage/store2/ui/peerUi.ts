@@ -453,8 +453,12 @@ export function saveFailureClassOf(error: unknown, storageFull: boolean): SaveFa
 /** Attempts between two storage-full reminders; attempt 1 always posts. */
 const STORAGE_FULL_REMINDER_EVERY = 12
 
-/** What a failing save tells the person and how long the loop waits; `attempts` counts the failures in a row. */
-export function describeSaveFailure(error: unknown, attempts: number, storageFull: boolean): SaveFailureReport {
+/**
+ * What a failing save tells the person and how long the loop waits; `attempts` counts the failures in a row.
+ * `deviceFull` marks a disk-full failure of the device's own storage. It only chooses the sentence of the closing row:
+ * the class, the retry wait and the attempt thresholds stay those of any other failure.
+ */
+export function describeSaveFailure(error: unknown, attempts: number, storageFull: boolean, deviceFull = false): SaveFailureReport {
     const text = language
     if (storageFull) {
         // At the 5 s wait, every 12th attempt is about a minute apart: one reminder a minute, not one per retry.
@@ -491,6 +495,14 @@ export function describeSaveFailure(error: unknown, attempts: number, storageFul
         // Data the codec cannot store (and no skip rule covers) stays unstorable until it changes: one raw report at the
         // fifth attempt and a slow retry, instead of a report on every pass from then on.
         return { toast: attempts === 1 ? text.saveRetrying : null, alert: null, showRaw: attempts === 5, waitMs: 5000 }
+    }
+    if (deviceFull) {
+        return {
+            toast: attempts === 1 ? text.saveDeviceStorageFull : null,
+            alert: escalated ? { msg: text.saveDeviceStorageFull, submsg: technical } : null,
+            showRaw: false,
+            waitMs: 1000,
+        }
     }
     return { toast: attempts === 1 ? text.saveRetrying : null, alert: null, showRaw: escalated, waitMs: 1000 }
 }

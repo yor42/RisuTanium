@@ -6,6 +6,7 @@ import {
     writeAppInlay,
     type InlayAsset,
 } from '../process/files/inlayStore'
+import { isAppStorageFull } from '../storage/appStorageFull'
 import { getAppStore } from '../storage/store/appStore'
 import type { ByteStore } from '../storage/store/contract'
 import {
@@ -35,6 +36,8 @@ export type InlaySkipReason =
     | 'tooLarge'
     /** This page's store refused the inlay, or its id has no key. */
     | 'notStored'
+    /** The device ran out of storage while the inlay was written. */
+    | 'deviceFull'
 
 export interface InlaySkipped {
     /** The id when the header was read, else the entry name. */
@@ -211,14 +214,14 @@ export class InlayRestoreCollector {
                 result.changed = true
                 return result
             } else {
-                result.skipped.push({ label: header.id, reason: 'notStored' })
+                result.skipped.push({ label: header.id, reason: outcome === 'deviceFull' ? 'deviceFull' : 'notStored' })
             }
         }
         return result
     }
 
     /** `inside` receives the bytes of this inlay handled so far: its first half while read, its second half while written. */
-    private async writeGroup(store: ByteStore, group: InlayGroup, header: InlayEntryHeader, inside?: (done: number) => void): Promise<'written' | 'changed' | 'refused'> {
+    private async writeGroup(store: ByteStore, group: InlayGroup, header: InlayEntryHeader, inside?: (done: number) => void): Promise<'written' | 'changed' | 'refused' | 'deviceFull'> {
         const slices: BinSlice[] = []
         for (let index = 0; index < header.parts; index++) {
             slices.push(group.parts.get(index)!)
@@ -271,7 +274,7 @@ export class InlayRestoreCollector {
                 return 'changed'
             }
             console.error(error)
-            return 'refused'
+            return isAppStorageFull(error) ? 'deviceFull' : 'refused'
         }
     }
 }

@@ -5,6 +5,7 @@ import type { BusyHandle } from '../process/memory/busyActions'
 import { InlayUnreadableError, inlayAttachmentLimit, withInlayLock, writeAppInlay, type InlayAsset } from '../process/files/inlayStore'
 import { inlayMetaKey } from '../process/files/inlayKeys'
 import { createYieldBudget, yieldToEventLoop, type YieldBudget } from '../storage/saveYield'
+import { isAppStorageFull } from '../storage/appStorageFull'
 import { getAppStore } from '../storage/store/appStore'
 import type { ByteStore, PieceWriter } from '../storage/store/contract'
 import { StoreInvalidKeyError, UploadCapacityError, UploadGoneError } from '../storage/store/errors'
@@ -477,7 +478,7 @@ async function copyInlay(state: CopyState, pair: InlayPair, ordinal: number): Pr
         if (error instanceof InlayUnreadableError) {
             return { cause: 'could-not-read', text: language.backupFileChangedWhileReading, kept: false }
         }
-        state.inlaysSkipped.push({ label: pair.id, reason: 'notStored' })
+        state.inlaysSkipped.push({ label: pair.id, reason: isAppStorageFull(error) ? 'deviceFull' : 'notStored' })
     }
     return null
 }

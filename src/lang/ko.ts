@@ -4243,6 +4243,8 @@ export const languageKorean = {
         `백업을 복원했지만, 파일 내 항목이 불완전하거나 손상된 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개는 복원되지 않았습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 건너뛴 항목:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "restoreInlaysNotStored": (count: number, names: string[]) =>
         `백업을 복원했지만, 이 앱이 저장할 수 없었던 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개는 복원되지 않았습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 건너뛴 항목:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+    "restoreInlaysDeviceFull": (count: number, names: string[]) =>
+        `백업을 복원했지만, 기기 저장 공간이 가득 차서 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개는 복원되지 않았습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 이 기기에서 공간을 확보한 뒤 백업을 다시 복원하면 되살릴 수 있습니다. 건너뛴 항목:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "restoreInlaysTooLarge": (count: number, names: string[], limitBytes: number) =>
         `백업을 복원했지만, 이 페이지가 저장할 수 있는 ${Math.floor(limitBytes / (1024 * 1024))} MB보다 큰 인레이(채팅 이미지, 영상, 오디오, 서명) ${count}개는 복원되지 않았습니다. 이 인레이를 사용하는 채팅에서는 해당 항목이 누락된 것으로 표시됩니다. 건너뛴 항목:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupInlaysOldStoreUnlisted": "이 브라우저의 이전 인레이 저장소를 읽을 수 없어, 그곳에만 있는 인레이는 백업에 포함되지 않았습니다.",
@@ -4659,6 +4661,7 @@ export const languageKorean = {
     saveDamagedUnconfirmed: "RisuTanium이 어느 저장본이 현재 것인지 확인하지 못했습니다. 페이지를 새로고침하여 어느 것이 불러와졌는지 확인하세요.",
     saveRetrying: "데이터 저장에 실패했습니다. 다시 시도하는 중…",
     saveStorageFull: "브라우저 저장 공간이 가득 찼습니다. 공간을 확보한 뒤(오래된 채팅, 캐릭터 또는 백업 삭제) 다시 시도하세요. 가장 최근 편집 내용을 저장하지 못했습니다.",
+    saveDeviceStorageFull: "기기 저장 공간이 가득 찼습니다. 이 기기에서 공간을 확보하세요(예: 오래된 채팅, 캐릭터 또는 백업이나 다른 파일 삭제). 가장 최근 편집 내용을 아직 저장하지 못했으며 앱이 계속 다시 시도합니다.",
     saveEscalated: "RisuTanium이 아직도 변경 사항을 저장하지 못하고 있습니다. 변경 사항은 이 탭에만 있습니다. 가능하면 지금 데이터를 백업한 뒤 새로고침하세요.",
     saveNotFlushed: "최근 변경 사항을 기록했지만, 저장소가 디스크에 반영되었는지 확인하지 못했습니다. RisuTanium이 다시 저장합니다.",
     saveSeedBlocked: (found: string[]) => `RisuTanium이 현재 저장본을 찾지 못했지만 이전 데이터(${found.map((kind) => kind === 'head' ? '저장 포인터' : kind === 'main-file' ? '이전 저장 파일' : kind === 'pre-blocks' ? '이전 저장 파일의 사본' : '백업').join(', ')})를 찾았습니다. 그 위에 빈 프로필을 새로 시작하지 않으며, 아무것도 변경하지 않았습니다.`,

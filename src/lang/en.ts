@@ -4387,6 +4387,8 @@ export const languageEnglish = {
         `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) whose ${count === 1 ? 'entry in the file is' : 'entries in the file are'} incomplete or damaged. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreInlaysNotStored: (count: number, names: string[]) =>
         `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) that this app could not store. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+    restoreInlaysDeviceFull: (count: number, names: string[]) =>
+        `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) because the device storage is full. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Free up space on this device and restore the backup again to bring ${count === 1 ? 'it' : 'them'} back. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     restoreInlaysTooLarge: (count: number, names: string[], limitBytes: number) =>
         `The backup was restored, except for ${count === 1 ? '1 inlay' : `${count} inlays`} (chat images, video, audio or signatures) larger than the ${Math.floor(limitBytes / (1024 * 1024))} MB this page can store. A chat that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Skipped:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupInlaysOldStoreUnlisted: "The old inlay store of this browser could not be read, so inlays that only it holds are not in the backup.",
@@ -4804,6 +4806,7 @@ export const languageEnglish = {
     saveDamagedUnconfirmed: "RisuTanium could not confirm which save is current. Reload the page to see which one loaded.",
     saveRetrying: "Failed to save data, retrying…",
     saveStorageFull: "Your browser storage is full — free up space (delete old chats, characters, or backups) and try again. Your latest edits could not be saved.",
+    saveDeviceStorageFull: "Your device storage is full — free up space on this device (for example, delete old chats, characters or backups, or other files). Your latest edits could not be saved yet and the app keeps retrying.",
     saveEscalated: "RisuTanium still cannot save your changes. They exist only in this tab. Back up your data now if you can, then reload.",
     saveNotFlushed: "Your latest changes were written, but the storage could not confirm they reached the disk. RisuTanium will save again.",
     saveSeedBlocked: (found: string[]) => `RisuTanium found no current save, but it found older data (${found.map((kind) => kind === 'head' ? 'a save pointer' : kind === 'main-file' ? 'an old save file' : kind === 'pre-blocks' ? 'a copy of an old save file' : 'backups').join(', ')}). It will not start an empty profile over that, and has changed nothing.`,

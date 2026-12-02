@@ -1996,11 +1996,15 @@ export function skippedNoticesOf(skippedAssets: readonly SkippedAsset[], skipped
     const inlayNames = (reason: InlaySkipped['reason']) => skippedInlays.filter((skipped) => skipped.reason === reason).map((skipped) => skipped.label);
     const invalidInlays = inlayNames('invalid');
     const notStoredInlays = inlayNames('notStored');
+    const deviceFullInlays = inlayNames('deviceFull');
     if (invalidInlays.length > 0) {
         notices.push(language.restoreInlaysInvalid(invalidInlays.length, shownSkippedNames(invalidInlays)));
     }
     if (notStoredInlays.length > 0) {
         notices.push(language.restoreInlaysNotStored(notStoredInlays.length, shownSkippedNames(notStoredInlays)));
+    }
+    if (deviceFullInlays.length > 0) {
+        notices.push(language.restoreInlaysDeviceFull(deviceFullInlays.length, shownSkippedNames(deviceFullInlays)));
     }
     notices.push(...tooLargeInlayNotices(skippedInlays));
     return notices;
