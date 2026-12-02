@@ -73,6 +73,7 @@
             ownerLabel={live.name}
             {previewSource}
             {editable}
+            cbsAssist={false}
             busy={!editable}
             fieldClass="min-h-20 w-full rounded-md border border-darkborderc bg-darkbg p-2 text-textcolor"
             onresult={noted}

@@ -2596,7 +2596,6 @@ export const languageJapanese = {
     studioScriptsEffectOtherMode: (kind: string, type: string) => `${kind}効果(${type})です。このトリガーの実行時に実行されます(低レベル効果は低レベルアクセスがオンの場合のみ)。Studioでは${kind}リストでのみ編集できます。`,
     studioScriptsEveryTrigger: "スクリプトコードで始まるため、「トリガー条件」の設定に関係なく、すべてのトリガーで確認されます。条件は引き続き適用されます。",
     studioScriptsHeaderEffects: (n: number, on: string) => n === 1 ? `このリストの非表示の先頭行にも効果が1件あります。トリガー条件(${on})が発生し、条件を満たすと実行されます。そのまま保持されます。` : `このリストの非表示の先頭行にも効果が${n}件あります。トリガー条件(${on})が発生し、条件を満たすと実行されます。そのまま保持されます。`,
-    studioScriptsEffectPending: "Studioではこの効果をまだ編集できません。",
     studioScriptsOtherType: (value: string) => `その他: ${value}`,
     studioScriptsSelect: "イベントを選択",
     studioScriptStep: {

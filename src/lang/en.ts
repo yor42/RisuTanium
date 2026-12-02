@@ -2599,7 +2599,6 @@ export const languageEnglish = {
     studioScriptsEffectOtherMode: (kind: string, type: string) => `A ${kind} effect (${type}). It runs when this trigger runs (a Low Level effect only while Low Level Access is on); Studio edits it only in a ${kind} list.`,
     studioScriptsEveryTrigger: "Starts with script code, so it is checked on every trigger, whatever Trigger On says. Its conditions still apply.",
     studioScriptsHeaderEffects: (n: number, on: string) => n === 1 ? `This list's hidden first row also holds 1 effect. It runs when its Trigger On (${on}) fires and its conditions hold. It is kept as it is.` : `This list's hidden first row also holds ${n} effects. They run when its Trigger On (${on}) fires and its conditions hold. They are kept as they are.`,
-    studioScriptsEffectPending: "Studio can't edit this effect yet.",
     studioScriptsOtherType: (value: string) => `Other: ${value}`,
     studioScriptsSelect: "Select events",
     studioScriptStep: {

@@ -2461,7 +2461,6 @@ export const languageKorean = {
     "studioScriptsEffectOtherMode": (kind: string, type: string) => `${kind} 효과(${type})입니다. 이 트리거가 실행될 때 실행됩니다(저수준 효과는 저수준 접근이 켜져 있을 때만). 스튜디오에서는 ${kind} 목록에서만 편집할 수 있습니다.`,
     "studioScriptsEveryTrigger": "스크립트 코드로 시작하므로 트리거 시점 설정과 관계없이 모든 트리거에서 검사됩니다. 조건은 그대로 적용됩니다.",
     "studioScriptsHeaderEffects": (n: number, on: string) => n === 1 ? `이 목록의 숨겨진 첫 행에도 효과 1개가 있습니다. 트리거 시점(${on})이 발생하고 조건이 충족되면 실행됩니다. 그대로 유지됩니다.` : `이 목록의 숨겨진 첫 행에도 효과 ${n}개가 있습니다. 트리거 시점(${on})이 발생하고 조건이 충족되면 실행됩니다. 그대로 유지됩니다.`,
-    "studioScriptsEffectPending": "스튜디오에서 아직 이 효과를 편집할 수 없습니다.",
     "studioScriptsOtherType": (value: string) => `기타: ${value}`,
     "studioScriptsSelect": "이벤트 선택",
     "studioScriptStep": {

@@ -45,7 +45,6 @@ function characterTabOf(kind: StudioKind | null): number {
         case 'advanced':
         case 'toggles': return 2
         case 'lore': return 3
-        case 'scripts':
         case 'regex': return 4
         default: return 0
     }
@@ -58,9 +57,9 @@ function characterTabOf(kind: StudioKind | null): number {
 export function classicDestinationOf(ownerType: StudioOwnerType, kind: StudioKind | null): ClassicDestination | null {
     switch (ownerType) {
         case 'group': return { where: 'character', tab: 0 }
-        case 'character': return kind === 'html' ? null : { where: 'character', tab: characterTabOf(kind) }
+        case 'character': return kind === 'html' || kind === 'scripts' ? null : { where: 'character', tab: characterTabOf(kind) }
         case 'chat': return { where: 'character', tab: 3 }
-        case 'module': return { where: 'settings', index: SETTINGS_MODULES }
+        case 'module': return kind === 'scripts' ? null : { where: 'settings', index: SETTINGS_MODULES }
         case 'preset': return { where: 'settings', index: kind === 'advanced' ? SETTINGS_PROMPT : SETTINGS_PRESET }
         case 'plugin': return { where: 'settings', index: SETTINGS_PLUGINS }
         default: return null

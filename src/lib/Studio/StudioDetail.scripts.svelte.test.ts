@@ -150,12 +150,12 @@ function expectFormInPlaceOfText(): void {
 }
 
 describe('T-MOUNT: the scripts form of a loaded character', () => {
-    test('a Lua list mounts the form, the status chip and the classic link, and no text view', () => {
+    test('a Lua list mounts the form, the status chip and no classic link, and no text view', () => {
         setChar(LUA)
         openStudio(target('character', 'cha-1'), null)
         show()
         expectFormInPlaceOfText()
-        expect(part('studio-detail-classic')).not.toBeNull()
+        expect(part('studio-detail-classic')).toBeNull()
         expect(part('studio-chip')).not.toBeNull()
         expect(part('studio-scripts-lua')).not.toBeNull()
     })
@@ -165,7 +165,7 @@ describe('T-MOUNT: the scripts form of a loaded character', () => {
         openStudio(target('character', 'cha-1'), null)
         show()
         expectFormInPlaceOfText()
-        expect(part('studio-detail-classic')).not.toBeNull()
+        expect(part('studio-detail-classic')).toBeNull()
         expect(part('studio-chip')).not.toBeNull()
         expect(document.body.textContent).not.toContain('studioEmptyKind')
     })

@@ -2461,7 +2461,6 @@ export const languageVietnamese = {
     "studioScriptsEffectOtherMode": (kind: string, type: string) => `Một hiệu ứng ${kind} (${type}). Nó chạy khi trình kích hoạt này chạy (hiệu ứng cấp thấp chỉ khi Quyền truy cập cấp thấp đang bật); Studio chỉ chỉnh sửa nó trong danh sách ${kind}.`,
     "studioScriptsEveryTrigger": "Bắt đầu bằng mã tập lệnh nên được kiểm tra ở mọi lần kích hoạt, bất kể Kích hoạt khi nào. Các điều kiện của nó vẫn áp dụng.",
     "studioScriptsHeaderEffects": (n: number, on: string) => `Hàng đầu tiên bị ẩn của danh sách này còn chứa ${n} hiệu ứng. Chúng chạy khi Kích hoạt khi (${on}) xảy ra và các điều kiện thỏa mãn. Chúng được giữ nguyên.`,
-    "studioScriptsEffectPending": "Studio chưa thể chỉnh sửa hiệu ứng này.",
     "studioScriptsOtherType": (value: string) => `Khác: ${value}`,
     "studioScriptsSelect": "Chọn sự kiện",
     "studioScriptStep": {

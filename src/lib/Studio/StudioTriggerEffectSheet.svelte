@@ -329,9 +329,6 @@
                             {#each category.types as entry (entry.type)}
                                 <button type="button" data-type={entry.type} disabled={!entry.editable || !editable} class="{buttonClass} flex flex-wrap items-center gap-2 text-left" onclick={() => pick(entry.type)}>
                                     <span class="min-w-0 break-words">{descOf(entry.type)}</span>
-                                    {#if !entry.editable}
-                                        <span class="text-sm text-textcolor2">{language.studioScriptsEffectPending}</span>
-                                    {/if}
                                 </button>
                             {/each}
                         </div>

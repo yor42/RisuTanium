@@ -210,7 +210,6 @@ describe('S7: the picker structure', () => {
         expect(seen.length).toBeGreaterThan(80)
         for (const button of seen) {
             expect(button.disabled, button.dataset.type).toBe(false)
-            expect(button.textContent, button.dataset.type).not.toContain(L.studioScriptsEffectPending)
         }
         document.querySelector<HTMLElement>('[data-category="Low Level"]')!.click()
         flushSync()

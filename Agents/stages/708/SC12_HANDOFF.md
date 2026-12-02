@@ -1,0 +1,13 @@
+# #708 stage SC-12 handoff (2026-12-02): classic link removal, parity audit, pending marker removed (LAST stage)
+
+**Completed:** PR "Closes #708" (see the PR for the head SHA) on `claude/708-sc12`, not history-core. `classicDestinationOf` returns null for the character and module `scripts` kinds (the tree menu follows it). `studioScriptsEffectPending`, its `studio-scripts-effect-pending` part, the picker's disabled-entry note and the 8-locale key are removed. New `src/ts/studio/edit/tests/triggerParityAudit.test.ts` (TS35, derived from `pickerCategoriesOf`, `KNOWN_V2_TYPES`, `V1_EFFECT_TYPES`, `V1_CONDITION_TYPES` and the spec tables). Carry-over (d): `StudioCharacterHtmlForm` passes `cbsAssist={false}` (no token chip or insert button, spec 3.8). Spec updated (TS35, K3, section 9 row, parts and keys census). Parts census 78 to 77.
+
+**Decisions:** MC-6980 (the pending-key conflict did not exist: unknown types already take `studio-scripts-effect-unknown`, so the key was removed without a maintainer question), MC-6981 (module 배경 HTML link stays, owned by #709). File `Agents/mc/708-sc12.md`.
+
+**Leftovers:** (e) the 배경 HTML hint `aria-describedby` stays: it needs a new `LongTextField` prop (shared component), outside this stage. Module 배경 HTML classic link: #709. No type or kind lacks a Studio editor, so no link was kept for that case.
+
+**Device rows owed (Note 9, synthetic data, none run; one phone session later):**
+SC-12: (1) V1 and V2 scripts form at 360 px: no horizontal overflow, controls reachable, the classic link absent on character and module scripts kinds; (2) a stored effect of an unknown type (synthetic `{type:'v2FutureVersionType'}`) shows its unknown row, readable at 360 px, can be moved and deleted; (3) the 배경 HTML field shows no chip or insert button.
+SC-11 rows still owed: (1) V1 list and an open row at phone width: no horizontal overflow; (2) tap sizes of row actions, type selects, condition/effect add and delete (at least 44 px); (3) IME composition in a condition value and a comment (Enter during composition must not commit, blur commits); (4) Move up/down on a row and an effect; (5) mouse/pen drag handles absent or inert under touch; (6) delete toast Undo and the D16 refusal line on a mixed list.
+
+**Tests:** Studio, studio/edit, localeParity, areaParts, provider, fieldRegistry: 291 files, 7484 passed; 158 readFileSync files: 5418 passed, 3 skipped; svelte-check 0 errors (5 existing warnings). Scratch mutants (outside the tree): M1 link restored on character scripts, M3 one spec dropped from the audit input, M2 pending marker restored in the effect rows: all killed.

@@ -2467,7 +2467,6 @@ export const languageSpanish = {
     "studioScriptsEffectOtherMode": (kind: string, type: string) => `Un efecto ${kind} (${type}). Se ejecuta cuando se ejecuta este disparador (un efecto de bajo nivel solo mientras el Acceso de bajo nivel esté activado); Studio solo lo edita en una lista ${kind}.`,
     "studioScriptsEveryTrigger": "Empieza con código de script, así que se comprueba en cada disparador, sin importar el valor de Disparar en. Sus condiciones siguen aplicándose.",
     "studioScriptsHeaderEffects": (n: number, on: string) => n === 1 ? `La primera fila oculta de esta lista también contiene 1 efecto. Se ejecuta cuando se activa su Disparar en (${on}) y se cumplen sus condiciones. Se deja como está.` : `La primera fila oculta de esta lista también contiene ${n} efectos. Se ejecutan cuando se activa su Disparar en (${on}) y se cumplen sus condiciones. Se dejan como están.`,
-    "studioScriptsEffectPending": "Studio aún no puede editar este efecto.",
     "studioScriptsOtherType": (value: string) => `Otro: ${value}`,
     "studioScriptsSelect": "Seleccionar eventos",
     "studioScriptStep": {
