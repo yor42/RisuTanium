@@ -16,6 +16,7 @@ const PARTS = [
     'studio-scripts-export',
     'studio-scripts-unreadable',
     'studio-scripts-unreadable-row',
+    'studio-scripts-unreadable-remove',
     'studio-scripts-charjs',
     'studio-scripts-lua',
     'studio-scripts-lua-editor',
@@ -80,9 +81,9 @@ describe('the scripts form part names', () => {
         expect(Object.keys(sources).map((path) => path.split('/').pop()).sort()).toEqual(['StudioScriptsConfirm.svelte', 'StudioScriptsForm.svelte', 'StudioScriptsRows.svelte', 'StudioTriggerEffectSheet.svelte', 'StudioTriggerEffects.svelte', 'StudioTriggerEvents.svelte', 'StudioTriggerField.svelte'])
     })
 
-    test('there are 64 names, all different', () => {
-        expect(PARTS).toHaveLength(64)
-        expect(new Set(PARTS).size).toBe(64)
+    test('there are 65 names, all different', () => {
+        expect(PARTS).toHaveLength(65)
+        expect(new Set(PARTS).size).toBe(65)
     })
 
     test.each(PARTS)('%s is a literal in the sources', (name) => {

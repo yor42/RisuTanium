@@ -521,6 +521,25 @@ describe('T10: rows the editor cannot read', () => {
         await menuAction(1, 'copy')
         expect(itemState(4)['paste-above']).toBe(true)
     })
+
+    test('each inert row has a Remove named by its event number; a landed repair drops the selection and the checks', async () => {
+        await start([HEADER(), EVENT('E1'), 'x', EVENT('E3'), { comment: 'plain', type: 'start', conditions: [] }])
+        const buttons = parts('studio-scripts-unreadable-remove')
+        expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([L.studioScriptsUnreadableRemoveName(2), L.studioScriptsUnreadableRemoveName(4)])
+        eventRows()[0].click()
+        flushSync()
+        click('studio-scripts-select-toggle')
+        check(1)
+        check(3)
+        expect(document.querySelectorAll('input[type="checkbox"]:checked').length).toBe(2)
+        buttons[0].click()
+        await settle()
+        expect(steps(rig)).toBe(1)
+        expect(live().length).toBe(4)
+        expect(document.querySelectorAll('input[type="checkbox"]:checked').length).toBe(0)
+        expect(part('studio-scripts-event-name')).toBeNull()
+        expect(toastHost.visible.map((toast) => toast.text)).toEqual([L.studioScriptsRowRemoved(L.sidebarUi.unnamedTrigger)])
+    })
 })
 
 describe('T11: hostile card text', () => {

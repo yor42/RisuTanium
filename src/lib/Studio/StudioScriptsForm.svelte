@@ -1,11 +1,12 @@
 <script module lang="ts">
     import { language } from '../../lang'
     import { objRefusalText } from '../../ts/studio/edit/objListCopy'
-    import { refusalText, refusalTextOf } from '../../ts/studio/edit/studioToasts'
-    import type { TriggerOp } from '../../ts/studio/edit/triggerOps'
+    import { refusalText, refusalTextOf, type StudioToasts } from '../../ts/studio/edit/studioToasts'
+    import type { RepairOp, TriggerOp } from '../../ts/studio/edit/triggerOps'
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
-    import { isEditorReadable, isSeamHoldable } from '../../ts/studio/scriptMode'
+    import { isEditorReadable, isSeamHoldable, liveSpanOf } from '../../ts/studio/scriptMode'
+    import { ROW_JSON_LIMIT as NAME_LIMIT, clipText } from './StudioScriptsRows.svelte'
 
     /** Which body the scripts form shows for a live list. The checks run in this order. */
     export type ScriptsBody = 'unreadable' | 'empty' | 'lua' | 'legacy' | 'v2' | 'v1'
@@ -103,6 +104,22 @@
         }
         return refusalTextOf(result, owner)
     }
+
+    /**
+     * The one removal toast of a landed repair, in every place a repair can be pressed. `liveAfter` is the owner's live
+     * trigger rows read after the step landed. The action is Restore only when a deleted item was recorded and the live
+     * list's span is the span the builder stamped on it, so Restore is never offered where it would be refused; every
+     * other repair, including an untagged one, gets Undo of the step. A refused or unchanged result posts nothing.
+     */
+    export function postRepairToast(toasts: Pick<StudioToasts, 'postDeleted' | 'postAssetAction'>, owner: OwnerKey, op: RepairOp, result: StudioResult, liveAfter: readonly unknown[], row: unknown): void {
+        if (result.ok !== true || result.stepId === undefined) return
+        const comment = isSeamHoldable(row) ? row.comment : undefined
+        const name = clipText(typeof comment === 'string' && comment !== '' ? comment : language.sidebarUi.unnamedTrigger, NAME_LIMIT)
+        const text = language.studioScriptsRowRemoved(name)
+        const deletedId = op.landedDeletedId()
+        if (deletedId !== null && liveSpanOf(liveAfter) === op.landedSpan()) toasts.postDeleted(owner, deletedId, text, language.studioScriptsRowRestored)
+        else toasts.postAssetAction(owner, result.stepId, text)
+    }
 </script>
 
 <script lang="ts">
@@ -113,8 +130,10 @@
     import { isModuleStub } from '../../ts/storage/moduleStub'
     import { toPlainJson } from '../../ts/storage/store2/codec/normalize'
     import { FORK_WIKI_LUA_SCRIPTING_URL } from '../../ts/forkWikiLinks'
+    import { afterFlush } from '../../ts/afterFlush'
     import { readStored } from '../../ts/studio/edit/moduleNamespaceNotes'
-    import { buildImport, buildLuaEdit, buildLuaPopupClose, buildModeSwitch, switchOfferOf, triggerLuaKey, triggerRowRef, type LuaPopupOpen, type SwitchOffer } from '../../ts/studio/edit/triggerOps'
+    import { createStudioToasts } from '../../ts/studio/edit/studioToasts'
+    import { buildImport, buildLuaEdit, buildLuaPopupClose, buildModeSwitch, buildUnreadableRemove, switchOfferOf, triggerLuaKey, triggerRowRef, type LuaPopupOpen, type SwitchOffer } from '../../ts/studio/edit/triggerOps'
     import type { TriggerListMode } from '../../ts/studio/edit/triggerTemplates'
     import { characterOwnerKey, moduleOwnerKey } from '../../ts/studio/history/ownerPhase'
     import { beginModuleAck, beginOwnerVisit, endModuleAck, ensureStudioHistory, getStudioHistoryService, historyBannerText } from '../../ts/studio/history/studioHistoryService.svelte'
@@ -222,11 +241,36 @@
 
     // The one place a trigger write is made: nothing is built unless the service and the live owner are there and the
     // form is editable. A refusal shows its line; a landed or unchanged result clears it.
-    function run(op: TriggerOp): StudioResult {
+    function run(op: TriggerOp, options?: { reportStep?: boolean }): StudioResult {
         const active = service
-        const result: StudioResult = active && holder !== undefined && editable ? active.objEdit(owner, op.build) : { ok: false, reason: 'loading' }
+        const result: StudioResult = active && holder !== undefined && editable ? active.objEdit(owner, op.build, options) : { ok: false, reason: 'loading' }
         notice = scriptsRefusalText(result, op, owner)
         return result
+    }
+
+    const toasts = createStudioToasts({ service: getStudioHistoryService })
+    let formRoot = $state<HTMLElement | null>(null)
+
+    function removeButtons(): HTMLElement[] {
+        return formRoot ? [...formRoot.querySelectorAll<HTMLElement>('[data-part="studio-scripts-unreadable-remove"]')] : []
+    }
+
+    // The Remove of an inert row in the whole-list body, the interim V1 body and the Lua and legacy bodies. After a landed
+    // repair focus goes to the next Remove of the same view, else the previous one, else the mode group: the body may
+    // have changed with the new row 0.
+    function removeRow(index: number, row: unknown): void {
+        if (!editable) return
+        const bodyBefore = body
+        const before = removeButtons().filter((button) => Number(button.dataset.index) < index).length
+        const op = buildUnreadableRemove(index, row)
+        const result = run(op, { reportStep: true })
+        if (result.ok !== true) return
+        postRepairToast(toasts, owner, op, result, rows, row)
+        void afterFlush().then(() => {
+            const buttons = body === bodyBefore ? removeButtons() : []
+            const target = buttons[before] ?? buttons[before - 1] ?? formRoot?.querySelector<HTMLElement>('[data-part="studio-scripts-mode"]')
+            target?.focus()
+        })
     }
 
     function onChip(target: TriggerListMode): void {
@@ -393,12 +437,12 @@
 {/snippet}
 
 {#if holder !== undefined && !hidden}
-    <section data-part="studio-scripts-form" data-phase={view?.phase ?? 'unused'} class="mx-auto flex w-full {body === 'v2' ? 'max-w-6xl' : 'max-w-3xl'} flex-col gap-3" aria-busy={editable ? undefined : 'true'}>
+    <section bind:this={formRoot} data-part="studio-scripts-form" data-phase={view?.phase ?? 'unused'} class="mx-auto flex w-full {body === 'v2' ? 'max-w-6xl' : 'max-w-3xl'} flex-col gap-3" aria-busy={editable ? undefined : 'true'}>
         {#if banner}
             <p role="status" data-part="studio-form-banner" data-banner={view?.banner} class="rounded-md border border-darkborderc p-2 text-sm text-textcolor2">{banner}</p>
         {/if}
         <div class="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label={language.studioScriptsModeLabel} data-part="studio-scripts-mode" class="flex flex-wrap gap-2">
+            <div role="group" aria-label={language.studioScriptsModeLabel} data-part="studio-scripts-mode" tabindex="-1" class="flex flex-wrap gap-2">
                 <button type="button" data-part="studio-scripts-mode-lua" class="{chipClass} {pressed === 'lua' ? 'bg-selected' : ''}" aria-pressed={pressed === 'lua'} aria-disabled={!editable} disabled={!editable} onclick={() => onChip('lua')}>{language.studioScriptLua}</button>
                 <button type="button" data-part="studio-scripts-mode-v2" class="{chipClass} {pressed === 'v2' ? 'bg-selected' : ''}" aria-pressed={pressed === 'v2'} aria-disabled={!editable} disabled={!editable} onclick={() => onChip('v2')}>{language.studioScriptV2}</button>
                 {#if v1ChipShown}
@@ -426,7 +470,7 @@
             <div data-part="studio-scripts-unreadable" class="flex flex-col gap-2">
                 <p class="text-sm text-textcolor2">{language.studioScriptsUnreadable}</p>
                 {#if Array.isArray(list)}
-                    <StudioScriptsRows {rows} />
+                    <StudioScriptsRows {rows} {editable} onremove={removeRow} />
                 {:else}
                     {@const json = clippedJson(list)}
                     <pre class="whitespace-pre-wrap break-words rounded-md border border-darkborderc bg-darkbg p-2 font-sans text-sm">{json.shown}</pre>
@@ -457,20 +501,22 @@
                     <button type="button" data-part="studio-scripts-lua-help" class={buttonClass} onclick={() => void import('../../ts/globalApi.svelte').then(({ openURL }) => openURL(FORK_WIKI_LUA_SCRIPTING_URL))}>{language.helpBlock}</button>
                 </div>
                 {@render extras()}
+                <StudioScriptsRows {rows} start={1} unreadableOnly {editable} onremove={removeRow} />
             </div>
         {:else if body === 'legacy'}
             <div class="flex flex-col gap-2">
                 <pre data-part="studio-scripts-legacy-code" class="whitespace-pre-wrap break-words rounded-md border border-darkborderc bg-darkbg p-2 font-mono text-sm">{legacyText}</pre>
                 <p class="text-sm text-textcolor2">{language.studioScriptsLegacyCode}</p>
                 {@render extras()}
+                <StudioScriptsRows {rows} start={1} unreadableOnly {editable} onremove={removeRow} />
             </div>
         {:else if body === 'v2'}
             <!-- The V2 editor. Row 0 is the header and never listed; its further effects are announced above the list. -->
-            <StudioTriggerEvents readRows={() => rows} {editable} {lowLevel} {owner} {run} />
+            <StudioTriggerEvents readRows={() => rows} {editable} {lowLevel} {owner} {run} onrepair={(op, result, row) => postRepairToast(toasts, owner, op, result, rows, row)} />
         {:else}
             <!-- The V1 editor mounts here. Until it does, the rows are listed as text under the deprecation warning. -->
             <p class="text-sm text-textcolor2">{language.triggerV1Warning}</p>
-            <StudioScriptsRows {rows} />
+            <StudioScriptsRows {rows} {editable} onremove={removeRow} />
         {/if}
 
         {#if charjsVisible}

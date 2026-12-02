@@ -17,7 +17,7 @@
     import type { triggerEffect, triggerscript } from '../../ts/process/triggers'
     import { toPlainJson } from '../../ts/storage/store2/codec/normalize'
     import { createStudioToasts } from '../../ts/studio/edit/studioToasts'
-    import { buildEventAdd, buildEventDelete, buildEventEffects, buildEventMove, buildEventPaste, buildEventRename, buildEventType, triggerRowRef, type TriggerOp, type TriggerRowRef } from '../../ts/studio/edit/triggerOps'
+    import { buildEventAdd, buildEventDelete, buildEventEffects, buildEventMove, buildEventPaste, buildEventRename, buildEventType, buildUnreadableRemove, triggerRowRef, type RepairOp, type TriggerOp, type TriggerRowRef } from '../../ts/studio/edit/triggerOps'
     import { hasEffectSpec, type SheetRequest } from '../../ts/studio/edit/triggerV2Specs'
     import { runsOnEveryTrigger } from '../../ts/studio/edit/triggerKinds'
     import { eventDropTo, eventMoveTo, type EventMove } from '../../ts/studio/edit/triggerMenus'
@@ -26,6 +26,7 @@
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
     import { getStudioHistoryService } from '../../ts/studio/history/studioHistoryService.svelte'
+    import { canonicalJson } from '../../ts/studio/history/objectListOps'
     import { isEditorReadable, isSeamHoldable } from '../../ts/studio/scriptMode'
     import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
     import { registerStudioBackLayer } from '../../ts/studio/studioBack.svelte'
@@ -47,10 +48,12 @@
         editable: boolean
         lowLevel: boolean
         owner: OwnerKey
-        run: (op: TriggerOp) => StudioResult
+        run: (op: TriggerOp, options?: { reportStep?: boolean }) => StudioResult
+        // Called with the landed repair of an inert row, which posts the one removal toast.
+        onrepair?: (op: RepairOp, result: StudioResult, row: unknown) => void
     }
 
-    let { readRows, editable, lowLevel, owner, run }: Props = $props()
+    let { readRows, editable, lowLevel, owner, run, onrepair }: Props = $props()
 
     // One row: the 44 px touch target of a single line. Rows are measured, so a larger font only moves the spacers.
     const ROW_FALLBACK_PX = 44
@@ -188,8 +191,8 @@
     // Every step of this editor goes through here. A landed step drops the checks: it can shift indices or change an
     // anchor, and a check that outlived it would be refused as changed elsewhere. A refusal for that reason closes the
     // menu and drops the checks too, because what they named is gone.
-    function write(op: TriggerOp): StudioResult {
-        const result = run(op)
+    function write(op: TriggerOp, options?: { reportStep?: boolean }): StudioResult {
+        const result = run(op, options)
         if (result.ok || op.refusal() === 'changedElsewhere') {
             checked = new Map()
             if (!result.ok) menu = null
@@ -228,6 +231,22 @@
         const length = readRows().length
         if (first < length) void focusRow(first, 'row')
         else if (first - 1 >= 1) void focusRow(first - 1, 'row')
+        else void focusAdd()
+    }
+
+    // The Remove of an inert row: the row is the one the person saw, so a changed list refuses it. A landed repair drops
+    // the selection and the checks, as a delete does, and focus moves as `deleteEvents` moves it.
+    function removeInert(index: number, row: unknown): void {
+        if (!editable) return
+        const op = buildUnreadableRemove(index, row)
+        const result = write(op, { reportStep: true })
+        if (!result.ok) return
+        onrepair?.(op, result, row)
+        selectedRaw = null
+        level = 'list'
+        const length = readRows().length
+        if (index < length) void focusRow(index, 'row')
+        else if (index - 1 >= 1) void focusRow(index - 1, 'row')
         else void focusAdd()
     }
 
@@ -708,6 +727,9 @@
             <pre class="whitespace-pre-wrap break-words font-sans text-sm">{json.shown}</pre>
             {#if json.cut}
                 <p class="text-sm text-textcolor2">{language.studioTruncated(ROW_JSON_LIMIT)}</p>
+            {/if}
+            {#if canonicalJson(row) !== null}
+                <button type="button" data-part="studio-scripts-unreadable-remove" data-index={index} class="{buttonClass} self-start" aria-label={language.studioScriptsUnreadableRemoveName(index)} aria-disabled={!editable} disabled={!editable} onclick={() => removeInert(index, row)}>{language.studioScriptsUnreadableRemove}</button>
             {/if}
         </div>
     {/if}

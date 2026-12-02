@@ -18,7 +18,7 @@ import type { Database } from 'src/ts/storage/database.svelte'
 import { createFakeClock } from 'src/ts/studio/history/tests/historyTestKit.test-helpers'
 import { createClaimDouble, createMemoryStudioStore } from 'src/ts/studio/history/tests/studioStoreDoubles'
 import { modeTemplate } from '../../ts/studio/edit/triggerTemplates'
-import { EVENT, HEADER } from '../../ts/studio/edit/tests/triggerOpsFixtures.test-helpers'
+import { EFFECT_STRING, EVENT, HEADER } from '../../ts/studio/edit/tests/triggerOpsFixtures.test-helpers'
 
 vi.setConfig({ testTimeout: 60_000 })
 
@@ -181,6 +181,8 @@ const importedFile = (): Uint8Array => new TextEncoder().encode(JSON.stringify([
 
 /** The list and CharacterJS the form leaves: the V2 template, then the imported rows; CharacterJS as typed. */
 const expectedList = (): Row[] => [...(modeTemplate('v2') as unknown as Row[]), ...importedRows()]
+/** A V2 list whose third row is an inert event: the repair removes exactly that row. */
+const REPAIR_START = (): Row[] => EFFECT_STRING()
 const START_JS = 'js0'
 const EDITED_JS = 'js1'
 
@@ -191,12 +193,12 @@ interface Trip {
     headTypeAfterSwitch: unknown
 }
 
-async function tripThroughForm(): Promise<Trip> {
+async function tripThroughForm(repair = false): Promise<Trip> {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
     h.db = makeDb('base', [CHA])
     const seeded = (h.db.characters as Row[])[0]
-    seeded.triggerscript = [HEADER(), EVENT('E1')]
+    seeded.triggerscript = repair ? REPAIR_START() : [HEADER(), EVENT('E1')]
     seeded.virtualscript = START_JS
     const k: Store2Kit = await startStore2({ db: h.db as unknown as Database })
     const w: World = await worlds.startWorld({ kind: 'tauri', startLoop: false, boot: store2Boot(k) })
@@ -264,19 +266,24 @@ async function tripThroughForm(): Promise<Trip> {
     }
     await tick()
 
-    // V2 to Lua (a non-empty list asks), a Lua edit, Lua back to V2, an import, and a CharacterJS edit.
-    await click('studio-scripts-mode-lua')
-    await click('studio-scripts-mode-confirm-ok')
-    type('studio-scripts-lua', 'print("edited")')
-    await click('studio-scripts-mode-v2')
-    await click('studio-scripts-mode-confirm-ok')
     const live = h.db as unknown as { characters: Row[] }
-    const headTypeAfterSwitch = ((live.characters[0].triggerscript as Row[])[0].effect as Row[])[0]?.type
-    await click('studio-scripts-import')
-    // The picker module loads on first use, so the rows land after a real delay.
-    for (let waited = 0; (live.characters[0].triggerscript as Row[]).length < expectedList().length && waited < 200; waited += 1) await sleepReal(50)
-    expect(part('studio-scripts-import-confirm')).toBeNull()
-    type('studio-scripts-charjs', EDITED_JS)
+    let headTypeAfterSwitch: unknown
+    if (repair) {
+        await click('studio-scripts-unreadable-remove')
+    } else {
+        // V2 to Lua (a non-empty list asks), a Lua edit, Lua back to V2, an import, and a CharacterJS edit.
+        await click('studio-scripts-mode-lua')
+        await click('studio-scripts-mode-confirm-ok')
+        type('studio-scripts-lua', 'print("edited")')
+        await click('studio-scripts-mode-v2')
+        await click('studio-scripts-mode-confirm-ok')
+        headTypeAfterSwitch = ((live.characters[0].triggerscript as Row[])[0].effect as Row[])[0]?.type
+        await click('studio-scripts-import')
+        // The picker module loads on first use, so the rows land after a real delay.
+        for (let waited = 0; (live.characters[0].triggerscript as Row[]).length < expectedList().length && waited < 200; waited += 1) await sleepReal(50)
+        expect(part('studio-scripts-import-confirm')).toBeNull()
+        type('studio-scripts-charjs', EDITED_JS)
+    }
     await unmount(app)
     host.remove()
 
@@ -336,5 +343,16 @@ describe('TS22 (class CG) a Lua edit, a switch, an import and a CharacterJS edit
         const savedCharacter = result.saved.characters.find((slot) => slot.chaId === CHA) as unknown as Row
         expect(savedCharacter.triggerscript).toEqual(expectedList())
         expect(savedCharacter.virtualscript).toBe(EDITED_JS)
+    })
+})
+
+describe('RA12 (class CG) a repaired trigger list through the real .bin export and import', () => {
+    test('the list after a repair of an inert event is the original array minus that element, in the original element order', async () => {
+        const result = await tripThroughForm(true)
+        const original = REPAIR_START()
+        const expected = original.filter((_row, index) => index !== 2)
+        for (const list of [result.pageCharacter.triggerscript, (result.exported.characters.find((slot) => slot.chaId === CHA) as unknown as Row).triggerscript, (result.saved.characters.find((slot) => slot.chaId === CHA) as unknown as Row).triggerscript]) {
+            expect(list).toEqual(expected)
+        }
     })
 })
