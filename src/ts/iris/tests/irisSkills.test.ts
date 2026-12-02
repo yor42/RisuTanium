@@ -19,6 +19,13 @@ import { createMacroIndex } from '../../studio/longText/macroIndex'
 
 const loadedFiles = import.meta.glob('../skills/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
+/** The generated reference is checked against the live table by irisCbsReference.test.ts; its entries are registry text, not authored examples. */
+const GENERATED = 'cbs-functions'
+const BODY_MAX = 6000
+const GENERATED_BODY_MAX = 45000
+const INDEX_MAX_SKILLS = 12
+const INDEX_MAX_CHARS = 1500
+
 const four: IrisSkill[] = ['one', 'two', 'three', 'four'].map((name) => ({ name, description: `d ${name}`, body: `body ${name}` }))
 
 describe('iris-read-skill', () => {
@@ -27,15 +34,17 @@ describe('iris-read-skill', () => {
     })
 
     test('T-K2 an unknown name is an Error that lists the skills', () => {
-        const text = readIrisSkill({ name: 'lorebook' })
-        expect(text).toMatch(/^Error: No skill named "lorebook"/)
-        expect(text).toContain('cbs-basics')
+        const text = readIrisSkill({ name: 'nosuchskill' })
+        expect(text).toMatch(/^Error: No skill named "nosuchskill"/)
+        for (const skill of IRIS_SKILLS) {
+            expect(text).toContain(skill.name)
+        }
     })
 
     test.each([['../x'], ['a/b'], ['cbs-basics.md'], [''], [42], [null], ['CBS-Basics'], ['x'.repeat(200)]])('T-K3 %j is not a skill name', (name) => {
         const text = readIrisSkill({ name })
-        expect(text).toMatch(/^Error: ".*" is not a skill name\. Skills: cbs-basics\.$/)
-        expect(text.length).toBeLessThan(120)
+        expect(text).toMatch(/^Error: ".*" is not a skill name\. Skills: /)
+        expect(text.endsWith(`Skills: ${IRIS_SKILLS.map((skill) => skill.name).join(', ')}.`)).toBe(true)
     })
 
     test('T-K3 missing arguments are not a skill name either', () => {
@@ -68,7 +77,7 @@ describe('the shipped skills', () => {
         for (const skill of IRIS_SKILLS) {
             expect(skill.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
             expect(skill.name.length).toBeLessThanOrEqual(40)
-            expect(skill.body.length).toBeLessThanOrEqual(6000)
+            expect(skill.body.length).toBeLessThanOrEqual(skill.name === GENERATED ? GENERATED_BODY_MAX : BODY_MAX)
             expect(skill.body.length).toBeGreaterThan(200)
             expect(skill.description.length).toBeLessThanOrEqual(100)
             expect(skill.body).not.toContain('<!--')
@@ -85,7 +94,7 @@ describe('the shipped skills', () => {
 
     test('T-K6 every CBS example in a body is valid against the real registry and checker', () => {
         let examples = 0
-        for (const skill of IRIS_SKILLS) {
+        for (const skill of IRIS_SKILLS.filter((candidate) => candidate.name !== GENERATED)) {
             const fenced = [...skill.body.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((match) => match[1])
             const inline = [...skill.body.matchAll(/`([^`\n]*\{\{[^`\n]*)`/g)].map((match) => match[1])
             for (const example of [...fenced, ...inline]) {
@@ -105,6 +114,19 @@ describe('the shipped skills', () => {
             }
         }
         expect(examples).toBeGreaterThan(10)
+    })
+
+    test('T-K8 the index stays small, and every listed skill exists and loads', () => {
+        const listed = irisSkillIndex()
+        expect(listed.length).toBeLessThanOrEqual(INDEX_MAX_SKILLS)
+        expect(listed.map((entry) => `- ${entry.name}: ${entry.description}`).join('\n').length).toBeLessThanOrEqual(INDEX_MAX_CHARS)
+        expect(new Set(listed.map((entry) => entry.name)).size).toBe(listed.length)
+        for (const entry of listed) {
+            const path = Object.keys(loadedFiles).find((candidate) => candidate.endsWith(`/${entry.name}.md`))
+            expect(path, entry.name).toBeDefined()
+            expect(readIrisSkill({ name: entry.name }), entry.name).toBe(loadedFiles[path as string])
+        }
+        expect(listed.map((entry) => entry.name)).toEqual(expect.arrayContaining(['cbs-basics', 'cbs-functions', 'triggers-and-scripts', 'regex-scripts', 'lorebook', 'lua-api', 'app-howto']))
     })
 
     test('T-K6 the checker does fail on a function the registry does not know (the guard bites)', () => {

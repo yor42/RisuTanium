@@ -1,5 +1,11 @@
 import type { ToolLoopState } from '../process/request/toolLoop'
 import cbsBasics from './skills/cbs-basics.md?raw'
+import cbsFunctions from './skills/cbs-functions.md?raw'
+import triggersAndScripts from './skills/triggers-and-scripts.md?raw'
+import regexScripts from './skills/regex-scripts.md?raw'
+import lorebook from './skills/lorebook.md?raw'
+import luaApi from './skills/lua-api.md?raw'
+import appHowto from './skills/app-howto.md?raw'
 
 /**
  * The skills Iris can load on demand. A skill is reference text shipped inside the app: a body is a fixed string, so
@@ -19,6 +25,36 @@ export const IRIS_SKILLS: readonly IrisSkill[] = [
         name: 'cbs-basics',
         description: 'CBS template syntax: calls, variables, conditions, loops, escaping.',
         body: cbsBasics,
+    },
+    {
+        name: 'cbs-functions',
+        description: 'Every CBS function with its aliases and usage, generated from the app.',
+        body: cbsFunctions,
+    },
+    {
+        name: 'triggers-and-scripts',
+        description: 'Trigger scripts: styles, when they run, manual buttons, variables, Low Level Access.',
+        body: triggersAndScripts,
+    },
+    {
+        name: 'regex-scripts',
+        description: 'Regex scripts: types, IN and OUT, flags and actions.',
+        body: regexScripts,
+    },
+    {
+        name: 'lorebook',
+        description: 'Lorebook entries: keys, fields, scan limits and @@ decorators.',
+        body: lorebook,
+    },
+    {
+        name: 'lua-api',
+        description: 'Lua trigger scripts: entry points and API functions.',
+        body: luaApi,
+    },
+    {
+        name: 'app-howto',
+        description: 'Where settings live and how backups work.',
+        body: appHowto,
     },
 ]
 
