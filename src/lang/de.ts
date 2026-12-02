@@ -4886,6 +4886,7 @@ export const languageGerman = {
         return `${list} sind größer als das Limit von ${limitMiB} MB und wurden daher nicht hinzugefügt.`
     },
     "assetSaveStorageFull": (fileName: string) => `"${fileName}" konnte nicht gespeichert werden, weil der Browser-Speicher voll ist. Es wurde nichts gespeichert und Ihre vorhandenen Daten sind unversehrt. Geben Sie Speicherplatz frei (löschen Sie alte Chats, Charaktere oder Backups) und versuchen Sie es erneut.`,
+    "assetSaveDeviceStorageFull": (fileName: string) => `"${fileName}" konnte nicht gespeichert werden, weil der Gerätespeicher voll ist. Es wurde nichts gespeichert und Ihre vorhandenen Daten sind unversehrt. Geben Sie Speicherplatz auf diesem Gerät frei (löschen Sie z. B. alte Chats, Charaktere oder Backups oder andere Dateien) und versuchen Sie es erneut.`,
     "moduleFileIncomplete": "Diese Moduldatei ist unvollständig oder beschädigt und wurde daher nicht importiert.",
     "moduleAssetTooLarge": (assetName: string, limitMiB: number) => `Das Asset "${assetName}" in diesem Modul ist größer als das Limit von ${limitMiB} MB, daher wurde das Modul nicht importiert.`,
     "moduleFileChanged": "Die Moduldatei wurde während des Imports geändert oder konnte nicht gelesen werden und wurde daher nicht importiert. Versuchen Sie, sie erneut zu importieren.",

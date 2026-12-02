@@ -4,6 +4,7 @@ import {
 } from "@tauri-apps/plugin-fs"
 import { readUserFile } from "./storage/tauriUserFile"
 import { assetDeletionSettled } from "./storage/assetDeleteHold"
+import { isAppStorageFull } from "./storage/appStorageFull"
 import { changeFullscreen, checkNullish, sleep, sleepForever } from "./util"
 import { openUrlOnWeb } from "./openUrlWeb"
 import { convertFileSrc, invoke } from "@tauri-apps/api/core"
@@ -495,6 +496,9 @@ function rethrowStorageFull(error: unknown, displayName: string): never {
     }
     if (isQuotaExceededError(error) || (error instanceof Error && isQuotaExceededError(error.cause))) {
         throw new AssetStorageFullError(language.assetSaveStorageFull(displayName), { cause: error })
+    }
+    if (isAppStorageFull(error)) {
+        throw new AssetStorageFullError(language.assetSaveDeviceStorageFull(displayName), { cause: error })
     }
     throw error
 }
