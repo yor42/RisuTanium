@@ -4240,6 +4240,8 @@ export const languageChinese = {
         `备份已恢复，但有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）因其在文件中的条目不完整或已损坏而未能恢复。使用这些文件的聊天会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "restoreInlaysNotStored": (count: number, names: string[]) =>
         `备份已恢复，但有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）因本应用无法存储而未能恢复。使用这些文件的聊天会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+    "restoreInlaysDeviceFull": (count: number, names: string[]) =>
+        `备份已恢复，但有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）因设备存储空间已满而未能恢复。使用这些文件的聊天会将其显示为缺失。请在此设备上释放空间后再次恢复该备份，即可找回这些文件。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "restoreInlaysTooLarge": (count: number, names: string[], limitBytes: number) =>
         `备份已恢复，但有 ${count} 个内嵌文件（聊天图片、视频、音频或签名）超过了此页面可存储的 ${Math.floor(limitBytes / (1024 * 1024))} MB 而未能恢复。使用这些文件的聊天会将其显示为缺失。已跳过的文件：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupInlaysOldStoreUnlisted": "此浏览器的旧内嵌文件存储无法读取，因此仅存放在其中的内嵌文件未包含在备份中。",
@@ -4655,6 +4657,7 @@ export const languageChinese = {
     "saveDamagedUnconfirmed": "RisuTanium 无法确认哪个存档是当前存档。请重新加载页面，查看加载的是哪一个。",
     "saveRetrying": "数据保存失败，正在重试…",
     "saveStorageFull": "浏览器存储空间已满 — 请释放空间（删除旧聊天、角色或备份）后重试。您最新的编辑未能保存。",
+    "saveDeviceStorageFull": "设备存储空间已满 — 请在此设备上释放空间（例如删除旧聊天、角色或备份，或其他文件）。您最新的编辑尚未能保存，应用会持续重试。",
     "saveEscalated": "RisuTanium 仍然无法保存您的更改。这些更改只存在于此标签页中。如有可能，请立即备份您的数据，然后重新加载。",
     "saveNotFlushed": "您最新的更改已写入，但存储无法确认这些更改已到达磁盘。RisuTanium 将再次保存。",
     "saveSeedBlocked": (found: string[]) => `RisuTanium 没有找到当前存档，但找到了较旧的数据（${found.map((kind) => kind === 'head' ? '存档指针' : kind === 'main-file' ? '旧存档文件' : kind === 'pre-blocks' ? '旧存档文件的副本' : '备份').join('、')}）。它不会在这些数据之上启动一个空白配置，并且没有更改任何内容。`,

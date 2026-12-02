@@ -166,6 +166,67 @@ describe('an edited module stub', () => {
     })
 })
 
+describe('a failure that is the device running out of disk (the fourth argument)', () => {
+    // Reproducer (red before the change: the fourth argument was ignored and the closing row said the generic retrying text).
+    const error = new Error('No space left on device (os error 28)')
+
+    test('reproducer: attempt 1 is the device-full toast and the retry still waits one second', () => {
+        expect(describeSaveFailure(error, 1, false, true)).toEqual({
+            toast: language.saveDeviceStorageFull,
+            alert: null,
+            showRaw: false,
+            waitMs: 1000,
+        })
+    })
+
+    test.each([2, 3, 4])('guard: attempt %i shows nothing yet', (attempts) => {
+        expect(describeSaveFailure(error, attempts, false, true)).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000 })
+    })
+
+    test.each([5, 6, 20])('reproducer: attempt %i is an alert with the device-full sentence and the technical text as sub-message', (attempts) => {
+        const report = describeSaveFailure(error, attempts, false, true)
+        expect(report.toast).toBeNull()
+        expect(report.alert).toEqual({ msg: language.saveDeviceStorageFull, submsg: error.message })
+        expect(report.alert?.msg).not.toContain('os error 28')
+        expect(report.showRaw).toBe(false)
+        expect(report.waitMs).toBe(1000)
+    })
+
+    test('the sentence tells the person to free device space, not that the browser is full', () => {
+        expect(language.saveDeviceStorageFull).toContain('device storage is full')
+        expect(language.saveDeviceStorageFull).not.toContain('browser')
+    })
+
+    test('guard: without the flag the same error keeps the generic wording (the default is false)', () => {
+        expect(describeSaveFailure(error, 1, false)).toEqual({ toast: language.saveRetrying, alert: null, showRaw: false, waitMs: 1000 })
+        expect(describeSaveFailure(error, 1, false, false)).toEqual({ toast: language.saveRetrying, alert: null, showRaw: false, waitMs: 1000 })
+        expect(describeSaveFailure(error, 5, false, false).showRaw).toBe(true)
+        expect(describeSaveFailure(error, 5, false).alert).toBeNull()
+    })
+
+    test('guard: the earlier rows win over the flag and keep their own wording and wait', () => {
+        expect(describeSaveFailure(error, 1, true, true)).toEqual({ toast: language.saveStorageFull, alert: null, showRaw: false, waitMs: 5000 })
+        const notFlushed = new Store2NotFlushedError()
+        expect(describeSaveFailure(notFlushed, 1, false, true)).toEqual({ toast: language.saveNotFlushed, alert: null, showRaw: false, waitMs: 1000 })
+        expect(describeSaveFailure(notFlushed, 5, false, true).alert).toEqual({ msg: language.saveNotFlushed, submsg: notFlushed.message })
+        const refused = new Store2CommitRefusedError('marker-present', 'a marker stands')
+        expect(describeSaveFailure(refused, 1, false, true).toast).toBe(language.saveRetrying)
+        expect(describeSaveFailure(refused, 5, false, true).alert).toEqual({ msg: language.saveEscalated, submsg: refused.message })
+        const asked = new Store2CommitRefusedError('marker-present', 'a marker stands', true)
+        expect(describeSaveFailure(asked, 5, false, true)).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 1000 })
+        const edited = new StubRefusedError('module', 'mod-1', null, { name: 'Edited module', reason: 'edited' })
+        expect(describeSaveFailure(edited, 1, false, true)).toEqual({ toast: null, alert: null, showRaw: false, waitMs: 5000 })
+        const codec = new CodecInputError('characters[3] is not an object.')
+        expect(describeSaveFailure(codec, 1, false, true)).toEqual({ toast: language.saveRetrying, alert: null, showRaw: false, waitMs: 5000 })
+        expect(describeSaveFailure(codec, 5, false, true).showRaw).toBe(true)
+    })
+
+    test('guard: the failure class is chosen from the error and the quota flag only', () => {
+        expect(saveFailureClassOf(error, false)).toBe('other')
+        expect(saveFailureClassOf(error, true)).toBe('storage-full')
+    })
+})
+
 describe('the words name the product RisuTanium', () => {
     test.each(['saveEscalated', 'saveNotFlushed'] as const)('%s', (key) => {
         expect(language[key]).toContain('RisuTanium')

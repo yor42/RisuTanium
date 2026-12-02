@@ -4379,6 +4379,8 @@ export const languageJapanese = {
         `バックアップは復元されましたが、ファイル内のエントリが不完全または破損している${count}件のインレイ（チャット画像、動画、音声、署名）は復元されませんでした。該当するインレイを使用するチャットでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
     restoreInlaysNotStored: (count: number, names: string[]) =>
         `バックアップは復元されましたが、このアプリで保存できなかった${count}件のインレイ（チャット画像、動画、音声、署名）は復元されませんでした。該当するインレイを使用するチャットでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
+    restoreInlaysDeviceFull: (count: number, names: string[]) =>
+        `バックアップは復元されましたが、デバイスのストレージ容量が一杯のため、${count}件のインレイ（チャット画像、動画、音声、署名）は復元されませんでした。該当するインレイを使用するチャットでは見つからない項目として表示されます。このデバイスの空き容量を増やしてからバックアップをもう一度復元すると、元に戻せます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n...他 ${count - names.length} 件` : ''}`,
     restoreInlaysTooLarge: (count: number, names: string[], limitBytes: number) =>
         `バックアップは復元されましたが、このページで保存可能な${Math.floor(limitBytes / (1024 * 1024))} MBを超える${count}件のインレイ（チャット画像、動画、音声、署名）は復元されませんでした。該当するインレイを使用するチャットでは見つからない項目として表示されます。スキップ：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
     backupInlaysOldStoreUnlisted: "このブラウザの以前のインレイストレージを読み取ることができなかったため、そこにのみ存在するインレイはバックアップに含まれていません。",
@@ -4797,6 +4799,7 @@ export const languageJapanese = {
     saveDamagedUnconfirmed: "RisuTaniumはどのセーブデータが最新であるかを確認できませんでした。ページを再読み込みして、どちらが読み込まれたか確認してください。",
     saveRetrying: "データの保存に失敗しました。再試行中…",
     saveStorageFull: "ブラウザストレージの容量が一杯です — 空き容量を増やして（古いチャット、キャラクター、バックアップを削除）再度お試しください。最新の編集内容は保存できませんでした。",
+    saveDeviceStorageFull: "デバイスのストレージ容量が一杯です — このデバイスの空き容量を増やして（例：古いチャット、キャラクター、バックアップ、その他のファイルを削除）ください。最新の編集内容はまだ保存できておらず、アプリは再試行を続けています。",
     saveEscalated: "RisuTaniumは変更を保存できません。変更内容はこのタブ内にのみ存在します。可能であれば今すぐデータをバックアップし、その後再読み込みしてください。",
     saveNotFlushed: "最新の変更は書き込まれましたが、ストレージがディスクへの到達を確認できませんでした。RisuTaniumが再度保存を試みます。",
     saveSeedBlocked: (found: string[]) => `RisuTaniumは現在のセーブデータを見つけることができませんでしたが、古いデータ（${found.map((kind) => kind === 'head' ? 'セーブポインタ' : kind === 'main-file' ? '古いセーブファイル' : kind === 'pre-blocks' ? '古いセーブファイルのコピー' : 'バックアップ').join(', ')}）を検出しました。それを上書きして空のプロファイルを開始することはせず、何も変更していません。`,

@@ -1344,7 +1344,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
     const { describeSaveFailure, saveFailureClassOf } = await import('./storage/store2/ui/peerUi')
     /** Shows what a failing save tells the person and answers how long the loop waits; records nothing. */
     const showSaveFailure = (error: unknown, attempts: number, storageFull: boolean): number => {
-        const report = describeSaveFailure(error, attempts, storageFull)
+        const report = describeSaveFailure(error, attempts, storageFull, isAppStorageFull(error))
         if (report.toast !== null) {
             alertToast(report.toast)
         }
