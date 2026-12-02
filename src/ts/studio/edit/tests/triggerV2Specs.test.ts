@@ -28,7 +28,9 @@ import { SC5_STRING_INDENT, SC5_STRING_INDENT_EXPECTED } from './triggerSheetFix
 
 // An absent category yields no cells at import; the length assertion below then fails on an assertion, not on a collection error.
 const CONTROL_TYPES = EFFECT_CATEGORIES.find((category) => category.key === 'Control')?.types ?? []
-const NO_CONFIG_TYPES = ['v2Loop', 'v2BreakLoop', 'v2StopTrigger', 'v2UpdateGUI', 'v2StopPromptSending']
+const NO_CONFIG_TYPES = ['v2Loop', 'v2BreakLoop', 'v2StopTrigger', 'v2UpdateGUI', 'v2StopPromptSending', 'v2SendAIprompt', 'v2GetLorebookCount']
+// Classic shows no form for it, so its default `outputVar` is the one key no field covers (spec 3.5, TS33 d).
+const UNSHOWN_KEYS: Readonly<Record<string, readonly string[]>> = { v2GetLorebookCount: ['outputVar'] }
 const IF_TYPES = ['v2If', 'v2IfAdvanced']
 
 describe('S13 the category table against the engine', () => {
@@ -57,8 +59,8 @@ describe('S13 the category table against the engine', () => {
 describe('TS33 d at table level: a spec covers exactly the keys a default effect carries', () => {
     const typesOf = (key: string): readonly string[] => EFFECT_CATEGORIES.find((category) => category.key === key)?.types ?? []
 
-    test('regression reproducer: the types with a spec are Control, Chat, Alert, String, Data, Array, Dictionary, Lorebook V2 and Others, in classic order', () => {
-        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES, ...typesOf('Chat'), ...typesOf('Alert'), ...typesOf('String'), ...typesOf('Data'), ...typesOf('Array'), ...typesOf('Dictionary'), ...typesOf('Lorebook V2'), ...typesOf('Others')])
+    test('regression reproducer: the types with a spec are Control, Chat, Alert, String, Data, Array, Dictionary, Lorebook V2, Others, Special, Low Level and Deprecated, in classic order', () => {
+        expect([...V2_EFFECT_SPECS.keys()]).toEqual([...CONTROL_TYPES, ...typesOf('Chat'), ...typesOf('Alert'), ...typesOf('String'), ...typesOf('Data'), ...typesOf('Array'), ...typesOf('Dictionary'), ...typesOf('Lorebook V2'), ...typesOf('Others'), ...typesOf('Special'), ...typesOf('Low Level'), ...typesOf('Deprecated')])
         expect(CONTROL_TYPES).toHaveLength(12)
         expect(typesOf('Chat')).toHaveLength(10)
         expect(typesOf('Alert')).toHaveLength(3)
@@ -68,17 +70,21 @@ describe('TS33 d at table level: a spec covers exactly the keys a default effect
         expect(typesOf('Dictionary')).toHaveLength(9)
         expect(typesOf('Lorebook V2')).toHaveLength(8)
         expect(typesOf('Others')).toHaveLength(7)
+        expect(typesOf('Special')).toHaveLength(7)
+        expect(typesOf('Low Level')).toHaveLength(4)
+        expect(typesOf('Deprecated')).toHaveLength(7)
+        expect(V2_EFFECT_SPECS.size).toBe(98)
     })
 
     test.each(([...V2_EFFECT_SPECS.keys()] as V2DefaultType[]).map((type) => [type]))('regression reproducer: %s field keys plus operand type keys equal the default keys', (type) => {
         const spec = V2_EFFECT_SPECS.get(type)!
         const keys = spec.fields.flatMap((field) => field.typeKey === undefined ? [field.key] : [field.key, field.typeKey])
-        const defaults = Object.keys(v2DefaultEffect(type)).filter((key) => !['type', 'indent', 'endOfLoop'].includes(key))
+        const defaults = Object.keys(v2DefaultEffect(type)).filter((key) => !['type', 'indent', 'endOfLoop', ...(UNSHOWN_KEYS[type] ?? [])].includes(key))
         expect([...keys].sort()).toEqual([...defaults].sort())
         expect(new Set(keys).size).toBe(keys.length)
     })
 
-    test('regression reproducer: only v2Loop, v2BreakLoop, v2StopTrigger, v2UpdateGUI and v2StopPromptSending have no field', () => {
+    test('regression reproducer: only v2Loop, v2BreakLoop, v2StopTrigger, v2UpdateGUI, v2StopPromptSending, v2SendAIprompt and v2GetLorebookCount have no field', () => {
         const empty = [...V2_EFFECT_SPECS.keys()].filter((type) => V2_EFFECT_SPECS.get(type)!.fields.length === 0)
         expect([...empty].sort()).toEqual([...NO_CONFIG_TYPES].sort())
     })
@@ -95,9 +101,10 @@ describe('TS33 d at table level: a spec covers exactly the keys a default effect
         expect(condition.also).toEqual({ '≡': { target: 'true', targetType: 'value' } })
     })
 
-    test('regression reproducer: hasEffectSpec is true for the 12 and false for others, inherited names included', () => {
+    test('regression reproducer: hasEffectSpec is true for every one of the 98 pickable types and false for the structural rows and inherited names', () => {
         for (const type of CONTROL_TYPES) expect(hasEffectSpec(type), type).toBe(true)
-        for (const type of ['v2GetDisplayState', 'v2If', 'v2Else', 'constructor', '__proto__', 'toString', '', 'v2Nope']) {
+        for (const category of EFFECT_CATEGORIES) for (const type of category.types) expect(hasEffectSpec(type), type).toBe(true)
+        for (const type of ['v2Else', 'v2Header', 'v2EndIndent', 'constructor', '__proto__', 'toString', '', 'v2Nope']) {
             expect(hasEffectSpec(type), type).toBe(false)
         }
     })
@@ -134,12 +141,12 @@ describe('pickerCategoriesOf', () => {
         expect(categories.map((category) => category.deprecated)).toEqual(categories.map((_c, i) => i === categories.length - 1))
     })
 
-    test('regression reproducer: a category with no supported type is left out and editable follows hasEffectSpec', () => {
+    test('regression reproducer: a category with no supported type is left out and every listed type is editable', () => {
         const categories = pickerCategoriesOf((type) => type === 'v2SetVar' || type === 'v2CutChat' || type === 'v2SendAIprompt')
         expect(categories.map((category) => category.key)).toEqual(['Control', 'Chat', 'Low Level'])
         expect(categories[0].types).toEqual([{ type: 'v2SetVar', editable: true }])
         expect(categories[1].types).toEqual([{ type: 'v2CutChat', editable: true }])
-        expect(categories[2].types).toEqual([{ type: 'v2SendAIprompt', editable: false }])
+        expect(categories[2].types).toEqual([{ type: 'v2SendAIprompt', editable: true }])
     })
 
     test('regression reproducer: nothing supported lists nothing', () => {

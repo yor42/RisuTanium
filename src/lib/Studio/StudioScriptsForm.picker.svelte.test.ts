@@ -198,23 +198,25 @@ describe('S7: the picker structure', () => {
         expect(JSON.parse(String(seen[0])).some(([key]: [string]) => key === 'Deprecated')).toBe(true)
     })
 
-    test('a type with no form is listed disabled with the pending text, and picking it does nothing', async () => {
+    test('every listed type has a form: no entry is disabled or shows the pending text, and a Low Level type opens its fields', async () => {
         await openPicker('start', { lowLevelAccess: true })
+        // One category is open at a time: visit each and check the buttons it shows.
+        const seen: HTMLButtonElement[] = []
+        for (const header of [...document.querySelectorAll<HTMLElement>('[data-category]')]) {
+            if (header.getAttribute('aria-expanded') !== 'true') header.click()
+            flushSync()
+            seen.push(...document.querySelectorAll<HTMLButtonElement>('button[data-type]'))
+        }
+        expect(seen.length).toBeGreaterThan(80)
+        for (const button of seen) {
+            expect(button.disabled, button.dataset.type).toBe(false)
+            expect(button.textContent, button.dataset.type).not.toContain(L.studioScriptsEffectPending)
+        }
         document.querySelector<HTMLElement>('[data-category="Low Level"]')!.click()
         flushSync()
-        const button = document.querySelector<HTMLButtonElement>('button[data-type="v2SendAIprompt"]')!
-        expect(button.disabled).toBe(true)
-        expect(button.textContent).toContain(L.studioScriptsEffectPending)
-        button.click()
+        document.querySelector<HTMLButtonElement>('button[data-type="v2SendAIprompt"]')!.click()
         flushSync()
-        expect(part('studio-scripts-effect-sheet-fields')).toBeNull()
-        const control = document.querySelector<HTMLButtonElement>('button[data-type="v2SetVar"]')
-        expect(control).toBeNull()
-        document.querySelector<HTMLElement>('[data-category="Control"]')!.click()
-        flushSync()
-        const enabled = document.querySelector<HTMLButtonElement>('button[data-type="v2SetVar"]')!
-        expect(enabled.disabled).toBe(false)
-        expect(enabled.textContent).not.toContain(L.studioScriptsEffectPending)
+        expect(part('studio-scripts-effect-sheet-fields')).not.toBeNull()
     })
 
     test('the picker refilters when the live flag changes while the sheet is open', async () => {

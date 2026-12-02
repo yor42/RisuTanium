@@ -1,3 +1,11 @@
+# #708 stage SC-10 handoff (2026-12-01): Special (7), Low Level (4) and Deprecated (7) effect specs
+
+**Completed:** PR "Refs #708" on `claude/708-sc10` (not history-core). 18 rows appended to `V2_EFFECT_SPECS`; with SC-5 to SC-9 every one of the 98 pickable types now has a form (`hasEffectSpec` is true for all of them). `FieldLabelKey` gains `streaming` (existing `language.streaming`, no en key). Tests: `StudioTriggerEffectSheet.specialLowDeprecated.svelte.test.ts` (TS33 a, b, d, f and the deprecated If Else); `triggerV2Specs.test.ts` and the picker test moved off a spec-less example (none is left); the classic S12 form test now expects the Else control for `v2If` too and checks all 98 types against classic's real forms.
+
+**For SC-11/SC-12:** the sheet's and the effect row's pending branch (`studioScriptsEffectPending`) is now unreachable for a picker type; it still serves a stored effect whose type is outside the 98 (unknown, `v2Else`), so do not delete it without checking. SC-10 is not the last stage of #708 (V1 editor SC-11 and classic retirement SC-12 follow).
+
+---
+
 # #708 stage SC-7 handoff (2026-12-01): String (10) and Data (8) effect specs
 
 **Completed:** PR "Refs #708" on `claude/708-sc7` (not history-core). 18 rows appended to `V2_EFFECT_SPECS` in `triggerV2Specs.ts`; `EffectField.typeOptions` (SplitString delimiter has a `regex` type choice) read by `StudioTriggerField.svelte`. Zero new en keys (MC-6080). Tests: `StudioTriggerEffectSheet.stringData.svelte.test.ts` (copy of the SC-6 pattern for String and Data); `triggerV2Specs.test.ts` and the picker test's pending-type cell moved from String to Array (v2MakeArrayVar) as the spec-less example.
