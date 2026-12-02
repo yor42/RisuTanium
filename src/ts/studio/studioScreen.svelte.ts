@@ -122,6 +122,18 @@ export function selectedStudioCharacterId(): string | null {
     return DBState.db.characters?.[selIdState.selId]?.chaId ?? null
 }
 
+/**
+ * Lets a write to the selected character's history pass the target check while no Studio visit is open: the screen is
+ * bound to `chaId` when it is the selected character. While a visit is open the screen already holds its own binding,
+ * which must be this character. The visit id is left alone, and an open visit still ends when the selection moves.
+ */
+export function bindStudioCharacterWhileClosed(chaId: string): boolean {
+    if (studioScreen.open) return studioScreen.chaId === chaId
+    if (selectedStudioCharacterId() !== chaId) return false
+    studioScreen.chaId = chaId
+    return true
+}
+
 function resetVisitState(): void {
     studioScreen.pickedInVisit = false
     studioScreen.detailShown = false

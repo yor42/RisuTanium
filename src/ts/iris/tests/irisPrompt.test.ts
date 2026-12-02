@@ -38,6 +38,21 @@ describe('getIrisSystemPrompt', () => {
         expect(none).toContain('No character is open')
     })
 
+    test('T7 the bound prompt names the propose tool and no longer says nothing can change; group and none are unchanged', async () => {
+        // Regression reproducer: the base bound text contains "You cannot change anything".
+        const bound = await getIrisSystemPrompt({ ...base, skills: [] })
+        expect(bound).toContain('iris-propose-character-edit')
+        expect(bound).toContain('iris-read-creator-notes')
+        expect(bound).toContain('[Note]')
+        expect(bound).not.toContain('You cannot change anything')
+        const group = await getIrisSystemPrompt({ characterName: null, group: true, afterCap: false, skills: [] })
+        expect(group).toContain('you cannot change anything')
+        expect(group).not.toContain('iris-propose-character-edit')
+        const none = await getIrisSystemPrompt({ characterName: null, group: false, afterCap: false, skills: [] })
+        expect(none).toContain('you cannot change anything')
+        expect(none).not.toContain('iris-propose-character-edit')
+    })
+
     test('the after-cap note appears only after a capped reply', async () => {
         expect(await getIrisSystemPrompt({ ...base, skills: [] })).not.toContain('most tool rounds')
         expect(await getIrisSystemPrompt({ ...base, afterCap: true, skills: [] })).toContain('most tool rounds')

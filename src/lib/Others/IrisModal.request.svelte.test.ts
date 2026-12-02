@@ -112,7 +112,9 @@ Element.prototype.animate = (() => {
     return animation
 }) as unknown as typeof Element.prototype.animate
 
-const EIGHT = [
+const OFFERED = [
+    'iris-propose-character-edit',
+    'iris-read-creator-notes',
     'iris-read-skill',
     'risu-get-character-additional-assets',
     'risu-get-character-info',
@@ -187,14 +189,17 @@ describe('the request of the Iris host', () => {
         expect(requests[0].mode).toBe('otherAx')
     })
 
-    test('T-R4 reproducer: the offered names are the 7 character and chat reads plus the skill tool, none mutating', async () => {
+    test('T-R4 reproducer: the offered names are the character and chat reads, the skill tool and the propose tool, none mutating', async () => {
         const target = openWithCharacter()
         await send(target, 'hello')
         const tools = requests[0].arg.tools ?? []
-        expect(tools.map((tool) => tool.name).sort()).toEqual(EIGHT)
+        expect(tools.map((tool) => tool.name).sort()).toEqual(OFFERED)
         for (const tool of tools) {
-            expect(classifyTool(tool.mcpURL ?? '', tool.name)).toBe('read')
+            const expected = tool.name === 'iris-propose-character-edit' ? 'free' : 'read'
+            expect(classifyTool(tool.mcpURL ?? '', tool.name)).toBe(expected)
+            expect(tool.name).not.toMatch(/^risu-(set|delete)-/)
         }
+        expect(classifyTool('internal:iris', 'iris-propose-character-edit')).toBe('free')
         expect(requests[0].arg.workspace).toBeUndefined()
     })
 

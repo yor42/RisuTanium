@@ -5,11 +5,15 @@
     import { fillLang } from "src/lang/fill";
     import { getModelInfo } from "src/ts/model/modellist";
     import { isImeComposing } from "src/ts/ime/compositionGuard";
+    import IrisProposalCard from "./IrisProposalCard.svelte";
     import { TOOL_LOOP_MAX_ROUNDS } from "src/ts/process/request/toolLoop";
     import {
+        applyIrisCard,
         closeIris,
         continueIris,
         irisModelId,
+        discardIrisCard,
+        irisCardList,
         irisModelUnsupported,
         irisSession,
         resetIris,
@@ -23,12 +27,13 @@
     const unsupported = $derived(irisModelUnsupported());
     const modelName = $derived(getModelInfo(irisModelId()).name);
     const ready = $derived(irisSession.status === "ready");
-    const canSend = $derived(ready && !irisSession.running && !unsupported && draft.trim() !== "");
+    const canSend = $derived(ready && !irisSession.running && !irisSession.applying && !unsupported && draft.trim() !== "");
 
     // The newest line is always in view: the list follows the conversation as it grows.
     $effect(() => {
         void irisSession.lines.length;
         void irisSession.running;
+        void irisCardList().length;
         tick().then(() => {
             if (listEl) listEl.scrollTop = listEl.scrollHeight;
         });
@@ -105,6 +110,15 @@
                     <div class="max-w-full whitespace-pre-wrap break-words text-xs text-textcolor2" data-part="modal-text">{line.tip}</div>
                 {/if}
             </div>
+        {/each}
+        {#each irisCardList() as card (card.proposal.id)}
+            <IrisProposalCard
+                {card}
+                running={irisSession.running}
+                applyingAny={irisSession.applying}
+                onapply={() => { void applyIrisCard(card.proposal.id); }}
+                ondiscard={() => { discardIrisCard(card.proposal.id); }}
+            />
         {/each}
         {#if irisSession.running}
             <div class="text-xs text-textcolor2" data-part="modal-text">{language.iris.typing}</div>

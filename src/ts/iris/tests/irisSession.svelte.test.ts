@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
     db: { characters: [] as unknown[], seperateModels: undefined, subModel: 'm' } as { characters: unknown[], seperateModels: undefined, subModel: string },
     sel: { selId: 0 },
     iris: { open: true, view: 'sheet' },
+    apply: null as null | ((proposal: unknown, isLive: () => boolean) => Promise<unknown>),
+    applied: [] as unknown[],
 }))
 
 vi.mock('localforage', () => ({
@@ -83,6 +85,12 @@ vi.mock('../../process/request/auxModelSlot', () => ({ auxSlotModel: () => '' })
 vi.mock('../../iris', () => ({
     getIrisSystemPrompt: vi.fn(async (context: Record<string, unknown>) => { h.prompts.push(context); return 'SYSTEM' }),
 }))
+vi.mock('../irisApply', () => ({
+    applyIrisProposal: vi.fn((proposal: unknown, isLive: () => boolean) => {
+        h.applied.push(proposal)
+        return h.apply ? h.apply(proposal, isLive) : Promise.resolve({ kind: 'failed' })
+    }),
+}))
 vi.mock('../../process/mcp/irisclient', () => ({
     IRIS_URL: 'internal:iris',
     irisToolList: async (withCharacter: boolean) => withCharacter
@@ -116,6 +124,8 @@ beforeEach(async () => {
     h.requests.length = 0
     h.suppressed.length = 0
     h.prompts.length = 0
+    h.apply = null
+    h.applied.length = 0
     h.db.characters = [character('A'), character('B'), { type: 'group', chaId: 'G', name: 'Group' }]
     h.sel.selId = 0
     h.iris.open = true
@@ -426,5 +436,253 @@ describe('capped clearing and load order', () => {
         expect(stored('dialogue:B')?.map((line) => line.text)).toEqual(['B-old', 'to B', 'B-reply'])
         expect(stored('dialogue:A')).toEqual([{ speaker: 'Iris', text: 'A-old' }, { speaker: 'You', text: 'A-q' }])
         expect(h.events.filter((event) => event === 'set:dialogue:A:start')).toEqual([])
+    })
+})
+
+type Proposal = import('../irisProposal').IrisProposal
+
+function proposalOf(id: string, key = 'dialogue:A', chaId = 'A'): Proposal {
+    const change = Object.freeze({
+        kind: 'field' as const, arg: 'description' as const, path: 'desc' as const, label: 'Description',
+        before: Object.freeze({ had: true as const, value: 'old' }), after: 'new',
+        beforeSize: Object.freeze({ chars: 3, lines: 1 }), afterSize: Object.freeze({ chars: 3, lines: 1 }),
+    })
+    return Object.freeze({
+        id, key, chaId, characterName: `Name ${chaId}`, changes: Object.freeze([change]),
+        addedHosts: Object.freeze([] as string[]), addedMore: 0,
+    })
+}
+
+/** A run in flight whose tool loop is the one a propose call would reach. */
+async function runWith(text = 'suggest'): Promise<{ sending: Promise<void>, deliver: (proposal: Proposal) => boolean, finish: () => Promise<void> }> {
+    const { irisProposalSinkOf } = await import('../irisProposalSink')
+    await open()
+    const sending = session.sendIris(text)
+    await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+    const request = h.requests[h.requests.length - 1]
+    const sink = irisProposalSinkOf(request.args.toolLoop as never)
+    return {
+        sending,
+        deliver: (proposal) => sink?.(proposal) ?? false,
+        finish: async () => { request.resolve({ type: 'success', result: 'Shown.' }); await sending },
+    }
+}
+
+const cards = () => session.irisCardList()
+const noteTexts = () => session.irisSession.lines.filter((line) => line.speaker === 'Note').map((line) => line.text)
+
+describe('suggestion cards', () => {
+    test('T9 the sink delivers the identical frozen proposal as a pending card, and is refused past three undecided cards', async () => {
+        const run = await runWith()
+        const first = proposalOf('p1')
+        expect(run.deliver(first)).toBe(true)
+        expect(cards()[0].proposal).toBe(first)
+        expect(cards()[0].state).toBe('pending')
+        expect(Object.isFrozen(cards()[0])).toBe(true)
+        expect(run.deliver(proposalOf('p2'))).toBe(true)
+        expect(run.deliver(proposalOf('p3'))).toBe(true)
+        expect(run.deliver(proposalOf('p4'))).toBe(false)
+        expect(cards().map((card) => card.proposal.id)).toEqual(['p1', 'p2', 'p3'])
+        await run.finish()
+    })
+
+    test('T9 a proposal that arrives after Stop, or after the run ended, is refused', async () => {
+        const stopped = await runWith()
+        session.stopIris()
+        expect(h.requests[0].signal.aborted).toBe(true)
+        expect(stopped.deliver(proposalOf('late'))).toBe(false)
+        expect(cards()).toEqual([])
+        h.requests[0].resolve({ type: 'success', result: 'ignored' })
+        await stopped.sending
+    })
+
+    test('A9 Stop, Reset, a bucket switch, Close, teardown and Delete all clear the cards and leave no note', async () => {
+        const before = async (): Promise<void> => {
+            const run = await runWith()
+            expect(run.deliver(proposalOf('p'))).toBe(true)
+            await run.finish()
+            expect(cards()).toHaveLength(1)
+        }
+        await before()
+        session.stopIris()
+        expect(cards()).toEqual([])
+
+        h.requests.length = 0
+        await before()
+        await session.resetIris()
+        expect(cards()).toEqual([])
+
+        h.requests.length = 0
+        await before()
+        h.sel.selId = 1
+        session.syncIrisEntry()
+        expect(cards()).toEqual([])
+        h.sel.selId = 0
+
+        await vi.waitFor(() => expect(session.irisSession.status).toBe('ready'))
+        h.requests.length = 0
+        session.syncIrisEntry()
+        await vi.waitFor(() => expect(session.irisSession.key).toBe('dialogue:A'))
+        await vi.waitFor(() => expect(session.irisSession.status).toBe('ready'))
+        await before()
+        session.closeIris()
+        expect(cards()).toEqual([])
+
+        h.iris.open = true
+        h.requests.length = 0
+        await before()
+        session.teardownIris()
+        expect(cards()).toEqual([])
+
+        h.requests.length = 0
+        await before()
+        await session.deleteAllIrisConversations()
+        expect(cards()).toEqual([])
+        expect(noteTexts()).toEqual([])
+    })
+
+    test('T9 Apply is refused while a run is in flight, and a double tap applies once and leaves an Applied note', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        await session.applyIrisCard('p1')
+        expect(h.applied).toHaveLength(0)
+        expect(cards()[0].state).toBe('pending')
+        await run.finish()
+
+        let release: (value: unknown) => void = () => {}
+        h.apply = () => new Promise((resolve) => { release = resolve })
+        const first = session.applyIrisCard('p1')
+        const second = session.applyIrisCard('p1')
+        expect(cards()[0].state).toBe('applying')
+        expect(session.irisSession.applying).toBe(true)
+        await vi.waitFor(() => expect(h.applied).toHaveLength(1))
+        expect(h.applied[0]).toBe(cards()[0].proposal)
+        expect(Object.isFrozen(h.applied[0])).toBe(true)
+        release({ kind: 'applied', labels: ['Description'], studioReachable: true, banner: null })
+        await Promise.all([first, second])
+        expect(h.applied).toHaveLength(1)
+        expect(session.irisSession.applying).toBe(false)
+        expect(cards()[0]).toMatchObject({ state: 'applied', message: 'Applied. Undo it in Studio > History.' })
+        expect(noteTexts()).toEqual(['Applied to Name A: Description'])
+        await flush()
+        expect(stored('dialogue:A')?.at(-1)).toEqual({ speaker: 'Note', text: 'Applied to Name A: Description' })
+    })
+
+    test('T9 the outcome texts: Studio off, the banner, partly applied, stale, wrong character and failed', async () => {
+        const outcomes: Array<[unknown, string, string]> = [
+            [{ kind: 'applied', labels: ['Description'], studioReachable: false, banner: null }, 'applied', 'Applied. To undo it, turn on Studio in Settings > Display & Audio and open History.'],
+            [{ kind: 'applied', labels: ['Description'], studioReachable: true, banner: 'Banner text' }, 'applied', 'Applied. Undo it in Studio > History.\nBanner text'],
+            [{ kind: 'partial', labels: ['Description'], studioReachable: true }, 'refused', 'Partly applied: Description. Undo it in Studio > History.'],
+            [{ kind: 'partial', labels: ['Description'], studioReachable: false }, 'refused', 'Partly applied: Description. To undo it, turn on Studio in Settings > Display & Audio and open History.'],
+            [{ kind: 'stale', labels: ['Description', 'Name'] }, 'refused', 'Not applied: Description, Name changed after Iris suggested this. Nothing was changed.'],
+            [{ kind: 'wrong-character' }, 'refused', 'Not applied: this suggestion was for Name A.'],
+            [{ kind: 'failed' }, 'refused', 'Not applied: Studio History cannot record this change now. Nothing was changed.'],
+        ]
+        for (const [index, [outcome, state, message]] of outcomes.entries()) {
+            h.requests.length = 0
+            const run = await runWith(`outcome ${index}`)
+            run.deliver(proposalOf(`o${index}`))
+            await run.finish()
+            h.apply = async () => outcome
+            await session.applyIrisCard(`o${index}`)
+            expect(cards().find((each) => each.proposal.id === `o${index}`)).toMatchObject({ state, message })
+        }
+        expect(noteTexts().some((text) => text === 'Applied to Name A: Description')).toBe(true)
+        expect(noteTexts()).toContain('Not applied: this suggestion was for Name A.')
+    })
+
+    test('T9 a rejecting apply, and a rejecting import, leave the card refused with the failed text and applying false', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        run.deliver(proposalOf('p2'))
+        await run.finish()
+        h.apply = () => Promise.reject(new Error('boom'))
+        await session.applyIrisCard('p1')
+        expect(cards()[0]).toMatchObject({ state: 'refused', message: 'Not applied: Studio History cannot record this change now. Nothing was changed.' })
+        expect(session.irisSession.applying).toBe(false)
+
+        vi.doMock('../irisApply', () => { throw new Error('chunk failed') })
+        await session.applyIrisCard('p2')
+        expect(cards()[1].state).toBe('refused')
+        expect(session.irisSession.applying).toBe(false)
+        vi.doMock('../irisApply', () => ({
+            applyIrisProposal: (proposal: unknown, isLive: () => boolean) => {
+                h.applied.push(proposal)
+                return h.apply ? h.apply(proposal, isLive) : Promise.resolve({ kind: 'failed' })
+            },
+        }))
+    })
+
+    test('T9 Send and Continue do nothing while an apply is in flight', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        await run.finish()
+        let release: (value: unknown) => void = () => {}
+        h.apply = () => new Promise((resolve) => { release = resolve })
+        const applying = session.applyIrisCard('p1')
+        await vi.waitFor(() => expect(h.applied).toHaveLength(1))
+        await session.sendIris('while applying')
+        await session.continueIris()
+        expect(h.requests).toHaveLength(1)
+        expect(session.irisSession.lines.some((line) => line.text === 'while applying')).toBe(false)
+        release({ kind: 'failed' })
+        await applying
+    })
+
+    test('T9 isLive is true while applying and false after a Discard, which adds a Discarded note and writes nothing', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        await run.finish()
+        const seen: boolean[] = []
+        let release: (value: unknown) => void = () => {}
+        let live: () => boolean = () => false
+        h.apply = (_, isLive) => new Promise((resolve) => { live = isLive; seen.push(isLive()); release = resolve })
+        const applying = session.applyIrisCard('p1')
+        await vi.waitFor(() => expect(seen).toEqual([true]))
+        session.discardIrisCard('p1')
+        expect(cards()).toEqual([])
+        expect(live()).toBe(false)
+        expect(noteTexts()).toEqual(['Discarded the suggestion for Name A: Description'])
+        release({ kind: 'discarded' })
+        await applying
+        expect(session.irisSession.applying).toBe(false)
+        expect(noteTexts()).toEqual(['Discarded the suggestion for Name A: Description'])
+    })
+
+    test('T9 Discard of a pending card is a no-op while a run is in flight and leaves a note when idle', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        session.discardIrisCard('p1')
+        expect(cards()).toHaveLength(1)
+        expect(noteTexts()).toEqual([])
+        await run.finish()
+        session.discardIrisCard('p1')
+        expect(cards()).toEqual([])
+        expect(noteTexts()).toEqual(['Discarded the suggestion for Name A: Description'])
+    })
+
+    test('T9 decided cards are dropped at the next send; a pending one stays', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('done'))
+        run.deliver(proposalOf('waiting'))
+        await run.finish()
+        h.apply = async () => ({ kind: 'failed' })
+        await session.applyIrisCard('done')
+        expect(cards().map((card) => card.state)).toEqual(['refused', 'pending'])
+        h.requests.length = 0
+        const sending = session.sendIris('next')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        expect(cards().map((card) => card.proposal.id)).toEqual(['waiting'])
+        h.requests[0].resolve({ type: 'success', result: 'ok' })
+        await sending
+    })
+
+    test('A10 interceptor suppression and the signal hold while a card is pending', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        expect(h.suppressed).toEqual([h.requests[0].signal])
+        expect(h.requests[0].signal.aborted).toBe(false)
+        await run.finish()
+        expect(cards()[0].state).toBe('pending')
     })
 })
