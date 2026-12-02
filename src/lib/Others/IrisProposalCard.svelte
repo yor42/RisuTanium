@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { CircleAlertIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { fillLang } from "src/lang/fill";
     import { escapeForApproval } from "src/ts/process/mcp/risuaccess/writeApproval";
@@ -40,7 +41,7 @@
 </script>
 
 <div
-    class="flex w-full max-w-full flex-col gap-2 rounded-xl border border-darkborderc bg-darkbg px-3 py-2 text-sm text-textcolor"
+    class="flex w-full max-w-full flex-col gap-3 rounded-xl border border-darkborderc bg-darkbg p-3 text-sm text-textcolor"
     data-part="iris-proposal"
 >
     <div class="font-semibold break-words" data-part="iris-proposal-text">
@@ -62,13 +63,13 @@
             {#each [
                 { id: `${index}-before`, title: language.iris.proposalBefore, text: change.before.had ? change.before.value : "" },
                 { id: `${index}-after`, title: language.iris.proposalAfter, text: change.after },
-            ] as side (side.id)}
+            ] as side, sideIndex (side.id)}
                 {@const escaped = shown(side.text, single)}
                 <div class="text-xs font-semibold text-textcolor2" data-part="iris-proposal-text">{side.title}</div>
-                <div class="max-w-full whitespace-pre-wrap break-words rounded-md bg-bgcolor px-2 py-1 text-sm" data-part="iris-proposal-text">{escaped === "" ? language.iris.proposalEmpty : body(escaped, side.id)}</div>
+                <div class="max-w-full whitespace-pre-wrap break-words {sideIndex === 0 ? 'border-s-2 border-dashed border-textcolor2 py-1 ps-2 text-textcolor2' : 'rounded-e-md border-s-4 border-borderc bg-bgcolor px-2 py-1 text-textcolor'} text-sm" data-part="iris-proposal-text">{escaped === "" ? language.iris.proposalEmpty : body(escaped, side.id)}</div>
                 {#if escaped.length > COLLAPSE_OVER}
                     <button
-                        class="self-start text-xs text-textcolor2 underline"
+                        class="risu-focus-ring min-h-11 self-start rounded-lg px-2 text-xs text-textcolor2 underline"
                         data-part="iris-proposal-toggle"
                         onclick={() => { expanded[side.id] = !expanded[side.id]; }}
                     >
@@ -80,16 +81,17 @@
     {/each}
 
     {#if linkNames.length > 0}
-        <div class="break-words text-sm text-draculared" data-part="iris-proposal-links">
+        <div class="flex items-start gap-2 break-words rounded-md border-s-4 border-s-draculared bg-bgcolor px-2 py-1.5 text-sm text-textcolor" data-part="iris-proposal-links">
+            <CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />
             {fillLang(language.iris.proposalLinks, { hosts: linkNames.join(", ") })}
         </div>
     {/if}
 
     {#if card.state === "pending" || card.state === "applying"}
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             {#if card.state === "pending"}
                 <button
-                    class="rounded-md bg-selected px-3 py-2 text-sm text-textcolor disabled:opacity-40"
+                    class="risu-focus-ring min-h-11 rounded-lg border border-borderc bg-selected px-4 text-sm font-medium risu-on-selected disabled:opacity-40"
                     data-part="iris-proposal-apply"
                     disabled={running || applyingAny}
                     onclick={onapply}
@@ -98,7 +100,7 @@
                 </button>
             {/if}
             <button
-                class="rounded-md bg-darkbutton px-3 py-2 text-sm text-textcolor hover:bg-selected disabled:opacity-40"
+                class="risu-focus-ring min-h-11 rounded-lg border border-darkborderc px-4 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
                 data-part="iris-proposal-discard"
                 disabled={card.state === "pending" && running}
                 onclick={ondiscard}
@@ -108,7 +110,7 @@
         </div>
     {:else}
         <div
-            class="whitespace-pre-wrap break-words text-sm {card.state === 'refused' ? 'text-draculared' : 'text-textcolor2'}"
+            class="whitespace-pre-wrap break-words text-sm {card.state === 'refused' ? 'rounded-md border-s-4 border-s-draculared bg-bgcolor px-2 py-1.5 text-textcolor' : 'text-textcolor2'}"
             data-part="iris-proposal-outcome"
         >{card.message}</div>
     {/if}

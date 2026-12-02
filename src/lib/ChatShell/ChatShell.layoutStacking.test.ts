@@ -88,6 +88,58 @@ describe('ChatShell persona tab clearance and floating control alignment', () =>
     })
 })
 
+/**
+ * #1227: the floating column sits below the chat header and the scrubber starts below the column while it is shown. The compiled CSS is
+ * a proxy for the geometry; the device look rows are the rendered evidence. T9 fails on the base (the column top is the viewport gap).
+ */
+describe('floating action column below the header', () => {
+    const column = (css: postcss.Root) => declsMatching(
+        css,
+        (sel) => sel.includes('[data-part="chat-floating-actions"]') && !sel.includes('button') && !sel.includes('chat-iris-handle') && !sel.includes('[data-find-open]'),
+    )
+
+    test('T9 the column is absolute, starts one gap below the header and clears the right safe-area inset', () => {
+        const css = compiledCss('src/lib/ChatShell/ShellFloatingButtons.svelte')
+        const rule = column(css)
+        expect(rule['position']).toEqual(['absolute'])
+        expect(rule['top']).toEqual(['calc(var(--header-height) + var(--space-7))'])
+        expect(rule['right']).toEqual(['calc(var(--space-12) + env(safe-area-inset-right))'])
+    })
+
+    test('T9 the column clears the two-row find bar', () => {
+        const css = compiledCss('src/lib/ChatShell/ShellFloatingButtons.svelte')
+        const findOpen = declsMatching(css, (sel) => sel.includes('[data-find-open]') && sel.includes('[data-part="chat-floating-actions"]'))
+        expect(findOpen['top']).toEqual(['calc(var(--header-height) + var(--size-17) + var(--space-7))'])
+    })
+
+    test('T9 the Iris handle is a 44 px circle with the float shadow, a visible focus ring and forced-colours borders', () => {
+        const css = compiledCss('src/lib/ChatShell/ShellFloatingButtons.svelte')
+        const handle = declsMatching(css, (sel) => sel.includes('chat-iris-handle') && !sel.includes(':hover') && !sel.includes(':focus-visible'))
+        expect(handle['width']).toEqual(['var(--size-touch)'])
+        expect(handle['height']).toEqual(['var(--size-touch)'])
+        expect(handle['border-radius']).toEqual(['var(--radius-circle)'])
+        expect(handle['box-shadow']?.[0]).toBe('var(--shadow-float)')
+        expect(handle['border-color']).toEqual(['ButtonText'])
+        const focus = declsMatching(css, (sel) => sel.includes('chat-iris-handle') && sel.includes(':focus-visible'))
+        expect(focus['outline']?.[0]).toContain('var(--nexus-ring)')
+        expect(focus['outline']?.[1]).toContain('Highlight')
+    })
+
+    test('T9 the shared pill rule keeps the plugin buttons as pills', () => {
+        const css = compiledCss('src/lib/ChatShell/ShellFloatingButtons.svelte')
+        const pill = declsMatching(css, (sel) => sel.includes('chat-floating-actions') && sel.includes('button') && !sel.includes('chat-iris-handle'))
+        expect(pill['border-radius']).toEqual(['var(--radius-pill)'])
+    })
+
+    test('T10 the scrubber starts below the handle row while the column is shown, with and without the find bar', () => {
+        const css = compiledCss('src/lib/ChatShell/Scrubber.svelte')
+        const shown = declsMatching(css, (sel) => sel.includes(':has(') && sel.includes('chat-floating-actions') && !sel.includes('[data-find-open]'))
+        const shownFind = declsMatching(css, (sel) => sel.includes(':has(') && sel.includes('chat-floating-actions') && sel.includes('[data-find-open]'))
+        expect(shown['top']).toEqual(['calc(var(--header-height) + var(--space-7) + var(--size-touch) + var(--space-7))'])
+        expect(shownFind['top']).toEqual(['calc(var(--header-height) + var(--size-17) + var(--space-7) + var(--size-touch) + var(--space-7))'])
+    })
+})
+
 function dataPartValue(node: AST.ElementLike): string | null {
     for (const attr of node.attributes) {
         if (attr.type !== 'Attribute' || attr.name !== 'data-part') continue
