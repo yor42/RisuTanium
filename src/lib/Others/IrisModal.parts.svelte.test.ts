@@ -11,7 +11,11 @@
  * MOCKED: `localforage` (an in-memory `current_dialogue` item), the model list lookup, `requestChatData`, `RisuAccessClient`, the Iris system
  * prompt, the alert module and the key-event filter, as in `IrisModal.i18n.svelte.test.ts`. No request is sent. Synthetic data only.
  */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { flushSync, mount, unmount } from 'svelte'
+import { compile } from 'svelte/compiler'
+import postcss from 'postcss'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 
@@ -73,7 +77,9 @@ vi.mock(import('src/ts/keyEventBlocked'), () => ({
 
 import { DBState, irisStore } from 'src/ts/stores.svelte'
 import { changeLanguage, language } from 'src/lang'
+import { irisSession } from 'src/ts/iris/irisSession.svelte'
 import IrisModal from './IrisModal.svelte'
+import { hasTouchHeight } from './irisSchemeContrast.test-helpers'
 
 // happy-dom has no Web Animations API; Svelte transitions call `element.animate`. This stub reports each animation finished at once so that
 // intro and outro blocks complete.
@@ -265,5 +271,75 @@ describe('IrisModal overlay parts', () => {
         close.click()
         flushSync()
         expect(irisStore.open).toBe(false)
+    })
+})
+
+/**
+ * The novel chrome (#1227, MC-7002). T12 is a structural proxy for the touch size (a 44 px height utility on every control) and fails on the
+ * base, where the controls are `py-1` and `py-1.5`. T13 fails on the base because the waiting dots carry no motion stop.
+ */
+describe('IrisModal novel chrome', () => {
+    test('T12 the Close, Chat view, Backlog, Send and field controls are 44 px tall', async () => {
+        const target = await mountIris()
+        const root = rootOf(target)
+        const close = Array.from(root.children).find((el) => el.tagName === 'BUTTON' && el.getAttribute('aria-label') === language.uiCommon.close) as HTMLElement
+        expect(hasTouchHeight(close), 'Close').toBe(true)
+        expect(hasTouchHeight(byText(root, 'button', language.iris.chatView)), 'Chat view').toBe(true)
+        expect(hasTouchHeight(backlogButton(target)), 'Backlog').toBe(true)
+        expect(hasTouchHeight(byText(root, 'button', language.uiCommon.send)), 'Send').toBe(true)
+        expect(hasTouchHeight(target.querySelector('input[type="text"]') as HTMLElement), 'field').toBe(true)
+    })
+
+    test('T12 the backlog Reset and Close are 44 px squares', async () => {
+        const target = await mountIris()
+        await openBacklog(target)
+        const reset = target.querySelector(`button[aria-label="${language.reset}"]`) as HTMLElement
+        const closeBacklog = target.querySelector(`button[aria-label="${language.iris.closeBacklog}"]`) as HTMLElement
+        for (const button of [reset, closeBacklog]) {
+            expect(hasTouchHeight(button)).toBe(true)
+            expect(button.getAttribute('class')?.split(/\s+/)).toContain('w-11')
+        }
+    })
+
+    test('T12 Stop and Continue are 44 px tall', async () => {
+        const target = await mountIris()
+        try {
+            irisSession.running = true
+            flushSync()
+            expect(hasTouchHeight(byText(target, 'button', language.utility.stop)), 'Stop').toBe(true)
+            irisSession.running = false
+            irisSession.capped = true
+            flushSync()
+            expect(hasTouchHeight(byText(target, 'button', language.iris.continue)), 'Continue').toBe(true)
+        } finally {
+            irisSession.running = false
+            irisSession.capped = false
+        }
+    })
+
+    test('T13 the waiting dots stop under reduced motion, html.rm and both low-power classes', async () => {
+        const target = await mountIris()
+        try {
+            irisSession.running = true
+            flushSync()
+            const dots = Array.from(target.querySelectorAll('span.animate-bounce'))
+            expect(dots).toHaveLength(3)
+            for (const dot of dots) expect(dot.classList.contains('iris-wait-dot')).toBe(true)
+        } finally {
+            irisSession.running = false
+        }
+        const source = readFileSync(path.join(process.cwd(), 'src/lib/Others/IrisModal.svelte'), 'utf8')
+        const { css } = compile(source, { filename: 'IrisModal.svelte', generate: 'client', css: 'external' })
+        const stops: Array<{ selector: string, reduced: boolean }> = []
+        postcss.parse(css?.code ?? '').walkRules((rule) => {
+            if (!rule.selector.includes('iris-wait-dot')) return
+            let stopped = false
+            rule.walkDecls('animation', (decl) => { if (decl.value === 'none') stopped = true })
+            if (stopped) stops.push({ selector: rule.selector, reduced: rule.parent?.type === 'atrule' && (rule.parent as postcss.AtRule).params.includes('prefers-reduced-motion') })
+        })
+        expect(stops.some((stop) => stop.reduced && stop.selector.includes('html:not(.rm-off)'))).toBe(true)
+        for (const hook of ['html.rm', 'html[data-low-power]', 'html.nexus-low-power']) {
+            expect(stops.some((stop) => !stop.reduced && stop.selector.includes(hook)), hook).toBe(true)
+        }
     })
 })

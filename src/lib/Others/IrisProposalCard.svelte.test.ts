@@ -12,6 +12,7 @@ vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
 import IrisProposalCard from './IrisProposalCard.svelte'
 import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
 import type { IrisChange, IrisProposal } from 'src/ts/iris/irisProposal'
+import { edgeOf, edgeRatio, hasTouchHeight, lightAndDefault, paintOf, ratio, surfaceOf, textRatio } from './irisSchemeContrast.test-helpers'
 
 type Path = IrisChange['path']
 
@@ -131,5 +132,75 @@ describe('the suggestion card', () => {
         expect(done.querySelector('[data-part="iris-proposal-apply"]')).toBeNull()
         expect(done.querySelector('[data-part="iris-proposal-discard"]')).toBeNull()
         expect(done.querySelector('[data-part="iris-proposal-outcome"]')?.textContent).toBe('Not applied: x')
+    })
+})
+
+/**
+ * The visual pass (#1227). The contrast checks read the rendered class lists through the class-to-scheme mapper against the built-in
+ * light and Default schemes (no pack). T5, T6 and T14 fail on the base for the reason named in each test; T7 and the glyph test are
+ * compatibility guards for the new Before/After look.
+ */
+describe('#1227 the card look', () => {
+    const SCHEMES = lightAndDefault()
+    const sideText = (root: HTMLElement, text: string) => {
+        const found = Array.from(root.querySelectorAll('[data-part="iris-proposal-text"]')).filter((el) => el.textContent?.trim() === text)
+        expect(found, text).toHaveLength(1)
+        return found[0] as HTMLElement
+    }
+
+    test('T5 the Apply edge is at least 3:1 against the card in both schemes', () => {
+        const root = show(cardOf([change('desc', 'new')]))
+        const apply = root.querySelector('[data-part="iris-proposal-apply"]') as HTMLElement
+        for (const values of SCHEMES) {
+            expect(edgeRatio(values, apply), values.name).toBeGreaterThanOrEqual(3)
+        }
+        expect(edgeOf(apply)).toBe('borderc')
+    })
+
+    test('T6 the link warning is at least 4.5:1 text with a red rule of at least 3:1 in both schemes', () => {
+        const root = show(cardOf([change('firstMessageFix', 'hi')], { hosts: ['x.invalid'] }))
+        const line = root.querySelector('[data-part="iris-proposal-links"]') as HTMLElement
+        for (const values of SCHEMES) {
+            expect(textRatio(values, line), values.name).toBeGreaterThanOrEqual(4.5)
+            expect(ratio(values, 'draculared', surfaceOf(line)), values.name).toBeGreaterThanOrEqual(3)
+        }
+        expect(paintOf(line).sideColours).toContain('draculared')
+    })
+
+    test('T6 a refused outcome is at least 4.5:1 text with a red rule of at least 3:1 in both schemes', () => {
+        const root = show(cardOf([change('desc', 'new')], { state: 'refused', message: 'Not applied: x' }))
+        const outcome = root.querySelector('[data-part="iris-proposal-outcome"]') as HTMLElement
+        for (const values of SCHEMES) {
+            expect(textRatio(values, outcome), values.name).toBeGreaterThanOrEqual(4.5)
+            expect(ratio(values, 'draculared', surfaceOf(outcome)), values.name).toBeGreaterThanOrEqual(3)
+        }
+        expect(paintOf(outcome).sideColours).toContain('draculared')
+    })
+
+    test('T7 guard: Before sits on a dashed muted rule and After on a solid rule over a lighter panel', () => {
+        const root = show(cardOf([change('desc', 'after text', 'before text')]))
+        const before = sideText(root, 'before text')
+        const after = sideText(root, 'after text')
+        expect(before.getAttribute('class')?.split(/\s+/)).toContain('border-dashed')
+        expect(paintOf(before).edgeColour).toBe('textcolor2')
+        expect(paintOf(before).fill).toBeNull()
+        expect(after.getAttribute('class')?.split(/\s+/)).not.toContain('border-dashed')
+        expect(paintOf(after).edgeColour).toBe('borderc')
+        expect(paintOf(after).fill).toBe('bgcolor')
+    })
+
+    test('T14 Apply, Discard and the Show more toggle are 44 px tall', () => {
+        const root = show(cardOf([change('desc', 'z'.repeat(5000))]))
+        for (const part of ['iris-proposal-apply', 'iris-proposal-discard', 'iris-proposal-toggle']) {
+            expect(hasTouchHeight(root.querySelector(`[data-part="${part}"]`) as HTMLElement), part).toBe(true)
+        }
+    })
+
+    test('guard: the link line gains only a leading alert glyph and keeps its text as a direct text node', () => {
+        const root = show(cardOf([change('firstMessageFix', 'hi')], { hosts: ['x.invalid'] }))
+        const line = root.querySelector('[data-part="iris-proposal-links"]') as HTMLElement
+        expect(line.firstElementChild?.tagName.toLowerCase()).toBe('svg')
+        expect(line.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
+        expect(Array.from(line.childNodes).some((node) => node.nodeType === 3 && (node.textContent ?? '').includes('x.invalid'))).toBe(true)
     })
 })

@@ -100,7 +100,9 @@ import { fillLang } from 'src/lang/fill'
 import { alertConfirm, alertError } from 'src/ts/alert'
 import { installBackGuard, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { irisSession } from 'src/ts/iris/irisSession.svelte'
+import { IRIS_NOTE_SPEAKER } from 'src/ts/iris/irisDialogue'
 import IrisModal from './IrisModal.svelte'
+import { edgeOf, edgeRatio, hasTouchHeight, lightAndDefault, paintOf, ratio, surfaceOf, textRatio } from './irisSchemeContrast.test-helpers'
 
 // happy-dom has no Web Animations API; Svelte transitions call `element.animate`.
 Element.prototype.animate = (() => {
@@ -378,5 +380,131 @@ describe('T-UI8 loading and unreadable conversations', () => {
         await settle()
         expect(requests).toHaveLength(0)
         expect(stored('dialogue:cha-a')).toEqual([{ speaker: 'Iris', text: 'Kept' }])
+    })
+})
+
+/**
+ * The visual pass (#1227). The contrast checks read the rendered class lists through the class-to-scheme mapper against the built-in
+ * light and Default schemes (no pack). T1-T4 and T14 fail on the base for the reason named in each test; the icon and structure
+ * tests are compatibility guards for the markup the visual pass keeps.
+ */
+describe('#1227 the sheet look', () => {
+    const SCHEMES = lightAndDefault()
+    const seedLines = () => forage.items.set('dialogue:cha-a', [
+        { speaker: 'Iris', text: 'Prose reply' },
+        { speaker: 'You', text: 'My question' },
+        { speaker: IRIS_NOTE_SPEAKER, text: 'Applied note' },
+    ])
+    const textPart = (target: HTMLElement, text: string) => {
+        const found = Array.from(target.querySelectorAll('[data-part="modal-text"]')).filter((el) => el.tagName === 'DIV' && el.textContent?.trim() === text)
+        expect(found, text).toHaveLength(1)
+        return found[0] as HTMLElement
+    }
+
+    test('T1 an Iris reply has no own fill, a You line is a bordered fill, a Note line sits on a start rule', async () => {
+        seedLines()
+        const target = await openSheet()
+        const iris = textPart(target, 'Prose reply')
+        const you = textPart(target, 'My question')
+        const note = textPart(target, 'Applied note')
+        expect(paintOf(iris).fill).toBeNull()
+        expect(paintOf(note).fill).toBeNull()
+        expect(paintOf(you).fill).not.toBeNull()
+        expect(paintOf(you).hasBorderWidth).toBe(true)
+        expect(paintOf(you).edgeColour).not.toBeNull()
+        expect(edgeOf(note)).toBe('borderc')
+        expect(paintOf(note).hasBorderWidth).toBe(true)
+        for (const values of SCHEMES) {
+            expect(textRatio(values, iris), values.name).toBeGreaterThanOrEqual(4.5)
+            expect(textRatio(values, note), values.name).toBeGreaterThanOrEqual(4.5)
+            expect(textRatio(values, you), values.name).toBeGreaterThanOrEqual(4.5)
+        }
+    })
+
+    test('T2 the Send edge is at least 3:1 against the composer in both schemes', async () => {
+        const target = await openSheet()
+        type(target, 'hello')
+        const send = buttonByText(target, language.uiCommon.send)
+        for (const values of SCHEMES) {
+            expect(edgeRatio(values, send), values.name).toBeGreaterThanOrEqual(3)
+        }
+    })
+
+    test('T3 the unsupported-model notice is at least 4.5:1 text with a red rule of at least 3:1 in both schemes', async () => {
+        DBState.db = database('plugin-model')
+        const target = await openSheet()
+        const notice = textPart(target, language.iris.unsupportedModel)
+        for (const values of SCHEMES) {
+            expect(textRatio(values, notice), values.name).toBeGreaterThanOrEqual(4.5)
+            expect(ratio(values, 'draculared', surfaceOf(notice)), values.name).toBeGreaterThanOrEqual(3)
+        }
+        expect(paintOf(notice).sideColours).toContain('draculared')
+    })
+
+    test('T3 the load-failed notice is at least 4.5:1 text with a red rule of at least 3:1 in both schemes', async () => {
+        forage.items.set('dialogue:cha-a', [{ speaker: 'Iris', text: 'Kept' }])
+        forage.failGet.add('dialogue:cha-a')
+        const target = await openSheet()
+        const notice = textPart(target, language.iris.loadFailed)
+        for (const values of SCHEMES) {
+            expect(textRatio(values, notice), values.name).toBeGreaterThanOrEqual(4.5)
+            expect(ratio(values, 'draculared', surfaceOf(notice)), values.name).toBeGreaterThanOrEqual(3)
+        }
+        expect(paintOf(notice).sideColours).toContain('draculared')
+    })
+
+    test('T4 the field edge is at least 3:1 against the composer in both schemes and the scheme focus ring replaces the outline removal', async () => {
+        const target = await openSheet()
+        const classes = field(target).getAttribute('class') ?? ''
+        for (const values of SCHEMES) {
+            expect(edgeRatio(values, field(target)), values.name).toBeGreaterThanOrEqual(3)
+        }
+        expect(classes.split(/\s+/)).toContain('risu-focus-ring')
+        expect(classes).not.toContain('outline-none')
+    })
+
+    test('T14 the header buttons, the field and Send are 44 px tall', async () => {
+        const target = await openSheet()
+        const header = target.querySelector('[data-part="modal-header"]') as HTMLElement
+        const buttons = Array.from(header.querySelectorAll('button'))
+        expect(buttons).toHaveLength(3)
+        for (const button of buttons) expect(hasTouchHeight(button), button.textContent?.trim()).toBe(true)
+        expect(hasTouchHeight(field(target))).toBe(true)
+        expect(hasTouchHeight(buttonByText(target, language.uiCommon.send))).toBe(true)
+    })
+
+    test('T14 Stop is 44 px tall while a run is live', async () => {
+        const target = await openSheet()
+        await ask(target, 'hello')
+        expect(hasTouchHeight(buttonByText(target, language.utility.stop))).toBe(true)
+    })
+
+    test('T14 Continue is 44 px tall on the tool-round limit row', async () => {
+        const target = await openSheet()
+        const first = await ask(target, 'hello')
+        first.arg.toolLoop!.capped = true
+        first.resolve({ type: 'fail', result: 'limit' })
+        await settle()
+        expect(hasTouchHeight(buttonByText(target, language.iris.continue))).toBe(true)
+    })
+
+    test('guard: the header starts with the 20 px sparkle before the title, and the title text is still Iris', async () => {
+        const target = await openSheet()
+        const header = target.querySelector('[data-part="modal-header"]') as HTMLElement
+        const icon = header.firstElementChild as Element
+        expect(icon.tagName.toLowerCase()).toBe('svg')
+        expect(icon.getAttribute('width')).toBe('20')
+        expect(icon.getAttribute('aria-hidden')).toBe('true')
+        expect(icon.hasAttribute('data-part')).toBe(false)
+        expect((target.querySelector('[data-part="modal-title"]') as HTMLElement).textContent).toBe('Iris')
+    })
+
+    test('guard: a notice keeps its text as a direct text node and gains only a leading alert glyph', async () => {
+        DBState.db = database('plugin-model')
+        const target = await openSheet()
+        const notice = textPart(target, language.iris.unsupportedModel)
+        expect(notice.firstElementChild?.tagName.toLowerCase()).toBe('svg')
+        expect(notice.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
+        expect(Array.from(notice.childNodes).some((node) => node.nodeType === 3 && node.textContent?.trim() === language.iris.unsupportedModel)).toBe(true)
     })
 })
