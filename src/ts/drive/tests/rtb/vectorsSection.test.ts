@@ -40,6 +40,7 @@ import { VECTORS_KEY_PREFIX, VECTORS_MAX_RECORD_BYTES } from 'src/ts/drive/rtb/s
 import {
     applySideAction,
     readSideStore,
+    sideResultIsNamed,
     type SideBackends,
     type SideBodyReader,
     type SideRestoreResult,
@@ -273,7 +274,6 @@ describe('the round trip of real persisted folders (G3)', () => {
         const bytes = await exportedFile(source)
         const target = createMemoryByteStore()
         target.files.set(`${PREFIX}stale/head`, Uint8Array.of(1))
-        target.files.set(`${PREFIX}${foreignSeg}/c9`, Uint8Array.of(5))
         target.files.set('database/untouched', Uint8Array.of(4))
         const result = await restoreVectors(rangeSourceOfBytes(bytes), target)
 
@@ -330,7 +330,7 @@ describe('an old reader and the other rows (G2, G5)', () => {
         expect(current.kind === 'ok' && current.notice.unknownOptionalRows).toEqual([])
     })
 
-    test('G5: a file with no vectors row clears the store, and is named nothing', async () => {
+    test('G5: a file with no vectors row clears the readable and damaged folders, spares a newer-version folder, and is named nothing', async () => {
         await seedWorld()
         const bytes = (await fileOf({})).toBytes()
         const target = createMemoryByteStore()
@@ -338,7 +338,7 @@ describe('an old reader and the other rows (G2, G5)', () => {
         target.files.set(`${PREFIX}foreign/head`, encoder.encode(JSON.stringify({ f: MAGIC, v: 2 })))
         const result = await restoreVectors(rangeSourceOfBytes(bytes), target)
         expect(result).toEqual({ id: VECTORS_ID, status: 'absent' })
-        expect(vectorFiles(target).size).toBe(0)
+        expect([...vectorFiles(target).keys()]).toEqual([`${PREFIX}foreign/head`])
     })
 
     test('a row of a newer version clears the store and is named newer', async () => {
@@ -347,6 +347,96 @@ describe('an old reader and the other rows (G2, G5)', () => {
         const action = decideSideSection(VECTORS_ID, [{ ...row(VECTORS_ID), v: 2 }], [])
         expect(await applySideAction(action, null, backendsOver(target))).toEqual({ id: VECTORS_ID, status: 'newer', v: 2 })
         expect(vectorFiles(target).size).toBe(0)
+    })
+
+    describe('a restore spares a newer-version folder (#1221, MC-350 item 3)', () => {
+        const FOREIGN = 'foreignF'
+        const foreignHead = encoder.encode(JSON.stringify({ f: MAGIC, v: 2, opaque: 'from a newer build' }))
+
+        async function seededTarget(): Promise<MemoryByteStore> {
+            const readable = await persistChat('chat-r', 3)
+            const target = createMemoryByteStore()
+            for (const [key, bytes] of source.files) {
+                if (key.startsWith(`${PREFIX}${readable}/`)) {
+                    target.files.set(key, bytes)
+                }
+            }
+            target.files.set(`${PREFIX}damaged/head`, Uint8Array.of(1))
+            target.files.set(`${PREFIX}stray`, Uint8Array.of(2))
+            target.files.set(`${PREFIX}${FOREIGN}/head`, foreignHead)
+            target.files.set(`${PREFIX}${FOREIGN}/c1`, Uint8Array.of(7, 7))
+            target.files.set('database/untouched', Uint8Array.of(4))
+            return target
+        }
+
+        function expectOnlyForeignLeft(target: MemoryByteStore): void {
+            expect([...vectorFiles(target).keys()]).toEqual([`${PREFIX}${FOREIGN}/c1`, `${PREFIX}${FOREIGN}/head`])
+            expect(target.files.get(`${PREFIX}${FOREIGN}/head`)).toEqual(foreignHead)
+            expect(target.files.get(`${PREFIX}${FOREIGN}/c1`)).toEqual(Uint8Array.of(7, 7))
+            expect(target.files.get('database/untouched')).toEqual(Uint8Array.of(4))
+            expect(target.deletes.some((key) => key.startsWith(`${PREFIX}${FOREIGN}/`))).toBe(false)
+        }
+
+        test('a v1 row without the foreign folder clears everything else and keeps the foreign bytes', async () => {
+            const target = await seededTarget()
+            const text = await lineOf('new/head', Uint8Array.of(9))
+            const result = await applySideAction({ kind: 'restore', id: VECTORS_ID, row: row(VECTORS_ID) }, readerOf(text), backendsOver(target))
+            expect(result).toMatchObject({ status: 'ok', written: 1, skipped: [] })
+            expect(target.files.get(`${PREFIX}new/head`)).toEqual(Uint8Array.of(9))
+            target.files.delete(`${PREFIX}new/head`)
+            expectOnlyForeignLeft(target)
+        })
+
+        test('an absent row clears the readable cache and keeps the foreign bytes', async () => {
+            const target = await seededTarget()
+            const action = decideSideSection(VECTORS_ID, [], [])
+            expect(await applySideAction(action, null, backendsOver(target))).toEqual({ id: VECTORS_ID, status: 'absent' })
+            expectOnlyForeignLeft(target)
+        })
+
+        test('a newer row clears the readable cache and keeps the foreign bytes', async () => {
+            const target = await seededTarget()
+            const action = decideSideSection(VECTORS_ID, [{ ...row(VECTORS_ID), v: 2 }], [])
+            expect(await applySideAction(action, null, backendsOver(target))).toEqual({ id: VECTORS_ID, status: 'newer', v: 2 })
+            expectOnlyForeignLeft(target)
+        })
+
+        test('a backup folder under the surviving foreign seg is skipped and named; the other folders are written', async () => {
+            const target = await seededTarget()
+            const text = (await lineOf(`${FOREIGN}/head`, Uint8Array.of(1))) + (await lineOf(`${FOREIGN}/c2`, Uint8Array.of(2))) + (await lineOf('other/head', Uint8Array.of(3)))
+            const result = await applySideAction({ kind: 'restore', id: VECTORS_ID, row: row(VECTORS_ID) }, readerOf(text), backendsOver(target))
+            expect(result).toEqual({
+                id: VECTORS_ID,
+                status: 'ok',
+                written: 1,
+                skipped: [{ key: `${FOREIGN}/head`, why: 'foreign-folder' }, { key: `${FOREIGN}/c2`, why: 'foreign-folder' }],
+            })
+            expect(sideResultIsNamed(result)).toBe(true)
+            expect(target.files.get(`${PREFIX}other/head`)).toEqual(Uint8Array.of(3))
+            expect(target.files.has(`${PREFIX}${FOREIGN}/c2`)).toBe(false)
+            expect(target.files.get(`${PREFIX}${FOREIGN}/head`)).toEqual(foreignHead)
+            expect(target.files.get(`${PREFIX}${FOREIGN}/c1`)).toEqual(Uint8Array.of(7, 7))
+        })
+
+        test('a backup seg that only starts with the spared seg is not skipped', async () => {
+            const target = await seededTarget()
+            const text = await lineOf(`${FOREIGN}2/head`, Uint8Array.of(5))
+            const result = await applySideAction({ kind: 'restore', id: VECTORS_ID, row: row(VECTORS_ID) }, readerOf(text), backendsOver(target))
+            expect(result).toMatchObject({ status: 'ok', written: 1, skipped: [] })
+            expect(target.files.get(`${PREFIX}${FOREIGN}2/head`)).toEqual(Uint8Array.of(5))
+        })
+
+        test('a failed head read in the clear leaves the store untouched and reports a clear failure', async () => {
+            const target = await seededTarget()
+            const before = vectorFiles(target)
+            const failing: SideBackends = {
+                ...backendsOver(target),
+                vectors: async () => ({ ...target, list: target.list.bind(target), read: async () => { throw new Error('read failed') }, deleteMany: target.deleteMany.bind(target) }) as unknown as MemoryByteStore,
+            }
+            const result = await applySideAction(decideSideSection(VECTORS_ID, [], []), null, failing)
+            expect(result).toMatchObject({ status: 'write-failed', phase: 'clear' })
+            expect(vectorFiles(target)).toEqual(before)
+        })
     })
 
     test('an unreadable export is omitted and the target store is left alone', async () => {

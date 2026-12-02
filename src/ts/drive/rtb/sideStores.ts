@@ -260,7 +260,7 @@ export type SideBodyReader = (sink: BodySink) => Promise<{ ok: true, reason?: un
 
 export interface SideSkip {
     key: string
-    why: 'unknown-tag' | 'not-allowlisted'
+    why: 'unknown-tag' | 'not-allowlisted' | 'foreign-folder'
     tag?: string
 }
 
@@ -295,7 +295,7 @@ export function sideResultIsNamed(result: SideRestoreResult): boolean {
 
 type Accepted =
     | { kind: 'write', key: string, value: unknown }
-    | { kind: 'skip', why: 'not-allowlisted' }
+    | { kind: 'skip', why: 'not-allowlisted' | 'foreign-folder' }
     | { kind: 'bad', reason: string }
 
 interface StoreOps {
@@ -327,18 +327,38 @@ function prefixConflict(keys: ReadonlySet<string>): string | null {
 }
 
 function vectorOps(backends: SideBackends): StoreOps {
+    // The `<seg>/` key prefixes of the newer-version folders the clear spared; pass 2 skips backup records into them.
+    const spared = new Set<string>()
     return {
         clearsBeforeRestore: true,
         prefixFree: true,
-        // Deletes every key under the prefix, foreign folders included: the restored file replaces the cache whole.
+        // Deletes the readable and damaged folders and the stray keys. A foreign folder (a newer build's, which this
+        // build cannot read) is kept, never overwritten (MC-350): the restore replaces only what this build can judge.
         clear: async () => {
             const { holdVectorPersist } = await import('../../process/memory/chroMemory/vectorPersist')
             const release = await holdVectorPersist()
             try {
+                spared.clear()
                 const store = await vectorStoreOf(backends)
-                const keys = store === null ? [] : await store.list(VECTORS_KEY_PREFIX)
-                if (store !== null && keys.length > 0) {
-                    await store.deleteMany(keys.map((key) => ({ key, condition: 'unconditional' as const })))
+                if (store === null) {
+                    return
+                }
+                const keys = await store.list(VECTORS_KEY_PREFIX)
+                if (keys.length === 0) {
+                    return
+                }
+                const { listFolders } = await import('../../process/memory/chroMemory/vectorPersist')
+                const foreign = (await listFolders(store)).filter((folder) => folder.kind === 'foreign')
+                const keep = new Set<string>()
+                for (const folder of foreign) {
+                    spared.add(`${VECTORS_KEY_PREFIX}${folder.seg}/`)
+                    for (const key of folder.keys) {
+                        keep.add(key)
+                    }
+                }
+                const doomed = keys.filter((key) => !keep.has(key))
+                if (doomed.length > 0) {
+                    await store.deleteMany(doomed.map((key) => ({ key, condition: 'unconditional' as const })))
                 }
             } finally {
                 release()
@@ -355,6 +375,11 @@ function vectorOps(backends: SideBackends): StoreOps {
                 return { kind: 'bad', reason: `the key ${JSON.stringify(key)} names no folder` }
             }
             const full = `${VECTORS_KEY_PREFIX}${key}`
+            for (const prefix of spared) {
+                if (full.startsWith(prefix)) {
+                    return { kind: 'skip', why: 'foreign-folder' }
+                }
+            }
             const violation = nodeCreatableViolation(full) ?? tauriCreatableViolation(full)
             return violation === null
                 ? { kind: 'write', key: full, value }
