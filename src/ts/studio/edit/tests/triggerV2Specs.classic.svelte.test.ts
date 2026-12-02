@@ -123,7 +123,7 @@ function specNames(type: string, condition = '='): string[] {
         } else names.push(label)
     }
     for (const field of V2_EFFECT_SPECS.get(type)!.fields) add(field)
-    if (type === 'v2IfAdvanced') names.push(language.triggerInputLabels.addElse)
+    if (type === 'v2IfAdvanced' || type === 'v2If') names.push(language.triggerInputLabels.addElse)
     return names
 }
 

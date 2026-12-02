@@ -15,6 +15,7 @@ const EXTRA_LABELS = {
     conditionLoose: (table: typeof languageEnglish) => table.sidebarUi.conditionLoose,
     conditionStrict: (table: typeof languageEnglish) => table.sidebarUi.conditionStrict,
     conditionRegex: (table: typeof languageEnglish) => table.sidebarUi.conditionRegex,
+    streaming: (table: typeof languageEnglish) => table.streaming,
 } as const
 
 export type FieldLabelKey = TriggerLabelKey | keyof typeof EXTRA_LABELS
@@ -308,6 +309,54 @@ const LOREBOOK_OTHERS_SPECS: ReadonlyArray<readonly [string, string, readonly Ef
     ['Others', 'v2Tokenize', [operand('value', 'valueType', 'value'), OUTPUT_VAR]],
 ]
 
+/** The six comparisons the deprecated `v2If` offers; `v2IfAdvanced` adds the set, string and truthy ones. */
+const IF_BASIC_CONDITIONS: readonly FieldOption[] = [
+    { value: '=', labelKey: 'conditionEqual' },
+    { value: '!=', labelKey: 'conditionNotEqual' },
+    { value: '>', labelKey: 'conditionGreater' },
+    { value: '<', labelKey: 'conditionLess' },
+    { value: '>=', labelKey: 'conditionGreaterEqual' },
+    { value: '<=', labelKey: 'conditionLessEqual' },
+]
+
+const SPECIAL_LOWLEVEL_DEPRECATED_SPECS: ReadonlyArray<readonly [string, string, readonly EffectField[]]> = [
+    ['Special', 'v2GetDisplayState', [OUTPUT_VAR]],
+    ['Special', 'v2SetDisplayState', [operand('value', 'valueType', 'value')]],
+    ['Special', 'v2GetRequestState', [operand('index', 'indexType', 'index'), OUTPUT_VAR]],
+    ['Special', 'v2SetRequestState', [operand('index', 'indexType', 'index'), operand('value', 'valueType', 'value')]],
+    ['Special', 'v2GetRequestStateRole', [operand('index', 'indexType', 'index'), OUTPUT_VAR]],
+    ['Special', 'v2SetRequestStateRole', [operand('index', 'indexType', 'index'), operand('value', 'valueType', 'value')]],
+    ['Special', 'v2GetRequestStateLength', [OUTPUT_VAR]],
+    ['Low Level', 'v2SendAIprompt', []],
+    ['Low Level', 'v2ImgGen', [
+        operand('value', 'valueType', 'prompt', { multiline: true }),
+        operand('negValue', 'negValueType', 'negPrompt', { multiline: true }),
+        OUTPUT_VAR,
+    ]],
+    ['Low Level', 'v2CheckSimilarity', [operand('source', 'sourceType', 'source'), operand('value', 'valueType', 'value'), OUTPUT_VAR]],
+    ['Low Level', 'v2RunLLM', [
+        operand('value', 'valueType', 'prompt', { multiline: true }),
+        {
+            key: 'model', kind: 'enum', labelKey: 'model',
+            options: [{ value: 'model', labelKey: 'modelMain' }, { value: 'submodel', labelKey: 'modelSub' }],
+        },
+        { key: 'streaming', kind: 'bool', labelKey: 'streaming' },
+        OUTPUT_VAR,
+    ]],
+    ['Deprecated', 'v2If', [
+        { key: 'source', kind: 'varName', labelKey: 'varName' },
+        { key: 'condition', kind: 'enum', labelKey: 'condition', options: IF_BASIC_CONDITIONS },
+        operand('target', 'targetType', 'value'),
+    ]],
+    ['Deprecated', 'v2ModifyLorebook', [operand('target', 'targetType', 'target'), operand('value', 'valueType', 'value')]],
+    ['Deprecated', 'v2GetLorebook', [operand('target', 'targetType', 'target'), OUTPUT_VAR]],
+    // Classic has no form for it: its `outputVar` is kept, never shown (spec 3.5, TS33 d).
+    ['Deprecated', 'v2GetLorebookCount', []],
+    ['Deprecated', 'v2GetLorebookEntry', [operand('index', 'indexType', 'index'), OUTPUT_VAR]],
+    ['Deprecated', 'v2SetLorebookActivation', [operand('index', 'indexType', 'index'), { key: 'value', kind: 'bool', labelKey: 'alwaysActive' }]],
+    ['Deprecated', 'v2GetLorebookIndexViaName', [operand('name', 'nameType', 'name'), OUTPUT_VAR]],
+]
+
 /** The form of each effect type that has one, in classic's field order. Look types up with `get` only. */
 export const V2_EFFECT_SPECS: ReadonlyMap<string, EffectSpec> = new Map([
     ...CONTROL_SPECS.map(([type, fields]) => [type, { category: 'Control', fields }] as const),
@@ -315,6 +364,7 @@ export const V2_EFFECT_SPECS: ReadonlyMap<string, EffectSpec> = new Map([
     ...STRING_DATA_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
     ...ARRAY_DICT_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
     ...LOREBOOK_OTHERS_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
+    ...SPECIAL_LOWLEVEL_DEPRECATED_SPECS.map(([category, type, fields]) => [type, { category, fields }] as const),
 ])
 
 /** Whether the sheet can edit this type. It never asks the engine: an effect the engine rejects stays editable. */
