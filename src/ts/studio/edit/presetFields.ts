@@ -52,7 +52,7 @@ export interface PresetNumberRange {
 export const DISABLED_NUMBER = -1000
 
 export interface PresetFieldSpec {
-    readonly value: 'text' | 'bool' | 'number' | 'textList' | 'biasList' | 'numberList'
+    readonly value: 'text' | 'bool' | 'number' | 'textList' | 'biasList' | 'numberList' | 'promptItemList'
     // The `botPreset` property of the slot (the container property for a container key).
     readonly slot: keyof botPreset
     // The working property of the active preset, or `slotOnly` for a value the working settings do not carry.
@@ -458,6 +458,9 @@ export const PRESET_FIELDS: { readonly [P in PresetFieldPath]: PresetFieldSpec }
     presetSepParamOverridesDeepseekReasoningEffort: inSepParam('overrides', 'deepseek_reasoning_effort'),
     presetSepParamOverridesReasoningEffort: inSepParam('overrides', 'reasoning_effort'),
     presetSepParamOverridesVerbosity: inSepParam('overrides', 'verbosity'),
+    // `null` and absent both mean no template; a stored non-list reads as no template too. Only the enabling switch creates
+    // the list, and its undo writes `null`. The writer does not normalize: a carried unknown role stays as stored.
+    presetPromptTemplate: plain('promptTemplate', 'promptItemList', 'notSet', { unset: 'null' }),
 }
 
 // The value a container is created with by the first write into an absent or null one: what `setPreset` gives a slot

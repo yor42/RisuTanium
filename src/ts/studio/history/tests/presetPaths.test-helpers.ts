@@ -272,6 +272,9 @@ export const PRESET_706E_BOOLEAN_PATHS = ['presetEnableCustomFlags'] as const
 
 export const PRESET_706E_LIST_PATHS = ['presetCustomFlags'] as const
 
+// The prompt template path (#707 stage a), appended after the character fix rows: the whole item list.
+export const PRESET_707A_PATHS = ['presetPromptTemplate'] as const
+
 // The separate-parameter paths (#706 stage f), appended after the custom flag paths: the mode pair, then the 15 block keys of each of
 // the five blocks (memory, emotion, translate, otherAx, overrides) in classic row order. The pair is the only path not in PRESET_FIELDS.
 export const PRESET_706F_PATHS = [

@@ -3035,6 +3035,8 @@ export const languageSpanish = {
     "studioPresetSectionOther": "Otros",
     "studioPresetUsesTemplate": "Este preset usa una plantilla de prompt, así que el prompt principal, el jailbreak, la nota global y el orden de formato no se usan.",
     "studioPresetEditTemplateItems": "Editar los elementos de la plantilla en el editor clásico",
+    "studioPresetTemplateAddTitle": "Añadir elemento",
+    "studioPresetTemplateItemFallback": (n: number) => `Elemento ${n}`,
     "studioPresetProviderSettings": "Los interruptores globales de la app para el respaldo, middle-out y el modo Ooba, y la clave, están en Ajustes.",
     "studioPresetSepParamsImportInvalid": "Este archivo no es un conjunto de parámetros",
     "studioPresetProviderGroup": "Ajustes de proveedor",

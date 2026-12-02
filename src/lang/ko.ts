@@ -3029,6 +3029,8 @@ export const languageKorean = {
     "studioPresetSectionOther": "기타",
     "studioPresetUsesTemplate": "이 프리셋은 프롬프트 템플릿을 사용하므로 메인 프롬프트, 탈옥, 글로벌 노트, 포맷 순서는 사용되지 않아요.",
     "studioPresetEditTemplateItems": "클래식 편집기에서 템플릿 항목 편집",
+    "studioPresetTemplateAddTitle": "항목 추가",
+    "studioPresetTemplateItemFallback": (n: number) => `항목 ${n}`,
     "studioPresetProviderSettings": "앱 전체 대체(폴백), middle-out, Ooba 모드 스위치와 키는 설정에 있어요.",
     "studioPresetSepParamsImportInvalid": "이 파일은 파라미터 세트가 아니에요",
     "studioPresetProviderGroup": "제공자 설정",

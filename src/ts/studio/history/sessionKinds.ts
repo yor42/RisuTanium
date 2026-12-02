@@ -253,6 +253,7 @@ export const SESSION_OWNER_KINDS = {
             'presetSepParamOverridesDeepseekReasoningEffort',
             'presetSepParamOverridesReasoningEffort',
             'presetSepParamOverridesVerbosity',
+            'presetPromptTemplate',
         ],
         objLists: ['regex'],
     },

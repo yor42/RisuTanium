@@ -3164,6 +3164,8 @@ export const languageJapanese = {
     studioPresetSectionOther: "その他",
     studioPresetUsesTemplate: "このプリセットはプロンプトテンプレートを使用しているため、メインプロンプト、ジェイルブレイク、グローバルノート、フォーマット順序は使われません。",
     studioPresetEditTemplateItems: "クラシックエディターでテンプレート項目を編集",
+    studioPresetTemplateAddTitle: "項目を追加",
+    studioPresetTemplateItemFallback: (n: number) => `項目 ${n}`,
     studioPresetProviderSettings: "アプリ全体のフォールバック、middle-out、Oobaモードのスイッチ、およびキーは設定にあります。",
     studioPresetSepParamsImportInvalid: "このファイルはパラメーターのセットではありません",
     studioPresetProviderGroup: "プロバイダー設定",

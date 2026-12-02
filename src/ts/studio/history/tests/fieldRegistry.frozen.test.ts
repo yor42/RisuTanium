@@ -312,6 +312,8 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['depthPromptFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'depth_prompt.prompt', keepForeign: true }],
     ['firstMessageFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'firstMessage', keepForeign: true }],
     ['exampleMessageFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'exampleMessage', keepForeign: true }],
+    // The preset prompt template list (#707 stage a): session-only, created only by the enabling switch.
+    ['presetPromptTemplate', { value: 'promptItemList', holders: [], absent: 'keep', editWhenAbsent: false }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -380,11 +382,11 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
             expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS].some((each) => each === path) ? [] : ['module'])
         }
     })
-    test('F-e: every value type is text, bool, number, textList, biasList or numberList; a number, textList or numberList path is session-only (no builtin holder)', () => {
+    test('F-e: every value type is text, bool, number, textList, biasList, numberList or promptItemList; a number, textList, numberList or promptItemList path is session-only (no builtin holder)', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         for (const path of Object.keys(specs)) {
-            expect(['text', 'bool', 'number', 'textList', 'biasList', 'numberList'], path).toContain(specs[path].value)
-            if (specs[path].value === 'number' || specs[path].value === 'textList' || specs[path].value === 'numberList') {
+            expect(['text', 'bool', 'number', 'textList', 'biasList', 'numberList', 'promptItemList'], path).toContain(specs[path].value)
+            if (specs[path].value === 'number' || specs[path].value === 'textList' || specs[path].value === 'numberList' || specs[path].value === 'promptItemList') {
                 expect(specs[path].holders, path).toEqual([])
             }
         }
