@@ -134,6 +134,7 @@ function forwardWrites(ops: readonly Op[], w?: World): WriteOp[] {
             case 'objRemove':
             case 'objSet':
             case 'propSet':
+            case 'objListSet':
                 return []
             default:
                 return [op]

@@ -324,7 +324,7 @@ function presetReader(id: string): LiveReader {
 }
 
 // The regex ops of a batch: the insert, remove and set of the regex list.
-type RegexWrite = Exclude<ObjWrite, { op: 'propSet' }>
+type RegexWrite = Exclude<ObjWrite, { op: 'propSet' | 'objListSet' }>
 
 function isRegexWrite(write: WriteOp): write is RegexWrite {
     return (write.op === 'objInsert' || write.op === 'objRemove' || write.op === 'objSet') && write.list === 'regex'

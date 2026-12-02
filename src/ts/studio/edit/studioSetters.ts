@@ -191,6 +191,21 @@ export function listOfHolder(holder: object, property: string): unknown[] | null
     return Array.isArray(stored) ? stored : null
 }
 
+// The raw stored value of a holder's list property as a plain JSON copy (the copy the save codec writes), with whether
+// the property holds anything; null when the value has no JSON form.
+function rawListOf(holder: object, property: string): { present: boolean; value: JsonValue | undefined } | null {
+    const stored = fieldsView(holder)[property]
+    if (stored === undefined) {
+        return { present: false, value: undefined }
+    }
+    try {
+        const value = toPlainJson(stored)
+        return value === undefined ? null : { present: true, value }
+    } catch {
+        return null
+    }
+}
+
 // The property of an object list on one kind of holder, or null when the list has no row there.
 function listPropertyOf(list: ObjListName, kind: 'character' | 'chat' | 'module'): string | null {
     const row: ObjHolderRow | undefined = OBJ_LIST_HOLDERS[list]
@@ -209,6 +224,10 @@ export function createLiveReader(target: LiveTarget): LiveReader {
         objList(list) {
             const property = listPropertyOf(list, kind)
             return property === null ? null : listOfHolder(chat ?? live, property)
+        },
+        objListRaw(list) {
+            const property = listPropertyOf(list, kind)
+            return property === null ? null : rawListOf(chat ?? live, property)
         },
         prop(name) {
             const row: ObjPropRow | undefined = OBJ_PROPS[name]
@@ -341,6 +360,10 @@ export function createModuleLiveReader(module: RisuModule): LiveReader {
         objList(list) {
             const property = listPropertyOf(list, 'module')
             return property === null ? null : listOfHolder(module, property)
+        },
+        objListRaw(list) {
+            const property = listPropertyOf(list, 'module')
+            return property === null ? null : rawListOf(module, property)
         },
         // The list's property is not an own key, or holds `undefined`; a stored `null` is a property.
         objListAbsent(list) {
@@ -754,7 +777,8 @@ function writeCharacterFolder(live: character, folder: AssetWriteExtras['folder'
 
 // One obj write on a live holder (a character or a chat), in place. Every list is re-read through its property at the
 // moment of use and never held as a local array: a reactive proxy keeps a stale length for a raw array assigned into
-// it. An absent list is created by assigning the finished array; a stored non-list is never written.
+// it. An absent list is created by assigning the finished array; a stored non-list is written only by an
+// `objListSet`, which replaces the whole property value.
 function writeObjInPlace(holder: object, kind: 'character' | 'chat', write: ObjWrite): void {
     const fields = fieldsView(holder)
     if (write.op === 'propSet') {
@@ -768,6 +792,15 @@ function writeObjInPlace(holder: object, kind: 'character' | 'chat', write: ObjW
             if (copy !== undefined) {
                 fields[write.prop] = copy
             }
+        }
+        return
+    }
+    if (write.op === 'objListSet') {
+        // Decided before the stored-non-list early return below: this write is the one that replaces such a value.
+        const replaced = listPropertyOf(write.list, kind)
+        const copy = replaced === null ? undefined : toPlainJson(write.value)
+        if (replaced !== null && copy !== undefined) {
+            fields[replaced] = copy
         }
         return
     }
@@ -863,6 +896,7 @@ export function applyCharacterWrites(live: character | groupChat, writes: readon
             case 'objRemove':
             case 'objSet':
             case 'propSet':
+            case 'objListSet':
                 writeObjInPlace(live, 'character', write)
                 break
         }
@@ -908,11 +942,20 @@ export function buildWrittenModule(live: RisuModule, writes: readonly WriteOp[],
     const ownElements = new Set<object>()
     // The properties a `created` remove undid: such a property is deleted again when its list ends empty.
     const createdProps = new Set<string>()
-    // A stored non-list (the repair-needed shape) is never replaced: its writes are skipped.
+    // The properties a list replacement wrote, by value. A property in this map reads through its replaced value, so a
+    // later list op of the same call seeds from it (an empty list) or skips it (a stored non-list).
+    const replaced = new Map<string, unknown>()
+    // A stored non-list (the repair-needed shape) is never edited by a list op: its writes are skipped.
     const objListOf = (property: string): unknown[] | null => {
         let list = objLists.get(property)
         if (!list) {
-            const stored = listOfHolder(live, property)
+            let stored: unknown[] | null
+            if (replaced.has(property)) {
+                const value = replaced.get(property)
+                stored = Array.isArray(value) ? value : null
+            } else {
+                stored = listOfHolder(live, property)
+            }
             if (stored === null) {
                 return null
             }
@@ -933,6 +976,15 @@ export function buildWrittenModule(live: RisuModule, writes: readonly WriteOp[],
                 rows.splice(write.index, 0, [...write.tuple])
             } else {
                 rows[write.index] = [...write.after]
+            }
+        } else if (write.op === 'objListSet') {
+            const property = listPropertyOf(write.list, 'module')
+            const copy = property === null ? undefined : toPlainJson(write.value)
+            if (property !== null && copy !== undefined) {
+                // Earlier edits of this call to the property are superseded by the replacement.
+                objLists.delete(property)
+                createdProps.delete(property)
+                replaced.set(property, copy)
             }
         } else if (write.op === 'objInsert' || write.op === 'objRemove' || write.op === 'objSet') {
             const property = listPropertyOf(write.list, 'module')
@@ -997,6 +1049,11 @@ export function buildWrittenModule(live: RisuModule, writes: readonly WriteOp[],
             delete fieldsView(next)[property]
         } else {
             fieldsView(next)[property] = list
+        }
+    }
+    for (const [property, value] of replaced) {
+        if (!objLists.has(property)) {
+            fieldsView(next)[property] = value
         }
     }
     if (rows) {
@@ -1093,7 +1150,7 @@ export function applyChatWrites(live: Chat, writes: readonly WriteOp[]): void {
     for (const write of writes) {
         if (write.op === 'set' && isHeldBy(write.path, 'chat')) {
             writeHeld(live, write.path, write.value)
-        } else if (write.op === 'objInsert' || write.op === 'objRemove' || write.op === 'objSet') {
+        } else if (write.op === 'objInsert' || write.op === 'objRemove' || write.op === 'objSet' || write.op === 'objListSet') {
             writeObjInPlace(live, 'chat', write)
         }
     }

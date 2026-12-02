@@ -111,7 +111,7 @@ function groupReader(id: string): LiveReader {
 }
 
 // The member ops of a batch: the insert, remove and set of the members list.
-type MemberWrite = Exclude<ObjWrite, { op: 'propSet' }>
+type MemberWrite = Exclude<ObjWrite, { op: 'propSet' | 'objListSet' }>
 
 function isMembersWrite(write: WriteOp): write is MemberWrite {
     return (write.op === 'objInsert' || write.op === 'objRemove' || write.op === 'objSet') && write.list === MEMBERS

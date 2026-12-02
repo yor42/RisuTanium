@@ -133,8 +133,9 @@
     import { afterFlush } from '../../ts/afterFlush'
     import { readStored } from '../../ts/studio/edit/moduleNamespaceNotes'
     import { createStudioToasts } from '../../ts/studio/edit/studioToasts'
-    import { buildImport, buildLuaEdit, buildLuaPopupClose, buildModeSwitch, buildUnreadableRemove, switchOfferOf, triggerLuaKey, triggerRowRef, type LuaPopupOpen, type SwitchOffer } from '../../ts/studio/edit/triggerOps'
+    import { buildImport, buildLuaEdit, buildLuaPopupClose, buildListReset, buildModeSwitch, buildUnreadableRemove, switchOfferOf, triggerLuaKey, triggerRowRef, type LuaPopupOpen, type SwitchOffer } from '../../ts/studio/edit/triggerOps'
     import type { TriggerListMode } from '../../ts/studio/edit/triggerTemplates'
+    import { canonicalJson } from '../../ts/studio/history/objectListOps'
     import { characterOwnerKey, moduleOwnerKey } from '../../ts/studio/history/ownerPhase'
     import { beginModuleAck, beginOwnerVisit, endModuleAck, ensureStudioHistory, getStudioHistoryService, historyBannerText } from '../../ts/studio/history/studioHistoryService.svelte'
     import type { LongTextWritePort } from '../../ts/studio/longText/fieldWrite'
@@ -271,6 +272,18 @@
             const target = buttons[before] ?? buttons[before - 1] ?? formRoot?.querySelector<HTMLElement>('[data-part="studio-scripts-mode"]')
             target?.focus()
         })
+    }
+
+    // The Replace with an empty list of a stored value that is not a list. The value pressed on is the exact text the
+    // builder rechecks, so a change elsewhere refuses. No confirm: the toast's Undo restores the old value.
+    function resetList(value: unknown): void {
+        if (!editable) return
+        const expected = canonicalJson(value)
+        if (expected === null) return
+        const result = run(buildListReset(expected), { reportStep: true })
+        if (result.ok !== true || result.stepId === undefined) return
+        toasts.postAssetAction(owner, result.stepId, language.studioScriptsListReplaced)
+        void afterFlush().then(() => formRoot?.querySelector<HTMLElement>('[data-part="studio-scripts-mode"]')?.focus())
     }
 
     function onChip(target: TriggerListMode): void {
@@ -476,6 +489,11 @@
                     <pre class="whitespace-pre-wrap break-words rounded-md border border-darkborderc bg-darkbg p-2 font-sans text-sm">{json.shown}</pre>
                     {#if json.cut}
                         <p class="text-sm text-textcolor2">{language.studioTruncated(ROW_JSON_LIMIT)}</p>
+                    {/if}
+                    {#if canonicalJson(list) !== null}
+                        <div>
+                            <button type="button" data-part="studio-scripts-unreadable-reset" class={buttonClass} aria-disabled={!editable} disabled={!editable} onclick={() => resetList(list)}>{language.studioScriptsUnreadableReset}</button>
+                        </div>
                     {/if}
                 {/if}
             </div>

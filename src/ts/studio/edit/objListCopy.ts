@@ -52,6 +52,7 @@ export function objRefusalText(result: { obj?: ObjRefusal }): string | null {
             const restore = OBJ_LIST_RULES[result.obj.list].restore
             return restore === null ? null : language[restore.modeWouldChange]
         }
+        case 'tooLarge': return language.studioHistoryNoRoom
         case 'changed': return null
     }
 }
@@ -95,6 +96,7 @@ export function loreStepText(label: ObjLabel | PropLabel): string {
         case 'newId': return language.studioLoreStepNewId(name)
         case 'link': return language.studioLoreStepLink(name)
         case 'unlink': return language.studioLoreStepUnlink(name)
+        case 'reset': return language.studioLoreStepEdit(fieldText(label.field), name)
     }
 }
 
@@ -176,6 +178,7 @@ export function triggerStepText(label: ObjLabel): string {
         case 'move': return text.Move(name)
         case 'duplicate': return text.Duplicate(count)
         case 'import': return text.Import(count)
+        case 'reset': return text.Reset()
         case 'edit':
             switch (label.field) {
                 case 'lua': return text.Lua()

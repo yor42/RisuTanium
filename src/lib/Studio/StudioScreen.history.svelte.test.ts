@@ -173,9 +173,9 @@ interface Rig {
 let rigCount = 0
 
 // `reading` gives the service the file reader double above; without it nothing is checked.
-function makeRig(shared: Map<string, string> = new Map(), reading = false): Rig {
+function makeRig(shared: Map<string, string> = new Map(), reading = false, cap?: number): Rig {
     const clock = createFakeClock()
-    const store = createMemoryStudioStore({ shared })
+    const store = createMemoryStudioStore({ shared, ...(cap === undefined ? {} : { capBytes: cap }) })
     const claim = createClaimDouble()
     const service = createOwnerHistoryService({
         store,
@@ -183,6 +183,7 @@ function makeRig(shared: Map<string, string> = new Map(), reading = false): Rig 
         clock,
         pageSession: `p${++rigCount}`,
         registerLeaveFlush: () => () => {},
+        ...(cap === undefined ? {} : { historyCapBytes: cap }),
         ...(reading ? { openAssetFileReader: async () => (await import('src/ts/studio/assets/assetFileState')).openAssetFileReader() } : {}),
     })
     setStudioHistoryServiceForTests(service)
@@ -1102,5 +1103,22 @@ describe('an Undo of a merge that leaves places as they were says how many, and 
         await ctrl({ key: 'z' })
         expect(shownMessages().notice).toBe('studioAssetFileGone(grin)')
         expect(studioScreen.noticePlaces).toBeNull()
+    })
+})
+// ---------------------------------------------------------------- a reset step that History has no room to keep
+
+describe('Ctrl+Y over a list reset that History cannot keep says so and changes nothing', () => {
+    test('the notice is the no-room text, the live value and the step stay', async () => {
+        const stored = { z: 1, big: 'x'.repeat(1000) }
+        const step: Step = { id: 'w:r1', at: 1, label: { kind: 'obj', list: 'trigger', action: 'reset', name: null }, ops: [{ op: 'objListSet', list: 'trigger', before: stored, after: [] }] }
+        const shared = new Map<string, string>()
+        seedOwner(shared, { ...emptyRecord(A, 1), undone: [step] }, 'w:seed')
+        ;(live() as unknown as Record<string, unknown>).triggerscript = stored
+        const rig = makeRig(shared, false, 6000)
+        await mountScreen({ panel: false })
+        await ctrl({ key: 'y' })
+        expect(shownMessages()).toEqual({ notice: 'studioHistoryNoRoom', panel: null })
+        expect((live() as unknown as Record<string, unknown>).triggerscript).toEqual(stored)
+        expect(rig.service.view(A).undone).toHaveLength(1)
     })
 })
