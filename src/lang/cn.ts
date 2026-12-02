@@ -3029,6 +3029,8 @@ export const languageChinese = {
     "studioPresetSectionOther": "其他",
     "studioPresetUsesTemplate": "此预设使用提示词模板，因此不会使用主提示词、越狱、全局备注和格式顺序。",
     "studioPresetEditTemplateItems": "在经典编辑器中编辑模板项目",
+    "studioPresetTemplateAddTitle": "添加项目",
+    "studioPresetTemplateItemFallback": (n: number) => `项目 ${n}`,
     "studioPresetProviderSettings": "应用全局的回退、middle-out 和 Ooba 模式开关以及密钥在“设置”中。",
     "studioPresetSepParamsImportInvalid": "此文件不是参数集",
     "studioPresetProviderGroup": "提供商设置",

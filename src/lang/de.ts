@@ -3035,6 +3035,8 @@ export const languageGerman = {
     "studioPresetSectionOther": "Sonstiges",
     "studioPresetUsesTemplate": "Diese Voreinstellung verwendet eine Prompt-Vorlage, daher werden Haupt-Prompt, Jailbreak, globale Notiz und Formatierungsreihenfolge nicht verwendet.",
     "studioPresetEditTemplateItems": "Vorlagenelemente im klassischen Editor bearbeiten",
+    "studioPresetTemplateAddTitle": "Element hinzufügen",
+    "studioPresetTemplateItemFallback": (n: number) => `Element ${n}`,
     "studioPresetProviderSettings": "Die app-weiten Schalter für Fallback, Middle-out und Ooba-Modus sowie der Schlüssel sind in den Einstellungen.",
     "studioPresetSepParamsImportInvalid": "Diese Datei ist kein Parametersatz",
     "studioPresetProviderGroup": "Anbieter-Einstellungen",

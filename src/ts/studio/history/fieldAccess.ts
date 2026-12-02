@@ -1,6 +1,9 @@
 // The helpers that read the field registry. They live apart from the data so that a test that replaces the data
 // module still runs these real bodies against the replaced tables.
 
+import type { JsonValue } from '../../storage/blockFrame'
+import { sameJsonValue, toPlainJson } from '../../storage/store2/codec/normalize'
+import { CodecInputError } from '../../storage/store2/codec/types'
 import { CONTAINER_SEEDS, FIELD_PRESENTATION, FIELD_SPECS, type BiasRow, type ContainerName, type FieldFacts, type FieldPresentation, type Holder, type SetPath } from './fieldRegistry'
 
 // The registered paths in registry order.
@@ -82,12 +85,34 @@ export function isNumberList(value: unknown): value is number[] {
     return Array.isArray(value) && value.every((item) => typeof item === 'number' && Number.isFinite(item))
 }
 
-// A value a registered path may carry: text, a boolean, a finite number, a list of strings, a bias list or a list of
-// numbers.
-export type SetValue = string | boolean | number | string[] | BiasRow[] | number[]
+// An entry of a stored prompt template list as plain JSON. An item of one of the six prompt item shapes is one, and so is
+// any other value the stored list holds (an unknown type, a non-object entry): the kind carries what it is given.
+export type PromptTemplateEntry = JsonValue
+
+// An array the codec can copy as plain JSON (the prompt template list). A `bigint` or a cycle makes the codec throw; such a
+// list is not a value of the kind, so the reader and the parse guard never throw on it. A cycle held in a reactive
+// `$state` proxy yields a fresh proxy on every read, so the codec's ancestor check never repeats and the walk ends in a
+// stack overflow (`RangeError`) instead; that is the same unreadable list. Any other error still propagates.
+export function isPromptItemList(value: unknown): value is PromptTemplateEntry[] {
+    if (!Array.isArray(value)) {
+        return false
+    }
+    try {
+        return Array.isArray(toPlainJson(value))
+    } catch (error) {
+        if (error instanceof CodecInputError || error instanceof RangeError) {
+            return false
+        }
+        throw error
+    }
+}
+
+// A value a registered path may carry: text, a boolean, a finite number, a list of strings, a bias list, a list of
+// numbers or a prompt template list.
+export type SetValue = string | boolean | number | string[] | BiasRow[] | number[] | PromptTemplateEntry[]
 
 // Whether `value` is of the kind the path registers: a string, a boolean, a finite number, a list of strings, a bias
-// list or a list of numbers. The one decision every reader, writer, edit builder and intent guard asks, so no code splits "boolean against
+// list, a list of numbers or a prompt template list. The one decision every reader, writer, edit builder and intent guard asks, so no code splits "boolean against
 // everything else" and lets a value of the wrong kind through (a string on a number path, a list on a text path).
 export function valueMatchesKind(path: SetPath, value: unknown): value is SetValue {
     switch (factsOf(path).value) {
@@ -101,6 +126,8 @@ export function valueMatchesKind(path: SetPath, value: unknown): value is SetVal
             return isTextList(value)
         case 'numberList':
             return isNumberList(value)
+        case 'promptItemList':
+            return isPromptItemList(value)
         case 'text':
             return typeof value === 'string'
     }
@@ -118,11 +145,13 @@ export function typeofKind(path: SetPath): 'string' | 'boolean' | 'number' | nul
         case 'biasList':
         case 'textList':
         case 'numberList':
+        case 'promptItemList':
             return null
     }
 }
 
-// Equality of two set values: structural for a list, strict for a string, a number or a boolean.
+// Equality of two set values: structural for a list, key by key (order ignored) for two objects, strict for a string, a
+// number or a boolean.
 export function valuesEqual(a: unknown, b: unknown): boolean {
     if (Array.isArray(a) || Array.isArray(b)) {
         if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
@@ -130,16 +159,31 @@ export function valuesEqual(a: unknown, b: unknown): boolean {
         }
         return a.every((row, i) => valuesEqual(row, b[i]))
     }
+    if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
+        return sameJsonValue(a, b)
+    }
     return a === b
 }
 
-// A fresh plain copy: a bias list gets new row arrays, a text or number list a new array, anything else is returned as it
-// is. Never shares an array with the live holder or a reactive proxy.
+// A fresh plain copy: every element that is not a string or a finite number is copied as plain JSON (a bias row, an item
+// object, a nested array), a hole or an undefined result becomes `null` as the codec's array rule does, and a non-finite
+// number becomes `null`. Strings are never copied, so successive copies share them. Anything that is not an array is
+// returned as it is. Never shares an array or an object with the live holder or a reactive proxy.
 export function cloneValue<T extends SetValue>(value: T): T {
     if (!Array.isArray(value)) {
         return value
     }
-    return (value as readonly (string | number | BiasRow)[]).map((item) => (typeof item === 'string' || typeof item === 'number' ? item : [item[0], item[1]])) as T
+    const source: readonly unknown[] = value
+    const copy: unknown[] = []
+    for (let i = 0; i < source.length; i++) {
+        const item = source[i]
+        if (typeof item === 'string' || (typeof item === 'number' && Number.isFinite(item))) {
+            copy.push(item)
+        } else {
+            copy.push(toPlainJson(item) ?? null)
+        }
+    }
+    return copy as T
 }
 
 export function fieldLabelKey(path: SetPath): FieldPresentation['labelKey'] {

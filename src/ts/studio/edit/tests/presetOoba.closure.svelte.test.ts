@@ -26,7 +26,7 @@ import { OOBA_ARG_MODE_ROW, OOBA_ARG_ROWS, OOBA_LEAF_ROWS, showsLocalStopStrings
 import { modelTakesStopStrings } from '../presetLists'
 import { FIELD_SPECS } from 'src/ts/studio/history/fieldRegistry'
 import { SESSION_OWNER_KINDS } from 'src/ts/studio/history/sessionKinds'
-import { PRESET_706C_BOOLEAN_PATHS, PRESET_706C_NUMBER_PATHS, PRESET_706C_PATHS, PRESET_706F_PATHS } from 'src/ts/studio/history/tests/presetPaths.test-helpers'
+import { PRESET_706C_BOOLEAN_PATHS, PRESET_706C_NUMBER_PATHS, PRESET_706C_PATHS, PRESET_706F_PATHS, PRESET_707A_PATHS } from 'src/ts/studio/history/tests/presetPaths.test-helpers'
 import { PRESET_FIELDS, type PresetPath } from '../presetFields'
 
 const tablePaths = (slot: 'ooba' | 'reverseProxyOobaArgs'): PresetPath[] => (Object.keys(PRESET_FIELDS) as PresetPath[]).filter((path) => PRESET_FIELDS[path].slot === slot)
@@ -55,7 +55,8 @@ describe('C-c2: the module rows, the adapter table, the registry and the session
         expect(stage).toHaveLength(54)
         expect(stage).toEqual([...PRESET_706C_PATHS].filter((path) => stage.includes(path)).sort((a, b) => PRESET_706C_PATHS.indexOf(a) - PRESET_706C_PATHS.indexOf(b)))
         // The 54 stage c paths sit before the 24 stage d paths at the end.
-        const sessionWindow = SESSION_OWNER_KINDS.preset.setPaths.slice(-80 - PRESET_706F_PATHS.length, -26 - PRESET_706F_PATHS.length)
+        const sessionAfter = PRESET_706F_PATHS.length + PRESET_707A_PATHS.length
+        const sessionWindow = SESSION_OWNER_KINDS.preset.setPaths.slice(-80 - sessionAfter, -26 - sessionAfter)
         expect(sessionWindow).toEqual([...PRESET_706C_PATHS])
         // Non-preset rows may follow the stage f rows in the registry; count the window from the last stage f path.
         const registryKeys = Object.keys(FIELD_SPECS)

@@ -17,6 +17,7 @@
     import { getModelInfo } from '../../ts/model/modellist'
     import { downloadFile } from '../../ts/globalApi.svelte'
     import { selectSingleFile } from '../../ts/util'
+    import { isTextEntry, templateEnableEdit } from '../../ts/studio/edit/promptTemplateOps'
     import { exportText, importBuild, modeStepBuild, sepDisplayNumber, sepParamsView, sepValuePath, type SepPurposeView, type SepTaskView } from '../../ts/studio/edit/presetSepParams'
     import type { TaskMode } from '../../ts/storage/taskParameterModes'
     import { reverseProxyApiFormats } from '../../ts/setting/providerPlacement'
@@ -29,7 +30,7 @@
     import type { StudioRefusal, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import { beginOwnerVisit, ensureStudioHistory, getStudioHistoryService, historyBannerText, studioHistoryLoadFailed } from '../../ts/studio/history/studioHistoryService.svelte'
     import { registerFieldReveal } from '../../ts/studio/historyFocus'
-    import { registerStudioField } from '../../ts/studio/fieldFlush'
+    import { flushStudioFields, registerStudioField } from '../../ts/studio/fieldFlush'
     import type { LongTextMode, LongTextWritePort } from '../../ts/studio/longText/fieldWrite'
     import { readCollapsedSections, writeCollapsedSections } from '../../ts/studio/presetSections'
     import { setStudioSelection, studioScreen } from '../../ts/studio/studioScreen.svelte'
@@ -50,6 +51,7 @@
     import StudioPresetListField from './StudioPresetListField.svelte'
     import StudioPresetOpenrouterModel from './StudioPresetOpenrouterModel.svelte'
     import StudioPresetOptionalField from './StudioPresetOptionalField.svelte'
+    import StudioPresetTemplate from './StudioPresetTemplate.svelte'
 
     // The advanced form of one bot preset, addressed by its stable id. The form holds only the id: every value is read
     // through the preset adapter at render time and every control writes through the history service, which routes
@@ -108,7 +110,7 @@
             'presetLocalStopStrings',
             'presetBias',
         ],
-        prompt: ['presetMainPrompt', 'presetJailbreak', 'presetGlobalNote', 'presetFormatingOrder', 'presetPromptPreprocess'],
+        prompt: ['presetMainPrompt', 'presetJailbreak', 'presetGlobalNote', 'presetFormatingOrder', 'presetPromptPreprocess', 'presetPromptTemplate'],
         promptOptions: [
             'presetPostEndInnerFormat',
             'presetSendChatAsSystem',
@@ -276,6 +278,8 @@
     }
 
     const hasTemplate = $derived(presetHasTemplate(id))
+    // A stored array the codec can read reads as a value; an array it cannot read keeps the note and the classic button only.
+    const templateReadable = $derived(hasTemplate && readPresetField(id, 'presetPromptTemplate').had === true)
     const schemaOn = $derived(boolOf('presetJsonSchemaEnabled'))
     const schemaCheck = $derived(schemaOn && textOf('presetJsonSchema') !== '' ? checkSchemaText(textOf('presetJsonSchema')) : null)
     const showsStops = $derived(modelTakesStopStrings(presetEffectiveModel(id) ?? ''))
@@ -364,6 +368,24 @@
             return
         }
         // A switch is one discrete action: it never joins the next one's step.
+        service.closeOpenStep(owner)
+    }
+
+    // The enabling switch: one step that creates the empty template, never undone by the switch itself. A held text entry
+    // writes first, so the step sees the form as shown.
+    function onTemplateSwitch(event: Event & { currentTarget: HTMLInputElement }): void {
+        const input = event.currentTarget
+        const focused = document.activeElement
+        if (focused instanceof HTMLElement && isTextEntry(focused)) {
+            focused.blur()
+        }
+        flushStudioFields('leave')
+        // A list the codec refuses reads as not set, so the switch re-checks the stored value after the flush and never
+        // writes over an array that arrived before the row re-rendered.
+        if (presetHasTemplate(id) || !service || !editable || !noted(service.sessionEdit(owner, templateEnableEdit()))) {
+            input.checked = false
+            return
+        }
         service.closeOpenStep(owner)
     }
 
@@ -1132,7 +1154,20 @@
                             {#if hasTemplate}
                                 <p role="status" data-part="studio-preset-uses-template" class="text-sm text-textcolor2">{language.studioPresetUsesTemplate}</p>
                                 <button type="button" data-part="studio-preset-edit-template" class={BUTTON_CLASS} onclick={() => openInClassicEditor('preset', 'advanced')}>{language.studioPresetEditTemplateItems}</button>
+                                {#if templateReadable}
+                                    {@const path = 'presetPromptTemplate'}
+                                    <div data-part={partOf(path)} tabindex="-1" class="outline-none">
+                                        <StudioPresetTemplate presetId={id} {owner} {service} {editable} ownerLabel={presetNameOf(id)} fieldClass={FIELD_CLASS} lineClass={LINE_CLASS} buttonClass={BUTTON_CLASS} />
+                                    </div>
+                                {/if}
                             {:else}
+                                {@const path = 'presetPromptTemplate'}
+                                <div data-part={partOf(path)} tabindex="-1" class="outline-none">
+                                    <label class="flex min-h-11 items-center gap-2">
+                                        <input type="checkbox" data-part="studio-preset-template-switch" disabled={!editable} aria-busy={editable ? undefined : 'true'} checked={false} onchange={onTemplateSwitch} />
+                                        <span>{language.usePromptTemplate}</span>
+                                    </label>
+                                </div>
                                 {@render longField('presetMainPrompt', 'cbs')}
                                 {@render longField('presetJailbreak', 'cbs')}
                                 {@render longField('presetGlobalNote', 'cbs')}

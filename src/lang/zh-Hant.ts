@@ -3074,6 +3074,8 @@ export const languageChineseTraditional = {
     "studioPresetSectionOther": "其他",
     "studioPresetUsesTemplate": "此預設集使用提示詞範本，因此不會使用主提示詞、越獄、全域備註與格式順序。",
     "studioPresetEditTemplateItems": "在經典編輯器中編輯範本項目",
+    "studioPresetTemplateAddTitle": "新增項目",
+    "studioPresetTemplateItemFallback": (n: number) => `項目 ${n}`,
     "studioPresetProviderSettings": "應用程式全域的備援、middle-out 與 Ooba 模式開關以及金鑰在「設定」中。",
     "studioPresetSepParamsImportInvalid": "此檔案不是參數集",
     "studioPresetProviderGroup": "供應商設定",

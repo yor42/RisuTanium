@@ -19,7 +19,9 @@
 //   and container rule in its own adapter. The generic reader and writer support text, boolean
 //   and bias-list values; a number path (session-only today) reads and records a finite number, nothing else, and a
 //   `textList` path (session-only) reads and records an array of strings, nothing else; a `numberList` path
-//   (session-only) reads and records an array of finite numbers, nothing else. On a `keepForeign` row a present value of
+//   (session-only) reads and records an array of finite numbers, nothing else; a `promptItemList` path (session-only)
+//   reads and records an array the codec can copy as plain JSON, every entry as plain JSON, and compares two object
+//   entries key by key. `editWhenAbsent: false` on a session path means only a `sessionEdit` creates the value. On a `keepForeign` row a present value of
 //   another kind is read and recorded as a foreign reading instead. A session path whose adapter reading is composed from
 //   several stored keys (`presetSepParamsModes`) reads only foreign readings, and its registered value kind is nominal.
 // - Never rename or remove a path, and never change an existing path's `value`, `absent`, `editWhenAbsent`,
@@ -57,7 +59,7 @@ export type BiasRow = [string, number]
 
 // The persisted facts of a path: frozen by the append-only guard.
 export interface FieldFacts {
-    value: 'text' | 'bool' | 'number' | 'textList' | 'biasList' | 'numberList'
+    value: 'text' | 'bool' | 'number' | 'textList' | 'biasList' | 'numberList' | 'promptItemList'
     // The builtin owner kinds whose set row and restore row hold the path, and whose writers write it.
     holders: readonly Holder[]
     // What a builtin-holder writer does with `{ had: false }`: leave the key or delete it.
@@ -423,6 +425,10 @@ export const FIELD_SPECS = {
     // record whole; a base-path restore key of an older record folds onto the slot.
     firstMessageFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'firstMessage', keepForeign: true },
     exampleMessageFix: { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'exampleMessage', keepForeign: true },
+    // Studio #707: the prompt template list of a preset, one whole value (session-only like the preset rows). No
+    // `keepForeign`: `null` is the normal no-template value. `editWhenAbsent: false` makes the edit builder refuse every
+    // `editField` while the preset has no template; only the enabling switch, a `sessionEdit`, creates the list.
+    presetPromptTemplate: { value: 'promptItemList', holders: [], absent: 'keep', editWhenAbsent: false },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -732,6 +738,7 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     depthPromptFix: { labelKey: 'depthPrompt', focus: { form: 'studio-advanced-form', part: 'studio-form-depth-prompt' } },
     firstMessageFix: { labelKey: 'firstMessage', focus: 'firstMessage' },
     exampleMessageFix: { labelKey: 'exampleMessage', focus: 'example' },
+    presetPromptTemplate: { labelKey: 'promptTemplate', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetPromptTemplate' } },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed

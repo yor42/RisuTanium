@@ -3167,6 +3167,8 @@ export const languageEnglish = {
     studioPresetSectionOther: "Other",
     studioPresetUsesTemplate: "This preset uses a prompt template, so the main prompt, jailbreak, global note and formatting order aren't used.",
     studioPresetEditTemplateItems: "Edit template items in the classic editor",
+    studioPresetTemplateAddTitle: "Add item",
+    studioPresetTemplateItemFallback: (n: number) => `Item ${n}`,
     studioPresetProviderSettings: "The app-wide fallback, middle-out and Ooba Mode switches and the key are in Settings.",
     studioPresetSepParamsImportInvalid: "This file isn't a set of parameters",
     studioPresetProviderGroup: "Provider settings",

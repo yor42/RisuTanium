@@ -3029,6 +3029,8 @@ export const languageVietnamese = {
     "studioPresetSectionOther": "Khác",
     "studioPresetUsesTemplate": "Cài đặt trước này dùng mẫu prompt, nên prompt chính, jailbreak, ghi chú toàn cục và thứ tự định dạng sẽ không được dùng.",
     "studioPresetEditTemplateItems": "Chỉnh sửa các mục mẫu trong trình chỉnh sửa cổ điển",
+    "studioPresetTemplateAddTitle": "Thêm mục",
+    "studioPresetTemplateItemFallback": (n: number) => `Mục ${n}`,
     "studioPresetProviderSettings": "Các công tắc dự phòng, middle-out và chế độ Ooba toàn ứng dụng cùng khóa nằm trong Cài đặt.",
     "studioPresetSepParamsImportInvalid": "Tệp này không phải là một bộ tham số",
     "studioPresetProviderGroup": "Thiết lập nhà cung cấp",
