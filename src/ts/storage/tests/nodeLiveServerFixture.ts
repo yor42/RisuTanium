@@ -546,6 +546,18 @@ const AGED_QUIET_AGES = 12
  */
 const AGED_QUIET_ROUNDS = 3
 const AGED_PLANTED_ORPHANS = 30
+/**
+ * The writer-free phase of an aged run ends only after the collector has completed this many passes in it, and no later than
+ * this many times its wall-clock budget. The minimum age is measured in the server's clock, but the three sightings need three
+ * completed passes, and a loaded runner stretches each pass: a budget counted only in time could end before the third pass.
+ */
+const AGED_QUIET_MIN_PASSES = 8
+const AGED_QUIET_HARD_FACTOR = 3
+
+/** Whether an aged run's writer-free round has run out: its time is spent and enough passes completed, or the hard ceiling passed. */
+export function agedQuietExhausted(now: number, quietUntil: number, quietPasses: number, hardUntil: number): boolean {
+    return now >= hardUntil || (now >= quietUntil && quietPasses >= AGED_QUIET_MIN_PASSES)
+}
 const PARTIAL_RETIRE_TARGET = 3
 const PARTIAL_RETIRE_MAX_ROUNDS = 60
 /** How long after the server answers again a check that began during the restart may still report an unreachable server. */
@@ -836,9 +848,11 @@ export async function runLiveWorkload(fixture: NodeServerFixture, options: LiveO
                     await seeder.backend.putUnit(newUnitKey(env), encodeUnit(UNIT_TYPE.preset, { v: 1, tag: 'aged-orphan', quietRound, i }))
                 }
                 tally.add('gc:quiet-rounds')
+                quietPasses = 0
             }
             const quietUntil = Date.now() + (options.aged === undefined ? 0 : AGED_QUIET_AGES * options.aged.minAgeMs)
-            const quietExhausted = (): boolean => options.aged === undefined ? quietPasses >= QUIET_GC_MAX_PASSES : Date.now() >= quietUntil
+            const hardUntil = Date.now() + (options.aged === undefined ? 0 : AGED_QUIET_HARD_FACTOR * AGED_QUIET_AGES * options.aged.minAgeMs)
+            const quietExhausted = (): boolean => options.aged === undefined ? quietPasses >= QUIET_GC_MAX_PASSES : agedQuietExhausted(Date.now(), quietUntil, quietPasses, hardUntil)
             while (tally.get('gc:batches-applied-quiet') === 0 && !quietExhausted()) {
                 await pause(20)
             }
