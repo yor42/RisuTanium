@@ -2,7 +2,7 @@
 // withholds. Pure: no write happens here; a plan is the array a builder is handed.
 import type { triggerEffect } from '../../process/triggers'
 import { effectKindOf } from './triggerKinds'
-import { copyEffects, deleteEffect, moveEffectDown, moveEffectUp, pasteEffects } from './triggerV2Blocks'
+import { copyEffects, deleteEffect, getBlockRange, moveEffect, moveEffectDown, moveEffectUp, pasteEffects } from './triggerV2Blocks'
 
 export type EventMove = 'up' | 'down' | 'top' | 'bottom'
 
@@ -13,6 +13,15 @@ export type EventMove = 'up' | 'down' | 'top' | 'bottom'
 export function eventMoveTo(index: number, rowCount: number, action: EventMove): number | null {
     const to = action === 'up' ? index - 1 : action === 'down' ? index + 1 : action === 'top' ? 1 : rowCount - 1
     if (!Number.isInteger(index) || index < 1 || to < 1 || to > rowCount - 1 || to === index) return null
+    return to
+}
+
+/**
+ * The index a dropped event takes: `to` is the post-removal index (the one a Move up or Move down lands on), or null when
+ * the builder would refuse it or change nothing: the target must be an event row and differ from the row itself.
+ */
+export function eventDropTo(index: number, rowCount: number, to: number): number | null {
+    if (!Number.isInteger(index) || !Number.isInteger(to) || index < 1 || to < 1 || to > rowCount - 1 || to === index) return null
     return to
 }
 
@@ -64,4 +73,17 @@ export function effectPlan(effects: readonly triggerEffect[], i: number, action:
             return null
     }
     return next === null ? null : { kind: 'next', effects: next }
+}
+
+/**
+ * The effect list after row `i` is dropped before row `at` (`effects.length` is the end), or null when the row's kind does
+ * not move or the block rule refuses. It is the planner Move up and Move down run: a drop onto `start - 1` is Move up and
+ * onto `end + 2` is Move down, for an opener from its block's first row.
+ */
+export function effectDropPlan(effects: readonly triggerEffect[], i: number, at: number): triggerEffect[] | null {
+    if (!effectActionAllowed(effects[i], 'move-up')) return null
+    const range = getBlockRange(effects, i)
+    // The zones touching the row or its block put it back where it was.
+    if (at >= range.start && at <= range.end + 1) return null
+    return moveEffect(effects, range.start, at)
 }

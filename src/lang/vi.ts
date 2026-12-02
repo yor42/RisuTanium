@@ -2435,6 +2435,7 @@ export const languageVietnamese = {
     "studioScriptsEventRestored": (n: number) => n === 1 ? "Đã khôi phục sự kiện" : `Đã khôi phục ${n} sự kiện`,
     "studioScriptsMoveUp": "Di chuyển lên",
     "studioScriptsMoveDown": "Di chuyển xuống",
+    "studioScriptsDragHandle": (name: string) => `Kéo để sắp xếp lại ${name}`,
     "studioScriptsMoveTop": "Di chuyển lên đầu",
     "studioScriptsMoveBottom": "Di chuyển xuống cuối",
     "studioScriptsAddEffect": "Thêm hiệu ứng",

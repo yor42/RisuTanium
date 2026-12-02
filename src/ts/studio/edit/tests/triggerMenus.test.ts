@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { triggerEffect } from '../../../process/triggers'
 import type { LiveReader } from '../../history/historyModel'
-import { effectActionAllowed, effectPlan, eventMoveTo, type EffectAction } from '../triggerMenus'
+import { effectActionAllowed, effectDropPlan, effectPlan, eventDropTo, eventMoveTo, type EffectAction } from '../triggerMenus'
 import { buildEventMove, triggerRowRef } from '../triggerOps'
 import { EVENT, HEADER } from './triggerOpsFixtures.test-helpers'
-import { copyEffects, deleteEffect, moveEffectDown, moveEffectUp, pasteEffects } from '../triggerV2Blocks'
+import { copyEffects, deleteEffect, getBlockRange, moveEffectDown, moveEffectUp, pasteEffects } from '../triggerV2Blocks'
 import { CORPUS_IDS, TYPELESS_IDS, corpusArray } from './triggerBlockCorpus.test-helpers'
 
 const ACTIONS: EffectAction[] = ['edit', 'insert-above', 'paste-above', 'move-up', 'move-down', 'copy', 'delete']
@@ -99,5 +99,49 @@ describe('effectPlan', () => {
         expect(effectPlan(rows, 0, 'paste-above', null)).toBeNull()
         expect(effectPlan(rows, 0, 'edit', null)).toBeNull()
         expect(effectPlan(rows, 0, 'insert-above', null)).toBeNull()
+    })
+})
+
+describe('eventDropTo', () => {
+    it('is the post-removal index of Move up and Move down, never the header, the row itself or past the end', () => {
+        expect(eventDropTo(2, 5, 1)).toBe(eventMoveTo(2, 5, 'up'))
+        expect(eventDropTo(2, 5, 3)).toBe(eventMoveTo(2, 5, 'down'))
+        expect(eventDropTo(3, 5, 1)).toBe(eventMoveTo(3, 5, 'top'))
+        expect(eventDropTo(3, 5, 4)).toBe(eventMoveTo(3, 5, 'bottom'))
+        expect(eventDropTo(2, 5, 0)).toBeNull()
+        expect(eventDropTo(2, 5, 2)).toBeNull()
+        expect(eventDropTo(2, 5, 5)).toBeNull()
+        expect(eventDropTo(0, 5, 3)).toBeNull()
+        expect(eventDropTo(2, 5, 1.5)).toBeNull()
+    })
+})
+
+describe('effectDropPlan', () => {
+    it('is the plan of Move up onto start - 1 and of Move down onto end + 2 over the whole corpus', () => {
+        for (const id of [...CORPUS_IDS, ...TYPELESS_IDS]) {
+            const base = corpusArray(id)
+            for (let i = 0; i < base.length; i++) {
+                const range = getBlockRange(base, i)
+                const up = effectDropPlan(corpusArray(id), i, range.start - 1)
+                const down = effectDropPlan(corpusArray(id), i, range.end + 2)
+                const allowed = effectActionAllowed(base[i], 'move-up')
+                expect(up, `${id}[${i}] up`).toEqual(allowed ? moveEffectUp(corpusArray(id), i) : null)
+                expect(down, `${id}[${i}] down`).toEqual(allowed ? moveEffectDown(corpusArray(id), i) : null)
+            }
+        }
+    })
+
+    it('refuses a kind that does not move and a position the block rule refuses, and reaches the end', () => {
+        const rows = corpusArray('W1')
+        for (let i = 0; i < rows.length; i++) {
+            if (!effectActionAllowed(rows[i], 'move-up')) expect(effectDropPlan(rows, i, 0)).toBeNull()
+            const range = getBlockRange(rows, i)
+            for (let at = range.start; at <= range.end + 1; at++) expect(effectDropPlan(rows, i, at), `${i} at ${at}`).toBeNull()
+            expect(effectDropPlan(rows, i, rows.length + 1)).toBeNull()
+        }
+        const flat = [eff('v2SetVar'), eff('v2SetVar'), eff('v2SetVar')]
+        const moved = effectDropPlan(flat, 0, 3)
+        expect(moved).not.toBeNull()
+        expect(moved).toHaveLength(3)
     })
 })

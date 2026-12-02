@@ -1,15 +1,16 @@
 <script lang="ts">
-    import { EllipsisIcon, PlusIcon } from '@lucide/svelte'
-    import { untrack } from 'svelte'
+    import { EllipsisIcon, GripVerticalIcon, PlusIcon } from '@lucide/svelte'
+    import { onDestroy, untrack } from 'svelte'
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
     import type { triggerEffect } from '../../ts/process/triggers'
     import { toPlainJson } from '../../ts/storage/store2/codec/normalize'
     import { buildEventEffects, triggerRowRef, type TriggerOp, type TriggerRowRef } from '../../ts/studio/edit/triggerOps'
     import { effectKindOf } from '../../ts/studio/edit/triggerKinds'
-    import { effectActionAllowed, effectPlan, type EffectAction } from '../../ts/studio/edit/triggerMenus'
+    import { effectActionAllowed, effectDropPlan, effectPlan, type EffectAction } from '../../ts/studio/edit/triggerMenus'
+    import { createListDrag } from '../../ts/studio/listDrag.svelte'
     import { supportContextOf } from '../../ts/studio/edit/triggerSupport'
-    import { pasteEffects } from '../../ts/studio/edit/triggerV2Blocks'
+    import { getBlockRange, pasteEffects } from '../../ts/studio/edit/triggerV2Blocks'
     import { menuStyle, placeRowMenu, readViewport, type MenuPlacement } from '../../ts/studio/menuPlacement'
     import { isSeamHoldable } from '../../ts/studio/scriptMode'
     import type { StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
@@ -160,6 +161,86 @@
         if (next === null) return
         const result = run(buildEventEffects(ref, next))
         if (result.ok) void focusRowControl(next.length - 1, 'menu')
+    }
+
+    // ---------------------------------------------------------------- drag
+
+    // What a drag holds from the pointer-down on: the row, its event's ref and a plain copy of the effects, as a menu does,
+    // so a change to the event since refuses the drop as changed elsewhere.
+    interface EffectSource {
+        index: number
+        ref: TriggerRowRef
+        effects: triggerEffect[]
+    }
+    // `at` is the drop zone before row `at`; `line` is the list-local y of its boundary.
+    interface EffectDrop {
+        at: number
+        line: number
+    }
+    let listElement = $state<HTMLElement | null>(null)
+
+    // The drop under a pointer height: the number of rows whose middle lies above it, kept only where the planner Move up
+    // and Move down run would take the drop.
+    function resolveDrop(clientY: number, source: EffectSource): EffectDrop | null {
+        const list = listElement
+        if (list === null) return null
+        const items = Array.from(list.children)
+        let at = 0
+        items.forEach((item, index) => {
+            const rect = item.getBoundingClientRect()
+            if (rect.top + rect.height / 2 < clientY) at = index + 1
+        })
+        if (effectDropPlan(source.effects, source.index, at) === null) return null
+        const top = list.getBoundingClientRect().top
+        const edge = at < items.length ? items[at].getBoundingClientRect().top - 2 : (items[items.length - 1]?.getBoundingClientRect().bottom ?? top) + 2
+        return { at, line: edge - top }
+    }
+
+    // The nearest ancestor that scrolls, else the list's own root.
+    function scrollerOf(): HTMLElement | null {
+        for (let element = root?.parentElement ?? null; element !== null; element = element.parentElement) {
+            const overflow = getComputedStyle(element).overflowY
+            if (overflow === 'auto' || overflow === 'scroll') return element
+        }
+        return root
+    }
+
+    function commitDrop(source: EffectSource, drop: EffectDrop): void {
+        if (!editable) return
+        const next = effectDropPlan(source.effects, source.index, drop.at)
+        if (next === null) return
+        if (!run(buildEventEffects(source.ref, next)).ok) return
+        const size = getBlockRange(source.effects, source.index)
+        const length = size.end - size.start + 1
+        const landed = Math.max(size.start < drop.at ? drop.at - length : drop.at, 0)
+        selectedEffect = landed
+        void focusRowControl(landed, 'menu')
+    }
+
+    const drag = createListDrag<EffectSource, EffectDrop>({
+        scroller: scrollerOf,
+        resolveDrop,
+        sameDrop: (a, b) => a === b || (a !== null && b !== null && a.at === b.at && a.line === b.line),
+        commit: commitDrop,
+    })
+    onDestroy(() => drag.abort())
+
+    // A change to the list, or losing the right to edit it, ends a drag without writing.
+    $effect(() => {
+        void effects
+        void editable
+        void eventIndex
+        untrack(() => drag.abort())
+    })
+
+    // Only a mouse or a pen drags, and only a row the menu would let move; touch reorders through the menu.
+    function startDrag(event: PointerEvent, index: number): void {
+        if (!editable || (event.pointerType !== 'mouse' && event.pointerType !== 'pen')) return
+        if (!effectActionAllowed(effects[index], 'move-up')) return
+        const ref = triggerRowRef(readRows(), eventIndex)
+        const copy = toPlainJson(effects)
+        if (ref === null || !Array.isArray(copy)) return
+        drag.start(event, { index, ref, effects: copy as triggerEffect[] })
     }
 
     // ---------------------------------------------------------------- row keys
@@ -316,17 +397,35 @@
 
     const buttonClass = 'min-h-11 rounded-md border border-darkborderc px-3 hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const iconButtonClass = 'flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
+    // Shown where a fine pointer exists; a touch pointer on it starts nothing.
+    const handleClass = 'hidden min-h-11 min-w-11 touch-none select-none items-center justify-center rounded-md hover:bg-selected disabled:cursor-default disabled:opacity-50 [@media(pointer:fine)]:flex'
     const itemClass = 'min-h-11 w-full px-3 text-left hover:bg-selected cursor-pointer disabled:cursor-default disabled:opacity-50'
     const rowClass = 'flex min-h-11 min-w-0 flex-1 flex-col gap-1 rounded-md border border-darkborderc px-3 py-1 text-left hover:bg-selected cursor-pointer'
 </script>
 
 <div bind:this={root} class="flex flex-col gap-2">
-    <ul data-part="studio-scripts-effects" class="flex flex-col gap-1">
+    <div class="relative">
+    <ul bind:this={listElement} data-part="studio-scripts-effects" class="flex flex-col gap-1">
         {#each effects as effect, index}
             {@const kind = effectKindOf(typeOf(effect))}
             {@const type = typeOf(effect)}
+            {@const dragging = drag.active?.source.index === index}
             <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-            <li class="flex items-stretch gap-1" onkeydown={(event) => onRowKey(event, index)}>
+            <li class="flex items-stretch gap-1 {dragging ? 'opacity-60' : ''}" data-dragging={dragging ? 'true' : undefined} onkeydown={(event) => onRowKey(event, index)}>
+                {#if effectActionAllowed(effect, 'move-up')}
+                    <button
+                        type="button"
+                        data-part="studio-scripts-effect-drag-handle"
+                        data-panel-gesture="off"
+                        tabindex="-1"
+                        aria-label={language.studioScriptsDragHandle(typeText(effect))}
+                        disabled={!editable}
+                        class="{handleClass} cursor-grab"
+                        onpointerdown={(event) => startDrag(event, index)}
+                    ><GripVerticalIcon size={18} aria-hidden="true" /></button>
+                {:else}
+                    <span aria-hidden="true" class="hidden min-w-11 [@media(pointer:fine)]:block"></span>
+                {/if}
                 <button
                     type="button"
                     data-part="studio-scripts-effect-row"
@@ -377,6 +476,10 @@
             </li>
         {/each}
     </ul>
+    {#if drag.active?.drop != null}
+        <div aria-hidden="true" data-part="studio-scripts-effect-drop-line" class="pointer-events-none absolute inset-x-0 h-0.5 rounded-full bg-selected" style="top: {drag.active.drop.line - 1}px"></div>
+    {/if}
+    </div>
     <div class="flex flex-wrap items-center gap-2">
         <button type="button" data-part="studio-scripts-effect-add" class="{buttonClass} flex items-center gap-1" disabled={!editable || onpick === undefined} onclick={() => { if (editable) onpick?.({ kind: 'add' }) }}><PlusIcon size={16} aria-hidden="true" /><span>{language.studioScriptsAddEffect}</span></button>
         {#if clipHeld}

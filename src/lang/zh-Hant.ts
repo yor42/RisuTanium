@@ -2480,6 +2480,7 @@ export const languageChineseTraditional = {
     "studioScriptsEventRestored": (n: number) => n === 1 ? "事件已還原" : `已還原 ${n} 個事件`,
     "studioScriptsMoveUp": "上移",
     "studioScriptsMoveDown": "下移",
+    "studioScriptsDragHandle": (name: string) => `拖曳以重新排序 ${name}`,
     "studioScriptsMoveTop": "移至頂端",
     "studioScriptsMoveBottom": "移至底端",
     "studioScriptsAddEffect": "新增效果",

@@ -2441,6 +2441,7 @@ export const languageSpanish = {
     "studioScriptsEventRestored": (n: number) => n === 1 ? "Evento restaurado" : `${n} eventos restaurados`,
     "studioScriptsMoveUp": "Mover arriba",
     "studioScriptsMoveDown": "Mover abajo",
+    "studioScriptsDragHandle": (name: string) => `Arrastra para reordenar ${name}`,
     "studioScriptsMoveTop": "Mover al principio",
     "studioScriptsMoveBottom": "Mover al final",
     "studioScriptsAddEffect": "Añadir efecto",
