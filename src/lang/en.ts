@@ -5013,6 +5013,8 @@ export const languageEnglish = {
     },
     assetSaveStorageFull: (fileName: string) =>
         `"${fileName}" could not be saved because your browser storage is full. Nothing was saved and your existing data is intact. Free up space (delete old chats, characters or backups) and try again.`,
+    assetSaveDeviceStorageFull: (fileName: string) =>
+        `"${fileName}" could not be saved because the device storage is full. Nothing was saved and your existing data is intact. Free up space on this device (for example, delete old chats, characters or backups, or other files) and try again.`,
     moduleFileIncomplete: "This module file is incomplete or damaged, so it was not imported.",
     moduleAssetTooLarge: (assetName: string, limitMiB: number) =>
         `The asset "${assetName}" in this module is larger than the ${limitMiB} MB limit, so the module was not imported.`,

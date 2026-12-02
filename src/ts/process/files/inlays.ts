@@ -7,6 +7,7 @@ import { canvasToBytes } from "../../media/canvasEncode";
 import { getAppStore } from "../../storage/store/appStore";
 import { language } from "src/lang";
 import type { ByteStore } from "../../storage/store/contract";
+import { isAppStorageFull } from "../../storage/appStorageFull";
 import { isAndroidTransport, isDesktopTransport } from "../../storage/tauriByteTransport";
 import { rememberWholeReadUrlOfSize } from "../../storage/assetUrlGate";
 import { displayMimeOfInlay } from "../../storage/assetDisplayMime";
@@ -76,6 +77,9 @@ async function writeInlay(id: string, value: InlayAsset, onProgress?: (doneBytes
         // The raw browser quota error shows an empty dialog; the copy and import flows call `writeAppInlay` directly and keep matching the raw error.
         if (isQuotaExceeded(error) || (error instanceof Error && isQuotaExceeded(error.cause))) {
             throw new Error(language.assetSaveStorageFull(value.name.includes('.') ? value.name : 'unnamed file'), { cause: error })
+        }
+        if (isAppStorageFull(error)) {
+            throw new Error(language.assetSaveDeviceStorageFull(value.name.includes('.') ? value.name : 'unnamed file'), { cause: error })
         }
         throw error
     }

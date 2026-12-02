@@ -537,7 +537,7 @@ describe('saveAssetFromPieces on Tauri', () => {
         expect(assetFiles()).toEqual([])
     })
 
-    test('data safety: a store failure mid-asset rejects with the store error itself, removes the temp and stores nothing', async () => {
+    test('data safety: a disk-full failure mid-asset rejects with the device-storage text and the raw error as cause, removes the temp and stores nothing', async () => {
         useTauri('linux')
         const bytes = randomBytes(LARGE, 12)
         const { api } = await loadWorld()
@@ -546,7 +546,23 @@ describe('saveAssetFromPieces on Tauri', () => {
         const result = api.saveAssetFromPieces(piecesOf(bytes, PIECE_SIZES), { sizeBound: bytes.length })
 
         await expect(result).rejects.not.toBeInstanceOf(api.AssetSourceChangedError)
-        await expect(result).rejects.toThrow(/No space left/)
+        await expect(result).rejects.toBeInstanceOf(api.AssetStorageFullError)
+        await expect(result).rejects.toThrow(/device storage is full/)
+        await expect(result).rejects.toMatchObject({ cause: { message: expect.stringMatching(/No space left/) } })
+        expect(assetFiles()).toEqual([])
+    }, 60_000)
+
+    test('data safety: any other store failure mid-asset rejects with the store error itself, removes the temp and stores nothing', async () => {
+        useTauri('linux')
+        const bytes = randomBytes(LARGE, 12)
+        const { api } = await loadWorld()
+        desktop.chunk.failWrites(({ offset }) => (offset >= 2 * CHUNK_MAX ? 'Input/output error (os error 5)' : undefined))
+
+        const result = api.saveAssetFromPieces(piecesOf(bytes, PIECE_SIZES), { sizeBound: bytes.length })
+
+        await expect(result).rejects.not.toBeInstanceOf(api.AssetSourceChangedError)
+        await expect(result).rejects.not.toBeInstanceOf(api.AssetStorageFullError)
+        await expect(result).rejects.toThrow(/Input\/output error/)
         expect(assetFiles()).toEqual([])
     }, 60_000)
 
@@ -642,6 +658,51 @@ describe('saveAssetFromPieces off Tauri', () => {
         await expect(failure).rejects.toBeInstanceOf(api.AssetStorageFullError)
         await expect(failure).rejects.toThrow(/^"a\.mp4" could not be saved because your browser storage is full\./)
         await expect(failure).rejects.toMatchObject({ cause: quota })
+    })
+
+    const DISK_FULL_ANDROID = 'failed to write /data/user/0/app/files/assets/risu-write-0123456789abcdef.tmp: No space left on device (os error 28)'
+
+    test('reproducer: a disk-full failure of the piece writer on Android reaches the caller as the device-storage text, with the raw error as its cause', async () => {
+        const { api, appStore } = await loadWorld()
+        h.os = 'android'
+        const handle = await failingWriterStore(DISK_FULL_ANDROID)
+        appStore.injectAppStore(handle.store)
+
+        const failure = api.saveAssetFromPieces(piecesOf(randomBytes(LARGE, 63), PIECE_SIZES), { fileName: 'a.mp4', sizeBound: LARGE })
+
+        await expect(failure).rejects.toBeInstanceOf(api.AssetStorageFullError)
+        await expect(failure).rejects.toThrow(/^"a\.mp4" could not be saved because the device storage is full\./)
+        await expect(failure).rejects.toMatchObject({ cause: DISK_FULL_ANDROID })
+    })
+
+    test('reproducer: a Windows disk-full failure wrapped one level down maps, and the same text for the small-write path', async () => {
+        const { api, appStore } = await loadWorld()
+        h.os = 'windows'
+        const raw = new Error('The system cannot write (os error 112)')
+        const wrapped = new Error('save failed', { cause: raw })
+        const handle = await failingWriterStore(wrapped)
+        appStore.injectAppStore(handle.store)
+        await expect(api.saveAssetFromPieces(piecesOf(randomBytes(LARGE, 63), PIECE_SIZES), { fileName: 'a.mp4', sizeBound: LARGE }))
+            .rejects.toThrow(/device storage is full/)
+
+        const small = await mapStore()
+        small.write.mockRejectedValue('There is not enough space on the disk. (os error 112)')
+        appStore.injectAppStore(small.store)
+        const failure = api.saveAsset(randomBytes(1024, 5), '', 'small.png')
+        await expect(failure).rejects.toBeInstanceOf(api.AssetStorageFullError)
+        await expect(failure).rejects.toThrow(/^"small\.png" could not be saved because the device storage is full\./)
+    })
+
+    test('guard: a number that is disk-full only on another family, and the browser quota error, keep their own handling', async () => {
+        const { api, appStore } = await loadWorld()
+        h.os = 'android'
+        const notEmpty = 'Directory not empty (os error 39)'
+        appStore.injectAppStore((await failingWriterStore(notEmpty)).store)
+        await expect(api.saveAssetFromPieces(piecesOf(randomBytes(LARGE, 63), PIECE_SIZES), { fileName: 'a.mp4', sizeBound: LARGE })).rejects.toBe(notEmpty)
+
+        const quota = new DOMException('', 'QuotaExceededError')
+        appStore.injectAppStore((await failingWriterStore(quota)).store)
+        await expect(api.saveAssetFromPieces(piecesOf(randomBytes(LARGE, 63), PIECE_SIZES), { fileName: 'a.mp4', sizeBound: LARGE })).rejects.toThrow(/browser storage is full/)
     })
 
     test('guard: any other failure of the piece writer reaches the caller as it is', async () => {

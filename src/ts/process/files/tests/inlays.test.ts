@@ -33,6 +33,9 @@ vi.spyOn(document, 'createElement').mockImplementation((tag: string, options?: a
     return el
 })
 
+const osHolder = vi.hoisted(() => ({ family: 'web' }))
+vi.mock('@tauri-apps/plugin-os', () => ({ type: () => osHolder.family }))
+
 // The old LocalForage inlay database.
 const store = new Map<string, unknown>()
 let appStore: MemoryByteStore
@@ -129,6 +132,7 @@ async function stored(id: string): Promise<InlayAsset> {
 }
 
 beforeEach(() => {
+    osHolder.family = 'web'
     vi.clearAllMocks()
     resetStores()
 })
@@ -321,6 +325,35 @@ describe('postInlayAsset storage failures', () => {
         appStore.failWrite = () => failure
 
         await expect(postInlayAsset({ name: 'clip.mp3', data: new Uint8Array([1, 2, 3, 4]) })).rejects.toBe(failure)
+    })
+
+    test('reproducer: a disk-full failure of the app files store reaches the caller as the device-storage text, with the raw error as its cause', async () => {
+        osHolder.family = 'android'
+        const raw = 'failed to write /data/app/risu-write-1.tmp: No space left on device (os error 28)'
+        appStore.failWrite = () => raw as unknown as Error
+
+        const failure = postInlayAsset({ name: 'clip.mp3', data: new Uint8Array([0xff, 0xfb, 0x90, 0x00]) })
+
+        await expect(failure).rejects.toThrow(/^"clip\.mp3" could not be saved because the device storage is full\./)
+        await expect(failure).rejects.toMatchObject({ cause: raw })
+    })
+
+    test('reproducer: the Windows disk-full number maps and a Linux number that means something else does not', async () => {
+        osHolder.family = 'windows'
+        appStore.failWrite = () => 'There is not enough space on the disk. (os error 112)' as unknown as Error
+        await expect(postInlayAsset({ name: 'clip.mp3', data: new Uint8Array([1, 2, 3, 4]) })).rejects.toThrow(/device storage is full/)
+
+        osHolder.family = 'android'
+        const other = 'Directory not empty (os error 39)'
+        appStore.failWrite = () => other as unknown as Error
+        await expect(postInlayAsset({ name: 'clip.mp3', data: new Uint8Array([1, 2, 3, 4]) })).rejects.toBe(other)
+    })
+
+    test('guard: the browser quota error keeps the browser text on a Tauri family too', async () => {
+        osHolder.family = 'android'
+        appStore.failWrite = () => new DOMException('', 'QuotaExceededError')
+
+        await expect(postInlayAsset({ name: 'clip.mp3', data: new Uint8Array([1, 2, 3, 4]) })).rejects.toThrow(/browser storage is full/)
     })
 })
 

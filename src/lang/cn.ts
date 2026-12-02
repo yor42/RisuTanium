@@ -4864,6 +4864,7 @@ export const languageChinese = {
         return `${list}超过了 ${limitMiB} MB 的限制，因此未添加。`
     },
     "assetSaveStorageFull": (fileName: string) => `浏览器存储空间已满，无法保存“${fileName}”。未保存任何内容，您现有的数据完好无损。请释放空间（删除旧聊天、角色或备份）后重试。`,
+    "assetSaveDeviceStorageFull": (fileName: string) => `设备存储空间已满，无法保存“${fileName}”。未保存任何内容，您现有的数据完好无损。请在此设备上释放空间（例如删除旧聊天、角色或备份，或其他文件）后重试。`,
     "moduleFileIncomplete": "此模块文件不完整或已损坏，因此未导入。",
     "moduleAssetTooLarge": (assetName: string, limitMiB: number) => `此模块内的资源“${assetName}”超过了 ${limitMiB} MB 的限制，因此该模块未导入。`,
     "moduleFileChanged": "导入过程中模块文件发生了变化或无法读取，因此未导入。请重新导入。",

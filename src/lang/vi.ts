@@ -4863,6 +4863,7 @@ export const languageVietnamese = {
         return `Các tệp ${list} lớn hơn giới hạn ${limitMiB} MB nên không được thêm.`
     },
     assetSaveStorageFull: (fileName: string) => `Không thể lưu tệp "${fileName}" vì bộ nhớ trình duyệt của bạn đã đầy. Không có gì được lưu và dữ liệu hiện có của bạn vẫn nguyên vẹn. Hãy giải phóng dung lượng (xóa các cuộc trò chuyện cũ, nhân vật hoặc bản sao lưu) rồi thử lại.`,
+    assetSaveDeviceStorageFull: (fileName: string) => `Không thể lưu tệp "${fileName}" vì bộ nhớ thiết bị đã đầy. Không có gì được lưu và dữ liệu hiện có của bạn vẫn nguyên vẹn. Hãy giải phóng dung lượng trên thiết bị này (ví dụ: xóa các cuộc trò chuyện cũ, nhân vật hoặc bản sao lưu, hoặc các tệp khác) rồi thử lại.`,
     moduleFileIncomplete: "Tệp mô-đun này không đầy đủ hoặc bị hỏng nên không được nhập.",
     moduleAssetTooLarge: (assetName: string, limitMiB: number) => `Tài nguyên "${assetName}" trong mô-đun này lớn hơn giới hạn ${limitMiB} MB nên mô-đun không được nhập.`,
     moduleFileChanged: "Tệp mô-đun đã thay đổi hoặc không thể đọc được trong khi nhập nên không được nhập. Hãy thử nhập lại.",

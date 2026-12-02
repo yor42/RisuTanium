@@ -5010,6 +5010,8 @@ export const languageJapanese = {
     },
     assetSaveStorageFull: (fileName: string) =>
         `ブラウザストレージの空き容量が不足しているため、「${fileName}」を保存できませんでした。何も保存されておらず、既存のデータは安全です。空き容量を確保（古いチャット、キャラクター、バックアップを削除）してから再試行してください。`,
+    assetSaveDeviceStorageFull: (fileName: string) =>
+        `端末のストレージの空き容量が不足しているため、「${fileName}」を保存できませんでした。何も保存されておらず、既存のデータは安全です。この端末の空き容量を確保（例：古いチャット、キャラクター、バックアップ、その他のファイルを削除）してから再試行してください。`,
     moduleFileIncomplete: "このモジュールファイルは不完全か破損しているため、インポートされませんでした。",
     moduleAssetTooLarge: (assetName: string, limitMiB: number) =>
         `このモジュール内のアセット「${assetName}」は制限の${limitMiB} MBを超えているため、モジュールはインポートされませんでした。`,
