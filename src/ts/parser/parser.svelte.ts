@@ -640,9 +640,23 @@ function rebuildSelectedAssetsCache() {
     resetAssetsCache(charAssets, emoAssets, moduleAssets)
 }
 
+// The first run is a microtask after this module loads. Under a dynamic import of the modules module this module can
+// load while that import is still mid-load: its own import bindings are uninitialised and reading the module rows
+// throws a ReferenceError. That one run is skipped and the caches stay null, to be refilled lazily by
+// parseAdditionalAssets or rebuilt by the next selection change or GUI reload. Any other error, and a ReferenceError
+// on a later run, still surfaces.
 $effect.root(() => {
+    let firstRun = true
     $effect(() => {
-        rebuildSelectedAssetsCache()
+        const isFirstRun = firstRun
+        firstRun = false
+        try {
+            rebuildSelectedAssetsCache()
+        } catch (error) {
+            if (!isFirstRun || !(error instanceof ReferenceError)) {
+                throw error
+            }
+        }
     })
 })
 
