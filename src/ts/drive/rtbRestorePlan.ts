@@ -624,7 +624,7 @@ export async function prepareRtbRestore(picked: PickedRtb, busy: BusyHandle, opt
         }
         const verifiedEnd = await verifyAndConfirm(picked, deps, {
             newerBase: options.firstRun === true ? null : base,
-                beforeAssetPlan: deps.heldMarker() ? holdMarker : undefined,
+            beforeAssetPlan: deps.heldMarker() ? holdMarker : undefined,
             cancel: options.cancel,
         })
         if (verifiedEnd.kind === 'ended') {
