@@ -21,6 +21,8 @@
 
     let expanded = $state(false)
 
+    const bodyId = $derived(`${messageId}-body`)
+
     function preview(text: string, open: boolean): { text: string, clipped: boolean } {
         if (open || text.length <= PREVIEW_CODE_POINTS) {
             return { text, clipped: false }
@@ -38,24 +40,25 @@
 
 <div id={messageId} class="flex flex-col gap-3 text-left" data-tool-approval>
     {#if collapsible}
-        <button type="button" class="self-start min-h-[44px] px-2 text-sm text-textcolor2 underline" aria-expanded={expanded} data-tool-approval-expand onclick={() => (expanded = !expanded)}>{expanded ? language.toolApprovalShowLess : language.toolApprovalShowMore}</button>
+        <button type="button" class="self-start min-h-[44px] px-2 text-sm text-textcolor2 underline" aria-expanded={expanded} aria-controls={bodyId} data-tool-approval-expand onclick={() => (expanded = !expanded)}>{expanded ? language.toolApprovalShowLess : language.toolApprovalShowMore}</button>
     {/if}
-    <div class="flex flex-col gap-3 max-h-[50vh] overflow-y-auto" data-tool-approval-body>
-        <div class="text-sm text-textcolor2 break-all" data-tool-approval-server><bdi>{view.server}</bdi></div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div id={bodyId} class="flex min-w-0 flex-col gap-3 max-h-[50vh] overflow-y-auto" tabindex="0" role="region" aria-label={language.toolApprovalDetails} data-tool-approval-body>
+        <div class="min-w-0 text-sm text-textcolor2 break-all [overflow-wrap:anywhere]" data-tool-approval-server><bdi>{view.server}</bdi></div>
         {#if view.action.length > 0}
-            <div class="text-base text-textcolor whitespace-pre-wrap break-words" data-tool-approval-action>{#each view.action as part}{#if part.path}<bdi class="font-mono">{part.text}</bdi>{:else}{part.text}{/if}{/each}</div>
+            <div class="min-w-0 text-base text-textcolor whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-tool-approval-action>{#each view.action as part}{#if part.path}<bdi class="font-mono">{part.text}</bdi>{:else}{part.text}{/if}{/each}</div>
         {/if}
         {#if view.instructionTarget}
             <div class="text-sm text-textcolor border border-draculared rounded-md p-2" role="note" data-tool-approval-instructions>{language.toolApprovalInstructionsWarning}</div>
         {/if}
-        <div class="whitespace-pre-wrap break-words border border-darkborderc rounded-md bg-darkbg text-textcolor text-sm leading-relaxed p-2 [unicode-bidi:isolate]" data-tool-approval-summary>{summary.text}</div>
+        <div class="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] border border-darkborderc rounded-md bg-darkbg text-textcolor text-sm leading-relaxed p-2 [unicode-bidi:isolate]" data-tool-approval-summary>{summary.text}</div>
         {#if replacement !== null}
-            <div class="flex flex-col gap-1">
+            <div class="flex min-w-0 flex-col gap-1">
                 <div class="text-sm text-textcolor2">{language.toolApprovalReplacement}</div>
                 {#if replacement.text === ''}
                     <div class="text-sm text-textcolor2" data-tool-approval-replacement-empty>{language.toolApprovalReplacementEmpty}</div>
                 {:else}
-                    <div class="whitespace-pre-wrap break-words border border-darkborderc rounded-md bg-darkbg text-textcolor text-sm leading-relaxed p-2 [unicode-bidi:isolate]" data-tool-approval-replacement>{replacement.text}</div>
+                    <div class="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] border border-darkborderc rounded-md bg-darkbg text-textcolor text-sm leading-relaxed p-2 [unicode-bidi:isolate]" data-tool-approval-replacement>{replacement.text}</div>
                 {/if}
             </div>
         {/if}
@@ -66,7 +69,7 @@
             <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-always onclick={() => onanswer('always')}>{language.toolApprovalAllowAlways}</button>
         {/if}
         {#if view.offerServer}
-            <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-server onclick={() => onanswer('server')}>{language.toolApprovalAllowServer}</button>
+            <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-server onclick={() => onanswer('server')}>{language.toolApprovalAllowServer}</button>
         {/if}
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="secondary" data-tool-approval-deny onclick={() => onanswer('deny')}>{language.toolApprovalDeny}</button>
     </div>

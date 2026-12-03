@@ -33,6 +33,7 @@
     import { downloadFile } from 'src/ts/globalApi.svelte'
     import { validateTaskPreset } from 'src/ts/process/utility/taskPreset'
     import {
+        continueUtility,
         getUtilityInstructions,
         getUtilitySteps,
         newUtilityConversation,
@@ -60,7 +61,39 @@
     const chosen = $derived(presets.find((preset) => preset.id === utilitySelection.presetId))
     const chosenProblems = $derived(chosen ? validateTaskPreset(chosen) : [])
     const running = $derived(utilityConversation.runId !== null)
-    const canSend = $derived(!running && chosen !== undefined && chosenProblems.length === 0 && draft.trim() !== '')
+    const canRun = $derived(!running && chosen !== undefined && chosenProblems.length === 0)
+    const canSend = $derived(canRun && draft.trim() !== '')
+
+    /**
+     * What the screen-reader live region says. It changes only when a run starts, per tool step and when the run ends,
+     * never per streamed chunk. A step carries its number, so two identical steps in a row still change the text. A failure is left to its own alert, so the region does not announce it twice. Every
+     * part is a plain-text string, so a model-chosen tool name or reply is never parsed as markup.
+     */
+    const liveText = $derived.by(() => {
+        if (running) {
+            const steps = getUtilitySteps()
+            const latest = steps[steps.length - 1]
+            return latest === undefined
+                ? language.utility.live.working
+                : `${language.utility.live.working}: ${steps.length}: ${latest.name} ${language.utility.steps.outcome[latest.outcome]}`
+        }
+        const last = utilityConversation.turns[utilityConversation.turns.length - 1]
+        if (last?.role !== 'assistant') {
+            return ''
+        }
+        if (last.state === 'done') {
+            return last.content !== '' ? last.content : language.utility.live.finished
+        }
+        return last.state === 'stopped' ? language.utility.stopped : ''
+    })
+
+    async function continueRun() {
+        if (!canRun) {
+            return
+        }
+        notice = ''
+        await continueUtility(utilitySelection.presetId)
+    }
 
     async function send() {
         if (!canSend) {
@@ -151,8 +184,10 @@
 
         <p class="text-sm text-textcolor2" data-testid="utility-not-saved">{language.utility.notSavedNote}</p>
 
+        <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="utility-live">{liveText}</div>
+
         <div class="flex flex-col gap-3" data-testid="utility-turns">
-            {#each utilityConversation.turns as turn}
+            {#each utilityConversation.turns as turn, index}
                 <div class="rounded-md border border-darkborderc bg-darkbg p-3">
                     <div class="mb-1 text-sm text-textcolor2">
                         {turn.role === 'user' ? language.utility.roleYou : language.utility.roleAssistant}
@@ -165,6 +200,17 @@
                         <div class="text-textcolor2" data-testid="utility-turn-stopped">{language.utility.stopped}</div>
                     {:else if turn.state === 'failed'}
                         <div class="text-draculared" role="alert" data-testid="utility-turn-error">{language.utility.failedPrefix} {turn.error}</div>
+                        {#if turn.capped !== undefined && index === utilityConversation.turns.length - 1}
+                            <!-- The shared Button takes no test id, so this is the outlined Button's markup. -->
+                            <button
+                                class="mt-2 min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+                                class:opacity-50={!canRun}
+                                class:cursor-not-allowed={!canRun}
+                                disabled={!canRun}
+                                data-testid="utility-continue"
+                                onclick={continueRun}
+                            >{language.utility.continue}</button>
+                        {/if}
                     {/if}
                 </div>
             {/each}

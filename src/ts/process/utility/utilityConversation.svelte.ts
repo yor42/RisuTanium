@@ -8,7 +8,8 @@ import { requestChatDataMain, type requestDataResponse } from '../request/reques
 import type { TaskPreset } from './taskPreset'
 import { WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
-import { advertisedToolKey, newToolLoop, type ToolLoopState, type ToolStep } from '../request/toolLoop'
+import { fillLang } from 'src/lang/fill'
+import { advertisedToolKey, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { assembleUtilityPrompt, type UtilityPromptTurn } from './utilityPrompt'
 import { abortUtilityRun, startUtilityRun, type UtilityRun } from './utilityRuns.svelte'
 import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
@@ -34,6 +35,8 @@ export interface UtilityTurn {
     state?: UtilityTurnState
     /** The failure text of a failed assistant turn. */
     error?: string
+    /** Set on a failed assistant turn that a tool-loop cap ended: the round budget or the consecutive-error cap. Continue is offered for it. */
+    capped?: 'rounds' | 'errors'
 }
 
 export interface UtilityConversationState {
@@ -278,6 +281,7 @@ export async function sendUtility(presetId: string, text: string): Promise<void>
             tools = WORKSPACE_TOOLS.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL }))
             toolLoop = newToolLoop(run.signal)
             toolLoop.workspace = { id: workspaceId }
+            toolLoop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
             // A step of a run that New replaced or a later turn superseded can no longer reach the list.
             toolLoop.onStep = (step) => {
                 if (utilityConversation.runId === run.id) {
@@ -313,6 +317,16 @@ export async function sendUtility(presetId: string, text: string): Promise<void>
             usagePurpose: 'utility',
         }, 'model', run.signal)
         await settleTurn(result, turn, run.signal)
+        // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
+        if (turn.state === 'failed' && toolLoop?.capped === true) {
+            if (toolLoop.errorCapped === true) {
+                turn.error = fillLang(language.utility.errorCapped, { errors: TOOL_LOOP_MAX_CONSECUTIVE_ERRORS })
+                turn.capped = 'errors'
+            }
+            else {
+                turn.capped = 'rounds'
+            }
+        }
     }
     catch (error) {
         if (run.signal.aborted) {
@@ -328,6 +342,25 @@ export async function sendUtility(presetId: string, text: string): Promise<void>
             utilityConversation.runId = null
         }
     }
+}
+
+/**
+ * Continues a turn a tool-loop cap ended: only with no live run and a capped assistant turn last. The capped pair is
+ * removed and the same user message is sent again, so earlier turns and the budget behave exactly as for a fresh send.
+ */
+export async function continueUtility(presetId: string): Promise<void> {
+    if (utilityConversation.runId !== null) {
+        return
+    }
+    const turns = utilityConversation.turns
+    const last = turns[turns.length - 1]
+    const asked = turns[turns.length - 2]
+    if (last === undefined || last.role !== 'assistant' || last.capped === undefined || asked === undefined || asked.role !== 'user') {
+        return
+    }
+    const text = asked.content
+    turns.splice(turns.length - 2, 2)
+    await sendUtility(presetId, text)
 }
 
 /** Stops the live run, keeping the text received so far. */
