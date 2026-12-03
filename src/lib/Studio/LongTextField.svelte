@@ -71,6 +71,8 @@
         // Display only, on by default. Off, the field is plain code: no token chip (and no count request), no `{ }` insert
         // button or its Ctrl+Shift+Space shortcut, and no `{{` macro picker. It changes no write path.
         cbsAssist?: boolean
+        // Whether `{{slot}}` is valid here, as in a prompt item's inner format. Off by default: elsewhere the checker warns.
+        slotAllowed?: boolean
         // What the CBS preview reads from the open owner. Without it (or in plain mode) there is no Preview button and
         // the token chip counts the text as written.
         previewSource?: () => PreviewSourceInput
@@ -80,7 +82,7 @@
         onresult: (result: StudioResult | null) => void
     }
 
-    let { port, part, index, label, labelId, ariaLabel, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer, cbsAssist = true }: Props = $props()
+    let { port, part, index, label, labelId, ariaLabel, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer, cbsAssist = true, slotAllowed = false }: Props = $props()
 
     const inFocus = $derived(variant === 'focus')
 
@@ -279,7 +281,7 @@
         const run = ++checkRun
         void loadMacroIndex().then((index) => {
             if (disposed || run !== checkRun || seen !== text) return
-            const result = checkCbs(text, index, { mode: checkMode, slotAllowed: false, typingAt })
+            const result = checkCbs(text, index, { mode: checkMode, slotAllowed, typingAt })
             checked = { text, result }
             const extra = extraProblems?.(text) ?? []
             rows = withExtraRows(problemRows(result.problems, problemCopy), extra, text)

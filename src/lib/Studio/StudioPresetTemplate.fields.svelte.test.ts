@@ -348,6 +348,20 @@ describe('T-b2: cache, author note, inner format, role2 and plain fields', () =>
         expect(stored()).toEqual([{ type: 'description', innerFormat: 'b {{slot}}' }])
     })
 
+    test('{{slot}} in the inner format shows no problem, while the same text in a plain item still warns', async () => {
+        dbBag().promptTemplate = [{ type: 'persona', innerFormat: '{{slot}}' }, { type: 'plain', type2: 'normal', text: '{{slot}}', role: 'system' }]
+        setMacroIndexForTests(createMacroIndex(['char', 'slot'].map((name) => ({ name, aliases: [], summary: name, usage: null, docOnly: false, internalOnly: false, blockSyntax: false, deprecated: null }))))
+        await mountPreset(0)
+        for (let step = 0; step < 8; step += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            await settle()
+        }
+        const countIn = (name: string) => parts(name)[0]?.closest('[data-part="studio-preset-template-item"]')?.querySelector('[data-part="studio-lt-problem-count"]')
+        expect(countIn('studio-preset-template-inner-format')).toBeNull()
+        const plainItem = items()[1]
+        expect(plainItem.querySelector('[data-part="studio-lt-problem-count"]')).not.toBeNull()
+    })
+
     test('an author note defaultText is a single line written through the name-style gate', async () => {
         dbBag().promptTemplate = [{ type: 'authornote', role2: 'system' }]
         await mountPreset(0)

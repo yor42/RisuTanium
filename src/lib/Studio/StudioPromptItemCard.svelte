@@ -464,6 +464,7 @@
                     busy={locked}
                     {fieldClass}
                     cbsAssist={false}
+                    slotAllowed
                     oncomposing={(composing) => { if (composing) { innerField.anchor.begin(item, true) } else { innerField.anchor.clear() } }}
                     {onresult}
                 />
