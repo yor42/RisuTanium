@@ -770,9 +770,18 @@ function regexSnapshot(owner: character, parsed: readonly ParsedRegexChange[]): 
         const set = change.set
         const settings: IrisListCardSetting[] = []
         let shown = 0
+        // A change of the stage or the flags decides when and how the whole script runs, so the card shows the whole script after the change.
+        const whole = set.type !== undefined || set.flag !== undefined
         for (const field of ['comment', 'in', 'out', 'type'] as const) {
             const value = set[field]
-            if (value === undefined) continue
+            if (value === undefined) {
+                if (whole && field !== 'comment') {
+                    const text = textOf(entry[field])
+                    settings.push(setting(regexTitle(field), null, text, true))
+                    if (field === 'in' || field === 'out') shown += escapedLength(text)
+                }
+                continue
+            }
             if (entry[field] === value) return problem(k, 'change', `"${field}" already holds this value.`)
             const never = field === 'in' || field === 'out' || field === 'type'
             settings.push(setting(regexTitle(field), textOf(entry[field]), value, never))
@@ -783,6 +792,10 @@ function regexSnapshot(owner: character, parsed: readonly ParsedRegexChange[]): 
             if (same) return problem(k, 'change', set.flag === null ? 'custom flags are already off.' : '"flags" already holds this value.')
             settings.push(setting(regexTitle('flag'), regexFlagShown(entry), set.flag === null ? language.iris.listOff : set.flag, true))
             if (typeof set.flag === 'string') shown += escapedLength(set.flag)
+        } else if (whole) {
+            const text = regexFlagShown(entry)
+            settings.push(setting(regexTitle('flag'), null, text, true))
+            if (entry.ableFlag === true) shown += escapedLength(text)
         }
         if (set.type !== undefined && !(REGEX_STAGES as readonly string[]).includes(set.type)) {
             return problem(k, 'change', `"type" must be one of ${REGEX_STAGES.join(', ')}.`)
@@ -799,6 +812,7 @@ function regexSnapshot(owner: character, parsed: readonly ParsedRegexChange[]): 
         plan.push({ op: 'change', at: index, json: target.json, twins: target.twins, set })
         shownCounts.push({ shown, name: nameCount })
         if (set.out !== undefined) parts.push(linkPart(textOf(entry.out), set.out))
+        else if (whole) parts.push(linkPart('', textOf(entry.out)))
     }
     const planned = planRegex(rows, plan)
     if (planned.ok === false) return fromFailure(planned)

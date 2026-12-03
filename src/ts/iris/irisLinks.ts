@@ -24,11 +24,13 @@ const NAMED_REFERENCE = /&(sol|colon|bsol|period);/gi
 const NAMED_CHARACTERS: Readonly<Record<string, string>> = { sol: '/', colon: ':', bsol: '\\', period: '.' }
 
 /**
- * An authority follows `http:` or `https:` and a run of slashes (the tab, CR and LF the URL parser strips included),
- * or a protocol-relative `//`. The capture is one run of one class, so a match ends at the first excluded character
- * and never backtracks into it.
+ * An authority follows `http:` or `https:` and a run of slashes, or a protocol-relative pair of slashes. The URL parser
+ * strips tab, CR and LF anywhere in a URL (inside the scheme too) and reads a backslash as a slash, so those are allowed
+ * between the characters of the scheme and between and after the slashes. The capture is one run of one class, so a
+ * match ends at the first excluded character and never backtracks into it; each run of stripped characters is followed
+ * by a literal, so the scan stays linear.
  */
-const AUTHORITY = /(?:https?:[\\/\t\n\r]*|\/[\t\n\r]*\/)([^\s"'`<>(){}|^\\\/?#]*)/gi
+const AUTHORITY = /(?:h[\t\n\r]*t[\t\n\r]*t[\t\n\r]*p(?:[\t\n\r]*s)?[\t\n\r]*:[\\/\t\n\r]*|[\\/][\t\n\r]*[\\/])([^\s"'`<>(){}|^\\\/?#]*)/gi
 
 /** The text with numeric references and four named ones decoded; a numeric value outside the code points stays as written. */
 function decoded(text: string): string {

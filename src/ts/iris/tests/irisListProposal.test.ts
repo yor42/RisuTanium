@@ -321,6 +321,47 @@ describe('a built proposal', () => {
     })
 })
 
+describe('a regex change of the type or the flags shows the whole script', () => {
+    const rowOf = (args: Record<string, unknown>, target: character = owner()) => {
+        const change = proposalOf('customscript', { changes: [{ op: 'change', index: 1, name: 'S1', ...args }] }, target).changes[0]
+        if (change.op !== 'change') throw new Error('not a change row')
+        return change.row
+    }
+
+    test('a type-only change shows find, replacement, type and flags in full, and only the type has a Before', () => {
+        const row = rowOf({ type: 'disabled' })
+        expect(row.settings.map((s) => [s.before, s.after, s.afterFull])).toEqual([
+            [null, 'in1', true], [null, 'out1', true], ['editinput', 'disabled', true], [null, 'off', true],
+        ])
+    })
+
+    test('a flags-only change shows find, replacement and type in full beside the flags', () => {
+        const row = rowOf({ flags: 'gi' })
+        expect(row.settings.map((s) => [s.before, s.after, s.afterFull])).toEqual([
+            [null, 'in1', true], [null, 'out1', true], [null, 'editinput', true], ['off', 'gi', true],
+        ])
+        const withFlags = owner({ customscript: [script(0), script(1, { ableFlag: true, flag: 'g' }), script(2)] })
+        expect(rowOf({ flags: null }, withFlags).settings.map((s) => s.after)).toEqual(['in1', 'out1', 'editinput', 'off'])
+    })
+
+    test('the unchanged replacement links are warned of, and a changed replacement is compared with the old one', () => {
+        const linked = owner({ customscript: [script(0), script(1, { out: 'x https://old.invalid/a' }), script(2)] })
+        expect(proposalOf('customscript', { changes: [{ op: 'change', index: 1, name: 'S1', type: 'editdisplay' }] }, linked).addedHosts).toEqual(['old.invalid'])
+        expect(proposalOf('customscript', { changes: [{ op: 'change', index: 1, name: 'S1', flags: 'g', out: 'x https://old.invalid/b' }] }, linked).addedHosts).toEqual([])
+    })
+
+    test('the unchanged text counts toward the shown bound', () => {
+        const target = owner({ customscript: [script(0), script(1, { out: 'a'.repeat(100_000) })] })
+        expect(errorOf('customscript', { changes: [{ op: 'change', index: 1, name: 'S1', type: 'disabled' }] }, target)).toMatch(/Explain the change/)
+    })
+
+    test('guard: a name, find or replacement change still shows only what it changes', () => {
+        expect(rowOf({ comment: 'Renamed' }).settings.map((s) => s.title)).toHaveLength(1)
+        expect(rowOf({ out: 'new' }).settings).toHaveLength(1)
+        expect(rowOf({ in: 'newin' }).settings).toHaveLength(1)
+    })
+})
+
 describe('T-S13 the shown regex text bound', () => {
     const big = (n: number) => 'a'.repeat(n)
 
@@ -364,9 +405,9 @@ describe('T-S13 the shown regex text bound', () => {
         const change = (out: number, flags?: string) => ({ changes: [{ op: 'change', index: 1, name: 'S2', out: big(out), ...(flags === undefined ? {} : { flags }) }] })
         expect(proposalOf('customscript', change(99_998), target).changes).toHaveLength(1)
         expect(errorOf('customscript', change(99_999), target)).toMatch(/Explain the change/)
-        // A flag text is counted with it.
-        expect(proposalOf('customscript', change(99_997, 'g'), target).changes).toHaveLength(1)
-        expect(errorOf('customscript', change(99_998, 'g'), target)).toMatch(/Explain the change/)
+        // A flag change shows the whole script, so the flag text and the unchanged 3-character find are counted with it.
+        expect(proposalOf('customscript', change(99_994, 'g'), target).changes).toHaveLength(1)
+        expect(errorOf('customscript', change(99_995, 'g'), target)).toMatch(/Explain the change/)
         // The find counts as well.
         expect(errorOf('customscript', { changes: [{ op: 'change', index: 1, name: 'S2', in: big(100_000) }] }, target)).toMatch(/Explain the change/)
     })
