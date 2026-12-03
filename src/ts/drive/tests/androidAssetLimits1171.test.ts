@@ -52,9 +52,9 @@ describe('the Android asset pipeline limits', () => {
         expect(budgetBytes).toBeGreaterThanOrEqual((maxFlights + 1) * batchBytes)
     })
 
-    // Red when the budget (or flights, or slice) grows until the counted copies pass 240 MiB.
-    test('everything held at once, with every copy counted, stays within 240 MiB', () => {
-        expect(androidAssetPeakBytes(ANDROID_ASSET_BATCH_LIMITS)).toBeLessThanOrEqual(240 * MIB)
+    // Red when the budget (or flights, or slice) grows until the counted copies pass 256 MiB (240 before the encode look-ahead of #1248, which adds one encoding per stream and the encode transient).
+    test('everything held at once, with every copy counted, stays within 256 MiB', () => {
+        expect(androidAssetPeakBytes(ANDROID_ASSET_BATCH_LIMITS)).toBeLessThanOrEqual(256 * MIB)
     })
 })
 
