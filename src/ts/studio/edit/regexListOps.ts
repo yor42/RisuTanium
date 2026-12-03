@@ -126,7 +126,7 @@ export function regexTwinCount(rows: readonly unknown[], expected: unknown): num
  * The index the action names: the row at `hint` while it still equals `expectedText`, else the only equal row when the
  * snapshot held no twin (`twins` is 1), else null.
  */
-function targetOf(rows: readonly unknown[], expectedText: string, hint: number, twins: number): number | null {
+export function targetOf(rows: readonly unknown[], expectedText: string, hint: number, twins: number): number | null {
     const same = (i: number): boolean => canonicalJson(rows[i]) === expectedText
     if (Number.isInteger(hint) && hint >= 0 && hint < rows.length && same(hint)) return hint
     if (twins !== 1) return null

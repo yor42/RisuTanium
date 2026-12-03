@@ -8,6 +8,8 @@
 import { DBState, selIdState } from '../stores.svelte'
 import { createLiveReader, resolveLiveTarget } from '../studio/edit/studioSetters'
 import { creatorNotesEditable, IRIS_NAME_MAX, type IrisAnyProposal, type IrisChange, type IrisProposal } from './irisProposal'
+import { isListProposal } from './irisListKind'
+import { applyListProposal } from './irisListApply'
 import { applyScriptProposal } from './irisScriptApply'
 import { isScriptProposal } from './irisScriptKind'
 import { notesLanguages, withLanguageBody } from '../studio/edit/creatorNotesLanguages'
@@ -207,6 +209,9 @@ export async function applyIrisProposal(
             return { kind: 'failed' }
         }
         const reader = createLiveReader(resolved.target)
+        if (isListProposal(p)) {
+            return applyListProposal(p, { service, owner, reader, run: runIrisTransaction, banner: historyBannerText(service.view(owner).banner), studioReachable: studioVisitKind() !== null })
+        }
         if (isScriptProposal(p)) {
             return applyScriptProposal(p, {
                 service,

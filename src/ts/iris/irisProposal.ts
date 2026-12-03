@@ -11,6 +11,7 @@ import { factsOf, fieldLabelText } from '../studio/history/fieldAccess'
 import type { SetPath } from '../studio/history/fieldRegistry'
 import { IRIS_MAX_CHARS, irisBucketKey } from './irisDialogue'
 import { linksAdded, mergeLinks, type LinkWarning } from './irisLinks'
+import type { IrisListProposal } from './irisListKind'
 import type { IrisScriptProposal } from './irisScriptKind'
 
 /** The tool argument of each proposable field and the Studio path it writes. The order is the apply order. */
@@ -58,8 +59,8 @@ export type IrisProposal = {
     addedMore: number
 }
 
-/** Every proposal the card can show: a field suggestion or a script suggestion. */
-export type IrisAnyProposal = IrisProposal | IrisScriptProposal
+/** Every kind of suggestion the card can show: a field proposal, the edit of one list, or a script suggestion. */
+export type IrisAnyProposal = IrisProposal | IrisListProposal | IrisScriptProposal
 
 export type ParsedEntry = { arg: IrisProposalArg, path: IrisProposalPath, text: string, language?: string }
 export type ParsedProposal = { entries: readonly ParsedEntry[] }

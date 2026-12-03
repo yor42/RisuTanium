@@ -4,6 +4,7 @@ import type { RunSubject } from '../chatOrigin'
 import type { ToolLoopState } from '../request/toolLoop'
 import { readIrisSkill } from '../../iris/irisSkills'
 import { irisProposalSinkOf } from '../../iris/irisProposalSink'
+import { callIrisListTool, irisListToolDefs, isIrisListTool } from '../../iris/irisListTools'
 import { IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_TRIGGERS_TOOL, PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL, proposeScript, readTriggers } from '../../iris/irisScriptTools'
 import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLanguages'
 
@@ -96,7 +97,7 @@ function boundCopy(tool: MCPTool): MCPTool {
 }
 
 /**
- * The tools an Iris run offers. With a bound character, the 7 reads, the creator-notes read, the propose tool and the skill tool; with a group or no
+ * The tools an Iris run offers. With a bound character, the 7 reads, the creator-notes, trigger and lorebook-entry reads, the propose tools for fields, scripts and the three lists, and the skill tool; with a group or no
  * character, the skill tool alone (it reads built-in text, never user data).
  */
 export async function irisToolList(withCharacter: boolean): Promise<MCPTool[]> {
@@ -110,7 +111,7 @@ export async function irisToolList(withCharacter: boolean): Promise<MCPTool[]> {
     }
     const { RisuAccessClient } = await import('./risuaccess')
     const listed = await new RisuAccessClient().getToolList()
-    return [...IRIS_READ_TOOLS.flatMap((name) => listed.filter((tool) => tool.name === name).map(boundCopy)), notes, readTriggersTool, propose, proposeScriptTool, skill]
+    return [...IRIS_READ_TOOLS.flatMap((name) => listed.filter((tool) => tool.name === name).map(boundCopy)), notes, readTriggersTool, propose, ...irisListToolDefs(), proposeScriptTool, skill]
 }
 
 function refusal(text: string): RPCToolCallContent[] {
@@ -202,6 +203,9 @@ export class IrisClient extends MCPClientLike {
         }
         if (toolName === IRIS_PROPOSE_SCRIPT_TOOL) {
             return await proposeScript(args, ctx)
+        }
+        if (isIrisListTool(toolName)) {
+            return await callIrisListTool(toolName, args, ctx)
         }
         if (!IRIS_READ_TOOLS.includes(toolName)) {
             return refusal(`Iris cannot use ${toolName}.`)

@@ -99,8 +99,9 @@ const INTERNAL_TOOLS: Readonly<Record<string, InternalTable>> = {
             'iris-read-skill',
             'iris-read-creator-notes',
             'iris-read-triggers',
+            'iris-read-lorebook-entries',
         ],
-        free: ['iris-propose-character-edit', 'iris-propose-script-edit'],
+        free: ['iris-propose-character-edit', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit'],
     },
 }
 

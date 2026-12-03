@@ -6,8 +6,10 @@
     import { escapeForApproval } from "src/ts/process/mcp/risuaccess/writeApproval";
     import type { IrisCard } from "src/ts/iris/irisSession.svelte";
     import type { IrisPersona } from "src/ts/iris/irisPersona";
+    import { isListProposal } from "src/ts/iris/irisListKind";
     import { isScriptProposal } from "src/ts/iris/irisScriptKind";
     import { createScriptReview, scriptReviewReady } from "src/ts/iris/irisScriptReview.svelte";
+    import IrisListChangeRows from "./IrisListChangeRows.svelte";
     import IrisScriptChanges from "./IrisScriptChanges.svelte";
 
     // A value whose escaped text is longer opens collapsed; its size line stays visible either way.
@@ -61,7 +63,9 @@
         {fillLang(persona === "plain" ? language.iris.assistantProposalTitle : language.iris.proposalTitle, { name: shown(proposal.characterName, true) })}
     </div>
 
-    {#if isScriptProposal(proposal)}
+    {#if isListProposal(proposal)}
+        <IrisListChangeRows {proposal} />
+    {:else if isScriptProposal(proposal)}
         <IrisScriptChanges {proposal} pending={card.state === "pending"} />
     {:else}
     {#each proposal.changes as change, index (change.path)}

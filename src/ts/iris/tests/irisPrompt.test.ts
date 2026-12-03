@@ -46,13 +46,20 @@ describe('getIrisSystemPrompt', () => {
         expect(bound).toContain('iris-propose-script-edit')
         expect(bound).toContain('iris-read-triggers')
         expect(bound).toContain('[Note]')
+        for (const name of ['iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit', 'iris-read-lorebook-entries']) {
+            expect(bound).toContain(name)
+        }
+        expect(bound).toContain('at most 10 changes')
+        expect(bound).not.toContain('alternate greetings, lorebook, scripts, regex')
         expect(bound).not.toContain('You cannot change anything')
         const group = await getIrisSystemPrompt({ characterName: null, group: true, afterCap: false, skills: [] })
         expect(group).toContain('you cannot change anything')
         expect(group).not.toContain('iris-propose-character-edit')
+        expect(group).not.toContain('iris-propose-lorebook-edit')
         const none = await getIrisSystemPrompt({ characterName: null, group: false, afterCap: false, skills: [] })
         expect(none).toContain('you cannot change anything')
         expect(none).not.toContain('iris-propose-character-edit')
+        expect(none).not.toContain('iris-propose-greeting-edit')
     })
 
     test('the after-cap note appears only after a capped reply', async () => {

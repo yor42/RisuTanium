@@ -112,10 +112,16 @@ Element.prototype.animate = (() => {
     return animation
 }) as unknown as typeof Element.prototype.animate
 
+const PROPOSE_TOOLS = ['iris-propose-character-edit', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit']
+
 const OFFERED = [
     'iris-propose-character-edit',
+    'iris-propose-greeting-edit',
+    'iris-propose-lorebook-edit',
+    'iris-propose-regex-edit',
     'iris-propose-script-edit',
     'iris-read-creator-notes',
+    'iris-read-lorebook-entries',
     'iris-read-skill',
     'iris-read-triggers',
     'risu-get-character-additional-assets',
@@ -197,12 +203,13 @@ describe('the request of the Iris host', () => {
         const tools = requests[0].arg.tools ?? []
         expect(tools.map((tool) => tool.name).sort()).toEqual(OFFERED)
         for (const tool of tools) {
-            const expected = tool.name === 'iris-propose-character-edit' || tool.name === 'iris-propose-script-edit' ? 'free' : 'read'
+            const expected = PROPOSE_TOOLS.includes(tool.name) ? 'free' : 'read'
             expect(classifyTool(tool.mcpURL ?? '', tool.name)).toBe(expected)
             expect(tool.name).not.toMatch(/^risu-(set|delete)-/)
         }
-        expect(classifyTool('internal:iris', 'iris-propose-character-edit')).toBe('free')
-        expect(classifyTool('internal:iris', 'iris-propose-script-edit')).toBe('free')
+        for (const name of PROPOSE_TOOLS) {
+            expect(classifyTool('internal:iris', name)).toBe('free')
+        }
         expect(requests[0].arg.workspace).toBeUndefined()
     })
 
