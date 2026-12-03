@@ -444,6 +444,7 @@ describe('capped clearing and load order', () => {
 })
 
 type Proposal = import('../irisProposal').IrisProposal
+type IrisListProposal = import('../irisListKind').IrisListProposal
 
 function proposalOf(id: string, key = 'dialogue:A', chaId = 'A'): Proposal {
     const change = Object.freeze({
@@ -458,7 +459,7 @@ function proposalOf(id: string, key = 'dialogue:A', chaId = 'A'): Proposal {
 }
 
 /** A run in flight whose tool loop is the one a propose call would reach. */
-async function runWith(text = 'suggest'): Promise<{ sending: Promise<void>, deliver: (proposal: Proposal) => boolean, finish: () => Promise<void> }> {
+async function runWith(text = 'suggest'): Promise<{ sending: Promise<void>, deliver: (proposal: Proposal | IrisListProposal) => boolean, finish: () => Promise<void> }> {
     const { irisProposalSinkOf } = await import('../irisProposalSink')
     await open()
     const sending = session.sendIris(text)
@@ -543,6 +544,33 @@ describe('suggestion cards', () => {
         await session.deleteAllIrisConversations()
         expect(cards()).toEqual([])
         expect(noteTexts()).toEqual([])
+    })
+
+    test('N2 an I2 proposal and a list proposal pending together each apply their own proposal and only their own card changes state', async () => {
+        const listProposal: IrisListProposal = Object.freeze({
+            id: 'iris-list-1', key: 'dialogue:A', chaId: 'A', characterName: 'Name A', list: 'alternateGreetings' as const,
+            changes: Object.freeze([Object.freeze({
+                op: 'add' as const, text: 'Hello', label: 'Add: Greeting 2',
+                row: Object.freeze({ op: 'add' as const, name: 'Greeting 2', header: 'Greeting 2', settings: Object.freeze([]), from: null, to: null }),
+            })]),
+            snapshot: Object.freeze(['Hi']), addedHosts: Object.freeze([] as string[]), addedMore: 0,
+        })
+        const run = await runWith()
+        const fieldProposal = proposalOf('iris-1')
+        expect(run.deliver(fieldProposal)).toBe(true)
+        expect(run.deliver(listProposal)).toBe(true)
+        await run.finish()
+        expect(cards().map((card) => card.proposal.id)).toEqual(['iris-1', 'iris-list-1'])
+        h.apply = async (proposal) => (proposal === listProposal
+            ? { kind: 'applied', labels: ['Add: Greeting 2'], studioReachable: true, banner: null }
+            : { kind: 'failed' })
+        await session.applyIrisCard('iris-list-1')
+        expect(h.applied).toEqual([listProposal])
+        expect(cards().map((card) => card.state)).toEqual(['pending', 'applied'])
+        expect(noteTexts()).toEqual(['Applied to Name A: Add: Greeting 2'])
+        await session.applyIrisCard('iris-1')
+        expect(h.applied).toEqual([listProposal, fieldProposal])
+        expect(cards().map((card) => card.state)).toEqual(['refused', 'applied'])
     })
 
     test('T9 Apply is refused while a run is in flight, and a double tap applies once and leaves an Applied note', async () => {

@@ -175,10 +175,10 @@ describe('the Iris client binding', () => {
         expect(JSON.parse(second).name).toBe('Alice')
     })
 
-    test('B9 the tool list is the 7 reads, the skill, creator notes, triggers read, and the character and script proposals, with no required id and no setter', async () => {
+    test('B9 the tool list is the 7 reads, the skill, creator notes, triggers and lorebook reads, and the character, script and list proposals, with no required id and no setter', async () => {
         // Regression reproducer for the new names; the no-setter assertions pass before and after.
         const listed = await irisToolList(true)
-        expect(listed.map((tool) => tool.name).sort()).toEqual([...IRIS_READ_TOOLS, 'iris-read-skill', 'iris-read-creator-notes', 'iris-propose-character-edit', 'iris-read-triggers', 'iris-propose-script-edit'].sort())
+        expect(listed.map((tool) => tool.name).sort()).toEqual([...IRIS_READ_TOOLS, 'iris-read-skill', 'iris-read-creator-notes', 'iris-propose-character-edit', 'iris-read-triggers', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit', 'iris-read-lorebook-entries'].sort())
         expect(listed.some((tool) => tool.name.startsWith('risu-set-') || tool.name.startsWith('risu-delete-'))).toBe(false)
         for (const tool of listed.filter((entry) => entry.name !== 'iris-read-skill')) {
             expect(tool.inputSchema.required ?? []).not.toContain('id')

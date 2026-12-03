@@ -1,9 +1,10 @@
 // @vitest-environment node
 /**
  * Compatibility guard (passes before and after the persona change): the Iris system prompt, built with no persona,
- * stays byte for byte what it was. The bound, afterCap and skills hashes were re-pinned deliberately when the bound
- * situation gained the script tools (the rules block changed on purpose); group and none stay as they were before the
- * persona split.
+ * stays byte for byte what it was. The bound, afterCap and skills hashes were re-pinned from computed values on
+ * purpose, twice: once when the bound situation gained the script tools, and once when it gained the list-editing
+ * sentence (lorebook, regex scripts, alternate greetings), which the composed rules block now carries together with
+ * the script clause. The group, none and groupSkillsAfterCap hashes are unchanged from before the persona split.
  */
 import { createHash } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
@@ -23,11 +24,11 @@ const MATRIX: Record<string, IrisPromptContext> = {
 }
 
 const GOLDEN: Record<string, string> = {
-    bound: '25309d4f8ba188c7967efde9f5826bd0b346109d120ae3ecce8869248c8368a7',
+    bound: '65d6b2120656d60940f7b3723017dc242e8b0e0e0f4d140abb8590ad8aecf05c',
     group: 'f25bdb53a9811e02ccedaad84a5d63b983c2b873a3c92cec454df10c06508bf8',
     none: '0ac85bec9ba4587714c5847df41181b78cb372c37b3c1604c1ff010adcd03f64',
-    afterCap: '316525ec4dce2ac7d1ecf642629a0bc9320b81af4cc2c45fb2c754b71c2ab8d5',
-    skills: '7f38cd30337bb6ffe97a43ec0531c10aedaaf2a0d4e26f05629ba0896e1bd98a',
+    afterCap: 'cc48340e29b85fb355634e502560407a8aa164feeffabc842af84dff36bcfcb6',
+    skills: '6107de5d92c902b06d27dee9688b5ca31ea65eca00540879b5879c0e4b622a2e',
     groupSkillsAfterCap: '57df7c0d995ed034c4cc224c888ed533c6de102943a4d8bb1e26c7bb69ce5c7a',
 }
 

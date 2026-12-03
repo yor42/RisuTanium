@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
     applyCalls: 0,
     serviceLoads: 0,
     reviewLoads: 0,
+    listParse: null as { ok: false, error: string } | null,
+    listSnapshot: null as { ok: false, error: string } | null,
 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
@@ -86,6 +88,25 @@ vi.mock('../../../iris/irisProposal', () => {
     }
 })
 
+// The list proposal module is replaced by a fixed result too, so the handler's own effects are the only thing observed.
+vi.mock('../../../iris/irisListProposal', () => {
+    const proposal = Object.freeze({
+        id: 'iris-list-test',
+        key: 'dialogue:cha-a',
+        chaId: 'cha-a',
+        characterName: 'Alice',
+        list: 'globalLore',
+        changes: Object.freeze([Object.freeze({ label: 'Add: Entry' }), Object.freeze({ label: 'Delete: Other' })]),
+        addedHosts: Object.freeze([]),
+        addedMore: 0,
+    })
+    return {
+        parseListArgs: () => h.listParse ?? { ok: true, parsed: { list: 'globalLore', changes: [] } },
+        snapshotListProposal: () => h.listSnapshot ?? { ok: true, proposal },
+        readLoreEntries: (_owner: unknown, indexes: readonly number[]) => ({ ok: true, entries: indexes.map((index) => ({ index })) }),
+    }
+})
+
 let mcp: typeof import('../mcp')
 let irisclient: typeof import('../irisclient')
 
@@ -96,6 +117,8 @@ beforeEach(async () => {
     h.applyCalls = 0
     h.serviceLoads = 0
     h.reviewLoads = 0
+    h.listParse = null
+    h.listSnapshot = null
     mcp = await import('../mcp')
     irisclient = await import('../irisclient')
 }, 60_000)
@@ -204,6 +227,92 @@ describe('Iris calls through the gate', () => {
         expect(h.applyCalls).toBe(0)
         expect(h.serviceLoads).toBe(0)
         expect(h.reviewLoads).toBe(0)
+    })
+
+    const LIST_TOOLS = ['iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit']
+
+    function listLoop() {
+        const loop = irisLoop()
+        loop.toolLoop.advertised = new Set([...(loop.toolLoop.advertised ?? []), ...[...LIST_TOOLS, 'iris-read-lorebook-entries'].map((name) => advertisedToolKey(name, 'internal:iris'))])
+        return loop
+    }
+
+    test.each(LIST_TOOLS)('T-G1 %s runs with no prompt, hands one card to the sink and writes nothing', async (name) => {
+        // Regression reproducer: an unlisted tool is classified mutating, so the gate would ask (prompts would be 1).
+        const stores = await import('../../../stores.svelte')
+        stores.DBState.db = { characters: [{ type: 'character', chaId: 'cha-a', name: 'Alice', desc: 'old' }] } as never
+        const before = structuredClone(stores.DBState.db.characters)
+        const local = { ...subject, resolve: () => ({ owner: stores.DBState.db.characters[0] }) } as unknown as RunSubject
+        const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
+        const { steps, toolLoop } = listLoop()
+        const delivered: unknown[] = []
+        registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
+        const result = await mcp.callMCPTool(name, { changes: [{ op: 'add' }] }, { mcpURL: irisclient.IRIS_URL, subject: local, toolLoop })
+        expect(textOf(result)).toContain('Shown to the user as a suggestion card for "Alice": Add: Entry, Delete: Other.')
+        expect(textOf(result)).toContain('Nothing has changed')
+        expect(steps.map((step) => step.outcome)).toEqual(['ran'])
+        expect(delivered).toHaveLength(1)
+        expect(h.prompts).toBe(0)
+        expect(h.accessCalls).toEqual([])
+        expect(stores.DBState.db.characters).toEqual(before)
+        expect(h.applyCalls).toBe(0)
+        expect(h.serviceLoads).toBe(0)
+    })
+
+    test.each(LIST_TOOLS)('T-G1 %s with no sink answers Error and a sink that refuses says not shown', async (name) => {
+        const { toolLoop } = listLoop()
+        const none = await mcp.callMCPTool(name, { changes: [] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(textOf(none)).toMatch(/^Error: suggestions are not available/)
+        const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
+        registerIrisProposalSink(toolLoop, () => false)
+        const refused = await mcp.callMCPTool(name, { changes: [] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(textOf(refused)).toMatch(/^Error: .*not shown/)
+        expect(h.prompts).toBe(0)
+    })
+
+    test('T-G2 the lorebook read tool is a read: no prompt, and it answers from the bound owner only', async () => {
+        const { steps, toolLoop } = listLoop()
+        const result = await mcp.callMCPTool('iris-read-lorebook-entries', { indexes: [0, 3] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(JSON.parse(textOf(result))).toEqual({ character: 'Alice', entries: [{ index: 0 }, { index: 3 }] })
+        expect(steps.map((step) => step.outcome)).toEqual(['ran'])
+        expect(h.prompts).toBe(0)
+        expect(h.accessCalls).toEqual([])
+        const foreign = await mcp.callMCPTool('iris-read-lorebook-entries', { id: 'cha-other', indexes: [0] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(textOf(foreign)).toMatch(/^Error: Iris reads only the open character/)
+    })
+
+    test('T-G4 a list proposal that the parse or the snapshot refuses answers Error with its text and never reaches the sink', async () => {
+        const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
+        const { toolLoop } = listLoop()
+        const delivered: unknown[] = []
+        registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
+        const call = () => mcp.callMCPTool('iris-propose-lorebook-edit', { changes: [{ op: 'add' }] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        h.listParse = { ok: false, error: 'the parse refuses' }
+        expect(textOf(await call())).toBe('Error: the parse refuses')
+        h.listParse = null
+        h.listSnapshot = { ok: false, error: 'the snapshot refuses' }
+        expect(textOf(await call())).toBe('Error: the snapshot refuses')
+        expect(delivered).toHaveLength(0)
+        expect(h.prompts).toBe(0)
+    })
+
+    test('T-G2 the lorebook read tool takes 1 to 20 whole indexes and never reads for a group', async () => {
+        const { toolLoop } = listLoop()
+        const read = async (args: unknown, who: RunSubject = subject) => textOf(await mcp.callMCPTool('iris-read-lorebook-entries', args, { mcpURL: irisclient.IRIS_URL, subject: who, toolLoop }))
+        expect(JSON.parse(await read({ indexes: Array.from({ length: 20 }, (_, n) => n) })).entries).toHaveLength(20)
+        for (const indexes of [Array.from({ length: 21 }, (_, n) => n), [], [1.5]]) {
+            expect(await read({ indexes })).toMatch(/^Error: "indexes" must be a list of 1 to 20/)
+        }
+        const group = { ...subject, resolve: () => ({ owner: { type: 'group', chaId: 'cha-g', name: 'Group' } }) } as unknown as RunSubject
+        expect(await read({ indexes: [0] }, group)).toMatch(/^Error: .*not a character that can be read/)
+        expect(h.prompts).toBe(0)
+    })
+
+    test('T-G2 a list tool not advertised to the run is refused by the gate', async () => {
+        const { steps, toolLoop } = irisLoop()
+        const result = await mcp.callMCPTool('iris-propose-lorebook-edit', { changes: [] }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(textOf(result)).toMatch(/not available/i)
+        expect(steps.map((step) => step.outcome)).toEqual(['refused'])
     })
 
     test('a sink that refuses makes the tool say the suggestion was not shown', async () => {

@@ -6,9 +6,18 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ marks: 0 }))
+const h = vi.hoisted(() => ({ marks: 0, listApplies: 0, scriptApplies: 0 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({}) } }))
+// The two apply modules run for real; the wrappers only count which branch of the dispatch reached them.
+vi.mock('../irisListApply', async (original) => {
+    const real = await original<typeof import('../irisListApply')>()
+    return { ...real, applyListProposal: (...args: Parameters<typeof real.applyListProposal>) => { h.listApplies += 1; return real.applyListProposal(...args) } }
+})
+vi.mock('../irisScriptApply', async (original) => {
+    const real = await original<typeof import('../irisScriptApply')>()
+    return { ...real, applyScriptProposal: (...args: Parameters<typeof real.applyScriptProposal>) => { h.scriptApplies += 1; return real.applyScriptProposal(...args) } }
+})
 vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => h.marks }))
 vi.mock('src/ts/stores.svelte', async () => {
     const { writable } = await import('svelte/store')
@@ -82,6 +91,8 @@ const noteOf = (text: string, lang: string): string => notesLanguages(text)[lang
 
 beforeEach(() => {
     h.marks = 0
+    h.listApplies = 0
+    h.scriptApplies = 0
     tracker.character.length = 0
     resetCharacterSaveMarksForTest()
     installCharacterSaveMarks({ tracker, schedule: () => { h.marks += 1 } })
@@ -125,6 +136,22 @@ describe('a landed apply', () => {
         const forged = { ...proposal, changes: [{ ...proposal.changes[0], kind: 'script' }] } as unknown as IrisProposal
         expect(await run(service, forged)).toEqual({ kind: 'failed' })
         expect(live().desc).toBe('d0')
+        expect(doneIds(service)).toEqual([])
+    })
+
+    test('X1 a list proposal never reaches the script apply and a script proposal never reaches the list apply', async () => {
+        const { service } = build()
+        const shared = { key: 'dialogue:A', chaId: 'A', characterName: 'Alice', addedHosts: [], addedMore: 0 }
+        const listProposal = { ...shared, id: 'iris-list-x1', list: 'alternateGreetings', changes: [], snapshot: [] } as unknown as IrisProposal
+        const scriptProposal = { ...shared, id: 'iris-script-x1', script: { mode: 'lua', lowLevel: false }, changes: [] } as unknown as IrisProposal
+        const before = { desc: live().desc, firstMessage: live().firstMessage }
+        await run(service, listProposal)
+        expect(h.listApplies).toBe(1)
+        expect(h.scriptApplies).toBe(0)
+        await run(service, scriptProposal)
+        expect(h.listApplies).toBe(1)
+        expect(h.scriptApplies).toBe(1)
+        expect({ desc: live().desc, firstMessage: live().firstMessage }).toEqual(before)
         expect(doneIds(service)).toEqual([])
     })
 
