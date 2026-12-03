@@ -276,6 +276,13 @@ export interface ChunkedWriterOptions {
     chunkBytes?: number
 }
 
+/** One chunk waiting to be sent: its bytes, or (base64 path) its encoding with the bytes let go. */
+interface HeldChunk {
+    length: number
+    piece: Uint8Array | null
+    encoded: string | null
+}
+
 /**
  * Starts a chunked write of `key` (relative to AppData, without any `./`
  * prefix). Outside Android a key the store would refuse throws
@@ -303,7 +310,7 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     const id = randomWriteId()
     let offset = 0
     let started = false
-    let pending: Uint8Array | null = null
+    let pending: HeldChunk | null = null
     let failure: { error: unknown } | null = null
     let cleaned = false
     let completed = false
@@ -311,8 +318,12 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     let anyUnreported = false
 
     /** The flush status the command answered for one chunk; `undefined` when it answered none. */
-    async function sendChunk(piece: Uint8Array, last: boolean, finalKey: string | undefined): Promise<boolean | undefined> {
+    async function sendChunk(held: HeldChunk, last: boolean, finalKey: string | undefined): Promise<boolean | undefined> {
         if (kind === 'desktop' && !rawChunksUnavailable) {
+            const piece = held.piece
+            if (piece === null) {
+                throw new Error('a raw chunk lost its bytes')
+            }
             let outcome: unknown
             try {
                 outcome = await invoke<unknown>(WRITE_CHUNK_RAW_COMMAND, piece, {
@@ -331,16 +342,17 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
                 }
                 // Refused before any disk access: the same chunk goes again as base64.
                 rawChunksUnavailable = true
-                return await sendBase64(piece, last, finalKey)
+                return await sendBase64(held, last, finalKey)
             }
             return settleRawOutcome(key, outcome)
         }
-        return await sendBase64(piece, last, finalKey)
+        return await sendBase64(held, last, finalKey)
     }
 
-    async function sendBase64(piece: Uint8Array, last: boolean, finalKey: string | undefined): Promise<boolean | undefined> {
+    async function sendBase64(held: HeldChunk, last: boolean, finalKey: string | undefined): Promise<boolean | undefined> {
+        const data = held.encoded ?? (held.piece === null ? '' : bytesToBase64(held.piece))
         const answer = await invoke<unknown>(WRITE_CHUNK_COMMAND, {
-            key, id, offset, data: bytesToBase64(piece), last, durable,
+            key, id, offset, data, last, durable,
             ...(last && finalKey !== undefined ? { finalKey } : {}),
         })
         return readFlushed(answer)
@@ -358,15 +370,44 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
         }
     }
 
-    async function flushPending(last: boolean, finalKey?: string): Promise<void> {
-        const piece = pending
+    /**
+     * Holds one chunk for sending. Where the chunk travels as base64 the text is
+     * made now and the bytes are let go, so the held chunk and the one in flight
+     * are two encodings and no raw copy; where it travels raw the bytes stay.
+     */
+    function hold(piece: Uint8Array): HeldChunk {
+        if (kind === 'desktop' && !rawChunksUnavailable) {
+            return { length: piece.length, piece, encoded: null }
+        }
+        return { length: piece.length, piece: null, encoded: bytesToBase64(piece) }
+    }
+
+    /**
+     * Sends the held chunk and, while its call is pending, holds `next` (the
+     * encode of the following chunk overlaps the call). Chunks stay strictly
+     * serial on the wire: the next one goes only after this call settles. The
+     * call's own failure wins over a failure of the encode; an encode that
+     * fails after a successful call fails the write.
+     */
+    async function flushPending(last: boolean, finalKey?: string, next?: Uint8Array): Promise<HeldChunk | null> {
+        const held = pending
         pending = null
-        if (piece === null) {
-            return
+        if (held === null) {
+            return null
+        }
+        const sending = sendChunk(held, last, finalKey)
+        let heldNext: HeldChunk | null = null
+        let encodeFailure: { error: unknown } | null = null
+        if (next !== undefined) {
+            try {
+                heldNext = hold(next)
+            } catch (error) {
+                encodeFailure = { error }
+            }
         }
         let status: boolean | undefined
         try {
-            status = await sendChunk(piece, last, finalKey)
+            status = await sending
         } catch (error) {
             failure = { error }
             await removeTemp()
@@ -378,7 +419,13 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
             anyUnreported = true
         }
         started = true
-        offset += piece.length
+        offset += held.length
+        if (encodeFailure !== null) {
+            failure = encodeFailure
+            await removeTemp()
+            throw encodeFailure.error
+        }
+        return heldNext
     }
 
     function assertOpen(): void {
@@ -402,10 +449,22 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
         async write(data: Uint8Array): Promise<void> {
             assertOpen()
             for (let start = 0; start < data.length; start += chunkBytes) {
+                assertOpen()
+                const piece = data.subarray(start, Math.min(start + chunkBytes, data.length))
                 if (pending !== null) {
-                    await flushPending(false)
+                    const next = await flushPending(false, undefined, piece)
+                    if (failure === null) {
+                        pending = next
+                    }
+                } else {
+                    try {
+                        pending = hold(piece)
+                    } catch (error) {
+                        failure = { error }
+                        await removeTemp()
+                        throw error
+                    }
                 }
-                pending = data.subarray(start, Math.min(start + chunkBytes, data.length))
             }
         },
 
@@ -421,7 +480,7 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
                     throw error
                 }
             }
-            pending ??= new Uint8Array(0)
+            pending ??= { length: 0, piece: new Uint8Array(0), encoded: null }
             await flushPending(true, finalKey)
             completed = true
         },

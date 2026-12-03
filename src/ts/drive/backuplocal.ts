@@ -538,8 +538,11 @@ const ANDROID_BATCH_FRAME_RESERVE_BYTES = 256 * 1024
  * batches, so it never binds: the calls in flight and the batch being
  * assembled fit. What is held at once is those entry bytes (at most 40 MiB),
  * plus per call its base64 body and the bridge copy (about 2 x 10.4 MiB), plus
- * per stream one slice, the chunk the writer holds back, its encoding and the
- * bridge copy (about 8 + 8 + 10.7 + 10.7 MiB); see `androidAssetPeakBytes`.
+ * per stream one slice, the encoding of the chunk the writer holds back, the
+ * encoding of the chunk in flight and its bridge copy (about 8 + 3 x 10.7 MiB, and one more
+ * encoding while the next chunk is encoded;
+ * the writer encodes the next chunk while one is in flight and lets go of the
+ * bytes it encoded); see `androidAssetPeakBytes`.
  */
 const ANDROID_ASSET_BATCH_BYTES = WRITE_CHUNK_BYTES - ANDROID_BATCH_FRAME_RESERVE_BYTES
 
@@ -554,14 +557,16 @@ export const ANDROID_ASSET_BATCH_LIMITS: AssetBatchLimits = {
 
 /**
  * The most bytes the Android restore holds at once under `limits`, counting every copy: entry bytes within the budget,
- * per flight the frames buffer (`encodePutFrames`, one batch), the base64 text (4/3 of the batch) and the bridge's copy of it (counted at one byte per character), per stream one slice, the chunk the
- * writer holds back, its base64 text and the bridge's copy. An upper bound, not a measurement.
+ * per flight the frames buffer (`encodePutFrames`, one batch), the base64 text (4/3 of the batch) and the bridge's copy of it (counted at one byte per character), per stream one slice, the base64 text of the chunk the
+ * writer holds back, that of the chunk in flight and the bridge's copy. An upper bound, not a measurement.
  */
 export function androidAssetPeakBytes(limits: AssetBatchLimits): number {
     const base64 = (bytes: number): number => Math.ceil(bytes / 3) * 4
     const perFlight = limits.batchBytes + 2 * base64(limits.batchBytes)
-    const perStream = 2 * limits.streamSliceBytes + 2 * base64(limits.streamSliceBytes)
-    return limits.budgetBytes + limits.maxFlights * perFlight + limits.maxStreams * perStream
+    const perStream = limits.streamSliceBytes + 3 * base64(limits.streamSliceBytes)
+    // One encode runs at a time (single JS thread) while a call is in flight: its text parts and the joined text are both live.
+    const encodeTransient = base64(Math.max(limits.streamSliceBytes, limits.batchBytes))
+    return limits.budgetBytes + limits.maxFlights * perFlight + limits.maxStreams * perStream + encodeTransient
 }
 
 /**
