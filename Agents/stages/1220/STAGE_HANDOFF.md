@@ -6,6 +6,6 @@ Changed: `vectorPersist.ts` (forwards the evicted count to `vectorEvictNotice.ts
 
 Tests: vectorPersist (notice reproducer, no-notice guard, ordering/tie-break guard), vectorSummary, rtbExportEntry (confirm reproducer and guard), ChroMemoryModal text, localeParity. `pnpm check`: 0 errors.
 
-Owed device row (Note 9, synthetic data, not run): (1) with 8 saved chats persist a ninth; the toast shows "Meaning vectors of 1 older chat were removed ... limit of 8 chats" and fits one to two lines. (2) Memory panel, Search tab: the hybrid description reads with the limit and wraps cleanly. (3) Settings, Save RisuTanium Backup: the confirm shows the added chat-count and size line. Exit: pass if text is fully visible and unclipped; limit one 10-minute window.
+Owed device row (Note 9, synthetic data, not run): (1) with 8 saved chats persist a ninth; the toast shows "Meaning vectors of 1 older chat were removed ... limit of 8 chats" and fits one to two lines. (2) Memory panel, Index tab: the hybrid description reads with the limit and wraps cleanly. (3) Settings, Save RisuTanium Backup: the confirm shows the added chat-count and size line. Exit: pass if text is fully visible and unclipped; limit one 10-minute window.
 
 Leftovers: foreign (newer-version) folders are not counted in the confirm; the toast is not rate-limited while rotating among more than 8 chats.

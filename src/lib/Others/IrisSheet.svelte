@@ -9,6 +9,7 @@
     import { IRIS_NOTE_SPEAKER, irisSpeakerLabel } from "src/ts/iris/irisDialogue";
     import { irisPersonaOf } from "src/ts/iris/irisPersona";
     import IrisProposalCard from "./IrisProposalCard.svelte";
+    import { pinListToEnd } from "./irisListPin";
     import { TOOL_LOOP_MAX_ROUNDS } from "src/ts/process/request/toolLoop";
     import {
         applyIrisCard,
@@ -44,6 +45,12 @@
         });
     });
 
+    // A shrinking list (keyboard, a row appearing) keeps a pinned reader on the newest line; a reader who scrolled up stays.
+    $effect(() => {
+        if (!listEl) return;
+        return pinListToEnd(listEl);
+    });
+
     function submit() {
         if (!canSend) return;
         const text = draft;
@@ -62,7 +69,7 @@
 </script>
 
 <div
-    class="fixed inset-0 z-50 flex flex-col bg-bgcolor text-textcolor"
+    class="fixed inset-0 z-[calc(var(--pattern-z-layer)-1)] flex flex-col bg-bgcolor text-textcolor"
     role="dialog"
     aria-modal="true"
     aria-label={persona === "plain" ? language.iris.assistantOpen : language.iris.open}

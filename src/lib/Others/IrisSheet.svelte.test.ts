@@ -508,3 +508,65 @@ describe('#1227 the sheet look', () => {
         expect(Array.from(notice.childNodes).some((node) => node.nodeType === 3 && node.textContent?.trim() === language.iris.unsupportedModel)).toBe(true)
     })
 })
+
+describe('T4 the list keeps its newest line when its box shrinks', () => {
+    const metrics = { scrollHeight: 2000, clientHeight: 600, scrollTop: 1400 }
+    const callbacks: Array<() => void> = []
+    class StubResizeObserver {
+        constructor(callback: () => void) { callbacks.push(callback) }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+    }
+    const isList = (el: Element) => el.getAttribute('data-part') === 'modal-list'
+    const originals = new Map<string, PropertyDescriptor | undefined>()
+
+    beforeEach(() => {
+        callbacks.length = 0
+        Object.assign(metrics, { scrollHeight: 2000, clientHeight: 600, scrollTop: 1400 })
+        vi.stubGlobal('ResizeObserver', StubResizeObserver)
+        for (const prop of ['scrollHeight', 'clientHeight'] as const) {
+            originals.set(prop, Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop))
+            Object.defineProperty(HTMLElement.prototype, prop, { get(this: HTMLElement) { return isList(this) ? metrics[prop] : 0 }, configurable: true })
+        }
+        originals.set('scrollTop', Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'))
+        Object.defineProperty(Element.prototype, 'scrollTop', {
+            get(this: Element) { return isList(this) ? metrics.scrollTop : 0 },
+            set(this: Element, value: number) { if (isList(this)) metrics.scrollTop = value },
+            configurable: true,
+        })
+    })
+
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        for (const prop of ['scrollHeight', 'clientHeight']) {
+            const original = originals.get(prop)
+            if (original) Object.defineProperty(HTMLElement.prototype, prop, original)
+            else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[prop]
+        }
+        const top = originals.get('scrollTop')
+        if (top) Object.defineProperty(Element.prototype, 'scrollTop', top)
+        else delete (Element.prototype as unknown as Record<string, unknown>).scrollTop
+    })
+
+    test('T4 a list resting at its end is pinned to the new end after the box shrinks', async () => {
+        const target = await openSheet()
+        const list = target.querySelector('[data-part="modal-list"]') as HTMLElement
+        expect(list).not.toBeNull()
+        expect(callbacks.length).toBeGreaterThan(0)
+        metrics.scrollTop = 1400
+        metrics.clientHeight = 330
+        for (const callback of callbacks) callback()
+        expect(metrics.scrollTop).toBe(metrics.scrollHeight - metrics.clientHeight)
+    })
+
+    test('T4 a list the reader scrolled up stays where it is when the box shrinks', async () => {
+        const target = await openSheet()
+        const list = target.querySelector('[data-part="modal-list"]') as HTMLElement
+        metrics.scrollTop = 300
+        list.dispatchEvent(new Event('scroll'))
+        metrics.clientHeight = 330
+        for (const callback of callbacks) callback()
+        expect(metrics.scrollTop).toBe(300)
+    })
+})

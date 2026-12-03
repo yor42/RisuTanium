@@ -37,6 +37,9 @@
 </script>
 
 <div id={messageId} class="flex flex-col gap-3 text-left" data-tool-approval>
+    {#if collapsible}
+        <button type="button" class="self-start min-h-[44px] px-2 text-sm text-textcolor2 underline" aria-expanded={expanded} data-tool-approval-expand onclick={() => (expanded = !expanded)}>{expanded ? language.toolApprovalShowLess : language.toolApprovalShowMore}</button>
+    {/if}
     <div class="flex flex-col gap-3 max-h-[50vh] overflow-y-auto" data-tool-approval-body>
         <div class="text-sm text-textcolor2 break-all" data-tool-approval-server><bdi>{view.server}</bdi></div>
         {#if view.action.length > 0}
@@ -55,9 +58,6 @@
                     <div class="whitespace-pre-wrap break-words border border-darkborderc rounded-md bg-darkbg text-textcolor text-sm leading-relaxed p-2 [unicode-bidi:isolate]" data-tool-approval-replacement>{replacement.text}</div>
                 {/if}
             </div>
-        {/if}
-        {#if collapsible}
-            <button type="button" class="self-start min-h-[44px] px-2 text-sm text-textcolor2 underline" aria-expanded={expanded} data-tool-approval-expand onclick={() => (expanded = !expanded)}>{expanded ? language.toolApprovalShowLess : language.toolApprovalShowMore}</button>
         {/if}
     </div>
     <div class="flex flex-col gap-2" data-tool-approval-actions>

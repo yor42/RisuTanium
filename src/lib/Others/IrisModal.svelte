@@ -263,7 +263,7 @@
 
 {#if novel}
 <div
-    class="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
+    class="fixed inset-0 z-[calc(var(--pattern-z-layer)-1)] flex items-end justify-center bg-black/60"
     transition:fade={{ duration: 300 }}
     role="presentation"
     data-part="modal-iris"
@@ -293,13 +293,13 @@
 
     <!-- Character sprite -->
     <div
-        class="absolute bottom-55 left-1/2 -translate-x-1/2"
+        class="pointer-events-none absolute inset-x-0 top-0 bottom-55 flex items-end justify-center"
         transition:fly={{ y: 20, duration: 400 }}
     >
         <img
             src={IrisImage}
             alt="Iris"
-            class="h-120 w-auto object-contain drop-shadow-2xl"
+            class="h-120 max-h-full w-auto object-contain drop-shadow-2xl"
         />
     </div>
 

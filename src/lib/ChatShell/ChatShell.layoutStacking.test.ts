@@ -235,3 +235,71 @@ describe('ChatShell message CSS stacking isolation', () => {
         expect(bgSource).toMatch(/class="[^"]*\bisolate\b[^"]*"[^>]*CARD_BACKGROUND_ATTR/)
     })
 })
+
+/**
+ * #1250 item 1 (MC-7050): while the floating column shows, the transcript clears the whole measured column, so the first message is
+ * never under it. Compiled CSS is a proxy; the device rows are the rendered evidence.
+ */
+describe('transcript top inset follows the floating column', () => {
+    const transcriptRules = (find: boolean) => declsMatching(
+        compiledCss('src/lib/ChatShell/ChatShell.svelte'),
+        (sel) => sel.includes(':has([data-part="chat-floating-actions"])') && sel.includes('[data-part="chat-transcript"]') && sel.includes('[data-find-open]') === find,
+    )
+
+    test('T1 the plain rule pads and scroll-pads the transcript by header, gap and the measured column height', () => {
+        const rule = transcriptRules(false)
+        const expected = 'calc(var(--header-height) + var(--space-7) + var(--chat-floating-height, var(--size-touch)))'
+        expect(rule['padding-top']).toEqual([expected])
+        expect(rule['scroll-padding-top']).toEqual([expected])
+    })
+
+    test('T1 the find-open twin adds the second find-bar row', () => {
+        const rule = transcriptRules(true)
+        const expected = 'calc(var(--header-height) + var(--size-17) + var(--space-7) + var(--chat-floating-height, var(--size-touch)))'
+        expect(rule['padding-top']).toEqual([expected])
+        expect(rule['scroll-padding-top']).toEqual([expected])
+    })
+
+    test('T1 the column rule comes after the header-concealed rule so the column wins the specificity tie', () => {
+        const css = compiledCss('src/lib/ChatShell/ChatShell.svelte')
+        const order: string[] = []
+        css.walkRules((rule) => {
+            if (!rule.selector.includes('[data-part="chat-transcript"]')) return
+            if (rule.selector.includes('[data-header-concealed]') && !rule.selector.includes(':has(')) order.push('concealed')
+            if (rule.selector.includes(':has([data-part="chat-floating-actions"])') && !rule.selector.includes('[data-find-open]')) order.push('column')
+        })
+        expect(order).toEqual(['concealed', 'column'])
+    })
+})
+
+/**
+ * #1250 item 3: both Iris roots sit one level under the dialog layer, the level of the shell controls, and win that tie by DOM order
+ * (pinned by appOverlayOrder.test.ts). A class check is a structural proxy: jsdom cannot paint.
+ */
+describe('Iris layers stack with the shell controls', () => {
+    const TOKEN = 'z-[calc(var(--pattern-z-layer)-1)]'
+    const rootClass = (relPath: string, marker: string): string => {
+        const source = readComponent(relPath)
+        const at = source.indexOf(marker)
+        expect(at, marker).toBeGreaterThan(-1)
+        const start = source.lastIndexOf('class="', at)
+        return source.slice(start, source.indexOf('"', start + 7))
+    }
+
+    test('T6 the sheet root uses the layer-minus-one token and not z-50', () => {
+        const cls = rootClass('src/lib/Others/IrisSheet.svelte', 'role="dialog"')
+        expect(cls).toContain(TOKEN)
+        expect(cls).not.toMatch(/\bz-50\b/)
+    })
+
+    test('T6 the novel root uses the layer-minus-one token and not z-50 or a flat number', () => {
+        const cls = rootClass('src/lib/Others/IrisModal.svelte', 'data-part="modal-iris"')
+        expect(cls).toContain(TOKEN)
+        expect(cls).not.toMatch(/\bz-(50|60)\b/)
+    })
+
+    test('T6 the shell controls still use the same expression', () => {
+        const floating = declsMatching(compiledCss('src/lib/ChatShell/ShellFloatingButtons.svelte'), (sel) => sel.includes('[data-part="chat-floating-actions"]') && !sel.includes('button') && !sel.includes('[data-find-open]'))
+        expect(floating['z-index']).toEqual(['calc(var(--pattern-z-layer) - 1)'])
+    })
+})

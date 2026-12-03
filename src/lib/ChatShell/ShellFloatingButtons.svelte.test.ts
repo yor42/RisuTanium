@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushSync, mount, unmount } from 'svelte'
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../../ts/stores.svelte', () => {
     const DBState = $state({ db: { newMessageButtonStyle: 'bottom-center' } })
@@ -11,7 +11,7 @@ vi.mock('../../ts/stores.svelte', () => {
 vi.mock('../../lang', () => ({ language: { chatShellJumpLatest: 'Jump to latest', chatShellNewCount: (count: number) => `${count} new`, iris: { open: 'Open Iris', assistantOpen: 'Open assistant' } } }))
 vi.mock('../Others/PluginDefinedIcon.svelte', () => ({ default: () => ({}) }))
 
-async function render(props: { visible: boolean, count: number, onclick: () => void, iris?: (() => void) | null, irisPersona?: 'iris' | 'plain' }) {
+async function render(props: { visible: boolean, count: number, onclick: () => void, iris?: (() => void) | null, irisPersona?: 'iris' | 'plain', onheight?: (px: number) => void }) {
     const { default: ShellFloatingButtons } = await import('./ShellFloatingButtons.svelte')
     const target = document.createElement('div')
     const app = mount(ShellFloatingButtons, { target, props })
@@ -102,5 +102,74 @@ describe('ShellFloatingButtons', () => {
         plugin?.click()
         expect(additionalFloatingActionButtons[0].callback).toHaveBeenCalledOnce()
         await unmount(app)
+    })
+})
+
+// #1250 item 1: the column publishes its measured height so the shell can clear the whole column at the top of the transcript.
+describe('T2 the column publishes its measured height', () => {
+    const callbacks: Array<() => void> = []
+    const disconnects: number[] = []
+    let height = 0
+    class StubResizeObserver {
+        constructor(callback: () => void) { callbacks.push(callback) }
+        observe() {}
+        disconnect() { disconnects.push(1) }
+        unobserve() {}
+    }
+
+    beforeEach(async () => {
+        callbacks.length = 0
+        disconnects.length = 0
+        height = 52
+        vi.stubGlobal('ResizeObserver', StubResizeObserver)
+        Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { get: () => height, configurable: true })
+        const { additionalFloatingActionButtons } = await import('../../ts/stores.svelte')
+        additionalFloatingActionButtons.length = 0
+        additionalFloatingActionButtons.push({ id: 'plugin', name: 'Plugin action', icon: '', iconType: 'none' as const, callback: vi.fn() }, { id: 'second', name: 'Second action', icon: '', iconType: 'none' as const, callback: vi.fn() })
+    })
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetHeight
+    })
+
+    test('T2 a handle and two plugin buttons publish the offset height at mount and again on every observed resize, and 0 on unmount', async () => {
+        const onheight = vi.fn()
+        const { app } = await render({ visible: false, count: 0, onclick: vi.fn(), iris: vi.fn(), onheight })
+        expect(onheight).toHaveBeenLastCalledWith(52)
+        height = 150
+        callbacks[callbacks.length - 1]()
+        expect(onheight).toHaveBeenLastCalledWith(150)
+        await unmount(app)
+        expect(onheight).toHaveBeenLastCalledWith(0)
+        expect(disconnects.length).toBeGreaterThan(0)
+    })
+
+    test('T2 a column that appears after mount attaches the observer and publishes (a plain element ref would never re-run)', async () => {
+        const { additionalFloatingActionButtons } = await import('../../ts/stores.svelte')
+        additionalFloatingActionButtons.length = 0
+        const onheight = vi.fn()
+        const { target, app } = await render({ visible: false, count: 0, onclick: vi.fn(), iris: null, onheight })
+        expect(target.querySelector('[data-part="chat-floating-actions"]')).toBeNull()
+        expect(callbacks).toHaveLength(0)
+        expect(onheight).not.toHaveBeenCalled()
+        height = 96
+        additionalFloatingActionButtons.push({ id: 'late', name: 'Late action', icon: '', iconType: 'none' as const, callback: vi.fn() })
+        flushSync()
+        expect(target.querySelector('[data-part="chat-floating-actions"]')).not.toBeNull()
+        expect(callbacks).toHaveLength(1)
+        expect(onheight).toHaveBeenLastCalledWith(96)
+        additionalFloatingActionButtons.length = 0
+        flushSync()
+        expect(onheight).toHaveBeenLastCalledWith(0)
+        await unmount(app)
+    })
+
+    test('T2 without ResizeObserver the height is still published once and nothing throws', async () => {
+        vi.stubGlobal('ResizeObserver', undefined)
+        const onheight = vi.fn()
+        const { app } = await render({ visible: false, count: 0, onclick: vi.fn(), iris: vi.fn(), onheight })
+        expect(onheight).toHaveBeenCalledWith(52)
+        await unmount(app)
+        expect(onheight).toHaveBeenLastCalledWith(0)
     })
 })
