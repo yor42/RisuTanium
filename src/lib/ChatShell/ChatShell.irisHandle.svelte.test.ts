@@ -10,12 +10,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vi
 import { COLD_TRANSFORM_HOOK_MS } from '../../ts/tests/coldTransform.test-helpers'
 
 const captured = vi.hoisted(() => ({
-    buttons: null as null | { iris?: (() => void) | null },
+    buttons: null as null | { iris?: (() => void) | null, irisPersona?: string },
 }))
 
 vi.mock('../../ts/stores.svelte', async () => {
     const { writable: store } = await import('svelte/store')
-    const state = $state({ db: { irisEnabled: undefined as boolean | undefined, characters: [{ chaId: 'c', type: 'character', name: 'Seraphina', chatPage: 0, chats: [{ id: 'chat', message: [] }] }] } })
+    const state = $state({ db: { irisEnabled: undefined as boolean | undefined, assistantPersona: undefined as string | undefined,characters: [{ chaId: 'c', type: 'character', name: 'Seraphina', chatPage: 0, chats: [{ id: 'chat', message: [] }] }] } })
     const selection = $state({ selId: 0 })
     const iris = $state({ open: false, view: 'sheet' })
     return { DBState: state, selIdState: selection, irisStore: iris, MobileGUI: store(true), DynamicGUI: store(false), sideBarClosing: store(false), sideBarStore: store(false) }
@@ -88,6 +88,7 @@ beforeAll(async () => {
 beforeEach(() => {
     captured.buttons = null
     DBState.db.irisEnabled = undefined
+    DBState.db.assistantPersona = undefined
     irisStore.open = false
 })
 afterEach(async () => {
@@ -107,6 +108,17 @@ describe('T-HANDLE-WIRE the Iris handle follows the setting', () => {
         DBState.db.irisEnabled = false
         await mountShell()
         expect(captured.buttons?.iris ?? null).toBeNull()
+    })
+
+    test.each([
+        [undefined, 'iris'],
+        ['junk', 'iris'],
+        ['plain', 'plain'],
+    ])('U6 a stored voice %s is handed to the buttons as %s', async (stored, expected) => {
+        DBState.db.irisEnabled = true
+        DBState.db.assistantPersona = stored as 'iris' | 'plain' | undefined
+        await mountShell()
+        expect(captured.buttons?.irisPersona).toBe(expected)
     })
 
     test('the setting on hands the opener over, and a click opens Iris', async () => {

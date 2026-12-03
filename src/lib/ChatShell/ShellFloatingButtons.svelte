@@ -5,9 +5,11 @@
     import { language } from '../../lang'
     import { badgeText } from '../../ts/chatShell/jumpTarget'
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte'
+    import type { IrisPersona } from '../../ts/iris/irisPersona'
 
-    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null }
-    let { visible, count, onclick, iris = null }: Props = $props()
+    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null; irisPersona?: IrisPersona }
+    let { visible, count, onclick, iris = null, irisPersona = 'iris' }: Props = $props()
+    let irisLabel = $derived(irisPersona === 'plain' ? language.iris.assistantOpen : language.iris.open)
     // The count is part of the accessible name: a new reply is never announced while the reader is scrolled back.
     let label = $derived(count > 0 ? `${language.chatShellJumpLatest}, ${language.chatShellNewCount(count)}` : language.chatShellJumpLatest)
 </script>
@@ -27,7 +29,7 @@
 {#if iris || additionalFloatingActionButtons.length > 0}
     <div data-part="chat-floating-actions">
         {#if iris}
-            <button data-part="chat-iris-handle" aria-label={language.iris.open} title={language.iris.open} onclick={() => iris()}><SparklesIcon aria-hidden="true" size={20} /></button>
+            <button data-part="chat-iris-handle" aria-label={irisLabel} title={irisLabel} onclick={() => iris()}><SparklesIcon aria-hidden="true" size={20} /></button>
         {/if}
         {#each additionalFloatingActionButtons as button (button.id)}
             <button aria-label={button.name} onclick={() => button.callback()}><PluginDefinedIcon ico={button} />{button.name}</button>

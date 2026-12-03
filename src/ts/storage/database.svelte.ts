@@ -949,6 +949,11 @@ export interface Database{
     usageRetentionMonths?:UsageRetentionMonths
     /** Shows the Iris assistant button on the chat screen. Absent means off; fork-only, never in a `.bin`. */
     irisEnabled?:boolean
+    /**
+     * The voice of the assistant: 'iris' (her own voice and novel view) or 'plain' (neutral, chat view only). Absent and any
+     * other stored value read as Iris and are never written back; the rules and tools are the same. Fork-only, never in a `.bin`.
+     */
+    assistantPersona?:'iris'|'plain'
     /** Selects ChroMemory, the fork-only memory engine; while true it wins over the legacy engine flags. Absent until chosen; fork-only, never in a `.bin`. */
     ltmEngine?:boolean
     /** ChroMemory settings, read only through `readLtmSettings` (unknown keys kept, a bad shape read as defaults, never written back by a read). Absent until set; fork-only, never in a `.bin`. */

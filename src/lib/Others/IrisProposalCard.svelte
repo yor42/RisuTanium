@@ -4,18 +4,21 @@
     import { fillLang } from "src/lang/fill";
     import { escapeForApproval } from "src/ts/process/mcp/risuaccess/writeApproval";
     import type { IrisCard } from "src/ts/iris/irisSession.svelte";
+    import type { IrisPersona } from "src/ts/iris/irisPersona";
 
     // A value whose escaped text is longer opens collapsed; its size line stays visible either way.
     const COLLAPSE_OVER = 400;
 
     let {
         card,
+        persona = "iris",
         running,
         applyingAny,
         onapply,
         ondiscard,
     }: {
         card: IrisCard;
+        persona?: IrisPersona;
         running: boolean;
         applyingAny: boolean;
         onapply: () => void;
@@ -45,7 +48,7 @@
     data-part="iris-proposal"
 >
     <div class="font-semibold break-words" data-part="iris-proposal-text">
-        {fillLang(language.iris.proposalTitle, { name: shown(proposal.characterName, true) })}
+        {fillLang(persona === "plain" ? language.iris.assistantProposalTitle : language.iris.proposalTitle, { name: shown(proposal.characterName, true) })}
     </div>
 
     {#each proposal.changes as change, index (change.path)}

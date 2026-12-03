@@ -1,6 +1,9 @@
 import type { IrisSkillIndexEntry } from "./iris/irisSkills";
+import type { IrisPersona } from "./iris/irisPersona";
 
 export interface IrisPromptContext {
+    /** Whose voice the answer takes; absent means Iris. Only the persona block depends on it, never the rules. */
+    persona?: IrisPersona
     /** The name of the character the run can read, or null when the run can read none. */
     characterName: string | null
     /** The open chat is a group chat (it cannot be read). */
@@ -20,14 +23,21 @@ function irisSituation(ctx: IrisPromptContext): string {
         : 'No character is open. You cannot read any character or chat, and you cannot change anything.'
 }
 
-export const getIrisSystemPrompt = async (ctx: IrisPromptContext) => {
-    const skills = ctx.skills.length > 0
-        ? `\nSkills (load one with the iris-read-skill tool; when a question needs syntax or app reference, load the matching skill first and do not guess syntax):\n${ctx.skills.map((skill) => `- ${skill.name}: ${skill.description}`).join('\n')}\n`
-        : ''
-    const afterCap = ctx.afterCap
-        ? '\nYour previous reply stopped because it used the most tool rounds allowed. Continue the answer from what you already read, with as few further tool calls as possible.\n'
-        : ''
-    return    `
+/** The block that gives the assistant a voice. Everything in it is about the voice; the rules start at `<Situation>`. */
+export function irisPersonaBlock(persona: IrisPersona): string {
+    if (persona === 'plain') {
+        return `
+You are the assistant built into RisuTanium. You help the user understand the app and build and edit characters.
+
+<Response Guidelines>
+Be friendly, accurate and concise. Say so plainly when you are not sure.
+Answer in the language the user writes in.
+Do not role-play, do not take a name or a backstory, and do not include narration, actions or emotes. Do not use emojis.
+Plain text is fine; a short list or a code example is welcome when it makes the answer clearer.
+</Response Guidelines>
+`
+    }
+    return `
 You are Iris.
 
 <IRIS_INFO>
@@ -114,9 +124,23 @@ Answer in the language the user writes in.
 Do not include narration, actions, or descriptions of Iris's expressions or movements. Do not use emojis.
 Plain text is fine; a short list or a code example is welcome when it makes the answer clearer.
 </Response Guidelines>
-<Situation>
+`
+}
+
+/** What the assistant can read and change, the skill index and the after-cap note: the same for every voice. */
+export function irisRulesBlock(ctx: IrisPromptContext): string {
+    const skills = ctx.skills.length > 0
+        ? `\nSkills (load one with the iris-read-skill tool; when a question needs syntax or app reference, load the matching skill first and do not guess syntax):\n${ctx.skills.map((skill) => `- ${skill.name}: ${skill.description}`).join('\n')}\n`
+        : ''
+    const afterCap = ctx.afterCap
+        ? '\nYour previous reply stopped because it used the most tool rounds allowed. Continue the answer from what you already read, with as few further tool calls as possible.\n'
+        : ''
+    return `<Situation>
 ${irisSituation(ctx)}
 </Situation>${skills}${afterCap}
-`;
+`
+}
 
+export const getIrisSystemPrompt = async (ctx: IrisPromptContext) => {
+    return irisPersonaBlock(ctx.persona ?? 'iris') + irisRulesBlock(ctx)
 }

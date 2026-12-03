@@ -5,6 +5,9 @@
  * loop state and the skill index are real.
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { language } from 'src/lang'
+import { fillLang } from 'src/lang/fill'
+import { alertConfirm } from '../../alert'
 
 type Deferred = {
     args: Record<string, unknown>
@@ -26,7 +29,7 @@ const h = vi.hoisted(() => ({
     requests: [] as Deferred[],
     suppressed: [] as AbortSignal[],
     prompts: [] as Array<Record<string, unknown>>,
-    db: { characters: [] as unknown[], seperateModels: undefined, subModel: 'm' } as { characters: unknown[], seperateModels: undefined, subModel: string },
+    db: { characters: [] as unknown[], seperateModels: undefined, subModel: 'm' } as { characters: unknown[], seperateModels: undefined, subModel: string, assistantPersona?: string },
     sel: { selId: 0 },
     iris: { open: true, view: 'sheet' },
     apply: null as null | ((proposal: unknown, isLive: () => boolean) => Promise<unknown>),
@@ -126,6 +129,7 @@ beforeEach(async () => {
     h.prompts.length = 0
     h.apply = null
     h.applied.length = 0
+    delete h.db.assistantPersona
     h.db.characters = [character('A'), character('B'), { type: 'group', chaId: 'G', name: 'Group' }]
     h.sel.selId = 0
     h.iris.open = true
@@ -684,5 +688,122 @@ describe('suggestion cards', () => {
         expect(h.requests[0].signal.aborted).toBe(false)
         await run.finish()
         expect(cards()[0].state).toBe('pending')
+    })
+})
+
+describe('the assistant persona', () => {
+    test('S1 a send in the plain voice hands the plain persona to the prompt', async () => {
+        h.db.assistantPersona = 'plain'
+        await open()
+        const sending = session.sendIris('hi')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        expect(h.prompts[0]).toMatchObject({ persona: 'plain' })
+        h.requests[0].resolve({ type: 'success', result: 'ok' })
+        await sending
+    })
+
+    test('S1b an absent setting hands the Iris persona to the prompt', async () => {
+        await open()
+        const sending = session.sendIris('hi')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        expect(h.prompts[0]).toMatchObject({ persona: 'iris' })
+        h.requests[0].resolve({ type: 'success', result: 'ok' })
+        await sending
+    })
+
+    test('S2 the voice is fixed when the send starts, even if the setting flips before the prompt is built', async () => {
+        h.db.assistantPersona = 'plain'
+        await open()
+        const sending = session.sendIris('hi')
+        h.db.assistantPersona = 'iris'
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        expect(h.prompts[0]).toMatchObject({ persona: 'plain' })
+        h.requests[0].resolve({ type: 'success', result: 'ok' })
+        await sending
+    })
+
+    test('S3 a continue keeps the voice of the capped run', async () => {
+        h.db.assistantPersona = 'plain'
+        await open()
+        const first = session.sendIris('long job')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        ;(h.requests[0].args.toolLoop as { capped: boolean }).capped = true
+        h.requests[0].resolve({ type: 'fail', result: 'cap' })
+        await first
+        h.db.assistantPersona = 'iris'
+        const again = session.continueIris()
+        await vi.waitFor(() => expect(h.requests).toHaveLength(2))
+        expect(h.prompts[1]).toMatchObject({ persona: 'plain', afterCap: true })
+        h.requests[1].resolve({ type: 'success', result: 'done' })
+        await again
+    })
+
+    test('S4 an empty store opens with the intro of the current voice', async () => {
+        h.db.assistantPersona = 'plain'
+        await open()
+        const lines = session.irisSession.lines
+        expect(lines).toHaveLength(1)
+        expect(lines[0]).toEqual({ speaker: 'Iris', text: language.iris.assistantIntroText, tip: language.iris.assistantIntroTip })
+    })
+
+    test('S4b the Iris voice still opens with the Iris intro', async () => {
+        await open()
+        expect(session.irisSession.lines[0]).toEqual({ speaker: 'Iris', text: language.iris.introText, tip: language.iris.introTip })
+    })
+
+    test('S5 a confirmed reset builds the intro of the voice shown when it was tapped, with the confirm text of that voice', async () => {
+        h.values.set('dialogue:A', [{ speaker: 'Iris', text: 'hi' }, { speaker: 'You', text: 'q' }])
+        await open()
+        h.db.assistantPersona = 'plain'
+        await session.resetIris()
+        expect(h.errors).toEqual([])
+        expect(session.irisSession.lines).toEqual([{ speaker: 'Iris', text: language.iris.assistantIntroText, tip: language.iris.assistantIntroTip }])
+        expect(vi.mocked(alertConfirm)).toHaveBeenLastCalledWith(fillLang(language.iris.assistantResetConfirm, { name: 'Name A' }))
+    })
+
+    test('S6 a saved bucket opened in the plain voice shows its stored lines, writes nothing and keeps the speaker Iris on a new reply', async () => {
+        const saved = [{ speaker: 'Iris', text: 'hi', tip: 'old tip' }, { speaker: 'You', text: 'q' }, { speaker: 'Iris', text: 'a' }]
+        h.values.set('dialogue:A', saved)
+        h.db.assistantPersona = 'plain'
+        await open()
+        expect(session.irisSession.lines).toEqual(saved)
+        expect(h.events).toEqual([])
+        expect(h.errors).toEqual([])
+        const sending = session.sendIris('next')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        h.requests[0].resolve({ type: 'success', result: 'plain reply' })
+        await sending
+        await flush()
+        expect(stored('dialogue:A')?.at(-1)).toEqual({ speaker: 'Iris', text: 'plain reply' })
+        expect(stored('dialogue:A')?.slice(0, 3)).toEqual(saved)
+    })
+
+    test.each([
+        ['plain', 'The assistant could not save this conversation: disk full'],
+        [undefined, 'Iris could not save this conversation: disk full'],
+    ])('S7 a failed save reports in the wording of the voice %s', async (persona, expected) => {
+        if (persona) h.db.assistantPersona = persona
+        await open()
+        h.failSet = true
+        const sending = session.sendIris('hi')
+        await vi.waitFor(() => expect(h.requests).toHaveLength(1))
+        h.requests[0].resolve({ type: 'success', result: 'ok' })
+        await sending
+        await flush()
+        expect(h.errors).toEqual([expected])
+    })
+
+    test.each([
+        ['plain', 'Not applied: Description changed after the assistant suggested this. Nothing was changed.'],
+        [undefined, 'Not applied: Description changed after Iris suggested this. Nothing was changed.'],
+    ])('S8 a stale suggestion says so in the wording of the voice %s, on the card and in the note', async (persona, expected) => {
+        if (persona) h.db.assistantPersona = persona
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        await run.finish()
+        h.apply = async () => ({ kind: 'stale', labels: ['Description'] })
+        await session.applyIrisCard('p1')
+        expect(cards()[0]).toMatchObject({ state: 'refused', message: expected })
+        expect(noteTexts()).toContain(expected)
     })
 })
