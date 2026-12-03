@@ -44,6 +44,34 @@ describe('which hosts a new text adds', () => {
         expect(hostsOf('ht\ntps://t.invalid')).toEqual(['t.invalid'])
     })
 
+    test('backslash-leading protocol-relative forms name the host like //host', () => {
+        expect(hostsOf('\\\\bs.invalid/a')).toEqual(['bs.invalid'])
+        expect(hostsOf('/\\mix1.invalid/a')).toEqual(['mix1.invalid'])
+        expect(hostsOf('\\/mix2.invalid/a')).toEqual(['mix2.invalid'])
+        expect(hostsOf('<img src="\\\\bs2.invalid/i.png">')).toEqual(['bs2.invalid'])
+        expect(hostsOf('/\t\\tab.invalid')).toEqual(['tab.invalid'])
+        expect(hostsOf('&#92;&#92;ref.invalid')).toEqual(['ref.invalid'])
+        // A single backslash or slash is a path, not an authority.
+        expect(hostsOf('\\path.invalid and /path2.invalid')).toEqual([])
+    })
+
+    test('a scheme split by characters the URL parser strips names the host, with or without slashes', () => {
+        expect(hostsOf('ht\ttps:sp1.invalid')).toEqual(['sp1.invalid'])
+        expect(hostsOf('h\nttp:sp2.invalid')).toEqual(['sp2.invalid'])
+        expect(hostsOf('https\r:sp3.invalid')).toEqual(['sp3.invalid'])
+        expect(hostsOf('h\tt\nt\rp\ts\n:\\\\sp4.invalid')).toEqual(['sp4.invalid'])
+        expect(hostsOf('ht&#9;tps:sp5.invalid')).toEqual(['sp5.invalid'])
+        expect(hostsOf('ht\ttps:sp6.invalid', 'https://sp6.invalid')).toEqual([])
+    })
+
+    test('the new forms stay linear on long runs of stripped characters', () => {
+        const started = Date.now()
+        expect(hostsOf('h' + '\t'.repeat(99_000) + 'x')).toEqual([])
+        expect(hostsOf('/' + '\n'.repeat(99_000) + 'x')).toEqual([])
+        expect(hostsOf('ht\t'.repeat(30_000))).toEqual([])
+        expect(Date.now() - started).toBeLessThan(2000)
+    })
+
     test('bracketed literals are named, and a bracket in userinfo does not hide the host', () => {
         expect(hostsOf('https://[2001:db8::1]:8443/a')).toEqual(['[2001:db8::1]'])
         expect(hostsOf('https://[fe80::1%25eth0]/')).toEqual(['[fe80::1%25eth0]'])
