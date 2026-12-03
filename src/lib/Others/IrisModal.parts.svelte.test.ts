@@ -343,3 +343,28 @@ describe('IrisModal novel chrome', () => {
         }
     })
 })
+
+describe('T10 the sprite shrinks to the room above the dialogue frame', () => {
+    const sprite = async () => {
+        const target = await mountIris()
+        const img = target.querySelector('img') as HTMLImageElement
+        expect(img).not.toBeNull()
+        return { img, wrapper: img.parentElement as HTMLElement }
+    }
+
+    test('T10 the wrapper spans the space above the frame without taking taps, and the image is capped to it', async () => {
+        const { img, wrapper } = await sprite()
+        const classes = wrapper.className.split(/\s+/)
+        for (const cls of ['pointer-events-none', 'absolute', 'inset-x-0', 'top-0', 'bottom-55', 'flex', 'items-end', 'justify-center']) expect(classes, cls).toContain(cls)
+        expect(classes).not.toContain('left-1/2')
+        expect(classes).not.toContain('-translate-x-1/2')
+        const imgClasses = img.className.split(/\s+/)
+        for (const cls of ['h-120', 'w-auto', 'object-contain', 'max-h-full']) expect(imgClasses, cls).toContain(cls)
+    })
+
+    test('T10 the image still comes from the Airisu art and keeps its alt', async () => {
+        const { img } = await sprite()
+        expect(img.getAttribute('src')).toMatch(/Airisu/)
+        expect(img.getAttribute('alt')).toBe('Iris')
+    })
+})

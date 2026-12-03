@@ -574,10 +574,10 @@ describe('suggestion cards', () => {
 
     test('T9 the outcome texts: Studio off, the banner, partly applied, stale, wrong character and failed', async () => {
         const outcomes: Array<[unknown, string, string]> = [
-            [{ kind: 'applied', labels: ['Description'], studioReachable: false, banner: null }, 'applied', 'Applied. To undo it, turn on Studio in Settings > Display & Audio and open History.'],
+            [{ kind: 'applied', labels: ['Description'], studioReachable: false, banner: null }, 'applied', 'Applied. To undo it, turn on Studio (preview) in Settings > Accessibility and open History.'],
             [{ kind: 'applied', labels: ['Description'], studioReachable: true, banner: 'Banner text' }, 'applied', 'Applied. Undo it in Studio > History.\nBanner text'],
             [{ kind: 'partial', labels: ['Description'], studioReachable: true }, 'refused', 'Partly applied: Description. Undo it in Studio > History.'],
-            [{ kind: 'partial', labels: ['Description'], studioReachable: false }, 'refused', 'Partly applied: Description. To undo it, turn on Studio in Settings > Display & Audio and open History.'],
+            [{ kind: 'partial', labels: ['Description'], studioReachable: false }, 'refused', 'Partly applied: Description. To undo it, turn on Studio (preview) in Settings > Accessibility and open History.'],
             [{ kind: 'stale', labels: ['Description', 'Name'] }, 'refused', 'Not applied: Description, Name changed after Iris suggested this. Nothing was changed.'],
             [{ kind: 'wrong-character' }, 'refused', 'Not applied: this suggestion was for Name A.'],
             [{ kind: 'failed' }, 'refused', 'Not applied: Studio History cannot record this change now. Nothing was changed.'],

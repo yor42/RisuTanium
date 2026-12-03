@@ -163,6 +163,22 @@ describe('ToolApprovalPrompt.svelte', () => {
         expect(Array.from(shown())).toHaveLength(403)
     })
 
+    test('T11 the expand control sits above the scrolling body, outside it and outside the actions, and still toggles', () => {
+        const target = mountPrompt({ ...VIEW, summary: '😀'.repeat(500) })
+        const expand = target.querySelector<HTMLButtonElement>('[data-tool-approval-expand]')!
+        const body = target.querySelector('[data-tool-approval-body]')!
+        const actions = target.querySelector('[data-tool-approval-actions]')!
+        expect(body.contains(expand)).toBe(false)
+        expect(actions.contains(expand)).toBe(false)
+        expect(expand.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(expand.getAttribute('aria-expanded')).toBe('false')
+        expect(expand.textContent?.trim()).toBe(language.toolApprovalShowMore)
+        expand.click()
+        flushSync()
+        expect(expand.getAttribute('aria-expanded')).toBe('true')
+        expect(expand.textContent?.trim()).toBe(language.toolApprovalShowLess)
+        expect(expand.className).toContain('min-h-[44px]')
+    })
     test('a short call has no expand control', () => {
         const target = mountPrompt(VIEW)
         expect(target.querySelector('[data-tool-approval-expand]')).toBeNull()

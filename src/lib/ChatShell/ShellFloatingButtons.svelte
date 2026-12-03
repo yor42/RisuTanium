@@ -7,8 +7,25 @@
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte'
     import type { IrisPersona } from '../../ts/iris/irisPersona'
 
-    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null; irisPersona?: IrisPersona }
-    let { visible, count, onclick, iris = null, irisPersona = 'iris' }: Props = $props()
+    interface Props { visible: boolean; count: number; onclick: () => void; iris?: (() => void) | null; irisPersona?: IrisPersona; onheight?: (px: number) => void }
+    let { visible, count, onclick, iris = null, irisPersona = 'iris', onheight }: Props = $props()
+    // The column sits inside an {#if}, so its element is state: the effect below attaches when the column appears later and detaches when it goes.
+    let column = $state<HTMLDivElement | null>(null)
+    $effect(() => {
+        const el = column
+        if (!el) return
+        const publish = () => onheight?.(el.offsetHeight)
+        publish()
+        let observer: ResizeObserver | null = null
+        if (typeof ResizeObserver !== 'undefined') {
+            observer = new ResizeObserver(publish)
+            observer.observe(el)
+        }
+        return () => {
+            observer?.disconnect()
+            onheight?.(0)
+        }
+    })
     let irisLabel = $derived(irisPersona === 'plain' ? language.iris.assistantOpen : language.iris.open)
     // The count is part of the accessible name: a new reply is never announced while the reader is scrolled back.
     let label = $derived(count > 0 ? `${language.chatShellJumpLatest}, ${language.chatShellNewCount(count)}` : language.chatShellJumpLatest)
@@ -27,7 +44,7 @@
     <button data-part="chat-new-message" aria-label={label} {onclick}><ArrowDownIcon aria-hidden="true" />{#if count > 0}<span class="badge">{badgeText(count)}</span>{/if}</button>
 {/if}
 {#if iris || additionalFloatingActionButtons.length > 0}
-    <div data-part="chat-floating-actions">
+    <div bind:this={column} data-part="chat-floating-actions">
         {#if iris}
             <button data-part="chat-iris-handle" aria-label={irisLabel} title={irisLabel} onclick={() => iris()}><SparklesIcon aria-hidden="true" size={20} /></button>
         {/if}

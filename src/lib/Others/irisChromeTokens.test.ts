@@ -13,6 +13,10 @@ import { describe, expect, test } from 'vitest'
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (relPath: string) => readFileSync(path.join(root, relPath), 'utf8')
 
+/** The one token the sheet and the novel root read is the stacking layer (a z-index, not a colour): it keeps them above the chat shell's own controls. */
+const STACKING_LAYER = 'z-[calc(var(--pattern-z-layer)-1)]'
+const withoutStacking = (source: string) => source.replaceAll(STACKING_LAYER, '')
+
 const PALETTE = '(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)'
 const UTILITY = '(?:bg|text|border|ring|from|via|to|fill|stroke|divide|outline|shadow|placeholder|accent|decoration|caret)'
 
@@ -31,7 +35,7 @@ describe('T11 the sheet and the card read the scheme utilities only', () => {
     test.each(['src/lib/Others/IrisSheet.svelte', 'src/lib/Others/IrisProposalCard.svelte'])('compatibility guard (passes before and after): %s has no raw colour and no token read', (file) => {
         const source = read(file)
         expect(rawColours(source)).toEqual([])
-        expect(source).not.toContain('var(--')
+        expect(withoutStacking(source)).not.toContain('var(--')
         expect(source).not.toContain('--nexus')
     })
 })
@@ -43,7 +47,7 @@ describe('T11 the novel modal reads the scheme utilities except for its two scri
         expect(found.filter((token) => token !== 'bg-black/60' && token !== 'bg-black/70')).toEqual([])
         expect(found.filter((token) => token === 'bg-black/60')).toHaveLength(1)
         expect(found.filter((token) => token === 'bg-black/70')).toHaveLength(1)
-        expect(source).not.toContain('var(--')
+        expect(withoutStacking(source)).not.toContain('var(--')
         expect(source).not.toContain('--nexus')
     })
 })

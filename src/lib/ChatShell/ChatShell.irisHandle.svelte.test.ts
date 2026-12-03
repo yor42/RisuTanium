@@ -10,7 +10,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vi
 import { COLD_TRANSFORM_HOOK_MS } from '../../ts/tests/coldTransform.test-helpers'
 
 const captured = vi.hoisted(() => ({
-    buttons: null as null | { iris?: (() => void) | null, irisPersona?: string },
+    buttons: null as null | { iris?: (() => void) | null, irisPersona?: string, onheight?: (px: number) => void },
+    anchored: 0,
 }))
 
 vi.mock('../../ts/stores.svelte', async () => {
@@ -26,8 +27,8 @@ vi.mock('../../ts/parser/parser.svelte', () => ({ hasher: (value: string) => val
 vi.mock('../../ts/parser/chatML', () => ({ parseChatML: () => [] }))
 vi.mock('../../lang', () => ({ language: { chatShellMessages: 'Messages', chatShellBack: 'Back', chatShellChoosePersona: 'Choose persona', chatShellThisChat: 'This chat' } }))
 vi.mock('./ShellComposer.svelte', () => ({ default: () => ({}) }))
-vi.mock('./ShellMessageList.svelte', () => ({ default: () => ({ onScroll: () => {}, anchorNewestBottom: () => {}, jumpToLatest: async () => {} }) }))
-vi.mock('./ShellFloatingButtons.svelte', () => ({ default: (anchor: Comment, props: { iris?: (() => void) | null }) => {
+vi.mock('./ShellMessageList.svelte', () => ({ default: () => ({ onScroll: () => {}, anchorNewestBottom: () => { captured.anchored += 1 }, jumpToLatest: async () => {} }) }))
+vi.mock('./ShellFloatingButtons.svelte', () => ({ default: (anchor: Comment, props: { iris?: (() => void) | null, onheight?: (px: number) => void }) => {
     captured.buttons = props
     if (props.iris) {
         const handle = document.createElement('button')
@@ -87,6 +88,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
     captured.buttons = null
+    captured.anchored = 0
     DBState.db.irisEnabled = undefined
     DBState.db.assistantPersona = undefined
     irisStore.open = false
@@ -128,5 +130,34 @@ describe('T-HANDLE-WIRE the Iris handle follows the setting', () => {
         expect(handle).not.toBeNull()
         handle!.click()
         expect(irisStore.open).toBe(true)
+    })
+})
+
+describe('T3 the shell publishes the measured column height', () => {
+    const rootOf = () => target.querySelector<HTMLElement>('[data-part="chat-shell"]')!
+
+    test('the root carries --chat-floating-height after onheight(N) and loses it at 0', async () => {
+        DBState.db.irisEnabled = true
+        await mountShell()
+        expect(rootOf().style.getPropertyValue('--chat-floating-height')).toBe('')
+        captured.buttons!.onheight!(96)
+        flushSync()
+        expect(rootOf().style.getPropertyValue('--chat-floating-height')).toBe('96px')
+        captured.buttons!.onheight!(0)
+        flushSync()
+        expect(rootOf().style.getPropertyValue('--chat-floating-height')).toBe('')
+    })
+
+    test('a shell resting at the bottom re-anchors the newest line once when the column height changes, and not for an unchanged height', async () => {
+        DBState.db.irisEnabled = true
+        await mountShell()
+        const before = captured.anchored
+        captured.buttons!.onheight!(96)
+        flushSync()
+        await vi.waitFor(() => expect(captured.anchored).toBe(before + 1))
+        captured.buttons!.onheight!(96)
+        flushSync()
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
+        expect(captured.anchored).toBe(before + 1)
     })
 })
