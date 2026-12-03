@@ -1,0 +1,111 @@
+# Findings: phone 12, the owed Note 9 rows of #1246 (Iris I4) and the #1244 leftovers, NORMAL build
+
+Date 2026-12-04. Session: phone-12 (orchestrator; three `sonnet-coder` device runners d0, d1, d2, one at a time on phone 2, observations only). Refs #1208 only; no closing keyword. No application code changed.
+Raw files stay in `%TEMP%\risu-phone-12\` (not committed): runner results `d0-result.md`, `d1-result.md`, `d2-result.md`, the briefs `common-phone.txt` and `brief-d0..d2.txt`, the guard log `run\adb-commands.log`, start and end census in `run\`, the fixtures and generator in `fix\`, the mock and its scripts in `mock\` (plus the runners' scratch folders `d0\`, `d1\`, `d2\`), screenshots in `shots\` (prefixes `d0-` 01..31, `d1-` 01..27, `d2-` 01..31). Screenshots are not committed.
+
+Judgement scale: PASS (the row's own clause was observed to hold), FAIL, NOT RUN or NOT REACHABLE (with the reason), OWED (a feel or untested clause). The runners recorded observations only; every judgement is the orchestrator's.
+
+## 1. Build, device, lease
+
+| Item | Value |
+|---|---|
+| Source | origin/main `9797de4da6e14140f7cfd2a8fdf36494d77feb25` (merge of #1258; contains #1257 I4 and #1258 I3), built in a scratch detached worktree under `%TEMP%` (`node_modules` junction, gitignored generated Android files copied in) |
+| Build | `build-apk.ps1 -Kind release` (NORMAL, not `-Measure`): `commit.head` as above, `dirty: false` and verdict pass in `apk-outesult.json`; the sign step's `sign-outesult.json` reports `commit.dirty: true` because `git status` lists `AndroidManifest.xml` and `gradlew` as modified after the build (line endings only); the orchestrator's own `git diff --ignore-cr-at-eol --stat` in the scratch tree after signing printed nothing but the two line-ending warnings (no changed lines; the command output is not kept in a result file) |
+| sha256 unsigned | `785D0EEB1DE2321043B2A29731F9498274D4AFE81AC024E36E2FF6BB7409A035` |
+| sha256 signed (test key `69c387cd...a29aaf`, `sign-install.ps1`; a TEST build, never the release key) | `55F5E7B25F7CA3C0672C6E8AA63EB60D6EF0AE0BDDFD53196F2DB399461D7D13` |
+| Install | guard log `apk-readback ... base_apk_sha256=55f5e7b2... match=yes` (helper `start` with the signed APK and hash) |
+| Device | phone 2, SM-N960N, serial `2ac80128013f7ece`, Android 10, viewport 411x773 CSS px, DPR 2.625; 360 px rows used a CDP metrics override (360x740, cleared and read back as 411x773) |
+| Leases | `p12-build` (android-build, released as soon as the unsigned APK hash was recorded, before signing); `p12-phone2` (phone 2, ports 6310-6329, renewed by a background renewer). A first `note9` request `p12-phone` was granted phone 1 and released unused (see Deviations) |
+| Reset | `pm clear io.github.yor42.risutanium` on phone 2 after helper `start` (synthetic playground profile; the helper owed no reset); helper `end` with the same run folder as `start`: `needsReset false`, census clean, lease released |
+| Network | `net-status` `wifi_enabled=off associated=no validated=no` at the start, at the start and end of every dispatch and after the last one; `reverse --list` empty at the end |
+| Thermal | battery 27.6 C at the orchestrator's read before the first dispatch (d0 read 27.7 C at its start), highest reading 29.4 C (d2 end); the 38 C wait and 40 C stop were never reached |
+| Mock | `mock-persona.mjs` (a scratch copy of phone 9's), 127.0.0.1:6250 via `adb reverse`, Custom API as the auxiliary model with the throwaway key text `P12-throwaway`; never a real provider. Rules: `PROPLUA` (the 2000-line script with lines 100, 1001 and 1900 changed), `PROPMIX` (V2: edit row 1, add a row, delete row 3), `PROPDEL` (delete row 1), `SLOW` (reply held 45 s), canned text otherwise; d0 added `PROPLONG` (see I4-2) |
+| Heavy-job slot | slot A taken for the APK build and removed after it |
+
+## 2. Deviations (named)
+
+1. The runners were registered as `sonnet-coder` (the policy's device role for UI-reading rows).
+2. Fixtures: `Agents/Tools/save-gen` was not used; `fix\gen.mjs` (scratch, not committed) wrote two `chara_card_v2` JSON files: `P12-Lua.json` (79 KB: row 0 a `triggerlua` effect holding a 2000-line, 76,678-character script, row 1 `P12-extra`, a V1 `setvar` row) and `P12-V2.json` (a `v2Header` row and three `v2SetVar` rows P12-E1..E3). They were imported with the phone 8 page-hook method (a page hook replaced `HTMLInputElement.prototype.click` for type=file so the app's own Import Character flow received one JS-made File).
+2b. The handoff's I4-2 locked state could not be seen with the brief's script (a three-line change is a short diff and not "long"); d0 added a scratch `PROPLONG` rule (25 changed lines, 35 shown lines, After 76,928 characters) for that row. The fixture is scratch only.
+3. Select controls (persona, language, the new-Settings preview toggle) were changed by `select.value` plus a `change` event over CDP in d2 (d0 and d1 used CDP touch injection for buttons, d2 as well except the selects); the persona and language reads were taken back from the DOM afterwards. IME and native popups are not exercised.
+4. Every row ran at the real 411 px viewport except I4-1, which also ran at 360 px. I4-4 ran at 411 px only (no 360 run with the keyboard).
+5. d2's first `SLOW` send was answered at once: the mock rule `^SLOW` is anchored and the app does not send a bare `SLOW ...` string as the last message. The runner restarted the mock with an unanchored rule (mock artifact, not an app finding).
+6. I4-6 could not time the diff directly (see the row); the CDP Profiler was used.
+7. Phone 1 incident: my first `note9` request was granted phone 1 (serial `29f3cde9193f7ece`). I released it unused with no phone command sent; the release without `--clean` marks phone 1 `needsReset true` for its next holder, a side effect I did not intend. The re-request was granted phone 2.
+8. The scratch APK worktree `%TEMP%\risu-phone-12\apk-src` is deregistered from git and mostly deleted, but `classes.dex` (a Gradle intermediate) is locked by another process, so a few files remain there; no junction is left (the `node_modules` junction and the `libalib.so` link were removed first; the shared `node_modules` is intact).
+9. Mock process: d0's mock PID 38312 exited (code 255, cause unknown, noted by d0 after its hand-back); d1 wrote that it was still running, d2 wrote that it stopped it itself and started PID 44436 (`mock\pids.txt` agrees with d2); `mock.log` shows requests continuing, so no observation was affected.
+10. Lease facts for the phone 1 grant, the renewer and the end `net-status` come from the orchestrator's own controller output, not from a runner file; the guard log covers phone 2 only.
+11. Incidents with no state effect: d0 pressed Android BACK twice and d1 pressed Close in the sheet (see Finding 2); d1 and d2 each sent stray CDP touches at (0,0) from a zero-size locate; d2 turned "Show Unrecommended Settings" on and back off to reach the model entry (read false after).
+
+## 3. Rows
+
+Starting state: first-run wizard after `pm clear` ("No saved data" OK, "Skip setup", no key). Settings changed in setup: Accessibility "New chat screen (preview)", "Studio (preview)", "Iris assistant" ON; Chat Bot auxiliary model Custom API with the mock URL and the throwaway key.
+
+### I4-1 long Lua card (P12-Lua, `PROPLUA`) and I4-2 confirmation
+- I4-1 card (411 px): title "Iris suggests changes to P12-Lua", label "Lua code", "Before: 76678 characters, 2000 lines. After: 76702 characters, 2000 lines.", diff rows around lines 100, 1001 and 1900 with two context lines each (18 diff lines, two gap rows "896 unchanged lines" and "894 unchanged lines", no "Show more"), "Show full code", "Low Level Access is off.", the checkbox "I have read this code; it runs in chats.", Apply (disabled) and Discard.
+- Full code open: scroll box rect [28.8,150.6,349,386.9], scrollHeight 35,210 against clientHeight 387; a 250 px touch swipe inside it moved the box `scrollTop` 0 to 249.9 while the sheet stayed at 3284.6 (the box scrolls on its own). At the end of the card: checkbox [28.8,607.5,20,20], Apply [28.8,651.5,72.2,44], Discard [108.9,651.5,85.5,44] (44 px buttons), composer [12,704.2,311.1,61.5], nothing covered; at 360 px the same layout (full box [28.8,133.9,297.5,370.1], checkbox 574, Apply and Discard 618, composer 670.7). Gap box to checkbox 70 px (the Low Level Access line sits between them), at both widths.
+- Time to open the full code (page clock, three taps): click to DOM insert 16.5 / 10.7 / 12.2 ms; click to first animation frame 124.7 / 126.5 / 121.9 ms; long tasks 153 / 131 / 128 ms. Hide: click to frame 18 ms.
+- I4-2 with the brief's fixture: before opening the full code the checkbox is NOT locked (disabled false, no hint), because the diff is short (the lock is for a long change). With the scratch `PROPLONG` fixture (35 shown lines, "Show more" link): locked state: checkbox `disabled`, `aria-describedby` hint "Open the full code to confirm.", Apply disabled; after "Show full code" (toggle then "Hide full code", `aria-expanded` true): checkbox enabled, hint gone, Apply still disabled; after ticking: Apply enabled (not tapped). Discard Note: "Discarded the suggestion for P12-Lua: Lua code".
+- JUDGEMENT I4-1: **PASS** (changed lines with context, size line, Low Level Access line, the full-code box scrolls on its own, checkbox and buttons right below it and uncovered at 360 and 411 px; open time 11 to 17 ms to DOM, about 125 ms to the first frame on this phone). JUDGEMENT I4-2: **PASS on the long fixture; the locked state does not occur for a short diff** (a short change was never expected to lock; the handoff's wording "before opening the full code the checkbox is locked" is true only for long changes, the lock rule the handoff states for "a long change").
+
+### I4-3 Apply then Undo (P12-V2, `PROPMIX`)
+- Card: three change blocks "Trigger 1: P12-E1" (value "1" to "11"), "Delete trigger 3: P12-E3" (whole row removed) and "New trigger: P12-E4", one shared checkbox, Apply disabled until ticked, each block with "Show full code". The checkbox was not locked for this short card; ticked, Apply tapped. Note: "Applied to P12-V2: Trigger 1: P12-E1, Delete trigger 3: P12-E3, New trigger: P12-E4". Scripts form then showed P12-E1, P12-E2, P12-E4.
+- History "Edits": three steps, newest first: `Added "P12-E4"`, `Deleted "P12-E3"`, `Changed effects of "P12-E1"` (one step per operation). The deleted row P12-E3 is listed in the restore section with a Restore button (that section's heading on screen is "Deleted first messages").
+- Undo one at a time: after Undo 1 the form read P12-E1, P12-E2; after Undo 2 P12-E1, P12-E2, P12-E3; after Undo 3 the same three, all steps marked Undone; the restore entry disappeared after the delete was undone. Exactness: a fresh `PROPMIX` card read the stored list again and showed the original value "1" for E1 and "3" for E3 with the same character and line counts.
+- JUDGEMENT I4-3: **PASS** (one History step per operation, each Undo returns the list, the final list equals the start, the deleted V2 row is listed under Restore). See Finding 3 for the heading.
+
+### I4-4 keyboard up (411 px)
+- Pending `PROPLONG` card, full code open, box ticked. Keyboard down: composer [12,704.2,311.1,61.5], checkbox [28.8,607.6,20,20], Apply and Discard at 651.6, all hit-testable.
+- After a touch on the composer (no scrolling): `visualViewport.height` 773.7 to 444.95, composer [12,375.4,...], checkbox at 443, Apply and Discard at 487: all BELOW the visible area (`elementFromPoint` null); the list had moved 164 px (`scrollTop` 3206.5 to 3042.3), not enough to keep the controls in view.
+- After scrolling the list to the controls: checkbox 278.8, Apply and Discard 322.8, composer top 375.4: not covered, 8.6 px clear; Discard tapped there and worked with the keyboard up.
+- JUDGEMENT I4-4: **PASS for "the keyboard does not cover the checkbox or the buttons once scrolled"** (the clause's own words); before scrolling they are out of view, which is the known #1250 "list not re-pinned with the keyboard" defect, only noted.
+
+### I4-5 Studio open during Apply
+- JUDGEMENT: **NOT REACHABLE** in this build. The Iris sheet (`role=dialog`, `aria-modal`, fixed, covers 0,0 to 411.4x773.7) leaves only its own buttons (Novel view, Reset, Close, Send) reachable; Studio is a full-screen view reached from the chat header menu "Open in Studio", where the chat Iris handle exists in the DOM at zero size and Studio's header has no Iris entry; after leaving Studio no Studio element stays mounted; closing the sheet drops the pending card (Finding 2). So a Studio scripts form and a pending card cannot coexist, and "the form's next action on a changed row is refused as changed elsewhere" was not exercised on the device. The refusal text (`studioScriptsChangedElsewhere`) is covered only by tests. No synthetic clicks were sent to the hidden handle and no state was edited.
+
+### I4-6 diff timing (Note 9; threshold 200 ms, compute only)
+- The diff functions live in a lazy chunk and are not exported, so the CDP Profiler (100 us sampling, profiler overhead included) timed three repeated `PROPLUA` sends: `snapshotScriptProposal` inclusive 10.5 / 9.9 / 10.2 ms; `lineDiff` inclusive 6.1 / 6.3 / 7.1 ms; `linesOf` 4.8 / 3.9 / 6.4 ms.
+- End to end (host clock, not profiled; phone clock 5,685 ms behind, calibrated, error about 5 ms): tap to mock request 272 / 304 / 368 ms; card in the DOM 408 / 389 / 410 ms after the tap (42 to 136 ms after the request; includes the local network and render). `PROPLONG` (25 changed lines): card 361 to 407 ms after the tap.
+- JUDGEMENT I4-6: **PASS** (the diff compute is 6 to 7 ms, the snapshot about 10 ms, both far under 200 ms on the Note 9; this measures the 2000-line, three-change case only, not the worst case the caps allow: 400 edits over a 4,000-line middle was not timed). The caps in `irisScriptCaps.ts` need no lowering on this evidence.
+
+### I4-7 Lua-list delete then Undo (P12-Lua, `PROPDEL`)
+- Card "Delete trigger 1: P12-extra": "Before: 186 characters, 13 lines. After: 0 characters, 0 lines.", 13 removed lines (comment P12-extra, type manual, conditions [], effect setvar p12a = "1"). Ticked, Apply: Note "Applied to P12-Lua: Delete trigger 1: P12-extra", footer "Applied. Undo it in Studio > History."
+- History "Edits": ONE step `Deleted "P12-extra"`; the restore section read "No deleted first messages." (the deleted Lua-list row was not listed). Undo: step marked Undone, Redo enabled; the Scripts form (Lua mode) said "This list also holds 1 other trigger. It still runs, and it is kept as it is." A fresh `PROPDEL` card read the stored row again: same 13 lines and 186 characters as before Apply (discarded).
+- JUDGEMENT I4-7: **PASS** (Undo restores the row exactly; it is not listed in Restore, as MC-7078 says).
+
+### I4-8 plain-mode labels (P12-Lua)
+- Persona set to "Plain assistant". Handle "Open assistant", header "Assistant", buttons Reset, Close, Send (no Novel view). Card title "Assistant suggests changes to P12-Lua"; the whole card text (with and without the full code open) has no "iris" (case-insensitive) hit; no `aria-label` or `title` on the card; the Discard Note reads "Discarded the suggestion for P12-Lua: Lua code". In Iris persona the same card reads "Iris suggests changes to P12-Lua" and is otherwise identical.
+- One visible "Iris" in the plain sheet: the stored intro tip row "In RisuTanium, Iris reads the open character ... She can suggest changes ..." under the speaker label "Assistant" (stored when the conversation was built in Iris mode, MC-7030's known limitation), not the card.
+- JUDGEMENT I4-8: **PASS** (card title, labels and outcome text name no assistant in plain mode; the "Iris" in the sheet is stored text outside the card).
+
+### #1244 leftovers
+- **S1b persona hint on the new Settings screen: PASS.** With "New Settings screen (preview)" on (takes effect when Settings next opens) and "New chat screen (preview)" on, Input & accessibility has the row "Assistant personality" (select Iris and Plain assistant) with the hint text under it, equal character for character to `settingsShellInputIrisPersonaHint` in `en.ts` (199 characters; node string equality true). In Korean the row label is "도우미 성격", options "Iris" and "일반 도우미" and the hint equals `ko.ts`. Observations: the select's `aria-describedby` points to the row's own label, not to the hint text (see Finding 4); the row has no "?" icon, unlike the Iris assistant row above it. The hint with "New chat screen (preview)" OFF was not tested.
+- **W3 switch mid-reply: NOT REACHABLE.** With `SLOW p12 midswitch two` running (sheet "Iris is typing", Send turned to "Stop"), a 144-point grid of `elementFromPoint` returned the Iris sheet everywhere; the only controls were Novel view, Reset, Close, Stop; the persona select exists only on Settings pages, which are not mounted while the chat is shown; d0 and d1 (not d2) saw Close and BACK close the whole sheet and drop the pending card, so the runner did not try it as a route; one WebView page, no second surface. What was observed: the request carried the Iris voice (`voiceSha f98bda7f9c603840`, `rulesSha 6e8024ca34160973`, 32 messages) and the reply was labelled "Iris" after a 45.0 s hold; the mode never changed, so the question "which label does a reply get after a switch" stays unanswered. There is no UI route to test it on the phone; unit tests are the only cover.
+- **Fresh Korean-UI conversation intro: PASS.** UI language set to Korean (read back `ko`). The stored P12-V2 intro (built in English earlier) still read English under the Korean UI. After the app's own Reset ("초기화", confirm "예") the fresh Iris intro read "안녕하세요. 아이리스라고 합니다~." with the tip "RisuTanium에서 아이리스는 열려 있는 캐릭터와 현재 채팅을 읽고 편집을 도와줘요. ...", equal to `ko.ts` `introText` and `introTip`; after switching to "일반 도우미" and Reset again the fresh plain intro read "안녕하세요, 도우미예요. 열려 있는 캐릭터나 앱에 대해 물어보세요." with the plain tip, equal to `assistantIntroText` and `assistantIntroTip`. Both intros therefore come out Korean when built under the Korean UI; a stored intro keeps the language and voice it was built in. The runner compared by eye and with grep lines (not a script) for the Korean intros; the English hint comparison was scripted.
+
+## 4. Defects and findings (not fixed here)
+
+1. **Iris script card: short change does not lock (note, not a defect).** The "Open the full code to confirm." lock applies only to long changes; the handoff's I4-2 wording needs a long fixture to reproduce (see deviation 2b).
+2. **Closing the Iris sheet drops pending cards.** Android BACK and Close both closed the whole sheet and the pending card was gone on reopen (BACK twice in d0, Close in d1). This matches phone 8 I1-3 and phone 9 (a closed sheet drops the exchange); it is also why I4-5 and W3 cannot be tested. A card must be applied or discarded before the sheet closes; a user who taps BACK loses it without a warning. The maintainer decides whether that is wanted.
+3. **History heading names a script row as a "message".** The restore section lists the deleted V2 row "P12-E3" under the heading "Deleted first messages" (the exact `en.ts` label), which does not describe a trigger row.
+4. **Persona hint a11y.** On the new Settings screen the persona select's `aria-describedby` points at its own label rather than the hint, so a screen reader may not read the hint with the control (inference from the DOM; not tested with TalkBack here).
+5. **Stored text keeps its voice and language** (known from phone 9, consistent here): the plain-mode sheet shows a stored Iris tip naming Iris, and a stored English intro stays English under the Korean UI until Reset.
+6. **Pending-card count (inference only).** With three pending `PROPLUA` cards, a fourth `PROPLONG` send produced a reply but no card until the three were discarded; a cap of three pending cards is consistent with this; the source was not read for it.
+7. Known and not re-reported: #1250 layout items (list not re-pinned with the keyboard up; handle over first-message controls).
+
+## 5. Owed rows left
+
+- I4-5 (Studio form open during Apply): NOT REACHABLE by UI; owed only if the sheet or Studio is changed so both can be open, otherwise test-only cover.
+- W3 (a switch mid-reply): NOT REACHABLE by UI; same.
+- I4-4 at 360 px with the keyboard.
+- I4-6 worst case (400 edits over a 4,000-line middle): not timed; only the 2000-line case.
+- The persona hint with the new chat screen OFF; TalkBack on the hint.
+- The #1244 handoff rows 1 (persona select absent while Iris is off), 4 (novel skin after a stored novel view) and 6 (keyboard up in the plain sheet) were not briefed here: the ticket named only the three leftovers above, and phone 9 already covered those rows (`Agents/Findings-2026-12-03-phone-9-persona.md`). The labels S1b, W3 and "fresh Korean-UI intro" come from that findings file's owed list, not from the handoff.
+- Maintainer feel: the script card look, the plain-mode card, the long-code reading flow.
+
+## 6. Housekeeping
+
+- Installed on phone 2: the test-signed release build of `9797de4da` (signed hash above, read back from the device). Helper `end` with the same run folder as `start`: `needsReset false`, census clean, lease `p12-phone2` released; `p12-build` released earlier. `net-status` Wi-Fi off; `reverse --list` empty; my forwards removed (a forward `tcp:6271` for phone 1 belongs to another session and was not touched).
+- Settings restored and read back by d2: Iris assistant OFF, Studio OFF, New chat screen OFF, New Settings screen OFF, auxiliary model Google Cloud Gemini Flash 3 Preview, Custom API URL emptied, key text removed (chips read "No key"), UI language en, "Show Unrecommended Settings" off. Not restorable through the UI: the persona stored value is now an explicit `iris`; the characters P12-Lua and P12-V2 stay imported (P12-V2's Iris conversation was reset twice and holds only a fresh plain Korean intro; P12-Lua's holds this run's lines and Notes); Studio History keeps the Undone steps; the first-run wizard was skipped.
+- Phone 1 holds `needsReset true` because of my unused grant (deviation 7); its next holder's helper `start` handles it.
+- Auto-fix cannot be enabled from a ticket session.
