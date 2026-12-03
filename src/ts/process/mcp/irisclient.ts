@@ -4,6 +4,7 @@ import type { RunSubject } from '../chatOrigin'
 import type { ToolLoopState } from '../request/toolLoop'
 import { readIrisSkill } from '../../iris/irisSkills'
 import { irisProposalSinkOf } from '../../iris/irisProposalSink'
+import { IRIS_PROPOSE_SCRIPT_TOOL, IRIS_READ_TRIGGERS_TOOL, PROPOSE_SCRIPT_TOOL, READ_TRIGGERS_TOOL, proposeScript, readTriggers } from '../../iris/irisScriptTools'
 import { languageName, notesLanguages } from '../../studio/edit/creatorNotesLanguages'
 
 export const IRIS_URL = 'internal:iris'
@@ -102,12 +103,14 @@ export async function irisToolList(withCharacter: boolean): Promise<MCPTool[]> {
     const skill: MCPTool = JSON.parse(JSON.stringify(SKILL_TOOL))
     const notes: MCPTool = JSON.parse(JSON.stringify(CREATOR_NOTES_TOOL))
     const propose: MCPTool = JSON.parse(JSON.stringify(PROPOSE_TOOL))
+    const readTriggersTool: MCPTool = JSON.parse(JSON.stringify(READ_TRIGGERS_TOOL))
+    const proposeScriptTool: MCPTool = JSON.parse(JSON.stringify(PROPOSE_SCRIPT_TOOL))
     if (!withCharacter) {
         return [skill]
     }
     const { RisuAccessClient } = await import('./risuaccess')
     const listed = await new RisuAccessClient().getToolList()
-    return [...IRIS_READ_TOOLS.flatMap((name) => listed.filter((tool) => tool.name === name).map(boundCopy)), notes, propose, skill]
+    return [...IRIS_READ_TOOLS.flatMap((name) => listed.filter((tool) => tool.name === name).map(boundCopy)), notes, readTriggersTool, propose, proposeScriptTool, skill]
 }
 
 function refusal(text: string): RPCToolCallContent[] {
@@ -193,6 +196,12 @@ export class IrisClient extends MCPClientLike {
         }
         if (toolName === IRIS_CREATOR_NOTES_TOOL) {
             return this.readCreatorNotes(args, ctx)
+        }
+        if (toolName === IRIS_READ_TRIGGERS_TOOL) {
+            return await readTriggers(args, ctx)
+        }
+        if (toolName === IRIS_PROPOSE_SCRIPT_TOOL) {
+            return await proposeScript(args, ctx)
         }
         if (!IRIS_READ_TOOLS.includes(toolName)) {
             return refusal(`Iris cannot use ${toolName}.`)

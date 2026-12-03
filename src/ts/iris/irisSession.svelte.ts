@@ -16,7 +16,7 @@ import { irisToolList, IRIS_URL } from '../process/mcp/irisclient'
 import { irisSkillIndex } from './irisSkills'
 import { irisPersonaOf, type IrisPersona } from './irisPersona'
 import { registerIrisProposalSink } from './irisProposalSink'
-import type { IrisProposal } from './irisProposal'
+import type { IrisAnyProposal } from './irisProposal'
 import type { IrisApplyOutcome } from './irisApply'
 import {
     buildIntroDialogue,
@@ -80,7 +80,7 @@ export const irisSession = $state<{
  * delivered, never copied or proxied, so the card shows exactly what Apply writes.
  */
 export type IrisCard = {
-    proposal: IrisProposal
+    proposal: IrisAnyProposal
     state: 'pending' | 'applying' | 'applied' | 'refused'
     message: string
 }
@@ -94,7 +94,7 @@ export function irisCardList(): readonly IrisCard[] {
     return cards
 }
 
-function cardOf(proposal: IrisProposal, state: IrisCard['state'], message: string): IrisCard {
+function cardOf(proposal: IrisAnyProposal, state: IrisCard['state'], message: string): IrisCard {
     return Object.freeze({ proposal, state, message })
 }
 
@@ -496,7 +496,7 @@ function fieldsOf(labels: readonly string[]): string {
 }
 
 /** The card state and text of an outcome; `note` is the line the conversation keeps, or null for none. */
-function settledCard(proposal: IrisProposal, outcome: IrisApplyOutcome | null): { state: IrisCard['state'], message: string, note: string | null } | null {
+function settledCard(proposal: IrisAnyProposal, outcome: IrisApplyOutcome | null): { state: IrisCard['state'], message: string, note: string | null } | null {
     const name = proposal.characterName
     if (outcome === null || outcome.kind === 'failed') {
         const message = language.iris.proposalFailed

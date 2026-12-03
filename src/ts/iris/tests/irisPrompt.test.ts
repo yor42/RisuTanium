@@ -43,6 +43,8 @@ describe('getIrisSystemPrompt', () => {
         const bound = await getIrisSystemPrompt({ ...base, skills: [] })
         expect(bound).toContain('iris-propose-character-edit')
         expect(bound).toContain('iris-read-creator-notes')
+        expect(bound).toContain('iris-propose-script-edit')
+        expect(bound).toContain('iris-read-triggers')
         expect(bound).toContain('[Note]')
         expect(bound).not.toContain('You cannot change anything')
         const group = await getIrisSystemPrompt({ characterName: null, group: true, afterCap: false, skills: [] })

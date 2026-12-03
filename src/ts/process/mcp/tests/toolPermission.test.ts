@@ -109,13 +109,16 @@ describe('the tool classification table', () => {
         const reads = [
             'risu-get-chat-history', 'risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook',
             'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'iris-read-skill',
-            'iris-read-creator-notes',
+            'iris-read-creator-notes', 'iris-read-triggers',
         ]
         for(const name of reads) {
             expect(classifyTool('internal:iris', name)).toBe('read')
         }
         // Regression reproducer: on the base the propose tool is unlisted, so it is gated as mutating.
         expect(classifyTool('internal:iris', 'iris-propose-character-edit')).toBe('free')
+        // Regression reproducer: an unlisted tool of the Iris client classifies as mutating, so the script propose tool
+        // would prompt (or be refused) unless it is listed free.
+        expect(classifyTool('internal:iris', 'iris-propose-script-edit')).toBe('free')
         for(const name of ['risu-set-character-info', 'risu-list-characters', 'risu-list-modules', 'risu-get-module-info', 'risu-delete-character-lorebook']) {
             expect(classifyTool('internal:iris', name)).toBe('mutating')
         }

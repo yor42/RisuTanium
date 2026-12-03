@@ -1,10 +1,14 @@
 <script lang="ts">
+    import { untrack } from "svelte";
     import { CircleAlertIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { fillLang } from "src/lang/fill";
     import { escapeForApproval } from "src/ts/process/mcp/risuaccess/writeApproval";
     import type { IrisCard } from "src/ts/iris/irisSession.svelte";
     import type { IrisPersona } from "src/ts/iris/irisPersona";
+    import { isScriptProposal } from "src/ts/iris/irisScriptKind";
+    import { createScriptReview, scriptReviewReady } from "src/ts/iris/irisScriptReview.svelte";
+    import IrisScriptChanges from "./IrisScriptChanges.svelte";
 
     // A value whose escaped text is longer opens collapsed; its size line stays visible either way.
     const COLLAPSE_OVER = 400;
@@ -26,6 +30,12 @@
     } = $props();
 
     let expanded = $state<Record<string, boolean>>({});
+
+    // The review record is made here, once, before any child reads it: never from a template or a derived.
+    // A card shows one proposal for its whole life, so the first one is the one to record.
+    untrack(() => {
+        if (isScriptProposal(card.proposal)) createScriptReview(card.proposal);
+    });
 
     const proposal = $derived(card.proposal);
     // Names are escaped like values, so a reordering or invisible character is shown as its code.
@@ -51,6 +61,9 @@
         {fillLang(persona === "plain" ? language.iris.assistantProposalTitle : language.iris.proposalTitle, { name: shown(proposal.characterName, true) })}
     </div>
 
+    {#if isScriptProposal(proposal)}
+        <IrisScriptChanges {proposal} pending={card.state === "pending"} />
+    {:else}
     {#each proposal.changes as change, index (change.path)}
         {@const single = change.path === "name"}
         <div class="flex flex-col gap-1" data-part="iris-proposal-row">
@@ -82,6 +95,7 @@
             {/each}
         </div>
     {/each}
+    {/if}
 
     {#if linkNames.length > 0}
         <div class="flex items-start gap-2 break-words rounded-md border-s-4 border-s-draculared bg-bgcolor px-2 py-1.5 text-sm text-textcolor" data-part="iris-proposal-links">
@@ -96,7 +110,7 @@
                 <button
                     class="risu-focus-ring min-h-11 rounded-lg border border-borderc bg-selected px-4 text-sm font-medium risu-on-selected disabled:opacity-40"
                     data-part="iris-proposal-apply"
-                    disabled={running || applyingAny}
+                    disabled={running || applyingAny || (isScriptProposal(proposal) && !scriptReviewReady(proposal))}
                     onclick={onapply}
                 >
                     {language.iris.proposalApply}

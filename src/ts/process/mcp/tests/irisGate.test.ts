@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
     accessCalls: [] as Array<{ name: string, args: Record<string, unknown> }>,
     applyCalls: 0,
     serviceLoads: 0,
+    reviewLoads: 0,
 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
@@ -49,7 +50,21 @@ vi.mock('../risuaccess', () => ({
 }))
 
 vi.mock('../../../iris/irisApply', () => ({ applyIrisProposal: async () => { h.applyCalls++; return { kind: 'failed' } } }))
+vi.mock('../../../iris/irisScriptReview.svelte', () => { h.reviewLoads++; return {} })
 vi.mock('../../../studio/history/studioHistoryService.svelte', () => ({ loadStudioHistoryService: async () => { h.serviceLoads++; throw new Error('not loaded here') } }))
+// The script proposal module is replaced the same way, by a fixed frozen script proposal.
+vi.mock('../../../iris/irisScriptProposal', () => {
+    const proposal = Object.freeze({
+        id: 'iris-script-test', key: 'dialogue:cha-a', chaId: 'cha-a', characterName: 'Alice',
+        script: Object.freeze({ mode: 'lua', lowLevel: false }),
+        changes: Object.freeze([Object.freeze({ kind: 'script', op: 'lua', id: 'c1', label: 'Lua code' })]),
+        addedHosts: Object.freeze([]), addedMore: 0,
+    })
+    return {
+        parseScriptArgs: () => ({ ok: true, parsed: {} }),
+        snapshotScriptProposal: () => ({ ok: true, proposal }),
+    }
+})
 // The proposal module is replaced by a fixed result, so the handler's own effects are the only thing observed.
 vi.mock('../../../iris/irisProposal', () => {
     const proposal = Object.freeze({
@@ -80,6 +95,7 @@ beforeEach(async () => {
     h.accessCalls.length = 0
     h.applyCalls = 0
     h.serviceLoads = 0
+    h.reviewLoads = 0
     mcp = await import('../mcp')
     irisclient = await import('../irisclient')
 }, 60_000)
@@ -96,7 +112,7 @@ const subject = {
 function irisLoop() {
     const steps: ToolStep[] = []
     const toolLoop = newToolLoop(new AbortController().signal)
-    toolLoop.advertised = new Set(['risu-get-chat-history', 'iris-read-skill', 'iris-propose-character-edit'].map((name) => advertisedToolKey(name, 'internal:iris')))
+    toolLoop.advertised = new Set(['risu-get-chat-history', 'iris-read-skill', 'iris-propose-character-edit', 'iris-propose-script-edit'].map((name) => advertisedToolKey(name, 'internal:iris')))
     toolLoop.onStep = (step) => { steps.push(step) }
     return { steps, toolLoop }
 }
@@ -171,6 +187,23 @@ describe('Iris calls through the gate', () => {
         expect((stores.DBState.db.characters[0] as { desc?: string }).desc).toBe('old')
         expect(h.applyCalls).toBe(0)
         expect(h.serviceLoads).toBe(0)
+    })
+
+    test('T22 the script propose tool runs through the gate with no prompt and loads neither apply, history nor the review state', async () => {
+        // Regression reproducer on the unlisted tool: it would classify mutating and ask (prompts is 1).
+        const { registerIrisProposalSink } = await import('../../../iris/irisProposalSink')
+        const { steps, toolLoop } = irisLoop()
+        const delivered: unknown[] = []
+        registerIrisProposalSink(toolLoop, (proposal) => { delivered.push(proposal); return true })
+        const result = await mcp.callMCPTool('iris-propose-script-edit', { lua: 'print(2)' }, { mcpURL: irisclient.IRIS_URL, subject, toolLoop })
+        expect(textOf(result)).toContain('Shown to the user as a suggestion card for "Alice": Lua code')
+        expect(steps.map((step) => step.outcome)).toEqual(['ran'])
+        expect(delivered).toHaveLength(1)
+        expect(h.prompts).toBe(0)
+        expect(h.accessCalls).toEqual([])
+        expect(h.applyCalls).toBe(0)
+        expect(h.serviceLoads).toBe(0)
+        expect(h.reviewLoads).toBe(0)
     })
 
     test('a sink that refuses makes the tool say the suggestion was not shown', async () => {

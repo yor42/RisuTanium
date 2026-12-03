@@ -23,6 +23,10 @@ Character and persona (each takes `id` first, setters then the value): `getName`
 
 Other: `alertNormal(id, text)`, `alertError(id, text)`, `alertInput(id, text, defaultValue)` (the default is optional), `alertSelect(id, list)`, `alertConfirm(id, text)`, `stopChat(id)`, `getTokens(id, text)`, `hash(id, text)`, `cbs(text)`, `log(value)`, `sleep(id, ms)`, `reloadDisplay(id)`, `reloadChat(id, index)`, `getLoreBooks(id, search)`, `upsertLocalLoreBook(id, name, content, options)`, `async(callback)`.
 
+## Suggesting Lua changes
+
+Read the code with iris-read-triggers, then send the complete new code as `lua` to iris-propose-script-edit (see the triggers-and-scripts skill). The card shows the changed lines and the user confirms before it is applied. Code over 100000 characters cannot be suggested.
+
 ## Needs Low Level Access
 
 These work only when the owner has "Low Level Access" on: `similarity`, `request`, `generateImage`, `LLM`, `simpleLLM`, `axLLM` and `loadLoreBooks`. Without it the call is refused. Scripts that run for the `listenEdit` events never have Low Level Access, and in `editDisplay` the functions that check the id accept only `setChatVar` and `setChatVarChanged` among the variable writes (other writes are refused).

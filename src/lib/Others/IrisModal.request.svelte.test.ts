@@ -114,8 +114,10 @@ Element.prototype.animate = (() => {
 
 const OFFERED = [
     'iris-propose-character-edit',
+    'iris-propose-script-edit',
     'iris-read-creator-notes',
     'iris-read-skill',
+    'iris-read-triggers',
     'risu-get-character-additional-assets',
     'risu-get-character-info',
     'risu-get-character-lorebook',
@@ -195,11 +197,12 @@ describe('the request of the Iris host', () => {
         const tools = requests[0].arg.tools ?? []
         expect(tools.map((tool) => tool.name).sort()).toEqual(OFFERED)
         for (const tool of tools) {
-            const expected = tool.name === 'iris-propose-character-edit' ? 'free' : 'read'
+            const expected = tool.name === 'iris-propose-character-edit' || tool.name === 'iris-propose-script-edit' ? 'free' : 'read'
             expect(classifyTool(tool.mcpURL ?? '', tool.name)).toBe(expected)
             expect(tool.name).not.toMatch(/^risu-(set|delete)-/)
         }
         expect(classifyTool('internal:iris', 'iris-propose-character-edit')).toBe('free')
+        expect(classifyTool('internal:iris', 'iris-propose-script-edit')).toBe('free')
         expect(requests[0].arg.workspace).toBeUndefined()
     })
 

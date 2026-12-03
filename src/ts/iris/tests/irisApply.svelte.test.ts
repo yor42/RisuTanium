@@ -119,6 +119,15 @@ describe('a landed apply', () => {
         expect(live().desc).toBe('d0')
     })
 
+    test('a field card holding a change of another kind fails closed and writes nothing', async () => {
+        const { service } = build()
+        const proposal = proposalFor({ description: 'new desc' })
+        const forged = { ...proposal, changes: [{ ...proposal.changes[0], kind: 'script' }] } as unknown as IrisProposal
+        expect(await run(service, forged)).toEqual({ kind: 'failed' })
+        expect(live().desc).toBe('d0')
+        expect(doneIds(service)).toEqual([])
+    })
+
     test('T1b a closed-Studio apply with visit id empty keeps the empty id, and one with a leftover id replaces the earlier point', async () => {
         const { service } = build()
         const first = await run(service, proposalFor({ description: 'one' }))
