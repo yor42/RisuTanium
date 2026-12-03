@@ -149,17 +149,6 @@
     }
   },
   "jobs": {
-    "SVELTE-BUMP-REVIEW": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "svelte-bump-rev1"
-      ],
-      "status": "completed"
-    },
     "RECORDS-BATCH-40": {
       "mode": "implement",
       "role": null,
@@ -175,17 +164,6 @@
       ],
       "status": "completed",
       "needsCorrection": false
-    },
-    "SR2-SCROLL-FIX": {
-      "mode": "implement",
-      "role": "designer",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-plan"
-      ],
-      "status": "completed"
     },
     "RECORDS-B40-AGY": {
       "mode": "scout",
@@ -211,116 +189,6 @@
       "status": "partial",
       "needsCorrection": true
     },
-    "SR2-SCROLL-G1": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-g1-r1"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-FIX-R2": {
-      "mode": "implement",
-      "role": "designer",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-plan-r2"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-G1-R2": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-g1-r2"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-FIX-R3": {
-      "mode": "implement",
-      "role": "designer",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-plan-r3"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-G1-R3": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-g1-r3"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-ADVISOR": {
-      "mode": "scout",
-      "role": "senior-advisor",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-advisor"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-FIX-R4": {
-      "mode": "implement",
-      "role": "designer",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-plan-r4"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-G1-R4": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-g1-r4"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-FIX-R5": {
-      "mode": "implement",
-      "role": "designer",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-plan-r5"
-      ],
-      "status": "completed"
-    },
-    "SR2-SCROLL-G1-R5": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-g1-r5"
-      ],
-      "status": "completed"
-    },
     "SR2-SCROLL-S1": {
       "mode": "implement",
       "role": null,
@@ -337,17 +205,6 @@
       "status": "completed",
       "needsCorrection": false
     },
-    "SR2-SCROLL-G2": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-g2-r1"
-      ],
-      "status": "completed"
-    },
     "SR2-SCROLL-S1-REM": {
       "mode": "implement",
       "role": null,
@@ -363,17 +220,6 @@
       ],
       "status": "completed",
       "needsCorrection": false
-    },
-    "SR2-SCROLL-G2R2": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "sr2-scroll-g2-r2"
-      ],
-      "status": "completed"
     },
     "RECORDS-BATCH-41": {
       "mode": "implement",
@@ -403,18 +249,6 @@
       "status": "partial",
       "needsCorrection": true
     },
-    "RECORDS-PACKET-42": {
-      "mode": "implement",
-      "role": "record-clerk",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec42-clerk"
-      ],
-      "workClass": "records",
-      "status": "completed"
-    },
     "LOCALE-DE-TOOLS": {
       "mode": "implement",
       "role": "translator",
@@ -431,102 +265,6 @@
       "workClass": "code",
       "status": "completed",
       "needsCorrection": false
-    },
-    "LOCALE-DE-REVIEW": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "loc-rev1"
-      ],
-      "workClass": "code",
-      "status": "completed"
-    },
-    "BLANK-ADVANCED-SETTINGS": {
-      "mode": "scout",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "blank-adv-scout1"
-      ],
-      "workClass": "documents",
-      "status": "completed"
-    },
-    "RUNNER-WRITE-PROBE2": {
-      "mode": "implement",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "runner-probe2"
-      ],
-      "workClass": "documents",
-      "status": "completed"
-    },
-    "RECORDS-PACKET-43": {
-      "mode": "implement",
-      "role": "record-clerk",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec43-clerk"
-      ],
-      "workClass": "records",
-      "status": "completed"
-    },
-    "RECORDS-B43-VERIFY": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec43-ver1"
-      ],
-      "workClass": "documents",
-      "status": "completed"
-    },
-    "RECORDS-PACKET-44": {
-      "mode": "implement",
-      "role": "record-clerk",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec44-clerk"
-      ],
-      "workClass": "records",
-      "status": "completed"
-    },
-    "RECORDS-B44-VERIFY": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec44-ver1"
-      ],
-      "workClass": "documents",
-      "status": "completed"
-    },
-    "RECORDS-PACKET-45": {
-      "mode": "implement",
-      "role": "record-clerk",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec45-clerk"
-      ],
-      "workClass": "records",
-      "status": "completed"
     },
     "RECORDS-B45-VERIFY": {
       "mode": "review",
@@ -556,105 +294,9 @@
       "workClass": "documents",
       "status": "partial",
       "needsCorrection": false
-    },
-    "TRIGLUA-FLICKER-SCOUT2": {
-      "mode": "scout",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "trigflicker-scout3"
-      ],
-      "workClass": "documents",
-      "status": "completed"
-    },
-    "RECORDS-PACKET-46": {
-      "mode": "implement",
-      "role": "record-clerk",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec46-clerk"
-      ],
-      "workClass": "records",
-      "status": "completed"
-    },
-    "RECORDS-PACKET-46-VERIFY": {
-      "mode": "review",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec46-ver1"
-      ],
-      "workClass": "documents",
-      "status": "completed"
-    },
-    "TRIG-DEVICE-1": {
-      "mode": "implement",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "trig-device1"
-      ],
-      "workClass": "device",
-      "status": "completed"
-    },
-    "TRIGLUA-FLICKER-SCOUT3": {
-      "mode": "scout",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "trigflicker-scout4"
-      ],
-      "workClass": "documents",
-      "status": "completed"
-    },
-    "TRIG-DEVICE-2": {
-      "mode": "implement",
-      "role": null,
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "trig-device2"
-      ],
-      "workClass": "device",
-      "status": "completed"
-    },
-    "RECORDS-PACKET-47": {
-      "mode": "implement",
-      "role": "record-clerk",
-      "changedContracts": [],
-      "correctionCount": 0,
-      "failedRoutes": [],
-      "attempts": [
-        "rec47-clerk"
-      ],
-      "workClass": "records",
-      "status": "completed"
     }
   },
   "dispatches": {
-    "svelte-bump-rev1": {
-      "hash": "637174f33d0a5feb99364dab2f08c54b01e7f6c0528ff0758f58f327e78e1453",
-      "logicalJobId": "SVELTE-BUMP-REVIEW",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-review",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\svelte-review\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\svelte-review\\result.md.host.json"
-    },
     "rec40-w1": {
       "hash": "948eaa76556c1762a3719be834b099ca335336086cef29274a7f226433c7fb38",
       "logicalJobId": "RECORDS-BATCH-40",
@@ -692,18 +334,6 @@
       ],
       "status": "partial",
       "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec40\\result.md.host.json"
-    },
-    "sr2-scroll-plan": {
-      "hash": "9510995c039347a83cc8508d37031c1ed10e668a8f01911882d5d46b2aec1951",
-      "logicalJobId": "SR2-SCROLL-FIX",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "opus",
-      "role": "designer",
-      "owner": "lane-a-parent-sr2scroll",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:/Users/yor42/AppData/Local/Temp/risu-b715/b40/sr2-scroll/plan.md"
     },
     "rec40-agy1": {
       "hash": "7c8a9fc5997c40bd9adaf3c2880716e22e0057656d2a3be62a74990ddb8657cf",
@@ -748,126 +378,6 @@
       "allowedWrites": [],
       "status": "partial",
       "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec40v\\result.md.host.json"
-    },
-    "sr2-scroll-g1-r1": {
-      "hash": "451dabd3e818b048a389158794ffbf75279cc74df0022d70c730737b34c263da",
-      "logicalJobId": "SR2-SCROLL-G1",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-scrollg1",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1\\result.md.host.json"
-    },
-    "sr2-scroll-plan-r2": {
-      "hash": "e07dadaee92aa1d17aae3dd496bf21941cdcb08bd6712db8073b34c5981624d3",
-      "logicalJobId": "SR2-SCROLL-FIX-R2",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "opus",
-      "role": "designer",
-      "owner": "lane-a-parent-sr2scroll-r2",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:/Users/yor42/AppData/Local/Temp/risu-b715/b40/sr2-scroll/plan-r2.md"
-    },
-    "sr2-scroll-g1-r2": {
-      "hash": "5ecfa5bb2ba22985e077a8f8b107513097c3b03d8bff768bbb3e24fe8c72b469",
-      "logicalJobId": "SR2-SCROLL-G1-R2",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-scrollg1r2",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r2\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r2\\result.md.host.json"
-    },
-    "sr2-scroll-plan-r3": {
-      "hash": "247b287e61a06eca216fcce2181ee7f721c01d2950431e4eae43a03d8a7f3827",
-      "logicalJobId": "SR2-SCROLL-FIX-R3",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "opus",
-      "role": "designer",
-      "owner": "lane-a-parent-sr2scroll-r3",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40/sr2-scroll/plan-r3.md"
-    },
-    "sr2-scroll-g1-r3": {
-      "hash": "0c008491c1036f98d24516ef6ee6f459e7f07f002f06989485da6821efe110ac",
-      "logicalJobId": "SR2-SCROLL-G1-R3",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-scrollg1r3",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r3\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r3\\result.md.host.json"
-    },
-    "sr2-scroll-advisor": {
-      "hash": "ee0e1a15e8ace719745e247142004237f972bd504a16c7d9aec4a8a93bac85aa",
-      "logicalJobId": "SR2-SCROLL-ADVISOR",
-      "mode": "scout",
-      "provider": "claude",
-      "model": "fable",
-      "role": "senior-advisor",
-      "owner": "lane-a-parent-sr2scroll-adv",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:/Users/yor42/AppData/Local/Temp/risu-b715/b40/sr2-scroll/advisor.md"
-    },
-    "sr2-scroll-plan-r4": {
-      "hash": "a23afa0f96de69e67ac3646e6190184ed18b11a2344bdd15749a63e18e5a2bd2",
-      "logicalJobId": "SR2-SCROLL-FIX-R4",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "opus",
-      "role": "designer",
-      "owner": "lane-a-parent-sr2scroll-r4",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40/sr2-scroll/plan-r4.md"
-    },
-    "sr2-scroll-g1-r4": {
-      "hash": "7c1f93ad17d550224dfbc1718147a4961d8d9be8ae526157453817afac9ad186",
-      "logicalJobId": "SR2-SCROLL-G1-R4",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-scrollg1r4",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r4\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r4\\result.md.host.json"
-    },
-    "sr2-scroll-plan-r5": {
-      "hash": "c19b12312ba2fef96cba9907cdb35f0129d234d3f2bd689bbe4dd29b4d6dc18d",
-      "logicalJobId": "SR2-SCROLL-FIX-R5",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "opus",
-      "role": "designer",
-      "owner": "lane-a-parent-sr2scroll-r5",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40/sr2-scroll/plan-r5.md"
-    },
-    "sr2-scroll-g1-r5": {
-      "hash": "c814cc46613101719c9f19dd3b88a63ad97bcd9fa4862556abca1b2f9d78ebeb",
-      "logicalJobId": "SR2-SCROLL-G1-R5",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-scrollg1r5",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r5\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g1r5\\result.md.host.json"
     },
     "sr2-scroll-s1-x1": {
       "hash": "979019ffc129ae21f3439a8830e1fa020d3902e4f8ae85d1e1a4120391da39cd",
@@ -921,18 +431,6 @@
       "status": "completed",
       "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40/scroll-s1/result.md"
     },
-    "sr2-scroll-g2-r1": {
-      "hash": "ccbc2ec62cdd4ce0d385f47ea298d030aaa1204d819ec8691d6548e5b3dbfff8",
-      "logicalJobId": "SR2-SCROLL-G2",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-scrollg2",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g2\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g2\\result.md.host.json"
-    },
     "sr2-rem-x1": {
       "hash": "6334253ae46fa964cfdabab61d0c60d2c173e2a7594fcfbeae1968b300d2cf98",
       "logicalJobId": "SR2-SCROLL-S1-REM",
@@ -981,18 +479,6 @@
       ],
       "status": "completed",
       "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40/scroll-rem/result.md"
-    },
-    "sr2-scroll-g2-r2": {
-      "hash": "ce2afbdd07c8b39f2f5df63693820184062b71ef3c9c62b9981775ce8eab773c",
-      "logicalJobId": "SR2-SCROLL-G2R2",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-scrollg2r2",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g2r2\\ws",
-      "allowedWrites": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\scroll-g2r2\\result.md.host.json"
     },
     "rec41-x1": {
       "hash": "39377b5dd8f84485fd03d35e87253dd73a19361687c15b3f3487494799683787",
@@ -1064,24 +550,6 @@
       "status": "partial",
       "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec41v\\result.md.host.json"
     },
-    "rec42-clerk": {
-      "hash": "09b01b974178d5e35dd96d55a7aa866ba80b7e35768fe7001bd6c4f7419b4e5e",
-      "logicalJobId": "RECORDS-PACKET-42",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "haiku",
-      "role": "record-clerk",
-      "owner": "lane-a-parent-rec42",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [
-        "Agents/Investigation-Ledger.md"
-      ],
-      "workClass": "records",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40/rec42/result.md"
-    },
     "loc-x1": {
       "hash": "254f1702608517588fee23df435cc094cf68c593983b75039c82b25fbcb0a4cb",
       "logicalJobId": "LOCALE-DE-TOOLS",
@@ -1142,144 +610,6 @@
       "status": "completed",
       "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40/loc-de/result.md"
     },
-    "loc-rev1": {
-      "hash": "7b9584d81a19a909c7d46e6473675d7831db83a07393c785209290895a66f2fa",
-      "logicalJobId": "LOCALE-DE-REVIEW",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-locrev",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\loc-rev\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "code",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\loc-rev\\result.md.host.json"
-    },
-    "blank-adv-scout1": {
-      "hash": "270189015f2dd6702359a557ff2b82f04d7b83e467126ef7d886b7c328680bf2",
-      "logicalJobId": "BLANK-ADVANCED-SETTINGS",
-      "mode": "scout",
-      "provider": "codex",
-      "model": "gpt-6-luna",
-      "owner": "lane-a-parent-blankadv",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\blank-adv\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "documents",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\blank-adv\\result.md.host.json"
-    },
-    "runner-probe2": {
-      "hash": "7eac585e3052d62b79fb9d0ad2b8088862f9783fd690d4dc50c305fa2fdb0a2e",
-      "logicalJobId": "RUNNER-WRITE-PROBE2",
-      "mode": "implement",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-runnerprobe",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\runner-probe\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [
-        "Agents/Carry-Forward.md"
-      ],
-      "workClass": "documents",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\runner-probe\\result2.md.host.json"
-    },
-    "rec43-clerk": {
-      "hash": "9a186dcba198028ca9c6490ab0c515c309e86444f0b8ff0ac2d9005af14e41db",
-      "logicalJobId": "RECORDS-PACKET-43",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "haiku",
-      "role": "record-clerk",
-      "owner": "lane-a-parent-rec43",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [
-        "Agents/Investigation-Ledger.md",
-        "Agents/Roadmap.md",
-        "Agents/Live-State.md"
-      ],
-      "workClass": "records",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec43/result.md"
-    },
-    "rec43-ver1": {
-      "hash": "458b75668f14b987e996f19ee5f13ce4f0b8a31b72ed76b41166dde15e6e0b01",
-      "logicalJobId": "RECORDS-B43-VERIFY",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-rec43ver",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec43v\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "documents",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec43v\\result.md.host.json"
-    },
-    "rec44-clerk": {
-      "hash": "4103635cbd1e0172e6fdd9bda9e09c9a5b42eda056daaf90df16b0a98fc43a72",
-      "logicalJobId": "RECORDS-PACKET-44",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "haiku",
-      "role": "record-clerk",
-      "owner": "lane-a-parent-rec44",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [
-        "Agents/Investigation-Ledger.md",
-        "Agents/Roadmap.md",
-        "Agents/Live-State.md"
-      ],
-      "workClass": "records",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec44/result.md"
-    },
-    "rec44-ver1": {
-      "hash": "8b69e142c5ab8de9505b2522b10fc7b714fdc119334ac3ee6f8df20fe748a1ef",
-      "logicalJobId": "RECORDS-B44-VERIFY",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-rec44ver",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec44v\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "documents",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec44v\\result.md.host.json"
-    },
-    "rec45-clerk": {
-      "hash": "a992e045a0ff0f9b09b082f19b4003a2697f88d34c4f99abf46bc1e64f44fbe5",
-      "logicalJobId": "RECORDS-PACKET-45",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "haiku",
-      "role": "record-clerk",
-      "owner": "lane-a-parent-rec45",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [
-        "Agents/Investigation-Ledger.md",
-        "Agents/Roadmap.md",
-        "Agents/Live-State.md",
-        "Agents/MVP-Refresh-2026-11-03.md"
-      ],
-      "workClass": "records",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec45/result.md"
-    },
     "rec45-ver1": {
       "hash": "6dc33786211904c38f6235bef42af047d50dbf1ca34fec00f2752fae91211b1d",
       "logicalJobId": "RECORDS-B45-VERIFY",
@@ -1324,127 +654,6 @@
       "resources": [],
       "status": "partial",
       "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\trigflicker\\result.md.host.json"
-    },
-    "trigflicker-scout3": {
-      "hash": "613b53bdb48ef471bf85269c4229cbc832827275bbcbc207d4def88c8b451025",
-      "logicalJobId": "TRIGLUA-FLICKER-SCOUT2",
-      "mode": "scout",
-      "provider": "codex",
-      "model": "gpt-6-luna",
-      "owner": "lane-a-parent-trigflicker2",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\trigflicker2\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "documents",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\trigflicker2\\result.md.host.json"
-    },
-    "rec46-clerk": {
-      "hash": "c0ff3b565ec978369e16642d78c08c24551870915a7ccf3c6c540885e4f27af0",
-      "logicalJobId": "RECORDS-PACKET-46",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "haiku",
-      "role": "record-clerk",
-      "owner": "lane-a-parent-rec46",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [
-        "Agents/Investigation-Ledger.md",
-        "Agents/Roadmap.md",
-        "Agents/Live-State.md"
-      ],
-      "workClass": "records",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec46\\result.md"
-    },
-    "rec46-ver1": {
-      "hash": "f40934c763a5faeb9239b93d125aa954f2e2e9e0f96e00d5755494d55ebfd99b",
-      "logicalJobId": "RECORDS-PACKET-46-VERIFY",
-      "mode": "review",
-      "provider": "codex",
-      "model": "gpt-6-sol",
-      "owner": "lane-a-parent-rec46v",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec46v\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "documents",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec46v\\result.md.host.json"
-    },
-    "trig-device1": {
-      "hash": "a2c7f2e214fa1e72d6a104aaf0dbf250901887657ea822689c012bd64f7388fb",
-      "logicalJobId": "TRIG-DEVICE-1",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "sonnet",
-      "role": "sonnet-coder",
-      "owner": "lane-a-parent-trigdev",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "device",
-      "resources": [
-        "device:29f3cde9193f7ece"
-      ],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\trigflick-device\\result.md"
-    },
-    "trigflicker-scout4": {
-      "hash": "71f72c0336c34b2daed62c3b4d767daf7d2cff8d825859005b25b37cf3c9141e",
-      "logicalJobId": "TRIGLUA-FLICKER-SCOUT3",
-      "mode": "scout",
-      "provider": "codex",
-      "model": "gpt-6-luna",
-      "owner": "lane-a-parent-trigflicker3",
-      "workdir": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\trigflicker3\\ws",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "documents",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\trigflicker3\\result.md.host.json"
-    },
-    "trig-device2": {
-      "hash": "a22365c1c5bc2f567923ce37794d71a61f27d62bbe70593f6873470f2b70a96a",
-      "logicalJobId": "TRIG-DEVICE-2",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "sonnet",
-      "role": "sonnet-coder",
-      "owner": "lane-a-parent-trigdev2",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [],
-      "workClass": "device",
-      "resources": [
-        "device:29f3cde9193f7ece"
-      ],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\trigflick-device2\\result.md"
-    },
-    "rec47-clerk": {
-      "hash": "7bc8676afb3f975498baa2407e4c40609c500a52abe01929e4c6573256437141",
-      "logicalJobId": "RECORDS-PACKET-47",
-      "mode": "implement",
-      "provider": "claude",
-      "model": "haiku",
-      "role": "record-clerk",
-      "owner": "lane-a-parent-rec47",
-      "workdir": "C:/Projects/RisuAI",
-      "repoRoot": "C:\\Projects\\RisuAI",
-      "allowedWrites": [
-        "Agents/Investigation-Ledger.md",
-        "Agents/Roadmap.md",
-        "Agents/Live-State.md"
-      ],
-      "workClass": "records",
-      "resources": [],
-      "status": "completed",
-      "evidence": "C:\\Users\\yor42\\AppData\\Local\\Temp\\risu-b715\\b40\\rec47\\result.md"
     }
   },
   "integrations": [],

@@ -44912,3 +44912,211 @@ Superseded by MC-6609 the same day. Desktop whole-file asset writes of 4 MiB or 
 
 2026-12-02, maintainer, AskUserQuestion; amends MC-6608 and MC-6605
 MC-6608 is reopened and replaced: its premise (desktop small-write errors carry no usable code) was incomplete, since `tauri-plugin-fs` and the chunked Rust writes end their errors in the `(os error N)` suffix that the page already reads in three matchers while ignoring the localized text. Disk-full is recognized page-side by that numeric suffix (the OS disk-full numbers), covering Android, desktop chunked and desktop small writes; stage S needs no Rust change. Option chosen: map by os-error number (recommended). Not chosen: keep MC-6608 as ruled. Separately, the MC-6605 baseline is the page route on main when stage B is measured; the device row also records native against the page route with 4 MiB and with 8 MiB pieces so the margin is visible. Option chosen: main at B's run plus both (recommended). Not chosen: today's route fixed; the best page route known.
+
+### MC-6890 — #1217, 2026-12-02: Iris is built as option 1 (read-only) first; I2 waits for I1's merge and a new approval
+
+Maintainer, 2026-12-02, via lane A (AskUserQuestion). Stage I1 builds the read-only Iris of `Agents/Findings-2026-12-02-iris-side-chat.md` option 1. Stage I2 (proposals and writes) starts only after I1 merges and the maintainer approves it. Iris in I1 advertises read tools only; no write tool is offered to the model.
+
+### MC-6891 — #1217, 2026-12-02: Iris entry shape confirmed as MC-6870
+
+Maintainer, 2026-12-02, via lane A. An opt-in setting, off by default, shows a small side handle in the chat shell's floating-action column; the handle opens a phone-first Iris sheet. With the setting off there is no handle.
+
+### MC-6892 — #1217, 2026-12-02: Iris uses the `otherAx` aux slot and shows the model name on the sheet (D2)
+
+Maintainer, 2026-12-02, via lane A. Iris requests go through the `otherAx` aux model slot (which falls back to the Auxiliary Model, MC-2739). The sheet names the model in use. No separate cost cap in I1.
+
+### MC-6893 — #1217, 2026-12-02: Iris sees only the open character and its current chat (D3)
+
+Maintainer, 2026-12-02, via lane A. Iris's read tools are bound to the character open in the chat and its current chat. A read call that names another character, a module or any other subject is refused and the refusal goes back to the model as the tool result.
+
+### MC-6894 — #1217, 2026-12-02: One opt-in toggle whose help names what is sent and to which model (D4)
+
+Maintainer, 2026-12-02, via lane A. The single Iris setting is also the privacy opt-in. Its help text names what text leaves the device (the open character's data and current chat, read by Iris's tools, and the Iris conversation) and that it goes to the model in the Iris aux slot. There is no second privacy toggle.
+
+### MC-6895 — #1217, 2026-12-02: Plugin body interceptors are suppressed on Iris requests (D6)
+
+Maintainer, 2026-12-02, via lane A. Iris requests register their abort signal for interceptor suppression, as Utility does (MC-3378), so plugin body interceptors do not see Iris requests or the character text in their tool results.
+
+### MC-6896 — #1217, 2026-12-02: Iris history is kept in `.rtb` with a cap, named in the `.bin` leave-out warning; Reset asks (D7, reopens MC-4211)
+
+Maintainer, 2026-12-02, via lane A. Iris history persists in the `.rtb` side section `side.iris`, with a cap on what is kept and sent. A fork → upstream `.bin` export names Iris history in its leave-out warning before the export starts. Reset asks for confirmation; this closes the MC-4211 leftover.
+
+### MC-6897 — #1217, 2026-12-02: A chat sheet by default with the visual-novel modal optional (D10); Iris stays its own surface (D11)
+
+Maintainer, 2026-12-02, via lane A. Iris opens as a phone-first chat sheet. The existing visual-novel presentation stays an optional skin and is not the default. Iris is a surface of its own, separate from Utility; the relation is revisited when Utility gains tools (MC-6871).
+
+### MC-6898 — #1217, 2026-12-02: Iris loads its syntax and documentation as skills on demand
+
+Maintainer, 2026-12-02, via lane A. Iris's system prompt stays short: persona, rules and a compact index of skill names with one-line descriptions. When a question needs a reference (CBS syntax, trigger and script syntax, lorebook rules, regex, Lua API, app how-to), Iris loads that skill's body through a read tool in its advertised read set, through the same MC-3337 choke point, and only then answers. This replaces the `airisu.cbs` approach. No external service fetches skills. If the mechanism and the first skills exceed one Tier 2 PR, I1 carries the mechanism with one or two skills (CBS basics) and the rest becomes a separate stage I1b.
+
+### MC-6899 — #1217, 2026-12-02: Iris request path, group chats, the `.bin` setting and per-character history
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1217 session, on the I1 plan's open items. (1) Iris requests use the Utility request path (`requestChatDataMain`): the open character's request trigger and the plugin before/after replacers do not run on Iris requests, and no fallback-model list is tried. (2) In a group chat, or with no character open, the handle still shows; Iris answers with no tools and says it cannot read anything there. (3) The fork-only Iris setting is left out of a `.bin` export without a warning line, like the usage-retention setting; after a `.bin` import Iris is off. (4) Iris keeps one history per character, not one shared history; this changes what the `.rtb` side section `side.iris` holds. (5) Because a deleted character's Iris conversation can no longer be opened, a "Delete all Iris conversations" action sits beside the Iris setting behind a confirm; it also clears unreadable copies (Gate 1 round 1 F2, ruled the same day). (6) In a group chat or with no character open, Iris is offered only its skill-lookup tool, which reads built-in text and no user data; this amends item (2). (7) The privacy help does not mention plugins granted request-log access: that channel applies to every model request in the app, and the PR body names it instead. (8) Gate 2 round 1 found that the chat shell, the only place the handle lives, mounts only with the chat-shell preview on, the default theme and a single character. Ruled the same day: I1 accepts this; Iris appears only in the new chat shell for a single character, the setting's help says so, and the group and no-character path of items (2) and (6) stays as a defensive path with no UI entry in I1.
+
+### MC-6960 — #1236, 2026-12-02: an applied or discarded Iris proposal leaves a note line that Iris is told about
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. After Apply or Discard on an Iris edit card, a short note line ("Applied to Alice: description, creator notes", "Discarded", "Not applied: description changed since it was proposed") is stored in the character's Iris conversation and sent to Iris as a user-side note on the next turn. The line uses a new speaker label, so the `IrisLine` shape does not change: the I1 build shows any speaker label as a plain line and never sends non-`You`/`Iris` lines to the model (forward read under MC-350). The proposal cards themselves are kept in memory only and are discarded on Back, Stop, Reset, a character switch and close.
+
+### MC-6961 — #1236, 2026-12-02: the Iris edit card wording
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. Title "Iris suggests changes to {name}"; each field shows "Before" and "After" ("(empty)" for an empty value); buttons "Apply" and "Discard". After Apply: "Applied. Undo it in Studio > History." A stale refusal: "Not applied: {fields} changed after Iris suggested this. Nothing was changed." A different open character: "Not applied: this suggestion was for {name}." Field labels reuse the Studio labels. Korean wording is proposed for the maintainer and not applied (MC-058).
+
+### MC-6962 — #1236, 2026-12-02: a multi-field proposal is one Studio History step per field, applied all or nothing
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. The Studio history service has no compound step for a character, and adding one would change history-core files. Every field of a proposal is checked first (stale value, type and length, the bound character, an editable owner); then each field is written as its own Studio History step. If a write is refused midway, the steps already written are undone at once, so a proposal lands fully or not at all. Undoing a whole proposal takes one Undo per field.
+
+### MC-6963 — #1236, 2026-12-02: alternate greetings are left out of I2
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. Studio history edits alternate greetings only per item, with no whole-list step. Iris I2 proposes edits to name, description, first message, the global note replacement, the background embedding and creator notes; alternate greetings move to stage I3 with the other list edits (lorebook, regex).
+
+### MC-6964 — #1236, 2026-12-02: Iris proposes one language section of the creator notes
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. A creator-notes proposal names one language section (by default the English or untagged one) and replaces only that section's text; the other sections stay exactly as they are, as a Studio edit of one language leaves them. The card names the language and shows that section's before and after.
+
+### MC-6965 — #1236, 2026-12-02: an Apply that lands during a Studio IME composition wins
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. If Apply lands while a Studio text field is mid-composition, the applied value stays and only the uncommitted composition in that field is lost; saved data is never corrupted. There is no app-wide "composing" signal and Apply is not held. A test pins this behaviour.
+
+### MC-6966 — #1236, 2026-12-02: a card that disappears without a tap leaves no note
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. Only an explicit Discard tap leaves a "Discarded" note line (MC-6960). A pending card dropped by Stop, Back or closing the sheet, Reset or a character switch leaves no note: Stop and Reset remove that context, and leaving or switching is itself the decision.
+
+### MC-6967 — #1236, 2026-12-02: a suggestion that adds outside links shows a warning naming the hosts
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. When a proposed first message or background embedding adds external URLs that the old value did not have, the card shows a warning line above the buttons naming the hosts ("Adds links to outside sites: {hosts}"). Apply still works. Reason: text from an imported card could steer Iris into proposing an image URL that carries chat text Iris read. The same day, in a second question, the maintainer extended the warning to a creator-notes section: creator notes render as markdown at chat start, so the same line and text apply there. Later the same day (after three Gate 1 rounds on the warning's cost) the maintainer ruled that "new" means a site (host) the old text does not link to: a new or changed link on a site the old text already links to is not flagged, which is recorded as a known limit, since the full new text is always on the card. The line names at most 20 sites and shows the rest as "+N", with no extra string.
+
+### MC-6968 — #1236, 2026-12-02: a rolled-back Apply keeps "Nothing was changed."; the History side effect is a known limitation
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. When an Apply is refused midway and rolled back, the character's values are back to what they were and the card keeps "Nothing was changed." The rollback clears the earlier Redo steps and may replace the visit restore point; that side effect is recorded as a known limitation. The rollback uses a synchronous Undo with a same-tick check of the top step instead of the queued replay with `expectTop` named in MC-6962: it is the same guard without a queue wait in which other steps could land.
+
+### MC-6969 — #1236, 2026-12-02: with Studio off, Apply still works and the outcome says how to reach Undo
+
+Maintainer, 2026-12-02, AskUserQuestion in the #1236 session. Studio is a device switch that is off by default. Apply works whether or not Studio can be opened, and its History steps are kept. When Studio is not available, the outcome reads "Applied. To undo it, turn on Studio in Settings > Display & Audio and open History." instead of the MC-6961 text. A partly applied outcome with Studio off reads "Partly applied: {fields}. To undo it, turn on Studio in Settings > Display & Audio and open History." (approved the same day). The ruled text said "Settings > Display"; the build uses the real menu name, "Display & Audio", in every locale. The size line shown above a collapsed long field, which keeps MC-6883's condition that a collapsed block never hides how much is written, reads "Before: {n} characters, {l} lines. After: {n} characters, {l} lines." (approved the same day).
+
+### MC-7000 — #1227, 2026-12-03: the Iris sheet and proposal card take direction A "Margin"
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1227 session. Of three mocked directions (A "Margin", B "Companion", C "Ledger"), the Iris sheet and its proposal card take A: Iris replies as plain prose like the chat shell, the user's lines in small right-aligned bubbles, note lines on a thin side rule, and the proposal card as the one emphasised element (Before on a dashed muted rule, After on a solid rule on a lighter panel). The same pass fixes the light-scheme contrast defects (near-identical You and Iris bubbles, an invisible primary-button edge, red error text under 4.5:1, a field edge under 3:1) with theme tokens only, no new strings and no new theme parts.
+
+### MC-7001 — #1227, 2026-12-03: the Iris handle is an icon-only 44 px sparkle button
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1227 session. The handle keeps the sparkle icon (an eye mark was rejected because it reads as a visibility toggle) and drops its visible "Open Iris" text; `language.iris.open` stays its accessible name and becomes its tooltip, so no locale changes. It is a 44 px circle in the floating-action column, styled per MC-7000; the sheet header shows the same sparkle beside the title.
+
+### MC-7002 — #1227, 2026-12-03: the visual-novel modal keeps its sprite and behaviour and gets a chrome restyle to theme tokens
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1227 session. The optional novel view (MC-6897) is kept. Its chrome moves from hard-coded colours to theme tokens with 44 px controls; the sprite, typewriter, keys and Back handling stay as they are. The restyle is a separate commit so it can be dropped on its own.
+
+### MC-7003 — #1227, 2026-12-03: the floating-action column moves below the chat header
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1227 session. The chat shell's floating-action column, traced from CSS to cover the header's "This chat" menu button at 360 px, moves below the header. Plugin floating buttons share the column and move with it; this is accepted as a shared-cause correction (MC-091) and confirmed on the owed Note 9 look.
+
+### MC-7004 — #1227, 2026-12-03: the chat scrubber starts below the floating-action column while the column is shown
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1227 session. Moving the column below the header (MC-7003) puts the handle over the top of the chat scrubber's thumb range. Whenever the column is shown, the scrubber's track starts one handle row lower, so the handle never takes a tap meant for the thumb; the track is that much shorter. A column with two or more buttons still overlaps the track's top; that is a known limit.
+
+### MC-7040 — Android restore peak cap 240 to 256 MiB for the encode look-ahead
+
+2026-12-03, asked by the #1248 session (AskUserQuestion). The encode look-ahead (#1248) holds each chunk as its base64 text and encodes chunk N+1 while chunk N is in flight, which per stream is 1 slice + 3 encodings, plus one global encode transient. The modelled peak of `androidAssetPeakBytes` is about 243.1 MiB (227.1 before). The maintainer chose to raise the test-asserted cap from 240 to 256 MiB and keep 4 flights and 2 streams, rather than drop a stream or a flight. The Note 9 peak PSS row (owed, `Agents/stages/1248/STAGE_HANDOFF.md`) measures the real peak against this model.
+
+### MC-7030 — #1244, 2026-12-03: switching the assistant personality leaves an existing conversation as saved
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1244 session). When the assistant personality (Iris or plain assistant) is switched while a conversation already exists, the saved lines stay exactly as stored: no note line, no reset prompt, no rewrite of the stored speaker (which stays `Iris`, MC-6960). A bucket that holds only the unsaved intro shows the intro of the mode in force when it is opened; the intro is saved with the first send and keeps its voice after that. New replies use the mode captured when the message is sent. Lines in Iris's voice are still sent to a plain-mode model as earlier assistant turns (accepted).
+
+### MC-7031 — #1244, 2026-12-03: plain mode is neutral in every string the user sees in the sheet and the card
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1244 session), widening ruling 1 of the issue. Beyond the header, intro line, handle tooltip and card title, the plain assistant also has neutral variants of the typing line, both reset confirmations, the "could not read this conversation" banner, the "could not save" alert and the card's "changed after the assistant suggested this" message (the neutral name is "Assistant"). The settings rows, the data-management and backup copy, the delete-all confirmation and the privacy hint keep the feature name Iris. Model-visible text (tool names, tool errors, skill files) stays shared and unchanged.
+
+### MC-7032 — #1244, 2026-12-03: the plain assistant answers in the language the user writes in
+
+Session decision (not a fork: it matches the existing Iris response guideline "Answer in the language the user writes in", repeated verbatim in the plain persona block and pinned by a test), not the app language. The persona changes only the voice block of the system prompt and the displayed labels; the rules block from `<Situation>` on is byte-identical in both modes and the Iris-mode prompt is byte-identical to the previous build (golden hash test).
+
+### MC-7050 — #1250, 2026-12-03: the chat list gets a top inset while the floating-action column is shown
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1250 session). Measured at 360 px: the Iris handle (300,56, 44x44) covers the first message's "More actions" button (295,58, 44x44) at scroll top, and `elementFromPoint` at the button returned the handle. Of three options (a top inset on the list, moving the column, shifting the column away from the message controls), the maintainer chose the top inset: while the column is shown the transcript's top padding and scroll padding grow by the column's measured height, so the first message starts below it. Plugin buttons share the column and grow the inset with it. The column stays below the header (MC-7003) and the scrubber is unchanged (MC-7004 still applies: a column with two or more buttons overlaps the top of its track).
+
+### MC-7070 — #1246, 2026-12-03: an Iris code card shows the changed lines, and the full code on a tap
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). A card that proposes a trigger or Lua change shows the changed lines (removed and added, with 2 lines of context) and the size. "Show full code" opens the whole new code inside the card. Nothing is summarised, so the card never hides code that would run (MC-6880, MC-6883).
+
+Amended by the maintainer the same day (AskUserQuestion in the #1246 session, after the senior-advisor challenge): the opened full code sits in a height-limited box that scrolls on its own, so the checkbox and the buttons stay right below it on a 360 px phone.
+
+### MC-7071 — #1246, 2026-12-03: a code change needs a checkbox the user ticks after reading
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). Every trigger or Lua change runs code in chats, so its card carries a checkbox ("I have read this code; it runs in chats."). Apply stays off until it is ticked. When the code is long enough to open collapsed, the checkbox unlocks only after the full code was opened. Iris never passes `confirmed`.
+
+### MC-7072 — #1246, 2026-12-03: Iris may edit, add and delete triggers, but never switch the list's mode
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). Iris may propose an edit of an existing trigger or of the Lua code, a new trigger, and the removal of a trigger (undoable, kept in History). It never proposes a switch between V1, V2 and Lua, a list reset or an import.
+
+### MC-7073 — #1246, 2026-12-03: Iris edits Lua, V2 and V1 triggers; a trigger is shown and checked as its stored data
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). All three kinds are in this stage. A V1 or V2 trigger is shown and written as its exact stored data (JSON), checked against the known condition and effect types before Apply.
+
+### MC-7074 — #1246, 2026-12-03: a code card states Low Level Access and Apply refuses if it changed
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). A trigger or Lua card says whether the character's Low Level Access is on ("this code can run the AI model and make network requests") or off, as the I0 Lua approval does. If the switch changed after the suggestion, Apply refuses as stale. Iris never changes the switch (MC-6880).
+
+### MC-7075 — #1246, 2026-12-03: Iris adds a trigger only at the end of a list that already has a mode
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). A new trigger is appended at the end; the user moves it in Studio. On an empty trigger list Iris refuses and says to pick V2 or Lua in Studio first, because a first row would choose the list's mode (MC-7072).
+
+### MC-7076 — #1246, 2026-12-03: in a Lua list Iris may change the code and the other rows
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). In a Lua-mode list Iris may propose the Lua code and also add, edit or delete the list's other rows; row 0, which holds the code and sets the mode, keeps its mode.
+
+Amended by the maintainer the same day (AskUserQuestion in the #1246 session, after the senior-advisor challenge): in a Lua list Iris may change the code and edit or delete existing rows, but never add a row. Studio shows a Lua list's other rows only as a count, so an added row could not be seen, moved, edited or deleted there afterwards.
+
+### MC-7077 — #1246, 2026-12-03: one card holds up to 5 trigger changes, and a V2 rename never changes a row the card does not show
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). A card holds at most 5 trigger operations (edits, adds and deletes mixed), applied in a fixed order, all or nothing, one History step each. A V2 rename that other rows call by name (Run Trigger) is refused unless the same card also edits those rows, so every changed row is on the card.
+
+### MC-7078 — #1246, 2026-12-03: a row deleted from a Lua list is undone through History, not Restore
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). Iris may delete a row of a Lua-mode list (MC-7076). The delete is one History step that Undo or Revert puts back, but it is not listed among the Restore sheet's deleted items: no deleted-item kind restores into a Lua list, and adding one would change History core. Accepted as a known limit.
+
+### MC-7079 — #1246, 2026-12-03: a rename whose caller the same card deletes is allowed
+
+Maintainer, 2026-12-03, AskUserQuestion in the #1246 session (staged by lane A). Under MC-7077, a V2 rename is allowed when the same card deletes a row that calls the old name: the delete is on the card, so no hidden row changes and no caller is left behind.
+
+### MC-7060 — #1245, 2026-12-03: an Iris list-edit card is one card with a row per change, applied all or nothing
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). A lorebook, regex or alternate-greeting suggestion is one card. Each change is a row that starts with its operation (add, change, delete, move) and the entry's name. A change row shows Before and After of the changed settings only; an add row shows the new entry; a delete row shows the old entry (collapsed when long, under the MC-6969 size line); a move row shows the old and new position. One Apply writes every row or none (MC-6962).
+
+### MC-7061 — #1245, 2026-12-03: an Iris suggestion card holds at most 10 changes and one list
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). A suggestion holds at most 10 changes; a larger one is refused before a card is shown, and Iris is told to split it. A card changes one list only: the character lorebook, the regex scripts, the alternate greetings, or the I2 character fields, never a mix.
+
+### MC-7062 — #1245, 2026-12-03: a deletion is confirmed by the card's Apply alone
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). There is no second confirm for a deletion. The card marks a deletion clearly and shows the old content; Apply deletes, and Studio History can undo it.
+
+### MC-7063 — #1245, 2026-12-03: Iris may set a lorebook entry's name, keys, content, activation mode, insert order and regex-keys setting; folders are a follow-up
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). Besides name (comment), keys and content, Iris may set the activation mode (always on; selective with secondary keys), the insert order and whether the keys are regular expressions. Folders stay out of I3: creating folders, moving entries into or out of a folder and reordering across folders become a follow-up ticket.
+
+### MC-7064 — #1245, 2026-12-03: a regex script on the card is always shown in full, with the link warning on its replacement
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). A regex script's find text, replacement, type and flags are never collapsed on the card. Outside sites added by the replacement text get the MC-6967 link warning. Apply needs no second confirm.
+
+### MC-7065 — #1245, 2026-12-03: Iris may change, add, delete and reorder alternate greetings
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). Alternate greetings take the same operations as lorebook entries and regex scripts.
+
+### MC-7066 — #1245, 2026-12-03: Iris edits the character lorebook only
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). The chat's own lorebook and module lorebooks stay out of I3 (modules are I5).
+
+### MC-7067 — #1245, 2026-12-03: added outside links in lorebook entry content get the link warning
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). A lorebook suggestion whose entry content adds a site the old content did not link to shows the MC-6967 warning line, as first message, background embedding, creator notes, alternate greetings and the regex replacement do. Apply still works. Reason: lorebook content reaches the model, which can echo a URL into a rendered reply.
+
+### MC-7068 — #1245, 2026-12-03: Iris gets a read tool for the open character's full lorebook entries
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session). A new read tool returns the open character's lorebook entries with every setting Iris may propose (secondary keys, activation mode, insert order, regex keys) and folder membership, so a suggestion can keep what it was shown. Like the other Iris reads it runs without a prompt and sends that data to the Iris model; it is bound to the open character and never reads another character's or the chat's lorebook.
+
+### MC-7069 — #1245, 2026-12-03: "never collapsed" covers a regex script's After side only; a card has a total size bound; a rolled-back Apply may drop the oldest History steps
+
+Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session), two rulings. First, MC-7064 applies to what will exist after Apply: the find text, replacement, type and flags of an added or changed regex script are always shown in full; a deleted script and the Before side collapse under the MC-6969 size line like other long text. Every suggestion also has a total size bound on its never-collapsed text, and a larger one is refused so Iris splits it (as MC-7061). Second, when an Apply fails midway and is rolled back while Studio History is at its step limit, History may lose its oldest steps; the character's values are unchanged. This is accepted as a known limitation stated in the PR, beside MC-6968, because a fix would change the Studio History core.
+
+### MC-7150 — Iris regex card shows the full script for a type-only or flags-only change (2026-12-03)
+
+2026-12-03, maintainer ruling, recorded from the independent review of PR #1258 (Iris I3). A regex `change` row on an Iris list-edit card shows the FULL script (find, replacement, type, flags) with the link warning, also when only the type or the flags change, not only the changed fields. This clarifies MC-7064 (a regex script on the card is always shown in full, with the link warning on its replacement) and narrows the "never collapsed covers the After side only" wording of MC-7069 for such rows. The code change and the reconciled MC-7060 and MC-7069 wording belong to #1259, whose own `Agents/mc` file records the ruling under its own ID; this entry only points to it and is not a second ruling.
