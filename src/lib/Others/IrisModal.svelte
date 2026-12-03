@@ -8,6 +8,7 @@
     import { keyEventBlocked } from "src/ts/keyEventBlocked";
     import { isImeComposing } from "src/ts/ime/compositionGuard";
     import { irisBucketKey, splitSentences, trimDialogueMeta } from "src/ts/iris/irisDialogue";
+    import { irisPersonaOf } from "src/ts/iris/irisPersona";
     import {
         closeIris,
         continueIris,
@@ -42,6 +43,8 @@
 
     const isUnsupportedModel = $derived(irisModelUnsupported());
     const ready = $derived(irisSession.status === "ready");
+    // The novel view is Iris's own skin: with the plain assistant a stored "novel" view shows the sheet instead.
+    const novel = $derived(irisStore.view === "novel" && irisPersonaOf(DBState.db) === "iris");
 
     // The session lines, as the typewriter shows them: an Iris reply without its asides and tags, one sentence per line.
     // The session keeps the raw reply; only this view derives from it.
@@ -165,7 +168,7 @@
         isOpen: () => irisStore.open,
         snapshot: () => `${irisStore.open}|${irisStore.view}|${showBacklog}`,
         close: () => {
-            if (irisStore.view === "novel" && showBacklog) {
+            if (novel && showBacklog) {
                 closeBacklog();
             } else {
                 closeIris();
@@ -197,14 +200,14 @@
     function handleKey(e: KeyboardEvent) {
         if (keyEventBlocked(e)) return;
         if (e.key === "Escape") {
-            if (irisStore.view === "novel" && showBacklog) {
+            if (novel && showBacklog) {
                 showBacklog = false;
                 return;
             }
             closeIris();
             return;
         }
-        if (irisStore.view !== "novel") return;
+        if (!novel) return;
         if (e.key === "l" || e.key === "L") {
             showBacklog = !showBacklog;
             return;
@@ -258,7 +261,7 @@
 
 <svelte:window onkeydown={handleKey} />
 
-{#if irisStore.view === "novel"}
+{#if novel}
 <div
     class="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
     transition:fade={{ duration: 300 }}

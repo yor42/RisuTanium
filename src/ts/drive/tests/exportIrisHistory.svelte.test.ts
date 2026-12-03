@@ -323,6 +323,7 @@ const IRIS_PROMPT = 'Iris conversations'
 
 interface PageFields {
     irisEnabled?: boolean
+    assistantPersona?: 'iris' | 'plain'
 }
 
 function page(fields: PageFields): Database {
@@ -463,5 +464,16 @@ describe('T-BIN-R a .bin export names the Iris conversations', () => {
         const written = await decodedDatabase()
         expect(Object.hasOwn(written, 'irisEnabled')).toBe(false)
         expect((db as unknown as PageFields).irisEnabled).toBe(true)
+    }, 120_000)
+
+    test('X1 assistantPersona is absent from the written database, asks nothing, and the page keeps plain', async () => {
+        const db = page({ irisEnabled: true, assistantPersona: 'plain' })
+        const outcome = await run()
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(irisPrompts()).toEqual([])
+        const written = await decodedDatabase()
+        expect(Object.hasOwn(written, 'assistantPersona')).toBe(false)
+        expect((db as unknown as PageFields).assistantPersona).toBe('plain')
     }, 120_000)
 })

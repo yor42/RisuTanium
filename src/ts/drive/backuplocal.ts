@@ -319,6 +319,8 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     delete plain.usageRetentionMonths
     // The Iris switch is a fork-only device preference: left out silently, so an import ends with Iris off.
     delete plain.irisEnabled
+    // The assistant's voice setting is fork-only and has no place in a `.bin`; left out silently, so an import ends with Iris.
+    delete plain.assistantPersona
     // The ChroMemory choice and its settings are fork-only and have no place in a `.bin` (the export confirm names the engine
     // first); both keys are removed, not set to undefined. The legacy engine fields stay as stored, and the page keeps its values.
     delete plain.ltmEngine

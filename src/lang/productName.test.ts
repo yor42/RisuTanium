@@ -53,6 +53,7 @@ function hasMention(text: string): boolean {
 
 const OWN_PRODUCT_KEYS = [
     'iris.introTip',
+    'iris.assistantIntroTip',
     'staticBuildUnsupported',
     'personasRepairedNotice',
     'restoreRepairedNotice',

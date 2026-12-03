@@ -1,6 +1,7 @@
 import localforage from 'localforage'
 import { language } from 'src/lang'
 import { IRIS_STORE } from '../drive/rtb/sideStoreConfig'
+import type { IrisPersona } from './irisPersona'
 
 /**
  * The Iris conversations: one bucket per character or group in the `iris_dialogues` store (`dialogue:<chaId>`), one
@@ -49,8 +50,18 @@ export function irisBucketKey(entry: { chaId?: string } | null | undefined): str
 }
 
 /** A fresh intro bucket: the lines are mutated by the session, so they are never shared. */
-export function buildIntroDialogue(): IrisLine[] {
-    return [{ speaker: 'Iris', text: language.iris.introText, tip: language.iris.introTip }]
+export function buildIntroDialogue(persona: IrisPersona = 'iris'): IrisLine[] {
+    return persona === 'plain'
+        ? [{ speaker: 'Iris', text: language.iris.assistantIntroText, tip: language.iris.assistantIntroTip }]
+        : [{ speaker: 'Iris', text: language.iris.introText, tip: language.iris.introTip }]
+}
+
+/**
+ * The name a line's speaker is shown under. A stored line keeps its speaker 'Iris' in both voices; only the shown
+ * label changes, so a saved conversation reads the same after the setting flips.
+ */
+export function irisSpeakerLabel(speaker: string, persona: IrisPersona): string {
+    return persona === 'plain' && speaker === 'Iris' ? language.iris.assistantName : speaker
 }
 
 /** Plain copies of the lines, so what reaches storage never holds a reactive proxy. */
@@ -86,7 +97,7 @@ function isIrisLine(value: unknown): value is IrisLine {
  * value this build cannot read is copied once to `unreadable:<key>` and the bucket opens as the intro, or as the
  * lines that are valid. A rejected read, or a failed copy, is `failed`: the stored value must stay as it is.
  */
-export async function loadIrisBucket(key: string): Promise<IrisBucket> {
+export async function loadIrisBucket(key: string, persona: IrisPersona = 'iris'): Promise<IrisBucket> {
     let raw: unknown
     try {
         raw = await store().getItem<unknown>(key)
@@ -94,7 +105,7 @@ export async function loadIrisBucket(key: string): Promise<IrisBucket> {
         return { status: 'failed' }
     }
     if (raw === null || raw === undefined) {
-        return { status: 'ready', lines: buildIntroDialogue() }
+        return { status: 'ready', lines: buildIntroDialogue(persona) }
     }
     const valid = Array.isArray(raw) ? raw.filter(isIrisLine) : []
     const readable = Array.isArray(raw) && valid.length === raw.length
@@ -109,7 +120,7 @@ export async function loadIrisBucket(key: string): Promise<IrisBucket> {
         }
     }
     const lines = capIrisLines(plainLines(valid))
-    return { status: 'ready', lines: lines.length > 0 ? lines : buildIntroDialogue() }
+    return { status: 'ready', lines: lines.length > 0 ? lines : buildIntroDialogue(persona) }
 }
 
 /** Writes one bucket after the cap. Rejects when the store does; the caller decides what to show. */

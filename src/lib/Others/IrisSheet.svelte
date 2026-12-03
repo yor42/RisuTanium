@@ -1,12 +1,13 @@
 <script lang="ts">
     import { tick } from "svelte";
     import { CircleAlertIcon, SparklesIcon } from "@lucide/svelte";
-    import { irisStore } from "src/ts/stores.svelte";
+    import { DBState, irisStore } from "src/ts/stores.svelte";
     import { language } from "src/lang";
     import { fillLang } from "src/lang/fill";
     import { getModelInfo } from "src/ts/model/modellist";
     import { isImeComposing } from "src/ts/ime/compositionGuard";
-    import { IRIS_NOTE_SPEAKER } from "src/ts/iris/irisDialogue";
+    import { IRIS_NOTE_SPEAKER, irisSpeakerLabel } from "src/ts/iris/irisDialogue";
+    import { irisPersonaOf } from "src/ts/iris/irisPersona";
     import IrisProposalCard from "./IrisProposalCard.svelte";
     import { TOOL_LOOP_MAX_ROUNDS } from "src/ts/process/request/toolLoop";
     import {
@@ -26,6 +27,8 @@
     let draft = $state("");
     let listEl = $state<HTMLDivElement | null>(null);
 
+    // The voice is a setting that cannot change while the sheet is open; every label below follows it.
+    const persona = $derived(irisPersonaOf(DBState.db));
     const unsupported = $derived(irisModelUnsupported());
     const modelName = $derived(getModelInfo(irisModelId()).name);
     const ready = $derived(irisSession.status === "ready");
@@ -62,24 +65,26 @@
     class="fixed inset-0 z-50 flex flex-col bg-bgcolor text-textcolor"
     role="dialog"
     aria-modal="true"
-    aria-label={language.iris.open}
+    aria-label={persona === "plain" ? language.iris.assistantOpen : language.iris.open}
     data-part="modal-iris"
 >
     <div class="flex min-h-14 flex-wrap items-center gap-2 border-b border-darkborderc bg-bgcolor px-3 py-1.5" data-part="modal-header">
         <SparklesIcon class="shrink-0 text-textcolor2" size={20} aria-hidden="true" />
         <div class="min-w-0 flex-1">
-            <div class="text-base font-semibold" data-part="modal-title">Iris</div>
+            <div class="text-base font-semibold" data-part="modal-title">{persona === "plain" ? language.iris.assistantName : "Iris"}</div>
             <div class="truncate text-xs text-textcolor2" data-part="modal-text">
                 {fillLang(language.iris.modelLine, { model: modelName })}
             </div>
         </div>
-        <button
-            class="risu-focus-ring min-h-11 rounded-lg px-3 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
-            data-part="modal-action"
-            onclick={() => { irisStore.view = "novel"; }}
-        >
-            {language.iris.novelView}
-        </button>
+        {#if persona === "iris"}
+            <button
+                class="risu-focus-ring min-h-11 rounded-lg px-3 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
+                data-part="modal-action"
+                onclick={() => { irisStore.view = "novel"; }}
+            >
+                {language.iris.novelView}
+            </button>
+        {/if}
         <button
             class="risu-focus-ring min-h-11 rounded-lg px-3 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
             data-part="modal-action"
@@ -104,7 +109,7 @@
         {/if}
         {#each irisSession.lines as line, i (i)}
             <div class="flex flex-col gap-0.5 {line.speaker === 'You' ? 'items-end' : 'items-start'}" data-part="modal-row">
-                <span class="text-xs font-semibold text-textcolor2" data-part="modal-text">{line.speaker}</span>
+                <span class="text-xs font-semibold text-textcolor2" data-part="modal-text">{irisSpeakerLabel(line.speaker, persona)}</span>
                 <div
                     class={line.speaker === 'You'
                         ? 'max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-br border border-darkborderc bg-selected px-3 py-2 text-sm leading-relaxed'
@@ -121,6 +126,7 @@
         {#each irisCardList() as card (card.proposal.id)}
             <IrisProposalCard
                 {card}
+                {persona}
                 running={irisSession.running}
                 applyingAny={irisSession.applying}
                 onapply={() => { void applyIrisCard(card.proposal.id); }}
@@ -128,7 +134,7 @@
             />
         {/each}
         {#if irisSession.running}
-            <div class="text-xs text-textcolor2" data-part="modal-text">{language.iris.typing}</div>
+            <div class="text-xs text-textcolor2" data-part="modal-text">{persona === "plain" ? language.iris.assistantTyping : language.iris.typing}</div>
         {/if}
     </div>
 
@@ -136,7 +142,7 @@
         <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{language.iris.unsupportedModel}</div>
     {/if}
     {#if irisSession.status === "failed"}
-        <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{language.iris.loadFailed}</div>
+        <div class="flex items-start gap-2 border-t border-darkborderc border-s-4 border-s-draculared bg-bgcolor px-3 py-2 text-sm text-textcolor" data-part="modal-text"><CircleAlertIcon class="mt-0.5 shrink-0 text-draculared" size={16} aria-hidden="true" />{persona === "plain" ? language.iris.assistantLoadFailed : language.iris.loadFailed}</div>
     {/if}
     {#if irisSession.capped}
         <div class="flex items-center gap-2 border-t border-darkborderc bg-bgcolor px-3 py-2" data-part="modal-row">

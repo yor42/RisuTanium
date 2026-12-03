@@ -14,6 +14,7 @@ import { auxSlotModel } from '../process/request/auxModelSlot'
 import { getIrisSystemPrompt } from '../iris'
 import { irisToolList, IRIS_URL } from '../process/mcp/irisclient'
 import { irisSkillIndex } from './irisSkills'
+import { irisPersonaOf, type IrisPersona } from './irisPersona'
 import { registerIrisProposalSink } from './irisProposalSink'
 import type { IrisProposal } from './irisProposal'
 import type { IrisApplyOutcome } from './irisApply'
@@ -48,6 +49,8 @@ type Binding = {
     subject: RunSubject | null
     characterName: string | null
     group: boolean
+    /** The voice chosen when the run was sent; a Continue keeps it even if the setting changes meanwhile. */
+    persona: IrisPersona
 }
 
 type Run = {
@@ -153,7 +156,7 @@ function bucketOf(key: string): Promise<IrisBucket> {
     }
     // A load waits for the key's pending save, so a reopened conversation reads what the last one wrote.
     const promise: Promise<IrisBucket> = (saveChain.get(key) ?? Promise.resolve())
-        .then(() => loadIrisBucket(key))
+        .then(() => loadIrisBucket(key, irisPersonaOf(DBState.db)))
         .then((bucket) => {
             if (buckets.get(key) === promise) {
                 settled.set(key, bucket)
@@ -185,7 +188,9 @@ function reportSaveFailure(error: unknown): void {
     console.warn('Failed to save the Iris conversation.', error)
     if (!saveFailureShown) {
         saveFailureShown = true
-        alertError(fillLang(language.iris.saveFailed, { error: error instanceof Error ? error.message : String(error) }))
+        // The live setting at report time: the save has no run or bucket in scope to ask.
+        const text = irisPersonaOf(DBState.db) === 'plain' ? language.iris.assistantSaveFailed : language.iris.saveFailed
+        alertError(fillLang(text, { error: error instanceof Error ? error.message : String(error) }))
     }
 }
 
@@ -237,18 +242,19 @@ function dropQuestion(finished: Run): void {
 }
 
 function bindingOf(entry: character | groupChat | undefined): Binding {
+    const persona = irisPersonaOf(DBState.db)
     if (entry === undefined) {
-        return { subject: null, characterName: null, group: false }
+        return { subject: null, characterName: null, group: false, persona }
     }
     if (entry.type === 'group') {
-        return { subject: null, characterName: null, group: true }
+        return { subject: null, characterName: null, group: true, persona }
     }
     const chat = entry.chats?.[entry.chatPage]
     const origin = chat ? originOf(entry, chat) : null
     if (origin === null) {
-        return { subject: null, characterName: null, group: false }
+        return { subject: null, characterName: null, group: false, persona }
     }
-    return { subject: createRunSubject(origin), characterName: entry.name, group: false }
+    return { subject: createRunSubject(origin), characterName: entry.name, group: false, persona }
 }
 
 /**
@@ -302,6 +308,7 @@ async function runRequest(current: Run): Promise<void> {
             group: current.binding.group,
             afterCap: current.afterCap,
             skills: irisSkillIndex(),
+            persona: current.binding.persona,
         })
         if (signal.aborted) {
             return
@@ -422,9 +429,12 @@ export async function resetIris(): Promise<void> {
     if (irisSession.status !== 'ready' || irisSession.key !== key) {
         return
     }
+    // Captured before the confirm: the intro is built in the voice that was shown when the user tapped reset.
+    const persona = irisPersonaOf(DBState.db)
+    const plain = persona === 'plain'
     const text = key === IRIS_GENERAL_KEY
-        ? language.iris.resetConfirmGeneral
-        : fillLang(language.iris.resetConfirm, { name: entry?.name ?? '' })
+        ? (plain ? language.iris.assistantResetConfirmGeneral : language.iris.resetConfirmGeneral)
+        : fillLang(plain ? language.iris.assistantResetConfirm : language.iris.resetConfirm, { name: entry?.name ?? '' })
     if (!await alertConfirm(text)) {
         return
     }
@@ -433,7 +443,7 @@ export async function resetIris(): Promise<void> {
         return
     }
     stopIris()
-    bucket.lines.splice(0, bucket.lines.length, ...buildIntroDialogue())
+    bucket.lines.splice(0, bucket.lines.length, ...buildIntroDialogue(persona))
     refresh(key)
     enqueueSave(key)
 }
@@ -500,7 +510,8 @@ function settledCard(proposal: IrisProposal, outcome: IrisApplyOutcome | null): 
             return { state: 'refused', message, note: message }
         }
         case 'stale': {
-            const message = fillLang(language.iris.proposalStale, { fields: fieldsOf(outcome.labels) })
+            const text = irisPersonaOf(DBState.db) === 'plain' ? language.iris.assistantProposalStale : language.iris.proposalStale
+            const message = fillLang(text, { fields: fieldsOf(outcome.labels) })
             return { state: 'refused', message, note: message }
         }
         case 'partial': {

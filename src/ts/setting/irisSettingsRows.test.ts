@@ -13,6 +13,8 @@ vi.mock('../iris/irisSession.svelte', () => ({ deleteAllIrisConversations: delet
 import { languageEnglish } from '../../lang/en'
 import { accessibilitySettingsItems } from './accessibilitySettingsData'
 import { INPUT_SHELL_SECTIONS } from './inputShellSettingsData'
+import type { SettingContext } from './types'
+import type { Database } from '../storage/database.svelte'
 
 const item = (id: string) => accessibilitySettingsItems.find((entry) => entry.id === id)
 
@@ -41,6 +43,36 @@ describe('the Iris settings rows', () => {
         expect(placed.find((row) => row.item.id === 'acc.irisEnabled')?.hintKey).toBe('settingsShellInputIrisHint')
         expect(placed.find((row) => row.item.id === 'acc.irisDeleteAll')?.item).toBe(item('acc.irisDeleteAll'))
         const all = INPUT_SHELL_SECTIONS.flatMap((section) => section.rows).filter((row) => row.kind === 'setting' && row.item.id.startsWith('acc.iris'))
-        expect(all).toHaveLength(2)
+        expect(all).toHaveLength(3)
+        // The persona select sits between the switch and the delete-all button, with its own hint.
+        const order = menu?.rows.flatMap((row) => (row.kind === 'setting' ? [row.item.id] : [])) ?? []
+        const at = order.indexOf('acc.irisEnabled')
+        expect(order.slice(at, at + 3)).toEqual(['acc.irisEnabled', 'acc.irisPersona', 'acc.irisDeleteAll'])
+        const persona = placed.find((row) => row.item.id === 'acc.irisPersona')
+        expect(persona?.item).toBe(item('acc.irisPersona'))
+        expect(persona?.hintKey).toBe('settingsShellInputIrisPersonaHint')
+        for (const key of ['settingsShellInputIrisPersona', 'settingsShellInputIrisPersonaHint', 'settingsShellInputIrisPersonaIris', 'settingsShellInputIrisPersonaPlain']) {
+            expect((languageEnglish as unknown as Record<string, string>)[key]).toBeTruthy()
+        }
+    })
+
+    test('T1 the persona row is a select that shows only while Iris is on, reads junk as Iris and writes only the two values', () => {
+        const row = item('acc.irisPersona')
+        expect(row?.type).toBe('select')
+        expect(row?.bindKey).toBe('assistantPersona')
+        const ctx = (irisEnabled: boolean | undefined) => ({ db: { irisEnabled } }) as unknown as SettingContext
+        expect(row?.condition?.(ctx(undefined))).toBe(false)
+        expect(row?.condition?.(ctx(false))).toBe(false)
+        expect(row?.condition?.(ctx(true))).toBe(true)
+        const read = (value: unknown) => row?.getValue?.({ assistantPersona: value } as unknown as Database)
+        expect(read(undefined)).toBe('iris')
+        expect(read('junk')).toBe('iris')
+        expect(read('plain')).toBe('plain')
+        expect(row?.options?.selectOptions?.map((option) => option.value)).toEqual(['iris', 'plain'])
+        const db: Record<string, unknown> = {}
+        row?.setValue?.(db as unknown as Database, 'plain')
+        expect(db.assistantPersona).toBe('plain')
+        row?.setValue?.(db as unknown as Database, 'whatever')
+        expect(db.assistantPersona).toBe('iris')
     })
 })
