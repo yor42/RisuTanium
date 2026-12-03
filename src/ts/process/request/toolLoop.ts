@@ -7,6 +7,9 @@ import type { RequestDataArgumentExtended, requestDataResponse } from './request
 /** The most tool rounds one user turn may spend, across every loop, retry, fallback and nested call. */
 export const TOOL_LOOP_MAX_ROUNDS = 25
 
+/** The most consecutive failed tool calls a loop that opts in may spend before its turn is capped. */
+export const TOOL_LOOP_MAX_CONSECUTIVE_ERRORS = 5
+
 /**
  * The tool-loop state of one user turn: shared, never cloned, by every round, retry, fallback and nested
  * internal:aiaccess call of that turn. `capped` stays set once the budget is spent.
@@ -14,6 +17,12 @@ export const TOOL_LOOP_MAX_ROUNDS = 25
 export type ToolLoopState = {
     rounds: number
     capped: boolean
+    /** Set with `capped` when the turn was ended by `maxConsecutiveErrors` failed calls in a row rather than by the round budget. */
+    errorCapped?: boolean
+    /** When set, this many consecutive `error` steps cap the turn. A run that does not set it has no error cap. */
+    maxConsecutiveErrors?: number
+    /** The `error` steps since the last `ran` step; `denied`, `refused` and `stopped` neither add to nor reset it. */
+    consecutiveErrors?: number
     readonly signal: AbortSignal | null
     /**
      * The workspace this run's `internal:workspace` tools act on. Set only by the run that owns the workspace;
@@ -77,8 +86,23 @@ export function summarizeToolArgs(args: unknown): string {
     return points.length > TOOL_STEP_SUMMARY_MAX ? `${points.slice(0, TOOL_STEP_SUMMARY_MAX).join('')}...` : escaped
 }
 
-/** Gives the run's step hook one step. A run without a hook ignores it, and a hook that throws never reaches the loop. */
+/**
+ * Counts the step toward the run's consecutive-error cap, then gives the run's step hook the step. A run without a hook
+ * only counts, and a hook that throws never reaches the loop.
+ */
 export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome): void {
+    if(state){
+        if(outcome === 'error'){
+            state.consecutiveErrors = (state.consecutiveErrors ?? 0) + 1
+            if(state.maxConsecutiveErrors !== undefined && state.consecutiveErrors >= state.maxConsecutiveErrors){
+                state.capped = true
+                state.errorCapped = true
+            }
+        }
+        else if(outcome === 'ran'){
+            state.consecutiveErrors = 0
+        }
+    }
     const hook = state?.onStep
     if(!hook){
         return
