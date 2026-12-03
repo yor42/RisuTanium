@@ -494,6 +494,68 @@ export function buildV1Array(ref: TriggerRowRef, field: 'conditions' | 'effect',
     }))
 }
 
+// ---------------------------------------------------------------- whole-row writes (Iris proposals)
+
+/** The values a whole-row edit may set; a field the row already holds equal is not written. */
+export interface RowReplaceFields {
+    comment?: string
+    type?: string
+    conditions?: JsonValue[]
+    effect?: JsonValue[]
+}
+
+/**
+ * Sets the named fields of the row `ref` names, in a list offered as `offered`. One `objSet` per field that differs, so
+ * the whole edit is one step. Never index 0 of a V2 or Lua list.
+ */
+export function buildRowReplace(ref: TriggerRowRef, fields: RowReplaceFields, offered: TriggerListMode): TriggerOp {
+    return makeOp((_id, live) => withRows(live, (rows) => {
+        const at = refEditable(rows, ref, offered !== 'v1')
+        if ('why' in at) return refused(at.why)
+        const drafts: ObjDraft[] = []
+        const names = ['comment', 'type', 'conditions', 'effect'] as const
+        for (const field of names) {
+            const next = fields[field]
+            if (next === undefined) continue
+            if (Object.hasOwn(at.row, field) && canonicalJson(at.row[field]) === canonicalJson(next)) continue
+            drafts.push(setField(ref.index, field, next))
+        }
+        if (drafts.length === 0) return UNCHANGED
+        const name = fields.comment !== undefined && fields.comment !== '' ? fields.comment : nameOf(at.row)
+        return finish(rows, offered, label('edit', name), drafts, { landed: ref.index })
+    }))
+}
+
+/**
+ * Appends `entry` to a V1 or V2 list as one untagged insert. The builder itself accepts an empty list (the mode gate
+ * counts an empty list as V1). The Iris path refuses a stored empty list in snapshot and prepare, while a card's own
+ * deletes may empty a V1 list before its append lands.
+ */
+export function buildRowAppend(entry: unknown, offered: 'v1' | 'v2'): TriggerOp {
+    return makeOp((_id, live) => withRows(live, (rows) => {
+        let plain: ObjEntry | null
+        try {
+            plain = plainEntry(entry)
+        } catch {
+            plain = null
+        }
+        if (plain === null) return refused('unreadable')
+        return finish(rows, offered, label('add', nameOf(plain)), [insertAt(rows.length, plain)], { landed: rows.length })
+    }))
+}
+
+/**
+ * Deletes row `ref` of a Lua list, never row 0. The remove is untagged: no deleted item restores into a Lua list, so
+ * the step is undone through History only.
+ */
+export function buildLuaListRowDelete(ref: TriggerRowRef): TriggerOp {
+    return makeOp((_id, live) => withRows(live, (rows) => {
+        const at = refAt(rows, ref, true)
+        if ('why' in at) return refused(at.why)
+        return finish(rows, 'lua', label('delete', nameOf(at.row), { count: 1 }), [removeAt(ref.index)], { landed: null })
+    }))
+}
+
 // ---------------------------------------------------------------- repair
 
 /**

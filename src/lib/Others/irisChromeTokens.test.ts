@@ -32,7 +32,7 @@ function rawColours(source: string): string[] {
 }
 
 describe('T11 the sheet and the card read the scheme utilities only', () => {
-    test.each(['src/lib/Others/IrisSheet.svelte', 'src/lib/Others/IrisProposalCard.svelte'])('compatibility guard (passes before and after): %s has no raw colour and no token read', (file) => {
+    test.each(['src/lib/Others/IrisSheet.svelte', 'src/lib/Others/IrisProposalCard.svelte', 'src/lib/Others/IrisScriptChanges.svelte', 'src/lib/Others/IrisCodeChange.svelte'])('compatibility guard (passes before and after): %s has no raw colour and no token read', (file) => {
         const source = read(file)
         expect(rawColours(source)).toEqual([])
         expect(withoutStacking(source)).not.toContain('var(--')

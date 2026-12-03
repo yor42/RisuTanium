@@ -7,7 +7,9 @@
  */
 import { DBState, selIdState } from '../stores.svelte'
 import { createLiveReader, resolveLiveTarget } from '../studio/edit/studioSetters'
-import { creatorNotesEditable, IRIS_NAME_MAX, type IrisChange, type IrisProposal } from './irisProposal'
+import { creatorNotesEditable, IRIS_NAME_MAX, type IrisAnyProposal, type IrisChange, type IrisProposal } from './irisProposal'
+import { applyScriptProposal } from './irisScriptApply'
+import { isScriptProposal } from './irisScriptKind'
 import { notesLanguages, withLanguageBody } from '../studio/edit/creatorNotesLanguages'
 import type { SetPath } from '../studio/history/fieldRegistry'
 import { fieldValueEquals, type FieldValue } from '../studio/history/historyModel'
@@ -93,6 +95,10 @@ function prepareFieldChanges(
     const stale: string[] = []
     let invalid = false
     for (const change of p.changes) {
+        const kind: string = change.kind
+        if (kind !== 'field') {
+            return { kind: 'failed' }
+        }
         const reading = reader.field(change.path)
         if (change.after.length > IRIS_MAX_CHARS || (change.path === 'name' && (/[\r\n]/.test(change.after) || change.after.length > IRIS_NAME_MAX))) {
             invalid = true
@@ -141,7 +147,7 @@ function holdersOf(chaId: string): number {
 }
 
 /** Whether the open entry is the proposal's own character, with exactly one holder of its id. */
-function boundToOpenCharacter(p: IrisProposal): boolean {
+function boundToOpenCharacter(p: { chaId: string }): boolean {
     const open = DBState.db.characters?.[selIdState.selId]
     if (!open || open.type === 'group' || open.coldstorage || open.chaId !== p.chaId || holdersOf(p.chaId) !== 1) {
         return false
@@ -175,7 +181,7 @@ function readBack(
  * card is still waiting on this apply; it is read in the synchronous block before the first write. Never rejects.
  */
 export async function applyIrisProposal(
-    p: IrisProposal,
+    p: IrisAnyProposal,
     isLive: () => boolean,
     deps: IrisApplyDeps = { loadService: loadStudioHistoryService },
 ): Promise<IrisApplyOutcome> {
@@ -201,6 +207,16 @@ export async function applyIrisProposal(
             return { kind: 'failed' }
         }
         const reader = createLiveReader(resolved.target)
+        if (isScriptProposal(p)) {
+            return applyScriptProposal(p, {
+                service,
+                owner,
+                reader,
+                run: runIrisTransaction,
+                banner: historyBannerText(service.view(owner).banner),
+                studioReachable: studioVisitKind() !== null,
+            })
+        }
         const prepared = prepareFieldChanges(p, reader)
         if (prepared.kind !== 'ready') {
             return prepared
