@@ -79,13 +79,14 @@ describe('4e destinations', () => {
         expect(get(CharConfigSubMenu)).toBe(0)
     })
 
-    test('no scripts kind offers a classic link, character or module; the module 배경 HTML kind keeps its interim link (#709)', () => {
+    test('no scripts kind offers a classic link, character or module; the module 배경 HTML kind has its own form too', () => {
         expect(classicDestinationOf('character', 'scripts')).toBeNull()
         expect(classicDestinationOf('module', 'scripts')).toBeNull()
         expect(openInClassicEditor('character', 'scripts')).toBe(false)
         expect(openInClassicEditor('module', 'scripts')).toBe(false)
         expect(get(studioOpen)).toBe(true)
-        expect(classicDestinationOf('module', 'html')).toEqual({ where: 'settings', index: 14 })
+        expect(classicDestinationOf('module', 'html')).toBeNull()
+        expect(openInClassicEditor('module', 'html')).toBe(false)
     })
 
     test('the chat lore opens the lorebook tab, whatever the kind asked', () => {

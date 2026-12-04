@@ -23,7 +23,7 @@ import {
 } from './dense'
 import { resetDenseIndexerForTests, scheduleDenseIndexing } from './denseIndexer'
 import { HEADER, SHADOW_COUNT_CAP, VARYING_COUNT_CAP, packUnits, type PackLine, type PackResult } from './pack'
-import { FIRST_MESSAGE_ID, firstRecordOf, keywordQueryText, priorUserRefs, recordOf, recordTextOf, type FirstMessageSource, type MessageRecord, type SendCapture } from './records'
+import { FIRST_MESSAGE_ID, firstRecordOf, priorUserRefs, recordOf, recordTextOf, type FirstMessageSource, type MessageRecord, type SendCapture } from './records'
 import { readLtmSettings } from './settings'
 import { chroMemoryDiscarded, chroMemoryTrace } from './traceStore'
 import { UNIT_CHARS, splitRecord, type Piece } from './units'
@@ -509,7 +509,7 @@ async function shadowOver(input: ShadowInput, deps: ShadowDeps, trace: ChroMemor
         if (q) trace.query = { chatId: q.chatId, terms: [] }
         return
     }
-    const lex = s.index.rank(keywordQueryText(queryText, input.priorQueryRecords?.() ?? []), RARE_SHARE)
+    const lex = s.index.rankWithContext(queryText, (input.priorQueryRecords?.() ?? []).map((p) => recordTextOf(p.preWrap)), RARE_SHARE)
     const terms = lex.terms
     let order = lex.order
     trace.query = { chatId: q.chatId, terms }

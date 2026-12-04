@@ -59,7 +59,7 @@ export function classicDestinationOf(ownerType: StudioOwnerType, kind: StudioKin
         case 'group': return { where: 'character', tab: 0 }
         case 'character': return kind === 'html' || kind === 'scripts' ? null : { where: 'character', tab: characterTabOf(kind) }
         case 'chat': return { where: 'character', tab: 3 }
-        case 'module': return kind === 'scripts' ? null : { where: 'settings', index: SETTINGS_MODULES }
+        case 'module': return kind === 'scripts' || kind === 'html' ? null : { where: 'settings', index: SETTINGS_MODULES }
         case 'preset': return { where: 'settings', index: kind === 'advanced' ? SETTINGS_PROMPT : SETTINGS_PRESET }
         case 'plugin': return { where: 'settings', index: SETTINGS_PLUGINS }
         default: return null

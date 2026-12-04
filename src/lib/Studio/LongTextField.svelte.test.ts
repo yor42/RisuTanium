@@ -114,7 +114,7 @@ interface FieldExports {
     keepScroll(fn: () => void): void
 }
 
-function mountField(fix: Fixture, overrides: { editable?: boolean, busy?: boolean, label?: string, kind?: LongTextKind, mode?: LongTextMode, variant?: 'inline' | 'focus', onvalue?: (value: string) => void, previewSource?: () => PreviewSourceInput, extraMarks?: (text: string) => Note[] } = {}): { area: HTMLTextAreaElement, host: HTMLElement, exported: FieldExports } {
+function mountField(fix: Fixture, overrides: { editable?: boolean, busy?: boolean, label?: string, kind?: LongTextKind, mode?: LongTextMode, variant?: 'inline' | 'focus', describedby?: string, onvalue?: (value: string) => void, previewSource?: () => PreviewSourceInput, extraMarks?: (text: string) => Note[] } = {}): { area: HTMLTextAreaElement, host: HTMLElement, exported: FieldExports } {
     const host = document.createElement('div')
     document.body.appendChild(host)
     const app = mount(LongTextField, {
@@ -129,6 +129,7 @@ function mountField(fix: Fixture, overrides: { editable?: boolean, busy?: boolea
             busy: overrides.busy ?? false,
             fieldClass: 'w-full',
             variant: overrides.variant,
+            describedby: overrides.describedby,
             onvalue: overrides.onvalue,
             previewSource: overrides.previewSource,
             extraMarks: overrides.extraMarks,
@@ -875,6 +876,32 @@ describe('E1 the token chip', () => {
         // The note about the text counted as written is on an exact count too.
         expect(panelOf(host).textContent).toContain('ltTokNoteRaw')
         expect(host.querySelectorAll('[data-severity]').length).toBe(0)
+    })
+
+    test('the describedby prop alone is the whole description, and no prop leaves the description as it was', async () => {
+        const { area } = mountField(fixture('abc'), { describedby: 'outside-hint' })
+        expect(area.getAttribute('aria-describedby')).toBe('outside-hint')
+        const bare = mountField(fixture('abc'))
+        expect(bare.area.getAttribute('aria-describedby')).toBeNull()
+    })
+
+    test('the describedby id comes after the chip id', async () => {
+        const { area, host } = mountField(fixture('abc'), { describedby: 'outside-hint' })
+        await advanceTokens(500)
+        expect(area.getAttribute('aria-describedby')).toBe(`${chipOf(host).id} outside-hint`)
+        const bare = mountField(fixture('abc'))
+        await advanceTokens(500)
+        expect(bare.area.getAttribute('aria-describedby')).toBe(chipOf(bare.host).id)
+    })
+
+    test('the describedby id comes after the overlay-off note id', () => {
+        setUpdateClockForTests(clockOf(40, 40))
+        const { area, host } = mountField(fixture('{{char}}'), { describedby: 'outside-hint' })
+        advance(250)
+        typeInto(area, '{{char}}!')
+        advance(250)
+        const note = host.querySelector('[data-part="studio-lt-hl-off"]') as HTMLElement
+        expect(area.getAttribute('aria-describedby')).toBe(`${note.id} outside-hint`)
     })
 
     test('E1-C2 an estimate is labelled as one, never with the exact key, and its panel gives the reason', async () => {

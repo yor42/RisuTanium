@@ -163,6 +163,25 @@ describe('T5-HTML: the module 배경 HTML kind has its form', () => {
         expect(part('studio-detail-text')).toBeNull()
     })
 
+    test('the kind has no classic link, and the field is described by the existing hint', async () => {
+        await mountKind([residentModule('M1', { name: 'Mod One' })], 'html')
+        expect(part('studio-detail-classic')).toBeNull()
+        const area = part('studio-module-background') as HTMLTextAreaElement
+        const hint = part('studio-module-background-hint')
+        expect(hint).not.toBeNull()
+        expect(hint!.id).not.toBe('')
+        expect((area.getAttribute('aria-describedby') ?? '').split(' ').pop()).toBe(hint!.id)
+        expect(document.getElementById(hint!.id)).toBe(hint)
+    })
+
+    test('the description field on the 고급 kind gets no hint id', async () => {
+        await mountKind([residentModule('M1', { name: 'Mod One' })], 'advanced')
+        const area = part('studio-module-description') as HTMLTextAreaElement
+        expect(area).not.toBeNull()
+        expect(area.getAttribute('aria-describedby') ?? '').not.toContain('background-hint')
+        expect(part('studio-module-background')).toBeNull()
+    })
+
     test('backgroundEmbedding: 0 shows an empty field with the foreign note, and typing writes a string', async () => {
         await mountKind([{ ...residentModule('M1', { name: 'Mod One' }), backgroundEmbedding: 0 } as unknown as RisuModule], 'html')
         const area = part('studio-module-background') as HTMLTextAreaElement
