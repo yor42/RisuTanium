@@ -1,0 +1,401 @@
+/**
+ * The saved-conversation writer (#1266 S2): copy-on-write mutations, no-ops for absent, deleted and placeholder ids, the
+ * identity-memoised byte totals, the entry and page guards, the stored error scrub and the stored step rule. The database
+ * is a plain object here; the dirty-tracking behaviour over the real save loop is `saveOnHide.conversations.store2`.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+
+import { entryLengthBound, worstCaseEntry } from '../../../storage/store2/codec/conversations'
+import { utf8Length } from '../../../storage/store2/codec/normalize'
+import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
+import { DBState } from '../../../stores.svelte'
+import { ENTRY_MAX_BYTES, ERROR_MAX_BYTES, STEPS_MAX, STEP_NAME_MAX, type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
+import {
+    appendUserTurn, conversationBytes, continueCapped, createConversation, deleteAllConversations, deleteConversation, deleteOldest, deletionCandidates,
+    entryGuardTripped, getSavedConversation, isConversationTombstoned, newConversationRecord, pagesFit, placeholderConversations, readableConversations,
+    resetConversationWriter, saveUnsavedWhole, scrubStoredError, setConversationHooks, setConversationWriterParams, settleAssistantTurn, storedAssistantTurn,
+    storedStep, totalSavedBytes, writeRecordField,
+} from '../conversations/conversationStore'
+
+type Db = { utilityConversations?: Array<Conversation | Placeholder> }
+const db = () => DBState.db as unknown as Db
+const saveNow = vi.fn()
+
+/** A redactor with the behaviour the writer relies on: one configured key replaced by a label. */
+const KEY = 'sk-CONFIGUREDKEY-1234567890'
+function stubRedactor(): (field: 'response', text: string) => string {
+    return (_field, text) => text.split(KEY).join('[redacted key]')
+}
+
+const turn = (id: string, role: 'user' | 'assistant', content: string, extra: Partial<Turn> = {}): Turn => ({ id, role, content, at: 1000, ...(role === 'assistant' ? { state: 'done' } : {}), ...extra })
+
+function conversation(id: string, turns: Turn[] = [], updatedAt = 10): Conversation {
+    return { id, record: { ...newConversationRecord({ workspaceId: null, preset: null, firstText: id, at: 1 }), updatedAt }, turns }
+}
+
+function seed(...list: Array<Conversation | Placeholder>): void {
+    db().utilityConversations = list
+}
+
+const placeholder = (id: string): Placeholder => ({ id, storedEntry: { id, record: ['u-aaaaaaaaaaaaaaaaaaaaaaaaaa', 1, 2], chunks: [] }, cause: 'damaged' })
+
+/** The bytes the codec would store for a conversation: the record with its version, plus the sum of the canonical turns. */
+function trueBytes(value: Conversation): number {
+    return utf8Length(canonicalJson({ ...value.record, v: 1 })) + value.turns.reduce((sum, item) => sum + utf8Length(canonicalJson(item)), 0)
+}
+
+beforeEach(() => {
+    DBState.db = {} as never
+    saveNow.mockReset()
+    resetConversationWriter()
+    setConversationHooks({ requestSaveNow: saveNow, fetchLogRedactor: () => stubRedactor() })
+})
+
+afterEach(() => {
+    setConversationHooks(null)
+    resetConversationWriter()
+})
+
+describe('copy-on-write and the saved list', () => {
+    test('every mutation assigns a new list and new objects and leaves the stored ones as they were', () => {
+        const first = conversation('c1', [turn('t1', 'user', 'hello'), turn('t2', 'assistant', 'hi')])
+        seed(first)
+        const listBefore = db().utilityConversations
+        const turnsBefore = first.turns
+
+        expect(appendUserTurn('c1', turn('t3', 'user', 'more'), { id: 'p1', name: 'P' }).ok).toBe(true)
+        expect(db().utilityConversations).not.toBe(listBefore)
+        const second = getSavedConversation('c1')!
+        expect(second).not.toBe(first)
+        expect(second.turns).not.toBe(turnsBefore)
+        expect(second.record).not.toBe(first.record)
+        expect(first.turns).toHaveLength(2)
+        expect(first.record.preset).toBeNull()
+
+        expect(settleAssistantTurn('c1', turn('t4', 'assistant', 'ok'), 0).ok).toBe(true)
+        expect(second.turns).toHaveLength(3)
+        expect(getSavedConversation('c1')!.turns.map(item => item.id)).toEqual(['t1', 't2', 't3', 't4'])
+
+        const third = getSavedConversation('c1')!
+        expect(writeRecordField('c1', { key: 'usage', value: { byModel: [] } }).ok).toBe(true)
+        expect(getSavedConversation('c1')).not.toBe(third)
+        expect(third.record.usage).toBeUndefined()
+        expect(getSavedConversation('c1')!.turns).toBe(third.turns)
+    })
+
+    test('the byte total follows an append: a stale identity memo would under-count the limit', () => {
+        seed(conversation('c1', [turn('t1', 'user', 'a'.repeat(1000))]))
+        const before = conversationBytes(getSavedConversation('c1')!)
+        expect(before).toBe(trueBytes(getSavedConversation('c1')!))
+
+        appendUserTurn('c1', turn('t2', 'user', 'b'.repeat(5000)), null)
+        settleAssistantTurn('c1', turn('t3', 'assistant', 'c'.repeat(7000)), 0)
+
+        const after = getSavedConversation('c1')!
+        expect(conversationBytes(after)).toBe(trueBytes(after))
+        expect(conversationBytes(after)).toBeGreaterThan(before + 12000)
+        expect(totalSavedBytes()).toBe(conversationBytes(after))
+    })
+
+    test('placeholders are not counted in the total and are never touched by delete all', () => {
+        seed(conversation('c1', [turn('t1', 'user', 'a')]), placeholder('p1'), conversation('c2', [turn('t1', 'user', 'b')]))
+        expect(totalSavedBytes()).toBe(conversationBytes(getSavedConversation('c1')!) + conversationBytes(getSavedConversation('c2')!))
+        expect(readableConversations().map(item => item.id)).toEqual(['c1', 'c2'])
+
+        expect(deleteAllConversations()).toBe(2)
+
+        expect(db().utilityConversations).toEqual([placeholder('p1')])
+        expect(placeholderConversations().map(item => item.id)).toEqual(['p1'])
+    })
+
+    test('the oldest candidates are ordered by last update, ties by creation order, and never name the open conversation', () => {
+        seed(conversation('new', [], 300), conversation('old', [], 100), conversation('tie-a', [], 200), conversation('tie-b', [], 200))
+        expect(deletionCandidates(null).map(item => item.id)).toEqual(['old', 'tie-a', 'tie-b', 'new'])
+        expect(deletionCandidates('old').map(item => item.id)).toEqual(['tie-a', 'tie-b', 'new'])
+    })
+})
+
+describe('no-ops for an absent, deleted or placeholder id', () => {
+    const attempts: Array<[string, () => unknown]> = [
+        ['appendUserTurn', () => appendUserTurn('x', turn('t', 'user', 'u'), null)],
+        ['settleAssistantTurn', () => settleAssistantTurn('x', turn('t', 'assistant', 'u'), 0)],
+        ['writeRecordField', () => writeRecordField('x', { key: 'cap', value: { tokens: 1 } })],
+        ['continueCapped', () => continueCapped('x', 'u', 'a', turn('n', 'user', 'u'))],
+        ['deleteConversation', () => deleteConversation('x')],
+        ['deleteOldest', () => deleteOldest(['x'])],
+    ]
+
+    test.each(attempts)('%s on a placeholder changes nothing and asks for no save', (_name, attempt) => {
+        seed(placeholder('x'), conversation('c1'))
+        const list = db().utilityConversations
+        attempt()
+        expect(db().utilityConversations).toBe(list)
+        expect(saveNow).not.toHaveBeenCalled()
+        expect(isConversationTombstoned('x')).toBe(false)
+    })
+
+    test.each(attempts)('%s on an absent id changes nothing', (_name, attempt) => {
+        seed(conversation('c1'))
+        const list = db().utilityConversations
+        attempt()
+        expect(db().utilityConversations).toBe(list)
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+
+    test('after a delete, the late settle, record write and Continue of that id do nothing and the id stays tombstoned', () => {
+        seed(conversation('c1', [turn('u1', 'user', 'a'), turn('a1', 'assistant', 'b', { state: 'failed', capped: 'rounds' })]))
+        expect(deleteConversation('c1')).toBe(true)
+        saveNow.mockClear()
+
+        expect(settleAssistantTurn('c1', turn('late', 'assistant', 'x'), 0)).toEqual({ ok: false, reason: 'absent' })
+        expect(writeRecordField('c1', { key: 'usage', value: { byModel: [] } })).toEqual({ ok: false, reason: 'absent' })
+        expect(continueCapped('c1', 'u1', 'a1', turn('n', 'user', 'a'))).toEqual({ ok: false, reason: 'absent' })
+        expect(createConversation(conversation('c1'))).toEqual({ ok: false, reason: 'absent' })
+        expect(saveUnsavedWhole(conversation('c1'))).toEqual({ ok: false, reason: 'absent' })
+
+        expect(db().utilityConversations).toEqual([])
+        expect(isConversationTombstoned('c1')).toBe(true)
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+})
+
+describe('a placeholder that shares its id with a readable conversation', () => {
+    const repeat = (id: string, cause: 'damaged' | 'duplicate'): Placeholder => ({ ...placeholder(id), cause })
+    const placeholdersOf = () => db().utilityConversations!.filter(item => !Array.isArray((item as Conversation).turns))
+
+    test.each(['damaged', 'duplicate'] as const)('Delete one removes the readable conversation and keeps the %s repeat', (cause) => {
+        seed(conversation('X'), repeat('X', cause), conversation('Y'))
+
+        expect(deleteConversation('X')).toBe(true)
+
+        expect(placeholdersOf()).toEqual([repeat('X', cause)])
+        expect(readableConversations().map(item => item.id)).toEqual(['Y'])
+    })
+
+    test.each(['damaged', 'duplicate'] as const)('delete-oldest removes the readable conversation and keeps the %s repeat', (cause) => {
+        seed(conversation('X'), repeat('X', cause), conversation('Y'))
+
+        expect(deleteOldest(['X'])).toBe(1)
+
+        expect(placeholdersOf()).toEqual([repeat('X', cause)])
+        expect(readableConversations().map(item => item.id)).toEqual(['Y'])
+    })
+})
+
+describe('save requests', () => {
+    test('a save is requested after settle, delete one, delete all, delete oldest, save whole and Continue, and not after a plain append or create', () => {
+        createConversation(conversation('c1'))
+        appendUserTurn('c1', turn('u1', 'user', 'a'), null)
+        writeRecordField('c1', { key: 'usage', value: { byModel: [] } })
+        writeRecordField('c1', { key: 'lastPrompt', value: { tokens: 1, source: 'reported' } })
+        writeRecordField('c1', { key: 'cap', value: { tokens: 5 } })
+        expect(saveNow).not.toHaveBeenCalled()
+
+        settleAssistantTurn('c1', turn('a1', 'assistant', 'b', { state: 'failed', capped: 'rounds' }), 0)
+        expect(saveNow).toHaveBeenCalledTimes(1)
+
+        continueCapped('c1', 'u1', 'a1', turn('u2', 'user', 'a'))
+        expect(saveNow).toHaveBeenCalledTimes(2)
+
+        writeRecordField('c1', { key: 'compaction', value: { summary: 's', through: 'u2', createdAt: 1, modelKey: 'm' } })
+        expect(saveNow).toHaveBeenCalledTimes(3)
+
+        saveUnsavedWhole(conversation('c2', [turn('t', 'user', 'x')]))
+        expect(saveNow).toHaveBeenCalledTimes(4)
+
+        deleteOldest(['c2'])
+        expect(saveNow).toHaveBeenCalledTimes(5)
+
+        deleteConversation('c1')
+        expect(saveNow).toHaveBeenCalledTimes(6)
+
+        seed(conversation('c3'))
+        saveNow.mockClear()
+        deleteAllConversations()
+        expect(saveNow).toHaveBeenCalledTimes(1)
+    })
+
+    test('a streaming turn is never written: it is stored as stopped', () => {
+        seed(conversation('c1'))
+        settleAssistantTurn('c1', turn('a1', 'assistant', 'partial', { state: 'streaming' }), 0)
+        expect(getSavedConversation('c1')!.turns[0].state).toBe('stopped')
+    })
+})
+
+describe('Continue on a capped turn (mutation 14)', () => {
+    const capped = () => conversation('c1', [
+        turn('u0', 'user', 'first'), turn('a0', 'assistant', 'fine'),
+        turn('u1', 'user', 'ask'), turn('a1', 'assistant', 'x', { state: 'failed', error: 'e', capped: 'errors' }),
+    ])
+
+    test('removes the pair and appends the resend with a new id in one assignment, leaving earlier turns untouched', () => {
+        const held = capped()
+        seed(held)
+        const earlier = held.turns.slice(0, 2)
+
+        const result = continueCapped('c1', 'u1', 'a1', turn('u2', 'user', 'ask'))
+
+        expect(result.ok).toBe(true)
+        const next = getSavedConversation('c1')!
+        expect(next.turns.map(item => item.id)).toEqual(['u0', 'a0', 'u2'])
+        expect(next.turns.slice(0, 2)).toEqual(earlier)
+        expect(next.turns.map(item => item.id)).not.toContain('u1')
+        expect(next.turns.map(item => item.id)).not.toContain('a1')
+        expect(saveNow).toHaveBeenCalledTimes(1)
+    })
+
+    test.each([
+        ['stale user id', 'ux', 'a1'],
+        ['stale assistant id', 'u1', 'ax'],
+        ['swapped ids', 'a1', 'u1'],
+    ])('a %s is a no-op', (_name, userId, assistantId) => {
+        seed(capped())
+        const list = db().utilityConversations
+        expect(continueCapped('c1', userId, assistantId, turn('u2', 'user', 'ask')).ok).toBe(false)
+        expect(db().utilityConversations).toBe(list)
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+
+    test('an unknown capped value, a done last turn or a non-failed pair is a no-op', () => {
+        for (const last of [
+            turn('a1', 'assistant', 'x', { state: 'failed', capped: 'future-cap' }),
+            turn('a1', 'assistant', 'x', { state: 'done', capped: 'rounds' }),
+            turn('a1', 'assistant', 'x', { state: 'stopped' }),
+        ]) {
+            seed(conversation('c1', [turn('u1', 'user', 'ask'), last]))
+            const list = db().utilityConversations
+            expect(continueCapped('c1', 'u1', 'a1', turn('u2', 'user', 'ask')).ok).toBe(false)
+            expect(db().utilityConversations).toBe(list)
+        }
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+})
+
+describe('guards', () => {
+    test('the entry guard refuses an append whose page entry would pass ENTRY_MAX_BYTES and writes nothing', () => {
+        // A one-byte chunk cap makes every turn its own chunk, so a list of small turns reaches the guard.
+        setConversationWriterParams({ chunkCapBytes: 1 })
+        let low = 1
+        let high = 40000
+        while (low < high) {
+            const mid = Math.ceil((low + high) / 2)
+            if (entryLengthBound('c1', mid) <= ENTRY_MAX_BYTES) {
+                low = mid
+            }
+            else {
+                high = mid - 1
+            }
+        }
+        const fits = low
+        const many = (count: number) => conversation('c1', Array.from({ length: count }, (_, index) => turn(`t${index}`, 'user', 'x')))
+        expect(entryGuardTripped(many(fits))).toBe(false)
+        expect(entryGuardTripped(many(fits + 1))).toBe(true)
+        expect(saveUnsavedWhole(many(fits + 1))).toEqual({ ok: false, reason: 'entry-full' })
+        expect(getSavedConversation('c1')).toBeUndefined()
+
+        seed(many(fits - 1))
+        expect(appendUserTurn('c1', turn('last', 'user', 'x'), null).ok).toBe(true)
+        const list = db().utilityConversations
+        expect(appendUserTurn('c1', turn('over', 'user', 'x'), null)).toEqual({ ok: false, reason: 'entry-full' })
+        expect(settleAssistantTurn('c1', turn('over2', 'assistant', 'x'), 0)).toEqual({ ok: false, reason: 'entry-full' })
+        expect(db().utilityConversations).toBe(list)
+        expect(entryGuardTripped(getSavedConversation('c1')!, 1)).toBe(true)
+    })
+
+    test('with the default chunk cap a long list of small turns stays under the guard', () => {
+        const turns = Array.from({ length: 3000 }, (_, index) => turn(`t${index}`, 'user', 'x'))
+        expect(entryGuardTripped(conversation('c1', turns))).toBe(false)
+    })
+
+    test('a conversation that would need a page past maxPages is refused: creating, saving whole and growing', () => {
+        setConversationWriterParams({ pageEntries: 1, maxPages: 2 })
+        expect(createConversation(conversation('c1')).ok).toBe(true)
+        expect(createConversation(conversation('c2')).ok).toBe(true)
+
+        expect(createConversation(conversation('c3'))).toEqual({ ok: false, reason: 'too-many-pages' })
+        expect(saveUnsavedWhole(conversation('c4', [turn('t', 'user', 'x')]))).toEqual({ ok: false, reason: 'too-many-pages' })
+        expect(readableConversations().map(item => item.id)).toEqual(['c1', 'c2'])
+        expect(saveNow).not.toHaveBeenCalled()
+    })
+
+    test('growth that needs a page past maxPages is refused, so the pass never drops a saved conversation', () => {
+        // One page holds exactly the two empty entries, with room for less than one chunk Ref; a turn then needs a second page.
+        const entry = utf8Length(canonicalJson(worstCaseEntry('c1', 0)))
+        setConversationWriterParams({ pageEntries: 64, pageCapBytes: 26 + 2 * entry + 1 + 40, maxPages: 1, chunkCapBytes: 1 })
+        expect(createConversation(conversation('c1')).ok).toBe(true)
+        expect(createConversation(conversation('c2')).ok).toBe(true)
+        const list = db().utilityConversations
+
+        expect(appendUserTurn('c1', turn('t1', 'user', 'x'), null)).toEqual({ ok: false, reason: 'too-many-pages' })
+        expect(settleAssistantTurn('c1', turn('t2', 'assistant', 'x'), 0)).toEqual({ ok: false, reason: 'too-many-pages' })
+        expect(db().utilityConversations).toBe(list)
+        expect(pagesFit(db().utilityConversations!)).toBe(true)
+    })
+})
+
+describe('the stored error', () => {
+    test('a configured key and a Bearer token are gone from the stored error', () => {
+        const text = `request failed for ${KEY}: Authorization Bearer abc.def-ghi_jkl123 rejected`
+        const stored = scrubStoredError(text)
+        expect(stored).not.toContain(KEY)
+        expect(stored).not.toContain('abc.def-ghi_jkl123')
+        expect(stored).toContain('Bearer [redacted]')
+    })
+
+    test('the scrub runs before the cut: a token that straddles the cut never leaves a fragment', () => {
+        const token = 'sk-TOKEN0123456789abcdefghijkl'
+        const filler = 'x'.repeat(ERROR_MAX_BYTES - 'Bearer '.length - 12)
+        const error = `${filler}Bearer ${token} and more text after`
+        const stored = storedAssistantTurn(turn('a', 'assistant', 'c', { state: 'failed', error }), 0)
+        expect(stored.error!.length).toBeLessThanOrEqual(ERROR_MAX_BYTES)
+        expect(stored.error).not.toContain('TOKEN')
+        expect(stored.error).not.toContain('sk-')
+        const keyed = storedAssistantTurn(turn('a', 'assistant', 'c', { state: 'failed', error: `${'y'.repeat(ERROR_MAX_BYTES - 10)}${KEY}` }), 0)
+        expect(keyed.error).not.toContain('CONFIGUREDKEY')
+        expect(keyed.error).not.toContain('sk-CONF')
+    })
+
+    test('without the redactor installed the stored error is replaced whole, never stored unscrubbed', () => {
+        setConversationHooks(null)
+        expect(scrubStoredError(`oops ${KEY}`)).toBe('[redacted]')
+    })
+
+    test('a failed settle stores the scrubbed error through the writer', () => {
+        seed(conversation('c1'))
+        settleAssistantTurn('c1', turn('a1', 'assistant', '', { state: 'failed', error: `bad ${KEY} Bearer zzz999` }), 0)
+        const stored = getSavedConversation('c1')!.turns[0]
+        expect(JSON.stringify(stored)).not.toContain('CONFIGUREDKEY')
+        expect(JSON.stringify(stored)).not.toContain('zzz999')
+    })
+})
+
+describe('stored steps (X7 interim rule)', () => {
+    const FILE_TOOLS = new Set(['read_file', 'write_file', 'move_file'])
+    const canary = 'CANARY-ARGUMENT-TEXT'
+
+    test('a file tool keeps its path, a move keeps from -> to, anything else stores an empty summary', () => {
+        expect(storedStep({ name: 'read_file', summary: 'notes/a.md', outcome: 'ran' }, FILE_TOOLS).summary).toBe('notes/a.md')
+        expect(storedStep({ name: 'move_file', summary: 'a.md -> b.md', outcome: 'ran' }, FILE_TOOLS).summary).toBe('a.md -> b.md')
+        expect(storedStep({ name: 'write_file', summary: `{"path":"a.md","content":"${canary}"}`, outcome: 'ran' }, FILE_TOOLS).summary).toBe('')
+        expect(storedStep({ name: 'web_search', summary: canary, outcome: 'ran' }, FILE_TOOLS).summary).toBe('')
+        expect(storedStep({ name: 'read_file', summary: '', outcome: 'error' }, FILE_TOOLS).summary).toBe('')
+    })
+
+    test('the name is cut, `via` travels and an absent via is not invented', () => {
+        const stored = storedStep({ name: 'n'.repeat(500), summary: '', outcome: 'ran', via: 'internal:workspace' } as { name: string, summary: string, outcome: string }, FILE_TOOLS)
+        expect(Array.from(stored.name)).toHaveLength(STEP_NAME_MAX)
+        expect(stored.via).toBe('internal:workspace')
+        expect(Object.hasOwn(storedStep({ name: 'a', summary: '', outcome: 'ran' }, FILE_TOOLS), 'via')).toBe(false)
+    })
+
+    test('a turn keeps at most STEPS_MAX steps and counts the rest', () => {
+        const steps = Array.from({ length: STEPS_MAX + 40 }, (_, index) => storedStep({ name: `read_file`, summary: `f${index}.md`, outcome: 'ran' }, FILE_TOOLS))
+        const stored = storedAssistantTurn(turn('a', 'assistant', 'done', { steps }), 0)
+        expect(stored.steps).toHaveLength(STEPS_MAX)
+        expect(stored.stepsOmitted).toBe(40)
+        expect(stored.truncated).toBe(true)
+        expect(JSON.stringify(stored)).not.toContain(canary)
+    })
+})

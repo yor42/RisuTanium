@@ -1,0 +1,473 @@
+import type { JsonObject, JsonValue } from '../../../storage/blockFrame'
+import { DEFAULT_CONVERSATION_PARAMS, entryLengthBound, groupConversationPages, sealTurnChunks, worstCaseEntry, type ConversationParams } from '../../../storage/store2/codec/conversations'
+import { utf8Length } from '../../../storage/store2/codec/normalize'
+import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
+import { DBState } from '../../../stores.svelte'
+import { escapeBidiControls } from '../../mcp/bidiEscape'
+import {
+    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, STEP_NAME_MAX,
+    TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type Step, type Turn,
+} from './conversationModel'
+
+/**
+ * The writer of saved Utility conversations: every change to `DBState.db.utilityConversations` goes through here.
+ *
+ * Copy-on-write is a correctness rule, not a style: each mutation builds a new conversation object (a new `turns` array
+ * when turns change, a new `record` when the record changes), builds a new list and assigns it, with no `await` between
+ * reading the list and assigning it. A stored conversation is never pushed to, spliced or set in place, because the byte
+ * totals below are memoised by object identity and an in-place write would leave them stale, under-counting both the
+ * per-conversation and the total limit.
+ *
+ * Every mutation is a no-op when its id is absent, was deleted in this session (a tombstone), or names a placeholder. A
+ * late write of a run that was deleted under it (a settle, an estimate, a compaction) therefore cannot bring the
+ * conversation back. Tombstones live in memory only.
+ */
+
+export type WriteRefusal = 'entry-full' | 'too-many-pages'
+export type WriteResult = { ok: true } | { ok: false, reason: 'absent' | 'exists' | WriteRefusal }
+
+/**
+ * What the writer needs from the page and cannot import: asking the save loop to save at once, and the request-log
+ * redactor. `globalApi.svelte` installs both when it loads, so this module stays free of the save loop's import graph.
+ * Until they are installed a save request does nothing (the ordinary debounce still saves) and a stored error is replaced
+ * whole by `[redacted]`, never stored unscrubbed.
+ */
+export interface ConversationHooks {
+    requestSaveNow: () => void
+    fetchLogRedactor: () => (field: 'response', text: string) => string
+}
+
+let hooks: ConversationHooks | null = null
+
+export function setConversationHooks(next: ConversationHooks | null): void {
+    hooks = next
+}
+
+function requestSaveNow(): void {
+    hooks?.requestSaveNow()
+}
+
+const tombstones = new Set<string>()
+let params: ConversationParams = { ...DEFAULT_CONVERSATION_PARAMS }
+
+/** Overrides the writer parameters (page size, chunk cap, page count) for a test; null restores the defaults. */
+export function setConversationWriterParams(override: Partial<ConversationParams> | null): void {
+    params = { ...DEFAULT_CONVERSATION_PARAMS, ...override }
+}
+
+/** Forgets the tombstones and the parameter override. For tests. */
+export function resetConversationWriter(): void {
+    tombstones.clear()
+    params = { ...DEFAULT_CONVERSATION_PARAMS }
+}
+
+export function isConversationTombstoned(id: string): boolean {
+    return tombstones.has(id)
+}
+
+// ---- Reading ----
+
+function currentList(): readonly SavedConversation[] {
+    return DBState.db.utilityConversations ?? []
+}
+
+/** The saved conversation `id` this build could read (read-only ones included), or undefined when it is absent, deleted or a placeholder. */
+export function getSavedConversation(id: string): Conversation | undefined {
+    if (tombstones.has(id)) {
+        return undefined
+    }
+    const found = currentList().find(item => item.id === id)
+    return found === undefined || isPlaceholder(found) ? undefined : found
+}
+
+/** Every readable saved conversation, in list (creation) order. */
+export function readableConversations(): Conversation[] {
+    const out: Conversation[] = []
+    for (const item of currentList()) {
+        if (!isPlaceholder(item)) {
+            out.push(item)
+        }
+    }
+    return out
+}
+
+/** The conversations this build kept without reading (damaged units, repeated ids). */
+export function placeholderConversations(): Placeholder[] {
+    const out: Placeholder[] = []
+    for (const item of currentList()) {
+        if (isPlaceholder(item)) {
+            out.push(item)
+        }
+    }
+    return out
+}
+
+/**
+ * The readable conversations other than `excludeId`, least recently updated first (the order a delete-oldest offers
+ * them; ties keep creation order).
+ */
+export function deletionCandidates(excludeId: string | null): Conversation[] {
+    return readableConversations()
+        .filter(conversation => conversation.id !== excludeId)
+        .map((conversation, index) => ({ conversation, index }))
+        .sort((a, b) => (a.conversation.record.updatedAt - b.conversation.record.updatedAt) || (a.index - b.index))
+        .map(entry => entry.conversation)
+}
+
+// ---- Byte accounting (memoised by object identity, never persisted) ----
+
+const turnBytesMemo = new WeakMap<object, number>()
+const conversationBytesMemo = new WeakMap<object, number>()
+const chunkCountMemo = new WeakMap<object, number>()
+
+function memoTurnBytes(turn: Turn): number {
+    let bytes = turnBytesMemo.get(turn)
+    if (bytes === undefined) {
+        bytes = turnBytes(turn)
+        turnBytesMemo.set(turn, bytes)
+    }
+    return bytes
+}
+
+function recordBytes(record: ConversationRecord): number {
+    return utf8Length(canonicalJson({ ...record, v: 1 }))
+}
+
+/** The encoded record plus the sum of the encoded turns. Memoised by the conversation object, so a stored conversation is never changed in place. */
+export function conversationBytes(conversation: Conversation): number {
+    let bytes = conversationBytesMemo.get(conversation)
+    if (bytes === undefined) {
+        bytes = recordBytes(conversation.record)
+        for (const turn of conversation.turns) {
+            bytes += memoTurnBytes(turn)
+        }
+        conversationBytesMemo.set(conversation, bytes)
+    }
+    return bytes
+}
+
+/** The sum over the readable saved conversations (placeholders are not counted). */
+export function totalSavedBytes(): number {
+    let total = 0
+    for (const conversation of readableConversations()) {
+        total += conversationBytes(conversation)
+    }
+    return total
+}
+
+// ---- Guards ----
+
+/** The turn list as the codec's JSON; the turns of a conversation are built by this module from JSON-safe values. */
+function jsonTurns(turns: readonly Turn[]): JsonObject[] {
+    return turns as unknown as JsonObject[]
+}
+
+function chunkCountOf(conversation: Conversation): number {
+    let count = chunkCountMemo.get(conversation)
+    if (count === undefined) {
+        count = sealTurnChunks(jsonTurns(conversation.turns), params.chunkCapBytes).length
+        chunkCountMemo.set(conversation, count)
+    }
+    return count
+}
+
+/**
+ * Whether the page entry of `conversation` would exceed ENTRY_MAX_BYTES after `extraTurns` more turns are appended. A
+ * list shorter than the turn count's worst case never needs the chunk count, so the common case does no sealing.
+ */
+export function entryGuardTripped(conversation: Conversation, extraTurns = 0): boolean {
+    if (entryLengthBound(conversation.id, conversation.turns.length + extraTurns) <= ENTRY_MAX_BYTES) {
+        return false
+    }
+    return entryLengthBound(conversation.id, chunkCountOf(conversation) + extraTurns) > ENTRY_MAX_BYTES
+}
+
+/**
+ * Whether the pages `items` need stay within `maxPages`. The save drops a readable conversation past the last page, so
+ * the writer never accepts a list that reaches it. Every page holds at least one entry, so a list no longer than
+ * `maxPages` always fits and nothing is measured.
+ */
+export function pagesFit(items: readonly SavedConversation[]): boolean {
+    if (items.length <= params.maxPages) {
+        return true
+    }
+    const entries = items.map((item): JsonObject => isPlaceholder(item)
+        ? item.storedEntry as JsonObject
+        : worstCaseEntry(item.id, chunkCountOf(item)))
+    return groupConversationPages(entries, params.pageEntries, params.pageCapBytes).length <= params.maxPages
+}
+
+/** Whether a conversation of this id and chunk count could be added without the list needing a page past `maxPages`. */
+export function canAddConversation(candidate: Conversation, replacingId: string | null = null): boolean {
+    const kept = currentList().filter(item => item.id !== replacingId)
+    return pagesFit([...kept, candidate])
+}
+
+// ---- Building ----
+
+/** The first line of the text, at most TITLE_MAX code points, with bidirectional controls escaped. */
+export function titleOf(text: string): string {
+    const first = text.split(/\r\n|\r|\n/)[0] ?? ''
+    return cutToCodePoints(escapeBidiControls(first), TITLE_MAX)
+}
+
+export function recordPresetOf(preset: { id: string, name: string } | null): RecordPreset | null {
+    return preset === null ? null : { id: preset.id, name: cutToCodePoints(preset.name, PRESET_NAME_MAX) }
+}
+
+/** A conversation's record for a first send; the title is that of the first user text. */
+export function newConversationRecord(input: { workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number }): ConversationRecord {
+    return {
+        mode: 'utility',
+        workspaceId: input.workspaceId,
+        preset: input.preset,
+        title: titleOf(input.firstText),
+        createdAt: input.at,
+        updatedAt: input.at,
+    }
+}
+
+function plainTurn(turn: Turn): Turn {
+    return JSON.parse(JSON.stringify(turn)) as Turn
+}
+
+/** A live step summary that starts like this is compact JSON of arguments, not a path. */
+const NOT_A_PATH_PREFIX = /^[{["]/
+
+/**
+ * One step as it is stored. Tool arguments are never stored: until the redacted step summary of the grants work lands, a
+ * step keeps its summary only for a file tool of the workspace (`fileTools`), and only when that summary is a path (the
+ * path, or `from -> to` for a move), never the compact JSON the live list shows for other argument shapes. Every other
+ * step stores an empty summary. `via` is kept when the step carries one. Fields are cut to their stored caps.
+ */
+export function storedStep(step: { readonly name: string, readonly summary: string, readonly outcome: string }, fileTools: ReadonlySet<string>): Step {
+    const keepSummary = fileTools.has(step.name) && step.summary !== '' && !NOT_A_PATH_PREFIX.test(step.summary)
+    const via = (step as { readonly via?: unknown }).via
+    return {
+        name: cutToCodePoints(step.name, STEP_NAME_MAX),
+        summary: keepSummary ? step.summary : '',
+        outcome: step.outcome,
+        ...(typeof via === 'string' ? { via } : {}),
+    }
+}
+
+/**
+ * The stored error: the request-log redactor first (configured keys and named fields), then any `Bearer <token>` the
+ * response text carries, and only then the size cut (applied by `boundAssistantTurn`), so a cut can never reveal part of
+ * a secret that was scrubbed.
+ */
+export function scrubStoredError(text: string): string {
+    if (hooks === null) {
+        return '[redacted]'
+    }
+    const redacted = hooks.fetchLogRedactor()('response', text)
+    return redacted.replace(/Bearer\s+\S+/g, 'Bearer [redacted]')
+}
+
+/** The assistant turn as it is stored: the error scrubbed and every size bound applied. `'streaming'` is never stored. */
+export function storedAssistantTurn(turn: Turn, turnBytesLimit: number): Turn {
+    const plain = plainTurn(turn)
+    if (plain.state === 'streaming') {
+        plain.state = 'stopped'
+    }
+    if (typeof plain.error === 'string') {
+        plain.error = scrubStoredError(plain.error)
+    }
+    return boundAssistantTurn(plain, turnBytesLimit)
+}
+
+// ---- Mutations ----
+
+function indexOfReadable(id: string): number {
+    if (tombstones.has(id)) {
+        return -1
+    }
+    return currentList().findIndex(item => item.id === id && !isPlaceholder(item))
+}
+
+function assign(next: SavedConversation[]): void {
+    DBState.db.utilityConversations = next
+}
+
+function replaceAt(index: number, next: Conversation): SavedConversation[] {
+    const list = [...currentList()]
+    list[index] = next
+    return list
+}
+
+function addWhole(conversation: Conversation): WriteResult {
+    if (tombstones.has(conversation.id)) {
+        return { ok: false, reason: 'absent' }
+    }
+    if (currentList().some(item => item.id === conversation.id)) {
+        return { ok: false, reason: 'exists' }
+    }
+    const stored: Conversation = { id: conversation.id, record: { ...conversation.record }, turns: conversation.turns.map(plainTurn) }
+    if (entryGuardTripped(stored)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const next = [...currentList(), stored]
+    if (!pagesFit(next)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(next)
+    return { ok: true }
+}
+
+/** Mutation 1: the first saved send creates the conversation (with no turns yet; the user turn follows at once). */
+export function createConversation(conversation: Conversation): WriteResult {
+    return addWhole(conversation)
+}
+
+/** Mutation 12: an unsaved conversation is saved whole (an accepted delete-oldest), and a save is requested. */
+export function saveUnsavedWhole(conversation: Conversation): WriteResult {
+    const result = addWhole(conversation)
+    if (result.ok) {
+        requestSaveNow()
+    }
+    return result
+}
+
+/** Mutations 2 and 8 in one assignment: the user turn is appended, and the record takes the send's preset and time. */
+export function appendUserTurn(id: string, turn: Turn, preset: RecordPreset | null): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const next: Conversation = {
+        id: held.id,
+        record: { ...held.record, preset, updatedAt: turn.at },
+        turns: [...held.turns, plainTurn(turn)],
+    }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    return { ok: true }
+}
+
+/** Mutation 3: the settled assistant turn is appended (never a streaming one), bounded and scrubbed, and a save is requested. */
+export function settleAssistantTurn(id: string, turn: Turn, turnBytesLimit: number): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const next: Conversation = {
+        id: held.id,
+        record: { ...held.record, updatedAt: Date.now() },
+        turns: [...held.turns, storedAssistantTurn(turn, turnBytesLimit)],
+    }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    requestSaveNow()
+    return { ok: true }
+}
+
+export type RecordFieldWrite =
+    | { key: 'usage', value: JsonValue }
+    | { key: 'lastPrompt', value: JsonValue }
+    | { key: 'compaction', value: JsonValue }
+    | { key: 'cap', value: JsonValue }
+
+/**
+ * Mutations 4 to 7: one record field replaced whole (the usage sink, the last prompt, a stored compaction, a cap edit).
+ * Their behaviour belongs to the token-cap and compaction stages; this is the single typed entry point they call. Only a
+ * compaction asks for an immediate save.
+ */
+export function writeRecordField(id: string, change: RecordFieldWrite): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const next: Conversation = { id: held.id, record: { ...held.record, [change.key]: change.value }, turns: held.turns }
+    assign(replaceAt(index, next))
+    if (change.key === 'compaction') {
+        requestSaveNow()
+    }
+    return { ok: true }
+}
+
+/**
+ * Mutation 14: Continue on a capped turn. It applies only when the stored last two turns are exactly `userTurnId` and
+ * `assistantTurnId`, the last a failed assistant turn with a known `capped`; otherwise it changes nothing. In one assignment
+ * it removes that pair and appends `newUserTurn` (a new id, the same text), so earlier chunks are untouched, and a save is
+ * requested. `compaction.through` never names a removed turn: a compaction never covers the newest user message, and the
+ * pair's user turn is the newest.
+ */
+export function continueCapped(id: string, userTurnId: string, assistantTurnId: string, newUserTurn: Turn): WriteResult {
+    const index = indexOfReadable(id)
+    if (index < 0) {
+        return { ok: false, reason: 'absent' }
+    }
+    const held = currentList()[index] as Conversation
+    const last = held.turns[held.turns.length - 1]
+    const asked = held.turns[held.turns.length - 2]
+    if (last === undefined || asked === undefined || last.id !== assistantTurnId || asked.id !== userTurnId
+        || asked.role !== 'user' || !canContinueCapped(last)) {
+        return { ok: false, reason: 'absent' }
+    }
+    const next: Conversation = {
+        id: held.id,
+        record: { ...held.record, updatedAt: newUserTurn.at },
+        turns: [...held.turns.slice(0, -2), plainTurn(newUserTurn)],
+    }
+    if (entryGuardTripped(next)) {
+        return { ok: false, reason: 'entry-full' }
+    }
+    const list = replaceAt(index, next)
+    if (!pagesFit(list)) {
+        return { ok: false, reason: 'too-many-pages' }
+    }
+    assign(list)
+    requestSaveNow()
+    return { ok: true }
+}
+
+/** Mutation 9: Delete one. The id is tombstoned first, then the list is assigned without it and a save is requested, all synchronously. */
+export function deleteConversation(id: string): boolean {
+    if (indexOfReadable(id) < 0) {
+        return false
+    }
+    tombstones.add(id)
+    assign(currentList().filter(item => item.id !== id || isPlaceholder(item)))
+    requestSaveNow()
+    return true
+}
+
+/** Mutation 10: Delete all removes every readable conversation and leaves the placeholders. Returns how many it removed. */
+export function deleteAllConversations(): number {
+    const removed = readableConversations()
+    for (const conversation of removed) {
+        tombstones.add(conversation.id)
+    }
+    assign(currentList().filter(isPlaceholder))
+    requestSaveNow()
+    return removed.length
+}
+
+/** Mutation 11: the delete-oldest of an accepted count or total prompt. Removes every named readable conversation in one assignment. */
+export function deleteOldest(ids: readonly string[]): number {
+    const doomed = new Set(ids.filter(id => indexOfReadable(id) >= 0))
+    if (doomed.size === 0) {
+        return 0
+    }
+    for (const id of doomed) {
+        tombstones.add(id)
+    }
+    assign(currentList().filter(item => !doomed.has(item.id) || isPlaceholder(item)))
+    requestSaveNow()
+    return doomed.size
+}

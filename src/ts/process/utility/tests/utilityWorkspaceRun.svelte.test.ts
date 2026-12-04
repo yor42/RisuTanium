@@ -108,19 +108,20 @@ describe('a run with a workspace', () => {
         expect(request.toolLoop?.advertised?.size).toBe(WORKSPACE_TOOLS.length)
     })
 
-    test('a workspace that no longer exists fails the turn and sends nothing', async () => {
+    test('a workspace that no longer exists refuses the send, creates no turn and sends nothing', async () => {
         setUtilityWorkspace('gone')
 
-        await sendUtility('p1', 'go')
+        const result = await sendUtility('p1', 'go')
 
         expect(h.request).not.toHaveBeenCalled()
-        expect(utilityConversation.turns[1]).toMatchObject({ state: 'failed', error: language.utility.failureWorkspaceGone })
+        expect(result).toEqual({ status: 'refused', reason: 'workspace-gone', message: language.utility.failureWorkspaceGone })
+        expect(utilityConversation.turns).toEqual([])
         expect(utilityConversation.runId).toBeNull()
     })
 
     test('a send takes its workspace from the conversation choice alone; it has no per-send workspace parameter', async () => {
         expect(sendUtility.length).toBe(2)
-        await (sendUtility as (presetId: string, text: string, ...extra: unknown[]) => Promise<void>)('p1', 'go', 'w1')
+        await (sendUtility as unknown as (presetId: string, text: string, ...extra: unknown[]) => Promise<unknown>)('p1', 'go', 'w1')
 
         expect(sent().toolLoop?.workspace).toBeUndefined()
         expect(getUtilityWorkspace()).toBeNull()

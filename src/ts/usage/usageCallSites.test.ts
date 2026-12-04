@@ -50,6 +50,8 @@ describe('Utility send', () => {
             '../process/request/request': () => ({ requestChatDataMain: request }),
             '../storage/tauriByteTransport': () => ({ isDesktopTransport: () => true }),
             '../stores.svelte': () => ({ DBState: { db: {} } }),
+            // The saved-conversation limits request a save through globalApi, whose import graph reads `window`.
+            '../globalApi.svelte': () => ({ requestSaveNow: () => {} }),
             '../model/modellist': async () => {
                 const types = await import('../model/types')
                 return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }) }

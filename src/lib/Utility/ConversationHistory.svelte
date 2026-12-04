@@ -1,0 +1,148 @@
+<script lang="ts" module>
+    /** The time a conversation was last updated, in the reader's own format. */
+    export function formatWhen(at: number): string {
+        return new Date(at).toLocaleString()
+    }
+</script>
+
+<script lang="ts">
+    import { language } from 'src/lang'
+    import { alertConfirm } from 'src/ts/alert'
+    import { readOnlyReason, type Conversation, type Placeholder } from 'src/ts/process/utility/conversations/conversationModel'
+    import { placeholderConversations, readableConversations } from 'src/ts/process/utility/conversations/conversationStore'
+    import { deleteAllSavedConversations, deleteSavedConversation, openUtilityConversation } from 'src/ts/process/utility/utilityConversation.svelte'
+    import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+    import Button from '../UI/GUI/Button.svelte'
+    import SelectInput from '../UI/GUI/SelectInput.svelte'
+
+    interface Props {
+        /** Called after a conversation was resumed, so the screen can close this panel. */
+        onopen?: () => void
+    }
+
+    let { onopen }: Props = $props()
+
+    const text = $derived(language.utility.history)
+    const ALL = 'all'
+    const NONE = 'none'
+    let filter = $state(ALL)
+
+    const saved = $derived(readableConversations())
+    const unreadable = $derived(placeholderConversations())
+    const workspaces = $derived(listWorkspaces())
+    const rows = $derived(
+        saved
+            .filter((conversation) => matches(conversation, filter))
+            .sort((a, b) => b.record.updatedAt - a.record.updatedAt),
+    )
+
+    function workspaceOf(conversation: Conversation): string | null {
+        return typeof conversation.record.workspaceId === 'string' ? conversation.record.workspaceId : null
+    }
+
+    function matches(conversation: Conversation, selected: string): boolean {
+        if (selected === ALL) {
+            return true
+        }
+        const id = workspaceOf(conversation)
+        return selected === NONE ? id === null : id === selected.slice(3)
+    }
+
+    function workspaceName(id: string): string {
+        return workspaces.find((workspace) => workspace.id === id)?.name ?? language.utility.workspaces.pickerGone
+    }
+
+    function titleOf(conversation: Conversation): string {
+        return typeof conversation.record.title === 'string' && conversation.record.title !== '' ? conversation.record.title : text.untitled
+    }
+
+    function placeholderTitle(item: Placeholder): string {
+        return typeof item.title === 'string' && item.title !== '' ? item.title : text.untitled
+    }
+
+    function badge(conversation: Conversation): string {
+        return conversation.record.mode === 'utility' ? text.modeUtility : text.modeOther
+    }
+
+    function resumable(conversation: Conversation): boolean {
+        return readOnlyReason(conversation) === null
+    }
+
+    async function resume(id: string) {
+        const result = await openUtilityConversation(id, () => alertConfirm(text.leaveConfirm))
+        if (result === 'opened') {
+            onopen?.()
+        }
+    }
+
+    async function remove(conversation: Conversation) {
+        await deleteSavedConversation(conversation.id, ({ title, running }) =>
+            alertConfirm(text.deleteConfirm(title === '' ? text.untitled : title) + (running ? text.stopsReply : '')))
+    }
+
+    async function removeAll() {
+        await deleteAllSavedConversations(({ count, running }) =>
+            alertConfirm(text.deleteAllConfirm(count) + (unreadable.length > 0 ? text.deleteAllLeavesUnreadable : '') + (running ? text.stopsReply : '')))
+    }
+</script>
+
+<section class="flex flex-col gap-2 rounded-md border border-darkborderc p-3" data-testid="conversation-history">
+    <h2 class="text-lg font-bold">{text.heading}</h2>
+    <div class="flex flex-wrap items-center gap-2">
+        <span id="utility-history-filter-label" class="text-textcolor2">{text.filterLabel}</span>
+        <SelectInput labelId="utility-history-filter-label" bind:value={filter} className="min-h-11 min-w-48">
+            <option value={ALL}>{text.filterAll}</option>
+            <option value={NONE}>{text.filterNone}</option>
+            {#each workspaces as workspace (workspace.id)}
+                <option value={`ws:${workspace.id}`}>{workspace.name}</option>
+            {/each}
+        </SelectInput>
+        <span class="text-sm text-textcolor2" data-testid="history-total">{text.total(saved.length)}</span>
+        <Button className="min-h-11" styled="danger" disabled={saved.length === 0} onclick={removeAll}>{text.deleteAll}</Button>
+    </div>
+
+    {#if saved.length === 0}
+        <p class="text-textcolor2" data-testid="history-none">{text.none}</p>
+    {/if}
+
+    <ul class="flex flex-col gap-2" data-testid="history-list">
+        {#each rows as conversation (conversation.id)}
+            <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc bg-darkbg p-2" data-testid="history-row">
+                <div class="flex min-w-0 grow flex-col">
+                    <span class="break-words" data-testid="history-title">{titleOf(conversation)}</span>
+                    <span class="text-sm text-textcolor2">
+                        <span class="rounded-md border border-darkborderc px-1" data-testid="history-badge">{badge(conversation)}</span>
+                        {text.updated(formatWhen(conversation.record.updatedAt))}
+                        {#if workspaceOf(conversation) !== null}
+                            · <span data-testid="history-workspace">{workspaceName(workspaceOf(conversation) as string)}</span>
+                        {/if}
+                    </span>
+                    {#if !resumable(conversation)}
+                        <span class="text-sm text-draculared" data-testid="history-needs-newer">{text.needsNewer}</span>
+                    {/if}
+                </div>
+                <button
+                    class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+                    data-testid="history-resume"
+                    onclick={() => resume(conversation.id)}
+                >{resumable(conversation) ? text.resume : text.openReadOnly}</button>
+                <button
+                    class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+                    data-testid="history-delete"
+                    onclick={() => remove(conversation)}
+                >{text.delete}</button>
+            </li>
+        {/each}
+    </ul>
+
+    {#if unreadable.length > 0}
+        <div class="text-sm text-textcolor2" data-testid="history-unreadable">
+            <p>{text.unreadableFooter(unreadable.length)}</p>
+            <ul class="list-disc pl-6">
+                {#each unreadable as item}
+                    <li>{placeholderTitle(item)}</li>
+                {/each}
+            </ul>
+        </div>
+    {/if}
+</section>

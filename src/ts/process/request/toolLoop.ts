@@ -38,7 +38,8 @@ export type ToolLoopState = {
     /**
      * The Utility or Hybrid conversation this run belongs to. Set only by the run owner, never taken from tool arguments;
      * the key is supplied by the owner of the conversation. Absent, the chat grant of the run's origin applies as before.
-     * Present but not the active conversation, no server grant is offered or honoured.
+     * Present but not the active conversation, no server grant is offered or honoured. The key is `<mode>:<conversation id>`;
+     * a budget or usage reader keys on it too.
      */
     conversation?: ToolLoopConversation
     /**
