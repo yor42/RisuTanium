@@ -39,6 +39,8 @@
         label?: string
         labelId?: string
         ariaLabel?: string
+        // Ids of hint elements outside the field that describe it; listed after the field's own chip, problem and note ids.
+        describedby?: string
         // Hint text the empty textarea shows; display only.
         placeholder?: string
         kind: LongTextKind
@@ -82,7 +84,7 @@
         onresult: (result: StudioResult | null) => void
     }
 
-    let { port, part, index, label, labelId, ariaLabel, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer, cbsAssist = true, slotAllowed = false }: Props = $props()
+    let { port, part, index, label, labelId, ariaLabel, describedby, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer, cbsAssist = true, slotAllowed = false }: Props = $props()
 
     const inFocus = $derived(variant === 'focus')
 
@@ -219,7 +221,7 @@
     const overlayState: 'on' | 'off' | 'typing' = $derived(budgetTripped || misaligned || lowPowerOff ? 'off' : typing ? 'typing' : 'on')
     const showOverlay = $derived(mode !== 'plain')
     const noteShown = $derived(showOverlay && (budgetTripped || misaligned || (motionPrefs.lowPower && length > WINDOW_LIMIT)))
-    const describedBy = $derived([chipView ? chipId : null, rows.length > 0 ? problemCountId : null, noteShown ? noteId : null].filter((id) => id !== null).join(' '))
+    const describedBy = $derived([chipView ? chipId : null, rows.length > 0 ? problemCountId : null, noteShown ? noteId : null, describedby ? describedby : null].filter((id) => id !== null).join(' '))
     // Before the first run the overlay shows the field's own text without spans.
     const segments = $derived(overlayState !== 'on' ? [] : seen === null ? segmentsOf(lf(port.read() ?? ''), [], []) : segmentsOf(seen, spans, marks, notes))
 

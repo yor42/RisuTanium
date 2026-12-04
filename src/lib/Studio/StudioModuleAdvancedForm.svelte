@@ -238,6 +238,7 @@
             {editable}
             busy={!editable}
             fieldClass="min-h-20 w-full rounded-md border border-darkborderc bg-darkbg p-2 text-textcolor"
+            describedby={path === BACKGROUND ? `${idBase}-background-hint` : undefined}
             onresult={(result) => { noted(result) }}
         />
         {@render foreignNote(foreign)}
@@ -387,7 +388,7 @@
                     <summary class="min-h-11 cursor-pointer">{language.helpBlock}</summary>
                     <p class="whitespace-pre-wrap text-sm text-textcolor2">{language.help.backgroundHTML}</p>
                 </details>
-                <p data-part="studio-module-background-hint" class="text-sm text-textcolor2">{language.studioModAdvBackgroundHint}</p>
+                <p id="{idBase}-background-hint" data-part="studio-module-background-hint" class="text-sm text-textcolor2">{language.studioModAdvBackgroundHint}</p>
                 {#if refusal}
                     <p role="alert" data-part="studio-form-refusal" class="text-sm text-draculared">{refusalTextOf(refusal, owner)}</p>
                 {/if}
