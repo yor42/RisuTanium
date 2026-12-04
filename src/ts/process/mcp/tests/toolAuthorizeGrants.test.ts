@@ -31,9 +31,12 @@ vi.mock('../toolApproval', () => ({
 }))
 
 import { authorizeToolCall, describeToolCall, describeWorkspaceAction, workspaceActionParts } from '../toolAuthorize'
-import { clearToolGrantsForRestore, hasToolGrant, resetToolGrantsForTests } from '../toolGrants'
+import { clearToolGrantsForRestore, hasToolGrant as hasGrant, resetToolGrantsForTests } from '../toolGrants'
+import { baseCapability } from '../toolCapability'
 
 const WS = 'internal:workspace'
+/** The lookup keyed by url and class; these rows all concern `internal:workspace` tools called with their own class. */
+const hasToolGrant = (workspaceId: string, tool: string) => hasGrant(workspaceId, WS, tool, baseCapability(WS, tool))
 let store: MemoryByteStore
 
 function loopFor(workspaceId: string | null, signal?: AbortSignal) {

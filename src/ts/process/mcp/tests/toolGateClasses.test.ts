@@ -31,10 +31,12 @@ vi.mock('../toolApproval', () => ({
 
 import { DBState } from 'src/ts/stores.svelte'
 import { authorizeToolCall } from '../toolAuthorize'
-import { addToolGrant, hasToolGrant, resetToolGrantsForTests } from '../toolGrants'
-import { capabilityFlags, classifyCapability } from '../toolCapability'
+import { addToolGrant as addGrant, hasToolGrant as hasGrant, resetToolGrantsForTests } from '../toolGrants'
+import { baseCapability, capabilityFlags, classifyCapability } from '../toolCapability'
 
 const WS = 'internal:workspace'
+const addToolGrant = (workspaceId: string, tool: string) => addGrant(workspaceId, WS, tool)
+const hasToolGrant = (workspaceId: string, tool: string) => hasGrant(workspaceId, WS, tool, baseCapability(WS, tool))
 let store: MemoryByteStore
 
 type Record = { id: string, config?: unknown }

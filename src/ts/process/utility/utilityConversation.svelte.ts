@@ -7,6 +7,7 @@ import { DBState } from '../../stores.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { TaskPreset } from './taskPreset'
 import { advertisedFor } from './advertisedFor'
+import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
 import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
@@ -384,5 +385,7 @@ export async function newUtilityConversation(confirmDiscard: () => Promise<boole
     utilityConversation.workspaceId = null
     utilityConversation.steps = []
     utilityConversation.instructions = null
+    // A server allowed for the old conversation ends with it.
+    noteActiveConversation(null)
     return true
 }
