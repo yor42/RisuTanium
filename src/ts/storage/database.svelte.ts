@@ -25,6 +25,7 @@ import type { OobaChatCompletionRequestParams } from '../model/ooba';
 import { type HypaV3Settings, type HypaV3Preset, createHypaV3Preset, normalizeHypaV3Presets } from '../process/memory/hypaV3Presets'
 import { normalizeTranslatorPresetState, type TranslatorPreset } from '../translator/presets'
 import type { TaskPreset } from '../process/utility/taskPreset'
+import type { UtilityWorkspaceConfig } from '../process/utility/workspace/workspaceConfig'
 import type { PriceOverride, UsageRetentionMonths } from '../usage/usageTypes'
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { blankSecretRef } from '../secretRef'
@@ -1756,6 +1757,8 @@ export interface UtilityWorkspace{
     name:string
     createdAt:number
     files:UtilityWorkspaceFile[]
+    /** Enabled library skills, remembered preset, instruction toggles and deny rules; absent until one is set. Read through workspaceConfig.ts. */
+    config?:UtilityWorkspaceConfig
 }
 
 /**
