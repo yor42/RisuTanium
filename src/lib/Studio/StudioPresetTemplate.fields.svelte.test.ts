@@ -138,6 +138,21 @@ async function mountPreset(index: number): Promise<void> {
     if (expandAll && !expandAll.disabled) {
         expandAll.click()
         await settle()
+        await untilStaged(host)
+    }
+}
+
+// Expand all mounts one body in its own task and stages the rest, then colours them, over real animation frames; wait
+// (bounded) until every body is mounted and every text field has its colour overlay.
+async function untilStaged(host: HTMLElement): Promise<void> {
+    const staged = (): boolean => {
+        const bodies = [...host.querySelectorAll<HTMLElement>('[data-part="studio-preset-template-item-body"]')]
+        const areas = [...host.querySelectorAll<HTMLElement>('[data-part="studio-preset-template-list"] textarea')]
+        return bodies.every((body) => !body.hidden) && areas.every((area) => area.parentElement?.querySelector('[data-part="studio-lt-overlay"]') != null)
+    }
+    for (let waited = 0; waited < 5000 && !staged(); waited += 20) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 20))
+        flushSync()
     }
 }
 

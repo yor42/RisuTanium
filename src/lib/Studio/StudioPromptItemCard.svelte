@@ -32,6 +32,8 @@
         open: boolean
         // An open card whose body content is not mounted yet: the body stays hidden and empty until the list mounts it.
         deferBody: boolean
+        // A mounted body whose text fields stay plain until the list's colour pass reaches them.
+        colourPending?: boolean
         dragging: boolean
         ontoggle: () => void
         // The press on the grip handle; the list decides whether it starts a drag.
@@ -45,7 +47,7 @@
         onresult: (result: StudioResult | null) => void
     }
 
-    let { item, index, count, editable, ownerLabel, customChainOfThought, sendChatAsSystem, fieldClass, lineClass, buttonClass, open, deferBody, dragging, ontoggle, onhandle, onedit, onmove, onremove, onretype, onclose, onresult }: Props = $props()
+    let { item, index, count, editable, ownerLabel, customChainOfThought, sendChatAsSystem, fieldClass, lineClass, buttonClass, open, deferBody, colourPending = false, dragging, ontoggle, onhandle, onedit, onmove, onremove, onretype, onclose, onresult }: Props = $props()
 
     const uid = $props.id()
     const bodyId = `studio-preset-template-body-${uid}`
@@ -410,6 +412,7 @@
                 busy={locked}
                 {fieldClass}
                 cbsAssist={false}
+                {colourPending}
                 oncomposing={(composing) => { if (composing) { textField.anchor.begin(item, true) } else { textField.anchor.clear() } }}
                 {onresult}
             />
@@ -466,6 +469,7 @@
                     busy={locked}
                     {fieldClass}
                     cbsAssist={false}
+                    {colourPending}
                     slotAllowed
                     oncomposing={(composing) => { if (composing) { innerField.anchor.begin(item, true) } else { innerField.anchor.clear() } }}
                     {onresult}
