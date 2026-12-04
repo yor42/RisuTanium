@@ -10,6 +10,8 @@
 # when keystore.properties exists or an RISU_ANDROID_* value is set (in -BuildEnv or the environment), and accepts only an
 # unsigned APK this run wrote: a stale one, or a signed-name APK written by the run, fails and names the file not to use.
 # sign-release.ps1 keeps the full check, so a measurement build cannot pass it.
+# -MeasureFeature (needs -Measure, refused before building otherwise) appends --features measure, so the APK also carries the Rust
+# measure code. It changes nothing else: the signing refusal, the fresh-unsigned check and the --fault-only dist check all still run.
 # Reads no signing material. A release build signs with src-tauri/gen/android/keystore.properties when that file exists
 # (existence is reported, the content is never read); sign-install.ps1 re-signs release output with the persistent test key.
 param(
@@ -18,6 +20,7 @@ param(
     [ValidateRange(1, 1800)][int]$MaxSeconds = 1500,
     [switch]$CleanBuild,
     [switch]$Measure,
+    [switch]$MeasureFeature,
     [string]$Config,
     [string]$Target = 'aarch64',
     [hashtable]$BuildEnv = @{},
@@ -42,6 +45,7 @@ if (-not $releaseRefusal -and $Measure -and $Kind -ne 'release') {
     # A debug build is not measured through this switch: it is not release-checked, so -Measure would label nothing.
     $releaseRefusal = 'refused: -Measure is only accepted with -Kind release'
 }
+if (-not $releaseRefusal -and $MeasureFeature -and -not $Measure) { $releaseRefusal = 'refused: -MeasureFeature is only accepted with -Measure' }
 if (-not $releaseRefusal -and $Measure) { $releaseRefusal = Get-MeasureSigningRefusal $RepoRoot $BuildEnv }
 if ($releaseRefusal) { $missing = $releaseRefusal }
 elseif (-not (Test-Path -LiteralPath (Join-Path $jdk 'bin\java.exe'))) { $missing = 'JDK 21 not found at ' + $jdk }
@@ -98,6 +102,7 @@ try {
     $argv = @('tauri', 'android', 'build')
     if ($Kind -eq 'debug') { $argv += '--debug' }
     $argv += @('--apk', '--target', $Target)
+    if ($MeasureFeature) { $argv += @('--features', 'measure') }
     if ($Config) { $argv += @('--config', $Config) }
 
     $apkDir = Join-Path $RepoRoot ('src-tauri\gen\android\app\build\outputs\apk\universal\' + $Kind)
@@ -140,10 +145,11 @@ if ($Kind -eq 'release' -and ($code -eq 0 -or $measureRefusal)) {
         if (Test-Path -LiteralPath $resultPath -PathType Leaf) {
             $res = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json -AsHashtable
             $res['measure_build'] = $true
+            if ($MeasureFeature) { $res['measure_feature'] = $true }
             $res['label'] = Get-MeasureBuildLabel
             Write-JsonAtomic $resultPath $res
         }
-        Write-Output ('label=' + (Get-MeasureBuildLabel) + ' apk=' + (Join-Path $apkDir $apkName))
+        Write-Output ('label=' + (Get-MeasureBuildLabel) + $(if ($MeasureFeature) { ' feature=measure' } else { '' }) + ' apk=' + (Join-Path $apkDir $apkName))
     }
     if ($distRefusal) {
         $reason = if ($measureRefusal) { $measureRefusal } else { $distRefusal + ' Do not use the APK at ' + (Join-Path $apkDir $apkName) }

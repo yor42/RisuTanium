@@ -5,6 +5,7 @@
  * is gone. A mocked command is not evidence about the native backend; `native_import` in `src-tauri` covers that side.
  */
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
+import { createNativeImportPlanner } from '../nativeImportPlan'
 import { BACKUP_ENCRYPTION_MARKER_NAME, indexBackupEntries, type BackupIndexEntry, type BackupWalkResult } from '../backupContainer'
 
 // A measurement build (the default here, as under the dev server) walks the file and compares it with the listing; the
@@ -40,12 +41,13 @@ import * as path from 'node:path'
 import { language } from 'src/lang'
 import { beginBusy, resetBusyActionsForTest, isBusy } from '../../process/memory/busyActions'
 import {
-    closeNativeJobQuietly, firstIndexDifference, followNativeImport, indexOfNativeListing, nativeCheckKnob, nativeClose, nativeImportAtBoot,
+    closeNativeJobQuietly, firstIndexDifference, measureLayoutKey, nativeCopyKnobsArg, nativeMeasureKnobsNote, nativeMeasureKnobsOf, followNativeImport, indexOfNativeListing, nativeCheckKnob, nativeClose, nativeImportAtBoot,
     nativeImportJobActive, nativeImportWorkers, nativeIdentityKnob, nativeList, nativeStageNotes, nativeStageTotalNote, nativeOpenSource, openNativeImport, overrideNativePollSleepForTests,
     parseNativeWorkersKnob, planNativeImport, routingName, runNativeCopy, sampleOffsets, setNativeImportJob,
     type NativeListedEntry, type NativeOpenDeps,
 } from '../nativeImport'
 
+const KNOB_KEYS = ['risu-measure-native-layout', 'risu-measure-native-sync', 'risu-measure-native-temp'] as const
 const URI = 'content://example.invalid/document/1'
 
 function u32(value: number): Uint8Array {
@@ -134,6 +136,9 @@ beforeEach(() => {
     fake.reset()
     measureBox.on = true
     localStorage.removeItem('risu-measure-native-check')
+    for (const key of KNOB_KEYS) {
+        localStorage.removeItem(key)
+    }
     alerts.normal.length = 0
     cardBox.left = 0
     cardBox.bytes.length = 0
@@ -818,5 +823,181 @@ describe('pure helpers (TK1)', () => {
 
     test('routingName drops a leading byte-order mark as the container decoder does', () => {
         expect(routingName(new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x62]))).toBe('ab')
+    })
+})
+
+// The layout, sync and temp knobs of a measurement copy (#1154): read only when MEASURE is on, an unrecognised value refuses
+// the import before any copy, and the effective knobs are echoed once at the plan.
+describe('the measurement copy knobs', () => {
+    const LAYOUT = 'risu-measure-native-layout'
+    const SYNC = 'risu-measure-native-sync'
+    const TEMP = 'risu-measure-native-temp'
+    const NONE = { layout: null, sync: null, temp: null }
+    const hexName = (head: string) => `${head}${'0'.repeat(62)}.png`
+    const HEX_ROWS: (readonly [string, string])[] = [[hexName('00'), 'a'], [hexName('20'), 'bb'], [hexName('3a'), 'ccc'], [hexName('ff'), 'dddd']]
+
+    async function readyJobOf(rows: readonly (readonly [string, string])[] = HEX_ROWS) {
+        const run = arranged(rows)
+        const opened = await openNativeImport(run.deps)
+        if (opened.kind !== 'ready') {
+            throw new Error('not ready')
+        }
+        return { ...run, job: opened.job, names: opened.routingNames }
+    }
+    function planDepsOf(run: Awaited<ReturnType<typeof readyJobOf>>, written: string[] = []): Parameters<typeof planNativeImport>[2] {
+        return { judge: null, noteWritten: (key) => { written.push(key) }, tooLarge: () => false, entries: run.entries, cancelRequested: () => false, note: (text) => { run.notes.push(text) } }
+    }
+    const planKeys = () => fake.calls.filter((c) => c.command === 'native_import_plan').flatMap((c) => (c.args.entries as { key: string }[]).map((item) => item.key))
+    const copyCalls = () => fake.calls.filter((c) => c.command === 'native_import_copy')
+    const knobNotes = (notes: readonly string[]) => notes.filter((note) => note.startsWith('native measure knobs'))
+
+    test('T-P1: an absent or empty value is the default, the recognised words set one knob each, any other value names its field', () => {
+        expect(nativeMeasureKnobsOf(false, { layout: 'x', sync: 'on', temp: 'y' })).toEqual({ kind: 'ok', knobs: { layout: null, syncOff: false, tempSub: false } })
+        expect(nativeMeasureKnobsOf(true, NONE)).toEqual({ kind: 'ok', knobs: { layout: null, syncOff: false, tempSub: false } })
+        expect(nativeMeasureKnobsOf(true, { layout: '', sync: '', temp: '' })).toEqual({ kind: 'ok', knobs: { layout: null, syncOff: false, tempSub: false } })
+        expect(nativeMeasureKnobsOf(true, { ...NONE, layout: 'zz' })).toEqual({ kind: 'ok', knobs: { layout: 'zz', syncOff: false, tempSub: false } })
+        expect(nativeMeasureKnobsOf(true, { ...NONE, layout: 'shard32' })).toEqual({ kind: 'ok', knobs: { layout: 'shard32', syncOff: false, tempSub: false } })
+        expect(nativeMeasureKnobsOf(true, { ...NONE, sync: 'off' })).toEqual({ kind: 'ok', knobs: { layout: null, syncOff: true, tempSub: false } })
+        expect(nativeMeasureKnobsOf(true, { ...NONE, temp: 'subdir' })).toEqual({ kind: 'ok', knobs: { layout: null, syncOff: false, tempSub: true } })
+        expect(nativeMeasureKnobsOf(true, { ...NONE, layout: 'ZZ' })).toEqual({ kind: 'invalid', fields: ['layout'] })
+        expect(nativeMeasureKnobsOf(true, { layout: 'x', sync: 'on', temp: ' subdir' })).toEqual({ kind: 'invalid', fields: ['layout', 'sync', 'temp'] })
+        const off = nativeMeasureKnobsOf(true, NONE)
+        const set = nativeMeasureKnobsOf(true, { layout: 'zz', sync: 'off', temp: 'subdir' })
+        if (off.kind !== 'ok' || set.kind !== 'ok') {
+            throw new Error('not ok')
+        }
+        expect(nativeMeasureKnobsNote(off.knobs)).toBe('native measure knobs layout=none sync=none temp=none')
+        expect(nativeMeasureKnobsNote(set.knobs)).toBe('native measure knobs layout=zz sync=off temp=subdir')
+        expect(nativeCopyKnobsArg(off.knobs)).toBeNull()
+        expect(nativeCopyKnobsArg(set.knobs)).toEqual({ noFileSync: true, tempSubdir: true })
+    })
+
+    test('T-P2: zz nests every key, shard32 uses the first hex byte modulo 32 as two lowercase digits, a non-hex name stays flat', () => {
+        expect(measureLayoutKey(`assets/${hexName('ab')}`, 'zz')).toBe(`assets/zz/${hexName('ab')}`)
+        expect(measureLayoutKey(`assets/${hexName('ff')}`, 'shard32')).toBe(`assets/1f/${hexName('ff')}`)
+        expect(measureLayoutKey(`assets/${hexName('3a')}`, 'shard32')).toBe(`assets/1a/${hexName('3a')}`)
+        expect(measureLayoutKey(`assets/${hexName('20')}`, 'shard32')).toBe(`assets/00/${hexName('20')}`)
+        expect(measureLayoutKey(`assets/${hexName('00')}`, 'shard32')).toBe(`assets/00/${hexName('00')}`)
+        expect(measureLayoutKey(`assets/${hexName('0A')}`, 'shard32')).toBe(`assets/0a/${hexName('0A')}`)
+        expect(measureLayoutKey('assets/one.png', 'shard32')).toBe('assets/one.png')
+    })
+
+    test.each([['zz', ['assets/zz/']], ['shard32', ['assets/00/', 'assets/00/', 'assets/1a/', 'assets/1f/']]] as const)('T-P3m: a measurement build with layout %s plans nested keys in plan order and notes flat and nested keys', async (layout, dirs) => {
+        localStorage.setItem(LAYOUT, layout)
+        const run = await readyJobOf()
+        const written: string[] = []
+        expect((await planNativeImport(run.job, run.names, planDepsOf(run, written))).kind).toBe('ready')
+        const flat = HEX_ROWS.map(([name]) => `assets/${name}`)
+        const expected = flat.map((key, i) => `${dirs[layout === 'zz' ? 0 : i]}${key.slice('assets/'.length)}`)
+        expect(planKeys()).toEqual(expected)
+        expect(written).toEqual(expect.arrayContaining([...flat, ...expected]))
+    })
+
+    test('T-P3r: a release build plans the flat keys whatever the layout key says, and notes nothing', async () => {
+        measureBox.on = false
+        localStorage.setItem(LAYOUT, 'zz')
+        const run = await readyJobOf()
+        expect((await planNativeImport(run.job, run.names, planDepsOf(run))).kind).toBe('ready')
+        expect(planKeys()).toEqual(HEX_ROWS.map(([name]) => `assets/${name}`))
+        expect(run.notes.some((note) => note.startsWith('native measure'))).toBe(false)
+    })
+
+    test('T-P4m: sync off and temp subdir ride on the copy call; with neither the call is exactly job and workers', async () => {
+        localStorage.setItem(SYNC, 'off')
+        localStorage.setItem(TEMP, 'subdir')
+        const first = await readyJobOf()
+        await planNativeImport(first.job, first.names, planDepsOf(first))
+        await runNativeCopy(first.job, { workers: 1, entryCount: 4, onBytes: () => { }, note: () => { } })
+        expect(copyCalls().map((c) => c.args)).toEqual([{ job: first.job, workers: 1, knobs: { noFileSync: true, tempSubdir: true } }])
+
+        fake.reset()
+        for (const key of KNOB_KEYS) {
+            localStorage.removeItem(key)
+        }
+        const second = await readyJobOf()
+        await planNativeImport(second.job, second.names, planDepsOf(second))
+        await runNativeCopy(second.job, { workers: 1, entryCount: 4, onBytes: () => { }, note: () => { } })
+        expect(copyCalls().map((c) => c.args)).toEqual([{ job: second.job, workers: 1 }])
+    })
+
+    test('T-P4r: a release build sends job and workers only, whatever the knob keys say, and notes nothing', async () => {
+        measureBox.on = false
+        localStorage.setItem(LAYOUT, 'shard32')
+        localStorage.setItem(SYNC, 'off')
+        localStorage.setItem(TEMP, 'subdir')
+        const run = await readyJobOf()
+        await planNativeImport(run.job, run.names, planDepsOf(run))
+        await runNativeCopy(run.job, { workers: 1, entryCount: 4, onBytes: () => { }, note: (text) => { run.notes.push(text) } })
+        expect(copyCalls().map((c) => c.args)).toEqual([{ job: run.job, workers: 1 }])
+        expect(run.notes.some((note) => note.startsWith('native measure'))).toBe(false)
+    })
+
+    test('T-P5: the planner the JS route shares never maps a key, with a layout set and MEASURE on', () => {
+        localStorage.setItem(LAYOUT, 'zz')
+        const planner = createNativeImportPlanner({ judge: null, noteWritten: () => { }, withGroups: true })
+        expect(planner.planAsset(hexName('ab'), 1).key).toBe(`assets/${hexName('ab')}`)
+    })
+
+    test.each([[LAYOUT, 'bogus'], [SYNC, 'on'], [TEMP, 'x']])('T-P6m: an unrecognised %s refuses at open, before any native command, naming the key and never the value', async (key, value) => {
+        localStorage.setItem(key, value)
+        const { deps, notes } = arranged()
+        await expect(openNativeImport(deps)).rejects.toMatchObject({ reason: 'measureKnob' })
+        expect(commands()).toEqual([])
+        expect(notes).toEqual([`native measure knob invalid ${key}`])
+        expect(nativeImportJobActive()).toBe(false)
+    })
+
+    test('T-P6p: a value that turns invalid after the open refuses the plan (not a fallback), closes the job and sends no plan', async () => {
+        const run = await readyJobOf()
+        localStorage.setItem(LAYOUT, 'bogus')
+        await expect(planNativeImport(run.job, run.names, planDepsOf(run))).rejects.toMatchObject({ reason: 'measureKnob' })
+        expect(commands()).not.toContain('native_import_plan')
+        expect(fake.slotState()).toBe('none')
+        expect(run.notes).toContain(`native measure knob invalid ${LAYOUT}`)
+    })
+
+    test('T-P6c: a value that turns invalid after the plan refuses the copy, closes the job and starts no copy', async () => {
+        const run = await readyJobOf()
+        await planNativeImport(run.job, run.names, planDepsOf(run))
+        localStorage.setItem(SYNC, 'on')
+        const notes: string[] = []
+        await expect(runNativeCopy(run.job, { workers: 1, entryCount: 4, onBytes: () => { }, note: (text) => { notes.push(text) } })).rejects.toMatchObject({ reason: 'measureKnob' })
+        expect(copyCalls()).toEqual([])
+        expect(fake.slotState()).toBe('none')
+        expect(notes).toEqual([`native measure knob invalid ${SYNC}`])
+    })
+
+    test('T-P6r: a release build reads none of the three knob keys and never refuses for them', async () => {
+        measureBox.on = false
+        for (const key of KNOB_KEYS) {
+            localStorage.setItem(key, 'bogus')
+        }
+        // Spy on the object the code calls: happy-dom stops routing a localStorage read through
+        // Storage.prototype after the first access, so a prototype spy is blind in a full-file run.
+        const reads = vi.spyOn(localStorage, 'getItem')
+        localStorage.getItem('risu-test-spy-sentinel')
+        expect(reads.mock.calls.map((call) => call[0])).toContain('risu-test-spy-sentinel')
+        const run = await readyJobOf()
+        expect((await planNativeImport(run.job, run.names, planDepsOf(run))).kind).toBe('ready')
+        const end = await runNativeCopy(run.job, { workers: 1, entryCount: 4, onBytes: () => { }, note: () => { } })
+        expect(end.state).toBe('done')
+        expect(reads.mock.calls.map((call) => call[0]).filter((key) => (KNOB_KEYS as readonly string[]).includes(key))).toEqual([])
+        expect(run.notes.some((note) => note.startsWith('native measure'))).toBe(false)
+        reads.mockRestore()
+    })
+
+    test('T-P7: a measurement build echoes the effective knobs once at the plan, defaults included', async () => {
+        const plain = await readyJobOf()
+        await planNativeImport(plain.job, plain.names, planDepsOf(plain))
+        expect(knobNotes(plain.notes)).toEqual(['native measure knobs layout=none sync=none temp=none'])
+        await closeNativeJobQuietly(plain.job)
+
+        fake.reset()
+        localStorage.setItem(LAYOUT, 'zz')
+        localStorage.setItem(SYNC, 'off')
+        localStorage.setItem(TEMP, 'subdir')
+        const set = await readyJobOf()
+        await planNativeImport(set.job, set.names, planDepsOf(set))
+        expect(knobNotes(set.notes)).toEqual(['native measure knobs layout=zz sync=off temp=subdir'])
     })
 })

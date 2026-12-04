@@ -841,6 +841,9 @@ afterEach(async () => {
     localStorage.removeItem('risu-measure-native-workers')
     localStorage.removeItem('risu-measure-native-identity')
     localStorage.removeItem('risu-measure-native-check')
+    localStorage.removeItem('risu-measure-native-layout')
+    localStorage.removeItem('risu-measure-native-sync')
+    localStorage.removeItem('risu-measure-native-temp')
     vi.mocked(alertWait).mockReset()
     osBox.os = 'android'
     createElementSpy.mockRestore()
@@ -2060,6 +2063,41 @@ describe('the native route without the page walk (#1045)', () => {
         expect(end.outcome).toBe('failed')
         expect(commandsCalled()).toContain('native_import_close')
         expectNothingWritten(before)
+    })
+
+    // T-P8 (a): a regression reproducer. A measurement build with an unrecognised copy knob refuses at open time, before any
+    // native job exists, so the restore ends failed and nothing is written or committed.
+    test('T-P8a: a measurement build with an unrecognised copy knob ends the restore failed before any native command', async () => {
+        measureBox.on = true
+        localStorage.setItem('risu-measure-native-layout', 'bogus')
+        const vectors = arrangeVectors()
+        const before = storedHashes()
+
+        await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        expect(alertErrorMock).toHaveBeenCalledWith(language.backupRestoreFailed)
+        expect(commandsCalled()).toEqual([])
+        expect(pageAssetWrites()).toBe(0)
+        expect(shell.commits).toHaveLength(0)
+        expect(storedHashes()).toEqual(before)
+        expect(storedHashes()).not.toEqual(vectors.json.expected.stored)
+        expect(nativeFake.slotState()).toBe('none')
+        expect(nativeImportJobActive()).toBe(false)
+    })
+
+    // T-P8 (b): a compatibility guard. The release twin reads no knob key, so the same storage imports normally.
+    test('T-P8b: a release build ignores the same unrecognised copy knob and imports normally', async () => {
+        measureBox.on = false
+        localStorage.setItem('risu-measure-native-layout', 'bogus')
+        const vectors = arrangeVectors()
+
+        const end = await restoreOpenedBackup({ name: 'backup.bin', path: URI })
+
+        expect(end).toBe('pageEnding')
+        expect(alertErrorMock).not.toHaveBeenCalled()
+        expect(commandsCalled()).toContain('native_import_copy')
+        expect(storedHashes()).toEqual(vectors.json.expected.stored)
+        expect(shell.commits).toHaveLength(1)
     })
 
     // T10 on the padded vectors (the committed vectors and the goldens are in nativeImport.test.ts).

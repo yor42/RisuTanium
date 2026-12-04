@@ -58,12 +58,14 @@ mod off {
 #[cfg(feature = "measure")]
 mod on {
     use super::{Stage, Value};
-    use crate::durable_write::{FileOps, RealOps};
+    use crate::durable_write::{is_temp_name, FileOps, RealOps};
+    use serde::Deserialize;
     use serde_json::json;
     use std::cell::Cell;
+    use std::collections::HashSet;
     use std::fs::OpenOptions;
     use std::io::{self, Write};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Mutex;
     use std::time::Instant;
@@ -277,34 +279,102 @@ mod on {
         out
     }
 
+    /// Name of the directory, beside the target, that holds temp files while the
+    /// `temp_subdir` knob is set.
+    const TEMP_SUBDIR: &str = "risu-measure-tmp";
+
+    /// Switches of a measurement copy. Every field defaults to off, which is the
+    /// durable copy `RealOps` performs.
+    #[derive(Deserialize, Default, Clone, Copy, Debug)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct Knobs {
+        /// Skips the per-file flush (`sync_all` or `sync_file`).
+        #[serde(default)]
+        pub(crate) no_file_sync: bool,
+        /// Creates temp files in `risu-measure-tmp` beside the target and renames
+        /// them into the target directory.
+        #[serde(default)]
+        pub(crate) temp_subdir: bool,
+    }
+
     /// `RealOps` with every step timed. `create_synced` repeats the three calls of
     /// `RealOps::create_synced` one by one so the open, the write and the flush are
-    /// timed apart; every other step delegates to `RealOps` unchanged.
-    pub(crate) struct MeasuredOps;
+    /// timed apart; every other step delegates to `RealOps` unchanged, except for
+    /// the two `Knobs`.
+    pub(crate) struct MeasuredOps {
+        knobs: Knobs,
+        /// File flushes performed, which the tests read.
+        file_syncs: AtomicU64,
+        /// Temp directories already created.
+        made: Mutex<HashSet<PathBuf>>,
+    }
+
+    impl MeasuredOps {
+        pub(crate) fn new(knobs: Knobs) -> MeasuredOps {
+            MeasuredOps { knobs, file_syncs: AtomicU64::new(0), made: Mutex::new(HashSet::new()) }
+        }
+
+        /// Where the temp file `path` lives: unchanged, or in `TEMP_SUBDIR` beside
+        /// it when `temp_subdir` is set. Targets are never temp-shaped (the key
+        /// check refuses it), so only temp files move. The directory is created
+        /// once, before any stage is timed.
+        fn temp_path(&self, path: &Path) -> io::Result<PathBuf> {
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                return Ok(path.to_path_buf());
+            };
+            let Some(parent) = path.parent() else {
+                return Ok(path.to_path_buf());
+            };
+            if !self.knobs.temp_subdir || !is_temp_name(name) {
+                return Ok(path.to_path_buf());
+            }
+            let dir = parent.join(TEMP_SUBDIR);
+            let mut made = self.made.lock().unwrap_or_else(|p| p.into_inner());
+            if !made.contains(&dir) {
+                RealOps.create_dir_all(&dir)?;
+                made.insert(dir.clone());
+            }
+            Ok(dir.join(name))
+        }
+    }
 
     impl FileOps for MeasuredOps {
         fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
-            let mut file = time(Stage::Create, || OpenOptions::new().write(true).create_new(true).open(temp))?;
+            let temp = self.temp_path(temp)?;
+            let mut file = time(Stage::Create, || OpenOptions::new().write(true).create_new(true).open(&temp))?;
             time(Stage::Write, || file.write_all(bytes))?;
+            if self.knobs.no_file_sync {
+                return Ok(());
+            }
+            self.file_syncs.fetch_add(1, Ordering::Relaxed);
             time(Stage::Sync, || file.sync_all())
         }
         fn create_empty(&self, temp: &Path) -> io::Result<()> {
-            time(Stage::Create, || RealOps.create_empty(temp))
+            let temp = self.temp_path(temp)?;
+            time(Stage::Create, || RealOps.create_empty(&temp))
         }
         fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
-            time(Stage::Write, || RealOps.append(temp, offset, bytes))
+            let temp = self.temp_path(temp)?;
+            time(Stage::Write, || RealOps.append(&temp, offset, bytes))
         }
         fn sync_file(&self, path: &Path) -> io::Result<()> {
-            time(Stage::Sync, || RealOps.sync_file(path))
+            if self.knobs.no_file_sync {
+                return Ok(());
+            }
+            let path = self.temp_path(path)?;
+            self.file_syncs.fetch_add(1, Ordering::Relaxed);
+            time(Stage::Sync, || RealOps.sync_file(&path))
         }
         fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-            time(Stage::Rename, || RealOps.rename(from, to))
+            let from = self.temp_path(from)?;
+            time(Stage::Rename, || RealOps.rename(&from, to))
         }
         fn sync_dir(&self, dir: &Path) -> io::Result<()> {
             time(Stage::DirSync, || RealOps.sync_dir(dir))
         }
         fn remove(&self, path: &Path) -> io::Result<()> {
-            RealOps.remove(path)
+            let path = self.temp_path(path)?;
+            RealOps.remove(&path)
         }
         fn sleep_ms(&self, ms: u64) {
             RealOps.sleep_ms(ms)
@@ -378,7 +448,7 @@ mod on {
             let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
             std::fs::create_dir_all(&dir).unwrap();
             let target = dir.join("one.bin");
-            let ops = MeasuredOps;
+            let ops = MeasuredOps::new(Knobs::default());
             let dirs = crate::asset_batch::DirState::new();
             let mut buf = [0u8; 64];
             let mut piece = |_done: u64, out: &mut [u8]| -> Result<usize, String> {
@@ -396,6 +466,120 @@ mod on {
             assert_eq!(ENTRY.with(|entry| entry.get().1), 0);
             assert_eq!(std::fs::read(&target).unwrap(), b"hello");
             std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        const PAYLOAD: &[u8] = b"0123456789";
+
+        struct Run {
+            ops: MeasuredOps,
+            dir: PathBuf,
+            target: PathBuf,
+            outcome: Result<PathBuf, crate::asset_batch::StreamedFailure>,
+        }
+
+        impl Drop for Run {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.dir);
+            }
+        }
+
+        /// One streamed write of `PAYLOAD`: a single piece, or four-byte pieces
+        /// when `multi`. `fail_after_first` makes the piece closure fail from the
+        /// second piece on.
+        fn run(knobs: Knobs, multi: bool, fail_after_first: bool) -> Run {
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let target = dir.join("one.bin");
+            let ops = MeasuredOps::new(knobs);
+            let dirs = crate::asset_batch::DirState::new();
+            let mut buf = vec![0u8; if multi { 4 } else { 64 }];
+            let mut piece = |done: u64, out: &mut [u8]| -> Result<usize, String> {
+                if fail_after_first && done > 0 {
+                    return Err("synthetic piece failure".to_string());
+                }
+                let length = out.len().min(PAYLOAD.len() - done as usize);
+                out[..length].copy_from_slice(&PAYLOAD[done as usize..done as usize + length]);
+                Ok(length)
+            };
+            let outcome = crate::asset_batch::write_one_streamed(&ops, &dirs, &target, PAYLOAD.len() as u64, &mut buf, &mut piece);
+            Run { ops, dir, target, outcome }
+        }
+
+        fn temp_names_in(dir: &Path) -> Vec<String> {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| is_temp_name(name))
+                .collect()
+        }
+
+        fn syncs(run: &Run) -> u64 {
+            run.ops.file_syncs.load(Ordering::Relaxed)
+        }
+
+        #[test]
+        fn default_knobs_flush_each_file_once_and_keep_the_temp_beside_the_target() {
+            let single = run(Knobs::default(), false, false);
+            single.outcome.as_ref().unwrap();
+            assert_eq!(syncs(&single), 1);
+            assert_eq!(std::fs::read(&single.target).unwrap(), PAYLOAD);
+            assert!(!single.dir.join(TEMP_SUBDIR).exists());
+            let multi = run(Knobs::default(), true, false);
+            multi.outcome.as_ref().unwrap();
+            assert_eq!(syncs(&multi), 1);
+            assert_eq!(std::fs::read(&multi.target).unwrap(), PAYLOAD);
+            assert!(!multi.dir.join(TEMP_SUBDIR).exists());
+            assert!(temp_names_in(&multi.dir).is_empty());
+        }
+
+        #[test]
+        fn no_file_sync_performs_no_flush_and_still_writes_the_bytes() {
+            let knobs = Knobs { no_file_sync: true, ..Knobs::default() };
+            for multi in [false, true] {
+                let done = run(knobs, multi, false);
+                done.outcome.as_ref().unwrap();
+                assert_eq!(syncs(&done), 0);
+                assert_eq!(std::fs::read(&done.target).unwrap(), PAYLOAD);
+                assert!(temp_names_in(&done.dir).is_empty());
+            }
+        }
+
+        #[test]
+        fn temp_subdir_creates_the_temp_in_the_subdirectory_and_renames_into_the_target_directory() {
+            let knobs = Knobs { temp_subdir: true, ..Knobs::default() };
+            for multi in [false, true] {
+                let done = run(knobs, multi, false);
+                done.outcome.as_ref().unwrap();
+                assert_eq!(std::fs::read(&done.target).unwrap(), PAYLOAD);
+                assert_eq!(syncs(&done), 1);
+                assert!(temp_names_in(&done.dir).is_empty());
+                let sub = done.dir.join(TEMP_SUBDIR);
+                assert!(sub.is_dir());
+                assert_eq!(std::fs::read_dir(&sub).unwrap().count(), 0);
+            }
+        }
+
+        #[test]
+        fn temp_subdir_removes_the_redirected_temp_when_a_piece_fails() {
+            let knobs = Knobs { temp_subdir: true, ..Knobs::default() };
+            let failed = run(knobs, true, true);
+            assert!(failed.outcome.is_err());
+            assert!(!failed.target.exists());
+            assert!(temp_names_in(&failed.dir).is_empty());
+            let sub = failed.dir.join(TEMP_SUBDIR);
+            assert!(sub.is_dir());
+            assert_eq!(std::fs::read_dir(&sub).unwrap().count(), 0);
+        }
+
+        #[test]
+        fn knobs_read_camel_case_default_to_false_and_refuse_unknown_fields() {
+            let none: Knobs = serde_json::from_str("{}").unwrap();
+            assert!(!none.no_file_sync && !none.temp_subdir);
+            let sync: Knobs = serde_json::from_str(r#"{"noFileSync":true}"#).unwrap();
+            assert!(sync.no_file_sync && !sync.temp_subdir);
+            let temp: Knobs = serde_json::from_str(r#"{"tempSubdir":true}"#).unwrap();
+            assert!(!temp.no_file_sync && temp.temp_subdir);
+            assert!(serde_json::from_str::<Knobs>(r#"{"x":1}"#).is_err());
         }
     }
 }
