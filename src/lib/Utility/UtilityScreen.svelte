@@ -36,11 +36,13 @@
         continueUtility,
         getUtilityInstructions,
         getUtilitySteps,
+        getUtilityUsage,
         getUtilityWorkspace,
         isUtilityConversationSaved,
         isUtilityInterrupted,
         newUtilityConversation,
         sendUtility,
+        setUtilityCap,
         setUtilityPrompts,
         stopUtility,
         utilityConversation,
@@ -49,6 +51,7 @@
         type UnsavedNotice,
     } from 'src/ts/process/utility/utilityConversation.svelte'
     import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+    import { formatUsd } from 'src/ts/usage/usageView'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
@@ -93,9 +96,37 @@
                     ? language.utility.deleteOldestConfirmMany(info.remove, title, when)
                     : language.utility.deleteOldestConfirm(title, when))
             },
+            // Yes continues, No stops; a dismissed dialog (the run was stopped or the conversation deleted) answers No.
+            confirmCap: (info) => {
+                const used = info.used.toLocaleString()
+                const limit = info.limit.toLocaleString()
+                return alertConfirm(info.phase === 'pre-send'
+                    ? language.utility.capReachedPreSend(used, limit)
+                    : language.utility.capReachedInRun(used, limit), { signal: info.signal })
+            },
         })
         return () => setUtilityPrompts(null)
     })
+
+    const usage = $derived(getUtilityUsage())
+    const usageText = $derived.by(() => {
+        const used = `${usage.estimated ? '~' : ''}${usage.used.toLocaleString()}`
+        return usage.limit === null ? language.utility.usageLineOff(used) : language.utility.usageLine(used, usage.limit.toLocaleString())
+    })
+    const costText = $derived(
+        usage.cost.kind === 'priced' ? formatUsd(usage.cost.usd)
+            : usage.cost.kind === 'at-least' ? language.utility.usageAtLeast(formatUsd(usage.cost.usd))
+                : language.utility.usagePriceUnknown,
+    )
+
+    /** Commits the cap field; a value the engine refuses puts the old one back. */
+    function commitCap(event: Event & { currentTarget: HTMLInputElement }) {
+        const input = event.currentTarget
+        const next = input.value.trim() === '' ? Number.NaN : Number(input.value)
+        if (!setUtilityCap(next)) {
+            input.value = String(usage.capTokens)
+        }
+    }
 
     /**
      * What the screen-reader live region says. It changes only when a run starts, per tool step and when the run ends,
@@ -296,6 +327,29 @@
 
         <InstructionSources sources={getUtilityInstructions()} />
         <ToolStepList steps={getUtilitySteps()} />
+
+        {#if utilityConversation.turns.length > 0}
+            <div class="flex flex-wrap items-center gap-x-3 text-sm text-textcolor2">
+                <span data-testid="utility-usage">{usageText}</span>
+                <span data-testid="utility-usage-cost">{costText}</span>
+            </div>
+        {/if}
+        <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2">
+            <span id="utility-cap-label">{language.utility.capLabel}</span>
+            <input
+                type="number"
+                min="0"
+                step="1000"
+                class="min-h-11 w-40 rounded-md border border-darkborderc bg-transparent px-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                aria-labelledby="utility-cap-label"
+                aria-describedby="utility-cap-label utility-cap-help"
+                data-testid="utility-cap-input"
+                value={usage.capTokens}
+                disabled={readOnly || running}
+                onchange={commitCap}
+            />
+            <span id="utility-cap-help">{language.utility.capHelp}</span>
+        </div>
 
         <span id="utility-input-label" class="sr-only">{language.utility.messagePlaceholder}</span>
         <textarea

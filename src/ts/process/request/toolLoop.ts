@@ -53,6 +53,11 @@ export type ToolLoopState = {
      * caller and swallows anything the hook throws.
      */
     onStep?: (step: ToolStep) => void
+    /**
+     * Asked before each model-driven tool call is authorized; 'stop' refuses the call and the owner ends the run.
+     * Set only by a Utility run (its token cap); Iris and plain chat leave it unset and so have no cap.
+     */
+    budget?: () => Promise<'go' | 'stop'>
 }
 
 export type ToolLoopWorkspace = {
@@ -219,6 +224,22 @@ export function toolBlockGate(arg: ToolLoopArg): ToolLoopGate {
         return 'cap'
     }
     return 'go'
+}
+
+/**
+ * Whether a tool call may go on under the run's budget. A loop without a budget always goes. A budget that throws fails
+ * closed ('stop'): an unreadable limit must never let a run spend past it.
+ */
+export async function budgetGate(loop: ToolLoopState | undefined): Promise<'go' | 'stop'> {
+    if(!loop?.budget){
+        return 'go'
+    }
+    try{
+        return await loop.budget() === 'go' ? 'go' : 'stop'
+    }
+    catch{
+        return 'stop'
+    }
 }
 
 /** The non-streaming result for a gate that is not 'go'. */

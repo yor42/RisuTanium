@@ -144,7 +144,7 @@ function catalogPriceOf(modelKey: string, modelInfo: ModelInfoOf): PriceOverride
     }
 }
 
-function resolvePrice(modelKey: string, overrides: UsageViewContext['overrides'], modelInfo: ModelInfoOf): { price: PriceOverride | undefined, source: PriceSource | 'none' } {
+export function resolvePrice(modelKey: string, overrides: UsageViewContext['overrides'], modelInfo: ModelInfoOf): { price: PriceOverride | undefined, source: PriceSource | 'none' } {
     if (overrides !== undefined && overrides !== null && Object.hasOwn(overrides, modelKey)) {
         return { price: overrides[modelKey], source: 'override' }
     }

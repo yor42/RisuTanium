@@ -73,11 +73,11 @@ const GOOD = { id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o' 
 
 describe('UtilityScreen value control is named', () => {
     test('no presets: only the workspace picker is a value control', () => {
-        check(open([]), [{ name: language.utility.workspaces.pickerLabel }])
+        check(open([]), [{ name: language.utility.workspaces.pickerLabel }, { name: language.utility.capLabel, help: language.utility.capHelp }])
     })
 
     test('with presets: the preset select takes the preset label', () => {
-        check(open([GOOD]), [{ name: language.utility.presetLabel }, { name: language.utility.workspaces.pickerLabel }])
+        check(open([GOOD]), [{ name: language.utility.presetLabel }, { name: language.utility.workspaces.pickerLabel }, { name: language.utility.capLabel, help: language.utility.capHelp }])
     })
 
     test('with the editor open: the select and the editor number inputs keep distinct names', () => {
@@ -91,6 +91,7 @@ describe('UtilityScreen value control is named', () => {
             { name: language.utility.workspaces.pickerLabel },
             { name: language.utility.editor.temperature },
             { name: language.utility.editor.maxTokens },
+            { name: language.utility.capLabel, help: language.utility.capHelp },
         ])
     })
 })

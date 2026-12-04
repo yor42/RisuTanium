@@ -7,7 +7,7 @@ import { recordUsage } from './usageLedger'
 import { createUsageMeter } from './usageMeter'
 import { usagePurposeOf } from './usagePurpose'
 import { applyUsageRetention } from './usageRetention'
-import type { UsageEntry, UsageMeterState, UsageMode, UsagePurpose } from './usageTypes'
+import type { TokenUsage, UsageEntry, UsageMeterState, UsageMode, UsagePurpose } from './usageTypes'
 
 /**
  * Usage capture of one `requestChatDataMain` attempt. Invariants:
@@ -28,13 +28,38 @@ export interface UsageCaptureArg {
     previewBody?: boolean
     aiModel?: string
     formated?: OpenAIChat[]
+    usageSink?: (entry: UsageSinkEntry) => void
+    usageProgress?: (soFar: TokenUsage) => void
+}
+
+/** One settled attempt as a sink sees it: the ledger's model label plus what the ledger recorded. */
+export interface UsageSinkEntry {
+    modelKey: string
+    reported: TokenUsage | null
+    estimated: { input: number, output: number } | null
 }
 
 type Settlement = 'finished' | 'failed'
 
-/** Starts a fresh meter on the argument: a meter left by an earlier attempt on a reused argument is never reused. */
+/**
+ * Starts a fresh meter on the argument: a meter left by an earlier attempt on a reused argument is never reused.
+ * With `usageProgress` set, each report is followed by a call with the running sum; that call never throws into the provider.
+ */
 export function beginUsageCapture(arg: UsageCaptureArg): UsageMeterState {
     const meter = createUsageMeter()
+    const progress = arg.usageProgress
+    if (progress) {
+        const report = meter.report.bind(meter)
+        meter.report = (usage: TokenUsage): void => {
+            report(usage)
+            try {
+                const soFar = meter.reported()
+                if (soFar !== null) {
+                    progress(soFar)
+                }
+            } catch (error) {}
+        }
+    }
     arg.usageMeter = meter
     return meter
 }
@@ -87,6 +112,7 @@ function snapshotAttempt(arg: UsageCaptureArg, mode: UsageMode) {
         purpose: usagePurposeOf(arg, mode),
         inputEstimate: arg.usageInputEstimate,
         formated: arg.formated,
+        sink: arg.usageSink,
     }
 }
 
@@ -98,6 +124,9 @@ function record(attempt: Attempt, entry: Pick<UsageEntry, 'reported' | 'estimate
         // Pruning first frees room under the key cap; in an unchanged month this is one string compare.
         applyUsageRetention(DBState.db, now)
         recordUsage(DBState.db?.statics, { modelKey: attempt.modelKey, purpose: attempt.purpose, ...entry }, now)
+    } catch (error) {}
+    try {
+        attempt.sink?.({ modelKey: attempt.modelKey, reported: entry.reported, estimated: entry.estimated })
     } catch (error) {}
 }
 
@@ -130,6 +159,7 @@ export function settleRecoveredUsage(context: ReplyUsageContext, meter: UsageMet
             purpose: 'chat',
             inputEstimate: context.inputEstimate,
             formated: undefined,
+            sink: undefined,
         }, how, outputText)
     } catch (error) {}
 }
