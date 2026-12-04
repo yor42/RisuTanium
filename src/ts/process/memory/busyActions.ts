@@ -24,7 +24,7 @@ import { beginInFlight, inFlightKinds, type InFlightKind } from '../inFlightWork
 export type BusyKind =
     | 'charImage' | 'charEmotion' | 'groupImage' | 'assetAdd' | 'imageAdd'
     | 'import' | 'export' | 'backupSave' | 'backupLoad' | 'cleanup'
-    | 'hypaBulk' | 'mcpWrite' | 'themePack'
+    | 'hypaBulk' | 'mcpWrite' | 'themePack' | 'skillLibrary'
 
 export interface BusyEndedRecord {
     kind: BusyKind

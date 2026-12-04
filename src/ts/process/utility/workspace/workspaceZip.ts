@@ -199,14 +199,14 @@ class UnpackBudget {
 }
 
 /** Inflates `data` while counting what it actually produces; stops at once when the entry passes the file cap. */
-function inflateBounded(data: Uint8Array, budget: UnpackBudget): Uint8Array {
+function inflateBounded(data: Uint8Array, budget: UnpackBudget, fileLimit: number): Uint8Array {
     const chunks: Uint8Array[] = []
     let produced = 0
     const inflater = new Inflate()
     inflater.ondata = (chunk: Uint8Array) => {
         budget.add(chunk.length)
         produced += chunk.length
-        if (produced > WORKSPACE_LIMITS.fileBytes) {
+        if (produced > fileLimit) {
             throw new EntryTooLarge()
         }
         chunks.push(chunk)
@@ -259,9 +259,10 @@ function describeName(entry: CentralEntry): string {
  * Reads an archive into what an import would write. Nothing is written. A damaged or over-limit archive is refused whole;
  * a single bad entry is listed by name with its reason and the others stay accepted (MC-3410). `existingPaths` are the
  * workspace's current paths: an equal spelling is a collision to ask about once (MC-3411), a spelling that differs only by
- * case or normalization is refused.
+ * case or normalization is refused. `fileLimit` is the most one file may hold, in bytes; a workspace import leaves it at the
+ * workspace file cap, the skill library passes its own.
  */
-export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[]): ZipImportPlan {
+export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[], fileLimit: number = WORKSPACE_LIMITS.fileBytes): ZipImportPlan {
     const budget = new UnpackBudget()
     const accepted: ZipAcceptedFile[] = []
     const refused: ZipRefusedEntry[] = []
@@ -322,8 +323,8 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
                 refuse('collides-with-existing', `The path differs from the existing "${present}" only by case or normalization.`)
                 continue
             }
-            if (entry.declaredSize > WORKSPACE_LIMITS.fileBytes) {
-                refuse('too-large', `The entry declares ${entry.declaredSize} bytes; a file holds at most ${WORKSPACE_LIMITS.fileBytes}.`)
+            if (entry.declaredSize > fileLimit) {
+                refuse('too-large', `The entry declares ${entry.declaredSize} bytes; a file holds at most ${fileLimit}.`)
                 continue
             }
             const data = locateData(bytes, entry)
@@ -334,20 +335,20 @@ export function planZipImport(bytes: Uint8Array, existingPaths: readonly string[
             let content: Uint8Array
             if (entry.method === 0) {
                 budget.add(data.length)
-                if (data.length > WORKSPACE_LIMITS.fileBytes) {
-                    refuse('too-large', `The entry holds ${data.length} bytes; a file holds at most ${WORKSPACE_LIMITS.fileBytes}.`)
+                if (data.length > fileLimit) {
+                    refuse('too-large', `The entry holds ${data.length} bytes; a file holds at most ${fileLimit}.`)
                     continue
                 }
                 content = data
             } else {
                 try {
-                    content = inflateBounded(data, budget)
+                    content = inflateBounded(data, budget, fileLimit)
                 } catch (error) {
                     if (error instanceof ArchiveRefusal) {
                         throw error
                     }
                     if (error instanceof EntryTooLarge) {
-                        refuse('too-large', `The entry unpacks past ${WORKSPACE_LIMITS.fileBytes} bytes.`)
+                        refuse('too-large', `The entry unpacks past ${fileLimit} bytes.`)
                     } else {
                         refuse('damaged', 'The entry data cannot be inflated.')
                     }

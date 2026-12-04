@@ -474,3 +474,35 @@ describe('exportWorkspaceZip', () => {
         expect(exportWorkspaceZip('nope')).toMatchObject({ ok: false, reason: 'no-workspace' })
     })
 })
+
+// T34: the per-file limit parameter the skill library passes. A workspace import passes nothing and keeps the workspace cap.
+describe('planZipImport per-file limit', () => {
+    const big = 'x'.repeat(2 * MIB)
+    const stored = (): Uint8Array => zipSync({ 'big.md': [text(big), { level: 0 }] })
+    const deflated = (): Uint8Array => zipSync({ 'big.md': [text(big), { level: 6 }] })
+
+    test('a 2 MiB file is accepted at a library limit of 4 MiB and refused for a workspace, stored or deflated', () => {
+        expect(WORKSPACE_LIMITS.fileBytes).toBeLessThan(2 * MIB)
+        for (const zip of [stored(), deflated()]) {
+            const library = planZipImport(zip, [], 4 * MIB)
+            expect(library.ok && library.accepted.map(file => file.path)).toEqual(['big.md'])
+            const workspace = planZipImport(zip, [])
+            expect(workspace.ok && workspace.accepted).toEqual([])
+            expect(workspace.ok && workspace.refused.map(entry => entry.reason)).toEqual(['too-large'])
+        }
+    })
+
+    test('the limit that applies is named in each refusal message: declared size, stored and deflate overrun', () => {
+        const messageOf = (zip: Uint8Array, limit: number): string => {
+            const plan = planZipImport(zip, [], limit)
+            return plan.ok ? plan.refused[0].detail : ''
+        }
+        expect(messageOf(stored(), 1000)).toContain('at most 1000.')
+        expect(messageOf(deflated(), 1000)).toContain('at most 1000.')
+        // A declared size that lies low reaches the data checks: the stored branch counts the data it holds, the deflate branch counts what it produces.
+        const lying = (zip: Uint8Array): Uint8Array => patchEntries(zip, (entry, view) => { view.setUint32(entry.declaredSizeAt, 10, true) })
+        expect(messageOf(lying(stored()), 1000)).toContain('holds')
+        expect(messageOf(lying(stored()), 1000)).toContain('at most 1000.')
+        expect(messageOf(lying(deflated()), 1000)).toContain('unpacks past 1000 bytes')
+    })
+})
