@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ChevronRightIcon, GripVerticalIcon, Trash2Icon } from '@lucide/svelte'
+    import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, GripVerticalIcon, Trash2Icon } from '@lucide/svelte'
     import { onMount } from 'svelte'
     import { language } from '../../lang'
     import { CACHE_ROLE_OPTIONS, createItemAnchor, isObjectEntry, ROLE_OPTIONS, TEMPLATE_ADD_TYPES, templateItemType, TYPE2_OPTIONS, type ItemAnchor, type TemplateItemType } from '../../ts/studio/edit/promptTemplateOps'
@@ -345,12 +345,8 @@
             class="flex min-h-11 min-w-11 cursor-grab touch-none select-none items-center justify-center rounded-md hover:bg-selected disabled:cursor-default disabled:opacity-50"
             onpointerdown={onhandle}
         ><GripVerticalIcon size={18} aria-hidden="true" /></button>
-        <button type="button" data-part="studio-preset-template-item-toggle" class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md text-left hover:bg-selected" aria-expanded={open} aria-controls={bodyId} onclick={ontoggle}>
-            {#if open}
-                <ChevronDownIcon size={16} aria-hidden="true" />
-            {:else}
-                <ChevronRightIcon size={16} aria-hidden="true" />
-            {/if}
+        <button type="button" data-part="studio-preset-template-item-toggle" class="group flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md text-left hover:bg-selected" aria-expanded={open} aria-controls={bodyId} onclick={ontoggle}>
+            <ChevronRightIcon size={16} aria-hidden="true" class="group-aria-expanded:rotate-90" />
             <span data-part="studio-preset-template-item-title" class="min-w-0 truncate font-bold">{title}</span>
             {#if name !== '' && type !== null}
                 <span data-part="studio-preset-template-item-type" class="shrink-0 text-xs text-textcolor2">{TYPE_LABELS[type]()}</span>
