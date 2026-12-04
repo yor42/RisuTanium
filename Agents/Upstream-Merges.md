@@ -627,3 +627,30 @@ No stored format changes: `characters` is a per-call Lua option and is never sav
 
 - None.
 - **Next merge:** `git log --first-parent e81b12038..upstream/main` (first-parent, not the full range). Move the suffix in `appSubVer` and `version.json` only when upstream bumps.
+
+## 2026-12-04 — merge of upstream/main `7b2e80bdf`
+
+Merge commit: the commit that records upstream as merged, last on this branch. Parents: the record commit and `7b2e80bdf`. It is `git merge -s ours` (precedent `MC-2976`, `MC-2341`): its tree equals the tree of the commit before it. After this merge, `git rev-list --count HEAD..upstream/main` is 0. No port commits: nothing in the range needed one.
+
+**Upstream range:** `edcd687e2..7b2e80bdf`: 13 commits by `git log`, of which 6 were already on `main` through the 2026-11-30 merge (`78a1de0d2`, `9a8561e4f`, `664ed7b06`, `1d6621ec1`, `8a7d5fce6`, `edcd687e2`; `git merge-base --is-ancestor` is true for each). Left: `e503f2f70` (a direct upstream commit), `600e4b40b` (upstream's PR merge of #1733 with its four own commits `1df0944c9`, `170ffca30`, `5c3a6f017`, `df53ca255`), and `7b2e80bdf` (upstream merging its own `main`, no change of its own). Upstream did not bump its version in the range. **Last upstream commit merged: `7b2e80bdf`.**
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `e503f2f70` fix: validate asset id format in `loadAsset` (must start with `assets/`, no `..` segment) | ALREADY COVERED | The fork's `loadAsset` (`src/ts/globalApi.svelte.ts`) goes through `readAssetBytes` and the app store, whose key rules (`src/ts/storage/store/keyRules.ts`) refuse an empty segment and any segment starting with `.`, so `..` never reaches the file system. A key that fails the rules reads as absent off Tauri and throws on Tauri. Taking upstream's check would change the error for non-`assets/` keys that the fork's store addresses deliberately (callers pass other store keys). |
+| `1df0944c9`, `170ffca30`, `5c3a6f017`, `df53ca255` (#1733, merged as `600e4b40b`) experimental option "Save Chats Separately" (`splitChatSaving`): `RisuSaveEncoder({ splitChats })`, `CHARACTER_WITHOUT_CHAT` plus per-chat `CHAT` blocks, `saveChangeTracking.svelte.ts`, `saveDb()` loop changes, Advanced settings toggle, en/ko strings | NOT APPLICABLE (writer), decoder read path recorded as a follow-up candidate | The option only changes how upstream's own live `database.bin` is written by `saveDb()`. The fork stores data through store2 and the page byte store (`MC-350`), not through `saveDb()`'s block encoder, so the setting, tracker and encoder have nothing to attach to; the toggle would do nothing. Upstream's `.bin` backups and Drive copies go through `encodeRisuSave` (no `splitChats`), checked with `git grep -n "new RisuSaveEncoder" upstream/main`: only the two `saveDb()` call sites pass it. So no upstream `.bin` contains split chats and `MC-175`/`MC-223` are not touched. |
+| `7b2e80bdf` | NO CHANGE OF ITS OWN | Upstream merging its `main` into itself. |
+
+### Persistence
+
+No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`). One compatibility edge, not acted on: an upstream user's raw live `database.bin` written with "Save Chats Separately" on holds `CHARACTER_WITHOUT_CHAT` blocks whose `chats` is `{ "__risuSplitChats": 1, "ids": [...] }` plus `CHAT` blocks named `chat-<chaId>-<chatId>`. The fork's `RisuSaveDecoder` (`risuSave.ts`) and the streaming reader (`binDatabaseStream.ts`, which only delivers `CHARACTER_*` blocks) would read such a character with no chats. Only a raw upstream data file reaches that path, never a `.bin` export, so it is a candidate, not a defect.
+
+### Evidence
+
+Read only: `git diff edcd687e2 upstream/main` (9 files: `en.ts`, `ko.ts`, `globalApi.svelte.ts`, `advancedSettingsData.ts`, `database.svelte.ts`, `risuSave.ts`, `risuSave.test.ts`, `saveChangeTracking.svelte.ts` and its test), the fork's `RisuSaveType`, `RisuSaveDecoder`, `binDatabaseStream.ts` and `readAssetBytes`, `keyRules.ts`. No test was run: no application file changes.
+
+### Follow-ups
+
+- Candidate, maintainer's call: teach the fork's decoder and streaming reader to attach `CHAT` blocks of a split character (upstream's `attachSplitChats`, `getSplitChatIds`, placeholder and recovery rules), so a raw upstream save written with the option still imports with its chats. Reads only; no writer. Not filed.
+- **Next merge:** `git log --first-parent 7b2e80bdf..upstream/main`. Move the suffix in `appSubVer` and `version.json` only when upstream bumps.
