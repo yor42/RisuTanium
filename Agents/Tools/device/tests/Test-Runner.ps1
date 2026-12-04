@@ -851,7 +851,7 @@ try {
             'const mode = env.FAKE_APK || "unsigned"',
             'if (mode === "unsigned" || mode === "both") fs.writeFileSync(path.join(apkDir, "app-universal-release-unsigned.apk"), "apk")',
             'if (mode === "signed" || mode === "both") fs.writeFileSync(path.join(apkDir, "app-universal-release.apk"), "apk")',
-            'fs.writeFileSync(path.join(root, "obs.json"), JSON.stringify({ measure: env.VITE_RISU_MEASURE === undefined ? null : env.VITE_RISU_MEASURE }))'
+            'fs.writeFileSync(path.join(root, "obs.json"), JSON.stringify({ measure: env.VITE_RISU_MEASURE === undefined ? null : env.VITE_RISU_MEASURE, argv: process.argv.slice(2) }))'
         )
         function Invoke-MeasureBuildCase([string]$Name, [string]$Extra, [switch]$Props, [switch]$StaleUnsigned) {
             $mbRepo = Join-Path $srDir ('mb-' + $Name)
@@ -891,6 +891,15 @@ try {
             Assert ($mbPlain.Code -eq 1 -and $mbPlain.Res -and $mbPlain.Res.verdict -eq 'fail' -and $mbPlain.Res.reason -match '__risuGcNow') 'measure build: without -Measure a build with measurement code fails the full dist check at the build-apk call site'
             $mbOk = Invoke-MeasureBuildCase 'ok' '-Measure -BuildEnv @{ VITE_RISU_MEASURE = ''0'' }'
             Assert ($mbOk.Code -eq 0 -and $mbOk.Res -and $mbOk.Res.verdict -eq 'pass' -and $mbOk.Res.measure_build -eq $true -and $mbOk.Res.label -match 'MEASUREMENT build' -and $mbOk.Text -match 'label=MEASUREMENT build' -and $mbOk.Obs.measure -eq '1') 'measure build: -Measure passes the fault-only check, labels the result, and sets VITE_RISU_MEASURE=1 over a -BuildEnv value'
+            Assert (@($mbOk.Obs.argv) -notcontains '--features') 'measure build: -Measure alone carries no --features argument'
+            $mbFeat = Invoke-MeasureBuildCase 'feature' '-Measure -MeasureFeature'
+            $mbFeatArgv = @($mbFeat.Obs.argv)
+            $mbFeatAt = [array]::IndexOf($mbFeatArgv, '--features')
+            Assert ($mbFeat.Code -eq 0 -and $mbFeat.Res -and $mbFeat.Res.verdict -eq 'pass' -and $mbFeat.Res.measure_build -eq $true -and $mbFeat.Res.measure_feature -eq $true -and $mbFeat.Text -match 'label=MEASUREMENT build .* feature=measure apk=' -and $mbFeatAt -ge 0 -and $mbFeatArgv[$mbFeatAt + 1] -eq 'measure' -and $mbFeat.Obs.measure -eq '1') 'measure build: -Measure -MeasureFeature passes the fault-only check, labels the result as a feature build and appends --features measure'
+            $mbFeatBare = Invoke-MeasureBuildCase 'feature-bare' '-MeasureFeature'
+            Assert ($mbFeatBare.Code -eq 1 -and $mbFeatBare.Res -and $mbFeatBare.Res.verdict -eq 'fail' -and $mbFeatBare.Res.reason -match 'refused: -MeasureFeature is only accepted with -Measure' -and $null -eq $mbFeatBare.Obs) 'measure build: -MeasureFeature without -Measure is refused before building'
+            $mbFeatFault = Invoke-MeasureBuildCase 'feature-fault' '-Measure -MeasureFeature -BuildEnv @{ FAKE_FAULT = ''1'' }'
+            Assert ($mbFeatFault.Code -eq 1 -and $mbFeatFault.Res -and $mbFeatFault.Res.verdict -eq 'fail' -and $mbFeatFault.Res.reason -match 'module fault switch') 'measure build: -Measure -MeasureFeature still fails a build whose dist carries the fault marker'
             $mbFault = Invoke-MeasureBuildCase 'fault' '-Measure -BuildEnv @{ FAKE_FAULT = ''1'' }'
             Assert ($mbFault.Code -eq 1 -and $mbFault.Res -and $mbFault.Res.verdict -eq 'fail' -and $mbFault.Res.reason -match 'module fault switch') 'measure build: -Measure still fails a build whose dist carries the fault marker'
 

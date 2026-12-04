@@ -1390,13 +1390,23 @@ pub async fn native_import_plan(job: String, entries: Vec<PlanItem>) -> Result<V
 }
 
 /// Starts the copy on its own thread and returns at once.
+#[cfg(not(feature = "measure"))]
 #[tauri::command]
 pub async fn native_import_copy(job: String, workers: Option<u32>) -> Result<Value, String> {
-    #[cfg(feature = "measure")]
-    let ops = Arc::new(crate::native_measure::MeasuredOps);
-    #[cfg(not(feature = "measure"))]
-    let ops = Arc::new(RealOps);
-    start_copy(slot(), &job, workers, ops)
+    start_copy(slot(), &job, workers, Arc::new(RealOps))
+}
+
+/// Starts the copy on its own thread and returns at once. A measurement build
+/// takes the optional `knobs` of the timed copy; without them it copies as the
+/// release build does.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn native_import_copy(
+    job: String,
+    workers: Option<u32>,
+    knobs: Option<crate::native_measure::Knobs>,
+) -> Result<Value, String> {
+    start_copy(slot(), &job, workers, Arc::new(crate::native_measure::MeasuredOps::new(knobs.unwrap_or_default())))
 }
 
 /// The state of the job, or of the slot when no job is named.
@@ -3285,5 +3295,59 @@ mod tests {
         assert_eq!(invoke(&picked).expect_err("not granted"), json!("refused-path: not in scope"));
         // A granted ordinary file opens in tw2b through the same root function; the process slot
         // is left untouched here because another test asserts it stays empty.
+    }
+
+    /// `native_import_copy` through the IPC layer of a mock app, for a job that
+    /// does not exist, so no copy starts.
+    fn copy_through_ipc(args: Value) -> Result<tauri::ipc::InvokeResponseBody, Value> {
+        use tauri::ipc::{CallbackFn, InvokeBody};
+        use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY};
+        let app = mock_builder()
+            .invoke_handler(tauri::generate_handler![native_import_copy])
+            .build(mock_context(noop_assets()))
+            .expect("the mock app builds");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::App("index.html".into()))
+            .build()
+            .expect("a mock webview");
+        let local_url = if cfg!(any(windows, target_os = "android")) { "http://tauri.localhost" } else { "tauri://localhost" };
+        get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "native_import_copy".into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: local_url.parse().unwrap(),
+                body: InvokeBody::Json(args),
+                headers: tauri::http::HeaderMap::new(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+    }
+
+    #[cfg(feature = "measure")]
+    #[test]
+    fn the_measure_copy_command_refuses_an_unknown_knob_and_accepts_known_ones() {
+        let unknown = copy_through_ipc(json!({ "job": "bogus", "workers": 1, "knobs": { "x": 1 } }))
+            .expect_err("an unknown knob field is refused");
+        assert_ne!(unknown, json!("noJob"));
+        let empty = copy_through_ipc(json!({ "job": "bogus", "workers": 1, "knobs": {} })).expect_err("no such job");
+        assert_eq!(empty, json!("noJob"));
+        let absent = copy_through_ipc(json!({ "job": "bogus", "workers": 1 })).expect_err("no such job");
+        assert_eq!(absent, json!("noJob"));
+    }
+
+    #[cfg(not(feature = "measure"))]
+    #[test]
+    fn the_release_copy_command_keeps_two_parameters_and_ignores_a_knobs_key() {
+        use std::future::Future;
+        fn takes<F, Fut>(_: F)
+        where
+            F: Fn(String, Option<u32>) -> Fut,
+            Fut: Future<Output = Result<Value, String>>,
+        {
+        }
+        takes(native_import_copy);
+        let answer = copy_through_ipc(json!({ "job": "bogus", "workers": 1, "knobs": { "x": 1 } })).expect_err("no such job");
+        assert_eq!(answer, json!("noJob"));
     }
 }

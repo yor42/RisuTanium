@@ -81,6 +81,9 @@ export const NATIVE_IMPORT_WORKERS = 1
 const WORKERS_KEY = 'risu-measure-native-workers'
 const IDENTITY_KEY = 'risu-measure-native-identity'
 const CHECK_KEY = 'risu-measure-native-check'
+const LAYOUT_KEY = 'risu-measure-native-layout'
+const SYNC_KEY = 'risu-measure-native-sync'
+const TEMP_KEY = 'risu-measure-native-temp'
 
 //#region job flag
 
@@ -117,6 +120,82 @@ export function nativeCheckKnob(measure: boolean, raw: string | null): 'header' 
     return measure && (raw === 'header' || raw === 'nowalk') ? raw : null
 }
 
+/** What a measurement build's layout, sync and temp knobs ask for; a release build never carries a value. `syncOff` and `tempSub` are the page's names, not the wire names of the copy command. */
+export interface NativeMeasureKnobs {
+    layout: 'zz' | 'shard32' | null
+    syncOff: boolean
+    tempSub: boolean
+}
+
+/**
+ * Reads the three copy knobs. An absent or empty value is the default; the only recognised values are `zz` or `shard32`
+ * (layout), `off` (sync) and `subdir` (temp). Any other value is invalid and names its field, never the value. A release
+ * build (`measure` false) ignores every raw value.
+ */
+export function nativeMeasureKnobsOf(
+    measure: boolean,
+    raw: { layout: string | null, sync: string | null, temp: string | null },
+): { kind: 'ok', knobs: NativeMeasureKnobs } | { kind: 'invalid', fields: ('layout' | 'sync' | 'temp')[] } {
+    const knobs: NativeMeasureKnobs = { layout: null, syncOff: false, tempSub: false }
+    if (!measure) {
+        return { kind: 'ok', knobs }
+    }
+    const fields: ('layout' | 'sync' | 'temp')[] = []
+    if (raw.layout === 'zz' || raw.layout === 'shard32') {
+        knobs.layout = raw.layout
+    } else if (raw.layout !== null && raw.layout !== '') {
+        fields.push('layout')
+    }
+    if (raw.sync === 'off') {
+        knobs.syncOff = true
+    } else if (raw.sync !== null && raw.sync !== '') {
+        fields.push('sync')
+    }
+    if (raw.temp === 'subdir') {
+        knobs.tempSub = true
+    } else if (raw.temp !== null && raw.temp !== '') {
+        fields.push('temp')
+    }
+    return fields.length > 0 ? { kind: 'invalid', fields } : { kind: 'ok', knobs }
+}
+
+/** Measurement build only: the one note per import that echoes the effective knobs; `none` stands for a default. */
+export function nativeMeasureKnobsNote(knobs: NativeMeasureKnobs): string {
+    if (!MEASURE) {
+        return ''
+    }
+    return `native measure knobs layout=${knobs.layout ?? 'none'} sync=${knobs.syncOff ? 'off' : 'none'} temp=${knobs.tempSub ? 'subdir' : 'none'}`
+}
+
+/** Measurement build only: the `knobs` argument of the copy command, null when neither the sync nor the temp knob is set. */
+export function nativeCopyKnobsArg(knobs: NativeMeasureKnobs): { noFileSync?: true, tempSubdir?: true } | null {
+    if (!MEASURE || (!knobs.syncOff && !knobs.tempSub)) {
+        return null
+    }
+    return {
+        ...(knobs.syncOff ? { noFileSync: true as const } : {}),
+        ...(knobs.tempSub ? { tempSubdir: true as const } : {}),
+    }
+}
+
+/**
+ * The measurement layout of a planned asset key: `zz` puts every asset under `assets/zz/`, `shard32` under `assets/<hh>/` where
+ * `hh` is the first hex byte of the name modulo 32 as two lowercase digits. A name that does not start with two hex digits keeps
+ * its key.
+ */
+export function measureLayoutKey(key: string, layout: 'zz' | 'shard32'): string {
+    const slash = key.lastIndexOf('/')
+    const dir = key.slice(0, slash + 1)
+    const name = key.slice(slash + 1)
+    if (layout === 'zz') {
+        return `${dir}zz/${name}`
+    }
+    if (!/^[0-9a-fA-F]{2}/.test(name)) {
+        return key
+    }
+    return `${dir}${(parseInt(name.slice(0, 2), 16) % 32).toString(16).padStart(2, '0')}/${name}`
+}
+
 function readKnob(key: string): string | null {
     try {
         return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
@@ -131,6 +210,19 @@ export function nativeImportWorkers(): number {
 
 function identityForcedToFail(): boolean {
     return MEASURE ? nativeIdentityKnob(true, readKnob(IDENTITY_KEY)) : false
+}
+
+/** Measurement build only: the effective copy knobs. An unrecognised value notes its key and refuses the import. */
+function requireNativeMeasureKnobs(note: (text: string) => void): NativeMeasureKnobs {
+    const parsed = MEASURE
+        ? nativeMeasureKnobsOf(true, { layout: readKnob(LAYOUT_KEY), sync: readKnob(SYNC_KEY), temp: readKnob(TEMP_KEY) })
+        : nativeMeasureKnobsOf(false, { layout: null, sync: null, temp: null })
+    if (parsed.kind === 'invalid') {
+        const keyOf = { layout: LAYOUT_KEY, sync: SYNC_KEY, temp: TEMP_KEY }
+        note(`native measure knob invalid ${parsed.fields.map((field) => keyOf[field]).join(',')}`)
+        throw new NativeRefusal('measureKnob', 'a measurement knob holds an unrecognised value')
+    }
+    return parsed.knobs
 }
 
 //#endregion
@@ -224,8 +316,9 @@ export async function nativePlan(job: string, items: readonly NativePlanItem[]):
     await call('native_import_plan', { job, entries: items })
 }
 
-export async function nativeCopy(job: string, workers: number): Promise<void> {
-    await call('native_import_copy', { job, workers })
+/** `knobs` rides along only in a measurement build that set the sync or temp knob; otherwise the call is `{ job, workers }`. */
+export async function nativeCopy(job: string, workers: number, knobs: { noFileSync?: true, tempSubdir?: true } | null = null): Promise<void> {
+    await call('native_import_copy', knobs === null ? { job, workers } : { job, workers, knobs })
 }
 
 function readStatus(raw: unknown): NativeStatus {
@@ -419,9 +512,13 @@ function sameWindow(a: Uint8Array, b: Uint8Array): boolean {
  * re-reads from its own file (`checkListedHeaders`). The page's index is built from the listing. A measurement build also walks
  * the file and compares the two index entry by entry; the walk rides on the answer so a fallback does not repeat it. Every
  * refusal closes the job and answers `fallback`; a Cancel closes it and answers `canceled`; Rust refusing the open as busy
- * answers `busy`. A `ready` answer leaves the job open for the caller to close.
+ * answers `busy`. A `ready` answer leaves the job open for the caller to close. A measurement build whose copy knob holds an
+ * unrecognised value throws before opening, so no job exists and the restore ends failed.
  */
 export async function openNativeImport(deps: NativeOpenDeps): Promise<NativeOpenResult> {
+    if (MEASURE) {
+        requireNativeMeasureKnobs(deps.note)
+    }
     let job: string
     let size: number
     try {
@@ -578,6 +675,16 @@ export type NativePlanResult =
  * page's items are dropped; only the inlay parts and the names left out for size are kept.
  */
 export async function planNativeImport(job: string, names: readonly string[], deps: NativePlanDeps): Promise<NativePlanResult> {
+    let knobs: NativeMeasureKnobs | null = null
+    if (MEASURE) {
+        try {
+            knobs = requireNativeMeasureKnobs(deps.note)
+        } catch (error) {
+            await closeNativeJobQuietly(job)
+            throw error
+        }
+        deps.note(nativeMeasureKnobsNote(knobs))
+    }
     const planner = createNativeImportPlanner({ judge: deps.judge, noteWritten: deps.noteWritten, withGroups: true })
     const inlays: NativeInlayPart[] = []
     const tooLargeNames: string[] = []
@@ -600,7 +707,12 @@ export async function planNativeImport(job: string, names: readonly string[], de
             } else if (planned.kind === 'tooLarge') {
                 tooLargeNames.push(names[ordinal])
             } else if (planned.kind === 'asset') {
-                page.push({ ordinal, key: planned.key, compare: planned.compare, group: planned.group })
+                let key = planned.key
+                if (MEASURE && knobs !== null && knobs.layout !== null) {
+                    key = measureLayoutKey(planned.key, knobs.layout)
+                    deps.noteWritten(key)
+                }
+                page.push({ ordinal, key, compare: planned.compare, group: planned.group })
                 plannedBytes += entry.dataLength
                 if (page.length >= NATIVE_PLAN_PAGE) {
                     await nativePlan(job, page)
@@ -716,7 +828,8 @@ export interface NativeCopyEnd {
  */
 export async function runNativeCopy(job: string, deps: NativeCopyDeps): Promise<NativeCopyEnd> {
     try {
-        await nativeCopy(job, deps.workers)
+        const arg = MEASURE ? nativeCopyKnobsArg(requireNativeMeasureKnobs(deps.note)) : null
+        await nativeCopy(job, deps.workers, arg)
     } catch (error) {
         await closeNativeJobQuietly(job)
         throw error

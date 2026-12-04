@@ -145,6 +145,11 @@ pwsh -NoProfile -File Agents\Tools\device\build-apk.ps1 -OutDir $env:TEMP\risu-b
   `RISU_ANDROID_*` name is set in `-BuildEnv` or the process environment; the reason names the cause and the variable
   names, never a value. After the build it accepts only an unsigned APK this run wrote: a stale one
   (`artifactFresh` false) or a signed-name APK written by the run fails, and the result names the file not to use.
+- `-MeasureFeature` (accepted only with `-Measure`; alone it is a recorded refusal before building) appends `--features measure`
+  to the `tauri android build` arguments, so the APK also carries the Rust measurement code (`src-tauri` feature `measure`).
+  The signing refusal, the fresh-unsigned check and the `--fault-only` dist check run unchanged. On a pass `result.json` also
+  gains `measure_feature=true` and the `label=` line carries ` feature=measure`:
+  `pwsh -NoProfile -File Agents\Tools\device\build-apk.ps1 -OutDir <scratch> -Kind release -Measure -MeasureFeature`.
 - Without `-Measure` nothing changes: the full default check runs, and a build made with `VITE_RISU_MEASURE=1` in `-BuildEnv`
   fails it. `sign-release.ps1` (the real release key) always runs the full default check and has no such switch, so a
   measurement APK cannot pass it.
