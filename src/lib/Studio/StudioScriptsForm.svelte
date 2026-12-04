@@ -473,7 +473,7 @@
             {/if}
         </div>
         <div data-part="studio-scripts-lowlevel" class="flex flex-wrap items-center gap-2 text-sm text-textcolor2">
-            <p>{lowLevel ? language.studioScriptsLowLevelOn : language.studioScriptsLowLevelOff}</p>
+            <p id="{formToken}-lowlevel">{lowLevel ? language.studioScriptsLowLevelOn : language.studioScriptsLowLevelOff}</p>
             <button type="button" data-part="studio-scripts-lowlevel-change" class={buttonClass} onclick={() => selectStudioNode(selectionKey, 'advanced', null)}>{language.studioScriptsLowLevelChange}</button>
         </div>
         {#if notice}
@@ -503,6 +503,7 @@
                 <LongTextField
                     port={luaPort}
                     part="studio-scripts-lua"
+                    describedby="{formToken}-lowlevel"
                     label={language.triggerScript}
                     kind="advanced"
                     mode="plain"
@@ -545,6 +546,7 @@
                 <LongTextField
                     port={charjsPort}
                     part="studio-scripts-charjs"
+                    describedby="{formToken}-charjs-note"
                     label={language.charjs}
                     kind="advanced"
                     mode="plain"
@@ -562,7 +564,7 @@
                     <summary class="min-h-11 cursor-pointer">{language.helpBlock}</summary>
                     <p class="whitespace-pre-wrap text-sm text-textcolor2">{language.help.charjs}</p>
                 </details>
-                <p class="text-sm text-textcolor2">{language.studioScriptsCharjsNote}</p>
+                <p id="{formToken}-charjs-note" class="text-sm text-textcolor2">{language.studioScriptsCharjsNote}</p>
             </div>
         {/if}
 

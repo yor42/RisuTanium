@@ -285,6 +285,14 @@ describe('T1: the character 배경 HTML kind has its form', () => {
         expect(part('studio-detail-readonly')).toBeNull()
     })
 
+    test('the textarea is described by the hint element', async () => {
+        await open({ backgroundHTML: '' })
+        const ids = (area().getAttribute('aria-describedby') ?? '').split(' ')
+        const hint = document.getElementById(ids[ids.length - 1])
+        expect(hint).not.toBeNull()
+        expect(hint!.textContent).toContain('studioCharHtmlHint')
+    })
+
     test('two inputs inside the coalescing window are one step with one mark per landed write, and the form stays the same element from blank to text and back', async () => {
         const service = await open({ backgroundHTML: '' })
         const form = part('studio-char-html-form')

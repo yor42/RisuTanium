@@ -44,6 +44,8 @@
     const read = $derived(readStored(live?.backgroundHTML, 'text'))
     const previewSource = (): PreviewSourceInput => ({ owner: live ?? null, chat: live?.chats?.[live.chatPage] ?? null, globals: DBState.db.globalChatVariables ?? {} })
 
+    const formId = $props.id()
+    const hintId = `${formId}-hint`
     let refusal = $state<StudioRefusal | null>(null)
     function noted(result: StudioResult | null): void {
         if (result === null) return
@@ -67,6 +69,7 @@
         <LongTextField
             {port}
             part="studio-char-background"
+            describedby={hintId}
             label={language.backgroundHTML}
             kind="advanced"
             mode="html+cbs"
@@ -85,7 +88,7 @@
             <summary class="min-h-11 cursor-pointer">{language.helpBlock}</summary>
             <p class="whitespace-pre-wrap text-sm text-textcolor2">{language.help.backgroundHTML}</p>
         </details>
-        <p class="text-sm text-textcolor2">{language.studioCharHtmlHint}</p>
+        <p id={hintId} class="text-sm text-textcolor2">{language.studioCharHtmlHint}</p>
         {#if refusal}
             <p role="alert" data-part="studio-form-refusal" class="text-sm text-draculared">{refusalText(refusal)}</p>
         {/if}
