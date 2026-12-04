@@ -47,10 +47,22 @@ Stage S2 covers keyed conversations, the writer with dirty tracking, the History
 - Inherited from S1: R3-E2, R3-E4, E4 park dialog, proxy body limit, E8 empty id.
 
 ## Device rows (MC-2713, from the actual diff)
-- S1-D1, Note 9, synthetic profile: Settings > Data > backup chooser, the Everything scope hint at phone width (wrap, no clipping). A look only.
-- D6, Note 9, synthetic profile: create two Utility conversations through the S2 writer, run a full `.rtb` export, restore after `pm clear`, and check History lists both with their turns. Picker taps by the agent (MC-7502).
-- The plan's D1-D5 and D8-D10 touch S2 behaviour but are not owed by this stage's brief. They stay owed for the ticket and are listed in the PR.
-- Status at PR open: see the PR body. The APK build was refused by the device-track cap while stale device dispatches held it.
+APK: release-kind test build of 4e4a61ee3 (signed SHA-256 b1f3d2393b9c0af3291b3896123d70ee6bddf6983a25370b1f04e240cac3d881, test key). Runs are under `%TEMP%/risu-b715/1266s2/dev`, `dev2` and `dev3`, each with a result file, screenshots and the guard log. Every lease was released clean.
+- D6 steps 1-3: PASS.
+  - Phone 2 (run 1): a connection and a task preset were made through the UI against a local mock. Two Utility conversations were saved by the S2 writer, and History showed "2 saved conversations" with both titles and the Utility badge. After a force-stop and relaunch, History listed the same two in the same order. Resume showed all 4 turns of the first one.
+  - Phone 1 (run 2): the same History result.
+- D6 steps 4-7 (full `.rtb` export, `pm clear`, restore, compare): OWED, not run.
+  - Runs 1 and 2 reached the Android save picker. The guard's `pick` verb locates the Save button but not the filename field.
+  - In each run, a picker crop wider than the controls was viewed: a Downloads header and one row, which the maintainer ruled a leftover (MC-7503). The crops were deleted.
+  - Run 3 (the maintainer would tap the picker) stopped earlier, at the Utility mode switch. The located tap did nothing, twice.
+  - The maintainer chose to leave the leg owed. A later device run, or a guard `pick` extension for the filename field, finishes it.
+- S1-D1: moved to a PC row (MC-7503). On a phone the backup scope sheet is not reachable: the Settings shell is off for the mobile GUI.
+- Runner deviations, recorded in the result files: input after a failed locate (run 1, twice; nothing left the app), one chained locate and tap, one unneeded `dumpsys window windows` (output not read), and the over-wide picker crops above.
+- Leftovers for #1266:
+  - L1: the classic panel's "Save RisuTanium Backup (.rtb)" confirm does not say that saved Utility conversations are included (MC-7206 help, MC-7503). It needs a new string, decided in a later stage.
+  - L2: the D6 export and restore leg.
+  - L3: the S1-D1 PC row.
+- The plan's D1-D5 and D8-D10 touch S2 behaviour. They stay owed for the ticket.
 
 ## Next stage
 S3 adds the token cap, the accumulator and the usage display. It starts only after the maintainer is asked (MC-3621/3622). S3 reads PLAN.md, this file and the S1 handoff. Scratch: `%TEMP%/risu-b715/1266s2/` (reviewer scratch copies have node_modules junctions: remove the junction alone, then the directory).
