@@ -47,11 +47,11 @@ const ON_SELECTED: Readonly<Record<string, number>> = {
     [`${ROOT}/SettingsShellPage.svelte`]: 1,
 }
 // Static (unvariant) fills on the selected role that draw text: the text beside the fill reads the on-selected role. The census holds a
-// text-textcolor right after the fill for the two buttons (converted), and none for the persona active chip, whose text class is new (added).
+// text-textcolor right after the fill for the two buttons (converted), and none for the persona active chip and the plugin hot badge, whose text class is new (added).
 // Each file pins how many it has, so a new static selected fill that keeps the text role fails here.
 const STATIC_ON_SELECTED: Readonly<Record<string, { convert: number, add: number }>> = {
     [`${ROOT}/persona/PersonaBuilder.svelte`]: { convert: 1, add: 0 },
-    [`${ROOT}/plugins/PluginRow.svelte`]: { convert: 1, add: 0 },
+    [`${ROOT}/plugins/PluginRow.svelte`]: { convert: 1, add: 1 },
     [`${ROOT}/PersonasShellPage.svelte`]: { convert: 0, add: 1 },
 }
 

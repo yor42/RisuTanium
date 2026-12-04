@@ -500,6 +500,7 @@
   "hover:text-textcolor",
   "bg-darkbutton",
   "text-textcolor",
+  "bg-selected",
   "text-textcolor2",
   "class:text-textcolor2",
   "class:text-draculared",

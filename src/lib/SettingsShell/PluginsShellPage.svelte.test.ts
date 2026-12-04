@@ -223,7 +223,7 @@ describe('a 3.0 plugin row', () => {
         hotReloading.push('p')
         try {
             const { target } = render()
-            const badge = part(item(target, 'p'), 'settings-plugin-hot-badge')!
+            const badge = [...item(target, 'p').querySelectorAll<HTMLElement>('span')].find((el) => el.textContent === language.settingsPage.hotBadge)!
             expect(badge.textContent).toBe(language.settingsPage.hotBadge)
             expect(badge.className).toContain('bg-(--settings-selected)')
             expect(badge.className).toContain('text-(--settings-on-selected)')
