@@ -302,6 +302,8 @@ describe('the module asset editor on an installed AssetList', () => {
         await settle()
 
         expect(apiMocks.saveAssetFromBlob).toHaveBeenCalledWith(picked, 'png')
+        // Compatibility guard (stage C): the add picker arms the native asset save, whose files go to saveAssetFromBlob.
+        expect(apiMocks.selectMultipleFileObjects).toHaveBeenCalledWith(expect.any(Array), { nativeSource: true })
         expect(inputs(target)).toHaveLength(3)
         expect(DBState.db.modules[0].assets![2]).toEqual(['New.PNG', 'assets/saved', 'png'])
         expect(tracker.modules).toBe(true)

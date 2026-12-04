@@ -692,7 +692,7 @@
                             <button class="hover:text-textcolor2" aria-label={language.add} onclick={async () => {
                                 if(DBState.db.characters[$selectedCharID].type === 'character'){
                                     const chaId = DBState.db.characters[$selectedCharID].chaId
-                                    const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'])
+                                    const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'], { nativeSource: true })
                                     if(!da){
                                         return
                                     }
@@ -1083,7 +1083,7 @@
                     'ogg',
                     'aac',
                     'mp3'
-                ])
+                ], { nativeSource: true })
                 if(!audio){
                     return null
                 }
