@@ -30,7 +30,8 @@ const LOCKS: BinLeaveOutEntry = { kind: 'presetLocks', ids: ['sampling', 'reason
 const TASK_PARAMETERS: BinLeaveOutEntry = { kind: 'taskParameters', presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens', 'Mix / otherAx / replaced block'] }
 const IRIS: BinLeaveOutEntry = { kind: 'irisHistory', count: 1 }
 const CONVERSATIONS: BinLeaveOutEntry = { kind: 'utilityConversations', count: 2, unreadable: 1, limits: true }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS]
+const SKILL_LIBRARY: BinLeaveOutEntry = { kind: 'skillLibrary', count: 2, names: ['Writing helper', '#2'], limits: true }
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -47,6 +48,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'taskParameters': return language.settingsShellDataLeaveOutTaskParameters(entry.presets.length)
         case 'irisHistory': return language.settingsShellDataKindIrisHistory
         case 'utilityConversations': return language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits)
+        case 'skillLibrary': return language.settingsShellDataLeaveOutSkillLibrary(entry.count, entry.limits)
     }
 }
 
@@ -59,8 +61,31 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 4095 non-empty combinations of the twelve kinds', () => {
-        expect(subsets()).toHaveLength(4095)
+    test('there are 8191 non-empty combinations of the thirteen kinds', () => {
+        expect(subsets()).toHaveLength(8191)
+    })
+
+    test('the skill library is one app item per variant, names its entries in the detail, and is labelled in the result line', () => {
+        const only = (names: string[], limits: boolean): BinLeaveOutEntry => ({ kind: 'skillLibrary', count: names.length, names, limits })
+        expect(leaveOutSheetDef([only(['A', 'B'], false)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 skill library entries')])
+        expect(leaveOutSheetDef([only(['A'], false)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 skill library entry')])
+        expect(leaveOutSheetDef([only([], true)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('the limits you set for the skill library')])
+        expect(leaveOutSheetDef([only(['A', '#2'], true)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 skill library entries and the limits you set for the skill library')])
+        expect((leaveOutSheetDef([only(['A', '#2'], false)]).detail ?? []).some((line) => line.includes('A, #2'))).toBe(true)
+        // Limits alone name no entry, so the detail holds nothing beyond the fixed first line.
+        expect(leaveOutSheetDef([only([], true)]).detail).toEqual([language.settingsShellDataLeaveOutStays])
+        expect(leftOutKindLabels([only([], true)])).toEqual([language.settingsShellDataKindSkillLibrary])
+    })
+
+    test('a workspaces entry with configured names puts one extra line in the detail, and none without', () => {
+        const plain: BinLeaveOutEntry = { kind: 'workspaces', count: 2, names: ['Notes', 'Drafts'] }
+        const configured: BinLeaveOutEntry = { kind: 'workspaces', count: 2, names: ['Notes', 'Drafts'], configured: ['Notes'] }
+        const line = language.settingsShellDataLeaveOutWorkspacesConfigured(1, ['Notes'], 0)
+        expect(leaveOutSheetDef([configured]).detail).toContain(line)
+        expect(leaveOutSheetDef([plain]).detail).not.toContain(line)
+        expect(leaveOutSheetDef([plain]).detail).toHaveLength((leaveOutSheetDef([configured]).detail ?? []).length - 1)
+        expect(leaveOutSheetDef([configured]).consequences).toEqual(leaveOutSheetDef([plain]).consequences)
+        expect(line).toContain('Notes')
     })
 
     test('T-X2 the Iris conversations are named on the app-data line and labelled in the result line', () => {
@@ -191,6 +216,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindTaskParameters,
             language.settingsShellDataKindIrisHistory,
             language.settingsShellDataKindConversations,
+            language.settingsShellDataKindSkillLibrary,
         ])
     })
 })

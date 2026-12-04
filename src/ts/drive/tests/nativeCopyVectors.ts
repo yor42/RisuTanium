@@ -46,7 +46,7 @@ export interface VectorEntry {
 /** What the planner answers for one entry; `key`, `compare` and `group` are present for an asset only. */
 export interface VectorPlanRow {
     name: string
-    kind: 'inlay' | 'tooLarge' | 'skip' | 'pack' | 'asset'
+    kind: 'inlay' | 'tooLarge' | 'skip' | 'pack' | 'library' | 'asset'
     key?: string
     compare?: boolean
     group?: number

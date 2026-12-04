@@ -1,4 +1,4 @@
-import { carryUnknownFields, KNOWN_FIELDS, REQ_CHAT_ALT, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_MODULE_BUCKETS, REQ_TASK_PRESETS, REQ_WORKSPACES, unionReq, type ListRef, type Manifest, type Ref } from '../format'
+import { carryUnknownFields, KNOWN_FIELDS, REQ_CHAT_ALT, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_MODULE_BUCKETS, REQ_SKILL_LIBRARY, REQ_TASK_PRESETS, REQ_WORKSPACES, unionReq, type ListRef, type Manifest, type Ref } from '../format'
 import { sameJsonValue } from './normalize'
 import { PLUGIN_STORAGE_BUCKETS } from './pluginStorage'
 
@@ -38,6 +38,8 @@ export interface ManifestParts {
     utilityConversations?: Ref[]
     /** The type 30 unit of unsent message edits and hint flags; its presence adds the `chat-drafts` token, which a later write never lowers. */
     chatDrafts?: Ref
+    /** Whether the config-root `utilityLibrary` field is present and not an empty array; it adds the `skill-library` token, which a later write never lowers. */
+    skillLibrary?: boolean
 }
 
 /**
@@ -93,6 +95,7 @@ export function buildManifest(parts: ManifestParts): Manifest {
             MANIFEST_REQ, parts.chatAlt ? [REQ_CHAT_ALT] : [], hasTaskPresets ? [REQ_TASK_PRESETS] : [],
             parts.moduleBuckets?.length ? [REQ_MODULE_BUCKETS] : [], hasWorkspaces ? [REQ_WORKSPACES] : [],
             parts.chatDrafts !== undefined ? [REQ_CHAT_DRAFTS] : [], hasConversations ? [REQ_CONVERSATIONS] : [],
+            parts.skillLibrary === true ? [REQ_SKILL_LIBRARY] : [],
         ),
         seq: parts.seq,
         createdAt: parts.createdAt,

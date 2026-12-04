@@ -396,6 +396,11 @@ export const languageEnglish = {
         unreadable > 0 ? (unreadable === 1 ? '1 saved Utility conversation that could not be read' : `${unreadable} saved Utility conversations that could not be read`) : '',
         limits ? 'the limits you set for saved Utility conversations' : '',
     ].filter((part) => part !== '').join(' and '),
+    settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
+        count > 0 ? (count === 1 ? '1 skill library entry' : `${count} skill library entries`) : '',
+        limits ? 'the limits you set for the skill library' : '',
+    ].filter((part) => part !== '').join(' and '),
+    settingsShellDataLeaveOutWorkspacesConfigured: (count: number, names: string[], more: number) => `of these, ${count === 1 ? '1 carries' : `${count} carry`} skills, deny rules or a preset: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
     settingsShellDataKindAlternatives: 'Alternative replies',
     settingsShellDataKindForkChat: 'Chat data only this app uses',
@@ -409,6 +414,7 @@ export const languageEnglish = {
     settingsShellDataKindUsage: 'Usage statistics and model prices',
     settingsShellDataKindIrisHistory: 'Iris conversations',
     settingsShellDataKindConversations: 'Saved Utility conversations and their limits',
+    settingsShellDataKindSkillLibrary: 'Skill library and its limits',
     settingsShellDataLeaveOutRtb: 'Make .rtb instead',
     settingsShellDataLeaveOutContinue: 'Continue with .bin',
     settingsShellDataLeftOutRepeat: (kinds: string) => `Not in the last .bin file: ${kinds}`,
@@ -4449,6 +4455,7 @@ export const languageEnglish = {
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count === 1 ? '1 theme pack is' : `${count} theme packs are`} saved on this device only, and a backup file has no place for ${count === 1 ? 'it or its files' : 'them or their files'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupConversationsConfirm: (what: string) => `A .bin backup has no place for saved Utility conversations or their limits, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?`,
+    backupSkillLibraryConfirm: (what: string, names: string[], more: number) => `A .bin backup has no place for the skill library or its limits, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...and ${more} more` : ''}` : ''}`,
     backupIrisHistoryConfirm: 'A .bin backup has no place for your Iris conversations, so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?',
     backupChroMemoryConfirm: 'A .bin backup has no place for your ChroMemory choice, its settings or its saved search data, so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?',
     backupChatDraftsConfirm: (drafts: number, hintChats: number) => `A .bin backup has no place for your unsent message edits or the long-chat hints already shown (${drafts === 1 ? '1 unsent edit' : `${drafts} unsent edits`}, ${hintChats === 1 ? '1 chat' : `${hintChats} chats`} with a hint shown), so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?`,

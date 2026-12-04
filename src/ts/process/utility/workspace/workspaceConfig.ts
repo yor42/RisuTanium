@@ -349,14 +349,15 @@ export function removeSkill(workspaceId: string, index: number, expected: unknow
 
 /**
  * Rewrites the first reference of (src, id) to the hash and version it resolves to now. The resolution is read in the same
- * synchronous step as the write, from `library` (the raw stored list).
+ * synchronous step as the write, from the live `DBState.db.utilityLibrary` (the raw stored list), so a caller can never
+ * resolve against a list it read before an await.
  */
-export function acceptSkillUpdate(workspaceId: string, src: 'bundled' | 'user', id: string, library?: unknown): ConfigMutationResult {
+export function acceptSkillUpdate(workspaceId: string, src: 'bundled' | 'user', id: string): ConfigMutationResult {
     const target = liveTarget(workspaceId)
     if (isRefusal(target)) {
         return target
     }
-    const resolved = resolveSkillRefs(target.stored, library)
+    const resolved = resolveSkillRefs(target.stored, DBState.db.utilityLibrary)
     const found = resolved.find(item => item.ref !== null && item.ref.src === src && item.ref.id === id)
     if (found === undefined || found.ref === null) {
         return refuse('not-found')

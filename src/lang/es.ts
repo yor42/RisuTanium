@@ -396,6 +396,11 @@ export const languageSpanish = {
         unreadable > 0 ? (unreadable === 1 ? '1 conversación de utilidad guardada que no se pudo leer' : `${unreadable} conversaciones de utilidad guardadas que no se pudieron leer`) : '',
         limits ? 'los límites que estableciste para las conversaciones de utilidad guardadas' : '',
     ].filter((part) => part !== '').join(' y '),
+    settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
+        count > 0 ? (count === 1 ? '1 entrada de la biblioteca de skills' : `${count} entradas de la biblioteca de skills`) : '',
+        limits ? 'los límites que estableciste para la biblioteca de skills' : '',
+    ].filter((part) => part !== '').join(' y '),
+    settingsShellDataLeaveOutWorkspacesConfigured: (count: number, names: string[], more: number) => `de estos, ${count === 1 ? '1 tiene' : `${count} tienen`} skills, reglas de denegación o un preset: ${names.join(', ')}${more > 0 ? ` y ${more} más` : ''}`,
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` y ${more} más` : ''}`,
     settingsShellDataKindAlternatives: "Respuestas alternativas",
     settingsShellDataKindForkChat: "Datos de chat que solo usa esta aplicación",
@@ -409,6 +414,7 @@ export const languageSpanish = {
     settingsShellDataKindUsage: "Estadísticas de uso y precios de modelos",
     settingsShellDataKindIrisHistory: "Conversaciones con Iris",
     settingsShellDataKindConversations: "Conversaciones de utilidad guardadas y sus límites",
+    settingsShellDataKindSkillLibrary: "Biblioteca de skills y sus límites",
     settingsShellDataLeaveOutRtb: "Crear un .rtb en su lugar",
     settingsShellDataLeaveOutContinue: "Continuar con .bin",
     settingsShellDataLeftOutRepeat: (kinds: string) => `No incluido en el último archivo .bin: ${kinds}`,
@@ -4312,6 +4318,7 @@ export const languageSpanish = {
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 paquete de tema se guarda' : `${count} paquetes de tema se guardan`} solo en este dispositivo, y un archivo de copia de seguridad no tiene lugar para ${count === 1 ? 'él' : 'ellos'} ni para sus archivos, así que ${count === 1 ? 'se omitiría' : 'se omitirían'} de esta copia. ${count === 1 ? 'Permanece' : 'Permanecen'} en esta aplicación; solo la copia no ${count === 1 ? 'lo incluye' : 'los incluye'}. ¿Crear la copia de seguridad sin ${count === 1 ? 'él' : 'ellos'}? Si rechazas, no se crea ningún archivo de copia. Todavía no se ha escrito nada.\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "backupConversationsConfirm": (what: string) => `Una copia de seguridad .bin no tiene dónde guardar las conversaciones de utilidad guardadas ni sus límites, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?`,
+    "backupSkillLibraryConfirm": (what: string, names: string[], more: number) => `Una copia de seguridad .bin no tiene dónde guardar la biblioteca de skills ni sus límites, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...y ${more} más` : ''}` : ''}`,
     "backupIrisHistoryConfirm": "Una copia de seguridad .bin no tiene dónde guardar tus conversaciones con Iris, así que esta copia las deja fuera. Este dispositivo las conserva, y las copias .rtb las incluyen. ¿Crear la copia sin ellas?",
     "backupChroMemoryConfirm": "Una copia de seguridad .bin no tiene dónde guardar la opción de ChroMemory, sus ajustes ni sus datos de búsqueda guardados, así que esta copia los deja fuera. Este dispositivo los conserva, y las copias .rtb los incluyen. ¿Crear la copia sin ellos?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `Una copia de seguridad .bin no tiene dónde guardar tus ediciones de mensajes sin enviar ni los avisos de chat largo ya mostrados (${drafts === 1 ? '1 edición sin enviar' : `${drafts} ediciones sin enviar`}, ${hintChats === 1 ? '1 chat' : `${hintChats} chats`} con aviso mostrado), así que esta copia los deja fuera. Este dispositivo los conserva, y las copias .rtb los incluyen. ¿Crear la copia sin ellos?`,

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database, UtilityWorkspace } from '../../../../storage/database.svelte'
 import { registerDbChangeEffects } from '../../../../storage/dbChangeEffects.svelte'
 import type { toSaveType } from '../../../../storage/risuSave'
+import type { LibraryRecord } from '../../library/libraryRecord'
 import { assembleDatabase, type EncodedTree } from '../../../../storage/store2/codec'
 import { asDatabase, buildSmall, encodeWith, type Obj } from '../../../../storage/tests/store2/codecFixtures'
 import { resetTopLevelChangesForTests, topLevelChangeCount } from '../../../../storage/topLevelChanges'
@@ -198,6 +199,22 @@ describe('T45 every refusal reason', () => {
         expect(reason(acceptSkillUpdate('w', 'bundled', 'nope'))).toBe('not-found')
         expect(reason(acceptSkillUpdate('w', 'bundled', 'x'))).toBe('not-updated')
         expect(reason(acceptSkillUpdate('w', 'user', 'x'))).toBe('not-found')
+    })
+
+    test('accepting a user skill update resolves against the live utilityLibrary and rewrites the hash and version', () => {
+        reset({ v: 1, enabledSkills: [{ src: 'user', id: 'u1', hash: HASH_A, version: '1', at: 3 }] })
+        const record = (hash: string, version: string): LibraryRecord => ({
+            v: 1, id: 'u1', kind: 'skill', name: 'my-skill', description: 'd', version, hash, bytes: 1, files: 1, importedAt: 1,
+            source: { type: 'zip', name: 'a.zip' }, asset: `assets/sk-${'c'.repeat(64)}.risuskill`,
+        })
+        // No library on the page: the reference is missing, nothing to accept.
+        expect(reason(acceptSkillUpdate('w', 'user', 'u1'))).toBe('not-updated')
+        db().utilityLibrary = [record(HASH_A, '1')]
+        expect(reason(acceptSkillUpdate('w', 'user', 'u1'))).toBe('not-updated')
+        // The list is replaced after the reference was shown: the next accept reads the new list, not an older one.
+        db().utilityLibrary = [record(HASH_B, '2')]
+        expect(reason(acceptSkillUpdate('w', 'user', 'u1'))).toBe('ok')
+        expect((configOf() as { enabledSkills: Obj[] }).enabledSkills[0]).toEqual({ src: 'user', id: 'u1', hash: HASH_B, version: '2', at: 3 })
     })
 })
 

@@ -396,6 +396,11 @@ export const languageGerman = {
         unreadable > 0 ? (unreadable === 1 ? '1 gespeicherte Dienstprogramm-Unterhaltung, die nicht gelesen werden konnte' : `${unreadable} gespeicherte Dienstprogramm-Unterhaltungen, die nicht gelesen werden konnten`) : '',
         limits ? 'die von dir festgelegten Limits für gespeicherte Dienstprogramm-Unterhaltungen' : '',
     ].filter((part) => part !== '').join(' und '),
+    "settingsShellDataLeaveOutSkillLibrary": (count: number, limits: boolean) => [
+        count > 0 ? (count === 1 ? '1 Eintrag der Skill-Bibliothek' : `${count} Einträge der Skill-Bibliothek`) : '',
+        limits ? 'die von dir festgelegten Limits für die Skill-Bibliothek' : '',
+    ].filter((part) => part !== '').join(' und '),
+    "settingsShellDataLeaveOutWorkspacesConfigured": (count: number, names: string[], more: number) => `davon ${count === 1 ? 'enthält 1' : `enthalten ${count}`} Skills, Ablehnungsregeln oder ein Preset: ${names.join(', ')}${more > 0 ? ` und ${more} weitere` : ''}`,
     "settingsShellDataLeaveOutNamed": (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` und ${more} weitere` : ''}`,
     "settingsShellDataKindAlternatives": "Alternative Antworten",
     "settingsShellDataKindForkChat": "Chat-Daten, die nur diese App verwendet",
@@ -409,6 +414,7 @@ export const languageGerman = {
     "settingsShellDataKindUsage": "Nutzungsstatistiken und Modellpreise",
     "settingsShellDataKindIrisHistory": "Iris-Unterhaltungen",
     "settingsShellDataKindConversations": "Gespeicherte Dienstprogramm-Unterhaltungen und ihre Limits",
+    "settingsShellDataKindSkillLibrary": "Skill-Bibliothek und ihre Limits",
     "settingsShellDataLeaveOutRtb": "Stattdessen .rtb erstellen",
     "settingsShellDataLeaveOutContinue": "Mit .bin fortfahren",
     "settingsShellDataLeftOutRepeat": (kinds: string) => `Nicht in der letzten .bin-Datei: ${kinds}`,
@@ -4312,6 +4318,7 @@ export const languageGerman = {
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 Design-Paket ist' : `${count} Design-Pakete sind`} nur auf diesem Gerät gespeichert, und eine Backup-Datei hat keinen Platz dafür oder für ${count === 1 ? 'seine' : 'ihre'} Dateien, daher ${count === 1 ? 'würde es' : 'würden sie'} in diesem Backup fehlen. ${count === 1 ? 'Es bleibt' : 'Sie bleiben'} in dieser App; nur dem Backup ${count === 1 ? 'fehlt es' : 'fehlen sie'}. Backup ohne ${count === 1 ? 'es' : 'sie'} erstellen? Wenn Sie ablehnen, wird keine Backup-Datei erstellt. Es wurde noch nichts geschrieben.\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "backupConversationsConfirm": (what: string) => `Ein .bin-Backup hat keinen Platz für gespeicherte Dienstprogramm-Unterhaltungen oder deren Limits, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?`,
+    "backupSkillLibraryConfirm": (what: string, names: string[], more: number) => `Ein .bin-Backup hat keinen Platz für die Skill-Bibliothek oder deren Limits, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...und ${more} weitere` : ''}` : ''}`,
     "backupIrisHistoryConfirm": "Ein .bin-Backup hat keinen Platz für Ihre Iris-Unterhaltungen, daher lässt dieses Backup sie weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?",
     "backupChroMemoryConfirm": "Ein .bin-Backup hat keinen Platz für die ChroMemory-Auswahl, ihre Einstellungen oder ihre gespeicherten Suchdaten, daher lässt dieses Backup sie weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `Ein .bin-Backup hat keinen Platz für ungesendete Nachrichtenbearbeitungen oder die bereits angezeigten Hinweise zu langen Chats (${drafts === 1 ? '1 ungesendete Bearbeitung' : `${drafts} ungesendete Bearbeitungen`}, ${hintChats === 1 ? '1 Chat' : `${hintChats} Chats`} mit angezeigtem Hinweis), daher lässt dieses Backup sie weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?`,

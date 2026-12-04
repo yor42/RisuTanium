@@ -392,6 +392,11 @@ export const languageJapanese = {
         unreadable > 0 ? `読み取れなかった保存済みのユーティリティの会話 ${unreadable} 件` : '',
         limits ? '保存済みのユーティリティの会話に設定した上限' : '',
     ].filter((part) => part !== '').join('、'),
+    settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
+        count > 0 ? `スキルライブラリのエントリ ${count} 件` : '',
+        limits ? 'スキルライブラリに設定した上限' : '',
+    ].filter((part) => part !== '').join('、'),
+    settingsShellDataLeaveOutWorkspacesConfigured: (count: number, names: string[], more: number) => `このうち ${count} 件にスキル、拒否ルールまたはプリセットがあります：${names.join(', ')}${more > 0 ? ` ほか ${more} 件` : ''}`,
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}：${names.join(', ')}${more > 0 ? ` ほか ${more} 件` : ''}`,
     settingsShellDataKindAlternatives: "代替の返信",
     settingsShellDataKindForkChat: "このアプリだけが使うチャットデータ",
@@ -405,6 +410,7 @@ export const languageJapanese = {
     settingsShellDataKindUsage: "使用統計とモデル価格",
     settingsShellDataKindIrisHistory: "Irisとの会話",
     settingsShellDataKindConversations: "保存済みのユーティリティの会話とその上限",
+    settingsShellDataKindSkillLibrary: "スキルライブラリとその上限",
     settingsShellDataLeaveOutRtb: "代わりに .rtb を作成",
     settingsShellDataLeaveOutContinue: ".bin で続行",
     settingsShellDataLeftOutRepeat: (kinds: string) => `直前の .bin ファイルに含まれないもの：${kinds}`,
@@ -4445,6 +4451,7 @@ export const languageJapanese = {
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count}件のテーマパックはこのデバイスにのみ保存されており、バックアップファイルにはそれらとそのファイルを保存できる場所がないため、このバックアップから除外されます。テーマパックはこのアプリに残り、バックアップにだけ含まれません。除外してバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。\n\n${names.join('\n')}${count > names.length ? `\n...ほか${count - names.length}件` : ''}`,
     backupConversationsConfirm: (what: string) => `.bin バックアップには保存済みのユーティリティの会話やその上限を保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
+    backupSkillLibraryConfirm: (what: string, names: string[], more: number) => `.bin バックアップにはスキルライブラリやその上限を保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...ほか ${more} 件` : ''}` : ''}`,
     backupIrisHistoryConfirm: ".bin バックアップにはIrisとの会話を保存する場所がないため、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？",
     backupChroMemoryConfirm: ".bin バックアップには ChroMemory の選択、その設定、保存済みの検索データを保存する場所がないため、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？",
     backupChatDraftsConfirm: (drafts: number, hintChats: number) => `.bin バックアップには未送信のメッセージ編集や表示済みの長いチャットのヒントを保存する場所がないため（未送信の編集 ${drafts} 件、ヒント表示済みのチャット ${hintChats} 件）、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,

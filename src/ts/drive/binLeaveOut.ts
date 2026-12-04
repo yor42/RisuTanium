@@ -16,7 +16,8 @@ export type BinLeaveOutEntry =
     /** Chats that lose a kind of fork-only data other than alternatives. `kinds` are those kinds in table order. */
     | { kind: 'forkChatData', count: number, labels: readonly ForkOnlyChatLabel[], kinds: readonly ForkOnlyKind[] }
     | { kind: 'taskPresets', count: number, names: readonly string[] }
-    | { kind: 'workspaces', count: number, names: readonly string[] }
+    /** `configured` names the workspaces that carry a config (skills, deny rules or a preset); present only when there is one. */
+    | { kind: 'workspaces', count: number, names: readonly string[], configured?: readonly string[] }
     | { kind: 'themePacks', count: number, names: readonly string[] }
     | { kind: 'usageStats', count: 1 }
     | { kind: 'chroMemory', count: 1 }
@@ -30,12 +31,16 @@ export type BinLeaveOutEntry =
     | { kind: 'irisHistory', count: 1 }
     /** Saved Utility conversations (readable and unreadable) and the limits field: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'utilityConversations', count: number, unreadable: number, limits: boolean }
+    /** The skill library (one name per record, unreadable ones labelled by position) and whether its limits field is present: a `.bin` has no place for them, and they stay on this device. */
+    | { kind: 'skillLibrary', count: number, names: readonly string[], limits: boolean }
 
 export interface BinLeaveOutInput {
     /** Every chat that loses fork-only data, as the export labelled them. */
     chats: readonly ForkOnlyChatLabel[]
     taskPresets: readonly string[]
     workspaces: readonly string[]
+    /** The workspaces that carry a config, by name or position; absent or empty means the entry names none. */
+    workspacesConfigured?: readonly string[]
     themePacks: readonly string[]
     usageStats: boolean
     chroMemory: boolean
@@ -49,6 +54,8 @@ export interface BinLeaveOutInput {
     irisHistory: boolean
     /** The saved Utility conversations a profile holds, unreadable ones included, and whether the limits field is present; all absent means the entry is absent. */
     utilityConversations: { count: number, unreadable: number, limits: boolean }
+    /** The skill library records (or the position label of a non-array container) and whether the limits field is present; no names and no limits means the entry is absent. */
+    skillLibrary: { names: readonly string[], limits: boolean }
 }
 
 /** The kinds the chat table names, in table order. */
@@ -72,7 +79,10 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
         summary.push({ kind: 'taskPresets', count: input.taskPresets.length, names: input.taskPresets })
     }
     if (input.workspaces.length > 0) {
-        summary.push({ kind: 'workspaces', count: input.workspaces.length, names: input.workspaces })
+        const configured = input.workspacesConfigured ?? []
+        summary.push(configured.length > 0
+            ? { kind: 'workspaces', count: input.workspaces.length, names: input.workspaces, configured }
+            : { kind: 'workspaces', count: input.workspaces.length, names: input.workspaces })
     }
     if (input.themePacks.length > 0) {
         summary.push({ kind: 'themePacks', count: input.themePacks.length, names: input.themePacks })
@@ -98,6 +108,10 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     const conversations = input.utilityConversations
     if (conversations.count > 0 || conversations.unreadable > 0 || conversations.limits) {
         summary.push({ kind: 'utilityConversations', count: conversations.count, unreadable: conversations.unreadable, limits: conversations.limits })
+    }
+    const library = input.skillLibrary
+    if (library.names.length > 0 || library.limits) {
+        summary.push({ kind: 'skillLibrary', count: library.names.length, names: library.names, limits: library.limits })
     }
     return summary
 }
