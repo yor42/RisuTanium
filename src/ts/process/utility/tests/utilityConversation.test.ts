@@ -9,7 +9,10 @@ const h = vi.hoisted(() => ({
     desktop: true,
     android: false,
     models: {} as Record<string, { id: string, format: number }>,
+    clearMemo: vi.fn(),
 }))
+
+vi.mock('../library/libraryRead', async (importOriginal) => ({ ...(await importOriginal<typeof import('../library/libraryRead')>()), clearLibraryReadMemo: h.clearMemo }))
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
 vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => h.desktop, isAndroidTransport: () => h.android }))
@@ -26,8 +29,9 @@ import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { addServerConversationGrant, hasServerConversationGrant, noteActiveConversation } from '../../mcp/serverChatGrants.svelte'
+import { advertisedToolKey } from '../../request/toolLoop'
 import { newConversationRecord } from '../conversations/conversationStore'
-import { newUtilityConversation, sendUtility, setUtilityPrompts, stopUtility, utilityAvailable, utilityConversation, utilityRefusal } from '../utilityConversation.svelte'
+import { newUtilityConversation, sendUtility, setUtilityPrompts, setUtilityWorkspace, stopUtility, utilityAvailable, utilityConversation, utilityRefusal } from '../utilityConversation.svelte'
 
 type Db = { taskPresets?: Array<Record<string, unknown>>, customAPIFormat?: number, useInstructPrompt?: boolean, utilityConversations?: unknown[] }
 const db = () => DBState.db as unknown as Db
@@ -62,6 +66,7 @@ afterEach(() => setUtilityPrompts(null))
 
 beforeEach(async () => {
     h.request.mockReset()
+    h.clearMemo.mockClear()
     h.desktop = true
     h.android = false
     h.models = {}
@@ -437,6 +442,60 @@ describe('New', () => {
         deliverNew({ type: 'success', result: 'fresh' })
         await fresh
         expect(utilityConversation.runId).toBeNull()
+    })
+})
+
+describe('library skills in a run (#1267 S4)', () => {
+    const HASH = 'a'.repeat(64)
+
+    function seedWorkspaceWithSkill(): void {
+        Object.assign(db(), {
+            utilityWorkspaces: [{ id: 'w1', name: 'W', createdAt: 1, files: [], config: { v: 1, enabledSkills: [{ src: 'user', id: 'u1', hash: HASH, at: 1 }] } }],
+            utilityLibrary: [{
+                v: 1, id: 'u1', kind: 'skill', name: 'my-skill', description: 'Does the thing.', hash: HASH, bytes: 1, files: 1, importedAt: 1,
+                source: { type: 'zip', name: 'x.zip' }, asset: `assets/sk-${HASH}.risuskill`,
+            }],
+        })
+        expect(setUtilityWorkspace('w1')).toBe(true)
+    }
+
+    test('a workspace with an enabled library skill offers read_skill and lists the skill in the instructions', async () => {
+        seedWorkspaceWithSkill()
+        h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+
+        await sendUtility('p1', 'hello')
+
+        const arg = h.request.mock.calls[0][0]
+        expect(arg.tools.map((tool: { name: string }) => tool.name)).toContain('read_skill')
+        expect([...arg.toolLoop.advertised]).toContain(advertisedToolKey('read_skill', 'internal:workspace'))
+        expect(arg.formated[0].content).toContain('- my-skill: Does the thing.')
+    })
+
+    test('a stored agentsMd toggle that is off keeps AGENTS.md out of the run, while the library skill is still listed', async () => {
+        seedWorkspaceWithSkill()
+        const workspace = (db() as unknown as { utilityWorkspaces: Array<{ files: unknown[], config: Record<string, unknown> }> }).utilityWorkspaces[0]
+        workspace.files = [{ id: 'f1', path: 'AGENTS.md', text: 'AGENTS-SENTINEL', size: 15, mtime: 1 }]
+        h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+
+        await sendUtility('p1', 'hello')
+        expect(h.request.mock.calls[0][0].formated[0].content).toContain('AGENTS-SENTINEL')
+
+        workspace.config = { ...workspace.config, instructions: { agentsMd: false } }
+        await sendUtility('p1', 'again')
+        const content = h.request.mock.calls[1][0].formated[0].content
+        expect(content).not.toContain('AGENTS-SENTINEL')
+        expect(content).toContain('- my-skill: Does the thing.')
+    })
+
+    test('a workspace run clears the remembered library zip when it ends, after a success and after a failure', async () => {
+        seedWorkspaceWithSkill()
+        h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+        await sendUtility('p1', 'hello')
+        expect(h.clearMemo).toHaveBeenCalledTimes(1)
+
+        h.request.mockRejectedValue(new Error('boom'))
+        await sendUtility('p1', 'again')
+        expect(h.clearMemo).toHaveBeenCalledTimes(2)
     })
 })
 

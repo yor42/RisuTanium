@@ -7,6 +7,7 @@ import { DBState } from '../../stores.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { TaskPreset } from './taskPreset'
 import { advertisedFor } from './advertisedFor'
+import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
 import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
@@ -704,7 +705,10 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             // text can neither add a tool nor change what the run may call.
             // Every run has a loop state with an `advertised` set, empty without a workspace, so the gate refuses a call to a
             // tool the run never offered.
-            const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: workspaceId === null ? null : { id: workspaceId } })
+            // The library skills come from the workspace config and records only (no asset or skill text is read), so the
+            // tool set is still fixed before any text is read.
+            const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
+            const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: workspaceId === null ? null : { id: workspaceId }, skills })
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
             toolLoop.advertised = advertised
             toolLoop.conversation = { key: `utility:${conversationId}`, mode: 'utility' }
@@ -726,7 +730,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             }
             let instructions = ''
             if (workspaceId !== null) {
-                const built = await buildWorkspaceInstructions(workspaceId)
+                const built = await buildWorkspaceInstructions(workspaceId, { librarySkills: skills, toggles: runInstructionToggles(workspaceId) })
                 instructions = built.text
                 if (utilityConversation.runId === run.id) {
                     utilityConversation.instructions = { truncated: built.truncated, damaged: built.damaged, agentsPaths: built.agentsPaths, skills: built.skills }
@@ -769,6 +773,17 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         }
         finally {
             run.end()
+            // The remembered library zip is dropped when a workspace run ends. A read that a Stop abandoned mid-load can still
+            // store its zip after this; it is then dropped when the next workspace run ends. Only a run with a workspace can
+            // read one, and the reader module (which loads the app store) is not loaded for a run that has none.
+            if (workspaceId !== null) {
+                try {
+                    (await import('./library/libraryRead')).clearLibraryReadMemo()
+                }
+                catch {
+                    // A reader that cannot load holds no zip.
+                }
+            }
             if (utilityConversation.runId === run.id) {
                 utilityConversation.runId = null
             }

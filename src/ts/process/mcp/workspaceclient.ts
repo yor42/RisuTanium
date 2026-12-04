@@ -2,6 +2,10 @@ import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
 import type { ToolLoopState } from "../request/toolLoop";
+import { readLibraryList } from "../utility/library/libraryRecord";
+import { resolveRunSkill, runSkillCandidates } from "../utility/library/runSkills";
+import { bundledFor } from "../../skills/registry";
+import { DBState } from "../../stores.svelte";
 import { normalizeWorkspacePath } from "../utility/workspace/paths";
 import { commitWorkspaceChange, hasWorkspace, listFiles, readText, statFile, type WorkspaceOp } from "../utility/workspace/workspaceModel.svelte";
 
@@ -87,6 +91,23 @@ export const WORKSPACE_TOOLS: readonly MCPTool[] = [
         },
     },
 ];
+
+/**
+ * The tool that reads a library skill enabled for the workspace. It is advertised beside `WORKSPACE_TOOLS` only when the
+ * workspace has at least one such skill, and it is not a file tool: its paths name files inside a skill, never workspace files.
+ */
+export const READ_SKILL_TOOL: MCPTool = {
+    name: 'read_skill',
+    description: 'Read a library skill enabled for this workspace: its SKILL.md, or another of its files by path. Use the name exactly as the skill list shows it. At most 64 KiB of text come back per call; its scripts are never run.',
+    inputSchema: {
+        type: 'object',
+        properties: {
+            name: stringProp('Name of the skill, as the skill list shows it.'),
+            path: stringProp('Path of a file inside the skill. Default "SKILL.md".'),
+        },
+        required: ['name'],
+    },
+};
 
 type ToolResult = Record<string, unknown>;
 
@@ -329,7 +350,62 @@ function moveTool(workspaceId: string, args: unknown): ToolResult {
     return commit(workspaceId, ops) ?? { from: from.path, to: to.path };
 }
 
-const HANDLERS: Readonly<Record<string, (workspaceId: string, args: unknown) => ToolResult>> = {
+/**
+ * `read_skill`: the candidates are read live from the workspace config at call time, so the model can only reach a skill
+ * enabled now. A bundled skill has no file but SKILL.md (its text after the frontmatter); a user skill reads one member of its zip.
+ */
+async function readSkillTool(workspaceId: string, args: unknown): Promise<ToolResult> {
+    const name = argString(args, 'name');
+    if (name === undefined || name === '') {
+        return fail('"name" must be a non-empty string.');
+    }
+    const resolved = resolveRunSkill(runSkillCandidates(workspaceId), name);
+    if ('error' in resolved) {
+        if (resolved.error === 'ambiguous') {
+            return { error: `More than one enabled skill is named "${name}"; use one of the qualified names.`, code: 'ambiguous', candidates: resolved.candidates };
+        }
+        return fail(`No skill "${name}" is enabled for this workspace.`, 'not-found');
+    }
+    const skill = resolved.skill;
+    const rawPath = argString(args, 'path') ?? 'SKILL.md';
+    const normalized = normalizeWorkspacePath(rawPath);
+    if (normalized.ok === false) {
+        return fail(`The path "${rawPath}" is not allowed (${normalized.reason}).`, 'bad-path');
+    }
+    const path = normalized.path;
+    if (skill.src === 'bundled') {
+        const bundled = bundledFor('workspace').find(candidate => candidate.name === skill.id);
+        if (bundled === undefined || path !== 'SKILL.md') {
+            return fail(`The skill "${skill.label}" has no file "${path}".`, 'not-found');
+        }
+        const text = cutToBytes(bundled.body, READ_FILE_MAX_BYTES);
+        return { name: skill.label, path, text, truncated: text.length < bundled.body.length };
+    }
+    const list = readLibraryList(DBState.db.utilityLibrary);
+    const found = list.ok ? list.entries.find(entry => entry.read.ok && entry.read.record.id === skill.id) : undefined;
+    if (found === undefined || found.read.ok === false) {
+        return fail(`The skill "${skill.label}" is missing from the library.`, 'missing');
+    }
+    // Loaded on first use: the zip reader pulls in the app store, which the tool list and the gate never need.
+    const { readLibraryFile } = await import("../utility/library/libraryRead");
+    const read = await readLibraryFile(found.read.record, path, READ_FILE_MAX_BYTES);
+    if (read.ok === false) {
+        switch (read.reason) {
+            case 'no-such-file':
+                return fail(`The skill "${skill.label}" has no file "${path}".`, 'not-found');
+            case 'missing':
+                return fail(`The files of the skill "${skill.label}" are missing.`, 'missing');
+            case 'damaged':
+                return fail(`The files of the skill "${skill.label}" are damaged and could not be read.`, 'damaged');
+            default:
+                return fail(`The skill "${skill.label}" could not be read.`, 'read-failed');
+        }
+    }
+    const text = cutToBytes(read.text, READ_FILE_MAX_BYTES);
+    return { name: skill.label, path, text, truncated: read.truncated || text.length < read.text.length };
+}
+
+const HANDLERS: Readonly<Record<string, (workspaceId: string, args: unknown) => ToolResult | Promise<ToolResult>>> = {
     list_files: listTool,
     read_file: readTool,
     search_files: searchTool,
@@ -337,6 +413,7 @@ const HANDLERS: Readonly<Record<string, (workspaceId: string, args: unknown) => 
     edit_file: editTool,
     delete_file: deleteTool,
     move_file: moveTool,
+    read_skill: readSkillTool,
 };
 
 function asContent(result: ToolResult): RPCToolCallContent[] {
@@ -374,7 +451,7 @@ export class WorkspaceClient extends MCPClientLike {
             return asContent(fail(`Unknown workspace tool: ${toolName}`));
         }
         try {
-            return asContent(handler(workspaceId, args));
+            return asContent(await handler(workspaceId, args));
         } catch (error) {
             return asContent(fail(`${toolName} failed: ${error instanceof Error ? error.message : String(error)}`));
         }

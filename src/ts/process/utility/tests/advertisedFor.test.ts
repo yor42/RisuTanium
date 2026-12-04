@@ -5,7 +5,7 @@
  */
 import { describe, expect, test, vi } from 'vitest'
 
-vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} } }))
+vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
 import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
 import { advertisedToolKey } from '../../request/toolLoop'
@@ -25,6 +25,29 @@ describe('advertisedFor', () => {
         expect(tools).toEqual(WORKSPACE_TOOLS.map(tool => ({ ...tool, mcpURL: WORKSPACE_URL })))
         expect([...advertised].sort()).toEqual(WORKSPACE_TOOLS.map(tool => advertisedToolKey(tool.name, 'internal:workspace')).sort())
         expect(tools.every(tool => tool.mcpURL === 'internal:workspace')).toBe(true)
+    })
+
+    const SKILL = { label: 's', src: 'user', id: 'u1', name: 's', description: 'd' } as const
+
+    test('a workspace with an enabled library skill also offers read_skill, and only it', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, skills: [SKILL] })
+
+        expect(tools.map(tool => tool.name)).toEqual([...WORKSPACE_TOOLS.map(tool => tool.name), 'read_skill'])
+        expect(tools.every(tool => tool.mcpURL === 'internal:workspace')).toBe(true)
+        expect([...advertised].sort()).toEqual([...WORKSPACE_TOOLS.map(tool => tool.name), 'read_skill'].map(name => advertisedToolKey(name, 'internal:workspace')).sort())
+    })
+
+    test('an empty skill list offers no read_skill', () => {
+        const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, skills: [] })
+
+        expect(tools.map(tool => tool.name)).toEqual(WORKSPACE_TOOLS.map(tool => tool.name))
+    })
+
+    test('no workspace offers nothing whatever the skills say', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: null, skills: [SKILL] })
+
+        expect(tools).toEqual([])
+        expect(advertised.size).toBe(0)
     })
 
     test('no tool of another file client is ever offered', () => {
