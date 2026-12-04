@@ -17,6 +17,7 @@ import PopupList from "src/lib/UI/PopupList.svelte"
 import { markPickReturned, rememberPickOpener, returnFocusToPickOpener } from "./pickOpener"
 import { pageOpener } from "./alertOpener"
 import { openKeypairStoreDB } from "./storage/nodeKey"
+import { armPickedSource, registerPickedFiles } from "./storage/pickedNativeSource"
 const appWindow = isTauriDesktop ? getCurrentWebviewWindow() : null
 
 export interface Messagec extends Message{
@@ -88,11 +89,19 @@ export async function selectSingleFile(ext:string[]){
 }
 
 /**
+ * What a picker may ask for. `nativeSource` arms the host's capture of the chooser's links on Android, so a save of a
+ * picked file may copy it natively; only a picker whose files go to `saveAssetFromBlob` opts in.
+ */
+export interface PickOptions {
+    nativeSource?: boolean
+}
+
+/**
  * Lets the user pick one file and hands back the `File` itself, not its bytes, for an import that reads a big file in
  * pieces. Null when nothing was picked. `selectSingleFile` stays for callers that want the whole file as an array.
  */
-export async function selectSingleFileObject(ext:string[]):Promise<File|null>{
-    const picked = await selectFileByDom(ext, 'single')
+export async function selectSingleFileObject(ext:string[], opts:PickOptions = {}):Promise<File|null>{
+    const picked = await selectFileByDom(ext, 'single', opts)
     return picked?.[0] ?? null
 }
 
@@ -102,8 +111,8 @@ export async function selectSingleFileObject(ext:string[]):Promise<File|null>{
  * `importCharacter` does), so a picked file is never read whole here. `selectMultipleFile` stays for callers that
  * want the bytes.
  */
-export async function selectMultipleFileObjects(ext:string[]):Promise<File[]|null>{
-    const picked = await selectFileByDom(ext, 'multiple')
+export async function selectMultipleFileObjects(ext:string[], opts:PickOptions = {}):Promise<File[]|null>{
+    const picked = await selectFileByDom(ext, 'multiple', opts)
     return picked && picked.length > 0 ? picked : null
 }
 
@@ -261,7 +270,7 @@ export function getUserIconProtrait(){
     }
 }
 
-export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|'single' = 'single') {
+export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|'single' = 'single', opts:PickOptions = {}) {
     return new Promise<null|File[]>((resolve) => {
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
@@ -314,6 +323,10 @@ export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|
                 return;
             }
 
+            // The host's links come in the chooser's order and count, so the set is the unfiltered pick.
+            if (pickToken !== null) {
+                registerPickedFiles(pickToken, Array.from(fileInput.files))
+            }
             const files = acceptAll ? Array.from(fileInput.files) :(Array.from(fileInput.files).filter(file => {
                 const fileExtension = file.name.split('.').pop().toLowerCase();
                 return extensions.includes(fileExtension);
@@ -325,6 +338,8 @@ export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|
 
         document.body.appendChild(fileInput);
         rememberPickOpener(opener)
+        // Armed in the turn that opens the chooser, so the host captures this launch and no other.
+        const pickToken = opts.nativeSource === true && androidChooser ? armPickedSource() : null
         fileInput.click();
         fileInput.style.display = 'none'; // Hide the file input element
     });

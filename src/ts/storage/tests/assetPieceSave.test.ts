@@ -962,3 +962,37 @@ describe('saveAsset of a whole value of the piece-save threshold or more', () =>
         }
     })
 })
+
+describe('assetKeyFor and the keys of the page route and saveAsset', () => {
+    test.each([
+        ['no name', ''],
+        ['a usable extension', 'cover.webp'],
+        ['an extension of 17 characters', `cover.${'x'.repeat(17)}`],
+        ['an extension of 16 characters', `cover.${'x'.repeat(16)}`],
+        ['no extension', 'cover'],
+    ])('guard (passes before and after): for %s the page route, saveAsset and assetKeyFor give one key', async (_label, fileName) => {
+        useTauri('android')
+        const bytes = randomBytes(LARGE, 61)
+        const { api } = await loadWorld()
+        const digest = sha256Hex(bytes)
+
+        const fromPieces = await api.saveAssetFromPieces(piecesOf(bytes, PIECE_SIZES), { fileName, sizeBound: bytes.length })
+        fakeFs.files.delete(fromPieces)
+        const whole = await api.saveAsset(bytes, '', fileName)
+
+        expect(fromPieces).toBe(api.assetKeyFor(digest, fileName))
+        expect(whole).toBe(fromPieces)
+    }, 60_000)
+
+    test('guard: the extension rule is the last dot segment of 1 to 16 letters or digits, otherwise png', async () => {
+        const { api } = await loadWorld()
+        const digest = 'ab'.repeat(32)
+
+        expect(api.assetKeyFor(digest, '')).toBe(`assets/${digest}.png`)
+        expect(api.assetKeyFor(digest, 'a.tar.gz')).toBe(`assets/${digest}.gz`)
+        expect(api.assetKeyFor(digest, 'a.')).toBe(`assets/${digest}.png`)
+        expect(api.assetKeyFor(digest, 'a.b c')).toBe(`assets/${digest}.png`)
+        expect(api.assetKeyFor(digest, `a.${'x'.repeat(17)}`)).toBe(`assets/${digest}.png`)
+        expect(api.assetKeyFor(digest, `a.${'x'.repeat(16)}`)).toBe(`assets/${digest}.${'x'.repeat(16)}`)
+    })
+})
