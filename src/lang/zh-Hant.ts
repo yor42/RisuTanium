@@ -392,6 +392,11 @@ export const languageChineseTraditional = {
         unreadable > 0 ? `${unreadable} 個無法讀取的已儲存工具對話` : '',
         limits ? '你為已儲存工具對話設定的限制' : '',
     ].filter((part) => part !== '').join('和'),
+    "settingsShellDataLeaveOutSkillLibrary": (count: number, limits: boolean) => [
+        count > 0 ? `${count} 個技能庫項目` : '',
+        limits ? '你為技能庫設定的限制' : '',
+    ].filter((part) => part !== '').join('和'),
+    "settingsShellDataLeaveOutWorkspacesConfigured": (count: number, names: string[], more: number) => `其中 ${count} 個帶有技能、拒絕規則或預設集：${names.join(', ')}${more > 0 ? `，另有 ${more} 項` : ''}`,
     "settingsShellDataLeaveOutNamed": (kind: string, names: string[], more: number) => `${kind}：${names.join(', ')}${more > 0 ? `，另有 ${more} 項` : ''}`,
     "settingsShellDataKindAlternatives": "備選回覆",
     "settingsShellDataKindForkChat": "僅此應用程式使用的聊天資料",
@@ -405,6 +410,7 @@ export const languageChineseTraditional = {
     "settingsShellDataKindUsage": "使用統計與模型價格",
     "settingsShellDataKindIrisHistory": "Iris 對話",
     "settingsShellDataKindConversations": "已儲存的工具對話及其限制",
+    "settingsShellDataKindSkillLibrary": "技能庫及其限制",
     "settingsShellDataLeaveOutRtb": "改為建立 .rtb",
     "settingsShellDataLeaveOutContinue": "繼續建立 .bin",
     "settingsShellDataLeftOutRepeat": (kinds: string) => `上一個 .bin 檔案中不包含：${kinds}`,
@@ -4352,6 +4358,7 @@ export const languageChineseTraditional = {
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `有 ${count} 個主題包僅儲存在此裝置上，而備份檔案中沒有存放它們及其檔案的位置，因此它們將不會包含在此備份中。它們仍保留在本應用程式中，只是備份裡沒有。是否建立不含它們的備份？如果拒絕，將不會建立備份檔案。目前尚未寫入任何內容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 個` : ''}`,
     "backupConversationsConfirm": (what: string) => `.bin 備份中沒有存放已儲存的工具對話或其限制的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,
+    "backupSkillLibraryConfirm": (what: string, names: string[], more: number) => `.bin 備份中沒有存放技能庫或其限制的位置，因此此備份不會包含：${what}。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n……另有 ${more} 項` : ''}` : ''}`,
     "backupIrisHistoryConfirm": ".bin 備份中沒有存放 Iris 對話的位置，因此此備份不會包含它們。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？",
     "backupChroMemoryConfirm": ".bin 備份中沒有存放 ChroMemory 選項、其設定及其已儲存搜尋資料的位置，因此此備份不會包含它們。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `.bin 備份中沒有存放未傳送的訊息編輯或已顯示的長聊天提示的位置（${drafts} 則未傳送的編輯，${hintChats} 個已顯示提示的聊天），因此此備份不會包含它們。它們仍保留在此裝置上，.rtb 備份則會包含它們。是否建立不含它們的備份？`,

@@ -286,6 +286,7 @@ describe('G1: every field the collector reads is read by the list derivation', (
         for (const path of [
             '.characters[].image', '.characters[].emotionImages[][]', '.characters[].vits.files.*', '.modules[].icon',
             '.personas[].embeddedModule.assets[][]', '.characterOrder[].imgFile', '.themePacks',
+            '.utilityLibrary',
         ]) {
             expect([...reads].some(read => read === path || read.startsWith(path)), path).toBe(true)
         }

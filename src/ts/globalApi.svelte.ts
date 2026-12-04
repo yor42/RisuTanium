@@ -15,6 +15,7 @@ import { TauriWriter, openWebExportWriter, writeBackupEntry, encodeBackupEntryHe
 import { ExportCancelledError, type ExportCancelToken } from "./exportCancel";
 import { type Database, defaultSdDataFunc, getDatabase, appVer, getCurrentCharacter, type character, type groupChat, type Chat, appSubVer } from "./storage/database.svelte";
 import { collectPackAssetRefs } from "./themePack/packRefs";
+import { collectLibraryAssetRefs } from "./process/utility/library/libraryRefs";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { checkRisuUpdate } from "./update";
 import { botMakerMode, DBState, LoadingStatusState, selIdState, selectedCharID, ReloadGUIPointer, savingStoppedReason, peerWaitingStatus, frozenSaveKeysStore } from "./stores.svelte";
@@ -2258,6 +2259,8 @@ export function getUncleanablesSync(db: Database, options?:{
     // An installed theme pack keeps its stored archive. Every entry is walked, whatever its version or shape, so an
     // entry this build cannot read still keeps its files.
     collectPackAssetRefs(db.themePacks, addUncleanable);
+    // A skill library record keeps its stored archive the same way, whatever the record's version or shape.
+    collectLibraryAssetRefs(db.utilityLibrary, addUncleanable);
     return Array.from(uncleanable);
 }
 

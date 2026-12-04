@@ -73,6 +73,7 @@ import { announceStore2Import, binChangeText, checkStore2Import, commitBootImpor
 import { chatLabelKey, forkOnlyChatLabels, forkOnlyConfirmKey, forkOnlyConfirmKeys, lateForkOnlyChats, withoutForkOnlyChatData, type ForkOnlyChatLabel, type ForkOnlyKind } from "./exportAlternatives";
 import { expandBranchChats, lateBranchLabels } from "./exportBranches";
 import { isPackAssetName } from "../themePack/packRefs";
+import { isLibraryAssetName } from "../process/utility/library/libraryRefs";
 import { isForkOnlyHypaModel } from "../process/memory/embeddingModels";
 import { hasUsageData, hasUsageKeys, withoutUsageKeys } from "../usage/usageLedger";
 import { binLeaveOutSummary, type BinLeaveOutEntry } from "./binLeaveOut";
@@ -333,6 +334,11 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // first); both keys are removed, not set to undefined, and the page keeps its values.
     delete plain.utilityConversations
     delete plain.utilityHistoryLimits
+    // The skill library records and their limits are fork-only and have no place in a .bin (the export confirm names them first);
+    // both keys are removed, not set to undefined, and the page keeps its values. The library's asset files are filtered from the
+    // asset listing below.
+    delete plain.utilityLibrary
+    delete plain.utilityLibraryLimits
     // Upstream resolves a loadout's preset by name only. A loadout whose preset id resolves carries that preset's current
     // name in the copy, so both builds select the same preset; the page's loadouts are never changed.
     if (Array.isArray(db.loadouts) && Array.isArray(db.botPresets)) {
@@ -437,17 +443,17 @@ async function listAssetsForBackup(store: ByteStore): Promise<{ keys: string[]; 
 }
 
 /**
- * The listing without the theme packs' own files: a `.bin` never carries a pack file, so none is written and none is
- * named by the left-out prompt. The upstream-oversize prompt filters pack keys itself, because on a Node page it lists
+ * The listing without the theme packs' and the skill library's own files: a `.bin` never carries one, so none is written and
+ * none is named by the left-out prompt. The upstream-oversize prompt filters pack keys itself, because on a Node page it lists
  * the server again instead of reading this listing. `keys` and `sized` stay index-aligned (the batch reader finds an asset by its index in the sized list):
  * where the sized listing answers, `keys` is derived from the filtered sized one.
  */
 function withoutPackAssets(listing: { keys: string[]; sized: SizedAssetKey[] | null }): { keys: string[]; sized: SizedAssetKey[] | null } {
     if (listing.sized !== null) {
-        const sized = listing.sized.filter((item) => !isPackAssetName(item.key))
+        const sized = listing.sized.filter((item) => !isPackAssetName(item.key) && !isLibraryAssetName(item.key))
         return { keys: sized.map((item) => item.key), sized }
     }
-    return { keys: listing.keys.filter((key) => !isPackAssetName(key)), sized: null }
+    return { keys: listing.keys.filter((key) => !isPackAssetName(key) && !isLibraryAssetName(key)), sized: null }
 }
 
 /** The sized asset listing where the desktop and Android command answers, else `null`; never falls back to the store's listing. */
@@ -888,7 +894,7 @@ async function upstreamOversizeNames(
         sized: listing.sized,
         keys,
     })
-    return assets.filter((item) => !isPackAssetName(item.key)).map((item) => `${describeBackupAsset(assetMap, item.key)} (${formatMiB(item.size)})`)
+    return assets.filter((item) => !isPackAssetName(item.key) && !isLibraryAssetName(item.key)).map((item) => `${describeBackupAsset(assetMap, item.key)} (${formatMiB(item.size)})`)
 }
 
 /**
@@ -984,11 +990,38 @@ function workspaceLabels(db: Database): string[] {
 }
 
 /**
- * Asks, before the writer opens, whether to create the backup without the named utility workspaces (a `.bin` has no place
- * for them). `true` when there are none or the person confirms; declining writes nothing.
+ * The labels of the utility workspaces that carry a config (skills, deny rules or a preset), which a `.bin` leaves out with
+ * the workspace: name, or position when there is no readable name. A config that is not an object and a record that is not
+ * an object are counted too, because their content is kept as stored and cannot be shown to hold nothing.
  */
-async function confirmOmitWorkspaces(session: ExportSession, labels: readonly string[]): Promise<boolean> {
-    return await confirmDuringExport(session, labels.length > 0, async () => labels.length === 0 || await alertConfirm(language.backupWorkspacesConfirm(labels.length, shownPromptNames(labels))))
+function configuredWorkspaceLabels(db: Database): string[] {
+    const workspaces: unknown[] = Array.isArray(db.utilityWorkspaces) ? db.utilityWorkspaces : []
+    const labels: string[] = []
+    workspaces.forEach((workspace, index) => {
+        const isObject = typeof workspace === 'object' && workspace !== null
+        if (isObject && (workspace as { config?: unknown }).config === undefined) {
+            return
+        }
+        const name = isObject ? (workspace as { name?: unknown }).name : undefined
+        labels.push(typeof name === 'string' && name.trim() !== '' ? name : `#${index + 1}`)
+    })
+    return labels
+}
+
+/**
+ * Asks, before the writer opens, whether to create the backup without the named utility workspaces (a `.bin` has no place
+ * for them), and names the ones whose skills, deny rules or preset go with them. `true` when there are none or the person
+ * confirms; declining writes nothing.
+ */
+async function confirmOmitWorkspaces(session: ExportSession, labels: readonly string[], configured: readonly string[]): Promise<boolean> {
+    return await confirmDuringExport(session, labels.length > 0, async () => {
+        if (labels.length === 0) {
+            return true
+        }
+        const shown = shownPromptNames(configured)
+        const configuredLine = configured.length > 0 ? `\n\n${language.settingsShellDataLeaveOutWorkspacesConfigured(configured.length, shown, configured.length - shown.length)}` : ''
+        return await alertConfirm(language.backupWorkspacesConfirm(labels.length, shownPromptNames(labels)) + configuredLine)
+    })
 }
 
 /** The labels of the theme packs a `.bin` leaves out: each entry's name, or its position when it has no readable name. */
@@ -1065,6 +1098,41 @@ async function confirmOmitConversations(session: ExportSession, left: { count: n
 }
 
 /**
+ * What a `.bin` leaves out of the skill library: one label per record (name, or position when there is no readable name; an
+ * unreadable record is counted too), the position label of a container that is not an array, and whether the limits field is
+ * present. An absent field or an empty array names nothing. Nothing is asked when no label and no limits are present.
+ */
+function skillLibraryLeftOut(db: Database): { names: string[], limits: boolean } {
+    const stored: unknown = db.utilityLibrary
+    let names: string[] = []
+    if (Array.isArray(stored)) {
+        names = stored.map((record: unknown, index) => {
+            const name = typeof record === 'object' && record !== null ? (record as { name?: unknown }).name : undefined
+            return typeof name === 'string' && name.trim() !== '' ? name : `#${index + 1}`
+        })
+    } else if (stored !== undefined) {
+        names = ['#1']
+    }
+    return { names, limits: db.utilityLibraryLimits !== undefined }
+}
+
+/**
+ * Asks, before the writer opens, whether to create the backup without the skill library and its limits (a `.bin` has no
+ * place for them or for their files; this device keeps them and a `.rtb` carries them). True when there are none or the
+ * person confirms; declining writes nothing.
+ */
+async function confirmOmitSkillLibrary(session: ExportSession, left: { names: readonly string[], limits: boolean }): Promise<boolean> {
+    const present = left.names.length > 0 || left.limits
+    return await confirmDuringExport(session, present, async () => {
+        if (!present) {
+            return true
+        }
+        const shown = shownPromptNames(left.names)
+        return await alertConfirm(language.backupSkillLibraryConfirm(language.settingsShellDataLeaveOutSkillLibrary(left.names.length, left.limits), shown, left.names.length - shown.length))
+    })
+}
+
+/**
  * Asks, before the writer opens, whether to create the backup without the Iris conversations (a `.bin` has no place for
  * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
  * writes nothing.
@@ -1133,7 +1201,7 @@ async function confirmOmitTaskParameters(session: ExportSession, left: { lines: 
 }
 
 /**
- * The fork-only consent before the writer opens: the twelve per-kind prompts, or one answer to `options.askLeaveOut` that
+ * The fork-only consent before the writer opens: the thirteen per-kind prompts, or one answer to `options.askLeaveOut` that
  * names every present kind. A summary with nothing in it asks nothing. An unanswered summary (`null`) falls back to the
  * per-kind prompts, so a sheet that could not be shown never turns the consent silent. `true` when the export may go on.
  */
@@ -1150,7 +1218,7 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
     const perKind = async (): Promise<boolean> => await confirmOmitAlternatives(session, alternativeChatLabels(forkOnlyLabels))
         && await confirmOmitForkChatData(session, forkChatDataLines(forkOnlyLabels))
         && await confirmOmitTaskPresets(session, taskPresetLabels(db))
-        && await confirmOmitWorkspaces(session, workspaceLabels(db))
+        && await confirmOmitWorkspaces(session, workspaceLabels(db), configuredWorkspaceLabels(db))
         && await confirmOmitThemePacks(session, themePackLabels(db))
         && await confirmOmitUsageStats(session, hasUsageData(db))
         && await confirmOmitChroMemory(session, chroMemoryLeftOut(db, vectors))
@@ -1159,11 +1227,12 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitTaskParameters(session, taskParameterLeaveOut(db))
         && await confirmOmitIrisHistory(session, irisHistory)
         && await confirmOmitConversations(session, conversationsLeftOut(db))
+        && await confirmOmitSkillLibrary(session, skillLibraryLeftOut(db))
     const ask = options.askLeaveOut
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db) })
     if (summary.length === 0) {
         return true
     }
@@ -1983,10 +2052,10 @@ function listOversizedAssets(entries: readonly BackupIndexEntry[], names: Readon
         if (name === undefined) {
             throw new Error(`The walk kept no name for the oversized entry at ${entry.headerOffset}.`);
         }
-        // A pack file is never restored from a `.bin`, so an oversized one is not asked about either. Only a whole name is
-        // judged: a name longer than the walk's bound is held as its prefix, and a prefix can look like a pack name while
-        // the full name is an ordinary asset that the Node server cannot take.
-        if (entry.nameLength <= OVERSIZED_NAME_READ_BYTES && (name === 'database.risudat' || getColdStorageBackupKey(name) || parseInlayEntryName(name) !== null || isPackAssetName(name))) {
+        // A pack or skill library file is never restored from a `.bin`, so an oversized one is not asked about either. Only a
+        // whole name is judged: a name longer than the walk's bound is held as its prefix, and a prefix can look like a pack
+        // name while the full name is an ordinary asset that the Node server cannot take.
+        if (entry.nameLength <= OVERSIZED_NAME_READ_BYTES && (name === 'database.risudat' || getColdStorageBackupKey(name) || parseInlayEntryName(name) !== null || isPackAssetName(name) || isLibraryAssetName(name))) {
             continue;
         }
         found.push({ entry, name });

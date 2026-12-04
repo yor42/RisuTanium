@@ -392,6 +392,11 @@ export const languageVietnamese = {
         unreadable > 0 ? `${unreadable} cuộc trò chuyện tiện ích đã lưu không thể đọc được` : '',
         limits ? 'giới hạn bạn đã đặt cho các cuộc trò chuyện tiện ích đã lưu' : '',
     ].filter((part) => part !== '').join(' và '),
+    settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
+        count > 0 ? `${count} mục trong thư viện kỹ năng` : '',
+        limits ? 'giới hạn bạn đã đặt cho thư viện kỹ năng' : '',
+    ].filter((part) => part !== '').join(' và '),
+    settingsShellDataLeaveOutWorkspacesConfigured: (count: number, names: string[], more: number) => `trong số này, ${count} có kỹ năng, quy tắc từ chối hoặc bộ cài đặt sẵn: ${names.join(', ')}${more > 0 ? ` và ${more} mục khác` : ''}`,
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` và ${more} mục khác` : ''}`,
     settingsShellDataKindAlternatives: "Phản hồi thay thế",
     settingsShellDataKindForkChat: "Dữ liệu cuộc trò chuyện chỉ ứng dụng này dùng",
@@ -405,6 +410,7 @@ export const languageVietnamese = {
     settingsShellDataKindUsage: "Thống kê sử dụng và giá mô hình",
     settingsShellDataKindIrisHistory: "Các cuộc trò chuyện Iris",
     settingsShellDataKindConversations: "Các cuộc trò chuyện tiện ích đã lưu và giới hạn của chúng",
+    settingsShellDataKindSkillLibrary: "Thư viện kỹ năng và giới hạn của nó",
     settingsShellDataLeaveOutRtb: "Tạo .rtb thay thế",
     settingsShellDataLeaveOutContinue: "Tiếp tục với .bin",
     settingsShellDataLeftOutRepeat: (kinds: string) => `Không có trong tệp .bin gần nhất: ${kinds}`,
@@ -4307,6 +4313,7 @@ export const languageVietnamese = {
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count} gói chủ đề chỉ được lưu trên thiết bị này, và tệp sao lưu không có chỗ chứa chúng cùng các tệp của chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupConversationsConfirm": (what: string) => `Bản sao lưu .bin không có chỗ chứa các cuộc trò chuyện tiện ích đã lưu hay giới hạn của chúng, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,
+    "backupSkillLibraryConfirm": (what: string, names: string[], more: number) => `Bản sao lưu .bin không có chỗ chứa thư viện kỹ năng hay giới hạn của nó, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...và ${more} mục khác` : ''}` : ''}`,
     "backupIrisHistoryConfirm": "Bản sao lưu .bin không có chỗ chứa các cuộc trò chuyện Iris của bạn, nên bản sao lưu này sẽ bỏ chúng ra. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?",
     "backupChroMemoryConfirm": "Bản sao lưu .bin không có chỗ chứa lựa chọn ChroMemory, các cài đặt của nó hay dữ liệu tìm kiếm đã lưu của nó, nên bản sao lưu này sẽ bỏ chúng ra. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `Bản sao lưu .bin không có chỗ chứa các chỉnh sửa tin nhắn chưa gửi hoặc các gợi ý cuộc trò chuyện dài đã hiển thị (${drafts} chỉnh sửa chưa gửi, ${hintChats} cuộc trò chuyện đã hiển thị gợi ý), nên bản sao lưu này sẽ bỏ chúng ra. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,

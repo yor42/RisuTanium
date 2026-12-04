@@ -392,6 +392,11 @@ export const languageKorean = {
         unreadable > 0 ? `읽을 수 없는 저장된 유틸리티 대화 ${unreadable}개` : '',
         limits ? '저장된 유틸리티 대화에 설정한 한도' : '',
     ].filter((part) => part !== '').join(' 및 '),
+    settingsShellDataLeaveOutSkillLibrary: (count: number, limits: boolean) => [
+        count > 0 ? `스킬 라이브러리 항목 ${count}개` : '',
+        limits ? '스킬 라이브러리에 설정한 한도' : '',
+    ].filter((part) => part !== '').join(' 및 '),
+    settingsShellDataLeaveOutWorkspacesConfigured: (count: number, names: string[], more: number) => `이 중 ${count}개에 스킬, 거부 규칙 또는 프리셋이 있어요: ${names.join(', ')}${more > 0 ? ` 외 ${more}개` : ''}`,
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` 외 ${more}개` : ''}`,
     settingsShellDataKindAlternatives: "다른 답변",
     settingsShellDataKindForkChat: "이 앱 전용 채팅 데이터",
@@ -405,6 +410,7 @@ export const languageKorean = {
     settingsShellDataKindUsage: "사용 통계 및 모델 가격",
     settingsShellDataKindIrisHistory: "Iris 대화",
     settingsShellDataKindConversations: "저장된 유틸리티 대화와 그 한도",
+    settingsShellDataKindSkillLibrary: "스킬 라이브러리와 그 한도",
     settingsShellDataLeaveOutRtb: "대신 .rtb로 만들기",
     settingsShellDataLeaveOutContinue: ".bin으로 계속",
     settingsShellDataLeftOutRepeat: (kinds: string) => `마지막 .bin 파일에 없는 항목: ${kinds}`,
@@ -4306,6 +4312,7 @@ export const languageKorean = {
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `테마 팩 ${count}개는 이 기기에만 저장되어 있으며, 백업 파일에는 이와 그 파일을 담을 공간이 없어 이 백업에서 제외됩니다. 테마 팩은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupConversationsConfirm": (what: string) => `.bin 백업에는 저장된 유틸리티 대화나 그 한도를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
+    "backupSkillLibraryConfirm": (what: string, names: string[], more: number) => `.bin 백업에는 스킬 라이브러리나 그 한도를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?${names.length > 0 ? `\n\n${names.join('\n')}${more > 0 ? `\n...외 ${more}개` : ''}` : ''}`,
     "backupIrisHistoryConfirm": ".bin 백업에는 Iris 대화를 담을 자리가 없어서, 이 백업에서는 모두 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?",
     "backupChroMemoryConfirm": ".bin 백업에는 ChroMemory 선택과 그 설정, 저장된 검색 데이터를 담을 자리가 없어서, 이 백업에서는 모두 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `.bin 백업에는 전송하지 않은 메시지 수정과 이미 표시된 긴 채팅 안내를 담을 자리가 없어서, 이 백업에서는 둘 다 빠져요 (전송하지 않은 수정 ${drafts}개, 안내가 표시된 채팅 ${hintChats}개). 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,

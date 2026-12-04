@@ -125,6 +125,22 @@ describe('prepareFastForward', () => {
         expect(Reflect.get(db, 'ffTestSetting')).toBe(5)
     })
 
+    test('T35 compatibility guard: a skill library only the peer changed is taken whole, and both sides changing it parks as config:utilityLibrary', async () => {
+        const peerLibrary = [{ v: 1, id: 'peer-skill', kind: 'skill', name: 'Peer skill', asset: `assets/sk-${'cd'.repeat(32)}.risuskill` }]
+        const taken = await decide(await ffWorld(), () => { }, (peerDb) => { Reflect.set(peerDb, 'utilityLibrary', structuredClone(peerLibrary)) })
+        const plan = ready(taken.prepared)
+        expect(realApply(plan.steps)).toBe('applied')
+        expect(Reflect.get(taken.db, 'utilityLibrary')).toEqual(peerLibrary)
+
+        const both = await decide(
+            await ffWorld(),
+            (mine) => { Reflect.set(mine, 'utilityLibrary', [{ v: 1, id: 'mine-skill' }]) },
+            (peerDb) => { Reflect.set(peerDb, 'utilityLibrary', structuredClone(peerLibrary)) },
+        )
+        expect(both.prepared).toEqual({ kind: 'park', reason: 'config:utilityLibrary' })
+        expect(Reflect.get(both.db, 'utilityLibrary')).toEqual([{ v: 1, id: 'mine-skill' }])
+    })
+
     test('P3 a character body the peer changed is swapped for its stub when this page\'s copy is clean, and deferred as D2', async () => {
         const world = await ffWorld()
         const { prepared, db } = await decide(world, () => { }, (peerDb) => { chars(peerDb)[3].personality = 'peer edit' })

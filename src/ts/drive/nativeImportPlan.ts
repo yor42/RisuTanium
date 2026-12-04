@@ -1,11 +1,12 @@
 /**
  * The routing of a `.bin` import's entries, in file order: which entry is an inlay part, left out for size, skipped,
- * dropped as a theme pack's file, or an asset, and for an asset the key it lands under, whether the held store may be
+ * dropped as a theme pack's or skill library's file, or an asset, and for an asset the key it lands under, whether the held store may be
  * compared against it, and its fold group. The module is pure: the held judge and the note for the startup sweep arrive
  * as injected functions. The JS import loop calls it, and so will the native copy's plan, so both routes decide the
  * same way for the same names.
  */
 import { isPackAssetName } from '../themePack/packRefs'
+import { isLibraryAssetName } from '../process/utility/library/libraryRefs'
 import { getColdStorageBackupKey } from '../process/coldstorageData'
 import { foldAssetKey } from './assetBatchPipeline'
 import type { HeldAssetJudge } from './binAssetHeld'
@@ -19,6 +20,8 @@ export type EntryClass =
     | { kind: 'skip' }
     /** A theme pack's file: never installed by a backup, not reported as skipped. */
     | { kind: 'pack' }
+    /** A skill library entry's file: never installed by a backup, not reported as skipped. */
+    | { kind: 'library' }
     | { kind: 'asset' }
 
 export interface PlannedAsset {
@@ -82,6 +85,9 @@ export function createNativeImportPlanner(deps: NativeImportPlannerDeps): Native
         }
         if (isPackAssetName(name)) {
             return { kind: 'pack' }
+        }
+        if (isLibraryAssetName(name)) {
+            return { kind: 'library' }
         }
         return { kind: 'asset' }
     }

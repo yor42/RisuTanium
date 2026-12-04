@@ -67,6 +67,10 @@ export function leaveOutSheetDef(summary: readonly BinLeaveOutEntry[]): PatternW
             case 'workspaces':
                 appItems.push(language.settingsShellDataLeaveOutWorkspaces(entry.count));
                 named.push(namedLine(language.settingsShellDataKindWorkspaces, shownPromptNames(entry.names), entry.count));
+                if (entry.configured !== undefined && entry.configured.length > 0) {
+                    const shown = shownPromptNames(entry.configured);
+                    named.push(language.settingsShellDataLeaveOutWorkspacesConfigured(entry.configured.length, shown, entry.configured.length - shown.length));
+                }
                 break;
             case 'themePacks':
                 appItems.push(language.settingsShellDataLeaveOutThemePacks(entry.count));
@@ -94,6 +98,12 @@ export function leaveOutSheetDef(summary: readonly BinLeaveOutEntry[]): PatternW
                 break;
             case 'utilityConversations':
                 appItems.push(language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits));
+                break;
+            case 'skillLibrary':
+                appItems.push(language.settingsShellDataLeaveOutSkillLibrary(entry.count, entry.limits));
+                if (entry.count > 0) {
+                    named.push(namedLine(language.settingsShellDataKindSkillLibrary, shownPromptNames(entry.names), entry.count));
+                }
                 break;
         }
     }
@@ -130,6 +140,7 @@ export function leftOutKindLabels(summary: readonly BinLeaveOutEntry[]): string[
             case 'taskParameters': return language.settingsShellDataKindTaskParameters;
             case 'irisHistory': return language.settingsShellDataKindIrisHistory;
             case 'utilityConversations': return language.settingsShellDataKindConversations;
+            case 'skillLibrary': return language.settingsShellDataKindSkillLibrary;
         }
     });
 }

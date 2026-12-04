@@ -208,6 +208,8 @@ const EXCLUDED_BY_NAME = [
     'chatDrafts',
     // saved Utility conversations and their history limits
     'utilityConversations', 'utilityHistoryLimits',
+    // the skill library and its limits
+    'utilityLibrary', 'utilityLibraryLimits',
 ] as const satisfies readonly (keyof StoredDatabase)[]
 
 /** The credential fields of the database: every `SECRET_FIELDS` entry that is not a look-alike flagged `notCredential`. */

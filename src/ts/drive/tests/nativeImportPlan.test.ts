@@ -473,4 +473,18 @@ describe('shared vectors of the native copy', () => {
         expect(grouped.route('big.png', 1, true)).toEqual({ kind: 'tooLarge' })
         expect(grouped.route('x.png', 1, false)).toMatchObject({ group: 0 })
     })
+
+    test('T18 reproducer: a skill library file is classified library, upper-case leg included, and is never noted written', () => {
+        const hex = 'ab'.repeat(32)
+        const noted: string[] = []
+        const planner = createNativeImportPlanner({ judge: null, noteWritten: (key) => { noted.push(key) } })
+        expect(planner.classify(`sk-${hex}.risuskill`, false)).toEqual({ kind: 'library' })
+        expect(planner.classify(`SK-${hex.toUpperCase()}.RISUSKILL`, false)).toEqual({ kind: 'library' })
+        expect(planner.route(`sk-${hex}.risuskill`, 3, false)).toEqual({ kind: 'library' })
+        expect(noted).toEqual([])
+        // guard: passes before and after
+        expect(planner.classify(`sk-${hex}`, false)).toEqual({ kind: 'asset' })
+        expect(planner.classify('skill.png', false)).toEqual({ kind: 'asset' })
+        expect(planner.classify(`sk-${hex}.risuskill`, true)).toEqual({ kind: 'tooLarge' })
+    })
 })

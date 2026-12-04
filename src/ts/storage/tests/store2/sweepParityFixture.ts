@@ -3,7 +3,7 @@ import type { Database } from '../../database.svelte'
 /**
  * The database of the sweep parity tests: every owner kind that refers to a stored asset, written the way the application
  * writes it, each on an owner that a stored tree holds (a character, a trashed character, a group, a module, a persona with
- * its embedded module, the config root, the loadouts, the installed theme packs, the character-order folder image). The
+ * its embedded module, the config root, the loadouts, the installed theme packs, the skill library records, the character-order folder image). The
  * tests commit it through the real encoder and the real list derivation, so a stored owner lists exactly the assets the
  * codec derives from it, and read it back with the resident database empty: the keep-set of the sweep must hold what
  * `getUncleanablesSync` keeps for the same database.
@@ -53,6 +53,8 @@ export const PARITY_ASSETS = {
     folderImage: asset('characterOrder.imgFile', hashed('0a1b2c3e', 'png')),
     themePack: { kind: 'themePacks', ref: `assets/tp-${'a1b2c3d4'.repeat(8)}.risutheme`, name: `tp-${'a1b2c3d4'.repeat(8)}.risutheme` },
     loadoutIcon: asset('loadouts.icons', hashed('1b2c3e4f', 'png')),
+    libraryEntry: { kind: 'utilityLibrary', ref: `assets/sk-${'c3e4f506'.repeat(8)}.risuskill`, name: `sk-${'c3e4f506'.repeat(8)}.risuskill` },
+    libraryUnreadable: { kind: 'utilityLibrary (unreadable record)', ref: `assets/sk-${'d4f50617'.repeat(8)}.risuskill`, name: `sk-${'d4f50617'.repeat(8)}.risuskill` },
 } satisfies Record<string, ParityAsset>
 
 /** Assets nothing in the database refers to. */
@@ -82,6 +84,10 @@ export function parityDatabase(): Database {
         NAIImgConfig: { image: A.naiImage.ref, character_image: A.naiCharacter.ref },
         wavespeedImage: { reference_image: A.wavespeed.ref },
         themePacks: [{ id: 'pack-one', version: 1, archive: A.themePack.ref }],
+        utilityLibrary: [
+            { v: 1, id: 'skill-one', kind: 'skill', name: 'skill-one', asset: A.libraryEntry.ref },
+            { v: 9, id: 'skill-two', future: { archive: A.libraryUnreadable.ref } },
+        ],
         loadouts: [{ id: 'loadout-one', icons: parityLoadoutIcons() }],
         characterOrder: [{ imgFile: A.folderImage.ref, data: [], name: 'folder' }, 'cha-main', 'cha-trashed', 'grp-main'],
         characters: [

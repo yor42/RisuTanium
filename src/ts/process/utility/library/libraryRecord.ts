@@ -1,15 +1,15 @@
 import { SKILL_DESCRIPTION_MAX, SKILL_NAME_MAX, SKILL_NAME_PATTERN, SKILL_VERSION_MAX } from '../../../skills/frontmatter'
+import { LIBRARY_ASSET_KEY } from './libraryRefs'
 
 /**
- * The stored record of one library skill and its pure reader. The list lives under a config-root field a later stage adds;
- * this file has no Database field, no writer and no asset code. A record this build cannot read is kept as it is by every
+ * The stored record of one library skill and its pure reader. The list lives under the `Database.utilityLibrary`
+ * config-root field; this file has no writer and no asset code. A record this build cannot read is kept as it is by every
  * writer and is shown as needing a newer version.
  */
 
 export const LIBRARY_SOURCE_NAME_MAX = 200
 
 const HASH_PATTERN = /^[0-9a-f]{64}$/
-const ASSET_PATTERN = /^assets\/sk-[0-9a-f]{64}\.risuskill$/
 const CONTROL_CHARACTER = /[\u0000-\u001f]/
 
 export interface LibraryRecord {
@@ -88,7 +88,7 @@ export function readLibraryRecord(raw: unknown): LibraryReadResult {
         if ((sourceType !== 'zip' && sourceType !== 'folder') || typeof sourceName !== 'string' || sourceName.length > LIBRARY_SOURCE_NAME_MAX) {
             return bad('source')
         }
-        if (typeof asset !== 'string' || !ASSET_PATTERN.test(asset)) {
+        if (typeof asset !== 'string' || !LIBRARY_ASSET_KEY.test(asset)) {
             return bad('asset')
         }
         const record: LibraryRecord = {

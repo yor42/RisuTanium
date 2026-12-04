@@ -28,6 +28,7 @@ import type { TaskPreset } from '../process/utility/taskPreset'
 import type { UtilityWorkspaceConfig } from '../process/utility/workspace/workspaceConfig'
 import type { SavedConversation } from '../process/utility/conversations/conversationModel'
 import type { UtilityHistoryLimits } from '../process/utility/conversations/conversationLimits'
+import type { LibraryRecord } from '../process/utility/library/libraryRecord'
 import type { PriceOverride, UsageRetentionMonths } from '../usage/usageTypes'
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { blankSecretRef } from '../secretRef'
@@ -946,6 +947,17 @@ export interface Database{
      * only through `readUtilityLimits`; device storage policy, carried by the full `.rtb` and never by a `.bin`.
      */
     utilityHistoryLimits?:UtilityHistoryLimits
+    /**
+     * The skill library: one record per imported entry, whose zip archive is the `assets/sk-*.risuskill` file the record names.
+     * Absent until the first import; a config-root field (not partitioned) that no `.bin` carries. A record this build cannot read
+     * is kept as stored and still holds its file.
+     */
+    utilityLibrary?:LibraryRecord[]
+    /**
+     * The library's import limits: per-key non-negative integers, an absent key is the default and 0 turns that limit off. Unknown
+     * keys and unusable values are kept as stored; device storage policy, carried by the full `.rtb` and never by a `.bin`.
+     */
+    utilityLibraryLimits?:{ fileBytes?:number, entryFiles?:number, entryBytes?:number, entries?:number, totalBytes?:number }
     /**
      * Unsent message edits and the long-chat hint's "already shown" flags, one entry per chat, kept as one whole store2 unit.
      * Absent when there are none; a fork-only field that no `.bin` carries.

@@ -4,6 +4,7 @@
  * A full `.bin` export on a Node server page never names an installed theme pack's archive in the 100 MiB upstream
  * warning, even when the server's sized listing answers one above the limit: the Node route lists the server again
  * instead of reading the export's filtered listing, so the warning filters pack keys itself. No pack entry reaches the file.
+ * The same holds for a skill library archive (`sk-` key), which the export never writes.
  *
  * `SaveLocalBackup` runs for real together with the REAL `LocalWriter`; only its sink (`streamsaver`) and the dialogs are
  * replaced, and the sized answer is faked metadata. Mirrors the `SaveLocalBackup, Node store` harness of
@@ -270,6 +271,7 @@ import { createForageBackedStore } from 'src/ts/storage/tests/forageBackedStore'
 const MIB = 1024 * 1024
 const UPSTREAM_PROMPT = 'larger than 100 MiB'
 const PACK_KEY = `assets/tp-${'ab'.repeat(32)}.risutheme`
+const LIBRARY_KEY = `assets/sk-${'cd'.repeat(32)}.risuskill`
 const decoder = new TextDecoder()
 
 /** A value that reports `length` bytes and holds one. */
@@ -358,5 +360,30 @@ describe('SaveLocalBackup, Node store, an installed pack archive above 100 MiB',
         expect(entryNames()).toContain('small')
         expect(entryNames().filter((name) => name.startsWith('tp-'))).toEqual([])
         expect(webFiles.has(PACK_KEY)).toBe(true)
+    })
+})
+
+describe('SaveLocalBackup, Node store, a skill library archive above 100 MiB', () => {
+    test('reproducer: the server listing answers the library file at 150 MiB; no upstream-oversize prompt names it and the file holds no library entry', async () => {
+        injectAppStore({
+            ...createForageBackedStore({
+                getItem: async (key) => webFiles.get(key) ?? null,
+                setItem: async (key, value) => { webFiles.set(key, value) },
+                keys: async () => [...webFiles.keys()],
+                removeItem: async (key) => { webFiles.delete(key) },
+            }),
+        }, 'node')
+        webFiles.set('assets/small', lengthLike(10))
+        webFiles.set(LIBRARY_KEY, lengthLike(150 * MIB))
+        const store = await getAppStore()
+        store.listSized = vi.fn(async () => [{ key: LIBRARY_KEY, size: 150 * MIB }])
+
+        const outcome = await SaveLocalBackup()
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(upstreamPrompts()).toEqual([])
+        expect(entryNames()).toContain('small')
+        expect(entryNames().filter((name) => name.startsWith('sk-'))).toEqual([])
+        expect(webFiles.has(LIBRARY_KEY)).toBe(true)
     })
 })
