@@ -1,0 +1,271 @@
+import { normalizeWorkspacePath } from '../utility/workspace/paths'
+
+/**
+ * What a model-driven tool call can do, finer than the four-value `ToolClass`. The class decides whether a call
+ * prompts, whether an approval can be remembered, and whether an approval can cover the rest of a run.
+ */
+export type CapabilityClass =
+    | 'read'
+    | 'free'
+    | 'folder-read'
+    | 'workspace-write'
+    | 'workspace-delete'
+    | 'folder-write'
+    | 'folder-delete'
+    | 'instruction-write'
+    | 'overwrite-move'
+    | 'fs-write'
+    | 'code-run'
+    | 'network-mcp'
+    | 'stdio-call'
+    | 'data-write'
+    | 'code-write'
+    | 'memory-write'
+    | 'unknown'
+
+export const CAPABILITY_CLASSES = [
+    'read', 'free', 'folder-read', 'workspace-write', 'workspace-delete', 'folder-write', 'folder-delete',
+    'instruction-write', 'overwrite-move', 'fs-write', 'code-run', 'network-mcp', 'stdio-call', 'data-write',
+    'code-write', 'memory-write', 'unknown',
+] as const satisfies readonly CapabilityClass[]
+
+// Compile-time exhaustiveness: the array and the union must name exactly the same ids.
+type MissingFromArray = Exclude<CapabilityClass, typeof CAPABILITY_CLASSES[number]>
+const classesCoverUnion: [MissingFromArray] extends [never] ? true : never = true
+void classesCoverUnion
+
+export function isCapabilityClass(value: unknown): value is CapabilityClass {
+    return typeof value === 'string' && (CAPABILITY_CLASSES as readonly string[]).includes(value)
+}
+
+export type CapabilityFlags = {
+    /** Whether a call of the class asks the user. */
+    prompt: boolean
+    /** Whether an approval of the class may be remembered as a grant. */
+    always: boolean
+    /** Whether an approval may cover later calls of the class within one run (or one server for a conversation). */
+    elevate: boolean
+    /** Whether a future auto-approval slot may approve the class. */
+    autoApprove: boolean
+    /** Whether a call covered without a dialog must ask again when its audit record cannot be written. */
+    auditRequired: boolean
+}
+
+const STRICTEST: CapabilityFlags = { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: false }
+const NO_PROMPT: CapabilityFlags = { prompt: false, always: false, elevate: false, autoApprove: false, auditRequired: false }
+
+const FLAGS: Readonly<Record<CapabilityClass, CapabilityFlags>> = {
+    'read': NO_PROMPT,
+    'free': NO_PROMPT,
+    'folder-read': NO_PROMPT,
+    'workspace-write': { prompt: true, always: true, elevate: true, autoApprove: true, auditRequired: false },
+    'workspace-delete': { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false },
+    'folder-write': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
+    'folder-delete': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
+    'instruction-write': { prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: true },
+    'overwrite-move': STRICTEST,
+    'fs-write': STRICTEST,
+    'code-run': STRICTEST,
+    'network-mcp': { prompt: true, always: false, elevate: true, autoApprove: false, auditRequired: false },
+    'stdio-call': { prompt: true, always: false, elevate: true, autoApprove: false, auditRequired: false },
+    'data-write': STRICTEST,
+    'code-write': STRICTEST,
+    'memory-write': STRICTEST,
+    'unknown': STRICTEST,
+}
+
+/** The flags of a class. A string outside the table gets the strictest flags, so a class added later fails closed. */
+export function capabilityFlags(cls: string): CapabilityFlags {
+    const flags = isCapabilityClass(cls) ? FLAGS[cls] : STRICTEST
+    return { ...flags }
+}
+
+type ClassRows = Readonly<Record<string, CapabilityClass>>
+
+function rows(cls: CapabilityClass, names: readonly string[]): ClassRows {
+    return Object.fromEntries(names.map(name => [name, cls]))
+}
+
+/**
+ * The app's own class of every built-in tool, by client URL. A name that is not listed under its client is
+ * `unknown`, so a tool added to a client stays gated until it is classified here. Tool annotations that a server
+ * supplies about itself are never consulted.
+ */
+const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
+    'internal:risuai': {
+        ...rows('read', [
+            'risu-get-chat-history',
+            'risu-list-characters',
+            'risu-get-character-info',
+            'risu-list-character-lorebooks',
+            'risu-get-character-lorebook',
+            'risu-get-character-regex-scripts',
+            'risu-get-character-additional-assets',
+            'risu-get-character-lua-script',
+            'risu-list-modules',
+            'risu-get-module-info',
+            'risu-list-module-lorebooks',
+            'risu-get-module-lorebook',
+            'risu-get-module-regex-scripts',
+            'risu-get-module-lua-script',
+        ]),
+        ...rows('data-write', [
+            'risu-set-character-info',
+            'risu-set-character-lorebook',
+            'risu-delete-character-lorebook',
+            'risu-set-character-regex-scripts',
+            'risu-delete-character-regex-scripts',
+            'risu-delete-character-additional-assets',
+            'risu-set-module-info',
+            'risu-set-module-lorebook',
+            'risu-delete-module-lorebook',
+            'risu-set-module-regex-script',
+            'risu-delete-module-regex-script',
+        ]),
+        ...rows('code-write', ['risu-set-character-lua-script', 'risu-set-module-lua-script']),
+    },
+    'internal:fs': {
+        ...rows('read', [
+            'fs_read_file',
+            'fs_list_directory',
+            'fs_search_files',
+            'fs_get_file_info',
+            'fs_watch_directory',
+            'fs_find_duplicates',
+            'fs_tree_view',
+        ]),
+        ...rows('fs-write', [
+            'fs_write_file',
+            'fs_create_directory',
+            'fs_delete_file',
+            'fs_copy_file',
+            'fs_move_file',
+        ]),
+    },
+    'internal:graphmem': {
+        ...rows('read', ['readMemory']),
+        ...rows('memory-write', ['writeMemory']),
+    },
+    'internal:aiaccess': rows('free', ['runLLM']),
+    'internal:googlesearch': rows('free', ['google_search', 'google_search_images']),
+    'internal:dice': rows('free', ['rollDice']),
+    'internal:workspace': {
+        ...rows('read', ['list_files', 'read_file', 'search_files']),
+        ...rows('workspace-write', ['write_file', 'edit_file', 'move_file']),
+        ...rows('workspace-delete', ['delete_file']),
+    },
+    // The Iris assistant: reads of the one bound character and chat, and the built-in skill texts. No write is listed:
+    // the propose tools only hand a suggestion card to the user, and the user's Apply tap (after the confirmation
+    // box of a code card) is the only write.
+    'internal:iris': {
+        ...rows('read', [
+            'risu-get-chat-history',
+            'risu-get-character-info',
+            'risu-list-character-lorebooks',
+            'risu-get-character-lorebook',
+            'risu-get-character-regex-scripts',
+            'risu-get-character-additional-assets',
+            'risu-get-character-lua-script',
+            'iris-read-skill',
+            'iris-read-creator-notes',
+            'iris-read-triggers',
+            'iris-read-lorebook-entries',
+        ]),
+        ...rows('free', [
+            'iris-propose-character-edit',
+            'iris-propose-script-edit',
+            'iris-propose-lorebook-edit',
+            'iris-propose-regex-edit',
+            'iris-propose-greeting-edit',
+        ]),
+    },
+}
+
+/** The URLs of the built-in clients that have a classification table. */
+export function classifiedInternalUrls(): string[] {
+    return Object.keys(INTERNAL_CAPABILITIES)
+}
+
+/** Whether `name` is listed in the table of the built-in client `url`. */
+export function isToolClassified(url: string, name: string): boolean {
+    const table = Object.hasOwn(INTERNAL_CAPABILITIES, url) ? INTERNAL_CAPABILITIES[url] : undefined
+    return table !== undefined && Object.hasOwn(table, name)
+}
+
+/** The class of a tool by its client and name alone, with no argument looked at. */
+export function baseCapability(url: string, name: string): CapabilityClass {
+    if(!url.startsWith('internal:')) {
+        return url.startsWith('stdio:') ? 'stdio-call' : 'network-mcp'
+    }
+    if(!isToolClassified(url, name)) {
+        return 'unknown'
+    }
+    return INTERNAL_CAPABILITIES[url][name]
+}
+
+const INSTRUCTION_LEAVES: ReadonlySet<string> = new Set([
+    'agents.md', 'skill.md', 'claude.md', 'gemini.md', '.cursorrules', '.mcp.json', 'copilot-instructions.md',
+])
+const INSTRUCTION_DIRECTORIES: ReadonlySet<string> = new Set(['.claude', '.cursor'])
+
+/**
+ * Whether a NORMALIZED workspace path names a file that steers later runs: an instruction file in any directory, or
+ * anything inside a `.claude` or `.cursor` directory. Matching is case-insensitive and never done on the raw spelling.
+ */
+export function isInstructionPath(normalizedPath: string): boolean {
+    const segments = normalizedPath.toLowerCase().split('/')
+    const leaf = segments[segments.length - 1]
+    if(INSTRUCTION_LEAVES.has(leaf)) {
+        return true
+    }
+    return segments.slice(0, -1).some(segment => INSTRUCTION_DIRECTORIES.has(segment))
+}
+
+export type CapabilityContext = { workspaceKind?: 'virtual' | 'folder' }
+
+const WORKSPACE_PATH_KEYS: Readonly<Record<string, readonly string[]>> = {
+    write_file: ['path'],
+    edit_file: ['path'],
+    delete_file: ['path'],
+    move_file: ['from', 'to'],
+}
+
+/** Whether a path argument is missing, unparsable, or names an instruction file. */
+function pathIsInstructionOrUnparsable(args: unknown, keys: readonly string[]): boolean {
+    for(const key of keys) {
+        const raw: unknown = (typeof args === 'object' && args !== null) ? (args as Record<string, unknown>)[key] : undefined
+        if(typeof raw !== 'string') {
+            return true
+        }
+        const result = normalizeWorkspacePath(raw)
+        if(!result.ok || isInstructionPath(result.path)) {
+            return true
+        }
+    }
+    return false
+}
+
+/**
+ * The class of one call. It is `baseCapability` unless the arguments make the call riskier: an instruction path or a
+ * path that cannot be normalized gives `instruction-write`, and an overwriting move gives `overwrite-move`. The result
+ * only ever moves toward a class whose flags are no more permissive than the base's. Pure; any `args` value is survived.
+ */
+export function classifyCapability(url: string, name: string, args: unknown, ctx?: CapabilityContext): CapabilityClass {
+    void ctx
+    const base = baseCapability(url, name)
+    if(url !== 'internal:workspace' || (base !== 'workspace-write' && base !== 'workspace-delete')) {
+        return base
+    }
+    try {
+        if(pathIsInstructionOrUnparsable(args, WORKSPACE_PATH_KEYS[name] ?? ['path'])) {
+            return 'instruction-write'
+        }
+        if(name === 'move_file' && (args as Record<string, unknown>).overwrite === true) {
+            return 'overwrite-move'
+        }
+        return base
+    } catch {
+        // An argument object that throws on read is as untrustworthy as an unparsable path.
+        return 'instruction-write'
+    }
+}
