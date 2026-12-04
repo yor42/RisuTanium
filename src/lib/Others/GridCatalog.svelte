@@ -8,7 +8,10 @@
     import { useCharImageLookups } from "../../ts/media/charImageLookups";
     import { isAndroidTransport } from "../../ts/storage/tauriByteTransport";
     import { checkCharOrder } from "src/ts/globalApi.svelte";
-    import { alertConfirm, alertError, alertSelect } from "src/ts/alert";
+    import { alertConfirm, alertError, alertNormal, alertSelect } from "src/ts/alert";
+    import { resolveLiveTarget } from "../../ts/cardUpdate";
+    import { cardUpdateRefusalText, runCardUpdate } from "../../ts/cardUpdateFlow";
+    import { selectFileByDom } from "../../ts/util";
     import { DBState } from 'src/ts/stores.svelte';
     import { ArrowLeft, User, Users, LayoutPanelLeftIcon, TrashIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, PencilIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon } from "@lucide/svelte";
     import { selectedCharID } from "../../ts/stores.svelte";
@@ -673,6 +676,19 @@
         return { key, char: picked.char }
     }
 
+    // The one character the selection holds when the menu offers Update from file: exactly one pick, a character
+    // that is not a group. Held as the list object, never as an index; the update finds its slot again by identity.
+    function updatePick(): character | null {
+        if (picks.size !== 1) {
+            return null
+        }
+        const [, picked] = [...picks][0]
+        if (picked.kind !== 'char' || picked.char.type === 'group') {
+            return null
+        }
+        return picked.char
+    }
+
     // The control the menu was opened from, for Studio to return focus to; the tile if it is still drawn.
     function tileOpener(key: string): HTMLElement {
         const tile = Array.from(gridScroller?.querySelectorAll('[data-charlist-key]') ?? []).find((el) => el.getAttribute('data-charlist-key') === key)
@@ -689,13 +705,20 @@
             return
         }
         menuOpen = true
+        // Update from file releases the guard before the native file chooser, as the folder menu does.
+        let released = false
         try {
-            const actions: ('studio' | 'group' | 'trash' | 'cancel')[] = []
+            const actions: ('studio' | 'update' | 'group' | 'trash' | 'cancel')[] = []
             const labels: string[] = []
             const toStudio = studioPick()
             if (toStudio) {
                 actions.push('studio')
                 labels.push(language.studioOpenIn)
+            }
+            const toUpdate = updatePick()
+            if (toUpdate) {
+                actions.push('update')
+                labels.push(language.cardUpdate.menuUpdate)
             }
             if (groupAvailable) {
                 actions.push('group')
@@ -710,6 +733,20 @@
                     studio.open(index, tileOpener(toStudio.key))
                 }
             }
+            else if (chosen === 'update' && toUpdate) {
+                const target = resolveLiveTarget(toUpdate, toUpdate.chaId)
+                if ('reason' in target) {
+                    alertNormal(cardUpdateRefusalText(target.reason))
+                }
+                else {
+                    menuOpen = false
+                    released = true
+                    const files = await selectFileByDom(['*'], 'single')
+                    if (files && files.length > 0) {
+                        await runCardUpdate(toUpdate, files[0])
+                    }
+                }
+            }
             else if (chosen === 'group') {
                 groupPicked()
             }
@@ -717,7 +754,9 @@
                 void trashPicked()
             }
         } finally {
-            menuOpen = false
+            if (!released) {
+                menuOpen = false
+            }
         }
     }
 
