@@ -122,7 +122,7 @@
             <span class="flex flex-wrap items-center gap-2">
                 <span id="{uid}-name" class="font-semibold break-words" data-part="settings-plugin-name">{label}</span>
                 {#if hotReloading.includes(plugin.name)}
-                    <span class="text-sm rounded bg-amber-700 px-2 py-1 text-white">{language.settingsPage.hotBadge}</span>
+                    <span class="text-sm rounded bg-(--settings-selected) px-2 py-1 text-(--settings-on-selected)">{language.settingsPage.hotBadge}</span>
                 {/if}
             </span>
             <span class="text-sm text-(--settings-text-2)" data-part="settings-plugin-version">{versionLine}</span>

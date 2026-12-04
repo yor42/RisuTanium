@@ -81,7 +81,7 @@ vi.mock(import('../../ts/util'), () => ({
 import { language } from '../../lang'
 import { fillLang } from '../../lang/fill'
 import { PLUGIN_UPDATE_CHECK_KEY } from '../../ts/plugins/pluginUpdateCheck'
-import { DBState } from '../../ts/stores.svelte'
+import { DBState, hotReloading } from '../../ts/stores.svelte'
 import PluginsShellPage from './PluginsShellPage.svelte'
 
 //#region helpers
@@ -216,6 +216,21 @@ describe('a 3.0 plugin row', () => {
 
         expect(mocks.toggle).toHaveBeenCalledTimes(1)
         expect(mocks.toggle.mock.calls[0][0]).toBe(DBState.db.plugins[0])
+    })
+
+    test('invariant: the hot-reload badge takes the shell scheme colours, not Tailwind palette colours', () => {
+        installDb([plugin('p')])
+        hotReloading.push('p')
+        try {
+            const { target } = render()
+            const badge = [...item(target, 'p').querySelectorAll<HTMLElement>('span')].find((el) => el.textContent === language.settingsPage.hotBadge)!
+            expect(badge.textContent).toBe(language.settingsPage.hotBadge)
+            expect(badge.className).toContain('bg-(--settings-selected)')
+            expect(badge.className).toContain('text-(--settings-on-selected)')
+            expect(badge.className).not.toMatch(/amber|text-white/)
+        } finally {
+            hotReloading.length = 0
+        }
     })
 
     test('behaviour: the switch reflects the saved enabled state', async () => {
