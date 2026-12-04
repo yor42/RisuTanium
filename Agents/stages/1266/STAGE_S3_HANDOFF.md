@@ -62,7 +62,23 @@ Stage S3 covers the per-conversation token cap, the usage accumulator and the us
 - `readCapField` in `conversationModel.ts` is now unused outside tests and was kept.
 
 ## Device rows (MC-2713, from the actual diff)
-- D4 (cap dialog shown again after background) and D8 (usage text and cap field at phone width): owed. See the PR for the result of any device run.
+- APK: a release-kind test build of acad062ac (signed SHA-256 DA9AC086788ED84279D0E8E69ECE66EC19813DC43A24CE24835E77DCEFB6AAF4, test key 69c387cd…29aaf). Phone 2, lease released clean.
+  - Run folder: `%TEMP%/risu-b715/1266s3/dev` (`s3-d1-result.md`, screenshots in `shots/`).
+  - The mock was a local OpenAI-compatible endpoint, with Wi-Fi off.
+- D8: PASS.
+  - At 411 and 360 px the usage line reads "16 / 500,000 tokens" and the cost reads "price unknown" (a custom model with no price). The cap field shows 500000.
+  - No element is clipped at 360 px.
+  - Setting the cap to 10 through the field gives "16 / 26 tokens" (allowance = used + new).
+- D4: PASS.
+  - With the cap reached, the send asks before any request.
+  - With the dialog open: Home, 15 s, then bringing the app back shows the same dialog. No turn was added and no request was sent.
+  - No restores the typed text with no request. Yes sends, and the limit becomes used + cap (35 + 10 = 45).
+  - A send below the limit ("hello two", 16 < 26) correctly asked nothing.
+  - Runner deviations (recorded in the result):
+    - the mock was started with Start-Process (one argument string);
+    - one screenshot name was overwritten by a retake;
+    - the first connection URL needed recreating;
+    - the profile held S2 data, left untouched.
 - D6 steps 4-7 stay owed. The guard has no `pick` extension for the save-picker filename field.
 - D1-D3, D5, D7, D9 and D10 are not touched by S3 and stay owed for the ticket.
 
