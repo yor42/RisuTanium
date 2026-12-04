@@ -169,7 +169,7 @@
     <button class="hover:bg-darkbutton bg-textcolor2 flex justify-center items-center w-16 h-16 m-1 rounded-md" aria-label={language.add} onclick={async () => {
         const target = currentCharacter
         if(target.type === 'character'){
-            const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif'])
+            const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif'], { nativeSource: true })
             if(!da){
                 return
             }

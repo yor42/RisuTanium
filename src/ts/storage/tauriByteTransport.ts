@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { type as osType } from '@tauri-apps/plugin-os'
+import type { NativeFillRequest, NativeFillResult, NativeFillTimings } from './store/contract'
 import { StoreInvalidKeyError } from './store/errors'
 import { tauriAddressableViolation, tauriCreatableViolation } from './store/keyRules'
 import { MEASURE } from '../process/memory/measureFlag'
@@ -267,6 +268,57 @@ export interface ChunkedWriter {
      * (an older shape); it is never `true` on a missing answer.
      */
     readonly flushed?: boolean | undefined
+    /**
+     * Android only. Fills the temp from a native source: sends an empty non-last chunk 0, then asks
+     * `native_asset_fill` to append the source's bytes to that temp. Must be the writer's first call: after a
+     * `write`, after an earlier fill (finished, failed or still running), on a closed writer and on a non-Android
+     * transport it throws before any command is sent and leaves any temp a running fill holds alone.
+     *
+     * It returns instead of throwing for everything the command can answer. `kind: 'ok'` moves the writer's offset to
+     * the reported length, so the next `finish` sends an empty last chunk there (the command's append rule rejects
+     * it unless the temp holds exactly that many bytes). Any other answer, an unreadable one or a rejected call
+     * (`status` `invoke`, `malformed`) aborts the temp and fails the writer: its next `write` or `finish` throws.
+     * A failure of chunk 0 throws that chunk's error (the command removes a temp it created itself).
+     */
+    fillFromNative?(request: NativeFillRequest): Promise<NativeFillResult>
+}
+
+export const NATIVE_ASSET_FILL_COMMAND = 'native_asset_fill'
+
+const NATIVE_DIGEST = /^[0-9a-f]{64}$/
+
+/** The timings of an `ok` answer, or `null` when any phase is missing or not a finite non-negative number. */
+function readFillTimings(value: unknown): NativeFillTimings | null {
+    if (typeof value !== 'object' || value === null) {
+        return null
+    }
+    const item = value as Record<string, unknown>
+    const out: number[] = []
+    for (const name of ['open', 'read', 'hash', 'write', 'total']) {
+        const phase = item[name]
+        if (typeof phase !== 'number' || !Number.isFinite(phase) || phase < 0) {
+            return null
+        }
+        out.push(phase)
+    }
+    return { open: out[0], read: out[1], hash: out[2], write: out[3], total: out[4] }
+}
+
+/** Classifies the answer of `native_asset_fill`; anything of another shape is `malformed`. */
+function readFillAnswer(answer: unknown): NativeFillResult {
+    if (typeof answer === 'object' && answer !== null) {
+        const item = answer as { status?: unknown, length?: unknown, digest?: unknown, timings?: unknown, detail?: unknown }
+        if (item.status === 'ok') {
+            const timings = readFillTimings(item.timings)
+            if (typeof item.length === 'number' && Number.isSafeInteger(item.length) && item.length >= 0
+                && typeof item.digest === 'string' && NATIVE_DIGEST.test(item.digest) && timings !== null) {
+                return { kind: 'ok', length: item.length, digest: item.digest, timings }
+            }
+        } else if (typeof item.status === 'string' && item.status !== '') {
+            return { kind: 'failed', status: item.status, detail: typeof item.detail === 'string' ? item.detail : '' }
+        }
+    }
+    return { kind: 'failed', status: 'malformed', detail: 'native_asset_fill returned an unreadable result' }
 }
 
 export interface ChunkedWriterOptions {
@@ -314,6 +366,7 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
     let failure: { error: unknown } | null = null
     let cleaned = false
     let completed = false
+    let fillBegun = false
     let anyUnflushed = false
     let anyUnreported = false
 
@@ -356,6 +409,17 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
             ...(last && finalKey !== undefined ? { finalKey } : {}),
         })
         return readFlushed(answer)
+    }
+
+    /** The classified answer of `native_asset_fill` for this writer's temp; a rejected call is `invoke`. */
+    async function callNativeFill(request: NativeFillRequest): Promise<NativeFillResult> {
+        try {
+            return readFillAnswer(await invoke<unknown>(NATIVE_ASSET_FILL_COMMAND, {
+                key, id, uri: request.uri, size: request.size, windows: request.windows,
+            }))
+        } catch (error) {
+            return { kind: 'failed', status: 'invoke', detail: errorText(error) }
+        }
     }
 
     async function removeTemp(): Promise<void> {
@@ -446,8 +510,34 @@ export function createChunkedWriter(key: string, options: ChunkedWriterOptions):
             return anyUnflushed ? false : anyUnreported ? undefined : true
         },
 
+        async fillFromNative(request: NativeFillRequest): Promise<NativeFillResult> {
+            if (kind !== 'android') {
+                throw new Error('a native fill needs the Android transport')
+            }
+            assertOpen()
+            // No invoke and no abort on a refusal: an earlier fill may still hold the temp.
+            if (fillBegun || started || pending !== null || offset !== 0) {
+                throw new Error('a native fill must be the first and only call that fills the writer')
+            }
+            fillBegun = true
+            // Chunk 0 creates the empty temp the command appends to; a failure here throws and aborts nothing.
+            pending = hold(new Uint8Array(0))
+            await flushPending(false)
+            const result = await callNativeFill(request)
+            if (result.kind === 'ok') {
+                offset = result.length
+                return result
+            }
+            failure = { error: new Error(`the native fill failed: ${result.status}`) }
+            await removeTemp()
+            return result
+        },
+
         async write(data: Uint8Array): Promise<void> {
             assertOpen()
+            if (fillBegun) {
+                throw new Error('the chunked write was filled natively and takes no more bytes')
+            }
             for (let start = 0; start < data.length; start += chunkBytes) {
                 assertOpen()
                 const piece = data.subarray(start, Math.min(start + chunkBytes, data.length))

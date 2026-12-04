@@ -47,6 +47,7 @@
  * A file's identity is the identity of the array that holds it in the fake, so
  * replacing a file (a `files.set`) changes it and reading it does not.
  */
+import { createHash } from 'node:crypto'
 import type { FakeTauriFs } from './tauriFsFake'
 
 /**
@@ -73,6 +74,9 @@ export interface ChunkFault {
     /** Applies to the `write_chunk` call that this returns an error for. */
     (call: { key: string, offset: number, last: boolean, index: number }): string | undefined
 }
+
+/** What an injected `native_asset_fill` fault does: answer a status, reject the call, or report a length off by `lengthDelta`. */
+export type NativeFillFault = { status: string, detail?: string, lengthDelta?: undefined } | { reject: string, lengthDelta?: undefined } | { lengthDelta: number }
 
 export interface FlushCall {
     key: string
@@ -165,6 +169,12 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
     let nextId = 1
     /** Opt-in: `read_range` and the batch refuse `:` and `\` in a key, as the Rust key rule does on Windows. */
     let windowsKeys = false
+    /** The files `native_asset_fill` can open, by the URI the page names. */
+    const nativeSources = new Map<string, Uint8Array>()
+    const nativeFillBusy = new Set<string>()
+    let nativeFillCalls = 0
+    let nativeFillFault: ((call: { key: string, id: string, uri: string, size: number, index: number }) => NativeFillFault | undefined) | undefined
+    let nativeFillGate: Promise<void> | undefined
     const batchFaults = new Map<string, BatchFault>()
     let batchCallFault: string | undefined
     let batchReply: ((reply: ArrayBuffer, keys: readonly string[]) => unknown) | undefined
@@ -273,6 +283,75 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
             fs.files.delete(temp)
         }
         return flushed
+    }
+
+    /**
+     * `native_asset_fill` (`native_asset.rs`): the temp must exist (`tempGone`) and be empty (`tempState`), the source
+     * (the test's `nativeSources` map, by URI) must open (`openFailed`) and match the size and every window
+     * (`mismatch`), and a second fill of a temp that is being filled is `refused`. Its bytes are appended to the existing
+     * temp, never creating one; the answer carries the length, the node:crypto SHA-256 hex of what was appended and fixed
+     * timings. An injected fault answers its status before any byte is appended (`reject` rejects the call instead), and
+     * `lengthDelta` reports a length that differs from the bytes appended.
+     */
+    async function nativeAssetFill(args: Record<string, unknown>): Promise<unknown> {
+        const key = stringArg(args, 'key')
+        const id = stringArg(args, 'id')
+        const uri = stringArg(args, 'uri')
+        const size = numberArg(args, 'size')
+        const windows = Array.isArray(args.windows) ? args.windows as { offset: number, data: string }[] : []
+        const index = nativeFillCalls++
+        const refusal = (status: string, detail: string) => ({ status, detail })
+        if (!key.startsWith('assets/')) {
+            return refusal('refused', 'a native fill writes only under assets/')
+        }
+        checkKey(key)
+        const temp = tempPath(key, id)
+        if (nativeFillBusy.has(temp)) {
+            return refusal('refused', 'busy')
+        }
+        nativeFillBusy.add(temp)
+        try {
+            if (nativeFillGate !== undefined) {
+                await nativeFillGate
+            }
+            const fault = nativeFillFault?.({ key, id, uri, size, index })
+            if (fault !== undefined && 'reject' in fault) {
+                throw fault.reject
+            }
+            if (fault !== undefined && 'status' in fault) {
+                return refusal(fault.status, fault.detail ?? fault.status)
+            }
+            const held = fs.files.get(temp)
+            if (held === undefined) {
+                return refusal('tempGone', 'the temp is missing')
+            }
+            if (held.length !== 0) {
+                return refusal('tempState', 'the temp is not empty')
+            }
+            const source = nativeSources.get(uri)
+            if (source === undefined) {
+                return refusal('openFailed', 'the source did not open')
+            }
+            if (source.length !== size) {
+                return refusal('mismatch', 'the source size differs')
+            }
+            for (const window of windows) {
+                const expected = decodeBase64(window.data)
+                const found = source.subarray(window.offset, window.offset + expected.length)
+                if (found.length !== expected.length || found.some((byte, i) => byte !== expected[i])) {
+                    return refusal('mismatch', 'a window differs')
+                }
+            }
+            fs.files.set(temp, Uint8Array.from(source))
+            return {
+                status: 'ok',
+                length: source.length + (fault?.lengthDelta ?? 0),
+                digest: createHash('sha256').update(source).digest('hex'),
+                timings: { open: 1, read: 2, hash: 3, write: 4, total: 10 },
+            }
+        } finally {
+            nativeFillBusy.delete(temp)
+        }
     }
 
     function abortChunked(args: Record<string, unknown>): void {
@@ -681,6 +760,8 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
             }
             case 'abort_chunked':
                 return abortChunked(named)
+            case 'native_asset_fill':
+                return await nativeAssetFill(named)
             case 'read_range':
                 return readRange(named)
             case 'read_range_text': {
@@ -718,6 +799,16 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
             abortFault = error
         },
         topChunkSizes,
+        /** The sources `native_asset_fill` opens, by URI; cleared by `reset`. */
+        nativeSources,
+        /** Injects a fault into the `native_asset_fill` calls for which it returns one; `undefined` clears it. */
+        failNativeFills(fault: ((call: { key: string, id: string, uri: string, size: number, index: number }) => NativeFillFault | undefined) | undefined): void {
+            nativeFillFault = fault
+        },
+        /** Holds every `native_asset_fill` (after its busy mark) until `gate` settles; `undefined` clears it. */
+        holdNativeFills(gate: Promise<void> | undefined): void {
+            nativeFillGate = gate
+        },
         /** `read_range` and `read_store2_units` refuse a key with `:` or `\` from now on, as the Rust rule does on Windows; until the next reset. */
         windowsKeyRules(on = true): void {
             windowsKeys = on
@@ -763,6 +854,11 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
             batchFaults.clear()
             batchCallFault = undefined
             batchReply = undefined
+            nativeSources.clear()
+            nativeFillBusy.clear()
+            nativeFillCalls = 0
+            nativeFillFault = undefined
+            nativeFillGate = undefined
         },
     }
 }

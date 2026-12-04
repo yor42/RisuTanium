@@ -53,7 +53,10 @@ import { beginInFlight } from "./process/inFlightWork";
 import { isUnitInProgressSignal, unitTargetOfSignal } from "./process/generationOwnership.svelte";
 import { getAppStore } from "./storage/store/appStore";
 import { nodeAssetRouteViolation } from "./storage/store/keyRules";
-import type { ByteStore, PieceWriter } from "./storage/store/contract";
+import type { ByteStore, NativeFillTimings, PieceWriter } from "./storage/store/contract";
+import { attemptNativeSave } from "./storage/nativeAssetSave";
+import { isPickedFile } from "./storage/pickedNativeSource";
+import { assetPieceBytesKnob, nativeAssetRouteSwitch, recordAssetSave, type AssetSaveRoute } from "./storage/nativeAssetMeter";
 import { heldSaveStore, type HeldSaveInfo } from "./storage/saveHold";
 import { isCharacterEntry, isMissingCharacterId, isUsableCharacterId } from "./storage/characterIds";
 import { getPageStorageMode } from "./storage/pageStorageMode";
@@ -395,14 +398,7 @@ async function saveAssetBytes(bytes: Uint8Array, customId: string, fileName: str
         else {
             id = await sha256Hex(bytes)
         }
-        let fileExtension: string = 'png'
-        if (fileName) {
-            const candidate = fileName.split('.').pop() ?? ''
-            if (ASSET_EXTENSION.test(candidate)) {
-                fileExtension = candidate
-            }
-        }
-        const key = `assets/${id}.${fileExtension}`
+        const key = assetKeyFor(id, fileName)
         // Before any I/O, so a sweep that runs while this save is in flight, or
         // after it failed, still leaves the key alone.
         await noteAndSettleAssetWrite(key)
@@ -522,6 +518,14 @@ function assetExtensionOf(fileName: string): string {
 }
 
 /**
+ * The key every asset route stores a value under: `assets/<id>.<extension of fileName>`, where `id` is the lowercase
+ * hex SHA-256 of the stored bytes (or a caller's fixed id) and a missing or unusable extension gives `png`.
+ */
+export function assetKeyFor(digestHex: string, fileName: string): string {
+    return `assets/${digestHex}.${assetExtensionOf(fileName)}`
+}
+
+/**
  * Saves an asset that arrives in pieces and returns its key, the same key
  * `saveAsset` gives the whole bytes: `assets/<SHA-256 of the bytes>.<ext>`.
  *
@@ -589,7 +593,7 @@ export async function saveAssetFromPieces(pieces: AsyncIterable<Uint8Array>, opt
             hash.update(step.value)
             await writer.write(step.value)
         }
-        const key = `assets/${hash.digestHex()}.${assetExtensionOf(fileName)}`
+        const key = assetKeyFor(hash.digestHex(), fileName)
         // After the digest is known and before the call that decides between the
         // rename and the discard, so a sweep never takes the key from under it.
         await noteAndSettleAssetWrite(key)
@@ -659,16 +663,81 @@ const BLOB_PIECE_BYTES = 4 * 1024 * 1024
  * `AssetTooLargeError`, before any byte is read.
  * An error thrown while a slice is read (the file changed or vanished) is
  * rethrown as it is, with nothing stored under the key.
+ * On Android, a File that an opted-in picker registered (`pickedNativeSource`) is first offered to the native copy
+ * (`attemptNativeSave`): it gives the same key and leaves the page's piece path untouched. Any native failure but a
+ * full disk continues on the piece path for this file.
+ * A measurement build (`MEASURE`) leaves one record per call that reaches route selection (`nativeAssetMeter`).
  */
 export async function saveAssetFromBlob(blob: Blob, fileName: string = '', options: { minPieceBytes?: number, pieceBytes?: number } = {}): Promise<string> {
+    const startedAt = MEASURE ? performance.now() : 0
     const store = await getAppStore()
     const threshold = options.minPieceBytes ?? ASSET_PIECE_SAVE_MIN_BYTES
-    const pieceBytes = options.pieceBytes ?? BLOB_PIECE_BYTES
     const displayName = assetDisplayName(blob, fileName)
     assertBlobWithinAssetLimit(blob, displayName, await pickedAssetLimitBytes())
+    const trace: AssetSaveTrace = { route: 'whole', reason: null, pieceBytes: null, rust: null }
+    try {
+        const key = await saveBlobByRoute(store, blob, fileName, options, threshold, displayName, trace)
+        if (MEASURE) {
+            recordSave(trace, blob.size, key, 'ok', startedAt)
+        }
+        return key
+    } catch (error) {
+        if (MEASURE) {
+            recordSave(trace, blob.size, null, 'threw', startedAt)
+        }
+        throw error
+    }
+}
+
+/** What `saveAssetFromBlob` learned about its route, for the measurement build's record. */
+interface AssetSaveTrace {
+    route: AssetSaveRoute
+    reason: string | null
+    pieceBytes: number | null
+    rust: NativeFillTimings | null
+}
+
+/** Adds the record of one save; a meter failure never reaches the save. */
+function recordSave(trace: AssetSaveTrace, size: number, key: string | null, outcome: 'ok' | 'threw', startedAt: number): void {
+    try {
+        recordAssetSave({ ...trace, size, key, outcome, ms: performance.now() - startedAt })
+    } catch {
+        // The meter is a measurement aid only.
+    }
+}
+
+async function saveBlobByRoute(store: ByteStore, blob: Blob, fileName: string, options: { pieceBytes?: number }, threshold: number, displayName: string, trace: AssetSaveTrace): Promise<string> {
     if (store.openWriter === undefined || blob.size < threshold) {
         return await saveAssetBytes(new Uint8Array(await blob.arrayBuffer()), '', fileName, displayName)
     }
+    trace.route = 'page'
+    if (isTauri && isAndroidTransport() && isPickedFile(blob)) {
+        if (MEASURE && nativeAssetRouteSwitch() === 'off') {
+            trace.reason = 'forcedOff'
+        } else {
+            try {
+                const native = await attemptNativeSave(blob, fileName, {
+                    note: noteAndSettleAssetWrite,
+                    keyFor: assetKeyFor,
+                    store,
+                    storageFullError: (detail) => new AssetStorageFullError(language.assetSaveDeviceStorageFull(displayName), { cause: new Error(detail) }),
+                })
+                if (native.kind === 'saved') {
+                    trace.route = 'native'
+                    trace.rust = native.timings
+                    return native.key
+                }
+                trace.reason = native.reason
+            } catch (error) {
+                trace.route = 'native'
+                trace.reason = error instanceof AssetStorageFullError ? 'storageFull' : null
+                throw error
+            }
+        }
+    }
+    // The knob sizes the plain page route and the fallback of a native attempt alike; a caller's own size wins.
+    const pieceBytes = options.pieceBytes ?? (MEASURE ? assetPieceBytesKnob() : null) ?? BLOB_PIECE_BYTES
+    trace.pieceBytes = pieceBytes
     let sliceFailure: { error: unknown } | null = null
     async function* slices(): AsyncGenerator<Uint8Array, void, undefined> {
         for (let start = 0; start < blob.size; start += pieceBytes) {

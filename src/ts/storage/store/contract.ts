@@ -93,7 +93,44 @@ export interface PieceWriter {
     finish(finalKey?: string): Promise<void>
     /** Discards an unfinished write. Never rejects; a no-op after `finish` resolved. */
     abort(): Promise<void>
+    /**
+     * Optional: fills the writer from a native source (`native_asset_fill`) instead of `write`. Offered only
+     * by the Android chunk writer; absent elsewhere. See `NativeFillRequest` and `NativeFillResult`.
+     */
+    fillFromNative?(request: NativeFillRequest): Promise<NativeFillResult>
 }
+
+/** One byte window of a native fill's source, checked natively against the file before any byte is copied. */
+export interface NativeFillWindow {
+    offset: number
+    /** The window's bytes as base64. */
+    data: string
+}
+
+/** What a native fill is asked to copy: the source's URI, its expected size and the windows that must match. */
+export interface NativeFillRequest {
+    uri: string
+    size: number
+    windows: readonly NativeFillWindow[]
+}
+
+/** Milliseconds the native fill spent per phase. */
+export interface NativeFillTimings {
+    open: number
+    read: number
+    hash: number
+    write: number
+    total: number
+}
+
+/**
+ * The classified answer of a native fill. `kind: 'ok'` carries the byte count, the lowercase hex SHA-256 of the
+ * bytes appended and the timings. `kind: 'failed'` carries the native status (`mismatch`, `storageFull`, ...) or
+ * `invoke` (the call rejected) or `malformed` (the answer had an unreadable shape); the temp is already aborted.
+ */
+export type NativeFillResult =
+    | { kind: 'ok', length: number, digest: string, timings: NativeFillTimings }
+    | { kind: 'failed', status: string, detail: string }
 
 /** A stored value read in pieces; see `ByteStore.readPieces`. */
 export interface PieceSource {
