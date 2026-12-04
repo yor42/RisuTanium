@@ -1,0 +1,351 @@
+/**
+ * The capability classes: the flag table, the argument-free base class, the per-call escalation to
+ * `instruction-write` / `overwrite-move`, and the legacy four-value classification derived from them.
+ */
+import { describe, test, expect, vi } from 'vitest'
+import '../../../polyfill'
+import {
+    CAPABILITY_CLASSES, baseCapability, capabilityFlags, classifiedInternalUrls, classifyCapability, isCapabilityClass,
+    isInstructionPath, isToolClassified,
+} from '../toolCapability'
+import type { CapabilityClass } from '../toolCapability'
+import { classifyTool } from '../toolPermission'
+import type { ToolClass } from '../toolPermission'
+import type { MCPTool } from '../mcplib'
+
+vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
+vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false), mkdir: vi.fn(), readFile: vi.fn(), BaseDirectory: { AppData: 0 } }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(async () => null) }))
+vi.mock('@tauri-apps/api/path', () => ({ basename: vi.fn(async (p: string) => p.split('/').pop()) }))
+vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn(() => ({ listen: vi.fn(), setTitle: vi.fn() })) }))
+vi.mock('src/lib/UI/PopupList.svelte', () => ({ default: class {} }))
+vi.mock('dompurify', () => ({ default: { addHook: vi.fn(), sanitize: (html: string) => html } }))
+vi.mock('../../../storage/characterSaveMarks', () => ({ markCharacterForSave: () => {} }))
+vi.mock('../../../stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return {
+        DBState: { db: {} }, CharEmotion: writable({}), selectedCharID: writable(-1), selIdState: { selId: 0 },
+        CurrentTriggerIdStore: writable(null), ReloadChatPointer: writable({}), ReloadGUIPointer: writable(0),
+        HideIconStore: writable(false), moduleBackgroundEmbedding: writable(''),
+    }
+})
+
+type ToolSource = { getToolList(): Promise<MCPTool[]> }
+
+async function realClients(): Promise<Record<string, ToolSource>> {
+    const { RisuAccessClient } = await import('../risuaccess')
+    const { FileSystemClient } = await import('../filesystemclient')
+    const { AIAccessClient } = await import('../aiaccess')
+    const { GoogleSearchClient } = await import('../googlesearchclient')
+    const { GraphMemClient } = await import('../graphmem')
+    const { DiceClient } = await import('../dice')
+    const { WORKSPACE_TOOLS } = await import('../workspaceclient')
+    const { irisToolList } = await import('../irisclient')
+    return {
+        'internal:iris': { getToolList: async () => irisToolList(true) },
+        'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS] },
+        'internal:risuai': new RisuAccessClient(),
+        'internal:fs': new FileSystemClient(),
+        'internal:aiaccess': new AIAccessClient(),
+        'internal:googlesearch': new GoogleSearchClient(),
+        'internal:graphmem': new GraphMemClient(),
+        'internal:dice': new DiceClient(),
+    }
+}
+
+const WS = 'internal:workspace'
+
+describe('TS-5 every listed tool has a class', () => {
+    test('every tool a real client lists maps to a non-unknown class', async () => {
+        const clients = await realClients()
+        let listed = 0
+        const unknown: string[] = []
+        for(const [url, client] of Object.entries(clients)) {
+            for(const tool of await client.getToolList()) {
+                listed++
+                if(baseCapability(url, tool.name) === 'unknown') {
+                    unknown.push(`${url}#${tool.name}`)
+                }
+            }
+        }
+        expect(listed).toBeGreaterThan(40)
+        expect(unknown).toEqual([])
+    }, 60_000)
+
+    test('every classified internal url and listed name is non-unknown, and internal:fs writers are fs-write', () => {
+        expect(classifiedInternalUrls().length).toBeGreaterThan(5)
+        for(const name of ['fs_write_file', 'fs_create_directory', 'fs_delete_file', 'fs_copy_file', 'fs_move_file']) {
+            expect(isToolClassified('internal:fs', name)).toBe(true)
+            expect(baseCapability('internal:fs', name)).toBe('fs-write')
+        }
+    })
+
+    test('escalation only moves toward flags that are a subset of the base flags', () => {
+        const paths = ['notes.md', 'AGENTS.md', 'a/b.txt', '', 'a\\b', '../x', '.claude/x', 'sub/skill.md']
+        const argSets: unknown[] = [undefined, null, 5, 'x', {}, ...paths.map(path => ({ path })),
+            ...paths.flatMap(from => paths.map(to => ({ from, to, overwrite: true }))),
+            ...paths.flatMap(from => paths.map(to => ({ from, to })))]
+        const urls = [...classifiedInternalUrls(), 'https://x.test/mcp', 'stdio:{"command":"x"}', 'internal:nope']
+        const names = ['write_file', 'edit_file', 'delete_file', 'move_file', 'read_file', 'runLLM', 'fs_write_file', 'new_tool']
+        let checked = 0
+        for(const url of urls) {
+            for(const name of names) {
+                const base = baseCapability(url, name)
+                const baseFlags = capabilityFlags(base)
+                for(const args of argSets) {
+                    const cls = classifyCapability(url, name, args)
+                    const flags = capabilityFlags(cls)
+                    checked++
+                    if(cls !== base) {
+                        expect(flags.always && !baseFlags.always).toBe(false)
+                        expect(flags.elevate && !baseFlags.elevate).toBe(false)
+                        expect(flags.autoApprove && !baseFlags.autoApprove).toBe(false)
+                        expect(flags.prompt).toBe(true)
+                    }
+                }
+            }
+        }
+        expect(checked).toBeGreaterThan(1000)
+    })
+})
+
+describe('legacy classifyTool equivalence', () => {
+    // The pre-change classification, copied as the oracle.
+    const OLD: Record<string, { read?: string[], free?: string[], mutating?: string[] }> = {
+        'internal:risuai': {
+            read: ['risu-get-chat-history', 'risu-list-characters', 'risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook', 'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'risu-list-modules', 'risu-get-module-info', 'risu-list-module-lorebooks', 'risu-get-module-lorebook', 'risu-get-module-regex-scripts', 'risu-get-module-lua-script'],
+            mutating: ['risu-set-character-info', 'risu-set-character-lorebook', 'risu-delete-character-lorebook', 'risu-set-character-regex-scripts', 'risu-delete-character-regex-scripts', 'risu-delete-character-additional-assets', 'risu-set-character-lua-script', 'risu-set-module-info', 'risu-set-module-lorebook', 'risu-delete-module-lorebook', 'risu-set-module-regex-script', 'risu-delete-module-regex-script', 'risu-set-module-lua-script'],
+        },
+        'internal:fs': {
+            read: ['fs_read_file', 'fs_list_directory', 'fs_search_files', 'fs_get_file_info', 'fs_watch_directory', 'fs_find_duplicates', 'fs_tree_view'],
+            mutating: ['fs_write_file', 'fs_create_directory', 'fs_delete_file', 'fs_copy_file', 'fs_move_file'],
+        },
+        'internal:graphmem': { read: ['readMemory'], mutating: ['writeMemory'] },
+        'internal:aiaccess': { free: ['runLLM'] },
+        'internal:googlesearch': { free: ['google_search', 'google_search_images'] },
+        'internal:dice': { free: ['rollDice'] },
+        'internal:workspace': { read: ['list_files', 'read_file', 'search_files'], mutating: ['write_file', 'edit_file', 'delete_file', 'move_file'] },
+        'internal:iris': {
+            read: ['risu-get-chat-history', 'risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook', 'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'iris-read-skill', 'iris-read-creator-notes', 'iris-read-triggers', 'iris-read-lorebook-entries'],
+            free: ['iris-propose-character-edit', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit'],
+        },
+    }
+
+    function legacyClassify(url: string, name: string): ToolClass {
+        if(!url.startsWith('internal:')) {
+            return 'third-party'
+        }
+        const table = OLD[url]
+        if(table?.read?.includes(name)) {
+            return 'read'
+        }
+        if(table?.free?.includes(name)) {
+            return 'free'
+        }
+        return 'mutating'
+    }
+
+    test('every old (url, name) pair, unlisted names and foreign urls classify as before', () => {
+        let pairs = 0
+        for(const [url, table] of Object.entries(OLD)) {
+            for(const name of [...(table.read ?? []), ...(table.free ?? []), ...(table.mutating ?? []), 'new_tool', 'fs_read_file']) {
+                pairs++
+                expect(classifyTool(url, name), `${url}#${name}`).toBe(legacyClassify(url, name))
+            }
+        }
+        for(const url of ['internal:unknown', 'https://x.test/mcp', 'plugin:p1', 'stdio:{"command":"x"}', 'http://localhost:1/sse']) {
+            for(const name of ['fs_read_file', 'rollDice', 'write_file', 'anything']) {
+                pairs++
+                expect(classifyTool(url, name), `${url}#${name}`).toBe(legacyClassify(url, name))
+            }
+        }
+        expect(pairs).toBeGreaterThan(60)
+        expect(classifiedInternalUrls().sort()).toEqual(Object.keys(OLD).sort())
+    })
+})
+
+describe('escalation of workspace writes', () => {
+    const instructionPaths = [
+        'AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursorrules', '.mcp.json', '.claude/x', '.cursor/r', 'sub/skill.md', 'Agents.MD',
+        './AGENTS.md', '/AGENTS.md', '.github/copilot-instructions.md', 'copilot-instructions.md', '.claude/a/b/c.txt',
+    ]
+
+    test.each(['write_file', 'edit_file', 'delete_file'])('%s on an instruction path is instruction-write', name => {
+        for(const path of instructionPaths) {
+            expect(classifyCapability(WS, name, { path }), path).toBe('instruction-write')
+        }
+    })
+
+    test('move_file from or to an instruction path is instruction-write', () => {
+        for(const path of instructionPaths) {
+            expect(classifyCapability(WS, 'move_file', { from: path, to: 'notes.md' }), path).toBe('instruction-write')
+            expect(classifyCapability(WS, 'move_file', { from: 'notes.md', to: path }), path).toBe('instruction-write')
+        }
+    })
+
+    test('an unparsable, missing or non-text path is instruction-write and never throws', () => {
+        const hostile = { get path(): string { throw new Error('boom') } }
+        const cases: unknown[] = [{ path: 'a\\AGENTS.md' }, { path: '' }, {}, { path: 5 }, null, undefined, 'text', 7, hostile, { path: 'a//b' }, { path: '../x' }]
+        for(const args of cases) {
+            for(const name of ['write_file', 'edit_file', 'delete_file', 'move_file']) {
+                expect(classifyCapability(WS, name, args), name).toBe('instruction-write')
+            }
+        }
+        expect(classifyCapability(WS, 'move_file', { from: 'a.md' })).toBe('instruction-write')
+    })
+
+    test('an ordinary path keeps its base class', () => {
+        expect(classifyCapability(WS, 'write_file', { path: 'notes.md' })).toBe('workspace-write')
+        expect(classifyCapability(WS, 'edit_file', { path: 'notes.md' })).toBe('workspace-write')
+        expect(classifyCapability(WS, 'delete_file', { path: 'notes.md' })).toBe('workspace-delete')
+        expect(classifyCapability(WS, 'move_file', { from: 'a.md', to: 'b.md' })).toBe('workspace-write')
+        expect(classifyCapability(WS, 'move_file', { from: 'a.md', to: 'b.md', overwrite: false })).toBe('workspace-write')
+    })
+
+    test('an overwriting move is overwrite-move, and an instruction path wins over overwrite', () => {
+        expect(classifyCapability(WS, 'move_file', { from: 'a.md', to: 'notes.md', overwrite: true })).toBe('overwrite-move')
+        expect(classifyCapability(WS, 'move_file', { from: 'a.md', to: 'AGENTS.md', overwrite: true })).toBe('instruction-write')
+        expect(classifyCapability(WS, 'move_file', { from: 'AGENTS.md', to: 'b.md', overwrite: true })).toBe('instruction-write')
+    })
+
+    test('read tools stay read whatever the path', () => {
+        for(const name of ['read_file', 'list_files', 'search_files']) {
+            expect(classifyCapability(WS, name, { path: 'AGENTS.md' })).toBe('read')
+            expect(classifyCapability(WS, name, null)).toBe('read')
+        }
+    })
+
+    test('the instruction rule matches the normalized path only on directories and leaves', () => {
+        expect(isInstructionPath('.claude/x')).toBe(true)
+        expect(isInstructionPath('a/.CURSOR/b')).toBe(true)
+        expect(isInstructionPath('.claude')).toBe(false)
+        expect(isInstructionPath('.cursor')).toBe(false)
+        expect(isInstructionPath('claude/notes.md')).toBe(false)
+        expect(isInstructionPath('notes.md')).toBe(false)
+        expect(classifyCapability(WS, 'write_file', { path: '.claude' })).toBe('workspace-write')
+        expect(classifyCapability(WS, 'write_file', { path: 'claude/notes.md' })).toBe('workspace-write')
+    })
+})
+
+describe('TS-12 server-supplied claims are never read', () => {
+    test('a third-party or stdio call is network-mcp / stdio-call whatever its args say', () => {
+        const withHint = { readOnlyHint: true, annotations: { readOnlyHint: true }, path: 'AGENTS.md' }
+        for(const args of [undefined, {}, withHint]) {
+            expect(classifyCapability('https://x.test/mcp', 'read_file', args)).toBe('network-mcp')
+            expect(classifyCapability('plugin:p1', 'list_files', args)).toBe('network-mcp')
+            expect(classifyCapability('stdio:{"command":"x"}', 'read_file', args)).toBe('stdio-call')
+        }
+        expect(capabilityFlags('network-mcp').prompt).toBe(true)
+        expect(capabilityFlags('stdio-call').prompt).toBe(true)
+    })
+
+    test('a workspace write is not downgraded by a read-only hint in its args', () => {
+        expect(classifyCapability(WS, 'write_file', { path: 'notes.md', readOnlyHint: true, annotations: { readOnlyHint: true } })).toBe('workspace-write')
+        expect(classifyCapability(WS, 'write_file', { path: 'AGENTS.md', readOnlyHint: true })).toBe('instruction-write')
+    })
+})
+
+describe('TS-20 flags', () => {
+    test('the class list has exactly the 17 ids and each has flags', () => {
+        expect(CAPABILITY_CLASSES.length).toBe(17)
+        expect(new Set(CAPABILITY_CLASSES).size).toBe(17)
+        for(const cls of CAPABILITY_CLASSES) {
+            expect(isCapabilityClass(cls)).toBe(true)
+            expect(capabilityFlags(cls)).toBeDefined()
+        }
+        expect(isCapabilityClass('nope')).toBe(false)
+        expect(isCapabilityClass(3)).toBe(false)
+    })
+
+    test('workspace classes may be remembered and elevated as the plan table says', () => {
+        expect(capabilityFlags('workspace-write')).toEqual({ prompt: true, always: true, elevate: true, autoApprove: true, auditRequired: false })
+        expect(capabilityFlags('workspace-delete')).toEqual({ prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false })
+    })
+
+    test('folder classes are never remembered, elevated or auto-approved', () => {
+        for(const cls of ['folder-write', 'folder-delete'] as const) {
+            const flags = capabilityFlags(cls)
+            expect(flags.prompt).toBe(true)
+            expect(flags.always).toBe(false)
+            expect(flags.elevate).toBe(false)
+            expect(flags.autoApprove).toBe(false)
+        }
+    })
+
+    test('no other class is ever remembered, and only the two server classes elevate', () => {
+        for(const cls of CAPABILITY_CLASSES) {
+            const flags = capabilityFlags(cls)
+            if(cls !== 'workspace-write' && cls !== 'workspace-delete') {
+                expect(flags.always, cls).toBe(false)
+            }
+            if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'network-mcp' && cls !== 'stdio-call') {
+                expect(flags.elevate, cls).toBe(false)
+            }
+            if(cls !== 'workspace-write') {
+                expect(flags.autoApprove, cls).toBe(false)
+            }
+        }
+        expect(capabilityFlags('network-mcp').elevate).toBe(true)
+        expect(capabilityFlags('stdio-call').elevate).toBe(true)
+    })
+
+    test('read, free and folder-read do not prompt; every other class does', () => {
+        for(const cls of CAPABILITY_CLASSES) {
+            expect(capabilityFlags(cls).prompt, cls).toBe(!['read', 'free', 'folder-read'].includes(cls))
+        }
+    })
+
+    test('auditRequired is exactly folder-write, folder-delete and instruction-write', () => {
+        const audited = CAPABILITY_CLASSES.filter((cls: CapabilityClass) => capabilityFlags(cls).auditRequired)
+        expect([...audited].sort()).toEqual(['folder-delete', 'folder-write', 'instruction-write'])
+    })
+
+    test('an id outside the table gets the strictest flags', () => {
+        expect(capabilityFlags('future-class')).toEqual({ prompt: true, always: false, elevate: false, autoApprove: false, auditRequired: false })
+        expect(capabilityFlags('')).toEqual(capabilityFlags('future-class'))
+        expect(capabilityFlags('constructor')).toEqual(capabilityFlags('future-class'))
+    })
+
+    test('the returned flags are a copy', () => {
+        capabilityFlags('workspace-write').always = false
+        expect(capabilityFlags('workspace-write').always).toBe(true)
+    })
+})
+
+describe('baseCapability', () => {
+    test('takes no arguments beyond url and name', () => {
+        expect(baseCapability.length).toBe(2)
+    })
+
+    test('urls outside the built-ins are network-mcp or stdio-call; unknown internals are unknown', () => {
+        expect(baseCapability('https://x.test/mcp', 'anything')).toBe('network-mcp')
+        expect(baseCapability('http://localhost:1/sse', 'read_file')).toBe('network-mcp')
+        expect(baseCapability('plugin:p1', 'rollDice')).toBe('network-mcp')
+        expect(baseCapability('stdio:{"command":"x"}', 'read_file')).toBe('stdio-call')
+        expect(baseCapability('internal:nope', 'read_file')).toBe('unknown')
+        expect(baseCapability('internal:__proto__', 'x')).toBe('unknown')
+        expect(baseCapability(WS, 'new_tool')).toBe('unknown')
+        expect(baseCapability(WS, 'constructor')).toBe('unknown')
+    })
+
+    test('risuai setters are data-write except the Lua scripts, which are code-write', () => {
+        expect(baseCapability('internal:risuai', 'risu-set-character-lua-script')).toBe('code-write')
+        expect(baseCapability('internal:risuai', 'risu-set-module-lua-script')).toBe('code-write')
+        for(const name of ['risu-set-character-info', 'risu-delete-character-lorebook', 'risu-set-module-regex-script', 'risu-delete-character-additional-assets']) {
+            expect(baseCapability('internal:risuai', name)).toBe('data-write')
+        }
+        expect(baseCapability('internal:risuai', 'risu-list-characters')).toBe('read')
+    })
+
+    test('memory, free and workspace rows', () => {
+        expect(baseCapability('internal:graphmem', 'writeMemory')).toBe('memory-write')
+        expect(baseCapability('internal:graphmem', 'readMemory')).toBe('read')
+        expect(baseCapability('internal:aiaccess', 'runLLM')).toBe('free')
+        expect(baseCapability('internal:iris', 'iris-propose-script-edit')).toBe('free')
+        expect(baseCapability('internal:iris', 'iris-read-skill')).toBe('read')
+        expect(baseCapability(WS, 'write_file')).toBe('workspace-write')
+        expect(baseCapability(WS, 'move_file')).toBe('workspace-write')
+        expect(baseCapability(WS, 'delete_file')).toBe('workspace-delete')
+        expect(baseCapability(WS, 'read_file')).toBe('read')
+    })
+})
