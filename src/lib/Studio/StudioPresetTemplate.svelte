@@ -4,6 +4,7 @@
     import { afterFlush } from '../../ts/afterFlush'
     import { keyEventBlocked } from '../../ts/keyEventBlocked'
     import { language } from '../../lang'
+    import { motionPrefs } from '../../ts/chatShell/motionPrefs.svelte'
     import { createFrameStager } from '../../ts/studio/frameStager'
     import { createListDrag } from '../../ts/studio/listDrag.svelte'
     import { dropIndexAt, dropLineAt } from '../../ts/windowing/layoutDrop'
@@ -186,16 +187,25 @@
     // Expand all opens every card in one task but mounts only the first few bodies; the others stay open-but-deferred
     // (hidden and empty) and a frame-paced stager mounts them in list order. `deferred` is by position and is never
     // re-mapped: mount state stays with the position's card component, so staging never unmounts a body. A body is
-    // mounted exactly when its position is open and not deferred.
-    const SYNC_BODIES = 4
+    // mounted exactly when its position is open and not deferred. After the last body, a second phase clears `colourPending`
+    // one position per step: a mounted body's text fields show plain text until their position leaves that set. It is by
+    // position and never re-mapped, like `deferred`, and only Expand all fills it.
+    const SYNC_BODIES = 1
     const BUDGET_MS = 6
     let deferred = $state.raw<ReadonlySet<number>>(new Set())
+    let colourPending = $state.raw<ReadonlySet<number>>(new Set())
 
+    // A position that mounts or toggles outside the stager has its body and its colour at once.
     function undefer(at: number): void {
         if (deferred.has(at)) {
             const next = new Set(deferred)
             next.delete(at)
             deferred = next
+        }
+        if (colourPending.has(at)) {
+            const next = new Set(colourPending)
+            next.delete(at)
+            colourPending = next
         }
     }
 
@@ -215,12 +225,40 @@
                 }
             }
         }
+        if (first < 0) {
+            deferred = pending
+            return colourStep()
+        }
         pending.delete(first)
         deferred = pending
+        flushSync()
+        return pending.size > 0 || colourPending.size > 0
+    }
+
+    // Colours the lowest eligible position and drops entries that can no longer be coloured, so a stale entry never keeps
+    // the stager running. In low power the whole set clears in one step: the flag alone changes, and each field's own
+    // low-power rule still decides what it draws.
+    function colourStep(): boolean {
+        if (motionPrefs.lowPower) {
+            colourPending = new Set()
+            return false
+        }
+        let first = -1
+        const waiting = new Set<number>()
+        for (const at of colourPending) {
+            if (stageEligible(at)) {
+                waiting.add(at)
+                if (first < 0 || at < first) {
+                    first = at
+                }
+            }
+        }
+        waiting.delete(first)
+        colourPending = waiting
         if (first >= 0) {
             flushSync()
         }
-        return pending.size > 0
+        return waiting.size > 0
     }
 
     // No body mounts during a drag, so the drop is never computed against heights that staging changed.
@@ -240,6 +278,7 @@
         if (allOpen) {
             opened = new Set()
             deferred = new Set()
+            colourPending = new Set()
             stager.cancel()
             return
         }
@@ -256,9 +295,19 @@
                 next.add(at)
             }
         }
+        // Low power adds no colour phase: its fields mount exactly as before.
+        let colourNext: ReadonlySet<number> = colourPending
+        if (!motionPrefs.lowPower) {
+            const withNewly = new Set(colourPending)
+            for (const at of newly) {
+                withNewly.add(at)
+            }
+            colourNext = withNewly
+        }
         opened = new Set(list.map((_, at) => at))
         deferred = next
-        if (next.size > 0) {
+        colourPending = colourNext
+        if (next.size > 0 || colourNext.size > 0) {
             stager.start()
         }
     }
@@ -500,6 +549,7 @@
                     {buttonClass}
                     open={opened.has(index)}
                     deferBody={deferred.has(index)}
+                    colourPending={colourPending.has(index)}
                     dragging={drag.active?.source.index === index}
                     ontoggle={() => toggleOpen(index)}
                     onhandle={(event) => startDrag(event, index)}

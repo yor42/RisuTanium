@@ -48,6 +48,10 @@ vi.mock('src/ts/chatShell/shellSwitch.svelte', () => ({ shellEligible: () => fal
 vi.mock('src/ts/alertPrompts', async (importOriginal) => ({ ...(await importOriginal<typeof import('src/ts/alertPrompts')>()), pageCovered: () => false }))
 vi.mock('src/ts/horde/getModels', () => ({ getHordeModels: vi.fn(async () => []) }))
 vi.mock('src/ts/model/modelData/modelDataStore', () => ({ startModelData: vi.fn(), refreshModelDataNow: vi.fn(), refreshAllNow: vi.fn(async () => {}) }))
+vi.mock('src/ts/studio/longText/cbsCheck', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('src/ts/studio/longText/cbsCheck')>()
+    return { ...actual, checkCbs: vi.fn(actual.checkCbs) }
+})
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false }))
 vi.mock('src/ts/plugins/plugins.svelte', async () => {
     const { writable } = await import('svelte/store')
@@ -70,6 +74,8 @@ import type { PromptTemplateEntry } from 'src/ts/studio/history/fieldAccess'
 import { installFrameQueue, queuedFrameCount, runFrame, uninstallFrameQueue } from 'src/ts/tests/firstFrame.test-helpers'
 import { presetNamed, seedPresetDb } from 'src/ts/studio/edit/tests/presetFixture.test-helpers'
 import { setMacroIndexForTests } from 'src/ts/studio/longText/macroIndexService'
+import { checkCbs } from 'src/ts/studio/longText/cbsCheck'
+import { setLowPower } from 'src/ts/chatShell/motionPrefs.svelte'
 import { createMacroIndex } from 'src/ts/studio/longText/macroIndex'
 import { resetStudioScreenForTests, studioScreen } from 'src/ts/studio/studioScreen.svelte'
 import { createOwnerHistoryService, type OwnerHistoryService } from '../../ts/studio/history/ownerHistory.svelte'
@@ -202,7 +208,7 @@ afterEach(async () => {
 type Entry = Record<string, unknown>
 
 const SIZE = 40
-const SYNC = 4
+const SYNC = 1
 const CLOSED_PX = 56
 const OPEN_PX = 200
 const LIST_TOP = 100
@@ -289,6 +295,8 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.restoreAllMocks()
+    vi.useRealTimers()
+    setLowPower(false)
     document.body.style.overflowY = ''
     uninstallFrameQueue()
     setLiveKeysBlockedReader(() => false)
@@ -334,6 +342,8 @@ describe('Expand all stages the card bodies over frames', () => {
             previous = now.length
         }
         expect(mountedSet()).toEqual(range(0, SIZE))
+        // The colour phase still runs after the last body.
+        await drain(SIZE, () => queuedFrameCount() === 0)
         expect(queuedFrameCount()).toBe(0)
     }, 60_000)
 
@@ -362,18 +372,19 @@ describe('Expand all stages the card bodies over frames', () => {
         await mountList(SIZE)
         await click(expandButton())
         const nodes = range(0, SYNC).map(typeSelect)
-        toggles()[3].focus()
-        await altKey(toggles()[3], 'ArrowDown')
-        expect(live()[4].text).toBe('item 3')
+        const last = SYNC - 1
+        toggles()[last].focus()
+        await altKey(toggles()[last], 'ArrowDown')
+        expect(live()[SYNC].text).toBe(`item ${last}`)
         expect(range(0, SYNC).map(typeSelect)).toEqual(nodes)
         expect(mountedSet()).toEqual(range(0, SYNC + 1))
-        expect(active()).toBe('studio-preset-template-item-toggle@4')
-        const moved = typeSelect(4)
-        await click(parts('studio-preset-template-down')[4])
-        expect(live()[5].text).toBe('item 3')
-        expect(typeSelect(4)).toBe(moved)
+        expect(active()).toBe(`studio-preset-template-item-toggle@${SYNC}`)
+        const moved = typeSelect(SYNC)
+        await click(parts('studio-preset-template-down')[SYNC])
+        expect(live()[SYNC + 1].text).toBe(`item ${last}`)
+        expect(typeSelect(SYNC)).toBe(moved)
         expect(mountedSet()).toEqual(range(0, SYNC + 2))
-        expect(active()).toBe('studio-preset-template-down@5')
+        expect(active()).toBe(`studio-preset-template-down@${SYNC + 1}`)
     })
 
     test('C7: a removal keeps every mounted body and staging finishes on the shorter list', async () => {
@@ -387,6 +398,7 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(active()).toBe('studio-preset-template-item-toggle@0')
         await drain(SIZE - SYNC, () => mountedSet().length === SIZE - 1)
         expect(mountedSet()).toEqual(range(0, SIZE - 1))
+        await drain(SIZE, () => queuedFrameCount() === 0)
         expect(queuedFrameCount()).toBe(0)
     }, 60_000)
 
@@ -471,4 +483,255 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(mountedSet()).toEqual(range(0, 11))
         expect(queuedFrameCount()).toBe(0)
     })
+})
+
+const textareaOf = (index: number): HTMLTextAreaElement | null => bodyOf(index).querySelector<HTMLTextAreaElement>('[data-part="studio-preset-template-text"]')
+const overlaysIn = (index: number): number => bodyOf(index).querySelectorAll('[data-part="studio-lt-overlay"]').length
+const overlayPositions = (): number[] => cards().map((_, index) => index).filter((index) => overlaysIn(index) > 0)
+const spansIn = (index: number): number => bodyOf(index).querySelectorAll('[data-part="studio-lt-overlay"] [data-kind]').length
+const focusables = (index: number): Element[] => [...cards()[index].querySelectorAll('textarea, select, input, button')]
+const checkedItems = (): Set<string> => new Set(vi.mocked(checkCbs).mock.calls.map((call) => call[0]).filter((text) => text.startsWith('item ')))
+
+// One step per frame: every clock read advances past the stager's budget, so a frame never batches steps.
+function stubClock(): void {
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => { now += 100; return now })
+}
+
+// Expand all, then one frame per remaining body: every body is mounted and the colour phase has not run a step yet.
+async function reachColourPhase(): Promise<void> {
+    stubClock()
+    await mountList(SIZE)
+    await click(expandButton())
+    for (let count = 0; count < SIZE - SYNC; count++) {
+        await frame()
+    }
+}
+
+describe('Expand all colours the bodies in a later pass', () => {
+    test('C15: no mounted body holds an overlay until the last body is mounted', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        expect(mountedSet().length).toBeLessThan(SIZE)
+        expect(overlayPositions()).toEqual([])
+        while (mountedSet().length < SIZE) {
+            await frame()
+            expect(overlayPositions()).toEqual([])
+        }
+    }, 60_000)
+
+    test('C16: after the last body, one position per frame is coloured in list order and the queue ends empty', async () => {
+        await reachColourPhase()
+        expect(mountedSet()).toEqual(range(0, SIZE))
+        expect(overlayPositions()).toEqual([])
+        for (let count = 1; count <= SIZE; count++) {
+            await frame()
+            expect(overlayPositions()).toEqual(range(0, count))
+        }
+        expect(queuedFrameCount()).toBe(0)
+    }, 120_000)
+
+    test('C17: a body waiting for colour shows plain readable text, not a transparent textarea', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await frame()
+        for (const index of [0, 1]) {
+            const area = textareaOf(index)!
+            expect(area.value).toBe(`item ${index}`)
+            expect(area.style.color).not.toBe('transparent')
+            expect(area.classList.contains('caret-textcolor')).toBe(false)
+        }
+    })
+
+    test('C18: focus colours exactly the focused pending field at once', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        for (let count = 0; count < 8; count++) {
+            await frame()
+        }
+        expect(overlayPositions()).toEqual([])
+        textareaOf(5)!.dispatchEvent(new FocusEvent('focus'))
+        flushSync()
+        expect(overlayPositions()).toEqual([5])
+        expect(textareaOf(5)!.style.color).toBe('transparent')
+        expect(textareaOf(4)!.style.color).not.toBe('transparent')
+    })
+
+    test('C19: a toggle, an added item and a move destination during staging have body and overlay together and are never re-flagged', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await frame()
+        await frame()
+        // Toggle-close then toggle-open of a mounted pending position and of a deferred one.
+        for (const index of [1, 20]) {
+            await click(toggles()[index])
+            expect(typeSelect(index)).toBeNull()
+            await click(toggles()[index])
+            expect(typeSelect(index)).not.toBeNull()
+            expect(overlaysIn(index)).toBe(1)
+            expect(textareaOf(index)!.style.color).toBe('transparent')
+        }
+        await pick('plain')
+        expect(typeSelect(SIZE)).not.toBeNull()
+        expect(overlaysIn(SIZE)).toBe(1)
+        // A move whose destination is a deferred pending position.
+        await altKey(toggles()[4], 'ArrowDown')
+        const destination = typeSelect(5)
+        expect(destination).not.toBeNull()
+        expect(overlaysIn(5)).toBe(1)
+        await frame()
+        expect(typeSelect(5)).toBe(destination)
+        expect(overlaysIn(5)).toBe(1)
+        expect(textareaOf(5)!.style.color).toBe('transparent')
+    })
+
+    test('C20: Collapse all in the body phase and in the colour phase stops both phases', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await ctrlAltO()
+        await frame()
+        await ctrlAltO()
+        expect(mountedSet()).toEqual([])
+        expect(queuedFrameCount()).toBe(0)
+        await click(expandButton())
+        for (let count = 0; count < SIZE - SYNC + 3; count++) {
+            await frame()
+        }
+        expect(overlayPositions().length).toBeGreaterThan(0)
+        await click(expandButton())
+        expect(expanded().some(Boolean)).toBe(false)
+        expect(mountedSet()).toEqual([])
+        expect(queuedFrameCount()).toBe(0)
+        runFrame()
+        await settle()
+        expect(mountedSet()).toEqual([])
+        expect(overlayPositions()).toEqual([])
+    }, 120_000)
+
+    test('C20c: Collapse all empties the colour set, so a low-power Expand all afterwards leaves no field pending', async () => {
+        await reachColourPhase()
+        for (let count = 0; count < 3; count++) {
+            await frame()
+        }
+        await click(expandButton())
+        expect(mountedSet()).toEqual([])
+        setLowPower(true)
+        await click(expandButton())
+        for (let count = 0; count < SIZE - SYNC; count++) {
+            await frame()
+        }
+        expect(mountedSet()).toEqual(range(0, SIZE))
+        expect(overlayPositions()).toEqual(range(0, SIZE))
+        await drain(SIZE, () => queuedFrameCount() === 0)
+        expect(queuedFrameCount()).toBe(0)
+    }, 120_000)
+
+    test('C20b: positions that can no longer be coloured are dropped, so the stager ends', async () => {
+        await reachColourPhase()
+        await frame()
+        await click(parts('studio-preset-template-remove')[SIZE - 1])
+        expect(live()).toHaveLength(SIZE - 1)
+        dbBag().promptTemplate = live().slice(0, SIZE - 6)
+        await settle()
+        await drain(SIZE + 5, () => queuedFrameCount() === 0)
+        expect(queuedFrameCount()).toBe(0)
+        expect(overlayPositions()).toEqual(range(0, SIZE - 6))
+    }, 120_000)
+
+    test('C21: no colour mounts while a drag is active, and it resumes after Escape', async () => {
+        await reachColourPhase()
+        await frame()
+        handle(1).dispatchEvent(ptr('pointerdown', at(20)))
+        flushSync()
+        expect(cards()[1].getAttribute('data-dragging')).toBe('true')
+        const before = overlayPositions()
+        for (let count = 0; count < 3; count++) {
+            await frame()
+        }
+        expect(overlayPositions()).toEqual(before)
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+        flushSync()
+        await frame()
+        expect(overlayPositions().length).toBeGreaterThan(before.length)
+    }, 120_000)
+
+    test('C22: the colour tick keeps the textarea node, text, selection, scroll and focus order (compatibility guard)', async () => {
+        await reachColourPhase()
+        const area = textareaOf(3)!
+        area.setSelectionRange(2, 4)
+        area.scrollTop = 7
+        const order = focusables(3)
+        expect(overlaysIn(3)).toBe(0)
+        for (let count = 0; count < 4; count++) {
+            await frame()
+        }
+        expect(overlaysIn(3)).toBe(1)
+        expect(textareaOf(3)).toBe(area)
+        expect(area.value).toBe('item 3')
+        expect([area.selectionStart, area.selectionEnd]).toEqual([2, 4])
+        expect(area.scrollTop).toBe(7)
+        const after = focusables(3)
+        expect(after).toHaveLength(order.length)
+        after.forEach((element, position) => expect(element).toBe(order[position]))
+    }, 120_000)
+
+    test('C23: with no frames nothing is coloured or checked however long the timers run; the first frames resume colour', async () => {
+        await mountList(SIZE)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await click(expandButton())
+        vi.advanceTimersByTime(10_000)
+        await settle()
+        expect(overlaysIn(0)).toBe(0)
+        expect(checkedItems().size).toBe(0)
+        expect(textareaOf(0)!.readOnly).toBe(false)
+        await drain(2 * SIZE, () => queuedFrameCount() === 0)
+        expect(overlayPositions()).toEqual(range(0, SIZE))
+        vi.advanceTimersByTime(300)
+        await settle()
+        expect(checkedItems().size).toBe(SIZE)
+    }, 120_000)
+
+    test('C24: low power at Expand all adds no colour phase; low power mid-staging clears the set in one step', async () => {
+        stubClock()
+        await mountList(SIZE)
+        setLowPower(true)
+        await click(expandButton())
+        expect(overlaysIn(0)).toBe(1)
+        expect(bodyOf(0).querySelector('[data-part="studio-lt-overlay"]')!.getAttribute('data-overlay')).toBe('off')
+        let frames = 0
+        while (queuedFrameCount() > 0 && frames < 2 * SIZE) {
+            await frame()
+            frames++
+        }
+        expect(frames).toBe(SIZE - SYNC)
+    }, 180_000)
+
+    test('C24b: low power switched on mid-staging clears the colour set in one step; no spans are drawn and the rows still arrive', async () => {
+        stubClock()
+        await mountList(SIZE)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        vi.mocked(checkCbs).mockClear()
+        await click(expandButton())
+        for (let count = 0; count < 6; count++) {
+            await frame()
+        }
+        // The mid-stage assertion: before the switch the pending bodies draw no overlay.
+        expect(overlaysIn(0)).toBe(0)
+        setLowPower(true)
+        await settle()
+        await drain(SIZE, () => mountedSet().length === SIZE)
+        await frame()
+        expect(queuedFrameCount()).toBe(0)
+        expect(overlayPositions()).toEqual(range(0, SIZE))
+        for (const index of range(0, SIZE)) {
+            expect(spansIn(index)).toBe(0)
+        }
+        vi.advanceTimersByTime(300)
+        await settle()
+        expect(checkedItems().size).toBe(SIZE)
+    }, 180_000)
 })

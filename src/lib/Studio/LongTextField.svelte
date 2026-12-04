@@ -75,6 +75,9 @@
         cbsAssist?: boolean
         // Whether `{{slot}}` is valid here, as in a prompt item's inner format. Off by default: elsewhere the checker warns.
         slotAllowed?: boolean
+        // Display only, off by default. On, the field is plain text first: no colour overlay, no problem check and no
+        // overlay or check timers until the owner clears the flag or the field is focused or revealed. It changes no write path.
+        colourPending?: boolean
         // What the CBS preview reads from the open owner. Without it (or in plain mode) there is no Preview button and
         // the token chip counts the text as written.
         previewSource?: () => PreviewSourceInput
@@ -84,7 +87,7 @@
         onresult: (result: StudioResult | null) => void
     }
 
-    let { port, part, index, label, labelId, ariaLabel, describedby, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer, cbsAssist = true, slotAllowed = false }: Props = $props()
+    let { port, part, index, label, labelId, ariaLabel, describedby, placeholder, kind, mode, editable, busy, fieldClass, variant = 'inline', ownerLabel, onvalue, oncomposing, previewSource, previewValues, onpreviewvalues, onresult, extraMarks, extraProblems, extraPicks, onfocuslayer, cbsAssist = true, slotAllowed = false, colourPending = false }: Props = $props()
 
     const inFocus = $derived(variant === 'focus')
 
@@ -220,13 +223,23 @@
     const lowPowerOff = $derived(motionPrefs.lowPower && (!focused || length > WINDOW_LIMIT))
     const overlayState: 'on' | 'off' | 'typing' = $derived(budgetTripped || misaligned || lowPowerOff ? 'off' : typing ? 'typing' : 'on')
     const showOverlay = $derived(mode !== 'plain')
+    // A pending field is coloured once the owner clears the flag, or at once when it is focused or revealed. `overlayDrawn`
+    // is the one switch for the overlay element, the textarea's transparent text and the caret class: the textarea text is
+    // transparent only while an overlay draws it.
+    let colourForced = $state(false)
+    const colourReady = $derived(!colourPending || colourForced)
+    const overlayDrawn = $derived(showOverlay && colourReady)
     const noteShown = $derived(showOverlay && (budgetTripped || misaligned || (motionPrefs.lowPower && length > WINDOW_LIMIT)))
     const describedBy = $derived([chipView ? chipId : null, rows.length > 0 ? problemCountId : null, noteShown ? noteId : null, describedby ? describedby : null].filter((id) => id !== null).join(' '))
     // Before the first run the overlay shows the field's own text without spans.
     const segments = $derived(overlayState !== 'on' ? [] : seen === null ? segmentsOf(lf(port.read() ?? ''), [], []) : segmentsOf(seen, spans, marks, notes))
 
+    // The overlay and check timers stay silent while colour is pending; the flip effect starts them.
     function touchSchedulers(): void {
-        for (const schedule of schedulers) schedule.touch()
+        tokenSchedule.touch()
+        if (!colourReady) return
+        overlaySchedule.touch()
+        checkSchedule.touch()
     }
 
     /**
@@ -662,7 +675,21 @@
 
     // Colour returns when low power ends or the field is focused again.
     $effect(() => {
-        if (!lowPowerOff) untrack(() => overlaySchedule.touch())
+        if (!lowPowerOff) untrack(() => { if (colourReady) overlaySchedule.touch() })
+    })
+
+    // The pending-to-ready flip starts the overlay and check timers that were held back; a field that was never pending
+    // touches nothing here.
+    let wasColourReady: boolean | null = null
+    $effect(() => {
+        const ready = colourReady
+        if (ready && wasColourReady === false) {
+            untrack(() => {
+                checkSchedule.touch()
+                if (!lowPowerOff) overlaySchedule.touch()
+            })
+        }
+        wasColourReady = ready
     })
 
     // A field that becomes countable (focused or near the viewport, or out of low power) with an uncounted text is
@@ -680,6 +707,7 @@
 
     function onFocus(event: FocusEvent & { currentTarget: HTMLTextAreaElement }): void {
         focused = true
+        colourForced = true
         // The value the field had when it was focused: the browser's own undo owns the field until it is back here.
         event.currentTarget.dataset.studioFocusValue = event.currentTarget.value
     }
@@ -691,7 +719,7 @@
 
     function onScroll(): void {
         scrollTop = area?.scrollTop ?? 0
-        if (seen !== null && seen.length > WINDOW_LIMIT) overlaySchedule.touch()
+        if (colourReady && seen !== null && seen.length > WINDOW_LIMIT) overlaySchedule.touch()
     }
 
     /**
@@ -726,6 +754,7 @@
 
     /** Selects `start..end` in the field and focuses it, then hands focus to `refocus` (the control the caller works in). */
     export function reveal(start: number, end: number, refocus?: HTMLElement | null): void {
+        colourForced = true
         if (!area) return
         area.focus()
         area.setSelectionRange(start, end)
@@ -801,8 +830,8 @@
             data-part={part}
             data-index={index}
             class="{fieldClass} {LT_TEXT_LAYOUT}"
-            class:caret-textcolor={showOverlay && overlayState === 'on'}
-            style:color={showOverlay && overlayState === 'on' ? 'transparent' : undefined}
+            class:caret-textcolor={overlayDrawn && overlayState === 'on'}
+            style:color={overlayDrawn && overlayState === 'on' ? 'transparent' : undefined}
             dir="auto"
             readonly={!editable}
             aria-busy={busy ? 'true' : undefined}
@@ -828,7 +857,7 @@
             }}
         ></textarea>
         <span bind:this={metricProbe} aria-hidden="true" data-part="studio-lt-metric-probe" class="invisible absolute inline-block">M</span>
-        {#if showOverlay}
+        {#if overlayDrawn}
             <LongTextOverlay {area} {segments} phase={overlayState} {scrollTop} onmisalign={() => { misaligned = true }} />
         {/if}
         <!-- Both trigger prefixes (`{{` and `@@`) are two characters, so the offset is the same for either source. -->
