@@ -475,6 +475,7 @@ const FOLDER_MENU = [
     language.deleteFolder,
     language.cancel,
 ]
+const UPDATE = language.cardUpdate.menuUpdate
 const GROUP = language.othersUi.editGroup
 const TRASH = language.othersUi.editMoveToTrash
 const CANCEL = language.cancel
@@ -616,7 +617,7 @@ describe('Grid folder menu: opening', () => {
         await withGrid({}, async (rig) => {
             contextMenu(charTile(rig.target, 'Char U')!)
             await settle()
-            expect(menus).toEqual([[GROUP, TRASH, CANCEL]])
+            expect(menus).toEqual([[UPDATE, GROUP, TRASH, CANCEL]])
         })
     })
 
