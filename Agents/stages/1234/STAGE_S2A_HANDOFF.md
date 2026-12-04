@@ -18,3 +18,16 @@ See the S12 section appended by the session (Note 9, NORMAL build, rule R by pha
 
 ## Unresolved
 Bar outcome under rule R; chevron lever decision if S12 misses on body/colour-phase gaps; PC 1x/6x before/after owed (diagnostic).
+
+## Device: Note 9 S12 (phone 1, NORMAL release build of 7c5f80afb, APK sha256 E4F1176A9EAD42521E8D38F6EAFAB19FB310F8D3FF16CDFB082DF82A213FD4D0, test key; runner result `%TEMP%\risu-b715\1234-s2a\s2a-d1-result.md`, not committed)
+Setup: fresh profile, 112 plain cards, all collapsed per run, raw `adb input tap`, rAF sampler with expanded/textarea/overlay counts, longtask observer. Leases: android-build then note9 phone 1; reset helper `end` released clean; Wi-Fi off throughout; battery 28.2-28.4 C.
+
+| Run | Wave-phase largest | Body/colour largest (offset) | Body/colour second | First longtask | Tap to 112 expanded | Tap to last body | Tap to last overlay | Collapse all gap (record only) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 41.1 ms (click-frame gap 64 ms longtask) | 157.8 ms (5970.7, colour phase; longtask 152) | 69.7 | 64 ms at 14.5 | 224.0 ms | 3765.9 ms | 6273.5 ms | 162.6 |
+| 2 | 58.4 ms | 358.8 ms (8709, after last overlay; longtask 286) | 94.8 | 51 ms at 7.3 | 238.4 ms | 3954.1 ms | 6214.3 ms | 187.5 |
+| 3 | 47.6 ms | 77.8 ms | 75.3 | 62 ms at 226.6 | 199.2 ms | 3625.5 ms | 5822.0 ms | 162.9 |
+
+(Orchestrator classification by rule R from the saved frame lists; wave gaps are the 7 frames whose expanded count changed, offsets of run files are frame-end times.) Gaps over 50 ms: 6 / 17 / 13. All 112 expanded within 199-238 ms; final counts [112, 107, 107].
+- Reading under rule R (MC-7590): wave-phase clause met in all 3 runs (max 58.4 ms against 120 ms; the first task fell from 174-206 ms to 51-64 ms). Body/colour-phase clause: runs 1 and 2 miss (157.8 and 358.8 ms), run 3 passes; two misses in the first three runs = fail, no runs 4-5. This is the PLAN-3 PR B trigger (body/colour outliers recur); per the ticket brief the session stops and reports to lane A; PR B is not built. The 358.8 ms gap in run 2 lies after all counts were final; its cause is unknown (sampler polls ran then; run 2 of batch E also had an unexplained mid-stage 300 ms outlier).
+- Left on the phone: Studio (preview) switch on, character "Unnamed", preset P-E1234 with 112 items (no pm clear).
