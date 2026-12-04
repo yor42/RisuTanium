@@ -177,3 +177,48 @@ describe('ChatUnitIndex.reconcile: append, truncate and rebuild', () => {
         expect(units.map((u) => u.ordinal).sort()).toEqual([0, 1, 2])
     })
 })
+
+describe('ChatUnitIndex.rankWithContext: earlier user messages only add', () => {
+    const ROWS = [
+        'Mira met Dov by the river.',
+        'Mira hid the zephyrwort token under the old bridge.',
+        'Dov carried the quillstone home.',
+        'Mira and Dov argued about nothing at all.',
+        'The wind moved over the hills again.',
+        'Mira walked the long road back.',
+    ]
+    const idx = () => freshOver(recs(ROWS.map((t, i) => ref(i, t))))
+    const top = (r: { order: { text: string }[] }, n: number) => r.order.slice(0, n).map((u) => u.text)
+
+    test('compatibility guard: with no earlier text it is exactly rank(newest)', () => {
+        const i = idx()
+        expect(i.rankWithContext('Mira', [], RARE_SHARE)).toEqual(i.rank('Mira', RARE_SHARE))
+        expect(i.rankWithContext('Mira', ['', ''], RARE_SHARE)).toEqual(i.rank('Mira', RARE_SHARE))
+    })
+
+    test('regression reproducer: an earlier message naming a rare subject brings its record in for a newest message with no rare word', () => {
+        const i = idx()
+        expect(top(i.rank('where is it now', RARE_SHARE), 2)).not.toContain(ROWS[1])
+        expect(top(i.rankWithContext('where is it now', ['Mira kept dreaming of the zephyrwort.'], RARE_SHARE), 2)).toContain(ROWS[1])
+    })
+
+    test('regression reproducer: an earlier message about another subject does not push out the best unit of the newest message', () => {
+        const i = idx()
+        const own = i.rank('Dov', RARE_SHARE).order[0].text
+        const joinedOnly = i.rank('Dov kept dreaming of the zephyrwort.\nDov', RARE_SHARE).order[0].text
+        expect(joinedOnly).toBe(ROWS[1])
+        expect(top(i.rankWithContext('Dov', ['Dov kept dreaming of the zephyrwort.'], RARE_SHARE), 2)).toContain(own)
+    })
+
+    test('terms keep those of the newest message first and add the earlier ones without duplicates; scored covers the head', () => {
+        const i = idx()
+        const r = i.rankWithContext('Dov', ['Dov kept dreaming of the zephyrwort.'], RARE_SHARE)
+        const own = i.rank('Dov', RARE_SHARE)
+        expect(r.terms.slice(0, own.terms.length)).toEqual(own.terms)
+        expect(new Set(r.terms).size).toBe(r.terms.length)
+        expect(r.terms).toContain('zephyrwort')
+        expect(r.order).toHaveLength(own.order.length)
+        expect(new Set(r.order).size).toBe(r.order.length)
+        expect(r.scored).toBeGreaterThanOrEqual(own.scored)
+    })
+})

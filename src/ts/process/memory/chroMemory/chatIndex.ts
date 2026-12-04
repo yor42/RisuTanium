@@ -1,3 +1,4 @@
+import { RRF_K } from './dense'
 import { Bm25Index, rareTerms } from './lexical'
 import { recordTextOf, type MessageRecord } from './records'
 import { UNIT_CHARS, splitRecord } from './units'
@@ -161,5 +162,28 @@ export class ChatUnitIndex {
         const seen = new Set(ids)
         for (let i = this.flat.length - 1; i >= 0; i--) if (!seen.has(i)) ids.push(i)
         return { order: ids.map((i) => this.flat[i]), terms, scored }
+    }
+
+    /**
+     * The keyword rank over the newest message plus earlier user messages. The newest message's own ranking is kept as one
+     * list and the ranking of the joined text is the other; the two scored prefixes are fused by reciprocal rank, so earlier
+     * messages can bring units in but their rare terms never push out the units the newest message alone finds. With no
+     * earlier text it is exactly `rank(newest)`.
+     */
+    rankWithContext(newest: string, earlier: readonly string[], share: number): { order: IndexedUnit[], terms: string[], scored: number } {
+        const own = this.rank(newest, share)
+        if (!earlier.some((t) => t)) return own
+        const joined = this.rank([...earlier, newest].join('\n'), share)
+        const pos = new Map<IndexedUnit, number>()
+        this.flat.forEach((u, i) => pos.set(u, i))
+        const score = new Map<IndexedUnit, number>()
+        for (const list of [own, joined]) {
+            for (let r = 0; r < list.scored; r++) score.set(list.order[r], (score.get(list.order[r]) ?? 0) + 1 / (RRF_K + r + 1))
+        }
+        const head = [...score.keys()].sort((a, b) => score.get(b)! - score.get(a)! || pos.get(b)! - pos.get(a)!)
+        const order = [...head]
+        for (let r = own.scored; r < own.order.length; r++) if (!score.has(own.order[r])) order.push(own.order[r])
+        const terms = [...own.terms, ...joined.terms.filter((t) => !own.terms.includes(t))]
+        return { order, terms, scored: head.length }
     }
 }

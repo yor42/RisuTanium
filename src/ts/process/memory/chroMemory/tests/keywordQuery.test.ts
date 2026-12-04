@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import type { OpenAIChat } from '../../../index.svelte'
-import { KEYWORD_QUERY_MESSAGES, createSendCapture, keywordQueryText, priorUserRefs, recordOf, type CapturedMessage } from '../records'
+import { KEYWORD_QUERY_MESSAGES, createSendCapture, priorUserRefs, recordOf, type CapturedMessage } from '../records'
 import { getLastChroMemoryTrace, resetChroMemoryShadowForTests, runChroMemorySafely, runChroMemoryShadow, type ShadowInput } from '../shadow'
 import { buildSend, conceptEmbedder, deps, directIndexer, ltmOf } from './denseFixtures'
 
@@ -18,18 +18,7 @@ const r2 = (r: 'user' | 'char'): OpenAIChat['role'] => (r === 'user' ? 'user' : 
 
 beforeEach(() => resetChroMemoryShadowForTests())
 
-describe('keyword query text', () => {
-    test('the keyword rank reads the earlier messages oldest first, then the newest, newline-joined', () => {
-        const priors = [refOf(2, 'user', 'first lead'), refOf(4, 'user', 'second lead')].map((r) => recordOf(r, 'User'))
-        expect(keywordQueryText('newest', priors)).toBe('first lead\nsecond lead\nnewest')
-        expect(keywordQueryText('newest', [])).toBe('newest')
-    })
-
-    test('an earlier message that is empty after its hidden parts are removed adds nothing', () => {
-        const priors = [refOf(2, 'user', '<Thoughts>only thoughts</Thoughts>')].map((r) => recordOf(r, 'User'))
-        expect(keywordQueryText('newest', priors)).toBe('newest')
-    })
-
+describe('keyword query messages', () => {
     test('prior user messages: the last two user-role messages before the newest, oldest first, never a character message', () => {
         const { capture, refs } = captureOf(['user', 'char', 'user', 'char', 'user', 'char', 'user'])
         expect(KEYWORD_QUERY_MESSAGES).toBe(3)

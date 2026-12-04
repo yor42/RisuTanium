@@ -99,13 +99,6 @@ export function priorUserRefs(capture: SendCapture): CapturedMessage[] {
     return out
 }
 
-/** The text handed to the keyword rank: the earlier messages' text oldest first, then the newest, newline-joined; empty texts are skipped. */
-export function keywordQueryText(newestText: string, priors: readonly MessageRecord[]): string {
-    const parts = priors.map((p) => recordTextOf(p.preWrap)).filter((t) => t)
-    parts.push(newestText)
-    return parts.join('\n')
-}
-
 export function recordOf(ref: CapturedMessage, userName: string): MessageRecord {
     return {
         chatId: ref.msg.chatId ?? '',
