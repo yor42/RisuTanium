@@ -37,8 +37,12 @@ export type IrisRegexSet = { comment?: string, in?: string, out?: string, type?:
 export type IrisRegexValues = { comment: string, in: string, out: string, type: string, flag: string | null }
 export type IrisRegexBefore = { comment?: string, in?: string, out?: string, type?: string, flag?: IrisReading, ableFlag?: IrisReading }
 
-/** A lore row as read: its position, its unique id when exactly one row held it, its canonical JSON and how many rows of the list were equal to it. */
-export type IrisLoreTarget = { index: number, id: string | null, json: string, twins: number }
+/**
+ * A lore row as read: its position, its unique id when exactly one row held it, its canonical JSON and how many rows of the
+ * list were equal to it. `key` is the folder key of a folder row that exactly one folder row held (the folder's identity,
+ * for internal use only: no text that leaves the proposal may show it), and null for every other row.
+ */
+export type IrisLoreTarget = { index: number, id: string | null, json: string, twins: number, key: string | null }
 /** A regex row as read: its position, its canonical JSON and how many rows of the list were equal to it. */
 export type IrisRegexTarget = { index: number, json: string, twins: number }
 
@@ -54,7 +58,11 @@ export type IrisListCardSetting = {
     afterFull: boolean
 }
 
-export type IrisListPosition = { n: number, total: number, folder: string | null }
+/**
+ * Where a row sits among the rows shown under one container. `folder` is the container's display name (empty for an
+ * unnamed folder) and null only at the top level; `before` is the sibling shown directly after the row, null when it is last.
+ */
+export type IrisListPosition = { n: number, total: number, folder: string | null, top: boolean, before: { name: string, folder: boolean } | null }
 
 /** What the card shows of one change. The full name stays here; `header` is the escaped, clipped name the row title shows. */
 export type IrisListCardRow = {
@@ -64,6 +72,8 @@ export type IrisListCardRow = {
     settings: readonly IrisListCardSetting[]
     from: IrisListPosition | null
     to: IrisListPosition | null
+    /** Set on the row of a folder operation, whose name is a folder name. */
+    folder?: true
 }
 
 type Base = {
@@ -72,11 +82,21 @@ type Base = {
     row: IrisListCardRow
 }
 
+/**
+ * Where an added entry, a created folder or a moved row goes: the top level, a folder as it was read, or a folder an earlier
+ * change of the same suggestion creates (named by that change's position, never by a key).
+ */
+export type IrisLoreDest = { kind: 'top' } | { kind: 'folder', target: IrisLoreTarget } | { kind: 'created', change: number }
+
 export type IrisLoreChange = Base & (
-    | { op: 'add', values: IrisLoreValues }
+    | { op: 'add', values: IrisLoreValues, into: IrisLoreDest }
+    | { op: 'addFolder', name: string, ref: string | null, into: IrisLoreDest }
     | { op: 'change', target: IrisLoreTarget, set: IrisLoreSet, before: IrisLoreBefore }
+    | { op: 'renameFolder', target: IrisLoreTarget, name: string, before: IrisReading }
     | { op: 'delete', target: IrisLoreTarget }
-    | { op: 'move', target: IrisLoreTarget, container: string | null, anchor: IrisLoreTarget | null }
+    | { op: 'deleteFolder', target: IrisLoreTarget }
+    /** `into` is null when the move keeps the container the row is shown in; `anchorContainer` is the container the anchor was shown in. */
+    | { op: 'move', target: IrisLoreTarget, container: string | null, anchor: IrisLoreTarget | null, anchorContainer: string | null, into: IrisLoreDest | null }
 )
 
 export type IrisRegexChange = Base & (

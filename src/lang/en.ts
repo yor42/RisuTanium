@@ -5344,10 +5344,30 @@ export const languageEnglish = {
         listOpChange: "Change",
         listOpDelete: "Delete",
         listOpMove: "Move",
+        listOpAddFolder: "Create folder",
+        listOpRenameFolder: "Rename folder",
+        listOpMoveFolder: "Move folder",
+        listOpDeleteFolder: "Delete folder",
         listRow: "{op}: {name}",
         listPosition: "Position {n} of {total}",
-        listPositionIn: "Position {n} of {total} in {folder}",
         listDeleteNote: "Apply deletes this entry. Studio History can undo it.",
+        listDeleteFolderNote: "Apply deletes this empty folder. Studio History can undo it.",
+        listFrom: "From: {place}",
+        listTo: "To: {place}",
+        listTopLevel: "Top level",
+        listPlaceAt: "{folder}, {nth}",
+        listPlaceBefore: "{folder}, before \"{name}\"",
+        listPlaceLast: "{folder}, last",
+        listOrdinal: (n: number) => {
+            const tens = n % 100
+            if (tens >= 11 && tens <= 13) return `${n}th`
+            switch (n % 10) {
+                case 1: return `${n}st`
+                case 2: return `${n}nd`
+                case 3: return `${n}rd`
+                default: return `${n}th`
+            }
+        },
         listOn: "On",
         listOff: "Off",
         noteApplied: "Applied to {name}: {fields}",

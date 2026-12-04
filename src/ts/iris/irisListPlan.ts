@@ -11,17 +11,20 @@ import type { LiveReader } from '../studio/history/historyModel'
 import type { ObjBuildResult } from '../studio/history/ownerHistory.svelte'
 import { canonicalJson, type ObjDraft, type ObjEntry, type ObjFieldValue, type ObjLabel } from '../studio/history/objectListOps'
 import {
+    LORE_FOLDER_PREFIX,
     displayNameOf,
     displayParentKeys,
+    folderDeleteCounts,
     idOf,
     isFolderRow,
     isLoreRow,
     resolveTracked,
     siblingPlace,
+    subtreeIndexes,
     trackedOf,
     type LoreTracked,
 } from '../studio/edit/loreListModel'
-import { labelOf, loreDelete, loreMove, makeOp, ready, type LoreOp } from '../studio/edit/loreListOps'
+import { defaultLoreIds, labelOf, loreDelete, loreDeleteFolder, loreFieldEdit, loreMove, makeOp, ready, type LoreIds, type LoreLanding, type LoreOp } from '../studio/edit/loreListOps'
 import { regexDelete, regexMove, targetOf, type RegexOp } from '../studio/edit/regexListOps'
 import { classifyRegexRow, isJsonSafe } from '../studio/edit/regexEntry'
 import type {
@@ -59,11 +62,26 @@ export function sameLists(a: readonly unknown[], b: readonly unknown[]): boolean
 
 // ---------------------------------------------------------------- resolvers
 
+/** The index of the one folder row holding `key`; null when no folder row or two or more folder rows hold it. */
+export function folderKeyHolder(rows: readonly unknown[], key: string): number | null {
+    let found = -1
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i]
+        if (!isFolderRow(row) || row.key !== key) continue
+        if (found !== -1) return null
+        found = i
+    }
+    return found === -1 ? null : found
+}
+
 /**
- * The index of the lore row a read target names now: the one row holding its unique id; else the row at its index with
- * equal JSON; else the only equal row when the read list held no twin of it; else null.
+ * The index of the lore row a read target names now. A target that carries a folder key is found only through the one
+ * folder row holding that key, and is null when no row or two or more rows hold it. Any other target is the one row holding
+ * its unique id; else the row at its index with equal JSON; else the only equal row when the read list held no twin of
+ * it; else null.
  */
 export function resolveLoreTarget(rows: readonly unknown[], target: IrisLoreTarget): number | null {
+    if (target.key !== null) return folderKeyHolder(rows, target.key)
     if (target.id !== null) {
         const holders: number[] = []
         for (let i = 0; i < rows.length; i++) {
@@ -93,6 +111,8 @@ export function resolveRegexTarget(rows: readonly unknown[], target: IrisRegexTa
 const REFUSED: { result: ObjBuildResult, landing: null } = { result: { ok: false, reason: 'precondition' }, landing: null }
 const REFUSED_RESULT: ObjBuildResult = { ok: false, reason: 'precondition' }
 const UNCHANGED_RESULT: ObjBuildResult = { ok: false, reason: 'unchanged' }
+const UNCHANGED: { result: ObjBuildResult, landing: null } = { result: UNCHANGED_RESULT, landing: null }
+const FOLDER_KEY_TRIES = 8
 
 /** Whether the stored field still holds what it was read as: absent when it was absent, else equal to the value. */
 export function readingHolds(row: Record<string, unknown>, field: string, reading: IrisReading | undefined): boolean {
@@ -101,12 +121,45 @@ export function readingHolds(row: Record<string, unknown>, field: string, readin
     return Object.hasOwn(row, field) && row[field] === reading.value
 }
 
-/** Appends one entry at the end of the list, at top level: one `objInsert`. The id was drawn before the first write. */
-export function irisLoreAdd(values: IrisLoreValues, id: string): LoreOp {
+/** What a lore step names: an entry by its tracked identity, a folder by its unique folder key. */
+export type LoreRef = { tracked: LoreTracked } | { folderKey: string }
+
+type Landed = { result: ObjBuildResult, landing: LoreLanding | null }
+
+/** Runs a stock builder inside one of ours and keeps the landing it reports. */
+function delegate(op: LoreOp, id: string, live: LiveReader): Landed {
+    const result = op.build(id, live)
+    return { result, landing: result.ok ? op.landed() : null }
+}
+
+/** The index and tracked identity a ref names in these rows now; null when it names nothing (a folder key held by two rows names nothing). */
+function locate(rows: readonly unknown[], ref: LoreRef, hint: number): { at: number, tracked: LoreTracked } | null {
+    if ('folderKey' in ref) {
+        const at = folderKeyHolder(rows, ref.folderKey)
+        const tracked = at === null ? null : trackedOf(rows, at)
+        return at === null || tracked === null ? null : { at, tracked }
+    }
+    const at = resolveTracked(rows, ref.tracked, hint)
+    return at === null ? null : { at, tracked: ref.tracked }
+}
+
+/** Where a row added into `container` is inserted: after the container's whole subtree, or at the end at top level. Null when no folder row holds the key. */
+function insertIndexOf(rows: readonly unknown[], container: string | null): number | null {
+    if (container === null) return rows.length
+    const folderAt = rows.findIndex((row) => isFolderRow(row) && row.key === container)
+    return folderAt === -1 ? null : Math.max(...subtreeIndexes(rows, folderAt)) + 1
+}
+
+/**
+ * Appends one entry at the end of its container (the list at top level, else after the folder's subtree): one `objInsert`.
+ * The id was drawn before the first write.
+ */
+export function irisLoreAdd(values: IrisLoreValues, id: string, container: string | null = null): LoreOp {
     return makeOp((_id, live) => {
         const rows = live.objList?.('lore') ?? null
         if (rows === null || id === '' || rows.some((row) => idOf(row) === id)) return REFUSED
-        const index = rows.length
+        const index = insertIndexOf(rows, container)
+        if (index === null) return REFUSED
         const entry: ObjEntry = {
             key: values.key,
             comment: values.comment,
@@ -119,9 +172,106 @@ export function irisLoreAdd(values: IrisLoreValues, id: string): LoreOp {
             useRegex: values.useRegex,
             bookVersion: 2,
             id,
+            ...(container === null ? {} : { folder: container }),
         }
         return ready(labelOf('add', values.comment === '' ? null : values.comment), [{ op: 'objInsert', list: 'lore', index, entry }], null, { index, newId: id })
     })
+}
+
+/**
+ * Creates one folder, written as `loreAddFolder` writes it plus its name and, when nested, its container: one `objInsert`.
+ * The key was drawn before the first write; it must carry the folder prefix and be held by no row.
+ */
+export function irisLoreAddFolder(name: string, container: string | null, key: string): LoreOp {
+    return makeOp((_id, live) => {
+        const rows = live.objList?.('lore') ?? null
+        if (rows === null || key === '' || !key.startsWith(LORE_FOLDER_PREFIX) || rows.some((row) => isLoreRow(row) && row.key === key)) return REFUSED
+        const index = insertIndexOf(rows, container)
+        if (index === null) return REFUSED
+        const entry: ObjEntry = {
+            key,
+            comment: name,
+            content: '',
+            mode: 'folder',
+            insertorder: 100,
+            alwaysActive: false,
+            secondkey: '',
+            selective: false,
+            bookVersion: 2,
+            ...(container === null ? {} : { folder: container }),
+        }
+        return ready(labelOf('folderCreate', name === '' ? null : name), [{ op: 'objInsert', list: 'lore', index, entry }], null, { index })
+    })
+}
+
+/** Renames the folder holding `key`: one `objSet` of its name, refused unless the name is still what it was read as. */
+export function irisLoreRenameFolder(key: string, _hint: number, name: string, before: IrisReading): LoreOp {
+    return makeOp((id, live) => {
+        const rows = live.objList?.('lore') ?? null
+        if (rows === null) return REFUSED
+        const at = folderKeyHolder(rows, key)
+        const tracked = at === null ? null : trackedOf(rows, at)
+        if (at === null || tracked === null) return REFUSED
+        const row = rows[at]
+        if (!isFolderRow(row) || !readingHolds(row, 'comment', before)) return REFUSED
+        if (before.had && before.value === name) return UNCHANGED
+        return delegate(loreFieldEdit(tracked, at, 'comment', { had: true, value: name }, null), id, live)
+    })
+}
+
+/**
+ * Deletes the folder holding `key`, only when nothing is stored under it at any depth: the stock folder delete removes the
+ * whole subtree, so this check is what keeps a folder delete from taking entries with it.
+ */
+export function irisLoreDeleteFolder(key: string, _hint: number): LoreOp {
+    return makeOp((id, live) => {
+        const rows = live.objList?.('lore') ?? null
+        if (rows === null) return REFUSED
+        const at = folderKeyHolder(rows, key)
+        const tracked = at === null ? null : trackedOf(rows, at)
+        if (at === null || tracked === null || subtreeIndexes(rows, at).length !== 1) return REFUSED
+        return delegate(loreDeleteFolder(tracked, at), id, live)
+    })
+}
+
+/**
+ * Moves an entry, or a folder with its subtree, before `anchor` (null: last) in `container` (null: top level; undefined:
+ * the container the row is shown in now). The stock move does the work and its refusals stand.
+ */
+export function irisLoreMove(target: LoreRef, hint: number, container: string | null | undefined, anchor: LoreRef | null, anchorHint: number): LoreOp {
+    return makeOp((id, live) => {
+        const rows = live.objList?.('lore') ?? null
+        if (rows === null) return REFUSED
+        const found = locate(rows, target, hint)
+        const anchored = anchor === null ? null : locate(rows, anchor, anchorHint)
+        if (found === null || (anchor !== null && anchored === null)) return REFUSED
+        const shown = displayParentKeys(rows)[found.at] ?? null
+        const place = { container: container === undefined ? shown : container, before: anchored === null ? null : anchored.tracked, beforeHint: anchored === null ? -1 : anchored.at }
+        return delegate(loreMove(found.tracked, found.at, place), id, live)
+    })
+}
+
+/**
+ * `count` folder keys (the folder prefix and a fresh id) that differ from each other and from every key a row holds. Null
+ * when a key stayed taken after 8 tries.
+ */
+export function drawFolderKeys(rows: readonly unknown[], count: number, ids: LoreIds = defaultLoreIds): string[] | null {
+    const held = new Set<unknown>()
+    for (const row of rows) {
+        if (isLoreRow(row)) held.add(row.key)
+    }
+    const keys: string[] = []
+    for (let n = 0; n < count; n++) {
+        let key: string | null = null
+        for (let tries = 0; tries < FOLDER_KEY_TRIES && key === null; tries++) {
+            const candidate = LORE_FOLDER_PREFIX + ids.newFolderKey()
+            if (!held.has(candidate)) key = candidate
+        }
+        if (key === null) return null
+        held.add(key)
+        keys.push(key)
+    }
+    return keys
 }
 
 /**
@@ -244,21 +394,22 @@ function scratchReader(rows: unknown[]): LiveReader {
 
 /**
  * Applies the drafts of one step to the copy as the store does: an insert splices a plain copy, a remove splices, a set
- * assigns on the element in place. The tag of a moved row is carried across its remove and insert; an insert of any other
- * step is a new row. False when a draft cannot be applied.
+ * assigns on the element in place. The tags of a moved block are carried across its removes and inserts: a move removes
+ * its rows in descending order and inserts them in ascending order, so the tags come back last in, first out and each
+ * row keeps its own; an insert of any other step is a new row. False when a draft cannot be applied.
  */
 function applyDrafts(scratch: Scratch, drafts: readonly ObjDraft[], move: boolean): boolean {
-    let carried = ADDED
+    const carried: number[] = []
     for (const draft of drafts) {
         if (draft.op === 'objInsert') {
             const copy: JsonValue | undefined = toPlainJson(draft.entry)
             if (copy === undefined || draft.index < 0 || draft.index > scratch.rows.length) return false
             scratch.rows.splice(draft.index, 0, copy)
-            scratch.tags.splice(draft.index, 0, move ? carried : ADDED)
+            scratch.tags.splice(draft.index, 0, move ? carried.pop() ?? ADDED : ADDED)
         } else if (draft.op === 'objRemove') {
             if (draft.index < 0 || draft.index >= scratch.rows.length) return false
             scratch.rows.splice(draft.index, 1)
-            carried = scratch.tags.splice(draft.index, 1)[0]
+            carried.push(scratch.tags.splice(draft.index, 1)[0])
         } else if (draft.op === 'objSet') {
             const element = scratch.rows[draft.index]
             if (!isJsonObject(element as JsonValue | undefined)) return false
@@ -298,11 +449,18 @@ export type RowPlanStep = {
 
 export type RowPlan = { ok: true, steps: RowPlanStep[], expected: unknown[] } | PlanFailure
 
+/**
+ * A folder is named by its folder key (`container`, `key`): the key of an existing folder as read, or one drawn for a folder
+ * an earlier change creates. A move without `container` keeps the container the row is shown in.
+ */
 export type LorePlanChange =
-    | { op: 'add', values: IrisLoreValues, id: string }
+    | { op: 'add', values: IrisLoreValues, id: string, container?: string | null }
+    | { op: 'addFolder', name: string, key: string, container: string | null }
     | { op: 'change', at: number, set: IrisLoreSet, before: IrisLoreBefore }
+    | { op: 'renameFolder', at: number, name: string, before: IrisReading }
     | { op: 'delete', at: number }
-    | { op: 'move', at: number, anchorAt: number | null }
+    | { op: 'deleteFolder', at: number }
+    | { op: 'move', at: number, anchorAt: number | null, container?: string | null }
 
 export type RegexPlanChange =
     | { op: 'add', values: IrisRegexValues }
@@ -314,34 +472,68 @@ function fail(change: number, op: string, error: string): PlanFailure {
     return { ok: false, change: change + 1, error: `Change ${change + 1} (${op}): ${error}` }
 }
 
-function folderNameOf(rows: readonly unknown[], container: string | null): string | null {
-    if (container === null) return null
-    const folder = rows.find((row) => isFolderRow(row) && row.key === container)
-    return displayNameOf(folder) ?? null
+/** The display name of the folder holding `key`: empty for an unnamed folder. */
+function folderNameOf(rows: readonly unknown[], key: string): string {
+    const folder = rows.find((row) => isFolderRow(row) && row.key === key)
+    return displayNameOf(folder) ?? ''
 }
 
+/** Where the row at `index` is shown now, and the sibling shown directly after it. */
 function lorePosition(rows: readonly unknown[], index: number): IrisListPosition {
     const place = siblingPlace(rows, index)
-    return { n: place.n, total: place.total, folder: folderNameOf(rows, place.container) }
+    const parents = displayParentKeys(rows)
+    let before: IrisListPosition['before'] = null
+    for (let k = index + 1; k < rows.length; k++) {
+        if (parents[k] !== place.container) continue
+        before = { name: displayNameOf(rows[k]) ?? '', folder: isFolderRow(rows[k]) }
+        break
+    }
+    return { n: place.n, total: place.total, folder: place.container === null ? null : folderNameOf(rows, place.container), top: place.container === null, before }
+}
+
+/** The ref of the row at `at`: a folder by its key, which must be held by that one folder row; any other row by its tracked identity. */
+function refOf(rows: readonly unknown[], at: number): LoreRef | 'shared' | null {
+    const row = rows[at]
+    if (isLoreRow(row) && row.mode === 'folder') {
+        if (!isFolderRow(row)) return null
+        return folderKeyHolder(rows, row.key) === at ? { folderKey: row.key } : 'shared'
+    }
+    const tracked = trackedOf(rows, at)
+    return tracked === null ? null : { tracked }
+}
+
+const SHARED_KEY = 'Two folders share one internal key, so Iris cannot address this folder. Handle it in Studio.'
+const NOT_FOUND = 'The entry is not in the lorebook.'
+const TARGET_LOST = 'The entry has no id and is inside a folder an earlier change of this suggestion moved, so it cannot be found again. Change it before moving the folder, or in a suggestion of its own.'
+const ANCHOR_LOST = 'The entry to place it before has no id and an earlier change of this suggestion moved it, so it cannot be found again. Place it before another entry, or move that entry in a suggestion of its own.'
+const ANCHOR_ELSEWHERE = 'The entry or folder to place it before is not shown in the destination at that point. Name one that is, or leave before out to place it last.'
+const OWN_SUBTREE = 'A folder cannot be moved into itself or into a folder inside it.'
+const NEUTRAL = 'It cannot be applied to this lorebook at that point.'
+
+function countText(count: number, one: string, many: string): string {
+    return `${count} ${count === 1 ? one : many}`
 }
 
 /**
  * Runs the builders of the lorebook changes, in order, against a copy of `live`. A target and an anchor are named by their
- * index in `live`; the tracked identity of each is taken once, before the first draft, as the live writes take it.
+ * index in `live`; the identity of each (an entry's tracked identity, a folder's key) is taken once, before the first draft,
+ * as the live writes take it.
  */
 export function planLore(live: readonly unknown[], changes: readonly LorePlanChange[]): RowPlan {
     const scratch = scratchOf(live)
     if (scratch === null) return fail(0, 'list', 'The lorebook holds a value Iris cannot copy.')
     const { rows, tags } = scratch
     const reader = scratchReader(rows)
-    const tracked = new Map<number, LoreTracked>()
-    for (const change of changes) {
-        const wanted = change.op === 'add' ? [] : change.op === 'move' ? [change.at, ...(change.anchorAt === null ? [] : [change.anchorAt])] : [change.at]
+    const refs = new Map<number, LoreRef>()
+    for (let k = 0; k < changes.length; k++) {
+        const change = changes[k]
+        const wanted = change.op === 'add' || change.op === 'addFolder' ? [] : change.op === 'move' ? [change.at, ...(change.anchorAt === null ? [] : [change.anchorAt])] : [change.at]
         for (const at of wanted) {
-            if (tracked.has(at)) continue
-            const found = trackedOf(rows, at)
-            if (found === null) return fail(changes.indexOf(change), change.op, 'The entry is not in the lorebook.')
-            tracked.set(at, found)
+            if (refs.has(at)) continue
+            const found = refOf(rows, at)
+            if (found === 'shared') return fail(k, change.op, SHARED_KEY)
+            if (found === null) return fail(k, change.op, NOT_FOUND)
+            refs.set(at, found)
         }
     }
     const steps: RowPlanStep[] = []
@@ -350,43 +542,68 @@ export function planLore(live: readonly unknown[], changes: readonly LorePlanCha
         let hint = rows.length
         let anchorHint: number | null = null
         let container: string | null = null
+        let ref: LoreRef | undefined
+        let anchorRef: LoreRef | null = null
         let op: LoreOp
         if (change.op === 'add') {
-            op = irisLoreAdd(change.values, change.id)
+            op = irisLoreAdd(change.values, change.id, change.container ?? null)
+        } else if (change.op === 'addFolder') {
+            op = irisLoreAddFolder(change.name, change.container, change.key)
         } else {
             hint = tags.indexOf(change.at)
-            const target = tracked.get(change.at)
-            if (hint === -1 || target === undefined) return fail(k, change.op, 'The entry is not in the lorebook.')
-            if (change.op === 'change') {
-                op = irisLoreChange(target, hint, change.set, change.before)
-            } else if (change.op === 'delete') {
-                op = loreDelete(target, hint)
+            ref = refs.get(change.at)
+            if (hint === -1 || ref === undefined) return fail(k, change.op, NOT_FOUND)
+            if (change.op === 'change' || change.op === 'delete') {
+                if (!('tracked' in ref)) return fail(k, change.op, NEUTRAL)
+                op = change.op === 'change' ? irisLoreChange(ref.tracked, hint, change.set, change.before) : loreDelete(ref.tracked, hint)
+            } else if (change.op === 'renameFolder') {
+                if (!('folderKey' in ref)) return fail(k, change.op, NEUTRAL)
+                op = irisLoreRenameFolder(ref.folderKey, hint, change.name, change.before)
+            } else if (change.op === 'deleteFolder') {
+                if (!('folderKey' in ref)) return fail(k, change.op, NEUTRAL)
+                const counts = folderDeleteCounts(rows, hint)
+                if (counts.entries + counts.folders > 0) {
+                    return fail(k, change.op, `The folder still holds ${countText(counts.entries, 'entry', 'entries')} and ${countText(counts.folders, 'folder', 'folders')} after the earlier changes. Move or delete each first, each as its own change.`)
+                }
+                op = irisLoreDeleteFolder(ref.folderKey, hint)
             } else {
-                container = displayParentKeys(rows)[hint] ?? null
-                const anchor = change.anchorAt === null ? null : tracked.get(change.anchorAt) ?? null
+                const shown = displayParentKeys(rows)[hint] ?? null
+                container = change.container === undefined ? shown : change.container
+                const moved = rows[hint]
+                if (container !== null && isFolderRow(moved)) {
+                    const own = subtreeIndexes(rows, hint).map((i) => rows[i]).filter(isFolderRow).map((row) => row.key)
+                    if (own.includes(container)) return fail(k, change.op, OWN_SUBTREE)
+                }
+                anchorRef = change.anchorAt === null ? null : refs.get(change.anchorAt) ?? null
                 anchorHint = change.anchorAt === null ? null : tags.indexOf(change.anchorAt)
-                op = loreMove(target, hint, { container, before: anchor, beforeHint: anchorHint ?? -1 })
+                op = irisLoreMove(ref, hint, container, anchorRef, anchorHint ?? -1)
             }
         }
         const fromPosition = change.op === 'move' ? lorePosition(rows, hint) : null
         const built = op.build(`plan-${k}`, reader)
         if (built.ok === false) {
             if (built.reason === 'unchanged') return fail(k, change.op, 'It would change nothing.')
-            const anchor = change.op === 'move' && change.anchorAt !== null ? tracked.get(change.anchorAt) : undefined
-            if (anchor !== undefined && resolveTracked(rows, anchor, anchorHint ?? -1) === null) {
-                return fail(k, change.op, 'The entry to place it before has no id and an earlier change of this suggestion moved it, so it cannot be found again. Place it before another entry, or move that entry in a suggestion of its own.')
-            }
-            return fail(k, change.op, 'It cannot be applied to this lorebook (an entry in another folder, or a folder, cannot be moved this way).')
+            if (ref !== undefined && 'tracked' in ref && resolveTracked(rows, ref.tracked, hint) === null) return fail(k, change.op, TARGET_LOST)
+            const anchor = anchorRef === null ? null : locate(rows, anchorRef, anchorHint ?? -1)
+            if (anchorRef !== null && anchor === null) return fail(k, change.op, ANCHOR_LOST)
+            if (anchor !== null && (displayParentKeys(rows)[anchor.at] ?? null) !== container) return fail(k, change.op, ANCHOR_ELSEWHERE)
+            return fail(k, change.op, NEUTRAL)
         }
         if (!applyDrafts(scratch, built.drafts, change.op === 'move')) return fail(k, change.op, 'It cannot be applied to this lorebook.')
-        const landed = change.op === 'move' ? tags.indexOf(change.at) : -1
+        let landed = -1
+        if (change.op === 'move') {
+            landed = tags.indexOf(change.at)
+        } else if (change.op === 'add' || change.op === 'addFolder') {
+            const inserted = built.drafts.find((draft) => draft.op === 'objInsert')
+            landed = inserted !== undefined && inserted.op === 'objInsert' ? inserted.index : -1
+        }
         steps.push({ change: k, hint, anchorHint, to: null, container, from: fromPosition, after: landed === -1 ? null : lorePosition(rows, landed), drafts: built.drafts })
     }
     return { ok: true, steps, expected: rows }
 }
 
 function regexPosition(total: number, index: number): IrisListPosition {
-    return { n: index + 1, total, folder: null }
+    return { n: index + 1, total, folder: null, top: true, before: null }
 }
 
 /** Runs the builders of the regex script changes, in order, against a copy of `live`; the targets are named by their index in `live`. */

@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'vitest'
 import { languageEnglish } from './en'
 
-const iris = languageEnglish.iris as Record<string, string>
+const iris = languageEnglish.iris as unknown as Record<string, string>
 const top = languageEnglish as unknown as Record<string, string>
 
 const IRIS_KEYS = [
