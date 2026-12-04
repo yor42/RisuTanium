@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import postcss from 'postcss'
 import { afterEach, describe, expect, test } from 'vitest'
+import { TOKEN_REFERENCE_REL } from '../../ts/themePack/tokenReference.test-helpers'
 import { CascadeModel, compileRules, readRepoFile as read } from './cascadeModel'
 
 const APP_FILE = 'src/styles/home-tokens.css'
-const REGISTRY_FILE = 'docs/design/home/home-tokens.css'
+const REGISTRY_FILE = `${TOKEN_REFERENCE_REL}/home/home-tokens.css`
 
 /** The registry names the landing reads, with the colour roles aliased to the app's scheme-derived roles. */
 const ALIAS_TABLE: Readonly<Record<string, string>> = {

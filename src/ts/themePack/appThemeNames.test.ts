@@ -13,6 +13,7 @@ import { shapeTokenNames } from './shapeMode'
 import { HOME_REGISTRY } from './registries/home'
 import { REG5B, SETTINGS_LINT_REGISTRY } from './registries/settings5b'
 import { STUDIO_REGISTRY } from './registries/studio'
+import { TOKEN_REFERENCE_REL } from './tokenReference.test-helpers'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const read = (rel: string): string => fs.readFileSync(path.resolve(ROOT, rel), 'utf8')
@@ -251,7 +252,7 @@ const PATTERN_FILE_NAMES: readonly string[] = [
 describe('C11: the pattern token file in the settings token set', () => {
     const withoutFile = (): Set<string> => {
         const files = ['chat/theme-tokens.css', 'theme/nexus-tokens.css', 'settings/theme-tokens.css'] as const
-        const declared = files.flatMap((file) => declaredIn(read(`docs/design/${file}`)))
+        const declared = files.flatMap((file) => declaredIn(read(`${TOKEN_REFERENCE_REL}/${file}`)))
         const bounded = effective(SETTINGS_LINT_REGISTRY)
         const candidates = [...declared, ...Object.keys(bounded.minimums), ...Object.keys(bounded.maximums)]
         return new Set(candidates.filter((name) => isPackSettable(name, SETTINGS_LINT_REGISTRY) && !reservedNameReason(name)))

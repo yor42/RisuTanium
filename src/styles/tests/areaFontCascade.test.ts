@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { isTokenReference } from '../../ts/themePack/tokenReference.test-helpers'
 import { CascadeModel, REPO_ROOT, appSheetsInOrder, compileRules, type ModelSheet } from './cascadeModel'
 
 const USER = 'UserFont, Arial'
@@ -129,7 +130,7 @@ describe('guard (passes before and after): with no pack every element keeps the 
             for (const entry of readdirSync(dir, { withFileTypes: true })) {
                 const full = path.join(dir, entry.name)
                 if (entry.isDirectory()) walk(full)
-                else if (/\.(svelte|ts|css)$/.test(entry.name) && !/\.test\.|test-helpers|testHost|\.scenarios\.|Harness|Stub/.test(entry.name) && !/[\\/]tests[\\/]/.test(full)) files.push(full)
+                else if (/\.(svelte|ts|css)$/.test(entry.name) && !/\.test\.|test-helpers|testHost|\.scenarios\.|Harness|Stub/.test(entry.name) && !/[\\/]tests[\\/]/.test(full) && !isTokenReference(full)) files.push(full)
             }
         }
         walk(path.join(REPO_ROOT, 'src'))

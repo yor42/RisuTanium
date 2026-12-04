@@ -63,6 +63,7 @@ import { buildAppliedText, commitPackSheet, preparePackSheet, resetPackSheetForT
 import { builtinSheetForTests, syntheticBuiltinOfSheetForTests } from '../../ts/themePack/fixtures/bundledPacks'
 import { chatCommitInput, chatElementOf } from '../../ts/themePack/fixtures/packCommit'
 import { TOKEN_FILES, tokenFile } from '../../ts/themePack/tokens'
+import { TOKEN_REFERENCE_REL } from '../../ts/themePack/tokenReference.test-helpers'
 import { judgeAreaSheet, judgePackSheets } from '../../ts/themePack/index'
 import { judgeSessionOverForTests } from '../../ts/themePack/judgeClient'
 import { declareSurface, installThemePackGate, resetThemePackGateForTests, syncThemePackMedia } from '../../ts/themePack/surfaceGate.svelte'
@@ -126,7 +127,7 @@ function plainRoot(css: string): Map<string, string> {
 /** The reference text per name: chat over nexus as the validator reads them, and the pattern reference. */
 function referenceTexts(): Map<string, string> {
     const merged = new Map<string, string>()
-    for (const css of [TOKEN_FILES['theme/nexus-tokens.css'], readRepoFile('docs/design/theme/pattern-tokens.css'), TOKEN_FILES['chat/theme-tokens.css']]) {
+    for (const css of [TOKEN_FILES['theme/nexus-tokens.css'], readRepoFile(`${TOKEN_REFERENCE_REL}/theme/pattern-tokens.css`), TOKEN_FILES['chat/theme-tokens.css']]) {
         for (const [name, text] of plainRoot(css)) merged.set(name, text)
     }
     return merged
@@ -306,7 +307,7 @@ describe('TP1: with the base on, the app resolves every token to the judged refe
         const element = packElement()!
         const reference = compileRules([
             { name: 'ref-nexus', css: TOKEN_FILES['theme/nexus-tokens.css'] },
-            { name: 'ref-pattern', css: readRepoFile('docs/design/theme/pattern-tokens.css') },
+            { name: 'ref-pattern', css: readRepoFile(`${TOKEN_REFERENCE_REL}/theme/pattern-tokens.css`) },
             { name: 'ref-chat', css: TOKEN_FILES['chat/theme-tokens.css'] },
             { name: 'pack', css: element.textContent ?? '' },
         ])

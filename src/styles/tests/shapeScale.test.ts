@@ -16,6 +16,7 @@ import postcss, { type AtRule, type Container, type Declaration, type Rule } fro
 import { describe, expect, it } from 'vitest'
 import { judgeAreaSheet } from '../../ts/themePack/index'
 import { SHAPE_PROPERTY } from '../../ts/themePack/shapeMode'
+import { TOKEN_REFERENCE_REL } from '../../ts/themePack/tokenReference.test-helpers'
 import { CascadeModel, compileAppStyles, compileRules, readRepoFile, REPO_ROOT } from './cascadeModel'
 
 const STEPS = ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl']
@@ -119,7 +120,7 @@ describe('G1 and G2: the mapping and the defaults', () => {
 
     it('G2: each default equals the installed Tailwind value (E-1), and both token files agree', () => {
         const installed = readFileSync(path.join(REPO_ROOT, 'node_modules/tailwindcss/theme.css'), 'utf8')
-        for (const file of ['src/styles/nexus-tokens.css', 'docs/design/theme/nexus-tokens.css']) {
+        for (const file of ['src/styles/nexus-tokens.css', `${TOKEN_REFERENCE_REL}/theme/nexus-tokens.css`]) {
             const defaults = rootDefaults(file, APP_NAMES)
             expect([...defaults.keys()].sort(), file).toEqual([...APP_NAMES].sort())
             for (const step of STEPS) {

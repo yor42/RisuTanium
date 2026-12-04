@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet } from './index'
+import { TOKEN_REFERENCE_REL } from './tokenReference.test-helpers'
 
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
@@ -37,7 +38,7 @@ function declarations(css: string, selector: string): Map<string, string> {
     return out
 }
 
-const registryTokens = read('docs/design/home/home-tokens.css')
+const registryTokens = read(`${TOKEN_REFERENCE_REL}/home/home-tokens.css`)
 const rolesCss = read('src/styles/home-roles.css')
 const baseCss = read('src/styles/home-pack-base.css')
 const BASE_SELECTOR = ':root:where([data-theme-pack-base][data-theme-pack-area="home"])'

@@ -2,8 +2,8 @@
 // pack's chat look were the user's scheme. It is derived from the judged canonical chat sheet and the fixed base that sheet
 // was judged on, with the same token chain the judge follows. Nothing persisted depends on the result: it is recomputed
 // whenever the pack is read. This module imports the token stylesheets and the colour and CSS-literal helpers only.
-import chatThemeTokens from '../../../docs/design/chat/theme-tokens.css?raw'
-import nexusTokens from '../../../docs/design/theme/nexus-tokens.css?raw'
+import chatThemeTokens from './reference/chat/theme-tokens.css?raw'
+import nexusTokens from './reference/theme/nexus-tokens.css?raw'
 import type { ColorScheme } from '../gui/colorscheme'
 import type { SchemeTone } from '../gui/surfaceTone'
 import { over, lum, parseConcrete, toHex, type Rgba } from './colour'
@@ -59,7 +59,7 @@ interface BaseLayers {
 let layers: BaseLayers | null = null
 
 /**
- * The fixed bases a pack sits on. `dark` is the docs/design token files, which are the reference the judge reads and carry
+ * The fixed bases a pack sits on. `dark` is the reference token files (src/ts/themePack/reference), which are the reference the judge reads and carry
  * the values the app's `:root:where([data-theme-pack-base])` blocks restore (packColours.test.ts compares the two); it also
  * resolves any `var()` no other layer names. `light` is the declaration list a light-only pack is judged on (the text
  * lightBase.ts keeps in step with chat-light-base.css), laid over `dark`.

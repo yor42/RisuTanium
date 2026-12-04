@@ -23,13 +23,14 @@ import { fileURLToPath } from 'node:url';
 import * as chat from '../../chat/checks/th/packlint.mjs';
 import { decls } from '../../chat/checks/th/csslit.mjs';
 import { packHeights, VIEW_H, VIEW_W } from './sheet-height.mjs';
+import { readTokenReference } from '../../token-reference.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
-const rd = (rel) => { try { return fs.readFileSync(path.resolve(here, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch { return ''; } };
+const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const readTokens = (css, into) => { for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) into.set(m[1], m[2].trim()); return into; };
 
 // ---- tokens: nexus-tokens.css (channels, the 7 shared motion tokens) then pattern-tokens.css
-export const NEXUS_TOKENS = readTokens(rd('../../theme/nexus-tokens.css'), new Map());
-export const PATTERN_TOKENS = readTokens(rd('../../theme/pattern-tokens.css'), new Map());
+export const NEXUS_TOKENS = readTokens(stripComments(readTokenReference('theme/nexus-tokens.css')), new Map());
+export const PATTERN_TOKENS = readTokens(stripComments(readTokenReference('theme/pattern-tokens.css')), new Map());
 
 // ---- parts
 export const PATTERN_CRITICAL = [

@@ -6,13 +6,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as chat from '../../../chat/checks/th/packlint.mjs';
 import { parseConcrete, parseTriple } from '../../../chat/checks/th/failclosed.mjs';
+import { readTokenReference } from '../../../token-reference.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
-const rd = (f) => { try { return fs.readFileSync(path.join(here, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch { return ''; } };
+const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 // Studio's token defaults: the first :root block of st4.css (the ladder and the role tokens); later blocks (html[data-layout], html[data-input]) are the same names under a root attribute, which a pack may also set (DD-159)
 const readTokens = (css, into) => { for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) into.set(m[1], m[2].trim()); return into; };
 // DD-200: the ladder moved to studio-tokens.css (shared by slices 1-4); the role tokens of slice 4 stay in st4.css. Both first :root blocks are the defaults.
-const rootOf = (f) => { const m = /:root\s*\{([^}]*)\}/.exec(rd(f)); return m ? m[1] : ''; };
-export const STUDIO_TOKENS = readTokens(rootOf('../../st4.css'), readTokens(rootOf('../../studio-tokens.css'), new Map()));
+const rootOf = (rel) => { const m = /:root\s*\{([^}]*)\}/.exec(stripComments(readTokenReference(rel))); return m ? m[1] : ''; };
+export const STUDIO_TOKENS = readTokens(rootOf('studio/st4.css'), readTokens(rootOf('studio/studio-tokens.css'), new Map()));
 
 // the protected parts: the risky section with its own child parts, and the question sheet with its own child parts (spec section 12, items 3 and 5)
 const S4_CRITICAL = ['studio-risky', 'studio-risky-header', 'studio-risky-warning', 'studio-risky-flag', 'studio-risky-switch', 'studio-risky-explain',
@@ -24,9 +25,8 @@ const S4_SAFE = ['studio-form-section', 'studio-form-section-header', 'studio-fo
   'studio-addfield', 'studio-addfield-list', 'studio-addfield-item', 'studio-segments', 'studio-segment', 'studio-portrait-main', 'studio-portrait-alt', 'studio-thumb', 'studio-thumb-placeholder',
   'studio-emotion-row', 'studio-emotion-name', 'studio-asset-row', 'studio-asset-name', 'studio-row-handle', 'studio-row-menu', 'studio-image-picker', 'studio-image-picker-item', 'studio-bias-row',
   'studio-member-list', 'studio-member-row', 'studio-member-avatar', 'studio-member-talk', 'studio-member-active', 'studio-order-mode', 'studio-private-notice'];
-// DD-200: the parts of slices 1-3 come from the builders' registries (checks/th/parts-shell|tgb|lte.json: generated from a census of the running pages, re-verified by the th section on every run).
-const pj = (f) => { try { return JSON.parse(fs.readFileSync(path.join(here, '..', 'th', f), 'utf8')); } catch { return {}; } };
-const SH = pj('parts-shell.json'), TG = pj('parts-tgb.json'), LT = pj('parts-lte.json');
+// DD-200: the parts of slices 1-3 come from the builders' registries (src/ts/themePack/reference/studio/parts-shell|tgb|lte.json, read through token-reference.mjs: generated from a census of the running pages, re-verified by the th section on every run).
+const SH = JSON.parse(readTokenReference('studio/parts-shell.json')), TG = JSON.parse(readTokenReference('studio/parts-tgb.json')), LT = JSON.parse(readTokenReference('studio/parts-lte.json'));
 // Studio fix round (review M2, studio/checks/th/reach-moves.json): the save chip is protected while its state is failed or conflict, its icon and text are its protected children, and Retry is protected while visible. A static list cannot say 'while', so the names are critical always:
 // a pack styles them through tokens only. studio-header and studio-save-slot now contain a protected element, so they leave the safe tier (reach, below).
 export const SAVE_CRITICAL = ['studio-save-chip', 'studio-save-chip-icon', 'studio-save-chip-text', 'studio-save-retry'];
@@ -108,8 +108,7 @@ export const STUDIO_REGISTRY = { fixedWidth: ['studio-sheet-root'], chains: STUD
 
 /* DD-195: the colour part, which the shared lint's per-token pass cannot do. The risky section's tint is the danger channel at --studio-form-risky-tint-alpha over the canvas. Its heading is drawn in --nexus-danger; the warning in
    --nexus-text; the explanations in --nexus-text-secondary. Each must keep 4.5:1 on THAT tinted surface in the worst case the pack allows, and --nexus-danger-rgb (the tint's channel) must be the colour of --nexus-danger. */
-const tokfile = (f) => { try { return fs.readFileSync(path.join(here, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch { return ''; } };
-const APP_T = readTokens(tokfile('../../../theme/nexus-tokens.css'), new Map());
+const APP_T = readTokens(stripComments(readTokenReference('theme/nexus-tokens.css')), new Map());
 // the shared concrete reader, plus a bare channel triple (--nexus-danger-rgb)
 const parseCol = (s) => parseConcrete(s) ?? parseTriple(s);
 const lum = (c) => { const f = c.slice(0, 3).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };

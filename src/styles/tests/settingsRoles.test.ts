@@ -9,6 +9,7 @@ import path from 'node:path'
 import postcss from 'postcss'
 import { describe, expect, test } from 'vitest'
 import { judgeAreaSheet } from '../../ts/themePack/index'
+import { TOKEN_REFERENCE_REL } from '../../ts/themePack/tokenReference.test-helpers'
 import { readRepoFile as read } from './cascadeModel'
 
 const FILE = 'src/styles/settings-roles.css'
@@ -93,7 +94,7 @@ describe('settings-pack-base.css (H-7.3)', () => {
     const SELECTOR = ':root:where([data-theme-pack-base][data-theme-pack-area="settings"])'
     const baseCss = read(BASE_FILE)
     const base = ruleDeclarations(baseCss, SELECTOR)
-    const registry = ruleDeclarations(read('docs/design/settings/theme-tokens.css'), ':root')
+    const registry = ruleDeclarations(read(`${TOKEN_REFERENCE_REL}/settings/theme-tokens.css`), ':root')
 
     test('the docs token file declares every role as the plain scheme alias, beside the reference scheme', () => {
         for (const [role, name] of Object.entries(ALIASES)) expect(registry.get(`--settings-${role}`), role).toBe(`var(--risu-theme-${name})`)

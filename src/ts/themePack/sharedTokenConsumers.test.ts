@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { allowedTokenNames } from './appThemeNames'
 import { SHARED_TOKEN_CONSUMERS } from './sharedTokenConsumers'
+import { isTokenReference } from './tokenReference.test-helpers'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const SRC = path.resolve(ROOT, 'src')
@@ -27,7 +28,7 @@ const VALIDATOR_DIRECTORY = /^src\/ts\/themePack\//
 // A read is `var(--x)` or the Tailwind paren utility `bg-(--x)`; both resolve the token at paint time.
 const READ = /(?:var\(|-\()\s*(--[\w-]+)/g
 
-const files = walk(SRC).map((file) => ({ rel: relative(file), text: fs.readFileSync(file, 'utf8') })).filter((f) => !isTestFile(f.rel))
+const files = walk(SRC).map((file) => ({ rel: relative(file), text: fs.readFileSync(file, 'utf8') })).filter((f) => !isTestFile(f.rel) && !isTokenReference(f.rel))
 const outside = files.filter((f) => !AREA_DIRECTORY.test(f.rel) && !VALIDATOR_DIRECTORY.test(f.rel))
 const tokens = new Set<string>([...allowedTokenNames('chat'), ...allowedTokenNames('studio')])
 
