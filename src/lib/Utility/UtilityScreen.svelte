@@ -36,15 +36,24 @@
         continueUtility,
         getUtilityInstructions,
         getUtilitySteps,
+        getUtilityWorkspace,
+        isUtilityConversationSaved,
+        isUtilityInterrupted,
         newUtilityConversation,
         sendUtility,
+        setUtilityPrompts,
         stopUtility,
         utilityConversation,
         utilitySelection,
+        type SendResult,
+        type UnsavedNotice,
     } from 'src/ts/process/utility/utilityConversation.svelte'
+    import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
+    import ConversationHistory, { formatWhen } from './ConversationHistory.svelte'
+    import ConversationLimits from './ConversationLimits.svelte'
     import InstructionSources from './InstructionSources.svelte'
     import TaskPresetEditor from './TaskPresetEditor.svelte'
     import ToolStepList from './ToolStepList.svelte'
@@ -55,14 +64,38 @@
     let draft = $state('')
     let editing = $state(false)
     let managing = $state(false)
+    let historyOpen = $state(false)
     let notice = $state('')
+    let unsavedWhy = $state<UnsavedNotice | null>(null)
 
     const presets = $derived(DBState.db.taskPresets ?? [])
     const chosen = $derived(presets.find((preset) => preset.id === utilitySelection.presetId))
     const chosenProblems = $derived(chosen ? validateTaskPreset(chosen) : [])
     const running = $derived(utilityConversation.runId !== null)
-    const canRun = $derived(!running && chosen !== undefined && chosenProblems.length === 0)
+    const saved = $derived(isUtilityConversationSaved())
+    const interrupted = $derived(isUtilityInterrupted())
+    // A conversation whose workspace was deleted keeps its turns but cannot run: Send and Continue are off, Copy and Save work.
+    const boundWorkspace = $derived(getUtilityWorkspace())
+    const workspaceGone = $derived(
+        utilityConversation.turns.length > 0 && boundWorkspace !== null && !listWorkspaces().some((workspace) => workspace.id === boundWorkspace),
+    )
+    const readOnly = $derived(utilityConversation.readOnly !== null || workspaceGone)
+    const canRun = $derived(!running && !utilityConversation.preparing && !readOnly && chosen !== undefined && chosenProblems.length === 0)
     const canSend = $derived(canRun && draft.trim() !== '')
+
+    // The delete-oldest question of a count or total limit is asked here, so the engine never deletes unasked.
+    $effect(() => {
+        setUtilityPrompts({
+            confirmDeleteOldest: (info) => {
+                const when = formatWhen(info.updatedAt)
+                const title = info.title === '' ? language.utility.history.untitled : info.title
+                return alertConfirm(info.remove > 1
+                    ? language.utility.deleteOldestConfirmMany(info.remove, title, when)
+                    : language.utility.deleteOldestConfirm(title, when))
+            },
+        })
+        return () => setUtilityPrompts(null)
+    })
 
     /**
      * What the screen-reader live region says. It changes only when a run starts, per tool step and when the run ends,
@@ -92,7 +125,15 @@
             return
         }
         notice = ''
-        await continueUtility(utilitySelection.presetId)
+        showResult(await continueUtility(utilitySelection.presetId))
+    }
+
+    /** A refusal says why and sends nothing; an unsaved run says why it is not saved. */
+    function showResult(result: SendResult) {
+        unsavedWhy = result.status === 'sent' && !result.saved ? (result.notice ?? null) : null
+        if (result.status === 'refused' && result.message !== '') {
+            notice = result.message
+        }
     }
 
     async function send() {
@@ -102,12 +143,19 @@
         const text = draft
         draft = ''
         notice = ''
-        await sendUtility(utilitySelection.presetId, text)
+        const result = await sendUtility(utilitySelection.presetId, text)
+        // A refused send keeps the typed text, unless something new was typed meanwhile.
+        if (result.status === 'refused' && draft === '') {
+            draft = text
+        }
+        showResult(result)
     }
 
     async function startNew() {
         notice = ''
-        await newUtilityConversation(() => alertConfirm(language.utility.newConversationConfirm))
+        if (await newUtilityConversation(() => alertConfirm(language.utility.newConversationConfirm))) {
+            unsavedWhy = null
+        }
     }
 
     function markdown(): string {
@@ -182,7 +230,31 @@
             <TaskPresetEditor />
         {/if}
 
-        <p class="text-sm text-textcolor2" data-testid="utility-not-saved">{language.utility.notSavedNote}</p>
+        <div class="flex flex-wrap items-center gap-2">
+            <Button className="min-h-11" styled="outlined" ariaPressed={historyOpen} onclick={() => { historyOpen = !historyOpen }}>
+                {historyOpen ? language.utility.history.toggleClose : language.utility.history.toggle}
+            </Button>
+        </div>
+
+        {#if historyOpen}
+            <ConversationHistory onopen={() => { historyOpen = false; unsavedWhy = null; notice = '' }} />
+            <ConversationLimits />
+        {/if}
+
+        {#if !saved && utilityConversation.turns.length > 0}
+            <div class="text-sm text-textcolor2" data-testid="utility-not-saved">
+                <p>{language.utility.notSavedNote}</p>
+                {#if unsavedWhy !== null}
+                    <p data-testid="utility-not-saved-why">{language.utility.unsavedWhy[unsavedWhy === 'too-many-pages' ? 'tooManyPages' : unsavedWhy === 'entry-full' ? 'entryFull' : unsavedWhy === 'storage-full' ? 'storageFull' : 'declined']}</p>
+                {/if}
+            </div>
+        {/if}
+
+        {#if workspaceGone}
+            <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="utility-readonly-workspace">{language.utility.readOnlyWorkspaceGone}</div>
+        {:else if utilityConversation.readOnly !== null}
+            <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="utility-readonly-newer">{language.utility.readOnlyNewer}</div>
+        {/if}
 
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-testid="utility-live">{liveText}</div>
 
@@ -194,6 +266,9 @@
                     </div>
                     <!-- Reply text is shown as plain text only; it is never parsed as markup. -->
                     <div class="whitespace-pre-wrap break-words" data-testid="utility-turn-text">{turn.content}</div>
+                    {#if turn.truncated}
+                        <div class="text-sm text-textcolor2" data-testid="utility-turn-truncated">{language.utility.savedCopyShortened}</div>
+                    {/if}
                     {#if turn.state === 'streaming' && turn.content === ''}
                         <div class="text-textcolor2">{language.utility.waiting}</div>
                     {:else if turn.state === 'stopped'}
@@ -214,6 +289,9 @@
                     {/if}
                 </div>
             {/each}
+            {#if interrupted}
+                <div class="text-sm text-textcolor2" data-testid="utility-interrupted">{language.utility.interruptedMarker}</div>
+            {/if}
         </div>
 
         <InstructionSources sources={getUtilityInstructions()} />

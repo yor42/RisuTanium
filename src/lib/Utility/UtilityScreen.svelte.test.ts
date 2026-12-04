@@ -270,15 +270,17 @@ describe('sending, stopping and errors', () => {
         expect(byId(root, 'utility-turn-error').textContent).toContain('rate limited')
     })
 
-    test('(R) a refusal shows inline on the turn', async () => {
+    test('(R) a model refusal shows its text, keeps the typed input and adds no turn', async () => {
         seed([{ ...GOOD, model: 'pluginmodel:::x' }])
         const root = open(UtilityScreen)
 
         await pickAndSend(root, 'hello')
-        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+        await vi.waitFor(() => expect(root.textContent).toContain('plugin'))
         flushSync()
 
-        expect(byId(root, 'utility-turn-error').textContent).toContain('plugin')
+        expect(utilityConversation.turns).toEqual([])
+        expect(root.querySelector('[data-testid="utility-turn-error"]')).toBeNull()
+        expect(byId<HTMLTextAreaElement>(root, 'utility-input').value).toBe('hello')
         expect(h.request).not.toHaveBeenCalled()
     })
 
@@ -346,20 +348,37 @@ describe('workspaces on the screen', () => {
 })
 
 describe('New, Copy and Save', () => {
-    test('(R) New asks first when there are turns, and clears them when confirmed', async () => {
+    test('(R) F3: New asks for an unsaved conversation with turns, keeps it on No and clears it on Yes', async () => {
         h.request.mockResolvedValue({ type: 'success', result: 'fixed' })
         const root = open(UtilityScreen)
         await pickAndSend(root, 'hello')
         await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+        // Drop the stored copy so the open conversation is unsaved.
+        DBState.db.utilityConversations = []
         flushSync()
 
         h.confirm.mockResolvedValueOnce(false)
         buttonWithText(root, language.utility.newConversation).click()
         await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.newConversationConfirm)
         expect(utilityConversation.turns).toHaveLength(2)
 
         buttonWithText(root, language.utility.newConversation).click()
         await vi.waitFor(() => expect(utilityConversation.turns).toHaveLength(0))
+        expect(h.confirm).toHaveBeenCalledTimes(2)
+    })
+
+    test('(R) F3: New does not ask for a saved conversation with no live run', async () => {
+        h.request.mockResolvedValue({ type: 'success', result: 'fixed' })
+        const root = open(UtilityScreen)
+        await pickAndSend(root, 'hello')
+        await vi.waitFor(() => expect(utilityConversation.runId).toBeNull())
+        flushSync()
+        expect(DBState.db.utilityConversations).toHaveLength(1)
+
+        buttonWithText(root, language.utility.newConversation).click()
+        await vi.waitFor(() => expect(utilityConversation.turns).toHaveLength(0))
+        expect(h.confirm).not.toHaveBeenCalled()
     })
 
     test('(R) Copy as Markdown writes the transcript to the clipboard', async () => {

@@ -96,6 +96,7 @@ import { parseJsonBody } from "./network/frozenBody";
 import { MEASURE } from "./process/memory/measureFlag";
 import { noteChatSelect } from "./process/chatPhaseRing";
 import { draftContentOrphanGate } from "./draftContentOrphanGate";
+import { setConversationHooks } from "./process/utility/conversations/conversationStore";
 
 export const forageStorage = new AutoStorage()
 
@@ -180,6 +181,8 @@ export function fetchLogRedactor(): (field: FetchLogField, text: string) => stri
         }
     }
 }
+
+setConversationHooks({ requestSaveNow: () => requestSaveNow(), fetchLogRedactor })
 
 export { downloadFile } from "./downloadFile"
 
@@ -1292,7 +1295,9 @@ function unsavableItemNotice(item: SkippedItem): string {
                             ? language.saveItemCharacterOrderLabel
                             : item.scope === 'chatDrafts'
                                 ? language.saveItemChatDraftsLabel
-                                : language.saveItemPluginDataLabel(item.key)
+                                : item.scope === 'conversations'
+                                    ? language.saveItemConversationLabel(item.label.slice(1, -1))
+                                    : language.saveItemPluginDataLabel(item.key)
         return item.saved ? language.saveItemUnsavedNotice(what) : language.saveItemNeverSavedNotice(what)
     } catch {
         return item.saved ? language.saveItemUnsavedNotice(`"${item.key}"`) : language.saveItemNeverSavedNotice(`"${item.key}"`)

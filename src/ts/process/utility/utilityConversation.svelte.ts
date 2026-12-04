@@ -11,13 +11,23 @@ import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
 import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
+import { WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { assembleUtilityPrompt, type UtilityPromptTurn } from './utilityPrompt'
-import { abortUtilityRun, startUtilityRun, type UtilityRun } from './utilityRuns.svelte'
+import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
+import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
+import { checkUserTurn, readOnlyReason, TURN_STATES, type Conversation, type ReadOnlyReason, type Step, type Turn } from './conversations/conversationModel'
+import {
+    appendUserTurn, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest,
+    deletionCandidates, entryGuardTripped, getSavedConversation, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
+    settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes,
+} from './conversations/conversationStore'
 import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
 import { hasWorkspace } from './workspace/workspaceModel.svelte'
 
 /**
- * The single in-memory Utility conversation. It is lost on reload and is never written to the database. A send builds
+ * The open Utility conversation. Its turns are shown from this in-memory state; a conversation that is saved is also kept
+ * in `DBState.db.utilityConversations`, and every change to that copy goes through the conversation writer
+ * (`conversations/conversationStore.ts`). A conversation that runs unsaved is lost on reload. A send builds
  * its request from the preset and the turns alone and calls `requestChatDataMain` with a pinned model, so no chat,
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks, and `blockPlugins` refuses plugin model providers. V3 body interceptors with the replacer grant
@@ -38,7 +48,19 @@ export interface UtilityTurn {
     error?: string
     /** Set on a failed assistant turn that a tool-loop cap ended: the round budget or the consecutive-error cap. Continue is offered for it. */
     capped?: 'rounds' | 'errors'
+    /** Set on a stored assistant turn whose saved copy was shortened to fit its size bounds. */
+    truncated?: boolean
 }
+
+/** The stored identity of one shown turn, parallel to `turns`: its id and time, and the step log of an assistant turn. */
+export interface UtilityTurnMeta {
+    id: string
+    at: number
+    steps?: Step[]
+}
+
+/** Why the open conversation cannot be continued: a reading tier of its record, or its workspace is gone. */
+export type UtilityReadOnly = ReadOnlyReason | 'workspace'
 
 export interface UtilityConversationState {
     turns: UtilityTurn[]
@@ -52,12 +74,22 @@ export interface UtilityConversationState {
     steps: ToolStep[]
     /** Which instruction files fed the current run (no text), or null when it has no workspace or has not read them yet. Cleared with steps. */
     instructions: InstructionSummary | null
+    /** The id of the open conversation, saved or not. A new one is made by New. */
+    conversationId: string
+    /** When the open conversation was started. */
+    createdAt: number
+    /** The stored id and time of each turn, in the order of `turns`. */
+    turnMeta: UtilityTurnMeta[]
+    /** Why the open conversation is read-only, or null when it can be continued. */
+    readOnly: UtilityReadOnly | null
+    /** True while a send is being checked (it may wait on the delete-oldest question), before its run starts. */
+    preparing: boolean
 }
 
 /** The files a run's instructions came from: WorkspaceInstructions without the text itself. */
 export type InstructionSummary = Omit<WorkspaceInstructions, 'text'>
 
-const CONVERSATION_ID = 'utility'
+const WORKSPACE_FILE_TOOLS: ReadonlySet<string> = new Set(WORKSPACE_TOOLS.map((tool) => tool.name))
 
 export const utilityConversation: UtilityConversationState = $state({
     turns: [],
@@ -66,6 +98,11 @@ export const utilityConversation: UtilityConversationState = $state({
     workspaceId: null,
     steps: [],
     instructions: null,
+    conversationId: crypto.randomUUID(),
+    createdAt: Date.now(),
+    turnMeta: [],
+    readOnly: null,
+    preparing: false,
 })
 
 /**
@@ -92,9 +129,9 @@ export function getUtilityWorkspace(): string | null {
     return utilityConversation.workspaceId
 }
 
-/** Whether the choice can no longer change: the conversation has turns or a run is live. Only New unlocks it. */
+/** Whether the choice can no longer change: the conversation has turns, a send is being checked or a run is live. Only New unlocks it. */
 export function isUtilityWorkspaceLocked(): boolean {
-    return utilityConversation.turns.length > 0 || utilityConversation.runId !== null
+    return utilityConversation.turns.length > 0 || utilityConversation.runId !== null || utilityConversation.preparing
 }
 
 /**
@@ -218,149 +255,551 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
     failedTurn(turn, result.type === 'fail' ? result.result : language.utility.failureUnsupportedReply)
 }
 
+export type SendRefusal =
+    | 'busy' | 'empty' | 'turn-over-limit' | 'turn-over-ceiling' | 'workspace-gone' | 'preset-gone'
+    | 'conversation-full' | 'entry-full' | 'storage-full' | 'read-only' | 'stale' | 'model-refused'
+
 /**
- * Sends `text` to the task preset `presetId`. A refusal or a failure is shown on the assistant turn, never raised and
- * never put in the shared alert store. Resolves when the run has ended.
+ * How a send ended. A refusal at send steps 1 to 5 (and a refused total prompt on a saved conversation) creates no record
+ * and no turn and leaves the typed input to the caller. `saved` is whether the exchange is kept in the saved list; when it
+ * is false the conversation runs unsaved and the caller shows the not-saved note, with `notice` naming why.
  */
-export async function sendUtility(presetId: string, text: string): Promise<void> {
-    if (utilityConversation.runId !== null) {
-        return
+export type SendResult =
+    | { status: 'sent', saved: boolean, notice?: UnsavedNotice }
+    | { status: 'refused', reason: SendRefusal, message: string }
+
+export type UnsavedNotice = 'declined' | 'too-many-pages' | 'entry-full' | 'storage-full'
+
+/** What a delete-oldest prompt shows: the oldest conversation, how many would go, and which limit asked. */
+export interface DeleteOldestPrompt {
+    reason: 'count' | 'total'
+    title: string
+    updatedAt: number
+    /** How many conversations go, the oldest first (more than one after a limit was lowered). */
+    remove: number
+}
+
+export interface UtilityPrompts {
+    /** The delete-oldest question of a count or total limit. Resolves true to delete. */
+    confirmDeleteOldest: (info: DeleteOldestPrompt) => Promise<boolean>
+}
+
+const DECLINING_PROMPTS: UtilityPrompts = { confirmDeleteOldest: async () => false }
+let prompts: UtilityPrompts = DECLINING_PROMPTS
+
+/**
+ * Installs the prompts a send may need (the screen supplies them; tests supply stubs). Without one, the question is
+ * answered No, so nothing is ever deleted unasked. Pass null to remove them.
+ */
+export function setUtilityPrompts(next: Partial<UtilityPrompts> | null): void {
+    prompts = { ...DECLINING_PROMPTS, ...next }
+}
+
+function refused(reason: SendRefusal, message: string): SendResult {
+    return { status: 'refused', reason, message }
+}
+
+/** The id of the open conversation. */
+export function getUtilityConversationId(): string {
+    return utilityConversation.conversationId
+}
+
+/** Whether the open conversation is kept in the saved list. */
+export function isUtilityConversationSaved(): boolean {
+    return getSavedConversation(utilityConversation.conversationId) !== undefined
+}
+
+/** Why the open conversation cannot be continued, or null. */
+export function getUtilityReadOnly(): UtilityReadOnly | null {
+    return utilityConversation.readOnly
+}
+
+/** A stored last turn from the user with no live run: the run that would answer it ended without a reply. Never written to the database. */
+export function isUtilityInterrupted(): boolean {
+    const last = utilityConversation.turns[utilityConversation.turns.length - 1]
+    return utilityConversation.runId === null && last !== undefined && last.role === 'user'
+}
+
+function newId(): string {
+    return crypto.randomUUID()
+}
+
+/** The turn as the store keeps it, from a shown turn and its meta. An unfinished turn is stored as stopped. */
+function storedTurnAt(index: number, turnBytesLimit: number): Turn {
+    const shown = utilityConversation.turns[index]
+    const meta = utilityConversation.turnMeta[index]
+    const base: Turn = { id: meta?.id ?? newId(), role: shown.role, content: shown.content, at: meta?.at ?? Date.now() }
+    if (shown.role === 'user') {
+        return base
     }
-    const workspaceId = getUtilityWorkspace()
+    base.state = shown.state ?? 'done'
+    if (shown.error !== undefined) {
+        base.error = shown.error
+    }
+    if (shown.capped !== undefined) {
+        base.capped = shown.capped
+    }
+    if (shown.truncated === true) {
+        base.truncated = true
+    }
+    if (meta?.steps !== undefined && meta.steps.length > 0) {
+        base.steps = meta.steps
+    }
+    return storedAssistantTurn(base, turnBytesLimit)
+}
+
+/** The shown turn of a stored one. A turn this build cannot show reads as its placeholder text or as failed; it is never altered in the store. */
+function shownTurnOf(turn: Turn): UtilityTurn {
+    const content = typeof turn.content === 'string' ? turn.content : language.utility.turnUnreadable
+    if (turn.role === 'user') {
+        return { role: 'user', content }
+    }
+    const shown: UtilityTurn = { role: 'assistant', content }
+    if (turn.state === undefined) {
+        shown.state = 'done'
+    }
+    else if (typeof turn.state === 'string' && TURN_STATES.includes(turn.state)) {
+        shown.state = turn.state as UtilityTurnState
+    }
+    else {
+        shown.state = 'failed'
+    }
+    if (typeof turn.error === 'string') {
+        shown.error = turn.error
+    }
+    if (turn.capped === 'rounds' || turn.capped === 'errors') {
+        shown.capped = turn.capped
+    }
+    if (turn.truncated === true) {
+        shown.truncated = true
+    }
+    return shown
+}
+
+function clearOpenConversation(): void {
+    utilityConversation.turns = []
+    utilityConversation.turnMeta = []
+    utilityConversation.runId = null
+    utilityConversation.presetName = null
+    utilityConversation.workspaceId = null
+    utilityConversation.steps = []
+    utilityConversation.instructions = null
+    utilityConversation.conversationId = newId()
+    utilityConversation.createdAt = Date.now()
+    utilityConversation.readOnly = null
+    // A server allowed for the old conversation ends with it.
+    noteActiveConversation(null)
+}
+
+interface PresetCopy {
+    id: string
+    name: string
+    instructions: string
+    model: string
+    temperature?: number
+    maxTokens?: number
+}
+
+interface GoSend {
+    kind: 'go'
+    userTurn: Turn
+    preset: PresetCopy
+    limits: UtilityLimits
+    /** Whether this send is kept in the saved list. */
+    persist: boolean
+    notice?: UnsavedNotice
+    /** The conversations an accepted delete-oldest removes just before this one is saved. */
+    deleteIds: string[]
+    conversationId: string
+    savedAtStart: boolean
+    turnCountAtStart: number
+    available: boolean
+}
+
+type Prepared = { kind: 'refused', result: SendResult } | GoSend
+
+/** The conversation as the open state holds it, for a save of an unsaved one: its first `keepTurns` turns, then `extra`. */
+function openAsConversation(limits: UtilityLimits, preset: PresetCopy, extra: Turn[], keepTurns: number): Conversation {
+    const turns: Turn[] = []
+    for (let index = 0; index < keepTurns; index++) {
+        turns.push(storedTurnAt(index, limits.turnBytes))
+    }
+    turns.push(...extra)
+    const first = turns.find((turn) => turn.role === 'user')
+    const record = newConversationRecord({
+        workspaceId: utilityConversation.workspaceId,
+        preset: recordPresetOf(preset),
+        firstText: first?.content ?? '',
+        at: utilityConversation.createdAt,
+    })
+    return { id: utilityConversation.conversationId, record, turns }
+}
+
+/**
+ * Send steps 1 to 6. Nothing here writes the saved list or the shown turns; the only wait is the delete-oldest question.
+ *
+ * Continue's "conversation is not full" rule (`again` is set): the conversation is measured as it will be once the capped
+ * pair is removed and the resend appended, so the pair is not counted and the resend is. A plain send measures the
+ * conversation as it is. Either way the conversation is full at or above the limit, and a send may overshoot by one exchange.
+ */
+async function prepareSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null): Promise<Prepared> {
     const db = DBState.db
+    const limits = readUtilityLimits(db)
+    const conversationId = utilityConversation.conversationId
+    if (utilityConversation.readOnly !== null) {
+        return { kind: 'refused', result: refused('read-only', language.utility.refusalReadOnly) }
+    }
+    // 1: a non-empty message whose encoded turn fits.
+    const userTurn: Turn = { id: newId(), role: 'user', content: text, at: Date.now() }
+    if (text.trim() === '') {
+        return { kind: 'refused', result: refused('empty', '') }
+    }
+    const check = checkUserTurn(userTurn, limits.turnBytes)
+    if (check.ok === false) {
+        return check.reason === 'over-limit'
+            ? { kind: 'refused', result: refused('turn-over-limit', language.utility.refusalTurnOverLimit) }
+            : { kind: 'refused', result: refused('turn-over-ceiling', language.utility.refusalTurnTooLong) }
+    }
+    // 2 and 3: the workspace and the preset still exist.
+    const workspaceId = getUtilityWorkspace()
+    if (workspaceId !== null && !hasWorkspace(workspaceId)) {
+        return { kind: 'refused', result: refused('workspace-gone', language.utility.failureWorkspaceGone) }
+    }
     const found = db.taskPresets?.find((candidate) => candidate.id === presetId)
+    if (!found) {
+        return { kind: 'refused', result: refused('preset-gone', language.utility.failurePresetGone(utilityConversation.presetName ?? presetId)) }
+    }
     // Copy the fields now: a later edit or deletion of the preset does not change this send.
-    const preset = found ? {
+    const preset: PresetCopy = {
+        id: found.id,
         name: found.name,
         instructions: found.instructions,
         model: found.model,
         temperature: found.temperature,
         maxTokens: found.maxTokens,
-    } : null
-
-    const prior: UtilityPromptTurn[] = utilityConversation.turns
-        .filter((turn) => turn.content !== '')
-        .map((turn) => ({ role: turn.role, content: turn.content }))
-    utilityConversation.steps = []
-    utilityConversation.instructions = null
-    utilityConversation.turns.push({ role: 'user', content: text })
-    utilityConversation.turns.push({ role: 'assistant', content: '', state: 'streaming' })
-    const turn = utilityConversation.turns[utilityConversation.turns.length - 1]
-
-    if (!utilityAvailable()) {
-        failedTurn(turn, language.utility.failureUnavailable)
-        return
     }
-    if (!preset) {
-        failedTurn(turn, language.utility.failurePresetGone(utilityConversation.presetName ?? presetId))
-        return
+    // A preset the model check refuses sends nothing, so it creates no record and asks no count or total question.
+    const modelRefusal = utilityRefusal(preset, db)
+    if (modelRefusal !== null) {
+        return { kind: 'refused', result: refused('model-refused', modelRefusal) }
     }
     utilityConversation.presetName = preset.name
-    const refusal = utilityRefusal(preset, db)
-    if (refusal !== null) {
-        failedTurn(turn, refusal)
-        return
+    const saved = getSavedConversation(conversationId)
+    const go = (extra: Partial<GoSend>): Prepared => ({
+        kind: 'go',
+        userTurn,
+        preset,
+        limits,
+        persist: true,
+        deleteIds: [],
+        conversationId,
+        savedAtStart: saved !== undefined,
+        turnCountAtStart: utilityConversation.turns.length,
+        available: true,
+        ...extra,
+    })
+    if (!utilityAvailable()) {
+        return go({ persist: false, available: false })
     }
-    if (workspaceId !== null && !hasWorkspace(workspaceId)) {
-        failedTurn(turn, language.utility.failureWorkspaceGone)
-        return
+    // 4: the conversation is not full, and its page entry has room for the exchange.
+    const turnsNow = utilityConversation.turns.length
+    const keep = again === null ? turnsNow : Math.max(turnsNow - 2, 0)
+    const measured: Conversation = saved !== undefined
+        ? (again === null ? saved : { id: saved.id, record: saved.record, turns: [...saved.turns.slice(0, -2), userTurn] })
+        : openAsConversation(limits, preset, again === null ? [] : [userTurn], keep)
+    if (limits.conversationBytes > 0 && conversationBytes(measured) >= limits.conversationBytes) {
+        return { kind: 'refused', result: refused('conversation-full', language.utility.refusalConversationFull) }
     }
-    const run: UtilityRun | null = startUtilityRun(CONVERSATION_ID)
-    if (run === null) {
-        failedTurn(turn, language.utility.failureRunInProgress)
-        return
+    if (saved !== undefined && entryGuardTripped(measured, again === null ? 2 : 1)) {
+        return { kind: 'refused', result: refused('entry-full', language.utility.refusalEntryFull) }
     }
-    utilityConversation.runId = run.id
+    // 5: the pre-send cap gate belongs to the token-cap stage and goes here.
+    // 6: the count and total prompt, or the page guard.
+    if (saved === undefined) {
+        const candidate: Conversation = { id: conversationId, record: measured.record, turns: [...measured.turns, ...(again === null ? [userTurn] : [])] }
+        if (entryGuardTripped(candidate, 1)) {
+            return go({ persist: false, notice: 'entry-full' })
+        }
+        if (!canAddConversation(candidate)) {
+            return go({ persist: false, notice: 'too-many-pages' })
+        }
+    }
+    const candidates = deletionCandidates(conversationId)
+    let remove = saved === undefined && limits.count > 0 ? Math.max(readableConversations().length - limits.count + 1, 0) : 0
+    let reason: 'count' | 'total' = 'count'
+    let blocked = false
+    if (limits.totalBytes > 0) {
+        let total = totalSavedBytes()
+        if (total >= limits.totalBytes) {
+            let dropped = 0
+            while (total >= limits.totalBytes && dropped < candidates.length) {
+                total -= conversationBytes(candidates[dropped])
+                dropped += 1
+            }
+            if (total >= limits.totalBytes) {
+                blocked = true
+            }
+            else if (dropped > remove) {
+                remove = dropped
+                reason = 'total'
+            }
+        }
+    }
+    if (blocked) {
+        // Nothing the prompt could offer would make room.
+        return saved === undefined
+            ? go({ persist: false, notice: 'storage-full' })
+            : { kind: 'refused', result: refused('storage-full', language.utility.refusalStorageFull) }
+    }
+    if (remove === 0) {
+        return go({})
+    }
+    const oldest = candidates[0]
+    const yes = await prompts.confirmDeleteOldest({ reason, title: oldest.record.title, updatedAt: oldest.record.updatedAt, remove })
+    if (!yes) {
+        // Declined: a new conversation runs unsaved and the question comes again at the next send. A saved conversation
+        // cannot run unsaved without its stored copy falling behind, so it is not sent.
+        return saved === undefined
+            ? go({ persist: false, notice: 'declined' })
+            : { kind: 'refused', result: refused('storage-full', language.utility.refusalStorageFull) }
+    }
+    return go({ deleteIds: candidates.slice(0, remove).map((conversation) => conversation.id) })
+}
 
-    try {
-        // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
-        // text can neither add a tool nor change what the run may call.
-        // Every run has a loop state with an `advertised` set, empty without a workspace, so the gate refuses a call to a
-        // tool the run never offered.
-        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: workspaceId === null ? null : { id: workspaceId } })
-        const toolLoop: ToolLoopState = newToolLoop(run.signal)
-        toolLoop.advertised = advertised
-        if (workspaceId !== null) {
-            toolLoop.workspace = { id: workspaceId }
-            toolLoop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
-            // A step of a run that New replaced or a later turn superseded can no longer reach the list.
-            toolLoop.onStep = (step) => {
-                if (utilityConversation.runId === run.id) {
-                    utilityConversation.steps.push(step)
-                }
-            }
-            // Plugin body interceptors never see a request that offers workspace tools: file text and tool arguments
-            // stay away from plugins. Registered only here, so a run without a workspace keeps its interceptors.
-            suppressInterceptorsFor(run.signal)
-        }
-        let instructions = ''
-        if (workspaceId !== null) {
-            const built = await buildWorkspaceInstructions(workspaceId)
-            instructions = built.text
-            if (utilityConversation.runId === run.id) {
-                utilityConversation.instructions = { truncated: built.truncated, damaged: built.damaged, agentsPaths: built.agentsPaths, skills: built.skills }
-            }
-        }
-        const result = await requestChatDataMain({
-            formated: assembleUtilityPrompt(preset, [...prior, { role: 'user', content: text }], instructions),
-            bias: {},
-            staticModel: preset.model,
-            tools,
-            toolLoop,
-            noMultiGen: true,
-            useStreaming: workspaceId === null,
-            maxTokens: preset.maxTokens,
-            temperatureOverride: preset.temperature,
-            extractJson: '',
-            noJsonSchema: true,
-            blockPlugins: true,
-            usagePurpose: 'utility',
-        }, 'model', run.signal)
-        await settleTurn(result, turn, run.signal)
-        // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
-        if (turn.state === 'failed' && toolLoop.capped === true) {
-            if (toolLoop.errorCapped === true) {
-                turn.error = fillLang(language.utility.errorCapped, { errors: TOOL_LOOP_MAX_CONSECUTIVE_ERRORS })
-                turn.capped = 'errors'
-            }
-            else {
-                turn.capped = 'rounds'
-            }
-        }
+/**
+ * Sends `text` to the task preset `presetId`. A refusal before the request returns a `refused` result and changes nothing
+ * (the caller keeps the typed text); a failure of the request itself is shown on the assistant turn, never raised and never
+ * put in the shared alert store. Resolves when the run has ended.
+ */
+export async function sendUtility(presetId: string, text: string): Promise<SendResult> {
+    return await runSend(presetId, text, null)
+}
+
+async function runSend(presetId: string, text: string, again: { userTurnId: string, assistantTurnId: string } | null): Promise<SendResult> {
+    if (utilityConversation.runId !== null || utilityConversation.preparing) {
+        return refused('busy', '')
     }
-    catch (error) {
-        if (run.signal.aborted) {
-            turn.state = 'stopped'
-        }
-        else {
-            failedTurn(turn, errorText(error))
-        }
+    utilityConversation.preparing = true
+    let prepared: Prepared
+    try {
+        prepared = await prepareSend(presetId, text, again)
     }
     finally {
-        run.end()
-        if (utilityConversation.runId === run.id) {
-            utilityConversation.runId = null
+        utilityConversation.preparing = false
+    }
+    if (prepared.kind === 'refused') {
+        return prepared.result
+    }
+    // Everything from here to the request runs without a wait: the checks above cannot go stale before the writes below.
+    const { userTurn, preset, limits, conversationId } = prepared
+    if (utilityConversation.conversationId !== conversationId || utilityConversation.turns.length !== prepared.turnCountAtStart
+        || (getSavedConversation(conversationId) !== undefined) !== prepared.savedAtStart) {
+        return refused('stale', '')
+    }
+    const workspaceId = getUtilityWorkspace()
+    const db = DBState.db
+
+    const turnsNow = utilityConversation.turns.length
+    const keepTurns = again === null ? turnsNow : Math.max(turnsNow - 2, 0)
+    let persisted = prepared.persist
+    let notice = prepared.notice
+    // 7 and 8: create and append, save whole, or (Continue) remove the pair and append, in one stretch.
+    if (persisted) {
+        if (prepared.deleteIds.length > 0) {
+            deleteOldest(prepared.deleteIds)
         }
+        if (prepared.savedAtStart) {
+            const written = again === null
+                ? appendUserTurn(conversationId, userTurn, recordPresetOf(preset))
+                : continueCapped(conversationId, again.userTurnId, again.assistantTurnId, userTurn)
+            if (!written.ok) {
+                return refused('stale', '')
+            }
+        }
+        else if (keepTurns === 0) {
+            const created = createConversation({
+                id: conversationId,
+                record: newConversationRecord({ workspaceId, preset: recordPresetOf(preset), firstText: userTurn.content, at: utilityConversation.createdAt }),
+                turns: [],
+            })
+            const written = created.ok ? appendUserTurn(conversationId, userTurn, recordPresetOf(preset)) : created
+            if (written.ok === false) {
+                persisted = false
+                notice = written.reason === 'entry-full' ? 'entry-full' : 'too-many-pages'
+            }
+        }
+        else {
+            const written = saveUnsavedWhole(openAsConversation(limits, preset, [userTurn], keepTurns))
+            if (written.ok === false) {
+                persisted = false
+                notice = written.reason === 'entry-full' ? 'entry-full' : 'too-many-pages'
+            }
+        }
+    }
+
+    const prior: UtilityPromptTurn[] = utilityConversation.turns
+        .slice(0, keepTurns)
+        .filter((turn) => turn.content !== '')
+        .map((turn) => ({ role: turn.role, content: turn.content }))
+    if (again !== null) {
+        utilityConversation.turns.splice(keepTurns, utilityConversation.turns.length - keepTurns)
+        utilityConversation.turnMeta.splice(keepTurns, utilityConversation.turnMeta.length - keepTurns)
+    }
+    utilityConversation.steps = []
+    utilityConversation.instructions = null
+    const assistantMeta: UtilityTurnMeta = { id: newId(), at: Date.now() }
+    utilityConversation.turns.push({ role: 'user', content: text })
+    utilityConversation.turnMeta.push({ id: userTurn.id, at: userTurn.at })
+    utilityConversation.turns.push({ role: 'assistant', content: '', state: 'streaming' })
+    utilityConversation.turnMeta.push(assistantMeta)
+    const turn = utilityConversation.turns[utilityConversation.turns.length - 1]
+    const runSteps: Step[] = []
+
+    // The settled assistant turn is stored once, however the run ends. A conversation deleted meanwhile ignores the write.
+    const persistSettled = (): void => {
+        if (runSteps.length > 0) {
+            assistantMeta.steps = runSteps
+        }
+        if (!persisted) {
+            return
+        }
+        const stored: Turn = { id: assistantMeta.id, role: 'assistant', content: turn.content, at: assistantMeta.at, state: turn.state ?? 'stopped' }
+        if (turn.error !== undefined) {
+            stored.error = turn.error
+        }
+        if (turn.capped !== undefined) {
+            stored.capped = turn.capped
+        }
+        if (runSteps.length > 0) {
+            stored.steps = runSteps
+        }
+        // The shown turn keeps its full text until the conversation is reloaded; the marker says the stored copy was cut.
+        if (settleAssistantTurn(conversationId, stored, limits.turnBytes).ok) {
+            const settled = getSavedConversation(conversationId)?.turns.at(-1)
+            if (settled?.id === assistantMeta.id && settled.truncated === true) {
+                turn.truncated = true
+            }
+        }
+    }
+
+    try {
+        if (!prepared.available) {
+            failedTurn(turn, language.utility.failureUnavailable)
+            return { status: 'sent', saved: false }
+        }
+        const refusal = utilityRefusal(preset, db)
+        if (refusal !== null) {
+            failedTurn(turn, refusal)
+            return { status: 'sent', saved: persisted, notice }
+        }
+        const run: UtilityRun | null = startUtilityRun(conversationId)
+        if (run === null) {
+            failedTurn(turn, language.utility.failureRunInProgress)
+            return { status: 'sent', saved: persisted, notice }
+        }
+        utilityConversation.runId = run.id
+
+        try {
+            // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
+            // text can neither add a tool nor change what the run may call.
+            // Every run has a loop state with an `advertised` set, empty without a workspace, so the gate refuses a call to a
+            // tool the run never offered.
+            const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: workspaceId === null ? null : { id: workspaceId } })
+            const toolLoop: ToolLoopState = newToolLoop(run.signal)
+            toolLoop.advertised = advertised
+            toolLoop.conversation = { key: `utility:${conversationId}`, mode: 'utility' }
+            // A conversation server grant is offered and honoured only for the conversation now open (#1265).
+            noteActiveConversation(toolLoop.conversation.key)
+            if (workspaceId !== null) {
+                toolLoop.workspace = { id: workspaceId }
+                toolLoop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
+                // A step of a run that New replaced or a later turn superseded can no longer reach the list.
+                toolLoop.onStep = (step) => {
+                    runSteps.push(storedStep(step, WORKSPACE_FILE_TOOLS))
+                    if (utilityConversation.runId === run.id) {
+                        utilityConversation.steps.push(step)
+                    }
+                }
+                // Plugin body interceptors never see a request that offers workspace tools: file text and tool arguments
+                // stay away from plugins. Registered only here, so a run without a workspace keeps its interceptors.
+                suppressInterceptorsFor(run.signal)
+            }
+            let instructions = ''
+            if (workspaceId !== null) {
+                const built = await buildWorkspaceInstructions(workspaceId)
+                instructions = built.text
+                if (utilityConversation.runId === run.id) {
+                    utilityConversation.instructions = { truncated: built.truncated, damaged: built.damaged, agentsPaths: built.agentsPaths, skills: built.skills }
+                }
+            }
+            const result = await requestChatDataMain({
+                formated: assembleUtilityPrompt(preset, [...prior, { role: 'user', content: text }], instructions),
+                bias: {},
+                staticModel: preset.model,
+                tools,
+                toolLoop,
+                noMultiGen: true,
+                useStreaming: workspaceId === null,
+                maxTokens: preset.maxTokens,
+                temperatureOverride: preset.temperature,
+                extractJson: '',
+                noJsonSchema: true,
+                blockPlugins: true,
+                usagePurpose: 'utility',
+            }, 'model', run.signal)
+            await settleTurn(result, turn, run.signal)
+            // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
+            if (turn.state === 'failed' && toolLoop.capped === true) {
+                if (toolLoop.errorCapped === true) {
+                    turn.error = fillLang(language.utility.errorCapped, { errors: TOOL_LOOP_MAX_CONSECUTIVE_ERRORS })
+                    turn.capped = 'errors'
+                }
+                else {
+                    turn.capped = 'rounds'
+                }
+            }
+        }
+        catch (error) {
+            if (run.signal.aborted) {
+                turn.state = 'stopped'
+            }
+            else {
+                failedTurn(turn, errorText(error))
+            }
+        }
+        finally {
+            run.end()
+            if (utilityConversation.runId === run.id) {
+                utilityConversation.runId = null
+            }
+        }
+        return { status: 'sent', saved: persisted, notice }
+    }
+    finally {
+        persistSettled()
     }
 }
 
 /**
- * Continues a turn a tool-loop cap ended: only with no live run and a capped assistant turn last. The capped pair is
- * removed and the same user message is sent again, so earlier turns and the budget behave exactly as for a fresh send.
+ * Continues a turn a tool-loop cap ended: only with no live run and a capped assistant turn last. The same user message
+ * is sent again through the whole send order; on a saved conversation the capped pair is removed and the resend appended
+ * in one writer assignment, and only after every refusing check has passed, so a refused resend leaves the stored pair.
+ * An unsaved conversation is spliced in memory only.
  */
-export async function continueUtility(presetId: string): Promise<void> {
+export async function continueUtility(presetId: string): Promise<SendResult> {
     if (utilityConversation.runId !== null) {
-        return
+        return refused('busy', '')
     }
     const turns = utilityConversation.turns
     const last = turns[turns.length - 1]
     const asked = turns[turns.length - 2]
-    if (last === undefined || last.role !== 'assistant' || last.capped === undefined || asked === undefined || asked.role !== 'user') {
-        return
+    const lastMeta = utilityConversation.turnMeta[turns.length - 1]
+    const askedMeta = utilityConversation.turnMeta[turns.length - 2]
+    if (last === undefined || last.role !== 'assistant' || last.capped === undefined || asked === undefined || asked.role !== 'user'
+        || lastMeta === undefined || askedMeta === undefined) {
+        return refused('stale', '')
     }
-    const text = asked.content
-    turns.splice(turns.length - 2, 2)
-    await sendUtility(presetId, text)
+    return await runSend(presetId, asked.content, { userTurnId: askedMeta.id, assistantTurnId: lastMeta.id })
 }
 
 /** Stops the live run, keeping the text received so far. */
@@ -370,22 +809,102 @@ export function stopUtility(): void {
     }
 }
 
+/** A New or an open-other asks first when a run is live or the open conversation is unsaved and not empty. */
+function needsDiscardAsk(): boolean {
+    return utilityConversation.runId !== null || (!isUtilityConversationSaved() && utilityConversation.turns.length > 0)
+}
+
 /**
- * Starts a new conversation. When the current one has turns, `confirmDiscard` must agree first; a live run is aborted
- * and its late text can no longer reach the new conversation. Resolves true when the conversation was cleared.
+ * Starts a new conversation. `confirmDiscard` must agree first when a run is live or the open conversation is unsaved and
+ * not empty; a live run is aborted (a saved conversation keeps the partial turn it stored) and its late text can no longer
+ * reach the new conversation. Resolves true when the conversation was cleared.
  */
 export async function newUtilityConversation(confirmDiscard: () => Promise<boolean>): Promise<boolean> {
-    if (utilityConversation.turns.length > 0 && !(await confirmDiscard())) {
+    if (needsDiscardAsk() && !(await confirmDiscard())) {
         return false
     }
     stopUtility()
-    utilityConversation.turns = []
+    clearOpenConversation()
+    return true
+}
+
+/**
+ * Opens the saved conversation `id` (it restores the workspace lock and the preset). The same ask as New first. A
+ * conversation this build cannot run opens read-only (`readOnly` names why), and so does one whose workspace is gone.
+ */
+export async function openUtilityConversation(id: string, confirmDiscard: () => Promise<boolean>): Promise<'opened' | 'declined' | 'unavailable'> {
+    if (getSavedConversation(id) === undefined) {
+        return 'unavailable'
+    }
+    if (id === utilityConversation.conversationId) {
+        return 'opened'
+    }
+    if (needsDiscardAsk() && !(await confirmDiscard())) {
+        return 'declined'
+    }
+    const target = getSavedConversation(id)
+    if (target === undefined) {
+        return 'unavailable'
+    }
+    stopUtility()
     utilityConversation.runId = null
-    utilityConversation.presetName = null
-    utilityConversation.workspaceId = null
+    utilityConversation.conversationId = target.id
+    // A server allowed for the old conversation ends with it; the opened one starts with none.
+    noteActiveConversation(null)
+    utilityConversation.createdAt = target.record.createdAt
+    utilityConversation.turns = target.turns.map(shownTurnOf)
+    utilityConversation.turnMeta = target.turns.map((turn) => ({
+        id: typeof turn.id === 'string' ? turn.id : '',
+        at: typeof turn.at === 'number' ? turn.at : 0,
+        ...(Array.isArray(turn.steps) ? { steps: turn.steps } : {}),
+    }))
     utilityConversation.steps = []
     utilityConversation.instructions = null
-    // A server allowed for the old conversation ends with it.
-    noteActiveConversation(null)
-    return true
+    const workspaceId = typeof target.record.workspaceId === 'string' ? target.record.workspaceId : null
+    utilityConversation.workspaceId = workspaceId
+    const presetRecord = target.record.preset
+    utilityConversation.presetName = presetRecord !== null && typeof presetRecord.name === 'string' ? presetRecord.name : null
+    if (presetRecord !== null && typeof presetRecord.id === 'string' && DBState.db.taskPresets?.some((preset) => preset.id === presetRecord.id)) {
+        utilitySelection.presetId = presetRecord.id
+    }
+    utilityConversation.readOnly = readOnlyReason(target) ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
+    return 'opened'
+}
+
+/**
+ * Delete one. `confirm` is asked first (`running` says a reply is in progress and will be stopped). On Yes, with no wait
+ * in between: the conversation's runs are aborted, the open state is cleared if it is this one, and the writer tombstones
+ * the id, assigns the list without it and requests a save, so a late settle or estimate of the aborted run does nothing.
+ */
+export async function deleteSavedConversation(id: string, confirm: (info: { title: string, running: boolean }) => Promise<boolean>): Promise<boolean> {
+    const target = getSavedConversation(id)
+    if (target === undefined) {
+        return false
+    }
+    if (!(await confirm({ title: target.record.title, running: utilityRunLive(id) }))) {
+        return false
+    }
+    abortConversationRuns(id)
+    if (utilityConversation.conversationId === id) {
+        clearOpenConversation()
+    }
+    return deleteConversation(id)
+}
+
+/** Delete all: the same, for every readable conversation. Unreadable ones stay. Resolves how many were removed (0 when declined). */
+export async function deleteAllSavedConversations(confirm: (info: { count: number, running: boolean }) => Promise<boolean>): Promise<number> {
+    const targets = readableConversations()
+    if (targets.length === 0) {
+        return 0
+    }
+    if (!(await confirm({ count: targets.length, running: targets.some((conversation) => utilityRunLive(conversation.id)) }))) {
+        return 0
+    }
+    for (const conversation of readableConversations()) {
+        abortConversationRuns(conversation.id)
+        if (utilityConversation.conversationId === conversation.id) {
+            clearOpenConversation()
+        }
+    }
+    return deleteAllConversations()
 }

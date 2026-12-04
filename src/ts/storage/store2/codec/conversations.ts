@@ -180,9 +180,22 @@ const WORST_CHUNK_REF_JSON = `["u-${'x'.repeat(26)}",4294967295,4294967295,99999
  * The canonical length a readable conversation's page entry cannot exceed, known before its units are put: the id and the
  * Refs at their longest. The guard below uses it, so a conversation that will not fit is never put.
  */
-function entryLengthBound(id: string, chunkCount: number): number {
+export function entryLengthBound(id: string, chunkCount: number): number {
     return utf8Length(canonicalJson({ id })) - 1
         + utf8Length(`,"record":${WORST_REF_JSON},"chunks":[${Array.from({ length: chunkCount }, () => WORST_CHUNK_REF_JSON).join(',')}]}`)
+}
+
+/**
+ * A page entry as long as `entryLengthBound` says, for a writer that must know how many pages a list will need before it
+ * accepts a change (the pages a pass cannot put are dropped from the save, so the writer refuses to reach them).
+ */
+export function worstCaseEntry(id: string, chunkCount: number): JsonObject {
+    const tail = `u-${'x'.repeat(26)}`
+    return {
+        id,
+        record: [tail, 4294967295, 4294967295],
+        chunks: Array.from({ length: chunkCount }, () => [tail, 4294967295, 4294967295, 999999]),
+    }
 }
 
 function paramsOf(options: EncodeOptions): ConversationParams {
@@ -196,6 +209,8 @@ function paramsOf(options: EncodeOptions): ConversationParams {
  * `encoder.carried` by those stored Refs, never by identity from the previous encoding. A placeholder whose Refs are not
  * well-formed unit keys (an in-memory fault) is left out and reported as never saved when the pass skips items, and fails the pass otherwise. Page, entry and chunk top-level
  * fields are writer-owned: only `v`, `conversations`, `id`, `record`, `chunks` and `turns` are written.
+ * A readable conversation that would need a page past `maxPages` is left out under `skipItems`, but the conversation writer
+ * refuses every list that reaches that page, so the skip is a backstop for a list the writer did not build.
  */
 export function emitConversations(normalized: NormalizedConversations, encoder: Encoder): Ref[] {
     const params = paramsOf(encoder.options)

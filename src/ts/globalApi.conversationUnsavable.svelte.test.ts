@@ -1,0 +1,127 @@
+// @vitest-environment jsdom
+/**
+ * The notice of a saved conversation the store2 loop cannot save names the conversation, not plugin data. The real,
+ * unmocked `saveDb()` runs over an in-memory store2 backend (see `store2SaveKit.ts`). A mocked success here is not
+ * evidence of native backend behaviour.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { h } from 'src/ts/storage/tests/saveLoopMocks.svelte'
+import { createWorldKit, nextCommit, settled, until, type World } from 'src/ts/storage/tests/saveLoopWorld'
+import { startStore2, store2Boot, type Store2Kit } from 'src/ts/storage/tests/store2SaveKit'
+import { buildSmall } from 'src/ts/storage/tests/store2/codecFixtures'
+
+vi.setConfig({ testTimeout: 40_000 })
+
+vi.mock(import('src/ts/platform'), () => ({
+    isTauri: false,
+    isNodeServer: false,
+    isIOS: () => false,
+}) as unknown as typeof import('src/ts/platform'))
+
+const worlds = createWorldKit({
+    parked: h.parked,
+    getDb: () => h.db,
+    setDb: (db) => { h.db = db },
+    nextId: () => ++h.worldCount,
+})
+
+type Entry = Record<string, unknown>
+
+beforeAll(() => {
+    class FakeChannel {
+        onmessage: ((event: { data: unknown }) => void) | null = null
+        constructor(public name: string) { h.channels.push(this) }
+        postMessage(data: unknown) { h.broadcasts.push(data) }
+        close() {}
+    }
+    Object.defineProperty(window, 'BroadcastChannel', { value: FakeChannel, configurable: true, writable: true })
+    Object.defineProperty(globalThis, 'BroadcastChannel', { value: FakeChannel, configurable: true, writable: true })
+})
+
+beforeEach(() => {
+    vi.clearAllMocks()
+    h.broadcasts.length = 0
+    h.channels.length = 0
+    vi.doUnmock('src/ts/storage/dbChangeEffects.svelte')
+    vi.doMock('src/ts/stores.svelte', async () => {
+        const { proxy } = await import('svelte/internal/client')
+        const { writable } = await import('svelte/store')
+        return {
+            DBState: proxy({ db: {} as Entry }),
+            selectedCharID: writable(-1),
+            selIdState: { selId: -1 },
+            alertStore: writable({ type: 'none', msg: '' }),
+            MobileGUI: writable(false),
+            botMakerMode: writable(false),
+            loadedStore: writable(false),
+            LoadingStatusState: { text: '' },
+            ReloadGUIPointer: writable(0),
+            bodyIntercepterStore: writable(null),
+            savingStoppedReason: writable(''),
+            frozenSaveKeysStore: writable([]),
+        } as unknown as typeof import('src/ts/stores.svelte')
+    })
+    vi.spyOn(console, 'log').mockImplementation(() => { })
+    vi.spyOn(console, 'warn').mockImplementation(() => { })
+    vi.spyOn(console, 'error').mockImplementation(() => { })
+    vi.spyOn(console, 'debug').mockImplementation(() => { })
+})
+
+afterEach(() => {
+    worlds.parkAll()
+    vi.doMock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false, isIOS: () => false }))
+    vi.restoreAllMocks()
+})
+
+interface Page {
+    w: World
+    k: Store2Kit
+    db: Entry
+    flush(): void
+}
+
+function characters(db: Entry): Entry[] {
+    return db.characters as Entry[]
+}
+
+async function startPage(): Promise<Page> {
+    const db = buildSmall(4)
+    h.db = db as unknown as Entry
+    const k = await startStore2({ db })
+    const w = await worlds.startWorld({ kind: 'tauri', startLoop: false, boot: store2Boot(k) })
+    const stores = await import('src/ts/stores.svelte')
+    const { flushSync } = await import('svelte')
+    ;(stores.DBState as { db: unknown }).db = h.db
+    h.db = (stores.DBState as { db: unknown }).db as Entry
+    w.start()
+    const { sleepReal } = await import('src/ts/storage/tests/saveLoopWorld')
+    await sleepReal(150)
+    return { w, k, db: h.db, flush: flushSync }
+}
+
+const unreadable = (): Entry => ({ toJSON() { throw new Error('toJSON fault') } })
+
+describe('E5: the unsavable conversation notice', () => {
+    // A compatibility guard for a new label: on the pre-S2 base an item of scope `conversations` fell through to the plugin data label.
+    test('a conversation the pass cannot save gets the conversation notice, not the plugin data one', async () => {
+        const page = await startPage()
+        await settled(page.w)
+        const { alertToast } = await import('src/ts/alert')
+        const { language } = await import('src/lang')
+        const notice = language.saveItemNeverSavedNotice(language.saveItemConversationLabel('c-bad'))
+        const pluginNotice = language.saveItemNeverSavedNotice(language.saveItemPluginDataLabel('conversations:uc:c-bad'))
+        const shown = (text: string): number => vi.mocked(alertToast).mock.calls.filter(([toast]) => toast === text).length
+
+        await nextCommit(page.w, () => {
+            // A placeholder whose stored entry names no store2 unit key is the in-memory fault the encoder reports.
+            page.db.utilityConversations = [{ id: 'c-bad', storedEntry: { id: 'c-bad', record: 'not a ref', chunks: [] }, cause: 'damaged' }]
+            characters(page.db)[2].personality = 'edited next to the held conversation'
+            page.w.marks.markCharacterForSave(String(characters(page.db)[2].chaId))
+            page.flush()
+        }, false)
+        await until(() => shown(notice) >= 1, 'the conversation notice', 6000)
+
+        expect(shown(pluginNotice)).toBe(0)
+        expect(language.saveItemConversationLabel('c-bad')).toContain('c-bad')
+    })
+})

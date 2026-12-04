@@ -49,6 +49,18 @@ export function abortUtilityRun(id: string): boolean {
     return true
 }
 
+/** Aborts every live run of `conversationId`; returns how many were aborted. A deleted conversation calls this before its list entry goes. */
+export function abortConversationRuns(conversationId: string): number {
+    let aborted = 0
+    for (const live of liveRuns.values()) {
+        if (live.conversationId === conversationId && !live.controller.signal.aborted) {
+            live.controller.abort()
+            aborted += 1
+        }
+    }
+    return aborted
+}
+
 /** Whether `conversationId` has a run that has not ended or been aborted. */
 export function utilityRunLive(conversationId: string): boolean {
     for (const live of liveRuns.values()) {

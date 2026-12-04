@@ -1,0 +1,287 @@
+// @vitest-environment jsdom
+
+/**
+ * #1266 S2: the saved-conversation History list. (G) = guard for a new rule: it fails when a scratch mutant removes the rule, but it is not a reproducer of an old defect.
+ *
+ * REAL: History, the conversation engine and writer, the workspace model. MOCKED: the confirm dialog and `DBState` (a
+ * `$state` object, as the page holds it); the save request has no hook installed, so it does nothing.
+ */
+import { flushSync, mount, unmount } from 'svelte'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Database } from 'src/ts/storage/database.svelte'
+
+const h = vi.hoisted(() => ({
+    confirm: vi.fn(async (_message: string) => true),
+}))
+
+vi.mock(import('src/ts/stores.svelte'), () => {
+    const state = $state({ db: {} as unknown as Database })
+    return { DBState: state, selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
+})
+vi.mock('src/ts/alert', () => ({ alertConfirm: h.confirm }))
+vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => true,
+}))
+
+import { language } from 'src/lang'
+import type { Conversation, Placeholder, Turn } from 'src/ts/process/utility/conversations/conversationModel'
+import { newConversationRecord, resetConversationWriter } from 'src/ts/process/utility/conversations/conversationStore'
+import { newUtilityConversation, utilityConversation, utilitySelection } from 'src/ts/process/utility/utilityConversation.svelte'
+import { DBState } from 'src/ts/stores.svelte'
+import ConversationHistory, { formatWhen } from '../ConversationHistory.svelte'
+
+const mounted: Array<{ instance: object, target: HTMLElement }> = []
+
+function open(onopen?: () => void): HTMLElement {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    const instance = mount(ConversationHistory, { target, props: { onopen } })
+    mounted.push({ instance, target })
+    flushSync()
+    return target
+}
+
+function all(root: HTMLElement, testId: string): HTMLElement[] {
+    return Array.from(root.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`))
+}
+
+function byId<T extends HTMLElement>(root: HTMLElement, testId: string): T {
+    const found = root.querySelector<T>(`[data-testid="${testId}"]`)
+    if (!found) {
+        throw new Error(`no element ${testId}`)
+    }
+    return found
+}
+
+function titles(root: HTMLElement): string[] {
+    return all(root, 'history-title').map((node) => node.textContent ?? '')
+}
+
+function rowOf(root: HTMLElement, title: string): HTMLElement {
+    const found = all(root, 'history-row').find((row) => row.querySelector('[data-testid="history-title"]')?.textContent === title)
+    if (!found) {
+        throw new Error(`no row ${title}`)
+    }
+    return found
+}
+
+function buttonWithText(root: HTMLElement, text: string): HTMLButtonElement {
+    const found = Array.from(root.querySelectorAll('button')).find((button) => button.textContent?.trim() === text)
+    if (!found) {
+        throw new Error(`no button "${text}"`)
+    }
+    return found
+}
+
+interface Db { utilityConversations?: Array<Conversation | Placeholder>, taskPresets?: unknown[], utilityWorkspaces?: unknown[] }
+const db = () => DBState.db as unknown as Db
+
+const pair = (id: string): Turn[] => [
+    { id: `${id}u`, role: 'user', content: 'q', at: 1 },
+    { id: `${id}a`, role: 'assistant', content: 'a', at: 2, state: 'done' },
+]
+
+function stored(id: string, updatedAt: number, record: Record<string, unknown> = {}): Conversation {
+    return {
+        id,
+        record: { ...newConversationRecord({ workspaceId: null, preset: null, firstText: `title ${id}`, at: 1 }), updatedAt, ...record },
+        turns: pair(id),
+    }
+}
+
+function unreadable(id: string, title?: string): Placeholder {
+    return { id, storedEntry: {}, cause: 'damaged', ...(title === undefined ? {} : { title }) }
+}
+
+beforeEach(async () => {
+    h.confirm.mockReset()
+    h.confirm.mockResolvedValue(true)
+    resetConversationWriter()
+    DBState.db = {
+        taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'x', model: 'gpt4o' }],
+        utilityWorkspaces: [
+            { id: 'w1', name: 'Notes', createdAt: 1, files: [] },
+            { id: 'w2', name: 'Code', createdAt: 2, files: [] },
+        ],
+        utilityConversations: [],
+    } as never
+    await newUtilityConversation(async () => true)
+    utilitySelection.presetId = ''
+})
+
+afterEach(async () => {
+    for (const { instance, target } of mounted.splice(0)) {
+        await unmount(instance as never).catch(() => {})
+        target.remove()
+    }
+})
+
+describe('the list (T15)', () => {
+    test('(G) T15: conversations are listed by last update, newest first, with a mode badge', () => {
+        db().utilityConversations = [stored('a', 100), stored('b', 300), stored('c', 200)]
+        const root = open()
+
+        expect(titles(root)).toEqual(['title b', 'title c', 'title a'])
+        expect(all(root, 'history-badge').map((node) => node.textContent)).toEqual([language.utility.history.modeUtility, language.utility.history.modeUtility, language.utility.history.modeUtility])
+        expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(3))
+        expect(rowOf(root, 'title b').textContent).toContain(formatWhen(300))
+    })
+
+    test('(G) T15: the workspace filter keeps only that workspace, "no workspace" keeps the rest', () => {
+        db().utilityConversations = [stored('a', 100, { workspaceId: 'w1' }), stored('b', 300, { workspaceId: 'w2' }), stored('c', 200)]
+        const root = open()
+        const select = root.querySelector<HTMLSelectElement>('select')!
+
+        select.value = 'ws:w1'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        expect(titles(root)).toEqual(['title a'])
+
+        select.value = 'none'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        expect(titles(root)).toEqual(['title c'])
+
+        select.value = 'all'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        expect(titles(root)).toHaveLength(3)
+    })
+
+    test('(G) T15: Resume restores the workspace lock and the preset, and tells the screen', async () => {
+        const conversation = stored('a', 100, { workspaceId: 'w1', preset: { id: 'p1', name: 'Fixer' } })
+        db().utilityConversations = [conversation]
+        const opened = vi.fn()
+        const root = open(opened)
+
+        byId<HTMLButtonElement>(rowOf(root, 'title a'), 'history-resume').click()
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
+
+        expect(utilityConversation.conversationId).toBe('a')
+        expect(utilityConversation.workspaceId).toBe('w1')
+        expect(utilitySelection.presetId).toBe('p1')
+        expect(utilityConversation.turns.map((turn) => turn.content)).toEqual(['q', 'a'])
+        expect(h.confirm).not.toHaveBeenCalled()
+    })
+
+    test('(G) T30: a hybrid or unknown mode shows "other", the reason and an Open (read-only) button instead of Resume', () => {
+        db().utilityConversations = [stored('h', 100, { mode: 'hybrid' }), stored('x', 200, { mode: 'x' }), stored('u', 300)]
+        const root = open()
+
+        for (const title of ['title h', 'title x']) {
+            const row = rowOf(root, title)
+            expect(byId(row, 'history-badge').textContent).toBe(language.utility.history.modeOther)
+            expect(byId(row, 'history-resume').textContent).toBe(language.utility.history.openReadOnly)
+            expect(byId(row, 'history-needs-newer').textContent).toBe(language.utility.history.needsNewer)
+        }
+        const runnable = rowOf(root, 'title u')
+        expect(byId(runnable, 'history-resume').textContent).toBe(language.utility.history.resume)
+        expect(runnable.querySelector('[data-testid="history-needs-newer"]')).toBeNull()
+        // A read-only conversation is still counted.
+        expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(3))
+    })
+
+    test('(G) E-1: Open (read-only) opens a newer-mode conversation read-only, with the reason still shown', async () => {
+        db().utilityConversations = [stored('h', 100, { mode: 'hybrid' })]
+        const opened = vi.fn()
+        const root = open(opened)
+
+        byId<HTMLButtonElement>(rowOf(root, 'title h'), 'history-resume').click()
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
+
+        expect(utilityConversation.conversationId).toBe('h')
+        expect(utilityConversation.readOnly).toBe('mode')
+        expect(utilityConversation.turns.map((turn) => turn.content)).toEqual(['q', 'a'])
+        expect(byId(rowOf(root, 'title h'), 'history-needs-newer').textContent).toBe(language.utility.history.needsNewer)
+    })
+
+    test('(G) E-4: opening another conversation from an unsaved one asks the leave question, not the New question', async () => {
+        db().utilityConversations = [stored('a', 100)]
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        const root = open()
+
+        byId<HTMLButtonElement>(rowOf(root, 'title a'), 'history-resume').click()
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+
+        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.history.leaveConfirm)
+        expect(h.confirm.mock.calls[0][0]).not.toBe(language.utility.newConversationConfirm)
+    })
+})
+
+describe('deleting (T15, T31)', () => {
+    test('(G) T15: Delete asks with the title and the backup sentence, and removes only that conversation on Yes', async () => {
+        db().utilityConversations = [stored('a', 100), stored('b', 200)]
+        const root = open()
+
+        h.confirm.mockResolvedValueOnce(false)
+        byId<HTMLButtonElement>(rowOf(root, 'title a'), 'history-delete').click()
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.history.deleteConfirm('title a'))
+        expect(h.confirm.mock.calls[0][0]).toContain('older backup files keep a copy')
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(db().utilityConversations).toHaveLength(2)
+
+        byId<HTMLButtonElement>(rowOf(root, 'title a'), 'history-delete').click()
+        await vi.waitFor(() => expect(db().utilityConversations).toHaveLength(1))
+        flushSync()
+        expect(titles(root)).toEqual(['title b'])
+    })
+
+    test('(G) T31: Delete all names the count and the backup sentence, leaves unreadable ones and says so', async () => {
+        db().utilityConversations = [stored('a', 100), stored('b', 200), unreadable('bad', 'Broken one')]
+        const root = open()
+
+        buttonWithText(root, language.utility.history.deleteAll).click()
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        const message = h.confirm.mock.calls[0][0]
+        expect(message).toContain('2 saved conversations')
+        expect(message).toContain('older backup files keep a copy')
+        expect(message).toContain(language.utility.history.deleteAllLeavesUnreadable.trim())
+
+        await vi.waitFor(() => expect(db().utilityConversations).toHaveLength(1))
+        expect(db().utilityConversations![0].id).toBe('bad')
+    })
+
+    test('(G) T31: Delete all declined removes nothing', async () => {
+        db().utilityConversations = [stored('a', 100)]
+        h.confirm.mockResolvedValue(false)
+        const root = open()
+
+        buttonWithText(root, language.utility.history.deleteAll).click()
+        await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(db().utilityConversations).toHaveLength(1)
+    })
+})
+
+describe('the unreadable footer (T31)', () => {
+    test('(G) T31: unreadable conversations are listed in the footer, not openable and not counted', () => {
+        db().utilityConversations = [stored('a', 100), unreadable('bad1', 'Broken one'), unreadable('bad2')]
+        const root = open()
+
+        const footer = byId(root, 'history-unreadable')
+        expect(footer.textContent).toContain(language.utility.history.unreadableFooter(2))
+        expect(footer.textContent).toContain('Broken one')
+        expect(footer.textContent).toContain(language.utility.history.untitled)
+        expect(titles(root)).toEqual(['title a'])
+        expect(all(root, 'history-resume')).toHaveLength(1)
+        expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(1))
+    })
+
+    test('(G) T31: with nothing unreadable there is no footer, and Delete all is off with no saved conversations', () => {
+        const root = open()
+
+        expect(root.querySelector('[data-testid="history-unreadable"]')).toBeNull()
+        expect(byId(root, 'history-none').textContent).toBe(language.utility.history.none)
+        expect(buttonWithText(root, language.utility.history.deleteAll).disabled).toBe(true)
+    })
+
+    test('(G) T31: only unreadable conversations leave Delete all off and the total at zero', () => {
+        db().utilityConversations = [unreadable('bad')]
+        const root = open()
+
+        expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(0))
+        expect(buttonWithText(root, language.utility.history.deleteAll).disabled).toBe(true)
+    })
+})

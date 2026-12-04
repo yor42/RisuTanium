@@ -2,7 +2,7 @@
  * The Utility conversation: how a request's result becomes turns, the refusals, the page gate and New. The request
  * itself is a stub here; the request body is covered by `request/tests/utilityOverrides.test.ts`.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
     request: vi.fn(),
@@ -12,8 +12,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
-vi.mock('../../../storage/tauriByteTransport', () => ({ isDesktopTransport: () => h.desktop, isAndroidTransport: () => h.android }))
-vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} } }))
+vi.mock('../../../storage/tauriByteTransport', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../storage/tauriByteTransport')>()), isDesktopTransport: () => h.desktop, isAndroidTransport: () => h.android }))
+vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 vi.mock('../../../model/modellist', async () => {
     const types = await import('../../../model/types')
     return {
@@ -26,9 +26,10 @@ import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { addServerConversationGrant, hasServerConversationGrant, noteActiveConversation } from '../../mcp/serverChatGrants.svelte'
-import { newUtilityConversation, sendUtility, stopUtility, utilityAvailable, utilityConversation, utilityRefusal } from '../utilityConversation.svelte'
+import { newConversationRecord } from '../conversations/conversationStore'
+import { newUtilityConversation, sendUtility, setUtilityPrompts, stopUtility, utilityAvailable, utilityConversation, utilityRefusal } from '../utilityConversation.svelte'
 
-type Db = { taskPresets?: Array<Record<string, unknown>>, customAPIFormat?: number, useInstructPrompt?: boolean }
+type Db = { taskPresets?: Array<Record<string, unknown>>, customAPIFormat?: number, useInstructPrompt?: boolean, utilityConversations?: unknown[] }
 const db = () => DBState.db as unknown as Db
 
 function preset(extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -55,6 +56,9 @@ function streamOf(chunks: Array<Record<string, string>>, hold?: Promise<void>): 
         },
     })
 }
+
+// A prompt stub installed by one test never reaches the next, even when that test fails early.
+afterEach(() => setUtilityPrompts(null))
 
 beforeEach(async () => {
     h.request.mockReset()
@@ -223,10 +227,11 @@ describe('refusals', () => {
         await sendUtility('p1', 'hello')
         db().taskPresets = []
 
-        await sendUtility('p1', 'again')
+        const result = await sendUtility('p1', 'again')
 
-        expect(lastTurn().state).toBe('failed')
-        expect(lastTurn().error).toContain('Fixer')
+        expect(result).toMatchObject({ status: 'refused', reason: 'preset-gone' })
+        expect(result.status === 'refused' ? result.message : '').toContain('Fixer')
+        expect(utilityConversation.turns).toHaveLength(2)
         expect(h.request).toHaveBeenCalledTimes(1)
     })
 
@@ -274,14 +279,39 @@ describe('refusals', () => {
         expect(utilityRefusal({ model: 'openrouter' }, { customAPIFormat: 0, useInstructPrompt: false })).toBeNull()
     })
 
-    test('a refused send makes no request and shows the reason on the turn', async () => {
+    test('a send the model check refuses makes no request, adds no turn and returns the reason for the screen', async () => {
         h.models['mistral-m'] = { id: 'mistral-m', format: LLMFormat.Mistral }
         db().taskPresets = [preset({ model: 'mistral-m' })]
+
+        const result = await sendUtility('p1', 'hello')
+
+        expect(h.request).not.toHaveBeenCalled()
+        expect(utilityConversation.turns).toEqual([])
+        expect(result).toMatchObject({ status: 'refused', reason: 'model-refused' })
+        expect(result.status === 'refused' && result.message).toBe(utilityRefusal({ model: 'mistral-m' }, { customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false }))
+    })
+
+    test('a first send refused by the model check creates no saved conversation', async () => {
+        db().taskPresets = [preset({ model: '' })]
 
         await sendUtility('p1', 'hello')
 
         expect(h.request).not.toHaveBeenCalled()
-        expect(lastTurn().state).toBe('failed')
+        expect(db().utilityConversations ?? []).toEqual([])
+    })
+
+    test('at the count limit a model-refused send asks no delete-oldest question and deletes nothing', async () => {
+        const confirm = vi.fn(async () => true)
+        setUtilityPrompts({ confirmDeleteOldest: confirm })
+        ;(db() as Record<string, unknown>).utilityHistoryLimits = { count: 1 }
+        db().utilityConversations = [{ id: 'old', record: newConversationRecord({ workspaceId: null, preset: null, firstText: 'old', at: 1 }), turns: [] }]
+        db().taskPresets = [preset({ model: '' })]
+
+        await sendUtility('p1', 'hello')
+
+        expect(confirm).not.toHaveBeenCalled()
+        expect((db().utilityConversations as Array<{ id: string }>).map((item) => item.id)).toEqual(['old'])
+        setUtilityPrompts(null)
     })
 })
 
@@ -318,6 +348,8 @@ describe('New', () => {
     test('a decline keeps the conversation and its live run', async () => {
         h.request.mockResolvedValue({ type: 'success', result: 'ok' })
         await sendUtility('p1', 'hello')
+        // A saved conversation clears without asking; drop its stored copy so this one is unsaved and not empty.
+        db().utilityConversations = []
 
         const cleared = await newUtilityConversation(async () => false)
 
@@ -328,6 +360,8 @@ describe('New', () => {
     test('accepting ends a server allowed for the conversation; a decline keeps it (TS-6)', async () => {
         h.request.mockResolvedValue({ type: 'success', result: 'ok' })
         await sendUtility('p1', 'hello')
+        // A saved conversation clears without asking; drop its stored copy so the decline below is asked.
+        db().utilityConversations = []
         noteActiveConversation('utility:c1')
         expect(addServerConversationGrant('utility:c1', 'https://mcp.example.invalid/x')).toBe(true)
 
