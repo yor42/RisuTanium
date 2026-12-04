@@ -1,3 +1,7 @@
+---
+name: triggers-and-scripts
+description: 'Trigger scripts: styles, when they run, manual buttons, variables, Low Level Access.'
+---
 # Triggers and scripts
 
 A trigger script is a script that runs when a condition is met. It can change chat data, run a command, change variables and more. A character's settings keep it in the Scripts tab (heading "Scripts"), under "Trigger script", below "Regex Script". A module can carry triggers too, and they run together with the character's.

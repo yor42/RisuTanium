@@ -1,3 +1,7 @@
+---
+name: lua-api
+description: 'Lua trigger scripts: entry points and API functions.'
+---
 # Lua API
 
 A Lua trigger script is written in a character's or module's Scripts tab: choose the "Lua" button under "Trigger script". The script defines functions the app calls.

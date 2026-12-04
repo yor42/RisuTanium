@@ -1,3 +1,7 @@
+---
+name: lorebook
+description: 'Lorebook entries: keys, fields, scan limits and @@ decorators.'
+---
 # Lorebook
 
 A lorebook is a user-made dictionary for the model. The model sees an entry only when one of its activation keys appears in the context.

@@ -13,11 +13,22 @@ vi.mock(import('src/ts/stores.svelte'), () => ({
 
 import { IRIS_SKILLS, IRIS_SKILL_LOAD_MAX, irisSkillIndex, readIrisSkill, type IrisSkill } from '../irisSkills'
 import { newToolLoop } from '../../process/request/toolLoop'
+import { splitSkillText } from '../../skills/frontmatter'
 import { checkCbs } from '../../studio/longText/cbsCheck'
 import { collectMacroEntries } from '../../studio/longText/macroRegistry'
 import { createMacroIndex } from '../../studio/longText/macroIndex'
 
-const loadedFiles = import.meta.glob('../skills/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const skillNameOf = (path: string): string => path.replace(/\/SKILL\.md$/, '').replace(/^.*\//, '')
+
+function bodyOf(text: string): string {
+    const split = splitSkillText(text)
+    if ('reason' in split) {
+        throw new Error(split.reason)
+    }
+    return split.body
+}
+
+const loadedFiles = import.meta.glob('../../skills/bundled/*/SKILL.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 /** The generated reference is checked against the live table by irisCbsReference.test.ts; its entries are registry text, not authored examples. */
 const GENERATED = 'cbs-functions'
@@ -83,11 +94,11 @@ describe('the shipped skills', () => {
             expect(skill.body).not.toContain('<!--')
             expect(skill.body).not.toContain('[[')
         }
-        const shipped = Object.keys(loadedFiles).map((path) => path.replace(/^.*\//, '').replace(/\.md$/, '')).sort()
+        const shipped = Object.keys(loadedFiles).map(skillNameOf).sort()
         expect(IRIS_SKILLS.map((skill) => skill.name).sort()).toEqual(shipped)
-        for (const [path, body] of Object.entries(loadedFiles)) {
-            const name = path.replace(/^.*\//, '').replace(/\.md$/, '')
-            expect(IRIS_SKILLS.find((skill) => skill.name === name)?.body).toBe(body)
+        for (const [path, text] of Object.entries(loadedFiles)) {
+            const name = skillNameOf(path)
+            expect(IRIS_SKILLS.find((skill) => skill.name === name)?.body).toBe(bodyOf(text))
         }
         expect(irisSkillIndex().map((entry) => entry.name)).toEqual(IRIS_SKILLS.map((skill) => skill.name))
     })
@@ -122,9 +133,9 @@ describe('the shipped skills', () => {
         expect(listed.map((entry) => `- ${entry.name}: ${entry.description}`).join('\n').length).toBeLessThanOrEqual(INDEX_MAX_CHARS)
         expect(new Set(listed.map((entry) => entry.name)).size).toBe(listed.length)
         for (const entry of listed) {
-            const path = Object.keys(loadedFiles).find((candidate) => candidate.endsWith(`/${entry.name}.md`))
+            const path = Object.keys(loadedFiles).find((candidate) => candidate.endsWith(`/${entry.name}/SKILL.md`))
             expect(path, entry.name).toBeDefined()
-            expect(readIrisSkill({ name: entry.name }), entry.name).toBe(loadedFiles[path as string])
+            expect(readIrisSkill({ name: entry.name }), entry.name).toBe(bodyOf(loadedFiles[path as string]))
         }
         expect(listed.map((entry) => entry.name)).toEqual(expect.arrayContaining(['cbs-basics', 'cbs-functions', 'triggers-and-scripts', 'regex-scripts', 'lorebook', 'lua-api', 'app-howto']))
     })
