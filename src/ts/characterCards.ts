@@ -46,6 +46,7 @@ import { placeDisabledMarker } from "./process/lorebookImportDecorators"
 import { readOldCard, yamlCardValue, type OldCardFields } from "./oldCardFormat"
 import { appStoreOrNull, listExportAssets, preflightExport, refuseExport, type ExportAssetEntry, type ExportFormat, type PreflightOk, type PreflightResult } from "./drive/exportPreflight"
 import type { ExportAssetSource } from "./drive/assetPieces"
+import type { CardCarriage } from "./cardUpdate"
 
 
 const EXTERNAL_HUB_URL = 'https://sv.risuai.xyz';
@@ -267,7 +268,7 @@ type ImportProcessResult<T extends boolean> = T extends true ? character | numbe
 export async function importCharacterProcess<T extends boolean = false>(f:{
     name: string;
     data: Uint8Array|File|ImportSource|ReadableStream<Uint8Array>
-    returnCharacter?:T //note That this option only works with v3 charx
+    returnCharacter?:T //The character is handed back instead of added, on every card route
 }):Promise<ImportProcessResult<T>>{
     const outcome = await importCharacterFile(f)
     if(outcome.kind === 'imported'){
@@ -316,7 +317,7 @@ async function readCharacterFile(f:{
         } catch {
             return refusedOutcome(language.importNotCardFile)
         }
-        const spec = await importCharacterCardSpec(da, undefined, 'normal', undefined, undefined, undefined, undefined, undefined, progress)
+        const spec = await importCharacterCardSpec(da, undefined, 'normal', undefined, undefined, f.returnCharacter, undefined, undefined, progress)
         //A v2 or v3 card that was refused is not an old card: its top-level fields are not the card.
         if(spec === null && (da?.spec === 'chara_card_v2' || da?.spec === 'chara_card_v3')){
             return refusedOutcome(language.errors.noData)
@@ -327,6 +328,9 @@ async function readCharacterFile(f:{
         if(spec === false){
             return {kind: 'declined'}
         }
+        if(spec !== null){
+            return {kind: 'imported', index: null, character: spec, carriage: cardCarriage(da, false)}
+        }
         //A value that is no old card at all is not a card file; an old card whose character book cannot be converted keeps its own refusal.
         if(readOldCard(da) === null){
             return refusedOutcome(language.importNotCardFile)
@@ -334,6 +338,9 @@ async function readCharacterFile(f:{
         const oldCard = planOldCard(da)
         if(oldCard === null){
             return refusedOutcome(language.errors.noData)
+        }
+        if(f.returnCharacter){
+            return {kind: 'imported', index: null, character: oldCard, carriage: OLD_CARD_CARRIAGE}
         }
         progress.step('add')
         const index = await addImportedCharacter(oldCard, progress)
@@ -354,6 +361,9 @@ async function readCharacterFile(f:{
         const oldCard = planOldCard(yamlCardValue(parsed))
         if(oldCard === null){
             return refusedOutcome(language.errors.noData)
+        }
+        if(f.returnCharacter){
+            return {kind: 'imported', index: null, character: oldCard, carriage: OLD_CARD_CARRIAGE}
         }
         progress.step('add')
         const index = await addImportedCharacter(oldCard, progress)
@@ -444,6 +454,8 @@ async function readCharacterFile(f:{
             if(card.spec !== 'chara_card_v3'){
                 return refusedOutcome(language.errors.noData)
             }
+            //Read before the module merge below, which gives the card a `risuai` extension of its own.
+            const carriage = cardCarriage(card, !!importer.moduleData)
             let lorebook:loreBook[] = null
             if(importer.moduleData){
                 let md:RisuModule
@@ -481,7 +493,7 @@ async function readCharacterFile(f:{
             if(typeof v === 'number'){
                 return {kind: 'imported', index: v}
             }
-            return {kind: 'imported', index: null, character: v}
+            return {kind: 'imported', index: null, character: v, carriage}
         } finally {
             importer.abandon()
         }
@@ -501,7 +513,7 @@ async function readCharacterFile(f:{
     const pngData:File|Uint8Array|ImportSource = f.data instanceof ReadableStream
         ? new File([await new Response(f.data).blob()], f.name, {type: 'image/png'})
         : f.data
-    return await importPngCard(f.name, pngData, progress)
+    return await importPngCard(f.name, pngData, progress, f.returnCharacter)
 }
 
 //First pass over a Backyard archive: the manifest, character and scenario JSON are kept, every other entry is read to its end and dropped, whatever its size.
@@ -637,7 +649,8 @@ async function importByafArchive(f:{
         if(!(await sourceUnchanged(source, first))){
             return refusedOutcome(language.cardFileChanged)
         }
-        const v = await importCharacterCardSpec(buildByafCard(plan, importer.assets), undefined, 'normal', importer.assets, null, f.returnCharacter, false, undefined, progress)
+        const byafCard = buildByafCard(plan, importer.assets)
+        const v = await importCharacterCardSpec(byafCard, undefined, 'normal', importer.assets, null, f.returnCharacter, false, undefined, progress)
         if(v === null){
             return refusedOutcome(language.errors.noData)
         }
@@ -647,7 +660,7 @@ async function importByafArchive(f:{
         if(typeof v === 'number'){
             return {kind: 'imported', index: v}
         }
-        return {kind: 'imported', index: null, character: v}
+        return {kind: 'imported', index: null, character: v, carriage: cardCarriage(byafCard, false)}
     } catch (error) {
         if(error instanceof CharXParseError && error.origin === 'size'){
             return refusedOutcome(language.cardFileEntryTooLarge(error.entryName ?? '', Math.round((error.limitBytes ?? 0) / (1024 * 1024))))
@@ -666,12 +679,33 @@ async function importByafArchive(f:{
     }
 }
 
-//The outcome of `importCharacterCardSpec` for a card that was added: `false` is a declined prompt, `null` a card of no known spec.
-function cardSpecOutcome(result:number|false|null, notACard:string = language.errors.noData):ImportOutcome {
+//The outcome of `importCharacterCardSpec` for a card that was added or handed back: `false` is a declined prompt, `null` a card of no known spec.
+function cardSpecOutcome(result:number|false|null|character, notACard:string = language.errors.noData, carriage?:CardCarriage):ImportOutcome {
     if(result === null){
         return refusedOutcome(notACard)
     }
+    if(typeof result === 'object'){
+        return {kind: 'imported', index: null, character: result, carriage}
+    }
     return typeof result === 'number' ? {kind: 'imported', index: result} : {kind: 'declined'}
+}
+
+//What an old-format (tavern, YAML, bare JSON) card carries: no spec fields beyond the old ones, no RisuAI extension.
+const OLD_CARD_CARRIAGE:CardCarriage = {format: 'old', risuExt: false, v3Assets: false, module: false, genData: false}
+
+/**
+ * Which kinds of data a v2 or v3 card file carries, read from the card as parsed. A charx caller reads it before the
+ * module merge, which gives the card a `risuai` extension of its own; `module` says an embedded module was merged.
+ */
+export function cardCarriage(card:CharacterCardV2Risu|CharacterCardV3, module:boolean):CardCarriage {
+    const risuai = card.data?.extensions?.risuai
+    return {
+        format: card.spec === 'chara_card_v3' ? 'v3' : 'v2',
+        risuExt: !!risuai,
+        v3Assets: card.spec === 'chara_card_v3' && !!card.data?.assets,
+        module,
+        genData: !!risuai && !!risuai.newGenData,
+    }
 }
 
 /**
@@ -928,7 +962,7 @@ async function hasPngSignature(source:ImportSource):Promise<boolean> {
  * asset chunks one at a time, saves them and imports the card the first pass chose. A file that is not the one the
  * first pass saw, or cannot be read, is refused and saves nothing further.
  */
-async function importPngCard(name:string, data:File|Uint8Array|ImportSource, progress:ImportProgress = NO_IMPORT_PROGRESS):Promise<ImportOutcome> {
+async function importPngCard(name:string, data:File|Uint8Array|ImportSource, progress:ImportProgress = NO_IMPORT_PROGRESS, returnCharacter:boolean = false):Promise<ImportOutcome> {
     const source = isImportSource(data) ? data : data instanceof Uint8Array ? importSourceOfBytes(name, data) : importSourceOfFile(data)
     try {
         const stat = await source.stat()
@@ -995,13 +1029,16 @@ async function importPngCard(name:string, data:File|Uint8Array|ImportSource, pro
         if(plan.kind === 'tavern'){
             plan.character.image = await saveAsset(img)
             progress.tally.saved()
+            if(returnCharacter){
+                return {kind: 'imported', index: null, character: plan.character, carriage: OLD_CARD_CARRIAGE}
+            }
             progress.step('add')
             const index = await addImportedCharacter(plan.character, progress)
             progress.notice(language.importedCharacter)
             return {kind: 'imported', index}
         }
-        const result = await importCharacterCardSpec(plan.card, img, "normal", assets, null, false, true, undefined, progress)
-        return cardSpecOutcome(result)
+        const result = await importCharacterCardSpec(plan.card, img, "normal", assets, null, returnCharacter, true, undefined, progress)
+        return cardSpecOutcome(result, language.errors.noData, cardCarriage(plan.card, false))
     } catch (error) {
         //A Cancel press ends the reads; its refusal is not the card file having changed.
         if(progress.signal.aborted){

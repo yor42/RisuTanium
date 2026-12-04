@@ -2,6 +2,7 @@ import { get } from "svelte/store"
 import { alertClear, alertError } from "./alert"
 import { language } from "src/lang"
 import type { character } from "./storage/database.svelte"
+import type { CardCarriage } from "./cardUpdate"
 import { ModuleRefusal } from "./process/moduleRefusal"
 import { ModuleImportStopped } from "./process/moduleImportStop"
 import { withBusy, type BusyHandle } from "./process/memory/busyActions"
@@ -23,7 +24,7 @@ import { createUndoRecord, recordCreated, reportUndo, undoImport, undoOffered, t
  * - failed: an unexpected error; it is shown with its details.
  */
 export type ImportOutcome =
-    | {kind: 'imported', index: number|null, character?: character, notes?: string[]}
+    | {kind: 'imported', index: number|null, character?: character, carriage?: CardCarriage, notes?: string[]}
     | {kind: 'declined'}
     | {kind: 'skipped'}
     | {kind: 'refused', reason: string, summaryOnly?: true, normal?: true}
