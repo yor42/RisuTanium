@@ -8,7 +8,7 @@ import { baseCapability, capabilityFlags, classifyCapability, type CapabilityCla
 import { denyPathMatches, getWorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
 import { addToolGrant, hasToolGrant, toolGrantsOffered } from './toolGrants'
-import { addServerChatGrant, chatKeyOf, hasServerChatGrant, isVisibleChat } from './serverChatGrants.svelte'
+import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
 
@@ -258,18 +258,20 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         return { content: refused(risuPlan.error), outcome: 'error' }
     }
     const workspaceId = url === 'internal:workspace' ? info.toolLoop?.workspace?.id : undefined
-    // A grant covers one tool in the bound workspace, and only a call of the tool's own class that allows "always": an
-    // instruction file, an overwriting move and an unlisted tool are never covered (MC-3409, MC-3614).
+    // A grant covers one tool of this client in the bound workspace, and only a call of the tool's own class that allows
+    // "always": an instruction file, an overwriting move and an unlisted tool are never covered (MC-3409, MC-3614).
     const grantable = workspaceId !== undefined && cap === base && capabilityFlags(cap).always
-    if(grantable && await hasToolGrant(workspaceId, name)) {
+    if(grantable && await hasToolGrant(workspaceId, url, name, cap)) {
         return stopped() ? stoppedBefore(name) : GO
     }
-    // A server grant covers a third-party server for the chat on screen only; internal tools never get one (MC-3413).
-    const serverKey = kind === 'third-party' && !url.startsWith('internal:') ? chatKeyOf(info.subject) : null
-    if(serverKey !== null && hasServerChatGrant(serverKey, url)) {
+    // A server grant covers a third-party server for the conversation of a Utility or Hybrid run (MC-7197) or, without
+    // one, for the chat on screen only (MC-3413); internal tools never get one.
+    const conversation = info.toolLoop?.conversation
+    const serverKey = kind === 'third-party' && !url.startsWith('internal:') ? (conversation ? conversation.key : chatKeyOf(info.subject)) : null
+    if(serverKey !== null && (conversation ? hasServerConversationGrant(serverKey, url) : hasServerChatGrant(serverKey, url))) {
         return stopped() ? stoppedBefore(name) : GO
     }
-    const offerServer = serverKey !== null && isVisibleChat(serverKey)
+    const offerServer = serverKey !== null && (conversation ? isActiveConversation(serverKey) : isVisibleChat(serverKey))
     const request: ToolApprovalRequest = {
         tool: name,
         url,
@@ -318,11 +320,23 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         return { content: refused(`Denied by the user: ${name}`), outcome: 'denied' }
     }
     if(decision === 'always' && grantable) {
-        await addToolGrant(workspaceId, name)
+        if(!(await addToolGrant(workspaceId, url, name))) {
+            // The call still runs once; the user is told the approval will be asked for again.
+            const { queueNotice } = await import('src/ts/alertPrompts')
+            queueNotice(language.alerts.workspaceToolGrantNotSaved)
+        }
+        // A stop that arrived while the grant was being saved ends the call before it runs.
+        if(stopped()) {
+            return stoppedBefore(name)
+        }
     }
     if(decision === 'server' && offerServer) {
-        // Recorded only while this is still the chat on screen; if the user left it meanwhile this call runs once.
-        addServerChatGrant(serverKey, url)
+        // Recorded only while this is still the active conversation or chat on screen; if the user left it meanwhile this call runs once.
+        if(conversation) {
+            addServerConversationGrant(serverKey, url)
+        } else {
+            addServerChatGrant(serverKey, url)
+        }
     }
     if(risuPlan?.ok) {
         // Only the user's yes for this very arguments object lets the risuai client write.

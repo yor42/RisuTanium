@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { nodeCreatableViolation, tauriCreatableViolation } from 'src/ts/storage/store/keyRules'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
+import { baseCapability } from '../toolCapability'
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
@@ -27,17 +28,35 @@ vi.mock('src/ts/storage/tauriByteTransport', () => ({ shouldChunkWrite: () => fa
 const KEY = 'consent/workspace-tool-grants.json'
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
 
-type Page = typeof import('../toolGrants')
+const WS = 'internal:workspace'
 
-async function page(): Promise<Page> {
+type GrantsModule = typeof import('../toolGrants')
+
+/**
+ * A fresh copy of the module over the shared store. The legacy rows below speak in (workspace, tool) of the
+ * `internal:workspace` client, so the adapter fills in that url and the tool's own base class; `raw` is the real module.
+ */
+async function page() {
     vi.resetModules()
-    return await import('../toolGrants')
+    const raw: GrantsModule = await import('../toolGrants')
+    return {
+        ...raw,
+        raw,
+        addToolGrant: (workspaceId: string, tool: string) => raw.addToolGrant(workspaceId, WS, tool),
+        hasToolGrant: (workspaceId: string, tool: string) => raw.hasToolGrant(workspaceId, WS, tool, baseCapability(WS, tool)),
+        revokeToolGrant: (workspaceId: string, tool: string) => raw.revokeToolGrant(workspaceId, WS, tool),
+    }
 }
 
 let store: MemoryByteStore
 
-function stored(): { v: number, grants: Record<string, Record<string, { at: number }>> } {
+function stored(): { v: number, grants: Record<string, Record<string, Record<string, { at: number, cap: string, exp: number | null }>>> } {
     return JSON.parse(text(store.files.get(KEY)!))
+}
+
+/** The real v2 encoder's bytes for the given grants. */
+function v2Bytes(grants: unknown): Uint8Array {
+    return new TextEncoder().encode(JSON.stringify({ v: 2, grants }))
 }
 
 beforeEach(() => {
@@ -48,12 +67,13 @@ beforeEach(() => {
 })
 
 describe('persistence', () => {
-    test('an added grant is saved as v1 under the consent key and read back by a new page', async () => {
+    test('an added grant is saved as v2 under the consent key and read back by a new page', async () => {
         const a = await page()
         expect(await a.addToolGrant('ws1', 'write_file')).toBe(true)
 
-        expect(stored().v).toBe(1)
-        expect(typeof stored().grants.ws1.write_file.at).toBe('number')
+        expect(stored().v).toBe(2)
+        expect(typeof stored().grants.ws1[WS].write_file.at).toBe('number')
+        expect(stored().grants.ws1[WS].write_file).toMatchObject({ cap: 'workspace-write', exp: null })
         const b = await page()
         expect(await b.hasToolGrant('ws1', 'write_file')).toBe(true)
     })
@@ -72,7 +92,7 @@ describe('persistence', () => {
         await a.addToolGrant('ws1', 'edit_file')
         await a.revokeToolGrant('ws1', 'write_file')
 
-        expect(stored().grants.ws1).toEqual({ edit_file: expect.any(Object) })
+        expect(stored().grants.ws1).toEqual({ [WS]: { edit_file: expect.any(Object) } })
         expect(await (await page()).hasToolGrant('ws1', 'write_file')).toBe(false)
     })
 
@@ -89,7 +109,7 @@ describe('persistence', () => {
     test('the list names every saved grant', async () => {
         const a = await page()
         await a.addToolGrant('ws1', 'write_file')
-        expect((await a.listToolGrants()).map(entry => `${entry.workspaceId}:${entry.tool}`)).toEqual(['ws1:write_file'])
+        expect((await a.listToolGrants()).map(entry => `${entry.workspaceId}:${entry.url}:${entry.tool}:${entry.status}`)).toEqual([`ws1:${WS}:write_file:active`])
     })
 })
 
@@ -103,7 +123,7 @@ describe('a stale cache cannot undo another page\'s change', () => {
 
         await a.addToolGrant('ws1', 'edit_file')
 
-        expect(Object.keys(stored().grants.ws1).sort()).toEqual(['delete_file', 'edit_file'])
+        expect(Object.keys(stored().grants.ws1[WS]).sort()).toEqual(['delete_file', 'edit_file'])
     })
 
     test('page A stops honouring a grant page B revoked', async () => {
@@ -119,15 +139,17 @@ describe('a stale cache cannot undo another page\'s change', () => {
         const a = await page()
         await Promise.all([a.addToolGrant('ws1', 'write_file'), a.addToolGrant('ws1', 'edit_file'), a.addToolGrant('ws2', 'write_file')])
         expect(Object.keys(stored().grants).sort()).toEqual(['ws1', 'ws2'])
-        expect(Object.keys(stored().grants.ws1).sort()).toEqual(['edit_file', 'write_file'])
+        expect(Object.keys(stored().grants.ws1[WS]).sort()).toEqual(['edit_file', 'write_file'])
     })
 })
 
 describe('bytes the build cannot read are kept', () => {
     test.each([
-        ['a newer format', () => new TextEncoder().encode('{"v":2,"grants":{"ws1":{"write_file":{"at":1}}}}')],
+        ['a newer format', () => new TextEncoder().encode('{"v":3,"grants":{"ws1":{"write_file":{"at":1}}}}')],
         ['text that is not JSON', () => new TextEncoder().encode('not json')],
-        ['a grant of the wrong shape', () => new TextEncoder().encode('{"v":1,"grants":{"ws1":"x"}}')],
+        ['a v1 grant of the wrong shape', () => new TextEncoder().encode('{"v":1,"grants":{"ws1":"x"}}')],
+        ['a v2 workspace map of the wrong shape', () => new TextEncoder().encode('{"v":2,"grants":{"ws1":"x"}}')],
+        ['a v2 url map of the wrong shape', () => new TextEncoder().encode('{"v":2,"grants":{"ws1":{"internal:workspace":"x"}}}')],
     ])('%s: nothing matches, the bytes are never written, a grant holds in memory, one notice', async (_label, bytes) => {
         const original = bytes()
         store.files.set(KEY, original.slice())
@@ -162,14 +184,14 @@ describe('bytes the build cannot read are kept', () => {
 })
 
 describe('the restore clear', () => {
-    test('writes an empty v1 file, drops the grants and seals: nothing matches, nothing is offered, no change is accepted', async () => {
+    test('writes an empty v2 file, drops the grants and seals: nothing matches, nothing is offered, no change is accepted', async () => {
         const a = await page()
         await a.addToolGrant('ws1', 'write_file')
 
         const cleared = await a.clearToolGrantsForRestore()
 
         expect(cleared.ok).toBe(true)
-        expect(stored()).toEqual({ v: 1, grants: {} })
+        expect(stored()).toEqual({ v: 2, grants: {} })
         expect(a.toolGrantsOffered()).toBe(false)
         expect(await a.hasToolGrant('ws1', 'write_file')).toBe(false)
         const writesBefore = store.writes.length
@@ -193,10 +215,19 @@ describe('the restore clear', () => {
     })
 
     test('overwrites an unreadable file too: no earlier approval survives', async () => {
-        store.files.set(KEY, new TextEncoder().encode('{"v":2,"grants":{}}'))
+        store.files.set(KEY, new TextEncoder().encode('{"v":3,"grants":{}}'))
         const a = await page()
         expect((await a.clearToolGrantsForRestore()).ok).toBe(true)
-        expect(stored()).toEqual({ v: 1, grants: {} })
+        expect(stored()).toEqual({ v: 2, grants: {} })
+    })
+
+    test('clears a v2 file that holds grants, stale entries included (TS-9)', async () => {
+        store.files.set(KEY, v2Bytes({ ws1: { [WS]: { write_file: { at: 1, cap: 'workspace-write', exp: null }, edit_file: { at: 2, cap: 'zzz', exp: null } } } }))
+        const a = await page()
+        expect(await a.hasToolGrant('ws1', 'write_file')).toBe(true)
+        expect((await a.clearToolGrantsForRestore()).ok).toBe(true)
+        expect(stored()).toEqual({ v: 2, grants: {} })
+        expect(await a.listToolGrants()).toEqual([])
     })
 
     test('a write that fails answers ok:false with the cause, never rejects, and lifts its own seal', async () => {
@@ -208,7 +239,7 @@ describe('the restore clear', () => {
 
         expect(cleared).toEqual({ ok: false, detail: 'disk full' })
         expect(a.toolGrantsOffered()).toBe(true)
-        expect(stored().grants.ws1.write_file).toBeDefined()
+        expect(stored().grants.ws1[WS].write_file).toBeDefined()
     })
 
     test('a grant added while the clear is queued is dropped by it', async () => {
@@ -218,7 +249,7 @@ describe('the restore clear', () => {
         await adding
 
         expect(cleared.ok).toBe(true)
-        expect(stored()).toEqual({ v: 1, grants: {} })
+        expect(stored()).toEqual({ v: 2, grants: {} })
         expect(await a.hasToolGrant('ws1', 'write_file')).toBe(false)
     })
 })
@@ -267,7 +298,7 @@ describe('fail closed', () => {
         }
         const clearing = a.clearToolGrantsForRestore()
 
-        expect(stored().grants.ws1.write_file).toBeDefined()
+        expect(stored().grants.ws1[WS].write_file).toBeDefined()
         expect(await a.hasToolGrant('ws1', 'write_file')).toBe(false)
         release()
         expect((await clearing).ok).toBe(true)

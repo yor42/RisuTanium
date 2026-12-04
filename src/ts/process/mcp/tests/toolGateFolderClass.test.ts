@@ -39,7 +39,7 @@ vi.mock('../toolCapability', async (importOriginal) => {
 
 import { DBState } from 'src/ts/stores.svelte'
 import { authorizeToolCall } from '../toolAuthorize'
-import { hasToolGrant, resetToolGrantsForTests } from '../toolGrants'
+import { hasToolGrant as hasGrant, resetToolGrantsForTests } from '../toolGrants'
 import { capabilityFlags } from '../toolCapability'
 
 let store: MemoryByteStore
@@ -85,7 +85,7 @@ describe('folder-write', () => {
         const result = await authorizeToolCall('folder_write', { path: 'a.txt' }, { mcpURL: 'internal:folder', toolLoop: folderLoop() })
 
         expect(result?.[0]).toMatchObject({ text: 'Denied by the user: folder_write' })
-        expect(await hasToolGrant('ws1', 'folder_write')).toBe(false)
+        expect(await hasGrant('ws1', 'internal:folder', 'folder_write', 'folder-write')).toBe(false)
         expect(store.writes).toEqual([])
     })
 })

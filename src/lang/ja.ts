@@ -1016,6 +1016,7 @@ export const languageJapanese = {
             `保存されたMCPプログラムの承認情報を読み取れなかったため、変更せずそのまま保持されました。アプリを再起動するまで承認は保存されません。プログラムごとに再度確認が行われます。場所：${location}`,
         workspaceToolGrantsUnreadable: (location: string) =>
             `ワークスペースツールの保存済みの「常に許可」の承認を読み取れなかったため、保存されたファイルは変更せずそのまま保持されました。今後行う承認はメモリ上にのみ保持され、アプリを再起動するまで有効ですが、保存はされません。場所：${location}`,
+        workspaceToolGrantNotSaved: "この承認は保存されなかったため、次回も再度確認されます。",
         googleSearchEnterApiKey: "Google Custom Search APIキーを入力してください：",
         googleSearchEnterEngineId: "Google Custom SearchエンジンIDを入力してください：",
         mcpInputAuthorizationCode: "認証コードを入力",
@@ -5633,6 +5634,12 @@ export const languageJapanese = {
             revoke: "取り消す",
             revokeLabel: (tool: string, workspace: string) => `${workspace} での ${tool} を取り消す`,
             revokeFailed: "承認を取り消せませんでした。",
+            classWorkspaceWrite: "ファイルの書き込み",
+            classWorkspaceDelete: "ファイルの削除",
+            stale: "再度の承認が必要",
+            expiresOn: (date: string) => `${date} に期限切れ`,
+            revokeAll: "すべて取り消す",
+            revokeAllConfirm: "保存されているワークスペースツールの承認をすべて取り消しますか？ユーティリティは各ツールについて再び確認します。",
         },
         sources: {
             heading: "指示のソース",

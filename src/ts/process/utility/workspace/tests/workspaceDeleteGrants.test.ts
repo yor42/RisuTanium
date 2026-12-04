@@ -15,8 +15,12 @@ vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selectedCharID: { 
 
 import { DBState } from 'src/ts/stores.svelte'
 import type { Database } from 'src/ts/storage/database.svelte'
-import { addToolGrant, hasToolGrant, resetToolGrantsForTests } from 'src/ts/process/mcp/toolGrants'
+import { addToolGrant as addGrant, hasToolGrant as hasGrant, resetToolGrantsForTests } from 'src/ts/process/mcp/toolGrants'
 import { createWorkspace, deleteWorkspace } from '../workspaceModel.svelte'
+
+const WS = 'internal:workspace'
+const addToolGrant = (workspaceId: string, tool: string) => addGrant(workspaceId, WS, tool)
+const hasToolGrant = (workspaceId: string, tool: string) => hasGrant(workspaceId, WS, tool, 'workspace-write')
 
 beforeEach(() => {
     h.store = createMemoryByteStore()

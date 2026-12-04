@@ -1019,6 +1019,7 @@ export const languageEnglish = {
             `The saved approvals for MCP programs could not be read, so they were left untouched and no approval will be saved until the app is restarted. You will be asked again for each program. Location: ${location}`,
         workspaceToolGrantsUnreadable: (location: string) =>
             `The saved "always allow" approvals for workspace tools could not be read, so the saved file was left untouched. Approvals you give now are kept in memory only: they last until the app is restarted and are not saved. Location: ${location}`,
+        workspaceToolGrantNotSaved: "This approval was not saved, so you will be asked again next time.",
         googleSearchEnterApiKey: "Enter your Google Custom Search API key:",
         googleSearchEnterEngineId: "Enter your Google Custom Search Engine ID:",
         mcpInputAuthorizationCode: "Input Authorization Code",
@@ -5645,6 +5646,12 @@ export const languageEnglish = {
             revoke: "Revoke",
             revokeLabel: (tool: string, workspace: string) => `Revoke ${tool} in ${workspace}`,
             revokeFailed: "The approval could not be revoked.",
+            classWorkspaceWrite: "File writes",
+            classWorkspaceDelete: "File deletes",
+            stale: "Needs approval again",
+            expiresOn: (date: string) => `Expires ${date}`,
+            revokeAll: "Revoke all",
+            revokeAllConfirm: "Revoke every saved workspace tool approval? Utility will ask again for each tool.",
         },
         sources: {
             heading: "Instruction sources",

@@ -36,6 +36,12 @@ export type ToolLoopState = {
      */
     folder?: ToolLoopFolder
     /**
+     * The Utility or Hybrid conversation this run belongs to. Set only by the run owner, never taken from tool arguments;
+     * the key is supplied by the owner of the conversation. Absent, the chat grant of the run's origin applies as before.
+     * Present but not the active conversation, no server grant is offered or honoured.
+     */
+    conversation?: ToolLoopConversation
+    /**
      * The `(name, url)` pairs this run advertised, as `advertisedToolKey` keys. When present, a call outside the
      * set is refused; a run that does not set it is bounded by the provider's own advertised-name check.
      */
@@ -50,6 +56,11 @@ export type ToolLoopState = {
 
 export type ToolLoopWorkspace = {
     readonly id: string
+}
+
+export type ToolLoopConversation = {
+    readonly key: string
+    readonly mode: 'utility' | 'hybrid'
 }
 
 export type ToolLoopFolder = {

@@ -18,7 +18,10 @@ import type { PickedRtb, RtbVerifyEnd, VerifiedRtb } from 'src/ts/drive/rtbResto
 import type { BusyHandle } from 'src/ts/process/memory/busyActions'
 import { installRtbRestore, type RtbInstallDeps, type RtbInstallPlan } from 'src/ts/drive/rtbRestoreInstall'
 import { runRtbBootRestore, type RtbBootDeps } from 'src/ts/drive/rtbBootRestore'
-import { clearToolGrantsForRestore, hasToolGrant, addToolGrant, resetToolGrantsForTests } from 'src/ts/process/mcp/toolGrants'
+import { clearToolGrantsForRestore, hasToolGrant as hasGrant, addToolGrant as addGrant, resetToolGrantsForTests } from 'src/ts/process/mcp/toolGrants'
+
+const addToolGrant = (workspaceId: string, tool: string) => addGrant(workspaceId, 'internal:workspace', tool)
+const hasToolGrant = (workspaceId: string, tool: string) => hasGrant(workspaceId, 'internal:workspace', tool, 'workspace-write')
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
@@ -123,7 +126,7 @@ describe('the page restore (installRtbRestore)', () => {
 
         expect(end.kind).toBe('landed')
         expect(h.log).toEqual(['copy', 'plan', 'plugin-clear', 'commit'])
-        expect(JSON.parse(new TextDecoder().decode(store.files.get(KEY)!))).toEqual({ v: 1, grants: {} })
+        expect(JSON.parse(new TextDecoder().decode(store.files.get(KEY)!))).toEqual({ v: 2, grants: {} })
         expect(await hasToolGrant('ws1', 'write_file')).toBe(false)
         expect(await addToolGrant('ws1', 'write_file')).toBe(false)
     })
@@ -243,7 +246,7 @@ describe('the start-up restore (runRtbBootRestore)', () => {
         expect(end).toEqual({ kind: 'finished', result: INSTALLED })
         expect(h.log).toEqual(['clear-tool-grants', 'plugin-clear', 'stage-keys'])
         expect(r.installerStarted()).toBe(true)
-        expect(JSON.parse(new TextDecoder().decode(store.files.get(KEY)!))).toEqual({ v: 1, grants: {} })
+        expect(JSON.parse(new TextDecoder().decode(store.files.get(KEY)!))).toEqual({ v: 2, grants: {} })
     })
 
     test('the seal is lifted on every end that returns', async () => {

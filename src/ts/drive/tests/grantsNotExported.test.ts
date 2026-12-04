@@ -178,7 +178,7 @@ async function exportsWithAGrant() {
     await settled(w)
 
     const { addToolGrant } = await import('src/ts/process/mcp/toolGrants')
-    expect(await addToolGrant(WORKSPACE_ID, TOOL)).toBe(true)
+    expect(await addToolGrant(WORKSPACE_ID, 'internal:workspace', TOOL)).toBe(true)
     const { getAppStore } = await import('src/ts/storage/store/appStore')
     const store = await getAppStore()
     expect(await store.has(GRANTS_KEY)).toBe(true)

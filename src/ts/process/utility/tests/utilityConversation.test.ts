@@ -25,6 +25,7 @@ vi.mock('../../../model/modellist', async () => {
 import { LLMFormat } from '../../../model/types'
 import { setPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
+import { addServerConversationGrant, hasServerConversationGrant, noteActiveConversation } from '../../mcp/serverChatGrants.svelte'
 import { newUtilityConversation, sendUtility, stopUtility, utilityAvailable, utilityConversation, utilityRefusal } from '../utilityConversation.svelte'
 
 type Db = { taskPresets?: Array<Record<string, unknown>>, customAPIFormat?: number, useInstructPrompt?: boolean }
@@ -322,6 +323,20 @@ describe('New', () => {
 
         expect(cleared).toBe(false)
         expect(utilityConversation.turns).toHaveLength(2)
+    })
+
+    test('accepting ends a server allowed for the conversation; a decline keeps it (TS-6)', async () => {
+        h.request.mockResolvedValue({ type: 'success', result: 'ok' })
+        await sendUtility('p1', 'hello')
+        noteActiveConversation('utility:c1')
+        expect(addServerConversationGrant('utility:c1', 'https://mcp.example.invalid/x')).toBe(true)
+
+        await newUtilityConversation(async () => false)
+        expect(hasServerConversationGrant('utility:c1', 'https://mcp.example.invalid/x')).toBe(true)
+
+        await newUtilityConversation(async () => true)
+        noteActiveConversation('utility:c1')
+        expect(hasServerConversationGrant('utility:c1', 'https://mcp.example.invalid/x')).toBe(false)
     })
 
     test('an empty conversation clears without asking', async () => {

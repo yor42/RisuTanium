@@ -1,24 +1,38 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
+import { baseCapability, capabilityFlags, classifiedInternalUrls, isCapabilityClass } from './toolCapability'
 
 /**
- * "Always for this workspace" grants (MC-3371, MC-3409): one mutating workspace tool in one workspace. They live only
- * in this byte-store key, on this device: never in the database, a `.bin` or a `.rtb`. A restore clears them
- * (`clearToolGrantsForRestore`, MC-3415), so a restored workspace asks again.
+ * "Always for this workspace" grants (MC-3371, MC-3409, MC-7195): one mutating tool of one client in one workspace, keyed
+ * `(workspaceId, url, tool)`. They live only in this byte-store key, on this device: never in the database, a `.bin` or a
+ * `.rtb`. A restore clears them (`clearToolGrantsForRestore`, MC-3415), so a restored workspace asks again.
+ *
+ * File v2: `{v:2, grants:{workspaceId:{url:{tool:{at, cap, exp}}}}}`. `cap` is the tool's base class when the grant was
+ * written and `exp` an expiry in ms or null. The reader also accepts v1 (`{workspaceId:{tool:{at}}}`), whose entries
+ * belong to `internal:workspace` and are stamped with the current base class; every write is v2.
  */
 export const WORKSPACE_TOOL_GRANTS_KEY = 'consent/workspace-tool-grants.json'
 
-const FORMAT_VERSION = 1
+const FORMAT_VERSION = 2
+const LEGACY_FORMAT_VERSION = 1
+/** The only client a v1 file could hold grants for. */
+const LEGACY_URL = 'internal:workspace'
+/** The keys of an entry this build understands; an entry with any other key is read as stale and kept as it is. */
+const ENTRY_KEYS: readonly string[] = ['at', 'cap', 'exp']
 
 /** The page's byte store, loaded on demand: a model-level importer of this file (the workspace model) must not pull in the storage layer. */
 async function getAppStore(): Promise<ByteStore> {
     return (await import('src/ts/storage/store/appStore')).getAppStore()
 }
 
-type Grants = Record<string, Record<string, { at: number }>>
+/**
+ * A stored entry is kept as parsed (`unknown`): an entry this build cannot interpret is stale and is written back with its
+ * parsed value, so a rewrite for another grant does not interpret, stamp or drop it.
+ */
+type Grants = Record<string, Record<string, Record<string, unknown>>>
 
 /**
  * `loaded`: the stored value was absent or readable; grants are persisted.
- * `unwritable`: it could not be read (it threw, did not parse, or is a newer format). The stored bytes are kept as
+ * `unwritable`: it could not be read (it threw, did not parse, or is another format). The stored bytes are kept as
  * they are and are not written again (except by a restore clear); grants hold in memory only, with one notice.
  */
 type GrantState = {
@@ -42,7 +56,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** The grants of a v1 file, or `null` when the bytes are not a v1 file of the expected shape. */
+/** The grants of a v1 or v2 file, or `null` when the bytes are not such a file of the expected shape. */
 function decodeGrants(bytes: Uint8Array): Grants | null {
     let data: unknown
     try {
@@ -50,22 +64,37 @@ function decodeGrants(bytes: Uint8Array): Grants | null {
     } catch {
         return null
     }
-    if (!isRecord(data) || data.v !== FORMAT_VERSION || !isRecord(data.grants)) {
+    if (!isRecord(data) || (data.v !== FORMAT_VERSION && data.v !== LEGACY_FORMAT_VERSION) || !isRecord(data.grants)) {
         return null
     }
     const grants = emptyMap<Grants[string]>()
-    for (const [workspaceId, tools] of Object.entries(data.grants)) {
-        if (!isRecord(tools)) {
+    for (const [workspaceId, level] of Object.entries(data.grants)) {
+        if (!isRecord(level)) {
             return null
         }
-        const entry = emptyMap<{ at: number }>()
-        for (const [tool, meta] of Object.entries(tools)) {
-            if (!isRecord(meta)) {
-                return null
+        const urls = emptyMap<Record<string, unknown>>()
+        if (data.v === LEGACY_FORMAT_VERSION) {
+            const tools = emptyMap<unknown>()
+            for (const [tool, meta] of Object.entries(level)) {
+                if (!isRecord(meta)) {
+                    return null
+                }
+                tools[tool] = { at: typeof meta.at === 'number' ? meta.at : 0, cap: baseCapability(LEGACY_URL, tool), exp: null }
             }
-            entry[tool] = { at: typeof meta.at === 'number' ? meta.at : 0 }
+            urls[LEGACY_URL] = tools
+        } else {
+            for (const [url, toolMap] of Object.entries(level)) {
+                if (!isRecord(toolMap)) {
+                    return null
+                }
+                const tools = emptyMap<unknown>()
+                for (const [tool, entry] of Object.entries(toolMap)) {
+                    tools[tool] = entry
+                }
+                urls[url] = tools
+            }
         }
-        grants[workspaceId] = entry
+        grants[workspaceId] = urls
     }
     return grants
 }
@@ -76,8 +105,12 @@ function encodeGrants(grants: Grants): Uint8Array {
 
 function cloneGrants(grants: Grants): Grants {
     const copy = emptyMap<Grants[string]>()
-    for (const [workspaceId, tools] of Object.entries(grants)) {
-        copy[workspaceId] = Object.assign(emptyMap<{ at: number }>(), tools)
+    for (const [workspaceId, urls] of Object.entries(grants)) {
+        const urlCopy = emptyMap<Record<string, unknown>>()
+        for (const [url, tools] of Object.entries(urls)) {
+            urlCopy[url] = Object.assign(emptyMap<unknown>(), tools)
+        }
+        copy[workspaceId] = urlCopy
     }
     return copy
 }
@@ -103,8 +136,10 @@ function loadState(): Promise<GrantState> {
     return statePromise
 }
 
-function validKey(workspaceId: string, tool: string): boolean {
-    return typeof workspaceId === 'string' && workspaceId !== '' && typeof tool === 'string' && tool !== ''
+function validKey(workspaceId: string, url: string, tool: string): boolean {
+    return typeof workspaceId === 'string' && workspaceId !== ''
+        && typeof url === 'string' && url !== ''
+        && typeof tool === 'string' && tool !== ''
 }
 
 /**
@@ -128,10 +163,55 @@ async function freshGrants(state: GrantState): Promise<Grants | null> {
     }
 }
 
-/** Whether `tool` is granted for the workspace. Never throws; false while sealed or when the grants cannot be read. */
-export async function hasToolGrant(workspaceId: string, tool: string): Promise<boolean> {
+export type ToolGrantStatus = 'active' | 'stale'
+
+/**
+ * One stored grant as a settings list shows it. `cap` is the stored class text, null when the entry has none or it is not
+ * a string; `exp` is the expiry in ms, null for none or for a malformed value. A `stale` row is kept but never honoured.
+ */
+export type ToolGrantRow = {
+    workspaceId: string
+    url: string
+    tool: string
+    at: number
+    cap: string | null
+    exp: number | null
+    status: ToolGrantStatus
+}
+
+type EntryView = { at: number, cap: string | null, exp: number | null, status: ToolGrantStatus }
+
+/**
+ * Reads one stored entry, argument-free. It is `active` only when it has no key this build does not know, its `cap` is a
+ * known class equal to the tool's base class now, that class allows "always", and `exp` is null or still ahead.
+ */
+function viewEntry(url: string, tool: string, entry: unknown, now: number): EntryView {
+    if (!isRecord(entry)) {
+        return { at: 0, cap: null, exp: null, status: 'stale' }
+    }
+    const at = typeof entry.at === 'number' ? entry.at : 0
+    const cap = typeof entry.cap === 'string' ? entry.cap : null
+    const expIsNull = entry.exp === null
+    const exp = typeof entry.exp === 'number' && Number.isFinite(entry.exp) ? entry.exp : null
+    const expValid = expIsNull || exp !== null
+    const known = Object.keys(entry).every(key => ENTRY_KEYS.includes(key))
+    const active = known
+        && cap !== null && isCapabilityClass(cap)
+        && cap === baseCapability(url, tool)
+        && capabilityFlags(cap).always
+        && expValid
+        && (exp === null || exp > now)
+    return { at, cap, exp, status: active ? 'active' : 'stale' }
+}
+
+/**
+ * Whether the tool is granted for the workspace and the client: the stored entry is `active` and the call's own class
+ * `cap` is the class the grant was given for, so a call that escalated (an instruction file, an overwriting move) is not
+ * covered and the row is left as it is. Never throws; false while sealed or when the grants cannot be read.
+ */
+export async function hasToolGrant(workspaceId: string, url: string, tool: string, cap: string): Promise<boolean> {
     try {
-        if (sealed || !validKey(workspaceId, tool)) {
+        if (sealed || !validKey(workspaceId, url, tool)) {
             return false
         }
         const state = await loadState()
@@ -140,7 +220,12 @@ export async function hasToolGrant(workspaceId: string, tool: string): Promise<b
         if (sealed || grants === null) {
             return false
         }
-        return Object.hasOwn(grants[workspaceId] ?? {}, tool)
+        const tools = Object.hasOwn(grants, workspaceId) && Object.hasOwn(grants[workspaceId], url) ? grants[workspaceId][url] : undefined
+        if (tools === undefined || !Object.hasOwn(tools, tool)) {
+            return false
+        }
+        const view = viewEntry(url, tool, tools[tool], Date.now())
+        return view.status === 'active' && view.cap === cap
     } catch (error) {
         console.error(error)
         return false
@@ -205,34 +290,57 @@ function applyDelta(delta: Delta): Promise<boolean> {
     return step
 }
 
-/** Records "always" for one tool in one workspace. False when it was not recorded. */
-export function addToolGrant(workspaceId: string, tool: string): Promise<boolean> {
-    if (!validKey(workspaceId, tool)) {
+/**
+ * Records "always" for one tool of one built-in client in one workspace, stamped with the tool's base class and no
+ * expiry; a stale row of the same key is replaced. False, writing nothing, when the key is invalid, `url` is not a
+ * built-in client with a class table, or the base class does not allow "always". Otherwise false when it was not recorded.
+ */
+export function addToolGrant(workspaceId: string, url: string, tool: string): Promise<boolean> {
+    if (!validKey(workspaceId, url, tool) || !classifiedInternalUrls().includes(url)) {
+        return Promise.resolve(false)
+    }
+    const cap = baseCapability(url, tool)
+    if (!capabilityFlags(cap).always) {
         return Promise.resolve(false)
     }
     return applyDelta((grants) => {
-        (grants[workspaceId] ??= emptyMap<{ at: number }>())[tool] = { at: Date.now() }
+        const urls = (grants[workspaceId] ??= emptyMap<Record<string, unknown>>())
+        const tools = (urls[url] ??= emptyMap<unknown>())
+        tools[tool] = { at: Date.now(), cap, exp: null }
     })
 }
 
-/** Takes back one tool's grant in one workspace. */
-export function revokeToolGrant(workspaceId: string, tool: string): Promise<boolean> {
-    if (!validKey(workspaceId, tool)) {
+/** Takes back one tool's grant of one client in one workspace. */
+export function revokeToolGrant(workspaceId: string, url: string, tool: string): Promise<boolean> {
+    if (!validKey(workspaceId, url, tool)) {
         return Promise.resolve(false)
     }
     return applyDelta((grants) => {
-        const tools = grants[workspaceId]
+        const urls = grants[workspaceId]
+        const tools = urls === undefined ? undefined : urls[url]
         if (tools === undefined) {
             return
         }
         delete tools[tool]
         if (Object.keys(tools).length === 0) {
+            delete urls[url]
+        }
+        if (Object.keys(urls).length === 0) {
             delete grants[workspaceId]
         }
     })
 }
 
-/** Drops every grant of a deleted workspace. */
+/** Takes back every grant. In `unwritable` mode this empties the in-memory hold only; the stored bytes are kept. */
+export function revokeAllToolGrants(): Promise<boolean> {
+    return applyDelta((grants) => {
+        for (const workspaceId of Object.keys(grants)) {
+            delete grants[workspaceId]
+        }
+    })
+}
+
+/** Drops every grant of a deleted workspace, whatever its client. */
 export function removeWorkspaceToolGrants(workspaceId: string): Promise<boolean> {
     if (typeof workspaceId !== 'string' || workspaceId === '') {
         return Promise.resolve(false)
@@ -242,8 +350,8 @@ export function removeWorkspaceToolGrants(workspaceId: string): Promise<boolean>
     })
 }
 
-/** The granted tool names per workspace, for a settings list. Empty while sealed. */
-export async function listToolGrants(): Promise<Array<{ workspaceId: string, tool: string, at: number }>> {
+/** Every stored grant, stale ones included, for a settings list. Empty while sealed. */
+export async function listToolGrants(): Promise<ToolGrantRow[]> {
     try {
         if (sealed) {
             return []
@@ -252,7 +360,9 @@ export async function listToolGrants(): Promise<Array<{ workspaceId: string, too
         if (grants === null) {
             return []
         }
-        return Object.entries(grants).flatMap(([workspaceId, tools]) => Object.entries(tools).map(([tool, meta]) => ({ workspaceId, tool, at: meta.at })))
+        const now = Date.now()
+        return Object.entries(grants).flatMap(([workspaceId, urls]) => Object.entries(urls).flatMap(([url, tools]) =>
+            Object.entries(tools).map(([tool, entry]) => ({ workspaceId, url, tool, ...viewEntry(url, tool, entry, now) }))))
     } catch (error) {
         console.error(error)
         return []
@@ -263,7 +373,7 @@ export type ToolGrantsClear = { ok: true, release: () => void } | { ok: false, d
 
 /**
  * The restore's clear (MC-3415). Seals the grants first, so nothing matches and no delta is accepted from this moment,
- * then writes an empty v1 file on the chain and waits for it, overwriting an unreadable file too. `ok:true` keeps the
+ * then writes an empty v2 file on the chain and waits for it, overwriting an unreadable file too. `ok:true` keeps the
  * seal until `release()` (a stopped restore); a landed restore keeps it until the page reloads. `ok:false` releases the
  * seal itself and names the cause. Never rejects.
  */
