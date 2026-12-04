@@ -174,6 +174,13 @@ const SCALES = {
     modules: 8, moduleAssets: 10, moduleIconEvery: 2, modulesMiB: 0.5, personas: 3, folders: 2, presets: 2,
     big200: false, chatBaseBytes: 60 * KIB, groups: 2, pluginValues: 3, loadouts: 2,
   },
+  // SPIKE-1131-M1 (claude/1131-m1 only): the #1033 slice 1 spike profile.
+  spike: {
+    characters: 20, stubEvery: 10, additional: 17000, additionalSizeKiB: [48, 130], emotionCharacters: 0, emotionPerCharacter: 0,
+    vitsCharacters: 0, vitsHugeSlot: -1, vitsStride: 15, vitsMiB: [0, 0], voiceRefs: 0, voiceStride: 8, ccAssets: 0,
+    modules: 4, moduleAssets: 10, moduleIconEvery: 2, modulesMiB: 0.5, personas: 3, folders: 2, presets: 2,
+    big200: false, chatBaseBytes: 60 * KIB, groups: 0, pluginValues: 3, loadouts: 2,
+  },
   // Optional fields that small and mid leave unset keep their draws and output unchanged: avatarKiB, trashEvery,
   // chatCountTable, sessionCharacters, moduleBytes, luaModules, loreShape, rootSettings, unitShape.
   device: {
@@ -507,6 +514,7 @@ function buildPlan(seed, cfg, p3Modules, ltmBenchMode) {
   const between = (low, high) => low + rnd() * (high - low)
   const imageSize = (lowKiB, highKiB) => between(lowKiB * KIB, highKiB * KIB)
   const additionalSize = () => {
+    if (cfg.additionalSizeKiB) return between(cfg.additionalSizeKiB[0] * KIB, cfg.additionalSizeKiB[1] * KIB)
     if (cfg.additionalBytes) return Math.floor(between(cfg.additionalBytes[0], cfg.additionalBytes[1] + 1))
     const r = rnd()
     if (r < 0.88) return between(16 * KIB, 96 * KIB)

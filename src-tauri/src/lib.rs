@@ -11,6 +11,7 @@ mod chunked_io;
 mod durable_write;
 mod env_secret;
 mod export_append;
+mod spike1131;
 mod free_space;
 #[cfg(test)]
 mod fs_boundary_tests;
@@ -764,7 +765,10 @@ pub fn run() {
             native_reply_consume,
             native_reply_discard,
             native_reply_park,
-            native_reply_cancel
+            native_reply_cancel,
+            spike1131::spike1131_start,
+            spike1131::spike1131_status,
+            spike1131::spike1131_census
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
