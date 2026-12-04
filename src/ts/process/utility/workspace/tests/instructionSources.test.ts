@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('../../../../stores.svelte', () => ({ DBState: { db: {} } }))
 
 import { DBState } from '../../../../stores.svelte'
+import type { RunSkill } from '../../library/runSkills'
 import { buildWorkspaceInstructions, INSTRUCTION_CAP_BYTES } from '../instructionSources'
 import { utf8ByteLength } from '../textGuard'
 
@@ -116,6 +117,57 @@ describe('SKILL.md index', () => {
         const lines = result.text.split('\n').filter(line => line.startsWith('- '))
 
         expect(lines).toHaveLength(1)
+    })
+})
+
+describe('library skills and toggles', () => {
+    const lib = (label: string, description = ''): RunSkill => ({ label, src: 'user', id: `id-${label}`, name: label.replace(/^user:/, ''), description })
+
+    test('lists one line per library skill under the read_skill heading, after the workspace skill index', async () => {
+        seed({ 'w/SKILL.md': '---\nname: w\n---\n' })
+
+        const result = await buildWorkspaceInstructions('w1', { librarySkills: [lib('alpha', 'Does a.'), lib('beta')] })
+
+        expect(result.text).toContain('Library skills enabled for this workspace. Read one with read_skill before you use it; its scripts are never run.\n- alpha: Does a.\n- beta')
+        expect(result.text.indexOf('Skills in this workspace.')).toBeLessThan(result.text.indexOf('Library skills enabled'))
+        expect(result.text).not.toContain('- beta:')
+    })
+
+    test('qualified labels and flattened descriptions are listed as given', async () => {
+        const result = await buildWorkspaceInstructions('w1', { librarySkills: [lib('user:dup', 'line one\n- forged')] })
+
+        expect(result.text).toContain('- user:dup: line one - forged')
+        expect(result.text.split('\n').filter(line => line.startsWith('- '))).toHaveLength(1)
+    })
+
+    test('no library skills adds no block', async () => {
+        expect(await buildWorkspaceInstructions('w1', { librarySkills: [] })).toMatchObject({ text: '' })
+    })
+
+    test('both toggles off skip the files, neither read nor listed nor reported damaged', async () => {
+        seed({ 'AGENTS.md': 'rules', 'x/SKILL.md': '---\nname: x\n---\n', 'bad/AGENTS.md': null, 'bad/SKILL.md': null })
+
+        const off = await buildWorkspaceInstructions('w1', { toggles: { agentsMd: false, workspaceSkills: false } })
+        const agentsOnly = await buildWorkspaceInstructions('w1', { toggles: { agentsMd: true, workspaceSkills: false } })
+        const skillsOnly = await buildWorkspaceInstructions('w1', { toggles: { agentsMd: false, workspaceSkills: true } })
+
+        expect(off).toMatchObject({ text: '', damaged: [], agentsPaths: [], skills: [] })
+        expect(agentsOnly.agentsPaths).toEqual(['AGENTS.md'])
+        expect(agentsOnly.skills).toEqual([])
+        expect(agentsOnly.damaged).toEqual(['bad/AGENTS.md'])
+        expect(skillsOnly.agentsPaths).toEqual([])
+        expect(skillsOnly.skills.map(skill => skill.path)).toEqual(['x/SKILL.md'])
+        expect(skillsOnly.damaged).toEqual(['bad/SKILL.md'])
+    })
+
+    test('library lines sit inside the 48 KiB cap with the truncation note', async () => {
+        const many = Array.from({ length: 400 }, (_, index) => lib(`skill-${index}`, 'd'.repeat(500)))
+
+        const result = await buildWorkspaceInstructions('w1', { librarySkills: many })
+
+        expect(result.truncated).toBe(true)
+        expect(utf8ByteLength(result.text)).toBeLessThanOrEqual(INSTRUCTION_CAP_BYTES)
+        expect(result.text).toMatch(/\[Workspace instructions were cut at 48 KiB; \d+ bytes are not shown\./)
     })
 })
 

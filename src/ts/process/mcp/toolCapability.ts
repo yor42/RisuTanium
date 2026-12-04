@@ -150,7 +150,7 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
     'internal:googlesearch': rows('free', ['google_search', 'google_search_images']),
     'internal:dice': rows('free', ['rollDice']),
     'internal:workspace': {
-        ...rows('read', ['list_files', 'read_file', 'search_files']),
+        ...rows('read', ['list_files', 'read_file', 'search_files', 'read_skill']),
         ...rows('workspace-write', ['write_file', 'edit_file', 'move_file']),
         ...rows('workspace-delete', ['delete_file']),
     },

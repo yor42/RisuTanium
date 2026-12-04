@@ -57,7 +57,7 @@ function loopFor(workspaceId: string | null, names: string[], steps?: ToolStep[]
     return loop
 }
 
-const ALL = ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'delete_file', 'move_file', 'new_tool']
+const ALL = ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'delete_file', 'move_file', 'read_skill', 'new_tool']
 
 const call = (name: string, args: unknown, workspaceId: string | null = 'ws1', steps?: ToolStep[]) =>
     authorizeToolCall(name, args, { mcpURL: WS, toolLoop: loopFor(workspaceId, ALL, steps) })
@@ -213,6 +213,8 @@ describe('refusals come before any dialog and carry a truthful reason (TS-21, TS
             ['the class of an instruction write', { v: 1, denyTools: ['instruction-write'] }, 'write_file', { path: 'AGENTS.md', text: 'x' }],
             ['a read class tool name', { v: 1, denyTools: ['read_file'] }, 'read_file', { path: 'a.md' }],
             ['a read class by class id', { v: 1, denyTools: ['read'] }, 'list_files', {}],
+            ['read_skill by name', { v: 1, denyTools: ['read_skill'] }, 'read_skill', { name: 's' }],
+            ['read_skill by the read class', { v: 1, denyTools: ['read'] }, 'read_skill', { name: 's' }],
             ['a deny path on a read', { v: 1, denyPaths: ['secret/**'] }, 'read_file', { path: 'secret/k.txt' }],
             ['a deny path on a write', { v: 1, denyPaths: ['secret/**'] }, 'write_file', { path: 'Secret/k.txt', text: 'x' }],
             ['a deny path on a move target', { v: 1, denyPaths: ['secret/**'] }, 'move_file', { from: 'a.md', to: 'secret/a.md' }],
@@ -245,6 +247,14 @@ describe('refusals come before any dialog and carry a truthful reason (TS-21, TS
             expect(result).toEqual([{ type: 'text', text: DENIED_TEXT(name) }])
             expect(h.asked).toEqual([])
         })
+        test('an advertised read_skill call runs with no dialog, and a path argument is not a deny-path argument', async () => {
+            withConfig({ v: 1, denyPaths: ['secret/**'] })
+
+            expect(await call('read_skill', { name: 's', path: 'secret/k.txt' })).toBeNull()
+            expect(await call('read_skill', { name: 's' })).toBeNull()
+            expect(h.asked).toEqual([])
+        })
+
         test('a call the rules do not cover is decided as before', async () => {
             withConfig({ v: 1, denyTools: ['delete_file'], denyPaths: ['secret/**'] })
 

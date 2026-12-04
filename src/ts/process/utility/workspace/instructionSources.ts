@@ -1,3 +1,4 @@
+import type { RunSkill } from '../library/runSkills'
 import { utf8ByteLength } from './textGuard'
 import { listFiles, readText } from './workspaceModel.svelte'
 
@@ -108,15 +109,21 @@ function cutToBytes(text: string, maxBytes: number): string {
  * SKILL.md files (name and description only). A skill's own text is never included; the model reads it with
  * `read_file`, and no skill script is ever run. Only the workspace's own files are read, through the model's read
  * functions; a damaged (placeholder) file is skipped and named. The result is plain text: it cannot change the tools
- * a run advertises or any grant, because the caller fixes those before calling this.
+ * a run advertises or any grant, because the caller fixes those before calling this. A toggle that is off skips its
+ * source entirely (the files are neither read nor listed). The enabled library skills are listed by label and
+ * description only; their text is read later with `read_skill`.
  */
-export async function buildWorkspaceInstructions(workspaceId: string): Promise<WorkspaceInstructions> {
+export async function buildWorkspaceInstructions(
+    workspaceId: string,
+    options: { librarySkills?: readonly RunSkill[], toggles?: { agentsMd: boolean, workspaceSkills: boolean } } = {},
+): Promise<WorkspaceInstructions> {
+    const toggles = options.toggles ?? { agentsMd: true, workspaceSkills: true }
     const paths = listFiles(workspaceId).map(file => file.path)
     const damaged: string[] = []
     const agentsPaths: string[] = []
     const blocks: string[] = []
 
-    for (const path of rootFirst(paths.filter(candidate => baseName(candidate) === 'AGENTS.md'))) {
+    for (const path of toggles.agentsMd ? rootFirst(paths.filter(candidate => baseName(candidate) === 'AGENTS.md')) : []) {
         const read = readText(workspaceId, path)
         if (read.state === 'damaged') {
             damaged.push(path)
@@ -128,7 +135,7 @@ export async function buildWorkspaceInstructions(workspaceId: string): Promise<W
     }
 
     const skills: SkillIndexEntry[] = []
-    for (const path of rootFirst(paths.filter(candidate => baseName(candidate) === 'SKILL.md'))) {
+    for (const path of toggles.workspaceSkills ? rootFirst(paths.filter(candidate => baseName(candidate) === 'SKILL.md')) : []) {
         const read = readText(workspaceId, path)
         if (read.state === 'damaged') {
             damaged.push(path)
@@ -139,6 +146,14 @@ export async function buildWorkspaceInstructions(workspaceId: string): Promise<W
     }
     if (skills.length > 0) {
         blocks.push(`Skills in this workspace. Read a skill's SKILL.md with read_file before you use it; its scripts are never run.\n${skills.map(skillLine).join('\n')}`)
+    }
+    const librarySkills = options.librarySkills ?? []
+    if (librarySkills.length > 0) {
+        const lines = librarySkills.map(skill => {
+            const description = oneLine(skill.description, SKILL_DESCRIPTION_MAX_CHARS)
+            return `- ${oneLine(skill.label, SKILL_NAME_MAX_CHARS)}${description === '' ? '' : `: ${description}`}`
+        })
+        blocks.push(`Library skills enabled for this workspace. Read one with read_skill before you use it; its scripts are never run.\n${lines.join('\n')}`)
     }
     if (damaged.length > 0) {
         blocks.push(`Skipped because their text is lost: ${damaged.join(', ')}`)

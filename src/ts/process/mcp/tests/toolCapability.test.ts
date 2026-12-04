@@ -39,11 +39,11 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { GoogleSearchClient } = await import('../googlesearchclient')
     const { GraphMemClient } = await import('../graphmem')
     const { DiceClient } = await import('../dice')
-    const { WORKSPACE_TOOLS } = await import('../workspaceclient')
+    const { READ_SKILL_TOOL, WORKSPACE_TOOLS } = await import('../workspaceclient')
     const { irisToolList } = await import('../irisclient')
     return {
         'internal:iris': { getToolList: async () => irisToolList(true) },
-        'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS] },
+        'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS, READ_SKILL_TOOL] },
         'internal:risuai': new RisuAccessClient(),
         'internal:fs': new FileSystemClient(),
         'internal:aiaccess': new AIAccessClient(),
@@ -71,6 +71,11 @@ describe('TS-5 every listed tool has a class', () => {
         expect(listed).toBeGreaterThan(40)
         expect(unknown).toEqual([])
     }, 60_000)
+
+    test('read_skill is a read of the workspace client', () => {
+        expect(baseCapability('internal:workspace', 'read_skill')).toBe('read')
+        expect(isToolClassified('internal:workspace', 'read_skill')).toBe(true)
+    })
 
     test('every classified internal url and listed name is non-unknown, and internal:fs writers are fs-write', () => {
         expect(classifiedInternalUrls().length).toBeGreaterThan(5)

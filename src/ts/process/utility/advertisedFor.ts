@@ -1,5 +1,6 @@
 import { advertisedToolKey, type ToolLoopFolder, type ToolLoopWorkspace } from '../request/toolLoop'
-import { WORKSPACE_TOOLS } from '../mcp/workspaceclient'
+import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
+import type { RunSkill } from './library/runSkills'
 
 /** The client URL of the workspace tools. */
 export const WORKSPACE_URL = 'internal:workspace'
@@ -17,12 +18,14 @@ export type AdvertisedFor = {
  * The tools a Utility or Hybrid run offers, and the set the gate holds the run's calls to. A run without a workspace is
  * offered no workspace, folder or file-system tool, and its empty `advertised` set makes the gate refuse a call to one
  * the model invents anyway. The two modes follow the same rule. `folder` names the real folder of a workspace the user
- * consented to on this device; no folder tool exists yet, so it adds none.
+ * consented to on this device; no folder tool exists yet, so it adds none. `read_skill` is added only for a workspace with
+ * at least one enabled library skill; the decision uses the passed list (config and records), never skill text.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[] }): AdvertisedFor {
     if (input.workspace === null) {
         return { tools: [], advertised: new Set() }
     }
-    const tools = WORKSPACE_TOOLS.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL }))
+    const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
+    const tools = offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL }))
     return { tools, advertised: new Set(tools.map((tool) => advertisedToolKey(tool.name, WORKSPACE_URL))) }
 }
