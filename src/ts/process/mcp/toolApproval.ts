@@ -1,5 +1,6 @@
 import { alertConfirm, alertToolApproval, type ToolApprovalActionPart } from 'src/ts/alert'
 import { language } from 'src/lang'
+import { parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
 
 /** What the user is asked to decide about one model-driven tool call. */
 export type ToolApprovalRequest = {
@@ -24,6 +25,34 @@ export type ToolApprovalRequest = {
     }
 }
 
+/**
+ * How a client URL is named in an approval dialog. Built-in and http(s) URLs are shown as they are. A `stdio:` URL
+ * carries a program with its arguments and environment, so only the command (escaped) and the first 8 hex digits of
+ * the spec hash are shown; the full spec is shown by the spawn consent alone. A `stdio:` URL that names another URL
+ * shows its scheme, host and port; one that cannot be read shows a fixed marker.
+ */
+export async function describeServer(url: string): Promise<string> {
+    const parsed = parseMcpUrl(url)
+    switch(parsed.kind) {
+        case 'stdio-spawn': {
+            const hash = await stdioSpecHash(parsed.spec)
+            return `stdio: ${quoteForConsent(parsed.spec.command).slice(1, -1)} (${hash.slice(0, 8)})`
+        }
+        case 'stdio-url': {
+            try {
+                const inner = new URL(parsed.url)
+                return `stdio: ${quoteForConsent(`${inner.protocol}//${inner.host}`).slice(1, -1)}`
+            } catch {
+                return 'stdio: (invalid spec)'
+            }
+        }
+        case 'stdio-invalid':
+            return 'stdio: (invalid spec)'
+        default:
+            return url
+    }
+}
+
 export type ToolDecision = 'once' | 'always' | 'server' | 'deny'
 
 /** The most characters of a call's summary that the prompt shows. */
@@ -42,15 +71,16 @@ export async function askToolApproval(request: ToolApprovalRequest, options?: To
     if(options?.signal?.aborted === true) {
         return 'deny'
     }
+    const server = await describeServer(request.url)
     if(request.view) {
         return await alertToolApproval({
-            server: request.url,
+            server,
             summary: request.summary,
             ...request.view,
         }, { signal: options?.signal ?? null })
     }
     const text = language.mcpAccessPrompt
-        .replace('{{tool}}', () => request.url)
+        .replace('{{tool}}', () => server)
         .replace('{{action}}', () => request.summary)
     return (await alertConfirm(text, { signal: options?.signal ?? null })) ? 'once' : 'deny'
 }

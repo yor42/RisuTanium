@@ -5500,6 +5500,7 @@ export const languageChineseTraditional = {
                 "error": "失敗",
                 "stopped": "已停止",
             },
+            "blockedByRule": "已被工作區規則阻擋",
         },
         "toolGrants": {
             "heading": "工作區工具核准",

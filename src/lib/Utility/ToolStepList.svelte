@@ -8,6 +8,12 @@
     function failed(outcome: ToolStepOutcome): boolean {
         return outcome === 'denied' || outcome === 'refused' || outcome === 'error'
     }
+
+    // A refusal by the workspace deny list names the rule; every other step keeps its generic outcome word.
+    function outcomeText(step: ToolStep): string {
+        if (step.outcome === 'refused' && step.reason === 'deny-list') return language.utility.steps.blockedByRule
+        return language.utility.steps.outcome[step.outcome]
+    }
 </script>
 
 {#if steps.length > 0}
@@ -17,7 +23,7 @@
             {#each steps as step, index (index)}
                 <li class="flex flex-wrap items-baseline gap-x-2 rounded-md border border-darkborderc px-3 py-1 text-sm" data-testid="tool-step">
                     <bdi class="font-bold" data-testid="tool-step-name">{step.name}</bdi>
-                    <span class={failed(step.outcome) ? 'text-draculared' : 'text-textcolor2'} data-testid="tool-step-outcome">{language.utility.steps.outcome[step.outcome]}</span>
+                    <span class={failed(step.outcome) ? 'text-draculared' : 'text-textcolor2'} data-testid="tool-step-outcome">{outcomeText(step)}</span>
                     {#if step.summary !== ''}
                         <bdi class="min-w-0 break-all text-textcolor2" data-testid="tool-step-target">{step.summary}</bdi>
                     {/if}

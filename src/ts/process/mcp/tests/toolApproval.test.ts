@@ -11,7 +11,8 @@ vi.mock('src/ts/alert', () => ({
     alertToolApproval: vi.fn(async (view: unknown) => { h.structured.push(view); return h.decision }),
 }))
 
-import { askToolApproval } from '../toolApproval'
+import { askToolApproval, describeServer } from '../toolApproval'
+import { stdioSpecHash } from '../stdioSpec'
 
 const request = { tool: 'fs_write_file', url: 'internal:fs', kind: 'mutating' as const, summary: 'fs_write_file({"path":"a.txt"})' }
 
@@ -60,5 +61,57 @@ describe('askToolApproval', () => {
         controller.abort()
         expect(await askToolApproval(request, { signal: controller.signal })).toBe('deny')
         expect(h.asked).toEqual([])
+    })
+})
+
+describe('the server line of the dialog never shows a stdio spec (TS-28)', () => {
+    const SPEC = { command: 'npx', args: ['-y', 'CANARY-ARG'], env: { TOKEN: 'CANARY-ENV' } }
+    const SPAWN_URL = `stdio:${JSON.stringify(SPEC)}`
+    const stdioRequest = { tool: 't', url: SPAWN_URL, kind: 'third-party' as const, summary: 't({})' }
+
+    test('describeServer names the command and the first 8 hex of the spec hash', async () => {
+        const hash = await stdioSpecHash(SPEC)
+
+        expect(await describeServer(SPAWN_URL)).toBe(`stdio: npx (${hash.slice(0, 8)})`)
+    })
+
+    test('the structured dialog gets that line, not the raw URL', async () => {
+        const view = { action: [], instructionTarget: false, replacement: null, offerAlways: false }
+
+        await askToolApproval({ ...stdioRequest, view })
+
+        const shown = JSON.stringify(h.structured)
+        expect(shown).not.toContain('CANARY-ARG')
+        expect(shown).not.toContain('CANARY-ENV')
+        expect(shown).toContain('stdio: npx (')
+    })
+
+    test('the plain dialog gets that line, not the raw URL', async () => {
+        await askToolApproval(stdioRequest)
+
+        expect(h.asked[0]).not.toContain('CANARY-ARG')
+        expect(h.asked[0]).not.toContain('CANARY-ENV')
+        expect(h.asked[0]).toContain('stdio: npx (')
+    })
+
+    test('a stdio URL naming another URL shows scheme, host and port only', async () => {
+        expect(await describeServer('stdio:{"url":"https://user:pw@h.test:8443/p?key=CANARY-KEY"}')).toBe('stdio: https://h.test:8443')
+    })
+
+    test('an unreadable stdio spec shows a fixed marker', async () => {
+        expect(await describeServer('stdio:{not json CANARY-ARG')).toBe('stdio: (invalid spec)')
+        expect(await describeServer('stdio:{"url":"not a url CANARY-ARG"}')).toBe('stdio: (invalid spec)')
+    })
+
+    test('the command is shown escaped, so a control or bidi character cannot hide text', async () => {
+        const line = await describeServer(`stdio:${JSON.stringify({ command: 'a‮b"c', args: ['x'] })}`)
+
+        expect(line).toContain('a\\u202eb\\"c')
+        expect(line).not.toContain('‮')
+    })
+
+    test('internal and http URLs are shown as they are', async () => {
+        expect(await describeServer('internal:fs')).toBe('internal:fs')
+        expect(await describeServer('https://x.test/mcp?a=b')).toBe('https://x.test/mcp?a=b')
     })
 })

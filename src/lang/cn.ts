@@ -5456,6 +5456,7 @@ export const languageChinese = {
                 "error": "失败",
                 "stopped": "已停止",
             },
+            "blockedByRule": "已被工作区规则阻止",
         },
         "toolGrants": {
             "heading": "工作区工具批准",

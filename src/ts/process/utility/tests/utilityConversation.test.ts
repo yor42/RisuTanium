@@ -392,14 +392,16 @@ describe('New', () => {
 })
 
 describe('no workspace (T20)', () => {
-    test('the request is the one a conversation without a workspace always sent', async () => {
+    test('a conversation without a workspace sends no tools, an empty advertised set and a streamed request', async () => {
         h.request.mockResolvedValue({ type: 'success', result: 'ok' })
 
         await sendUtility('p1', 'hello')
 
         const arg = h.request.mock.calls[0][0]
         expect(arg.tools).toEqual([])
-        expect('toolLoop' in arg).toBe(false)
+        // The loop state exists with an empty advertised set and no workspace: the gate refuses any call.
+        expect(arg.toolLoop?.workspace).toBeUndefined()
+        expect(arg.toolLoop?.advertised).toEqual(new Set())
         expect(arg.useStreaming).toBe(true)
         expect(arg.formated).toEqual([{ role: 'system', content: 'Fix it.' }, { role: 'user', content: 'hello' }])
         expect(utilityConversation.workspaceId).toBeNull()

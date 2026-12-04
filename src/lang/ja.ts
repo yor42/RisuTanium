@@ -5609,6 +5609,7 @@ export const languageJapanese = {
                 error: "失敗",
                 stopped: "停止",
             },
+            blockedByRule: "ワークスペースのルールによりブロック",
         },
         toolGrants: {
             heading: "ワークスペースツールの承認",

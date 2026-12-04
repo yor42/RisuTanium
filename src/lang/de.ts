@@ -5483,6 +5483,7 @@ export const languageGerman = {
                 "error": "fehlgeschlagen",
                 "stopped": "gestoppt",
             },
+            "blockedByRule": "durch Arbeitsbereich-Regel blockiert",
         },
         "toolGrants": {
             "heading": "Werkzeug-Freigaben für Arbeitsbereiche",

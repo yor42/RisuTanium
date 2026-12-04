@@ -53,6 +53,23 @@ describe('ToolStepList', () => {
         expect(all(root, 'tool-step-target').map(node => node.textContent)).toEqual(['notes/a.md', 'b.md', 'c.md', 'd.md', 'e.md -> f.md'])
     })
 
+    test('(R) a deny-list refusal shows the workspace rule text; other refusals keep the generic word', () => {
+        const root = open([
+            { name: 'write_file', summary: 'a.md', outcome: 'refused', reason: 'deny-list' },
+            { name: 'write_file', summary: 'b.md', outcome: 'refused' },
+            { name: 'write_file', summary: 'c.md', outcome: 'refused', reason: 'no-folder' },
+            { name: 'write_file', summary: 'd.md', outcome: 'denied' },
+        ])
+
+        expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([
+            language.utility.steps.blockedByRule,
+            language.utility.steps.outcome.refused,
+            language.utility.steps.outcome.refused,
+            language.utility.steps.outcome.denied,
+        ])
+        expect(language.utility.steps.blockedByRule).toBe('blocked by workspace rule')
+    })
+
     test('(R) a hostile path and tool name render as text, never as markup', () => {
         const hostile = `<img src=x onerror="window.pwned=1"><b>bold</b>${RLO}evil.md`
         const root = open([{ name: '<script>alert(1)</script>', summary: hostile, outcome: 'ran' }])

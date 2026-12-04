@@ -5621,6 +5621,7 @@ export const languageEnglish = {
                 error: "failed",
                 stopped: "stopped",
             },
+            blockedByRule: "blocked by workspace rule",
         },
         toolGrants: {
             heading: "Workspace tool approvals",

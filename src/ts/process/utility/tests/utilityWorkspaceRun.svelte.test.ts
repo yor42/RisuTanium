@@ -26,7 +26,7 @@ import {
 type Sent = {
     formated: Array<{ role: string, content: string }>
     tools: Array<{ name: string, mcpURL?: string }>
-    toolLoop?: { workspace?: { id: string }, advertised?: ReadonlySet<string>, signal: AbortSignal | null }
+    toolLoop?: { workspace?: { id: string }, advertised?: ReadonlySet<string>, onStep?: ToolLoopState['onStep'], signal: AbortSignal | null }
     useStreaming: boolean
 }
 
@@ -122,18 +122,20 @@ describe('a run with a workspace', () => {
         expect(sendUtility.length).toBe(2)
         await (sendUtility as (presetId: string, text: string, ...extra: unknown[]) => Promise<void>)('p1', 'go', 'w1')
 
-        expect('toolLoop' in sent()).toBe(false)
+        expect(sent().toolLoop?.workspace).toBeUndefined()
         expect(getUtilityWorkspace()).toBeNull()
     })
 })
 
 describe('a conversation without a workspace', () => {
-    test('is the request it always was: no tools, no loop, streamed, only the preset instructions', async () => {
+    test('sends no tools, an empty advertised set, a streamed request and only the preset instructions', async () => {
         await sendUtility('p1', 'go')
 
         const request = sent()
         expect(request.tools).toEqual([])
-        expect('toolLoop' in request).toBe(false)
+        // The loop state exists with an empty advertised set and no workspace: the gate refuses any call.
+        expect(request.toolLoop?.workspace).toBeUndefined()
+        expect(request.toolLoop?.advertised).toEqual(new Set())
         expect(request.useStreaming).toBe(true)
         expect(request.formated[0]).toEqual({ role: 'system', content: 'Fix it.' })
     })
@@ -237,7 +239,8 @@ describe('the steps and instruction sources of a run', () => {
     test('a run without a workspace has no hook and no sources', async () => {
         await sendUtility('p1', 'go')
 
-        expect('toolLoop' in sent()).toBe(false)
+        expect(sent().toolLoop?.workspace).toBeUndefined()
+        expect(sent().toolLoop?.onStep).toBeUndefined()
         expect(getUtilitySteps()).toEqual([])
         expect(getUtilityInstructions()).toBeNull()
     })

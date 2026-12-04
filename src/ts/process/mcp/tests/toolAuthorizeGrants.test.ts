@@ -9,6 +9,8 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 import { newToolLoop, advertisedToolKey } from '../../request/toolLoop'
 import type { ToolApprovalRequest, ToolDecision } from '../toolApproval'
+import type { Database } from 'src/ts/storage/database.svelte'
+import { DBState } from 'src/ts/stores.svelte'
 
 const h = vi.hoisted(() => ({
     store: null as ByteStore | null,
@@ -52,6 +54,8 @@ beforeEach(() => {
     h.asked.length = 0
     h.answer = 'once'
     resetToolGrantsForTests()
+    // The gate reads each bound workspace's record for its deny rules; a workspace with no record is refused.
+    DBState.db = { utilityWorkspaces: [{ id: 'ws1' }, { id: 'ws2' }] } as unknown as Database
     vi.spyOn(console, 'error').mockImplementation(() => { })
 })
 
@@ -119,7 +123,8 @@ describe('a move that overwrites is never covered (MC-3614)', () => {
         expect(await call('move_file', { from: 'a.txt', to: 'c.txt' })).toBeNull()
         expect(h.asked).toHaveLength(1)
 
-        expect(await call('move_file', { from: 'a.txt', to: 'b.txt', overwrite: true })).toBeNull()
+        // The dialog did not offer always for this call, so an always answer is a denial.
+        expect((await call('move_file', { from: 'a.txt', to: 'b.txt', overwrite: true }))?.[0]).toMatchObject({ text: 'Denied by the user: move_file' })
         expect(h.asked).toHaveLength(2)
         expect(h.asked[1].view?.offerAlways).toBe(false)
         expect(h.asked[1].summary).toContain('DELETE')
@@ -142,7 +147,8 @@ describe('a move that overwrites is never covered (MC-3614)', () => {
 describe('where always is not offered', () => {
     test('a mutating tool of another client has no workspace: no view, no always, nothing saved', async () => {
         h.answer = 'always'
-        expect(await call('fs_write_file', { path: 'a', content: 'x' }, null, 'internal:fs')).toBeNull()
+        // No always was offered, so the always answer is a denial.
+        expect((await call('fs_write_file', { path: 'a', content: 'x' }, null, 'internal:fs'))?.[0]).toMatchObject({ text: 'Denied by the user: fs_write_file' })
         expect(h.asked[0].view).toBeUndefined()
         expect(store.writes).toEqual([])
 
