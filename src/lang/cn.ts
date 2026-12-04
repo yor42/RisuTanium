@@ -363,6 +363,7 @@ export const languageChinese = {
     "settingsShellDataFormatBinHint": "原版 RisuAI 可以恢复它。仅此应用使用的数据会被省略，并且在保存任何内容之前，你会看到具体是哪些数据。",
     "settingsShellDataScope": "包含内容",
     "settingsShellDataScopeFull": "全部",
+    "settingsShellDataScopeFullRtbHint": "完整备份包含你已保存的工具对话，包括其中引用的任何文件文本。",
     "settingsShellDataScopePartial": "不含角色资源",
     "settingsShellDataScopePartialHint": "保存数据、头像图片、用户和角色（Persona）图标、背景，以及文件夹和预设图片。表情图片、附加资源、语音文件、聊天图片和其他媒体不会被保存。",
     "settingsShellDataScopeSettings": "仅设置",
@@ -386,6 +387,11 @@ export const languageChinese = {
     "settingsShellDataLeaveOutChatDrafts": (drafts: number, hintChats: number) => [drafts > 0 ? `${drafts} 条未发送的消息修改` : '', hintChats > 0 ? `${hintChats} 个聊天中已显示的长聊天提示` : ''].filter((part) => part !== '').join('和'),
     "settingsShellDataLeaveOutPresetLocks": (count: number) => `${count} 个预设字段锁定`,
     "settingsShellDataLeaveOutTaskParameters": (count: number) => `${count} 个带有各任务参数的预设`,
+    "settingsShellDataLeaveOutConversations": (count: number, unreadable: number, limits: boolean) => [
+        count > 0 ? `${count} 个已保存的工具对话` : '',
+        unreadable > 0 ? `${unreadable} 个无法读取的已保存工具对话` : '',
+        limits ? '你为已保存工具对话设置的限制' : '',
+    ].filter((part) => part !== '').join('和'),
     "settingsShellDataLeaveOutNamed": (kind: string, names: string[], more: number) => `${kind}：${names.join(', ')}${more > 0 ? `，另有 ${more} 项` : ''}`,
     "settingsShellDataKindAlternatives": "备选回复",
     "settingsShellDataKindForkChat": "仅此应用使用的聊天数据",
@@ -398,6 +404,7 @@ export const languageChinese = {
     "settingsShellDataKindChatDrafts": "未发送的消息修改和长聊天提示",
     "settingsShellDataKindUsage": "使用统计和模型价格",
     "settingsShellDataKindIrisHistory": "Iris 对话",
+    "settingsShellDataKindConversations": "已保存的工具对话及其限制",
     "settingsShellDataLeaveOutRtb": "改为创建 .rtb",
     "settingsShellDataLeaveOutContinue": "继续创建 .bin",
     "settingsShellDataLeftOutRepeat": (kinds: string) => `上一个 .bin 文件中不包含：${kinds}`,
@@ -4298,6 +4305,7 @@ export const languageChinese = {
         `有 ${count} 个工具工作区仅保存在此设备和 .rtb 备份中，而 .bin 备份文件中没有存放它们的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `有 ${count} 个主题包仅保存在此设备上，而备份文件中没有存放它们及其文件的位置，因此它们将不会包含在此备份中。它们仍保留在本应用中，只是备份里没有。是否创建不含它们的备份？如果拒绝，将不会创建备份文件。目前尚未写入任何内容。\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
+    "backupConversationsConfirm": (what: string) => `.bin 备份中没有存放已保存的工具对话或其限制的位置，因此此备份不会包含：${what}。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
     "backupIrisHistoryConfirm": ".bin 备份中没有存放 Iris 对话的位置，因此此备份不会包含它们。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？",
     "backupChroMemoryConfirm": ".bin 备份中没有存放 ChroMemory 选项、其设置及其已保存检索数据的位置，因此此备份不会包含它们。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `.bin 备份中没有存放未发送的消息修改或已显示的长聊天提示的位置（${drafts} 条未发送的修改，${hintChats} 个已显示提示的聊天），因此此备份不会包含它们。它们仍保留在此设备上，.rtb 备份则会包含它们。是否创建不含它们的备份？`,
@@ -4524,6 +4532,11 @@ export const languageChinese = {
         `您的最新更改无法先行保存，因此不在此备份中。备份内容为 ${savedAt} 时已保存的数据。`,
     "rtbExportUnitsLeftOut": (count: number) =>
         `有 ${count} 个已保存项目（任务预设或备选回复）已损坏且无法读取，因此不在备份中。`,
+    "rtbExportConversationsLeftOut": (count: number) =>
+        `有 ${count} 个已保存的工具对话已损坏且无法读取，因此不在备份中。`,
+    "rtbExportConversationsConfirm": (count: number, names: string[]) =>
+        `此备份不会包含 ${count} 个无法读取的已保存工具对话：${names.join(', ')}${count > names.length ? `，另有 ${count - names.length} 个` : ''}。它们仍保留在此设备上。`,
+    "rtbExportConversationUntitled": "未命名对话",
     "rtbExportAssetsLeftOut": (count: number, names: string[]) =>
         `有 ${count} 个图片或文件资源无法读取，因此不在备份中。使用其中任何一个的角色会将其显示为缺失。已略过：\n\n${names.join('\n')}${count > names.length ? `\n...另有 ${count - names.length} 个` : ''}`,
     "rtbExportSideLeftOut": (count: number) =>

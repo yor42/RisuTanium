@@ -26,6 +26,8 @@ import { type HypaV3Settings, type HypaV3Preset, createHypaV3Preset, normalizeHy
 import { normalizeTranslatorPresetState, type TranslatorPreset } from '../translator/presets'
 import type { TaskPreset } from '../process/utility/taskPreset'
 import type { UtilityWorkspaceConfig } from '../process/utility/workspace/workspaceConfig'
+import type { SavedConversation } from '../process/utility/conversations/conversationModel'
+import type { UtilityHistoryLimits } from '../process/utility/conversations/conversationLimits'
 import type { PriceOverride, UsageRetentionMonths } from '../usage/usageTypes'
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { blankSecretRef } from '../secretRef'
@@ -933,6 +935,17 @@ export interface Database{
      * A file read back with a damaged unit has no `text` and keeps its recorded `size`.
      */
     utilityWorkspaces?:UtilityWorkspace[]
+    /**
+     * Saved Utility conversations in creation order, readable ones and the placeholders of unreadable or repeated ones. Absent
+     * until the first saved send; kept as store2 type 31 to 33 units and a fork-only field that no `.bin` carries. Every change
+     * goes through the conversation writer as a whole assignment of a new list.
+     */
+    utilityConversations?:SavedConversation[]
+    /**
+     * The history limits (counts and byte ceilings of saved conversations; 0 turns one off). Absent until the user sets one, read
+     * only through `readUtilityLimits`; device storage policy, carried by the full `.rtb` and never by a `.bin`.
+     */
+    utilityHistoryLimits?:UtilityHistoryLimits
     /**
      * Unsent message edits and the long-chat hint's "already shown" flags, one entry per chat, kept as one whole store2 unit.
      * Absent when there are none; a fork-only field that no `.bin` carries.

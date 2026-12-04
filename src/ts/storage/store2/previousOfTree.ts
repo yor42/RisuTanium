@@ -1,10 +1,10 @@
 import {
     FRAME_OVERHEAD, keyOfRef, readUnit, refOfFrame, UNIT_TYPE,
-    type ContentBody, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndex, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitType, type WorkspaceRecord,
+    type ContentBody, type ConversationPage, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndex, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitType, type WorkspaceRecord,
 } from './format'
 import type { JsonObject } from '../blockFrame'
 import {
-    CodecAssembleError, IDENTITY, isJsonObject, PLUGIN_LISTS, readStringListField, unitDigest,
+    CodecAssembleError, IDENTITY, IDENTITY_CONVERSATION, IDENTITY_CONVERSATION_CHUNK, IDENTITY_CONVERSATION_PAGE, isJsonObject, PLUGIN_LISTS, readStringListField, unitDigest,
     type PluginList, type PreviousEncoding, type PreviousObjects, type ReusableUnit, type UnitSource,
 } from './codec'
 import { moduleIndexOfParts } from './codec/modules'
@@ -278,6 +278,22 @@ export function previousOfTree(tree: StoredTree, options: PreviousOfTreeOptions 
             }
         }
     }
+
+    // A conversation page is a parent: one that was not read or does not parse is refused. Its records and chunks are
+    // registered under the identities the encoder gives them, each with a digest only when its bytes read and match its Ref;
+    // a conversation whose record bytes left the source (a placeholder) is not registered, and a repeated id registers only its first holder.
+    const conversationIds = new Set<string>()
+    fixed.utilityConversations?.forEach((ref, index) => {
+        const page = registerBody(`${IDENTITY_CONVERSATION_PAGE}${index}`, UNIT_TYPE.utilityConversationPage, ref) as ConversationPage
+        for (const entry of page.conversations) {
+            if (conversationIds.has(entry.id) || checkedBytes(source, entry.record) === undefined) {
+                continue
+            }
+            conversationIds.add(entry.id)
+            register(`${IDENTITY_CONVERSATION}${entry.id}`, UNIT_TYPE.utilityConversationRecord, entry.record)
+            entry.chunks.forEach((chunk, k) => register(`${IDENTITY_CONVERSATION_CHUNK}${entry.id}:${k}`, UNIT_TYPE.utilityTurnChunk, chunk))
+        }
+    })
 
     const handles = moduleHandles(moduleIndex)
     moduleIndex.entries.forEach((entry, position) => registerModuleUnits(entry, handles[position], register))

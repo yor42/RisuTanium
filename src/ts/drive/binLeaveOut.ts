@@ -28,6 +28,8 @@ export type BinLeaveOutEntry =
     | { kind: 'taskParameters', presets: readonly string[], lines: readonly string[] }
     /** The Iris conversations: a `.bin` has no place for them, and they stay on this device. */
     | { kind: 'irisHistory', count: 1 }
+    /** Saved Utility conversations (readable and unreadable) and the limits field: a `.bin` has no place for them, and they stay on this device. */
+    | { kind: 'utilityConversations', count: number, unreadable: number, limits: boolean }
 
 export interface BinLeaveOutInput {
     /** Every chat that loses fork-only data, as the export labelled them. */
@@ -45,6 +47,8 @@ export interface BinLeaveOutInput {
     taskParameters: { presets: readonly string[], lines: readonly string[] }
     /** Whether the Iris store holds a conversation the user wrote in or an unreadable copy. */
     irisHistory: boolean
+    /** The saved Utility conversations a profile holds, unreadable ones included, and whether the limits field is present; all absent means the entry is absent. */
+    utilityConversations: { count: number, unreadable: number, limits: boolean }
 }
 
 /** The kinds the chat table names, in table order. */
@@ -90,6 +94,10 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     }
     if (input.irisHistory) {
         summary.push({ kind: 'irisHistory', count: 1 })
+    }
+    const conversations = input.utilityConversations
+    if (conversations.count > 0 || conversations.unreadable > 0 || conversations.limits) {
+        summary.push({ kind: 'utilityConversations', count: conversations.count, unreadable: conversations.unreadable, limits: conversations.limits })
     }
     return summary
 }

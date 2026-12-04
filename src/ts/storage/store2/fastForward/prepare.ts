@@ -1074,6 +1074,12 @@ export function prepareFastForward(input: PrepareInput): Prepared {
         return parked('workspaces')
     }
 
+    // Saved Utility conversations are not taken either: a peer change to a conversation changes its page's key, and
+    // `advancePrevious` refuses the same change.
+    if (!sameKeyLists(baseObjects.manifest.fixed.utilityConversations, nextObjects.manifest.fixed.utilityConversations)) {
+        return parked('conversations')
+    }
+
     // Statics, by key.
     if (old.units.get('statics')?.key !== next.units.get('statics')?.key) {
         const decision = mergeStatics(baseObjects.statics?.value, liveField(db, 'statics'), nextObjects.statics?.value)

@@ -9,6 +9,7 @@ import {
     type AltRecord, type AssetList, type ChatAltUnit, type ChatChunk, type ChatCore, type ChatEntry, type ChunkRef, type CommitKey, type ContentBody,
     type DeletionSnapshot, type DeletionSnapshotKind, type FenceRecord, type InlayList, type LegacyKeepFile, type LegacyList, type ListRef, type Manifest, type ModuleEntry,
     type ModuleIndexRoot, type ModuleBucket, type PluginBucket, type Ref, type Shard, type SnapshotPointer, type ShardEntry, type StagingLabel, type SweepRecord,
+    type ConversationChunk, type ConversationEntry, type ConversationPage,
     type UnitBody, type WorkspaceRecord,
 } from './types'
 import { ASSET_REF_V, BODY_V, FRAME_FMT, IL_REF_V, KNOWN_REQ, MODULE_INDEX_V, UNIT_TYPE, type UnitType } from './versions'
@@ -70,7 +71,7 @@ export const KNOWN_FIELDS = {
     commitPin: ['key', 'reason'],
     commitStaging: ['owner', 'prefix', 'startedAt', 'label'],
     manifest: ['fmt', 'req', 'seq', 'createdAt', 'shardCount', 'shards', 'fixed'],
-    manifestFixed: ['config', 'configAl', 'il', 'statics', 'order', 'loadouts', 'moduleIndex', 'moduleBuckets', 'presets', 'taskPresets', 'plugins', 'pluginStorage', 'workspaces', 'chatDrafts', 'legacyKeep'],
+    manifestFixed: ['config', 'configAl', 'il', 'statics', 'order', 'loadouts', 'moduleIndex', 'moduleBuckets', 'presets', 'taskPresets', 'plugins', 'pluginStorage', 'workspaces', 'utilityConversations', 'chatDrafts', 'legacyKeep'],
     manifestPluginStorage: ['buckets', 'refs'],
     manifestLegacyKeep: ['unit', 'v', 'files'],
     manifestLegacyKeepFile: ['key', 'status'],
@@ -84,6 +85,9 @@ export const KNOWN_FIELDS = {
     moduleBucket: ['v', 'entries'],
     workspace: ['v', 'ws', 'files'],
     workspaceFile: ['id', 'path', 'size', 'mtime', 'ref'],
+    conversationPage: ['v', 'conversations'],
+    conversationEntry: ['id', 'record', 'chunks'],
+    conversationChunk: ['v', 'turns'],
     moduleEntry: ['id', 'unit', 'al', 'il', 'name', 'description', 'namespace', 'icon', 'hideIcon', 'lowLevelAccess', 'mcp', 'hasToggle', 'dsp'],
     fenceRecord: ['v', 'at', 'priorCommits', 'keys', 'priorFences'],
     deletionSnapshot: ['v', 'kind', 'upstream', 'keys'],
@@ -408,6 +412,12 @@ function readManifest(raw: JsonObject): Manifest {
         const workspaces = arr(fixedRaw.workspaces, 'fixed.workspaces').map((value, index) => readTailedRef(value, `fixed.workspaces[${index}]`))
         if (workspaces.length > 0) {
             fixed.workspaces = workspaces
+        }
+    }
+    if (fixedRaw.utilityConversations !== undefined) {
+        const pages = arr(fixedRaw.utilityConversations, 'fixed.utilityConversations').map((value, index) => readTailedRef(value, `fixed.utilityConversations[${index}]`))
+        if (pages.length > 0) {
+            fixed.utilityConversations = pages
         }
     }
     if (fixedRaw.chatDrafts !== undefined) {
@@ -840,6 +850,46 @@ export function parseWorkspace(value: JsonValue): Parsed<WorkspaceRecord> {
     })
 }
 
+/**
+ * Type 31. The page body and each entry are read by their known fields only: any other top-level field is writer-owned
+ * and derived-only (see `ConversationEntry`), so it is ignored and never makes the unit unreadable. A repeated id is
+ * not a fault of the unit: the assembly decides what a repeat means.
+ */
+export function parseConversationPage(value: JsonValue): Parsed<ConversationPage> {
+    return plain(() => {
+        const raw = obj(value, 'conversation page')
+        gateV(raw, 'conversation page')
+        const conversations = arr(raw.conversations, 'conversations').map((item, index): ConversationEntry => {
+            const where = `conversations[${index}]`
+            const o = obj(item, where)
+            return {
+                id: str(o.id, `${where}.id`),
+                record: readTailedRef(o.record, `${where}.record`),
+                chunks: arr(o.chunks, `${where}.chunks`).map((chunk, chunkIndex) => readChunkRef(chunk, `${where}.chunks[${chunkIndex}]`)),
+            }
+        })
+        return { v: 1, conversations }
+    })
+}
+
+/** Type 32, a conversation record: an object with a `v` this build knows; every field of it travels, known or not. */
+export function parseConversationRecord(value: JsonValue): Parsed<ContentBody> {
+    return plain(() => {
+        const raw = obj(value, 'conversation record')
+        gateV(raw, 'conversation record')
+        return { ...raw, v: raw.v as number }
+    })
+}
+
+/** Type 33: `turns` a list of objects. A turn is not interpreted here (see `ConversationChunk`); extras beside `v` and `turns` are ignored. */
+export function parseConversationChunk(value: JsonValue): Parsed<ConversationChunk> {
+    return plain(() => {
+        const raw = obj(value, 'conversation chunk')
+        gateV(raw, 'conversation chunk')
+        return { v: 1, turns: arr(raw.turns, 'turns').map((turn, index) => obj(turn, `turns[${index}]`)) }
+    })
+}
+
 /** Types 4, 5, 6, 9, 11 to 14, 16 to 18, 26, 29, 30: a plain object with a numeric `v` this build knows. */
 export function parseContentBody(value: JsonValue): Parsed<ContentBody> {
     return plain(() => {
@@ -868,6 +918,9 @@ export function parseUnitBody(type: UnitType, value: JsonValue): Parsed<UnitBody
         case UNIT_TYPE.deletionSnapshot: return parseDeletionSnapshot(value)
         case UNIT_TYPE.pluginStorageBucket: return parsePluginBucket(value)
         case UNIT_TYPE.workspace: return parseWorkspace(value)
+        case UNIT_TYPE.utilityConversationPage: return parseConversationPage(value)
+        case UNIT_TYPE.utilityConversationRecord: return parseConversationRecord(value)
+        case UNIT_TYPE.utilityTurnChunk: return parseConversationChunk(value)
         default: return parseContentBody(value)
     }
 }

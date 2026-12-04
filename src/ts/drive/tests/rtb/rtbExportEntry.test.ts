@@ -64,7 +64,7 @@ const bin = language.saveBackupLocal
 function reportOf(over: Partial<RtbExportReport> = {}): RtbExportReport {
     return {
         fileName: 'local-20261117.rtb', length: 10, snapshotId: 's', createdAt: 1_700_000_000_000, committedAt: 1_700_000_000_000,
-        unsavedExcluded: false, omitted: [], referencedNotices: [], oldInlayStoreUnlisted: false, keysLeftOutLate: [], counts: { units: 1, inlays: 0, assets: 0 },
+        unsavedExcluded: false, omitted: [], referencedNotices: [], oldInlayStoreUnlisted: false, keysLeftOutLate: [], conversationUnits: [], conversationIds: [], counts: { units: 1, inlays: 0, assets: 0 },
         ...over,
     }
 }
@@ -218,6 +218,37 @@ describe('the saved notice (T-S9-6, T-S9-7, T-S9-8)', () => {
         expect(notice).toContain(language.backupInlaysOldStoreUnlisted)
         expect(notice).not.toContain('u1')
         expect(notice).not.toContain('a39.png')
+    })
+
+    test('a left-out conversation unit gets the conversation wording, never the task preset one', () => {
+        const notice = rtbSavedNotice(reportOf({
+            omitted: [
+                { kind: 'unit', name: 'conv-chunk', reason: 'damaged' },
+                { kind: 'unit', name: 'preset-unit', reason: 'damaged' },
+            ],
+            conversationUnits: ['conv-chunk'],
+            conversationIds: ['a'],
+        }), true)
+        expect(notice).toContain(language.rtbExportConversationsLeftOut(1))
+        expect(notice).toContain(language.rtbExportUnitsLeftOut(1))
+        const only = rtbSavedNotice(reportOf({ omitted: [{ kind: 'unit', name: 'conv-chunk', reason: 'damaged' }], conversationUnits: ['conv-chunk'], conversationIds: ['a'] }), true)
+        expect(only).toContain(language.rtbExportConversationsLeftOut(1))
+        expect(only).not.toContain(language.rtbExportUnitsLeftOut(1))
+        expect(only).not.toContain('task preset')
+        expect(only).not.toContain('conv-chunk')
+    })
+
+    test('the conversation wording counts conversations, not their damaged units', () => {
+        const notice = rtbSavedNotice(reportOf({
+            omitted: [
+                { kind: 'unit', name: 'conv-chunk-1', reason: 'damaged' },
+                { kind: 'unit', name: 'conv-chunk-2', reason: 'damaged' },
+            ],
+            conversationUnits: ['conv-chunk-1', 'conv-chunk-2'],
+            conversationIds: ['a'],
+        }), true)
+        expect(notice).toContain(language.rtbExportConversationsLeftOut(1))
+        expect(notice).not.toContain(language.rtbExportConversationsLeftOut(2))
     })
 })
 

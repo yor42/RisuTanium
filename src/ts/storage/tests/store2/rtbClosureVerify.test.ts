@@ -8,10 +8,10 @@
  * parser refuses a missing or string count before the walk runs).
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest'
-import { readUnit, tailOfKey, UNIT_TYPE, type Manifest, type Ref, type UnitType } from 'src/ts/storage/store2/format'
+import { readUnit, tailOfKey, UNIT_TYPE, type ConversationPage, type Manifest, type Ref, type UnitType } from 'src/ts/storage/store2/format'
 import { edgesOfBody, verifyClosure, type ClosureEdge, type ClosureInput, type ClosureTail } from 'src/ts/storage/store2/rtb/closureVerify'
 import { classifyRtbUnitAlone } from 'src/ts/storage/store2/rtb/unitCheck'
-import { O3_ROWS, WALK_PARENT_TYPES } from 'src/ts/storage/store2/rtb/rows'
+import { CONVERSATION_ROWS, O3_ROWS, OMITTABLE_ROWS, WALK_PARENT_TYPES } from 'src/ts/storage/store2/rtb/rows'
 import { reachedTails, rtbWorld, type RtbWorld } from './rtbFixtures'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
@@ -130,6 +130,38 @@ describe('verifyClosure over stated edges', () => {
         expect(O3_ROWS).toContain('2:fixed.taskPresets[]')
     })
 
+    test('T42f a saved conversation record or chunk is omittable and a chunk is counted (guard; the O3-only mutant fails it)', () => {
+        expect(OMITTABLE_ROWS).toEqual([...O3_ROWS, ...CONVERSATION_ROWS])
+        expect(O3_ROWS.some((row) => CONVERSATION_ROWS.includes(row))).toBe(false)
+        const recordRow = '31:conversations[].record'
+        const chunkRow = '31:conversations[].chunks[]'
+        const input: ClosureInput = {
+            root,
+            tails: new Map([
+                ['m', tail(UNIT_TYPE.manifest, 100, 1)],
+                ['p', tail(UNIT_TYPE.utilityConversationPage, 40, 6)],
+                ['r', tail(UNIT_TYPE.utilityConversationRecord, 12, 7)],
+                ['t', tail(UNIT_TYPE.utilityTurnChunk, 22, 8, 4)],
+            ]),
+            edges: new Map([
+                ['m', [edge('2:fixed.utilityConversations[]', 'p', UNIT_TYPE.utilityConversationPage, 40, 6)]],
+                ['p', [
+                    edge(recordRow, 'r', UNIT_TYPE.utilityConversationRecord, 12, 7),
+                    edge(chunkRow, 't', UNIT_TYPE.utilityTurnChunk, 22, 8, 4),
+                ]],
+            ]),
+            omitted: new Set(),
+        }
+        expect(verifyClosure(input).ok).toBe(true)
+        // a stated count that differs from the chunk's turns is damage
+        expect(verifyClosure({ ...input, edges: new Map(input.edges).set('p', [edge(recordRow, 'r', UNIT_TYPE.utilityConversationRecord, 12, 7), edge(chunkRow, 't', UNIT_TYPE.utilityTurnChunk, 22, 8, 5)]) }).ok).toBe(false)
+        // an omitted absent chunk is named, and so is an omitted absent record
+        expect(verifyClosure({ ...input, tails: without(input.tails, 't'), omitted: new Set(['t']) })).toEqual({ ok: true, reachable: 3, omitted: [{ tail: 't', row: chunkRow }] })
+        expect(verifyClosure({ ...input, tails: without(input.tails, 'r'), omitted: new Set(['r']) })).toEqual({ ok: true, reachable: 3, omitted: [{ tail: 'r', row: recordRow }] })
+        // a chunk the file holds yet lists as omitted is damaged
+        expect(verifyClosure({ ...input, omitted: new Set(['t']) }).ok).toBe(false)
+    })
+
     test('units no edge reaches are not part of the closure (guard)', () => {
         const input = base()
         const extra = new Map(input.tails).set('z', tail(UNIT_TYPE.preset, 1, 1))
@@ -183,6 +215,22 @@ describe('edgesOfBody over the real producer\'s worlds', () => {
         }
         const manifest = readUnit(plain.store.get(plain.manifestKey) as Uint8Array, UNIT_TYPE.manifest)
         expect(manifest.status === 'ok' && (manifest.value.body as Manifest).shards.length).toBeGreaterThan(0)
+    })
+
+    test('T42f a conversation page states its record edge uncounted and one counted edge per chunk Ref (guard)', () => {
+        const page: ConversationPage = {
+            v: 1,
+            conversations: [
+                { id: 'a', record: ['r1', 10, 11], chunks: [['t1', 20, 21, 3], ['t2', 30, 31, 5]] },
+                { id: 'b', record: ['r2', 12, 13], chunks: [] },
+            ],
+        }
+        const edges = edgesOfBody(UNIT_TYPE.utilityConversationPage, page)
+        expect(edges.filter((x) => x.childType === UNIT_TYPE.utilityConversationRecord).map((x) => [x.tail, x.count])).toEqual([['r1', undefined], ['r2', undefined]])
+        expect(edges.filter((x) => x.childType === UNIT_TYPE.utilityTurnChunk).map((x) => [x.tail, x.bytes, x.crc, x.count, x.row])).toEqual([
+            ['t1', 20, 21, 3, '31:conversations[].chunks[]'],
+            ['t2', 30, 31, 5, '31:conversations[].chunks[]'],
+        ])
     })
 
     test('the edges of a manifest are the 28-row walk without the counted rows (guard)', () => {

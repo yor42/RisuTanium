@@ -7,7 +7,7 @@
  * `bodyCountMismatch` against the self Ref) turns the chunk and alternatives rows red.
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest'
-import { encodeFrame, keyOfTail, refOfFrame, tailOfKey, UNIT_TYPE, type Ref, type Shard, type UnitType } from 'src/ts/storage/store2/format'
+import { encodeFrame, keyOfTail, refOfFrame, tailOfKey, UNIT_TYPE, type ConversationPage, type Ref, type Shard, type UnitType } from 'src/ts/storage/store2/format'
 import { readUnit } from 'src/ts/storage/store2/format'
 import { classifyRtbUnit, classifyRtbUnitAlone } from 'src/ts/storage/store2/rtb/unitCheck'
 import { newerTypeFrame, rtbWorld, type RtbWorld } from './rtbFixtures'
@@ -25,7 +25,7 @@ beforeAll(async () => {
     ]
 })
 
-/** The count each parent shard states for a chunk or an alternatives unit, by tail. */
+/** The count each parent shard states for a chunk or an alternatives unit, and each conversation page for a turn chunk, by tail. */
 function statedCounts(world: RtbWorld): Map<string, number> {
     const counts = new Map<string, number>()
     for (const key of world.keysOfType(UNIT_TYPE.shard)) {
@@ -38,6 +38,17 @@ function statedCounts(world: RtbWorld): Map<string, number> {
                 for (const ref of [...chat.chunks, ...chat.alt ?? []]) {
                     counts.set(ref[0], ref[3])
                 }
+            }
+        }
+    }
+    for (const key of world.keysOfType(UNIT_TYPE.utilityConversationPage)) {
+        const parsed = readUnit(world.store.get(key) as Uint8Array, UNIT_TYPE.utilityConversationPage)
+        if (parsed.status !== 'ok' && parsed.status !== 'stale') {
+            throw new Error('the world holds a conversation page that does not parse')
+        }
+        for (const entry of (parsed.value.body as ConversationPage).conversations) {
+            for (const ref of entry.chunks) {
+                counts.set(ref[0], ref[3])
             }
         }
     }
@@ -57,7 +68,7 @@ describe('classifyRtbUnitAlone', () => {
                 const ref: Ref = alone.items === null ? self : [self[0], self[1], self[2], alone.items]
                 const expected = classifyRtbUnit(ref, type as UnitType, frame)
                 expect(alone.cls.status, `${tail} type ${type}`).toBe(expected.status)
-                if (type === UNIT_TYPE.chatChunk || type === UNIT_TYPE.chatAlt) {
+                if (type === UNIT_TYPE.chatChunk || type === UNIT_TYPE.chatAlt || type === UNIT_TYPE.utilityTurnChunk) {
                     counted++
                     expect(alone.items, tail).toBe(stated.get(tail))
                 } else {
@@ -71,7 +82,7 @@ describe('classifyRtbUnitAlone', () => {
 
     test('never reports a chat chunk or an alternatives unit damaged for lacking a count (guard; the count-rule mutant fails it)', () => {
         for (const world of worlds) {
-            for (const type of [UNIT_TYPE.chatChunk, UNIT_TYPE.chatAlt]) {
+            for (const type of [UNIT_TYPE.chatChunk, UNIT_TYPE.chatAlt, UNIT_TYPE.utilityTurnChunk]) {
                 const keys = world.keysOfType(type)
                 expect(keys.length).toBeGreaterThan(0)
                 for (const key of keys) {

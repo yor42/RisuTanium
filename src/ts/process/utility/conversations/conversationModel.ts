@@ -1,0 +1,372 @@
+import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
+import { utf8Length } from '../../../storage/store2/codec/normalize'
+
+/**
+ * The model of a saved Utility conversation: the in-memory shapes, the backstop constants, the reading tiers and the
+ * pure rules that bound one turn before it is stored. Nothing here reads or writes the database; the store2 codec
+ * persists these shapes (see `codec/conversations.ts`) and treats every value in them as open JSON.
+ */
+
+const KIB = 1024
+const MIB = 1024 * KIB
+
+/**
+ * The backstop: no stored unit is larger. It exists even with every limit off, because one oversize unit would stop
+ * the save loop for the whole profile. These are writer parameters; no reader, schema check or import rejects a unit
+ * for its size.
+ */
+export const HARD_UNIT_BYTES = 4 * MIB
+export const HARD_TURN_BYTES = HARD_UNIT_BYTES - 64 * KIB
+export const HARD_SUMMARY_BYTES = HARD_TURN_BYTES
+
+/** The most steps one assistant turn stores; the rest are counted in `stepsOmitted`. */
+export const STEPS_MAX = 100
+/** Code points kept of a step's fields. The summary is one less than a 124-code-point line. */
+export const STEP_NAME_MAX = 128
+export const STEP_SUMMARY_MAX = 123
+export const STEP_OUTCOME_MAX = 32
+export const STEP_VIA_MAX = 16
+/** The stored error text, encoded as it is written. */
+export const ERROR_MAX_BYTES = 2 * KIB
+/** Code points kept of a title and of the names inside a record. */
+export const TITLE_MAX = 80
+export const PRESET_NAME_MAX = 128
+export const MODEL_KEY_MAX = 256
+/** A page entry (record Ref plus chunk Refs) larger than this refuses an append. */
+export const ENTRY_MAX_BYTES = 1 * MIB
+/** The most pages a store holds; a new conversation that would need another runs unsaved. */
+export const MAX_PAGES = 4096
+
+/** The modes this build can run. A record of any other mode (a Hybrid one, a newer build's) is read-only. */
+export const RUNNABLE_MODES: readonly string[] = ['utility']
+export const TURN_ROLES: readonly string[] = ['user', 'assistant']
+export const TURN_STATES: readonly string[] = ['done', 'stopped', 'failed']
+/** The `req` tokens of a conversation record this build understands: none. */
+export const RECORD_REQ_TOKENS: readonly string[] = []
+/** The `capped` values that offer Continue on a failed last assistant turn. */
+export const CONTINUABLE_CAPS: readonly string[] = ['rounds', 'errors']
+
+/** One line of the step log of an assistant turn. `outcome` and `via` are open strings; extras travel. */
+export interface Step {
+    name: string
+    summary: string
+    outcome: string
+    via?: string
+    [extra: string]: unknown
+}
+
+/**
+ * One text turn. `role`, `state` and `capped` are open strings so a turn a newer build wrote is representable (it is
+ * read-only, see `readingTier`); `'streaming'` is never stored. Extras travel on the turn.
+ */
+export interface Turn {
+    id: string
+    role: string
+    content: string
+    at: number
+    state?: string
+    error?: string
+    capped?: string
+    steps?: Step[]
+    stepsOmitted?: number
+    truncated?: boolean
+    [extra: string]: unknown
+}
+
+/** The preset of the last send; never its instruction text. */
+export interface RecordPreset {
+    id: string
+    name: string
+}
+
+/**
+ * The record of a conversation (type 32 minus the body version). S3 and S4 fields are parsed leniently by the readers
+ * below: a value that cannot be interpreted reads as absent and is carried unchanged. Extras travel on the record,
+ * nested values included.
+ */
+export interface ConversationRecord {
+    mode: string
+    workspaceId: string | null
+    preset: RecordPreset | null
+    title: string
+    createdAt: number
+    updatedAt: number
+    compaction?: unknown
+    lastPrompt?: unknown
+    usage?: unknown
+    cap?: unknown
+    req?: string[]
+    [extra: string]: unknown
+}
+
+export interface Conversation {
+    id: string
+    record: ConversationRecord
+    turns: Turn[]
+}
+
+/**
+ * A saved conversation this build could not read, or a repeat of an id. `storedEntry` is the page entry copied
+ * verbatim, so the units it names are carried by the same Refs on every save. A placeholder is never sent, never
+ * mutated by the writer, never counted and never opened.
+ */
+export interface Placeholder {
+    id: string
+    storedEntry: Record<string, unknown>
+    title?: string
+    cause: 'damaged' | 'duplicate'
+}
+
+export type SavedConversation = Conversation | Placeholder
+
+export function isPlaceholder(item: SavedConversation): item is Placeholder {
+    return !Array.isArray((item as Conversation).turns)
+}
+
+export type ReadingTier = 'runnable' | 'read-only'
+
+export type ReadOnlyReason = 'mode' | 'role' | 'state' | 'content' | 'req' | 'turn-id'
+
+function isRecordObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Why a conversation is read-only, or null when this build can run it. Read-only conversations are listed, counted, left
+ * byte-identical and removable. An unknown outcome, `via` or `capped` value never makes one read-only: they are open
+ * strings (an unknown `capped` only withholds Continue, see `canContinueCapped`).
+ */
+export function readOnlyReason(conversation: Conversation): ReadOnlyReason | null {
+    const record: unknown = conversation.record
+    if (!isRecordObject(record) || typeof record.mode !== 'string' || !RUNNABLE_MODES.includes(record.mode)) {
+        return 'mode'
+    }
+    if (record.req !== undefined) {
+        if (!Array.isArray(record.req) || record.req.some(token => typeof token !== 'string' || !RECORD_REQ_TOKENS.includes(token))) {
+            return 'req'
+        }
+    }
+    for (const turn of conversation.turns) {
+        if (typeof turn.id !== 'string') {
+            return 'turn-id'
+        }
+        if (typeof turn.role !== 'string' || !TURN_ROLES.includes(turn.role)) {
+            return 'role'
+        }
+        if (typeof turn.content !== 'string') {
+            return 'content'
+        }
+        if (turn.state !== undefined && (typeof turn.state !== 'string' || !TURN_STATES.includes(turn.state))) {
+            return 'state'
+        }
+    }
+    return null
+}
+
+export function readingTier(conversation: Conversation): ReadingTier {
+    return readOnlyReason(conversation) === null ? 'runnable' : 'read-only'
+}
+
+/** Whether Continue is offered on a turn: a failed assistant turn capped by a known cause. */
+export function canContinueCapped(turn: Turn): boolean {
+    return turn.role === 'assistant' && turn.state === 'failed' && typeof turn.capped === 'string' && CONTINUABLE_CAPS.includes(turn.capped)
+}
+
+/** The compaction of a conversation, or undefined when it is absent, uninterpretable, or its `through` names no stored turn. */
+export interface Compaction {
+    summary: string
+    through: string
+    createdAt: number
+    modelKey: string
+}
+
+export function readCompaction(conversation: Conversation): Compaction | undefined {
+    const value = conversation.record.compaction
+    if (!isRecordObject(value) || typeof value.summary !== 'string' || typeof value.through !== 'string'
+        || typeof value.createdAt !== 'number' || typeof value.modelKey !== 'string') {
+        return undefined
+    }
+    if (!conversation.turns.some(turn => turn.id === value.through)) {
+        return undefined
+    }
+    return { summary: value.summary, through: value.through, createdAt: value.createdAt, modelKey: value.modelKey }
+}
+
+/** `{tokens, source}` of the last prompt, or undefined when the field is absent or uninterpretable. */
+export function readLastPrompt(conversation: Conversation): { tokens: number, source: string } | undefined {
+    const value = conversation.record.lastPrompt
+    if (!isRecordObject(value) || typeof value.tokens !== 'number' || !Number.isFinite(value.tokens) || typeof value.source !== 'string') {
+        return undefined
+    }
+    return { tokens: value.tokens, source: value.source }
+}
+
+/** The cap field: `tokens` (absent reads as the default of the caller) and the allowance; an uninterpretable field reads as absent. */
+export function readCapField(conversation: Conversation): { tokens?: number, allowance?: number } | undefined {
+    const value = conversation.record.cap
+    if (!isRecordObject(value)) {
+        return undefined
+    }
+    const out: { tokens?: number, allowance?: number } = {}
+    if (typeof value.tokens === 'number' && Number.isFinite(value.tokens) && value.tokens >= 0) {
+        out.tokens = value.tokens
+    }
+    if (typeof value.allowance === 'number' && Number.isFinite(value.allowance) && value.allowance >= 0) {
+        out.allowance = value.allowance
+    }
+    return out
+}
+
+// ---- Turn bounding (F2) ----
+
+/** Bytes of a turn as the store counts it: the UTF-8 length of its canonical JSON. */
+export function turnBytes(turn: Turn): number {
+    return utf8Length(canonicalJson(turn))
+}
+
+/** The encoded cost of one code point inside a JSON string (escapes included). */
+function encodedCost(point: string): number {
+    return utf8Length(JSON.stringify(point)) - 2
+}
+
+/**
+ * The longest prefix of `text`, cut on a code point boundary, whose JSON string body (quotes, escapes and control
+ * characters as written) is at most `maxEncodedBytes` bytes. The cut is measured on the encoded size, never on the
+ * length of the text.
+ */
+export function cutToEncodedBytes(text: string, maxEncodedBytes: number): string {
+    if (maxEncodedBytes <= 0) {
+        return ''
+    }
+    let used = 0
+    let end = 0
+    for (const point of text) {
+        const cost = encodedCost(point)
+        if (used + cost > maxEncodedBytes) {
+            break
+        }
+        used += cost
+        end += point.length
+    }
+    return text.slice(0, end)
+}
+
+/** The first `max` code points of `text`. */
+export function cutToCodePoints(text: string, max: number): string {
+    if (max <= 0) {
+        return ''
+    }
+    let count = 0
+    let end = 0
+    for (const point of text) {
+        if (count === max) {
+            break
+        }
+        count++
+        end += point.length
+    }
+    return text.slice(0, end)
+}
+
+/** The limit a turn meets: the setting when on (`turnBytesLimit` above 0), never above the backstop. */
+export function turnBudget(turnBytesLimit: number): number {
+    return turnBytesLimit > 0 ? Math.min(turnBytesLimit, HARD_TURN_BYTES) : HARD_TURN_BYTES
+}
+
+export type UserTurnCheck = { ok: true } | { ok: false, reason: 'over-limit' | 'over-ceiling', bytes: number, budget: number }
+
+/**
+ * A user message is refused whole, never cut: over the setting while it is on ('over-limit'), or over the backstop that
+ * exists with the limit off ('over-ceiling').
+ */
+export function checkUserTurn(turn: Turn, turnBytesLimit: number): UserTurnCheck {
+    const bytes = turnBytes(turn)
+    const budget = turnBudget(turnBytesLimit)
+    if (bytes <= budget) {
+        return { ok: true }
+    }
+    return { ok: false, reason: turnBytesLimit > 0 && bytes > turnBytesLimit ? 'over-limit' : 'over-ceiling', bytes, budget }
+}
+
+function cutStep(step: Step): Step {
+    return {
+        ...step,
+        name: cutToCodePoints(String(step.name), STEP_NAME_MAX),
+        summary: cutToCodePoints(String(step.summary), STEP_SUMMARY_MAX),
+        outcome: cutToCodePoints(String(step.outcome), STEP_OUTCOME_MAX),
+        ...(typeof step.via === 'string' ? { via: cutToCodePoints(step.via, STEP_VIA_MAX) } : {}),
+    }
+}
+
+/**
+ * The turn as it is stored when it exceeds its budget or its parts exceed their caps (an assistant turn; a user turn is
+ * refused instead). Order: steps (at most `STEPS_MAX`, the rest counted in `stepsOmitted`; every field cut), the error
+ * (cut to `ERROR_MAX_BYTES` encoded), then the content last, the longest code point prefix that fits. If the turn is
+ * still over budget, steps are dropped from the end, then the error is shortened. Any cut sets `truncated`. A turn that
+ * needs no cut is returned as given.
+ */
+export function boundAssistantTurn(turn: Turn, turnBytesLimit: number): Turn {
+    const budget = turnBudget(turnBytesLimit)
+    let cut = false
+    let steps = turn.steps
+    let omitted = typeof turn.stepsOmitted === 'number' ? turn.stepsOmitted : 0
+    if (steps !== undefined) {
+        const capped = steps.length > STEPS_MAX ? steps.slice(0, STEPS_MAX) : steps
+        if (capped.length < steps.length) {
+            omitted += steps.length - capped.length
+            cut = true
+        }
+        const trimmed = capped.map(cutStep)
+        if (trimmed.some((step, index) => step.name !== capped[index].name || step.summary !== capped[index].summary
+            || step.outcome !== capped[index].outcome || step.via !== capped[index].via)) {
+            cut = true
+        }
+        steps = trimmed
+    }
+    let error = turn.error
+    if (typeof error === 'string') {
+        const shortened = cutToEncodedBytes(error, ERROR_MAX_BYTES)
+        if (shortened.length < error.length) {
+            error = shortened
+            cut = true
+        }
+    }
+    const build = (content: string): Turn => {
+        const next: Turn = { ...turn, content }
+        delete next.steps
+        if (steps !== undefined) {
+            next.steps = steps
+        }
+        if (omitted > 0) {
+            next.stepsOmitted = omitted
+        }
+        if (error !== undefined) {
+            next.error = error
+        }
+        if (cut) {
+            next.truncated = true
+        }
+        return next
+    }
+    let built = build(turn.content)
+    if (turnBytes(built) <= budget) {
+        return built
+    }
+    cut = true
+    const content = typeof turn.content === 'string' ? turn.content : ''
+    built = build('')
+    let overhead = turnBytes(built)
+    while (overhead > budget && steps !== undefined && steps.length > 0) {
+        steps = steps.slice(0, -1)
+        omitted += 1
+        if (steps.length === 0) {
+            steps = undefined
+        }
+        overhead = turnBytes(build(''))
+    }
+    while (overhead > budget && typeof error === 'string' && error.length > 0) {
+        error = cutToCodePoints(error, Math.floor(Array.from(error).length / 2))
+        overhead = turnBytes(build(''))
+    }
+    return build(cutToEncodedBytes(content, budget - overhead))
+}

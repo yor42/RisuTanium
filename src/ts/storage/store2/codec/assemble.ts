@@ -2,7 +2,7 @@ import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database } from '../../database.svelte'
 import {
     FRAME_OVERHEAD, keyOfRef, readUnit, refOfFrame, UNIT_TYPE,
-    type ChatAltUnit, type ChatChunk, type ChatCore, type ChatEntry, type ContentBody, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard,
+    type ChatAltUnit, type ChatChunk, type ChatCore, type ChatEntry, type ContentBody, type ConversationChunk, type ConversationEntry, type ConversationPage, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard,
     type ShardEntry, type UnitBody, type UnitType, type WorkspaceRecord,
 } from '../format'
 import {
@@ -84,13 +84,14 @@ export function checkUnit(source: UnitSource, ref: Ref, type: UnitType): UnitChe
 
 /**
  * Whether the body of a counted unit holds a different number of items than the Ref that names it says: the messages of
- * a chat chunk (type 8), the records of an alternatives unit (type 25). The count is read from the field of the unit's
+ * a chat chunk (type 8), the records of an alternatives unit (type 25), the turns of a conversation chunk (type 33). The count is read from the field of the unit's
  * own type, so it never runs on a body of the wrong shape; any other type has no count and never mismatches.
  */
 export function bodyCountMismatch(type: UnitType, body: UnitBody, ref: Ref): boolean {
     switch (type) {
         case UNIT_TYPE.chatChunk: return (body as ChatChunk).msgs.length !== ref[3]
         case UNIT_TYPE.chatAlt: return (body as ChatAltUnit).recs.length !== ref[3]
+        case UNIT_TYPE.utilityTurnChunk: return (body as ConversationChunk).turns.length !== ref[3]
         default: return false
     }
 }
@@ -252,6 +253,69 @@ function assembleWorkspaces(manifest: Manifest, source: UnitSource, placeholders
     })
 }
 
+/** The page entry as the placeholder's `storedEntry`: its Refs are copied, so the units it names keep their keys. */
+function storedEntryOf(entry: ConversationEntry): JsonObject {
+    return { id: entry.id, record: [...entry.record] as JsonValue[], chunks: entry.chunks.map(ref => [...ref] as JsonValue[]) }
+}
+
+/**
+ * The saved Utility conversations the manifest's pages name, in page order, entry order and chunk order; the reader
+ * assumes no split rule, cap, page size or unit size, and accepts an empty page. A readable conversation comes back as
+ * `{ id, record, turns }` (the record without its body version, every field of it kept). Two kinds come back as a
+ * placeholder `{ id, storedEntry, title?, cause }` instead of being read:
+ *   - `damaged`: the record or a chunk is in `placeholders` (the unit keys the boot read left out as damaged or missing).
+ *     Only the boot passes the set; every other caller stays strict and throws on such a unit. `title` is set when the
+ *     record itself reads.
+ *   - `duplicate`: the id was already held by an earlier entry (a damaged one included), so only the first occurrence of
+ *     an id is the conversation.
+ * An entry that is both takes cause `damaged`: its own damage decides first, so a damaged unit is never hidden behind
+ * the repeat and the export warning still names it.
+ */
+function assembleUtilityConversations(manifest: Manifest, source: UnitSource, placeholders?: ReadonlySet<string>): JsonObject[] {
+    const out: JsonObject[] = []
+    const seen = new Set<string>()
+    ;(manifest.fixed.utilityConversations ?? []).forEach((pageRef, pageIndex) => {
+        const page = readChecked(source, pageRef, UNIT_TYPE.utilityConversationPage, `conversation page ${pageIndex}`) as ConversationPage
+        page.conversations.forEach((entry, entryIndex) => {
+            const where = `conversation page ${pageIndex} entry ${entryIndex}`
+            const recordKey = keyOfRef(entry.record)
+            const recordKept = placeholders?.has(recordKey) === true
+            const damaged = recordKept || entry.chunks.some(ref => placeholders?.has(keyOfRef(ref)) === true)
+            const repeated = seen.has(entry.id)
+            seen.add(entry.id)
+            if (damaged || repeated) {
+                const placeholder: JsonObject = { id: entry.id, storedEntry: storedEntryOf(entry), cause: damaged ? 'damaged' : 'duplicate' }
+                if (!recordKept) {
+                    const checked = checkUnit(source, entry.record, UNIT_TYPE.utilityConversationRecord)
+                    const title = checked.status === 'ok' ? (checked.body as ContentBody).title : undefined
+                    if (typeof title === 'string') {
+                        placeholder.title = title
+                    }
+                }
+                out.push(placeholder)
+                return
+            }
+            const body = readChecked(source, entry.record, UNIT_TYPE.utilityConversationRecord, `${where} record`) as ContentBody
+            const record: JsonObject = {}
+            for (const key of Object.keys(body)) {
+                if (key !== 'v') {
+                    defineOwn(record, key, body[key])
+                }
+            }
+            const turns: JsonValue[] = []
+            entry.chunks.forEach((ref, chunkIndex) => {
+                const chunk = readChecked(source, ref, UNIT_TYPE.utilityTurnChunk, `${where} chunk ${chunkIndex}`) as ConversationChunk
+                if (bodyCountMismatch(UNIT_TYPE.utilityTurnChunk, chunk, ref)) {
+                    throw new CodecAssembleError(`${where} chunk ${chunkIndex} holds ${chunk.turns.length} turns, its Ref says ${ref[3]}.`)
+                }
+                turns.push(...chunk.turns)
+            })
+            out.push({ id: entry.id, record, turns })
+        })
+    })
+    return out
+}
+
 export interface AssembleOptions {
     /** Builds one entity in place of `assembleCharacter`; called once per entity, in `order` order. Absent: `assembleCharacter`. */
     character?: (entry: ShardEntry, source: UnitSource) => JsonObject
@@ -272,6 +336,12 @@ export interface AssembleOptions {
      * Only the boot fallback passes it; every other caller stays strict.
      */
     placeholderWorkspaceFiles?: ReadonlySet<string>
+    /**
+     * Keys of conversation record and chunk units the boot read left out as damaged or missing (`read.kept`): an entry that
+     * names one comes back as a placeholder with cause `damaged` and none of its units is read. Only the boot passes it;
+     * every other caller stays strict.
+     */
+    placeholderConversations?: ReadonlySet<string>
 }
 
 /** The database the manifest and its units describe. Characters come back in `characters` order, fully loaded. */
@@ -300,6 +370,11 @@ export function assembleDatabase(manifest: Manifest, source: UnitSource, options
     const workspaces = assembleWorkspaces(manifest, source, options.placeholderWorkspaceFiles)
     if (workspaces.length > 0) {
         defineOwn(database, 'utilityWorkspaces', workspaces)
+    }
+    // Defined only when the manifest names a page, like the workspaces above; a placeholder holds a position in the list.
+    const conversations = assembleUtilityConversations(manifest, source, options.placeholderConversations)
+    if (conversations.length > 0) {
+        defineOwn(database, 'utilityConversations', conversations)
     }
     const plugins = assemblePlugins(manifest, source)
     defineOwn(database, 'plugins', plugins.plugins)

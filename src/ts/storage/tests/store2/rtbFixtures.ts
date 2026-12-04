@@ -17,7 +17,7 @@ import { MODULE_INDEX_PARAMS } from 'src/ts/storage/store2/codec/moduleIndexPara
 import { firstCommitKey, nextCommitKey } from 'src/ts/storage/store2/commitKey'
 import {
     encodeFrame, encodeUnit, keyOfTail, newUnitKey, readUnit, refOfFrame, refsOfWith, REFS_TABLE, UNIT_TYPE,
-    type ChunkRef, type CommitKey, type KeyEnv, type ListRef, type Manifest, type Ref, type RefRow, type Shard, type UnitType,
+    type ChunkRef, type CommitKey, type ConversationPage, type KeyEnv, type ListRef, type Manifest, type Ref, type RefRow, type Shard, type UnitType,
 } from 'src/ts/storage/store2/format'
 import { createListDerivation } from 'src/ts/storage/store2/lists/derive'
 import { buildSmall, bytesOf, type Obj } from './codecFixtures'
@@ -37,7 +37,7 @@ const NOT_WALKED = ['1:current.key', '1:retained[].key', '1:pins[].key', '2:fixe
 
 const rowIdOf = (row: { type: number, path: string }): string => `${row.type}:${row.path}`
 
-/** The 31 rows a walk visits, from the one schema table. */
+/** The rows a walk visits, from the one schema table. */
 export const FIXTURE_WALK_TABLE: readonly RefRow[] = REFS_TABLE.filter(row => !NOT_WALKED.includes(rowIdOf(row)))
 export const FIXTURE_WALK_ROW_IDS: readonly string[] = FIXTURE_WALK_TABLE.map(rowIdOf)
 
@@ -67,7 +67,7 @@ export interface RtbWorld {
     manifestKey: string
     tree: EncodedTree
     env: KeyEnv
-    /** The tails named at each walk row, from an independent walk over the 31 rows; rows that name nothing are absent. */
+    /** The tails named at each walk row, from an independent walk over the walk rows; rows that name nothing are absent. */
     refsByRow: Map<string, string[]>
     /** The keep list's tail when `keep` was planted. */
     keepTail: string | null
@@ -118,13 +118,18 @@ function enriched(): Obj {
     db.chatDrafts = [
         { cha: 'draft-cha', chat: 'draft-chat', shown: true, drafts: [{ m: 'id:m1', text: 'unsent edit', bh: '0123456789abcdef0123456789abcdef', at: 1_700_000_000_000 }] },
     ]
+    db.utilityConversations = [
+        { id: 'c1', record: { mode: 'utility', workspaceId: null, preset: null, title: 'First', createdAt: 1, updatedAt: 2 }, turns: [{ id: 't1', role: 'user', content: 'hello', at: 10, state: 'done' }, { id: 't2', role: 'assistant', content: 'hi', at: 11, state: 'done' }] },
+        { id: 'c2', record: { mode: 'utility', workspaceId: null, preset: null, title: 'Second', createdAt: 3, updatedAt: 4 }, turns: [{ id: 't3', role: 'user', content: 'again', at: 12, state: 'done' }] },
+    ]
+    db.utilityHistoryLimits = { count: 7 }
     db.loadouts = [{ name: 'lo1' }]
     db.statics = { s: 1 }
     db.pluginCustomStorage = { a: 'value-a', b: 'value-b' }
     return db
 }
 
-/** Walks the final store from the manifest with `refsOfWith` over the 31 rows and files each tail under the row that names it. */
+/** Walks the final store from the manifest with `refsOfWith` over the walk rows and files each tail under the row that names it. */
 function refsByRowOf(store: ReadonlyMap<string, Uint8Array>, manifestKey: string): Map<string, string[]> {
     const byRow = new Map<string, Set<string>>()
     const queue = [manifestKey]
@@ -282,6 +287,21 @@ export function newerTypeFrame(bytes: Uint8Array): Uint8Array {
     newer[5] = 99
     new DataView(newer.buffer).setUint32(12, crc32(newer.subarray(0, 12)), true)
     return newer
+}
+
+/** The saved Utility conversations of `world` as their page names them: each id with the full keys of its record and chunks. */
+export function conversationUnitsOf(world: RtbWorld): { id: string, recordKey: string, chunkKeys: string[] }[] {
+    return world.keysOfType(UNIT_TYPE.utilityConversationPage).flatMap(pageKey => {
+        const parsed = readUnit(world.store.get(pageKey) as Uint8Array, UNIT_TYPE.utilityConversationPage)
+        if (parsed.status !== 'ok' && parsed.status !== 'stale') {
+            throw new Error('The world holds a conversation page that does not parse.')
+        }
+        return (parsed.value.body as ConversationPage).conversations.map(entry => ({
+            id: entry.id,
+            recordKey: keyOfTail(entry.record[0]),
+            chunkKeys: entry.chunks.map(ref => keyOfTail(ref[0])),
+        }))
+    })
 }
 
 /** The ids of the rows that name at least one unit in `world`. */
@@ -550,6 +570,7 @@ export function rtbDeps(options: RtbDepsOptions): { deps: RtbExportDeps, writer:
         clock: () => RTB_TEST_CLOCK,
         keyEnv: options.env,
         keys: null,
+        conversations: null,
         ...options.over,
     }
     return { deps, writer }

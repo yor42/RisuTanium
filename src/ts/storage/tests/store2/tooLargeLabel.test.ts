@@ -40,12 +40,15 @@ describe('the part a refused body was', () => {
         ['workspace', UNIT_TYPE.workspace, 'generic'],
         ['workspaceFile', UNIT_TYPE.workspaceFile, 'generic'],
         ['chatDrafts', UNIT_TYPE.chatDrafts, 'generic'],
+        ['utilityConversationPage', UNIT_TYPE.utilityConversationPage, 'generic'],
+        ['utilityConversationRecord', UNIT_TYPE.utilityConversationRecord, 'generic'],
+        ['utilityTurnChunk', UNIT_TYPE.utilityTurnChunk, 'generic'],
     ])('the %s unit type (%i) is the %s part', (_name, unitType, part) => {
         expect(tooLargePartOf('store2/example', unitType)).toBe(part)
     })
 
     test('the table above covers every unit type of the format', () => {
-        expect(UNIT_TYPE_IDS).toHaveLength(30)
+        expect(UNIT_TYPE_IDS).toHaveLength(33)
         for (const type of UNIT_TYPE_IDS) {
             expect(tooLargePartOf('store2/example', type)).toBeTypeOf('string')
         }

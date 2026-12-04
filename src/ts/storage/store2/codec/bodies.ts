@@ -12,7 +12,7 @@ import { CodecAssembleError } from './types'
 
 /** Database fields that live outside the config root; every other field, known or not, is in it. */
 export const CONFIG_PARTITIONED_FIELDS = [
-    'characters', 'botPresets', 'taskPresets', 'utilityWorkspaces', 'plugins', 'pluginV2', 'modules', 'pluginCustomStorage', 'characterOrder', 'loadouts', 'statics', 'chatDrafts',
+    'characters', 'botPresets', 'taskPresets', 'utilityWorkspaces', 'utilityConversations', 'plugins', 'pluginV2', 'modules', 'pluginCustomStorage', 'characterOrder', 'loadouts', 'statics', 'chatDrafts',
 ] as const
 
 /** The two plugin lists of a database; each plugin is one unit that names its list. */

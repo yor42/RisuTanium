@@ -2,10 +2,10 @@ import type { UnitWrite } from '../backend/types'
 import type { BuildContext, BuiltCommit } from '../commit'
 import {
     encodeUnit, readUnit, refOfFrame, refsOfWith, unionReq, UNIT_TYPE,
-    type Manifest, type Ref, type RefRow, type UnitBody, type UnitType,
+    type ConversationPage, type Manifest, type Ref, type RefRow, type UnitBody, type UnitType,
 } from '../format'
 import { PATH_TYPES, withReplacedRefs } from '../recoveryPick'
-import { O3_ROWS, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
+import { O3_ROWS, OMITTABLE_ROWS, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
 
 /**
  * The store2 section of a `.rtb` file turned into a commit request (restore, CHORE-128 S4).
@@ -20,6 +20,7 @@ import { O3_ROWS, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
  *  - a parent is framed again after its children, with `withReplacedRefs` over the same table, so only the walkable
  *    positions change (elements 0-2 of a Ref, the rest kept) and a Ref-shaped value anywhere else is data;
  *  - an omitted unit's Ref is removed from its list, and a list that this empties loses its field, as the writer leaves it;
+ *    an omitted record or chunk of a saved Utility conversation removes the whole conversation entry from its page;
  *  - the manifest keeps every field of the backup, known or not, except the four a device owns: `fixed.legacyKeep` (the
  *    attempt's, else the target's), `req` (the union with the target's), `seq` and `createdAt` (the attempt's).
  *
@@ -29,7 +30,7 @@ import { O3_ROWS, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
 export type RestoreFailureKind =
     /** A tail the walk reaches has no frame and is not omitted. */
     | 'missing-frame'
-    /** An omitted tail is named at a row that is not one of `O3_ROWS`. */
+    /** An omitted tail is named at a row that is not one of `OMITTABLE_ROWS`. */
     | 'omitted-outside-o3'
     /** An omitted tail has a frame in the file. */
     | 'omitted-tail-present'
@@ -89,7 +90,7 @@ interface Seen {
     crc: number
     /** The first row that named the tail. */
     row: string
-    /** Whether every row that named the tail so far is an O3 row. */
+    /** Whether every row that named the tail so far is an omittable row. */
     allO3: boolean
 }
 
@@ -152,12 +153,22 @@ function dropOmitted(node: unknown, segments: readonly string[], index: number, 
     }
 }
 
-/** A copy of `body` without the Refs of omitted units at the O3 rows of `type`. */
+/**
+ * A copy of `body` without the Refs of omitted units at the O3 rows of `type`. A conversation page loses every entry whose
+ * record or any chunk is omitted: a single record Ref cannot be removed from its entry, and dropping one chunk Ref would
+ * silently shorten the conversation.
+ */
 function withoutOmitted<T extends UnitBody>(type: UnitType, body: T, omitted: ReadonlySet<string>): T {
     if (omitted.size === 0) {
         return body
     }
     const copy = structuredClone(body)
+    if (type === UNIT_TYPE.utilityConversationPage) {
+        const page = copy as unknown as ConversationPage
+        page.conversations = page.conversations.filter(entry =>
+            !omitted.has(entry.record[0]) && !entry.chunks.some(chunk => omitted.has(chunk[0])))
+        return copy
+    }
     const prefix = `${type}:`
     for (const id of O3_ROWS) {
         if (id.startsWith(prefix)) {
@@ -186,7 +197,7 @@ export function planRestore(input: RestorePlanInput): RestoreRequest {
                 throw new TypeError(`No unit type is known for the reference position ${target.path}.`)
             }
             const row = `${type}:${target.path}`
-            const o3 = O3_ROWS.includes(row)
+            const o3 = OMITTABLE_ROWS.includes(row)
             const known = seen.get(target.tail)
             if (known !== undefined) {
                 if (known.type !== childType || known.bytes !== target.bytes || known.crc !== target.crc) {

@@ -2,6 +2,7 @@ import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { AssetList, ContentBody, InlayList, KeyEnv, Manifest, ModuleIndex, Ref, Shard, UnitType } from '../format'
 import type { KeyMint } from '../commit'
 import type { ChunkMemo } from './chunkMemo'
+import type { ConversationParams } from './conversations'
 
 /**
  * Shared types of the unit codec: the pure translation between a `Database`
@@ -88,7 +89,7 @@ export class ModuleSetUnsavableError extends CodecInputError {
 }
 
 /** What an item the pass went on without belongs to; the label of a `moduleSet` item is made by the save loop. */
-export type SkippedItemScope = 'module' | 'moduleSet' | 'presets' | 'taskPresets' | 'plugins' | 'settings' | 'pluginData' | 'loadouts' | 'statics' | 'characterOrder' | 'workspaces' | 'chatDrafts'
+export type SkippedItemScope = 'module' | 'moduleSet' | 'presets' | 'taskPresets' | 'plugins' | 'settings' | 'pluginData' | 'loadouts' | 'statics' | 'characterOrder' | 'workspaces' | 'chatDrafts' | 'conversations'
 
 /** A part of the database a pass could not read as plain JSON and went on without. */
 export interface SkippedItem {
@@ -339,6 +340,8 @@ export interface EncodeOptions {
     workspaceMemo?: ChunkMemo
     /** The draft unit's memo (see `ChatDraftsMemo`). Absent, the draft list is framed on every pass. */
     chatDraftsMemo?: ChatDraftsMemo
+    /** Writer parameters of the saved conversations (chunk cap, page entries, page cap); absent keys take the defaults. The tests inject small values. */
+    conversationParams?: Partial<ConversationParams>
     /**
      * The stored units an import takes by content (see `ContentIndex`). An import-only rule: it never accompanies
      * `previous`, so every entity id of the encode is new.

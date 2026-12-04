@@ -3,12 +3,12 @@ import type { Store2Backend } from '../backend/types'
 import { classifyCommitRead } from '../commitKey'
 import {
     keyOfTail, readUnit, refOfFrame, refsOfWith, UNIT_TYPE,
-    type AssetList, type InlayList, type Manifest, type ModuleBucket, type ModuleIndexRoot, type Ref, type RefRow, type Shard, type UnitBody, type UnitType,
+    type AssetList, type ConversationPage, type InlayList, type Manifest, type ModuleBucket, type ModuleIndexRoot, type Ref, type RefRow, type Shard, type UnitBody, type UnitType,
 } from '../format'
 import { PATH_TYPES } from '../recoveryPick'
 import { checkManifestKey, readBatch } from '../tree'
 import { ReferencedSetBuilder, type ListKind, type ListOwner, type ReferencedSet } from './referencedSet'
-import { O3_ROWS, rowId, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
+import { OMITTABLE_ROWS, rowId, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
 import { checkFramedUnit } from './unitCheck'
 
 /**
@@ -20,7 +20,7 @@ import { checkFramedUnit } from './unitCheck'
  *  - The caller holds a busy action for the whole walk, so the automatic collection pass neither starts nor continues
  *    past a batch. The commit-key re-check below is a defence behind that hold, not a replacement for it.
  *  - Every unit is checked against the Ref that names it (`checkFramedUnit`). A damaged or absent unit is left out and
- *    named only at the two rows of `O3_ROWS`, and only when every Ref to it sits at such a row; anywhere else it fails the
+ *    named only at the rows of `OMITTABLE_ROWS`, and only when every Ref to it sits at such a row; anywhere else it fails the
  *    export, naming the key and the row. A unit of a newer format, a backend failure and a moved `current` are never
  *    omissions.
  *  - Before a missing, damaged or too-new failure is thrown, and before any omission is returned, the commit key is read
@@ -61,6 +61,8 @@ export interface OmittedUnit {
     name: string
     reason: 'damaged'
     row: string
+    /** The id of the saved Utility conversation whose page names the unit; absent for every other row. */
+    conversation?: string
 }
 
 export interface ExportClosure {
@@ -116,7 +118,7 @@ function unreadable(error: Store2BackendError, what: string): ExportClosureError
     return new ExportClosureError('unreadable', `${what} could not be read: ${error.message}`, undefined, undefined, error)
 }
 
-/** The record counts of the chunks and alternatives a shard names, by tail: the Refs' fourth element. */
+/** The record counts of the chunks and alternatives a shard names and the turn counts of the chunks a conversation page names, by tail: the Refs' fourth element. */
 function countsOf(type: UnitType, body: UnitBody): Map<string, number> {
     const counts = new Map<string, number>()
     if (type === UNIT_TYPE.shard) {
@@ -125,6 +127,12 @@ function countsOf(type: UnitType, body: UnitBody): Map<string, number> {
                 for (const ref of [...chat.chunks, ...chat.alt ?? []]) {
                     counts.set(ref[0], ref[3])
                 }
+            }
+        }
+    } else if (type === UNIT_TYPE.utilityConversationPage) {
+        for (const entry of (body as ConversationPage).conversations) {
+            for (const ref of entry.chunks) {
+                counts.set(ref[0], ref[3])
             }
         }
     }
@@ -160,7 +168,7 @@ function listUsesOf(type: UnitType, body: UnitBody): Map<string, ListUse[]> {
 export async function exportClosure(backend: Store2Backend, options: ExportClosureOptions): Promise<ExportClosure> {
     const table = options.table ?? WALK_TABLE
     const pause = options.yield ?? (async () => {})
-    const o3 = new Set(O3_ROWS)
+    const o3 = new Set(OMITTABLE_ROWS)
 
     async function readCommitKey() {
         try {
@@ -205,6 +213,7 @@ export async function exportClosure(backend: Store2Backend, options: ExportClosu
     const seen = new Map<string, Seen>()
     const refRows = new Set<string>()
     const omissions = new Map<string, OmittedUnit>()
+    const conversationOf = new Map<string, string>()
     const uses = new Map<string, ListUse[]>()
     const builder = new ReferencedSetBuilder()
     let units = 0
@@ -269,7 +278,8 @@ export async function exportClosure(backend: Store2Backend, options: ExportClosu
             : checkFramedUnit(ref, child.type, bytes)
         if (checked.status === 'missing' || checked.status === 'damaged') {
             if (info.allO3) {
-                omissions.set(child.tail, { kind: 'unit', name: child.tail, reason: 'damaged', row: info.row })
+                const conversation = conversationOf.get(child.tail)
+                omissions.set(child.tail, { kind: 'unit', name: child.tail, reason: 'damaged', row: info.row, ...conversation === undefined ? {} : { conversation } })
                 info.omitted = true
                 return null
             }
@@ -299,6 +309,15 @@ export async function exportClosure(backend: Store2Backend, options: ExportClosu
     async function walkChildren(parentType: UnitType, parentBody: UnitBody): Promise<void> {
         for (const [tail, list] of listUsesOf(parentType, parentBody)) {
             uses.set(tail, [...uses.get(tail) ?? [], ...list])
+        }
+        if (parentType === UNIT_TYPE.utilityConversationPage) {
+            for (const entry of (parentBody as ConversationPage).conversations) {
+                for (const ref of [entry.record, ...entry.chunks]) {
+                    if (!conversationOf.has(ref[0])) {
+                        conversationOf.set(ref[0], entry.id)
+                    }
+                }
+            }
         }
         const counts = countsOf(parentType, parentBody)
         const fresh: Child[] = []

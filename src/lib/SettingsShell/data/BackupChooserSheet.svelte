@@ -153,6 +153,9 @@
                 <input type="radio" name="{uid}-scope" value="full" aria-label={language.settingsShellDataScopeFull} bind:group={scope} />
                 <span>{language.settingsShellDataScopeFull}</span>
             </label>
+            {#if format === 'rtb' && scope === 'full'}
+                <p data-part="settings-data-chooser-scope-note">{language.settingsShellDataScopeFullRtbHint}</p>
+            {/if}
             {#if format === 'rtb'}
                 <label>
                     <input type="radio" name="{uid}-scope" value="settings" aria-label={language.settingsShellDataScopeSettings} bind:group={scope} />

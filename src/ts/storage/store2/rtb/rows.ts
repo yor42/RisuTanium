@@ -30,5 +30,21 @@ export const O3_ROWS: readonly string[] = [
     rowId({ type: UNIT_TYPE.shard, path: 'entries[].chats[].alt[]' }),
 ]
 
+/**
+ * The positions of a saved Utility conversation's units: its record and its chunks. A damaged or absent unit here is left
+ * out and named like an O3 position, and the restore drops the whole conversation entry, because a conversation with one
+ * chunk missing would silently read as a shorter one.
+ */
+export const CONVERSATION_ROWS: readonly string[] = [
+    rowId({ type: UNIT_TYPE.utilityConversationPage, path: 'conversations[].record' }),
+    rowId({ type: UNIT_TYPE.utilityConversationPage, path: 'conversations[].chunks[]' }),
+]
+
+/**
+ * Every row at which a damaged unit is left out and named instead of failing the export, and at which a restore accepts an
+ * omission. Part of the `.rtb` contract: a later build keeps honouring omissions at `CONVERSATION_ROWS`.
+ */
+export const OMITTABLE_ROWS: readonly string[] = [...O3_ROWS, ...CONVERSATION_ROWS]
+
 /** The unit types whose bodies name further units: a walk parses these and descends, and copies every other type as bytes. */
 export const WALK_PARENT_TYPES: ReadonlySet<UnitType> = PARENT_UNIT_TYPES

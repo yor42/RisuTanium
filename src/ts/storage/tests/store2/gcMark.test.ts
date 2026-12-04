@@ -139,11 +139,16 @@ async function buildTree(fx: Fx, options: BuildOptions): Promise<BuiltTree> {
     const workspace = await put(M, 'fixed.workspaces[]', W, {
         v: 1, ws: { id: `w-${tag}`, name: 'n', createdAt: 1 }, files: [{ id: 'f', path: 'a.md', size: 1, mtime: 1, ref: wsFile }],
     })
+    const conversationRecord = await put(UNIT_TYPE.utilityConversationPage, 'conversations[].record', UNIT_TYPE.utilityConversationRecord, { v: 1, tag })
+    const conversationChunk = await put(UNIT_TYPE.utilityConversationPage, 'conversations[].chunks[]', UNIT_TYPE.utilityTurnChunk, { v: 1, turns: [] })
+    const conversationPage = await put(M, 'fixed.utilityConversations[]', UNIT_TYPE.utilityConversationPage, {
+        v: 1, conversations: [{ id: `c-${tag}`, record: conversationRecord, chunks: [[...conversationChunk, 0]] }],
+    })
     const preset = await put(M, 'fixed.presets[]', UNIT_TYPE.preset)
     const taskPreset = await put(M, 'fixed.taskPresets[]', UNIT_TYPE.taskPreset)
     const body: Manifest = {
         fmt: 1,
-        req: bucketRefs === undefined ? ['chat-drafts', 'task-presets', 'utility-workspaces'] : ['chat-drafts', 'module-buckets', 'task-presets', 'utility-workspaces'],
+        req: bucketRefs === undefined ? ['chat-drafts', 'task-presets', 'utility-conversations', 'utility-workspaces'] : ['chat-drafts', 'module-buckets', 'task-presets', 'utility-conversations', 'utility-workspaces'],
         seq: 1,
         createdAt: 1,
         shardCount: 1,
@@ -163,6 +168,7 @@ async function buildTree(fx: Fx, options: BuildOptions): Promise<BuiltTree> {
             plugins: [await put(M, 'fixed.plugins[]', UNIT_TYPE.plugin)],
             pluginStorage: { buckets: 1, refs: [bucketRef] },
             workspaces: [workspace],
+            utilityConversations: [conversationPage],
             legacyKeep: {
                 unit: await put(M, 'fixed.legacyKeep.unit', UNIT_TYPE.legacyList, {
                     v: 1, iv: 1, files: [], h: '', l: [], i: { v: 1, u: [], h: '', o: [] },

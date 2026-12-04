@@ -330,7 +330,7 @@ describe('T6b workspaces: the derived parent set and the tables', () => {
         const derived = new Set(REFS_TABLE.map(row => row.type).filter(type => type !== UNIT_TYPE.commit && type !== UNIT_TYPE.manifest))
         expect([...PARENT_UNIT_TYPES].sort((a, b) => a - b)).toEqual([...derived].sort((a, b) => a - b))
         expect([...PARENT_UNIT_TYPES].sort((a, b) => a - b)).toEqual([
-            UNIT_TYPE.shard, UNIT_TYPE.moduleIndex, UNIT_TYPE.pluginStorageBucket, UNIT_TYPE.moduleBucket, UNIT_TYPE.workspace,
+            UNIT_TYPE.shard, UNIT_TYPE.moduleIndex, UNIT_TYPE.pluginStorageBucket, UNIT_TYPE.moduleBucket, UNIT_TYPE.workspace, UNIT_TYPE.utilityConversationPage,
         ].sort((a, b) => a - b))
         expect(WALK_PARENT_TYPES).toBe(PARENT_UNIT_TYPES)
     })

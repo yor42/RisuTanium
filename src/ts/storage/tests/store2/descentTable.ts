@@ -16,6 +16,7 @@ export const TEST_DESCENT: Readonly<Record<string, UnitType>> = {
     'fixed.moduleBuckets[]': UNIT_TYPE.moduleBucket,
     'fixed.pluginStorage.refs[]': UNIT_TYPE.pluginStorageBucket,
     'fixed.workspaces[]': UNIT_TYPE.workspace,
+    'fixed.utilityConversations[]': UNIT_TYPE.utilityConversationPage,
 }
 
 /** The unit types whose bodies name further units: the manifest and every type `TEST_DESCENT` descends into. */

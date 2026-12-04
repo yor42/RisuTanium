@@ -324,6 +324,7 @@ export const DESCENT: Readonly<Record<string, UnitType>> = {
     'fixed.moduleBuckets[]': UNIT_TYPE.moduleBucket,
     'fixed.pluginStorage.refs[]': UNIT_TYPE.pluginStorageBucket,
     'fixed.workspaces[]': UNIT_TYPE.workspace,
+    'fixed.utilityConversations[]': UNIT_TYPE.utilityConversationPage,
 }
 
 export type TreeCheck =

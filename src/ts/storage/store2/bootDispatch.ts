@@ -319,6 +319,8 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
                 skipChatDrafts: read.dropped?.some(unit => unit.type === UNIT_TYPE.chatDrafts) === true,
                 // A flagged workspace file keeps its entry without text, so the next pass carries its earlier unit and the ref stays in the record.
                 placeholderWorkspaceFiles: fallback?.placeholderWorkspaceFiles,
+                // A missing or damaged conversation unit is neither read nor replaced: its conversation opens as a placeholder that names the stored units, and the boot asks nothing.
+                placeholderConversations: read.kept === undefined ? undefined : new Set(read.kept.map(unit => unit.key)),
             })
             previous = previousOfTree(read.tree)
         } catch (error) {

@@ -1,7 +1,7 @@
 import { checkUnit, bodyCountMismatch } from '../codec/assemble'
 import {
     ASSET_REF_V, FRAME_FMT, FRAME_OVERHEAD, IL_REF_V, KNOWN_REQ, UNIT_TYPE, decodeFrame, isKnownUnitType, keyOfRef, keyOfTail, refOfFrame,
-    type AssetList, type ChatAltUnit, type ChatChunk, type InlayList, type Ref, type UnitBody, type UnitType,
+    type AssetList, type ChatAltUnit, type ChatChunk, type ConversationChunk, type InlayList, type Ref, type UnitBody, type UnitType,
 } from '../format'
 
 /**
@@ -74,8 +74,8 @@ export function classifyRtbUnit(ref: Ref, type: UnitType, bytes: Uint8Array | nu
 }
 
 /**
- * A unit judged without a parent: `items` is the number of messages of a chat chunk (type 8) or of records of an
- * alternatives unit (type 25), and null for every other type.
+ * A unit judged without a parent: `items` is the number of messages of a chat chunk (type 8), of records of an
+ * alternatives unit (type 25) or of turns of a conversation chunk (type 33), and null for every other type.
  */
 export interface RtbUnitAlone {
     cls: RtbUnitClass
@@ -119,7 +119,8 @@ export function classifyRtbUnitAlone(tail: string, frameType: number, frame: Uin
             }
             const items = frameType === UNIT_TYPE.chatChunk
                 ? (checked.body as ChatChunk).msgs.length
-                : frameType === UNIT_TYPE.chatAlt ? (checked.body as ChatAltUnit).recs.length : null
+                : frameType === UNIT_TYPE.chatAlt ? (checked.body as ChatAltUnit).recs.length
+                : frameType === UNIT_TYPE.utilityTurnChunk ? (checked.body as ConversationChunk).turns.length : null
             return { cls: { status: 'ok', body: checked.body }, items }
         }
     }

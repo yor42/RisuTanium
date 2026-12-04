@@ -363,6 +363,7 @@ export const languageEnglish = {
     settingsShellDataFormatBinHint: "Upstream RisuAI can restore it. Data only this app uses is left out, and you'll see what before anything is saved.",
     settingsShellDataScope: 'What to include',
     settingsShellDataScopeFull: 'Everything',
+    settingsShellDataScopeFullRtbHint: 'A full backup includes your saved Utility conversations, including any file text quoted in them.',
     settingsShellDataScopePartial: 'Without character assets',
     settingsShellDataScopePartialHint: 'Saves the data, profile images, user and persona icons, backgrounds, and folder and preset images. Emotion images, additional assets, voice files, chat images and other media are not saved.',
     settingsShellDataScopeSettings: 'Settings only',
@@ -390,6 +391,11 @@ export const languageEnglish = {
     settingsShellDataLeaveOutChatDrafts: (drafts: number, hintChats: number) => [drafts > 0 ? (drafts === 1 ? '1 unsent message edit' : `${drafts} unsent message edits`) : '', hintChats > 0 ? `long-chat hints already shown in ${hintChats === 1 ? '1 chat' : `${hintChats} chats`}` : ''].filter((part) => part !== '').join(' and '),
     settingsShellDataLeaveOutPresetLocks: (count: number) => count === 1 ? '1 preset field lock' : `${count} preset field locks`,
     settingsShellDataLeaveOutTaskParameters: (count: number) => count === 1 ? '1 preset with per-task parameters' : `${count} presets with per-task parameters`,
+    settingsShellDataLeaveOutConversations: (count: number, unreadable: number, limits: boolean) => [
+        count > 0 ? (count === 1 ? '1 saved Utility conversation' : `${count} saved Utility conversations`) : '',
+        unreadable > 0 ? (unreadable === 1 ? '1 saved Utility conversation that could not be read' : `${unreadable} saved Utility conversations that could not be read`) : '',
+        limits ? 'the limits you set for saved Utility conversations' : '',
+    ].filter((part) => part !== '').join(' and '),
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
     settingsShellDataKindAlternatives: 'Alternative replies',
     settingsShellDataKindForkChat: 'Chat data only this app uses',
@@ -402,6 +408,7 @@ export const languageEnglish = {
     settingsShellDataKindChatDrafts: 'Unsent message edits and long-chat hints',
     settingsShellDataKindUsage: 'Usage statistics and model prices',
     settingsShellDataKindIrisHistory: 'Iris conversations',
+    settingsShellDataKindConversations: 'Saved Utility conversations and their limits',
     settingsShellDataLeaveOutRtb: 'Make .rtb instead',
     settingsShellDataLeaveOutContinue: 'Continue with .bin',
     settingsShellDataLeftOutRepeat: (kinds: string) => `Not in the last .bin file: ${kinds}`,
@@ -4441,6 +4448,7 @@ export const languageEnglish = {
         `${count === 1 ? '1 utility workspace is' : `${count} utility workspaces are`} saved on this device and in .rtb backups only, and a .bin backup file has no place for ${count === 1 ? 'it' : 'them'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count === 1 ? '1 theme pack is' : `${count} theme packs are`} saved on this device only, and a backup file has no place for ${count === 1 ? 'it or its files' : 'them or their files'}, so ${count === 1 ? 'it' : 'they'} would be left out of this backup. ${count === 1 ? 'It stays' : 'They stay'} in this app; only the backup lacks ${count === 1 ? 'it' : 'them'}. Create the backup without ${count === 1 ? 'it' : 'them'}? If you decline, no backup file is created. Nothing has been written yet.\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
+    backupConversationsConfirm: (what: string) => `A .bin backup has no place for saved Utility conversations or their limits, so this backup leaves out ${what}. This device keeps them, and .rtb backups include them. Create the backup without them?`,
     backupIrisHistoryConfirm: 'A .bin backup has no place for your Iris conversations, so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?',
     backupChroMemoryConfirm: 'A .bin backup has no place for your ChroMemory choice, its settings or its saved search data, so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?',
     backupChatDraftsConfirm: (drafts: number, hintChats: number) => `A .bin backup has no place for your unsent message edits or the long-chat hints already shown (${drafts === 1 ? '1 unsent edit' : `${drafts} unsent edits`}, ${hintChats === 1 ? '1 chat' : `${hintChats} chats`} with a hint shown), so this backup leaves them out. This device keeps them, and .rtb backups include them. Create the backup without them?`,
@@ -4666,6 +4674,11 @@ export const languageEnglish = {
         `Your latest changes could not be saved first, so they are not in this backup. It holds what was saved at ${savedAt}.`,
     rtbExportUnitsLeftOut: (count: number) =>
         count === 1 ? '1 saved item (a task preset or alternative reply) is damaged and could not be read, so it is not in the backup.' : `${count} saved items (task presets or alternative replies) are damaged and could not be read, so they are not in the backup.`,
+    rtbExportConversationsLeftOut: (count: number) =>
+        count === 1 ? '1 saved Utility conversation is damaged and could not be read, so it is not in the backup.' : `${count} saved Utility conversations are damaged and could not be read, so they are not in the backup.`,
+    rtbExportConversationsConfirm: (count: number, names: string[]) =>
+        `This backup leaves out ${count === 1 ? '1 saved Utility conversation that' : `${count} saved Utility conversations that`} could not be read: ${names.join(', ')}${count > names.length ? ` and ${count - names.length} more` : ''}. ${count === 1 ? 'It stays' : 'They stay'} on this device.`,
+    rtbExportConversationUntitled: 'Untitled conversation',
     rtbExportAssetsLeftOut: (count: number, names: string[]) =>
         `${count === 1 ? '1 image or file asset' : `${count} image or file assets`} could not be read, so ${count === 1 ? 'it is' : 'they are'} not in the backup. A character that uses ${count === 1 ? 'it' : 'one of them'} will show it as missing. Left out:\n\n${names.join('\n')}${count > names.length ? `\n...and ${count - names.length} more` : ''}`,
     rtbExportSideLeftOut: (count: number) =>
