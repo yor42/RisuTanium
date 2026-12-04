@@ -30,6 +30,8 @@
         buttonClass: string
         // Whether the card shows its fields, and whether a drag of this card is live (the card is dimmed).
         open: boolean
+        // An open card whose body content is not mounted yet: the body stays hidden and empty until the list mounts it.
+        deferBody: boolean
         dragging: boolean
         ontoggle: () => void
         // The press on the grip handle; the list decides whether it starts a drag.
@@ -43,7 +45,7 @@
         onresult: (result: StudioResult | null) => void
     }
 
-    let { item, index, count, editable, ownerLabel, customChainOfThought, sendChatAsSystem, fieldClass, lineClass, buttonClass, open, dragging, ontoggle, onhandle, onedit, onmove, onremove, onretype, onclose, onresult }: Props = $props()
+    let { item, index, count, editable, ownerLabel, customChainOfThought, sendChatAsSystem, fieldClass, lineClass, buttonClass, open, deferBody, dragging, ontoggle, onhandle, onedit, onmove, onremove, onretype, onclose, onresult }: Props = $props()
 
     const uid = $props.id()
     const bodyId = `studio-preset-template-body-${uid}`
@@ -362,8 +364,8 @@
             <Trash2Icon size={16} aria-hidden="true" />
         </button>
     </div>
-    <div id={bodyId} data-part="studio-preset-template-item-body" class={open ? 'flex flex-col gap-2' : ''} hidden={!open}>
-    {#if open}
+    <div id={bodyId} data-part="studio-preset-template-item-body" class={open && !deferBody ? 'flex flex-col gap-2' : ''} hidden={!open || deferBody}>
+    {#if open && !deferBody}
     {#if type === null}
         {#if storedType !== null}
             <p data-part="studio-preset-template-unknown" class="text-sm text-textcolor2">{language.studioPresetUnknownValue(storedType)}</p>

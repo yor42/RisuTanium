@@ -68,6 +68,11 @@ export async function drainMicrotasks(count = 200): Promise<void> {
     }
 }
 
+/** The number of frame callbacks waiting for `runFrame()`. */
+export function queuedFrameCount(): number {
+    return queue.length
+}
+
 /** Runs every frame callback queued so far, in order. Callbacks queued while it runs wait for the next frame. */
 export function runFrame(): void {
     const current = queue
