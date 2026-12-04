@@ -258,6 +258,7 @@ describe('the Additional Assets add button', () => {
         addButton(root).click()
         await settle()
 
+        expect(h.selectMultipleFileObjects).toHaveBeenCalledWith(expect.any(Array), { nativeSource: true })
         expect(h.saveAssetFromBlob.mock.calls.map((call) => (call[0] as File).name)).toEqual(['ok1.png', 'ok2.png'])
         expect(character.additionalAssets).toEqual([
             ['ok1.png', 'assets/saved', 'png'],
@@ -316,6 +317,7 @@ describe('the GPT-SoVITS reference-audio button', () => {
         refAudioButton(root).click()
         await settle()
 
+        expect(h.selectSingleFileObject).toHaveBeenCalledWith(expect.any(Array), { nativeSource: true })
         expect(character.gptSoVitsConfig.ref_audio_data).toEqual({ fileName: 'short.wav', assetId: 'assets/saved' })
         expect(h.alertError).not.toHaveBeenCalled()
     })

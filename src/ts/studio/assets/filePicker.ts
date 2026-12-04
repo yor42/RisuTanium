@@ -53,7 +53,9 @@ export interface PickDeps {
 
 const defaultDeps: PickDeps = {
     chooseSingle: (extensions) => selectSingleFileObject([...extensions]),
-    chooseMultiple: (extensions) => selectMultipleFileObjects([...extensions]),
+    // The multiple-file kinds include `asset`, which saves through `saveAssetFromBlob`; a portrait is read whole, so its
+    // single pick stays unarmed.
+    chooseMultiple: (extensions) => selectMultipleFileObjects([...extensions], { nativeSource: true }),
     limitBytes: pickedAssetLimitBytes,
     reportTooLarge: reportRefusedAssets,
 }

@@ -316,7 +316,7 @@
                 <th class="font-medium">{language.value}</th>
                 <th class="font-medium cursor-pointer w-10">
                     <button class="hover:text-textcolor" aria-label={language.add} onclick={async () => {
-                        const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'])
+                        const da = await selectMultipleFileObjects(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'], { nativeSource: true })
                         if(!da){
                             return
                         }

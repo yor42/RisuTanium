@@ -44,6 +44,18 @@ describe('the extension lists are the classic pickers\'', () => {
 })
 
 describe('pickFiles', () => {
+    // Compatibility guard (stage C): the default chooser arms the native asset save for the several-file picks, whose
+    // asset files go to saveAssetFromBlob, and leaves the whole-read portrait pick unarmed.
+    test('the default several-file chooser opts in to the native source and the single chooser does not', async () => {
+        const util = await import('../../util')
+        vi.mocked(util.selectMultipleFileObjects).mockResolvedValue([file('a.png')])
+        vi.mocked(util.selectSingleFileObject).mockResolvedValue(file('p.png'))
+        await pickFiles('asset')
+        expect(util.selectMultipleFileObjects).toHaveBeenCalledWith([...pickExtensions('asset')], { nativeSource: true })
+        await pickFiles('portrait')
+        expect(util.selectSingleFileObject).toHaveBeenCalledWith([...pickExtensions('portrait')])
+    })
+
     test('a portrait pick offers one file to the single chooser and returns it', async () => {
         const single = vi.fn(async (_extensions: readonly string[]) => file('a.png'))
         const result = await pickFiles('portrait', deps({ chooseSingle: single }))
