@@ -17,7 +17,7 @@ import { isAndroidTransport } from "src/ts/storage/tauriByteTransport";
 import { sleep } from "src/ts/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
-import { reportToolStep, type ToolLoopState, type ToolStepOutcome } from "../request/toolLoop";
+import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome } from "../request/toolLoop";
 import { authorizeToolCall } from "./toolAuthorize";
 import { markUserCall } from "./risuaccess/approvalBinding";
 import { raceAbort } from "../abortRace";
@@ -454,6 +454,11 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     const subject = ctx?.subject;
     const mcpURL = ctx?.mcpURL;
     const toolLoop = ctx?.toolLoop;
+    // The run's token budget is asked before anything else: a call it stops reaches neither the approval nor a client.
+    if(await budgetGate(toolLoop) === 'stop') {
+        reportToolStep(toolLoop, methodName, args, 'stopped');
+        return [{ type: 'text', text: stoppedBeforeText(methodName) }];
+    }
     // A refusal, denial or stop before dispatch is reported by the authorization; an authorized call is reported
     // here, once, after it ends.
     const refusal = await authorizeToolCall(methodName, args, { subject, mcpURL, toolLoop });

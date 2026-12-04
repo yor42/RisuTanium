@@ -5,6 +5,7 @@ import { getPageStorageMode } from '../../storage/pageStorageMode'
 import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteTransport'
 import { DBState } from '../../stores.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
+import type { UsageSinkEntry } from '../../usage/usageCapture'
 import type { TaskPreset } from './taskPreset'
 import { advertisedFor } from './advertisedFor'
 import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
@@ -20,8 +21,13 @@ import { checkUserTurn, readOnlyReason, TURN_STATES, type Conversation, type Rea
 import {
     appendUserTurn, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest,
     deletionCandidates, entryGuardTripped, getSavedConversation, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
-    settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes,
+    settleAssistantTurn, storedAssistantTurn, storedStep, totalSavedBytes, writeRecordField,
 } from './conversations/conversationStore'
+import {
+    addUsage, capJson, capLimit, capReached, capTokens, continueCap, editCap, emptyUsage, hasEstimate, isEmptyUsage, readCap, readUsage, usageCost, usageJson, usedTokens,
+    type CapField, type ConversationUsage, type UsageCost,
+} from './conversations/conversationUsage'
+import { resolvePrice } from '../../usage/usageView'
 import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
 import { hasWorkspace } from './workspace/workspaceModel.svelte'
 
@@ -85,6 +91,10 @@ export interface UtilityConversationState {
     readOnly: UtilityReadOnly | null
     /** True while a send is being checked (it may wait on the delete-oldest question), before its run starts. */
     preparing: boolean
+    /** What the open conversation has used so far, by model. */
+    usage: ConversationUsage
+    /** The open conversation's token cap and the allowance a Continue or an edit set. */
+    cap: CapField
 }
 
 /** The files a run's instructions came from: WorkspaceInstructions without the text itself. */
@@ -104,6 +114,8 @@ export const utilityConversation: UtilityConversationState = $state({
     turnMeta: [],
     readOnly: null,
     preparing: false,
+    usage: emptyUsage(),
+    cap: {},
 })
 
 /**
@@ -258,7 +270,7 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
 
 export type SendRefusal =
     | 'busy' | 'empty' | 'turn-over-limit' | 'turn-over-ceiling' | 'workspace-gone' | 'preset-gone'
-    | 'conversation-full' | 'entry-full' | 'storage-full' | 'read-only' | 'stale' | 'model-refused'
+    | 'conversation-full' | 'entry-full' | 'storage-full' | 'read-only' | 'stale' | 'model-refused' | 'cap-stopped'
 
 /**
  * How a send ended. A refusal at send steps 1 to 5 (and a refused total prompt on a saved conversation) creates no record
@@ -280,12 +292,22 @@ export interface DeleteOldestPrompt {
     remove: number
 }
 
+/** What a token-cap question shows: when it asks, the tokens used and the limit in force. `signal` dismisses it (a Stop or a delete). */
+export interface CapPrompt {
+    phase: 'pre-send' | 'in-run'
+    used: number
+    limit: number
+    signal?: AbortSignal
+}
+
 export interface UtilityPrompts {
     /** The delete-oldest question of a count or total limit. Resolves true to delete. */
     confirmDeleteOldest: (info: DeleteOldestPrompt) => Promise<boolean>
+    /** The token-cap question. Resolves true to Continue, false to Stop. */
+    confirmCap: (info: CapPrompt) => Promise<boolean>
 }
 
-const DECLINING_PROMPTS: UtilityPrompts = { confirmDeleteOldest: async () => false }
+const DECLINING_PROMPTS: UtilityPrompts = { confirmDeleteOldest: async () => false, confirmCap: async () => false }
 let prompts: UtilityPrompts = DECLINING_PROMPTS
 
 /**
@@ -319,6 +341,78 @@ export function getUtilityReadOnly(): UtilityReadOnly | null {
 export function isUtilityInterrupted(): boolean {
     const last = utilityConversation.turns[utilityConversation.turns.length - 1]
     return utilityConversation.runId === null && last !== undefined && last.role === 'user'
+}
+
+/** Writes the open conversation's cap to its saved copy; an unsaved or deleted conversation has none and ignores it, and an unreadable stored cap is left as it is. */
+function persistCap(conversationId: string): void {
+    if (utilityConversation.cap.memoryOnly) {
+        return
+    }
+    writeRecordField(conversationId, { key: 'cap', value: capJson(utilityConversation.cap) })
+}
+
+/** Writes the open conversation's usage to its saved copy; an unsaved or deleted conversation has none and ignores it, and an unreadable stored usage is left as it is. */
+function persistUsage(conversationId: string): void {
+    if (utilityConversation.usage.memoryOnly) {
+        return
+    }
+    writeRecordField(conversationId, { key: 'usage', value: usageJson(utilityConversation.usage) })
+}
+
+/** After an unsaved conversation was saved: the usage and cap it gathered while unsaved go to its new record. */
+function persistGathered(conversationId: string): void {
+    if (!isEmptyUsage(utilityConversation.usage)) {
+        persistUsage(conversationId)
+    }
+    if (Object.keys(capJson(utilityConversation.cap)).length > 0) {
+        persistCap(conversationId)
+    }
+}
+
+/** Sets the open conversation's cap to `cap` and keeps the saved copy in step. */
+function applyCap(conversationId: string, cap: CapField): void {
+    utilityConversation.cap = cap
+    persistCap(conversationId)
+}
+
+/**
+ * Edits the token cap of the open conversation: 0 turns it off, any other whole number counts from the usage now. Returns
+ * whether the value was applied; a read-only conversation, or a value that is not a whole number of at least 0, changes nothing.
+ */
+export function setUtilityCap(newTokens: number): boolean {
+    if (utilityConversation.readOnly !== null) {
+        return false
+    }
+    const next = editCap(usedTokens(utilityConversation.usage), utilityConversation.cap, newTokens)
+    if (next === null) {
+        return false
+    }
+    applyCap(utilityConversation.conversationId, next)
+    return true
+}
+
+export interface UtilityUsageView {
+    used: number
+    /** The limit in force, or null when the cap is off. */
+    limit: number | null
+    /** The cap setting in tokens (0 is off), as the cap field shows it. */
+    capTokens: number
+    /** True when any of the usage is an estimate. */
+    estimated: boolean
+    cost: UsageCost
+}
+
+/** What the usage line shows for the open conversation. */
+export function getUtilityUsage(): UtilityUsageView {
+    const usage = utilityConversation.usage
+    const overrides = DBState.db.usagePriceOverrides ?? {}
+    return {
+        used: usedTokens(usage),
+        limit: capLimit(utilityConversation.cap),
+        capTokens: capTokens(utilityConversation.cap),
+        estimated: hasEstimate(usage),
+        cost: usageCost(usage, (modelKey) => resolvePrice(modelKey, overrides, getModelInfo)),
+    }
 }
 
 function newId(): string {
@@ -388,6 +482,8 @@ function clearOpenConversation(): void {
     utilityConversation.conversationId = newId()
     utilityConversation.createdAt = Date.now()
     utilityConversation.readOnly = null
+    utilityConversation.usage = emptyUsage()
+    utilityConversation.cap = {}
     // A server allowed for the old conversation ends with it.
     noteActiveConversation(null)
 }
@@ -514,7 +610,19 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     if (saved !== undefined && entryGuardTripped(measured, again === null ? 2 : 1)) {
         return { kind: 'refused', result: refused('entry-full', language.utility.refusalEntryFull) }
     }
-    // 5: the pre-send cap gate belongs to the token-cap stage and goes here.
+    // 5: the pre-send cap gate. Stop sends nothing and keeps the typed text; Continue sets the next allowance and starts this run.
+    const used = usedTokens(utilityConversation.usage)
+    const limit = capLimit(utilityConversation.cap)
+    if (limit !== null && capReached(used, utilityConversation.cap)) {
+        const keepGoing = await prompts.confirmCap({ phase: 'pre-send', used, limit })
+        if (!keepGoing) {
+            return { kind: 'refused', result: refused('cap-stopped', '') }
+        }
+        if (utilityConversation.conversationId !== conversationId) {
+            return { kind: 'refused', result: refused('stale', '') }
+        }
+        applyCap(conversationId, continueCap(used, utilityConversation.cap))
+    }
     // 6: the count and total prompt, or the page guard.
     if (saved === undefined) {
         const candidate: Conversation = { id: conversationId, record: measured.record, turns: [...measured.turns, ...(again === null ? [userTurn] : [])] }
@@ -628,12 +736,18 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 persisted = false
                 notice = written.reason === 'entry-full' ? 'entry-full' : 'too-many-pages'
             }
+            else {
+                persistGathered(conversationId)
+            }
         }
         else {
             const written = saveUnsavedWhole(openAsConversation(limits, preset, [userTurn], keepTurns))
             if (written.ok === false) {
                 persisted = false
                 notice = written.reason === 'entry-full' ? 'entry-full' : 'too-many-pages'
+            }
+            else {
+                persistGathered(conversationId)
             }
         }
     }
@@ -712,6 +826,55 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
             toolLoop.advertised = advertised
             toolLoop.conversation = { key: `utility:${conversationId}`, mode: 'utility' }
+            // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
+            let runReported = 0
+            let pendingBudget: Promise<'go' | 'stop'> | null = null
+            const askInRun = async (): Promise<'go' | 'stop'> => {
+                const used = usedTokens(utilityConversation.usage) + runReported
+                const limit = capLimit(utilityConversation.cap)
+                if (limit === null || !capReached(used, utilityConversation.cap)) {
+                    return 'go'
+                }
+                const keepGoing = await prompts.confirmCap({ phase: 'in-run', used, limit, signal: run.signal })
+                if (!keepGoing || run.signal.aborted || utilityConversation.conversationId !== conversationId) {
+                    abortUtilityRun(run.id)
+                    return 'stop'
+                }
+                // Continue keeps this run and its allowance; grants are not touched.
+                applyCap(conversationId, continueCap(used, utilityConversation.cap))
+                return 'go'
+            }
+            toolLoop.budget = async () => {
+                if (run.signal.aborted || utilityConversation.conversationId !== conversationId) {
+                    return 'stop'
+                }
+                // Parallel tool calls of one round share one question. A question that throws ends the run as stopped.
+                try {
+                    pendingBudget ??= askInRun().finally(() => {
+                        pendingBudget = null
+                    })
+                    return await pendingBudget
+                } catch {
+                    abortUtilityRun(run.id)
+                    return 'stop'
+                }
+            }
+            const applyUsage = (entry: UsageSinkEntry): void => {
+                runReported = 0
+                if (utilityConversation.conversationId === conversationId) {
+                    utilityConversation.usage = addUsage(utilityConversation.usage, entry)
+                    persistUsage(conversationId)
+                    return
+                }
+                // The user moved on: a saved copy still takes the usage; a deleted or never-saved one drops it.
+                const saved = getSavedConversation(conversationId)
+                if (saved !== undefined) {
+                    const stored = readUsage(saved.record.usage)
+                    if (!stored.memoryOnly) {
+                        writeRecordField(conversationId, { key: 'usage', value: usageJson(addUsage(stored, entry)) })
+                    }
+                }
+            }
             // A conversation server grant is offered and honoured only for the conversation now open (#1265).
             noteActiveConversation(toolLoop.conversation.key)
             if (workspaceId !== null) {
@@ -750,6 +913,10 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 noJsonSchema: true,
                 blockPlugins: true,
                 usagePurpose: 'utility',
+                usageSink: applyUsage,
+                usageProgress: (soFar) => {
+                    runReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
+                },
             }, 'model', run.signal)
             await settleTurn(result, turn, run.signal)
             // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
@@ -882,6 +1049,8 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     if (presetRecord !== null && typeof presetRecord.id === 'string' && DBState.db.taskPresets?.some((preset) => preset.id === presetRecord.id)) {
         utilitySelection.presetId = presetRecord.id
     }
+    utilityConversation.usage = readUsage(target.record.usage)
+    utilityConversation.cap = readCap(target.record.cap)
     utilityConversation.readOnly = readOnlyReason(target) ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
     return 'opened'
 }

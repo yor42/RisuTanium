@@ -31,8 +31,8 @@ import { slotConnection } from 'src/ts/connections/connections';
 import { afterLimit, clearLease, newKeyRotation, splitKeys, type KeyRotation } from './keyRing';
 import { SecretRefError } from '../../secretRef';
 import { VaultKeyUnavailableError } from 'src/ts/connections/keyVaultStore.svelte';
-import { beginUsageCapture, settleUsage, settleUsageFailure, usageModelKey } from '../../usage/usageCapture';
-import type { UsageMeterState, UsagePurpose } from '../../usage/usageTypes';
+import { beginUsageCapture, settleUsage, settleUsageFailure, usageModelKey, type UsageSinkEntry } from '../../usage/usageCapture';
+import type { TokenUsage, UsageMeterState, UsagePurpose } from '../../usage/usageTypes';
 import type { NativeReplyGrant } from '../../nativeReply/grant';
 import { raceAbort } from '../abortRace';
 
@@ -90,6 +90,12 @@ interface requestDataArgument{
     // Set by `requestChatDataMain` on every attempt: the provider call sites report each response's usage to it.
     // Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     usageMeter?: UsageMeterState
+    // Set only by a Utility run: receives each settled attempt's reported or estimated usage once, after the ledger write.
+    // A sink that throws changes nothing. Never cloned and never handed to a plugin: the plugin provider builds its own argument.
+    usageSink?: (entry: UsageSinkEntry) => void
+    // Set only by a Utility run: called with the running sum of the attempt's reported usage after each report, so a
+    // tool round can see the spend before the attempt settles. Never cloned and never handed to a plugin.
+    usageProgress?: (soFar: TokenUsage) => void
     // Set only by the main chat send. Offered to the first attempt of the first fallback model alone, and bound only by an
     // eligible request. Never cloned and never handed to a plugin: the plugin provider builds its own argument.
     nativeReplyGrant?: NativeReplyGrant
