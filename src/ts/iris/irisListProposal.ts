@@ -9,7 +9,7 @@ import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import type { character } from '../storage/database.svelte'
 import { createLiveReader, isRestrictedCharacter } from '../studio/edit/studioSetters'
-import { displayParentKeys, isFolderRow, isLoreRow, trackedOf } from '../studio/edit/loreListModel'
+import { displayParentKeys, folderDeleteCounts, isFolderRow, isLoreRow, trackedOf } from '../studio/edit/loreListModel'
 import { classifyRegexList, classifyRegexRow, REGEX_STAGES } from '../studio/edit/regexEntry'
 import { regexProblems } from '../studio/edit/regexCheck'
 import { regexTwinCount } from '../studio/edit/regexListOps'
@@ -20,6 +20,8 @@ import { escapeForApproval, clipMiddle } from '../process/mcp/risuaccess/writeAp
 import { IRIS_MAX_CHARS, irisBucketKey } from './irisDialogue'
 import { linksAdded, mergeLinks, type LinkWarning } from './irisLinks'
 import {
+    drawFolderKeys,
+    folderKeyHolder,
     planGreetings,
     planLore,
     planRegex,
@@ -41,6 +43,7 @@ import type {
     IrisListSize,
     IrisLoreBefore,
     IrisLoreChange,
+    IrisLoreDest,
     IrisLoreField,
     IrisLoreProposal,
     IrisLoreSet,
@@ -69,7 +72,21 @@ export const IRIS_READ_LORE_MAX = 20
 
 export type Refusal = { ok: false, error: string }
 
-export type ParsedLoreChange = { op: IrisListOp, index: number | null, name: string | null, before: number | null, set: IrisLoreSet, keys: readonly string[] | null, secondaryKeys: readonly string[] | null }
+/** The `folder` argument of an add, an addFolder or a move: the top level, a read index, or an earlier addFolder (by its position in the suggestion). */
+export type ParsedLoreDest = { kind: 'top' } | { kind: 'index', index: number } | { kind: 'created', change: number }
+export type LoreOpName = IrisListOp | 'addFolder'
+export type ParsedLoreChange = {
+    op: LoreOpName
+    index: number | null
+    name: string | null
+    before: number | null
+    set: IrisLoreSet
+    keys: readonly string[] | null
+    secondaryKeys: readonly string[] | null
+    ref: string | null
+    /** Null when the argument was absent. */
+    folder: ParsedLoreDest | null
+}
 export type ParsedRegexChange = { op: IrisListOp, index: number | null, name: string | null, before: number | null, set: IrisRegexSet }
 export type ParsedGreetingChange = { op: IrisListOp, index: number | null, before: number | null, text: string | null }
 
@@ -123,17 +140,18 @@ export function noteName(name: string, fallback: string): string {
     return points.length <= IRIS_NOTE_NAME_POINTS ? text : `${points.slice(0, IRIS_NOTE_NAME_POINTS).join('')}…`
 }
 
-function opWord(op: IrisListOp): string {
+/** The word of a row's operation; a folder operation has its own word (the only place the folder words are read). */
+function opWord(op: IrisListOp, folder: boolean): string {
     switch (op) {
-        case 'add': return language.iris.listOpAdd
-        case 'change': return language.iris.listOpChange
-        case 'delete': return language.iris.listOpDelete
-        case 'move': return language.iris.listOpMove
+        case 'add': return folder ? language.iris.listOpAddFolder : language.iris.listOpAdd
+        case 'change': return folder ? language.iris.listOpRenameFolder : language.iris.listOpChange
+        case 'delete': return folder ? language.iris.listOpDeleteFolder : language.iris.listOpDelete
+        case 'move': return folder ? language.iris.listOpMoveFolder : language.iris.listOpMove
     }
 }
 
-function labelFor(op: IrisListOp, name: string, fallback: string): string {
-    return fillLang(language.iris.listRow, { op: opWord(op), name: noteName(name, fallback) })
+function labelFor(op: IrisListOp, name: string, fallback: string, folder = false): string {
+    return fillLang(language.iris.listRow, { op: opWord(op, folder), name: noteName(name, fallback) })
 }
 
 /** The row header's name: escaped on one line and clipped; the unnamed text when there is no name. */
@@ -169,10 +187,13 @@ function regexShownName(row: unknown): string {
 
 // ---------------------------------------------------------------- parse
 
-const LORE_ARGS = ['op', 'index', 'name', 'before', 'comment', 'keys', 'secondaryKeys', 'content', 'alwaysActive', 'selective', 'insertOrder', 'useRegex']
+const LORE_ARGS = ['op', 'index', 'name', 'before', 'comment', 'keys', 'secondaryKeys', 'content', 'alwaysActive', 'selective', 'insertOrder', 'useRegex', 'ref', 'folder']
 const REGEX_ARGS = ['op', 'index', 'name', 'before', 'comment', 'in', 'out', 'type', 'flags']
 const GREETING_ARGS = ['op', 'index', 'before', 'text']
-const OPS: readonly string[] = ['add', 'change', 'delete', 'move']
+const OPS: readonly IrisListOp[] = ['add', 'change', 'delete', 'move']
+const LORE_OPS: readonly LoreOpName[] = [...OPS, 'addFolder']
+/** The name a created folder gets for later changes of the same suggestion to refer to it. */
+const REF_PATTERN = /^[A-Za-z0-9_-]{1,40}$/
 
 function tooLong(where: string, arg: string): Refusal {
     return refuse(`${where}: "${arg}" is too long to suggest in one step.`)
@@ -185,17 +206,21 @@ function boundCheck(id: unknown, owner: { chaId: string, name: string }): Refusa
     return null
 }
 
-type Shape = { op: IrisListOp, index: number | null, before: number | null }
+type Shape<Op extends string> = { op: Op, index: number | null, before: number | null }
 
-function readShape(raw: Dict, where: string, allowed: readonly string[], needsIndex: boolean): Shape | Refusal {
+function isOneOf<T extends string>(list: readonly T[], value: string): value is T {
+    return (list as readonly string[]).includes(value)
+}
+
+function readShape<Op extends string>(raw: Dict, where: string, allowed: readonly string[], ops: readonly Op[], needsIndex: boolean): Shape<Op> | Refusal {
     for (const key of Object.keys(raw)) {
         if (!allowed.includes(key)) {
             return refuse(`${where}: "${key}" cannot be set here. The arguments are: ${allowed.join(', ')}.`)
         }
     }
     const op = raw.op
-    if (typeof op !== 'string' || !OPS.includes(op)) {
-        return refuse(`${where}: "op" must be one of add, change, delete, move.`)
+    if (typeof op !== 'string' || !isOneOf(ops, op)) {
+        return refuse(`${where}: "op" must be one of ${ops.join(', ')}.`)
     }
     let index: number | null = null
     if (raw.index !== undefined) {
@@ -204,10 +229,11 @@ function readShape(raw: Dict, where: string, allowed: readonly string[], needsIn
         }
         index = raw.index
     }
-    if (op === 'add' && index !== null) {
+    const adds = op === 'add' || op === 'addFolder'
+    if (adds && index !== null) {
         return refuse(`${where}: an added entry has no "index"; it is appended at the end.`)
     }
-    if (op !== 'add' && needsIndex && index === null) {
+    if (!adds && needsIndex && index === null) {
         return refuse(`${where}: "index" is required.`)
     }
     let before: number | null = null
@@ -220,11 +246,11 @@ function readShape(raw: Dict, where: string, allowed: readonly string[], needsIn
         }
         before = raw.before
     }
-    return { op: op as IrisListOp, index, before }
+    return { op, index, before }
 }
 
-function readName(raw: Dict, where: string, shape: Shape): { name: string | null } | Refusal {
-    if (shape.op === 'add') {
+function readName(raw: Dict, where: string, shape: Shape<LoreOpName>): { name: string | null } | Refusal {
+    if (shape.op === 'add' || shape.op === 'addFolder') {
         if (raw.name !== undefined) {
             return refuse(`${where}: an added entry has no "name" to check; give "comment" for its name.`)
         }
@@ -274,6 +300,36 @@ function isRefusal(value: unknown): value is Refusal {
     return isRecord(value) && value.ok === false
 }
 
+/** The `ref` of an addFolder: a short plain name no earlier addFolder of the suggestion used. */
+function readRef(raw: Dict, where: string, op: LoreOpName, k: number, seen: Map<string, number>): string | null | Refusal {
+    if (raw.ref === undefined) return null
+    if (op !== 'addFolder') return refuse(`${where}: "ref" is only for addFolder.`)
+    if (typeof raw.ref !== 'string' || !REF_PATTERN.test(raw.ref)) {
+        return refuse(`${where}: "ref" must be 1 to 40 letters, digits, "_" or "-".`)
+    }
+    if (seen.has(raw.ref)) return refuse(`${where}: "ref" ${JSON.stringify(raw.ref)} is already the ref of an earlier addFolder.`)
+    seen.set(raw.ref, k)
+    return raw.ref
+}
+
+/** The `folder` of an add, addFolder or move: null for the top level, a read index, or the ref of an earlier addFolder. */
+function readDest(raw: Dict, where: string, op: LoreOpName, seen: ReadonlyMap<string, number>): ParsedLoreDest | null | Refusal {
+    const value = raw.folder
+    if (value === undefined) return null
+    if (op !== 'add' && op !== 'addFolder' && op !== 'move') return refuse(`${where}: "folder" is only for add, addFolder and move.`)
+    if (value === null) return { kind: 'top' }
+    if (typeof value === 'number') {
+        if (!Number.isInteger(value) || value < 0) return refuse(`${where}: "folder" must be a whole number (the index of a folder, as read), the ref of an earlier addFolder, or null for the top level.`)
+        return { kind: 'index', index: value }
+    }
+    if (typeof value === 'string') {
+        const change = seen.get(value)
+        if (change === undefined) return refuse(`${where}: "folder" ${JSON.stringify(value)} is not the "ref" of an earlier addFolder.`)
+        return { kind: 'created', change }
+    }
+    return refuse(`${where}: "folder" must be a whole number (the index of a folder, as read), the ref of an earlier addFolder, or null for the top level.`)
+}
+
 function changeArray(args: unknown, owner: { chaId: string, name: string }): { changes: unknown[] } | Refusal {
     if (!isRecord(args)) {
         return refuse('The arguments must be an object.')
@@ -295,6 +351,55 @@ function changeArray(args: unknown, owner: { chaId: string, name: string }): { c
     return { changes }
 }
 
+/** One lorebook change: its settings, keys, `ref` and `folder`, checked against what its op takes. */
+function readLoreChange(raw: Dict, where: string, k: number, shape: Shape<LoreOpName>, name: string | null, refs: Map<string, number>): ParsedLoreChange | Refusal {
+    const comment = readOneLine(raw, 'comment', where)
+    const content = readText(raw, 'content', where)
+    const keys = readKeys(raw, 'keys', where)
+    const secondaryKeys = readKeys(raw, 'secondaryKeys', where)
+    const alwaysActive = readBool(raw, 'alwaysActive', where)
+    const selective = readBool(raw, 'selective', where)
+    const useRegex = readBool(raw, 'useRegex', where)
+    for (const part of [comment, content, keys, secondaryKeys, alwaysActive, selective, useRegex]) {
+        if (isRefusal(part)) return part
+    }
+    let insertorder: number | undefined
+    if (raw.insertOrder !== undefined) {
+        if (typeof raw.insertOrder !== 'number' || !Number.isInteger(raw.insertOrder) || raw.insertOrder < 0 || raw.insertOrder > 1000) {
+            return refuse(`${where}: "insertOrder" must be a whole number from 0 to 1000.`)
+        }
+        insertorder = raw.insertOrder
+    }
+    const folder = readDest(raw, where, shape.op, refs)
+    if (isRefusal(folder)) return folder
+    const ref = readRef(raw, where, shape.op, k, refs)
+    if (isRefusal(ref)) return ref
+    const set: IrisLoreSet = {}
+    if (typeof comment === 'string') set.comment = comment
+    if (Array.isArray(keys)) set.key = keys.join(',')
+    if (Array.isArray(secondaryKeys)) set.secondkey = secondaryKeys.join(',')
+    if (typeof content === 'string') set.content = content
+    if (typeof alwaysActive === 'boolean') set.alwaysActive = alwaysActive
+    if (typeof selective === 'boolean') set.selective = selective
+    if (insertorder !== undefined) set.insertorder = insertorder
+    if (typeof useRegex === 'boolean') set.useRegex = useRegex
+    const touched = Object.keys(set).length
+    if (shape.op === 'addFolder' && Object.keys(set).some((field) => field !== 'comment')) {
+        return refuse(`${where}: an addFolder takes only "comment", "ref" and "folder".`)
+    }
+    if (shape.op === 'change' && touched === 0) {
+        return refuse(`${where}: name at least one setting to change.`)
+    }
+    if ((shape.op === 'delete' || shape.op === 'move') && touched > 0) {
+        return refuse(`${where}: a ${shape.op} takes no settings.`)
+    }
+    return {
+        op: shape.op, index: shape.index, name, before: shape.before, set,
+        keys: Array.isArray(keys) ? keys : null, secondaryKeys: Array.isArray(secondaryKeys) ? secondaryKeys : null,
+        ref, folder,
+    }
+}
+
 /**
  * Checks the model's arguments of one list tool. A suggestion with any refused part is refused whole. Everything that
  * needs the stored rows (names, kinds, couplings, the compile of a pattern) is checked by the snapshot.
@@ -303,6 +408,7 @@ export function parseListArgs(list: IrisListName, args: unknown, owner: { chaId:
     const given = changeArray(args, owner)
     if ('ok' in given) return given
     const out: unknown[] = []
+    const refs = new Map<string, number>()
     for (let k = 0; k < given.changes.length; k++) {
         const raw = given.changes[k]
         const where = `Change ${k + 1}`
@@ -310,7 +416,17 @@ export function parseListArgs(list: IrisListName, args: unknown, owner: { chaId:
             return refuse(`${where} must be an object.`)
         }
         const allowed = list === 'globalLore' ? LORE_ARGS : list === 'customscript' ? REGEX_ARGS : GREETING_ARGS
-        const shape = readShape(raw, where, allowed, true)
+        if (list === 'globalLore') {
+            const loreShape = readShape(raw, where, allowed, LORE_OPS, true)
+            if ('ok' in loreShape) return loreShape
+            const named = readName(raw, where, loreShape)
+            if ('ok' in named) return named
+            const parsedLore = readLoreChange(raw, where, k, loreShape, named.name, refs)
+            if (isRefusal(parsedLore)) return parsedLore
+            out.push(parsedLore)
+            continue
+        }
+        const shape = readShape(raw, where, allowed, OPS, true)
         if ('ok' in shape) return shape
         if (list === 'alternateGreetings') {
             const text = readText(raw, 'text', where)
@@ -326,46 +442,6 @@ export function parseListArgs(list: IrisListName, args: unknown, owner: { chaId:
         }
         const named = readName(raw, where, shape)
         if ('ok' in named) return named
-        if (list === 'globalLore') {
-            const comment = readOneLine(raw, 'comment', where)
-            const content = readText(raw, 'content', where)
-            const keys = readKeys(raw, 'keys', where)
-            const secondaryKeys = readKeys(raw, 'secondaryKeys', where)
-            const alwaysActive = readBool(raw, 'alwaysActive', where)
-            const selective = readBool(raw, 'selective', where)
-            const useRegex = readBool(raw, 'useRegex', where)
-            for (const part of [comment, content, keys, secondaryKeys, alwaysActive, selective, useRegex]) {
-                if (isRefusal(part)) return part
-            }
-            let insertorder: number | undefined
-            if (raw.insertOrder !== undefined) {
-                if (typeof raw.insertOrder !== 'number' || !Number.isInteger(raw.insertOrder) || raw.insertOrder < 0 || raw.insertOrder > 1000) {
-                    return refuse(`${where}: "insertOrder" must be a whole number from 0 to 1000.`)
-                }
-                insertorder = raw.insertOrder
-            }
-            const set: IrisLoreSet = {}
-            if (typeof comment === 'string') set.comment = comment
-            if (Array.isArray(keys)) set.key = keys.join(',')
-            if (Array.isArray(secondaryKeys)) set.secondkey = secondaryKeys.join(',')
-            if (typeof content === 'string') set.content = content
-            if (typeof alwaysActive === 'boolean') set.alwaysActive = alwaysActive
-            if (typeof selective === 'boolean') set.selective = selective
-            if (insertorder !== undefined) set.insertorder = insertorder
-            if (typeof useRegex === 'boolean') set.useRegex = useRegex
-            const touched = Object.keys(set).length
-            if (shape.op === 'change' && touched === 0) {
-                return refuse(`${where}: name at least one setting to change.`)
-            }
-            if ((shape.op === 'delete' || shape.op === 'move') && touched > 0) {
-                return refuse(`${where}: a ${shape.op} takes no settings.`)
-            }
-            out.push({
-                op: shape.op, index: shape.index, name: named.name, before: shape.before, set,
-                keys: Array.isArray(keys) ? keys : null, secondaryKeys: Array.isArray(secondaryKeys) ? secondaryKeys : null,
-            } satisfies ParsedLoreChange)
-            continue
-        }
         const comment = readOneLine(raw, 'comment', where)
         const find = readText(raw, 'in', where)
         const replacement = readText(raw, 'out', where)
@@ -419,7 +495,7 @@ function fromFailure(failure: PlanFailure): Refusal {
 }
 
 /** Whether a duplicated or out-of-range target would be named; returns the first problem or null. */
-function targetsProblem(changes: readonly { op: IrisListOp, index: number | null, before: number | null }[], length: number): Refusal | null {
+function targetsProblem(changes: readonly { op: LoreOpName, index: number | null, before: number | null, folder?: ParsedLoreDest | null }[], length: number): Refusal | null {
     const seen = new Set<number>()
     const deleted = new Set<number>()
     for (const change of changes) {
@@ -427,7 +503,12 @@ function targetsProblem(changes: readonly { op: IrisListOp, index: number | null
     }
     for (let k = 0; k < changes.length; k++) {
         const change = changes[k]
-        if (change.op === 'add') continue
+        const dest = change.folder
+        if (dest !== undefined && dest !== null && dest.kind === 'index') {
+            if (dest.index >= length) return problem(k, change.op, `"folder" ${dest.index} is not in the list, which has ${length} entries.`)
+            if (deleted.has(dest.index)) return problem(k, change.op, `"folder" ${dest.index} is a folder this suggestion deletes.`)
+        }
+        if (change.op === 'add' || change.op === 'addFolder') continue
         const index = change.index
         if (index === null || index >= length) {
             return problem(k, change.op, `index ${index} is not in the list, which has ${length} entries.`)
@@ -524,6 +605,19 @@ function stepPosition(step: RowPlanStep | undefined, which: 'from' | 'after'): I
 
 // ---------------------------------------------------------------- lorebook snapshot
 
+/** Why the row at `index` cannot be addressed as a folder (named `what` in the text): not a folder, or its key is shared. Null when it can. The key is never quoted. */
+function folderProblem(rows: readonly unknown[], index: number, what: string): string | null {
+    const row = rows[index]
+    if (!isFolderRow(row)) return `${what} is not a folder Iris can address.`
+    return folderKeyHolder(rows, row.key) === index ? null : `${what} shares its internal key with another folder, so Iris cannot address it. Handle it in Studio.`
+}
+
+type Dest = { into: IrisLoreDest, container: string | null }
+
+function isDest(value: Dest | Refusal): value is Dest {
+    return 'into' in value
+}
+
 function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { ok: true, proposal: IrisLoreProposal } | Refusal {
     const reader = createLiveReader({ character: owner, chat: null })
     const rows = reader.objList?.('lore') ?? null
@@ -537,14 +631,45 @@ function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { 
     const changes: IrisLoreChange[] = []
     const cards: { name: string, fallback: string }[] = []
     const unnamed = language.sidebarUi.unnamedLore
+    const unnamedFolder = language.sidebarUi.unnamedFolder
     const parts: LinkWarning[] = []
+    // The keys of the folders this suggestion creates exist for the dry run only; the proposal never holds them.
+    const created = parsed.flatMap((change, k) => (change.op === 'addFolder' ? [k] : []))
+    const drawn = drawFolderKeys(rows, created.length)
+    if (drawn === null) return refuse('The lorebook of this character cannot take new folders now.')
+    const keyOfCreated = new Map<number, string>(created.map((k, n) => [k, drawn[n]]))
     const targetOfIndex = (index: number): IrisLoreTarget | null => {
         const tracked = trackedOf(rows, index)
         const json = canonicalJson(rows[index])
-        return tracked === null || json === null ? null : { index, id: tracked.id, json, twins: regexTwinCount(rows, rows[index]) }
+        const row = rows[index]
+        return tracked === null || json === null ? null : { index, id: tracked.id, json, twins: regexTwinCount(rows, row), key: isFolderRow(row) ? row.key : null }
+    }
+    const destOf = (k: number, dest: ParsedLoreDest | null): Dest | Refusal => {
+        if (dest === null || dest.kind === 'top') return { into: { kind: 'top' }, container: null }
+        if (dest.kind === 'created') return { into: dest, container: keyOfCreated.get(dest.change) ?? null }
+        const unusable = folderProblem(rows, dest.index, `"folder" ${dest.index}`)
+        if (unusable !== null) return problem(k, parsed[k].op, unusable)
+        const target = targetOfIndex(dest.index)
+        const row = rows[dest.index]
+        if (target === null || !isFolderRow(row)) return problem(k, parsed[k].op, `"folder" ${dest.index} holds a value that cannot be stored as plain data.`)
+        return { into: { kind: 'folder', target }, container: row.key }
     }
     for (let k = 0; k < parsed.length; k++) {
         const change = parsed[k]
+        if (change.op === 'addFolder') {
+            const dest = destOf(k, change.folder)
+            if (isRefusal(dest)) return dest
+            const key = keyOfCreated.get(k)
+            if (key === undefined) return problem(k, 'addFolder', 'its folder key could not be drawn.')
+            const name = change.set.comment ?? ''
+            changes.push({
+                op: 'addFolder', name, ref: change.ref, into: dest.into, label: labelFor('add', name, unnamedFolder, true),
+                row: { op: 'add', name, header: headerFor(name, unnamedFolder), settings: [], from: null, to: null, folder: true },
+            })
+            plan.push({ op: 'addFolder', name, key, container: dest.container })
+            cards.push({ name, fallback: unnamedFolder })
+            continue
+        }
         if (change.op === 'add') {
             const values: IrisLoreValues = {
                 comment: change.set.comment ?? '', key: change.set.key ?? '', secondkey: change.set.secondkey ?? '', content: change.set.content ?? '',
@@ -553,13 +678,15 @@ function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { 
             }
             const merged = couplingProblem(values.useRegex, values.selective, values.alwaysActive) ?? parseKeyProblem(values.key, values.useRegex, change.keys) ?? parseKeyProblem(values.secondkey, values.useRegex, change.secondaryKeys)
             if (merged) return problem(k, 'add', merged)
+            const dest = destOf(k, change.folder)
+            if (isRefusal(dest)) return dest
             const shown = LORE_ORDER.filter((field) => field !== 'comment' && change.set[field] !== undefined)
             const settings = shown.map((field) => setting(loreTitle(field), null, shownValue(field, values[field])))
             changes.push({
-                op: 'add', values, label: labelFor('add', values.comment, unnamed),
+                op: 'add', values, into: dest.into, label: labelFor('add', values.comment, unnamed),
                 row: { op: 'add', name: values.comment, header: headerFor(values.comment, unnamed), settings, from: null, to: null },
             })
-            plan.push({ op: 'add', values, id: uuidv4() })
+            plan.push({ op: 'add', values, id: uuidv4(), container: dest.container })
             cards.push({ name: values.comment, fallback: unnamed })
             parts.push(linkPart('', values.content))
             continue
@@ -567,18 +694,30 @@ function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { 
         const index = change.index as number
         const row = rows[index]
         if (!isLoreRow(row)) return problem(k, change.op, `entry ${index} is not a lorebook entry.`)
-        if (row.mode === 'folder') return problem(k, change.op, `entry ${index} is a folder. Iris cannot change folders.`)
         if (row.mode === 'child') return problem(k, change.op, `entry ${index} is a link to a chat entry, not an entry of this lorebook.`)
+        const isFolder = row.mode === 'folder'
+        if (isFolder) {
+            const unusable = folderProblem(rows, index, `entry ${index}`)
+            if (unusable !== null) return problem(k, change.op, unusable)
+        }
         const readName = loreReadName(row)
         if (readName === null) return problem(k, change.op, `entry ${index} cannot be read.`)
         if (change.name !== readName) return problem(k, change.op, `entry ${index} is named ${JSON.stringify(readName)}, not ${JSON.stringify(change.name)}. Read the entries again.`)
         const target = targetOfIndex(index)
         if (target === null) return problem(k, change.op, `entry ${index} holds a value that cannot be stored as plain data.`)
-        const shownName = loreShownName(row)
-        const label = labelFor(change.op, shownName, unnamed)
-        const header = headerFor(shownName, unnamed)
-        cards.push({ name: shownName, fallback: unnamed })
+        // A folder is named by its name only, never by its key.
+        const shownName = isFolder ? (typeof row.comment === 'string' ? row.comment : '') : loreShownName(row)
+        const fallback = isFolder ? unnamedFolder : unnamed
+        const label = labelFor(change.op, shownName, fallback, isFolder)
+        const header = headerFor(shownName, fallback)
+        const flag = isFolder ? { folder: true as const } : {}
+        cards.push({ name: shownName, fallback })
         if (change.op === 'delete') {
+            if (isFolder) {
+                changes.push({ op: 'deleteFolder', target, label, row: { op: 'delete', name: shownName, header, settings: [], from: null, to: null, ...flag } })
+                plan.push({ op: 'deleteFolder', at: index })
+                continue
+            }
             const settings: IrisListCardSetting[] = []
             for (const field of LORE_ORDER) {
                 if (field === 'comment' || !Object.hasOwn(row, field)) continue
@@ -594,20 +733,37 @@ function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { 
         if (change.op === 'move') {
             const anchorIndex = change.before
             let anchor: ReturnType<typeof targetOfIndex> = null
+            let anchorContainer: string | null = null
             if (anchorIndex !== null) {
                 const anchorRow = rows[anchorIndex]
                 if (!isLoreRow(anchorRow)) return problem(k, 'move', `"before" ${anchorIndex} is not a lorebook entry.`)
+                if (anchorRow.mode === 'folder') {
+                    const unusable = folderProblem(rows, anchorIndex, `"before" ${anchorIndex}`)
+                    if (unusable !== null) return problem(k, 'move', unusable)
+                }
                 anchor = targetOfIndex(anchorIndex)
                 if (anchor === null) return problem(k, 'move', `entry ${anchorIndex} holds a value that cannot be stored as plain data.`)
-                if (parents[anchorIndex] !== parents[index]) return problem(k, 'move', 'an entry can only be moved within its own folder (or the top level): entries cannot be put into or taken out of folders.')
+                anchorContainer = parents[anchorIndex] ?? null
             }
-            changes.push({ op: 'move', target, container: parents[index] ?? null, anchor, label, row: { op: 'move', name: shownName, header, settings: [], from: null, to: null } })
-            plan.push({ op: 'move', at: index, anchorAt: anchorIndex })
+            const resolved = change.folder === null ? null : destOf(k, change.folder)
+            let dest: Dest | null = null
+            if (resolved !== null) {
+                if (!isDest(resolved)) return resolved
+                dest = resolved
+            }
+            changes.push({
+                op: 'move', target, container: parents[index] ?? null, anchor, anchorContainer, into: dest === null ? null : dest.into, label,
+                row: { op: 'move', name: shownName, header, settings: [], from: null, to: null, ...flag },
+            })
+            plan.push({ op: 'move', at: index, anchorAt: anchorIndex, ...(dest === null ? {} : { container: dest.container }) })
             continue
         }
         // change
         const before: IrisLoreBefore = {}
         const settings: IrisListCardSetting[] = []
+        if (isFolder && Object.keys(change.set).some((field) => field !== 'comment')) {
+            return problem(k, 'change', 'a folder can only be renamed: name only the "comment".')
+        }
         for (const field of LORE_ORDER) {
             const value = change.set[field]
             if (value === undefined) continue
@@ -623,6 +779,13 @@ function loreSnapshot(owner: character, parsed: readonly ParsedLoreChange[]): { 
             if (reading.had && reading.value === value) return problem(k, 'change', `"${field}" already holds this value.`)
             before[field] = reading
             settings.push(setting(loreTitle(field), reading.had ? shownValue(field, reading.value) : null, shownValue(field, value)))
+        }
+        if (isFolder) {
+            const name = change.set.comment as string
+            const reading = before.comment as IrisReading
+            changes.push({ op: 'renameFolder', target, name, before: reading, label, row: { op: 'change', name: shownName, header, settings, from: null, to: null, ...flag } })
+            plan.push({ op: 'renameFolder', at: index, name, before: reading })
+            continue
         }
         const touched = LORE_ORDER.filter((field) => change.set[field] !== undefined)
         const valueOf = <F extends 'useRegex' | 'selective' | 'alwaysActive'>(field: F): boolean => (change.set[field] ?? row[field]) === true
@@ -914,10 +1077,18 @@ export function snapshotListProposal(owner: character, parsed: ParsedList): { ok
 
 type ReadFolder = { name: string, index: number }
 
-/** The lorebook entries at the given indexes of the open character's `globalLore`, with every setting Iris may propose. */
+/** The most direct members one folder row of the read tool lists. */
+export const IRIS_READ_FOLDER_MEMBERS = 50
+
+/**
+ * The lorebook entries at the given indexes of the open character's `globalLore`, with every setting Iris may propose. A
+ * folder row lists what it holds instead of settings; a folder is named by the name the propose tools check (`loreReadName`),
+ * and no folder key is ever returned.
+ */
 export function readLoreEntries(owner: character, indexes: readonly number[]): { ok: true, entries: object[] } | Refusal {
     const rows: readonly unknown[] = Array.isArray(owner.globalLore) ? owner.globalLore : []
     const entries: object[] = []
+    const parents = displayParentKeys(rows)
     for (const index of indexes) {
         if (!Number.isInteger(index) || index < 0 || index >= rows.length) {
             return refuse(`Index ${index} is not in the lorebook, which has ${rows.length} entries.`)
@@ -931,14 +1102,33 @@ export function readLoreEntries(owner: character, indexes: readonly number[]): {
         const key = typeof row.key === 'string' ? row.key : ''
         const secondkey = typeof row.secondkey === 'string' ? row.secondkey : ''
         let folder: ReadFolder | null = null
-        if (typeof row.folder === 'string' && row.folder !== '') {
-            const at = rows.findIndex((candidate) => isFolderRow(candidate) && candidate.key === row.folder)
-            folder = at === -1 ? null : { name: loreShownName(rows[at]), index: at }
+        const parent = parents[index]
+        if (parent !== null) {
+            const at = rows.findIndex((candidate) => isFolderRow(candidate) && candidate.key === parent)
+            folder = at === -1 ? null : { name: loreReadName(rows[at]) ?? '', index: at }
+        }
+        if (row.mode === 'folder') {
+            const members: object[] = []
+            let more = 0
+            // Only the first holder of a folder key shows members; a folder that shares its key shows none.
+            if (isFolderRow(row) && rows.findIndex((candidate) => isFolderRow(candidate) && candidate.key === row.key) === index) {
+                for (let at = 0; at < rows.length; at++) {
+                    if (parents[at] !== row.key) continue
+                    if (members.length >= IRIS_READ_FOLDER_MEMBERS) {
+                        more += 1
+                        continue
+                    }
+                    const member = rows[at]
+                    members.push({ index: at, name: loreReadName(member) ?? '', kind: isLoreRow(member) && member.mode === 'folder' ? 'folder' : isLoreRow(member) && member.mode === 'child' ? 'link' : 'entry' })
+                }
+            }
+            entries.push({ index, name: loreReadName(row) ?? '', kind: 'folder', folder, contents: folderDeleteCounts(rows, index), members, moreMembers: more })
+            continue
         }
         entries.push({
             index,
             name: loreReadName(row) ?? '',
-            kind: row.mode === 'folder' ? 'folder' : row.mode === 'child' ? 'link' : 'entry',
+            kind: row.mode === 'child' ? 'link' : 'entry',
             keys: key === '' ? [] : splitLoreKeys(key, useRegex),
             secondaryKeys: secondkey === '' ? [] : splitLoreKeys(secondkey, useRegex),
             alwaysActive: row.alwaysActive === true,

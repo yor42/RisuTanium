@@ -8,8 +8,8 @@ import { v4 as uuidv4 } from 'uuid'
 import { language } from 'src/lang'
 import { toPlainJson } from '../storage/store2/codec/normalize'
 import { fmValueOf, resolveLiveTarget } from '../studio/edit/studioSetters'
-import { displayParentKeys, isLoreRow, trackedOf, type LoreTracked } from '../studio/edit/loreListModel'
-import { loreDelete, loreMove, type LoreOp } from '../studio/edit/loreListOps'
+import { displayParentKeys, isFolderRow, isLoreRow, trackedOf, type LoreTracked } from '../studio/edit/loreListModel'
+import { loreDelete, type LoreOp } from '../studio/edit/loreListOps'
 import { regexDelete, regexMove, type RegexOp } from '../studio/edit/regexListOps'
 import { classifyRegexList, classifyRegexRow, isJsonSafe } from '../studio/edit/regexEntry'
 import type { FmValue, LiveReader } from '../studio/history/historyModel'
@@ -17,10 +17,16 @@ import { canonicalJson } from '../studio/history/objectListOps'
 import type { OwnerHistoryService, StudioResult } from '../studio/history/ownerHistory.svelte'
 import type { OwnerKey } from '../studio/history/ownerPhase'
 import type { IrisApplyOutcome } from './irisApply'
-import type { IrisGreetingProposal, IrisListProposal, IrisLoreProposal, IrisRegexProposal } from './irisListKind'
+import type { IrisGreetingProposal, IrisListProposal, IrisLoreDest, IrisLoreProposal, IrisRegexProposal } from './irisListKind'
 import {
+    drawFolderKeys,
+    folderKeyHolder,
     irisLoreAdd,
+    irisLoreAddFolder,
     irisLoreChange,
+    irisLoreDeleteFolder,
+    irisLoreMove,
+    irisLoreRenameFolder,
     irisRegexAdd,
     irisRegexChange,
     LORE_SET_ORDER,
@@ -33,6 +39,7 @@ import {
     sameLists,
     type GreetingPlanChange,
     type LorePlanChange,
+    type LoreRef,
     type RegexPlanChange,
 } from './irisListPlan'
 import { couplingProblem, parseKeyProblem } from './irisListProposal'
@@ -136,16 +143,32 @@ function textOf(value: unknown): string {
     return typeof value === 'string' ? value : ''
 }
 
-/** Whether a read change no longer matches its live row (a changed field, entry or shown container). */
-function loreChangeStale(change: IrisLoreProposal['changes'][number], rows: readonly unknown[], parents: readonly (string | null)[], at: number, anchorAt: number | null): boolean {
+type TargetedChange = Exclude<IrisLoreProposal['changes'][number], { op: 'add' } | { op: 'addFolder' }>
+
+/**
+ * Whether a destination folder no longer is the folder that was read: stale unless exactly one folder row holds its key and
+ * that row is equal to what was read, so a rename, a move or a delete of the destination since the read is caught.
+ */
+function destStale(rows: readonly unknown[], into: IrisLoreDest | null): boolean {
+    if (into === null || into.kind !== 'folder') return false
+    const key = into.target.key
+    const at = key === null ? null : folderKeyHolder(rows, key)
+    return at === null || canonicalJson(rows[at]) !== into.target.json
+}
+
+/** Whether a read change no longer matches its live row (a changed field, entry, folder or shown container). */
+function loreChangeStale(change: TargetedChange, rows: readonly unknown[], parents: readonly (string | null)[], at: number, anchorAt: number | null): boolean {
     const row = rows[at]
+    if (change.op === 'renameFolder') return !isFolderRow(row) || !readingHolds(row, 'comment', change.before)
+    if (change.op === 'deleteFolder') return !isFolderRow(row) || canonicalJson(row) !== change.target.json
+    if (change.op === 'move') {
+        if (!isLoreRow(row) || row.mode === 'child' || (row.mode === 'folder') !== (change.target.key !== null) || (change.target.key !== null && !isFolderRow(row))) return true
+        if ((parents[at] ?? null) !== change.container) return true
+        if (change.anchor !== null && (anchorAt === null || anchorAt === at || (parents[anchorAt] ?? null) !== change.anchorContainer)) return true
+        return destStale(rows, change.into)
+    }
     if (!isLoreRow(row) || row.mode === 'folder' || row.mode === 'child') return true
     if (change.op === 'delete') return canonicalJson(row) !== change.target.json
-    if (change.op === 'move') {
-        if ((parents[at] ?? null) !== change.container) return true
-        if (change.anchor === null) return false
-        return anchorAt === null || anchorAt === at || (parents[anchorAt] ?? null) !== change.container
-    }
     if (change.op !== 'change') return false
     const touched = LORE_SET_ORDER.filter((field) => change.set[field] !== undefined)
     for (const field of touched) {
@@ -170,9 +193,11 @@ function applyLore(p: IrisLoreProposal, deps: ListApplyDeps): IrisApplyOutcome {
     const claimed = new Set<number>()
     const staleLabels: string[] = []
     for (const change of p.changes) {
-        if (change.op === 'add') {
+        if (change.op === 'add' || change.op === 'addFolder') {
             at.push(null)
             anchorAt.push(null)
+            // An added entry or a created folder may share a destination, so it claims nothing.
+            if (destStale(rows, change.into)) staleLabels.push(change.label)
             continue
         }
         const index = resolveLoreTarget(rows, change.target)
@@ -188,13 +213,31 @@ function applyLore(p: IrisLoreProposal, deps: ListApplyDeps): IrisApplyOutcome {
     if (staleLabels.length > 0) return stale(staleLabels)
 
     const ids = p.changes.map((change) => (change.op === 'add' ? uuidv4() : ''))
+    // The keys of the folders this apply creates are drawn once and given to the planner and to every write alike.
+    const created = p.changes.flatMap((change, k) => (change.op === 'addFolder' ? [k] : []))
+    const drawn = drawFolderKeys(rows, created.length)
+    if (drawn === null) return FAILED
+    const keyOfCreated = new Map<number, string>(created.map((k, n) => [k, drawn[n]]))
+    // The folder key a destination names now: null at the top level; undefined when the move keeps its container.
+    const containerKey = (into: IrisLoreDest | null): string | null | undefined => {
+        if (into === null) return undefined
+        if (into.kind === 'top') return null
+        if (into.kind === 'created') return keyOfCreated.get(into.change) ?? null
+        return into.target.key
+    }
     const planChanges: LorePlanChange[] = p.changes.map((change, k) => {
         const target = at[k] as number
         switch (change.op) {
-            case 'add': return { op: 'add', values: change.values, id: ids[k] }
+            case 'add': return { op: 'add', values: change.values, id: ids[k], container: containerKey(change.into) ?? null }
+            case 'addFolder': return { op: 'addFolder', name: change.name, key: keyOfCreated.get(k) ?? '', container: containerKey(change.into) ?? null }
             case 'change': return { op: 'change', at: target, set: change.set, before: change.before }
+            case 'renameFolder': return { op: 'renameFolder', at: target, name: change.name, before: change.before }
             case 'delete': return { op: 'delete', at: target }
-            case 'move': return { op: 'move', at: target, anchorAt: anchorAt[k] }
+            case 'deleteFolder': return { op: 'deleteFolder', at: target }
+            case 'move': {
+                const container = containerKey(change.into)
+                return { op: 'move', at: target, anchorAt: anchorAt[k], ...(container === undefined ? {} : { container }) }
+            }
         }
     })
     const planned = (deps.plan ?? REAL_PLANNERS).lore(rows, planChanges)
@@ -221,16 +264,29 @@ function applyLore(p: IrisLoreProposal, deps: ListApplyDeps): IrisApplyOutcome {
         const target = at[k] === null ? undefined : tracked.get(at[k] as number)
         let op: LoreOp
         if (change.op === 'add') {
-            op = irisLoreAdd(change.values, ids[k])
+            op = irisLoreAdd(change.values, ids[k], containerKey(change.into) ?? null)
+        } else if (change.op === 'addFolder') {
+            op = irisLoreAddFolder(change.name, containerKey(change.into) ?? null, keyOfCreated.get(k) ?? '')
         } else if (target === undefined) {
             return stale(labels)
+        } else if (change.op === 'renameFolder' || change.op === 'deleteFolder') {
+            const key = change.target.key
+            if (key === null) return stale(labels)
+            op = change.op === 'renameFolder' ? irisLoreRenameFolder(key, step.hint, change.name, change.before) : irisLoreDeleteFolder(key, step.hint)
         } else if (change.op === 'change') {
             op = irisLoreChange(target, step.hint, change.set, change.before)
         } else if (change.op === 'delete') {
             op = loreDelete(target, step.hint)
         } else {
-            const anchor = anchorAt[k] === null ? null : tracked.get(anchorAt[k] as number) ?? null
-            op = loreMove(target, step.hint, { container: step.container, before: anchor, beforeHint: step.anchorHint ?? -1 })
+            let anchor: LoreRef | null = null
+            if (change.anchor !== null) {
+                const anchorTracked = anchorAt[k] === null ? undefined : tracked.get(anchorAt[k] as number)
+                if (change.anchor.key !== null) anchor = { folderKey: change.anchor.key }
+                else if (anchorTracked === undefined) return stale(labels)
+                else anchor = { tracked: anchorTracked }
+            }
+            const moved: LoreRef = change.target.key !== null ? { folderKey: change.target.key } : { tracked: target }
+            op = irisLoreMove(moved, step.hint, step.container, anchor, step.anchorHint ?? -1)
         }
         writes.push(objWrite(deps.service, deps.owner, op))
     }

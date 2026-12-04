@@ -33,6 +33,10 @@ vi.mock('src/lang', async (importOriginal) => {
                 listOpChange: 'Change',
                 listOpDelete: 'Delete',
                 listOpMove: 'Move',
+                listOpAddFolder: 'Create folder',
+                listOpRenameFolder: 'Rename folder',
+                listOpMoveFolder: 'Move folder',
+                listOpDeleteFolder: 'Delete folder',
                 listOn: 'on',
                 listOff: 'off',
             },
@@ -52,7 +56,7 @@ import { characterOwnerKey } from 'src/ts/studio/history/ownerPhase'
 import { createFakeClock, type FakeClock } from 'src/ts/studio/history/tests/historyTestKit.test-helpers'
 import { createClaimDouble, createMemoryStudioStore } from 'src/ts/studio/history/tests/studioStoreDoubles'
 import { createLiveReader, resolveLiveTarget } from 'src/ts/studio/edit/studioSetters'
-import { loreDelete } from 'src/ts/studio/edit/loreListOps'
+import { loreAddEntry, loreAddFolder, loreDelete, type LoreOp } from 'src/ts/studio/edit/loreListOps'
 import { trackedOf } from 'src/ts/studio/edit/loreListModel'
 import { regexDelete } from 'src/ts/studio/edit/regexListOps'
 import { bindStudioCharacterWhileClosed, resetStudioScreenForTests } from 'src/ts/studio/studioScreen.svelte'
@@ -924,5 +928,287 @@ describe('the open step', () => {
         expect(service.view(A).done).toHaveLength(2)
         expect(service.undo(A).ok).toBe(true)
         expect(live().alternateGreetings).toEqual(['A', 'iris'])
+    })
+})
+
+// ---------------------------------------------------------------- folders
+
+/** Builds a row with one of the stock builders and puts it in the list as the store would. */
+function made(rows: Row[], op: LoreOp): Row {
+    const reader: LiveReader = { field: () => ({ had: false }), greetings: () => null, fmIndex: () => null, objList: (name) => (name === 'lore' ? rows : null) }
+    const built = op.build('d', reader)
+    if (built.ok === false) throw new Error('the stock builder refused')
+    const insert = built.drafts[0]
+    if (insert.op !== 'objInsert') throw new Error('not an insert')
+    rows.splice(insert.index, 0, insert.entry as Row)
+    return insert.entry as Row
+}
+
+/** A folder as `loreAddFolder` writes it, named in place as a rename does, and nested as `planMove` nests (the container last). */
+function pfolder(rows: Row[], name: string, parent: string | null = null): Row {
+    const row = made(rows, loreAddFolder({ newId: () => 'unused', newFolderKey: () => `k-${name}` }))
+    row.comment = name
+    if (parent !== null) row.folder = parent
+    return row
+}
+
+/** An entry as `loreAddEntry` writes it, filled in place; a null id leaves it without one. */
+function pentry(rows: Row[], name: string, container: string | null, id: string | null = `id-${name}`): Row {
+    const row = made(rows, loreAddEntry(container, { newId: () => id ?? `tmp-${name}`, newFolderKey: () => 'unused' }))
+    row.comment = name
+    row.content = `content-${name}`
+    if (id === null) delete row.id
+    return row
+}
+
+const at = (name: string): number => (live().globalLore as Row[]).findIndex((row) => row.comment === name)
+const rowsNow = (): Row[] => live().globalLore as Row[]
+
+describe('A-F folder operations', () => {
+    type Mode = 'plain' | 'state'
+
+    function setup(rows: Row[], mode: Mode): void {
+        if (mode === 'state') {
+            const chars = $state([fresh({ globalLore: rows })])
+            DBState.db.characters = chars as unknown as typeof DBState.db.characters
+        } else {
+            install(fresh({ globalLore: rows }))
+        }
+    }
+
+    test.each(['plain', 'state'] as const)('A-F1 create, fill and move into a new folder: one step per row, each Undo restores the earlier list (%s)', async (mode) => {
+        const { service } = build()
+        const rows: Row[] = []
+        pentry(rows, 'X', null)
+        pentry(rows, 'T', null)
+        setup(rows, mode)
+        const original = plain(rowsNow())
+        const proposal = proposalFor('globalLore', { changes: [
+            { op: 'addFolder', ref: 'n', comment: 'N' },
+            { op: 'add', comment: 'Filed', folder: 'n' },
+            { op: 'move', index: at('X'), name: 'X', folder: 'n' },
+        ] })
+        await ready(service)
+        const options: unknown[] = []
+        const spy: OwnerHistoryService = { ...service, objEdit: (owner, builder, option) => { options.push(option); return service.objEdit(owner, builder, option) } }
+        const outcome = await run(spy, proposal)
+        expect(outcome).toMatchObject({ kind: 'applied', labels: proposal.changes.map((change) => change.label) })
+        expect(options).toHaveLength(3)
+        const now = rowsNow()
+        expect(comments(now)).toEqual(['T', 'N', 'Filed', 'X'])
+        const key = now[1].key as string
+        expect(key.startsWith('\uf000folder:')).toBe(true)
+        expect(now[1]).toMatchObject({ mode: 'folder', comment: 'N' })
+        expect(now[2].folder).toBe(key)
+        expect(now[3].folder).toBe(key)
+        expect(service.view(A).done).toHaveLength(3)
+
+        expect(service.undo(A).ok).toBe(true)
+        expect(comments(rowsNow())).toEqual(['X', 'T', 'N', 'Filed'])
+        expect(rowsNow()[0].folder).toBeUndefined()
+        expect(service.undo(A).ok).toBe(true)
+        expect(comments(rowsNow())).toEqual(['X', 'T', 'N'])
+        expect(service.undo(A).ok).toBe(true)
+        expect(plain(rowsNow())).toEqual(original)
+        expect(service.view(A).deleted).toHaveLength(0)
+    })
+
+    test.each(['plain', 'state'] as const)('A-F2 a whole-folder move, then a child change and a nested rename, applied and undone (%s)', async (mode) => {
+        const { service } = build()
+        const rows: Row[] = []
+        const f = pfolder(rows, 'F')
+        pentry(rows, 'c1', f.key as string)
+        const g = pfolder(rows, 'G', f.key as string)
+        pentry(rows, 'c2', g.key as string)
+        pentry(rows, 'T', null)
+        setup(rows, mode)
+        const original = plain(rowsNow())
+        const proposal = proposalFor('globalLore', { changes: [
+            { op: 'move', index: at('F'), name: 'F' },
+            { op: 'change', index: at('c1'), name: 'c1', content: 'changed' },
+            { op: 'change', index: at('G'), name: 'G', comment: 'G2' },
+        ] })
+        await ready(service)
+        expect(await run(service, proposal)).toMatchObject({ kind: 'applied' })
+        const now = rowsNow()
+        expect(comments(now)).toEqual(['T', 'F', 'c1', 'G2', 'c2'])
+        expect(now[2].content).toBe('changed')
+        expect(now[2].folder).toBe(f.key)
+        expect(now[3].folder).toBe(f.key)
+        expect(now[4].folder).toBe(g.key)
+        expect(service.view(A).done).toHaveLength(3)
+        for (let n = 0; n < 3; n++) expect(service.undo(A).ok).toBe(true)
+        expect(plain(rowsNow())).toEqual(original)
+        expect(service.view(A).deleted).toHaveLength(0)
+    })
+
+    test('A-F3 a mid-card refusal and a throw after the write leave the list and History as before', async () => {
+        const rows: Row[] = []
+        pentry(rows, 'X', null)
+        pfolder(rows, 'E')
+        pfolder(rows, 'F')
+        pentry(rows, 'T', null)
+        const changes = (): unknown[] => [
+            { op: 'addFolder', ref: 'n', comment: 'N' },
+            { op: 'move', index: at('X'), name: 'X', folder: 'n' },
+            { op: 'move', index: at('F'), name: 'F' },
+            { op: 'delete', index: at('E'), name: 'E' },
+        ]
+        {
+            const { service } = build()
+            install(fresh({ globalLore: plain(rows) }))
+            await ready(service)
+            expect(await run(service, proposalFor('globalLore', { changes: changes() }))).toMatchObject({ kind: 'applied' })
+            expect(comments(rowsNow())).toEqual(['T', 'N', 'X', 'F'])
+            expect(service.view(A).done).toHaveLength(4)
+        }
+        for (const hook of [REFUSAL, 'throw-after'] as const) {
+            const { service } = build()
+            install(fresh({ globalLore: plain(rows) }))
+            const original = plain(rowsNow())
+            const proposal = proposalFor('globalLore', { changes: changes() })
+            await ready(service)
+            const { service: faulty } = proxied(service, { objEdit: (call) => (call === 3 ? hook : undefined) })
+            expect(await run(faulty, proposal)).toEqual({ kind: 'failed' })
+            expect(plain(rowsNow())).toEqual(original)
+            expect(doneIds(service)).toEqual([])
+            expect(service.view(A).deleted).toHaveLength(0)
+        }
+    })
+
+    test('A-F4 an empty-only delete is stale when the user filled the folder after the read', async () => {
+        const { service } = build()
+        const rows: Row[] = []
+        const e = pfolder(rows, 'E')
+        pentry(rows, 'T', null)
+        install(fresh({ globalLore: rows }))
+        const proposal = proposalFor('globalLore', { changes: [{ op: 'delete', index: 0, name: 'E' }] })
+        const user = { ...entry(7, { folder: e.key }) }
+        rowsNow().push(user)
+        const before = plain(rowsNow())
+        await ready(service)
+        expect(await run(service, proposal)).toEqual({ kind: 'stale', labels: [proposal.changes[0].label] })
+        expect(plain(rowsNow())).toEqual(before)
+        expect(service.view(A).done).toHaveLength(0)
+    })
+
+    test('A-F5 a rename is stale after the user renamed the folder, and applies when nothing changed', async () => {
+        const { service } = build()
+        const rows: Row[] = []
+        pfolder(rows, 'F')
+        install(fresh({ globalLore: rows }))
+        const proposal = proposalFor('globalLore', { changes: [{ op: 'change', index: 0, name: 'F', comment: 'Iris' }] })
+        rowsNow()[0].comment = 'User'
+        await ready(service)
+        expect(await run(service, proposal)).toEqual({ kind: 'stale', labels: [proposal.changes[0].label] })
+        expect(rowsNow()[0].comment).toBe('User')
+        expect(service.view(A).done).toHaveLength(0)
+        rowsNow()[0].comment = 'F'
+        expect(await run(service, proposal)).toMatchObject({ kind: 'applied' })
+        expect(rowsNow()[0].comment).toBe('Iris')
+    })
+
+    test.each([
+        ['a move', (): unknown => ({ op: 'move', index: at('X'), name: 'X', folder: at('D') })],
+        ['an add', (): unknown => ({ op: 'add', comment: 'New', folder: at('D') })],
+        ['an addFolder', (): unknown => ({ op: 'addFolder', comment: 'New', folder: at('D') })],
+    ] as const)('A-F6 %s into a folder the user renamed or deleted after the read is stale', async (_name, change) => {
+        for (const how of ['renamed', 'deleted'] as const) {
+            const { service } = build()
+            const rows: Row[] = []
+            pentry(rows, 'X', null)
+            pfolder(rows, 'D')
+            install(fresh({ globalLore: rows }))
+            const proposal = proposalFor('globalLore', { changes: [change()] })
+            if (how === 'renamed') rowsNow()[1].comment = 'User'
+            else rowsNow().splice(1, 1)
+            const before = plain(rowsNow())
+            await ready(service)
+            expect(await run(service, proposal)).toEqual({ kind: 'stale', labels: [proposal.changes[0].label] })
+            expect(plain(rowsNow())).toEqual(before)
+            expect(service.view(A).done).toHaveLength(0)
+        }
+    })
+
+    test('A-F6b several adds into one folder are all applied, and an unchanged destination is not stale', async () => {
+        const { service } = build()
+        const rows: Row[] = []
+        pfolder(rows, 'D')
+        install(fresh({ globalLore: rows }))
+        const proposal = proposalFor('globalLore', { changes: [{ op: 'add', comment: 'A', folder: 0 }, { op: 'add', comment: 'B', folder: 0 }] })
+        await ready(service)
+        expect(await run(service, proposal)).toMatchObject({ kind: 'applied' })
+        expect(comments(rowsNow())).toEqual(['D', 'A', 'B'])
+    })
+
+    test('A-F7 a folder move is stale when the user moved the folder after the read', async () => {
+        const { service } = build()
+        const rows: Row[] = []
+        pfolder(rows, 'F')
+        const g = pfolder(rows, 'G')
+        pentry(rows, 'T', null)
+        install(fresh({ globalLore: rows }))
+        const proposal = proposalFor('globalLore', { changes: [{ op: 'move', index: 0, name: 'F' }] })
+        rowsNow()[0].folder = g.key
+        const before = plain(rowsNow())
+        await ready(service)
+        expect(await run(service, proposal)).toEqual({ kind: 'stale', labels: [proposal.changes[0].label] })
+        expect(plain(rowsNow())).toEqual(before)
+        expect(service.view(A).done).toHaveLength(0)
+    })
+
+    test('an empty folder is deleted in one step that Undo restores, and Recently Deleted holds it only until the Undo', async () => {
+        const { service } = build()
+        const rows: Row[] = []
+        pfolder(rows, 'E')
+        pentry(rows, 'T', null)
+        install(fresh({ globalLore: rows }))
+        const original = plain(rowsNow())
+        const proposal = proposalFor('globalLore', { changes: [{ op: 'delete', index: 0, name: 'E' }] })
+        await ready(service)
+        expect(await run(service, proposal)).toMatchObject({ kind: 'applied' })
+        expect(comments(rowsNow())).toEqual(['T'])
+        expect(service.view(A).done).toHaveLength(1)
+        expect(service.view(A).deleted).toHaveLength(1)
+        expect(service.undo(A).ok).toBe(true)
+        expect(plain(rowsNow())).toEqual(original)
+        expect(service.view(A).deleted).toHaveLength(0)
+    })
+
+    test('A-F8 an empty-folder delete is stale when the user renamed the folder after the read', async () => {
+        // The delete rule compares the folder's stored JSON, not only that the folder is still empty.
+        const { service } = build()
+        const rows: Row[] = []
+        pfolder(rows, 'E')
+        pentry(rows, 'T', null)
+        install(fresh({ globalLore: rows }))
+        const proposal = proposalFor('globalLore', { changes: [{ op: 'delete', index: 0, name: 'E' }] })
+        rowsNow()[0].comment = 'User'
+        const before = plain(rowsNow())
+        await ready(service)
+        expect(await run(service, proposal)).toEqual({ kind: 'stale', labels: [proposal.changes[0].label] })
+        expect(plain(rowsNow())).toEqual(before)
+        expect(service.view(A).done).toHaveLength(0)
+        expect(service.view(A).deleted).toHaveLength(0)
+    })
+
+    test('A-F9 a cross-folder move that names a "before" entry of the destination folder applies and Undo restores the list', async () => {
+        // The anchor is compared with the container it was shown in, not the container of the moved row.
+        const { service } = build()
+        const rows: Row[] = []
+        const a = pfolder(rows, 'A')
+        pentry(rows, 'A1', a.key as string)
+        pentry(rows, 'a2', a.key as string)
+        pentry(rows, 'X', null)
+        install(fresh({ globalLore: rows }))
+        const original = plain(rowsNow())
+        const proposal = proposalFor('globalLore', { changes: [{ op: 'move', index: at('X'), name: 'X', folder: at('A'), before: at('A1') }] })
+        await ready(service)
+        expect(await run(service, proposal)).toMatchObject({ kind: 'applied' })
+        expect(comments(rowsNow())).toEqual(['A', 'X', 'A1', 'a2'])
+        expect(rowsNow()[1].folder).toBe(a.key)
+        expect(service.view(A).done).toHaveLength(1)
+        expect(service.undo(A).ok).toBe(true)
+        expect(plain(rowsNow())).toEqual(original)
     })
 })

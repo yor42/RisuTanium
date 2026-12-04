@@ -2,9 +2,10 @@
 /**
  * Compatibility guard (passes before and after the persona change): the Iris system prompt, built with no persona,
  * stays byte for byte what it was. The bound, afterCap and skills hashes were re-pinned from computed values on
- * purpose, twice: once when the bound situation gained the script tools, and once when it gained the list-editing
+ * purpose, three times: once when the bound situation gained the script tools, once when it gained the list-editing
  * sentence (lorebook, regex scripts, alternate greetings), which the composed rules block now carries together with
- * the script clause. The group, none and groupSkillsAfterCap hashes are unchanged from before the persona split.
+ * the script clause, and once when that sentence said the lorebook tool can also create, rename, move and delete empty
+ * folders. The group, none and groupSkillsAfterCap hashes are unchanged from before the persona split.
  */
 import { createHash } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
@@ -24,11 +25,11 @@ const MATRIX: Record<string, IrisPromptContext> = {
 }
 
 const GOLDEN: Record<string, string> = {
-    bound: '65d6b2120656d60940f7b3723017dc242e8b0e0e0f4d140abb8590ad8aecf05c',
+    bound: '4e48e6ffe801336f6d46bee0ba9baaabedead4b660865576059e94e4567c92bf',
     group: 'f25bdb53a9811e02ccedaad84a5d63b983c2b873a3c92cec454df10c06508bf8',
     none: '0ac85bec9ba4587714c5847df41181b78cb372c37b3c1604c1ff010adcd03f64',
-    afterCap: 'cc48340e29b85fb355634e502560407a8aa164feeffabc842af84dff36bcfcb6',
-    skills: '6107de5d92c902b06d27dee9688b5ca31ea65eca00540879b5879c0e4b622a2e',
+    afterCap: '07071d5e2f5076c3595c40a31ad737daeabdc9a38ec2d405e85552d981cd6a6a',
+    skills: '016a3d43742c193ff5e93aac3a181d7750c42f071245a262c988f2949768386d',
     groupSkillsAfterCap: '57df7c0d995ed034c4cc224c888ed533c6de102943a4d8bb1e26c7bb69ce5c7a',
 }
 

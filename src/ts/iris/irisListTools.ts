@@ -24,9 +24,11 @@ const COMMON = 'Nothing changes until the user taps Apply on the suggestion card
 
 const OP_DESCRIPTION = 'add appends a new entry at the end; change sets only the settings you name; delete removes the entry; move places it directly before the entry at "before" (null or absent: last), within its own folder or the top level.'
 
+const LORE_OP_DESCRIPTION = 'add appends a new entry at the end of its folder (or the top level); addFolder creates a folder (give it a ref to put entries into it later in the same suggestion); change sets only the settings you name (on a folder only comment, which renames it); delete removes the entry, or a folder that is empty at that point; move places the entry or folder (with everything in it) directly before the row at "before" (null or absent: last), in the folder named by "folder" (absent: where it is now).'
+
 const LORE_TOOL: MCPTool = {
     name: IRIS_PROPOSE_LORE_TOOL,
-    description: `Suggest adding, changing, deleting or moving entries of the open character's lorebook. Read the entries with ${IRIS_READ_LORE_TOOL} first. Entries cannot be put into or taken out of folders, and folders cannot be changed. ${COMMON}`,
+    description: `Suggest adding, changing, deleting or moving entries and folders of the open character's lorebook, and creating, renaming, moving and deleting empty folders. Read the entries with ${IRIS_READ_LORE_TOOL} first; a folder row there lists what it holds. A folder is deleted only when it is empty after the earlier changes of the suggestion, so delete each entry in it in its own change, or move it out, before deleting the folder; a folder with another folder inside is not empty. Change entries inside a folder before moving the folder, because an entry without an id cannot be found again after its folder moved. A folder you create is named only by its ref, in "folder" of later changes; it cannot be a target or a "before". ${COMMON}`,
     inputSchema: {
         type: 'object',
         properties: {
@@ -37,11 +39,13 @@ const LORE_TOOL: MCPTool = {
                 items: {
                     type: 'object',
                     properties: {
-                        op: { type: 'string', enum: ['add', 'change', 'delete', 'move'], description: OP_DESCRIPTION },
-                        index: { type: 'integer', description: 'The entry index as read. Not for add.' },
-                        name: { type: 'string', description: 'The entry name exactly as the read tool returned it; checked against the stored entry. Not for add.' },
-                        before: { type: ['integer', 'null'], description: 'For move: the index of the entry to place it before, as read; null or absent for last. It cannot be the moved entry or an entry this suggestion deletes, and it must be in the same folder.' },
-                        comment: { type: 'string', description: 'The entry name, on one line of at most 200 characters.' },
+                        op: { type: 'string', enum: ['add', 'addFolder', 'change', 'delete', 'move'], description: LORE_OP_DESCRIPTION },
+                        index: { type: 'integer', description: 'The entry or folder index as read. Not for add or addFolder.' },
+                        name: { type: 'string', description: 'The entry or folder name exactly as the read tool returned it; checked against the stored row. Not for add or addFolder.' },
+                        before: { type: ['integer', 'null'], description: 'For move: the index of the entry or folder to place it before, as read; null or absent for last. It cannot be the moved row or a row this suggestion deletes, and it must be shown in the destination at that point.' },
+                        ref: { type: 'string', description: 'For addFolder only: a short name (letters, digits, _ or -, at most 40, not used twice) that later changes give as "folder" to use the created folder.' },
+                        folder: { type: ['integer', 'string', 'null'], description: 'For add, addFolder and move: the destination folder, as the index of an existing folder as read, or the ref of an earlier addFolder; null for the top level. Absent: the top level for add and addFolder, and where it is now for move. A folder cannot be moved into itself or a folder inside it.' },
+                        comment: { type: 'string', description: 'The entry or folder name, on one line of at most 200 characters.' },
                         keys: { type: 'array', items: { type: 'string' }, description: 'The activation keys. A key holds no comma unless useRegex is true; a regex key is written /pattern/flags and must compile.' },
                         secondaryKeys: { type: 'array', items: { type: 'string' }, description: 'The secondary keys.' },
                         content: { type: 'string', description: 'The entry text.' },
@@ -123,7 +127,7 @@ const GREETING_TOOL: MCPTool = {
 
 const READ_LORE_TOOL: MCPTool = {
     name: IRIS_READ_LORE_TOOL,
-    description: 'Read entries of the open character\'s lorebook by index (up to 20): name, kind, keys, secondary keys, activation settings, insert order, regex keys, content and the folder an entry sits in. Read an entry before suggesting a change to it.',
+    description: 'Read entries of the open character\'s lorebook by index (up to 20): name, kind, keys, secondary keys, activation settings, insert order, regex keys, content and the folder an entry sits in. A folder row returns its name, the folder it sits in, contents (how many entries and folders it holds at any depth) and members (its direct members with index, name and kind, up to 50, and moreMembers for the rest). Read an entry or folder before suggesting a change to it.',
     inputSchema: {
         type: 'object',
         properties: {

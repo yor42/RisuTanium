@@ -30,6 +30,10 @@ vi.mock('src/lang', async (importOriginal) => {
                 listOpChange: 'Change',
                 listOpDelete: 'Delete',
                 listOpMove: 'Move',
+                listOpAddFolder: 'Create folder',
+                listOpRenameFolder: 'Rename folder',
+                listOpMoveFolder: 'Move folder',
+                listOpDeleteFolder: 'Delete folder',
                 listOn: 'on',
                 listOff: 'off',
             },
@@ -42,11 +46,14 @@ import { IRIS_MAX_CHARS } from '../irisDialogue'
 import { parseProposalArgs, snapshotProposal } from '../irisProposal'
 import {
     IRIS_REGEX_SHOWN_MAX,
+    loreReadName,
     noteName,
     parseListArgs,
     readLoreEntries,
     snapshotListProposal,
 } from '../irisListProposal'
+import { loreAddEntry, loreAddFolder, type LoreOp } from 'src/ts/studio/edit/loreListOps'
+import type { LiveReader } from 'src/ts/studio/history/historyModel'
 import { isListProposal, type IrisListName, type IrisListProposal } from '../irisListKind'
 import { callIrisListTool } from '../irisListTools'
 import { registerIrisProposalSink } from '../irisProposalSink'
@@ -547,5 +554,259 @@ describe('the list tools over the real proposal module', () => {
         expect(await run('iris-read-lorebook-entries', { indexes: [] }, big).text).toMatch(/^Error: "indexes" must be a list of 1 to 20/)
         expect(await run('iris-read-lorebook-entries', { indexes: [1.5] }, big).text).toMatch(/^Error: "indexes" must be a list of 1 to 20/)
         expect(await run('iris-read-lorebook-entries', { id: 'cha-other', indexes: [0] }, big).text).toMatch(/^Error: Iris reads only the open character/)
+    })
+})
+
+// ---------------------------------------------------------------- folders
+
+type Row = Record<string, unknown>
+
+/** Builds a row with one of the stock builders and puts it in the list as the store would. */
+function made(rows: Row[], op: LoreOp): Row {
+    const reader: LiveReader = { field: () => ({ had: false }), greetings: () => null, fmIndex: () => null, objList: (name) => (name === 'lore' ? rows : null) }
+    const built = op.build('d', reader)
+    if (built.ok === false) throw new Error('the stock builder refused')
+    const insert = built.drafts[0]
+    if (insert.op !== 'objInsert') throw new Error('not an insert')
+    rows.splice(insert.index, 0, insert.entry as Row)
+    return insert.entry as Row
+}
+
+/** A folder as `loreAddFolder` writes it, named in place as a rename does, and nested as `planMove` nests (the container last). */
+function pfolder(rows: Row[], name: string, parent: string | null = null): Row {
+    const row = made(rows, loreAddFolder({ newId: () => 'unused', newFolderKey: () => `k-${rows.length}` }))
+    row.comment = name
+    if (parent !== null) row.folder = parent
+    return row
+}
+
+/** An entry as `loreAddEntry` writes it, filled in place. */
+function pentry(rows: Row[], name: string, container: string | null, id: string | null = `id-${name}`): Row {
+    const row = made(rows, loreAddEntry(container, { newId: () => id ?? `tmp-${name}`, newFolderKey: () => 'unused' }))
+    row.comment = name
+    row.content = `content-${name}`
+    if (id === null) delete row.id
+    return row
+}
+
+/** Top (named) holds U (unnamed, nested) and e1; V is unnamed at the top level and holds e3; T is a top-level entry. */
+function folderOwner(): { target: character, rows: Row[], keys: { top: string, nested: string, unnamed: string }, at: (name: string) => number } {
+    const rows: Row[] = []
+    const top = pfolder(rows, 'Top')
+    const nested = pfolder(rows, '', top.key as string)
+    pentry(rows, 'e1', top.key as string)
+    pentry(rows, 'e2', nested.key as string)
+    const unnamed = pfolder(rows, '')
+    pentry(rows, 'e3', unnamed.key as string)
+    pentry(rows, 'T', null)
+    const at = (name: string): number => rows.findIndex((row) => row.comment === name)
+    return { target: owner({ globalLore: rows }), rows, keys: { top: top.key as string, nested: nested.key as string, unnamed: unnamed.key as string }, at }
+}
+
+const folderIndex = (rows: Row[], key: string): number => rows.findIndex((row) => row.key === key)
+
+describe('S-F1 parsing the folder arguments', () => {
+    const base = folderOwner
+
+    test('S-F1 a forward, unknown, duplicate, misplaced or malformed ref is refused', () => {
+        const { target, at } = base()
+        const move = { op: 'move', index: at('T'), name: 'T', folder: 'n' }
+        expect(errorOf('globalLore', { changes: [move, { op: 'addFolder', ref: 'n', comment: 'N' }] }, target)).toMatch(/"folder" "n" is not the "ref" of an earlier addFolder/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', ref: 'n', comment: 'N' }, { ...move, folder: 'zz' }] }, target)).toMatch(/"zz" is not the "ref"/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', ref: 'n' }, { op: 'addFolder', ref: 'n' }] }, target)).toMatch(/already the ref of an earlier addFolder/)
+        expect(errorOf('globalLore', { changes: [{ op: 'add', ref: 'n', comment: 'x' }] }, target)).toMatch(/"ref" is only for addFolder/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', ref: 'a b' }] }, target)).toMatch(/"ref" must be 1 to 40/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', ref: 'x'.repeat(41) }] }, target)).toMatch(/"ref" must be 1 to 40/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', ref: `${LORE_FOLDER_KEY}x` }] }, target)).toMatch(/"ref" must be 1 to 40/)
+        // A folder cannot be its own destination, because its ref is not known to its own change.
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', ref: 'n', folder: 'n' }] }, target)).toMatch(/"n" is not the "ref"/)
+    })
+
+    test('S-F1 a created ref resolves to the change that created it', () => {
+        const { target, at } = base()
+        const proposal = proposalOf('globalLore', { changes: [
+            { op: 'addFolder', ref: 'a', comment: 'A' },
+            { op: 'addFolder', ref: 'b', comment: 'B', folder: 'a' },
+            { op: 'add', comment: 'x', folder: 'a' },
+            { op: 'move', index: at('T'), name: 'T', folder: 'b' },
+        ] }, target)
+        if (proposal.list !== 'globalLore') throw new Error('list')
+        const [first, second, third, fourth] = proposal.changes
+        expect(first).toMatchObject({ op: 'addFolder', ref: 'a', into: { kind: 'top' } })
+        expect(second).toMatchObject({ op: 'addFolder', ref: 'b', into: { kind: 'created', change: 0 } })
+        expect(third).toMatchObject({ op: 'add', into: { kind: 'created', change: 0 } })
+        expect(fourth).toMatchObject({ op: 'move', into: { kind: 'created', change: 1 } })
+    })
+
+    test('S-F1 folder is for add, addFolder and move only, and an addFolder takes only comment, ref and folder', () => {
+        const { target, at } = base()
+        expect(errorOf('globalLore', { changes: [{ op: 'change', index: at('T'), name: 'T', content: 'x', folder: null }] }, target)).toMatch(/"folder" is only for add, addFolder and move/)
+        expect(errorOf('globalLore', { changes: [{ op: 'delete', index: at('T'), name: 'T', folder: null }] }, target)).toMatch(/"folder" is only for add, addFolder and move/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', keys: ['x'] }] }, target)).toMatch(/takes only "comment", "ref" and "folder"/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', content: 'x' }] }, target)).toMatch(/takes only/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', index: 1 }] }, target)).toMatch(/no "index"/)
+        expect(errorOf('globalLore', { changes: [{ op: 'addFolder', name: 'x' }] }, target)).toMatch(/no "name"/)
+        expect(errorOf('globalLore', { changes: [{ op: 'add', comment: 'x', folder: 1.5 }] }, target)).toMatch(/"folder" must be a whole number/)
+        expect(errorOf('globalLore', { changes: [{ op: 'add', comment: 'x', folder: true }] }, target)).toMatch(/"folder" must be a whole number/)
+        expect(errorOf('customscript', { changes: [{ op: 'addFolder' }] })).toMatch(/must be one of add, change, delete, move/)
+        expect(errorOf('customscript', { changes: [{ op: 'add', in: 'a', folder: 1 }] })).toMatch(/"folder" cannot be set here/)
+    })
+
+    test('S-F1 a destination that is not a folder, is out of range or is deleted by this card is refused; a folder is accepted', () => {
+        const { target, at, rows, keys } = folderOwner()
+        expect(errorOf('globalLore', { changes: [{ op: 'add', comment: 'x', folder: at('T') }] }, target)).toMatch(/not a folder Iris can address/)
+        expect(errorOf('globalLore', { changes: [{ op: 'add', comment: 'x', folder: 99 }] }, target)).toMatch(/not in the list/)
+        const empty = owner({ globalLore: (() => { const r: Row[] = []; pfolder(r, 'E'); return r })() })
+        expect(errorOf('globalLore', { changes: [{ op: 'delete', index: 0, name: 'E' }, { op: 'add', comment: 'x', folder: 0 }] }, empty)).toMatch(/a folder this suggestion deletes/)
+        const ok = proposalOf('globalLore', { changes: [{ op: 'add', comment: 'x', folder: folderIndex(rows, keys.top) }] }, target)
+        expect(ok.changes).toHaveLength(1)
+    })
+
+    test('P-F13 a before row that is not shown in the destination is refused with its own message', () => {
+        const { target, at, rows, keys } = folderOwner()
+        const text = errorOf('globalLore', { changes: [{ op: 'move', index: at('e1'), name: 'e1', before: at('T'), folder: folderIndex(rows, keys.top) }] }, target)
+        expect(text).toMatch(/not shown in the destination/)
+    })
+})
+
+const LORE_FOLDER_KEY = '\uf000folder:'
+
+describe('S-F2 folder targets', () => {
+    test('S-F2 change(comment) renames, any other setting is refused, and the same name is refused', () => {
+        const { target, at } = folderOwner()
+        const proposal = proposalOf('globalLore', { changes: [{ op: 'change', index: at('Top'), name: 'Top', comment: 'Renamed' }] }, target)
+        if (proposal.list !== 'globalLore') throw new Error('list')
+        expect(proposal.changes[0]).toMatchObject({ op: 'renameFolder', name: 'Renamed', before: { had: true, value: 'Top' }, label: 'Rename folder: Top' })
+        expect(proposal.changes[0].row).toMatchObject({ op: 'change', name: 'Top', folder: true })
+        expect(proposal.changes[0].row.settings).toHaveLength(1)
+        expect(errorOf('globalLore', { changes: [{ op: 'change', index: at('Top'), name: 'Top', content: 'x' }] }, target)).toMatch(/can only be renamed/)
+        expect(errorOf('globalLore', { changes: [{ op: 'change', index: at('Top'), name: 'Top', comment: 'Top' }] }, target)).toMatch(/already holds/)
+    })
+
+    test('S-F2 a non-empty delete is refused with the counts, an empty one is accepted', () => {
+        const { target, at } = folderOwner()
+        const refused = errorOf('globalLore', { changes: [{ op: 'delete', index: at('Top'), name: 'Top' }] }, target)
+        expect(refused).toMatch(/still holds 2 entries and 1 folder after/)
+        const lone: Row[] = []
+        pfolder(lone, 'Lone')
+        const accepted = proposalOf('globalLore', { changes: [{ op: 'delete', index: 0, name: 'Lone' }] }, owner({ globalLore: lone }))
+        expect(accepted.changes[0]).toMatchObject({ op: 'deleteFolder' })
+    })
+
+    test('S-F2 a folder that shares its key with another is refused without quoting the key', () => {
+        const rows: Row[] = []
+        const first = pfolder(rows, 'One')
+        const second = pfolder(rows, 'Two')
+        second.key = first.key
+        const target = owner({ globalLore: rows })
+        for (const args of [
+            { op: 'delete', index: 0, name: 'One' },
+            { op: 'change', index: 1, name: 'Two', comment: 'x' },
+            { op: 'add', comment: 'x', folder: 0 },
+        ]) {
+            const text = errorOf('globalLore', { changes: [args] }, target)
+            expect(text).toMatch(/shares its internal key/)
+            expect(text).not.toContain(first.key as string)
+        }
+    })
+})
+
+describe('S-F3 no folder key leaves Iris', () => {
+    test('S-F3 the proposal holds no drawn key, and labels, rows and refusals hold no folder key', () => {
+        const { target, rows, at, keys } = folderOwner()
+        const created = proposalOf('globalLore', { changes: [{ op: 'addFolder', ref: 'n', comment: 'New' }, { op: 'add', comment: 'x', folder: 'n' }] }, target)
+        expect(JSON.stringify(created)).not.toContain('\uf000')
+
+        const lone: Row[] = []
+        const hollow = pfolder(lone, '')
+        const hollowKey = hollow.key as string
+        const withHollow = owner({ globalLore: lone })
+        const proposals = [
+            proposalOf('globalLore', { changes: [{ op: 'addFolder', comment: 'Named' }, { op: 'addFolder', comment: '' }] }, target),
+            proposalOf('globalLore', { changes: [{ op: 'change', index: at('Top'), name: 'Top', comment: 'Renamed' }] }, target),
+            proposalOf('globalLore', { changes: [{ op: 'move', index: folderIndex(rows, keys.nested), name: loreReadName(rows[folderIndex(rows, keys.nested)]) as string, folder: null }] }, target),
+            proposalOf('globalLore', { changes: [{ op: 'delete', index: 0, name: loreReadName(lone[0]) as string }] }, withHollow),
+            proposalOf('globalLore', { changes: [{ op: 'change', index: 0, name: loreReadName(lone[0]) as string, comment: 'Now named' }] }, withHollow),
+        ]
+        for (const proposal of proposals) {
+            if (proposal.list !== 'globalLore') throw new Error('list')
+            const shown = JSON.stringify(proposal.changes.map((change) => [change.label, change.row]))
+            for (const key of [keys.top, keys.nested, keys.unnamed, hollowKey]) expect(shown).not.toContain(key)
+            expect(shown).not.toContain('\uf000')
+        }
+        const labels = proposals.flatMap((proposal) => proposal.changes.map((change) => change.label))
+        expect(labels).toEqual([
+            'Create folder: Named', 'Create folder: Unnamed folder', 'Rename folder: Top', 'Move folder: Unnamed folder', 'Delete folder: Unnamed folder', 'Rename folder: Unnamed folder',
+        ])
+        const deleted = proposals[3]
+        if (deleted.list !== 'globalLore') throw new Error('list')
+        expect(deleted.changes[0].row).toMatchObject({ op: 'delete', name: '', header: 'Unnamed folder', settings: [], folder: true })
+
+        const refusals = [
+            errorOf('globalLore', { changes: [{ op: 'delete', index: at('Top'), name: 'Top' }] }, target),
+            errorOf('globalLore', { changes: [{ op: 'move', index: at('e1'), name: 'e1', before: at('T'), folder: folderIndex(rows, keys.top) }] }, target),
+            errorOf('globalLore', { changes: [{ op: 'move', index: at('Top'), name: 'Top', folder: folderIndex(rows, keys.nested) }] }, target),
+        ]
+        for (const text of refusals) {
+            for (const key of [keys.top, keys.nested, keys.unnamed]) expect(text).not.toContain(key)
+            expect(text).not.toContain('\uf000')
+        }
+    })
+})
+
+describe('the lorebook read of folders', () => {
+    const readAll = (target: character): { text: string, entries: Record<string, unknown>[] } => {
+        const count = (target.globalLore as unknown[]).length
+        const read = readLoreEntries(target, Array.from({ length: Math.min(count, 20) }, (_, n) => n))
+        if ('error' in read) throw new Error(read.error)
+        return { text: JSON.stringify(read.entries), entries: read.entries as Record<string, unknown>[] }
+    }
+
+    test('R1a the read of a folder row shows no key: named, unnamed, nested', () => {
+        // Regression reproducer: a folder row returned its key as its only activation key.
+        const { target, keys } = folderOwner()
+        const { text, entries } = readAll(target)
+        for (const key of [keys.top, keys.nested, keys.unnamed]) expect(text).not.toContain(key)
+        expect(text).not.toContain('\uf000')
+        for (const row of entries.filter((entry) => entry.kind === 'folder')) {
+            expect(row).not.toHaveProperty('keys')
+            expect(row).not.toHaveProperty('secondaryKeys')
+            expect(row).not.toHaveProperty('content')
+        }
+    })
+
+    test('R1b a parent folder is named by its read name, never its key', () => {
+        // Regression reproducer: the parent of an entry in an unnamed folder was named by the folder's key.
+        const { target, rows, at } = folderOwner()
+        const { text, entries } = readAll(target)
+        const parentOf = (name: string): { name: string, index: number } => (entries[at(name)] as { folder: { name: string, index: number } }).folder
+        const unnamedTop = rows.findIndex((row) => row.mode === 'folder' && row.comment === '' && row.folder === undefined)
+        expect(parentOf('e3')).toEqual({ name: loreReadName(rows[unnamedTop]), index: unnamedTop })
+        expect(parentOf('e3').name).toMatch(/^Unnamed /)
+        const nestedAt = rows.findIndex((row) => row.mode === 'folder' && row.comment === '' && row.folder !== undefined)
+        expect(parentOf('e2')).toEqual({ name: loreReadName(rows[nestedAt]), index: nestedAt })
+        expect(parentOf('e1')).toEqual({ name: 'Top', index: at('Top') })
+        expect(text).not.toContain('\uf000')
+    })
+
+    test('R2 a folder read shows contents, members and its parent', () => {
+        const rows: Row[] = []
+        const f = pfolder(rows, 'F')
+        const g = pfolder(rows, 'G', f.key as string)
+        pentry(rows, 'deep', g.key as string)
+        for (let n = 0; n < 59; n++) pentry(rows, `m${n}`, f.key as string)
+        const target = owner({ globalLore: rows })
+        const read = readLoreEntries(target, [0, 1])
+        if ('error' in read) throw new Error(read.error)
+        const [top, nested] = read.entries as { contents: object, members: { index: number, name: string, kind: string }[], moreMembers: number, folder: unknown, kind: string }[]
+        expect(top.kind).toBe('folder')
+        expect(top.contents).toEqual({ entries: 60, folders: 1 })
+        expect(top.members).toHaveLength(50)
+        expect(top.moreMembers).toBe(10)
+        expect(top.members[0]).toEqual({ index: 1, name: 'G', kind: 'folder' })
+        expect(top.folder).toBeNull()
+        expect(nested.contents).toEqual({ entries: 1, folders: 0 })
+        expect(nested.members).toEqual([{ index: 2, name: 'deep', kind: 'entry' }])
+        expect(nested.folder).toEqual({ name: 'F', index: 0 })
     })
 })

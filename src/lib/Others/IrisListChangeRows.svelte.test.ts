@@ -25,7 +25,7 @@ import IrisListChangeRows from './IrisListChangeRows.svelte'
 import IrisProposalCard from './IrisProposalCard.svelte'
 import { language } from 'src/lang'
 import type { IrisCard } from 'src/ts/iris/irisSession.svelte'
-import type { IrisListCardRow, IrisListCardSetting, IrisListOp, IrisListPosition, IrisListProposal, IrisRegexChange } from 'src/ts/iris/irisListKind'
+import type { IrisListCardRow, IrisListCardSetting, IrisListOp, IrisListPosition, IrisListProposal, IrisLoreChange, IrisRegexChange } from 'src/ts/iris/irisListKind'
 
 const COLLAPSE_OVER = 400
 
@@ -52,6 +52,20 @@ function regexProposal(rows: IrisListCardRow[], extra: { hosts?: string[] } = {}
         changes: Object.freeze(changes), addedHosts: Object.freeze(extra.hosts ?? []), addedMore: 0,
     })
 }
+
+/** A lore proposal whose rows carry the given card rows; the change bodies are never read by the card. */
+function loreProposal(rows: IrisListCardRow[]): IrisListProposal {
+    const changes = rows.map((row): IrisLoreChange => ({
+        op: 'delete', target: { index: 0, id: null, json: '{}', twins: 1, key: null }, label: `${row.op}: ${row.name}`, row,
+    }))
+    return Object.freeze({
+        id: 'iris-list-2', key: 'dialogue:A', chaId: 'A', characterName: 'Alice', list: 'globalLore' as const,
+        changes: Object.freeze(changes), addedHosts: Object.freeze([]), addedMore: 0,
+    })
+}
+
+const top = (n: number, total: number): IrisListPosition => ({ n, total, folder: null, top: true, before: null })
+const inFolder = (folder: string, n: number, total: number): IrisListPosition => ({ n, total, folder, top: false, before: null })
 
 const mounted: object[] = []
 
@@ -151,49 +165,129 @@ describe('the rows of a list suggestion', () => {
         expect(rows[1].textContent).not.toContain(language.iris.proposalBefore)
     })
 
-    test('C3 a move row shows its positions, and the folder one when the entry stays in a folder; unchanged settings are not shown', () => {
+    test('C3 a regex move row shows its positions on one line; unchanged settings are not shown', () => {
         const root = showRows(regexProposal([
-            rowOf('move', [], { from: { n: 3, total: 5, folder: null }, to: { n: 1, total: 5, folder: null } }),
-            rowOf('move', [], { from: { n: 2, total: 4, folder: 'F<i>' }, to: { n: 1, total: 4, folder: 'F<i>' } }),
+            rowOf('move', [], { from: top(3, 5), to: top(1, 5) }),
         ]))
         const rows = Array.from(root.querySelectorAll('[data-part="iris-proposal-row"]'))
         expect(rows[0].textContent).toContain('Position 3 of 5 → Position 1 of 5')
-        expect(rows[1].textContent).toContain('Position 2 of 4 in F<i> → Position 1 of 4 in F<i>')
-        expect(rows[1].querySelector('i')).toBeNull()
         expect(rows[0].textContent).not.toContain(language.iris.proposalBefore)
+        expect(rows[0].textContent).not.toContain('From:')
+    })
+
+    test('C-F1 a lore move shows From/To with ordinal, before-name, Top level and an unnamed folder', () => {
+        const root = showRows(loreProposal([
+            rowOf('move', [], { name: 'Sword', from: inFolder('Weapons', 3, 5), to: { ...top(2, 4), before: { name: 'Armor', folder: true } } }),
+            rowOf('move', [], { name: 'Bow', from: inFolder('', 1, 2), to: inFolder('Weapons', 4, 4) }),
+            rowOf('move', [], { name: 'Hat', from: top(1, 3), to: { ...inFolder('', 1, 3), before: { name: '', folder: false } } }),
+            rowOf('move', [], { name: 'Cape', from: top(11, 20), to: { ...top(3, 3), before: { name: '', folder: true } } }),
+        ]))
+        const rows = Array.from(root.querySelectorAll('[data-part="iris-proposal-row"]'))
+        const lines = (row: Element) => Array.from(row.querySelectorAll('[data-part="iris-proposal-text"]')).map((node) => node.textContent?.trim()).slice(1)
+        expect(lines(rows[0])).toEqual(['From: Weapons, 3rd', 'To: Top level, before "Armor"'])
+        expect(lines(rows[1])).toEqual([`From: ${language.sidebarUi.unnamedFolder}, 1st`, 'To: Weapons, last'])
+        expect(lines(rows[2])).toEqual(['From: Top level, 1st', `To: ${language.sidebarUi.unnamedFolder}, before "${language.sidebarUi.unnamedLore}"`])
+        expect(lines(rows[3])).toEqual(['From: Top level, 11th', `To: Top level, before "${language.sidebarUi.unnamedFolder}"`])
+        expect(root.textContent).not.toContain('Position')
+    })
+
+    test('C-F1 an added entry and a created folder show only the To line', () => {
+        const root = showRows(loreProposal([
+            rowOf('add', [], { name: 'Fresh', to: { ...top(4, 4), before: null } }),
+            { ...rowOf('add', [], { name: 'Dir', to: inFolder('Weapons', 2, 2) }), folder: true },
+        ]))
+        const rows = Array.from(root.querySelectorAll('[data-part="iris-proposal-row"]'))
+        expect(rows[0].textContent).toContain('To: Top level, last')
+        expect(rows[0].textContent).not.toContain('From:')
+        expect(rows[1].textContent).toContain('To: Weapons, last')
+        expect(rows[1].textContent).not.toContain('From:')
+    })
+
+    test('C-F2 folder rows use the folder words, the delete note and data-op=delete, and a delete shows no settings', () => {
+        const folder = (op: IrisListOp, settings: IrisListCardSetting[] = []): IrisListCardRow => ({ ...rowOf(op, settings, { name: 'Weapons' }), folder: true })
+        const root = showRows(loreProposal([
+            folder('add'),
+            folder('change', [setting('Name', 'Old', 'Weapons')]),
+            folder('move'),
+            folder('delete'),
+            rowOf('delete', [setting('Content', 'old text', null)], { name: 'Plain' }),
+        ]))
+        const rows = Array.from(root.querySelectorAll('[data-part="iris-proposal-row"]'))
+        const titles = rows.map((row) => row.querySelector('[data-part="iris-proposal-text"]')?.textContent?.trim())
+        expect(titles).toEqual([
+            `${language.iris.listOpAddFolder}: Weapons`,
+            `${language.iris.listOpRenameFolder}: Weapons`,
+            `${language.iris.listOpMoveFolder}: Weapons`,
+            `${language.iris.listOpDeleteFolder}: Weapons`,
+            `${language.iris.listOpDelete}: Plain`,
+        ])
+        expect(rows[1].textContent).toContain(language.iris.proposalBefore)
+        expect(rows[1].textContent).toContain(language.iris.proposalAfter)
+        expect(rows[3].getAttribute('data-op')).toBe('delete')
+        expect(rows[3].textContent).toContain(language.iris.listDeleteFolderNote)
+        expect(rows[3].textContent).not.toContain(language.iris.listDeleteNote)
+        expect(rows[3].textContent).not.toContain(language.iris.proposalBefore)
+        expect(rows[4].textContent).toContain(language.iris.listDeleteNote)
+        expect(rows[4].textContent).not.toContain(language.iris.listDeleteFolderNote)
+    })
+
+    test('C-F3 a reordering character in a folder name or a before-name is shown as its code', () => {
+        const root = showRows(loreProposal([
+            rowOf('move', [], { from: inFolder('F<i>\u202e', 1, 2), to: { ...top(1, 2), before: { name: 'B<b>\u202e', folder: false } } }),
+        ]))
+        expect(root.querySelector('i')).toBeNull()
+        expect(root.querySelector('b')).toBeNull()
+        expect(root.textContent).toContain('From: F<i>\\u202e, 1st')
+        expect(root.textContent).toContain('before "B<b>\\u202e"')
+        expect(root.textContent).not.toContain('\u202e')
+    })
+
+    test('C-F3 mutant: with an identity escape the folder and the before-name keep the raw reordering character', () => {
+        escaping.identity = true
+        const root = showRows(loreProposal([
+            rowOf('move', [], { from: inFolder('F\u202e', 1, 2), to: { ...top(1, 2), before: { name: 'B\u202e', folder: false } } }),
+        ]))
+        expect(root.textContent).toContain('F\u202e, 1st')
+        expect(root.textContent).toContain('B\u202e')
     })
 
     test('the list card reuses the card shell, the link line and the buttons, and a plain persona shows no Iris', () => {
         const proposal = regexProposal([rowOf('add', [setting('Find', null, 'x')])], { hosts: ['example.com'] })
         const root = showCard(proposal, 'plain')
         expect(root.querySelector('[data-part="iris-proposal-row"][data-op="add"]')).not.toBeNull()
+        const folders = showCard(loreProposal([
+            { ...rowOf('add', [], { name: 'Dir', to: top(1, 1) }), folder: true },
+            { ...rowOf('delete', [], { name: 'Dir' }), folder: true },
+        ]), 'plain')
+        expect(folders.querySelectorAll('[data-part="iris-proposal-row"]')).toHaveLength(2)
+        expect(folders.textContent).not.toContain('Iris')
         expect(root.querySelector('[data-part="iris-proposal-links"]')?.textContent).toContain('example.com')
         expect(root.querySelector('[data-part="iris-proposal-apply"]')).not.toBeNull()
         expect(root.textContent).not.toContain('Iris')
         expect(showCard(proposal, 'iris').textContent).toContain('Iris')
     })
 
-    test('C4 a reordering character in the Before side and in the folder of a position line is shown as its code', () => {
+    test('C4 a reordering character in the Before side is shown as its code', () => {
         const root = showRows(regexProposal([
             rowOf('change', [setting('Find', 'x<b>old</b>\u202ey', 'new', true)]),
-            rowOf('move', [], { from: { n: 2, total: 4, folder: 'F<i>\u202e' }, to: { n: 1, total: 4, folder: 'F<i>\u202e' } }),
         ]))
         expect(root.querySelector('b')).toBeNull()
-        expect(root.querySelector('i')).toBeNull()
         expect(root.textContent).toContain('x<b>old</b>\\u202ey')
-        expect(root.textContent).toContain('Position 2 of 4 in F<i>\\u202e → Position 1 of 4 in F<i>\\u202e')
         expect(root.textContent).not.toContain('\u202e')
     })
 
-    test('C4 mutant: with an identity escape the Before side and the folder keep the raw reordering character', () => {
+    test('C4 mutant: with an identity escape the Before side keeps the raw reordering character', () => {
         escaping.identity = true
         const root = showRows(regexProposal([
             rowOf('change', [setting('Find', 'old\u202ey', 'new', true)]),
-            rowOf('move', [], { from: { n: 2, total: 4, folder: 'F\u202e' }, to: { n: 1, total: 4, folder: 'F\u202e' } }),
         ]))
-        const rows = Array.from(root.querySelectorAll('[data-part="iris-proposal-row"]'))
-        expect(rows[0].textContent).toContain('old\u202ey')
-        expect(rows[1].textContent).toContain('in F\u202e')
+        expect(root.textContent).toContain('old\u202ey')
+    })
+
+    test('L1 English ordinals: 1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd 101st 111th', () => {
+        const ordinal = language.iris.listOrdinal
+        expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111].map(ordinal))
+            .toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '23rd', '101st', '111th'])
     })
 
     test('C5 the collapse starts above 400 characters: 400 and fewer show in full, 401 open collapsed under one toggle', () => {
