@@ -98,4 +98,26 @@ describe('createFrameStager', () => {
         expect(fake.frames()).toBe(0)
         expect(stager.running).toBe(false)
     })
+
+    test('S-1 [reproducer]: endFrame returning true stops the frame after one step with budget left, and more work requests the next frame', () => {
+        const fake = fakeHost(1)
+        let steps = 0
+        const stager = createFrameStager({ step: () => { steps++; return steps < 20 }, paused: () => false, endFrame: () => true, budgetMs: 100, host: fake.host })
+        stager.start()
+        fake.runFrame()
+        expect(steps).toBe(1)
+        expect(fake.frames()).toBe(1)
+        fake.runFrame()
+        expect(steps).toBe(2)
+    })
+
+    test('S-2 [guard]: endFrame returning false leaves the budget loop unchanged', () => {
+        const fake = fakeHost(2)
+        let steps = 0
+        const stager = createFrameStager({ step: () => { steps++; return steps < 20 }, paused: () => false, endFrame: () => false, budgetMs: 6, host: fake.host })
+        stager.start()
+        fake.runFrame()
+        expect(steps).toBe(3)
+        expect(fake.frames()).toBe(1)
+    })
 })

@@ -15,6 +15,8 @@ export interface FrameStagerOptions {
     // While true a frame does no work and the next frame is requested.
     paused: () => boolean
     budgetMs: number
+    // Read after each step; true ends the frame's loop even with budget left, and more work still requests the next frame.
+    endFrame?: () => boolean
     host?: FrameHost
 }
 
@@ -46,7 +48,7 @@ export function createFrameStager(options: FrameStagerOptions): FrameStager {
         let more = true
         do {
             more = options.step()
-        } while (more && host.now() - startedAt < options.budgetMs)
+        } while (more && !(options.endFrame?.() ?? false) && host.now() - startedAt < options.budgetMs)
         if (more) {
             pending = host.request(frame)
         }

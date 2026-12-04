@@ -190,10 +190,19 @@
     // mounted exactly when its position is open and not deferred. After the last body, a second phase clears `colourPending`
     // one position per step: a mounted body's text fields show plain text until their position leaves that set. It is by
     // position and never re-mapped, like `deferred`, and only Expand all fills it.
+    //
+    // A list with more than OPEN_WAVE positions to open does not open them in the click: the positions wait in `opening`
+    // (item-positional, re-mapped like `opened`) and the stager opens the lowest OPEN_WAVE of them per frame, ahead of the
+    // bodies. A wave registers the positions it opens in `deferred` and `colourPending` itself, so a wave frame mounts no
+    // body and no coloured field whatever moved, was removed or toggled before it.
     const SYNC_BODIES = 1
     const BUDGET_MS = 6
+    const OPEN_WAVE = 16
     let deferred = $state.raw<ReadonlySet<number>>(new Set())
     let colourPending = $state.raw<ReadonlySet<number>>(new Set())
+    let opening = $state.raw<ReadonlySet<number>>(new Set())
+    // True only for the step that flushed a wave; it ends that frame.
+    let waveRan = false
 
     // A position that mounts or toggles outside the stager has its body and its colour at once.
     function undefer(at: number): void {
@@ -213,8 +222,42 @@
         return opened.has(at) && at < list.length
     }
 
-    // Mounts the lowest eligible deferred position and drops entries that can no longer mount; reports whether any remain.
+    // Opens the lowest OPEN_WAVE waiting positions that are still closed and in range, drops the other stale entries of
+    // `opening`, and registers what it opened for the body and colour phases; reports whether anything opened.
+    function openWave(): boolean {
+        const taken: number[] = []
+        const rest = new Set<number>()
+        for (const at of [...opening].sort((a, b) => a - b)) {
+            if (opened.has(at) || at >= list.length) {
+                continue
+            }
+            if (taken.length < OPEN_WAVE) {
+                taken.push(at)
+            } else {
+                rest.add(at)
+            }
+        }
+        opening = rest
+        if (taken.length === 0) {
+            return false
+        }
+        opened = new Set([...opened, ...taken])
+        deferred = new Set([...deferred, ...taken])
+        if (!motionPrefs.lowPower) {
+            colourPending = new Set([...colourPending, ...taken])
+        }
+        return true
+    }
+
+    // Waves first, then bodies, then colour. A wave step ends its frame; a stale-only `opening` empties and the step falls
+    // through to the body phase in the same call.
     function stageStep(): boolean {
+        waveRan = false
+        if (opening.size > 0 && openWave()) {
+            waveRan = true
+            flushSync()
+            return true
+        }
         let first = -1
         const pending = new Set<number>()
         for (const at of deferred) {
@@ -262,7 +305,7 @@
     }
 
     // No body mounts during a drag, so the drop is never computed against heights that staging changed.
-    const stager = createFrameStager({ step: stageStep, paused: () => drag.active !== null, budgetMs: BUDGET_MS })
+    const stager = createFrameStager({ step: stageStep, paused: () => drag.active !== null, budgetMs: BUDGET_MS, endFrame: () => waveRan })
     onDestroy(() => stager.cancel())
 
     function toggleOpen(index: number): void {
@@ -271,18 +314,30 @@
             next.add(index)
         }
         opened = next
+        if (opening.has(index)) {
+            const waiting = new Set(opening)
+            waiting.delete(index)
+            opening = waiting
+        }
         undefer(index)
     }
 
     function toggleAll(): void {
-        if (allOpen) {
+        if (allOpen || opening.size > 0) {
             opened = new Set()
             deferred = new Set()
             colourPending = new Set()
+            opening = new Set()
             stager.cancel()
             return
         }
         const newly = list.map((_, at) => at).filter((at) => !opened.has(at))
+        if (newly.length > OPEN_WAVE) {
+            opening = new Set(newly)
+            openWave()
+            stager.start()
+            return
+        }
         const sync = new Set(newly.slice(0, SYNC_BODIES))
         const next = new Set<number>()
         for (const at of deferred) {
@@ -355,6 +410,7 @@
     function moveItem(index: number, item: PromptTemplateEntry, to: number, via: 'up' | 'down' | 'key' | 'drag'): void {
         structural(index, item, (live, expected) => templateMove(live, index, to, expected), () => {
             opened = afterMove(opened, index, to)
+            opening = afterMove(opening, index, to)
             undefer(to)
             announce(language.studioPresetTemplateMoved(to + 1, list.length))
             if (via !== 'drag') {
@@ -367,6 +423,7 @@
         structural(index, item, (live, expected) => templateRemove(live, index, expected), () => {
             const remaining = list.length
             opened = afterRemove(opened, index)
+            opening = afterRemove(opening, index)
             announce(language.studioItemCount(remaining))
             void focusAfterRemove(index, remaining)
         })
@@ -510,12 +567,12 @@
     <div class="flex items-center gap-2">
         <span data-part="studio-preset-template-count" class="font-bold">{language.promptTemplate} ({language.studioItemCount(list.length)})</span>
         <button type="button" data-part="studio-preset-template-expand-all" class="{buttonClass} ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap" disabled={list.length === 0} onclick={toggleAll}>
-            {#if allOpen}
+            {#if allOpen || opening.size > 0}
                 <ChevronsDownUpIcon size={16} aria-hidden="true" />
             {:else}
                 <ChevronsUpDownIcon size={16} aria-hidden="true" />
             {/if}
-            <span>{allOpen ? language.studioPresetTemplateCollapseAll : language.studioPresetTemplateExpandAll}</span>
+            <span>{allOpen || opening.size > 0 ? language.studioPresetTemplateCollapseAll : language.studioPresetTemplateExpandAll}</span>
         </button>
     </div>
     <div data-part="studio-preset-template-warnings" role="status" aria-live="polite">
