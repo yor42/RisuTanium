@@ -821,7 +821,12 @@ async function expectCollapsed(queued = 0): Promise<void> {
     expect(mountedSet()).toEqual([])
 }
 
-const chevronDown = (index: number): boolean => cards()[index].querySelector('[data-part="studio-preset-template-item-toggle"] svg')!.classList.contains('lucide-chevron-down')
+const chevronOf = (index: number): SVGElement => cards()[index].querySelector<SVGElement>('[data-part="studio-preset-template-item-toggle"] svg')!
+// Right glyph in both states, turned only by the `aria-expanded` token on the button (jsdom proves structure, not emitted CSS).
+const chevronFollows = (index: number): boolean => {
+    const svg = chevronOf(index)
+    return svg.classList.contains('lucide-chevron-right') && svg.classList.contains('group-aria-expanded:rotate-90') && svg.getAttribute('aria-hidden') === 'true'
+}
 
 describe('Expand all opens the headers in waves', () => {
     test('W1 [reproducer]: the click opens exactly one wave and mounts no body', async () => {
@@ -1069,7 +1074,7 @@ describe('Expand all opens the headers in waves', () => {
         expect(signature()).toEqual(waves)
     }, 180_000)
 
-    test('W17 [guard]: on every frame an open card has a hidden empty body or a mounted one, no aria-busy, and the chevron follows aria-expanded', async () => {
+    test('W17 [guard]: on every frame an open card has a hidden empty body or a mounted one, no aria-busy, and the one chevron follows aria-expanded', async () => {
         stubClock()
         await mountList(SIZE)
         await click(expandButton())
@@ -1084,12 +1089,55 @@ describe('Expand all opens the headers in waves', () => {
                 } else {
                     expect(body.hidden).toBe(true)
                 }
-                expect(chevronDown(index)).toBe(expanded()[index])
+                expect(chevronFollows(index)).toBe(true)
+                expect(toggles()[index].getAttribute('aria-expanded')).toBe(String(expanded()[index]))
             }
             expect(part('studio-preset-template')!.querySelector('[aria-busy]')).toBeNull()
             await frame()
         }
     }, 120_000)
+
+    test('CH1 [guard of the new rule]: the toggle keeps the same svg node across open, the wave and close', async () => {
+        stubClock()
+        await mountList(SIZE)
+        const before = cards().map((_, index) => chevronOf(index))
+        await click(expandButton())
+        for (let count = 0; count < WAVE_FRAMES + 8; count++) {
+            for (const index of range(0, SIZE)) {
+                expect(chevronOf(index)).toBe(before[index])
+            }
+            await frame()
+        }
+        await click(toggles()[0])
+        expect(chevronOf(0)).toBe(before[0])
+    }, 120_000)
+
+    test('CH2 [guard, passes before and after]: one aria-hidden svg, aria-expanded equals open, aria-controls names the body', async () => {
+        await mountList(SIZE)
+        await click(toggles()[3])
+        for (const index of [2, 3]) {
+            const toggle = toggles()[index]
+            expect(toggle.querySelectorAll('svg')).toHaveLength(1)
+            expect(chevronOf(index).getAttribute('aria-hidden')).toBe('true')
+            expect(toggle.getAttribute('aria-expanded')).toBe(String(index === 3))
+            expect(toggle.getAttribute('aria-controls')).toBe(bodyOf(index).id)
+        }
+    })
+
+    test('CH3 [guard of the new rule]: chevron-right in both states, the turn token, the group class, no transition without motion-reduce', async () => {
+        await mountList(SIZE)
+        await click(toggles()[3])
+        for (const index of [2, 3]) {
+            expect(chevronOf(index).classList.contains('lucide-chevron-right')).toBe(true)
+            expect(chevronOf(index).classList.contains('lucide-chevron-down')).toBe(false)
+            expect(chevronOf(index).classList.contains('group-aria-expanded:rotate-90')).toBe(true)
+            expect(toggles()[index].classList.contains('group')).toBe(true)
+            const classes = [...chevronOf(index).classList, ...toggles()[index].classList]
+            if (classes.some((name) => name.startsWith('transition'))) {
+                expect(classes).toContain('motion-reduce:transition-none')
+            }
+        }
+    })
 
     test('W18 [guard]: with 26 cards already open Expand all opens the rest in the click with one body and no wave', async () => {
         await mountList(SIZE)
