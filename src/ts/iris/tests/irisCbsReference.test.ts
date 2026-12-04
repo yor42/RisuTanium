@@ -14,10 +14,13 @@ vi.mock(import('src/ts/stores.svelte'), () => ({
 }) as unknown as typeof import('src/ts/stores.svelte'))
 
 import { renderCbsReference } from '../cbsReference'
+import { composeSkillFile, splitSkillText } from '../../skills/frontmatter'
+import { bundledFor } from '../../skills/registry'
 import { collectMacroEntries } from '../../studio/longText/macroRegistry'
 import type { MacroEntry } from '../../studio/longText/macroIndex'
 
-const FILE = path.join(process.cwd(), 'src/ts/iris/skills/cbs-functions.md')
+const FILE = path.join(process.cwd(), 'src/ts/skills/bundled/cbs-functions/SKILL.md')
+const NAME = 'cbs-functions'
 
 describe('cbs-functions skill', () => {
     const entries = collectMacroEntries()
@@ -25,9 +28,12 @@ describe('cbs-functions skill', () => {
     test('T-G1 the checked-in file equals the generator output for the live table', () => {
         const generated = renderCbsReference(entries)
         if (process.env.IRIS_WRITE_CBS_REFERENCE === '1') {
-            writeFileSync(FILE, generated)
+            const description = bundledFor('iris').find((skill) => skill.name === NAME)?.description ?? ''
+            writeFileSync(FILE, composeSkillFile(NAME, description, generated))
         }
-        expect(readFileSync(FILE, 'utf-8').replace(/\r\n/g, '\n')).toBe(generated)
+        const split = splitSkillText(readFileSync(FILE, 'utf-8'))
+        expect(split.ok).toBe(true)
+        expect(split.ok ? split.body : null).toBe(generated)
     })
 
     test('T-G2 every public function of the table appears, and no internal one does', () => {

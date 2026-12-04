@@ -1,3 +1,7 @@
+---
+name: regex-scripts
+description: 'Regex scripts: types, IN and OUT, flags and actions.'
+---
 # Regex scripts
 
 A regex script replaces text that matches IN with OUT. A character keeps its regex scripts in the Scripts tab, under "Regex Script". Each script has a "Name", a "Modification type", IN, OUT and flags (the box labelled "Custom flag").

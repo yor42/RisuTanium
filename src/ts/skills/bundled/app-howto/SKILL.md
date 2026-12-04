@@ -1,3 +1,7 @@
+---
+name: app-howto
+description: 'Where settings live and how backups work.'
+---
 # App how-to
 
 ## Where settings live

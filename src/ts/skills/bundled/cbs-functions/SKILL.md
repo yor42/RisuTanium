@@ -1,3 +1,7 @@
+---
+name: cbs-functions
+description: 'Every CBS function with its aliases and usage, generated from the app.'
+---
 # CBS function reference
 
 Every CBS function the app registers, from the app's own function table. Write a call as `{{name::argument::argument}}`; names ignore case, spaces, underscores and hyphens. An alias works exactly like the name. Entries that start with `#` or `:` are blocks and close with `{{/name}}` or `{{/}}`. See the cbs-basics skill for the syntax rules.

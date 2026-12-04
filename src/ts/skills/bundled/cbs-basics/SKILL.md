@@ -1,3 +1,7 @@
+---
+name: cbs-basics
+description: 'CBS template syntax: calls, variables, conditions, loops, escaping.'
+---
 # CBS basics
 
 CBS (Curly Braced Syntax) is the templating language of RisuTanium. It can be used in nearly every text field that reaches a chat: description, personality, scenario, example dialogue, first message, main prompt, jailbreak, global note, author's note, lorebook entries, regex script text and the chat messages themselves. The same parser runs when text is shown and when it is sent to the model.
