@@ -4,8 +4,13 @@
         getUtilityWorkspace,
         isUtilityWorkspaceLocked,
         setUtilityWorkspace,
+        utilityConversation,
+        utilitySelection,
     } from 'src/ts/process/utility/utilityConversation.svelte'
-    import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+    import { applyWorkspacePreset } from 'src/ts/process/utility/workspace/workspaceConfig'
+    import { createWorkspace, listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
+    import { DBState } from 'src/ts/stores.svelte'
+    import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
 
     // The choice is read and written only through the conversation's accessor pair, so this component never knows where
@@ -17,8 +22,30 @@
     const boundName = $derived(workspaces.find((workspace) => workspace.id === bound)?.name)
     const gone = $derived(bound !== null && boundName === undefined)
 
+    // Shown after a pick whose remembered task preset no longer exists; cleared by the next pick.
+    let presetMissing = $state(false)
+
     function pick(value: string | number) {
-        setUtilityWorkspace(value === '' ? null : String(value))
+        const id = value === '' ? null : String(value)
+        presetMissing = false
+        if (!setUtilityWorkspace(id) || id === null) {
+            return
+        }
+        // The turn count is read after the pick, so a conversation with turns (which cannot change workspace) is never touched.
+        const stored = DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === id)
+        presetMissing = applyWorkspacePreset({
+            config: stored?.config,
+            messageCount: utilityConversation.turns.length,
+            presetIds: (DBState.db.taskPresets ?? []).map((preset) => preset.id),
+            selection: utilitySelection,
+        }) === 'preset-missing'
+    }
+
+    // One tap makes a workspace and binds it, so a conversation that needs one never sends the person to another screen.
+    function createAndBind() {
+        const id = createWorkspace(language.utility.workspaces.defaultName)
+        presetMissing = false
+        setUtilityWorkspace(id)
     }
 </script>
 
@@ -42,5 +69,12 @@
                 {/if}
             </SelectInput>
         {/key}
+    {/if}
+    {#if bound === null && !locked}
+        <span class="text-sm text-textcolor2" data-testid="workspace-picker-need">{language.utility.library.needWorkspace}</span>
+        <Button className="min-h-11" styled="outlined" onclick={createAndBind}>{language.utility.library.newWorkspace}</Button>
+    {/if}
+    {#if presetMissing}
+        <p class="w-full text-sm text-draculared" role="status" data-testid="workspace-picker-preset-missing">{language.utility.library.presetMissing}</p>
     {/if}
 </div>

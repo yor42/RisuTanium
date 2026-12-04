@@ -35,8 +35,9 @@ import { language } from 'src/lang'
 import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { LLMFormat } from 'src/ts/model/types'
 import {
-    getUtilityWorkspace, newUtilityConversation, sendUtility, utilityConversation,
+    getUtilityWorkspace, newUtilityConversation, sendUtility, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
+import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
 import { DBState } from 'src/ts/stores.svelte'
 import WorkspacePicker from '../WorkspacePicker.svelte'
 
@@ -155,5 +156,100 @@ describe('the workspace picker', () => {
         const select = root.querySelector<HTMLSelectElement>('select')!
         expect(select.value).toBe('w1')
         expect(select.selectedOptions[0].textContent?.trim()).toBe(text.pickerGone)
+    })
+})
+
+const lib = language.utility.library
+
+describe('the need-a-workspace prompt (T20)', () => {
+    function needButton(root: HTMLElement): HTMLButtonElement | undefined {
+        return Array.from(root.querySelectorAll('button')).find((button) => button.textContent?.trim() === lib.newWorkspace)
+    }
+
+    test('(R) with no workspace bound the prompt shows, and one tap creates a workspace and binds it', () => {
+        const root = open()
+        expect(root.querySelector('[data-testid="workspace-picker-need"]')?.textContent).toBe(lib.needWorkspace)
+        const before = listWorkspaces().length
+
+        needButton(root)!.click()
+        flushSync()
+
+        expect(listWorkspaces()).toHaveLength(before + 1)
+        const created = listWorkspaces().find((workspace) => workspace.name === text.defaultName)!
+        expect(created).toBeDefined()
+        expect(getUtilityWorkspace()).toBe(created.id)
+        expect(h.setSpy).toHaveBeenLastCalledWith(created.id)
+        expect(root.querySelector('[data-testid="workspace-picker-need"]')).toBeNull()
+        expect(needButton(root)).toBeUndefined()
+    })
+
+    test('(R) the prompt is gone once a workspace is bound', () => {
+        const root = open()
+        choose(root, 'w1')
+        expect(root.querySelector('[data-testid="workspace-picker-need"]')).toBeNull()
+        expect(needButton(root)).toBeUndefined()
+    })
+
+    test('(R) the prompt is not shown while the choice is locked', async () => {
+        const root = open()
+        await sendUtility('p1', 'go')
+        flushSync()
+        expect(root.querySelector('[data-testid="workspace-picker-locked"]')).not.toBeNull()
+        expect(root.querySelector('[data-testid="workspace-picker-need"]')).toBeNull()
+        expect(needButton(root)).toBeUndefined()
+    })
+})
+
+describe('the remembered preset of a picked workspace (T36)', () => {
+    function setConfig(config: unknown): void {
+        DBState.db.utilityWorkspaces![0].config = config as never
+    }
+
+    test('(R) picking a workspace in an empty conversation selects its remembered preset', () => {
+        setConfig({ v: 1, presetId: 'p1' })
+        utilitySelection.presetId = ''
+        const root = open()
+        choose(root, 'w1')
+        expect(utilitySelection.presetId).toBe('p1')
+        expect(root.querySelector('[data-testid="workspace-picker-preset-missing"]')).toBeNull()
+    })
+
+    test('(R) a remembered preset that no longer exists shows the note and leaves the selection alone', () => {
+        setConfig({ v: 1, presetId: 'gone' })
+        utilitySelection.presetId = 'p1'
+        const root = open()
+        choose(root, 'w1')
+        expect(utilitySelection.presetId).toBe('p1')
+        expect(root.querySelector('[data-testid="workspace-picker-preset-missing"]')?.textContent).toBe(lib.presetMissing)
+
+        choose(root, 'w2')
+        expect(root.querySelector('[data-testid="workspace-picker-preset-missing"]')).toBeNull()
+    })
+
+    test('(R) a conversation that already has messages never has its preset changed', () => {
+        setConfig({ v: 1, presetId: 'p1' })
+        utilitySelection.presetId = 'other'
+        const root = open()
+        choose(root, 'w1')
+        expect(utilitySelection.presetId).toBe('p1')
+        utilitySelection.presetId = 'other'
+        // A turn arrives while the same workspace is picked again: the pick is accepted as unchanged, the preset must stay.
+        utilityConversation.turns.push({ role: 'user', content: 'x', state: 'done' } as never)
+        const select = root.querySelector<HTMLSelectElement>('select')!
+        select.value = 'w1'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        expect(utilitySelection.presetId).toBe('other')
+    })
+
+    test('(G) a workspace with no remembered preset or an unreadable config leaves the selection and shows no note', () => {
+        utilitySelection.presetId = 'p1'
+        const root = open()
+        choose(root, 'w1')
+        expect(utilitySelection.presetId).toBe('p1')
+        setConfig({ v: 2, presetId: 'zzz' })
+        choose(root, '')
+        choose(root, 'w1')
+        expect(utilitySelection.presetId).toBe('p1')
+        expect(root.querySelector('[data-testid="workspace-picker-preset-missing"]')).toBeNull()
     })
 })
