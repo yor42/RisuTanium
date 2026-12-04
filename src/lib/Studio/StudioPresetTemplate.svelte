@@ -4,6 +4,7 @@
     import { afterFlush } from '../../ts/afterFlush'
     import { keyEventBlocked } from '../../ts/keyEventBlocked'
     import { language } from '../../lang'
+    import { createFrameStager } from '../../ts/studio/frameStager'
     import { createListDrag } from '../../ts/studio/listDrag.svelte'
     import { dropIndexAt, dropLineAt } from '../../ts/windowing/layoutDrop'
     import { pruneHeights, segmentLayout } from '../../ts/windowing/listWindow'
@@ -182,16 +183,84 @@
         return next
     }
 
+    // Expand all opens every card in one task but mounts only the first few bodies; the others stay open-but-deferred
+    // (hidden and empty) and a frame-paced stager mounts them in list order. `deferred` is by position and is never
+    // re-mapped: mount state stays with the position's card component, so staging never unmounts a body. A body is
+    // mounted exactly when its position is open and not deferred.
+    const SYNC_BODIES = 4
+    const BUDGET_MS = 6
+    let deferred = $state.raw<ReadonlySet<number>>(new Set())
+
+    function undefer(at: number): void {
+        if (deferred.has(at)) {
+            const next = new Set(deferred)
+            next.delete(at)
+            deferred = next
+        }
+    }
+
+    function stageEligible(at: number): boolean {
+        return opened.has(at) && at < list.length
+    }
+
+    // Mounts the lowest eligible deferred position and drops entries that can no longer mount; reports whether any remain.
+    function stageStep(): boolean {
+        let first = -1
+        const pending = new Set<number>()
+        for (const at of deferred) {
+            if (stageEligible(at)) {
+                pending.add(at)
+                if (first < 0 || at < first) {
+                    first = at
+                }
+            }
+        }
+        pending.delete(first)
+        deferred = pending
+        if (first >= 0) {
+            flushSync()
+        }
+        return pending.size > 0
+    }
+
+    // No body mounts during a drag, so the drop is never computed against heights that staging changed.
+    const stager = createFrameStager({ step: stageStep, paused: () => drag.active !== null, budgetMs: BUDGET_MS })
+    onDestroy(() => stager.cancel())
+
     function toggleOpen(index: number): void {
         const next = new Set(opened)
         if (!next.delete(index)) {
             next.add(index)
         }
         opened = next
+        undefer(index)
     }
 
     function toggleAll(): void {
-        opened = allOpen ? new Set() : new Set(list.map((_, at) => at))
+        if (allOpen) {
+            opened = new Set()
+            deferred = new Set()
+            stager.cancel()
+            return
+        }
+        const newly = list.map((_, at) => at).filter((at) => !opened.has(at))
+        const sync = new Set(newly.slice(0, SYNC_BODIES))
+        const next = new Set<number>()
+        for (const at of deferred) {
+            if (!sync.has(at)) {
+                next.add(at)
+            }
+        }
+        for (const at of newly) {
+            if (!sync.has(at)) {
+                next.add(at)
+            }
+        }
+        opened = new Set(list.map((_, at) => at))
+        deferred = next
+        if (next.size > 0) {
+            stager.start()
+        }
     }
 
     function onDocumentKey(event: KeyboardEvent): void {
@@ -237,6 +306,7 @@
     function moveItem(index: number, item: PromptTemplateEntry, to: number, via: 'up' | 'down' | 'key' | 'drag'): void {
         structural(index, item, (live, expected) => templateMove(live, index, to, expected), () => {
             opened = afterMove(opened, index, to)
+            undefer(to)
             announce(language.studioPresetTemplateMoved(to + 1, list.length))
             if (via !== 'drag') {
                 void focusAfterMove(to, via)
@@ -379,6 +449,7 @@
                 return templateAdd(live, type, { customChainOfThought: cot })
             }, () => {
                 opened = new Set([...opened, appended])
+                undefer(appended)
                 announce(language.studioItemCount(list.length))
             })
         }
@@ -389,7 +460,7 @@
 <div bind:this={root} data-part="studio-preset-template" class="flex flex-col gap-2">
     <div class="flex items-center gap-2">
         <span data-part="studio-preset-template-count" class="font-bold">{language.promptTemplate} ({language.studioItemCount(list.length)})</span>
-        <button type="button" data-part="studio-preset-template-expand-all" class="{buttonClass} ml-auto flex items-center gap-1" disabled={list.length === 0} onclick={toggleAll}>
+        <button type="button" data-part="studio-preset-template-expand-all" class="{buttonClass} ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap" disabled={list.length === 0} onclick={toggleAll}>
             {#if allOpen}
                 <ChevronsDownUpIcon size={16} aria-hidden="true" />
             {:else}
@@ -428,6 +499,7 @@
                     {lineClass}
                     {buttonClass}
                     open={opened.has(index)}
+                    deferBody={deferred.has(index)}
                     dragging={drag.active?.source.index === index}
                     ontoggle={() => toggleOpen(index)}
                     onhandle={(event) => startDrag(event, index)}
