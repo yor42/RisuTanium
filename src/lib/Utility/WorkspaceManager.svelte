@@ -21,11 +21,30 @@
         type ZipRefusedEntry,
     } from 'src/ts/process/utility/workspace/workspaceZip'
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
+    import { readLibraryList } from 'src/ts/process/utility/library/libraryRecord'
+    import {
+        acceptSkillUpdate,
+        addDenyEntry,
+        readWorkspaceConfig,
+        removeDenyEntry,
+        removeSkill,
+        resolveSkillRefs,
+        setWorkspacePresetId,
+        type ConfigMutationResult,
+        type ConfigRefusal,
+        type ResolvedSkillRef,
+    } from 'src/ts/process/utility/workspace/workspaceConfig'
+    import { DENY_READ_CEILING, parseDenyPath, parseDenyTool, readDenyList, type DenyListName } from 'src/ts/process/utility/workspace/workspacePolicy'
+    import { bundledFor } from 'src/ts/skills/registry'
+    import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
+    import SelectInput from '../UI/GUI/SelectInput.svelte'
     import TextInput from '../UI/GUI/TextInput.svelte'
+    import LibrarySheet from './LibrarySheet.svelte'
     import { formatBytes, importPickedFiles, type PickedFile } from './workspaceFiles'
 
     const text = $derived(language.utility.workspaces)
+    const lib = $derived(language.utility.library)
     const COLLISIONS_SHOWN = 10
 
     // The picker module is loaded when a pick starts, so opening the screen does not pull in the whole app utility module.
@@ -42,11 +61,172 @@
     let notice = $state('')
     let refused = $state<ZipRefusedEntry[]>([])
     let busy = $state(false)
+    let libraryView = $state<'none' | 'sheet' | 'page'>('none')
+    let configNotice = $state('')
+    let denyDraft = $state<Record<DenyListName, string>>({ tools: '', paths: '' })
 
     const summaries = $derived(listWorkspaces())
     const selected = $derived(summaries.find((summary) => summary.id === selectedId))
     const files = $derived(selected ? listFiles(selected.id) : [])
     const totalBytes = $derived(summaries.reduce((sum, summary) => sum + summary.bytes, 0))
+
+    // The stored config is read through workspaceConfig.ts only. While it is unreadable nothing below lists "no skills": the
+    // section says the settings are read-only and every mutator stays off.
+    const storedWorkspace = $derived(selected ? DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === selected.id) : undefined)
+    const configRead = $derived(readWorkspaceConfig(storedWorkspace?.config))
+    const resolvedRefs = $derived(configRead.ok ? resolveSkillRefs(storedWorkspace?.config, DBState.db.utilityLibrary) : [])
+    // A reference the resolver did not answer for (it returns nothing when a library list throws) reads as unreadable, never as absent.
+    const skillRows = $derived.by((): ResolvedSkillRef[] => {
+        if (!configRead.ok) {
+            return []
+        }
+        return configRead.config.refs.map((item): ResolvedSkillRef => resolvedRefs.find((resolved) => resolved.index === item.index)
+            ?? { index: item.index, raw: item.raw, ref: item.ref, state: 'unreadable', shadowed: item.duplicateOf !== undefined })
+    })
+    const presets = $derived(DBState.db.taskPresets ?? [])
+    const rememberedPreset = $derived(configRead.ok ? configRead.config.presetId : undefined)
+    const presetGone = $derived(rememberedPreset !== undefined && !presets.some((preset) => preset.id === rememberedPreset))
+
+    interface DenyRow {
+        index: number
+        entry: unknown
+        parsable: boolean
+        label: string
+    }
+
+    function storedDeny(list: DenyListName): unknown {
+        const stored: unknown = storedWorkspace?.config
+        return typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>)[list === 'tools' ? 'denyTools' : 'denyPaths'] : undefined
+    }
+
+    // The runtime denies everything when the config is unreadable (a non-array list makes it so) or a list is over the read
+    // ceiling; the section says so instead of listing nothing, and the stored value stays untouched.
+    function denyContainerDamaged(list: DenyListName): boolean {
+        const raw = storedDeny(list)
+        return !configRead.ok || (raw !== undefined && (!Array.isArray(raw) || raw.length > DENY_READ_CEILING) && readDenyList(raw, list).denyAll)
+    }
+
+    function denyRows(list: DenyListName): DenyRow[] {
+        const raw = storedDeny(list)
+        if (!configRead.ok || !Array.isArray(raw) || denyContainerDamaged(list)) {
+            return []
+        }
+        const parse = list === 'tools' ? parseDenyTool : parseDenyPath
+        return (raw as unknown[]).map((entry, index) => {
+            const shown = typeof entry === 'string' ? entry : JSON.stringify(entry) ?? ''
+            return { index, entry, parsable: parse(entry) !== null, label: escapeBidiControls(shown.slice(0, 300)) }
+        })
+    }
+    const toolRows = $derived(denyRows('tools'))
+    const pathRows = $derived(denyRows('paths'))
+    const denyGroups = $derived([
+        { list: 'tools' as DenyListName, heading: lib.deny.toolsHeading, label: lib.deny.toolsLabel, placeholder: lib.deny.toolsPlaceholder, rows: toolRows, damaged: denyContainerDamaged('tools') },
+        { list: 'paths' as DenyListName, heading: lib.deny.pathsHeading, label: lib.deny.pathsLabel, placeholder: lib.deny.pathsPlaceholder, rows: pathRows, damaged: denyContainerDamaged('paths') },
+    ])
+
+    function refusalText(reason: ConfigRefusal): string {
+        return lib.skills.refusal[reason]
+    }
+
+    function showConfigResult(result: ConfigMutationResult): boolean {
+        configNotice = result.ok === false ? refusalText(result.reason) : ''
+        return result.ok
+    }
+
+    function removeRow(workspaceId: string, row: ResolvedSkillRef) {
+        showConfigResult(removeSkill(workspaceId, row.index, row.raw))
+    }
+
+    function acceptRow(workspaceId: string, row: ResolvedSkillRef) {
+        if (row.ref !== null) {
+            showConfigResult(acceptSkillUpdate(workspaceId, row.ref.src, row.ref.id))
+        }
+    }
+
+    function pickPreset(workspaceId: string, value: string | number) {
+        showConfigResult(setWorkspacePresetId(workspaceId, value === '' ? null : String(value)))
+    }
+
+    function addDeny(workspaceId: string, list: DenyListName) {
+        if (showConfigResult(addDenyEntry(workspaceId, list, denyDraft[list].trim()))) {
+            denyDraft[list] = ''
+        }
+    }
+
+    function removeDeny(workspaceId: string, list: DenyListName, row: DenyRow) {
+        showConfigResult(removeDenyEntry(workspaceId, list, row.index, row.entry))
+    }
+
+    const skillEncoder = new TextEncoder()
+
+    // The text a built-in skill is copied as: its header is rebuilt from the parsed fields, quoted so any value stays one string.
+    function bundledSkillText(skill: { name: string, description: string, version?: string, body: string }): string {
+        const header = [`name: ${JSON.stringify(skill.name)}`, `description: ${JSON.stringify(skill.description)}`]
+        if (skill.version !== undefined) {
+            header.push(`version: ${JSON.stringify(skill.version)}`)
+        }
+        return `---\n${header.join('\n')}\n---\n${skill.body}`
+    }
+
+    // Copies one enabled skill into the workspace as real files (`skills/<name>/...`), through the same caps and the same
+    // one collision question as any other import. The read memo of the library is dropped afterwards, whatever happened.
+    async function copySkill(workspaceId: string, row: ResolvedSkillRef) {
+        if (row.ref === null || row.name === undefined) {
+            return
+        }
+        const name = row.name
+        const ref = row.ref
+        await guarded(async () => {
+            let reader: typeof import('src/ts/process/utility/library/libraryRead') | null = null
+            try {
+                reader = await import('src/ts/process/utility/library/libraryRead')
+                const files: Array<{ path: string, text: string }> = []
+                if (ref.src === 'bundled') {
+                    const skill = bundledFor('workspace').find((candidate) => candidate.name === ref.id)
+                    if (skill === undefined) {
+                        return { notice: lib.skills.copyFailed(lib.skills.missingNote), refused: [] }
+                    }
+                    files.push({ path: 'SKILL.md', text: bundledSkillText(skill) })
+                }
+                else {
+                    const list = readLibraryList(DBState.db.utilityLibrary)
+                    const found = list.ok ? list.entries.find((entry) => entry.read.ok && entry.read.record.id === ref.id) : undefined
+                    if (found === undefined || !found.read.ok) {
+                        return { notice: lib.skills.copyFailed(lib.skills.missingNote), refused: [] }
+                    }
+                    let read: Awaited<ReturnType<typeof reader.readLibraryEntry>>
+                    try {
+                        read = await reader.readLibraryEntry(found.read.record)
+                    }
+                    catch {
+                        read = { ok: false, reason: 'readFailed' }
+                    }
+                    if (read.ok === false) {
+                        return { notice: lib.skills.copyFailed(lib.skills.readFailure[read.reason]), refused: [] }
+                    }
+                    files.push(...read.files)
+                }
+                const picked: PickedFile[] = files.map((file) => ({ name: `skills/${name}/${file.path}`, bytes: skillEncoder.encode(file.text) }))
+                const result = await importPickedFiles(workspaceId, picked, askCollision)
+                if (result.ok === false) {
+                    if (result.reason === 'cancelled') {
+                        return null
+                    }
+                    if (result.reason === 'caps') {
+                        return { notice: lib.skills.copyFailed(capsCause(result.error)), refused: result.refused }
+                    }
+                    return { notice: result.reason === 'changed' ? lib.skills.copyChanged : text.workspaceGone, refused: [] }
+                }
+                return {
+                    notice: result.written.length > 0 ? lib.skills.copied(name, result.written.length) : lib.skills.copyKept(name),
+                    refused: result.refused,
+                }
+            }
+            finally {
+                reader?.clearLibraryReadMemo()
+            }
+        })
+    }
 
     function usageLine(files: number, bytes: number): string {
         return text.usage(files, WORKSPACE_LIMITS.workspaceFiles, formatBytes(bytes), formatBytes(WORKSPACE_LIMITS.workspaceBytes))
@@ -80,6 +260,8 @@
         selectedId = id
         notice = ''
         refused = []
+        libraryView = 'none'
+        configNotice = ''
     }
 
     function rename(id: string, value: string) {
@@ -301,6 +483,113 @@
                     </ul>
                 </div>
             {/if}
+
+            <h3 class="font-bold">{lib.skills.heading}</h3>
+            <p class="text-sm text-textcolor2">{lib.skills.intro}</p>
+            {#if !configRead.ok}
+                <p class="rounded-md border border-draculared p-2 text-sm text-draculared" role="alert" data-testid="workspace-config-unreadable">{lib.skills.configUnreadable(selected.name)}</p>
+            {/if}
+            {#if configNotice}
+                <p class="text-sm text-textcolor" role="status" data-testid="workspace-config-notice">{configNotice}</p>
+            {/if}
+            {#if configRead.ok}
+                {#if skillRows.length === 0}
+                    <p class="text-textcolor2" data-testid="workspace-skills-none">{lib.skills.none}</p>
+                {:else}
+                    <ul class="flex flex-col gap-2" data-testid="workspace-skills">
+                        {#each skillRows as row (row.index)}
+                            <li class="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 {row.state === 'ok' ? 'border-darkborderc' : 'border-draculared'}" data-testid="workspace-skill">
+                                <div class="flex min-w-0 flex-1 flex-col">
+                                    <span class="break-words font-bold" data-testid="workspace-skill-name">{escapeBidiControls(row.name ?? row.ref?.id ?? lib.skills.unnamed)}</span>
+                                    <span class="text-sm text-textcolor2" data-testid="workspace-skill-source">{row.ref === null ? lib.skills.unnamed : row.ref.src === 'bundled' ? lib.skills.sourceBundled : lib.skills.sourceLibrary}</span>
+                                    <span class="text-sm font-bold {row.state === 'ok' ? 'text-textcolor2' : 'text-draculared'}" data-testid="workspace-skill-state">{lib.skills.state[row.state]}</span>
+                                    {#if row.state === 'updated'}
+                                        <span class="text-sm text-textcolor2">{lib.skills.updatedNote}</span>
+                                    {:else if row.state === 'missing'}
+                                        <span class="text-sm text-draculared">{lib.skills.missingNote}</span>
+                                    {:else if row.state === 'unreadable'}
+                                        <span class="text-sm text-draculared">{lib.skills.unreadableNote}</span>
+                                    {/if}
+                                    {#if row.shadowed}
+                                        <span class="text-sm text-draculared" data-testid="workspace-skill-shadowed">{lib.skills.shadowed}</span>
+                                    {/if}
+                                </div>
+                                {#if row.state === 'updated'}
+                                    <Button className="min-h-11" onclick={() => acceptRow(selected.id, row)}>{lib.skills.acceptUpdate}</Button>
+                                {/if}
+                                {#if row.state === 'ok' || row.state === 'updated'}
+                                    <Button className="min-h-11" styled="outlined" disabled={busy} onclick={() => copySkill(selected.id, row)}>{lib.skills.copy}</Button>
+                                {/if}
+                                <Button className="min-h-11" styled="danger" onclick={() => removeRow(selected.id, row)}>{lib.skills.remove}</Button>
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
+            {/if}
+            <div class="flex flex-wrap gap-2">
+                <Button className="min-h-11" styled="outlined" disabled={!configRead.ok} ariaPressed={libraryView === 'sheet'} onclick={() => { libraryView = libraryView === 'sheet' ? 'none' : 'sheet' }}>{lib.skills.addFromLibrary}</Button>
+                <Button className="min-h-11" styled="outlined" ariaPressed={libraryView === 'page'} onclick={() => { libraryView = libraryView === 'page' ? 'none' : 'page' }}>{lib.openLibrary}</Button>
+            </div>
+            {#if libraryView === 'sheet'}
+                <LibrarySheet workspaceId={selected.id} onclose={() => { libraryView = 'none' }} />
+            {:else if libraryView === 'page'}
+                <!-- The page pulls in the import and store modules, so it is loaded only when it is opened. -->
+                {#await import('./LibraryPage.svelte') then page}
+                    <page.default onclose={() => { libraryView = 'none' }} />
+                {/await}
+            {/if}
+
+            <h3 class="font-bold">{lib.preset.heading}</h3>
+            <p class="text-sm text-textcolor2">{lib.preset.intro}</p>
+            <div class="flex flex-wrap items-center gap-2">
+                <span id="workspace-preset-label" class="text-textcolor2">{lib.preset.label}</span>
+                {#if configRead.ok}
+                    <SelectInput labelId="workspace-preset-label" bind:value={() => rememberedPreset ?? '', (value) => pickPreset(selected.id, value)} className="min-h-11 min-w-48">
+                        <option value="">{lib.preset.none}</option>
+                        {#each presets as preset (preset.id)}
+                            <option value={preset.id}>{preset.name || language.utility.editor.untitled}</option>
+                        {/each}
+                        {#if presetGone && rememberedPreset !== undefined}
+                            <option value={rememberedPreset}>{text.pickerGone}</option>
+                        {/if}
+                    </SelectInput>
+                {/if}
+            </div>
+            {#if presetGone}
+                <p class="text-sm text-draculared" role="status" data-testid="workspace-preset-missing">{lib.preset.missing}</p>
+            {/if}
+
+            <h3 class="font-bold">{lib.deny.heading}</h3>
+            <p class="text-sm text-textcolor2">{lib.deny.intro}</p>
+            <p class="text-sm text-textcolor2" data-testid="workspace-deny-hint">{lib.deny.hint}</p>
+            <p class="text-sm text-textcolor2" data-testid="workspace-deny-advisory">{lib.deny.advisory}</p>
+            {#each denyGroups as group (group.list)}
+                <h4 class="font-bold">{group.heading}</h4>
+                {#if group.damaged}
+                    <p class="rounded-md border border-draculared p-2 text-sm text-draculared" role="alert" data-testid="workspace-deny-damaged-{group.list}">{lib.deny.denyAll}</p>
+                {:else if group.rows.length === 0}
+                    <p class="text-sm text-textcolor2" data-testid="workspace-deny-none-{group.list}">{lib.deny.none}</p>
+                {:else}
+                    <ul class="flex flex-col gap-2" data-testid="workspace-deny-{group.list}">
+                        {#each group.rows as row (row.index)}
+                            <li class="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 {row.parsable ? 'border-darkborderc' : 'border-draculared'}" data-testid="workspace-deny-row">
+                                <div class="flex min-w-0 flex-1 flex-col">
+                                    <span class="break-all font-mono" data-testid="workspace-deny-entry">{row.label}</span>
+                                    {#if !row.parsable}
+                                        <span class="text-sm text-draculared" data-testid="workspace-deny-unparsable">{lib.deny.unparsable}</span>
+                                    {/if}
+                                </div>
+                                <Button className="min-h-11" styled="danger" disabled={!configRead.ok} onclick={() => removeDeny(selected.id, group.list, row)}>{lib.deny.remove}</Button>
+                            </li>
+                        {/each}
+                    </ul>
+                {/if}
+                <div class="flex flex-wrap items-center gap-2">
+                    <span id="workspace-deny-label-{group.list}" class="sr-only">{group.label}</span>
+                    <TextInput labelId="workspace-deny-label-{group.list}" placeholder={group.placeholder} disabled={!configRead.ok || group.damaged} className="min-h-11 min-w-48 flex-1" bind:value={denyDraft[group.list]} />
+                    <Button className="min-h-11" disabled={!configRead.ok || group.damaged} onclick={() => addDeny(selected.id, group.list)}>{lib.deny.add}</Button>
+                </div>
+            {/each}
 
             <h3 class="font-bold">{text.files}</h3>
             {#if files.length === 0}
