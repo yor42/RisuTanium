@@ -17,9 +17,13 @@ Date: 2026-12-04. Branch `claude/1145-c`, based on origin/main `ecb28d346`. PR: 
 
 Native Sonnet adversarial-reviewer, round 1: [APPROVE], no findings. Report outside the tree: `%TEMP%\risu-b715\c1145\gate2-report-1.md`. Assertion strength was argued by inspection, not mutated.
 
-## Device rows C-1..C-4
+## Device rows C-1..C-4 (run 2026-12-04)
 
-See the section appended below once run; until then they are owed.
+Findings: `Agents/Findings-2026-12-04-1145-c-rows.md`. Build: release MEASURE APK of `5f049a6b8` (unsigned sha256 `134F9F47...6FCF`) on Note 9 phone 2, synthetic profile. Rulings: MC-7320, MC-7481.
+
+- **C-1 PASS** (module Assets add), **C-2 PASS** (character Additional assets add), **C-3 PASS** (TTS reference audio), **C-4 PASS** (Studio asset add): each saved one 17 MiB synthetic file, record `native` with `reason` null, size and key digest equal to the manifest.
+- Leftover: the C-3 key ends in `.png` for an mp3, because the site passes no file name; existing behaviour, unchanged.
+- The lease ended unchecked (the reset helper `end` had no start baseline in its run folder); phone 2 keeps the in-app changes named in the findings until the next reset.
 
 ## Next stage
 
