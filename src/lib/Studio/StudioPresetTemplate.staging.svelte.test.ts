@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
- * Expand all and Ctrl+Alt+O mount card bodies in frame-paced batches through the real form and history service: the first
- * task mounts only the first bodies, the rest stay hidden and empty until frames run, and moves, removals, adds, drags,
- * outside list changes and unmounts leave every mounted body in place and no frame queued.
+ * Expand all and Ctrl+Alt+O open the card headers in waves and mount card bodies in frame-paced batches through the real
+ * form and history service: a list with more than one wave to open opens its first wave in the click and the others one
+ * wave per frame, then the bodies mount, then the colour; an open card whose body has not mounted stays hidden and empty,
+ * and moves, removals, adds, drags, outside list changes and unmounts leave every mounted body in place and no frame queued.
+ * Each test names its class: reproducer (fails on the code before waves), guard (passes before and after).
  * MOCKED: the page store, the platform and plugin modules, the model data store and the two OpenRouter fetches; the
  * animation frame is a manual queue and the card and list rectangles are laid out by hand for the drag.
  */
@@ -209,6 +211,8 @@ type Entry = Record<string, unknown>
 
 const SIZE = 40
 const SYNC = 1
+const OPEN_WAVE = 16
+const WAVES = Math.ceil(SIZE / OPEN_WAVE)
 const CLOSED_PX = 56
 const OPEN_PX = 200
 const LIST_TOP = 100
@@ -256,11 +260,47 @@ async function frame(): Promise<void> {
     await settle()
 }
 
-// Runs frames until `done` or the bound; the bound is the number of deferred bodies (each frame mounts at least one).
+// Frames needed to open every header after the click: the click opens the first wave.
+const WAVE_FRAMES = WAVES - 1
+
+// Runs frames until `done` or the bound; the bound is the number of frames the phases need at most (each frame does at
+// least one step).
 async function drain(bound: number, done: () => boolean): Promise<void> {
     for (let count = 0; count < bound && !done(); count++) {
         await frame()
     }
+}
+
+const openedSet = (): number[] => expanded().map((value, index) => (value ? index : -1)).filter((index) => index >= 0)
+
+// The click, then one frame per remaining wave: every header is open and no body has mounted.
+async function openHeaders(): Promise<void> {
+    await click(expandButton())
+    for (let count = 0; count < WAVE_FRAMES; count++) {
+        await frame()
+    }
+}
+
+// A wave frame mounts no body and no coloured field: the mounted and coloured sets are exactly the baseline, and every
+// other open card has a hidden empty body.
+function expectNoMount(baseline: number[], baselineColoured: number[]): void {
+    expect(mountedSet()).toEqual(baseline)
+    expect(overlayPositions()).toEqual(baselineColoured)
+    for (const index of openedSet()) {
+        if (!baseline.includes(index)) {
+            expect(bodyOf(index).hidden).toBe(true)
+            expect(bodyOf(index).childElementCount).toBe(0)
+        }
+    }
+}
+
+// Runs frames until every header is open, checking each wave frame mounts nothing; then returns.
+async function runWavesChecked(baseline: number[], baselineColoured: number[]): Promise<void> {
+    for (let count = 0; count < WAVES + 1 && openedSet().length < cards().length; count++) {
+        await frame()
+        expectNoMount(baseline, baselineColoured)
+    }
+    expect(openedSet()).toEqual(range(0, cards().length))
 }
 
 async function mountList(size: number): Promise<void> {
@@ -303,38 +343,38 @@ afterEach(() => {
 })
 
 describe('Expand all stages the card bodies over frames', () => {
-    test('C1: the header button mounts at most the first bodies in its own task', async () => {
+    test('C1 [reproducer]: the header button opens the first wave of headers and mounts no body in its own task', async () => {
         await mountList(SIZE)
         expect(mountedSet()).toEqual([])
         await click(expandButton())
-        expect(expanded().every(Boolean)).toBe(true)
+        expect(openedSet()).toEqual(range(0, OPEN_WAVE))
         expect(label()).toBe('Collapse all')
-        expect(mountedSet().length).toBeLessThanOrEqual(SYNC)
+        expect(mountedSet()).toEqual([])
     })
 
-    test('C2: Ctrl+Alt+O mounts at most the first bodies in its own task', async () => {
+    test('C2 [reproducer]: Ctrl+Alt+O opens the first wave of headers and mounts no body in its own task', async () => {
         await mountList(SIZE)
         await ctrlAltO()
-        expect(expanded().every(Boolean)).toBe(true)
+        expect(openedSet()).toEqual(range(0, OPEN_WAVE))
         expect(label()).toBe('Collapse all')
-        expect(mountedSet().length).toBeLessThanOrEqual(SYNC)
+        expect(mountedSet()).toEqual([])
     })
 
-    test('C3: the first bodies mount at once, the rest stay hidden and empty, and frames mount the rest in list order', async () => {
+    test('C3 [reproducer]: waves open the headers first, the open cards stay hidden and empty, then bodies mount from index 0 in list order', async () => {
         await mountList(SIZE)
         await click(expandButton())
-        expect(mountedSet()).toEqual(range(0, SYNC))
-        for (const index of range(0, SYNC)) {
-            expect(bodyOf(index).hidden).toBe(false)
-        }
-        for (const index of range(SYNC, SIZE)) {
+        for (const index of range(0, OPEN_WAVE)) {
             expect(bodyOf(index).hidden).toBe(true)
             expect(bodyOf(index).childElementCount).toBe(0)
-            expect(cards()[index].querySelector('[data-part="studio-preset-template-item-toggle"]')?.getAttribute('aria-expanded')).toBe('true')
             expect(cards()[index].querySelector('[aria-busy]')).toBeNull()
         }
-        let previous = mountedSet().length
-        for (let count = 0; count < SIZE - SYNC && previous < SIZE; count++) {
+        for (let wave = 1; wave < WAVES; wave++) {
+            await frame()
+            expect(openedSet()).toEqual(range(0, Math.min(SIZE, (wave + 1) * OPEN_WAVE)))
+            expect(mountedSet()).toEqual([])
+        }
+        let previous = 0
+        for (let count = 0; count < SIZE && previous < SIZE; count++) {
             await frame()
             const now = mountedSet()
             expect(now.length).toBeGreaterThan(previous)
@@ -358,9 +398,9 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(queuedFrameCount()).toBe(0)
     })
 
-    test('C5: closing a deferred card and opening it again mounts its body at once', async () => {
+    test('C5 [guard]: closing a deferred card and opening it again mounts its body at once', async () => {
         await mountList(SIZE)
-        await click(expandButton())
+        await openHeaders()
         await click(toggles()[30])
         expect(typeSelect(30)).toBeNull()
         await click(toggles()[30])
@@ -368,9 +408,12 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(typeSelect(30)).not.toBeNull()
     })
 
-    test('C6: a move keeps every mounted body and mounts its destination at once', async () => {
+    test('C6 [guard]: a move keeps every mounted body and mounts its destination at once', async () => {
+        stubClock()
         await mountList(SIZE)
-        await click(expandButton())
+        await openHeaders()
+        await frame()
+        expect(mountedSet()).toEqual(range(0, SYNC))
         const nodes = range(0, SYNC).map(typeSelect)
         const last = SYNC - 1
         toggles()[last].focus()
@@ -387,9 +430,12 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(active()).toBe(`studio-preset-template-down@${SYNC + 1}`)
     })
 
-    test('C7: a removal keeps every mounted body and staging finishes on the shorter list', async () => {
+    test('C7 [guard]: a removal keeps every mounted body and staging finishes on the shorter list', async () => {
+        stubClock()
         await mountList(SIZE)
-        await click(expandButton())
+        await openHeaders()
+        await frame()
+        expect(mountedSet()).toEqual(range(0, SYNC))
         const nodes = range(0, SYNC).map(typeSelect)
         await click(parts('studio-preset-template-remove')[0])
         expect(live()).toHaveLength(SIZE - 1)
@@ -402,7 +448,7 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(queuedFrameCount()).toBe(0)
     }, 60_000)
 
-    test('C8: an item added during staging opens and mounts at once', async () => {
+    test('C8 [guard]: an item added during staging opens and mounts at once', async () => {
         await mountList(SIZE)
         await click(expandButton())
         await pick('plain')
@@ -411,9 +457,11 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(typeSelect(SIZE)).not.toBeNull()
     })
 
-    test('C9: no body mounts while a drag is active, and staging resumes after Escape', async () => {
+    test('C9 [guard]: no body mounts while a drag is active, and staging resumes after Escape', async () => {
+        stubClock()
         await mountList(SIZE)
-        await click(expandButton())
+        await openHeaders()
+        await frame()
         handle(1).dispatchEvent(ptr('pointerdown', at(20)))
         flushSync()
         expect(cards()[1].getAttribute('data-dragging')).toBe('true')
@@ -429,17 +477,35 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(mountedSet().length).toBeGreaterThan(before.length)
     })
 
-    test('C10: an outside shrink during staging ends staging with the shorter list mounted', async () => {
+    test('W11 [guard]: no wave opens while a drag is active, and the waves resume after Escape', async () => {
+        await mountList(SIZE)
+        await click(expandButton())
+        handle(1).dispatchEvent(ptr('pointerdown', at(20)))
+        flushSync()
+        expect(cards()[1].getAttribute('data-dragging')).toBe('true')
+        const before = openedSet()
+        for (let count = 0; count < 3; count++) {
+            await frame()
+        }
+        expect(openedSet()).toEqual(before)
+        expect(mountedSet()).toEqual([])
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+        flushSync()
+        await frame()
+        expect(openedSet().length).toBeGreaterThan(before.length)
+    })
+
+    test('C10 [guard]: an outside shrink during staging ends staging with the shorter list mounted', async () => {
         await mountList(SIZE)
         await click(expandButton())
         dbBag().promptTemplate = live().slice(0, 10)
         await settle()
-        await drain(SIZE - SYNC, () => queuedFrameCount() === 0)
+        await drain(SIZE, () => queuedFrameCount() === 0)
         expect(mountedSet()).toEqual(range(0, 10))
         expect(queuedFrameCount()).toBe(0)
     })
 
-    test('C11: unmounting during staging leaves no frame queued', async () => {
+    test('C11 [guard]: unmounting during staging leaves no frame queued', async () => {
         // The first bodies' own fields may leave frames behind; the stager adds none beyond that baseline.
         await mountList(SYNC)
         await click(expandButton())
@@ -452,7 +518,7 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(queuedFrameCount()).toBe(baseline)
     })
 
-    test('C12: Expand all keeps the body of a card that was already open', async () => {
+    test('C12 [guard]: Expand all keeps the body of a card that was already open', async () => {
         await mountList(SIZE)
         await click(toggles()[20])
         const node = typeSelect(20)
@@ -461,16 +527,18 @@ describe('Expand all stages the card bodies over frames', () => {
         expect(typeSelect(20)).toBe(node)
     })
 
-    test('C13: a second Expand all mounts the reopened card and the first bodies, not the rest', async () => {
+    test('C13 [guard]: a second Expand all after the headers are open mounts the reopened card first, not the rest', async () => {
         await mountList(SIZE)
-        await click(expandButton())
+        await openHeaders()
         await click(toggles()[20])
+        expect(label()).toBe('Expand all')
         await click(expandButton())
         expect(label()).toBe('Collapse all')
-        expect(mountedSet()).toEqual([...range(0, SYNC), 20])
+        expect(openedSet()).toEqual(range(0, SIZE))
+        expect(mountedSet()).toEqual([20])
     })
 
-    test('C14: an add after an outside shrink mounts the new item before any frame', async () => {
+    test('C14 [guard]: an add after an outside shrink mounts the new item before any frame', async () => {
         await mountList(SIZE)
         await click(expandButton())
         dbBag().promptTemplate = live().slice(0, 10)
@@ -478,7 +546,7 @@ describe('Expand all stages the card bodies over frames', () => {
         await pick('plain')
         expect(cards()).toHaveLength(11)
         expect(expanded()[10]).toBe(true)
-        expect(mountedSet()).toEqual([...range(0, SYNC), 10])
+        expect(mountedSet()).toEqual([10])
         await drain(SIZE, () => queuedFrameCount() === 0)
         expect(mountedSet()).toEqual(range(0, 11))
         expect(queuedFrameCount()).toBe(0)
@@ -498,12 +566,12 @@ function stubClock(): void {
     vi.spyOn(performance, 'now').mockImplementation(() => { now += 100; return now })
 }
 
-// Expand all, then one frame per remaining body: every body is mounted and the colour phase has not run a step yet.
+// Expand all, the waves, then one frame per body: every body is mounted and the colour phase has not run a step yet.
 async function reachColourPhase(): Promise<void> {
     stubClock()
     await mountList(SIZE)
-    await click(expandButton())
-    for (let count = 0; count < SIZE - SYNC; count++) {
+    await openHeaders()
+    for (let count = 0; count < SIZE; count++) {
         await frame()
     }
 }
@@ -535,7 +603,8 @@ describe('Expand all colours the bodies in a later pass', () => {
     test('C17: a body waiting for colour shows plain readable text, not a transparent textarea', async () => {
         stubClock()
         await mountList(SIZE)
-        await click(expandButton())
+        await openHeaders()
+        await frame()
         await frame()
         for (const index of [0, 1]) {
             const area = textareaOf(index)!
@@ -563,7 +632,7 @@ describe('Expand all colours the bodies in a later pass', () => {
     test('C19: a toggle, an added item and a move destination during staging have body and overlay together and are never re-flagged', async () => {
         stubClock()
         await mountList(SIZE)
-        await click(expandButton())
+        await openHeaders()
         await frame()
         await frame()
         // Toggle-close then toggle-open of a mounted pending position and of a deferred one.
@@ -598,7 +667,7 @@ describe('Expand all colours the bodies in a later pass', () => {
         expect(mountedSet()).toEqual([])
         expect(queuedFrameCount()).toBe(0)
         await click(expandButton())
-        for (let count = 0; count < SIZE - SYNC + 3; count++) {
+        for (let count = 0; count < WAVE_FRAMES + SIZE + 3; count++) {
             await frame()
         }
         expect(overlayPositions().length).toBeGreaterThan(0)
@@ -621,7 +690,7 @@ describe('Expand all colours the bodies in a later pass', () => {
         expect(mountedSet()).toEqual([])
         setLowPower(true)
         await click(expandButton())
-        for (let count = 0; count < SIZE - SYNC; count++) {
+        for (let count = 0; count < WAVE_FRAMES + SIZE; count++) {
             await frame()
         }
         expect(mountedSet()).toEqual(range(0, SIZE))
@@ -685,10 +754,12 @@ describe('Expand all colours the bodies in a later pass', () => {
         await click(expandButton())
         vi.advanceTimersByTime(10_000)
         await settle()
+        // No timer fallback: without frames the first wave is all that opens and nothing is mounted or checked.
+        expect(openedSet()).toEqual(range(0, OPEN_WAVE))
+        expect(mountedSet()).toEqual([])
         expect(overlaysIn(0)).toBe(0)
         expect(checkedItems().size).toBe(0)
-        expect(textareaOf(0)!.readOnly).toBe(false)
-        await drain(2 * SIZE, () => queuedFrameCount() === 0)
+        await drain(4 * SIZE, () => queuedFrameCount() === 0)
         expect(overlayPositions()).toEqual(range(0, SIZE))
         vi.advanceTimersByTime(300)
         await settle()
@@ -700,14 +771,15 @@ describe('Expand all colours the bodies in a later pass', () => {
         await mountList(SIZE)
         setLowPower(true)
         await click(expandButton())
-        expect(overlaysIn(0)).toBe(1)
-        expect(bodyOf(0).querySelector('[data-part="studio-lt-overlay"]')!.getAttribute('data-overlay')).toBe('off')
         let frames = 0
-        while (queuedFrameCount() > 0 && frames < 2 * SIZE) {
+        while (queuedFrameCount() > 0 && frames < 4 * SIZE) {
             await frame()
             frames++
         }
-        expect(frames).toBe(SIZE - SYNC)
+        expect(overlaysIn(0)).toBe(1)
+        expect(bodyOf(0).querySelector('[data-part="studio-lt-overlay"]')!.getAttribute('data-overlay')).toBe('off')
+        // The waves and one body per frame; no colour frames.
+        expect(frames).toBe(WAVE_FRAMES + SIZE)
     }, 180_000)
 
     test('C24b: low power switched on mid-staging clears the colour set in one step; no spans are drawn and the rows still arrive', async () => {
@@ -734,4 +806,322 @@ describe('Expand all colours the bodies in a later pass', () => {
         await settle()
         expect(checkedItems().size).toBe(SIZE)
     }, 180_000)
+})
+
+// Collapse all leaves nothing open, mounted, coloured or queued, and nothing advances afterwards.
+async function expectCollapsed(queued = 0): Promise<void> {
+    expect(openedSet()).toEqual([])
+    expect(mountedSet()).toEqual([])
+    expect(overlayPositions()).toEqual([])
+    expect(label()).toBe('Expand all')
+    expect(queuedFrameCount()).toBe(queued)
+    runFrame()
+    await settle()
+    expect(openedSet()).toEqual([])
+    expect(mountedSet()).toEqual([])
+}
+
+const chevronDown = (index: number): boolean => cards()[index].querySelector('[data-part="studio-preset-template-item-toggle"] svg')!.classList.contains('lucide-chevron-down')
+
+describe('Expand all opens the headers in waves', () => {
+    test('W1 [reproducer]: the click opens exactly one wave and mounts no body', async () => {
+        await mountList(SIZE)
+        await click(expandButton())
+        expect(openedSet()).toEqual(range(0, OPEN_WAVE))
+        expect(mountedSet()).toEqual([])
+    })
+
+    test('W2 [reproducer]: with a clock that never advances every frame still opens exactly one wave', async () => {
+        vi.spyOn(performance, 'now').mockImplementation(() => 0)
+        await mountList(SIZE)
+        await click(expandButton())
+        expect(openedSet()).toHaveLength(OPEN_WAVE)
+        for (let wave = 2; wave <= WAVES; wave++) {
+            await frame()
+            expect(openedSet()).toHaveLength(Math.min(SIZE, wave * OPEN_WAVE))
+            expect(mountedSet()).toEqual([])
+        }
+    })
+
+    test('W3 [reproducer]: no body and no coloured field before the last wave; the first body arrives in the frame after it', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        expectNoMount([], [])
+        for (let wave = 1; wave < WAVES; wave++) {
+            await frame()
+            expectNoMount([], [])
+        }
+        expect(openedSet()).toEqual(range(0, SIZE))
+        await frame()
+        expect(mountedSet()).toEqual([0])
+        expect(overlayPositions()).toEqual([])
+    })
+
+    test('W4 [guard]: Expand all announces nothing', async () => {
+        await mountList(SIZE)
+        await click(expandButton())
+        for (let count = 0; count < WAVES + 2; count++) {
+            await frame()
+        }
+        expect(part('studio-preset-template-announce')!.textContent).toBe('')
+    })
+
+    test('W5 [guard]: Collapse all by button and by key ends every phase, including a second press while waves run', async () => {
+        // Mid-wave: the second Ctrl+Alt+O while allOpen is still false.
+        await mountList(SIZE)
+        const queuedAtRest = queuedFrameCount()
+        await ctrlAltO()
+        expect(openedSet()).toHaveLength(OPEN_WAVE)
+        await ctrlAltO()
+        await expectCollapsed(queuedAtRest)
+        // Mid-wave by button.
+        await click(expandButton())
+        await frame()
+        await click(expandButton())
+        await expectCollapsed()
+        // Mid-body.
+        stubClock()
+        await openHeaders()
+        await frame()
+        await frame()
+        expect(mountedSet().length).toBeGreaterThan(0)
+        await ctrlAltO()
+        await expectCollapsed()
+    })
+
+    test('W5b [guard]: Collapse all in the colour phase empties everything', async () => {
+        await reachColourPhase()
+        await frame()
+        expect(overlayPositions().length).toBeGreaterThan(0)
+        await click(expandButton())
+        await expectCollapsed()
+    }, 120_000)
+
+    test('W6 [guard]: the label reads Collapse all on every wave frame, though not every header is open', async () => {
+        await mountList(SIZE)
+        await click(expandButton())
+        expect(label()).toBe('Collapse all')
+        for (let wave = 1; wave < WAVES; wave++) {
+            expect(openedSet().length).toBeLessThan(SIZE)
+            await frame()
+            expect(label()).toBe('Collapse all')
+        }
+    })
+
+    test('W7 [guard]: a tap opens a waiting card with its body at once, and a card closed by a tap is never reopened by a wave', async () => {
+        await mountList(SIZE)
+        await click(expandButton())
+        await click(toggles()[30])
+        expect(expanded()[30]).toBe(true)
+        expect(typeSelect(30)).not.toBeNull()
+        // A waiting card opened and closed again before its wave stays closed.
+        await click(toggles()[35])
+        await click(toggles()[35])
+        expect(expanded()[35]).toBe(false)
+        await frame()
+        expect(expanded()[20]).toBe(true)
+        await click(toggles()[20])
+        expect(expanded()[20]).toBe(false)
+        await drain(WAVES + 3 * SIZE, () => queuedFrameCount() === 0)
+        expect(openedSet()).toEqual(range(0, SIZE).filter((index) => index !== 20 && index !== 35))
+        expect(queuedFrameCount()).toBe(0)
+    }, 60_000)
+
+    test('W8a [reproducer against the mutants]: moving a waiting item up into the open region mounts no body in a wave frame, and every item ends open', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await altKey(toggles()[OPEN_WAVE], 'ArrowUp')
+        const baseline = mountedSet()
+        const baselineColoured = overlayPositions()
+        await runWavesChecked(baseline, baselineColoured)
+        await drain(SIZE * 3, () => queuedFrameCount() === 0)
+        expect(mountedSet()).toEqual(range(0, SIZE))
+    }, 120_000)
+
+    test('W8b [reproducer against the mutants]: moving a waiting item two places up mounts no body in a wave frame, and every item ends open', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await altKey(toggles()[OPEN_WAVE + 1], 'ArrowUp')
+        await altKey(toggles()[OPEN_WAVE], 'ArrowUp')
+        const baseline = mountedSet()
+        const baselineColoured = overlayPositions()
+        await runWavesChecked(baseline, baselineColoured)
+        await drain(SIZE * 3, () => queuedFrameCount() === 0)
+        expect(mountedSet()).toEqual(range(0, SIZE))
+    }, 120_000)
+
+    test('W8c [reproducer against the mutants]: moving an open deferred item down into the waiting region mounts no body in a wave frame, and every item ends open', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await altKey(toggles()[OPEN_WAVE - 1], 'ArrowDown')
+        const baseline = mountedSet()
+        const baselineColoured = overlayPositions()
+        await runWavesChecked(baseline, baselineColoured)
+        await drain(SIZE * 3, () => queuedFrameCount() === 0)
+        expect(mountedSet()).toEqual(range(0, SIZE))
+    }, 120_000)
+
+    test('W9a [reproducer against the mutants]: removing a waiting item mounts no body in a wave frame, and the rest end open', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await click(parts('studio-preset-template-remove')[30])
+        expect(live()).toHaveLength(SIZE - 1)
+        const baseline = mountedSet()
+        const baselineColoured = overlayPositions()
+        await runWavesChecked(baseline, baselineColoured)
+        await drain(SIZE * 3, () => queuedFrameCount() === 0)
+        expect(mountedSet()).toEqual(range(0, SIZE - 1))
+    }, 120_000)
+
+    test('W9b [reproducer against the mutants]: removing an open item before the waiting ones mounts no body in a wave frame, and the rest end open', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await click(parts('studio-preset-template-remove')[5])
+        expect(live()).toHaveLength(SIZE - 1)
+        const baseline = mountedSet()
+        const baselineColoured = overlayPositions()
+        await runWavesChecked(baseline, baselineColoured)
+        await drain(SIZE * 3, () => queuedFrameCount() === 0)
+        expect(mountedSet()).toEqual(range(0, SIZE - 1))
+    }, 120_000)
+
+    test('W9c [reproducer against the mutants]: removing a waiting item during the last wave mounts no body in a wave frame', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await frame()
+        await click(parts('studio-preset-template-remove')[35])
+        expect(live()).toHaveLength(SIZE - 1)
+        const baseline = mountedSet()
+        const baselineColoured = overlayPositions()
+        await runWavesChecked(baseline, baselineColoured)
+        await drain(SIZE * 3, () => queuedFrameCount() === 0)
+        expect(mountedSet()).toEqual(range(0, SIZE - 1))
+    }, 120_000)
+
+    test('W10 [guard]: an item added mid-wave opens with its body at once and every item ends open', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        await pick('plain')
+        expect(typeSelect(SIZE)).not.toBeNull()
+        await runWavesChecked([SIZE], [SIZE])
+        await drain(SIZE * 3, () => queuedFrameCount() === 0)
+        expect(mountedSet()).toEqual(range(0, SIZE + 1))
+    }, 120_000)
+
+    test('W12 [guard]: a list of one wave or fewer opens every header and one body in the click, as before waves', async () => {
+        await mountList(OPEN_WAVE - 4)
+        await click(expandButton())
+        expect(openedSet()).toEqual(range(0, OPEN_WAVE - 4))
+        expect(mountedSet()).toEqual(range(0, SYNC))
+    })
+
+    test('W13 [guard]: with no frames and ten seconds of timers only the first wave is open and nothing mounts', async () => {
+        await mountList(SIZE)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        await click(expandButton())
+        vi.advanceTimersByTime(10_000)
+        await settle()
+        expect(openedSet()).toEqual(range(0, OPEN_WAVE))
+        expect(mountedSet()).toEqual([])
+    })
+
+    test('W14 [guard]: an outside shrink during the waves drops the stale waiting entries and ends staging with the shorter list open', async () => {
+        await mountList(SIZE)
+        await click(expandButton())
+        dbBag().promptTemplate = live().slice(0, 10)
+        await settle()
+        await drain(SIZE, () => queuedFrameCount() === 0)
+        expect(openedSet()).toEqual(range(0, 10))
+        expect(label()).toBe('Collapse all')
+        expect(queuedFrameCount()).toBe(0)
+        // No stale waiting entry survives: closing one card reads Expand all.
+        await click(toggles()[3])
+        expect(label()).toBe('Expand all')
+    })
+
+    test('W16 [guard]: the final list equals the one of an Expand all that took the single-step path', async () => {
+        const signature = (): string[] => range(0, SIZE).map((index) => [expanded()[index], bodyOf(index).hidden, typeSelect(index) !== null, overlaysIn(index), textareaOf(index)?.style.color ?? '', textareaOf(index)?.value ?? ''].join('|'))
+        await mountList(SIZE)
+        await click(expandButton())
+        await drain(WAVES + 3 * SIZE, () => queuedFrameCount() === 0)
+        const waves = signature()
+        expect(openedSet()).toEqual(range(0, SIZE))
+        await unmountAll()
+        installFrameQueue()
+        await mountList(SIZE)
+        // Opening all but one card by hand leaves one position to open, so Expand all takes the single-step path.
+        for (const index of range(1, SIZE)) {
+            toggles()[index].click()
+            flushSync()
+        }
+        await settle()
+        await click(expandButton())
+        await drain(WAVES + 3 * SIZE, () => queuedFrameCount() === 0)
+        expect(openedSet()).toEqual(range(0, SIZE))
+        expect(signature()).toEqual(waves)
+    }, 180_000)
+
+    test('W17 [guard]: on every frame an open card has a hidden empty body or a mounted one, no aria-busy, and the chevron follows aria-expanded', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        for (let count = 0; count < WAVE_FRAMES + 8; count++) {
+            for (const index of range(0, SIZE)) {
+                const body = bodyOf(index)
+                if (expanded()[index]) {
+                    expect(body.hidden === (typeSelect(index) === null)).toBe(true)
+                    if (body.hidden) {
+                        expect(body.childElementCount).toBe(0)
+                    }
+                } else {
+                    expect(body.hidden).toBe(true)
+                }
+                expect(chevronDown(index)).toBe(expanded()[index])
+            }
+            expect(part('studio-preset-template')!.querySelector('[aria-busy]')).toBeNull()
+            await frame()
+        }
+    }, 120_000)
+
+    test('W18 [guard]: with 26 cards already open Expand all opens the rest in the click with one body and no wave', async () => {
+        await mountList(SIZE)
+        for (const index of range(0, 26)) {
+            toggles()[index].click()
+            flushSync()
+        }
+        await settle()
+        expect(openedSet()).toEqual(range(0, 26))
+        await click(expandButton())
+        expect(openedSet()).toEqual(range(0, SIZE))
+        expect(mountedSet()).toEqual(range(0, 27))
+    }, 120_000)
+
+    test('W20a [guard]: a stale-only waiting set is dropped by a step that goes on to mount a body in the same frame', async () => {
+        stubClock()
+        await mountList(SIZE)
+        await click(expandButton())
+        dbBag().promptTemplate = live().slice(0, 10)
+        await settle()
+        await frame()
+        expect(mountedSet()).toEqual([0])
+    })
+
+    test('W20b [guard]: with a clock that never advances the stale-only frame goes on to finish every phase and queues no frame', async () => {
+        await mountList(SIZE)
+        await click(expandButton())
+        vi.spyOn(performance, 'now').mockImplementation(() => 0)
+        dbBag().promptTemplate = live().slice(0, 10)
+        await settle()
+        await frame()
+        expect(mountedSet()).toEqual(range(0, 10))
+        expect(queuedFrameCount()).toBe(0)
+    })
 })
