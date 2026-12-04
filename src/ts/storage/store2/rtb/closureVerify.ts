@@ -1,6 +1,6 @@
-import { refsOfWith, UNIT_TYPE, type Ref, type Shard, type UnitBody, type UnitType } from '../format'
+import { refsOfWith, UNIT_TYPE, type ConversationPage, type Ref, type Shard, type UnitBody, type UnitType } from '../format'
 import { PATH_TYPES } from '../recoveryPick'
-import { O3_ROWS, rowId, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
+import { OMITTABLE_ROWS, rowId, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
 
 /**
  * The reference integrity of the store2 section of a `.rtb` file, judged before anything is written (CHORE-128 S11).
@@ -10,9 +10,9 @@ import { O3_ROWS, rowId, WALK_PARENT_TYPES, WALK_TABLE } from './rows'
  * parent unit the edges it names (`ClosureEdge`). `verifyClosure` then walks from the file's root and checks every edge the
  * way `planRestore` and the export walk defend it, so a file that passes here cannot trip those defences:
  *  - the edge's tail is in the file with the same type, length and checksum, and all edges to one tail agree;
- *  - a counted child (type 8 or 25) whose tail is present holds exactly the number of items the edge states, and the
+ *  - a counted child (type 8, 25 or 33) whose tail is present holds exactly the number of items the edge states, and the
  *    stated count is a number;
- *  - a tail is missing only when the file lists it as omitted and every edge that names it sits at an `O3_ROWS` row; an
+ *  - a tail is missing only when the file lists it as omitted and every edge that names it sits at an `OMITTABLE_ROWS` row; an
  *    omitted tail that the file holds is damaged.
  * It is pure and holds no frame.
  */
@@ -23,7 +23,7 @@ export interface ClosureTail {
     /** The framed length. */
     length: number
     crc: number
-    /** Messages of a chat chunk, records of an alternatives unit; null for every other type. */
+    /** Messages of a chat chunk, records of an alternatives unit, turns of a conversation chunk; null for every other type. */
     items: number | null
 }
 
@@ -33,7 +33,7 @@ export interface ClosureEdge {
     bytes: number
     crc: number
     count: Ref[3]
-    /** `<parent type>:<path>`, as `O3_ROWS` and the manifest's `meta.refs` spell it. */
+    /** `<parent type>:<path>`, as `OMITTABLE_ROWS` and the manifest's `meta.refs` spell it. */
     row: string
     childType: UnitType
 }
@@ -52,11 +52,11 @@ export type ClosureVerdict =
     | { ok: true, reachable: number, omitted: { tail: string, row: string }[] }
     | { ok: false, reason: string }
 
-const COUNTED_PATHS: ReadonlySet<string> = new Set(['entries[].chats[].chunks[]', 'entries[].chats[].alt[]'])
-const O3: ReadonlySet<string> = new Set(O3_ROWS)
+const COUNTED_PATHS: ReadonlySet<string> = new Set(['entries[].chats[].chunks[]', 'entries[].chats[].alt[]', 'conversations[].chunks[]'])
+const OMITTABLE: ReadonlySet<string> = new Set(OMITTABLE_ROWS)
 
 function isCounted(type: UnitType): boolean {
-    return type === UNIT_TYPE.chatChunk || type === UNIT_TYPE.chatAlt
+    return type === UNIT_TYPE.chatChunk || type === UNIT_TYPE.chatAlt || type === UNIT_TYPE.utilityTurnChunk
 }
 
 /**
@@ -67,7 +67,7 @@ function isCounted(type: UnitType): boolean {
 export function edgesOfBody(type: UnitType, body: UnitBody): ClosureEdge[] {
     const edges: ClosureEdge[] = []
     for (const target of refsOfWith(WALK_TABLE, type, body)) {
-        if (type === UNIT_TYPE.shard && COUNTED_PATHS.has(target.path)) {
+        if ((type === UNIT_TYPE.shard || type === UNIT_TYPE.utilityConversationPage) && COUNTED_PATHS.has(target.path)) {
             continue
         }
         const childType: UnitType | undefined = PATH_TYPES[target.path]
@@ -90,6 +90,14 @@ export function edgesOfBody(type: UnitType, body: UnitBody): ClosureEdge[] {
                 for (const ref of chat.alt ?? []) {
                     edges.push({ tail: ref[0], bytes: ref[1], crc: ref[2], count: ref[3], row: altRow, childType: UNIT_TYPE.chatAlt })
                 }
+            }
+        }
+    }
+    if (type === UNIT_TYPE.utilityConversationPage) {
+        const chunkRow = rowId({ type, path: 'conversations[].chunks[]' })
+        for (const entry of (body as ConversationPage).conversations) {
+            for (const ref of entry.chunks) {
+                edges.push({ tail: ref[0], bytes: ref[1], crc: ref[2], count: ref[3], row: chunkRow, childType: UNIT_TYPE.utilityTurnChunk })
             }
         }
     }
@@ -124,7 +132,7 @@ export function verifyClosure(input: ClosureInput): ClosureVerdict {
     while (parents.length > 0) {
         const parent = parents.pop() as string
         for (const edge of edges.get(parent) ?? []) {
-            const o3 = O3.has(edge.row)
+            const o3 = OMITTABLE.has(edge.row)
             const known = seen.get(edge.tail)
             if (known !== undefined) {
                 if (known.type !== edge.childType || known.bytes !== edge.bytes || known.crc !== edge.crc) {

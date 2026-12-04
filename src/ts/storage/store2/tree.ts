@@ -26,6 +26,7 @@ export const TREE_READ_TYPES: Readonly<Record<string, UnitType>> = {
     'fixed.moduleBuckets[]': UNIT_TYPE.moduleBucket,
     'fixed.pluginStorage.refs[]': UNIT_TYPE.pluginStorageBucket,
     'fixed.workspaces[]': UNIT_TYPE.workspace,
+    'fixed.utilityConversations[]': UNIT_TYPE.utilityConversationPage,
     'fixed.configAl': UNIT_TYPE.assetList,
     'fixed.il': UNIT_TYPE.inlayList,
 }

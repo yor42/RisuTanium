@@ -12,6 +12,7 @@ import {
     type PluginList, type PluginValueBody, type PresetBody, type StaticsBody, type WorkspaceFileBody,
 } from './bodies'
 import { assembleChat, chunkMessageJson, splitChat } from './chat'
+import { emitConversations, normalizeConversations, type NormalizedConversations } from './conversations'
 import { overflowInlayList } from '../lists/inlayList'
 import { buildManifest, carryManifest } from './manifest'
 import { carryModuleIndex, hasCurrentEntryFields, moduleBodyOf, moduleEntryFields, moduleHandles, taggedUnitRef, uniqueIdHandles } from './modules'
@@ -1358,6 +1359,8 @@ export interface FrontParts {
     pluginStorage: { refs: Ref[], plain: JsonObject }
     /** One type 28 record per utility workspace, each over its type 29 file units; empty when the database has none. */
     workspaces: Ref[]
+    /** One type 31 page per group of saved Utility conversations, each over its record and chunk units; empty when the database has none. */
+    utilityConversations: Ref[]
     /** The bot preset list is the previous encoding's, so `config.botPresetsId` must not name any stored preset (see `finishTree`). */
     botPresetsCarried: boolean
 }
@@ -1376,6 +1379,7 @@ interface NormalizedFront {
     readonly plugins: NormalizedPlugins
     readonly pluginStorage: NormalizedPluginStorage
     readonly workspaces: NormalizedWorkspaces
+    readonly conversations: NormalizedConversations
 }
 
 /**
@@ -1409,7 +1413,8 @@ function normalizeFront(db: Database, encoder: Encoder): NormalizedFront {
     const plugins = normalizePlugins(db, skip)
     const pluginStorage = normalizePluginStorage(db, skip)
     const workspaces = normalizeWorkspaces(db, skip)
-    return { presets, taskPresets, plugins, pluginStorage, workspaces }
+    const conversations = normalizeConversations(db)
+    return { presets, taskPresets, plugins, pluginStorage, workspaces, conversations }
 }
 
 /**
@@ -1478,7 +1483,8 @@ export function encodeFront(db: Database, encoder: Encoder): FrontParts {
     const plugins = emitPlugins(normalized.plugins, encoder)
     const pluginStorage = emitPluginStorage(normalized.pluginStorage, encoder)
     const workspaces = emitWorkspaces(normalized.workspaces, encoder)
-    return { presets: bot.refs, presetPlain: bot.plain, taskPresets: task.refs, plugins, pluginStorage, workspaces, botPresetsCarried: bot.carried }
+    const utilityConversations = emitConversations(normalized.conversations, encoder)
+    return { presets: bot.refs, presetPlain: bot.plain, taskPresets: task.refs, plugins, pluginStorage, workspaces, utilityConversations, botPresetsCarried: bot.carried }
 }
 
 /** The module index as the manifest names it and as the next encode carries unknown fields from it. */
@@ -1789,7 +1795,7 @@ export function finishTree(
         split.section = 'finish'
     }
     const shardsStarted = MEASURE && split !== undefined ? split.now() : 0
-    const { presets, presetPlain, taskPresets, plugins, pluginStorage, workspaces } = front
+    const { presets, presetPlain, taskPresets, plugins, pluginStorage, workspaces, utilityConversations } = front
     const shardCount = shardCountFor(entries.length, encoder.previous?.objects?.manifest?.shardCount)
     const shardBodies = carryShards(encoder.previous?.objects?.shards, groupIntoShards(entries, shardCount), encoder.stableChats)
     const previousShards = encoder.previous?.objects?.shards
@@ -1857,6 +1863,7 @@ export function finishTree(
         plugins: plugins.refs,
         pluginStorageRefs: pluginStorage.refs,
         workspaces,
+        utilityConversations,
         chatDrafts: chatDrafts?.ref,
     }))
     encoder.parents.set('manifest', { type: UNIT_TYPE.manifest, body: manifest })

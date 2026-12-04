@@ -16,7 +16,7 @@ import { createWorldKit, nextCommit, sleepReal, until, type World } from 'src/ts
 import { startStore2, store2Boot, type Store2Kit } from 'src/ts/storage/tests/store2SaveKit'
 import { FakeLockManagerCore, FakeTabLockManagerView, makeSimulatedTab } from 'src/ts/storage/tests/fakeWebLocks'
 import { language } from 'src/lang'
-import { encodeUnit, UNIT_TYPE, type CommitKey } from 'src/ts/storage/store2/format'
+import { encodeUnit, keyOfTail, readUnit, UNIT_TYPE, type CommitKey, type ConversationPage } from 'src/ts/storage/store2/format'
 import { classifyCommitRead, nextCommitKey } from 'src/ts/storage/store2/commitKey'
 import { importSourceOfBytes } from 'src/ts/importSource'
 import type { Committer } from 'src/ts/storage/store2/commit'
@@ -138,12 +138,13 @@ interface Page {
     useCommitter(committer: Committer): void
 }
 
-async function openPage(options: { webLocks?: boolean, tauri?: boolean, hooks?: Parameters<typeof startStore2>[0]['hooks'] } = {}): Promise<Page> {
+async function openPage(options: { webLocks?: boolean, tauri?: boolean, hooks?: Parameters<typeof startStore2>[0]['hooks'], extra?: (db: Entry) => void } = {}): Promise<Page> {
     platformBox.isTauri = options.tauri === true
     const locks = new FakeLockManagerCore()
     const manager = options.webLocks === false ? undefined : new FakeTabLockManagerView(locks, 'this')
     Object.defineProperty(window.navigator, 'locks', { value: manager, configurable: true })
     h.db = makeDb('base', ['alpha', 'beta'])
+    options.extra?.(h.db)
     const k = await startStore2({ db: h.db as unknown as Database, hooks: options.hooks })
     const w = await worlds.startWorld({ kind: 'tauri', startLoop: false, boot: store2Boot(k) })
     const stores = await import('src/ts/stores.svelte')
@@ -422,6 +423,35 @@ describe('R0: order and refusals (T1, T21)', () => {
         await run.end.hold.release(false)
         expect(await writeLockIsFree(page)).toBe(true)
         await run.end.hold.release(false)
+    })
+})
+
+describe('saved Utility conversations in a file (T42b, MC-7208)', () => {
+    const turns = (text: string): Entry[] => [{ id: `${text}-1`, role: 'user', content: text, at: 10, state: 'done' }]
+    const saved = (db: Entry): void => {
+        db.utilityConversations = ['a', 'b'].map((id) => ({ id, record: { mode: 'utility', workspaceId: null, preset: null, title: id, createdAt: 1, updatedAt: 2 }, turns: turns(id) }))
+    }
+
+    /** The key of the first conversation's turn chunk, from the page's own page unit. */
+    function chunkKeyOfFirst(source: WorldLike): string {
+        const [, pageFrame] = [...source.store].find(([, frame]) => frame[5] === UNIT_TYPE.utilityConversationPage) as [string, Uint8Array]
+        const parsed = readUnit(pageFrame, UNIT_TYPE.utilityConversationPage)
+        if (parsed.status !== 'ok' && parsed.status !== 'stale') {
+            throw new Error('the page unit does not parse')
+        }
+        return keyOfTail((parsed.value.body as ConversationPage).conversations[0].chunks[0][0])
+    }
+
+    test('a file that leaves a damaged conversation chunk out and names it is accepted; without the omitted entry it is refused as damaged (guard; closureVerify without the conversation rows fails the first half)', async () => {
+        const page = await openPage({ extra: saved })
+        const key = chunkKeyOfFirst(world)
+        const named = await fileOf({ replace: new Map([[key, null]]), omitted: [{ kind: 'unit', name: key.slice('store2/'.length), reason: 'damaged' }] })
+        const accepted = await prepare(page, named)
+        expect(accepted.end.kind).toBe('ready')
+        await cleanup(accepted)
+        const silent = await prepare(page, await fileOf({ replace: new Map([[key, null]]) }))
+        expect(ended(silent)).toEqual({ kind: 'ended', outcome: 'nothing-replaced', cause: 'damaged' })
+        expect(await writeLockIsFree(page)).toBe(true)
     })
 })
 

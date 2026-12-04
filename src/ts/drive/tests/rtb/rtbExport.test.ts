@@ -28,11 +28,15 @@ import { classifyRtb } from 'src/ts/drive/rtb/rtbClassify'
 import { decodeSideLines } from 'src/ts/drive/rtb/sideLines'
 import { RTB_SIDE_TAGS } from 'src/ts/drive/rtb/sideTags'
 import { alertWait } from 'src/ts/alert'
+import { language } from 'src/lang'
+import { endOfExport } from 'src/ts/drive/operationEnd'
+import { liveRtbExportConversations } from 'src/ts/drive/exportConversations'
+import { rtbSavedNotice } from 'src/ts/drive/rtbExportEntry'
 import { rtbExportRefusal, runRtbExportGuarded, type RtbExportDeps, type RtbExportProgress, type RtbExportResult } from 'src/ts/drive/rtbExport'
 import { rangeSourceOfBytes } from './sparseSource'
 import { buildSmall, type Obj } from 'src/ts/storage/tests/store2/codecFixtures'
 import {
-    assembleStore, commitRestore, CURRENT_AT, damagedFrame, FakeLocalWriter, framesOfRtbFile, moveCurrent, readRtbFile, rtbDeps as baseRtbDeps,
+    assembleStore, commitRestore, conversationUnitsOf, CURRENT_AT, damagedFrame, FakeLocalWriter, framesOfRtbFile, moveCurrent, readRtbFile, rtbDeps as baseRtbDeps,
     RTB_TEST_CLOCK, rtbManifestOf, rtbWorld, type RtbDepsOptions, type RtbWorld,
 } from 'src/ts/storage/tests/store2/rtbFixtures'
 import { createMemoryByteStore, type MemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
@@ -58,7 +62,8 @@ vi.mock('@tauri-apps/plugin-fs', () => ({ remove: vi.fn(async () => { }), writeF
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined), convertFileSrc: (path: string) => path }))
 vi.mock('src/ts/drive/exportModules', () => ({ ExportModuleUnreadableError: class extends Error { } }))
 vi.mock('src/ts/drive/storeRestore', () => ({ saveFirst: vi.fn(async () => { }), SAVE_FIRST_BOUND_MS: 10_000 }))
-vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: () => ({ modules: [] }), appVer: '0.0.0-test' }))
+const pageBox = vi.hoisted(() => ({ db: { modules: [] } as Record<string, unknown> }))
+vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: () => pageBox.db, appVer: '0.0.0-test' }))
 vi.mock('src/ts/process/files/inlayStore', () => ({
     fieldsOf: () => ({}),
     inlayBodyOf: async () => null,
@@ -997,5 +1002,121 @@ describe('damage in the walk (T-S8-14)', () => {
         const result = await runRtbExportGuarded(deps, { fileName: 'test.rtb' })
         expect(result.status === 'ended' && result.outcome.status === 'failed' && (result.outcome.cause as ExportClosureError).kind).toBe('moved')
         expect(isBusy()).toBe(false)
+    })
+})
+
+describe('unreadable saved Utility conversations (T42 c-e, MC-7208)', () => {
+    const turn = (id: string, role: string, content: string): Obj => ({ id, role, content, at: 10, state: 'done' })
+    const record = (title: string): Obj => ({ mode: 'utility', workspaceId: null, preset: null, title, createdAt: 1, updatedAt: 2 })
+    let conversations: RtbWorld
+
+    beforeAll(async () => {
+        conversations = await rtbWorld({
+            layout: 1, seed: 11,
+            database: profile((db) => {
+                db.utilityConversations = [
+                    { id: 'a', record: record('Alpha'), turns: [turn('t1', 'user', 'one'), turn('t2', 'assistant', 'two')] },
+                    { id: 'b', record: record('Beta'), turns: [turn('t3', 'user', 'three')] },
+                ]
+            }),
+        })
+    })
+
+    const damagedChunkOfA = (): { key: string, replace: ReadonlyMap<string, Uint8Array | null> } => {
+        const key = conversationUnitsOf(conversations)[0].chunkKeys[0]
+        return { key, replace: new Map([[key, damagedFrame(conversations.store.get(key) as Uint8Array)]]) }
+    }
+
+    async function exportWith(conversationsDep: RtbExportDeps['conversations'], replace: ReadonlyMap<string, Uint8Array | null>, log: string[]) {
+        const backend = await conversations.open(replace)
+        const built = rtbDeps({ backend, env: conversations.env, files: FILES })
+        const openWriter = built.deps.openWriter
+        built.deps.openWriter = async (session, fileName) => {
+            log.push('open')
+            return await openWriter(session, fileName)
+        }
+        built.deps.conversations = conversationsDep
+        const result = await runRtbExportGuarded(built.deps, { fileName: 'test.rtb' })
+        return { ...built, result }
+    }
+
+    test('(c) the confirm names the unreadable conversation and runs before the writer opens; the file leaves it out and the restore holds the other', async () => {
+        const log: string[] = []
+        const { key, replace } = damagedChunkOfA()
+        const { result, writer } = await exportWith({
+            unreadable: () => ['Alpha'],
+            confirm: async (_session, names) => { log.push('confirm:' + names.join(',')); return true },
+        }, replace, log)
+        expect(log).toEqual(['confirm:Alpha', 'open'])
+        const { report } = saved(result)
+        const files = await readRtbFile(writer.bytes())
+        const manifest = rtbManifestOf(files)
+        expect(manifest.omitted).toEqual([{ kind: 'unit', name: key.slice('store2/'.length), reason: 'damaged' }])
+        expect(report.conversationUnits).toEqual([key.slice('store2/'.length)])
+        const store2 = manifest.sections.find((row) => row.id === 'store2')
+        const request = planRestore({ frames: framesOfRtbFile(files), root: store2?.meta?.root as Ref, omitted: omittedTailsOf(manifest.omitted), target: { legacyKeep: null, req: [] } })
+        const restored = await commitRestore(request)
+        const database = assembleStore(restored.units, restored.manifestKey) as { utilityConversations?: { id: string }[] }
+        expect(database.utilityConversations?.map((item) => item.id)).toEqual(['b'])
+    })
+
+    test('(c) the live name source reads the kept conversation off the page, so the confirm names it before the writer opens', async () => {
+        const log: string[] = []
+        const { replace } = damagedChunkOfA()
+        pageBox.db = { modules: [], utilityConversations: [{ id: 'a', cause: 'damaged', title: 'Alpha', storedEntry: { id: 'a' } }, { id: 'b', record: {}, turns: [] }] }
+        try {
+            const { result } = await exportWith({
+                unreadable: liveRtbExportConversations().unreadable,
+                confirm: async (_session, names) => { log.push('confirm:' + names.join(',')); return true },
+            }, replace, log)
+            saved(result)
+        } finally {
+            pageBox.db = { modules: [] }
+        }
+        expect(log).toEqual(['confirm:Alpha', 'open'])
+    })
+
+    test('(c) declining the confirm ends declined with incomplete-data-declined, the writer is never opened and nothing is written', async () => {
+        const log: string[] = []
+        const { replace } = damagedChunkOfA()
+        const { result, writer } = await exportWith({ unreadable: () => ['Alpha'], confirm: async () => { log.push('confirm'); return false } }, replace, log)
+        expect(result).toEqual({ status: 'ended', outcome: { status: 'declined', cause: 'incomplete-data-declined' }, report: null })
+        expect(log).toEqual(['confirm'])
+        expect(writer.bytes().length).toBe(0)
+        expect(isBusy()).toBe(false)
+    })
+
+    test('(d) with no unreadable conversation no confirm is asked and the export saves', async () => {
+        const log: string[] = []
+        const { result } = await exportWith({ unreadable: () => [], confirm: async () => { log.push('confirm'); return true } }, new Map(), log)
+        saved(result)
+        expect(log).toEqual(['open'])
+    })
+
+    test('(e) damage that came after boot: nothing is asked, the export is saved, the report names the unit and the outcome is permitted-partial', async () => {
+        const log: string[] = []
+        const { key, replace } = damagedChunkOfA()
+        const { result } = await exportWith(null, replace, log)
+        const { outcome, report } = saved(result)
+        expect(log).toEqual(['open'])
+        expect(report.omitted).toEqual([{ kind: 'unit', name: key.slice('store2/'.length), reason: 'damaged' }])
+        expect(report.conversationUnits).toEqual([key.slice('store2/'.length)])
+        expect(report.conversationIds).toEqual(['a'])
+        expect(rtbSavedNotice(report, false)).toContain(language.rtbExportConversationsLeftOut(1))
+        expect(rtbSavedNotice(report, false)).not.toContain(language.rtbExportUnitsLeftOut(1))
+        expect(endOfExport('export', outcome).outcome).toBe('permitted-partial')
+    })
+    test('T42 (e) count: a damaged record and chunk of one conversation count once; a second conversation counts again', async () => {
+        const [a, b] = conversationUnitsOf(conversations)
+        const damage = (keys: string[]) => new Map(keys.map((key) => [key, damagedFrame(conversations.store.get(key) as Uint8Array)] as const))
+        const one = saved((await exportWith(null, damage([a.recordKey, a.chunkKeys[0]]), [])).result).report
+        expect(one.conversationUnits).toHaveLength(2)
+        expect(one.conversationIds).toEqual(['a'])
+        expect(rtbSavedNotice(one, false)).toContain(language.rtbExportConversationsLeftOut(1))
+        const two = saved((await exportWith(null, damage([a.recordKey, a.chunkKeys[0], b.chunkKeys[0]]), [])).result).report
+        expect(two.conversationUnits).toHaveLength(3)
+        expect([...two.conversationIds].sort()).toEqual(['a', 'b'])
+        expect(rtbSavedNotice(two, false)).toContain(language.rtbExportConversationsLeftOut(2))
+        expect(two.omitted.every((entry) => Object.keys(entry).sort().join() === 'kind,name,reason')).toBe(true)
     })
 })

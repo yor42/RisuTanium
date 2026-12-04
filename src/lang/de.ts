@@ -363,6 +363,7 @@ export const languageGerman = {
     "settingsShellDataFormatBinHint": "Das ursprüngliche RisuAI kann es wiederherstellen. Daten, die nur diese App verwendet, werden weggelassen, und du siehst vor dem Speichern, welche.",
     "settingsShellDataScope": "Was enthalten sein soll",
     "settingsShellDataScopeFull": "Alles",
+    "settingsShellDataScopeFullRtbHint": "Ein vollständiges Backup enthält deine gespeicherten Dienstprogramm-Unterhaltungen, einschließlich aller darin zitierten Dateitexte.",
     "settingsShellDataScopePartial": "Ohne Charakter-Assets",
     "settingsShellDataScopePartialHint": "Speichert die Daten, Profilbilder, Benutzer- und Persona-Symbole, Hintergründe sowie Ordner- und Preset-Bilder. Emotionsbilder, zusätzliche Assets, Sprachdateien, Chat-Bilder und andere Medien werden nicht gespeichert.",
     "settingsShellDataScopeSettings": "Nur Einstellungen",
@@ -390,6 +391,11 @@ export const languageGerman = {
     "settingsShellDataLeaveOutChatDrafts": (drafts: number, hintChats: number) => [drafts > 0 ? (drafts === 1 ? `${drafts} ungesendete Nachrichtenbearbeitung` : `${drafts} ungesendete Nachrichtenbearbeitungen`) : '', hintChats > 0 ? `Hinweise zu langen Chats, die bereits in ${hintChats} ${hintChats === 1 ? 'Chat' : 'Chats'} angezeigt wurden` : ''].filter((part) => part !== '').join(' und '),
     "settingsShellDataLeaveOutPresetLocks": (count: number) => count === 1 ? '1 Feldsperre von Voreinstellungen' : `${count} Feldsperren von Voreinstellungen`,
     "settingsShellDataLeaveOutTaskParameters": (count: number) => count === 1 ? '1 Voreinstellung mit Parametern pro Aufgabe' : `${count} Voreinstellungen mit Parametern pro Aufgabe`,
+    "settingsShellDataLeaveOutConversations": (count: number, unreadable: number, limits: boolean) => [
+        count > 0 ? (count === 1 ? '1 gespeicherte Dienstprogramm-Unterhaltung' : `${count} gespeicherte Dienstprogramm-Unterhaltungen`) : '',
+        unreadable > 0 ? (unreadable === 1 ? '1 gespeicherte Dienstprogramm-Unterhaltung, die nicht gelesen werden konnte' : `${unreadable} gespeicherte Dienstprogramm-Unterhaltungen, die nicht gelesen werden konnten`) : '',
+        limits ? 'die von dir festgelegten Limits für gespeicherte Dienstprogramm-Unterhaltungen' : '',
+    ].filter((part) => part !== '').join(' und '),
     "settingsShellDataLeaveOutNamed": (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` und ${more} weitere` : ''}`,
     "settingsShellDataKindAlternatives": "Alternative Antworten",
     "settingsShellDataKindForkChat": "Chat-Daten, die nur diese App verwendet",
@@ -402,6 +408,7 @@ export const languageGerman = {
     "settingsShellDataKindChatDrafts": "Ungesendete Nachrichtenbearbeitungen und Hinweise zu langen Chats",
     "settingsShellDataKindUsage": "Nutzungsstatistiken und Modellpreise",
     "settingsShellDataKindIrisHistory": "Iris-Unterhaltungen",
+    "settingsShellDataKindConversations": "Gespeicherte Dienstprogramm-Unterhaltungen und ihre Limits",
     "settingsShellDataLeaveOutRtb": "Stattdessen .rtb erstellen",
     "settingsShellDataLeaveOutContinue": "Mit .bin fortfahren",
     "settingsShellDataLeftOutRepeat": (kinds: string) => `Nicht in der letzten .bin-Datei: ${kinds}`,
@@ -4304,6 +4311,7 @@ export const languageGerman = {
         `${count === 1 ? '1 Dienstprogramm-Arbeitsbereich ist' : `${count} Dienstprogramm-Arbeitsbereiche sind`} nur auf diesem Gerät und in .rtb-Backups gespeichert, und eine .bin-Backup-Datei hat keinen Platz dafür, daher ${count === 1 ? 'würde er' : 'würden sie'} in diesem Backup fehlen. ${count === 1 ? 'Er bleibt' : 'Sie bleiben'} in dieser App; nur dem Backup ${count === 1 ? 'fehlt er' : 'fehlen sie'}. Backup ohne ${count === 1 ? 'ihn' : 'sie'} erstellen? Wenn Sie ablehnen, wird keine Backup-Datei erstellt. Es wurde noch nichts geschrieben.\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 Design-Paket ist' : `${count} Design-Pakete sind`} nur auf diesem Gerät gespeichert, und eine Backup-Datei hat keinen Platz dafür oder für ${count === 1 ? 'seine' : 'ihre'} Dateien, daher ${count === 1 ? 'würde es' : 'würden sie'} in diesem Backup fehlen. ${count === 1 ? 'Es bleibt' : 'Sie bleiben'} in dieser App; nur dem Backup ${count === 1 ? 'fehlt es' : 'fehlen sie'}. Backup ohne ${count === 1 ? 'es' : 'sie'} erstellen? Wenn Sie ablehnen, wird keine Backup-Datei erstellt. Es wurde noch nichts geschrieben.\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
+    "backupConversationsConfirm": (what: string) => `Ein .bin-Backup hat keinen Platz für gespeicherte Dienstprogramm-Unterhaltungen oder deren Limits, daher lässt dieses Backup Folgendes weg: ${what}. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?`,
     "backupIrisHistoryConfirm": "Ein .bin-Backup hat keinen Platz für Ihre Iris-Unterhaltungen, daher lässt dieses Backup sie weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?",
     "backupChroMemoryConfirm": "Ein .bin-Backup hat keinen Platz für die ChroMemory-Auswahl, ihre Einstellungen oder ihre gespeicherten Suchdaten, daher lässt dieses Backup sie weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `Ein .bin-Backup hat keinen Platz für ungesendete Nachrichtenbearbeitungen oder die bereits angezeigten Hinweise zu langen Chats (${drafts === 1 ? '1 ungesendete Bearbeitung' : `${drafts} ungesendete Bearbeitungen`}, ${hintChats === 1 ? '1 Chat' : `${hintChats} Chats`} mit angezeigtem Hinweis), daher lässt dieses Backup sie weg. Dieses Gerät behält sie, und .rtb-Backups enthalten sie. Das Backup ohne sie erstellen?`,
@@ -4547,6 +4555,11 @@ export const languageGerman = {
         `Ihre neuesten Änderungen konnten nicht vorher gespeichert werden und sind daher nicht in diesem Backup enthalten. Es enthält den Stand von ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
         count === 1 ? '1 gespeichertes Element (eine Aufgaben-Voreinstellung oder eine alternative Antwort) ist beschädigt und konnte nicht gelesen werden, daher ist es nicht im Backup enthalten.' : `${count} gespeicherte Elemente (Aufgaben-Voreinstellungen oder alternative Antworten) sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
+    "rtbExportConversationsLeftOut": (count: number) =>
+        count === 1 ? '1 gespeicherte Dienstprogramm-Unterhaltung ist beschädigt und konnte nicht gelesen werden, daher ist sie nicht im Backup enthalten.' : `${count} gespeicherte Dienstprogramm-Unterhaltungen sind beschädigt und konnten nicht gelesen werden, daher sind sie nicht im Backup enthalten.`,
+    "rtbExportConversationsConfirm": (count: number, names: string[]) =>
+        `Dieses Backup lässt ${count === 1 ? '1 gespeicherte Dienstprogramm-Unterhaltung, die' : `${count} gespeicherte Dienstprogramm-Unterhaltungen, die`} nicht gelesen werden konnten, weg: ${names.join(', ')}${count > names.length ? ` und ${count - names.length} weitere` : ''}. ${count === 1 ? 'Sie bleibt' : 'Sie bleiben'} auf diesem Gerät.`,
+    "rtbExportConversationUntitled": "Unterhaltung ohne Titel",
     "rtbExportAssetsLeftOut": (count: number, names: string[]) =>
         `${count === 1 ? '1 Bild- oder Datei-Asset konnte nicht gelesen werden und ist' : `${count} Bild- oder Datei-Assets konnten nicht gelesen werden und sind`} daher nicht im Backup enthalten. Ein Charakter, der ${count === 1 ? 'es' : 'eines davon'} verwendet, zeigt es als fehlend an. Ausgelassen:\n\n${names.join('\n')}${count > names.length ? `\n...und ${count - names.length} weitere` : ''}`,
     "rtbExportSideLeftOut": (count: number) =>

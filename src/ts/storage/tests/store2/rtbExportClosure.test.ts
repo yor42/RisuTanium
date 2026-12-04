@@ -79,10 +79,10 @@ function spied(inner: MemoryBackend, hooks: {
 const tailsOf = (units: readonly ExportUnit[]): string[] => units.map(unit => unit.tail).sort()
 
 describe('the coverage precondition and the fixtures (T3-0, guard)', () => {
-    test('the two producer worlds together populate every one of the 31 walk rows', () => {
+    test('the two producer worlds together populate every one of the 34 walk rows', () => {
         const union = new Set([...rowsOf(plain1), ...rowsOf(plain2)])
         const missing = FIXTURE_WALK_ROW_IDS.filter(id => !union.has(id))
-        expect(FIXTURE_WALK_ROW_IDS).toHaveLength(31)
+        expect(FIXTURE_WALK_ROW_IDS).toHaveLength(34)
         expect(missing, `walk rows no world populates: ${missing.join(', ')}`).toEqual([])
     })
 

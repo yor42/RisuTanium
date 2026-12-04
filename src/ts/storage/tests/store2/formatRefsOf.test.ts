@@ -47,6 +47,7 @@ const MANIFEST_SAMPLE: Sample = {
             presets: [ref('preset1'), ref('preset2')], taskPresets: [ref('taskpreset1'), ref('taskpreset2')], plugins: [ref('plugin1'), ref('plugin2')],
             pluginStorage: { buckets: 2, refs: [ref('bucket1'), ref('bucket2')] },
             workspaces: [ref('workspace1'), ref('workspace2')],
+            utilityConversations: [ref('cpage1'), ref('cpage2')],
             chatDrafts: ref('chatdrafts'),
             legacyKeep: { unit: ref('legacy'), v: 1, files: [{ key: 'database/database.bin', status: 'ok' }] },
         },
@@ -58,7 +59,8 @@ const MANIFEST_SAMPLE: Sample = {
         ['fixed.presets[]', 'preset1'], ['fixed.presets[]', 'preset2'], ['fixed.taskPresets[]', 'taskpreset1'], ['fixed.taskPresets[]', 'taskpreset2'],
         ['fixed.plugins[]', 'plugin1'], ['fixed.plugins[]', 'plugin2'],
         ['fixed.pluginStorage.refs[]', 'bucket1'], ['fixed.pluginStorage.refs[]', 'bucket2'],
-        ['fixed.workspaces[]', 'workspace1'], ['fixed.workspaces[]', 'workspace2'], ['fixed.chatDrafts', 'chatdrafts'], ['fixed.legacyKeep.unit', 'legacy'],
+        ['fixed.workspaces[]', 'workspace1'], ['fixed.workspaces[]', 'workspace2'], ['fixed.utilityConversations[]', 'cpage1'], ['fixed.utilityConversations[]', 'cpage2'],
+        ['fixed.chatDrafts', 'chatdrafts'], ['fixed.legacyKeep.unit', 'legacy'],
     ].map(([path, name]) => `${path}:${tailOf(name)}`),
 }
 
@@ -126,7 +128,22 @@ const WORKSPACE_SAMPLE: Sample = {
     expected: [`files[].ref:${tailOf('wfile1')}`, `files[].ref:${tailOf('wfile2')}`],
 }
 
-const SAMPLES = [COMMIT_SAMPLE, MANIFEST_SAMPLE, SHARD_SAMPLE, MODULE_INDEX_SAMPLE, MODULE_BUCKET_SAMPLE, BUCKET_SAMPLE, WORKSPACE_SAMPLE]
+const CONVERSATION_PAGE_SAMPLE: Sample = {
+    type: UNIT_TYPE.utilityConversationPage,
+    body: {
+        v: 1,
+        conversations: [
+            { id: 'c1', record: ref('crec1'), chunks: [chunk('cchunk1', 2), chunk('cchunk2', 1)] },
+            { id: 'c2', record: ref('crec2'), chunks: [] },
+        ],
+    },
+    expected: [
+        ['conversations[].record', 'crec1'], ['conversations[].chunks[]', 'cchunk1'], ['conversations[].chunks[]', 'cchunk2'],
+        ['conversations[].record', 'crec2'],
+    ].map(([path, name]) => `${path}:${tailOf(name)}`),
+}
+
+const SAMPLES = [COMMIT_SAMPLE, MANIFEST_SAMPLE, SHARD_SAMPLE, MODULE_INDEX_SAMPLE, MODULE_BUCKET_SAMPLE, BUCKET_SAMPLE, WORKSPACE_SAMPLE, CONVERSATION_PAGE_SAMPLE]
 
 /** The guard: what `table` finds in the sample against what the sample holds. Empty when they agree. */
 function guardDiff(table: readonly RefRow[], sample: Sample): string[] {

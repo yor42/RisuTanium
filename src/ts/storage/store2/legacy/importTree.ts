@@ -1,5 +1,7 @@
 import { repairDatabaseIds } from '../../../process/chatIds'
 import type { TaskPreset } from '../../../process/utility/taskPreset'
+import type { UtilityHistoryLimits } from '../../../process/utility/conversations/conversationLimits'
+import type { SavedConversation } from '../../../process/utility/conversations/conversationModel'
 import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { ChatDraftEntry, Database, UtilityWorkspace } from '../../database.svelte'
 import { repairBotPresetsId } from '../../botPresetRepair'
@@ -86,6 +88,14 @@ export interface ImportRequest {
      * tree. Absent or empty: the imported profile has none. The tree's own `utilityWorkspaces` key is removed either way.
      */
     utilityWorkspaces?: readonly JsonObject[]
+    /**
+     * The page's own saved Utility conversations (readable ones and placeholders, a placeholder's `storedEntry` already taken
+     * from the base), kept by value: a `.bin` carries none. Absent or empty: the imported profile has none. The tree's own
+     * `utilityConversations` key is removed either way.
+     */
+    utilityConversations?: readonly JsonObject[]
+    /** The page's own history limits, kept by value. Absent: the imported profile has none; the tree's own key is removed either way. */
+    utilityHistoryLimits?: JsonObject
     /**
      * The page's own installed theme packs, kept by value: a `.bin` carries none, so the list the page holds is set on the
      * imported tree. Absent or empty: the imported profile has none. The tree's own `themePacks` key is removed either way.
@@ -260,7 +270,7 @@ export function repairImportRoot(tree: Database): void {
  * `resolveLegacyTree` has already removed `taskPresets`. Shared by the whole and the streamed prepare.
  */
 export function applyImportOverlay(
-    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
+    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
 ): void {
     if (request.taskPresets !== undefined && request.taskPresets.length > 0) {
         // The objects stay open: the type names the fields this build reads, the stored object keeps every key.
@@ -269,6 +279,17 @@ export function applyImportOverlay(
     if (request.utilityWorkspaces !== undefined && request.utilityWorkspaces.length > 0) {
         // Plain JSON the codec reads field by field; the stored object keeps every key.
         database.utilityWorkspaces = request.utilityWorkspaces.map(workspace => structuredClone(workspace) as unknown as UtilityWorkspace)
+    }
+    // Deleted first, so the file's own keys never survive a page that holds none; the history limits sit in the config root, so
+    // the page's limits are set whole and no key of the file's survives beside them.
+    delete database.utilityConversations
+    delete database.utilityHistoryLimits
+    if (request.utilityConversations !== undefined && request.utilityConversations.length > 0) {
+        // Plain JSON the codec reads field by field; the stored objects keep every key.
+        database.utilityConversations = request.utilityConversations.map(item => structuredClone(item) as unknown as SavedConversation)
+    }
+    if (request.utilityHistoryLimits !== undefined) {
+        database.utilityHistoryLimits = structuredClone(request.utilityHistoryLimits) as UtilityHistoryLimits
     }
     delete database.themePacks
     delete database.activeThemePack
@@ -395,7 +416,7 @@ export type PrepareStop = Extract<ImportOutcome, { status: 'declined' | 'read-fa
  * repair would replace.
  */
 export async function prepareImport(
-    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
+    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
 ): Promise<PreparedImport | PrepareStop> {
     let tree = request.source.tree
     if (tree === null) {

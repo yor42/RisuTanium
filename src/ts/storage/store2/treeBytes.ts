@@ -9,7 +9,7 @@ import type { UnitSource } from './codec/types'
 import { classifyCommitRead } from './commitKey'
 import {
     keyOfRef, readUnit, UNIT_TYPE,
-    type ContentBody, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndex, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitBody, type UnitType, type WorkspaceRecord,
+    type ContentBody, type ConversationPage, type Manifest, type ModuleBucket, type ModuleEntry, type ModuleIndex, type ModuleIndexRoot, type PluginBucket, type Ref, type Shard, type ShardEntry, type UnitBody, type UnitType, type WorkspaceRecord,
 } from './format'
 import type { StoredTree } from './previousOfTree'
 import { checkManifestKey, readBatch } from './tree'
@@ -23,6 +23,8 @@ import { checkManifestKey, readBatch } from './tree'
  *   or damaged makes the read `structure`;
  *   leaves (an entity's core, lore, scripts, lists, chat cores and chat chunks, and a task preset) are `flagged`, and the tree still
  *   reads `ok`;
+ *   a conversation's record and turn chunks are `kept`: the tree reads `ok`, the unit is listed in `kept` and no question is asked,
+ *   and the conversation is held as a placeholder (its page, a parent, is fixed);
  *   the draft unit is `dropped`: the tree still reads `ok`, the unit is listed in `dropped` and no question is asked;
  *   any unit a newer build wrote makes the read `too-new`, which wins over every other finding of the same read;
  *   a backend failure makes the read `unreadable` and is never read as damage or absence.
@@ -50,7 +52,7 @@ export type FlaggedLeaf =
 
 export type TreeBytesRead =
     /** `newerLists` holds the readable lists above this build's version: never flagged, and the profile opens. */
-    | { status: 'ok', tree: StoredTree, flagged: readonly FlaggedLeaf[], newerLists: readonly string[], dropped?: readonly DroppedUnit[] }
+    | { status: 'ok', tree: StoredTree, flagged: readonly FlaggedLeaf[], newerLists: readonly string[], dropped?: readonly DroppedUnit[], kept?: readonly KeptUnit[] }
     /** A manifest, shard or fixed unit is missing or damaged: the recovery screen's route. `tree` is `missing` only when every such unit is absent. */
     | { status: 'structure', manifestKey: string, keys: string[], reason: string, tree: 'missing' | 'damaged' }
     | { status: 'too-new', manifestKey: string, keys: string[], reason: string }
@@ -114,6 +116,12 @@ type Role =
     | { kind: 'leaf', flag: (key: string, why: Why) => FlaggedLeaf }
     /** Optional data nothing else depends on: a missing or damaged unit is left out and reported, and asks no question. */
     | { kind: 'dropped' }
+    /**
+     * A saved conversation's record or turn chunk: a missing or damaged unit leaves its bytes out of the source and is
+     * reported in `kept`, asks no question, and its conversation is held as a placeholder that carries the stored unit
+     * Refs, so the unit is never rewritten from nothing.
+     */
+    | { kind: 'kept' }
 
 interface Wanted {
     ref: Ref
@@ -130,9 +138,17 @@ export interface DroppedUnit {
     why: 'missing' | 'damaged'
 }
 
+/** A unit of the `kept` role that was missing or damaged: its conversation is held as a placeholder, the unit's bytes untouched. */
+export interface KeptUnit {
+    key: string
+    type: UnitType
+    why: 'missing' | 'damaged'
+}
+
 interface Findings {
     flagged: FlaggedLeaf[]
     dropped: DroppedUnit[]
+    kept: KeptUnit[]
     structure: string[]
     structureReason: string
     /** Every structure finding so far is an absent unit. */
@@ -193,7 +209,7 @@ function createByteReader(backend: Store2Backend, yieldBetween: (() => Promise<v
 }
 
 function newFindings(): Findings {
-    return { flagged: [], dropped: [], structure: [], structureReason: '', structureAllMissing: true, tooNew: [], tooNewReason: '', newerLists: [] }
+    return { flagged: [], dropped: [], kept: [], structure: [], structureReason: '', structureAllMissing: true, tooNew: [], tooNewReason: '', newerLists: [] }
 }
 
 /**
@@ -287,6 +303,8 @@ export async function readTreeBytes(backend: Store2Backend, manifestKey: string,
         })),
         // A workspace record is a parent: absent or damaged, the tree is `structure`, as for a plugin-storage bucket.
         ...(manifest.fixed.workspaces ?? []).map((ref): Wanted => ({ ref, type: UNIT_TYPE.workspace, role: fixed, count: null })),
+        // A conversation page is a parent: absent or damaged, the tree is `structure`. Its records and chunks are `kept`.
+        ...(manifest.fixed.utilityConversations ?? []).map((ref): Wanted => ({ ref, type: UNIT_TYPE.utilityConversationPage, role: fixed, count: null })),
         ...manifest.fixed.plugins.map((ref): Wanted => ({ ref, type: UNIT_TYPE.plugin, role: fixed, count: null })),
         ...manifest.fixed.pluginStorage.refs.map((ref): Wanted => ({ ref, type: UNIT_TYPE.pluginStorageBucket, role: fixed, count: null })),
         ...manifest.shards.map((ref): Wanted => ({ ref, type: UNIT_TYPE.shard, role: fixed, count: null })),
@@ -338,6 +356,17 @@ export async function readTreeBytes(backend: Store2Backend, manifestKey: string,
                 ref: file.ref, type: UNIT_TYPE.workspaceFile, count: null,
                 role: { kind: 'leaf', flag: (key, why): FlaggedLeaf => ({ kind: 'workspace-file', wsId, wsName, path: file.path, key, why }) },
             })
+        }
+    }
+    // The records and chunks a conversation page names; a page that did not check names none, and its own finding stands.
+    const keptRole: Role = { kind: 'kept' }
+    for (const ref of manifest.fixed.utilityConversations ?? []) {
+        const page = first.bodies.get(keyOfRef(ref)) as ConversationPage | undefined
+        for (const entry of page?.conversations ?? []) {
+            second.push({ ref: entry.record, type: UNIT_TYPE.utilityConversationRecord, role: keptRole, count: null })
+            for (const chunk of entry.chunks) {
+                second.push({ ref: chunk, type: UNIT_TYPE.utilityTurnChunk, role: keptRole, count: UNIT_TYPE.utilityTurnChunk })
+            }
         }
     }
     const shards = manifest.shards.map(ref => first.bodies.get(keyOfRef(ref)) as Shard | undefined)
@@ -398,8 +427,9 @@ export async function readTreeBytes(backend: Store2Backend, manifestKey: string,
         flagged: findings.flagged,
         newerLists: findings.newerLists,
         ...(findings.dropped.length > 0 ? { dropped: findings.dropped } : {}),
+        ...(findings.kept.length > 0 ? { kept: findings.kept } : {}),
     }
-    return findings.flagged.length > 0 || findings.dropped.length > 0 ? recheck(backend, manifestKey, ok) : ok
+    return findings.flagged.length > 0 || findings.dropped.length > 0 || findings.kept.length > 0 ? recheck(backend, manifestKey, ok) : ok
 }
 
 export type EntityBytesRead =
@@ -566,6 +596,9 @@ function record(findings: Findings, item: Wanted, key: string, checked: UnitChec
                 bytes.delete(key)
             } else if (item.role.kind === 'dropped') {
                 findings.dropped.push({ key, type: item.type, why })
+                bytes.delete(key)
+            } else if (item.role.kind === 'kept') {
+                findings.kept.push({ key, type: item.type, why })
                 bytes.delete(key)
             } else {
                 findings.structure.push(key)

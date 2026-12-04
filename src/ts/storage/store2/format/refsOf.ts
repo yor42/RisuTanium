@@ -52,6 +52,7 @@ export const REFS_TABLE: readonly RefRow[] = [
     { type: UNIT_TYPE.manifest, path: 'fixed.plugins[]', mode: 'ref' },
     { type: UNIT_TYPE.manifest, path: 'fixed.pluginStorage.refs[]', mode: 'ref' },
     { type: UNIT_TYPE.manifest, path: 'fixed.workspaces[]', mode: 'ref' },
+    { type: UNIT_TYPE.manifest, path: 'fixed.utilityConversations[]', mode: 'ref' },
     { type: UNIT_TYPE.manifest, path: 'fixed.chatDrafts', mode: 'ref' },
     { type: UNIT_TYPE.manifest, path: 'fixed.legacyKeep.unit', mode: 'ref' },
 
@@ -74,6 +75,9 @@ export const REFS_TABLE: readonly RefRow[] = [
     { type: UNIT_TYPE.pluginStorageBucket, path: 'entries[].ref', mode: 'ref' },
 
     { type: UNIT_TYPE.workspace, path: 'files[].ref', mode: 'ref' },
+
+    { type: UNIT_TYPE.utilityConversationPage, path: 'conversations[].record', mode: 'ref' },
+    { type: UNIT_TYPE.utilityConversationPage, path: 'conversations[].chunks[]', mode: 'ref' },
 ]
 
 /**

@@ -11,7 +11,7 @@ import { getStore2BootSession } from '../storage/store2/bootActive'
 import { Store2BulkAbortError, type AbandonResult, type Committer, type StreamContext, type StreamedCommitRequest } from '../storage/store2/commit'
 import { clearAbandonedMarker } from '../storage/store2/abandonedMarker'
 import { classifyCommitRead } from '../storage/store2/commitKey'
-import { keyOfRef, readUnit, UNIT_TYPE, type Manifest, type Ref, type WorkspaceRecord } from '../storage/store2/format'
+import { keyOfRef, readUnit, UNIT_TYPE, type ConversationPage, type Manifest, type Ref, type WorkspaceRecord } from '../storage/store2/format'
 import type { Staging } from '../storage/store2/owner'
 import { createListDerivation } from '../storage/store2/lists'
 import type { BaseContentIndex } from '../storage/store2/baseContent'
@@ -712,6 +712,87 @@ function pageThemePacks(db: Database): { themePacks: readonly JsonValue[] | unde
 }
 
 /**
+ * The page's saved Utility conversations with every placeholder's `storedEntry` replaced by the entry the manifest
+ * `baseContent` names holds for the same id (the one the import's carry claims, so the entry and the carry can never come from
+ * two reads of the commit key). The import plans with no previous encoding, so the entry is how the encoder keeps an unreadable
+ * conversation's stored units named by the imported tree (data a build cannot read is kept). Among entries of one id the one
+ * whose record unit the placeholder already names wins, else the first. A placeholder the base no longer names gets an entry
+ * with no unit Refs: the import encoder has no skipItems, so it throws and fails the import attempt, and a unit no manifest
+ * names may be collected. A read
+ * problem returns the list unchanged. Nothing is read when no item is a placeholder.
+ */
+export async function withStoredConversationRefs(
+    target: Pick<Store2ImportRequest['target'], 'backend'>, conversations: JsonObject[], baseContent: () => Promise<BaseContentIndex>,
+): Promise<JsonObject[]> {
+    const isHeld = (item: JsonObject): boolean => isJsonObject(item.storedEntry)
+    if (!conversations.some(isHeld)) {
+        return conversations
+    }
+    try {
+        const manifestKey = (await baseContent()).from
+        if (manifestKey === null) {
+            return conversations
+        }
+        const manifestBytes = (await target.backend.readUnits([manifestKey])).get(manifestKey)
+        const manifestUnit = manifestBytes === undefined ? null : readUnit(manifestBytes, UNIT_TYPE.manifest)
+        if (manifestUnit === null || (manifestUnit.status !== 'ok' && manifestUnit.status !== 'stale')) {
+            return conversations
+        }
+        const keys = ((manifestUnit.value.body as Manifest).fixed.utilityConversations ?? []).map(ref => keyOfRef(ref))
+        const stored = keys.length === 0 ? new Map<string, Uint8Array>() : await target.backend.readUnits(keys)
+        const entriesById = new Map<string, JsonObject[]>()
+        for (const key of keys) {
+            const bytes = stored.get(key)
+            const unit = bytes === undefined ? null : readUnit(bytes, UNIT_TYPE.utilityConversationPage)
+            if (unit === null || (unit.status !== 'ok' && unit.status !== 'stale')) {
+                // A page that cannot be read leaves its entries unknown: every placeholder would be refused, so the list stays as it was.
+                return conversations
+            }
+            for (const entry of (unit.value.body as ConversationPage).conversations) {
+                const list = entriesById.get(entry.id) ?? []
+                list.push({ id: entry.id, record: [...entry.record] as JsonValue[], chunks: entry.chunks.map(ref => [...ref] as JsonValue[]) })
+                entriesById.set(entry.id, list)
+            }
+        }
+        return conversations.map((item) => {
+            if (!isHeld(item)) {
+                return item
+            }
+            const own = item.storedEntry as JsonObject
+            const id = typeof item.id === 'string' ? item.id : ''
+            const named = entriesById.get(id) ?? []
+            const ownRecord = Array.isArray(own.record) ? own.record[0] : undefined
+            const held = named.find(entry => Array.isArray(entry.record) && entry.record[0] === ownRecord) ?? named[0]
+            return { ...item, storedEntry: held ?? { id } }
+        })
+    } catch (error) {
+        if (error instanceof Store2BackendError) {
+            return conversations
+        }
+        throw error
+    }
+}
+
+/**
+ * The page's saved Utility conversations as the import keeps them: plain objects read through the reactive proxy (a copy that
+ * does not follow later edits, every key kept). A `.bin` carries none, so the profile keeps the page's own. An absent or
+ * non-list value gives none, and an item that is not an object is left out.
+ */
+function pageConversations(db: Database): JsonObject[] {
+    const plain = toPlainJson(db.utilityConversations)
+    return Array.isArray(plain) ? plain.filter(isJsonObject) : []
+}
+
+/**
+ * The page's history limits as the import keeps them: a plain copy through the reactive proxy, only when the page holds an
+ * object. A `.bin` carries none, so the profile keeps the page's own.
+ */
+function pageHistoryLimits(db: Database): JsonObject | undefined {
+    const plain = toPlainJson(db.utilityHistoryLimits)
+    return isJsonObject(plain) ? plain : undefined
+}
+
+/**
  * The page's utility workspaces as the import keeps them: plain objects read through the reactive proxy (a copy that does
  * not follow later edits, every key and every file's text kept). A `.bin` carries none, so the profile keeps the page's own.
  * An absent or non-list value gives none, and an item that is not an object is left out.
@@ -785,6 +866,9 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
     const taskPresets = importableTaskPresets(getDatabase().taskPresets)
     // The same for the utility workspaces: a `.bin` leaves them out, so the profile keeps the page's own, by value.
     const pageWorkspaceList = pageWorkspaces(getDatabase())
+    // And the saved Utility conversations and the history limits: neither is in a `.bin`, so the profile keeps the page's own, by value.
+    const pageConversationList = pageConversations(getDatabase())
+    const utilityHistoryLimits = pageHistoryLimits(getDatabase())
     // The same for the installed theme packs and the active pack id: neither is in a `.bin`, so the profile keeps the
     // page's own, by value (a copy that is structured-cloneable and does not follow later edits).
     const { themePacks, activeThemePack } = pageThemePacks(getDatabase())
@@ -814,6 +898,8 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
         }
         // A file the boot flagged damaged has no text: its stored unit is named again from this attempt's base, never dropped.
         const utilityWorkspaces = await withStoredFileRefs({ backend: request.target.backend }, pageWorkspaceList, baseContent)
+        // A conversation the boot held as a placeholder names its stored units through this attempt's base, never from the page's copy.
+        const utilityConversations = await withStoredConversationRefs({ backend: request.target.backend }, pageConversationList, baseContent)
         const hooks: ImportHooks = {
             onPhase: (phase) => noteImportPhase(`${phase}, attempt ${attempt}`),
             async confirmIncomplete(items) {
@@ -831,7 +917,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
         }
         const streamRequest = stream === undefined
             ? null
-            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
+            : { stream, reader: request.reader, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts, yieldToMain: request.yieldToMain ?? yieldToEventLoop, baseContent }
         // The library releases the tree it is handed once the tree is resolved; nothing here may keep another reference.
         let source: ImportSource | null = null
         // What the streamed prepare decided when it did not hand the file back to the whole path.
@@ -871,7 +957,7 @@ export async function commitStore2Import(request: Store2ImportRequest): Promise<
                 }
                 outcome = await importLegacyTree(
                     {
-                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
+                        source, reader: request.reader, committer, backend: request.target.backend, lists, taskPresets, utilityWorkspaces, utilityConversations, utilityHistoryLimits, themePacks, activeThemePack, usageStatics, usagePriceOverrides, ltmEngine, ltmSettings, chatDrafts,
                         baseContent,
                     },
                     hooks,

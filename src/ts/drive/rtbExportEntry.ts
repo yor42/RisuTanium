@@ -69,13 +69,17 @@ export function rtbSavedNotice(report: RtbExportReport, isTauriPage: boolean): s
     if (report.unsavedExcluded) {
         parts.push(language.rtbExportUnsavedExcluded(new Date(report.committedAt).toLocaleString()))
     }
-    const units = namesOf(report, 'unit')
+    const conversationUnits = namesOf(report, 'unit').filter((name) => report.conversationUnits.includes(name))
+    const units = namesOf(report, 'unit').filter((name) => !report.conversationUnits.includes(name))
     const assets = namesOf(report, 'asset')
     const inlays = namesOf(report, 'inlay')
     const sides = namesOf(report, 'side')
     const paragraphs: string[] = []
     if (units.length > 0) {
         paragraphs.push(language.rtbExportUnitsLeftOut(units.length))
+    }
+    if (conversationUnits.length > 0) {
+        paragraphs.push(language.rtbExportConversationsLeftOut(report.conversationIds.length))
     }
     if (assets.length > 0) {
         paragraphs.push(language.rtbExportAssetsLeftOut(assets.length, shownPromptNames(assets)))

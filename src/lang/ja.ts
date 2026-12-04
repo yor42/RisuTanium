@@ -363,6 +363,7 @@ export const languageJapanese = {
     settingsShellDataFormatBinHint: "本家の RisuAI で復元できます。このアプリだけが使うデータは含まれず、保存する前に何が含まれないかが表示されます。",
     settingsShellDataScope: "含める内容",
     settingsShellDataScopeFull: "すべて",
+    settingsShellDataScopeFullRtbHint: "フルバックアップには、保存済みのユーティリティの会話が含まれ、会話中に引用されたファイルのテキストも含まれます。",
     settingsShellDataScopePartial: "キャラクターアセットを除く",
     settingsShellDataScopePartialHint: "データ、プロフィール画像、ユーザーとペルソナのアイコン、背景、フォルダーとプリセットの画像を保存します。感情画像、追加アセット、音声ファイル、チャット画像、その他のメディアは保存されません。",
     settingsShellDataScopeSettings: "設定のみ",
@@ -386,6 +387,11 @@ export const languageJapanese = {
     settingsShellDataLeaveOutChatDrafts: (drafts: number, hintChats: number) => [drafts > 0 ? `未送信のメッセージ編集 ${drafts} 件` : '', hintChats > 0 ? `${hintChats} 件のチャットで表示済みの長いチャットのヒント` : ''].filter((part) => part !== '').join('、'),
     settingsShellDataLeaveOutPresetLocks: (count: number) => `プリセットのフィールドロック ${count} 件`,
     settingsShellDataLeaveOutTaskParameters: (count: number) => `タスク別パラメータを持つプリセット ${count} 件`,
+    settingsShellDataLeaveOutConversations: (count: number, unreadable: number, limits: boolean) => [
+        count > 0 ? `保存済みのユーティリティの会話 ${count} 件` : '',
+        unreadable > 0 ? `読み取れなかった保存済みのユーティリティの会話 ${unreadable} 件` : '',
+        limits ? '保存済みのユーティリティの会話に設定した上限' : '',
+    ].filter((part) => part !== '').join('、'),
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}：${names.join(', ')}${more > 0 ? ` ほか ${more} 件` : ''}`,
     settingsShellDataKindAlternatives: "代替の返信",
     settingsShellDataKindForkChat: "このアプリだけが使うチャットデータ",
@@ -398,6 +404,7 @@ export const languageJapanese = {
     settingsShellDataKindChatDrafts: "未送信のメッセージ編集と長いチャットのヒント",
     settingsShellDataKindUsage: "使用統計とモデル価格",
     settingsShellDataKindIrisHistory: "Irisとの会話",
+    settingsShellDataKindConversations: "保存済みのユーティリティの会話とその上限",
     settingsShellDataLeaveOutRtb: "代わりに .rtb を作成",
     settingsShellDataLeaveOutContinue: ".bin で続行",
     settingsShellDataLeftOutRepeat: (kinds: string) => `直前の .bin ファイルに含まれないもの：${kinds}`,
@@ -4437,6 +4444,7 @@ export const languageJapanese = {
         `${count}件のユーティリティのワークスペースはこのデバイスと .rtb バックアップにのみ保存されており、.bin バックアップファイルには保存できる場所がないため、このバックアップから除外されます。ワークスペースはこのアプリに残り、バックアップにだけ含まれません。除外してバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。\n\n${names.join('\n')}${count > names.length ? `\n...ほか${count - names.length}件` : ''}`,
     backupThemePacksConfirm: (count: number, names: string[]) =>
         `${count}件のテーマパックはこのデバイスにのみ保存されており、バックアップファイルにはそれらとそのファイルを保存できる場所がないため、このバックアップから除外されます。テーマパックはこのアプリに残り、バックアップにだけ含まれません。除外してバックアップを作成しますか？拒否した場合、バックアップファイルは作成されません。まだ何も書き込まれていません。\n\n${names.join('\n')}${count > names.length ? `\n...ほか${count - names.length}件` : ''}`,
+    backupConversationsConfirm: (what: string) => `.bin バックアップには保存済みのユーティリティの会話やその上限を保存する場所がないため、このバックアップでは次が除外されます：${what}。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
     backupIrisHistoryConfirm: ".bin バックアップにはIrisとの会話を保存する場所がないため、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？",
     backupChroMemoryConfirm: ".bin バックアップには ChroMemory の選択、その設定、保存済みの検索データを保存する場所がないため、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？",
     backupChatDraftsConfirm: (drafts: number, hintChats: number) => `.bin バックアップには未送信のメッセージ編集や表示済みの長いチャットのヒントを保存する場所がないため（未送信の編集 ${drafts} 件、ヒント表示済みのチャット ${hintChats} 件）、このバックアップではそれらが除外されます。この端末には残り、.rtb バックアップには含まれます。それらを含めずにバックアップを作成しますか？`,
@@ -4663,6 +4671,11 @@ export const languageJapanese = {
         `最新の変更を先に保存できなかったため、このバックアップには含まれていません。${savedAt} に保存されていた内容が入っています。`,
     rtbExportUnitsLeftOut: (count: number) =>
         `保存済みの項目 ${count} 件（タスクプリセットまたは代替の返信）が破損していて読み取れなかったため、バックアップに含まれていません。`,
+    rtbExportConversationsLeftOut: (count: number) =>
+        `保存済みのユーティリティの会話 ${count} 件が破損していて読み取れなかったため、バックアップに含まれていません。`,
+    rtbExportConversationsConfirm: (count: number, names: string[]) =>
+        `このバックアップでは、読み取れなかった保存済みのユーティリティの会話 ${count} 件が除外されます：${names.join(', ')}${count > names.length ? ` ほか ${count - names.length} 件` : ''}。それらはこの端末に残ります。`,
+    rtbExportConversationUntitled: "無題の会話",
     rtbExportAssetsLeftOut: (count: number, names: string[]) =>
         `画像またはファイルのアセット ${count} 件を読み取れなかったため、バックアップに含まれていません。そのいずれかを使用するキャラクターでは、見つからない項目として表示されます。除外：\n\n${names.join('\n')}${count > names.length ? `\n…他 ${count - names.length} 件` : ''}`,
     rtbExportSideLeftOut: (count: number) =>

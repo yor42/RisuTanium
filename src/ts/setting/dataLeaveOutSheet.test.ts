@@ -29,7 +29,8 @@ const DRAFTS: BinLeaveOutEntry = { kind: 'chatDrafts', drafts: 3, hintChats: 2 }
 const LOCKS: BinLeaveOutEntry = { kind: 'presetLocks', ids: ['sampling', 'reasoning'] }
 const TASK_PARAMETERS: BinLeaveOutEntry = { kind: 'taskParameters', presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens', 'Mix / otherAx / replaced block'] }
 const IRIS: BinLeaveOutEntry = { kind: 'irisHistory', count: 1 }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS]
+const CONVERSATIONS: BinLeaveOutEntry = { kind: 'utilityConversations', count: 2, unreadable: 1, limits: true }
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -45,6 +46,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'presetLocks': return language.settingsShellDataLeaveOutPresetLocks(entry.ids.length)
         case 'taskParameters': return language.settingsShellDataLeaveOutTaskParameters(entry.presets.length)
         case 'irisHistory': return language.settingsShellDataKindIrisHistory
+        case 'utilityConversations': return language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits)
     }
 }
 
@@ -57,13 +59,41 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 2047 non-empty combinations of the eleven kinds', () => {
-        expect(subsets()).toHaveLength(2047)
+    test('there are 4095 non-empty combinations of the twelve kinds', () => {
+        expect(subsets()).toHaveLength(4095)
     })
 
     test('T-X2 the Iris conversations are named on the app-data line and labelled in the result line', () => {
         expect(leaveOutSheetDef([IRIS]).consequences ?? []).toEqual([`This app's own data: ${language.settingsShellDataKindIrisHistory}`])
         expect(leftOutKindLabels([IRIS])).toEqual([language.settingsShellDataKindIrisHistory])
+    })
+
+    test('T8b the saved Utility conversations are one app item per variant, and labelled in the result line', () => {
+        const only = (count: number, unreadable: number, limits: boolean): BinLeaveOutEntry => ({ kind: 'utilityConversations', count, unreadable, limits })
+        expect(leaveOutSheetDef([only(2, 0, false)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 saved Utility conversations')])
+        expect(leaveOutSheetDef([only(1, 0, false)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 saved Utility conversation')])
+        expect(leaveOutSheetDef([only(0, 0, true)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('the limits you set for saved Utility conversations')])
+        expect(leaveOutSheetDef([only(0, 2, false)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 saved Utility conversations that could not be read')])
+        expect(leaveOutSheetDef([only(3, 1, true)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('3 saved Utility conversations and 1 saved Utility conversation that could not be read and the limits you set for saved Utility conversations')])
+        expect(leftOutKindLabels([only(0, 0, true)])).toEqual([language.settingsShellDataKindConversations])
+    })
+
+    test('T34 the English conversation strings exist and none of them says "empty"', () => {
+        const texts = [
+            language.settingsShellDataScopeFullRtbHint,
+            language.settingsShellDataKindConversations,
+            language.settingsShellDataLeaveOutConversations(2, 1, true),
+            language.backupConversationsConfirm('2 saved Utility conversations'),
+            language.rtbExportConversationsLeftOut(1),
+            language.rtbExportConversationsLeftOut(3),
+            language.rtbExportConversationsConfirm(1, ['A']),
+            language.rtbExportConversationsConfirm(4, ['A', 'B']),
+            language.rtbExportConversationUntitled,
+        ]
+        for (const text of texts) {
+            expect(text.length).toBeGreaterThan(0)
+            expect(text.toLowerCase()).not.toContain('empty')
+        }
     })
 
     test('for every combination at most VISIBLE_CONSEQUENCES lines, and every present kind is named on one of them', () => {
@@ -160,6 +190,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindPresetLocks,
             language.settingsShellDataKindTaskParameters,
             language.settingsShellDataKindIrisHistory,
+            language.settingsShellDataKindConversations,
         ])
     })
 })

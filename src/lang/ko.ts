@@ -363,6 +363,7 @@ export const languageKorean = {
     settingsShellDataFormatBinHint: "원본 RisuAI에서 복원할 수 있습니다. 이 앱에서만 쓰는 데이터는 제외되며, 저장하기 전에 어떤 데이터인지 먼저 안내합니다.",
     settingsShellDataScope: "포함할 항목",
     settingsShellDataScopeFull: "전체",
+    settingsShellDataScopeFullRtbHint: "전체 백업에는 저장된 유틸리티 대화가 포함되며, 대화에 인용된 파일 텍스트도 함께 포함됩니다.",
     settingsShellDataScopePartial: "캐릭터 에셋 제외",
     settingsShellDataScopePartialHint: "데이터, 프로필 이미지, 사용자 및 페르소나 아이콘, 배경, 폴더 및 프리셋 이미지를 저장합니다. 감정 이미지, 추가 에셋, 음성 파일, 채팅 이미지와 기타 미디어는 저장되지 않습니다.",
     settingsShellDataScopeSettings: "설정만",
@@ -386,6 +387,11 @@ export const languageKorean = {
     settingsShellDataLeaveOutChatDrafts: (drafts: number, hintChats: number) => [drafts > 0 ? `전송하지 않은 메시지 수정 ${drafts}개` : '', hintChats > 0 ? `${hintChats}개 채팅에서 이미 표시된 긴 채팅 안내` : ''].filter((part) => part !== '').join(' 및 '),
     settingsShellDataLeaveOutPresetLocks: (count: number) => `프리셋 필드 잠금 ${count}개`,
     settingsShellDataLeaveOutTaskParameters: (count: number) => `작업별 매개변수가 있는 프리셋 ${count}개`,
+    settingsShellDataLeaveOutConversations: (count: number, unreadable: number, limits: boolean) => [
+        count > 0 ? `저장된 유틸리티 대화 ${count}개` : '',
+        unreadable > 0 ? `읽을 수 없는 저장된 유틸리티 대화 ${unreadable}개` : '',
+        limits ? '저장된 유틸리티 대화에 설정한 한도' : '',
+    ].filter((part) => part !== '').join(' 및 '),
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` 외 ${more}개` : ''}`,
     settingsShellDataKindAlternatives: "다른 답변",
     settingsShellDataKindForkChat: "이 앱 전용 채팅 데이터",
@@ -398,6 +404,7 @@ export const languageKorean = {
     settingsShellDataKindChatDrafts: "전송하지 않은 메시지 수정 및 긴 채팅 안내",
     settingsShellDataKindUsage: "사용 통계 및 모델 가격",
     settingsShellDataKindIrisHistory: "Iris 대화",
+    settingsShellDataKindConversations: "저장된 유틸리티 대화와 그 한도",
     settingsShellDataLeaveOutRtb: "대신 .rtb로 만들기",
     settingsShellDataLeaveOutContinue: ".bin으로 계속",
     settingsShellDataLeftOutRepeat: (kinds: string) => `마지막 .bin 파일에 없는 항목: ${kinds}`,
@@ -4297,6 +4304,7 @@ export const languageKorean = {
         `유틸리티 워크스페이스 ${count}개는 이 기기와 .rtb 백업에만 저장되며, .bin 백업 파일에는 이를 담을 공간이 없어 이 백업에서 제외됩니다. 워크스페이스는 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `테마 팩 ${count}개는 이 기기에만 저장되어 있으며, 백업 파일에는 이와 그 파일을 담을 공간이 없어 이 백업에서 제외됩니다. 테마 팩은 이 앱에 그대로 남으며, 백업에만 없습니다. 이를 제외하고 백업을 만드시겠습니까? 거부하면 백업 파일이 만들어지지 않습니다. 아직 아무것도 기록되지 않았습니다.\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
+    "backupConversationsConfirm": (what: string) => `.bin 백업에는 저장된 유틸리티 대화나 그 한도를 담을 자리가 없어서, 이 백업에서는 다음이 빠져요: ${what}. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
     "backupIrisHistoryConfirm": ".bin 백업에는 Iris 대화를 담을 자리가 없어서, 이 백업에서는 모두 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?",
     "backupChroMemoryConfirm": ".bin 백업에는 ChroMemory 선택과 그 설정, 저장된 검색 데이터를 담을 자리가 없어서, 이 백업에서는 모두 빠져요. 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `.bin 백업에는 전송하지 않은 메시지 수정과 이미 표시된 긴 채팅 안내를 담을 자리가 없어서, 이 백업에서는 둘 다 빠져요 (전송하지 않은 수정 ${drafts}개, 안내가 표시된 채팅 ${hintChats}개). 이 기기에는 그대로 남아 있고, .rtb 백업에는 포함돼요. 이들 없이 백업을 만들까요?`,
@@ -4523,6 +4531,11 @@ export const languageKorean = {
         `최신 변경 사항을 먼저 저장할 수 없어 이 백업에 포함되지 않았습니다. ${savedAt}에 저장된 내용이 들어 있습니다.`,
     "rtbExportUnitsLeftOut": (count: number) =>
         `저장된 항목 ${count}개(작업 프리셋 또는 다른 답변)가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
+    "rtbExportConversationsLeftOut": (count: number) =>
+        `저장된 유틸리티 대화 ${count}개가 손상되어 읽을 수 없으므로 백업에 포함되지 않았습니다.`,
+    "rtbExportConversationsConfirm": (count: number, names: string[]) =>
+        `이 백업에서는 읽을 수 없는 저장된 유틸리티 대화 ${count}개가 제외됩니다: ${names.join(', ')}${count > names.length ? ` 외 ${count - names.length}개` : ''}. 이 대화는 이 기기에 그대로 남습니다.`,
+    "rtbExportConversationUntitled": "제목 없는 대화",
     "rtbExportAssetsLeftOut": (count: number, names: string[]) =>
         `이미지 또는 파일 에셋 ${count}개를 읽을 수 없어 백업에 포함되지 않았습니다. 이 중 하나를 사용하는 캐릭터에서는 해당 항목이 누락된 것으로 표시됩니다. 제외된 파일:\n\n${names.join('\n')}${count > names.length ? `\n...외 ${count - names.length}개` : ''}`,
     "rtbExportSideLeftOut": (count: number) =>

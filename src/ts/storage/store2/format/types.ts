@@ -73,6 +73,8 @@ export interface Manifest {
         pluginStorage: { buckets: number, refs: Ref[] }
         /** Type 28 units, one per utility workspace. Present only when non-empty: an empty list is written as no field and read as none. */
         workspaces?: Ref[]
+        /** Type 31 pages, each over the saved Utility conversations it lists. Present only when non-empty: an empty list is written as no field and read as none. */
+        utilityConversations?: Ref[]
         /** The type 30 unit, one whole unit of unsent message edits and long-chat hint flags. Present only when it holds something. */
         chatDrafts?: Ref
         legacyKeep: null | { unit: Ref, v: number, files: LegacyKeepFile[] }
@@ -276,7 +278,45 @@ export interface WorkspaceRecord {
     files: { id: string, path: string, size: number, mtime: number, ref: Ref }[]
 }
 
-/** Types 4, 5, 6, 9, 11, 12, 13, 14, 16, 17, 18, 29, 30: frame level only, the contents belong to the unit codec. */
+/**
+ * One saved Utility conversation in a type 31 page: its id (an opaque string, unique in the store) and the units that
+ * hold it, the type 32 record and the type 33 turn chunks oldest first (the count of each ChunkRef is its turn count).
+ *
+ * WRITER-OWNED, DERIVED-ONLY: the reader accepts and ignores any other top-level field of an entry, never rejects a unit
+ * for one, and a writer writes only `id`, `record` and `chunks`, dropping anything else when it rewrites the entry. A
+ * later build may put there only data derivable from the record and the turns (a title or `updatedAt` for a lazy list),
+ * which a later reader treats as absent when missing.
+ */
+export interface ConversationEntry {
+    id: string
+    record: Ref
+    chunks: ChunkRef[]
+}
+
+/**
+ * Type 31, a page of saved Utility conversations in creation order. A page may be empty.
+ *
+ * WRITER-OWNED, DERIVED-ONLY: see `ConversationEntry`; the same rule holds for the top-level fields of the page body
+ * beside `v` and `conversations`.
+ */
+export interface ConversationPage {
+    v: 1
+    conversations: ConversationEntry[]
+}
+
+/**
+ * Type 33, consecutive turns of one conversation, oldest first. A turn is an open object: this format fixes only that it
+ * is an object, so a turn a newer build wrote (unknown role, state or extra fields) travels untouched.
+ *
+ * WRITER-OWNED, DERIVED-ONLY: see `ConversationEntry`; the same rule holds for the top-level fields of the chunk body
+ * beside `v` and `turns`.
+ */
+export interface ConversationChunk {
+    v: 1
+    turns: JsonObject[]
+}
+
+/** Types 4, 5, 6, 9, 11, 12, 13, 14, 16, 17, 18, 29, 30, 32: frame level only, the contents belong to the unit codec. */
 export interface ContentBody {
     v: number
     [field: string]: JsonValue
@@ -284,4 +324,5 @@ export interface ContentBody {
 
 export type UnitBody =
     | CommitKey | Manifest | Shard | ChatCore | ChatChunk | ChatAltUnit | ModuleIndexRoot | ModuleBucket | AssetList
-    | LegacyList | InlayList | SweepRecord | FenceRecord | DeletionSnapshot | PluginBucket | WorkspaceRecord | ContentBody
+    | LegacyList | InlayList | SweepRecord | FenceRecord | DeletionSnapshot | PluginBucket | WorkspaceRecord
+    | ConversationPage | ConversationChunk | ContentBody

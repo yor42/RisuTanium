@@ -4,10 +4,10 @@ import { UNIT_TYPE } from 'src/ts/storage/store2/format/versions'
 import { V1_REF_STRINGS, checkRefs, checkReqTokens, normalizeRefs } from 'src/ts/drive/rtb/refsFingerprint'
 
 describe('the v1 refs strings', () => {
-    test('are the walkable rows of the refs table: 35 rows less the three commit rows and the legacyKeep row', () => {
-        expect(REFS_TABLE.length).toBe(35)
-        expect(V1_REF_STRINGS.length).toBe(31)
-        expect(new Set(V1_REF_STRINGS).size).toBe(31)
+    test('are the walkable rows of the refs table: 38 rows less the three commit rows and the legacyKeep row', () => {
+        expect(REFS_TABLE.length).toBe(38)
+        expect(V1_REF_STRINGS.length).toBe(34)
+        expect(new Set(V1_REF_STRINGS).size).toBe(34)
         for (const row of REFS_TABLE) {
             const text = `${row.type}:${row.path}`
             const skipped = row.type === UNIT_TYPE.commit || text === '2:fixed.legacyKeep.unit'
@@ -17,7 +17,7 @@ describe('the v1 refs strings', () => {
 })
 
 describe('T13lib refs membership and grammar', () => {
-    test('all 31 v1 strings, in any order, and an empty list are accepted', () => {
+    test('all 34 v1 strings, in any order, and an empty list are accepted', () => {
         expect(checkRefs([...V1_REF_STRINGS])).toEqual({ kind: 'ok' })
         expect(checkRefs([])).toEqual({ kind: 'ok' })
     })
@@ -62,6 +62,28 @@ describe('T13lib refs membership and grammar', () => {
     test('an injected table decides membership, and an alias keeps a renamed path known', () => {
         expect(checkRefs(['2:a', '2:b'], { table: ['2:a'] })).toEqual({ kind: 'newer', refs: ['2:b'] })
         expect(checkRefs(['2:a', '2:b'], { table: ['2:a'], aliases: ['2:b'] })).toEqual({ kind: 'ok' })
+    })
+})
+
+describe('T5 a file listing the conversation rows is newer to a reader that lacks them', () => {
+    const CONVERSATION_ROW_STRINGS = ['2:fixed.utilityConversations[]', '31:conversations[].record', '31:conversations[].chunks[]']
+    const OLDER_ROWS = V1_REF_STRINGS.filter((text) => !CONVERSATION_ROW_STRINGS.includes(text))
+
+    test('the table holds the three conversation rows, and an older table without them is 31 rows', () => {
+        for (const text of CONVERSATION_ROW_STRINGS) {
+            expect(V1_REF_STRINGS).toContain(text)
+        }
+        expect(OLDER_ROWS).toHaveLength(31)
+    })
+
+    test('checkRefs with the older rows returns newer and names exactly the conversation rows', () => {
+        const result = checkRefs([...V1_REF_STRINGS], { table: OLDER_ROWS })
+        expect(result.kind).toBe('newer')
+        expect(result.kind === 'newer' ? [...result.refs].sort() : []).toEqual([...CONVERSATION_ROW_STRINGS].sort())
+    })
+
+    test('a list without the conversation rows is accepted by the older rows', () => {
+        expect(checkRefs(OLDER_ROWS, { table: OLDER_ROWS })).toEqual({ kind: 'ok' })
     })
 })
 

@@ -92,6 +92,9 @@ export function leaveOutSheetDef(summary: readonly BinLeaveOutEntry[]): PatternW
             case 'irisHistory':
                 appItems.push(language.settingsShellDataKindIrisHistory);
                 break;
+            case 'utilityConversations':
+                appItems.push(language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits));
+                break;
         }
     }
     if (appItems.length > 0) {
@@ -126,6 +129,7 @@ export function leftOutKindLabels(summary: readonly BinLeaveOutEntry[]): string[
             case 'presetLocks': return language.settingsShellDataKindPresetLocks;
             case 'taskParameters': return language.settingsShellDataKindTaskParameters;
             case 'irisHistory': return language.settingsShellDataKindIrisHistory;
+            case 'utilityConversations': return language.settingsShellDataKindConversations;
         }
     });
 }

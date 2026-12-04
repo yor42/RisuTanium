@@ -43,6 +43,9 @@ const PART_OF_UNIT_TYPE: Record<UnitType, TooLargePart> = {
     [UNIT_TYPE.taskPreset]: 'generic',
     [UNIT_TYPE.workspace]: 'generic',
     [UNIT_TYPE.workspaceFile]: 'generic',
+    [UNIT_TYPE.utilityConversationPage]: 'generic',
+    [UNIT_TYPE.utilityConversationRecord]: 'generic',
+    [UNIT_TYPE.utilityTurnChunk]: 'generic',
     [UNIT_TYPE.chatDrafts]: 'generic',
 }
 

@@ -62,6 +62,7 @@ export const PATH_TYPES: Readonly<Record<string, UnitType>> = {
     'fixed.plugins[]': UNIT_TYPE.plugin,
     'fixed.pluginStorage.refs[]': UNIT_TYPE.pluginStorageBucket,
     'fixed.workspaces[]': UNIT_TYPE.workspace,
+    'fixed.utilityConversations[]': UNIT_TYPE.utilityConversationPage,
     'fixed.chatDrafts': UNIT_TYPE.chatDrafts,
     'fixed.legacyKeep.unit': UNIT_TYPE.legacyList,
     'entries[].core': UNIT_TYPE.characterCore,
@@ -75,6 +76,8 @@ export const PATH_TYPES: Readonly<Record<string, UnitType>> = {
     'entries[].unit': UNIT_TYPE.module,
     'entries[].ref': UNIT_TYPE.pluginStorageValue,
     'files[].ref': UNIT_TYPE.workspaceFile,
+    'conversations[].record': UNIT_TYPE.utilityConversationRecord,
+    'conversations[].chunks[]': UNIT_TYPE.utilityTurnChunk,
 }
 
 /** The unit types whose bodies name further units: the walk descends into these and copies everything else as bytes. */

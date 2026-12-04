@@ -363,6 +363,7 @@ export const languageSpanish = {
     settingsShellDataFormatBinHint: "El RisuAI original puede restaurarlo. Los datos que solo usa esta aplicación se omiten, y verás cuáles antes de que se guarde nada.",
     settingsShellDataScope: "Qué incluir",
     settingsShellDataScopeFull: "Todo",
+    settingsShellDataScopeFullRtbHint: "Una copia de seguridad completa incluye tus conversaciones de utilidad guardadas, incluido cualquier texto de archivo citado en ellas.",
     settingsShellDataScopePartial: "Sin activos de personajes",
     settingsShellDataScopePartialHint: "Guarda los datos, las imágenes de perfil, los iconos de usuario y de persona, los fondos, y las imágenes de carpetas y preajustes. Las imágenes de emociones, los activos adicionales, los archivos de voz, las imágenes de chat y otros medios no se guardan.",
     settingsShellDataScopeSettings: "Solo ajustes",
@@ -390,6 +391,11 @@ export const languageSpanish = {
     settingsShellDataLeaveOutChatDrafts: (drafts: number, hintChats: number) => [drafts > 0 ? (drafts === 1 ? `${drafts} edición de mensaje sin enviar` : `${drafts} ediciones de mensajes sin enviar`) : '', hintChats > 0 ? `avisos de chat largo ya mostrados en ${hintChats} ${hintChats === 1 ? 'chat' : 'chats'}` : ''].filter((part) => part !== '').join(' y '),
     settingsShellDataLeaveOutPresetLocks: (count: number) => count === 1 ? '1 bloqueo de campos de preset' : `${count} bloqueos de campos de preset`,
     settingsShellDataLeaveOutTaskParameters: (count: number) => count === 1 ? '1 preset con parámetros por tarea' : `${count} presets con parámetros por tarea`,
+    settingsShellDataLeaveOutConversations: (count: number, unreadable: number, limits: boolean) => [
+        count > 0 ? (count === 1 ? '1 conversación de utilidad guardada' : `${count} conversaciones de utilidad guardadas`) : '',
+        unreadable > 0 ? (unreadable === 1 ? '1 conversación de utilidad guardada que no se pudo leer' : `${unreadable} conversaciones de utilidad guardadas que no se pudieron leer`) : '',
+        limits ? 'los límites que estableciste para las conversaciones de utilidad guardadas' : '',
+    ].filter((part) => part !== '').join(' y '),
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` y ${more} más` : ''}`,
     settingsShellDataKindAlternatives: "Respuestas alternativas",
     settingsShellDataKindForkChat: "Datos de chat que solo usa esta aplicación",
@@ -402,6 +408,7 @@ export const languageSpanish = {
     settingsShellDataKindChatDrafts: "Ediciones de mensajes sin enviar y avisos de chat largo",
     settingsShellDataKindUsage: "Estadísticas de uso y precios de modelos",
     settingsShellDataKindIrisHistory: "Conversaciones con Iris",
+    settingsShellDataKindConversations: "Conversaciones de utilidad guardadas y sus límites",
     settingsShellDataLeaveOutRtb: "Crear un .rtb en su lugar",
     settingsShellDataLeaveOutContinue: "Continuar con .bin",
     settingsShellDataLeftOutRepeat: (kinds: string) => `No incluido en el último archivo .bin: ${kinds}`,
@@ -4304,6 +4311,7 @@ export const languageSpanish = {
         `${count === 1 ? '1 espacio de trabajo de utilidad se guarda' : `${count} espacios de trabajo de utilidad se guardan`} solo en este dispositivo y en las copias .rtb, y un archivo de copia de seguridad .bin no tiene lugar para ${count === 1 ? 'él' : 'ellos'}, así que ${count === 1 ? 'se omitiría' : 'se omitirían'} de esta copia. ${count === 1 ? 'Permanece' : 'Permanecen'} en esta aplicación; solo la copia no ${count === 1 ? 'lo incluye' : 'los incluye'}. ¿Crear la copia de seguridad sin ${count === 1 ? 'él' : 'ellos'}? Si rechazas, no se crea ningún archivo de copia. Todavía no se ha escrito nada.\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count === 1 ? '1 paquete de tema se guarda' : `${count} paquetes de tema se guardan`} solo en este dispositivo, y un archivo de copia de seguridad no tiene lugar para ${count === 1 ? 'él' : 'ellos'} ni para sus archivos, así que ${count === 1 ? 'se omitiría' : 'se omitirían'} de esta copia. ${count === 1 ? 'Permanece' : 'Permanecen'} en esta aplicación; solo la copia no ${count === 1 ? 'lo incluye' : 'los incluye'}. ¿Crear la copia de seguridad sin ${count === 1 ? 'él' : 'ellos'}? Si rechazas, no se crea ningún archivo de copia. Todavía no se ha escrito nada.\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
+    "backupConversationsConfirm": (what: string) => `Una copia de seguridad .bin no tiene dónde guardar las conversaciones de utilidad guardadas ni sus límites, así que esta copia deja fuera lo siguiente: ${what}. Este dispositivo lo conserva, y las copias .rtb lo incluyen. ¿Crear la copia sin ello?`,
     "backupIrisHistoryConfirm": "Una copia de seguridad .bin no tiene dónde guardar tus conversaciones con Iris, así que esta copia las deja fuera. Este dispositivo las conserva, y las copias .rtb las incluyen. ¿Crear la copia sin ellas?",
     "backupChroMemoryConfirm": "Una copia de seguridad .bin no tiene dónde guardar la opción de ChroMemory, sus ajustes ni sus datos de búsqueda guardados, así que esta copia los deja fuera. Este dispositivo los conserva, y las copias .rtb los incluyen. ¿Crear la copia sin ellos?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `Una copia de seguridad .bin no tiene dónde guardar tus ediciones de mensajes sin enviar ni los avisos de chat largo ya mostrados (${drafts === 1 ? '1 edición sin enviar' : `${drafts} ediciones sin enviar`}, ${hintChats === 1 ? '1 chat' : `${hintChats} chats`} con aviso mostrado), así que esta copia los deja fuera. Este dispositivo los conserva, y las copias .rtb los incluyen. ¿Crear la copia sin ellos?`,
@@ -4530,6 +4538,11 @@ export const languageSpanish = {
         `No se pudieron guardar antes tus últimos cambios, así que no están en este respaldo. Contiene lo que estaba guardado a las ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
         count === 1 ? '1 elemento guardado (un preset de tarea o una respuesta alternativa) está dañado y no se pudo leer, así que no está en el respaldo.' : `${count} elementos guardados (presets de tarea o respuestas alternativas) están dañados y no se pudieron leer, así que no están en el respaldo.`,
+    "rtbExportConversationsLeftOut": (count: number) =>
+        count === 1 ? '1 conversación de utilidad guardada está dañada y no se pudo leer, así que no está en el respaldo.' : `${count} conversaciones de utilidad guardadas están dañadas y no se pudieron leer, así que no están en el respaldo.`,
+    "rtbExportConversationsConfirm": (count: number, names: string[]) =>
+        `Este respaldo deja fuera ${count === 1 ? '1 conversación de utilidad guardada que no se pudo leer' : `${count} conversaciones de utilidad guardadas que no se pudieron leer`}: ${names.join(', ')}${count > names.length ? ` y ${count - names.length} más` : ''}. ${count === 1 ? 'Se queda' : 'Se quedan'} en este dispositivo.`,
+    "rtbExportConversationUntitled": "Conversación sin título",
     "rtbExportAssetsLeftOut": (count: number, names: string[]) =>
         `${count === 1 ? '1 archivo de recursos de imagen o archivo no se pudo leer, así que no está' : `${count} archivos de recursos de imagen o archivo no se pudieron leer, así que no están`} en el respaldo. Un personaje que use ${count === 1 ? 'este archivo lo mostrará como faltante' : 'uno de ellos lo mostrará como faltante'}. Omitidos:\n\n${names.join('\n')}${count > names.length ? `\n...y ${count - names.length} más` : ''}`,
     "rtbExportSideLeftOut": (count: number) =>

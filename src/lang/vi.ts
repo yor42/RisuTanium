@@ -363,6 +363,7 @@ export const languageVietnamese = {
     settingsShellDataFormatBinHint: "RisuAI gốc có thể khôi phục tệp này. Dữ liệu chỉ ứng dụng này dùng sẽ bị bỏ qua, và bạn sẽ thấy đó là dữ liệu nào trước khi bất cứ thứ gì được lưu.",
     settingsShellDataScope: "Nội dung đưa vào",
     settingsShellDataScopeFull: "Tất cả",
+    settingsShellDataScopeFullRtbHint: "Bản sao lưu đầy đủ bao gồm các cuộc trò chuyện tiện ích đã lưu của bạn, kể cả mọi đoạn văn bản tệp được trích dẫn trong đó.",
     settingsShellDataScopePartial: "Không gồm tài sản nhân vật",
     settingsShellDataScopePartialHint: "Lưu dữ liệu, ảnh hồ sơ, biểu tượng người dùng và persona, hình nền, cùng ảnh của thư mục và bộ cài đặt sẵn. Ảnh cảm xúc, tài sản bổ sung, tệp giọng nói, ảnh trong cuộc trò chuyện và các phương tiện khác không được lưu.",
     settingsShellDataScopeSettings: "Chỉ cài đặt",
@@ -386,6 +387,11 @@ export const languageVietnamese = {
     settingsShellDataLeaveOutChatDrafts: (drafts: number, hintChats: number) => [drafts > 0 ? `${drafts} chỉnh sửa tin nhắn chưa gửi` : '', hintChats > 0 ? `gợi ý cuộc trò chuyện dài đã hiển thị trong ${hintChats} cuộc trò chuyện` : ''].filter((part) => part !== '').join(' và '),
     settingsShellDataLeaveOutPresetLocks: (count: number) => `${count} khóa trường của cài đặt trước`,
     settingsShellDataLeaveOutTaskParameters: (count: number) => `${count} cài đặt trước có tham số theo tác vụ`,
+    settingsShellDataLeaveOutConversations: (count: number, unreadable: number, limits: boolean) => [
+        count > 0 ? `${count} cuộc trò chuyện tiện ích đã lưu` : '',
+        unreadable > 0 ? `${unreadable} cuộc trò chuyện tiện ích đã lưu không thể đọc được` : '',
+        limits ? 'giới hạn bạn đã đặt cho các cuộc trò chuyện tiện ích đã lưu' : '',
+    ].filter((part) => part !== '').join(' và '),
     settingsShellDataLeaveOutNamed: (kind: string, names: string[], more: number) => `${kind}: ${names.join(', ')}${more > 0 ? ` và ${more} mục khác` : ''}`,
     settingsShellDataKindAlternatives: "Phản hồi thay thế",
     settingsShellDataKindForkChat: "Dữ liệu cuộc trò chuyện chỉ ứng dụng này dùng",
@@ -398,6 +404,7 @@ export const languageVietnamese = {
     settingsShellDataKindChatDrafts: "Chỉnh sửa tin nhắn chưa gửi và gợi ý cuộc trò chuyện dài",
     settingsShellDataKindUsage: "Thống kê sử dụng và giá mô hình",
     settingsShellDataKindIrisHistory: "Các cuộc trò chuyện Iris",
+    settingsShellDataKindConversations: "Các cuộc trò chuyện tiện ích đã lưu và giới hạn của chúng",
     settingsShellDataLeaveOutRtb: "Tạo .rtb thay thế",
     settingsShellDataLeaveOutContinue: "Tiếp tục với .bin",
     settingsShellDataLeftOutRepeat: (kinds: string) => `Không có trong tệp .bin gần nhất: ${kinds}`,
@@ -4298,6 +4305,7 @@ export const languageVietnamese = {
         `${count} không gian làm việc tiện ích chỉ được lưu trên thiết bị này và trong bản sao lưu .rtb, và tệp sao lưu .bin không có chỗ chứa chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
     "backupThemePacksConfirm": (count: number, names: string[]) =>
         `${count} gói chủ đề chỉ được lưu trên thiết bị này, và tệp sao lưu không có chỗ chứa chúng cùng các tệp của chúng, nên chúng sẽ bị bỏ qua khỏi bản sao lưu này. Chúng vẫn ở trong ứng dụng này; chỉ bản sao lưu không có chúng. Bạn có muốn tạo bản sao lưu không có chúng không? Nếu bạn từ chối, sẽ không có tệp sao lưu nào được tạo. Chưa có gì được ghi.\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} mục nữa` : ''}`,
+    "backupConversationsConfirm": (what: string) => `Bản sao lưu .bin không có chỗ chứa các cuộc trò chuyện tiện ích đã lưu hay giới hạn của chúng, nên bản sao lưu này sẽ bỏ ra: ${what}. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,
     "backupIrisHistoryConfirm": "Bản sao lưu .bin không có chỗ chứa các cuộc trò chuyện Iris của bạn, nên bản sao lưu này sẽ bỏ chúng ra. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?",
     "backupChroMemoryConfirm": "Bản sao lưu .bin không có chỗ chứa lựa chọn ChroMemory, các cài đặt của nó hay dữ liệu tìm kiếm đã lưu của nó, nên bản sao lưu này sẽ bỏ chúng ra. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?",
     "backupChatDraftsConfirm": (drafts: number, hintChats: number) => `Bản sao lưu .bin không có chỗ chứa các chỉnh sửa tin nhắn chưa gửi hoặc các gợi ý cuộc trò chuyện dài đã hiển thị (${drafts} chỉnh sửa chưa gửi, ${hintChats} cuộc trò chuyện đã hiển thị gợi ý), nên bản sao lưu này sẽ bỏ chúng ra. Thiết bị này vẫn giữ chúng, và các bản sao lưu .rtb có bao gồm chúng. Tạo bản sao lưu không có chúng?`,
@@ -4523,6 +4531,11 @@ export const languageVietnamese = {
         `Không thể lưu trước các thay đổi mới nhất của bạn nên chúng không có trong bản sao lưu này. Bản sao lưu chứa những gì đã được lưu lúc ${savedAt}.`,
     "rtbExportUnitsLeftOut": (count: number) =>
         `${count} mục đã lưu (cài đặt trước tác vụ hoặc phản hồi thay thế) bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
+    "rtbExportConversationsLeftOut": (count: number) =>
+        `${count} cuộc trò chuyện tiện ích đã lưu bị hỏng và không thể đọc được nên không có trong bản sao lưu.`,
+    "rtbExportConversationsConfirm": (count: number, names: string[]) =>
+        `Bản sao lưu này bỏ qua ${count} cuộc trò chuyện tiện ích đã lưu không thể đọc được: ${names.join(', ')}${count > names.length ? ` và ${count - names.length} cuộc nữa` : ''}. Chúng vẫn ở trên thiết bị này.`,
+    "rtbExportConversationUntitled": "Cuộc trò chuyện không có tiêu đề",
     "rtbExportAssetsLeftOut": (count: number, names: string[]) =>
         `${count} tệp tài nguyên (asset) hình ảnh hoặc tệp không thể đọc được nên không có trong bản sao lưu. Nhân vật nào dùng một trong số đó sẽ hiển thị là bị thiếu. Đã bỏ qua:\n\n${names.join('\n')}${count > names.length ? `\n...và ${count - names.length} tệp nữa` : ''}`,
     "rtbExportSideLeftOut": (count: number) =>

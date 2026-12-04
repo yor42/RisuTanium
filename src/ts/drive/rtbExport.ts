@@ -7,6 +7,8 @@
  *    writer or saves.
  *  - The wrapped connection keys are read and confirmed once, before the seal derivation and the writer; a decline
  *    writes nothing, and after the writer opens no vault call is made (the section comes from that snapshot).
+ *  - Saved Utility conversations that could not be read are named in one confirm right after the key confirm and before
+ *    the seal derivation and the writer; a decline writes nothing, and with nothing to name nothing is asked.
  *  - Every store2 unit read of the walk happens while this export's busy entry is registered, and before the
  *    first `s/`, `i/` or `a/` entry is written. The automatic collection pass neither starts nor continues
  *    past a batch while busy, so the walk never reads a unit a pass removed.
@@ -35,11 +37,13 @@ import type { Committer } from '../storage/store2/commit'
 import type { KeyEnv } from '../storage/store2/format/keys'
 import { exportClosure, type ExportClosure } from '../storage/store2/rtb/exportClosure'
 import type { ReferencedNotice } from '../storage/store2/rtb/referencedSet'
+import { CONVERSATION_ROWS } from '../storage/store2/rtb/rows'
 import { assetBatchWriteMode, isAssetBatchReadAvailable, listAssetsSized, readAssetBatch } from '../storage/tauriAssetBatch'
 import { ANDROID_EXPORT_PIECE_BYTES, ANDROID_PIECE_SOURCE, exportAssetPieceSource, exportTauriPieceSource, nodeAssetPieceSource } from './assetPieces'
 import { moduleCommitVerdict, isSaveClean, type LocalWriter } from '../globalApi.svelte'
 import { legacyInlayStore, listAppInlayKeys, withInlayLock } from '../process/files/inlayStore'
 import { ensureGestureForWriter, openWriterOutsideBusy, runExport, type ExportSession, type ExportShellCard } from './exportShell'
+import { liveRtbExportConversations, type RtbExportConversations } from './exportConversations'
 import { liveRtbExportKeys, type RtbExportKeys } from './exportKeys'
 import { openInlay } from './inlayBackupExport'
 import type { ExportOmitted, ExportOutcome } from './operationEnd'
@@ -112,6 +116,12 @@ export interface RtbExportDeps {
      * so a new caller cannot drop the confirm and the section by omission.
      */
     keys: RtbExportKeys | null
+    /**
+     * The saved Utility conversations this build could not read: named in one confirm after the key confirm and before the seal
+     * derivation and the writer, and left out of the file. `null` only for a caller that has none to name; it is required so a new
+     * caller cannot drop the confirm by omission.
+     */
+    conversations: RtbExportConversations | null
     /** Tests only: runs between two unit batches, inside the walk. */
     afterUnitBatch?: () => Promise<void>
     /** Tests only: the key-derivation cost and the injected seams of the seal; live uses the policy defaults. */
@@ -133,6 +143,10 @@ export interface RtbExportReport {
     oldInlayStoreUnlisted: boolean
     /** Connections whose wrapped key was first found unreadable after the confirm: no line was written for them. */
     keysLeftOutLate: string[]
+    /** The tails of the omitted units that belong to a saved Utility conversation, so the notice words them as conversations. */
+    conversationUnits: string[]
+    /** The ids of the saved Utility conversations those units belong to, each once: the count the notice words. */
+    conversationIds: string[]
     counts: { units: number, inlays: number, assets: number }
 }
 
@@ -223,6 +237,11 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
     // and no vault call is needed once the writer is open.
     const keySnapshot = deps.keys === null ? null : await deps.keys.snapshot()
     if (deps.keys !== null && keySnapshot !== null && !await deps.keys.confirm(session, keySnapshot)) {
+        return { status: 'declined', cause: 'incomplete-data-declined' }
+    }
+    // Unreadable saved conversations are left out of the file; one confirm names them before anything is written.
+    const unreadableConversations = deps.conversations === null ? [] : deps.conversations.unreadable()
+    if (deps.conversations !== null && unreadableConversations.length > 0 && !await deps.conversations.confirm(session, unreadableConversations)) {
         return { status: 'declined', cause: 'incomplete-data-declined' }
     }
     session.cancel.throwIfCancelled()
@@ -374,6 +393,8 @@ async function writeExport(deps: RtbExportDeps, options: RtbExportOptions, sessi
             referencedNotices: closure.referenced.notices,
             oldInlayStoreUnlisted: inlayState.oldStoreUnlisted,
             keysLeftOutLate: keyLines === null ? [] : [...keyLines.late],
+            conversationUnits: closure.omitted.filter((entry) => CONVERSATION_ROWS.includes(entry.row)).map((entry) => entry.name),
+            conversationIds: [...new Set(closure.omitted.flatMap((entry) => entry.conversation === undefined ? [] : [entry.conversation]))],
             // Writer v1 writes two entries per inlay (`i/*.meta` and `i/*.body`).
             counts: { units: closure.units, inlays: rowEntries(result, 'inlays') / 2, assets: rowEntries(result, 'assets') },
         }
@@ -482,6 +503,7 @@ export function liveRtbExportDeps(): RtbExportDeps {
         platform: livePlatform,
         clock: Date.now,
         keys: liveRtbExportKeys(),
+        conversations: liveRtbExportConversations(),
     }
 }
 
