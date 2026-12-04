@@ -35,7 +35,7 @@ Page-side recorders did not reach logcat (WebView console is not forwarded in th
 | large (485 chars) | 1 | 3.9 s (screenshot between; superseded, no quit seen outside the 1 s window) | n/a |
 | large | 2 (CDP profiler on, profile file saved, not read) | 1.31 s | 61 ms |
 | large | 3 | 1.26 s | 54 ms |
-| small (3 chars) | 1 | 1.30 s | 74 ms |
+| small (3 chars) | 1 | 1.29 s | 74 ms |
 | small | 2 | 1.34 s | 53 ms |
 | small | 3 | 1.45 s | 62 ms |
 
