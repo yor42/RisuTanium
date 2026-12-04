@@ -190,6 +190,7 @@ describe('no server option', () => {
     })
 
     test('an internal workspace tool is never offered the server option and a server answer is not a grant', async () => {
+        DBState.db = { utilityWorkspaces: [{ id: 'ws1' }] } as unknown as Database
         const loop = newToolLoop(null)
         loop.workspace = { id: 'ws1' }
         loop.advertised = new Set([advertisedToolKey('write_file', 'internal:workspace')])

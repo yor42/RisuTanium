@@ -30,6 +30,12 @@ export type ToolLoopState = {
      */
     workspace?: ToolLoopWorkspace
     /**
+     * The real folder this run's `internal:folder` tools act on. Set only by the run owner after the user's consent on
+     * this device; never taken from tool arguments or a workspace record. A call to a folder tool without it is
+     * refused before any prompt.
+     */
+    folder?: ToolLoopFolder
+    /**
      * The `(name, url)` pairs this run advertised, as `advertisedToolKey` keys. When present, a call outside the
      * set is refused; a run that does not set it is bounded by the provider's own advertised-name check.
      */
@@ -46,6 +52,13 @@ export type ToolLoopWorkspace = {
     readonly id: string
 }
 
+export type ToolLoopFolder = {
+    readonly workspaceId: string
+}
+
+/** Why the gate refused a call, as the step list can tell the user; the model is never told more than the matching refusal text. */
+export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list'
+
 /** How a tool call ended: it `ran` (was let through to run), the user `denied` it, the loop `refused` it, it failed with an `error`, or the run was `stopped`. */
 export type ToolStepOutcome = 'ran' | 'denied' | 'refused' | 'error' | 'stopped'
 
@@ -54,6 +67,8 @@ export type ToolStep = {
     readonly name: string
     readonly summary: string
     readonly outcome: ToolStepOutcome
+    /** Set on a `refused` step: why the gate refused the call. */
+    readonly reason?: ToolRefusalReason
 }
 
 /** The longest argument summary a step keeps, in code points. */
@@ -90,7 +105,7 @@ export function summarizeToolArgs(args: unknown): string {
  * Counts the step toward the run's consecutive-error cap, then gives the run's step hook the step. A run without a hook
  * only counts, and a hook that throws never reaches the loop.
  */
-export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome): void {
+export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason): void {
     if(state){
         if(outcome === 'error'){
             state.consecutiveErrors = (state.consecutiveErrors ?? 0) + 1
@@ -108,7 +123,7 @@ export function reportToolStep(state: ToolLoopState | undefined, name: string, a
         return
     }
     try{
-        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), outcome })
+        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), outcome, ...(reason === undefined ? {} : { reason }) })
     }
     catch{
         // A display hook must not change what the run does.
@@ -217,5 +232,16 @@ export function refusedToolContent(name: string): RPCToolCallContent[] {
     return [{
         type: 'text',
         text: `Tool ${name} is not available.`
+    }]
+}
+
+/**
+ * What the gate answers a call that the workspace's deny list refuses. The text never names the rule, the class or the
+ * path that matched, so the model cannot probe the list.
+ */
+export function denyListedToolContent(name: string): RPCToolCallContent[] {
+    return [{
+        type: 'text',
+        text: `Tool ${name} is not allowed in this workspace.`
     }]
 }

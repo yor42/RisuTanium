@@ -98,6 +98,9 @@ beforeEach(async () => {
     h.admissions = 0
     h.onEnsure = () => {}
     h.answer = async () => 'once'
+    // The gate reads the bound workspace's record for its deny rules; a workspace with no record is refused.
+    const { DBState } = await import('../../../stores.svelte')
+    Object.assign(DBState.db, { utilityWorkspaces: [{ id: 'ws-1' }] })
     mcp = await import('../mcp')
 })
 
@@ -401,7 +404,7 @@ describe('step events', () => {
             // The bound workspace has no stored files here, so the real workspace client answers with a failure.
             { name: 'read_file', summary: 'a.md', outcome: 'error' },
             { name: 'delete_file', summary: 'b.md', outcome: 'denied' },
-            { name: 'write_file', summary: 'c.md', outcome: 'refused' },
+            { name: 'write_file', summary: 'c.md', outcome: 'refused', reason: 'unadvertised' },
         ])
     })
 

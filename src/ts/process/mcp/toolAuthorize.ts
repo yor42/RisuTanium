@@ -1,9 +1,11 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, refusedToolContent, reportToolStep, type ToolLoopState, type ToolStepOutcome } from '../request/toolLoop'
+import { advertisedToolKey, denyListedToolContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
+import { baseCapability, capabilityFlags, classifyCapability, type CapabilityClass } from './toolCapability'
+import { denyPathMatches, getWorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
 import { addToolGrant, hasToolGrant, toolGrantsOffered } from './toolGrants'
 import { addServerChatGrant, chatKeyOf, hasServerChatGrant, isVisibleChat } from './serverChatGrants.svelte'
@@ -120,30 +122,70 @@ export function workspaceActionParts(name: string, args: unknown): ToolApprovalA
     return parts
 }
 
-const INSTRUCTION_FILE_NAMES = new Set(['agents.md', 'skill.md'])
-
-/** The paths a workspace call names, by tool. */
-function workspacePathArgs(name: string, args: unknown): string[] {
-    const keys = name === 'move_file' ? ['from', 'to'] : ['path']
-    return keys.map(key => argText(args, key))
-}
-
-/** Whether a workspace call writes, deletes or moves AGENTS.md or SKILL.md, whose text steers later runs. */
-function touchesInstructionFile(name: string, args: unknown): boolean {
-    return workspacePathArgs(name, args).some(path => {
-        const leaf = path.trim().split(/[\\/]/).pop() ?? ''
-        return INSTRUCTION_FILE_NAMES.has(leaf.toLowerCase())
-    })
+/** The workspace tools that name a path, by the argument keys that carry it; `optional` keys may be left out of a call. */
+const WORKSPACE_DENY_PATH_ARGS: Readonly<Record<string, { keys: readonly string[], optional: boolean }>> = {
+    read_file: { keys: ['path'], optional: false },
+    write_file: { keys: ['path'], optional: false },
+    edit_file: { keys: ['path'], optional: false },
+    delete_file: { keys: ['path'], optional: false },
+    move_file: { keys: ['from', 'to'], optional: false },
+    list_files: { keys: ['dir'], optional: true },
+    search_files: { keys: ['path_prefix'], optional: true },
 }
 
 /**
- * Decides one model-driven tool call before any client is looked up or started. A call with no server, outside
- * the run's advertised set, or to a workspace tool without a bound workspace is refused. `read` and `free`
- * tools go through; `mutating` and `third-party` tools need the user's answer, and a run that was stopped
+ * The paths of a workspace call that the deny-path rules are matched against. A required path that is missing or not a
+ * string is passed as an empty path, which never normalizes, so a workspace with path rules refuses the call. An
+ * optional path left out (a listing of the whole workspace) names no path.
+ */
+function denyPathArgs(name: string, args: unknown): string[] {
+    const entry = Object.hasOwn(WORKSPACE_DENY_PATH_ARGS, name) ? WORKSPACE_DENY_PATH_ARGS[name] : undefined
+    if(!entry) {
+        return []
+    }
+    const record = args && typeof args === 'object' ? args as Record<string, unknown> : {}
+    const paths: string[] = []
+    for(const key of entry.keys) {
+        const value = record[key]
+        if(typeof value === 'string') {
+            const path = entry.optional ? value.replace(/\/+$/, '') : value
+            if(!entry.optional || path !== '') {
+                paths.push(path)
+            }
+        } else if(!entry.optional) {
+            paths.push('')
+        }
+    }
+    return paths
+}
+
+/**
+ * Whether the run workspace's deny rules refuse the call: a policy that cannot be read, a deny-all list, an entry equal
+ * to the tool name, the call's class or the tool's base class, or a path argument a deny path covers.
+ */
+function denyListRefuses(workspaceId: string, url: string, name: string, args: unknown, cap: CapabilityClass, base: CapabilityClass): boolean {
+    const view = getWorkspacePolicyView(workspaceId)
+    if(view.state !== 'ok' || view.denyAllTools) {
+        return true
+    }
+    if(view.denyTools.some(entry => entry === name || entry === cap || entry === base)) {
+        return true
+    }
+    if(url !== 'internal:workspace') {
+        return false
+    }
+    return denyPathArgs(name, args).some(path => denyPathMatches(view, path))
+}
+
+/**
+ * Decides one model-driven tool call before any client is looked up or started. The call is classified first, then
+ * refused, before any question and for read classes too, when it has no server, is outside the run's advertised set,
+ * names a workspace or folder tool without a bound workspace or folder, or is denied by the workspace's deny list.
+ * Classes that do not prompt go through; every other class needs the user's answer, and a run that was stopped
  * before or during the question runs nothing. In a bound workspace a saved "always" grant for the tool skips the
- * question, except for a move that overwrites, which always asks; an "always" answer saves a grant only there.
- * Returns the content to answer the model with when the call must
- * not run, or null when it may.
+ * question when the class of the call is the tool's own class and allows "always" (never an instruction file or a
+ * move that overwrites); an "always" answer saves a grant only there, and only when the dialog offered it.
+ * Returns the content to answer the model with when the call must not run, or null when it may.
  */
 export async function authorizeToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<RPCToolCallContent[] | null> {
     let decision: ToolDecision
@@ -155,13 +197,16 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
     }
     // A call that may run is reported by `callMCPTool` after it ends, so it is the one step of that call.
     if(decision.content) {
-        reportToolStep(info.toolLoop, name, args, decision.outcome)
+        reportToolStep(info.toolLoop, name, args, decision.outcome, decision.reason)
     }
     return decision.content
 }
 
-/** The answer for the model (null when the call may run) and how the call ended for the run's step list. */
-type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome }
+/**
+ * The answer for the model (null when the call may run) and how the call ended for the run's step list; `reason` says
+ * why a `refused` call was refused.
+ */
+type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason }
 
 const GO: ToolDecision = { content: null, outcome: 'ran' }
 
@@ -169,20 +214,34 @@ function stoppedBefore(name: string): ToolDecision {
     return { content: refused(`Stopped before ${name} ran.`), outcome: 'stopped' }
 }
 
+function refusal(content: RPCToolCallContent[], reason: ToolRefusalReason): ToolDecision {
+    return { content, outcome: 'refused', reason }
+}
+
 async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<ToolDecision> {
     const url = info.mcpURL
     if(!url) {
-        return { content: refused(`Tool ${name} was called without a server and was not run.`), outcome: 'refused' }
+        return refusal(refused(`Tool ${name} was called without a server and was not run.`), 'no-server')
     }
+    // Classified before anything that can refuse or look up; the class decides every later step.
+    const cap = classifyCapability(url, name, args)
+    const base = baseCapability(url, name)
     const advertised = info.toolLoop?.advertised
     if(advertised && !advertised.has(advertisedToolKey(name, url))) {
-        return { content: refusedToolContent(name), outcome: 'refused' }
+        return refusal(refusedToolContent(name), 'unadvertised')
     }
     if(url === 'internal:workspace' && !info.toolLoop?.workspace) {
-        return { content: refusedToolContent(name), outcome: 'refused' }
+        return refusal(refusedToolContent(name), 'no-workspace')
+    }
+    if(url === 'internal:folder' && !info.toolLoop?.folder) {
+        return refusal(refusedToolContent(name), 'no-folder')
+    }
+    const policyWorkspaceId = url === 'internal:folder' ? info.toolLoop?.folder?.workspaceId : info.toolLoop?.workspace?.id
+    if(policyWorkspaceId !== undefined && denyListRefuses(policyWorkspaceId, url, name, args, cap, base)) {
+        return refusal(denyListedToolContent(name), 'deny-list')
     }
     const kind = classifyTool(url, name)
-    if(kind === 'read' || kind === 'free') {
+    if(!capabilityFlags(cap).prompt) {
         return GO
     }
     const signal = info.toolLoop?.signal ?? null
@@ -199,8 +258,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         return { content: refused(risuPlan.error), outcome: 'error' }
     }
     const workspaceId = url === 'internal:workspace' ? info.toolLoop?.workspace?.id : undefined
-    // A grant covers one tool in the bound workspace, never a move that overwrites (MC-3409, MC-3614).
-    const grantable = workspaceId !== undefined && kind === 'mutating' && !isOverwriteMove(name, args)
+    // A grant covers one tool in the bound workspace, and only a call of the tool's own class that allows "always": an
+    // instruction file, an overwriting move and an unlisted tool are never covered (MC-3409, MC-3614).
+    const grantable = workspaceId !== undefined && cap === base && capabilityFlags(cap).always
     if(grantable && await hasToolGrant(workspaceId, name)) {
         return stopped() ? stoppedBefore(name) : GO
     }
@@ -213,7 +273,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     const request: ToolApprovalRequest = {
         tool: name,
         url,
-        kind,
+        // Every class that prompts is `mutating` or `third-party` for the dialog; read and free classes never reach it.
+        kind: kind === 'third-party' ? 'third-party' : 'mutating',
         // describeToolCall is skipped for a planned risuai write: it would stringify arguments of up to millions of characters.
         summary: risuPlan?.ok ? risuPlan.summary : describeToolCall(name, args, actionOf(name, args, url)),
     }
@@ -238,7 +299,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(workspaceId !== undefined) {
         request.view = {
             action: workspaceActionParts(name, args) ?? [],
-            instructionTarget: touchesInstructionFile(name, args),
+            instructionTarget: cap === 'instruction-write',
             replacement: name === 'edit_file' && typeof (args as Record<string, unknown> | null)?.new_text === 'string'
                 ? clipCodePoints((args as Record<string, string>).new_text, TOOL_SUMMARY_LIMIT)
                 : null,
@@ -250,6 +311,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         return stoppedBefore(name)
     }
     if(decision === 'deny') {
+        return { content: refused(`Denied by the user: ${name}`), outcome: 'denied' }
+    }
+    // Only an answer the dialog offered is honoured: any other widening answer is a denial and creates nothing.
+    if((decision === 'always' && request.view?.offerAlways !== true) || (decision === 'server' && !offerServer)) {
         return { content: refused(`Denied by the user: ${name}`), outcome: 'denied' }
     }
     if(decision === 'always' && grantable) {

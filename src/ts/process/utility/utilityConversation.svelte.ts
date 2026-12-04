@@ -6,10 +6,10 @@ import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteT
 import { DBState } from '../../stores.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { TaskPreset } from './taskPreset'
-import { WORKSPACE_TOOLS } from '../mcp/workspaceclient'
+import { advertisedFor } from './advertisedFor'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
-import { advertisedToolKey, newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
+import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { assembleUtilityPrompt, type UtilityPromptTurn } from './utilityPrompt'
 import { abortUtilityRun, startUtilityRun, type UtilityRun } from './utilityRuns.svelte'
 import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
@@ -57,7 +57,6 @@ export interface UtilityConversationState {
 export type InstructionSummary = Omit<WorkspaceInstructions, 'text'>
 
 const CONVERSATION_ID = 'utility'
-const WORKSPACE_URL = 'internal:workspace'
 
 export const utilityConversation: UtilityConversationState = $state({
     turns: [],
@@ -275,11 +274,12 @@ export async function sendUtility(presetId: string, text: string): Promise<void>
     try {
         // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
         // text can neither add a tool nor change what the run may call.
-        let tools: Array<(typeof WORKSPACE_TOOLS)[number] & { mcpURL: string }> = []
-        let toolLoop: ToolLoopState | undefined
+        // Every run has a loop state with an `advertised` set, empty without a workspace, so the gate refuses a call to a
+        // tool the run never offered.
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: workspaceId === null ? null : { id: workspaceId } })
+        const toolLoop: ToolLoopState = newToolLoop(run.signal)
+        toolLoop.advertised = advertised
         if (workspaceId !== null) {
-            tools = WORKSPACE_TOOLS.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL }))
-            toolLoop = newToolLoop(run.signal)
             toolLoop.workspace = { id: workspaceId }
             toolLoop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
             // A step of a run that New replaced or a later turn superseded can no longer reach the list.
@@ -291,7 +291,6 @@ export async function sendUtility(presetId: string, text: string): Promise<void>
             // Plugin body interceptors never see a request that offers workspace tools: file text and tool arguments
             // stay away from plugins. Registered only here, so a run without a workspace keeps its interceptors.
             suppressInterceptorsFor(run.signal)
-            toolLoop.advertised = new Set(tools.map((tool) => advertisedToolKey(tool.name, WORKSPACE_URL)))
         }
         let instructions = ''
         if (workspaceId !== null) {
@@ -306,7 +305,7 @@ export async function sendUtility(presetId: string, text: string): Promise<void>
             bias: {},
             staticModel: preset.model,
             tools,
-            ...(toolLoop === undefined ? {} : { toolLoop }),
+            toolLoop,
             noMultiGen: true,
             useStreaming: workspaceId === null,
             maxTokens: preset.maxTokens,
@@ -318,7 +317,7 @@ export async function sendUtility(presetId: string, text: string): Promise<void>
         }, 'model', run.signal)
         await settleTurn(result, turn, run.signal)
         // The loop's own cap text names rounds, so a turn the error cap ended gets its own text.
-        if (turn.state === 'failed' && toolLoop?.capped === true) {
+        if (turn.state === 'failed' && toolLoop.capped === true) {
             if (toolLoop.errorCapped === true) {
                 turn.error = fillLang(language.utility.errorCapped, { errors: TOOL_LOOP_MAX_CONSECUTIVE_ERRORS })
                 turn.capped = 'errors'

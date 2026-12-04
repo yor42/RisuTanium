@@ -5468,6 +5468,7 @@ export const languageVietnamese = {
                 error: "thất bại",
                 stopped: "đã dừng",
             },
+            blockedByRule: "bị chặn bởi quy tắc không gian làm việc",
         },
         toolGrants: {
             heading: "Phê duyệt công cụ không gian làm việc",

@@ -5469,6 +5469,7 @@ export const languageKorean = {
                 error: "실패",
                 stopped: "중지됨",
             },
+            blockedByRule: "워크스페이스 규칙으로 차단됨",
         },
         toolGrants: {
             heading: "워크스페이스 도구 승인",

@@ -5479,6 +5479,7 @@ export const languageSpanish = {
                 error: "falló",
                 stopped: "detenido",
             },
+            blockedByRule: "bloqueado por regla del espacio de trabajo",
         },
         toolGrants: {
             heading: "Aprobaciones de herramientas del espacio de trabajo",
