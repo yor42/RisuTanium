@@ -10,6 +10,7 @@ import { packSizeWarning } from './packSize'
 import { STUDIO_PARTS, TOKEN_FILES } from './tokens'
 import { isBundledTarget, URL_POLICY_REASON, ELEMENT_REASON } from './urlPolicy'
 import { canonicalStylesheet } from './canonical'
+import { isTokenReference, TOKEN_REFERENCE_REL } from './tokenReference.test-helpers'
 // The repository root, from this file's location, so the suite does not depend on the working directory.
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -347,11 +348,11 @@ describe('the bundled inputs', () => {
         for (const [file, text] of Object.entries(TOKEN_FILES)) {
             expect(text.length, file).toBeGreaterThan(1000)
             expect(text, file).toMatch(sentinels[file])
-            expect(text, file).toBe(readFileSync(path.resolve(ROOT, `docs/design/${file}`), 'utf8'))
+            expect(text, file).toBe(readFileSync(path.resolve(ROOT, `${TOKEN_REFERENCE_REL}/${file}`), 'utf8'))
         }
         for (const [file, registry] of Object.entries(STUDIO_PARTS)) {
             expect(registry.parts?.length ?? 0, file).toBeGreaterThan(5)
-            expect(registry).toEqual(JSON.parse(readFileSync(path.resolve(ROOT, `docs/design/studio/checks/th/${file}`), 'utf8')))
+            expect(registry).toEqual(JSON.parse(readFileSync(path.resolve(ROOT, `${TOKEN_REFERENCE_REL}/studio/${file}`), 'utf8')))
         }
     })
 
@@ -1030,9 +1031,11 @@ describe('drift guard: the font tokens', () => {
         const { POPUPS_REGISTRY } = await import('./registries/popups')
         // Tokens that carry the size or leading of the font shorthand, not a family.
         const FONT_SHORTHAND_SIZE_TOKENS = ['--font-size-sm', '--font-size-xs', '--leading-140', '--leading-155', '--studio-fs-12px', '--studio-fs-13px', '--studio-lh-20px']
-        const root = path.resolve(ROOT, 'docs/design')
+        const cssUnder = (dir: string): string[] => (readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).map((f) => path.join(dir, f))
+        const referenceFiles = cssUnder(path.resolve(ROOT, TOKEN_REFERENCE_REL))
         // The app stylesheet reads --chat-message-font in font-family too, so a settable token it reads must be judged as a font token.
-        const files = [...(readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).map((f) => path.join(root, f)), path.resolve(ROOT, 'src/styles.css')]
+        const files = [...cssUnder(path.resolve(ROOT, 'docs/design')), ...referenceFiles, path.resolve(ROOT, 'src/styles.css')]
+        expect(files.filter((file) => isTokenReference(file)).length).toBeGreaterThan(5)
         expect(files.length).toBeGreaterThan(20)
         const names = new Set<string>()
         for (const file of files) {

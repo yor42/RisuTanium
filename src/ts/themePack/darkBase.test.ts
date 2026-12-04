@@ -29,6 +29,7 @@ import { POPUPS_REGISTRY } from './registries/popups'
 import { DARK_BASE_TOKENS, DOCS_ONLY_NAMES } from './darkBase'
 import { readAppValues } from './valueRules'
 import { APP_TOKEN_FILES, isUserSettingReadName } from './appThemeNames'
+import { isTokenReference } from './tokenReference.test-helpers'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const BS = String.fromCharCode(92)
@@ -199,7 +200,7 @@ it('the dark base model puts every name of every area in exactly one bucket', ()
     }
     const colourOf = (n: string): boolean => AREAS.some((a) => { const m = new Map([...[...env[a]].map(([k, v]) => [k, v[v.length - 1]] as [string, string]), ...judged[a]]); return m.has(n) && !!kind(resolve(`var(${n})`, m)) })
     const all: string[] = []
-    const walk = (d: string): void => { for (const n of readdirSync(ROOT + d)) { const p = `${d}/${n}`; if (statSync(ROOT + p).isDirectory()) { if (!['tests', 'node_modules'].includes(n)) walk(p) } else if (/\.(css|svelte|ts)$/.test(n) && !/\.test\./.test(n)) all.push(p) } }
+    const walk = (d: string): void => { for (const n of readdirSync(ROOT + d)) { const p = `${d}/${n}`; if (statSync(ROOT + p).isDirectory()) { if (!['tests', 'node_modules'].includes(n)) walk(p) } else if (/\.(css|svelte|ts)$/.test(n) && !/\.test\./.test(n) && !isTokenReference(p)) all.push(p) } }
     walk('src')
     const areaFiles = new Set(Object.values(SHELLS).flatMap(([, l]) => l.map((f) => `src/styles/${f}`)))
     const modelled = new Set([...GLOBAL_FILES, ...areaFiles])

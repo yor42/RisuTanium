@@ -4,7 +4,7 @@
   Follows the existing pattern there: theme colours reference CSS variables, so opacity
   modifiers such as bg-nexus-canvas/80 keep working.
 */
-@import "./nexus-tokens.css";
+@import "../../../src/ts/themePack/reference/theme/nexus-tokens.css";
 
 @custom-variant lowpower (&:where(.nexus-low-power, .nexus-low-power *));
 

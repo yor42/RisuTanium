@@ -1,11 +1,12 @@
 import postcss from 'postcss'
 import { describe, expect, test } from 'vitest'
+import { isTokenReference, TOKEN_REFERENCE_REL } from '../../ts/themePack/tokenReference.test-helpers'
 import { readRepoFile as read } from './cascadeModel'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 
 const APP_FILE = 'src/styles/settings-tokens.css'
-const REGISTRY_FILE = 'docs/design/settings/theme-tokens.css'
+const REGISTRY_FILE = `${TOKEN_REFERENCE_REL}/settings/theme-tokens.css`
 // The judge's dark-base data holds the runtime declarations as strings; it is data the validator reads, not app code that reads a hidden token.
 const JUDGE_DATA_FILE = 'src/ts/themePack/darkBase.ts'
 
@@ -41,7 +42,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
         const full = path.join(dir, entry)
         if (statSync(full).isDirectory()) {
             if (entry !== 'tests' && entry !== 'node_modules') sourceFiles(full, out)
-        } else if (/\.(css|svelte|ts)$/.test(entry) && !/\.test\./.test(entry)) {
+        } else if (/\.(css|svelte|ts)$/.test(entry) && !/\.test\./.test(entry) && !isTokenReference(full)) {
             out.push(full)
         }
     }

@@ -11,14 +11,15 @@ import { fileURLToPath } from 'node:url';
 import * as chat from '../chat/checks/th/packlint.mjs';
 import { decls } from '../chat/checks/th/csslit.mjs';
 import { parseConcrete } from '../chat/checks/th/failclosed.mjs';
+import { readTokenReference } from '../token-reference.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // ---- token defaults: the first :root block of home-tokens.css (the ladder and the role tokens). The later blocks (html[data-input], html[data-layout], body[data-mode]) are the same names or Home-only
 // aliases under a root attribute, which a pack may also set (DD-159); a pack's own declarations of them are judged wherever they appear.
-const rd = (f) => { try { return fs.readFileSync(path.join(here, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch { return ''; } };
 const readTokens = (css, into) => { for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) into.set(m[1], m[2].trim()); return into; };
-const rootOf = (f) => { const m = /:root\s*\{([^}]*)\}/.exec(rd(f)); return m ? m[1] : ''; };
-export const HOME_TOKENS = readTokens(rootOf('home-tokens.css'), new Map());
+const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+const rootOfText = (css) => { const m = /:root\s*\{([^}]*)\}/.exec(stripComments(css)); return m ? m[1] : ''; };
+export const HOME_TOKENS = readTokens(rootOfText(readTokenReference('home/home-tokens.css')), new Map());
 
 // ---- 1. CRITICAL parts: a pack selector may not name them (and may not name [data-part-critical]); they take tokens only.
 // The proposal's 23 names stand. What each one is, and where the page marks it:
@@ -168,10 +169,9 @@ export const HOME_REGISTRY = { fixedWidth: ['home-dialog'], chains: HOME_CHAINS,
 //   a. url(), image-set(), src(): the shared lint checks url() on the reach tier only, so `[data-part="home-greeting"] { background-image: url(https://...) }` (safe tier) and `cursor: url()` (reach tier) pass. Packs
 //      may carry bundled images and fonts (MC-1351, as in the other areas) but not a remote or non-bundled one, so any of those anywhere is rejected.
 //   b. alias tokens that a critical surface reads in place of the shared token the surfaces check judges: --home-dialog-bg (the sheet; a pack could make it transparent), --home-danger-edge, --home-danger-edge-strong,
-//      --home-warning-edge (the cue of the warning notes) and --home-danger-text. They are locked: a pack sets their sources (--color-surface-sheet, --nexus-danger-rgb, --home-warning-rgb) and the checks above judge those.
+//      --home-warning-edge (the cue of the warning notes) and --home-danger-text. They are locked: home-tokens.css derives them from the scheme names (--home-dialog-bg from --risu-theme-bgcolor, the danger aliases from --home-danger-solid, a mix of --risu-theme-draculared and --risu-theme-textcolor, --home-warning-edge from --risu-theme-borderc), so a pack cannot move them through the --nexus-danger-rgb or --home-warning-rgb channels.
 //   c. --home-on-accent on --nexus-accent: the label of the primary button of every critical dialog is --home-on-accent on --nexus-accent. The surfaces list cannot express a token-on-token pair, so it is checked here (4.5:1).
-const rdAbs = (f) => { try { return fs.readFileSync(path.join(here, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch { return ''; } };
-const APP_TOKENS = readTokens(rootOf('home-tokens.css'), readTokens((() => { const m = /:root\s*\{([^}]*)\}/.exec(rdAbs('../theme/nexus-tokens.css')); return m ? m[1] : ''; })(), new Map()));
+const APP_TOKENS = readTokens(rootOfText(readTokenReference('home/home-tokens.css')), readTokens(rootOfText(readTokenReference('theme/nexus-tokens.css')), new Map()));
 const LOCKED = ['--home-dialog-bg', '--home-danger-edge', '--home-danger-edge-strong', '--home-warning-edge', '--home-danger-text'];
 const solve = (v, T, d = 0) => (d > 12 ? v : v.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (m, n, fb) => (T.has(n) ? solve(T.get(n), T, d + 1) : fb !== undefined ? solve(fb, T, d + 1) : m)));
 const lum1 = (c) => { const f = c.slice(0, 3).map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };

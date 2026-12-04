@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { cr, parseConcrete } from './colour'
 import { judgeAreaSheet } from './index'
+import { isTokenReference, TOKEN_REFERENCE_REL } from './tokenReference.test-helpers'
 
 const root = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
@@ -77,6 +78,7 @@ describe('H-7.1 role tokens', () => {
                 if (!/\.(css|svelte|ts)$/.test(entry.name) || /\.test\.|studio-roles\.css$|studio-pack-base\.css$/.test(entry.name)) continue
                 // the light base and its pins in lightBase.ts are the only other declarers: the light twin of the pack base
                 if (LIGHT_DECLARERS.has(posix(full))) continue
+                if (isTokenReference(posix(full))) continue
                 if (decl.test(readFileSync(full, 'utf8'))) offenders.push(posix(full))
             }
         }
@@ -178,7 +180,7 @@ describe('H-7.3 wiring', () => {
     it('the base declares exactly the nine roles and the selected-row pair under the area-qualified selector and pins the reference scheme', () => {
         const base = declarations(read('src/styles/studio-pack-base.css'), ':root:where([data-theme-pack-base][data-theme-pack-area="studio"])')
         expect([...base.keys()].sort()).toEqual([...ROLES.map((r) => r.role), '--studio-row-current', '--studio-on-row-current'].sort())
-        const docs = declarations(read('docs/design/studio/studio-tokens.css'), ':root')
+        const docs = declarations(read(`${TOKEN_REFERENCE_REL}/studio/studio-tokens.css`), ':root')
         for (const { scheme, role } of ROLES) {
             expect(docs.get(role), role).toBe(`var(--risu-theme-${scheme})`)
             if (role !== '--studio-fg-2') expect(base.get(role), role).toBe(docs.get(`--risu-theme-${scheme}`))
@@ -216,7 +218,7 @@ describe('c3: the selected tree row pair (MC-5117)', () => {
     const FILL = '--studio-row-current'
     const TEXT = '--studio-on-row-current'
     const notesOf = (css: string) => judgeAreaSheet('studio', css).result.notes ?? []
-    const registry = declarations(read('docs/design/studio/studio-tokens.css'), ':root')
+    const registry = declarations(read(`${TOKEN_REFERENCE_REL}/studio/studio-tokens.css`), ':root')
     const rgbOf = (value: string): number[] => {
         const parsed = parseConcrete(value)
         if (parsed === null) throw new Error(`unparsable ${value}`)

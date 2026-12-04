@@ -4,13 +4,15 @@
 // The stand-alone version it replaced (and the retired --lint-head stopgap) is described in checks/speed-pass.md.
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 import * as chat from '../../../chat/checks/th/packlint.mjs';
+import { readTokenReference } from '../../../token-reference.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Settings' token defaults (nexus-tokens.css, then settings/theme-tokens.css over it), merged over chat's by lintPack (registry.tokens)
-const rd = (f) => { try { return fs.readFileSync(path.join(here, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch { return ''; } };
+const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const readTokens = (css, into) => { for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) into.set(m[1], m[2].trim()); return into; };
 // the defaults are the plain :root blocks: a later html[data-power="low"] or reduced-transparency block restates --nexus-surface as an opaque swap, which is not the default (DD-242 judges the sheet token against the real default)
 const rootBlocks = (css) => [...css.matchAll(/(?:^|\})\s*:root\s*\{([^}]*)\}/g)].map((m) => m[1]).join('\n');
-export const SETTINGS_TOKENS = readTokens(rootBlocks(rd('../../theme-tokens.css')), readTokens(rootBlocks(rd('../../../theme/nexus-tokens.css')) || rd('../../../theme/nexus-tokens.css'), new Map()));
+const NEXUS_TEXT = stripComments(readTokenReference('theme/nexus-tokens.css'));
+export const SETTINGS_TOKENS = readTokens(rootBlocks(stripComments(readTokenReference('settings/theme-tokens.css'))), readTokens(rootBlocks(NEXUS_TEXT) || NEXUS_TEXT, new Map()));
 
 
 // ---- the Settings registry

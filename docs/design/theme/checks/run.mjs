@@ -3,6 +3,7 @@
 // Sections: 1 shipped packs, 2 Studio review packs, 3 Home re-review packs, 4 new DD-242/243 packs, 5 benign fixtures per area, 6 legacy suites of the areas, 7 single-token fuzz, 8 shared tokens.
 import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 import { LINT, REG, PACKS, here, DESIGN, read, reasons } from './lib.mjs';
+import { readTokenReference } from '../../token-reference.mjs';
 import { HOME_BENIGN, NEW_BENIGN, NEW_HOSTILE } from './fixtures/benign.mjs';
 const fx = (n) => JSON.parse(fs.readFileSync(path.join(here, 'fixtures', n), 'utf8'));
 const imp = (rel) => import(pathToFileURL(path.join(DESIGN, rel)).href);
@@ -271,7 +272,7 @@ for (const [area, { tokens, reg }] of Object.entries(FUZZ)) {
 // ================= 8. shared tokens (theme/nexus-tokens.css)
 sec('8 shared tokens');
 {
-  const css = read('theme/nexus-tokens.css'); const g = (n) => (new RegExp('(' + n + ')\\s*:\\s*([^;]+);').exec(css) || [])[2];
+  const css = readTokenReference('theme/nexus-tokens.css'); const g = (n) => (new RegExp('(' + n + ')\\s*:\\s*([^;]+);').exec(css) || [])[2];
   A('tokens:field-border', 'DD-236: --nexus-field-border is 36%', /0\.36/.test(g('--nexus-field-border') || ''), g('--nexus-field-border'));
   for (const n of ['--nexus-warm-rgb', '--nexus-success-rgb', '--nexus-touch', '--nexus-focus-ring-width', '--nexus-focus-ring-offset']) A('tokens:' + n, `DD-235: ${n} is defined`, !!g(n), g(n));
   for (const n of ['--nexus-warm-rgb', '--nexus-success-rgb', '--nexus-touch', '--nexus-focus-ring-width', '--nexus-focus-ring-offset']) { const r = LINT.chat(`:root{${n}:${n.endsWith('rgb') ? '10 20 30' : n.includes('touch') ? '40px' : '3px'}}`, n); A('tokens-settable:' + n, `${n} is pack-settable`, r.ok, why(r)); }

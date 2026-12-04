@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decls } from '../../chat/checks/th/csslit.mjs';
+import { readTokenReference } from '../../token-reference.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 export const VIEW_W = 360, VIEW_H = 640, GLYPH = 1;
@@ -54,7 +55,7 @@ export function worstCaseHeights(T) {
 
 // ---- token values: defaults from theme/pattern-tokens.css (the touch height, 44, is the default; the 40 under html[data-input=hover] is not taller), then a pack's declarations
 const readTokens = (css, into) => { for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) into.set(m[1], m[2].trim()); return into; };
-const DEFAULTS = readTokens(strip(fs.readFileSync(path.resolve(here, '../../theme/pattern-tokens.css'), 'utf8')), new Map()); DEFAULTS.set('--pattern-warn-action-height', '44px');
+const DEFAULTS = readTokens(strip(readTokenReference('theme/pattern-tokens.css')), new Map()); DEFAULTS.set('--pattern-warn-action-height', '44px');
 const solve = (v, T, d = 0) => (d > 14 ? v : v.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (m, n, fb) => (T.has(n) ? solve(T.get(n), T, d + 1) : fb !== undefined ? solve(fb, T, d + 1) : m)));
 const px = (s) => { s = String(s).trim(); let m = /^(-?[\d.]+)px$/.exec(s); if (m) return parseFloat(m[1]); m = /^(-?[\d.]+)rem$/.exec(s); if (m) return parseFloat(m[1]) * 16; m = /^(-?[\d.]+)$/.exec(s); return m ? parseFloat(m[1]) : NaN; };
 export function packHeights(css, normalise = (x) => x) {

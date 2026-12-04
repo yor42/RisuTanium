@@ -21,6 +21,7 @@ import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath }
 import { decls } from './csslit.mjs';
 import { failClosedPass, settableTest, parseConcrete, inlinePrivate } from './failclosed.mjs';
 import { geometryPass, sheetHeights } from './geometry.mjs';
+import { readTokenReference } from '../../../token-reference.mjs';
 export { sheetHeights };
 export const sheetReport = (css, registry) => sheetHeights(normalise(css), effective(registry));
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -103,9 +104,9 @@ const ROOT_ATTRS = ['data-input', 'data-layout'];
 export const normalise = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\\([0-9a-fA-F]{1,6})[ \t\n]?/g, (m, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return ''; } }).replace(/\\([^\n])/g, '$1').toLowerCase();
 
 // ---- tokens: defaults of the app plus the pack's :root, resolved on demand
-const tokenFile = (f) => { try { return fs.readFileSync(path.join(here, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); } catch { return ''; } };
+const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const readTokens = (css, into) => { for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) into.set(m[1], m[2].trim()); return into; };
-const APP = readTokens(tokenFile('../../theme-tokens.css'), readTokens(tokenFile('../../../theme/nexus-tokens.css'), new Map()));
+const APP = readTokens(stripComments(readTokenReference('chat/theme-tokens.css')), readTokens(stripComments(readTokenReference('theme/nexus-tokens.css')), new Map()));
 CHAT_REGISTRY.app = APP; CHAT_REGISTRY.reach = new Set(REACH_CHAT); CHAT_REGISTRY.controls = new Set(REACH_CHAT);function resolve(v, T, depth = 0) {
   if (depth > 12) return v;
   return v.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (m, n, fb) => (T.has(n) ? resolve(T.get(n), T, depth + 1) : fb !== undefined ? resolve(fb, T, depth + 1) : m));

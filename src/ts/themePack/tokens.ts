@@ -1,19 +1,20 @@
 // The token stylesheets and part registries the validator judges against, bundled as strings so the validator needs no file
-// system: the files the reference validator in docs/design reads, plus theme/pattern-tokens.css, which only the pattern
+// system: the files the reference validator in docs/design reads (they live in src/ts/themePack/reference, one copy for the
+// app and the reference), plus theme/pattern-tokens.css, which only the pattern
 // registry checks of the reference read (the theme lint does not) and which the applied Settings area declares as its own
 // tokens. This module is the one place a later stage repoints to the app's own tokens (src/styles); until then verdicts
 // match the reference.
-import chatThemeTokens from '../../../docs/design/chat/theme-tokens.css?raw'
-import nexusTokens from '../../../docs/design/theme/nexus-tokens.css?raw'
-import studioTokens from '../../../docs/design/studio/studio-tokens.css?raw'
-import studioSlice4 from '../../../docs/design/studio/st4.css?raw'
-import settingsThemeTokens from '../../../docs/design/settings/theme-tokens.css?raw'
-import homeTokens from '../../../docs/design/home/home-tokens.css?raw'
-import patternTokens from '../../../docs/design/theme/pattern-tokens.css?raw'
-import overlayTokens from '../../../docs/design/popups/overlay-tokens.css?raw'
-import partsShell from '../../../docs/design/studio/checks/th/parts-shell.json'
-import partsTgb from '../../../docs/design/studio/checks/th/parts-tgb.json'
-import partsLte from '../../../docs/design/studio/checks/th/parts-lte.json'
+import chatThemeTokens from './reference/chat/theme-tokens.css?raw'
+import nexusTokens from './reference/theme/nexus-tokens.css?raw'
+import studioTokens from './reference/studio/studio-tokens.css?raw'
+import studioSlice4 from './reference/studio/st4.css?raw'
+import settingsThemeTokens from './reference/settings/theme-tokens.css?raw'
+import homeTokens from './reference/home/home-tokens.css?raw'
+import patternTokens from './reference/theme/pattern-tokens.css?raw'
+import overlayTokens from './reference/popups/overlay-tokens.css?raw'
+import partsShell from './reference/studio/parts-shell.json'
+import partsTgb from './reference/studio/parts-tgb.json'
+import partsLte from './reference/studio/parts-lte.json'
 
 /** One part of a Studio builder's census. */
 export interface StudioPart {
@@ -22,7 +23,7 @@ export interface StudioPart {
     child?: boolean
 }
 
-/** A Studio builder's part registry (`docs/design/studio/checks/th/parts-*.json`). */
+/** A Studio builder's part registry (`reference/studio/parts-*.json`). */
 export interface StudioPartRegistry {
     parts?: readonly StudioPart[]
     safe?: readonly string[]
@@ -41,7 +42,7 @@ function parts(name: string, value: StudioPartRegistry): StudioPartRegistry {
     return value
 }
 
-/** The raw text of each token stylesheet, keyed by its path under docs/design. */
+/** The raw text of each token stylesheet, keyed by its path under src/ts/themePack/reference. */
 export const TOKEN_FILES = {
     'chat/theme-tokens.css': required('chat/theme-tokens.css', chatThemeTokens, '--chat-dur-fast'),
     'theme/nexus-tokens.css': required('theme/nexus-tokens.css', nexusTokens, '--nexus-text'),

@@ -2,8 +2,8 @@
 // Only a token the sheet itself declares counts; the app's default tokens serve to resolve `var()` chains and are never a
 // colour source, so a sheet that declares neither gets a neutral tile. This module imports the two token stylesheets and
 // the colour and CSS-literal helpers only, so the install flow does not pull in the validator.
-import chatThemeTokens from '../../../docs/design/chat/theme-tokens.css?raw'
-import nexusTokens from '../../../docs/design/theme/nexus-tokens.css?raw'
+import chatThemeTokens from './reference/chat/theme-tokens.css?raw'
+import nexusTokens from './reference/theme/nexus-tokens.css?raw'
 import { over, parseConcrete, toHex, type Rgba } from './colour'
 import { decls } from './csslit'
 
