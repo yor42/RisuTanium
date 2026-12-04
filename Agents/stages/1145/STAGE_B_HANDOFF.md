@@ -58,17 +58,30 @@ Contracts: asset-lifecycle, persisted-read-write-gc, security-boundary; a fresh 
 - Round 2: [APPROVE], no findings.
 - Reports are outside the tree: `%TEMP%\risu-b715\b1145\g2\gate2-report-1.md` and `gate2-report-2.md`.
 
-## Device rows (owed before merge; MC-6605, MC-6609)
+## Device rows (MC-6605, MC-6609): run on 2026-12-04
 
-DB-1..DB-7 run on B's branch MEASURE APK (`VITE_RISU_MEASURE=1`, release build signed with the test key), through a leased device-runner. Values are read only from `__risuAssetSaveMeter` over CDP `returnByValue`. Definitions are in `PLAN.md` "Device rows" and amendment A1: DB-6 uses 9 distinct 64 MiB files, and its deciding ratio, the median native `ms` over the median page `ms` at the default piece size, must be at most 0.5.
+Findings: `Agents/Findings-2026-12-04-1145-b-db-rows.md`. Build: the release MEASURE APK of `84953a042` (unsigned sha256 `C3981670...BA12D`; installed signed with the test key, sha256 `AB5B8F67...6BD8`) on Note 9 phone 2, with a synthetic profile. Every value was read from `__risuAssetSaveMeter` over CDP by value. Maintainer rulings for the runs: MC-7320 (adb taps on the picker) and MC-7321 (the two in-app toggles).
 
-**If the MC-6605 rows fail (F9):** B is parked, and A and K stay merged but unreachable until the maintainer rules on a revert.
+- **DB-6, the go/no-go: PASS.** Median native time was 359 ms against 10945 ms for main's default page route (4 MiB pieces), a ratio of **0.033** (the limit is 0.5). The 8 MiB page route took 7352 ms (ratio 0.049, recorded for margin).
+- **DB-1: PASS.** Single and 3-file picks on Documents, and a single file on the media provider, all took the native route with `reason` null.
+- **DB-7: PASS.** Order, size and key match each picked file.
+- **DB-4: PASS.** Three 64 MiB files, all native.
+- **DB-2: PASS.** A forced page-route save and the native save gave the same key.
+- **DB-3: PARTIAL.** A 256 MiB native fill finishes in about 1.2 s, and the page-side reload hook did not intercept it, so no reload mid-fill was achieved. No `risu-write-*` temp was left after the save or after a cold start.
+- **DB-5: RAN.** A 256 MiB native save completed with the screen sent to sleep; no wake lock was held. The overlap with the fill is not established.
+
+The F9 text from the plan still governs a failure, but the rows passed. If DB-6 had failed, B would be parked, and A and K would stay merged but unreachable until the maintainer ruled on a revert.
 
 ## Unresolved
 
-- The device rows above. Media provider grants past 27 s are covered in part by DB-1 on a media provider.
+- DB-3 never observed a temp file mid-fill. The reload-loses-the-save outcome is accepted under MC-6602, and the fill window is about 1.2 s for 256 MiB.
 - D1 (no knob or global names in a non-MEASURE bundle) was not run; it is optional.
 
 ## Next stage
 
 C: opt in `ModuleMenu.svelte`, `CharConfigPanel.svelte` (two sites) and `studio/assets/filePicker.ts`. Tier 1, native Sonnet gate, rows C-1..C-4. It starts only after B merges and after the maintainer is asked (MC-3621, MC-3622).
+
+Notes for C's device rows, from B's runs:
+- The profile on phone 2 now has "Use Chat Sticker" and "Show Unrecommended Settings" on.
+- The picker's multi-select needs a long-press (`input swipe x y x y 800`) and then the "Select" text at the right of the "N selected" bar.
+- Patching `window.__TAURI_INTERNALS__.invoke` from CDP does not intercept the app's calls.
