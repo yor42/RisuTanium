@@ -33,7 +33,9 @@
     import { downloadFile } from 'src/ts/globalApi.svelte'
     import { validateTaskPreset } from 'src/ts/process/utility/taskPreset'
     import {
+        compactUtilityNow,
         continueUtility,
+        getUtilityCompaction,
         getUtilityInstructions,
         getUtilitySteps,
         getUtilityUsage,
@@ -107,6 +109,16 @@
         })
         return () => setUtilityPrompts(null)
     })
+
+    const compaction = $derived(getUtilityCompaction())
+
+    async function compactNow() {
+        if (!compaction.canCompactNow) {
+            return
+        }
+        notice = ''
+        await compactUtilityNow(utilitySelection.presetId)
+    }
 
     const usage = $derived(getUtilityUsage())
     const usageText = $derived.by(() => {
@@ -319,15 +331,46 @@
                         {/if}
                     {/if}
                 </div>
+                {#if compaction.through !== null && utilityConversation.turnMeta[index]?.id === compaction.through}
+                    <div class="text-sm text-textcolor2" data-testid="utility-compaction-note">{language.utility.compactionBoundary}</div>
+                {/if}
             {/each}
             {#if interrupted}
                 <div class="text-sm text-textcolor2" data-testid="utility-interrupted">{language.utility.interruptedMarker}</div>
+            {/if}
+            {#if compaction.compacting}
+                <div class="text-sm text-textcolor2" role="status" data-testid="utility-compacting">{language.utility.compacting}</div>
+            {/if}
+            {#if compaction.note === 'failed'}
+                <div class="text-sm text-textcolor2" role="status" data-testid="utility-compaction-failed">{language.utility.compactionFailed}</div>
+            {/if}
+            {#if compaction.tooLong}
+                <div class="text-sm text-textcolor2" role="status" data-testid="utility-compaction-too-long">{language.utility.compactionTooLong}</div>
             {/if}
         </div>
 
         <InstructionSources sources={getUtilityInstructions()} />
         <ToolStepList steps={getUtilitySteps()} />
 
+        {#if utilityConversation.turns.length > 0}
+            <div class="flex flex-wrap items-center gap-2 text-sm text-textcolor2">
+                <!-- The shared Button takes no test id, so this is the outlined Button's markup. -->
+                <button
+                    class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+                    class:opacity-50={!compaction.canCompactNow}
+                    class:cursor-not-allowed={!compaction.canCompactNow}
+                    disabled={!compaction.canCompactNow}
+                    data-testid="utility-compact-now"
+                    onclick={compactNow}
+                >{language.utility.compactNow}</button>
+                {#if compaction.compactNowReason === 'no-preset'}
+                    <span data-testid="utility-compact-reason">{language.utility.compactNeedsPreset}</span>
+                {/if}
+            </div>
+        {/if}
+        {#if chosen !== undefined && !compaction.windowKnown}
+            <div class="text-sm text-textcolor2" data-testid="utility-compact-no-auto">{language.utility.compactNoAuto}</div>
+        {/if}
         {#if utilityConversation.turns.length > 0}
             <div class="flex flex-wrap items-center gap-x-3 text-sm text-textcolor2">
                 <span data-testid="utility-usage">{usageText}</span>

@@ -5484,6 +5484,13 @@ export const languageGerman = {
         "usagePriceUnknown": "Preis unbekannt",
         "capLabel": "Token-Limit",
         "capHelp": "Tokens, die diese Unterhaltung verbrauchen darf, bevor nachgefragt wird. 0 schaltet das Limit aus.",
+        "compactionBoundary": "Die Beiträge oberhalb werden beim Senden an das Modell zusammengefasst. Der vollständige Text bleibt hier erhalten.",
+        "compactionFailed": "Frühere Beiträge konnten nicht zusammengefasst werden; es wurde ohne Zusammenfassung gesendet.",
+        "compactionTooLong": "Diese Unterhaltung ist für dieses Modell möglicherweise zu lang.",
+        "compacting": "Frühere Beiträge werden zusammengefasst…",
+        "compactNow": "Jetzt komprimieren",
+        "compactNeedsPreset": "Wähle ein Aufgaben-Preset zum Komprimieren.",
+        "compactNoAuto": "Die Kontextgröße dieses Modells ist unbekannt, daher werden frühere Beiträge nicht automatisch zusammengefasst.",
         "turnUnreadable": "(dieser Beitrag kann nicht angezeigt werden)",
 
         "savedCopyShortened": "Gespeicherte Kopie verkürzt",

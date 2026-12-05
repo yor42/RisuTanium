@@ -5454,6 +5454,13 @@ export const languageVietnamese = {
         usagePriceUnknown: "không rõ giá",
         capLabel: "Giới hạn token",
         capHelp: "Số token cuộc trò chuyện này được dùng trước khi hỏi lại. 0 sẽ tắt giới hạn.",
+        compactionBoundary: "Các lượt phía trên sẽ được tóm tắt khi gửi tới mô hình. Toàn văn vẫn được giữ ở đây.",
+        compactionFailed: "Không thể tóm tắt các lượt trước; đã gửi mà không có bản tóm tắt.",
+        compactionTooLong: "Cuộc trò chuyện này có thể quá dài đối với mô hình này.",
+        compacting: "Đang tóm tắt các lượt trước…",
+        compactNow: "Nén ngay",
+        compactNeedsPreset: "Hãy chọn một preset tác vụ để nén.",
+        compactNoAuto: "Không rõ kích thước ngữ cảnh của mô hình này nên các lượt trước không được tóm tắt tự động.",
         turnUnreadable: "(không thể hiển thị lượt này)",
 
         savedCopyShortened: "Bản sao đã lưu đã bị rút ngắn",
