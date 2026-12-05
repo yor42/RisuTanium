@@ -641,6 +641,33 @@ describe('the streamed page import lands what the whole path lands', () => {
         expect(await normalizedKey(streamed)).toBe(await normalizedKey(whole))
     })
 
+    // Compatibility guard (passes on the base too): the page's own task presets, a persona and an unknown key included, are kept by both arms.
+    test('T15: the page\'s task presets keep their persona text in the whole arm and the streamed arm', async () => {
+        const { getDatabase } = await import('src/ts/storage/database.svelte')
+        const presets = [
+            { id: 'live-0', name: 'Voice', instructions: 'a', model: 'm', persona: '  {{char}} voice\n', futureKey: { n: [1] } },
+            { id: 'live-1', name: 'Newer', instructions: 'b', model: 'm', persona: { v: 1 } },
+        ]
+        vi.mocked(getDatabase).mockImplementation(() => ({ taskPresets: presets }) as never)
+        try {
+            const { whole, streamed } = await arms(() => dbContainer(library(80)), { rich: true })
+
+            for (const outcome of [whole, streamed]) {
+                expect(outcome.end.kind).toBe('landed')
+                const read = await readTreeBytes(outcome.raw, (await parsedCommit(outcome.raw)).current?.key as string)
+                if (read.status !== 'ok') {
+                    throw new Error(`The stored tree reads ${read.status}.`)
+                }
+                const kept = (assembleDatabase(read.tree.manifest, read.tree.source) as unknown as { taskPresets: unknown[] }).taskPresets
+                expect(kept).toEqual(presets)
+            }
+            expect(streamed.verdicts).toEqual(['stream'])
+        }
+        finally {
+            vi.mocked(getDatabase).mockImplementation(() => ({}) as never)
+        }
+    })
+
     test('T-D1c base: the retained entry of the base is inside the admission interval, so only the force flag keeps the replaced current', async () => {
         const base = await baseStore(true)
         const key = await parsedCommit(base.raw)

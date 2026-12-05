@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { importableTaskPresets, validateTaskPreset } from '../taskPreset'
+import { hasPersona, importableTaskPresets, personaOf, validateTaskPreset } from '../taskPreset'
 
 /**
  * `importableTaskPresets` hands the page's live list to a `.bin` import. The list is a `$state` proxy, which
@@ -68,5 +68,29 @@ describe('validateTaskPreset', () => {
         const preset = { ...good, futureKey: { n: 1 } }
         validateTaskPreset(preset)
         expect(preset).toEqual({ ...good, futureKey: { n: 1 } })
+    })
+
+    test('T11 (CG): a persona of any type is no problem, so a preset with one stays runnable', () => {
+        expect(validateTaskPreset({ ...good, persona: 'voice' })).toEqual([])
+        expect(validateTaskPreset({ ...good, persona: 3 })).toEqual([])
+        expect(validateTaskPreset({ ...good, persona: { v: 1 } })).toEqual([])
+    })
+})
+
+describe('persona readers (NEW)', () => {
+    test('personaOf reads a string persona and gives an empty string for anything else', () => {
+        expect(personaOf({ persona: '  voice\n' })).toBe('  voice\n')
+        expect(personaOf({})).toBe('')
+        expect(personaOf({ persona: 3 })).toBe('')
+        expect(personaOf({ persona: { v: 1 } })).toBe('')
+        expect(personaOf({ persona: null })).toBe('')
+    })
+
+    test('hasPersona is true only for text that is not blank', () => {
+        expect(hasPersona({ persona: 'voice' })).toBe(true)
+        expect(hasPersona({ persona: ' \n\t' })).toBe(false)
+        expect(hasPersona({ persona: '' })).toBe(false)
+        expect(hasPersona({})).toBe(false)
+        expect(hasPersona({ persona: 3 })).toBe(false)
     })
 })

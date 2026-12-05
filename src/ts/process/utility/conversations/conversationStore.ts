@@ -215,10 +215,10 @@ export function recordPresetOf(preset: { id: string, name: string } | null): Rec
     return preset === null ? null : { id: preset.id, name: cutToCodePoints(preset.name, PRESET_NAME_MAX) }
 }
 
-/** A conversation's record for a first send; the title is that of the first user text. */
-export function newConversationRecord(input: { workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number }): ConversationRecord {
+/** A conversation's record for a first send; the title is that of the first user text. `mode` is written once, here, and never changed; absent means 'utility'. */
+export function newConversationRecord(input: { mode?: string, workspaceId: string | null, preset: RecordPreset | null, firstText: string, at: number }): ConversationRecord {
     return {
-        mode: 'utility',
+        mode: input.mode ?? 'utility',
         workspaceId: input.workspaceId,
         preset: input.preset,
         title: titleOf(input.firstText),

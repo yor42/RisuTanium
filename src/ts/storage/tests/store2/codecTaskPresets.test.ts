@@ -137,6 +137,22 @@ describe('task presets: open body', () => {
         expect(again.name).toBe('Renamed')
     })
 
+    test('compatibility guard (T13, passes on the base too): a persona and an unknown key round trip through the real encoder and survive an edit of another field', () => {
+        const persona = '  {{char}} speaks <b>plainly</b>\n'
+        const first = encodeWith(withPresets([preset(0, { persona, futureKey: FUTURE }), preset(1, { persona: { v: 1 } })]))
+        const assembled = assemble(first)
+        const list = assembled.taskPresets as unknown as Obj[]
+        expect(list[0].persona).toBe(persona)
+        expect(list[0].futureKey).toEqual(FUTURE)
+        expect(list[1].persona).toEqual({ v: 1 })
+        list[0].name = 'Renamed'
+        const second = encodeWith(assembled, { previous: previousFrom(first), seq: 2, env: seededEnv(2) })
+        const again = assemble(second, first).taskPresets as unknown as Obj[]
+        expect(again[0].persona).toBe(persona)
+        expect(again[0].futureKey).toEqual(FUTURE)
+        expect(again[1].persona).toEqual({ v: 1 })
+    })
+
     test('a body version above this build is too-new', () => {
         const parsed = parseUnitBody(UNIT_TYPE.taskPreset, { v: 2, preset: {} })
         expect(parsed.status).toBe('too-new')

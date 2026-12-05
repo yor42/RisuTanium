@@ -660,6 +660,26 @@ armed('task presets over the .bin import of a store2 page', () => {
         expect(alertErrorTexts(page)).toEqual([])
     })
 
+    test('guard (T15, passes on the base too): a persona on a page preset, a non-string one included, survives the import and the file\'s own persona is not taken', async () => {
+        const page = await openPage()
+        await nextCommit(page.w, () => {
+            page.db.taskPresets = [
+                { id: 'live-0', name: 'Live', instructions: 'a', model: 'm', persona: '  {{char}} voice\n' },
+                { id: 'live-1', name: 'Newer', instructions: 'b', model: 'm', persona: { v: 1 } },
+            ]
+            page.flush()
+        })
+
+        await loadBin(page, await binWith(page, [{ id: 'own-0', name: 'From the file', instructions: 'x', model: 'm', persona: 'FILE-PERSONA' }]))
+
+        const kept = await storedPresets(page)
+        expect(kept.map(preset => preset.id)).toEqual(['live-0', 'live-1'])
+        expect(kept[0].persona).toBe('  {{char}} voice\n')
+        expect(kept[1].persona).toEqual({ v: 1 })
+        expect(JSON.stringify(kept)).not.toContain('FILE-PERSONA')
+        expect(alertErrorTexts(page)).toEqual([])
+    })
+
     test('regression reproducer: with no presets on the page, the file\'s own list creates none and no token', async () => {
         const page = await openPage()
 
