@@ -1,3 +1,0 @@
-### MC-7170 - Utility tool-loop error cap and Continue (2026-12-04, #1264)
-
-Maintainer rulings via AskUserQuestion in the #1264 session: a Utility run stops after 5 consecutive tool-call errors. Only outcome `error` counts; `denied`, `refused` and `stopped` neither count nor reset the streak; a call that runs resets it. The cap applies to Utility workspace runs only (chat and Iris loops are unchanged). After the 25-round cap or the error cap, Continue re-asks the same user message with a fresh 25-round budget and a fresh streak, replacing the capped pair (the Iris precedent). English strings approved as proposed: error-cap text, "Continue", live-region "Reply in progress" / "Reply finished". Korean strings are provisional and listed in the PR body.

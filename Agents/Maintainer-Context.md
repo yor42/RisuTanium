@@ -45120,3 +45120,1130 @@ Maintainer, 2026-12-03, via lane A (AskUserQuestion in the #1245 session), two r
 ### MC-7150 — Iris regex card shows the full script for a type-only or flags-only change (2026-12-03)
 
 2026-12-03, maintainer ruling, recorded from the independent review of PR #1258 (Iris I3). A regex `change` row on an Iris list-edit card shows the FULL script (find, replacement, type, flags) with the link warning, also when only the type or the flags change, not only the changed fields. This clarifies MC-7064 (a regex script on the card is always shown in full, with the link warning on its replacement) and narrows the "never collapsed covers the After side only" wording of MC-7069 for such rows. The code change and the reconciled MC-7060 and MC-7069 wording belong to #1259, whose own `Agents/mc` file records the ruling under its own ID; this entry only points to it and is not a second ruling.
+
+# MC block 7230-7239 (#1159 follow-up: synthetic keyword trace and merged keyword rank, 2026-12-04)
+
+Related: #1159, #1002, #996, PR #1164 (first change), MC-6490..6492. Findings: `Agents/Findings-2026-12-04-keyword-query-trace.md`.
+
+### MC-7230 — Keyword rank fuses the newest-only and joined-text rankings (maintainer-approved mitigation)
+2026-12-04, maintainer chose "mitigate, keep default-on" after the synthetic trace showed the joined-text query (PR #1164) collapses `partial` lexical recall when earlier user messages name another subject (en R@30 1.000 to 0.051, ko 0.866 to 0.058). `ChatUnitIndex.rankWithContext` keeps `rank(newest)` as one list and `rank(earlier + newest)` as the other and fuses their scored prefixes by reciprocal rank, so earlier messages can bring units in but cannot push out the newest message's own best units. No setting, no persisted data, vector query unchanged (newest only). Tier 1.
+
+### MC-7231 — Known limitation: Korean neutral partial queries still lose recall
+Under the neutral condition ko `partial` lexical R@30 is 0.866 newest-only, 0.657 joined, 0.769 merged: the Korean particle-bigram tokens of filler earlier messages add noise terms. Accepted as a known limitation (synthetic corpus, tokenizer-specific); no real-chat evidence either way.
+
+### MC-7232 — Item 2 delivered as a synthetic trace only
+The opt-in trace on a real sample stays the maintainer's. `Agents/Tools/chromem-bench/keyword-trace.harness.ts` is the synthetic equivalent (neutral, lead1, lead2 and a new off-topic condition); the app trace's `query.terms` already shows the added terms on a real chat.
+
+### MC-6690 — #707: the template spec is refreshed to revision 4 in place, touch keeps the drag handle (maintainer ruling, 2026-12-02)
+
+A second spec session for #707 was staged after revision 3 (`docs/design/studio/PRESET_TEMPLATE_SPEC.md`, PR #1059, Gate 1 passed, MC-5720 to MC-5722) had already merged. The maintainer chose "Revision 4, refresh only": amend the same file in place, as MC-5720 did. The refresh re-anchors the facts to current main and drops the history-core queue behind #706, which has closed, so the slot is free. It also adds an explicit MC-4030 parity and deviation table, with the maintainer's ruling cited for each deviation, and a fresh Gate 1. Touch reorder keeps revision 3's visible drag handle through `createListDrag`, following the regex and lore list ruling. The staging prompt asked for the row-menu-only touch path of #746 (PR #1184) and GreetingCards; that alternative was offered and not chosen. The data model, the whole-list `set` step (MC-3974, MC-5722) and the totals-only token counts (MC-5721) are unchanged.
+
+### MC-6691 — #707: template token totals use Studio's counter, no remote tokenizer (maintainer ruling, 2026-12-02)
+
+For an online-only model, classic's fixed and exact template totals call Google's remote tokenizer with the user's API key. The maintainer chose Studio's counter route instead. Studio makes no remote call. On every local tokenizer the totals equal classic's `tokenizePreset`. For an online-only model they show an estimate labelled as such (`ltTokEstOnline`). This is a recorded MC-4030 deviation (spec revision 4, open question Q1 and parity row 30). Classic parity, the remote call with the key, was offered and not chosen.
+
+### MC-6700 — #745: the repair of a damaged trigger row is an undoable remove only, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `#708`, `MC-4860`, `MC-4861`.
+
+**What the maintainer chose.** "Remove only (Recommended)": each trigger row that is not editor-readable gets one Remove action, applied as one undoable step, as for lore (#720) and regex (#713). No confirm sheet: Undo covers it. Alternatives: also a "reset to an empty trigger" action, or a confirm sheet before the remove.
+
+### MC-6701 — #745: a removed damaged trigger row that is an object goes to Recently deleted, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `#713`, `MC-6700`.
+
+**What the maintainer chose.** "Recently deleted (Recommended)": a removed damaged row that is a plain object becomes a deleted item, as regex #713 does for an unreadable object, and Restore from History brings it back where the list's mode accepts it. A row that is not an object (string, null, number, array) can only be brought back by Undo or a History step, and is gone once that step leaves the history (the lore and regex trade-off). Alternative: undo-only for object rows too.
+
+### MC-6702 — #745: a damaged row 0 may be removed, and the mode then follows the new first row, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `SCRIPTS_SPEC.md` T1 to T4, D14.
+
+**What the maintainer chose.** "Allow remove of row 0 (Recommended)": Remove is offered on a damaged row 0 as well. The list's mode then follows the new row 0; this repair is exempt from the rule that an edit keeps the mode (T3), as the mode switch is. Alternative: no row-0 remove, only the mode switch after the other damaged rows are removed, which would leave a non-object row 0 without a way out.
+
+### MC-6703 — #745: a trigger list that is not a list is repaired in a later history-core stage by an undoable replace with an empty list, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `MC-4862`, `MC-350`, `SCRIPTS_SPEC.md` T1.
+
+**What the maintainer chose.** "Later stage, replace with []": the plan carries a separate history-core stage, after the row repair, that replaces a stored trigger list that is not an array (object, string, number, boolean) with an empty list as one undoable step, the old value kept in History. It widens the stored history format; as MC-4862 allowed for #720, an older build may refuse such a record, but only cleanly. Alternatives: defer to a follow-up ticket built only if the state is seen (recommended), or keep the refusal permanently.
+
+**Clarification (same session, after the senior-advisor challenge).** The maintainer chose "Every object list (Recommended)": the stored replace op is accepted for every Studio object list its owner kind holds (lore on character, chat and module records; regex; trigger), as #720's widened shape was (MC-4861), so a later lore or regex repair needs no second format change. Only the trigger list gets the button and texts in #745. Alternative: trigger only.
+
+### MC-6704 — #745: a removed damaged object row that no span can name is undo-only, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session, grilling round). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `MC-6701`, `MC-4114`.
+
+**What the maintainer chose.** "Undo-only for those (Recommended)": a damaged object row that no span can name (a V2 list's row 0, and the rows of a Lua or legacy-mode list) is removed as an untagged step, brought back only by Undo or a History step, like a non-object row. Every other damaged object row goes to Recently deleted (MC-6701). Alternatives: tag them `v1` anyway, or add a new span value (a stored-format change).
+
+### MC-6705 — #745: the only V2 event may be removed when it is damaged, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session, grilling round). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `MC-6700`.
+
+**What the maintainer chose.** "Allow (Recommended)": Remove on a damaged only event is allowed and leaves a V2 list with its header and no events. The V2 editor's last-event limit stays for readable events. Alternative: keep the limit and leave the mode switch as the way out.
+
+### MC-6706 — #745: every repair remove shows one removal toast with Undo, in all three views, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session, grilling round). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `MC-6700`, `MC-6701`.
+
+**What the maintainer chose.** "Toast everywhere (Recommended)": after a repair remove, one removal toast with an Undo action (and Restore for a row listed in Recently deleted) shows in the whole-list read-only view, the V2 event list and the interim V1 view. Alternatives: today's V2-only toast, or no toast.
+
+**Clarification (same session, plan r2 Q7).** The toast host holds one action, so the maintainer chose "Restore if possible, else Undo (Recommended)": a row listed in Recently deleted gets Restore where Restore can apply, every other repair gets Undo of the step. Alternatives: Undo everywhere, or two buttons by changing the shared toast host.
+
+### MC-6707 — #745: a list replace whose old value cannot be kept in History is refused and writes nothing, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session, grilling round). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `MC-6703`, `MC-350`.
+
+**What the maintainer chose.** "Refuse, write nothing (Recommended)": when the stage B replace step would be too large for Studio's per-owner history storage, Studio refuses it with a named message and changes nothing, so the old value is never lost. Alternatives: write without an Undo after a warning, or let this one step exceed the cap.
+
+**Clarification (same session, after the senior-advisor challenge).** The maintainer chose "Refuse there too (Recommended)": where History stores nothing (owner phase `memoryOnly`, or `ready` with an unwritable store), the replace is refused before anything changes, with the same rule and message as an asset removal today. The repair is then unavailable on pages without Web Locks, such as a hosted build over plain HTTP. Alternative: land it with session-only Undo.
+
+### MC-6708 — #745: "Replace with an empty list" asks no confirm, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session, grilling round). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`, `MC-6700`, `MC-6703`.
+
+**What the maintainer chose.** "No confirm (Recommended)": the stage B replace is one undoable step with its toast, like a row remove. Alternative: a confirm sheet.
+
+### MC-6709 — #745: no note that removing a damaged row may change how chats run, 2026-12-02
+
+- Tag: decision (maintainer, AskUserQuestion in the #745 plan session, grilling round). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#745`.
+
+**What the maintainer chose.** "No note (Recommended)": Studio states nothing about the runtime effect of a removal, because whether the run error such a row causes is caught has not been traced. Alternative: one hint line under the read-only rows block.
+
+# MC entries, #708 stage SC-10 (block 6240..6249)
+
+### MC-6240 — Special, Low Level and Deprecated specs complete the 98 pickable types; no product question (2026-12-01)
+SC-10 appends 18 rows to `V2_EFFECT_SPECS` (Special 7, Low Level 4, Deprecated 7) in classic's field order, so every type the picker lists now has a form and the interim pending state is unreachable from the picker. Spec 3.5 and D9 already fix how Studio presents them (Deprecated listed last and flagged, Special and Low Level filtered by `checkSupported` for the picker only, existing effects always editable), so nothing was asked. Two types have no fields: `v2SendAIprompt` (classic `noConfig`) and `v2GetLorebookCount`, whose default `outputVar` classic never shows; Studio follows classic (TS33 d names the exception, the table-level test carries it as `UNSHOWN_KEYS`). `v2RunLLM` adds the `model` enum (main, sub) and a `bool` `streaming` whose label is `language.streaming` through a new `FieldLabelKey` `streaming` (no en key). The deprecated `v2If` keeps classic's plain variable-name source (no type select) and six conditions, and the sheet's existing Else toggle serves it.
+
+### MC-6870 — #1208, 2026-12-02: Iris is reached through an opt-in toggle and a small side handle that opens the chat
+
+The maintainer's preferred shape for reviving Iris (Airisu): an opt-in setting that, when on, shows a small side handle on the chat screen; the handle opens the Iris chat. The maintainer named a community plugin (kept outside the repository) that does this "in the right way" but is buggy: an incorrect tool call stops the whole workflow, its tool-call limit is too strict, and it has its own set of issues. The research treats that plugin as a design reference only and quotes none of its code (MC-027 spirit). Scope (what Iris may read and write), model, history retention and privacy stay open: see Agents/Findings-2026-12-02-iris-side-chat.md section 8.
+
+### MC-6871 — #1208, 2026-12-02: Utility's "no tools" is temporary; full Utility mode will make tool calls
+
+MC-933 decision 1 ("chat plus a task preset, no tools") is a temporary restriction. The full implementation of Utility mode will include tool calls. In-app assistants that call tools are the intended direction, so a tool-calling Iris is not an exception to a no-tools rule.
+
+### MC-6900 — #751 Pack blur and filters follow the app's Low power state; no new setting, 2026-12-02
+
+- Tag: decision (maintainer, 2026-12-02, via lane A, AskUserQuestion). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#751`, `MC-4244`, `MC-4241`, `MC-3010`, `MC-695`.
+
+**What the maintainer chose.** A theme pack's blur and filters (`filter`, `backdrop-filter`, and the filter an animation's keyframes can run) are switched off by the app's Low power state. No new app setting is added (MC-3010). Why: the Note 9 reported `prefers-reduced-transparency` false (D-5), so on that phone nothing could turn pack blur off, and MC-695 item 7 requires every blur to carry a reduced-effect fallback.
+
+### MC-6901 — #751 Either the OS or the app reduces pack effects; the app's "Reduced motion: off" does not override the OS for packs, 2026-12-02
+
+- Tag: decision (maintainer, 2026-12-02, via lane A, AskUserQuestion). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#751`, `MC-4244`, `MC-6900`, `MC-1529`.
+
+**What the maintainer chose.** Precedence for pack effects is OR: the OS preference or the app's reduced state reduces them. Pack motion (transition, animation) is reduced when the OS reduce-motion query or the app's resolved Reduced motion (root class `rm`) is on. Pack blur and filters are removed when the OS reduced-transparency query or Low power (root class `nexus-low-power`, attribute `data-low-power`) is on. This differs from the app's own motion, where an explicit "off" lifts the OS answer: for packs it does not, so a person who lets the OS reduce motion never sees a pack animate. The maintainer gave no further reason.
+
+### MC-6902 — #751 The 24 px backdrop-blur cap stays; the app tail needs no change to the effects bounds, 2026-12-02
+
+- Tag: decision (maintainer, 2026-12-02, via lane A, AskUserQuestion). Date: 2026-12-02. Exact times: UNKNOWN. Related: `#751`, `MC-4242`, `MC-6900`.
+
+**What the maintainer chose.** The designer-default bounds of MC-4242 are kept: the backdrop blur cap stays at 24 px and effects.ts is unchanged. The shipped packs' `blur(12px)` is therefore unchanged.
+
+### MC-6930 — #1221, 2026-12-02: an .rtb restore spares newer-version (foreign) ChroMemory vector folders
+
+Maintainer, 2026-12-02, via lane A (option B of #1221): the restore clear of `derived/chromemory-vectors/` deletes only readable and damaged folders and stray prefix keys. A folder whose head carries `v >= 2` (a newer build's, unreadable here) survives. This revises MC-4391 Q5 ("a restore clear deletes foreign folders too") in light of MC-350 item 3 (data a later build cannot read is kept, never overwritten). The implementation is `vectorOps.clear` in `src/ts/drive/rtb/sideStores.ts`, which classifies with `listFolders`; no store2 format, Rust or `.rtb` row change.
+
+### MC-6931 — #1221, 2026-12-02: a backup folder under a surviving foreign seg is skipped and named
+
+Default taken under MC-6930 (sub-decision a): when the backup carries a record whose seg equals a spared foreign folder, the record is skipped (`SideSkip` reason `foreign-folder`), so the newer bytes are kept. The result is `ok` with a non-empty `skipped`, which `sideResultIsNamed` already reports in the completion notice under the section name. No new string and no new locale key.
+
+### MC-6932 — #1221, 2026-12-02: the permanent .bin export warning for surviving foreign folders stays
+
+Default taken under MC-6930 (sub-decision b, MC-4394): the `.bin` export warning (`vectorsPresent`) keeps firing while a foreign folder survives; the probe is unchanged.
+
+### MC-6933 — #1221, 2026-12-02: the silent absent wipe of the readable cache stays silent
+
+Default taken under MC-6930 (sub-decision d): MC-4391 Q2 and test G5 keep an `absent` row clearing the readable and damaged cache without naming it in the notice. G5 now also asserts that a foreign folder survives it.
+
+### MC-6940 — #1220, 2026-12-02: keep the 8-chat vector cap and its order, and tell the user
+
+Maintainer, 2026-12-02, via lane A: the cap of 8 and the eviction order (oldest head write first, not last use; MC-4391 Q4, MC-4393) stay. The cap is not a setting and size-awareness is not added. The user is told three ways: the Memory panel hybrid text states the limit and no longer says vectors are rebuilt after a restart (they load from the byte store since #843); a notice appears when a chat's saved vectors are dropped to stay under the cap; the `.rtb` export confirm shows the chat count and a size.
+
+### MC-6941 — #1220, 2026-12-02: the drop notice is one toast per persist that evicted
+
+The lightest channel that does not nag: `alertToast` once per persist run that evicted (a count, no chat names, the cap stated), posted from `runPersist` through `vectorEvictNotice.ts`, imported on demand so the persist path loads no UI. A persistent panel line was not added because it needs state across restarts for a rare event; the permanent limit text is in the hybrid description. Derived from MC-6940; no product trade-off asked.
+
+### MC-6942 — #1220, 2026-12-02: the export size is an upper estimate from the heads, read before the export starts
+
+`summarizeSavedVectors` lists the keys and reads each readable folder's head only (never a chunk), and prices each named chunk at its planned full size (`unitsPerChunk(dim) * dim * 4`). Cost: one listing plus one small read per folder, no chunk transfer. It is exact for full chunks and over by at most one partly filled chunk per chat; the confirm says "up to about N MB". Damaged and newer-version folders are not counted. Sized as Tier 1: no persisted format, eviction rule or GC order changes.
+
+### MC-6880 — #1216, 2026-12-02: the built-in write tools never change lowLevelAccess, and code is shown in full before it is written
+
+Stage I0 of the Iris research (#1208) runs now, independent of the Iris UI. `lowLevelAccess` comes out of `risu-set-module-info`: the tool can no longer turn it on or off, and the user changes it in the module settings. Lua, trigger code and `lowLevelAccess` are never changed through the built-in `risu-set-*` tools without a confirmation that shows the full new content. Propose-then-apply (findings D5) belongs to stage I2; I0 keeps the existing per-call approval (MC-3337, MC-3375, MC-3413) and improves what it shows.
+
+### MC-6881 — #1216, 2026-12-02: an overwrite approval shows the new value only
+
+When a built-in write tool overwrites existing content (Lua, lorebook content, a regex script), the approval shows the target and the full new value, not the old value beside it. Deletes show the entry being removed. Before/after cards come with stage I2's proposals.
+
+### MC-6882 — #1216, 2026-12-02: the built-in tools' approval text stays English for now
+
+The action lines and field labels of the `internal:risuai` approval stay English literals in code in I0, adding no en.ts keys. Localising them (about 20 keys with all 7 non-English locales, Korean wording by the maintainer) is a follow-up ticket.
+
+### MC-6883 — #1216, 2026-12-02: long content in the approval opens collapsed
+
+Long content in the approval, Lua code included, opens as the existing 400-character preview with "Show all", so the buttons stay in view on a phone. The code-built manifest at the top of the summary states each field and its size, so a collapsed block cannot hide how much is being written.
+
+### MC-6884 — #1216, 2026-12-02: delete-asset checks the character's own fields for leftover references, not chats
+
+`risu-delete-character-additional-assets` lists the `{{asset::...}}`-style references it leaves behind in the character's own text fields (description, greetings, lorebook, regex output and the other card text fields). Chat messages are not scanned, because their size is unbounded; the result says that chats were not checked.
+
+### MC-6970 — #1223, 2026-12-02: the dead .rtb side pre-check is removed and an unreadable side entry no longer fails verify
+
+Maintainer, 2026-12-02, via lane A (AskUserQuestion). Option A of #1223: delete the side pre-check from `verifyRtb`. An unreadable side entry no longer gives `could-not-read` in verify; it surfaces in restore pass 1 as `malformed` with that side's store untouched. Small and large backups now behave the same. Option B (making the check mean something) is not built.
+
+# MC entries, #708 stage SC-11 (block 6840..6849)
+
+### MC-6840 — SC-11 includes V1 row drag and V1 effect drag (2026-12-02)
+The spec's SC-11 row omitted drag, but #746 deferred V1 row drag "to that editor". The maintainer, asked with AskUserQuestion, chose rows and effects: both drag with a mouse or pen only (touch reorders through Move up / Move down), through the same builders as the buttons (`buildV1RowMove`, `buildV1Array` with a plain splice, no `indent`). Parts census 66 to 78.
+
+# MC entries, #1219 (block 6910..6919)
+
+### MC-6910 — The parser's first cache rebuild skips a ReferenceError from a half-loaded modules graph; no product question (2026-12-02)
+The module-level effect in `parser.svelte.ts` runs its first rebuild in a microtask after the parser loads. When the parser loads as a dependency of a dynamic `import('process/modules')` (the Studio module-owner port, a test graph), `modules.ts` is still mid-load, its import bindings are uninitialised, and the rebuild throws a ReferenceError that surfaced as an unhandled error in CI shard 3 (#1219). Production boot imports statically and is unaffected. Lane A chose a Tier 2 app-code fix over a test-only one because no single test file owns the race. A deferred first run or a lazy accessor is not workable inside the parser file (no readiness signal from `modules.ts`; a dynamic import from inside the in-flight chain returns the partial exports), so the effect now swallows a ReferenceError on its first run only. Every other error and a ReferenceError on a later run still throw. The caches stay null and refill through the existing lazy path in `parseAdditionalAssets`, the next selection change and the GUI reload hook. Consequence accepted: until one of those runs, a module-list change does not rebuild the cache through the effect. No persisted format, no `en.ts` key. Gate 2 was a routine Sonnet review because the parser cache is not on the policy's critical-contract list and the Opus route needs a named escalation trigger.
+
+# MC entries, #708 stage SC-12 (block 6980..6989)
+
+### MC-6980 — The pending effect key is removed outright; no maintainer question was needed (2026-12-02)
+SC-11's handoff said the pending branch still serves stored effects whose type is outside the 98 known types, which would conflict with MC-350 if the key were removed. Source check: `pending()` only fired for `effectKindOf(type) === 'v2'`, that is members of `KNOWN_V2_TYPES` (101), and the structural three are excluded by `effectActionAllowed(..., 'edit')`. A type outside the known set already takes the `studio-scripts-effect-unknown` branch (`studioScriptsUnknownEffect`) and is kept as stored. With all 98 pickable types specced, the pending branch was unreachable, so `studioScriptsEffectPending`, its part and the picker's disabled-entry note were removed in 8 locales, and a test pins that an unknown type shows the unknown row, no marker and no Edit. No product choice was left, so the AskUserQuestion was not raised; lane A is told in the hand-back.
+
+### MC-6981 — The module 배경 HTML classic link stays (2026-12-02)
+The brief listed the 배경 HTML kind of a character and module. The spec (section 1 Out, S5 §1.3) gives the module 배경 HTML interim link to S5 and #709; the character one went with SC-1. SC-12 removes the character and module scripts links only, and a test pins the module `html` link as still present. It is a #708 closure leftover owned by #709.
+
+### MC-7100 — #1259, 2026-12-03: a regex change of the type or the flags shows the whole script, with the link warning
+
+Maintainer, 2026-12-03, via lane A. A regex `change` row that sets the type or the flags (alone or with other fields) shows the script as it will be after Apply: find, replacement, type and flags, each in full and never collapsed. Fields the change does not set show only their After side. The link warning covers the replacement: a replacement that is also set is compared with the old one as before, an unchanged replacement is compared with nothing, so every site it links to is named. A change of the name, the find or the replacement alone still shows only the changed fields. The unchanged text counts toward the shown-text bound (MC-7069), so a type or flags change of a script over the bound is refused with the "explain the change" message.
+
+### MC-7101 — #1259, 2026-12-03: MC-7060 and MC-7069 reconciled
+
+MC-7060 ("a change row shows Before and After of the changed settings only") holds for every change except MC-7100's type or flags change. MC-7069 ("find, replacement, type and flags of a changed regex script are always shown in full") is read as "never collapsed": what a change row lists is decided by MC-7060 and MC-7100, and whatever its After side lists is shown in full.
+
+### MC-7102 — #1259, 2026-12-03: the link warning reads a backslash as a slash and ignores tab, CR and LF inside the scheme
+
+`irisLinks.ts` names the host after `http:` or `https:` even when tab, CR or LF split the scheme (`ht<TAB>tps:host`, with or without slashes), and after a protocol-relative pair of slashes written with any mix of `/` and `\` (`\host`, `/\host`, `\/host`), with tab, CR or LF allowed between them. A single `/` or `\` is a path and names nothing. This serves the I2, I3 and I4 cards. The issue text's `\host` is read as the two-character forms, because a lone backslash is a path and would warn on ordinary text.
+
+Accepted limitation (Gate 2, editorial): two backslashes or `\/` inside ordinary text (`a\nb`, `<\/script>`) now name `nb` or `script`. The warning fails toward a notice and never hides a link.
+
+### MC-7180 — #1272 research, 2026-12-04: auto-approve of mutating calls, measured on a synthetic set; no ruling
+
+Records, does not decide. On 132 synthetic items (safe, unsafe, ambiguous, prompt-injected) Jev 1.14 and Microsoft Decision-1.1 approved 0 of 61 unsafe calls and sent every ambiguous call to the user; a chat LLM judge approved 5 of 61 unsafe and 8 of 20 ambiguous; cost about $0.01-0.02 per 1000 calls. The maintainer approved the paid leg (cap $0.25, spent $0.007) by AskUserQuestion on 2026-12-04. Findings recommend: no silent auto-approve, opt-in assist for a narrow in-workspace class, the fallback is the existing prompt, and 12 minimum constraints for #1265. Open questions are listed in `Agents/Findings-2026-12-04-auto-approve-decision-models.md` section 8. No hook or setting auto-approves until #1265 lands (maintainer ruling 2026-12-04).
+
+### MC-7170 — Utility tool-loop error cap and Continue (2026-12-04, #1264)
+
+Maintainer rulings via AskUserQuestion in the #1264 session: a Utility run stops after 5 consecutive tool-call errors. Only outcome `error` counts; `denied`, `refused` and `stopped` neither count nor reset the streak; a call that runs resets it. The cap applies to Utility workspace runs only (chat and Iris loops are unchanged). After the 25-round cap or the error cap, Continue re-asks the same user message with a fresh 25-round budget and a fresh streak, replacing the capped pair (the Iris precedent). English strings approved as proposed: error-cap text, "Continue", live-region "Reply in progress" / "Reply finished". Korean strings are provisional and listed in the PR body.
+
+### MC-7190 — #1265, 2026-12-04: writes to instruction files always ask, even after "always"
+
+A model write, edit, delete or move whose path is an instruction file always shows the dialog, and the dialog offers neither "always" nor "allow for this reply". The set is wide: AGENTS.md, SKILL.md, CLAUDE.md, GEMINI.md, .cursorrules, anything under .claude/ or .cursor/, copilot-instructions.md, .mcp.json, and the hook or config files later tickets add. Why: that text steers every later run, and another agent in the same real folder reads it. This closes the gap where one saved "always" for write_file let the model rewrite AGENTS.md or SKILL.md unprompted.
+
+### MC-7191 — #1265, 2026-12-04: real-folder writes ask each time until undo exists
+
+Writes in a real folder (T6) prompt on every call, with a diff. "Allow for this reply" and a saved "always" for real-folder writes arrive only after undo ships. Real-folder deletes never get "always" or "this reply".
+
+### MC-7192 — #1265, 2026-12-04: "Allow for this reply" lasts one turn
+
+The choice covers later calls of the same class in the same workspace (an MCP server for its own URL) for this turn only. It ends at run end, Stop, New, workspace change, app restart or revoke-all. One chip per run shows it with an End button; a nested runLLM shares it. Never persisted, never restored with a reopened conversation.
+
+### MC-7193 — #1265, 2026-12-04: Hybrid without a workspace is not offered file tools
+
+A Hybrid chat with no workspace does not advertise file or folder tools and shows a one-line hint, instead of offering them and refusing each call.
+
+### MC-7194 — #1265, 2026-12-04: tool approval audit log
+
+Every decision that needed approval is recorded in a device-local log (not in .rtb or .bin): dialog answers, grant-covered, allowance-covered, refusals, stops, grant changes. No file text, replacement text, tool results, keys or URL credentials. 1000 entries or 90 days, kept across a backup restore (the restore adds an entry). If it cannot be saved the user gets one plain notice per launch; a call the user just approved in a dialog still runs, a real-folder write that a grant or allowance would have covered asks again.
+
+### MC-7195 — #1265, 2026-12-04: a saved "always" that stops applying stays listed
+
+When a saved grant stops applying (the tool was reclassified, or it expired), its Settings row stays, marked "needs approval again", with Revoke. The next prompt just appears. Also: a grant that fails to save in a readable store (the write throws or is refused) runs the call once with a one-line "not saved, will ask again"; an unreadable or newer file keeps the shipped in-memory hold and its existing notice; revoke-all also ends live allowances (an open dialog stays valid for its own call).
+
+### MC-7196 — #1265, 2026-12-04: a cost-cap "continue?" keeps the allowance for the same run
+
+When the cost cap of #1266 asks "continue?", continuing the same run keeps its allowance. A stop, or a new run, ends it.
+
+### MC-7197 — #1265, 2026-12-04: defaults confirmed for the policy
+
+"Allow this server for this conversation" extends MC-3413 to Utility and Hybrid conversations (stdio tools included): memory only, ends on New and restart. Virtual-workspace delete_file keeps "always" (MC-3409). A deny-list refusal tells the model "not allowed in this workspace" without rule detail, and shows the user "blocked by workspace rule". The real-folder floor is root escape, symlink escape and writes under .git. Unknown denyTools or denyPaths names in a restored workspace record are kept and treated as denied, with one warning. Hybrid shares its workspace's grants. The kill switch for a future auto-approve slot sits in Settings > Advanced beside Tool approvals, default off.
+
+### MC-7198 — #1265, 2026-12-04: phone dialog layout and chip wording
+
+The approval dialog shows at most three actions plus Deny; "this reply" takes the place of "always" where always is unavailable. The chip shows no timer; saved rows with an expiry show "expires <date>". Defaults chosen by the session for the maintainer's questions that were not asked one by one.
+
+### MC-7330 — Phone batch A may use adb touch on the native file picker
+On 2026-12-04 the maintainer ruled, for phone batch A (#166, #195, #282, #301), that the device-runner may use adb touch on the native picker of a playground Note 9 (MC-5572 style), after the CDP file-chooser route proved unavailable (the cdp-session tool has no `Page` or file-chooser method). Scope: that batch only; taps are located from a screenshot taken in the same step; the other guard rules are unchanged. The permission classifier can still refuse an individual tap (one refusal ended row E); that is not a rule change.
+
+# MC entries, #1240 (block 7260..7269)
+
+### MC-7260 — The module 배경 HTML classic link is removed; Studio has full parity (2026-12-04)
+Supersedes the interim part of MC-6981. Classic (`ModuleMenu.svelte`, regex submenu) edits `backgroundEmbedding` with one textarea, and the regex list beside it is its own Studio kind. `StudioModuleAdvancedForm` section `html` edits the same field (`html+cbs`, help block, hint, history) so no field lacks a Studio editor and no link is kept. `classicDestinationOf('module', 'html')` returns null and `classicLinks.svelte.test.ts` pins it.
+
+### MC-7261 — `LongTextField` gets an optional `describedby` prop (2026-12-04)
+A list of ids of external hint elements, appended after the field's own chip, problem-count and note ids. Absent, the attribute is unchanged. Callers that pass it: the Lua field (Low Level Access status line), CharacterJS (its note), the character and module 배경 HTML fields (their hint paragraphs). All other callers are unchanged.
+
+### MC-7200 — #1266, 2026-12-04: Utility and Hybrid conversations are saved with text turns and a step log
+
+A saved conversation stores the user and assistant text turns (with their stopped/failed state and error text) and, per assistant turn, the one-line tool step log (tool name, summary, outcome). It never stores file contents beyond what the turn text itself quotes, tool arguments or results, approval state or grants (those stay device-local), instruction text or connection keys. Utility and Hybrid share one store, with a mode field. This supersedes the "ephemeral, first slice only" half of MC-933 decision 3 for Utility. Asked by the #1266 sizing session; maintainer answer "Text turns + step log (Recommended)".
+
+### MC-7201 — #1266, 2026-12-04: One global history list with a workspace filter; 200-conversation cap that asks before deleting
+
+Utility and Hybrid conversations appear in one global history list (mode badge, filter by workspace). The cap is 200 saved conversations; when it is reached, saving a new one offers to delete the oldest and never deletes silently. Asked by the #1266 sizing session; answer "One global list, filter by workspace; cap 200, ask before deleting oldest (Recommended)".
+
+### MC-7202 — #1266, 2026-12-04: Compaction uses the chat's own model, automatic at 80% with a visible note, plus Compact now
+
+A summary of older turns is written by the same model and connection as the conversation, so no second vendor sees the text (no new privacy surface beyond MC-3378). Compaction runs automatically at 80% of the model's context window, shows a visible note in the transcript, and a Compact now button is always available. The original transcript stays saved; the summary replaces older turns only in what is sent. Asked by the #1266 sizing session; answer "Same model as the chat; auto at 80% with a visible note + Compact now button (Recommended)".
+
+### MC-7203 — #1266, 2026-12-04: Cost cap is a per-conversation token cap that asks Continue or Stop
+
+The cap counts tokens per conversation (works for every model); a dollar figure is shown beside the usage display when the model is priced and never replaces the token cap. At the limit the run pauses and asks Continue or Stop. Default 500,000 tokens per conversation, editable, 0 turns it off. Asked by the #1266 sizing session; answer "Per-conversation token cap; ask Continue/Stop at the limit (Recommended)". The "no cost cap" of MC-6892 stays Iris-only.
+
+### MC-7204 — #1266, 2026-12-04: Saved-conversation limits are settings with defaults, and the user may turn them off
+
+The numeric limits (the 200-conversation count of MC-7201 and the size ceilings: 256 KiB per turn, 64 KiB summary, 4 MiB per conversation, 100 MiB total) are the defaults of user-editable settings, and each can be turned off: the user accepts that risk. A value of off means no limit and no prompt for that limit. The 500,000-token cap of MC-7203 is editable the same way (0 = off). Asked by the #1266 sizing session; the maintainer replied that the user should have the freedom to accept the risk and turn these off.
+
+### MC-7205 — #1266, 2026-12-04: A .bin import keeps local conversations; declining delete-oldest runs the chat unsaved; unknown window means no auto-compaction
+
+(a) Importing a .bin leaves conversations already on the device untouched (as for workspaces and task presets); a .bin never carries them and the export warning names them (MC-774). (b) Declining "delete the oldest" at the count limit lets the chat run unsaved with a visible not-saved note, and the question is asked again at the next send. (c) When the model's context window is unknown (routed or local models), there is no automatic compaction and a note says so; Compact now still works. Asked by the #1266 sizing session; answers "Keep them", "Chat runs unsaved, asks again next send", "No auto-compaction; Compact now still works".
+
+### MC-7206 — #1266, 2026-12-04: Behaviours of saved conversations adopted as recommended
+
+The maintainer adopted the sizing session's recommendation for each of these: Continue at the cap sets the next pause at tokens used at that moment plus one full cap (editing the cap recomputes it the same way; a cap already exceeded pauses at the next send, never mid-stream); Stop at the pre-send gate keeps the typed message in the input and sends nothing; after a reload mid-run the chat shows an "interrupted" turn that is not written back; a paused cap dialog never auto-continues and is shown again on return; New or opening another conversation during a live run asks first (one rule); delete-one asks for confirmation, has no trash, and says older backup files keep a copy; a conversation whose workspace was deleted opens read-only with a banner (Copy and Save as Markdown still work, no continue-without-workspace); a record of a mode this build cannot run (hybrid before Hybrid exists) opens read-only with Resume disabled and "needs a newer version"; unreadable saved items are kept (MC-350), excluded from the count, named in a History footer, and left by Delete all; stored error text is scrubbed like the decision-leg error path before its size cut; auto-compaction failure shows an inline note and the send goes uncompacted with no retry, and a prompt still over the window shows a "too long for this model" note and sends so the provider error appears in the turn; no conversation or count prompt happens for a first send refused before any request; delete-oldest never offers the open conversation; the cap counts all reported token kinds; the full-profile .rtb export help names that conversation text, including quoted file text, is included; the cap is per conversation only. Compaction with no preset selected is disabled with a visible reason. The new wording of the device-only notes (MC-934 Q10) is proposed by the session and not applied until the maintainer words it.
+
+### MC-7207 — #1266, 2026-12-04: Over-limit replies are stored cut; limit settings are device storage policy named in the .bin warning
+
+(a) An assistant reply longer than the turn limit, or longer than the hard safety ceiling that exists even with limits off (it protects every save, characters included), is stored cut on a code-point boundary with a `truncated` mark and the turn shows "saved copy shortened"; the full text stays on screen until reload. A user message over the turn limit is refused before any request with the input kept. A full conversation refuses sends with a message naming "start New, or raise or turn off the limit". Lowering or turning on a limit deletes and rewrites nothing. A summary over its limit counts as a compaction failure. (b) The limit settings are device storage policy: the full .rtb carries them, the settings-only .rtb leaves them out, a .bin import keeps the local limits, a .bin export drops them and names them with the conversations in the leave-out warning. Asked by the #1266 sizing session; answers "Store it cut + 'saved copy shortened' (Recommended)" and "Device storage policy; named in the .bin warning (Recommended)".
+
+### MC-7208 — #1266, 2026-12-04: A damaged saved conversation is kept quietly: History footer only, no boot question
+
+A saved conversation whose stored data cannot be read is kept (MC-350) and raises no startup question. History names it in a footer line ("N saved conversations could not be read and are kept"). A full .rtb export does not fail on it: it leaves the unreadable conversation out and names it in a warning before the export starts. A "Remove unreadable" action is not part of this ticket. Asked by the #1266 sizing session; answer "Quiet: list it in History footer, no boot question (Recommended)".
+
+### MC-7120 — #1234 "No visible stall" for Expand all means a Note 9 frame gap of at most 120 ms, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `#707`, `#708`.
+
+**What the maintainer chose.** On the Note 9, Expand all on the 112-item R12-P1 template must show a largest requestAnimationFrame gap of at most 120 ms and no second gap over 100 ms (it was 1487 ms); on PC Chrome with 6x CPU throttle at most 50 ms. A stricter 100 ms bound was the alternative. Why: R6's acceptance was "no visible stall" with no number.
+
+### MC-7121 — #1234 A card whose body is waiting to mount is expanded but its body is hidden and empty, with no placeholder, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`.
+
+**What the maintainer chose.** While Expand all mounts bodies over later frames, a waiting card reports expanded at once but its body stays hidden and empty until its batch mounts. No placeholder and no `aria-busy`.
+
+### MC-7122 — #1234 Collapse all's 237 ms gap at 112 items is out of scope; measure only, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`.
+
+**What the maintainer chose.** Collapse all is not changed here (it unmounts synchronously); its gap is recorded in measurements and a follow-up opens only if it exceeds the chosen bound.
+
+### MC-7123 — #1234 The "Expand all" button label does not wrap at 411 px, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`.
+
+**What the maintainer chose.** The optional label fix is included: the button gets `whitespace-nowrap shrink-0`, no locale key changes.
+
+# MC entries, ticket #1267 (T4 workspace configuration record and library), block 7210..7219
+
+### MC-7210 — #1267: the library holds bundled entries and user imports from a .zip or folder; no URL install, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion in the #1267 sizing session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-3376`, `MC-3338`, `#1267`.
+
+**What the maintainer chose.** "Bundled + user import" over "bundled only" and "bundled + import + URL". The one-click library lists entries shipped in the app plus entries the user imported from a `.zip` or folder into a global library. There is no install from a web address.
+
+**Consequence.** The user-imported entries are persisted user data: a new persisted library store with MC-350 forward migration, `.rtb` shape, `.bin` leave-out warning and GC reachability. Skill text from an import is untrusted input like any workspace file.
+
+### MC-7211 — #1267: Iris shares the SKILL.md skill format, one registry, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-6898`, `MC-3376`.
+
+**What the maintainer chose.** "Yes, one format": Iris's bundled skills move to SKILL.md frontmatter (name, description) and one skill registry serves Utility, Hybrid and Iris.
+
+### MC-7212 — #1267: adding a library skill to a workspace stores a reference, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN.
+
+**What the maintainer chose.** "Reference" over "copy into workspace": the workspace keeps an id and version, the skill is read-only and follows app updates; to edit one the user copies it into the workspace as ordinary files.
+
+### MC-7213 — #1267: a Utility chat with no workspace cannot use library skills or MCP servers, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-3374`.
+
+**What the maintainer chose.** "No, needs a workspace": enablement lives only on a workspace record; no global default enable-list. The picker offers creating a workspace in one tap.
+
+### MC-7214 — #1267: Iris's RP-authoring skills stay Iris-only; the Utility library lists general skills, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7211`.
+
+**What the maintainer chose.** "No, Iris only": one registry and format, but the 7 Iris skills carry an Iris-only audience tag and are not offered for workspaces.
+
+### MC-7215 — #1267: library size limits are defaults the user can change or turn off, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion, free-text answer). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-3373`, `MC-3414`.
+
+**What the maintainer chose.** The proposed caps (1 MiB per file; 200 files and 5 MiB per skill; 200 skills; 25 MiB library total) are defaults only. The user can tighten or loosen each limit, and turn the restriction off, accepting the risk.
+
+**Consequence.** The limits become a persisted user setting, and an off state needs a design for boot memory (eager load), format unit-size ceilings and a visible risk notice.
+
+### MC-7216 — #1267: a workspace remembers a preferred preset, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN.
+
+**What the maintainer chose.** "Yes, keep it": picking a workspace in an empty chat applies its preset; a deleted preset is ignored with a note and the reference is kept.
+
+### MC-7217 — #1267: imported skills are config-root records plus one stored file each; older builds open such a profile read-only, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion; persisted-format choice). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7210`, `MC-350`, `MC-774`.
+
+**What the maintainer chose.** Small records in the config root, each skill zipped as one content-addressed asset (theme-pack pattern), over records inside the workspace list. A req token `skill-library` makes an older build open a profile that has held a library read-only (MC-350: it deletes nothing).
+
+### MC-7218 — #1267: adjustable library limits ship as the confirm-on-loosen package, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN. Builds on `MC-7215`.
+
+**What the maintainer chose.** A confirm when a limit is raised or turned off, a visible line while loosened; limits travel in the full `.rtb` only (the `.bin` and the settings-only `.rtb` leave them out; a `.bin` import keeps the page's value); hard ceilings stay when off (100 MiB and 10,000 files per import, 1,000 skills, entry zip within the store's asset limit).
+
+### MC-7219 — #1267: duplicate skill names list qualified; a workspace preset is a Utility task preset, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN. Builds on `MC-7212`, `MC-7216`.
+
+**What the maintainer chose.** Two enabled skills with one name are listed as `bundled:<name>` and `user:<name>`; a bare name answers "ambiguous". The remembered workspace preset is a Utility task preset (the Utility screen's selection), not any chat preset.
+
+### MC-7220 — #1267: skill import ships zip only first; folder import follows a device check, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN. Narrows `MC-7210` for the first stage.
+
+**What the maintainer chose.** "Zip first": folder import waits until a device check confirms `webkitdirectory` works in the desktop and Android webviews.
+
+### MC-7221 — #1267: imported SKILL.md headers are checked strictly with a named reason per refusal, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN.
+
+**What the maintainer chose.** The description's ends are trimmed and line breaks inside it refused, a non-text version is ignored, a header over 64 KiB is refused; each refusal is listed with its reason.
+
+
+### MC-7222 — #1267: workspace deny lists (denyTools, denyPaths) live in the workspace config and fail closed, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion). Date: 2026-12-04. Exact times: UNKNOWN. Block 7210..7219 exceeded (lane A told).
+
+**What the maintainer chose.** "Accept all": an unparsable entry or over-ceiling list denies its whole scope with one warning; the user can remove an unparsable entry (shown raw); denied paths are also hidden from file lists and search (T2 filters results); path patterns are case-insensitive, cover everything below a folder, `*` and `**` only; an unreadable workspace config exposes no workspace tools and shows a hint; a minimal editor ships in the workspace manager (S5). Narrowing only, no req token, no migration.
+
+### MC-7223 — #1267: library limits encoding and `.bin` leave-out follow lane A rulings X1 and X2, 2026-12-04
+
+- Tag: decisions (lane A, maintainer ruling relayed). Date: 2026-12-04. Exact times: UNKNOWN. Supersedes the `{v:1, enforce}` wrapper in `MC-7215`'s encoding.
+
+**What was ruled.** X1: `utilityLibraryLimits` is per-key integers, 0 means off, no version wrapper (shared with #1266). X2: the `.bin` export names the left-out workspace configuration in its leave-out warning instead of dropping it silently.
+
+### MC-7350 — #199: changed greetings show live in existing chats, with a preview warning, 2026-12-04
+
+- Tag: decision (maintainer, AskUserQuestion in the #199 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#199`, `Agents/stages/199/PLAN.md`.
+
+**What the maintainer chose.** "Accept, warn in preview (Recommended)": a character's first message is rendered live from the card, so updating greetings changes the first message shown in every existing chat of that character. Greetings stay ON by default; when they differ, the preview row warns about it. Chats are never rewritten. Alternative: greetings OFF by default.
+
+### MC-7351 — #199: the Trash snapshot before an update is the old card without chats, 2026-12-04
+
+- Tag: decision (maintainer, AskUserQuestion in the #199 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#199`, `MC-150`.
+
+**What the maintainer chose.** "Card only, no chats (Recommended)": the snapshot is a clone of the old card with one fresh empty chat, a new chaId and the old name. Restoring it from Trash gives the old card as a separate character; the chats stay with the updated character. Alternative: a full copy with chats (doubles stored chat data and duplicates chat ids).
+
+### MC-7352 — #199: the `private` flag is user-owned and never replaced by an update, 2026-12-04
+
+- Tag: decision (maintainer, AskUserQuestion in the #199 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#199`.
+
+**What the maintainer chose.** "Always keep yours (Recommended)": `private` (library visibility) is kept like folders and order, and is not part of any replaceable section. Alternatives: its own section off by default, or replaced with the advanced section.
+
+### MC-7353 — #199: remaining update-from-file defaults accepted as recommended, 2026-12-04
+
+- Tag: decision (maintainer, AskUserQuestion in the #199 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#199`, `MC-7350`, `MC-7351`.
+
+**What the maintainer chose.** "Accept all (Recommended)" for: name and nickname card-owned and ON; the snapshot keeps the old name; after Restore the snapshot stays in Trash until purge; Restore refuses with a visible message when an applied field was edited since; emptied sections stay ON and show "will remove N"; refuse when a group listing the character has running work; the import statistics counter behaves as the existing import does; a long-lived Restore toast whose text says the old version is also in Trash; a file with several characters or no card shows the reader's error and no sheet; target and incoming names shown side by side, a mismatch warns but does not block; characterVersion shown old to new, display only; Update disabled when nothing differs or nothing is ticked; import progress with Cancel before the preview; the low-level-access prompt kept at read time; no extra Studio guard (Studio undo already refuses when the live value differs); the target's open chat allowed; menu entry hidden for groups; "changed" is order-sensitive equality on the stored shape with counts; old and new thumbnails shown; the snapshot syncs and exports as an ordinary trashed slot (upstream purges it after 3 days), a known limitation.
+
+### MC-7354 — #199: an embedded charx module is merged as a normal import does, never installed, 2026-12-04
+
+- Tag: decision (maintainer, AskUserQuestion in the #199 plan session, after Gate 1 round 1). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#199`, `MC-7353`.
+
+**What the maintainer chose.** "Merge like import (Recommended)": the module's lorebook, regex and triggers arrive through those sections (untickable); the module itself is never installed; a note says so. Alternative: drop the module content.
+
+### MC-7355 — #199: a card without the RisuAI extension does not offer RisuAI-only sections, 2026-12-04
+
+- Tag: decision (maintainer, AskUserQuestion in the #199 plan session, after Gate 1 round 1). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#199`, `MC-7353`.
+
+**What the maintainer chose.** "Don't offer those sections (Recommended)": for a card without `extensions.risuai`, regex, triggers, advanced and the RisuAI-only look settings are not offered (shown with a reason) and the user's settings stay, the same rule as fields an old-format card cannot carry. Alternatives: offer them unticked, or offer them ticked.
+
+**Orchestrator applications (same session, not new product choices).** Under brief ruling 7 ("any failure writes nothing", chats never rewritten) and this entry: a target unloaded or replaced while the sheet is open is refused with "nothing was updated" (no pin); old-format `postHistoryInstructions` is not offered, because the next open moves it into the chat note; `newGenData` is carried only when the card's `risuai` extension holds it.
+
+### MC-7240 — #1253, 2026-12-04: Iris deletes a lorebook folder only when it is empty
+
+Maintainer, 2026-12-04, AskUserQuestion in the #1253 session (staged by lane A). Iris may delete a folder of the character lorebook only when the folder holds nothing once the card's earlier rows are applied. To drop a full folder, the same card first moves or deletes each entry inside it, each as its own row, so nothing disappears without a row of its own. Studio's own folder delete, which removes the folder with everything inside it, is unchanged.
+
+### MC-7241 — #1253, 2026-12-04: Iris folder operations: create (nested too), rename, move entries and whole folders, create and fill in one card
+
+Maintainer, 2026-12-04, AskUserQuestion in the #1253 session. Besides creating folders and moving entries into, out of and across folders (reordering across folders), Iris may rename a folder, move a whole folder with everything inside it (never into itself), create a folder inside another folder, and, on one card, create a folder and add or move entries into that new folder. Each operation is a row and counts toward the 10-change limit (MC-7061); the I3 stale, all-or-nothing, character-binding and Studio History rules apply (MC-7060, MC-7062, MC-7063).
+
+### MC-7242 — #1253, 2026-12-04: a move row shows From and To, each as folder then position
+
+Maintainer, 2026-12-04, AskUserQuestion in the #1253 session. A move row on an Iris lorebook card shows two lines: From with the folder (or the top level) and the old position, and To with the folder (or the top level) and the new position, for example `From: Weapons, 3rd` and `To: Top level, before "Armor"`. The Korean wording is provisional for the maintainer.
+
+# MC entries, ticket #1267 stage S1 (bundled skill registry and Iris move), block 7390..7399
+
+### MC-7390 — #1267 S1: bundled skills live in one registry; Iris reads it through a thin view, 2026-12-04
+
+- Tag: implementation (no new maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7211`, `MC-7214`, `MC-6898`.
+
+**What was done.** The 7 Iris skill files moved to `src/ts/skills/bundled/<name>/SKILL.md` with `name` and single-quoted `description` frontmatter; `src/ts/skills/registry.ts` imports them statically and sets the audience in code (`['iris']` only, never from frontmatter). `irisSkills.ts` keeps its exports as a view over `bundledFor('iris')`; bodies and index lines are unchanged (golden captured at base, LF-normalized).
+
+**Consequence.** `bundledFor('workspace')` is empty: T4 ships no general bundled skill. `.gitattributes` pins the bundled files to LF; the content hash normalizes CRLF as well, so it is the same on every checkout.
+
+### MC-7391 — #1267 S1: frontmatter is parsed with the `yaml` package under named refusals, 2026-12-04
+
+- Tag: implementation. Date: 2026-12-04. Exact times: UNKNOWN. Related: Amendment 2 of `Agents/stages/1267/PLAN.md` (F13), checklist G2.
+
+**What was done.** `splitSkillText` splits on the exact `---` fences (one newline consumed after the closing fence), refuses a header over 64 KiB, parses with `parseDocument(..., { schema: 'core', uniqueKeys: true })`, refuses any yaml error, and turns an alias-limit throw into `frontmatter-invalid`. The description is trimmed and refused when empty, over 500 units, or holding a line break or control character. Other keys (`audience`, `allowed-tools`) are never interpreted.
+
+# MC block 7300-7309 (#1154 measure stage: measure-only knobs for device rows R2a, R3, R4, R5, 2026-12-04)
+
+Related: #1154, MC-300, MC-301, MC-350, MC-1666, MC-6620, MC-6621.
+
+### MC-7300 — 2026-12-04, maintainer (AskUserQuestion); build-apk.ps1 gets -MeasureFeature
+Question as asked: should build-apk.ps1 get a -MeasureFeature switch so the measure APK with the Rust `measure` feature goes through the existing signing refusal and dist check (run G built it by hand, outside those guards)? Chosen option: "Add -MeasureFeature (Recommended)": a small change in Agents/Tools/device with its own Test-Runner assertions; the phone session builds with one command and keeps the release-key refusal.
+
+### MC-7301 — 2026-12-04, maintainer (AskUserQuestion); an invalid measure knob refuses the import
+Question as asked: what should happen when a measure knob in localStorage has a typo (e.g. `risu-measure-native-sync=of`)? Chosen option: "Refuse and note it (Recommended)": any non-empty unrecognised knob value aborts the import before copying, with a `native measure knob invalid` note; the effective knobs are always echoed in the notes. Applies to measurement builds only; a release build reads no knob.
+
+### MC-7302 — 2026-12-04, maintainer (AskUserQuestion); fallback for the measure-only copy command
+Question as asked: if Tauri refuses two cfg-gated versions of `native_import_copy`, which fallback keeps the knobs out of release? Chosen option: "Separate measure command (Recommended)": a measure-only command registered under `cfg(feature = "measure")` in lib.rs; the release command signature stays exactly as today. The inert-release-parameter option was rejected. (The two cfg-gated items compiled, so the fallback was not needed.)
+
+### MC-7303 — 2026-12-04, maintainer (AskUserQuestion); E drift across the shared-store arms
+Question as asked: rows R1, R4, R2a share the ~221k-file store; each arm adds 5,000 new files (own seed), so E drifts by up to ~15k. Chosen option: "Restate E per arm (Recommended)": accept the drift (under 7%), record E from the held-listing note at each arm, and run R2a last on that store since it adds a `zz/` directory.
+
+### MC-7304 — 2026-12-04, session; knob names and the R5 temp directory (no maintainer question)
+Knob keys `risu-measure-native-layout` (`zz` | `shard32`), `risu-measure-native-sync` (`off`) and `risu-measure-native-temp` (`subdir`), wire names `noFileSync` and `tempSubdir`, following the existing `risu-measure-native-*` pattern. The R5 temp directory `risu-measure-tmp/` is left in place after a run; it exists only on a disposable measure store. Every arm uses its own generator seed, because names already in the store are judged present and not written (correction to the single seed in the findings' R1/R4 text).
+
+### MC-7380 — #1265 S1, 2026-12-04: the class table has 17 classes and `risu-set-*-lua-script` is `code-write`
+
+The plan text says 16 classes; its class table lists 17 rows (read, free, folder-read, workspace-write, workspace-delete, folder-write, folder-delete, instruction-write, overwrite-move, fs-write, code-run, network-mcp, stdio-call, data-write, code-write, memory-write, unknown). S1 implements all 17. Of the built-in `risu-set-*`/`risu-delete-*` tools only the two Lua setters (character and module) are `code-write`; the other eleven are `data-write`. Why: the plan names Lua and trigger code as the full-content class, and no other built-in setter writes code. The plan's "lowLevelAccess-adjacent" clause was considered for `risu-set-module-info` with `enabled: true` (it enables a module's Lua); it stays `data-write` because both classes carry the same strictest flags today. A later stage that treats `code-write` differently must decide this again. This is an interpretation of the plan table, not a new product ruling; the gate (S2) does not read it yet.
+
+### MC-7381 — #1265 S1, 2026-12-04: an unparsable or missing path argument of a workspace write is `instruction-write`
+
+A `write_file`, `edit_file`, `delete_file` or `move_file` call whose path argument is missing, not text, refused by `normalizeWorkspacePath`, or whose arguments throw when read classifies as `instruction-write` (the strictest class a prompt can reach). Plan A1 and Open item 6: the banner wording is imprecise for it; the call would fail in the client anyway.
+
+### MC-7382 — #1265 S1, 2026-12-04: legacy `classifyTool` is derived and unchanged
+
+`classifyTool` returns the old four values for every current (url, name): `read` and `folder-read` give `read`, `free` gives `free`, a non-`internal:` URL gives `third-party`, everything else gives `mutating` (amendment E1). The class table lives in `toolCapability.ts`; `toolPermission.ts` re-exports `classifiedInternalUrls` and `isToolClassified`. A later T4 S4 adds `read_skill -> read` and T6 adds the folder rows as one-line table additions.
+
+### MC-7360 — #1234 Expand all misses the Note 9 bar on a MEASUREMENT build; per-body mount cost is the follow-up, 2026-12-04
+
+- Tag: finding (device session phone-batch-c; no maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7122`, `MC-7123`, `Agents/Findings-2026-12-04-phone-batch-c.md`.
+
+**What was observed.** On phone 1 (Note 9) with the 112-card fixture, three Expand all runs gave a largest rAF gap of 160.6-249.4 ms and a second gap of 130.3-148.0 ms (bar: 120 ms and 100 ms), against 1487.2 ms before #1285. A CPU profile shows about 46 ms per body in the first task and 50-91 ms for each staged body, so the 6 ms frame budget never limits a frame and tuning `SYNC_BODIES` is unlikely to reach the bar (inference: a single staged body is measured at 50-91 ms, but the 130-148 ms second gaps include the frame wait, so this is not proven). MC-7123 (label on one line at 411 and 360 px) held; Collapse all gap 180.4 ms (record only, MC-7122). A follow-up plan must lower the per-body mount cost or stage inside a body; that is the maintainer's scope choice.
+
+### MC-7450 — #1234 Expand all bodies show plain text first; CBS colour and problem rows arrive in a later pass, Expand all only, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7121`.
+
+**What the maintainer chose.** On Expand all only, a card body first shows its text uncoloured; the CBS colour overlay and the problem rows and marks arrive in a second staged pass after the last body (estimated, not measured: up to about 2 s later on the 112-card fixture). Before the check has run the body shows no problem count, never a false zero. A single-card open, an added or moved card and every other Studio form keep colour at once. Alternatives were never deferring colour (the Note 9 bar would very likely still fail) and deferring everywhere. Why: the overlay is about 35% of a body's mount cost (PC 1x profile, plan session).
+
+### MC-7451 — #1234 A field waiting for colour is coloured at once on focus or reveal; low power and hidden page unchanged, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7450`.
+
+**What the maintainer chose.** Focusing a field that is still waiting for its colour, or a reveal, search or problem jump into it, colours that field at once. Low-power mode behaves exactly as today: the waiting state adds no colour step. While the page is hidden or a drag is held the text stays plain and editable until colour resumes, with no timeout and no warning. Screen readers hear no difference and nothing is announced. The alternative was focus only, without reveal.
+
+### MC-7452 — #1234 Expand all mounts one body in its own task; a longer time to a finished form is accepted, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`.
+
+**What the maintainer chose.** Expand all mounts 1 body synchronously instead of 4 (the rest per frame as before), and the form taking longer to finish fully (the colour pass adds an estimated 2 s) is accepted. Alternatives were keeping 4 or mounting none in the click task.
+
+### MC-7453 — #1234 The PC 6x throttle clause of MC-7120 becomes diagnostic; the Note 9 row is the acceptance, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, amends `MC-7120`.
+
+**What the maintainer chose.** The PC clause of MC-7120 (Chrome 6x CPU throttle, largest gap at most 50 ms) is recorded before and after but no longer gates. Acceptance is the Note 9 row: largest rAF gap at most 120 ms and no second gap over 100 ms on the 112-item template. Why: 6x emulation measured super-linear (a single card toggle alone costs about 150 ms at 6x against about 8 ms at 1x), so no body change can meet it. Alternatives were keeping the 6x gate or gating at 1x.
+
+# MC entries, ticket #1267 stage S2 (workspace config record, resolver, deny fields), block 7430..7439
+
+### MC-7430 — #1267 S2: the workspace config record is read through one classifier and written only by spreading mutators, 2026-12-04
+
+- Tag: implementation (no new maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7212`, `MC-7216`, `MC-7219`, `MC-350`.
+
+**What was done.** `UtilityWorkspace.config` rides `record.ws` with no codec change. `classifyConfig` (workspacePolicy.ts) is the single readable/unreadable decision: not a plain object, `v !== 1`, or a wrong container for `enabledSkills`, `instructions`, `denyTools` or `denyPaths` makes the whole config unreadable, kept verbatim and refused by every mutator. Mutators (`enableSkill`, `removeSkill`, `acceptSkillUpdate`, `setWorkspacePresetId`, `addDenyEntry`, `removeDenyEntry`) run in one synchronous step on the live `DBState.db.utilityWorkspaces`, refuse while restoring or read-only, spread the old object so unknown and reserved keys survive, never bump `v`, and assign a new `config` so effect 6a marks the save. Clearing a preset that was never set writes nothing, so a config-less workspace stays config-less.
+
+**Consequence.** `applyWorkspacePreset` exists but is not called yet: S5 wires it into the workspace picker. User skill references resolve `missing` until S3a adds `db.utilityLibrary` (F20). When S3a lands, `acceptSkillUpdate` must read the live library list in the same tick (Gate 2 F5).
+
+### MC-7431 — #1267 S2: deny path patterns fold Greek final sigma so matching stays case-insensitive, 2026-12-04
+
+- Tag: implementation, derived from `MC-7222` (case-insensitive, fail closed). Date: 2026-12-04. Exact times: UNKNOWN. Amends the key wording of Amendment 3 section 1 in `Agents/stages/1267/PLAN.md` ("NFC, lower case") to "NFC, lower case, final sigma folded".
+
+**What was done.** `String.prototype.toLowerCase` applies the context-dependent Final_Sigma rule, so a pattern and a path differing only in case or in what follows a capital sigma (`ασ` against `ΑΣ`, `ΑΣ*` against `ΑΣΤ.txt`) could get different keys and a deny rule would fail open. The deny matcher and the duplicate check key both sides through one helper that maps U+03C2 to U+03C3 after `workspacePathKey`; `workspacePathKey` itself is unchanged, so file-collision behaviour of existing workspaces does not move.
+
+**Consequence.** Case variants beyond `toLowerCase` (`ß`/`SS`, `ı`/`I`, compatibility letters) stay distinct, as they are as workspace file names: the deny key is a function of `workspacePathKey`, so every spelling of one workspace file gets the same decision (Gate 2 re-check E3).
+
+### MC-7432 — #1267 S2: the policy view fails closed for every input but a null id, 2026-12-04
+
+- Tag: implementation. Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7222`, Amendment 5 E3, E8.
+
+**What was done.** `getWorkspacePolicyView(id)` reads live once, holds no memo and never throws. Only `id === null` gives the empty no-workspace view; `undefined`, `''`, a non-string, a missing workspace, a record whose id differs, an unreadable config or any exception give deny-all for both lists with skills off. An unparsable entry or a list over 1,024 entries denies its own list. `denyPathMatches` is an iterative two-pointer matcher (no RegExp built from an entry) with `*` inside one segment, `**` over zero or more segments and an implicit trailing `**`.
+
+**Known limitation.** The matcher is O(pattern x path) per entry as the plan accepted; a restored list of 1,024 adversarial entries (only reachable above the 64-entry write cap) took about 1.2 s per call on a desktop (Gate 2 F3). A lower read ceiling would be a plan change.
+
+# MC block 7320-7329 (#1145 stage B: page wiring and the asset-save meter, 2026-12-04)
+
+Related: #1145, PR #1294, MC-6600..6609, MC-5413, MC-5572. Handoff: `Agents/stages/1145/STAGE_B_HANDOFF.md`.
+
+### MC-7320 — #1145 stage B rows: the device-runner taps the native file picker over adb
+2026-12-04, maintainer, AskUserQuestion. For stage B's Note 9 rows DB-1..DB-7 (PR #1294), the maintainer answered "use adb tap": the leased device-runner operates the native file picker with adb taps (as the stage K rows did), instead of the maintainer tapping by hand as live-checks.md "Device-session rules" (MC-5413) otherwise requires. Scope: these rows on a Note 9 playground phone with synthetic files only. If the permission system still refuses a picker tap, the runner stops and reports; nobody works around a refusal. Options offered: the maintainer taps when asked (recommended), only DB-6 and DB-1 now, later.
+
+### MC-7321 — #1145 stage B rows: the runner turns on "Show unrecommended settings" and "Use Chat Sticker" on the synthetic profile
+2026-12-04, maintainer, AskUserQuestion. `AssetInput` shows only with the in-app option "Use Chat Sticker", which the Display page hides until "Show unrecommended settings" is on. For the DB rows on Note 9 phone 2 (synthetic profile), the device-runner turns both on through the app UI and changes nothing else. Options offered: the runner turns on both (recommended, chosen), the maintainer toggles them by hand, stop for today.
+
+### MC-7410 — #199 S1: the first-message clamp fires only when the alternate greetings entry is effective, 2026-12-04
+
+- Tag: orchestrator application (not a new product choice). Date: 2026-12-04. Related: `#199`, `MC-7350`, `Agents/stages/199/PLAN.md` (Clamp), Gate 2 F4.
+
+**What was applied.** The plan's Clamp rule says the clamp entry follows when `alternateGreetings` is "projected". Stage 1 adds it only when the `alternateGreetings` entry is effective (the greetings actually change). The two readings differ only for an index that is already stale with unchanged greetings, which the plan accepts as a known limitation (G1-ADV-3 E2); the literal reading would turn an identical card into "changed", against A14. Gate 2 judged the narrowing the safer reading.
+
+### MC-7411 — #199 S1: a v3 card carries emotion and additional assets when it lists `assets`, 2026-12-04
+
+- Tag: orchestrator application (not a new product choice). Date: 2026-12-04. Related: `#199`, `MC-7353`, `Agents/stages/199/PLAN.md` (Carriage code A), Gate 2 F4.
+
+**What was applied.** The plan's carriage code A (`v3Assets` for a v3 card) has no exact definition; Stage 1 uses `format === 'v3' && !!data.assets`. Consequence: a v3 card with `assets: []`, or with only the main icon, carries empty `emotionImages` and `additionalAssets`, so a ticked look section removes the user's locally added emotion and additional assets. Under MC-7353 emptied sections stay ticked and show "will remove N"; Stage 2's sheet must show that count for this case and its sheet test must cover it.
+
+### MC-7412 — #199 S1: the update read counts in the import statistics as an ordinary import, 2026-12-04
+
+- Tag: orchestrator application of MC-7353 ("the import statistics counter behaves as the existing import does"). Date: 2026-12-04. Related: `#199`, `MC-7353`, PLAN.md Stage 1 step 1 (Q9 reading).
+
+**What was applied.** The reader's `returnCharacter` path changes only what is returned (the character and its carriage, no slot pushed); the statistics counter runs as on an ordinary import of the same file (T27 is a compatibility guard before and after). Old-format `postHistoryInstructions` and `newGenData` without the card's `risuai.newGenData` are not carried, as MC-7355's orchestrator applications state.
+
+### MC-7400 — #1266 S1, 2026-12-04: Stage S1 started on the maintainer's confirmation; no new product rulings
+
+The S1 brief reached the session as an automated notification. Through AskUserQuestion the maintainer confirmed "Yes, start S1". S1 then ran on the existing rulings MC-7200..7208 and the ruled cross-ticket items X1 and X2. The evidence (Agents/stages/1266/EVIDENCE.md) changed no product limit, so no limit question was asked. The new strings and their Korean versions follow MC-058. The Korean strings are provisional, are listed in the PR body for the maintainer's wording, and are not maintainer-approved. MC-7401..7409 are unused.
+
+# MC block 7480-7489 (#1145 stage C: the remaining pickers opt in to the native asset save, 2026-12-04)
+
+Related: #1145, MC-6600..6609, MC-7320, MC-7321. Handoff: `Agents/stages/1145/STAGE_C_HANDOFF.md`.
+
+### MC-7480 — #1145 stage C: the Studio portrait pick stays unarmed, only the several-file chooser opts in
+2026-12-04, session decision (no product change). `studio/assets/filePicker.ts` opts in only `chooseMultiple`. A Studio `asset` pick saves through `saveAssetFromBlob`, but the single-file portrait pick and the `emotion` kind read the file whole (`readPickedFileBytes`, `saveAsset`), so an armed pick there could never be used by the native route. The emotion kind shares the several-file chooser with `asset`, so its pick is armed and the registered set is simply never consumed. PLAN.md "Stage C" said "every site saves through `saveAssetFromBlob`"; that holds for the four named sites except Studio portrait and emotion, which is why the portrait chooser is left out. No meter or storage change.
+
+### MC-7481 — #1145 stage C rows: the device-runner makes three more UI-only in-app changes on the synthetic profile
+2026-12-04, maintainer, AskUserQuestion. For rows C-1..C-4 (PR #1307) on a Note 9 playground phone, the maintainer answered "Allow all three": the leased device-runner may, through the app UI only and on the synthetic profile, (a) create or open a synthetic module with an Assets tab (C-1), (b) switch the synthetic character's speech mode to GPT-SoVITS to reach the reference-audio button (C-3), and (c) open the Studio entry and its asset add (C-4). It records before and after values, changes nothing else, and never writes app state over CDP. Adb taps on the picker stay as MC-7320 ruled. Options offered: allow all three (chosen), module and Studio only, the maintainer sets up by hand, stop the device rows.
+
+### MC-7460 — #1234 MC-7120 amended: the PC 6x clause is diagnostic, the Note 9 row is the acceptance, 2026-12-04
+
+- Tag: decision record (amends MC-7120 per MC-7453). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7453`.
+
+**What it records.** MC-7120 now reads: Expand all on the 112-item template meets, on the Note 9, a largest rAF gap of at most 120 ms and no second gap over 100 ms. The PC clause (Chrome 6x CPU throttle, largest gap at most 50 ms) is measured before and after and recorded, never gating (maintainer ruling MC-7453). The Collapse all gap stays record-only (MC-7122). Stage 1 of #1234 implements the deferral; the Note 9 row is owed after merge.
+
+### MC-7461 — #1234 Theme packs that restyle the textarea colour show plain text while a field waits for colour (known limitation), 2026-12-04
+
+- Tag: known limitation (orchestrator ruling in the #1234 plan session, MC-3638). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7450`.
+
+**What it records.** During the pending window of an Expand all body (up to about 2 s after the last body on the 112-card fixture, estimated) a theme pack that restyles the textarea text colour shows plain text, because the colour overlay is not drawn yet. Editorial, no guard added. Focus or reveal colours the field at once.
+
+### MC-7462 — #1234 Turning low power on mid-staging flips every waiting field in one step (known limitation), 2026-12-04
+
+- Tag: known limitation (Gate 1 amendment 4). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7451`.
+
+**What it records.** If low power is switched on while Expand all is still staging, the colour phase clears the whole waiting set in one step and draws no spans. Up to about 112 check runs then coalesce 250 ms later; rows still arrive as today. Rare, bounded, no data effect. Low power switched on before Expand all adds no waiting state at all.
+
+### MC-7463 — #1234 Three older template test helpers wait for staged bodies after Expand all, 2026-12-04
+
+- Tag: implementation decision (ticket session, test-only). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7452`.
+
+**What it records.** With one synchronous body (MC-7452), the Expand all helpers of `StudioPresetTemplate.svelte.test.ts`, `.fields.` and `.drag.` no longer see every body in the click task. Their helpers now wait for the staged bodies and the colour phase to finish. No assertion was weakened and no production code changed for this.
+
+### MC-7470 — #1265 S2a, 2026-12-04: the gate refuses before it looks anything up, and only honours answers it offered
+
+`authorizeToolCall` now runs in the plan's order: no server -> refused; the call's class and the tool's base class are computed first; then refusals (not advertised, workspace tool without a workspace, `internal:folder` without a folder binding, workspace deny list); then read and free classes run; then the stop check, grant lookup and dialog. A saved "always" is looked up only for a class that allows it and only when the call did not escalate (so a write_file grant never covers AGENTS.md or an overwriting move). The dialog offers "always" and shows the instruction banner from the class. An answer the dialog did not offer ("always" where it was not shown, "server" without a conversation key) is a denial and saves nothing. Before, the gate itself honoured any non-deny answer; the dialog already turned un-offered answers into deny, so this is defence in depth. Why: MC-7190, PLAN section A gate order steps 1-9 and A13.
+
+### MC-7471 — #1265 S2a, 2026-12-04: every `internal:folder` call is refused until a folder binding exists
+
+Nothing sets a run's folder binding yet (the device-local folder consent is S2c or T6), so every `internal:folder` call is refused with reason `no-folder` before any prompt, read calls included. Why: F4, a folder named by a record is inert until picked on this device.
+
+### MC-7472 — #1265 S2a, 2026-12-04: a deny-list refusal tells the model only "not allowed in this workspace"
+
+A call is refused when the run workspace's policy cannot be read (missing record or unreadable config: never treated as empty), lists deny-all, names the tool, the call's class or the tool's base class, or a deny path covers one of the call's path arguments (read/write/edit/delete path, move from and to, list_files `dir`, search_files `path_prefix`; a required path that is missing is matched as empty, so a workspace with path rules refuses it). The model gets the constant `Tool <name> is not allowed in this workspace.`; the step row shows "blocked by workspace rule" (Korean "워크스페이스 규칙으로 차단됨", chosen by the maintainer 2026-12-04). Unknown names in the list are honoured as denied. Known limitation: the results of list_files and search_files are not filtered by deny paths yet (a later T2/T4 stage). The real-folder floor is T6. Why: MC-7197.
+
+### MC-7473 — #1265 S2a, 2026-12-04: Utility runs always carry an advertised set
+
+The Utility run owner now creates the tool-loop state for every run and sets its advertised set through `advertisedFor`: empty without a workspace, the workspace tools with one. A workspace call in a run without a workspace is refused `unadvertised`. Plugin interceptor suppression stays only on runs with a workspace, so a workspace-less run keeps its interceptors and streaming as before. Why: MC-7193, amendment E2.
+
+### MC-7474 — #1265 S2a, 2026-12-04: the approval dialog never shows a stdio server's arguments or environment
+
+Both dialog paths name the server through `describeServer`: built-in and http(s) URLs as before; a stdio spawn spec as `stdio: <command> (<first 8 hex of the spec hash>)` with the command escaped; a stdio spec that names a URL as `stdio: <scheme>//<host:port>` (userinfo, path and query dropped); an unreadable spec as `stdio: (invalid spec)`. The full spec stays in the spawn consent. Why: F3, MC-3074/3076 (no key material on screen), amendment E5.
+
+# MC block 7420-7429 (#1154 device rows R1, R4, R2a, R3, R5 on the measure build, 2026-12-04)
+
+Related: #1154, MC-350, MC-1666, MC-7300, MC-7303, MC-7304.
+
+### MC-7420 — 2026-12-04, maintainer (AskUserQuestion); picker screencaps allowed, crops only
+Question as asked: the device-run brief said "no full screenshots", and the runner's guard screencap of the native file picker was denied; may the runner take the picker screencap? Chosen option: "Allow picker screencaps, crops only": the runner may save the picker screencap into its run folder, never opens the full image, and views only crops of the title bar, search field and fixture row. Applies to the #1154 rows runs on the leased Note 9.
+
+### MC-7421 — 2026-12-04, session; store rebuilt instead of restored
+Phone 1 held 18,000 assets and 485 characters, not the ~221,756-entry store the rows were specified for. After `pm clear` the session rebuilt E = 221,756 by two default-knob imports (150,026 then 71,730 fixture assets; seeds 1337 and 1338). Judged within "restore that state or restate E" (MC-7303). The rebuilt store was fast; this is the main caveat of the findings.
+
+### MC-7422 — 2026-12-04, session; first-run wizard skipped after pm clear
+After `pm clear` the app opens its first-run wizard. The runner taps the app's own OK and then "설정 건너뛰기" once; nothing else is entered. Synthetic data only (MC-1666).
+
+### MC-7423 — 2026-12-04, session; Korean IME recipe on phone 1
+Phone 1's Korean keyboard mangles `input text` in the picker search field. One `input keyevent 204` (language switch), clearing the field and one retype fixes it. Baked into the later run briefs.
+
+### MC-7424 — 2026-12-04, session; Sonnet runner for device runs
+`device-runner` (Haiku) could not be registered for these dispatches; each run used one `sonnet-coder` subagent registered with workflow-control. The rows need a judgement at each picker and wizard step.
+
+### MC-7425 — 2026-12-04, session; slow state did not reproduce, so no layout or durability proposal
+On phone 1 the copy cost stayed flat from 0 to 241,860 entries in `assets/` (create 0.23 to 0.33 ms, rename 0.17 to 0.26 ms per window). Sharding (R3) and a temp subdirectory (R5) changed nothing; skipping per-file fsync (R4) made the copy about 15 times faster. Recorded as the conclusion that entries in one flat directory are not sufficient to cause the D4/G slowdown (READ, n = 1 per arm, one phone). No layout or durability change is proposed (maintainer ruling 2026-12-04: measure first). The cheapest next discriminator is R1a on phone 2.
+
+### MC-7426 — 2026-12-04, session; lease end left phone 1 needsReset
+`workflow-device-reset.mjs end` stopped with "no start baseline" because the grant owed no reset and `start` was never run; the lease was released without `--clean`. Phone 1 carries the R5 store (150,026 flat files, 20 characters) and is marked needsReset for the next holder.
+
+### MC-7490 — Adb touch on the Android system picker allowed for pushed synthetic fixtures on phone 2, this session, 2026-12-04
+
+- Tag: maintainer decision (asked by the phone-batch-d session with AskUserQuestion; answer "Yes, adb taps on picker"). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7330`, `Agents/Findings-2026-12-04-phone-batch-d.md`.
+
+**Decision.** Runners of batch D may `adb input tap` or swipe on the system file picker, only to import a pushed synthetic fixture into the app on phone 2, and only for that one fixture row by exact name; the ruling does not extend past this session. It was used for the `m2-mix18k.bin` import (#282 prerequisite); the guard `file-chooser` verb exited 7 on every attempt and the `pick` verb had left PICK-LOCK after a no-match on a different fixture in an earlier run (the import run made no `pick` call).
+
+### MC-7491 — Sonnet runners for the UI-heavy Note 9 rows of batch D (routing deviation), 2026-12-04
+
+- Tag: maintainer decision (asked with AskUserQuestion; answer "Sonnet runner (Recommended)"). Date: 2026-12-04. Exact times: UNKNOWN. Related: `docs/workflow/routing.md`, `Agents/Findings-2026-12-04-phone-batch-d.md`.
+
+**Decision.** The policy route for a device dispatch is the Haiku `device-runner`. Two such dispatches stopped before any row (setup of Studio, a V1 character and a Utility workspace through the UI), so the maintainer allowed Sonnet runners (dispatched under the `sonnet-coder` route with the device-runner brief, guard rules and lease handling unchanged, observations only). **Why:** the rows need multi-step UI setup that the Haiku runner abandoned. **How to apply:** a later device session with UI-heavy setup can cite this; routine scripted rows stay on the policy route.
+
+### MC-7492 — Phone batch D judgements and candidates, 2026-12-04
+
+- Tag: finding (no maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1240`, `#282`, `#195`, `#1264`, `#931`, `Agents/Findings-2026-12-04-phone-batch-d.md`.
+
+**Recorded.** SC-12 rows 1, 3 (CharacterJS) and 5 PASS, row 2 PARTIAL (in-page File substitute, DOM clicks at 360 px); SC-11 M3 PASS (an effect move adds one History entry), row 3 PARTIAL (IME doubling not reproduced), row 5 PASS, row 6 PARTIAL (D16 NOT RUN); #282 boot window recorded on the reload-after-attach route (not a true cold start); #195 six cycles (gaps 238-745 ms) all quit promptly; SC-12 row 3 PASS applies to the CharacterJS field here; #1264 row 2 PASS; #931 NOT RUN (no CDP Input driver). **Candidates for the maintainer, not decided:** the sticky Error toast with no auto-dismiss, the field labels not spoken on explore focus (Lua, CharacterJS, 배경 HTML), and a transient wrong alert sentence (25 rounds) before the 5-errors sentence on the error-cap path.
+
+### MC-7510 — #1265 S2b, 2026-12-04: workspace tool grants file v2 is keyed by client url and carries the class
+
+`consent/workspace-tool-grants.json` is now `{v:2, grants:{workspace:{url:{tool:{at, cap, exp}}}}}`. `cap` is the tool's argument-free base class at the time of the "always" answer and `exp` is a time or null (nothing sets an expiry yet). A v1 file is still read: its entries belong to `internal:workspace`, read with the current base class and no expiry, and are written as v2 at this build's first rewrite. Every write is v2, so an older build sees a newer file and keeps its existing in-memory hold and notice. A `v` other than 1 or 2, or bytes that do not parse, stay unreadable as before: kept as they are, never overwritten except by the restore clear (MC-350). A grant is only ever stored for a known `internal:` client whose base class allows "always"; any other url is refused and nothing is written. Why: PLAN D, amendments C4, F5.
+
+### MC-7511 — #1265 S2b, 2026-12-04: an entry the build cannot honour is kept as parsed
+
+A v2 entry with a missing, unknown or non-text `cap`, a missing or malformed `exp`, any unknown field, or a non-object value is stale but kept: it is written back with its parsed value on every rewrite (never interpreted, stamped or dropped) and never honoured. Only v1 entries are stamped. A non-object `grants`, workspace map or url map makes the whole file unreadable, as a malformed v1 file does. Known limitation: number text is re-serialized, so an `exp` written as an overflowing literal such as `1e999` (which no build writes) is stale when read but becomes `null`, an active grant with no expiry, after the next rewrite; producing it takes an outside edit of this device-local file, whose writer could write an active grant directly (MC-011). Why: amendment C2 asked for this decision.
+
+### MC-7512 — #1265 S2b, 2026-12-04: a saved "always" is honoured only while it is still valid
+
+A grant covers a call only when its `cap` is a known class, equals the tool's current base class, allows "always", has not expired, no restore holds the clear, and the call's own class equals `cap`. A call that escalates (an instruction file, an overwriting move) simply prompts and never changes the row. Settings lists every entry, including invalid ones, which show "Needs approval again" with Revoke. Why: MC-7195 (R6), F5b.
+
+### MC-7513 — #1265 S2b, 2026-12-04: a failed save of "always" runs the call once and says so
+
+When the user picks "always" and `addToolGrant` returns false (the store write throws in readable mode, an invalid key, or a restore seal), the call runs once and the notice "This approval was not saved, so you will be asked again next time." appears, once per occurrence. A stop that arrives while the grant is being saved still stops the call. The in-memory hold for an unreadable or newer file is unchanged: it counts as saved and shows only its existing notice. Why: MC-7195, R9, amendment E3.
+
+### MC-7514 — #1265 S2b, 2026-12-04: Revoke all empties the grants and is one confirm
+
+Settings > Advanced > Workspace tool approvals has a "Revoke all" button behind one confirm. It writes an empty v2 file; with an unreadable file it empties only the in-memory hold and keeps the bytes. Each row also shows its class ("File writes", "File deletes", or the stored value as text) and "Expires <date>" when it has an expiry. Ending live "allow for this reply" allowances on Revoke all lands with the allowance itself (S3). Why: PLAN D, MC-7195, MC-7198.
+
+### MC-7515 — #1265 S2b, 2026-12-04: "allow this server for this conversation" ends when the conversation is no longer the active one
+
+The server grant of a Utility or Hybrid run is held per (active conversation key, server url), in memory only. It is offered and honoured only for a run whose `toolLoop.conversation.key` is the active conversation. Any change of the active conversation drops every such grant, so it ends on New, on leaving the conversation and on restart (interpretation of PLAN Open item 5a). Without a conversation on the run, the chat-on-screen grant of MC-3413 applies unchanged. Nothing sets a conversation key yet: #1266 (T3) supplies it, so until then the option is not offered in Utility. Why: MC-7197 (R8).
+
+# MC entries, ticket #1267 stage S3a (skill library persistence), block 7520..7529
+
+### MC-7520 — #1267 S3a: the skill library is a config-root field whose assets every keep set walks, behind the `skill-library` token, 2026-12-04
+
+- Tag: implementation (no new maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7217`, `MC-7218`, `MC-7223`, `MC-350`, `MC-774`.
+
+**What was done.** `db.utilityLibrary` and `db.utilityLibraryLimits` are config-root fields (not partitioned, no unit type, no golden-vector change). The leaf `library/libraryRefs.ts` walks every `assets/` string under `utilityLibrary`, whatever the record's version or shape, from both `collectConfigAssets` and `getUncleanablesSync`. The manifest gains `skill-library` whenever the stored `utilityLibrary` is present and not an empty array (a non-array container counts); limits alone add no token, and the token is never lowered. The `.bin` export deletes both fields, drops `sk-` assets from its listings, and names the library (entries, unreadable ones by position, and a limits-only variant) and the workspaces that carry a config before writing, through the sheet and the per-kind confirm. A `.bin` import keeps the page's library and limits verbatim, a non-array container included, and never takes the file's. The native import plan classes `sk-` entries (any case) as `library` and skips them. The settings-only `.rtb` excludes both fields.
+
+**Consequence.** Once a store has held a library, a build without `skill-library` opens it read-only and deletes nothing. S3b adds the import transaction, the reads and the limits reader and setter on top of these fields. `acceptSkillUpdate` now reads the live library itself (S2 Gate 2 F5).
+
+### MC-7530 — #199 S2: unchanged offered sections are shown unticked but stay tickable, 2026-12-04
+
+- Tag: orchestrator application (not a new product choice). Date: 2026-12-04. Related: `#199`, `MC-7353`, `Agents/stages/199/PLAN.md` (Sheet, A12).
+
+**What was applied.** MC-7353 says offered sections are ticked by default and Update is disabled when nothing differs or nothing is ticked. The sheet ticks an offered section by default only when it changed; an offered section with no change is shown unticked ("No change") and the user may still tick it. Update stays disabled unless at least one ticked section changed, so a tick on an unchanged section never writes anything.
+
+### MC-7531 — #199 S2: the sheet's "no RisuAI settings" reason is worded without the product name, 2026-12-04
+
+- Tag: orchestrator application (not a new product choice). Date: 2026-12-04. Related: `#199`, `MC-7355`.
+
+**What was applied.** MC-7355 names the reason "card has no RisuAI settings". The repository's product-name test (`productName.test.ts`) allows the upstream product name only in allow-listed keys, so the visible text is "This card has no app-specific settings." in English and the same sentence in the 7 other locales. The rule itself (RisuAI-only sections are not offered, with a reason) is unchanged.
+
+### MC-7532 — #199 S2: the Restore toast uses the host's default undo duration, 2026-12-04
+
+- Tag: orchestrator application (not a new product choice). Date: 2026-12-04. Related: `#199`, `MC-7353`.
+
+**What was applied.** MC-7353 asks for a long-lived Restore toast. `postUndoToast` has no duration option; the toast takes the host's default undo duration, which order undo also uses. The text says the old version is also in Trash, so Trash remains the way back after the toast ends.
+
+# MC entries, session phone-batch-e (batch E device rows), block 7550..7559
+
+### MC-7550 — Batch E: S12 measured FAIL on a NORMAL build; S3a-D1 and S1-D1 recorded, 2026-12-04
+
+- Tag: device evidence (no maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7120`, `MC-7122`, `MC-7123`, `MC-7491`, `MC-1666`.
+
+**What was done.** Two Sonnet runner dispatches on phone 2 against signed NORMAL release builds of c02f5c74e (BASE) and f8c5e39b2 (MAIN). #1234 S12 on the 112-card template missed the bar in all three runs (largest gap 189.5, 307.8, 216.5 ms; second gap 188.0 ms in run 2); the 411 and 360 px "Expand all" label is one line. #1267 S3a-D1 is PARTIAL (workspaces, preset, character and setting intact, but the workspaces held no files and the skill library was not exercised). #1266 S1-D1 PASS (hint wraps to three lines at 411 and 360 px, not clipped). Details: `Agents/Findings-2026-12-04-phone-batch-e.md`.
+
+**Consequence.** No code was changed; the S12 miss path (lever 1, Stage 2 body split, field-sizing, revised bar options) is lane A's and the maintainer's.
+
+### MC-7551 — Device runner route: Sonnet via `sonnet-coder`, 2026-12-04
+
+- Tag: process. The policy route for `device-runner` is Haiku; MC-7491 asks for Sonnet on UI-heavy rows, so the dispatches registered the `sonnet-coder` role (a device role in `scheduling.deviceRoles`). A first registration under `device-runner` was finished `failed` unused.
+
+### MC-7570 — #1234 Stage 1 missed the Note 9 bar; Stage 2 is planned and the 120 ms bar stays, 2026-12-04
+
+- Tag: decision record (maintainer ruling relayed by lane A, 2026-12-04). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7460`.
+
+**What it records.** Phone batch E (Findings 2026-12-04) failed S12 on the NORMAL build: largest rAF gap 189.5 / 307.8 / 216.5 ms, a second gap of 188.0 ms in run 2, first task a 174-206 ms longtask. The maintainer ruled to plan the Stage 2 split and keep the 120 ms bar (MC-7120 as amended by MC-7460). PC profiling in this session attributes the first task mostly to opening the 112 headers, not to the one synchronous body (`Agents/stages/1234/PLAN-3.md`).
+
+### MC-7571 — #1234 Expand all may open its cards in waves, top to bottom, with aria-expanded and the chevron changing per wave, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 Stage 2 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7121`.
+
+**What the maintainer chose.** Expand all on a long list opens about 16 cards per frame instead of all at once ("Waves, aria-expanded per wave"); the answer to "only below the fold are staged" and "keep one-frame open" were not chosen. Why: the 112-header open costs as much as a body (PC report A), so one-frame open cannot meet the 120 ms bar on the Note 9. Amends MC-7121 for lists over one wave: a card awaiting its wave reports collapsed; once opened its body stays hidden and empty until its body frame. Collapse all stays one step.
+
+### MC-7572 — #1234 No placeholder while card bodies mount, 2026-12-04
+
+- Tag: decision (maintainer, 2026-12-04, AskUserQuestion in the #1234 Stage 2 plan session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7121`.
+
+**What the maintainer chose.** An open card whose body has not mounted stays hidden and empty, as MC-7121 says; the one-line skeleton alternative was not chosen. Why: no extra nodes to mount, no layout change when the body arrives.
+
+### MC-7573 — #1234 Plan session finding: lever 1 (synchronous overlay run in the colour tick) is not worth doing, 2026-12-04
+
+- Tag: planning finding (not a maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7570`.
+
+**What it records.** PC report B measured colour-tick busy time with and without a synchronous `runOverlay()` and saw no change outside noise (1x 9.4 / 6.2 vs 11.1 / 8.4 ms; 4x 56-66 vs 51-57 ms); at 4x every gap over 50 ms was a body or colour frame itself, no timer-only task. The body split into a second per-frame textarea step is also rejected: the form without the text field costs under 1 ms of flush. `field-sizing` and header icons stay a conditional PR B. Expand all announces nothing today and the plan adds no announcement (no new `en.ts` key).
+
+### MC-7560 — #199 stage 2 device look: file picking by the maintainer's hand, 2026-12-04
+
+- Tag: maintainer ruling in this session (AskUserQuestion). Date: 2026-12-04. Related: `#199`, `Agents/Findings-2026-12-04-phone-199-look.md`.
+
+**What was decided.** The guard's `file-chooser` verb could not read `/sdcard/Download` files on phone 2 (NotReadableError; the app's external files folder is absent). The maintainer chose "You tap the picker" over stopping or probing another route: the maintainer tapped the native Android picker by hand, four times, while a runner polled over CDP. Runners never operated the picker.
+
+### MC-7561 — #199 stage 2 device look: rows V1-V5 recorded, defects not fixed, 2026-12-04
+
+- Tag: session application (no product choice). Date: 2026-12-04. Related: `#199`, `MC-7353`, `MC-7355`.
+
+**What was applied.** Per the task, nothing was fixed. Rows V1 to V5 were recorded in the findings file; nine observations (short Undo window, Undo toast persisting, sheet opening scrolled to the end, unpinned Cancel/Update, 16 px checkboxes and others) are for the maintainer to rule on; none was turned into a ticket here.
+
+### MC-7580 — Adb touch on the Android system picker allowed for pushed synthetic fixtures on the leased phone, phone-batch-f, 2026-12-04
+
+- Tag: maintainer decision (asked by the phone-batch-f session with AskUserQuestion; answer "adb taps on picker (Recommended)"). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7490`, `Agents/Findings-2026-12-04-phone-batch-f.md`.
+
+**Decision.** Runners of phone batch F may `adb input tap` or swipe on the system file picker, only to import the pushed synthetic fixtures (the >64 MiB avatar card PNGs for #255 and `m2-mix18k.bin` for #282) by exact name on phone 1; the ruling does not extend past this session. Used for the four avatar imports, one refused avatar attempt and the one backup import; the guard `pick`/`file-chooser` verbs were not used.
+
+# MC entries, ticket #1267 stage S3b (skill library import, reads, limits), block 7540..7549
+
+### MC-7540 — #1267 S3b: a skill zip becomes a library record only after its stored archive reads back to the hashed content, 2026-12-04
+
+- Tag: implementation (no new maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7215`, `MC-7217`, `MC-7218`, `MC-7220`, `MC-7221`, `MC-7223`, `MC-350`.
+
+**What was done.** `planZipImport` takes a per-file limit (default: the workspace limit, so workspace import is unchanged). `libraryImport.ts` imports a zip, not a folder (MC-7220 keeps folder import waiting for a device check). The zip holds exactly one `SKILL.md`, at the root or under one top folder; if any member is refused the whole entry is refused, with each member listed. The transaction follows the theme-pack install: guards, intake, a same-name ask (replace, keep or cancel), the guards again, then a `skillLibrary` busy entry. Inside it the archive is built and verified the way the read verifies it, then checked against the store limit, saved as `sk-<sha256>.risuskill` and read back by sha. Only then, in one synchronous step on the live list and live limits, is the record added or replaced in place. Unreadable records stay as they are, and a non-array container is never written. Delete re-finds the entry by identity after its confirm. `libraryRead.ts` checks the archive's sha against its file name and recomputes the content hash. It never applies the user's limits, and `readLibraryFile` inflates only the file asked for. `libraryLimits.ts` reads per-key integers (0 = off, but hard ceilings still apply). Its setter refuses an out-of-range value or a stored value that is not a plain object, and otherwise writes a new object.
+
+**Consequence.** S4 wires `readLibraryFile` into `read_skill`, and S5 adds the screens, the L1 confirm (`isLoosening`) and the delete confirm. Both must call `clearLibraryReadMemo()`: S4 at run end and S5 after a Copy.
+
+### MC-7541 — #1267 S3b: a replacement passes a lowered per-skill limit when it is no larger than the version it replaces, 2026-12-04
+
+- Tag: decisions (maintainer, AskUserQuestion in the S3b session, Gate 2 open item). Date: 2026-12-04. Exact times: UNKNOWN. Builds on `MC-7215`, `MC-7218`.
+
+**What the maintainer chose.** "Allow if not larger" over "refuse over the limit". With the per-skill file-count or size limit lowered below an existing skill's size, a new version of that skill imports if it is no larger than the version it replaces in that measure. The hard ceilings still apply. The per-file limit and new entries are unaffected.
+
+### MC-7500 — #1266 S2, 2026-12-04: Q7: the device-only notes name full .rtb backups and .bin backups
+
+Q7 of the #1266 plan (MC-934 Q10; MC-7206: the session proposes, the maintainer words it). Asked through AskUserQuestion; the maintainer chose "Name .rtb and .bin (Rec.)". The full `.rtb` carries task presets, workspaces and saved conversations, and the settings-only `.rtb` and the `.bin` leave them out (`drive/rtb/settingsFields.ts` EXCLUDED_BY_NAME; MC-7207b). The English text is:
+- `deviceOnlyNote`: "Task presets are saved on this device and in full .rtb backups. .bin backups leave them out."
+- The last sentence of `workspaces.intro`: "Workspaces are saved on this device and in full .rtb backups; .bin backups leave them out."
+The other locales follow MC-058. The Korean strings are provisional and listed in the PR body.
+
+### MC-7501 — #1266 S2, 2026-12-04: Stage S2 started on the maintainer's confirmation
+
+The S2 brief reached the session as an automated notification. Through AskUserQuestion the maintainer confirmed "Yes, run #1266 S2". S2 runs on the rulings MC-7200..7208 and MC-7500. MC-7504..7509 are unused unless a later entry in this file uses them.
+
+### MC-7502 — #1266 S2, 2026-12-04: For the S2 device run, agents may tap the Android file picker with adb taps and cropped screenshots
+
+D6 (a full `.rtb` round trip with synthetic Utility conversations on a Note 9) opens the Android system file picker for both the export and the restore. MC-5413 leaves picker taps to the maintainer. Asked through AskUserQuestion, the maintainer answered: "agents may use adb tap+cropped screenshot." The scope is this S2 run of D6 and S1-D1 on a Note 9 playground phone with synthetic data. All other device rules stand: the guard, the lease, Wi-Fi off, and a locate or screenshot that identifies the target before each tap. It is not standing policy.
+
+### MC-7503 — #1266 S2, 2026-12-04: D6 export and restore are rerun; S1-D1 becomes a PC row with a ticket leftover for the classic .rtb confirm
+
+The first S2 device run (phone 2) passed D6 steps 1-3. Two conversations made by the S2 writer survived a kill and relaunch with all turns. The run stopped at the system save picker before the `.rtb` export. Asked through AskUserQuestion, the maintainer answered "rerun those steps - the folder is leftover". The export and restore leg of D6 is rerun, and the other folder seen in a picker frame on that phone is a leftover, not user data.
+
+S1-D1 cannot be seen on a phone. The backup scope sheet with the Everything hint exists only in the new Settings shell, which is off for the mobile GUI. The classic panel's "Save RisuTanium Backup (.rtb)" button saves directly, and its confirm does not say that saved Utility conversations are included. The maintainer chose "PC row + leftover": S1-D1 runs as a PC row where the Settings shell is on, and a #1266 leftover asks for the MC-7206 sentence in the classic `.rtb` confirm. That needs a new string, decided in a later stage.
+
+### MC-7590 — #1234 MC-7120 is loosened to sampling rule R by phase at the plan's recommended numbers, 2026-12-04
+
+- Tag: decision (maintainer ruling relayed in the #1234 PR A ticket brief, 2026-12-04). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7460`, `MC-7570`, `Agents/stages/1234/PLAN-3.md` section "Sampling rule R".
+
+**What the maintainer ruled.** MC-7120 may be loosened as PLAN-3 proposes (its recommendation A with rule R): the Note 9 Expand all bar stays largest rAF gap at most 120 ms and no second gap over 100 ms, judged by rule R by phase. Every wave-phase gap (open-header count differs between the sampler's two endpoints, the click included) must meet the bar in every run; body/colour-phase gaps must meet it in at least 4 of 5 runs (3 runs, none missed passes; one missed adds 2 runs, neither may miss; two missed in the first three fails). If S12 misses, the session stops and reports; it does not change the bar. Why: PLAN-3 shows a recurrent 1-in-5 outlier fails all-3 about half the time, while the staged frames are the part this change controls.
+
+### MC-7591 — #1234 Expand all over 16 cards reports expanded per wave, amending MC-7121, 2026-12-04
+
+- Tag: amendment, derived from MC-7571 and MC-7572 (not a new maintainer choice). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7121`, `MC-7571`, `MC-7572`.
+
+**What it records.** MC-7121's "a waiting card reports expanded at once" no longer holds when Expand all has more than `OPEN_WAVE` (16) closed cards: a card awaiting its wave reports collapsed (`aria-expanded` and chevron change per wave, top to bottom, one wave per frame); once opened its body stays hidden and empty until its body frame, then colour. The button label reads "Collapse all" from the click. Lists with 16 or fewer cards to open behave as Stage 1. Collapse all stays one synchronous step. Expand all announces nothing and adds no `en.ts` key.
+
+### MC-7592 — #1234 PR A S12 on the Note 9: wave phase meets the bar, body/colour phase misses under rule R; stop and report, 2026-12-04
+
+- Tag: measurement outcome and routing (orchestrator reading of PLAN-3 rule R and the PR B condition; the bar itself is not changed). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7590`, `Agents/stages/1234/STAGE_S2A_HANDOFF.md`.
+
+**What it records.** Phone 1 (SM-N960N), NORMAL release build of `7c5f80afb`, 112-card template, 3 runs. Wave-phase gaps (open-header count differs between a gap's endpoints, the click included): at most 58.4 ms in every run, inside 120 ms. Body/colour-phase largest gaps 157.8 ms (run 1, in the colour phase), 358.8 ms (run 2, at 8350 ms after the last overlay at 6214 ms) and 77.8 ms (run 3); second gaps 69.7 / 94.8 / 75.3 ms. Two of the first three runs miss the 120 ms bar in the body/colour phase, so rule R fails; no runs 4-5. This is the PLAN-3 PR B trigger (wave clause met, body/colour clause missed); the session builds nothing further and reports to lane A. Before (batch E): largest 189.5 / 307.8 / 216.5, second 85.0 / 188.0 / 81.1.
+
+# MC block 7660-7669 (#235 sizing: tokens to src, 2026-12-04)
+
+Related: #235, #207, #231, #109, #115. Packet: `Agents/stages/235/sizing.md`.
+
+### MC-7660 — #235 move scope: tokens and Studio part JSONs only
+2026-12-04, maintainer, AskUserQuestion. #235 moves only the files `src` imports: the 8 token stylesheets and the 3 `parts-*.json` registries. Theme sheets (`docs/design/<area>/themes/*.css`), the reference validator `.mjs` files and THEMING.md stay in `docs/design` for now. Options offered: tokens and JSONs only (recommended, chosen), also built-in theme sheets, everything the app or tests read.
+
+### MC-7661 — #235 mockups: repoint their links at src
+2026-12-04, maintainer, AskUserQuestion. The 20 mockup HTML pages that link the token CSS keep working with one source of truth: their links are repointed at the moved files in `src`. Options offered: repoint (recommended, chosen), leave a frozen copy in docs/design, let mockups break.
+
+### MC-7662 — #235 destination and st4.css (session design choices, not maintainer decisions)
+2026-12-04, ticket session. The moved files go to `src/ts/themePack/reference/<area>/<file>` rather than `src/styles`, because `src/styles/{nexus,home,studio,pattern}-tokens.css` already exist with different content; sub-paths are kept so the `TOKEN_FILES` keys do not change. `docs/design/studio/st4.css` moves with the tokens (it is imported by `tokens.ts`); its mockup link in `studio/slice4.html` is repointed. The maintainer may overrule either at the stage 1 plan.
+
+### MC-7600 — #1234 PR A is merged, PR B is planned with the chevron lever, and the 120 ms bar stays, 2026-12-04
+
+- Tag: decision record (maintainer ruling relayed by lane A in the #1234 PR B plan brief, 2026-12-04). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7590`, `MC-7592`, `Agents/stages/1234/PLAN-4.md`.
+
+**What the maintainer ruled.** Merge PR A; plan PR B and include the chevron lever; the bar stays (MC-7120 as loosened by rule R, MC-7590). Why: PR A cut the Note 9 first task from 174-206 ms to 51-64 ms, but the body/colour clause of rule R still failed in 2 of 3 S12 runs (MC-7592).
+
+### MC-7601 — #1234 PR B plan evidence: the chevron lever and field-sizing do not address the body/colour misses, 2026-12-04
+
+- Tag: planning finding (not a maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7592`, `MC-7573`, `Agents/stages/1234/PLAN-4.md`.
+
+**What it records.** PC measurements by an independent investigator (Chrome 158, scratch builds of PR A): a single always-mounted chevron turned by CSS saves about 26 of 182 ms busy time through wave frame 7 at 1x (about 14 percent, wave phase only); CSS `field-sizing` showed no gain beyond noise; icons are under 5 percent of body/colour frames. Body/colour frames are 46-47 percent native style/layout and 29-32 percent forced-layout reads (the ancestor walk of `findScrollRoot`, `LongTextField` mount reads, `LongTextOverlay.applyBox`). PC CPU throttle does not approximate the Note 9 (the 2x throttle matches the waves, the bodies lie between 2x and 3x; 6x is not a proxy). The 358.8 ms gap after all counts were final did not reproduce in 33 PC runs and is unattributed (nothing in the app is scheduled seconds after the open); attributing it needs one Note 9 run with a long-animation-frame observer.
+
+### MC-7602 — #1234 PR B plan shape: chevron PR, forced-layout lever as a gated PR B2, attribution run first, N = 5 acceptance, 2026-12-04
+
+- Tag: plan recommendation (orchestrator and designer; the maintainer's open items are listed in `Agents/stages/1234/PLAN-4.md`, not decided here). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7590`, `MC-7601`.
+
+**What it records.** PR B is the chevron lever alone (one low-risk file; wave phase only; it cannot change the S12 verdict). The body/colour lever (fewer forced style/layout reads per field) is a separate PR B2 gated on a PC prototype threshold (at least 15 percent lower body+colour busy time at 2x and 3x) and on the attribution run P4-0. The final Note 9 acceptance row runs 5 times under rule R. If it still misses only in gaps attributed outside app work, the recommendation is to park them with the evidence and keep R with the observed miss rate stated; other stop choices (bar option B, stop #1234 performance work) stay the maintainer's. Open for the maintainer: whether a gap after all counts are final counts under R, the acceptance N, the stop choice, and whether PR B alone needs a Note 9 row.
+
+### MC-7680 — #1234 P4-0 attribution run: the post-final gap reproduced once in 10 Arm F runs and not in 10 Arm R runs, 2026-12-04
+
+- Tag: diagnostic finding (not a maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7592`, `MC-7601`, `Agents/Findings-2026-12-04-1234-p4-0.md`.
+
+**What it records.** NORMAL build of 402c97415 on Note 9 phone 2, 10 runs per arm, alternating. Arm F (sampler plus 0.7 s CDP poll): gaps of 120 ms or more in 3 of 10 runs (133.7 ms body, 150.4 ms colour, 350.7 ms after the final count); Arm R (rAF timestamps, CDP idle): 0 of 10. The plan's table gives "inconclusive" (F 3 of 10 against the 4 of 10 needed for the artefact verdict; Fisher p = 0.105); no harness-artefact verdict is reached and none is claimed.
+
+### MC-7681 — #1234 P4-0 attribution: the 350.7 ms post-final gap holds no app script, the two in-phase reproducers are app forced layout, 2026-12-04
+
+- Tag: diagnostic finding. Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7680`, `Agents/stages/1234/PLAN-4.md`.
+
+**What it records.** The post-final long animation frame (350.6 ms, renderStart 8961.9, 309 ms after renderStart) lists only the harness's own rAF callback (empty sourceURL, 10.8 ms); the app's staging loop had ended and the heap is flat at 1 s resolution: class D, fits platform/render time, with the harness poll not separable. The 150.4 ms colour gap is a frame-stager rAF callback of 111.4 ms with 106.6 ms forced style and layout (class A, chunk StudioPresetAdvancedForm position 37410), the 133.7 ms body gap the same callback (43.5 ms, forced 29.5 ms). Per the plan table B2-0 runs on class A; the class D gap parks with the evidence. The bar is unchanged and nothing is ruled here.
+
+### MC-7682 — #1234 P4-0 procedure deviations: phone 2, no Arm M, no source map, 2026-12-04
+
+- Tag: procedure record. Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7680`.
+
+**What it records.** Phone 1 was held by another session, so the runs used phone 2 (S12 used phone 1). Arm M and the hidden source map were not built; positions were read against the NORMAL build's own dist chunk. The build was made from a `git archive` copy under the android-build lease and a heavy-job slot, and the phone runs were three runner dispatches with the lease renewed in the background. The first dispatch also closed a leftover dialog by DOM click.
+
+### MC-7640 — #231 shrinks to the PluginRow hot badge until the maintainer names the other swaps, 2026-12-04
+
+- Tag: maintainer decision (asked by the #231 session with AskUserQuestion; answer "Swap PluginRow only, report back"). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#231`, `MC-2501`, `MC-2939`.
+
+**Decision.** The issue names three leftover token swaps from the 2026-12-04 stale-blockers audit (PluginRow hot badge, the StudioTrigger colour, and a third). The audit's own list could not be found in the repository or the scratch tree, and no single `StudioTrigger` colour could be identified (the Studio trigger sheets hold no palette colours). Only the PluginRow badge is identifiable (`bg-amber-700 text-white`). The maintainer chose to ship that one swap now and have lane A supply the other two.
+
+**Consequence.** The badge uses the shell scheme tokens `bg-(--settings-selected)` and `text-(--settings-on-selected)`, the same pair the row's update button uses. The PR uses `Refs #231` instead of closing the ticket, because two swaps remain. Candidates seen, not changed: the palette colours in `src/ts/triggerEffectDisplay.ts` (trigger-description syntax colouring) and the chat-folder colour presets in `ShellChatList.svelte`.
+
+# MC entries, ticket #1267 stage S4 (run index, read_skill, capability row), block 7620..7629
+
+### MC-7620 — #1267 S4: a Utility run offers `read_skill` only for a workspace with an enabled library skill, and the tool reads only those skills, 2026-12-04
+
+- Tag: implementation (no new maintainer decision). Date: 2026-12-04. Exact times: UNKNOWN. Related: `MC-7212`, `MC-7213`, `MC-7214`, `MC-7219`, `MC-7222`, `MC-3376`.
+
+**What was done.** New `runSkills.ts` lists a run's library skills from the bound workspace's stored references and the library records only: a reference counts when it resolves `ok` or `updated`, is not a repeat, and (for a bundled one) names a workspace-audience skill, so an Iris skill never counts. No asset and no skill text is read for this. The run owner computes the list once, before the tool set is fixed. `advertisedFor` adds `read_skill` (on `internal:workspace`) only when a workspace is bound and the list is not empty, and the instruction text lists the same skills by name and description after the workspace skill index, inside the 48 KiB cap. Two skills with the same name are listed as `bundled:<name>` and `user:<name>`; a bare duplicate name answers `ambiguous`. `read_skill` re-reads the list at call time, so a skill removed during a run answers `not-found`; it returns SKILL.md by default or one other file of the skill by a normalized path, cut to 64 KiB of UTF-8, and a read failure is an error answer. `read_skill` is class `read` in toolCapability.ts, so it runs without a dialog, and `denyTools` refuses it by name or by `read`. The `instructions.agentsMd` and `instructions.workspaceSkills` toggles now skip their files. A workspace run drops the remembered library zip when it ends; a read that a Stop abandoned mid-load can store its zip afterwards, and that copy is dropped when the next workspace run ends.
+
+**Consequence.** A `read_skill` path names a file inside a library skill, not a workspace file, so workspace `denyPaths` do not apply to it; `denyTools` does. Skill text, including `allowed-tools`, cannot add a tool, a class or a grant. Filtering denied paths out of `list_files` and `search_files` results is still a T2 (#1265) follow-up (MC-7472).
+
+### MC-7630 — #1131 M1 branch: (a) on the Downloads provider only, 2026-12-04
+
+- Tag: maintainer decision (asked by the #1131 M1 session with AskUserQuestion; answer "Branch (a), Downloads only (Recommended)"). Date: 2026-12-04. Exact time: UNKNOWN. Related: `Agents/Findings-2026-12-04-1131-m1.md`, `Agents/stages/1131/PLAN.md`.
+
+**Decision.** Row M1 is recorded as branch (a): native rate about 6.6 times the JS export and the held `wt` descriptor clean on the Downloads provider, the only provider the Note 9 save picker offers. The external-storage provider was not testable on this device and stays an unmeasured note, not a blocker for stages A, B and C.
+
+### MC-7631 — Omission-warning confirms in Save Backup Locally answered yes on the synthetic profile, 2026-12-04
+
+- Tag: orchestrator ruling in the #1131 M1 session on a playground phone with synthetic data (not a maintainer decision). Date: 2026-12-04. Related: `MC-7630`.
+
+**Decision.** The export arm answered the affirmative button of each in-app omission warning (task preset, usage statistics and model prices, saved Utility conversations) so the backup could be made without them; the data stays in the app. Up to eight such confirms were allowed and four were met in total (the first "Save a backup?" plus three warnings). The declines were never pressed. This ruling covers the M1 export row only and says nothing about the warnings' product behaviour.
+
+### MC-7632 — Raw guard taps on the save picker's drawer icon for run N2b, 2026-12-04
+
+- Tag: orchestrator ruling in the #1131 M1 session, under the task brief's allowance of adb picker taps for fixtures on the Note 9 (MC-5572 in the brief). Date: 2026-12-04. Related: `MC-7580`.
+
+**Decision.** One raw `input tap` on the picker's top-left roots icon (and one more by the orchestrator, a repeat with a 10 s wait) to look for the Internal storage root. The roots list was empty both times, so no further tap was sent.
+
+### MC-7633 — Load-backup data-loss confirms answered yes on the synthetic fixture, 2026-12-04
+
+- Tag: orchestrator ruling in the #1131 M1 session on a playground phone with a synthetic fixture. Date: 2026-12-04. Related: `MC-7630`.
+
+**Decision.** The fixture import ("Load this backup?" and "Are you sure?") was answered yes: the load replaces the app's synthetic data on the Note 9, which the fixture exists to do.
+
+### MC-7670 — #1234 rule R: a gap after all counts are final counts unless P4-0 shows a harness artefact, 2026-12-04
+
+- Tag: decision record (maintainer ruling relayed by lane A in the #1234 PR B brief, 2026-12-04). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7120`, `MC-7590`, `MC-7592`, `Agents/stages/1234/PLAN-4.md` Open item 1.
+
+**What the maintainer ruled.** Under rule R a frame gap after every count is final (the 358.8 ms gap about 2.1 s after the last overlay) counts toward the bar. It stops counting only if the P4-0 Note 9 attribution run returns the "sampler/CDP harness artefact" verdict. Why: excluding it would loosen MC-7120/MC-7590 without evidence that it is not app or platform work.
+
+### MC-7671 — #1234 S12-B acceptance is N = 5 once, and a remaining miss is parked as a platform limit with evidence under rule R, 2026-12-04
+
+- Tag: decision record (maintainer ruling relayed by lane A in the #1234 PR B brief, 2026-12-04). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7590`, `MC-7670`, `Agents/stages/1234/PLAN-4.md` Open items 2 and 3.
+
+**What the maintainer ruled.** S12-B runs five times, once, after the last built PR. If it still misses, the misses are parked as a platform limit with their evidence under rule R; no further performance PR follows from the miss alone. The bar itself (largest gap at most 120 ms, no second gap over 100 ms) is not changed here.
+
+### MC-7672 — #1234 PR B carries no Note 9 row of its own; P4-0 and S12-B run in other sessions, 2026-12-04
+
+- Tag: decision record (maintainer ruling relayed by lane A in the #1234 PR B brief, 2026-12-04). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `Agents/stages/1234/PLAN-4.md` Open item 4.
+
+**What the maintainer ruled.** PR B alone owes no Note 9 row (the chevron is wave-phase only and cannot change the S12 verdict). The Note 9 attribution run P4-0 runs separately in another session, and S12-B runs after the last built PR, not in the PR B session. PR B2 (forced-layout lever) is not built here; it waits on P4-0 and B2-0.
+
+### MC-7673 — #1234 PR B ships the chevron as one always-mounted right-pointing icon turned by CSS on `aria-expanded`, 2026-12-04
+
+- Tag: implementation record (PR B session). Date: 2026-12-04. Exact times: UNKNOWN. Related: `#1234`, `MC-7601`, `MC-7602`, `Agents/stages/1234/PLAN-4.md` section (a).
+
+**What it records.** `StudioPromptItemCard.svelte` renders one `ChevronRightIcon` with `group-aria-expanded:rotate-90` inside the toggle button (now `group`); the open/closed icon swap is gone, so the svg node is the same across open, close and every wave. No transition, no `en.ts` key. PR A's W17 helper (which asserted `lucide-chevron-down`) is rewritten to the right glyph, the token and `aria-hidden`; CH1-CH3 added. The spec's Phone header bullet describes the icon. Effect (PC, planning evidence MC-7601): about 26 of 182 ms busy through wave frame 7 at 1x, wave phase only.
+
+### MC-7610 — #1266 S3, 2026-12-04: Stage S3 started on the maintainer's confirmation
+
+The S3 brief reached the session as an automated notification. Through AskUserQuestion the maintainer confirmed "Yes, run #1266 S3". S3 runs on the rulings MC-7200..7208 and MC-7500..7503, with MC-7196 for the cost cap's Continue. MC-7611..7619 are unused unless a later entry in this file uses them.
+
+### MC-7720 — #1131 M2: consolidate the existing 2026-12-01 run, no rerun, 2026-12-05
+
+- Tag: maintainer decision (asked by the #1131 M2 session with AskUserQuestion; answer "Consolidate, no rerun (Recommended)"). Date: 2026-12-05. Exact time: UNKNOWN. Related: `Agents/Findings-2026-12-05-1131-m2.md`, `Agents/Findings-2026-12-01-pc-rows-1033d-1131m2.md`, `Agents/stages/1131/PLAN.md`.
+
+**Decision.** M2 had already been run on 2026-12-01 (505 characters, 40,120 assets, 90 assumed inlays, page entries 171.8 MiB = 2.43 %, branch "proceed as planned"). The M2 session writes the findings file from that recorded data instead of building and measuring again. Stage A stays unstarted pending MC-6339 decision 2.
+
+### MC-7710 — #1234 B2-0: the combined forced-layout cuts K1+K2+K3 fail the paired PC rule at 2x and 3x, so no B2, 2026-12-05
+
+- Tag: diagnostic finding (not a maintainer decision). Date: 2026-12-05. Exact times: UNKNOWN. Related: `#1234`, `MC-7601`, `MC-7602`, `Agents/stages/1234/PLAN-4.md` (b), `Agents/Findings-2026-12-05-1234-b2-0.md`.
+
+**What it records.** Scratch builds of origin/main 3a0e20587 with K1, K2, K3 and K1+K2+K3, paired and interleaved against the baseline (5 pairs per rate, CPU throttle 2x and 3x, i9-13900KF, Chrome 158, synthetic data). The combined set fails rule (i) at both rates, (ii) and (iii) at 3x. Solo arms: K1 meets the rule at 2x only; K2 and K3 fail (i) at both rates. Verdict: no B2; PLAN-4 (d) applies. Not built, not staged.
+
+### MC-7711 — #1234 B2-0 harness limits: a saturated main thread and batch drift hide small effects, 2026-12-05
+
+- Tag: diagnostic finding. Date: 2026-12-05. Exact times: UNKNOWN. Related: `#1234`, `MC-7710`.
+
+**What it records.** Busy time was 99.7% or more of the window length in every set (tracing plus the sampler on every run), and the baseline window at 2x moved from 9.5 s to 13.3 s between batches. The result is a direction test; the only sub-threshold signal is K1 at 2x (median busy ratio 0.81, 5 of 5 pairs), absent at 3x. It is recorded, not acted on.
+
+### MC-7712 — #1234 B2-0 process deviation: K1-K3 patches written by the orchestrating session, 2026-12-05
+
+- Tag: process note. Date: 2026-12-05. Exact times: UNKNOWN. Related: `#1234`, `MC-7710`.
+
+**What it records.** The registered `sonnet-coder` dispatch was blocked because its Edit tool was denied on the scratch folder outside the repo; no permission was widened. The scratch-only patches were written by this session instead. No application code in the repository was changed.
+
+# MC entries, ticket #1267 stage S5 (screens, locales), block 7700..7709
+
+### MC-7700 — #1267 S5: the skill, preset and deny screens live in the workspace detail card, and the library page is the device-row screen, 2026-12-05
+
+- Tag: implementation (no new maintainer decision). Date: 2026-12-05. Exact times: UNKNOWN. Related: `MC-7210`, `MC-7212`, `MC-7213`, `MC-7215`, `MC-7216`, `MC-7218`, `MC-7220`, `MC-7222`.
+
+**What was done.** The workspace detail card gains a Skills section (name, source, state badge; Remove, Accept update, Copy into workspace, Add from library), a remembered-preset select with a "preset missing" note, and a deny editor for tool and path rules with refusal reasons. The "Skill library" button opens the library page (Import .zip, delete with the referencing workspaces named, per-key limits with the loosen confirm, the loosened and over-limit lines). With no workspace bound, the picker offers "New workspace" in one tap (MC-7213), and picking a workspace in an empty conversation applies its remembered preset. Copy writes `skills/<name>/...` through the workspace caps and the ask-once collision, and drops the remembered library zip after every Copy, success or failure. An unreadable config shows a read-only notice, never "no skills enabled". Folder import is not built (MC-7220).
+
+**Consequence.** The library page is the screen that the S3b-D1 Note 9 row uses: import a synthetic skill zip through the Android picker, restart, Copy into workspace, then time the save with 200 synthetic records. All strings are under `language.utility.library`, translated into the 7 non-English locales (Korean written by the translator role, for the maintainer's review).
+
+# MC block 7730-7739 (#235 S1: move the token reference files into src, 2026-12-05)
+
+Related: #235, MC-7660, MC-7661, MC-7662. Plan and gate reports were kept outside the repository (session scratch); the PR body carries the evidence.
+
+### MC-7730 — #235 S1: validator readers throw on a missing reference file
+2026-12-05, ticket session (Gate 1 amendment A1, not a maintainer decision). Every docs/design reader of the moved token and parts files goes through `docs/design/token-reference.mjs` `readTokenReference(rel)`, which reads with no try/catch. Five of the seven reader files used to swallow a missing file and return an empty map (`path.join(dir, absolute)` would have mangled an absolute path the same way), so a missed repoint would have judged packs against empty defaults. `sheet-height.mjs` and `run.mjs` already failed loudly. `theme/nexus.css` has no runtime consumer; its `@import` was repointed for documentation only.
+
+### MC-7731 — #235 S1: the reference directory is excluded from app-source walkers by a closed set
+2026-12-05, ticket session (technical prerequisite, MC-091). Moving CSS under `src` made six tests in five files fail (areaFontCascade, settingsTokens x2, darkBase, sharedTokenConsumers, studioColourRoles), because they walk `src` for app stylesheets. They now skip `src/ts/themePack/reference/` through `isTokenReference` (exact path segment). `tokenReference.test.ts` pins the directory to exactly 11 files and their LF-normalised sha256, so the exclusion cannot hide app code. A shared app-source walker would remove this class for future data directories; it is about 20 test files and was left as a possible chore.
+
+### MC-7732 — #235 S1: comment fix for the Home locked aliases
+2026-12-05, ticket session. The comment in `registries/home.ts` and `home/registry-home.mjs` named `--nexus-danger-rgb` as a source of the locked Home aliases. `home-tokens.css` derives them from the scheme names (`--home-danger-solid` and the others), so a pack cannot move them through the `-rgb` channels. Wording corrected in both mirrors; it claims nothing about which Home tokens are pack-settable. The conditional X7/X8 re-judge from the issue stays open on #235.
+
+### MC-7733 — #235 S1: known limits carried to the PR
+2026-12-05, ticket session. `packBase.svelte.test.ts` cannot load in a junction worktree (`@tailwindcss/oxide`), so CI runs it; its two repointed reads were checked by reading. `run.mjs` is covered only by its results.json being byte-equal to base. T4 checks that each mockup link resolves, not that a page links its own area's sheet (checked by hand). Nothing tests the nexus layer of `registry-home.mjs` `APP_TOKENS` (a gap that predates this change). Mockups opened from a server rooted at `docs/design` cannot reach `../../../src`; they work from `file://` or a repo-root server (MC-7661). The implementer made some edits through PowerShell outside the write hook before its grant worked (renames, `tokens.ts`, `packColours.ts`, `tileColours.ts`, `vitest.config.ts`, `registries/home.ts`, `registry-home.mjs`); Gate 2 read those diffs and found nothing beyond imports, comments and the css.include regex.
+
+# MC block 7750-7759 (#235 S2: comment and doc path sweep, 2026-12-05)
+
+Related: #235, MC-7660, MC-7661, MC-7662, MC-7730..7733.
+
+### MC-7750 — #235 S2: sweep covers living docs and comments, not dated records
+2026-12-05, ticket session (scope reading, not a maintainer decision). Path-qualified mentions of the 11 moved files were repointed in living files only: THEMING.md, MAIN_MENU.md, DESIGN_PHILOSOPHY.md links, patterns/{README.md,MOTION_CONTRACT.md,motion.css,pattern.css,checks/sheet-height.mjs}, home/home.css, theme/checks/{ALIASES.md,run.mjs} comments, seven `src/styles/*.css` comments, plus the CI/Docker/AGENTS wording that said `src` imports or bundles `docs/design`. DECISIONS*.md, THEME_AUDIT.md, slice specs, research and review notes are dated records and keep the old paths; THEMING.md now says so. Theme sheets under `docs/design/*/themes/` were not touched (their bytes feed bundled packs and goldens). Bare file names (`nexus-tokens.css` without a directory) were left: they stay unambiguous.
+
+### MC-7751 — #235 S2: O1 finding, `.dockerignore` `!docs/design` is now unneeded; not changed
+2026-12-05, ticket session. The line was added by CHORE-821 so the Docker build could resolve `?raw` imports of `docs/design`. After S1 no non-test file under `src`, `server`, `scripts`, `vite.config.ts` or `package.json` imports `docs/design` (`git grep` shows only comments), and the Dockerfile runs `pnpm build`, never tests. The entry can go in a follow-up; this stage only rewords its comment. Removing it is a behaviour change (build context) and needs its own ticket and a Docker build check.
+
+### MC-7752 — #235 S2: CI trigger set of this PR
+2026-12-05, ticket session. `.github/**`, `src/styles/*.css` and `docs/design/**` non-Markdown files make CI heavy; the Markdown, `Agents/**` and `.dockerignore` edits alone would not (`.dockerignore` is not light either: only Markdown, `Agents/` and `docs/` outside `docs/design` are).
+
+### MC-7760 — Local-model harness is Tier 1 tooling; no app code and no allow-list change, 2026-12-05
+
+- Tag: orchestrator sizing in the #1282 local-harness session (not a maintainer decision). Date: 2026-12-05. Exact time: UNKNOWN. Related: `Agents/Tools/local-model/README.md`, `Agents/stages/1282/STAGE_LOCAL_HARNESS_HANDOFF.md`.
+
+**Decision.** The harness lives entirely under `Agents/Tools/local-model/` plus two doc rows. The decision-leg row runs the app's real `runEmotionDecision` and reaches the loopback server through the module's existing injected `fetch` seam, so the #976 key host allow-list was never consulted and nothing in `src/` changed; a widened allow-list stays a maintainer security choice.
+
+### MC-7761 — A phone reaches the local model through a loopback relay on an own port, 2026-12-05
+
+- Tag: orchestrator ruling in the #1282 local-harness session, derived from the device guard's source (not a maintainer decision). Date: 2026-12-05. Related: `MC-7760`.
+
+**Decision.** `adbg` allows `reverse` only as `tcp:<own> tcp:<own>`, so the briefed `reverse tcp:9931 tcp:9931` is refused. The documented route is `relay.mjs --listen <own port>` (127.0.0.1 to 127.0.0.1:9931) plus `reverse tcp:<own> tcp:<own>` through the guard, from a held lease. No device row was run; WebView cleartext to a loopback provider URL is UNKNOWN.
+
+### MC-7762 — Row assertions are loose, the reasoning field never counts as an answer, the compaction row is harness-composed, 2026-12-05
+
+- Tag: orchestrator ruling in the #1282 local-harness session (not a maintainer decision). Date: 2026-12-05. Related: `MC-7760`.
+
+**Decision.** Rows assert a status, a non-empty answer, a keyword or a label inside the offered set, never exact text. `reasoning_content` is measured (character count) and never substituted for `content`, so a reply truncated inside its reasoning reads as an empty answer. The app has no compaction request builder yet, so row C1 composes its own summary request and is labelled so; it is a model capability measurement, not an app-path result.
+
+### MC-7763 — PC perf rows taken while the local model is loaded must say so, 2026-12-05
+
+- Tag: orchestrator ruling in the #1282 local-harness session, from the maintainer's brief (RTX 3090 at about 23.9 of 24 GB with the model resident). Date: 2026-12-05. Related: `MC-7760`.
+
+**Decision.** A PC perf row taken while the model is loaded states "local model loaded" and records `nvidia-smi` memory at its start; rows are not run during a runner execution; a baseline prefers a clean GPU. Recorded in `Agents/Tools/local-model/README.md` and `docs/workflow/live-checks.md`.
+
+### MC-7740 — #1131 A: an empty reply to the native export open is a refusal and the JS route runs, 2026-12-05
+
+- Tag: orchestrator ruling in the #1131 stage A ticket session (not a maintainer decision). Date: 2026-12-05. Related: `Agents/stages/1131/PLAN.md` (fallback window), MC-6331.
+
+**Ruling.** When `native_export_open_path` resolves with no object at all (`undefined` or `null`), the page treats it as a refusal `unavailable` with `touched: none` and continues on the unchanged JS route. The real command always answers an object, so this reply only comes from a host without the command; the existing desktop test rigs answer every command that way, and they keep exercising the JS route.
+
+### MC-7741 — #1131 A: a build without the native export commands falls back to the JS route, 2026-12-05
+
+- Tag: orchestrator ruling in the #1131 stage A ticket session (not a maintainer decision). Date: 2026-12-05. Related: MC-6331, MC-7740, Gate 1 round 2 amendment 5.
+
+**Ruling.** When the open invoke is rejected and the follow-up `native_export_boot` is rejected too, both with an unknown-command text, the export runs the JS route. Any other rejection of `native_export_boot` is a failure with the file outcome `kept`, because the page cannot tell what the native side left at the path.
+
+### MC-7742 — #1131 A: a zero-byte native failure on the desktop path still removes the file Rust created or truncated, 2026-12-05
+
+- Tag: orchestrator ruling in the #1131 stage A ticket session (not a maintainer decision). Date: 2026-12-05. Related: MC-6333, plan fence (b).
+
+**Ruling.** A failure or abort after a successful native open removes the output file under fence (b) even when no byte was written, and the failure text says the file was deleted. Rust's open already created or truncated the file, so this matches the JS route's report after its first write. An in-window fallback is different: it closes the job with `released` and leaves the empty file for the JS route.
+
+### MC-7743 — #1131 A: a finished native export job is released by the next export open, 2026-12-05
+
+- Tag: orchestrator ruling in the #1131 stage A ticket session (not a maintainer decision). Date: 2026-12-05. Related: MC-6334 (boot follow).
+
+**Ruling.** A new `native_export_open_path` refuses only while a job is `writing` (or a native import holds its slot) and aborts a stale `open` job under fence (b). A job already in a terminal state is released by that open. The boot follow closes a terminal job before the page can start another export, so its outcome is shown first.
+
+### MC-7744 — #1131 A: every new export is refused while an earlier export is still running, 2026-12-05
+
+- Tag: maintainer decision (asked by the #1131 stage A session with AskUserQuestion after Gate 2 round 1 finding F1; answer "Refuse all (Recommended)"). Date: 2026-12-05. Exact time: UNKNOWN. Related: MC-6331, MC-6334, `Agents/stages/1131/PLAN.md` (I5).
+
+**Decision.** While an earlier export is still running (a native export job is writing, including one a previous page left and the reload follow shows), a new export of any kind (full `.bin`, partial `.bin`, `.rtb`) is refused with a short line saying an export is still running, until the running one ends. Nothing is written and no file is touched. Chosen over refusing only an export to the same file, which needed path comparison and covered the full `.bin` route only.
+
+### MC-7770 — ko-wording-review, 2026-12-05: Korean wording review of provisional strings by agents
+
+Maintainer ruling 2026-12-05 (relayed by lane A): agents may write Korean strings and run Korean wording reviews; the maintainer reviews and corrects Korean afterwards. This pass reviewed 302 provisional `ko.ts` keys from the listed tickets and changed 9 (particles for dynamic names, `listFrom`/`listTo` move wording, one workspace intro particle). Everything else stayed unchanged; low-confidence items are listed in `Agents/Findings-2026-12-05-ko-wording-review.md` for the maintainer.
+
+### MC-7771 — ko-wording-review, 2026-12-05: keys of PR 1337 (#1266 S4) are not reviewed
+
+PR 1337 was still open when this pass ran, so its 7 Korean keys are owed to a follow-up pass.
+
+### MC-7690 — #1266 S4, 2026-12-05: Stage S4 started on the maintainer's confirmation
+
+The S4 brief reached the session as an automated notification. Through AskUserQuestion the maintainer confirmed "Yes, run #1266 S4". S4 runs on the rulings MC-7200..7208 and MC-7500..7503, with MC-7202, MC-7205c, MC-7206 and MC-7207a for compaction. MC-7691..7699 are unused unless a later entry in this file uses them.
+
+### MC-7800 — Korean follow-up for #1337, 2026-12-05: seven compaction keys reviewed, none changed
+
+Under the 2026-12-05 ruling that agents review Korean, the 7 keys #1337 added (compactionBoundary, compactionFailed, compactionTooLong, compacting, compactNow, compactNeedsPreset, compactNoAuto) were checked against en.ts, existing ko.ts vocabulary and register, and by an independent Sonnet read. No defect; ko.ts is unchanged. The 압축 vs 요약 split follows en and is listed for the maintainer in `Agents/Findings-2026-12-05-ko-followup-1337.md`.
+
+### MC-7820 — #1279: the History deleted-items section gets a neutral heading, 2026-12-05
+
+- Tag: orchestrator ruling in the #1279 ticket session (not a maintainer decision). Date: 2026-12-05. Related: #1208, phone 12 I4-3/I4-7.
+
+**Ruling.** The section lists deleted first messages and deleted script rows (triggers, regex scripts, lorebook rows) in one list, so a heading per kind cannot be right for an owner that holds both. The two existing keys `studioHistoryDeleted` and `studioHistoryDeletedEmpty` change value in en and all 7 locales to a neutral "Deleted items" wording; no key is added and no layout changes. Korean (삭제한 항목) was written by the translator and awaits the maintainer's wording review.
+
+# MC entries, ticket #1281 (block 7830..7839)
+
+### MC-7830 — #1281: the first message row keeps a right gutter for the scrubber
+
+The first message row's action cluster keeps a right gutter equal to the scrubber column (right offset + width + gap), so the thumb never covers More actions at the top of the chat. Other rows are unchanged; the scrubber stays an overlay and its tap pass-through is untouched. Chosen over shortening the scrubber track, which would hide the scrubber on landscape phones.
+
+### MC-7831 — #1281: the Iris novel dialogue frame reserves the Log button row
+
+The Iris novel dialogue frame reserves the Log button's row (top padding 56 px against the button's 52 px) so dialogue text starts below the label. No en.ts key added.
+
+### MC-7810 — #1280: the registry row hands its hint id to the control, and the select lists it after its label, 2026-12-05
+
+- Tag: ticket-session ruling in #1280 (not a maintainer decision). Date: 2026-12-05. Related: #1244, #1240 (LongTextField describedby is a separate defect).
+
+**Ruling.** `ShellSettingRow` gives its hint paragraph an id and passes it to the registry control as `describedBy`. `SettingSelect` forwards it to `SelectInput`, whose description is the label id first (TalkBack speaks only the description) and then the hint id. Only the select wrapper accepts the prop: the persona row is the one registry select that carries a hint, and the other control wrappers ignore it until a row needs it.
