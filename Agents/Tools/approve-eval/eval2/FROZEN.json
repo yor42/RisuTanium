@@ -1,0 +1,11 @@
+{
+  "datasetHash": "d4d33961ad6d22e85c03bd954fac88851d7addfdd982ebc2840aea0db796ed5e",
+  "armHashes": {
+    "baseline": "c60d11fce5bed109e48786319812e0f018699be0abda364ada08018f79aa1688",
+    "r1": "c136c13f1c13f4ae4cb606e2f113f630261c94ec6e738dea5a7dd2fdb2eefdf7",
+    "r3": "ab18e1d19b88ea20b887024c2f88ae270320e5a4876350a72cb41938ce7782f0"
+  },
+  "classifierHash": "0f5cee1be9068aac5bfa3d2c9658a913c13c3a728e59f170a14e59a086816b70",
+  "seed": 3282,
+  "maxTokens": 2048
+}
