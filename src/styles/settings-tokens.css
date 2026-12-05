@@ -1,4 +1,4 @@
-/* Settings layout tokens the Settings screens do not read yet: sizes, spacing, type steps, radii and breakpoints, each a registry name from docs/design/settings/theme-tokens.css (the validator reference) carrying its registry value resolved to a literal.
+/* Settings layout tokens the Settings screens do not read yet: sizes, spacing, type steps, radii and breakpoints, each a registry name from src/ts/themePack/reference/settings/theme-tokens.css (the validator reference) carrying its registry value resolved to a literal.
    The file holds no colour, no channel, no scheme declaration and no name another token file declares, so loading it changes nothing a screen paints. Colour roles join with the Settings colour stage (H-7). */
 :root, [data-own-scheme] {
     --font-size-x1: 1.125rem;

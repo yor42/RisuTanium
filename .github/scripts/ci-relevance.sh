@@ -6,7 +6,7 @@
 #
 # Prints "relevant=true|false" and "reason=<fixed text>"; the CI job appends both to GITHUB_OUTPUT.
 # A change is light only when every changed path is Markdown, under Agents/, or under docs/ outside
-# docs/design/ (the theme-pack validator bundles docs/design, so it stays relevant). Anything else, an
+# docs/design/ (tests read its theme sheets, validator scripts and fixtures, so it stays relevant). Anything else, an
 # empty list, or any doubt prints relevant=true: a needless full run costs minutes, a skipped run on
 # code is a false green. Path names come from the pull request, so they never reach the output raw.
 

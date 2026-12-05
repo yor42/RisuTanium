@@ -1,4 +1,4 @@
-/* Home components. Tokens only (home-tokens.css and ../theme/nexus-tokens.css): no literal colour, size, radius, font size, duration or z-index here (THEMING.md rule 1; the exceptions are 0, 1px
+/* Home components. Tokens only (home-tokens.css and src/ts/themePack/reference/theme/nexus-tokens.css): no literal colour, size, radius, font size, duration or z-index here (THEMING.md rule 1; the exceptions are 0, 1px
    hairlines, percentages and unitless layout counts). Layout bands come from html[data-layout], input from html[data-input], power from html[data-power] (theme.js), so a pack can retune them.
    The only literal widths left are the two container-query breakpoints and the font files' URLs; they cannot be tokens (home/THEME_AUDIT.md).
    2026-11-18 visual overhaul (MAIN_MENU.md "Visual overhaul"): flat surfaces in the user's colour scheme (no glass, no blur, no bloom); panels sit below the page in darkbg; one accent from borderc;

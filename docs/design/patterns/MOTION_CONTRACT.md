@@ -314,7 +314,7 @@ Writable:
 
 - `docs/design/patterns/motion.css`: the `--task-*` and `--warning-*` tokens on `:root`; the keyframes `task-sweep`, `task-hold`, `task-rise`, `task-tick`, `task-badge`, `warning-glyph`, `warning-halo` and `task-fade`; part rules; the mode overrides (section 6); and the shake suppression. Use `var()` only on regular elements; keyframes on `.nexus-mark` SVG children keep literal offsets (AUD-07), and this file adds none.
 - `docs/design/patterns/motion.js`: dwell queue, count throttle, arm guard, toast hold timer, `html.rm` to `data-still` sync, and a helper that reads ms tokens with `getComputedStyle`.
-- `docs/design/theme/nexus-tokens.css`: additive section 2a block only, after parent approval (shared-token arbitration).
+- `src/ts/themePack/reference/theme/nexus-tokens.css`: additive section 2a block only, after parent approval (shared-token arbitration).
 - `docs/design/patterns/checks/**`: the motion checks below, plus results JSON and logs.
 - The component and demo files named by the pattern spec, for motion wiring only.
 

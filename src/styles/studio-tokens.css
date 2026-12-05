@@ -1,5 +1,5 @@
 /* Studio tokens shared by every Studio surface.
-   Loaded after ../theme/nexus-tokens.css and before the Studio stylesheets. Shared Deep Nexus names (--nexus-*, --font, --color-surface-sheet, --color-surface-toast, --color-warning, --radius-field, --radius-sheet ...) are USED here and never redefined.
+   Loaded after src/ts/themePack/reference/theme/nexus-tokens.css and before the Studio stylesheets. Shared Deep Nexus names (--nexus-*, --font, --color-surface-sheet, --color-surface-toast, --color-warning, --radius-field, --radius-sheet ...) are USED here and never redefined.
    Everything Studio adds is prefixed --studio-. The role tokens are the contract a pack sets; the ladders underneath are internal and the number in a ladder name is its Deep Nexus pixel value, so a pack must not set them.
    The shared block holds the names every Studio surface uses: one name, one meaning. */
 :root, [data-own-scheme] {

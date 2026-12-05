@@ -57,7 +57,7 @@ RisuTanium is an Android-first product fork of RisuAI: an MVP on the maintainer'
 - At each PR stage boundary the session writes `Agents/stages/<issue>/STAGE_HANDOFF.md`: the completed PR or commit, architectural decisions, changed files, test results, unresolved issues and precise instructions for the next stage. The repository and PRs are the durable memory; the next stage's orchestrator reads that file and the repository instead of earlier transcripts, and starts only after the maintainer is asked (MC-3621, MC-3622).
 - One ticket, one session, one worktree, one `claude/<ticket>` branch, one PR. Practice (derived, not an MC): turn Auto-fix on when the PR opens, and close each issue with its own keyword in the PR body (`Closes #a, closes #b`), since a shared keyword left an issue open.
 - A PR that adds `en.ts` keys carries all 7 non-English locales and passes the localeParity test in the same PR (MC-058: the translator role writes the non-English strings).
-- CI skips Markdown, `docs/**` (except `docs/design/**`) and `Agents/**`. Before merging a PR with no CI run, check that no CI-covered file imports what it changed (CI now covers `docs/design/**`, which `src` imports through `?raw`, for that reason).
+- CI skips Markdown, `docs/**` (except `docs/design/**`) and `Agents/**`. Before merging a PR with no CI run, check that no CI-covered file imports what it changed (CI covers `docs/design/**` because tests under `src` read its theme sheets, validator scripts and fixtures).
 - Size tiers, the approval matrix and the follow-up policy are in [gates](docs/workflow/gates.md).
 ## Commands and navigation
 
