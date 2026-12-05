@@ -5379,6 +5379,8 @@ export const languageJapanese = {
         modelLine: "モデル: {model}",
         resetConfirm: "{name}に関するIrisとの会話を削除して、新しく始めますか？他のキャラクターに関するIrisとの会話は残ります。",
         resetConfirmGeneral: "このIrisとの会話を削除して、新しく始めますか？キャラクターに関するIrisとの会話は残ります。",
+        closeDiscardConfirm: "Irisを閉じますか？適用も破棄もしていない提案は失われます。",
+        assistantCloseDiscardConfirm: "アシスタントを閉じますか？適用も破棄もしていない提案は失われます。",
         deleteAllConfirm: "すべてのキャラクターに関するIrisとの会話を、Irisが読み取れなかったものも含めてすべて削除しますか？この操作は元に戻せません。",
         deleteAllFailed: "Irisとの会話を削除できませんでした。何も削除されていません。",
         loadFailed: "Irisがこの会話を読み取れなかったため、そのままにしてあり、今は追記できません。Irisを閉じてからもう一度開いてください。",

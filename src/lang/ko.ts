@@ -5231,6 +5231,8 @@ export const languageKorean = {
         modelLine: "모델: {model}",
         resetConfirm: "{name}에 대한 Iris 대화를 삭제하고 새로 시작할까요? 다른 캐릭터와의 Iris 대화는 그대로 남아요.",
         resetConfirmGeneral: "이 Iris 대화를 삭제하고 새로 시작할까요? 캐릭터에 대한 Iris 대화는 그대로 남아요.",
+        closeDiscardConfirm: "Iris를 닫을까요? 적용하거나 버리지 않은 제안은 사라져요.",
+        assistantCloseDiscardConfirm: "도우미를 닫을까요? 적용하거나 버리지 않은 제안은 사라져요.",
         deleteAllConfirm: "모든 캐릭터의 Iris 대화를 전부 삭제할까요? Iris가 읽지 못한 대화도 포함돼요. 되돌릴 수 없어요.",
         deleteAllFailed: "Iris 대화를 삭제하지 못했어요. 아무것도 삭제되지 않았어요.",
         loadFailed: "Iris가 이 대화를 읽지 못해서 그대로 두었고, 지금은 이어서 쓸 수 없어요. Iris를 닫았다가 다시 열어 보세요.",

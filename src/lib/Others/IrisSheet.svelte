@@ -13,7 +13,7 @@
     import { TOOL_LOOP_MAX_ROUNDS } from "src/ts/process/request/toolLoop";
     import {
         applyIrisCard,
-        closeIris,
+        requestCloseIris,
         continueIris,
         irisModelId,
         discardIrisCard,
@@ -104,7 +104,7 @@
             class="risu-focus-ring min-h-11 rounded-lg px-3 text-sm text-textcolor hover:bg-darkbutton disabled:opacity-40"
             aria-label={language.uiCommon.close}
             data-part="modal-close"
-            onclick={closeIris}
+            onclick={() => { void requestCloseIris(); }}
         >
             {language.uiCommon.close}
         </button>
