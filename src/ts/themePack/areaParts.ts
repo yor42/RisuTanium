@@ -10,13 +10,14 @@ import { isPopupsPart } from './registries/popups'
 /** The areas whose stylesheets the scope rules judge. */
 export type ScopedArea = 'chat' | 'studio' | 'settings' | 'home' | 'popups'
 
-/** Parts the shell renders from a component under src/lib/ChatScreens/** that the legacy chat screen renders as well. The partial-edit layers render from ChatScreens/PartialEditController.svelte in the shell rows, the legacy rows and the bookmark rows. */
+/** Parts the shell renders from a component under src/lib/ChatScreens/** that the legacy chat screen renders as well. The partial-edit layers render from ChatScreens/PartialEditController.svelte in the shell rows, the legacy rows and the bookmark rows. The slash-command list renders from ChatScreens/SlashSuggest.svelte in both composers. */
 export const SHARED_CHAT_PARTS: readonly string[] = [
     'notifications-off-notice', 'reply-running-notice',
     'chat-partial-scrim', 'chat-partial-match', 'chat-partial-header', 'chat-partial-title', 'chat-partial-count', 'chat-partial-list', 'chat-partial-option', 'chat-partial-option-meta',
     'chat-partial-confidence', 'chat-partial-context', 'chat-partial-option-text', 'chat-partial-actions', 'chat-partial-cancel', 'chat-partial-failed', 'chat-partial-message',
     'chat-partial-dismiss', 'chat-partial-edit', 'chat-partial-meta', 'chat-partial-hint', 'chat-partial-field', 'chat-partial-save',
     'chat-partial-delete', 'chat-critical-header', 'chat-critical-title',
+    'chat-slash-list', 'chat-slash-option', 'chat-slash-name', 'chat-slash-desc', 'chat-slash-reason', 'chat-slash-count',
 ]
 
 /** Parts only the legacy chat screen renders: no shell element carries them, so a rule on them could never match the themed screen. */
@@ -44,7 +45,7 @@ const CHAT_PART_NAMES: readonly string[] = [
     'chat-sheet', 'chat-sheet-body', 'chat-sheet-handle', 'chat-sheet-item', 'chat-sheet-item-value', 'chat-sheet-layer', 'chat-sheet-scrim', 'chat-sheet-title',
     'chat-shell', 'chat-sidebar', 'chat-sidebar-export-all', 'chat-sidebar-footer', 'chat-sidebar-header', 'chat-sidebar-heading', 'chat-sidebar-import', 'chat-sidebar-list',
     'chat-sidebar-new-chat', 'chat-sidebar-new-menu', 'chat-sidebar-new-menu-toggle', 'chat-sidebar-new-row', 'chat-sidebar-search', 'chat-sidebar-search-box', 'chat-sidebar-search-field',
-    'chat-sidebar-strip', 'chat-sidebar-toggle', 'chat-status-row', 'chat-sticker-assets', 'chat-stream-code', 'chat-stream-code-peek', 'chat-stream-finished', 'chat-stream-formatting', 'chat-stream-image', 'chat-stream-open', 'chat-stream-placeholder', 'chat-stream-styles', 'chat-stream-thinking',
+    'chat-sidebar-strip', 'chat-sidebar-toggle', 'chat-slash-count', 'chat-slash-desc', 'chat-slash-list', 'chat-slash-name', 'chat-slash-option', 'chat-slash-reason', 'chat-status-row', 'chat-sticker-assets', 'chat-stream-code', 'chat-stream-code-peek', 'chat-stream-finished', 'chat-stream-formatting', 'chat-stream-image', 'chat-stream-open', 'chat-stream-placeholder', 'chat-stream-styles', 'chat-stream-thinking',
     'chat-streaming-view', 'chat-suggestions', 'chat-swipe-arm', 'chat-swipe-commit-mark', 'chat-swipe-meter', 'chat-swipe-peek', 'chat-swipe-peek-chip', 'chat-swipe-peek-text',
     'chat-switch-actions', 'chat-switch-back', 'chat-switch-frame', 'chat-switch-retry', 'chat-switch-skeleton', 'chat-switch-text', 'chat-toast', 'chat-transcript',
     'chat-translate-preview', 'more-back', 'more-bookmarks', 'more-branches', 'more-character-settings', 'more-dev-tool', 'more-header', 'more-list', 'more-playground', 'more-plugin-item', 'more-studio', 'more-subview', 'more-title', 'notifications-off-notice', 'plus-chip', 'plus-chip-label', 'plus-chip-mark', 'plus-chip-more',

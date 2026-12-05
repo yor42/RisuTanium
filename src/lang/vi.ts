@@ -1063,6 +1063,8 @@ export const languageVietnamese = {
     "slashDescTestLorebook": "Hiển thị các mục sổ tri thức đang hoạt động.",
     "slashDescTrigger": "Chạy một trình kích hoạt theo tên.",
     "slashDescHelp": "Liệt kê các lệnh.",
+    "slashSuggestLabel": "Lệnh",
+    "slashSuggestCount": (n: number) => `${n} kết quả`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Hiển thị hộp thoại nhập liệu" +

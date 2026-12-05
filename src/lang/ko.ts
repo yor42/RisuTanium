@@ -1063,6 +1063,8 @@ export const languageKorean = {
     "slashDescTestLorebook": "활성화된 로어북 항목을 표시합니다.",
     "slashDescTrigger": "이름으로 트리거를 실행합니다.",
     "slashDescHelp": "명령어 목록을 표시합니다.",
+    "slashSuggestLabel": "명령어",
+    "slashSuggestCount": (n: number) => `${n}개 일치`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - 입력 대화상자를 표시합니다" +

@@ -1067,6 +1067,8 @@ export const languageGerman = {
     "slashDescTestLorebook": "Die aktiven Lorebook-Einträge anzeigen.",
     "slashDescTrigger": "Einen Trigger nach Namen ausführen.",
     "slashDescHelp": "Die Befehle auflisten.",
+    "slashSuggestLabel": "Befehle",
+    "slashSuggestCount": (n: number) => n === 1 ? "1 Treffer" : `${n} Treffer`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Eingabedialog anzeigen" +

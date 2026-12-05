@@ -1072,6 +1072,8 @@ export const languageJapanese = {
     slashDescTestLorebook: "有効なロアブックのエントリを表示します。",
     slashDescTrigger: "名前を指定してトリガーを実行します。",
     slashDescHelp: "コマンドの一覧を表示します。",
+    slashSuggestLabel: "コマンド",
+    slashSuggestCount: (n: number) => `${n} 件一致`,
     slashCommandHelp:
             "\n            # /input [text]" +
             "\n            - 入力ダイアログを表示します" +

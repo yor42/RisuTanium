@@ -6,9 +6,14 @@ export type CommandSurface = 'chat' | 'utility'
 /** A key of the English language table, so a `descKey` that names no string fails to type-check. */
 export type CommandDescKey = keyof typeof languageEnglish
 
+/** The kinds of value list the autocomplete can offer for an argument. */
+export type ArgSourceKind = 'trigger'
+
 /** One argument of a command: a positional text, or a `name=value` pair. */
 export interface ArgSpec {
     name: string
+    /** The list the autocomplete offers values from while this argument is being typed. */
+    source?: ArgSourceKind
     /** True for a `name=value` argument, false (or absent) for positional text. */
     named?: boolean
     optional?: boolean
@@ -86,7 +91,7 @@ export const BUILTIN_COMMANDS: readonly CommandEntry[] = [
     upstreamCommand('addvar', 'slashDescAddvar', [KEY, { name: 'value' }], { writes: true }),
     upstreamCommand('getvar', 'slashDescGetvar', [KEY]),
     upstreamCommand('test_lorebook', 'slashDescTestLorebook', [], { writes: true }),
-    upstreamCommand('trigger', 'slashDescTrigger', [{ name: 'name' }], { writes: true }),
+    upstreamCommand('trigger', 'slashDescTrigger', [{ name: 'name', source: 'trigger' }], { writes: true }),
     upstreamCommand('?', 'slashDescHelp', []),
 ]
 

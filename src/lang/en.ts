@@ -1075,6 +1075,8 @@ export const languageEnglish = {
     slashDescTestLorebook: "Show the lorebook entries that are active.",
     slashDescTrigger: "Run a trigger by name.",
     slashDescHelp: "List the commands.",
+    slashSuggestLabel: "Commands",
+    slashSuggestCount: (n: number) => n === 1 ? '1 match' : `${n} matches`,
     slashCommandHelp:
             "\n            # /input [text]" +
             "\n            - Show input dialog" +
