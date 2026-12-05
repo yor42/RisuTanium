@@ -104,6 +104,8 @@ export interface ImportRequest {
     utilityLibrary?: JsonValue
     /** The page's own library limits value, kept by value and verbatim. Absent: the imported profile has none; the tree's own key is removed either way. */
     utilityLibraryLimits?: JsonValue
+    /** The page's own MCP server container, kept by value and verbatim (a non-array container and a record this build cannot read included): a `.bin` carries none. Absent: the imported profile has none; the tree's own key is removed either way. */
+    utilityMcpServers?: JsonValue
     /**
      * The page's own installed theme packs, kept by value: a `.bin` carries none, so the list the page holds is set on the
      * imported tree. Absent or empty: the imported profile has none. The tree's own `themePacks` key is removed either way.
@@ -278,7 +280,7 @@ export function repairImportRoot(tree: Database): void {
  * `resolveLegacyTree` has already removed `taskPresets`. Shared by the whole and the streamed prepare.
  */
 export function applyImportOverlay(
-    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
+    database: Database, request: Pick<ImportRequest, 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts'>,
 ): void {
     if (request.taskPresets !== undefined && request.taskPresets.length > 0) {
         // The objects stay open: the type names the fields this build reads, the stored object keeps every key.
@@ -309,6 +311,11 @@ export function applyImportOverlay(
     }
     if (request.utilityLibraryLimits !== undefined) {
         database.utilityLibraryLimits = structuredClone(request.utilityLibraryLimits) as unknown as Database['utilityLibraryLimits']
+    }
+    // The MCP servers sit in the config root as well: the file's own key is removed, then the page's value is set as it is.
+    delete database.utilityMcpServers
+    if (request.utilityMcpServers !== undefined) {
+        database.utilityMcpServers = structuredClone(request.utilityMcpServers) as unknown as Database['utilityMcpServers']
     }
     delete database.themePacks
     delete database.activeThemePack
@@ -435,7 +442,7 @@ export type PrepareStop = Extract<ImportOutcome, { status: 'declined' | 'read-fa
  * repair would replace.
  */
 export async function prepareImport(
-    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
+    request: Pick<ImportRequest, 'source' | 'reader' | 'lists' | 'env' | 'resolve' | 'taskPresets' | 'utilityWorkspaces' | 'utilityConversations' | 'utilityHistoryLimits' | 'utilityLibrary' | 'utilityLibraryLimits' | 'utilityMcpServers' | 'themePacks' | 'activeThemePack' | 'usageStatics' | 'usagePriceOverrides' | 'ltmEngine' | 'ltmSettings' | 'chatDrafts' | 'baseContent'>, hooks: ImportHooks,
 ): Promise<PreparedImport | PrepareStop> {
     let tree = request.source.tree
     if (tree === null) {

@@ -340,6 +340,9 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // asset listing below.
     delete plain.utilityLibrary
     delete plain.utilityLibraryLimits
+    // The MCP server records and their secret slots are fork-only and have no place in a .bin (the export confirm names them
+    // first); the key is removed, not set to undefined, and the page keeps its value.
+    delete plain.utilityMcpServers
     // Upstream resolves a loadout's preset by name only. A loadout whose preset id resolves carries that preset's current
     // name in the copy, so both builds select the same preset; the page's loadouts are never changed.
     if (Array.isArray(db.loadouts) && Array.isArray(db.botPresets)) {
@@ -991,7 +994,7 @@ function workspaceLabels(db: Database): string[] {
 }
 
 /**
- * The labels of the utility workspaces that carry a config (skills, deny rules or a preset), which a `.bin` leaves out with
+ * The labels of the utility workspaces that carry a config (skills, MCP servers, deny rules or a preset), which a `.bin` leaves out with
  * the workspace: name, or position when there is no readable name. A config that is not an object and a record that is not
  * an object are counted too, because their content is kept as stored and cannot be shown to hold nothing.
  */
@@ -1011,7 +1014,7 @@ function configuredWorkspaceLabels(db: Database): string[] {
 
 /**
  * Asks, before the writer opens, whether to create the backup without the named utility workspaces (a `.bin` has no place
- * for them), and names the ones whose skills, deny rules or preset go with them. `true` when there are none or the person
+ * for them), and names the ones whose skills, MCP servers, deny rules or preset go with them. `true` when there are none or the person
  * confirms; declining writes nothing.
  */
 async function confirmOmitWorkspaces(session: ExportSession, labels: readonly string[], configured: readonly string[]): Promise<boolean> {
@@ -1134,6 +1137,38 @@ async function confirmOmitSkillLibrary(session: ExportSession, left: { names: re
 }
 
 /**
+ * What a `.bin` leaves out of the MCP servers: one label per record (name, or position when there is no stored name; an
+ * unreadable record is counted too) and the position label of a container that is not an array. An absent field or an
+ * empty array names nothing, and then nothing is asked.
+ */
+function mcpServersLeftOut(db: Database): string[] {
+    const stored: unknown = db.utilityMcpServers
+    if (Array.isArray(stored)) {
+        return stored.map((record: unknown, index) => {
+            const name = typeof record === 'object' && record !== null ? (record as { name?: unknown }).name : undefined
+            return typeof name === 'string' && name.trim() !== '' ? name : `#${index + 1}`
+        })
+    }
+    return stored !== undefined ? ['#1'] : []
+}
+
+/**
+ * Asks, before the writer opens, whether to create the backup without the MCP servers and their secrets (a `.bin` has no
+ * place for them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms;
+ * declining writes nothing.
+ */
+async function confirmOmitMcpServers(session: ExportSession, names: readonly string[]): Promise<boolean> {
+    const present = names.length > 0
+    return await confirmDuringExport(session, present, async () => {
+        if (!present) {
+            return true
+        }
+        const shown = shownPromptNames(names)
+        return await alertConfirm(language.backupMcpServersConfirm(language.settingsShellDataLeaveOutMcpServers(names.length), shown, names.length - shown.length))
+    })
+}
+
+/**
  * Asks, before the writer opens, whether to create the backup without the Iris conversations (a `.bin` has no place for
  * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
  * writes nothing.
@@ -1202,7 +1237,7 @@ async function confirmOmitTaskParameters(session: ExportSession, left: { lines: 
 }
 
 /**
- * The fork-only consent before the writer opens: the thirteen per-kind prompts, or one answer to `options.askLeaveOut` that
+ * The fork-only consent before the writer opens: the fourteen per-kind prompts, or one answer to `options.askLeaveOut` that
  * names every present kind. A summary with nothing in it asks nothing. An unanswered summary (`null`) falls back to the
  * per-kind prompts, so a sheet that could not be shown never turns the consent silent. `true` when the export may go on.
  */
@@ -1229,11 +1264,12 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitIrisHistory(session, irisHistory)
         && await confirmOmitConversations(session, conversationsLeftOut(db))
         && await confirmOmitSkillLibrary(session, skillLibraryLeftOut(db))
+        && await confirmOmitMcpServers(session, mcpServersLeftOut(db))
     const ask = options.askLeaveOut
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db) })
     if (summary.length === 0) {
         return true
     }

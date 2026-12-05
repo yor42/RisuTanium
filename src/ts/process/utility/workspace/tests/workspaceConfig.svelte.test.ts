@@ -30,8 +30,10 @@ vi.mock('../../../../storage/pageStorageMode', () => ({ getPageStorageMode: () =
 vi.mock('../../../../skills/registry', () => ({ bundledFor: (audience: string) => (audience === 'workspace' ? box.bundled : []) }))
 
 import { DBState, selectedCharID } from '../../../../stores.svelte'
+import { defHash } from '../../../mcp/library/mcpServerHash'
+import { cloned, WRITER_SHAPED } from '../../../mcp/library/tests/mcpServerFixtures'
 import {
-    acceptSkillUpdate, addDenyEntry, CONFIG_LIMITS, enableSkill, removeDenyEntry, removeSkill, setWorkspacePresetId,
+    acceptMcpChange, acceptSkillUpdate, addDenyEntry, CONFIG_LIMITS, enableMcpServer, enableSkill, removeDenyEntry, removeMcpServer, removeSkill, setWorkspacePresetId,
     type ConfigMutationResult, type SkillRefInput,
 } from '../workspaceConfig'
 import { denyPathMatches, getWorkspacePolicyView } from '../workspacePolicy'
@@ -257,6 +259,111 @@ describe('T45 unknown keys and entries are kept byte-equal and v never moves', (
         reset(undefined, { futureWs: { n: 1 } })
         addDenyEntry('w', 'tools', 'good')
         expect(plain()).toMatchObject({ id: 'w', name: 'W', createdAt: 1, files: [], futureWs: { n: 1 } })
+    })
+})
+
+describe('T10 the MCP enable, remove and accept mutators', () => {
+    const SERVER_ID = WRITER_SHAPED.id
+    const mcpRef = (over: Record<string, unknown> = {}): Obj => ({ id: SERVER_ID, hash: defHash(WRITER_SHAPED), at: 5, ...over })
+
+    function seed(config?: unknown, servers: unknown[] = [cloned(WRITER_SHAPED)]): void {
+        reset(config)
+        db().utilityMcpServers = servers as Database['utilityMcpServers']
+    }
+
+    test('enable writes the live record hash into a new config object and keeps every other key', () => {
+        seed({ v: 1, zz: [1], hooks: [2], folder: { p: 'x' }, enabledSkills: [{ src: 'bundled', id: 'k', hash: HASH_A, at: 1 }] })
+        const before = db().utilityWorkspaces?.[0].config
+        expect(reason(enableMcpServer('w', SERVER_ID, 9))).toBe('ok')
+        expect(db().utilityWorkspaces?.[0].config).not.toBe(before)
+        expect(configOf()).toEqual({
+            v: 1, zz: [1], hooks: [2], folder: { p: 'x' }, enabledSkills: [{ src: 'bundled', id: 'k', hash: HASH_A, at: 1 }],
+            enabledMcp: [{ id: SERVER_ID, hash: defHash(WRITER_SHAPED), at: 9 }],
+        })
+        expect(getWorkspacePolicyView('w').enabled.mcp).toBe(true)
+    })
+
+    test('restoring and read-only refuse every MCP mutator and leave the record alone', () => {
+        seed({ v: 1, enabledMcp: [mcpRef()] })
+        const before = JSON.stringify(plain())
+        for (const [flag, expected] of [['restoring', 'restoring'], ['readOnly', 'read-only']] as const) {
+            box[flag] = true
+            expect(reason(enableMcpServer('w', SERVER_ID))).toBe(expected)
+            expect(reason(removeMcpServer('w', 0, mcpRef()))).toBe(expected)
+            expect(reason(acceptMcpChange('w', SERVER_ID))).toBe(expected)
+            box[flag] = false
+        }
+        expect(JSON.stringify(plain())).toBe(before)
+    })
+
+    test('an unreadable config refuses every MCP mutator and stays byte-equal', () => {
+        for (const config of [{ v: 2, enabledMcp: [mcpRef()] }, { v: 1, enabledMcp: 'x' }, 'text', null, []]) {
+            seed(config)
+            const before = JSON.stringify(plain())
+            expect(reason(enableMcpServer('w', SERVER_ID))).toBe('config-unreadable')
+            expect(reason(removeMcpServer('w', 0, mcpRef()))).toBe('config-unreadable')
+            expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('config-unreadable')
+            expect(JSON.stringify(plain())).toBe(before)
+        }
+        expect(reason(enableMcpServer('nope', SERVER_ID))).toBe('no-workspace')
+    })
+
+    test('enable refuses a non-array container, an absent id, an unreadable or duplicated record, a duplicate and the 65th reference', () => {
+        seed(undefined, [])
+        db().utilityMcpServers = { v: 9 } as unknown as Database['utilityMcpServers']
+        expect(reason(enableMcpServer('w', SERVER_ID))).toBe('list-unreadable')
+        seed()
+        expect(reason(enableMcpServer('w', 'absent'))).toBe('not-found')
+        expect(reason(enableMcpServer('w', 'a:b'))).toBe('not-found')
+        seed(undefined, [{ ...cloned(WRITER_SHAPED), v: 2 }])
+        expect(reason(enableMcpServer('w', SERVER_ID))).toBe('unreadable-entry')
+        seed(undefined, [cloned(WRITER_SHAPED), { ...cloned(WRITER_SHAPED), v: 2 }])
+        expect(reason(enableMcpServer('w', SERVER_ID))).toBe('unreadable-entry')
+        seed(undefined, [{ ...cloned(WRITER_SHAPED), http: { url: 'http://public.example/mcp' } }])
+        expect(reason(enableMcpServer('w', SERVER_ID))).toBe('not-admitted')
+        expect(configOf()).toBeUndefined()
+        seed()
+        expect(reason(enableMcpServer('w', SERVER_ID))).toBe('ok')
+        expect(reason(enableMcpServer('w', SERVER_ID))).toBe('duplicate')
+        seed({ v: 1, enabledMcp: Array.from({ length: CONFIG_LIMITS.refs }, (_, i) => mcpRef({ id: `s${i}` })) })
+        expect(reason(enableMcpServer('w', SERVER_ID))).toBe('too-many')
+    })
+
+    test('remove needs the live entry to equal expected', () => {
+        seed({ v: 1, enabledMcp: [mcpRef(), mcpRef({ id: 'other' })], zz: 1 })
+        expect(reason(removeMcpServer('w', 1, mcpRef()))).toBe('changed')
+        expect(reason(removeMcpServer('w', 5, mcpRef()))).toBe('changed')
+        expect(reason(removeMcpServer('w', -1, mcpRef()))).toBe('changed')
+        expect(configOf()?.enabledMcp).toHaveLength(2)
+        expect(reason(removeMcpServer('w', 0, mcpRef()))).toBe('ok')
+        expect(configOf()).toEqual({ v: 1, enabledMcp: [mcpRef({ id: 'other' })], zz: 1 })
+        expect(reason(removeMcpServer('w', 0, mcpRef()))).toBe('changed')
+    })
+
+    test('accept passes only on changed, resolves the live list and keeps the reference keys', () => {
+        seed({ v: 1, enabledMcp: [mcpRef({ extra: [1] })] })
+        expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('not-updated')
+        expect(reason(acceptMcpChange('w', 'gone'))).toBe('not-found')
+        const edited = { ...cloned(WRITER_SHAPED), rev: 'ffffffffffffffffffffffffffffffff' }
+        db().utilityMcpServers = [edited]
+        expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('ok')
+        expect(configOf()?.enabledMcp).toEqual([{ id: SERVER_ID, hash: defHash(edited), at: 5, extra: [1] }])
+        // The list is replaced after the reference was shown: the next accept reads the new list.
+        db().utilityMcpServers = [{ ...edited, rev: '11111111111111111111111111111111' }]
+        expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('ok')
+        expect((configOf()?.enabledMcp as Obj[])[0].hash).toBe(defHash({ ...edited, rev: '11111111111111111111111111111111' }))
+    })
+
+    test('accept refuses an unreadable container or record and an inadmissible URL, writing nothing', () => {
+        seed({ v: 1, enabledMcp: [mcpRef()] })
+        const before = JSON.stringify(plain())
+        db().utilityMcpServers = { v: 9 } as unknown as Database['utilityMcpServers']
+        expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('list-unreadable')
+        db().utilityMcpServers = [{ ...cloned(WRITER_SHAPED), v: 2 }] as unknown as Database['utilityMcpServers']
+        expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('unreadable-entry')
+        db().utilityMcpServers = [{ ...cloned(WRITER_SHAPED), http: { url: 'http://public.example/mcp' } }]
+        expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('not-admitted')
+        expect(JSON.stringify(plain())).toBe(before)
     })
 })
 

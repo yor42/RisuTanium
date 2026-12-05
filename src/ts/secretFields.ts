@@ -84,6 +84,16 @@ export const SECRET_FIELDS = [
     { scope: 'database', field: 'hotkeys', sub: '[].key', class: 'excluded', reason: 'a keyboard shortcut, not a credential', notCredential: true },
     { scope: 'database', field: 'hotkeys', sub: '[].action', class: 'excluded', reason: 'a shortcut action name; the word hotkeys is in its path', notCredential: true },
     { scope: 'database', field: 'additionalParams', sub: '[][1]', class: 'excluded', reason: 'header and body parameter values; a header:: entry can carry an Authorization value; a reference there is never resolved' },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].secrets[].key', class: 'excluded', reason: 'a secret slot value of an MCP server, held by the app and never a reference' },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].secrets[].keyWrapped', class: 'excluded', reason: 'Keystore ciphertext of [].secrets[].key; never a reference' },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].secrets[].id', class: 'excluded', reason: 'a slot identifier, not a credential', notCredential: true },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].secrets[].name', class: 'excluded', reason: 'a slot display label, not a credential', notCredential: true },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].secrets[].slot', class: 'excluded', reason: 'a slot name, not a credential', notCredential: true },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].secrets[].use', class: 'excluded', reason: 'how a slot is used, not a credential', notCredential: true },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].secrets[].header', class: 'excluded', reason: 'a header name, not a credential', notCredential: true },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].oauth.url', class: 'excluded', reason: 'an endpoint URL, not a credential', notCredential: true },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].oauth.clientId', class: 'excluded', reason: 'a public OAuth client identifier, not a credential', notCredential: true },
+    { scope: 'database', field: 'utilityMcpServers', sub: '[].oauth.tokenUrl', class: 'excluded', reason: 'an endpoint URL, not a credential', notCredential: true },
     //#endregion
 ] as const satisfies readonly SecretFieldEntry[]
 

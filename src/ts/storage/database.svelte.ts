@@ -29,6 +29,7 @@ import type { UtilityWorkspaceConfig } from '../process/utility/workspace/worksp
 import type { SavedConversation } from '../process/utility/conversations/conversationModel'
 import type { UtilityHistoryLimits } from '../process/utility/conversations/conversationLimits'
 import type { LibraryRecord } from '../process/utility/library/libraryRecord'
+import type { McpServerRecord } from '../process/mcp/library/mcpServerRecord'
 import type { PriceOverride, UsageRetentionMonths } from '../usage/usageTypes'
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { blankSecretRef } from '../secretRef'
@@ -953,6 +954,12 @@ export interface Database{
      * is kept as stored and still holds its file.
      */
     utilityLibrary?:LibraryRecord[]
+    /**
+     * The MCP servers a user added: one record per server, with its secret slots. Absent until the first one; a config-root field
+     * (not partitioned) that no `.bin` or share export carries and that the full `.rtb` does. A record this build cannot read is
+     * kept as stored and never rebuilt.
+     */
+    utilityMcpServers?:McpServerRecord[]
     /**
      * The library's import limits: per-key non-negative integers, an absent key is the default and 0 turns that limit off. Unknown
      * keys and unusable values are kept as stored; device storage policy, carried by the full `.rtb` and never by a `.bin`.

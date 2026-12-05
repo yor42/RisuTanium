@@ -10,7 +10,7 @@ function label(key: string, kinds: ForkOnlyKind[], branches?: ForkOnlyChatLabel[
     return { key, text: `Char / ${key}`, kinds, ...(branches !== undefined ? { branches } : {}) }
 }
 
-const NONE: BinLeaveOutInput = { chats: [], taskPresets: [], workspaces: [], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: [], taskParameters: { presets: [], lines: [] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, skillLibrary: { names: [], limits: false } }
+const NONE: BinLeaveOutInput = { chats: [], taskPresets: [], workspaces: [], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: [], taskParameters: { presets: [], lines: [] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, skillLibrary: { names: [], limits: false }, mcpServers: [] }
 
 describe('binLeaveOutSummary', () => {
     test('nothing to leave out gives an empty list', () => {
@@ -31,8 +31,10 @@ describe('binLeaveOutSummary', () => {
             irisHistory: true,
             utilityConversations: { count: 3, unreadable: 1, limits: true },
             skillLibrary: { names: ['Helper', '#2'], limits: true },
+            mcpServers: ['Docs', '#2'],
         })
-        expect(summary.map((entry) => entry.kind)).toEqual(['alternatives', 'forkChatData', 'taskPresets', 'workspaces', 'themePacks', 'usageStats', 'chroMemory', 'chatDrafts', 'presetLocks', 'taskParameters', 'irisHistory', 'utilityConversations', 'skillLibrary'])
+        expect(summary.map((entry) => entry.kind)).toEqual(['alternatives', 'forkChatData', 'taskPresets', 'workspaces', 'themePacks', 'usageStats', 'chroMemory', 'chatDrafts', 'presetLocks', 'taskParameters', 'irisHistory', 'utilityConversations', 'skillLibrary', 'mcpServers'])
+        expect(summary[13]).toEqual({ kind: 'mcpServers', count: 2, names: ['Docs', '#2'] })
         expect(summary[12]).toEqual({ kind: 'skillLibrary', count: 2, names: ['Helper', '#2'], limits: true })
         expect(summary[11]).toEqual({ kind: 'utilityConversations', count: 3, unreadable: 1, limits: true })
         expect(summary[10]).toEqual({ kind: 'irisHistory', count: 1 })
@@ -127,6 +129,13 @@ describe('binLeaveOutSummary', () => {
         expect(binLeaveOutSummary({ ...NONE, skillLibrary: { names: [], limits: false } })).toEqual([])
     })
 
+    test('T3b the MCP servers entry appears for names, and last', () => {
+        expect(binLeaveOutSummary({ ...NONE, mcpServers: ['Docs', '#2'] })).toEqual([{ kind: 'mcpServers', count: 2, names: ['Docs', '#2'] }])
+        expect(binLeaveOutSummary({ ...NONE, skillLibrary: { names: ['#1'], limits: false }, mcpServers: ['#1'] }).map((entry) => entry.kind)).toEqual(['skillLibrary', 'mcpServers'])
+        // guard: passes before and after
+        expect(binLeaveOutSummary({ ...NONE, mcpServers: [] })).toEqual([])
+    })
+
     test('E1 the workspaces entry names the configured workspaces only when there are some', () => {
         expect(binLeaveOutSummary({ ...NONE, workspaces: ['Notes', 'Drafts'], workspacesConfigured: ['Drafts'] })).toEqual([{ kind: 'workspaces', count: 2, names: ['Notes', 'Drafts'], configured: ['Drafts'] }])
         const without = binLeaveOutSummary({ ...NONE, workspaces: ['Notes'], workspacesConfigured: [] })
@@ -138,7 +147,7 @@ describe('binLeaveOutSummary', () => {
     })
 
     test('the input is not changed', () => {
-        const input: BinLeaveOutInput = { chats: [label('a', ['alternatives', 'hideNames'])], taskPresets: ['One'], workspaces: ['Notes'], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: ['sampling'], taskParameters: { presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens'] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, skillLibrary: { names: [], limits: false } }
+        const input: BinLeaveOutInput = { chats: [label('a', ['alternatives', 'hideNames'])], taskPresets: ['One'], workspaces: ['Notes'], themePacks: [], usageStats: false, chroMemory: false, chatDrafts: { drafts: 0, hintChats: 0 }, presetLocks: ['sampling'], taskParameters: { presets: ['Mix'], lines: ['Mix / emotion / thinking_tokens'] }, irisHistory: false, utilityConversations: { count: 0, unreadable: 0, limits: false }, skillLibrary: { names: [], limits: false }, mcpServers: [] }
         const before = JSON.stringify(input)
         binLeaveOutSummary(input)
         expect(JSON.stringify(input)).toBe(before)

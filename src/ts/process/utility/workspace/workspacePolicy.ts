@@ -6,7 +6,8 @@ import { normalizeWorkspacePath, workspacePathKey } from './paths'
 /**
  * The workspace's deny rules and the one place that decides whether its config can be read at all. Deny rules only
  * narrow what the model may reach: an entry or a container this build cannot read never means "no rule", it denies the
- * whole scope it belongs to (fail closed). Reserved config keys (`enabledMcp`, `hooks`, `folder`) are never read here.
+ * whole scope it belongs to (fail closed). `enabledMcp` is read only as a container and for the `enabled.mcp` flag; the reserved
+ * config keys `hooks` and `folder` are never read here.
  */
 
 export const DENY_TOOL_PATTERN = /^[A-Za-z0-9_./-]{1,128}$/
@@ -31,7 +32,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 
 /**
  * Whether a stored `config` can be read: absent, readable, or unreadable. Unreadable means not a plain object, a `v`
- * other than 1, or an `enabledSkills`, `denyTools` or `denyPaths` that is not an array, or an `instructions` that is
+ * other than 1, or an `enabledSkills`, `enabledMcp`, `denyTools` or `denyPaths` that is not an array, or an `instructions` that is
  * not an object. An unreadable config is kept as it is by every writer.
  */
 export function classifyConfig(raw: unknown): ConfigGate {
@@ -44,7 +45,7 @@ export function classifyConfig(raw: unknown): ConfigGate {
     if (raw.v !== 1) {
         return { kind: 'unreadable', reason: 'version' }
     }
-    for (const field of ['enabledSkills', 'denyTools', 'denyPaths']) {
+    for (const field of ['enabledSkills', 'enabledMcp', 'denyTools', 'denyPaths']) {
         const value = raw[field]
         if (value !== undefined && !Array.isArray(value)) {
             return { kind: 'unreadable', reason: 'container', field }
@@ -137,7 +138,8 @@ export interface WorkspacePolicyView {
     readonly enabled: {
         /** True when the config lists at least one skill reference. */
         readonly skills: boolean
-        readonly mcp: false
+        /** True when the config lists at least one MCP server reference. */
+        readonly mcp: boolean
         readonly hooks: false
         readonly folder: false
     }
@@ -151,10 +153,10 @@ function freezeView(view: WorkspacePolicyView): WorkspacePolicyView {
     return Object.freeze(view)
 }
 
-function viewOf(workspaceId: string | null, state: PolicyState, denyAll: boolean, skills: boolean): WorkspacePolicyView {
+function viewOf(workspaceId: string | null, state: PolicyState, denyAll: boolean, skills: boolean, mcp: boolean = false): WorkspacePolicyView {
     return freezeView({
         workspaceId, state, denyTools: [], denyPaths: [], denyAllTools: denyAll, denyAllPaths: denyAll, unparsable: [],
-        enabled: { skills, mcp: false, hooks: false, folder: false },
+        enabled: { skills, mcp, hooks: false, folder: false },
     })
 }
 
@@ -181,12 +183,13 @@ export function policyViewOf(workspaceId: unknown, record: unknown): WorkspacePo
         const tools = readDenyList(gate.config.denyTools, 'tools')
         const paths = readDenyList(gate.config.denyPaths, 'paths')
         const skills = Array.isArray(gate.config.enabledSkills) && gate.config.enabledSkills.length > 0
+        const mcp = Array.isArray(gate.config.enabledMcp) && gate.config.enabledMcp.length > 0
         return freezeView({
             workspaceId: id, state: 'ok',
             denyTools: tools.entries, denyPaths: paths.entries,
             denyAllTools: tools.denyAll, denyAllPaths: paths.denyAll,
             unparsable: [...tools.unparsable, ...paths.unparsable],
-            enabled: { skills, mcp: false, hooks: false, folder: false },
+            enabled: { skills, mcp, hooks: false, folder: false },
         })
     } catch {
         return viewOf(id, 'unreadable', true, false)
