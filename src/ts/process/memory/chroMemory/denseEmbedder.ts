@@ -45,6 +45,26 @@ export function chroMemoryEmbedder(make: () => DenseProcessor = () => new HypaPr
     return { embedder, reason: null }
 }
 
+/** True for a model that runs on this device (a key of the local model table), false for a remote provider. */
+export function isLocalHypaModel(model: string): boolean {
+    return Object.keys(localModels.models).includes(model)
+}
+
+/**
+ * Whether lore recall may use a remote embedding provider. It ships false: with a remote model lore recall stays
+ * lexical and makes no embedding or network call, so no lore text leaves the device.
+ */
+export const LORE_REMOTE_DENSE = false
+
+/**
+ * The embedder lore recall uses: the shared ChroMemory model, local models only while `remote` is false. A remote model
+ * is refused before any processor is built, so no provider call can follow from lore.
+ */
+export function loreEmbedder(remote: boolean = LORE_REMOTE_DENSE, make?: () => DenseProcessor): DenseEmbedderResult {
+    const model: HypaModel = getDatabase().hypaModel || DEFAULT_HYPA_MODEL
+    if (!remote && !isLocalHypaModel(model)) return { embedder: null, reason: 'remote-not-enabled' }
+    return chroMemoryEmbedder(make)
+}
 export function resetDenseEmbedderForTests(): void {
     processors.clear()
 }

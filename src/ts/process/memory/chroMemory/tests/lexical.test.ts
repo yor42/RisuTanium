@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { Bm25Index, rareTerms, tokenize } from '../lexical'
+import { Bm25Index, hasCjkScript, rareTerms, tokenize } from '../lexical'
 
 describe('tokenize', () => {
     test('new rule: the three S0 corner readings are kept', () => {
@@ -21,6 +21,25 @@ function fresh(n: number): Bm25Index {
     for (const u of UNITS.slice(0, n)) index.add(u)
     return index
 }
+
+describe('G30 hasCjkScript (guard, new behaviour: the export is new)', () => {
+    test('true for every script of the CJK class', () => {
+        for (const s of ['한', 'ㄱ', '漢', 'ひ', 'カ', 'ｶ', 'ー', '々', 'hello 안녕', 'abc 漢字', 'カタカナ']) {
+            expect(hasCjkScript(s), s).toBe(true)
+        }
+    })
+
+    test('false for Latin, Cyrillic, digits, the ideographic full stop and the empty string', () => {
+        for (const s of ['hello world', 'Привет мир', '12345', '。', '']) {
+            expect(hasCjkScript(s), s).toBe(false)
+        }
+    })
+
+    test('tokenize rows stay unchanged', () => {
+        expect(tokenize('The quick, the lazy dog')).toEqual(['quick', 'lazy', 'dog'])
+        expect(tokenize('漢字한글')).toEqual(['漢字', '字한', '한글'])
+    })
+})
 
 describe('Bm25Index.truncate', () => {
     test('new rule: truncating to n scores exactly like a fresh index over the first n units', () => {

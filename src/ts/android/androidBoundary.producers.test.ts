@@ -159,6 +159,51 @@ describe('the search-vector keys', () => {
     })
 })
 
+// A variable specifier keeps the base loadable while the module does not exist yet.
+const LORE_VECTORS_SPEC = '../process/memory/chroMemory/loreVectors'
+
+describe('the lore vector keys (guard, new behaviour: the producer is new)', () => {
+    test('G24 the keys the real cache writes, in their worst cases, lie inside the set, are creatable on both backends and fit the Node key limit', async () => {
+        const { createLoreVectorCache } = await import(/* @vite-ignore */ LORE_VECTORS_SPEC) as typeof import('src/ts/process/memory/chroMemory/loreVectors')
+        const { unitsPerChunk } = await import('src/ts/process/memory/chroMemory/vectorPersist')
+        const keyRules = await import('src/ts/storage/store/keyRules')
+        const { ATOMIC_TEMP_NAME_PATTERN } = await import('src/ts/storage/tauriAtomicWrite')
+        const { createMemoryByteStore } = await import('src/ts/process/files/tests/memoryByteStore')
+
+        // A model key long enough that its hash length prefix has five digits, written at a sixteen-digit write time.
+        const longModel = `m${'x'.repeat(10_050)}`
+        const cases: Array<{ dim: number, rows: number }> = [
+            { dim: 1, rows: unitsPerChunk(1) },
+            { dim: 8192, rows: unitsPerChunk(8192) },
+        ]
+        const produced: string[] = []
+        for (const { dim, rows } of cases) {
+            const mem = createMemoryByteStore()
+            const cache = createLoreVectorCache({
+                store: () => Promise.resolve(mem),
+                mode: () => ({ kind: 'store2' as const }),
+                hidden: () => false,
+                now: () => 9_999_999_999_999_999,
+                tag: () => 'ffff',
+            })
+            await cache.open(longModel)
+            cache.add(longModel, Array.from({ length: rows }, (_, i) => ({ textHash: `t${i}`, vec: new Float32Array(dim).fill(0.5) })))
+            await cache.persist()
+            produced.push(...mem.files.keys())
+        }
+        expect(produced.length).toBeGreaterThanOrEqual(2)
+        for (const key of produced) {
+            expect(key.startsWith('derived/lore-vectors/v1/'), key).toBe(true)
+            expect(keyInsideAndroidStore(key), key).toBe(true)
+            expect(keyRules.nodeCreatableViolation(key), key).toBeNull()
+            expect(keyRules.tauriCreatableViolation(key), key).toBeNull()
+            expect(new TextEncoder().encode(key).length, key).toBeLessThanOrEqual(keyRules.NODE_MAX_WRITE_KEY_BYTES)
+            expect(ATOMIC_TEMP_NAME_PATTERN.test(key.slice(key.lastIndexOf('/') + 1)), key).toBe(false)
+        }
+        expect(androidBoundary.directories).toContain('derived')
+    })
+})
+
 describe('the measurement build scratch key', () => {
     test('is inside the set and under neither assets nor inlays', async () => {
         const { installImportBench } = await import('src/ts/drive/importBench')
