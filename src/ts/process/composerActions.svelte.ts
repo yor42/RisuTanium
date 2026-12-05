@@ -101,7 +101,7 @@ interface GenerationTarget {
  * directly (see the `inflights.delete` call sites in `sendMain`), which is what stops a
  * later `stopTake` call (the Send's registration stop) from treating an
  * already-pushed send as still cancelable. `wrote` is true from the moment the take's own `/` pipe starts a
- * command that can change chat state, whether or not that command then changes
+ * command that can change chat state or the composer draft, whether or not that command then changes
  * anything; nothing else sets it. `sendMain`'s own `finally` always runs
  * `inflights.delete` and ends the work handle -- both are harmless to
  * repeat -- but reads `settled` to decide the rest: when it is true, the busy
@@ -119,6 +119,8 @@ interface InflightRecord {
     takenMessageInputTranslate: string
     takenFileInput: string[]
     wrote: boolean
+    /** The last `/setinput` value of the take's line; null when the line has none. */
+    setInputText: string | null
     settled: boolean
 }
 
@@ -126,10 +128,12 @@ interface InflightRecord {
  * The text a put-back returns to the origin's record: the text as taken,
  * unless the take's own `/` pipe has started a command that can change chat
  * state. Then the command counts as handled however the take ended, and the
- * text is not returned: a resend would repeat what the pipe already did.
+ * text is not returned: a resend would repeat what the pipe already did. The
+ * draft that goes back instead is the line's last `/setinput` value, or empty
+ * when it has none.
  */
 function textToPutBack(record: InflightRecord): string {
-    return record.wrote ? '' : record.takenMessageInput
+    return record.wrote ? (record.setInputText ?? '') : record.takenMessageInput
 }
 
 /**
@@ -335,6 +339,7 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
         takenMessageInputTranslate,
         takenFileInput,
         wrote: false,
+        setInputText: null,
         settled: false,
     }
     inflights.add(record)
@@ -367,12 +372,16 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
         if(workingText.startsWith('/')){
             // The line acts on the chat the take started from, stops when the
             // take is cancelled, and owns the window the take opened.
+            // The last `/setinput` of the line gives the draft that goes back
+            // in place of the consumed text, also when the line then fails.
             const commandProcessed = await processMultiCommand(workingText, {
                 origin: workHandle.origin,
                 hint: { owner: char, chat: startChat },
                 signal: controller.signal,
                 ownsWindow: true,
+                source: 'user',
                 noteWrite: () => { record.wrote = true },
+                setInput: (text) => { record.setInputText = text },
             })
             if(controller.signal.aborted){
                 return
@@ -384,7 +393,7 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
                 // record, in front of anything a late file result already
                 // placed there.
                 composerDrafts.putBack(workHandle.origin, {
-                    messageInput: '',
+                    messageInput: record.setInputText ?? '',
                     messageInputTranslate: takenMessageInputTranslate,
                     fileInput: takenFileInput,
                 })

@@ -1210,6 +1210,7 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
             origin: arg.origin,
             signal: arg.signal,
             ownsWindow: arg.ownsWindow,
+            source: 'trigger',
             recursion: {
                 get count() { return arg.recursiveCount ?? 0 },
                 set count(value: number) { arg.recursiveCount = value },

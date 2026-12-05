@@ -1043,6 +1043,26 @@ export const languageKorean = {
         "downloading": "다운로드하는 중...",
     },
     "loadingEllipsis": "불러오는 중...",
+    "slashDescInput": "텍스트를 입력받아 전달합니다.",
+    "slashDescEcho": "메시지를 표시합니다.",
+    "slashDescPopup": "메시지를 표시합니다.",
+    "slashDescPass": "텍스트를 다음 명령으로 전달합니다.",
+    "slashDescButtons": "버튼을 표시하고 선택한 항목을 전달합니다.",
+    "slashDescSetinput": "입력 중인 메시지를 해당 텍스트로 바꿉니다.",
+    "slashDescSpeak": "텍스트를 소리 내어 읽습니다.",
+    "slashDescSend": "내 이름으로 메시지를 추가합니다.",
+    "slashDescSendas": "캐릭터 이름으로 메시지를 추가합니다.",
+    "slashDescComment": "마지막 메시지에 코멘트를 추가합니다.",
+    "slashDescCut": "번호 또는 ID로 메시지를 삭제합니다.",
+    "slashDescDel": "최근 메시지를 삭제합니다.",
+    "slashDescLen": "목록의 항목 수를 셉니다.",
+    "slashDescMultisend": "여러 메시지를 차례로 보냅니다.",
+    "slashDescSetvar": "채팅 변수를 설정합니다.",
+    "slashDescAddvar": "채팅 변수에 숫자를 더합니다.",
+    "slashDescGetvar": "채팅 변수를 읽습니다.",
+    "slashDescTestLorebook": "활성화된 로어북 항목을 표시합니다.",
+    "slashDescTrigger": "이름으로 트리거를 실행합니다.",
+    "slashDescHelp": "명령어 목록을 표시합니다.",
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - 입력 대화상자를 표시합니다" +
@@ -1063,15 +1083,21 @@ export const languageKorean = {
             "\n            - 선택 대화상자를 표시합니다" +
             "\n            - 선택한 라벨을 반환합니다" +
             "\n            - 예시: /buttons Yes§No" +
+            "\n            # /setinput [text]" +
+            "\n            - 입력 중인 메시지를 해당 텍스트로 바꿉니다" +
+            "\n            - 입력한 텍스트를 반환합니다" +
+            "\n            - 예시: /setinput Hello World" +
             "\n            # /speak [text]" +
             "\n            - 텍스트를 음성으로 읽습니다" +
+            "\n            - 그룹 채팅에서는 마지막 응답을 보낸 멤버의 음성을 사용합니다" +
             "\n            - 예시: /speak Hello World" +
             "\n            # /send [text]" +
             "\n            - 채팅에 텍스트를 보냅니다" +
             "\n            - 예시: /send Hello World" +
-            "\n            # /sendas [text]" +
+            "\n            # /sendas [name=NAME] [text]" +
             "\n            - 캐릭터로서 채팅에 텍스트를 보냅니다" +
-            "\n            - 예시: /sendas Hello World" +
+            "\n            - 그룹 채팅에서는 멤버 이름을 지정하면 해당 멤버로 게시됩니다" +
+            "\n            - 예시: /sendas name=\"Bob Smith\" Hello World" +
             "\n            # /comment [text]" +
             "\n            - 채팅에 코멘트를 추가합니다" +
             "\n            - 예시: /comment Hello World" +

@@ -1047,6 +1047,26 @@ export const languageSpanish = {
         "downloading": "Descargando...",
     },
     "loadingEllipsis": "Cargando...",
+    "slashDescInput": "Pedir texto y pasarlo.",
+    "slashDescEcho": "Mostrar un mensaje.",
+    "slashDescPopup": "Mostrar un mensaje.",
+    "slashDescPass": "Pasar el texto al siguiente comando.",
+    "slashDescButtons": "Mostrar botones y pasar el elegido.",
+    "slashDescSetinput": "Reemplazar el borrador con el texto.",
+    "slashDescSpeak": "Leer el texto en voz alta.",
+    "slashDescSend": "Añadir un mensaje como tú.",
+    "slashDescSendas": "Añadir un mensaje como un personaje.",
+    "slashDescComment": "Añadir un comentario al último mensaje.",
+    "slashDescCut": "Eliminar mensajes por número o ID.",
+    "slashDescDel": "Eliminar los últimos mensajes.",
+    "slashDescLen": "Contar los elementos de una lista.",
+    "slashDescMultisend": "Enviar varios mensajes en orden.",
+    "slashDescSetvar": "Establecer una variable del chat.",
+    "slashDescAddvar": "Sumar un número a una variable del chat.",
+    "slashDescGetvar": "Leer una variable del chat.",
+    "slashDescTestLorebook": "Mostrar las entradas del lorebook que están activas.",
+    "slashDescTrigger": "Ejecutar un activador por nombre.",
+    "slashDescHelp": "Listar los comandos.",
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Mostrar cuadro de diálogo de entrada" +
@@ -1067,15 +1087,21 @@ export const languageSpanish = {
             "\n            - Mostrar cuadro de diálogo de selección" +
             "\n            - Devolver la etiqueta seleccionada" +
             "\n            - Ejemplo: /buttons Yes§No" +
+            "\n            # /setinput [text]" +
+            "\n            - Reemplazar el borrador con el texto" +
+            "\n            - Devolver el texto ingresado" +
+            "\n            - Ejemplo: /setinput Hello World" +
             "\n            # /speak [text]" +
             "\n            - Leer el texto en voz alta" +
+            "\n            - En un grupo, se usa la voz del miembro que envió la última respuesta" +
             "\n            - Ejemplo: /speak Hello World" +
             "\n            # /send [text]" +
             "\n            - Enviar texto al chat" +
             "\n            - Ejemplo: /send Hello World" +
-            "\n            # /sendas [text]" +
+            "\n            # /sendas [name=NAME] [text]" +
             "\n            - Enviar texto al chat como el personaje" +
-            "\n            - Ejemplo: /sendas Hello World" +
+            "\n            - En un grupo, el nombre de un miembro publica como ese miembro" +
+            "\n            - Ejemplo: /sendas name=\"Bob Smith\" Hello World" +
             "\n            # /comment [text]" +
             "\n            - Agregar un comentario al chat" +
             "\n            - Ejemplo: /comment Hello World" +
