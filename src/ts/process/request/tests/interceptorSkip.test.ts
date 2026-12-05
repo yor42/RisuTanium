@@ -198,12 +198,12 @@ describe('the first request of a Utility send', () => {
         })
     }
 
-    test('a workspace run can still read Gemini usage metadata, and nothing else reaches a plugin', async () => {
+    test('a workspace run reaches no plugin interceptor, Gemini usage metadata included', async () => {
         h.replies.push({ status: 200, body: { candidates: [{ content: { parts: [{ text: 'done' }] } }], usageMetadata: { promptTokenCount: 1 } } })
 
         await send('gemini-2.5-flash', 'ws-1')
 
-        expect(h.seen).toEqual(['meta_gemini'])
+        expect(h.seen).toEqual([])
     })
 
     test('guard: the interceptor still replaces the body of a request that is not a workspace run', async () => {

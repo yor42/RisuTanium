@@ -9,6 +9,7 @@ import { getDatabase } from "src/ts/storage/database.svelte"
 import { replaceAsync, simplifySchema, sleep } from "src/ts/util"
 import { v4 } from "uuid"
 import { language } from "src/lang"
+import { interceptorsSuppressed } from "./interceptorSuppression"
 import type { MultiModal } from "../index.svelte"
 import { extractJSON } from "../templates/jsonSchema"
 import { callTool, decodeToolCall, encodeToolCall } from "../mcp/mcp"
@@ -512,6 +513,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
             headers: signed.headers,
             plainFetchForce: true,
             chatId: arg.chatId,
+            abortSignal: arg.abortSignal,
             interceptor: 'anthropic_bedrock'
         })
 
@@ -722,13 +724,17 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                         if(abortSignal?.aborted && !cancelRequested){
                             cancelRequested = true
                             try {
-                                await fetchNative(cancelUrl, {
+                                const cancelInit = {
                                     "body": "{}",
-                                    "method": "POST",
+                                    "method": "POST" as const,
                                     "headers": headers,
-                                    "interceptor": 'anthropic_batching_cancel',
                                     logFetch: false
-                                })
+                                }
+                                // The cancel carries no signal so that it outlives the Stop; a suppressed run's
+                                // cancel must still reach no interceptor, so it is sent without the kind.
+                                await fetchNative(cancelUrl, interceptorsSuppressed(abortSignal)
+                                    ? cancelInit
+                                    : { ...cancelInit, "interceptor": 'anthropic_batching_cancel' })
                             } catch(e) {
                                 // ignore cancel request errors
                             }

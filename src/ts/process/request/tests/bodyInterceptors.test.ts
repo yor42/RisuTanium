@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../../../stores.svelte', () => ({ bodyIntercepterStore: h.store }))
 
 import { notifyBodyInterceptors, runBodyInterceptors } from '../bodyInterceptors'
+import { suppressInterceptorsFor } from '../interceptorSuppression'
 
 beforeEach(() => {
     h.store.length = 0
@@ -103,5 +104,40 @@ describe('notifyBodyInterceptors (non-chaining)', () => {
 
         expect(await notifyBodyInterceptors(() => 1, 'meta', controller.signal)).toEqual({ settled: false })
         expect(callback).not.toHaveBeenCalled()
+    })
+})
+
+describe('a signal registered through suppressInterceptorsFor', () => {
+    function registered(): AbortSignal {
+        const controller = new AbortController()
+        suppressInterceptorsFor(controller.signal)
+        return controller.signal
+    }
+
+    test('C1: the chaining entry point calls none and returns the payload unchanged', async () => {
+        const callback = vi.fn(async () => 'replaced')
+        h.store.push({ id: 'a', callback })
+
+        expect(await runBodyInterceptors('start', 'k', registered())).toEqual({ settled: true, value: 'start' })
+        expect(callback).not.toHaveBeenCalled()
+    })
+
+    test('C1: the non-chaining entry point calls none and does not evaluate its argument', async () => {
+        const callback = vi.fn(async () => undefined)
+        const factory = vi.fn(() => 1)
+        h.store.push({ id: 'a', callback })
+
+        expect(await notifyBodyInterceptors(factory, 'meta', registered())).toEqual({ settled: true, value: undefined })
+        expect(callback).not.toHaveBeenCalled()
+        expect(factory).not.toHaveBeenCalled()
+    })
+
+    test('guard: a signal that is not registered, including one derived from a registered signal, still reaches the interceptors', async () => {
+        const callback = vi.fn(async () => 'x')
+        h.store.push({ id: 'a', callback })
+
+        expect(await runBodyInterceptors('start', 'k', AbortSignal.any([registered()]))).toEqual({ settled: true, value: 'x' })
+        expect(await runBodyInterceptors('start', 'k', new AbortController().signal)).toEqual({ settled: true, value: 'x' })
+        expect(callback).toHaveBeenCalledTimes(2)
     })
 })
