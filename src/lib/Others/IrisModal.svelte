@@ -408,7 +408,7 @@
         transition:fly={{ y: 40, duration: 300 }}
     >
         <div
-            class="relative rounded-xl border border-darkborderc bg-darkbg/95 px-5 py-5 shadow-2xl sm:px-8 sm:py-6"
+            class="relative rounded-xl border border-darkborderc bg-darkbg/95 px-5 pb-5 pt-14 shadow-2xl sm:px-8 sm:pb-6"
             data-part="modal-frame"
         >
             <!-- Backlog button -->
