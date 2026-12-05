@@ -20,6 +20,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { language } from 'src/lang'
 import { isNodeServer, isTauri } from 'src/ts/platform'
 import { beginBusy, type BusyHandle } from '../process/memory/busyActions'
+import { MEASURE } from '../process/memory/measureFlag'
 import { createExportTask } from '../exportTask'
 import { exportErrorText, type ExportByteWriter } from '../exportWriters'
 import { CHUNK_MAX, createChunkedWriter, transportKind, type ChunkedWriter } from '../storage/tauriByteTransport'
@@ -72,9 +73,57 @@ export function pageExportKeys(keys: readonly string[]): string[][] {
     return pages
 }
 
-/** The native route runs on the desktop app only, and never for a server export. */
-export function nativeExportEligible(serverExport: boolean = false): boolean {
-    return isTauri && !isNodeServer && !serverExport && transportKind() === 'desktop'
+/** Measurement-build switches of the Android route, parsed from the stored knob; all false in a normal build. */
+export interface NativeExportKnob {
+    /** The Android route may run (a document opened by URI). */
+    android: boolean
+    /** The page takes the refusal branch (`unavailable`, nothing touched) without calling the open. */
+    refuseOpen: boolean
+    /** The database staging rejects its first write after a real open. */
+    rejectStaging: boolean
+}
+
+const NATIVE_EXPORT_KNOB_OFF: NativeExportKnob = { android: false, refuseOpen: false, rejectStaging: false }
+const NATIVE_EXPORT_KNOB_KEY = 'risu-measure-native-export'
+
+/**
+ * The knob a stored value names: a comma list of the exact lowercase tokens `android`, `refuse-open` and `reject-staging`.
+ * Any other token, or an empty value, is no knob; `refuse-open` and `reject-staging` count only together with `android`.
+ * Outside a measurement build (`measure` false) the stored value is ignored.
+ */
+export function parseNativeExportKnob(measure: boolean, raw: string | null): NativeExportKnob {
+    if (!measure || raw === null) {
+        return NATIVE_EXPORT_KNOB_OFF
+    }
+    const tokens = raw.split(',')
+    if (!tokens.every((token) => token === 'android' || token === 'refuse-open' || token === 'reject-staging') || !tokens.includes('android')) {
+        return NATIVE_EXPORT_KNOB_OFF
+    }
+    return { android: true, refuseOpen: tokens.includes('refuse-open'), rejectStaging: tokens.includes('reject-staging') }
+}
+
+/** Measurement builds only (`MEASURE`): the stored knob, read each time it is asked for, so once per export; off when absent or unreadable. */
+export function readNativeExportKnob(): NativeExportKnob {
+    if (!MEASURE) {
+        return NATIVE_EXPORT_KNOB_OFF
+    }
+    try {
+        return parseNativeExportKnob(true, typeof localStorage === 'undefined' ? null : localStorage.getItem(NATIVE_EXPORT_KNOB_KEY))
+    } catch {
+        return NATIVE_EXPORT_KNOB_OFF
+    }
+}
+
+/**
+ * The native route runs on the desktop app, and on Android only in a measurement build whose stored knob names `android`
+ * (a normal build keeps the JS route there); never for a server export.
+ */
+export function nativeExportEligible(serverExport: boolean = false, knob: NativeExportKnob = readNativeExportKnob()): boolean {
+    if (!isTauri || isNodeServer || serverExport) {
+        return false
+    }
+    const kind = transportKind()
+    return kind === 'desktop' || (kind === 'android' && knob.android)
 }
 
 //#endregion
@@ -181,14 +230,13 @@ export type NativeExportOpen =
     | { kind: 'job', job: string }
     | { kind: 'refused', reason: string, touched: 'none' | 'removed' | 'kept' }
 
-/** Opens the output at `path`. A refusal says what Rust left at the path; a rejected invoke throws `NativeExportRejected`. */
-export async function nativeExportOpenPath(path: string): Promise<NativeExportOpen> {
-    const raw = await callRaw('native_export_open_path', { path })
+/** The reply of an open command: a job, or a refusal that says what Rust left at the output. */
+function readOpenReply(command: string, raw: unknown): NativeExportOpen {
     if (raw === undefined || raw === null) {
         // Rust always answers an object; no answer at all is a host without the command, which created nothing.
         return { kind: 'refused', reason: 'unavailable', touched: 'none' }
     }
-    const reply = asObject('native_export_open_path', raw)
+    const reply = asObject(command, raw)
     if (reply.ok === true && typeof reply.job === 'string') {
         return { kind: 'job', job: reply.job }
     }
@@ -197,7 +245,17 @@ export async function nativeExportOpenPath(path: string): Promise<NativeExportOp
     if (reason !== null && (touched === 'none' || touched === 'removed' || touched === 'kept')) {
         return { kind: 'refused', reason, touched }
     }
-    throw new NativeExportError('badReply', 'native_export_open_path answered neither a job nor a refusal')
+    throw new NativeExportError('badReply', `${command} answered neither a job nor a refusal`)
+}
+
+/** Opens the output at `path`. A refusal says what Rust left at the path; a rejected invoke throws `NativeExportRejected`. */
+export async function nativeExportOpenPath(path: string): Promise<NativeExportOpen> {
+    return readOpenReply('native_export_open_path', await callRaw('native_export_open_path', { path }))
+}
+
+/** Opens the Android save dialog's `content://` document `uri`; the answers are those of `nativeExportOpenPath`. */
+export async function nativeExportOpenUri(uri: string): Promise<NativeExportOpen> {
+    return readOpenReply('native_export_open_uri', await callRaw('native_export_open_uri', { uri }))
 }
 
 /** `refusedIo`: the staged database could not be read, with no output byte written (the page may fall back). */

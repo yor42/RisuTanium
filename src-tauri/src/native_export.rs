@@ -405,8 +405,7 @@ fn check_db_entry(file: &mut fs::File, len: u64) -> DbCheck {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Arm {
     Path,
-    /// The content-URI arm of stage B; it never removes.
-    #[allow(dead_code)]
+    /// The content-URI arm: it never removes, and once its open ran every failure reports the document kept.
     Uri,
 }
 
@@ -611,12 +610,12 @@ fn remove_under_fence(fs: &dyn ExportFs, path: &Path, out: &dyn OutFile, bytes_w
 }
 
 /// What a job that stops without a copy thread leaves of its output: the path
-/// arm removes under the fence, the URI arm keeps whatever it wrote.
+/// arm removes under the fence; the URI arm keeps the document with or without
+/// bytes, because its truncating open may already have emptied it.
 fn dispose_output(job: &mut Job, bytes_written: u64) -> FileOutcome {
     match job.out.take() {
         Some(out) if removes_on_failure(job.arm) => remove_under_fence(&*job.fs, &job.out_path, &*out, bytes_written),
-        Some(_) if bytes_written > 0 => FileOutcome::Kept,
-        Some(_) => FileOutcome::Untouched,
+        Some(_) => FileOutcome::Kept,
         None => FileOutcome::Untouched,
     }
 }
@@ -1044,6 +1043,75 @@ pub(crate) fn open_path_with(
     json!({ "ok": true, "job": token_text(token) })
 }
 
+/// Opens the save dialog's document `uri` through `opener` (truncate, write) and
+/// puts the job in `slot`. Every refusal before the opener runs answers
+/// `touched: none`; from the opener on the document exists and may be emptied, so
+/// every refusal answers `kept`. The order: 1. `check_target`; 2. `exportBusy`,
+/// then `busy`; 3. a stale `open` job is aborted by its own arm and the progress
+/// reset; 4. the staging directory is created and cleared; 5. the opener (an
+/// error or a panic is `open-failed`); 6. the handle must be a regular file and
+/// is dropped before a refusal returns; 7. the job, arm `Uri`, with `fs` for the
+/// asset reads. The slot guard is held across the opener, so a later `boot`
+/// waits for the outcome and never sees an empty slot while the document is
+/// open. Nothing here removes a file.
+pub(crate) fn open_uri_with(
+    slot: &Slot,
+    uri: &str,
+    own: &str,
+    context: &OpenContext<'_>,
+    opener: impl FnOnce(url::Url) -> io::Result<Box<dyn OutFile>>,
+    fs: Arc<dyn ExportFs>,
+) -> Value {
+    let Ok(target) = crate::export_append::check_target(uri, own) else {
+        return refused_open("target", "none");
+    };
+    let mut guard = slot.guard();
+    if guard.as_ref().map(|job| job.state == State::Writing).unwrap_or(false) {
+        return refused_open("exportBusy", "none");
+    }
+    if context.import_held {
+        return refused_open("busy", "none");
+    }
+    if let Some(job) = guard.as_mut() {
+        if job.state == State::Open {
+            slot.abort_open(job);
+        }
+    }
+    *guard = None;
+    slot.progress.reset();
+
+    if fs::create_dir_all(staging_dir(context.app_data)).is_err() || clear_staging(context.app_data).is_err() {
+        return refused_open("staging", "none");
+    }
+    let out = match catch_unwind(AssertUnwindSafe(|| opener(target))) {
+        Ok(Ok(out)) => out,
+        Ok(Err(_)) | Err(_) => return refused_open("open-failed", "kept"),
+    };
+    let regular = out.stat().map(|stat| stat.meta.kind == Kind::File).unwrap_or(false);
+    if !regular {
+        drop(out);
+        return refused_open("notFile", "kept");
+    }
+    let token = random_token();
+    *guard = Some(Job {
+        token,
+        arm: Arm::Uri,
+        state: State::Open,
+        app_data: context.app_data.to_path_buf(),
+        out_path: PathBuf::new(),
+        fs,
+        out: Some(out),
+        sealed: None,
+        keys: Vec::new(),
+        accounted: 0,
+        total: 0,
+        next_piece: 0,
+        framing: Framing::new(),
+        end: End::default(),
+    });
+    json!({ "ok": true, "job": token_text(token) })
+}
+
 /// The app data directory and every app-owned root an output may not lie under
 /// (app data and app local data, where the webview profile lives on Windows and
 /// Linux). A resolver failure refuses before any file system call.
@@ -1205,10 +1273,8 @@ fn run_export(slot: &Slot, work: Work) {
             let bytes = progress.bytes.load(Ordering::SeqCst);
             end.file = Some(if removes_on_failure(arm) {
                 remove_under_fence(&*fs, &out_path, &*out, bytes)
-            } else if bytes > 0 {
-                FileOutcome::Kept
             } else {
-                FileOutcome::Untouched
+                FileOutcome::Kept
             });
             match stop {
                 Stop::Changed(key) => {
@@ -1301,6 +1367,40 @@ pub async fn native_export_open_path<R: tauri::Runtime>(app: tauri::AppHandle<R>
         let scope = app.fs_scope();
         let context = OpenContext { app_data: &data, app_roots: &roots, import_held: native_import::slot_holds_job() };
         open_path_with(slot(), &path, &context, |candidate| scope.is_allowed(candidate), Arc::new(RealFs))
+    })
+    .await
+    .map_err(|e| task_failed(e))
+}
+
+/// Opens the document of the Android save dialog (`content://`) for writing,
+/// truncating it. Mobile only: other builds refuse with `platform`. The target
+/// must pass `export_append::check_target`.
+#[tauri::command]
+pub async fn native_export_open_uri<R: tauri::Runtime>(app: tauri::AppHandle<R>, uri: String) -> Result<Value, String> {
+    if !cfg!(mobile) {
+        return Ok(refused_open("platform", "none"));
+    }
+    use tauri::Manager;
+    let own = app.config().identifier.clone();
+    let Ok(data) = app.path().app_data_dir() else {
+        return Ok(refused_open("open-failed", "none"));
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let context = OpenContext { app_data: &data, app_roots: &[], import_held: native_import::slot_holds_job() };
+        open_uri_with(
+            slot(),
+            &uri,
+            &own,
+            &context,
+            |target| {
+                use tauri_plugin_fs::FsExt;
+                let mut options = tauri_plugin_fs::OpenOptions::new();
+                options.read(false).write(true).truncate(true);
+                let file = app.fs().open(tauri_plugin_fs::FilePath::Url(target), options)?;
+                Ok(Box::new(RealOut(file)) as Box<dyn OutFile>)
+            },
+            Arc::new(RealFs),
+        )
     })
     .await
     .map_err(|e| task_failed(e))
@@ -2856,5 +2956,403 @@ mod tests {
         wait_terminal(&slot, &token);
         assert_eq!(slot.abort(&token), json!({ "ok": true, "file": "untouched" }));
         assert!(env.out("t.bin").exists(), "a done output is never removed");
+    }
+
+    // -----------------------------------------------------------------------
+    // The URI opener (stage B): R12, R17, R18
+    // -----------------------------------------------------------------------
+
+    const OWN: &str = "io.github.yor42.risutanium";
+    const SAF_URI: &str = "content://com.android.externalstorage.documents/document/primary%3ADownload%2Frisu-backup.bin";
+    const PICKER_URIS: &str = include_str!("../gen/android/app/src/test/resources/picker-result-v1/uris.txt");
+
+    /// An output that records when it is dropped and can report another kind.
+    struct TrackedOut {
+        inner: Box<dyn OutFile>,
+        kind: Option<Kind>,
+        dropped: Arc<AtomicBool>,
+    }
+
+    impl OutFile for TrackedOut {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.inner.write(buf)
+        }
+
+        fn stat(&self) -> io::Result<Stat> {
+            let mut stat = self.inner.stat()?;
+            if let Some(kind) = self.kind {
+                stat.meta.kind = kind;
+            }
+            Ok(stat)
+        }
+
+        fn sync_all(&self) -> io::Result<()> {
+            self.inner.sync_all()
+        }
+    }
+
+    impl Drop for TrackedOut {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Opener {
+        Opens,
+        Fails,
+        Panics,
+        NonRegular,
+    }
+
+    struct UriRun {
+        reply: Value,
+        calls: usize,
+        dropped: Arc<AtomicBool>,
+    }
+
+    fn uri_run_with(slot: &Slot, env: &Env, fake: &FakeFs, uri: &str, import_held: bool, how: Opener) -> UriRun {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let dropped = Arc::new(AtomicBool::new(false));
+        let context = OpenContext { app_data: &env.app, app_roots: &[], import_held };
+        let (counted, flag, opener_fs) = (calls.clone(), dropped.clone(), fake.clone());
+        let reply = open_uri_with(
+            slot,
+            uri,
+            OWN,
+            &context,
+            move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                match how {
+                    Opener::Fails => Err(io::Error::new(io::ErrorKind::PermissionDenied, "open refused")),
+                    Opener::Panics => panic!("a null descriptor"),
+                    Opener::Opens | Opener::NonRegular => {
+                        let inner = opener_fs.open_out(&fake_abs("uri-doc"))?;
+                        let kind = if matches!(how, Opener::NonRegular) { Some(Kind::Other) } else { None };
+                        Ok(Box::new(TrackedOut { inner, kind, dropped: flag }) as Box<dyn OutFile>)
+                    }
+                }
+            },
+            Arc::new(fake.clone()),
+        );
+        UriRun { reply, calls: calls.load(Ordering::SeqCst), dropped }
+    }
+
+    fn uri_run(slot: &Slot, env: &Env, fake: &FakeFs, how: Opener) -> UriRun {
+        uri_run_with(slot, env, fake, SAF_URI, false, how)
+    }
+
+    /// An open URI job over `fake`.
+    fn uri_job(slot: &Slot, env: &Env, fake: &FakeFs) -> String {
+        let run = uri_run(slot, env, fake, Opener::Opens);
+        assert_eq!(run.reply["ok"], true, "open refused: {}", run.reply);
+        run.reply["job"].as_str().unwrap().to_string()
+    }
+
+    fn refused_target() -> Value {
+        json!({ "refused": "target", "touched": "none" })
+    }
+
+    fn picker_rows(accept: bool) -> Vec<String> {
+        PICKER_URIS
+            .lines()
+            .filter(|line| !line.is_empty())
+            .filter_map(|line| {
+                let (kind, text) = line.split_once('\t').expect("a row is kind, tab, text");
+                match kind {
+                    "accept" => Some((true, text)),
+                    "refuse" => Some((false, text)),
+                    other => panic!("unknown row kind {other}"),
+                }
+            })
+            .filter(|(is_accept, _)| *is_accept == accept)
+            .map(|(_, text)| text.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn r12_every_refused_target_answers_target_untouched_and_never_reaches_the_opener() {
+        let env = Env::new("r12-refuse");
+        let long = format!("content://auth/{}", "a".repeat(4097));
+        let mut refused: Vec<String> = picker_rows(false);
+        assert!(!refused.is_empty(), "the shared fixture holds refuse rows");
+        refused.extend(
+            [
+                "content://localhost/C:/dv603/x",
+                "content://LocalHost/C:/dv603/x",
+                "content://LOCALHOST/x",
+                "content://0@localhost/C:/dv603/x",
+                "content://10@LocalHost/x",
+                "content://localhost:80/x",
+                "../x.bin",
+                "/x.bin",
+                "file:///x.bin",
+                "https://auth/x",
+                "",
+                "content://auth/x\0y",
+                "content:foo",
+                "content://auth/doc/../other",
+                " content://auth/x",
+                "content://auth/a\tb",
+            ]
+            .iter()
+            .map(|text| text.to_string()),
+        );
+        refused.push(long);
+        let mut wrong: Vec<String> = Vec::new();
+        for uri in &refused {
+            let slot = Slot::new();
+            let fake = FakeFs::default();
+            let run = uri_run_with(&slot, &env, &fake, uri, false, Opener::Opens);
+            if run.reply != refused_target() || run.calls != 0 || slot.status(None, 0)["state"] != "none" {
+                wrong.push(format!("{:?}: {} after {} opener calls", uri, run.reply, run.calls));
+            }
+        }
+        assert!(wrong.is_empty(), "refuse rows that were not refused before the opener: {wrong:#?}");
+    }
+
+    #[test]
+    fn r12_every_accept_row_reaches_the_opener() {
+        let env = Env::new("r12-accept");
+        let accepted = picker_rows(true);
+        assert!(!accepted.is_empty(), "the shared fixture holds accept rows");
+        let mut wrong: Vec<String> = Vec::new();
+        for uri in &accepted {
+            let slot = Slot::new();
+            let fake = FakeFs::default();
+            let run = uri_run_with(&slot, &env, &fake, uri, false, Opener::Opens);
+            if run.reply["ok"] != true || run.calls != 1 {
+                wrong.push(format!("{:?}: {} after {} opener calls", uri, run.reply, run.calls));
+            }
+        }
+        assert!(wrong.is_empty(), "accept rows that did not reach the opener: {wrong:#?}");
+    }
+
+    #[test]
+    fn r17_exportbusy_and_busy_answer_before_the_opener() {
+        let env = Env::new("r17-busy");
+        let (slot, fake, gate, token) = writing_job(&env);
+        let run = uri_run(&slot, &env, &fake, Opener::Opens);
+        assert_eq!(run.reply, json!({ "refused": "exportBusy", "touched": "none" }));
+        assert_eq!(run.calls, 0);
+        gate.release();
+        wait_terminal(&slot, &token);
+
+        let env = Env::new("r17-import");
+        let slot = Slot::new();
+        let fake = FakeFs::default();
+        let first = install_job(&slot, &fake, &env, &fake_abs("out/stale.bin"));
+        let run = uri_run_with(&slot, &env, &fake, SAF_URI, true, Opener::Opens);
+        assert_eq!(run.reply, json!({ "refused": "busy", "touched": "none" }));
+        assert_eq!(run.calls, 0);
+        assert_eq!(slot.status(Some(&first), 0)["state"], "open", "a busy refusal leaves the open job");
+    }
+
+    #[test]
+    fn r17_a_stale_open_path_job_is_aborted_with_its_file_removed_and_staging_cleared() {
+        let env = Env::new("r17-stale");
+        let fake = FakeFs::default();
+        let slot = Slot::new();
+        let (stale, out) = job_with_bytes(&slot, &fake, &env);
+        stage_piece(&env, &stale, 1, b"left behind");
+        let run = uri_run(&slot, &env, &fake, Opener::Opens);
+        assert_eq!(run.reply["ok"], true);
+        assert_eq!(fake.removed(), vec![out.clone()]);
+        assert!(fake.node(&out).is_none());
+        assert!(!piece_staging_path(&env.app, &stale, 1).exists());
+        assert!(!db_staging_path(&env.app, &stale).exists());
+        let token = run.reply["job"].as_str().unwrap();
+        assert_ne!(token, stale);
+        assert_eq!(slot.status(Some(token), 0)["state"], "open");
+    }
+
+    #[test]
+    fn r17_a_staging_directory_that_cannot_be_made_refuses_before_the_opener() {
+        let env = Env::new("r17-nostage");
+        fs::write(env.app.join("derived"), b"not a directory").unwrap();
+        let slot = Slot::new();
+        let fake = FakeFs::default();
+        let run = uri_run(&slot, &env, &fake, Opener::Opens);
+        assert_eq!(run.reply, json!({ "refused": "staging", "touched": "none" }));
+        assert_eq!(run.calls, 0);
+        assert_eq!(slot.status(None, 0)["state"], "none");
+    }
+
+    #[test]
+    fn r17_an_opener_error_or_panic_answers_open_failed_kept() {
+        let env = Env::new("r17-fail");
+        for how in [Opener::Fails, Opener::Panics] {
+            let slot = Slot::new();
+            let fake = FakeFs::default();
+            let run = uri_run(&slot, &env, &fake, how);
+            assert_eq!(run.reply, json!({ "refused": "open-failed", "touched": "kept" }));
+            assert_eq!(run.calls, 1);
+            assert_eq!(slot.status(None, 0)["state"], "none");
+            // The slot lock is free again after a panicked opener.
+            let again = uri_run(&slot, &env, &fake, Opener::Opens);
+            assert_eq!(again.reply["ok"], true);
+        }
+    }
+
+    #[test]
+    fn r17_a_non_regular_handle_is_refused_kept_and_dropped_without_a_removal() {
+        let env = Env::new("r17-notfile");
+        let slot = Slot::new();
+        let fake = FakeFs::default();
+        let run = uri_run(&slot, &env, &fake, Opener::NonRegular);
+        assert_eq!(run.reply, json!({ "refused": "notFile", "touched": "kept" }));
+        assert!(run.dropped.load(Ordering::SeqCst), "the handle is gone before the refusal is answered");
+        assert!(fake.removed().is_empty());
+        assert_eq!(slot.status(None, 0)["state"], "none");
+    }
+
+    #[test]
+    fn r17_success_holds_a_uri_arm_job_with_no_output_path() {
+        let env = Env::new("r17-ok");
+        let slot = Slot::new();
+        let fake = FakeFs::default();
+        let token = uri_job(&slot, &env, &fake);
+        let guard = slot.guard();
+        let job = guard.as_ref().unwrap();
+        assert_eq!(token_text(job.token), token);
+        assert_eq!(job.arm, Arm::Uri);
+        assert_eq!(job.state, State::Open);
+        assert!(job.out_path.as_os_str().is_empty());
+        assert!(job.out.is_some());
+    }
+
+    #[test]
+    fn r17_close_of_an_empty_uri_job_drops_the_handle_before_it_answers_released() {
+        let env = Env::new("r17-close");
+        let slot = Slot::new();
+        let fake = FakeFs::default();
+        let run = uri_run(&slot, &env, &fake, Opener::Opens);
+        let token = run.reply["job"].as_str().unwrap().to_string();
+        assert!(!run.dropped.load(Ordering::SeqCst));
+        assert_eq!(slot.close(&token), json!({ "ok": true, "closed": "released" }));
+        assert!(run.dropped.load(Ordering::SeqCst), "no descriptor outlives the hand-over");
+        assert!(fake.removed().is_empty());
+    }
+
+    #[test]
+    fn r18_an_aborted_uri_job_is_kept_with_or_without_bytes_and_never_removes() {
+        let env = Env::new("r18-abort");
+        let fake = FakeFs::default();
+        let slot = Slot::new();
+        let token = uri_job(&slot, &env, &fake);
+        assert_eq!(slot.abort(&token), json!({ "ok": true, "file": "kept" }));
+        assert!(fake.removed().is_empty());
+
+        let token = uri_job(&slot, &env, &fake);
+        seal_ok(&slot, &env, &token);
+        stage_piece(&env, &token, 0, &frame(b"a.txt", b"hello"));
+        assert_eq!(slot.take(&token, 0)["ok"], true);
+        // Where the job's output path is empty, a node that names the held file would pass the removal fence, so a URI
+        // arm that removed would show here.
+        let (kind, id, len) = fake.node(&fake_abs("uri-doc")).unwrap();
+        fake.set_node(Path::new(""), kind, id, len);
+        assert_eq!(slot.abort(&token), json!({ "ok": true, "file": "kept" }));
+        assert!(fake.removed().is_empty());
+        assert!(fake.node(&fake_abs("uri-doc")).is_some());
+    }
+
+    #[test]
+    fn r18_a_stale_uri_job_replaced_by_the_next_open_is_not_removed() {
+        let env = Env::new("r18-stale");
+        let fake = FakeFs::default();
+        let slot = Slot::new();
+        let token = uri_job(&slot, &env, &fake);
+        seal_ok(&slot, &env, &token);
+        let next = uri_job(&slot, &env, &fake);
+        assert_ne!(next, token);
+        assert!(fake.removed().is_empty());
+    }
+
+    fn uri_failure(spec: FakeAssetSpec) -> (Value, FakeFs) {
+        let env = Env::new("r18-fail");
+        let fake = FakeFs::default();
+        fake.add_asset(asset_path(&env, "assets/one.bin"), spec);
+        let slot = Arc::new(Slot::new());
+        let token = uri_job(&slot, &env, &fake);
+        seal_ok(&slot, &env, &token);
+        assert_eq!(slot.keys(&token, keys_of(&["assets/one.bin"]))["ok"], true);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        (wait_terminal(&slot, &token), fake)
+    }
+
+    #[test]
+    fn r18_a_uri_failure_after_bytes_is_kept_and_removes_nothing() {
+        let (status, fake) =
+            uri_failure(FakeAssetSpec { mode: ReadMode::ShortAt(2), ..FakeAssetSpec::file(b"0123") });
+        assert_eq!(status["state"], "changed");
+        assert!(status["bytesWritten"].as_u64().unwrap() > 0);
+        assert_eq!(status["file"], "kept");
+        assert!(fake.removed().is_empty());
+    }
+
+    #[test]
+    fn r18_a_uri_failure_with_zero_bytes_is_kept_not_untouched() {
+        let spec = FakeAssetSpec { reported_len: u64::from(u32::MAX) + 1, ..FakeAssetSpec::file(b"") };
+        let (status, fake) = uri_failure(spec);
+        assert_eq!(status["state"], "tooLarge");
+        assert_eq!(status["bytesWritten"], 0);
+        assert_eq!(status["file"], "kept");
+        assert!(fake.removed().is_empty());
+    }
+
+    #[test]
+    fn r18_a_terminal_uri_job_releases_with_its_recorded_kept_outcome() {
+        let env = Env::new("r18-terminal");
+        let fake = FakeFs::default();
+        fake.add_asset(asset_path(&env, "assets/one.bin"), FakeAssetSpec { mode: ReadMode::ShortAt(1), ..FakeAssetSpec::file(b"abc") });
+        let slot = Arc::new(Slot::new());
+        let token = uri_job(&slot, &env, &fake);
+        seal_ok(&slot, &env, &token);
+        slot.keys(&token, keys_of(&["assets/one.bin"]));
+        start_with(&slot, &token);
+        wait_terminal(&slot, &token);
+        assert_eq!(slot.abort(&token), json!({ "ok": true, "file": "kept" }));
+        assert!(fake.removed().is_empty());
+    }
+
+    #[test]
+    fn r18_a_full_uri_job_writes_the_same_bytes_as_a_path_job() {
+        let env = Env::new("r18-same");
+        put_asset(&env, "assets/aa.png", b"first asset");
+        put_asset(&env, "assets/sub/bb.webp", &[5u8; 3000]);
+        let db = db_frame(b"the sealed database body");
+        let pieces = vec![frame(b"inlays/one", &[1u8; 50]), frame(b"stub", &[9u8; 300])];
+        let keys = keys_of(&["assets/aa.png", "assets/gone.png", "assets/sub/bb.webp"]);
+        let (path_bytes, path_status) = export_through_core_for_golden(&env.app, &env.out("path.bin"), &db, &pieces, &keys);
+        assert_eq!(path_status["state"], "done");
+
+        let slot = Arc::new(Slot::new());
+        let uri_path = env.out("uri.bin");
+        let context = OpenContext { app_data: &env.app, app_roots: &[], import_held: false };
+        let target = uri_path.clone();
+        let reply = open_uri_with(
+            &slot,
+            SAF_URI,
+            OWN,
+            &context,
+            move |_| RealFs.open_out(&target),
+            Arc::new(RealFs),
+        );
+        assert_eq!(reply["ok"], true, "open refused: {}", reply);
+        let token = reply["job"].as_str().unwrap().to_string();
+        stage_db(&env, &token, &db);
+        assert_eq!(slot.seal(&token)["ok"], true);
+        for (n, piece) in pieces.iter().enumerate() {
+            stage_piece(&env, &token, n as u64, piece);
+            assert_eq!(slot.take(&token, n as u64)["ok"], true);
+        }
+        assert_eq!(slot.keys(&token, keys.clone())["ok"], true);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let status = wait_terminal(&slot, &token);
+        assert_eq!(status["state"], "done");
+        assert_eq!(status["missing"], 1);
+        assert_eq!(fs::read(&uri_path).unwrap(), path_bytes);
+        assert_eq!(slot.close(&token)["closed"], "released");
+        assert!(uri_path.exists(), "a URI job never removes its document");
     }
 }

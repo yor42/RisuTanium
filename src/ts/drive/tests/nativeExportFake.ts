@@ -18,7 +18,7 @@ import type { FakeTauriFs } from 'src/ts/storage/tests/tauriFsFake'
 
 export const STAGING_DIR = 'derived/export-staging/'
 export const NATIVE_EXPORT_COMMANDS = [
-    'native_export_open_path', 'native_export_seal', 'native_export_keys', 'native_export_take', 'native_export_start',
+    'native_export_open_path', 'native_export_open_uri', 'native_export_seal', 'native_export_keys', 'native_export_take', 'native_export_start',
     'native_export_status', 'native_export_boot', 'native_export_abort', 'native_export_close',
 ] as const
 
@@ -71,6 +71,8 @@ export interface NativeExportKnobs {
 interface Job {
     token: string
     path: string
+    /** `uri`: a document the save dialog returned; its failures report `kept` and it is never removed. */
+    arm: 'path' | 'uri'
     state: JobState
     sealed: Uint8Array | null
     keys: string[]
@@ -271,16 +273,20 @@ export function createNativeExportFake(options: NativeExportFakeOptions) {
         return key.startsWith('assets/') && key.length > 'assets/'.length && !key.includes('..') && !key.includes('\\') && !key.includes('\0')
     }
 
+    function failedFile(current: Job): FileOutcome {
+        return current.arm === 'uri' ? 'kept' : removeOutput()
+    }
+
     function finishCopy(current: Job): void {
         const outcome = knobs.outcome
         if (outcome === 'changed' || outcome === 'tooLarge') {
             current.state = outcome
             current.key = knobs.outcomeKey
-            current.file = removeOutput()
+            current.file = failedFile(current)
         } else if (typeof outcome === 'object') {
             current.state = 'failed'
             current.reason = outcome.failed
-            current.file = removeOutput()
+            current.file = failedFile(current)
         } else {
             current.state = 'done'
         }
@@ -341,6 +347,28 @@ export function createNativeExportFake(options: NativeExportFakeOptions) {
         }
     }
 
+    /** The part of an open both arms share: a stale open job is aborted, staging is cleared, and the output exists empty. */
+    function openJob(path: string, arm: 'path' | 'uri'): unknown {
+        if (job !== null && job.state === 'open' && job.arm === 'path') {
+            removeOutput()
+        }
+        if (job !== null && job.state === 'open') {
+            job = null
+        }
+        fs.directories.add('derived')
+        fs.directories.add('derived/export-staging')
+        clearStaging()
+        output = []
+        outputExists = true
+        outputPath = path
+        job = {
+            token: newToken(), path, arm, state: 'open', sealed: null, keys: [], keyBytes: 0, nextIndex: 0, parser: new FrameParser(),
+            bytesWritten: 0, missing: 0, missingKeys: [], index: 0, reason: null, key: null, file: null, pollsLeft: 0,
+        }
+        lastKnownJob = job.token
+        return { ok: true, job: job.token }
+    }
+
     function nativeCommand(command: string, args: Record<string, unknown> | undefined): unknown {
         const a = args ?? {}
         if (command === 'native_export_open_path') {
@@ -354,22 +382,20 @@ export function createNativeExportFake(options: NativeExportFakeOptions) {
             if (job !== null && job.state === 'writing') {
                 return { refused: 'busy', touched: 'none' }
             }
-            if (job !== null && job.state === 'open') {
-                removeOutput()
-                job = null
+            return openJob(path, 'path')
+        }
+        if (command === 'native_export_open_uri') {
+            const uri = typeof a.uri === 'string' ? a.uri : ''
+            if (knobs.refuseOpen !== null) {
+                return { refused: knobs.refuseOpen.reason, touched: knobs.refuseOpen.touched }
             }
-            fs.directories.add('derived')
-            fs.directories.add('derived/export-staging')
-            clearStaging()
-            output = []
-            outputExists = true
-            outputPath = path
-            job = {
-                token: newToken(), path, state: 'open', sealed: null, keys: [], keyBytes: 0, nextIndex: 0, parser: new FrameParser(),
-                bytesWritten: 0, missing: 0, missingKeys: [], index: 0, reason: null, key: null, file: null, pollsLeft: 0,
+            if (!uri.startsWith('content://') || uri.includes('\0')) {
+                return { refused: 'target', touched: 'none' }
             }
-            lastKnownJob = job.token
-            return { ok: true, job: job.token }
+            if (job !== null && job.state === 'writing') {
+                return { refused: 'busy', touched: 'none' }
+            }
+            return openJob(uri, 'uri')
         }
         if (command === 'native_export_status') {
             const token = typeof a.job === 'string' ? a.job : null
@@ -461,7 +487,9 @@ export function createNativeExportFake(options: NativeExportFakeOptions) {
                     return { refused: 'busy' }
                 }
                 let file: FileOutcome
-                if (current.state === 'open') {
+                if (current.state === 'open' && current.arm === 'uri') {
+                    file = 'kept'
+                } else if (current.state === 'open') {
                     file = current.bytesWritten === 0 ? 'untouched' : removeOutput()
                     outputExists = current.bytesWritten === 0 ? outputExists : false
                 } else {
@@ -511,7 +539,7 @@ export function createNativeExportFake(options: NativeExportFakeOptions) {
         if (typeof args === 'object' && args !== null && !(args instanceof Uint8Array)) {
             const record = args as Record<string, unknown>
             const out: Record<string, unknown> = {}
-            for (const name of ['key', 'keys', 'job', 'n', 'path', 'id', 'last', 'offset', 'len']) {
+            for (const name of ['key', 'keys', 'job', 'n', 'path', 'uri', 'id', 'last', 'offset', 'len']) {
                 if (name in record) {
                     out[name] = record[name]
                 }

@@ -94,6 +94,9 @@ import {
     nativeExportJobActive,
     nativeExportKeys,
     nativeExportOpenPath,
+    nativeExportOpenUri,
+    parseNativeExportKnob,
+    readNativeExportKnob,
     nativeExportSeal,
     nativeExportStart,
     nativeExportStatus,
@@ -179,6 +182,37 @@ describe('the command wrappers parse the contract shapes and treat everything el
         const rejected = await rejectionOf(nativeExportOpenPath('C:/x.bin'))
         expect(rejected).toBeInstanceOf(NativeExportRejected)
         expect((rejected as NativeExportRejected).text).toBe('Command native_export_open_path not found')
+    })
+
+    const URI = 'content://com.example.documents/document/1'
+
+    test('open_uri: the same replies as open_path, sent with the uri', async () => {
+        box.script = () => ({ ok: true, job: TOKEN })
+        expect(await nativeExportOpenUri(URI)).toEqual({ kind: 'job', job: TOKEN })
+        expect(box.calls[0]).toEqual({ command: 'native_export_open_uri', args: { uri: URI } })
+        for (const [reason, touched] of [['target', 'none'], ['busy', 'none'], ['open-failed', 'kept'], ['notFile', 'kept']] as const) {
+            box.script = () => ({ refused: reason, touched })
+            expect(await nativeExportOpenUri(URI)).toEqual({ kind: 'refused', reason, touched })
+        }
+        for (const answer of [undefined, null]) {
+            box.script = () => answer
+            expect(await nativeExportOpenUri(URI)).toEqual({ kind: 'refused', reason: 'unavailable', touched: 'none' })
+        }
+    })
+
+    test('open_uri: a reply of no known shape is a NativeExportError, a rejected invoke is NativeExportRejected with its text', async () => {
+        const bad: unknown[] = ['text', 7, [], { ok: true }, { ok: true, job: 5 }, { refused: 'busy' }, { refused: 'busy', touched: 'maybe' }, { error: 'x' }, {}]
+        for (const answer of bad) {
+            box.script = () => answer
+            const error = await rejectionOf(nativeExportOpenUri(URI))
+            expect(error, JSON.stringify(answer)).toBeInstanceOf(NativeExportError)
+            expect((error as NativeExportError).reason).toBe('badReply')
+            expect((error as NativeExportError).message).toContain('native_export_open_uri')
+        }
+        box.script = () => { throw 'Command native_export_open_uri not found' }
+        const rejected = await rejectionOf(nativeExportOpenUri(URI))
+        expect(rejected).toBeInstanceOf(NativeExportRejected)
+        expect((rejected as NativeExportRejected).text).toBe('Command native_export_open_uri not found')
     })
 
     test('seal: ok, an I/O refusal (the page may fall back) and every other answer as a failure with its reason', async () => {
@@ -304,6 +338,48 @@ describe('eligibility, key paging and staging names', () => {
         expect(nativeExportEligible()).toBe(true)
         box.isTauri = false
         expect(nativeExportEligible()).toBe(false)
+    })
+
+    test('the Android route is eligible only with the knob (a measurement build), whatever else is stored', () => {
+        box.os = 'android'
+        expect(nativeExportEligible(false, { android: false, refuseOpen: false, rejectStaging: false })).toBe(false)
+        expect(nativeExportEligible(false, { android: true, refuseOpen: false, rejectStaging: false })).toBe(true)
+        expect(nativeExportEligible(true, { android: true, refuseOpen: false, rejectStaging: false })).toBe(false)
+        box.os = 'windows'
+        expect(nativeExportEligible(false, { android: false, refuseOpen: false, rejectStaging: false })).toBe(true)
+        box.os = 'ios'
+        expect(nativeExportEligible(false, { android: true, refuseOpen: false, rejectStaging: false })).toBe(false)
+    })
+
+    // T19: the knob parse is pure; a stored value counts only in a measurement build.
+    test('T19: parseNativeExportKnob takes exact lowercase tokens with android, and nothing else', () => {
+        const off = { android: false, refuseOpen: false, rejectStaging: false }
+        expect(parseNativeExportKnob(true, null)).toEqual(off)
+        expect(parseNativeExportKnob(true, '')).toEqual(off)
+        expect(parseNativeExportKnob(true, 'on')).toEqual(off)
+        expect(parseNativeExportKnob(true, 'android')).toEqual({ android: true, refuseOpen: false, rejectStaging: false })
+        expect(parseNativeExportKnob(true, 'android,refuse-open')).toEqual({ android: true, refuseOpen: true, rejectStaging: false })
+        expect(parseNativeExportKnob(true, 'android,reject-staging')).toEqual({ android: true, refuseOpen: false, rejectStaging: true })
+        expect(parseNativeExportKnob(true, 'reject-staging,refuse-open,android')).toEqual({ android: true, refuseOpen: true, rejectStaging: true })
+        expect(parseNativeExportKnob(true, 'refuse-open')).toEqual(off)
+        expect(parseNativeExportKnob(true, 'reject-staging')).toEqual(off)
+        for (const refused of [' android', 'android ', 'Android', 'ANDROID', 'android, refuse-open', 'android,', ',android', 'android,refuse-open,other', 'android;refuse-open', 'android,Refuse-Open']) {
+            expect(parseNativeExportKnob(true, refused), JSON.stringify(refused)).toEqual(off)
+        }
+        for (const stored of ['android', 'android,refuse-open', 'android,reject-staging']) {
+            expect(parseNativeExportKnob(false, stored), `a normal build ignores ${stored}`).toEqual(off)
+        }
+    })
+
+    test('T19: readNativeExportKnob reads the stored key in a measurement build and is off when it is absent', () => {
+        localStorage.removeItem('risu-measure-native-export')
+        expect(readNativeExportKnob()).toEqual({ android: false, refuseOpen: false, rejectStaging: false })
+        localStorage.setItem('risu-measure-native-export', 'android,refuse-open')
+        try {
+            expect(readNativeExportKnob()).toEqual({ android: true, refuseOpen: true, rejectStaging: false })
+        } finally {
+            localStorage.removeItem('risu-measure-native-export')
+        }
     })
 
     test('pageExportKeys keeps order and stays inside the per-call key and key-text bounds', () => {
