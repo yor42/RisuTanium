@@ -5845,7 +5845,7 @@ export const languageKorean = {
                 "run": "이 답변에서 허용됨",
                 "server": "서버 허용됨",
                 "deny": "거부됨",
-                "refused": "거절됨",
+                "refused": "차단됨",
                 "stopped": "중단됨",
                 "covered": "묻지 않고 허용됨",
                 "expired": "저장된 승인 만료",
