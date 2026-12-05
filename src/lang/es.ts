@@ -1067,6 +1067,8 @@ export const languageSpanish = {
     "slashDescTestLorebook": "Mostrar las entradas del lorebook que están activas.",
     "slashDescTrigger": "Ejecutar un activador por nombre.",
     "slashDescHelp": "Listar los comandos.",
+    "slashSuggestLabel": "Comandos",
+    "slashSuggestCount": (n: number) => n === 1 ? "1 coincidencia" : `${n} coincidencias`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Mostrar cuadro de diálogo de entrada" +

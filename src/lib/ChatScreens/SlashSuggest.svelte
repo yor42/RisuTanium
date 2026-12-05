@@ -1,0 +1,225 @@
+<script lang="ts">
+    import { tick } from 'svelte'
+    import { language } from '../../lang'
+    import { isImeComposing } from '../../ts/ime/compositionGuard'
+    import type { CommandSurface } from '../../ts/process/commandRegistry'
+    import type { Origin } from '../../ts/process/chatOrigin'
+    import type { SlashSources, SlashSuggestResult } from '../../ts/process/slashSuggest'
+    import type { triggerscript } from '../../ts/process/triggers'
+
+    // The slash command list of one composer: a listbox above the composer's field that follows the draft and
+    // the caret. It opens from the draft value and caret, never from a key press, and writes only through
+    // `onaccept` (the composer's own `writeDraft`) when the user accepts a row. A press inside it is prevented so
+    // focus stays in the field; the field's blur closes it. The command engine and the module readers load the
+    // first time the draft holds a slash, so a composer that never sees one never loads them.
+    interface Props {
+        area: HTMLTextAreaElement | undefined
+        // The draft the field shows.
+        text: string
+        // A locked draft never opens the list.
+        locked: boolean
+        surface: CommandSurface
+        // The character whose manual triggers `/trigger` lists, and the chat's origin that finds its loaded modules.
+        owner: { type?: string, triggerscript?: readonly triggerscript[] } | null | undefined
+        origin: Origin | null
+        // Value lists beyond the triggers, by source kind; later stages add theirs.
+        sources?: SlashSources
+        listId: string
+        onaccept: (text: string, caret: number) => void
+        // Whether the list is showing, and the id of the highlighted row, for the field's aria attributes.
+        open?: boolean
+        activeId?: string | undefined
+    }
+
+    let { area, text, locked, surface, owner, origin, sources = {}, listId, onaccept, open = $bindable(false), activeId = $bindable(undefined) }: Props = $props()
+
+    let caretTick = $state(0)
+    let focused = $state(false)
+    let dismissedKey = $state<string | null>(null)
+    let active = $state(0)
+
+    type Engine = {
+        suggest: typeof import('../../ts/process/slashSuggest').suggest
+        acceptItem: typeof import('../../ts/process/slashSuggest').acceptItem
+        manualTriggerNames: typeof import('../../ts/process/slashSuggest').manualTriggerNames
+        getModuleTriggers: typeof import('../../ts/process/modules').getModuleTriggers
+        createRunSubject: typeof import('../../ts/process/chatOrigin').createRunSubject
+    }
+    let engine = $state.raw<Engine | null>(null)
+    let loading = false
+
+    $effect(() => {
+        if (engine || loading || !focused || locked || !text.includes('/')) return
+        loading = true
+        void Promise.all([
+            import('../../ts/process/slashSuggest'),
+            import('../../ts/process/modules'),
+            import('../../ts/process/chatOrigin'),
+        ]).then(([suggestions, modules, chatOrigin]) => {
+            engine = {
+                suggest: suggestions.suggest,
+                acceptItem: suggestions.acceptItem,
+                manualTriggerNames: suggestions.manualTriggerNames,
+                getModuleTriggers: modules.getModuleTriggers,
+                createRunSubject: chatOrigin.createRunSubject,
+            }
+        }, () => { loading = false })
+    })
+
+    // Module triggers are read from the modules already loaded; no read starts a load.
+    function sourcesOf(loaded: Engine): SlashSources {
+        return {
+            trigger: () => loaded.manualTriggerNames(owner, () => loaded.getModuleTriggers(origin ? loaded.createRunSubject(origin) : undefined)),
+            ...sources,
+        }
+    }
+
+    function optionId(index: number): string {
+        return `${listId}-option-${index}`
+    }
+
+    const result: SlashSuggestResult | null = $derived.by(() => {
+        void caretTick
+        if (!engine || !focused || locked || !area) return null
+        return engine.suggest(text, area.selectionStart ?? text.length, surface, sourcesOf(engine))
+    })
+    // Esc closes the list until the token it was opened on changes.
+    function keyOf(found: SlashSuggestResult, draft: string = text): string {
+        return `${found.stage}:${found.from}:${draft.slice(found.from, found.to)}`
+    }
+    const shown: SlashSuggestResult | null = $derived(result && keyOf(result) !== dismissedKey ? result : null)
+    const rowKeys = $derived(shown ? shown.items.map((item) => item.key).join('\n') : '')
+
+    $effect(() => {
+        void rowKeys
+        active = 0
+    })
+
+    $effect(() => {
+        open = shown !== null
+        activeId = shown ? optionId(active) : undefined
+    })
+
+    $effect(() => {
+        const field = area
+        if (!field) return
+        focused = document.activeElement === field
+        const moved = (): void => { caretTick++ }
+        const focus = (): void => { focused = true; caretTick++ }
+        const blur = (): void => { focused = false }
+        const selection = (): void => { if (document.activeElement === field) caretTick++ }
+        field.addEventListener('input', moved)
+        field.addEventListener('keyup', moved)
+        field.addEventListener('click', moved)
+        field.addEventListener('focus', focus)
+        field.addEventListener('blur', blur)
+        document.addEventListener('selectionchange', selection)
+        return () => {
+            field.removeEventListener('input', moved)
+            field.removeEventListener('keyup', moved)
+            field.removeEventListener('click', moved)
+            field.removeEventListener('focus', focus)
+            field.removeEventListener('blur', blur)
+            document.removeEventListener('selectionchange', selection)
+        }
+    })
+
+    $effect(() => {
+        if (!shown) return
+        document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' })
+    })
+
+    function accept(index: number): void {
+        if (!engine || !shown) return
+        const item = shown.items[index]
+        if (!item) return
+        const next = engine.acceptItem(text, shown, item)
+        onaccept(next.text, next.caret)
+        // A chosen value ends the list: it stays closed until the token changes. A command opens on its values.
+        if (item.kind !== 'command') {
+            const after = engine.suggest(next.text, next.caret, surface, sourcesOf(engine))
+            dismissedKey = after ? keyOf(after, next.text) : null
+        }
+        // The draft lands in the field on the next flush; the caret goes after it. The list then follows the new
+        // draft and caret, so a command that takes a value opens on its values.
+        void tick().then(() => {
+            if (!area) return
+            area.setSelectionRange(next.caret, next.caret)
+            caretTick++
+        })
+    }
+
+    /**
+     * Handles a key of the field and returns true when the list took it. Nothing is taken during IME composition,
+     * while the list is closed, or for a locked draft. Plain Enter is taken only while the typed token is not yet a
+     * full command name; Shift+Enter never is.
+     */
+    export function handleKey(event: KeyboardEvent): boolean {
+        if (isImeComposing(event) || locked || !shown) return false
+        if (event.ctrlKey || event.altKey || event.metaKey) return false
+        const count = shown.items.length
+        switch (event.key) {
+            case 'ArrowDown':
+                active = (active + 1) % count
+                break
+            case 'ArrowUp':
+                active = (active - 1 + count) % count
+                break
+            case 'Tab':
+                if (event.shiftKey) return false
+                accept(active)
+                break
+            case 'Escape':
+                dismissedKey = keyOf(shown)
+                break
+            case 'Enter':
+                if (event.shiftKey || shown.fullName) return false
+                accept(active)
+                break
+            default:
+                return false
+        }
+        event.preventDefault()
+        return true
+    }
+
+    function keepFocus(event: Event): void {
+        event.preventDefault()
+    }
+</script>
+
+{#if shown}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+        data-part="chat-slash-list"
+        class="absolute inset-x-0 bottom-full z-30 overflow-y-auto rounded border border-darkborderc bg-bgcolor text-sm text-textcolor shadow-lg"
+        style="max-height: min(40vh, 15.125rem);"
+        onpointerdown={keepFocus}
+        onmousedown={keepFocus}
+    >
+        <ul id={listId} role="listbox" aria-label={language.slashSuggestLabel}>
+            {#each shown.items as item, at (item.key)}
+                {@const description = item.descKey ? language[item.descKey] : null}
+                {@const reason = item.reason ? language[item.reason] : null}
+                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                <li
+                    id={optionId(at)}
+                    role="option"
+                    aria-selected={at === active}
+                    data-part="chat-slash-option"
+                    class="flex min-h-11 cursor-pointer flex-col justify-center px-2 py-1 hover:bg-selected {at === active ? 'bg-selected' : ''} {item.reason ? 'opacity-60' : ''}"
+                    onclick={() => accept(at)}
+                >
+                    <span data-part="chat-slash-name" class="truncate font-bold">{item.label}</span>
+                    {#if typeof description === 'string'}
+                        <span data-part="chat-slash-desc" class="truncate text-xs text-textcolor2">{description}</span>
+                    {/if}
+                    {#if typeof reason === 'string'}
+                        <span data-part="chat-slash-reason" class="truncate text-xs text-textcolor2">{reason}</span>
+                    {/if}
+                </li>
+            {/each}
+        </ul>
+        <div data-part="chat-slash-count" aria-live="polite" class="sr-only">{language.slashSuggestCount(shown.items.length)}</div>
+    </div>
+{/if}

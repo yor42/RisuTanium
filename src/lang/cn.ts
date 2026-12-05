@@ -1063,6 +1063,8 @@ export const languageChinese = {
     "slashDescTestLorebook": "显示已激活的世界书条目。",
     "slashDescTrigger": "按名称运行触发器。",
     "slashDescHelp": "列出所有命令。",
+    "slashSuggestLabel": "命令",
+    "slashSuggestCount": (n: number) => `${n} 个匹配项`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - 显示输入对话框" +
