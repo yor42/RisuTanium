@@ -70,3 +70,35 @@ describe('switcherEntries', () => {
         expect(JSON.stringify(state)).toBe(before)
     })
 })
+
+describe('a navigable mode (U12)', () => {
+    const all: ModeState = { visibleModes: ['rp', 'hybrid', 'utility'], hideUnusedModes: false }
+
+    test('CG: U12: BUILT_HOME_MODES stays Roleplay only', () => {
+        expect(BUILT_HOME_MODES).toEqual(['rp'])
+    })
+
+    test('NEW-API: U12: an unbuilt navigable mode is a navigate entry: not held, not current, flagged', () => {
+        expect(switcherEntries(all, undefined, ['hybrid'])).toEqual([
+            { mode: 'rp', held: false, current: true },
+            { mode: 'hybrid', held: false, current: false, navigable: true },
+            { mode: 'utility', held: true, current: false },
+        ])
+    })
+
+    test('CG: U12: no navigable list, or one that does not name the mode, leaves the entries as before', () => {
+        const held = [
+            { mode: 'rp', held: false, current: true },
+            { mode: 'hybrid', held: true, current: false },
+            { mode: 'utility', held: true, current: false },
+        ]
+        expect(switcherEntries(all)).toEqual(held)
+        expect(switcherEntries(all, undefined, [])).toEqual(held)
+    })
+
+    test('CG: U12: a built mode named as navigable is an ordinary entry, and a hidden one is not listed', () => {
+        expect(switcherEntries(all, ['rp', 'hybrid'], ['hybrid'])[1]).toEqual({ mode: 'hybrid', held: false, current: false })
+        const hidden: ModeState = { visibleModes: ['rp', 'utility'], hideUnusedModes: true }
+        expect(modes(switcherEntries(hidden, undefined, ['hybrid']))).toEqual(['rp', 'utility'])
+    })
+})

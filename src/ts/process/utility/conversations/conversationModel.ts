@@ -37,8 +37,11 @@ export const ENTRY_MAX_BYTES = 1 * MIB
 /** The most pages a store holds; a new conversation that would need another runs unsaved. */
 export const MAX_PAGES = 4096
 
-/** The modes this build can run. A record of any other mode (a Hybrid one, a newer build's) is read-only. */
-export const RUNNABLE_MODES: readonly string[] = ['utility']
+/**
+ * The modes this build can run. A record of any other mode (a newer build's) is read-only. Must stay a subset of
+ * `UtilityMode` (utilityConversation.svelte.ts), whose casts rely on it.
+ */
+export const RUNNABLE_MODES: readonly string[] = ['utility', 'hybrid']
 export const TURN_ROLES: readonly string[] = ['user', 'assistant']
 export const TURN_STATES: readonly string[] = ['done', 'stopped', 'failed']
 /** The `req` tokens of a conversation record this build understands: none. */

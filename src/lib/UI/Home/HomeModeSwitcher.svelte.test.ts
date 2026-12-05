@@ -22,7 +22,23 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     return { DBState: state } as unknown as typeof import('src/ts/stores.svelte')
 })
 
+const h = vi.hoisted(() => ({ desktop: true }))
+
+// The Hybrid button needs Utility to be available; the page mode stays unset in every other case, so the held tile shows.
+vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => h.desktop,
+}))
+
+// Keeps the real visibility rule and stubs only the tap action, which loads the conversation engine on demand.
+vi.mock('src/lib/Utility/hybridEntry', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/lib/Utility/hybridEntry')>()),
+    openHybridEntry: vi.fn(async () => false),
+}))
+
 import { DBState } from 'src/ts/stores.svelte'
+import { openHybridEntry } from 'src/lib/Utility/hybridEntry'
+import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import HomeModeSwitcher from './HomeModeSwitcher.svelte'
 
 const mountedInstances: unknown[] = []
@@ -218,5 +234,82 @@ describe('HomeModeSwitcher accessible names', () => {
         expect(secondIds).toHaveLength(2)
         expect(new Set([...firstIds, ...secondIds]).size).toBe(4)
         expect(controlDescription(radio(second, 'hybrid'))).toBe(language.homeModeComingLater)
+    })
+})
+
+describe('HomeModeSwitcher Hybrid button (U10)', () => {
+    afterEach(() => {
+        resetPageStorageModeForTests()
+        h.desktop = true
+    })
+
+    for (const [name, toggleOn, utilityAvailable] of [
+        ['toggle on, Utility available', true, true],
+        ['toggle off, Utility available', false, true],
+        ['toggle on, Utility unavailable', true, false],
+        ['toggle off, Utility unavailable', false, false],
+    ] as const) {
+        test(`${name}: the Hybrid button is ${toggleOn && utilityAvailable ? 'shown' : 'not shown'}`, () => {
+            db().visibleModes = toggleOn ? ['rp', 'hybrid', 'utility'] : ['rp', 'utility']
+            db().hideUnusedModes = !toggleOn
+            h.desktop = utilityAvailable
+            setPageStorageMode({ kind: 'store2' })
+            const root = mountSwitcher()
+            const button = root.querySelector<HTMLButtonElement>('[data-testid="home-mode-hybrid"]')
+
+            if (toggleOn && utilityAvailable) {
+                expect(button).not.toBeNull()
+                expect(button!.textContent).toBe(language.settingsShellModesNameHybrid)
+                expect(button!.classList.contains('min-h-11')).toBe(true)
+                // Outside the radio group: not a radio, not inside a label, and no Hybrid radio is left beside it.
+                expect(button!.tagName).toBe('BUTTON')
+                expect(button!.closest('label')).toBeNull()
+                expect(root.querySelector('input[type="radio"][value="hybrid"]')).toBeNull()
+                expect(root.querySelectorAll('input[type="radio"]')).toHaveLength(2)
+            } else {
+                expect(button).toBeNull()
+                // CG: with the toggle on and Utility unavailable the Hybrid tile stays held.
+                if (toggleOn) {
+                    expect(radio(root, 'hybrid').disabled).toBe(true)
+                    expect(radio(root, 'hybrid').closest('label')!.textContent).toContain(language.homeModeComingLater)
+                }
+            }
+        })
+    }
+
+    test('CG: the Roleplay radio stays current and the Utility tile stays held beside the Hybrid button', () => {
+        setPageStorageMode({ kind: 'store2' })
+        const root = mountSwitcher()
+
+        expect(radio(root, 'rp').checked).toBe(true)
+        expect(radio(root, 'rp').disabled).toBe(false)
+        expect(radio(root, 'utility').disabled).toBe(true)
+        expect(radio(root, 'utility').closest('label')!.textContent).toContain(language.homeModeComingLater)
+        expect(controlDescription(radio(root, 'utility'))).toBe(language.homeModeComingLater)
+    })
+
+    test('RR: tapping the Hybrid button calls openHybridEntry once and writes no mode field', () => {
+        vi.mocked(openHybridEntry).mockClear()
+        setPageStorageMode({ kind: 'store2' })
+        const before = JSON.stringify(DBState.db)
+        const root = mountSwitcher()
+
+        root.querySelector<HTMLButtonElement>('[data-testid="home-mode-hybrid"]')!.click()
+        flushSync()
+
+        expect(openHybridEntry).toHaveBeenCalledOnce()
+        expect(JSON.stringify(DBState.db)).toBe(before)
+        expect(radio(root, 'rp').checked).toBe(true)
+    })
+
+    test('RR: the Hybrid button follows the page mode after mount and writes no mode field', () => {
+        const before = JSON.stringify(DBState.db)
+        const root = mountSwitcher()
+        expect(root.querySelector('[data-testid="home-mode-hybrid"]')).toBeNull()
+
+        setPageStorageMode({ kind: 'store2' })
+        flushSync()
+        expect(root.querySelector('[data-testid="home-mode-hybrid"]')).not.toBeNull()
+        expect(JSON.stringify(DBState.db)).toBe(before)
     })
 })

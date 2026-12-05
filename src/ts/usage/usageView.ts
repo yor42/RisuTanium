@@ -71,6 +71,7 @@ type ModelInfoOf = UsageViewContext['modelInfo']
 export const PURPOSE_LABEL_KEYS = {
     chat: 'purposeChat',
     utility: 'purposeUtility',
+    hybrid: 'purposeHybrid',
     plugin: 'purposePlugin',
     model: 'purposeModel',
     submodel: 'purposeSubmodel',

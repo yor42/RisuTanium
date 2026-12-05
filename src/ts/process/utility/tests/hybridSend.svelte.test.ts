@@ -5,9 +5,9 @@
  * without the seam, by assertion), CG = compatibility guard (passes on the base and after; it never reads the open mode),
  * NEW = calls an export this stage added (not counted as a reproducer).
  *
- * `RUNNABLE_MODES` stays ['utility'] in this stage, so a Hybrid leg sets `utilityConversation.mode` directly: the seam a
- * later stage's flip replaces. On the base the property is ignored, so such a leg fails by assertion, never by import. A leg that
- * needs the later flip (`withHybridRunnable`) adds 'hybrid' to the array for its own duration only.
+ * `RUNNABLE_MODES` is the real list ('utility' and 'hybrid'); no leg writes it. A Hybrid leg sets `utilityConversation.mode`
+ * directly as the seam or goes through `setUtilityMode`/`enterUtilityMode`. On a base without the seam the property is
+ * ignored, so such a leg fails by assertion, never by import. A mode this build cannot run is 'x-future'.
  * REAL: the conversation engine, the writer, the run registry, the prompt assembly. MOCKED: the model request, the context
  * window, the tokenizer, the interceptor suppression (a spy that logs its order), `DBState` and the save request.
  */
@@ -44,7 +44,7 @@ import type { UsageSinkEntry } from '../../../usage/usageCapture'
 import { isActiveConversation, resetServerChatGrantsForTests } from '../../mcp/serverChatGrants.svelte'
 import { capResult, type ToolLoopState } from '../../request/toolLoop'
 import { advertisedFor } from '../advertisedFor'
-import { RUNNABLE_MODES, type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
+import { type Conversation, type Placeholder, type Turn } from '../conversations/conversationModel'
 import { getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import { assembleCompactionPrompt } from '../utilityPrompt'
 import { validateTaskPreset } from '../taskPreset'
@@ -104,20 +104,7 @@ const prompts = {
 }
 
 function resetModes(): void {
-    ;(RUNNABLE_MODES as string[]).length = 0
-    ;(RUNNABLE_MODES as string[]).push('utility')
     utilityConversation.mode = 'utility'
-}
-
-/** Runs `body` with 'hybrid' runnable, as a later stage's flip makes it; restored afterwards. */
-async function withHybridRunnable(body: () => Promise<void>): Promise<void> {
-    ;(RUNNABLE_MODES as string[]).push('hybrid')
-    try {
-        await body()
-    }
-    finally {
-        resetModes()
-    }
 }
 
 beforeEach(async () => {
@@ -445,7 +432,7 @@ describe('T10: the open mode follows the record and is locked with the conversat
     })
 
     test('NEW: a record mode this build cannot run never becomes the open mode', async () => {
-        db().utilityConversations = [saved('h1', [turn('t1', 'user', 'x')], 5, { mode: 'hybrid' }), saved('f1', [turn('t1', 'user', 'x')], 6, { mode: 'x-future' })]
+        db().utilityConversations = [saved('h1', [turn('t1', 'user', 'x')], 5, { mode: 'x-newer' }), saved('f1', [turn('t1', 'user', 'x')], 6, { mode: 'x-future' })]
 
         expect(await openUtilityConversation('h1', async () => true)).toBe('opened')
         expect(getUtilityMode()).toBe('utility')
@@ -456,9 +443,9 @@ describe('T10: the open mode follows the record and is locked with the conversat
     test('NEW (not a reproducer): a mode outside RUNNABLE_MODES is refused by the setter and the entry, and nothing is asked', async () => {
         const confirm = vi.fn(async () => true)
 
-        expect(setUtilityMode('hybrid')).toBe(false)
+        expect(setUtilityMode('x-newer')).toBe(false)
         expect(setUtilityMode('x-future')).toBe(false)
-        expect(await enterUtilityMode('hybrid', confirm)).toBe(false)
+        expect(await enterUtilityMode('x-newer', confirm)).toBe(false)
         expect(await enterUtilityMode('x-future', confirm)).toBe(false)
 
         expect(getUtilityMode()).toBe('utility')
@@ -468,91 +455,112 @@ describe('T10: the open mode follows the record and is locked with the conversat
         expect(confirm).not.toHaveBeenCalled()
     })
 
-    test('NEW: with hybrid runnable, an empty conversation switches and a conversation with turns refuses', async () => {
-        await withHybridRunnable(async () => {
-            expect(setUtilityMode('hybrid')).toBe(true)
-            expect(getUtilityMode()).toBe('hybrid')
-            await sendUtility('p1', 'hi')
-            expect(setUtilityMode('utility')).toBe(false)
-            expect(getUtilityMode()).toBe('hybrid')
-        })
+    test('NEW (not a reproducer): a mode outside RUNNABLE_MODES on a locked conversation is refused with nothing asked or cleared', async () => {
+        // The entry's own guard is observable only here: a locked conversation would otherwise run New first.
+        const confirm = vi.fn(async () => true)
+        await sendUtility('p1', 'saved turn')
+        const savedId = openId()
+        expect(utilityConversation.turns).toHaveLength(2)
+
+        expect(await enterUtilityMode('x-future', confirm)).toBe(false)
+
+        expect(confirm).not.toHaveBeenCalled()
+        expect(openId()).toBe(savedId)
+        expect(utilityConversation.turns).toHaveLength(2)
+        expect(getUtilityMode()).toBe('utility')
+        expect(getSavedConversation(savedId)).toBeDefined()
+
+        // An unsaved conversation with turns is one New would ask about.
+        await newUtilityConversation(async () => true)
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        const unsavedId = openId()
+
+        expect(await enterUtilityMode('x-future', confirm)).toBe(false)
+
+        expect(confirm).not.toHaveBeenCalled()
+        expect(openId()).toBe(unsavedId)
+        expect(utilityConversation.turns).toHaveLength(1)
+        expect(getUtilityMode()).toBe('utility')
+    })
+
+    test('NEW: an empty conversation switches and a conversation with turns refuses', async () => {
+        expect(setUtilityMode('hybrid')).toBe(true)
+        expect(getUtilityMode()).toBe('hybrid')
+        await sendUtility('p1', 'hi')
+        expect(setUtilityMode('utility')).toBe(false)
+        expect(getUtilityMode()).toBe('hybrid')
     })
 
     test('NEW: the setter refuses during the preparing window and while a run is live', async () => {
-        await withHybridRunnable(async () => {
-            utilityConversation.preparing = true
-            expect(setUtilityMode('hybrid')).toBe(false)
-            utilityConversation.preparing = false
-            utilityConversation.runId = 'live'
-            expect(setUtilityMode('hybrid')).toBe(false)
-            utilityConversation.runId = null
-            expect(getUtilityMode()).toBe('utility')
-        })
+        utilityConversation.preparing = true
+        expect(setUtilityMode('hybrid')).toBe(false)
+        utilityConversation.preparing = false
+        utilityConversation.runId = 'live'
+        expect(setUtilityMode('hybrid')).toBe(false)
+        utilityConversation.runId = null
+        expect(getUtilityMode()).toBe('utility')
     })
 
     test('NEW: New, deleting the open conversation and delete-all keep the mode', async () => {
-        await withHybridRunnable(async () => {
-            expect(setUtilityMode('hybrid')).toBe(true)
-            await sendUtility('p1', 'one')
-            expect(await newUtilityConversation(async () => true)).toBe(true)
-            expect(getUtilityMode()).toBe('hybrid')
+        expect(setUtilityMode('hybrid')).toBe(true)
+        await sendUtility('p1', 'one')
+        expect(await newUtilityConversation(async () => true)).toBe(true)
+        expect(getUtilityMode()).toBe('hybrid')
 
-            await sendUtility('p1', 'two')
-            expect(await deleteSavedConversation(openId(), async () => true)).toBe(true)
-            expect(getUtilityMode()).toBe('hybrid')
+        await sendUtility('p1', 'two')
+        expect(await deleteSavedConversation(openId(), async () => true)).toBe(true)
+        expect(getUtilityMode()).toBe('hybrid')
 
-            await sendUtility('p1', 'three')
-            expect(await deleteAllSavedConversations(async () => true)).toBeGreaterThan(0)
-            expect(getUtilityMode()).toBe('hybrid')
-        })
+        await sendUtility('p1', 'three')
+        expect(await deleteAllSavedConversations(async () => true)).toBeGreaterThan(0)
+        expect(getUtilityMode()).toBe('hybrid')
     })
 
     test('NEW: opening a record of a runnable mode adopts it, and a send under it is keyed by it', async () => {
-        await withHybridRunnable(async () => {
-            db().utilityConversations = [saved('h1', [turn('t1', 'user', 'x'), turn('t2', 'assistant', 'y')], 5, { mode: 'hybrid' })]
+        db().utilityConversations = [saved('h1', [turn('t1', 'user', 'x'), turn('t2', 'assistant', 'y')], 5, { mode: 'hybrid' })]
 
-            expect(await openUtilityConversation('h1', async () => true)).toBe('opened')
+        expect(await openUtilityConversation('h1', async () => true)).toBe('opened')
 
-            expect(getUtilityMode()).toBe('hybrid')
-            expect(getUtilityReadOnly()).toBeNull()
-            await sendUtility('p1', 'more')
-            expect(argOf(h.request.mock.calls[0]).toolLoop!.conversation).toEqual({ key: 'hybrid:h1', mode: 'hybrid' })
-        })
+        expect(getUtilityMode()).toBe('hybrid')
+        expect(getUtilityReadOnly()).toBeNull()
+        await sendUtility('p1', 'more')
+        expect(argOf(h.request.mock.calls[0]).toolLoop!.conversation).toEqual({ key: 'hybrid:h1', mode: 'hybrid' })
     })
 
     test('NEW: the entry on an empty conversation sets the mode without asking; a saved or live one asks first and New runs', async () => {
-        await withHybridRunnable(async () => {
-            const confirm = vi.fn(async () => true)
-            expect(await enterUtilityMode('hybrid', confirm)).toBe(true)
-            expect(getUtilityMode()).toBe('hybrid')
-            expect(confirm).not.toHaveBeenCalled()
+        const confirm = vi.fn(async () => true)
+        // A workspace picked on the empty conversation is state a New would reset.
+        expect(setUtilityWorkspace('w1')).toBe(true)
+        const emptyId = openId()
+        expect(await enterUtilityMode('hybrid', confirm)).toBe(true)
+        expect(getUtilityMode()).toBe('hybrid')
+        expect(confirm).not.toHaveBeenCalled()
+        expect(openId()).toBe(emptyId)
+        expect(utilityConversation.workspaceId).toBe('w1')
 
-            await sendUtility('p1', 'saved turn')
-            const before = openId()
-            expect(await enterUtilityMode('utility', confirm)).toBe(true)
-            expect(getUtilityMode()).toBe('utility')
-            expect(openId()).not.toBe(before)
-            expect(getSavedConversation(before)).toBeDefined()
-            expect(confirm).not.toHaveBeenCalled()
-        })
+        await sendUtility('p1', 'saved turn')
+        const before = openId()
+        expect(await enterUtilityMode('utility', confirm)).toBe(true)
+        expect(getUtilityMode()).toBe('utility')
+        expect(openId()).not.toBe(before)
+        expect(getSavedConversation(before)).toBeDefined()
+        expect(confirm).not.toHaveBeenCalled()
     })
 
     test('NEW: a declined ask changes nothing', async () => {
-        await withHybridRunnable(async () => {
-            expect(setUtilityMode('hybrid')).toBe(true)
-            db().utilityConversations = Array.from({ length: 200 }, (_, index) => saved(`c${index}`, [turn('t', 'user', `q${index}`)], 1000 + index))
-            prompts.confirmDeleteOldest.mockResolvedValueOnce(false)
-            await sendUtility('p1', 'unsaved')
-            const before = openId()
-            const confirm = vi.fn(async () => false)
+        expect(setUtilityMode('hybrid')).toBe(true)
+        db().utilityConversations = Array.from({ length: 200 }, (_, index) => saved(`c${index}`, [turn('t', 'user', `q${index}`)], 1000 + index))
+        prompts.confirmDeleteOldest.mockResolvedValueOnce(false)
+        await sendUtility('p1', 'unsaved')
+        const before = openId()
+        const confirm = vi.fn(async () => false)
 
-            expect(await enterUtilityMode('utility', confirm)).toBe(false)
+        expect(await enterUtilityMode('utility', confirm)).toBe(false)
 
-            expect(confirm).toHaveBeenCalledTimes(1)
-            expect(getUtilityMode()).toBe('hybrid')
-            expect(openId()).toBe(before)
-            expect(utilityConversation.turns).toHaveLength(2)
-        })
+        expect(confirm).toHaveBeenCalledTimes(1)
+        expect(getUtilityMode()).toBe('hybrid')
+        expect(openId()).toBe(before)
+        expect(utilityConversation.turns).toHaveLength(2)
     })
 })
 
@@ -570,7 +578,7 @@ describe('T11 (CG): a non-string persona is no problem and sends nothing', () =>
 })
 
 describe('T18 (CG + M27 killer): a record this build cannot run stays read-only and a send after New is a plain Utility send', () => {
-    for (const mode of ['hybrid', 'x-future']) {
+    for (const mode of ['x-future']) {
         test(`a '${mode}' record opens read-only 'mode', is never rewritten, and New + send creates a Utility record`, async () => {
             const seeded = saved('s1', [turn('t1', 'user', 'old'), turn('t2', 'assistant', 'older')], 5, { mode })
             db().utilityConversations = [seeded]

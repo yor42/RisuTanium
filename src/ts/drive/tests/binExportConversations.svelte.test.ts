@@ -315,7 +315,7 @@ import { decodeRisuSave } from 'src/ts/storage/risuSave'
 
 //#region helpers
 
-const CONVERSATION_PROMPT = 'saved Utility conversations'
+const CONVERSATION_PROMPT = 'saved Utility and Hybrid conversations'
 
 interface PageFields {
     utilityConversations?: unknown[]

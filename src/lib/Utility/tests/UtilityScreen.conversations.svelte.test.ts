@@ -395,7 +395,7 @@ describe('read-only states (T30)', () => {
     })
 
     test('(G) T30: a conversation of a newer mode opens read-only with its banner and Send disabled', async () => {
-        seedSaved(stored('c1', [turn('t1', 'user', 'q'), turn('t2', 'assistant', 'a')], 5000, { mode: 'hybrid' }))
+        seedSaved(stored('c1', [turn('t1', 'user', 'q'), turn('t2', 'assistant', 'a')], 5000, { mode: 'x-future' }))
         await resume('c1')
         const root = open()
 
@@ -408,7 +408,7 @@ describe('read-only states (T30)', () => {
 
 describe('read-only open from History (E-1)', () => {
     test('(G) E-1: Open (read-only) from History opens a newer-mode conversation with the banner, Send and Continue disabled', async () => {
-        seedSaved(stored('c1', [turn('t1', 'user', 'q'), turn('t2', 'assistant', '', { state: 'failed', error: 'cap', capped: 'rounds' })], 5000, { mode: 'hybrid' }))
+        seedSaved(stored('c1', [turn('t1', 'user', 'q'), turn('t2', 'assistant', '', { state: 'failed', error: 'cap', capped: 'rounds' })], 5000, { mode: 'x-future' }))
         const root = open()
         buttonWithText(root, language.utility.history.toggle).click()
         flushSync()

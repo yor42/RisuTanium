@@ -3,7 +3,8 @@
     import { fillLang } from 'src/lang/fill'
     import { alertConfirm } from 'src/ts/alert'
     import { DBState } from 'src/ts/stores.svelte'
-    import { TASK_PRESET_TEMPERATURE_MAX, validateTaskPreset, type TaskPreset } from 'src/ts/process/utility/taskPreset'
+    import { TASK_PRESET_TEMPERATURE_MAX, personaOf, validateTaskPreset, type TaskPreset } from 'src/ts/process/utility/taskPreset'
+    import { estimateTokens } from 'src/ts/studio/longText/tokenCount'
     import Button from '../UI/GUI/Button.svelte'
     import CheckInput from '../UI/GUI/CheckInput.svelte'
     import NumberInput from '../UI/GUI/NumberInput.svelte'
@@ -11,9 +12,23 @@
     import ModelList from '../UI/ModelList.svelte'
     import { v4 } from 'uuid'
 
+    interface Props {
+        /** Adds one empty preset and selects it when the editor opens; the caller only sets it after a tap. */
+        startNew?: boolean
+    }
+
+    let { startNew = false }: Props = $props()
+
     // Every edit below assigns one field of the stored preset in place, so a key this build does not know stays on the
     // object through an edit of another field.
     let selectedId = $state<string | null>(null)
+
+    // The persona key is never added by opening or rendering; only typing assigns it. A value that is not a string was
+    // saved by another version: it is not editable and never overwritten.
+    function personaUnreadable(preset: TaskPreset): boolean {
+        const persona = (preset as { persona?: unknown }).persona
+        return persona !== undefined && typeof persona !== 'string'
+    }
 
     const presets = $derived(DBState.db.taskPresets ?? [])
 
@@ -29,6 +44,12 @@
         }
         DBState.db.taskPresets.push(preset)
         selectedId = preset.id
+    }
+
+    // Read once at mount on purpose: the caller remounts the editor to ask for another new preset.
+    // svelte-ignore state_referenced_locally
+    if (startNew) {
+        addPreset()
     }
 
     async function deletePreset(preset: TaskPreset) {
@@ -116,6 +137,23 @@
                     class="min-h-40 w-full resize-y rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
                     bind:value={preset.instructions}
                 ></textarea>
+
+                {#if personaUnreadable(preset)}
+                    <p class="text-sm text-textcolor2" data-testid="task-preset-persona-unreadable">{language.utility.editor.personaUnreadable}</p>
+                {:else}
+                    {@const persona = personaOf(preset)}
+                    <label id="task-preset-persona-label" class="text-textcolor2" for="task-preset-persona">{language.utility.editor.persona}</label>
+                    <textarea
+                        id="task-preset-persona"
+                        aria-labelledby="task-preset-persona-label"
+                        aria-describedby="task-preset-persona-label task-preset-persona-help task-preset-persona-count"
+                        class="min-h-24 w-full resize-y rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                        value={persona}
+                        oninput={(event) => { preset.persona = event.currentTarget.value }}
+                    ></textarea>
+                    <p id="task-preset-persona-help" class="text-sm text-textcolor2">{language.utility.editor.personaHelp}</p>
+                    <p id="task-preset-persona-count" class="text-sm text-textcolor2" data-testid="task-preset-persona-count">{language.utility.editor.personaCount([...persona].length, estimateTokens(persona))}</p>
+                {/if}
 
                 <span class="text-textcolor2">{language.utility.editor.model}</span>
                 <ModelList bind:value={preset.model} />

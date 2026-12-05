@@ -201,3 +201,14 @@ describe('usage view helpers (G)', () => {
         expect(purposeLabelKey('zzz')).toBe('purposeUnknown')
     })
 })
+
+describe('the Hybrid purpose label (U17)', () => {
+    test('RR: U17: the hybrid purpose has its own label key', () => {
+        expect(purposeLabelKey('hybrid')).toBe('purposeHybrid')
+        expect(purposeLabelKey('utility')).toBe('purposeUtility')
+    })
+
+    test('CG: U17: an unknown purpose still falls back to unknown', () => {
+        expect(purposeLabelKey('zzz')).toBe('purposeUnknown')
+    })
+})

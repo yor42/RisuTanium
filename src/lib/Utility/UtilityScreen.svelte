@@ -3,8 +3,9 @@
     import type { UtilityTurn } from 'src/ts/process/utility/utilityConversation.svelte'
 
     /** The transcript as Markdown. Turns that carry nothing to show are left out. */
-    export function utilityMarkdown(presetName: string | null, turns: readonly UtilityTurn[]): string {
-        const parts = [`# ${language.utility.markdownTitle}${presetName ? `: ${presetName}` : ''}`]
+    export function utilityMarkdown(presetName: string | null, turns: readonly UtilityTurn[], mode: string = 'utility'): string {
+        const title = mode === 'hybrid' ? language.utility.markdownTitleHybrid : language.utility.markdownTitle
+        const parts = [`# ${title}${presetName ? `: ${presetName}` : ''}`]
         for (const turn of turns) {
             const heading = turn.role === 'user' ? language.utility.roleYou : language.utility.roleAssistant
             const lines: string[] = []
@@ -31,20 +32,23 @@
     import { alertConfirm } from 'src/ts/alert'
     import { copyPlainText } from 'src/ts/chatCopy'
     import { downloadFile } from 'src/ts/globalApi.svelte'
-    import { validateTaskPreset } from 'src/ts/process/utility/taskPreset'
+    import { hasPersona, validateTaskPreset } from 'src/ts/process/utility/taskPreset'
     import {
         compactUtilityNow,
         continueUtility,
         getUtilityCompaction,
         getUtilityInstructions,
+        getUtilityMode,
         getUtilitySteps,
         getUtilityUsage,
         getUtilityWorkspace,
         isUtilityConversationSaved,
         isUtilityInterrupted,
+        isUtilityWorkspaceLocked,
         newUtilityConversation,
         sendUtility,
         setUtilityCap,
+        setUtilityMode,
         setUtilityPrompts,
         stopUtility,
         utilityConversation,
@@ -55,6 +59,7 @@
     import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
     import { formatUsd } from 'src/ts/usage/usageView'
     import { DBState } from 'src/ts/stores.svelte'
+    import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AllowanceChip from './AllowanceChip.svelte'
@@ -63,6 +68,7 @@
     import InstructionSources from './InstructionSources.svelte'
     import TaskPresetEditor from './TaskPresetEditor.svelte'
     import ToolStepList from './ToolStepList.svelte'
+    import { hybridEntryVisible } from './hybridEntry'
     import { utilityOpen } from './utilityGate'
     import WorkspaceManager from './WorkspaceManager.svelte'
     import WorkspacePicker from './WorkspacePicker.svelte'
@@ -73,6 +79,15 @@
     let historyOpen = $state(false)
     let notice = $state('')
     let unsavedWhy = $state<UnsavedNotice | null>(null)
+    // Each tap on "create a persona preset" remounts the editor once with a new preset; 0 means none was asked for.
+    let newPresetTaps = $state(0)
+
+    const mode = $derived(getUtilityMode())
+    const hybrid = $derived(mode === 'hybrid')
+    const modeLocked = $derived(isUtilityWorkspaceLocked())
+    const showModeSwitch = $derived(
+        hybrid || hybridEntryVisible({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes }, $pageStorageModeStore),
+    )
 
     const presets = $derived(DBState.db.taskPresets ?? [])
     const chosen = $derived(presets.find((preset) => preset.id === utilitySelection.presetId))
@@ -203,7 +218,7 @@
     }
 
     function markdown(): string {
-        return utilityMarkdown(utilityConversation.presetName ?? chosen?.name ?? null, utilityConversation.turns)
+        return utilityMarkdown(utilityConversation.presetName ?? chosen?.name ?? null, utilityConversation.turns, mode)
     }
 
     function copyMarkdown() {
@@ -224,9 +239,34 @@
             <button class="mr-2 flex min-h-11 min-w-11 items-center justify-center text-textcolor2 hover:text-green-500" aria-label={language.utility.back} onclick={() => utilityOpen.set(false)}>
                 <ArrowLeft />
             </button>
-            <h1 class="text-2xl font-bold">{language.utility.title}</h1>
+            <h1 class="text-2xl font-bold">{hybrid ? language.utility.titleHybrid : language.utility.title}</h1>
             <AllowanceChip />
         </div>
+
+        {#if showModeSwitch}
+            <fieldset class="flex flex-wrap items-center gap-3 border-0 p-0" data-testid="utility-mode-switch">
+                <legend class="sr-only">{language.utility.mode.label}</legend>
+                <span class="text-textcolor2" aria-hidden="true">{language.utility.mode.label}</span>
+                {#each [{ value: 'utility', label: language.utility.mode.utility }, { value: 'hybrid', label: language.utility.mode.hybrid }] as option (option.value)}
+                    <label class="flex min-h-11 items-center gap-2 {modeLocked ? 'opacity-60' : 'cursor-pointer'}">
+                        <input
+                            type="radio"
+                            name="utility-mode"
+                            class="h-4 w-4"
+                            value={option.value}
+                            checked={mode === option.value}
+                            disabled={modeLocked}
+                            aria-describedby={modeLocked ? 'utility-mode-locked' : undefined}
+                            onchange={() => { setUtilityMode(option.value) }}
+                        />
+                        <span>{option.label}</span>
+                    </label>
+                {/each}
+                {#if modeLocked}
+                    <span id="utility-mode-locked" class="text-sm text-textcolor2" data-testid="utility-mode-locked">{language.utility.mode.locked}</span>
+                {/if}
+            </fieldset>
+        {/if}
 
         <div class="flex flex-wrap items-center gap-2">
             {#if presets.length > 0}
@@ -241,10 +281,13 @@
                         </option>
                     {/each}
                 </SelectInput>
+            {:else if hybrid}
+                <span class="text-textcolor2" data-testid="utility-no-presets">{language.utility.hybridNoPresets}</span>
+                <Button className="min-h-11" onclick={() => { editing = true; newPresetTaps += 1 }}>{language.utility.createPersonaPreset}</Button>
             {:else}
                 <span class="text-textcolor2" data-testid="utility-no-presets">{language.utility.noPresets}</span>
             {/if}
-            <Button className="min-h-11" styled="outlined" onclick={() => { editing = !editing }}>
+            <Button className="min-h-11" styled="outlined" onclick={() => { editing = !editing; newPresetTaps = 0 }}>
                 {editing ? language.utility.doneEditing : language.utility.editPresets}
             </Button>
         </div>
@@ -260,6 +303,13 @@
             <WorkspaceManager />
         {/if}
 
+        {#if hybrid && boundWorkspace === null}
+            <p class="text-sm text-textcolor2" data-testid="utility-hybrid-no-workspace">{language.utility.hybridNoWorkspace}</p>
+        {/if}
+        {#if hybrid && chosen !== undefined && !hasPersona(chosen)}
+            <p class="text-sm text-textcolor2" data-testid="utility-hybrid-no-persona">{language.utility.hybridNoPersona}</p>
+        {/if}
+
         {#if chosenProblems.length > 0}
             <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="utility-damaged-preset">
                 <p>{language.utility.damagedPreset}</p>
@@ -272,7 +322,9 @@
         {/if}
 
         {#if editing}
-            <TaskPresetEditor />
+            {#key newPresetTaps}
+                <TaskPresetEditor startNew={newPresetTaps > 0} />
+            {/key}
         {/if}
 
         <div class="flex flex-wrap items-center gap-2">

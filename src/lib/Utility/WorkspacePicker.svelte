@@ -1,6 +1,8 @@
 <script lang="ts">
     import { language } from 'src/lang'
+    import { hasPersona } from 'src/ts/process/utility/taskPreset'
     import {
+        getUtilityMode,
         getUtilityWorkspace,
         isUtilityWorkspaceLocked,
         setUtilityWorkspace,
@@ -38,6 +40,8 @@
             messageCount: utilityConversation.turns.length,
             presetIds: (DBState.db.taskPresets ?? []).map((preset) => preset.id),
             selection: utilitySelection,
+            mode: getUtilityMode(),
+            personaPresetIds: (DBState.db.taskPresets ?? []).filter((preset) => hasPersona(preset)).map((preset) => preset.id),
         }) === 'preset-missing'
     }
 

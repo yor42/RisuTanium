@@ -78,7 +78,10 @@ export interface UtilityTurnMeta {
 /** Why the open conversation cannot be continued: a reading tier of its record, or its workspace is gone. */
 export type UtilityReadOnly = ReadOnlyReason | 'workspace'
 
-/** The modes of the shared Utility engine. Only a mode in `RUNNABLE_MODES` is ever held by the open state. */
+/**
+ * The modes of the shared Utility engine. Only a mode in `RUNNABLE_MODES` is ever held by the open state, and
+ * `RUNNABLE_MODES` must stay a subset of this type.
+ */
 export type UtilityMode = 'utility' | 'hybrid'
 
 export interface UtilityConversationState {
@@ -1505,6 +1508,11 @@ export async function enterUtilityMode(mode: string, confirmDiscard: () => Promi
     }
     if (utilityConversation.mode === mode) {
         return true
+    }
+    // A first send's preparation is not yet a saved conversation to ask about; New here would clear it, then the
+    // mode setter would refuse.
+    if (utilityConversation.preparing) {
+        return false
     }
     if (!isUtilityWorkspaceLocked()) {
         return setUtilityMode(mode)
