@@ -25,3 +25,6 @@ Round 1 fresh opus-reviewer [REJECT] (F1 args binding did not cover the classifi
 - The saved-grant cover has the same classification-to-cover window (pre-existing, out of S5).
 - S4 audit `n` (`contentBytesOf`) reads `content`, but `write_file` carries `text`, so audit `n` is null for real writes: a one-word follow-up to S4 (not fixed here).
 - The export-name guard test matches only set/register/install/arm prefixes; inertness rests on `activeApprovalSlot` being a constant.
+
+## Gate 2 round 2
+Re-check (fresh opus-reviewer) [REJECT] S1: the class re-check left a deny-listed path rewritten during the grant lookup auto-approved. Remediated by hashing the arguments synchronously at classification (before any await) and voiding the approval unless the class and hash still equal it, before and after the awaited entry; tests for the deny-listed rewrite, edit_file sizing and a write with a new_text decoy added. Surviving editorial items (known limitations): the `stopped()` re-check after the awaited slot entry is untested; the unit test "a stopped run abstains ... during" does not exercise the during case (the gate test does). TS-14's end-to-end dispatch assertion is deferred to the arming ticket and needs an orchestrator amendment ruling.

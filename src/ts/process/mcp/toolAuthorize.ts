@@ -239,9 +239,9 @@ function refusal(content: RPCToolCallContent[], reason: ToolRefusalReason, cap: 
  * Consults the approval slot for one eligible call. Returns the decision when the slot approved (the call runs, nothing is
  * granted or allowed) or denied, 'broken' when a verdict could not be recorded (the dialog asks, saying why), and null for
  * an abstain, an unusable verdict or arguments that changed meanwhile (the dialog asks). A verdict is recorded before it
- * takes effect; the slot never overrides anything the gate decided before this point.
+ * takes effect; the slot never overrides anything the gate decided before this point, because an approval is void when the arguments differ from those the gate classified and checked.
  */
-async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap: CapabilityClass, workspaceId: string, signal: AbortSignal | null): Promise<ToolDecision | 'broken' | null> {
+async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap: CapabilityClass, workspaceId: string, signal: AbortSignal | null, classifiedHash: Promise<string | null> | null): Promise<ToolDecision | 'broken' | null> {
     const slot = activeApprovalSlot()
     if(slot === NO_APPROVAL_SLOT) {
         return null
@@ -259,7 +259,8 @@ async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap:
         return null
     }
     // The verdict is bound to the arguments and class it was given for; a call that changed since is the dialog's, and no entry is written for it.
-    const unchanged = async () => classifyCapability(info.mcpURL ?? '', name, args) === cap && await slotArgsHash(args) === descriptor.argsHash
+    // `classifiedHash` was taken at classification, before any await: the refusals and the deny list were judged on those arguments.
+    const unchanged = async () => classifiedHash !== null && classifyCapability(info.mcpURL ?? '', name, args) === cap && await slotArgsHash(args) === await classifiedHash
     if(verdict === 'approve' && !(await unchanged())) {
         return null
     }
@@ -288,6 +289,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     // Classified before anything that can refuse or look up; the class decides every later step.
     const cap = classifyCapability(url, name, args)
     const base = baseCapability(url, name)
+    // The arguments the class and the refusals below are judged on, hashed synchronously before the first await, so a slot approval can be bound to them.
+    const classifiedHash = url === 'internal:workspace' && slotEligible(cap) && cap === base && activeApprovalSlot() !== NO_APPROVAL_SLOT ? slotArgsHash(args) : null
     const advertised = info.toolLoop?.advertised
     if(advertised && !advertised.has(advertisedToolKey(name, url))) {
         return refusal(refusedToolContent(name), 'unadvertised', cap)
@@ -388,8 +391,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     }
     // The approval slot (PLAN G) is consulted last before the dialog, only for a class the capability table marks auto-approvable
     // in a bound workspace, and only after every refusal and cover above. The slot in this build never approves.
+    // An approval is void unless the arguments still equal those the refusals were judged on.
     if(workspaceId !== undefined && risuPlan === null && url === 'internal:workspace' && slotEligible(cap) && cap === base && !auditBroken) {
-        const slotDecision = await consultSlot(name, args, info, cap, workspaceId, signal)
+        const slotDecision = await consultSlot(name, args, info, cap, workspaceId, signal, classifiedHash)
         if(slotDecision === 'broken') {
             auditBroken = true
         } else if(slotDecision !== null) {

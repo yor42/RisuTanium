@@ -197,6 +197,14 @@ describe('an armed slot (test factory) approves only an eligible class', () => {
         expect(seen[0]).toMatchObject({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', path: 'notes.md', bytes: 12 })
     })
 
+    test('an edit is sized by new_text, and a write ignores a new_text decoy', async () => {
+        const seen: unknown[] = []
+        armed((descriptor) => { seen.push(descriptor); return 'abstain' })
+        await call(loopFor('ws1'), 'edit_file', { path: 'notes.md', old_text: 'a', new_text: 'abc', text: '' })
+        await call(loopFor('ws1'), 'write_file', { path: 'notes.md', text: 'x'.repeat(30), new_text: '' })
+        expect(seen).toMatchObject([{ tool: 'edit_file', bytes: 3 }, { tool: 'write_file', bytes: 30 }])
+    })
+
     test('the size is the real text field of the tool; an added content field cannot set it', async () => {
         const seen: unknown[] = []
         armed((descriptor) => { seen.push(descriptor); return 'abstain' })
@@ -267,6 +275,27 @@ describe('failures fall to the dialog', () => {
         expect(h.asked).toHaveLength(1)
         expect(vias).toEqual(['dialog'])
         // The voided approval wrote no slot entry.
+        await expectLog(['once:dialog:-'])
+    })
+
+    test('arguments rewritten to a deny-listed path before the slot is asked never auto-run', async () => {
+        DBState.db = { utilityWorkspaces: [{ id: 'ws1', config: { v: 1, denyPaths: ['secret/**'] } }] } as unknown as Database
+        const args = { path: 'notes.md', text: 'x' }
+        const original = store.read.bind(store)
+        let rewritten = false
+        vi.spyOn(store, 'read').mockImplementation(async (key) => {
+            if (!rewritten) {
+                rewritten = true
+                args.path = 'secret/a.md'
+            }
+            return original(key)
+        })
+        const seen: unknown[] = []
+        armed((descriptor) => { seen.push(descriptor); return 'approve' })
+        await call(loopFor('ws1'), 'write_file', args)
+        expect(rewritten).toBe(true)
+        expect(h.asked).toHaveLength(1)
+        expect(vias).toEqual(['dialog'])
         await expectLog(['once:dialog:-'])
     })
 
