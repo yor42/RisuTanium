@@ -1,0 +1,263 @@
+import { invoke } from '@tauri-apps/api/core'
+
+/**
+ * The page side of the external folder commands (#1269). Every method answers `{ ok: true, ... }` or
+ * `{ ok: false, code }`; a rejection that is not one of the native code strings is `io`. The native side
+ * refuses by code and never by message, so no reply carries text meant for a user.
+ */
+
+/** Exactly the code strings the native side answers with. */
+export type FolderCode =
+    | 'not-consented'
+    | 'root-missing'
+    | 'app-data'
+    | 'drive-root'
+    | 'profile-root'
+    | 'floor-dir'
+    | 'unusable'
+    | 'invalid'
+    | 'link'
+    | 'not-exact'
+    | 'not-found'
+    | 'floor'
+    | 'changed'
+    | 'in-use'
+    | 'read-only'
+    | 'unsupported-fs'
+    | 'unverifiable'
+    | 'too-large'
+    | 'io'
+    | 'folder-unsupported'
+
+const FOLDER_CODES: readonly string[] = [
+    'not-consented', 'root-missing', 'app-data', 'drive-root', 'profile-root', 'floor-dir', 'unusable', 'invalid',
+    'link', 'not-exact', 'not-found', 'floor', 'changed', 'in-use', 'read-only', 'unsupported-fs', 'unverifiable',
+    'too-large', 'io', 'folder-unsupported',
+]
+
+export type FolderFailure = { ok: false, code: FolderCode }
+export type FolderResult<T> = ({ ok: true } & T) | FolderFailure
+
+export type FolderPick =
+    | { cancelled: true, canon?: undefined }
+    | { cancelled: false, canon: string, label: string, kept: boolean }
+
+export type FolderListEntry = {
+    name: string
+    kind: 'file' | 'dir'
+    size: number
+    link?: boolean
+    large?: boolean
+    /** The native side cannot address the name, or its spelling is not NFC (the page would send a different name). */
+    unaddressable?: boolean
+}
+
+export type FolderWalkEntry = {
+    rel: string
+    size: number
+    large?: boolean
+    unaddressable?: boolean
+}
+
+export type FolderWalkCaps = { maxFiles: number, maxBytes: number, ms: number }
+export type FolderReadOptions = { perFile: number, total: number }
+
+export type FolderReadFile =
+    | { rel: string, ok: true, bytes: Uint8Array, sha256: string, size: number }
+    | { rel: string, ok: false, code: FolderCode }
+
+export interface FolderBackend {
+    pick(): Promise<FolderResult<FolderPick>>
+    retain(keep: string[]): Promise<FolderResult<{ roots: number, kept: boolean }>>
+    forget(canon: string): Promise<FolderResult<{ roots: number, kept: boolean }>>
+    forgetAll(): Promise<FolderResult<Record<never, never>>>
+    checkRoot(root: string): Promise<FolderResult<Record<never, never>>>
+    list(root: string, dir: string, cap: number): Promise<FolderResult<{ entries: FolderListEntry[], truncated: boolean }>>
+    walk(root: string, prefix: string, caps: FolderWalkCaps): Promise<FolderResult<{ files: FolderWalkEntry[], truncated: boolean }>>
+    readMany(root: string, rels: string[], options: FolderReadOptions): Promise<FolderResult<{ files: FolderReadFile[], truncated: boolean }>>
+    hash(root: string, rel: string): Promise<FolderResult<{ hash: string, size: number }>>
+}
+
+const IO: FolderFailure = { ok: false, code: 'io' }
+
+function isCode(value: unknown): value is FolderCode {
+    return typeof value === 'string' && FOLDER_CODES.includes(value)
+}
+
+function failure(error: unknown): FolderFailure {
+    return isCode(error) ? { ok: false, code: error } : IO
+}
+
+type Fields = Record<string, unknown>
+
+function asFields(value: unknown): Fields | null {
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Fields : null
+}
+
+function isCount(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+function isNotNfc(name: string): boolean {
+    return name.normalize('NFC') !== name
+}
+
+function parseList(raw: unknown): FolderResult<{ entries: FolderListEntry[], truncated: boolean }> {
+    const reply = asFields(raw)
+    if (!reply || !Array.isArray(reply.entries) || typeof reply.truncated !== 'boolean') {
+        return IO
+    }
+    const entries: FolderListEntry[] = []
+    for (const item of reply.entries) {
+        const entry = asFields(item)
+        if (!entry || typeof entry.name !== 'string' || !isCount(entry.size) || (entry.kind !== 'file' && entry.kind !== 'dir')) {
+            return IO
+        }
+        const parsed: FolderListEntry = { name: entry.name, kind: entry.kind, size: entry.size }
+        if (entry.link === true) {
+            parsed.link = true
+        }
+        if (entry.large === true) {
+            parsed.large = true
+        }
+        if (entry.unaddressable === true || isNotNfc(entry.name)) {
+            parsed.unaddressable = true
+        }
+        entries.push(parsed)
+    }
+    return { ok: true, entries, truncated: reply.truncated }
+}
+
+function parseWalk(raw: unknown): FolderResult<{ files: FolderWalkEntry[], truncated: boolean }> {
+    const reply = asFields(raw)
+    if (!reply || !Array.isArray(reply.files) || typeof reply.truncated !== 'boolean') {
+        return IO
+    }
+    const files: FolderWalkEntry[] = []
+    for (const item of reply.files) {
+        const entry = asFields(item)
+        if (!entry || typeof entry.rel !== 'string' || !isCount(entry.size)) {
+            return IO
+        }
+        const parsed: FolderWalkEntry = { rel: entry.rel, size: entry.size }
+        if (entry.large === true) {
+            parsed.large = true
+        }
+        if (entry.unaddressable === true || entry.rel.split('/').some(isNotNfc)) {
+            parsed.unaddressable = true
+        }
+        files.push(parsed)
+    }
+    return { ok: true, files, truncated: reply.truncated }
+}
+
+function toBytes(raw: unknown): Uint8Array | null {
+    if (raw instanceof Uint8Array) {
+        return raw
+    }
+    if (raw instanceof ArrayBuffer) {
+        return new Uint8Array(raw)
+    }
+    return null
+}
+
+const SHA256_HEX = /^[0-9a-f]{64}$/
+
+/**
+ * Decodes `[u32 LE header length][UTF-8 JSON header][byte section]`. A malformed frame or a count that differs from
+ * the request fails the whole call with `io`; an entry that names another rel than the one requested at its index
+ * fails only that entry with `changed`.
+ */
+function parseReadMany(raw: unknown, rels: string[]): FolderResult<{ files: FolderReadFile[], truncated: boolean }> {
+    const frame = toBytes(raw)
+    if (!frame || frame.byteLength < 4) {
+        return IO
+    }
+    const headerLength = new DataView(frame.buffer, frame.byteOffset, frame.byteLength).getUint32(0, true)
+    if (headerLength > frame.byteLength - 4) {
+        return IO
+    }
+    const section = frame.subarray(4 + headerLength)
+    let header: unknown
+    try {
+        header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(frame.subarray(4, 4 + headerLength)))
+    } catch {
+        return IO
+    }
+    const fields = asFields(header)
+    if (!fields || fields.v !== 1 || !Array.isArray(fields.files) || typeof fields.truncated !== 'boolean' || fields.files.length !== rels.length) {
+        return IO
+    }
+    const files: FolderReadFile[] = []
+    for (let index = 0; index < rels.length; index++) {
+        const entry = asFields(fields.files[index])
+        if (!entry || typeof entry.rel !== 'string') {
+            return IO
+        }
+        let parsed: FolderReadFile
+        if (entry.code !== undefined) {
+            parsed = { rel: entry.rel, ok: false, code: isCode(entry.code) ? entry.code : 'io' }
+        } else {
+            const { offset, len, size, sha256 } = entry
+            if (!isCount(offset) || !isCount(len) || !isCount(size) || size !== len || typeof sha256 !== 'string' || !SHA256_HEX.test(sha256)) {
+                return IO
+            }
+            if (offset + len > section.byteLength) {
+                return IO
+            }
+            parsed = { rel: entry.rel, ok: true, bytes: section.slice(offset, offset + len), sha256, size }
+        }
+        files.push(parsed.rel === rels[index] ? parsed : { rel: rels[index], ok: false, code: 'changed' })
+    }
+    return { ok: true, files, truncated: fields.truncated }
+}
+
+export function createFolderBackend(): FolderBackend {
+    async function call<T>(cmd: string, args: Record<string, unknown> | undefined, map: (raw: unknown) => FolderResult<T>): Promise<FolderResult<T>> {
+        let raw: unknown
+        try {
+            raw = await invoke<unknown>(cmd, args)
+        } catch (error) {
+            return failure(error)
+        }
+        return map(raw)
+    }
+
+    return {
+        pick: () => call('folder_pick', undefined, (raw) => {
+            const reply = asFields(raw)
+            if (!reply) {
+                return IO
+            }
+            if (reply.cancelled === true) {
+                return { ok: true, cancelled: true }
+            }
+            if (typeof reply.canon !== 'string' || typeof reply.label !== 'string' || typeof reply.kept !== 'boolean') {
+                return IO
+            }
+            return { ok: true, cancelled: false, canon: reply.canon, label: reply.label, kept: reply.kept }
+        }),
+        retain: (keep) => call('folder_retain', { keep }, parseRoots),
+        forget: (canon) => call('folder_forget', { canon }, parseRoots),
+        forgetAll: () => call('folder_forget_all', undefined, () => ({ ok: true })),
+        checkRoot: (root) => call('folder_check_root', { root }, () => ({ ok: true })),
+        list: (root, dir, cap) => call('folder_list', { root, dir, cap }, parseList),
+        walk: (root, prefix, caps) => call('folder_walk', { root, prefix, caps }, parseWalk),
+        readMany: (root, rels, options) => call('folder_read_many', { root, rels, options }, (raw) => parseReadMany(raw, rels)),
+        hash: (root, rel) => call('folder_hash', { root, rel }, (raw) => {
+            const reply = asFields(raw)
+            if (!reply || typeof reply.hash !== 'string' || !isCount(reply.size)) {
+                return IO
+            }
+            return { ok: true, hash: reply.hash, size: reply.size }
+        }),
+    }
+}
+
+function parseRoots(raw: unknown): FolderResult<{ roots: number, kept: boolean }> {
+    const reply = asFields(raw)
+    if (!reply || !isCount(reply.roots) || typeof reply.kept !== 'boolean') {
+        return IO
+    }
+    return { ok: true, roots: reply.roots, kept: reply.kept }
+}

@@ -8,6 +8,7 @@
  */
 import { describe, test, expect } from 'vitest'
 import androidBoundary from '../../src-tauri/tests/fixtures/android-boundary.json'
+import tauriConf from '../../src-tauri/tauri.conf.json'
 
 type Permission = string | { identifier: string, allow?: unknown[], deny?: unknown[] }
 type Capability = {
@@ -177,6 +178,31 @@ describe('capability files', () => {
         const scope = effectiveFsScope(platform)
         expect([...scope.allow].sort()).toEqual(['$APPDATA', '$APPDATA/*', '$APPDATA/**/*', '$DOWNLOAD/*'].sort())
         expect(effectiveScopeEntries(platform)).toHaveLength(1)
+    })
+
+    test.each(['windows', 'linux', 'macOS'])('the %s fs scope denies exactly the two folder-roots entries', (platform) => {
+        const scope = effectiveFsScope(platform)
+        expect(scope.deny).toEqual(['$APPLOCALDATA/.folder-roots*', '$APPLOCALDATA/.folder-roots*/**'])
+        expect([...scope.allow].sort()).toEqual(['$APPDATA', '$APPDATA/*', '$APPDATA/**/*', '$DOWNLOAD/*'].sort())
+    })
+
+    test('guard: tauri.conf.json sets neither requireLiteralLeadingDot nor appDirectoriesOverride at any key path', () => {
+        const found: string[] = []
+        const walk = (value: unknown, path: string) => {
+            if (Array.isArray(value)) {
+                value.forEach((item, index) => walk(item, `${path}[${index}]`))
+            } else if (typeof value === 'object' && value !== null) {
+                for (const [key, item] of Object.entries(value)) {
+                    if (key === 'requireLiteralLeadingDot' || key === 'appDirectoriesOverride') {
+                        found.push(`${path}.${key}`)
+                    }
+                    walk(item, `${path}.${key}`)
+                }
+            }
+        }
+        walk(tauriConf, '$')
+        expect(Object.keys(tauriConf).length).toBeGreaterThan(0)
+        expect(found).toEqual([])
     })
 
     test('the Android capability is its own file for the android platform only, local to the main window', () => {

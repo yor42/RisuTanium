@@ -65,6 +65,10 @@
         "$APPDATA/*",
         "$APPDATA/**/*",
         "$DOWNLOAD/*"
+      ],
+      "deny": [
+        "$APPLOCALDATA/.folder-roots*",
+        "$APPLOCALDATA/.folder-roots*/**"
       ]
     }
   ]
