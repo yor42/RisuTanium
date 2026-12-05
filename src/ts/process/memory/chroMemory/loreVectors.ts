@@ -200,7 +200,7 @@ function randomTag(): string {
 export function createLoreVectorCache(deps: LoreVectorCacheDeps = {}): LoreVectorCache {
     const capBytes = deps.capBytes ?? LORE_VECTOR_BYTES_CAP
     const getStore = deps.store ?? defaultStore
-    const getMode = deps.mode ?? getPageStorageMode
+    const getMode = deps.mode ?? (() => getPageStorageMode())
     const now = deps.now ?? (() => Date.now())
     const tag = deps.tag ?? randomTag
     const hidden = deps.hidden ?? pageHidden
