@@ -1,6 +1,7 @@
 import type { RunSkill } from '../library/runSkills'
 import { utf8ByteLength } from './textGuard'
 import { listFiles, readText } from './workspaceModel.svelte'
+import { denyPathMatches, getWorkspacePolicyView } from './workspacePolicy'
 
 /** The most UTF-8 bytes of workspace instructions one request carries, truncation note included (MC-3376). */
 export const INSTRUCTION_CAP_BYTES = 48 * 1024
@@ -108,10 +109,12 @@ function cutToBytes(text: string, maxBytes: number): string {
  * The instruction text of one workspace: every AGENTS.md root first with its path as the label, then an index of the
  * SKILL.md files (name and description only). A skill's own text is never included; the model reads it with
  * `read_file`, and no skill script is ever run. Only the workspace's own files are read, through the model's read
- * functions; a damaged (placeholder) file is skipped and named. The result is plain text: it cannot change the tools
- * a run advertises or any grant, because the caller fixes those before calling this. A toggle that is off skips its
- * source entirely (the files are neither read nor listed). The enabled library skills are listed by label and
- * description only; their text is read later with `read_skill`.
+ * functions; a damaged (placeholder) file is skipped and named. A file the workspace's deny paths cover is skipped and
+ * named too, and is decided before it is read, so its text, name and description never reach the result. A view that
+ * cannot be read carries `denyAllPaths`, so it skips every workspace instruction file. The result is plain text: it
+ * cannot change the tools a run advertises or any grant, because the caller fixes those before calling this. A toggle
+ * that is off skips its source entirely (the files are neither read, listed nor named). The enabled library skills are
+ * listed by label and description only; their text is read later with `read_skill`.
  */
 export async function buildWorkspaceInstructions(
     workspaceId: string,
@@ -119,11 +122,17 @@ export async function buildWorkspaceInstructions(
 ): Promise<WorkspaceInstructions> {
     const toggles = options.toggles ?? { agentsMd: true, workspaceSkills: true }
     const paths = listFiles(workspaceId).map(file => file.path)
+    const policy = getWorkspacePolicyView(workspaceId)
+    const denied: string[] = []
     const damaged: string[] = []
     const agentsPaths: string[] = []
     const blocks: string[] = []
 
     for (const path of toggles.agentsMd ? rootFirst(paths.filter(candidate => baseName(candidate) === 'AGENTS.md')) : []) {
+        if (denyPathMatches(policy, path)) {
+            denied.push(path)
+            continue
+        }
         const read = readText(workspaceId, path)
         if (read.state === 'damaged') {
             damaged.push(path)
@@ -136,6 +145,10 @@ export async function buildWorkspaceInstructions(
 
     const skills: SkillIndexEntry[] = []
     for (const path of toggles.workspaceSkills ? rootFirst(paths.filter(candidate => baseName(candidate) === 'SKILL.md')) : []) {
+        if (denyPathMatches(policy, path)) {
+            denied.push(path)
+            continue
+        }
         const read = readText(workspaceId, path)
         if (read.state === 'damaged') {
             damaged.push(path)
@@ -157,6 +170,9 @@ export async function buildWorkspaceInstructions(
     }
     if (damaged.length > 0) {
         blocks.push(`Skipped because their text is lost: ${damaged.join(', ')}`)
+    }
+    if (denied.length > 0) {
+        blocks.push(`Skipped because they are not allowed in this workspace: ${denied.join(', ')}`)
     }
     if (blocks.length === 0) {
         return { text: '', truncated: false, damaged, agentsPaths, skills }
