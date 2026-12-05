@@ -304,3 +304,19 @@ export function denyPathMatches(view: WorkspacePolicyView, path: string): boolea
         return true
     }
 }
+
+/**
+ * The items whose path is not denied. A view whose state is not ok (missing, unreadable or no workspace) keeps none, a
+ * deny-all view keeps none, and any failure answers none, so a listing built from the result never names or reads a
+ * denied file.
+ */
+export function filterDeniedPaths<T extends { readonly path: string }>(view: WorkspacePolicyView, items: readonly T[]): T[] {
+    try {
+        if (view.state !== 'ok') {
+            return []
+        }
+        return items.filter(item => !denyPathMatches(view, item.path))
+    } catch {
+        return []
+    }
+}

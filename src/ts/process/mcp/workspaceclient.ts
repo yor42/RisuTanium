@@ -7,6 +7,7 @@ import { resolveRunSkill, runSkillCandidates } from "../utility/library/runSkill
 import { bundledFor } from "../../skills/registry";
 import { DBState } from "../../stores.svelte";
 import { normalizeWorkspacePath } from "../utility/workspace/paths";
+import { filterDeniedPaths, getWorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { commitWorkspaceChange, hasWorkspace, listFiles, readText, statFile, type WorkspaceOp } from "../utility/workspace/workspaceModel.svelte";
 
 /** At most this many UTF-8 bytes of file text come back from one `read_file` call. */
@@ -185,8 +186,7 @@ function listTool(workspaceId: string, args: unknown): ToolResult {
         }
         prefix = `${dir.path}/`;
     }
-    const files = listFiles(workspaceId)
-        .filter(file => file.path.startsWith(prefix))
+    const files = filterDeniedPaths(getWorkspacePolicyView(workspaceId), listFiles(workspaceId).filter(file => file.path.startsWith(prefix)))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
         .map(file => file.placeholder
             ? { path: file.path, size: file.size, mtime: file.mtime, damaged: true }
@@ -249,8 +249,7 @@ function searchTool(workspaceId: string, args: unknown): ToolResult {
     const matches: { path: string, line: number, text: string }[] = [];
     const damaged: string[] = [];
     let truncated = false;
-    const files = listFiles(workspaceId)
-        .filter(file => file.path.startsWith(prefix))
+    const files = filterDeniedPaths(getWorkspacePolicyView(workspaceId), listFiles(workspaceId).filter(file => file.path.startsWith(prefix)))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     scan: for (const file of files) {
         const read = readText(workspaceId, file.path);
