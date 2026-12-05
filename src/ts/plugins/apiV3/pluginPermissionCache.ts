@@ -27,14 +27,32 @@ export function getPluginPermissionKey(scriptHash: string, permission: PluginPer
     return `${scriptHash}_${permission}`
 }
 
-export class PluginPermissionSessionCache {
-    private decisions = new Map<string, boolean>()
+/** How long a grant of a 'periodically' permission stays valid before the user is asked again. */
+export const PLUGIN_PERMISSION_RECONFIRM_MS = 3 * 24 * 60 * 60 * 1000
 
-    get(scriptHash: string, permission: PluginPermission): boolean | undefined {
-        return this.decisions.get(getPluginPermissionKey(scriptHash, permission))
+type SessionDecision = {
+    granted: boolean
+    /** Last instant the decision is valid; absent for a decision that never expires in the session. */
+    expiresAt?: number
+}
+
+export class PluginPermissionSessionCache {
+    private decisions = new Map<string, SessionDecision>()
+
+    get(scriptHash: string, permission: PluginPermission, now: number = Date.now()): boolean | undefined {
+        const key = getPluginPermissionKey(scriptHash, permission)
+        const decision = this.decisions.get(key)
+        if (decision === undefined) {
+            return undefined
+        }
+        if (decision.expiresAt !== undefined && now > decision.expiresAt) {
+            this.decisions.delete(key)
+            return undefined
+        }
+        return decision.granted
     }
 
-    set(scriptHash: string, permission: PluginPermission, granted: boolean): void {
-        this.decisions.set(getPluginPermissionKey(scriptHash, permission), granted)
+    set(scriptHash: string, permission: PluginPermission, granted: boolean, expiresAt?: number): void {
+        this.decisions.set(getPluginPermissionKey(scriptHash, permission), { granted, expiresAt })
     }
 }

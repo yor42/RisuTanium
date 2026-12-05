@@ -68,6 +68,20 @@ export function normalizeKeepSessionAlive(value: string | undefined): KeepSessio
     return value === 'sound' ? 'sound' : 'off'
 }
 
+/**
+ * Every apply option is a boolean: a missing or non-boolean value means the
+ * default (on), so an option never vanishes from the loadout dialog.
+ */
+export function normalizeLoadoutApplyOptions(value: Partial<Record<keyof Database['loadoutApplyOptions'], unknown>> | null | undefined): Database['loadoutApplyOptions'] {
+    const options = typeof value === 'object' && value !== null ? value : {}
+    return {
+        modules: typeof options.modules === 'boolean' ? options.modules : true,
+        globalVariables: typeof options.globalVariables === 'boolean' ? options.globalVariables : true,
+        preset: typeof options.preset === 'boolean' ? options.preset : true,
+        persona: typeof options.persona === 'boolean' ? options.persona : true,
+    }
+}
+
 export function setDatabase(data:StoredDatabase){
     // Drop any upstream RisuAccount token before it ever reaches `DBState.db`
     // (MC-080): no later save, backup, export or plugin read may carry it
@@ -754,12 +768,7 @@ export function setDatabase(data:StoredDatabase){
     data.visibleModes = normalizeVisibleModes(data.visibleModes)
     data.hideUnusedModes = normalizeHideUnusedModes(data.hideUnusedModes)
     data.loadouts ??= []
-    data.loadoutApplyOptions ??= {
-        modules: true,
-        globalVariables: true,
-        preset: true,
-        persona: true
-    }
+    data.loadoutApplyOptions = normalizeLoadoutApplyOptions(data.loadoutApplyOptions)
     data.longPressToPopupEditor ??= false
     data.customSidebarItems ??= []
     data.moveInsteadOfCopyOnCMPConvert ??= false
