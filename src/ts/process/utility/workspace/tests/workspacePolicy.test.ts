@@ -4,7 +4,7 @@ const state = vi.hoisted(() => ({ db: {} as { utilityWorkspaces?: unknown } }))
 vi.mock('../../../../stores.svelte', () => ({ DBState: state }))
 
 import {
-    denyPathMatches, filterDeniedPaths, getWorkspacePolicyView, parseDenyPath, parseDenyTool, policyViewOf, readDenyList, type WorkspacePolicyView,
+    classifyConfig, denyPathMatches, filterDeniedPaths, getWorkspacePolicyView, parseDenyPath, parseDenyTool, policyViewOf, readDenyList, type WorkspacePolicyView,
 } from '../workspacePolicy'
 
 // T41-T44 and T48: the deny grammar, the fail-closed policy view and the path matcher (MC-7222).
@@ -231,14 +231,32 @@ describe('T44 the policy view never throws and fails closed', () => {
         expect(bad.denyAllTools).toBe(false)
     })
 
-    test('reserved keys are never read: enabledMcp, hooks and folder change nothing', () => {
-        const v = view({ v: 1, enabledMcp: [{ id: 'x' }], hooks: [1], folder: { path: '/' } })
+    test('reserved keys hooks and folder are never read and change nothing', () => {
+        const v = view({ v: 1, hooks: [1], folder: { path: '/' } })
         expect(v.enabled).toEqual({ skills: false, mcp: false, hooks: false, folder: false })
-        const on = view({ v: 1, enabledMcp: true, hooks: true, folder: true })
-        expect(on.enabled.mcp).toBe(false)
+        const on = view({ v: 1, hooks: true, folder: true })
         expect(on.enabled.hooks).toBe(false)
         expect(on.enabled.folder).toBe(false)
         expect(on.state).toBe('ok')
+    })
+
+    test('T8 a malformed enabledMcp container makes the config unreadable and the view deny-all', () => {
+        expect(classifyConfig({ v: 1, enabledMcp: 'x' })).toEqual({ kind: 'unreadable', reason: 'container', field: 'enabledMcp' })
+        for (const bad of ['x', {}, null, 5, true]) {
+            const gated = classifyConfig({ v: 1, enabledMcp: bad })
+            expect(gated.kind, JSON.stringify(bad)).toBe('unreadable')
+            const denied = view({ v: 1, enabledMcp: bad })
+            expectDenyAll(denied, 'unreadable')
+            expect(denied.enabled.mcp).toBe(false)
+        }
+        expect(classifyConfig({ v: 1, enabledMcp: [] }).kind).toBe('readable')
+    })
+
+    test('T9 enabled.mcp is true with one reference and false with an empty list or none', () => {
+        expect(view({ v: 1, enabledMcp: [{ id: 'x' }] }).enabled.mcp).toBe(true)
+        expect(view({ v: 1, enabledMcp: [] }).enabled.mcp).toBe(false)
+        expect(view({ v: 1 }).enabled.mcp).toBe(false)
+        expect(view({ v: 1, enabledMcp: [{ id: 'x' }] }).enabled.skills).toBe(false)
     })
 
     test('skills is true only when the config lists a reference', () => {

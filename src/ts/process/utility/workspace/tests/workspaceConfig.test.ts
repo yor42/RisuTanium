@@ -11,8 +11,10 @@ vi.mock('../../../../skills/registry', async (importActual) => {
 })
 
 import { bundledFor } from '../../../../skills/registry'
+import { defHash } from '../../../mcp/library/mcpServerHash'
+import { cloned, WRITER_SHAPED } from '../../../mcp/library/tests/mcpServerFixtures'
 import {
-    applyWorkspacePreset, readSkillRef, readWorkspaceConfig, resolveSkillRefs, type ResolvedSkillRef,
+    applyWorkspacePreset, readMcpRef, readSkillRef, readWorkspaceConfig, resolveMcpRefs, resolveSkillRefs, type ResolvedSkillRef,
 } from '../workspaceConfig'
 
 // T3, T4, T7 and T36: reading a config, resolving references and applying the remembered preset.
@@ -141,6 +143,50 @@ describe('T7 resolution states', () => {
         const hostile = new Proxy({}, { get() { throw new Error('boom') } })
         expect(resolveSkillRefs(hostile)).toEqual([])
         expect(() => resolveSkillRefs({ v: 1, enabledSkills: [ref({ src: 'user' })] }, hostile)).not.toThrow()
+    })
+})
+
+describe('T10r resolveMcpRefs', () => {
+    const SERVER_ID = '0b9c1d2e-3f40-4a51-8b62-73c84d95e6f7'
+    const mcpRef = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ id: SERVER_ID, hash: defHash(WRITER_SHAPED), at: 1, ...over })
+    const states = (config: unknown, servers?: unknown): string[] => resolveMcpRefs(config, servers).map(item => item.state)
+
+    test('ok, changed (the hash differs), missing (a bad reference or an absent id)', () => {
+        const config = { v: 1, enabledMcp: [mcpRef(), mcpRef({ hash: HASH_B }), mcpRef({ id: 'gone' }), mcpRef({ hash: 'nope' }), 5] }
+        const resolved = resolveMcpRefs(config, [cloned(WRITER_SHAPED)])
+        expect(resolved.map(item => item.state)).toEqual(['ok', 'changed', 'missing', 'missing', 'missing'])
+        expect(resolved[1].current).toEqual({ hash: defHash(WRITER_SHAPED) })
+        expect(resolved[0].name).toBe('Docs server')
+        expect(resolved[2].name).toBeUndefined()
+        expect(resolved.map(item => item.raw)).toEqual(config.enabledMcp)
+    })
+
+    test('with no list given an id is missing; an unreadable list or record is unreadable', () => {
+        const config = { v: 1, enabledMcp: [mcpRef()] }
+        expect(states(config)).toEqual(['missing'])
+        expect(states(config, [])).toEqual(['missing'])
+        expect(states(config, { v: 9 })).toEqual(['unreadable'])
+        expect(states(config, [{ ...cloned(WRITER_SHAPED), v: 2 }])).toEqual(['unreadable'])
+    })
+
+    test('an id held by two entries is unreadable', () => {
+        expect(states({ v: 1, enabledMcp: [mcpRef()] }, [cloned(WRITER_SHAPED), { ...cloned(WRITER_SHAPED), v: 2 }])).toEqual(['unreadable'])
+    })
+
+    test('a repeated reference is kept and shadowed; an unreadable config resolves nothing; a hostile input never throws', () => {
+        const resolved = resolveMcpRefs({ v: 1, enabledMcp: [mcpRef(), mcpRef({ hash: HASH_B })] }, [cloned(WRITER_SHAPED)])
+        expect(resolved.map(item => item.shadowed)).toEqual([false, true])
+        expect(resolveMcpRefs({ v: 1, enabledMcp: 'x' }, [cloned(WRITER_SHAPED)])).toEqual([])
+        const hostile = new Proxy({}, { get() { throw new Error('boom') } })
+        expect(resolveMcpRefs(hostile)).toEqual([])
+        expect(() => resolveMcpRefs({ v: 1, enabledMcp: [mcpRef()] }, hostile)).not.toThrow()
+    })
+
+    test('readMcpRef shape rules', () => {
+        expect(readMcpRef(mcpRef())).not.toBeNull()
+        for (const bad of [mcpRef({ id: '' }), mcpRef({ id: 'a:b' }), mcpRef({ id: 'a'.repeat(129) }), mcpRef({ hash: 'A'.repeat(64) }), mcpRef({ at: 'now' }), 5, null, []]) {
+            expect(readMcpRef(bad), JSON.stringify(bad)).toBeNull()
+        }
     })
 })
 

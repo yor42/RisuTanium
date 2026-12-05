@@ -16,6 +16,7 @@ import { language } from 'src/lang'
 // Installs the real `globalThis.safeStructuredClone`, the same way `src/main.ts` does.
 import 'src/ts/polyfill'
 import { missingSentinels, sentinelObject, sentinelsIn } from 'src/ts/storage/tests/shareStripFixture'
+import { SLOT_KEY_CANARY, URL_CANARY, WRITER_SHAPED, cloned } from 'src/ts/process/mcp/library/tests/mcpServerFixtures'
 
 const { liveDb, downloadFileMock } = vi.hoisted(() => ({
     liveDb: { value: {} as Record<string, unknown> },
@@ -123,6 +124,17 @@ describe('settings bug-report export: credential entries of the registry', () =>
         expect(text).not.toContain('url-sentinel')
         expect(text).not.toContain('host-name-sentinel')
         expect(text).not.toContain('SENTINEL:connection-key')
+    })
+
+    test('T49 reproducer: the MCP servers are left out of the report whole, URL and slot value alike', async () => {
+        liveDb.value = { temperature: 0.7, utilityMcpServers: [cloned(WRITER_SHAPED)] }
+
+        const { text, report } = await exportReport()
+
+        expect(Object.hasOwn(report, 'utilityMcpServers')).toBe(false)
+        expect(text).not.toContain(URL_CANARY)
+        expect(text).not.toContain(SLOT_KEY_CANARY)
+        expect(report.temperature).toBe(0.7)
     })
 
     test('guard: non-credential look-alikes and ordinary settings are kept', async () => {

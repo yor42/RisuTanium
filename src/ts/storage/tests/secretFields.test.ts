@@ -111,6 +111,7 @@ import { decode as decodeMsgpack, encode as encodeMsgpack } from 'msgpackr/index
 import * as fflate from 'fflate'
 import { SECRET_FIELDS, secretFieldPath, type SecretFieldEntry } from 'src/ts/secretFields'
 import { isNotCredential, missingSentinels, sentinelObject, sentinelsIn } from 'src/ts/storage/tests/shareStripFixture'
+import { SLOT_KEY_CANARY, WRITER_SHAPED, cloned } from 'src/ts/process/mcp/library/tests/mcpServerFixtures'
 
 const CREDENTIAL_LOOKING = /key|token|secret|password/i
 
@@ -169,6 +170,12 @@ describe('SECRET_FIELDS completeness', () => {
         db.customModels = [{ id: 'm', key: 'k', name: 'n' }]
         db.connections = [{ id: 'conn-1', name: 'n', provider: 'openai', key: 'k' }]
         db.authRefreshes = [{ url: 'u', tokenUrl: 't', refreshToken: 'r', clientId: 'c', clientSecret: 's' }]
+        // The writer-shaped record, plus the fields no S1 writer produces, added by hand: `keyWrapped` on a slot and the
+        // reserved `oauth` object.
+        const server = cloned(WRITER_SHAPED)
+        server.secrets![0].keyWrapped = 'wrapped-by-keystore'
+        server.oauth = { url: 'https://auth.example.invalid/', clientId: 'client-1', tokenUrl: 'https://auth.example.invalid/token', at: 1 }
+        db.utilityMcpServers = [server]
         return [
             ...walkStrings(db, '', []),
             ...walkStrings(presetTemplate, 'botPresets[0]', []),
@@ -190,6 +197,19 @@ describe('SECRET_FIELDS completeness', () => {
         expect(paths).toContain('customModels[0].key')
         expect(paths).toContain('connections[0].key')
         expect(paths).toContain('botPresets[0].openAIKey')
+    })
+
+    test('T7 reproducer: the MCP server slot and OAuth leaves are walked and listed, and the slot value is a registry value', async () => {
+        const paths = defaultLeaves().map((leaf) => leaf.path)
+        expect(paths).toContain('utilityMcpServers[0].secrets[0].key')
+        expect(paths).toContain('utilityMcpServers[0].secrets[0].keyWrapped')
+        expect(paths).toContain('utilityMcpServers[0].oauth.tokenUrl')
+        const { secretFieldValues } = await import('src/ts/shareStrip')
+        const values = secretFieldValues({ utilityMcpServers: [cloned(WRITER_SHAPED)] }, 'database')
+        expect(values).toContain(SLOT_KEY_CANARY)
+        // The look-alike leaves are not credentials, so none of them is a registry value.
+        expect(values).not.toContain('token')
+        expect(values).not.toContain('bearer')
     })
 
     test('every excluded entry states a reason, and every resolved entry names its reader and a stage', () => {
@@ -703,6 +723,14 @@ describe('share-safe preset export', () => {
             'database:customTokenizer',
             'database:hotkeys[].action',
             'database:hotkeys[].key',
+            'database:utilityMcpServers[].oauth.clientId',
+            'database:utilityMcpServers[].oauth.tokenUrl',
+            'database:utilityMcpServers[].oauth.url',
+            'database:utilityMcpServers[].secrets[].header',
+            'database:utilityMcpServers[].secrets[].id',
+            'database:utilityMcpServers[].secrets[].name',
+            'database:utilityMcpServers[].secrets[].slot',
+            'database:utilityMcpServers[].secrets[].use',
             'database:vertexAccessTokenExpires',
         ])
     })

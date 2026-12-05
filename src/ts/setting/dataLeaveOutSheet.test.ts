@@ -31,7 +31,8 @@ const TASK_PARAMETERS: BinLeaveOutEntry = { kind: 'taskParameters', presets: ['M
 const IRIS: BinLeaveOutEntry = { kind: 'irisHistory', count: 1 }
 const CONVERSATIONS: BinLeaveOutEntry = { kind: 'utilityConversations', count: 2, unreadable: 1, limits: true }
 const SKILL_LIBRARY: BinLeaveOutEntry = { kind: 'skillLibrary', count: 2, names: ['Writing helper', '#2'], limits: true }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY]
+const MCP_SERVERS: BinLeaveOutEntry = { kind: 'mcpServers', count: 2, names: ['Docs server', '#2'] }
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -49,6 +50,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'irisHistory': return language.settingsShellDataKindIrisHistory
         case 'utilityConversations': return language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits)
         case 'skillLibrary': return language.settingsShellDataLeaveOutSkillLibrary(entry.count, entry.limits)
+        case 'mcpServers': return language.settingsShellDataLeaveOutMcpServers(entry.count)
     }
 }
 
@@ -61,8 +63,16 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 8191 non-empty combinations of the thirteen kinds', () => {
-        expect(subsets()).toHaveLength(8191)
+    test('there are 16383 non-empty combinations of the fourteen kinds', () => {
+        expect(subsets()).toHaveLength(16383)
+    })
+
+    test('T3b the MCP servers are one app item, name the servers in the detail and are labelled in the result line', () => {
+        const only = (names: string[]): BinLeaveOutEntry => ({ kind: 'mcpServers', count: names.length, names })
+        expect(leaveOutSheetDef([only(['A', 'B'])]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 MCP servers and their secrets')])
+        expect(leaveOutSheetDef([only(['A'])]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 MCP server and its secrets')])
+        expect((leaveOutSheetDef([only(['A', '#2'])]).detail ?? []).some((line) => line.includes('A, #2'))).toBe(true)
+        expect(leftOutKindLabels([only(['A'])])).toEqual([language.settingsShellDataKindMcpServers])
     })
 
     test('the skill library is one app item per variant, names its entries in the detail, and is labelled in the result line', () => {
@@ -217,6 +227,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindIrisHistory,
             language.settingsShellDataKindConversations,
             language.settingsShellDataKindSkillLibrary,
+            language.settingsShellDataKindMcpServers,
         ])
     })
 })

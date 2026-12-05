@@ -42,6 +42,7 @@ vi.mock('src/ts/process/mcp/mcplib', () => ({
 
 import { language } from 'src/lang'
 import { admitMcpImportUrl, importMCPModule } from 'src/ts/process/mcp/mcp'
+import { admitServerUrl } from 'src/ts/process/mcp/library/mcpServerRecord'
 
 type Row = { url: string, label: 'R' | 'C' }
 
@@ -104,6 +105,34 @@ describe('T9-MCP-URL: the real importMCPModule', () => {
         await importMCPModule()
 
         expect(h.clientBuilt).toHaveBeenCalled()
+    })
+})
+
+/**
+ * Parity rows only (T24p): cases the tables above do not hold, where `admitServerUrl` and `admitMcpImportUrl` must agree
+ * (both pass before and after: compatibility guards). The stored-record rule re-implements the loopback rule so mcp.ts
+ * stays untouched, and these rows keep the two from drifting.
+ */
+const PARITY_ONLY: string[] = [
+    'http://0x7f.1/',
+    'http://[::ffff:7f00:1]/',
+    'http://localhost./',
+    'https://192.168.1.2/',
+]
+
+describe('T24p parity: admitServerUrl and admitMcpImportUrl agree', () => {
+    const withoutUserinfo = (url: string): boolean => /^https?:/.test(url) && !/^https?:\/\/[^/]*@/.test(url)
+    const rows = [...REFUSED, ...ADMITTED].map((row) => row.url).filter(withoutUserinfo).concat(PARITY_ONLY)
+
+    test.each(rows)('agree on %s with LAN off', (url) => {
+        expect(admitServerUrl(url, false).ok).toBe(admitMcpImportUrl(url))
+    })
+
+    test('the parity-only rows have the expected verdicts', () => {
+        expect(admitMcpImportUrl('http://0x7f.1/')).toBe(true)
+        expect(admitMcpImportUrl('http://[::ffff:7f00:1]/')).toBe(false)
+        expect(admitMcpImportUrl('http://localhost./')).toBe(false)
+        expect(admitMcpImportUrl('https://192.168.1.2/')).toBe(true)
     })
 })
 

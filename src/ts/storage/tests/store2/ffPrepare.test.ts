@@ -52,6 +52,7 @@ import { isColdStub } from 'src/ts/storage/store2/codec'
 import { chars, clone, parsedKey } from './lineFixtures'
 import { ffWorld, testHost } from './ffFixtures'
 import { fakeLists } from './codecFixtures'
+import { WRITER_SHAPED, cloned } from 'src/ts/process/mcp/library/tests/mcpServerFixtures'
 
 /**
  * The fast-forward's decisions over real encodings: the acknowledged encoding and the live database are those of a
@@ -139,6 +140,23 @@ describe('prepareFastForward', () => {
         )
         expect(both.prepared).toEqual({ kind: 'park', reason: 'config:utilityLibrary' })
         expect(Reflect.get(both.db, 'utilityLibrary')).toEqual([{ v: 1, id: 'mine-skill' }])
+    })
+
+    test('T-FF compatibility guard: MCP servers only the peer changed are taken whole, and both sides changing them parks as config:utilityMcpServers', async () => {
+        const peerServers = [cloned(WRITER_SHAPED)]
+        const taken = await decide(await ffWorld(), () => { }, (peerDb) => { Reflect.set(peerDb, 'utilityMcpServers', structuredClone(peerServers)) })
+        const plan = ready(taken.prepared)
+        expect(realApply(plan.steps)).toBe('applied')
+        expect(Reflect.get(taken.db, 'utilityMcpServers')).toEqual(peerServers)
+
+        const mineServers = [{ ...cloned(WRITER_SHAPED), name: 'Mine' }]
+        const both = await decide(
+            await ffWorld(),
+            (mine) => { Reflect.set(mine, 'utilityMcpServers', structuredClone(mineServers)) },
+            (peerDb) => { Reflect.set(peerDb, 'utilityMcpServers', structuredClone(peerServers)) },
+        )
+        expect(both.prepared).toEqual({ kind: 'park', reason: 'config:utilityMcpServers' })
+        expect(Reflect.get(both.db, 'utilityMcpServers')).toEqual(mineServers)
     })
 
     test('P3 a character body the peer changed is swapped for its stub when this page\'s copy is clean, and deferred as D2', async () => {

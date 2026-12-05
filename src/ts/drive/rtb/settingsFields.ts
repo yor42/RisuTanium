@@ -210,6 +210,8 @@ const EXCLUDED_BY_NAME = [
     'utilityConversations', 'utilityHistoryLimits',
     // the skill library and its limits
     'utilityLibrary', 'utilityLibraryLimits',
+    // the MCP servers and their secret slots
+    'utilityMcpServers',
 ] as const satisfies readonly (keyof StoredDatabase)[]
 
 /** The credential fields of the database: every `SECRET_FIELDS` entry that is not a look-alike flagged `notCredential`. */

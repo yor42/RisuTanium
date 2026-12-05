@@ -38,6 +38,9 @@ export const BODY_V = 1
  * `skill-library` marks a store that has held a skill library record (the config-root field `utilityLibrary`, whose
  * `assets/sk-*.risuskill` files only that record names). It is added whenever the field is present and not an empty array,
  * and is never lowered by a build that knows it; a build without it would drop the record's assets from its keep set.
+ * `mcp-servers` marks a store that has held an MCP server record (the config-root field `utilityMcpServers`). It is added
+ * whenever the field is present and not an empty array, and is never lowered by a build that knows it; a build without it
+ * would keep the field on a save but drop it when a `.bin` import replaces the database.
  */
 export const REQ_CHAT_ALT = 'chat-alt'
 export const REQ_TASK_PRESETS = 'task-presets'
@@ -46,8 +49,9 @@ export const REQ_WORKSPACES = 'utility-workspaces'
 export const REQ_CHAT_DRAFTS = 'chat-drafts'
 export const REQ_CONVERSATIONS = 'utility-conversations'
 export const REQ_SKILL_LIBRARY = 'skill-library'
+export const REQ_MCP_SERVERS = 'mcp-servers'
 export const MODULE_INDEX_V = 2
-export const KNOWN_REQ: ReadonlySet<string> = new Set<string>([REQ_CHAT_ALT, REQ_TASK_PRESETS, REQ_MODULE_BUCKETS, REQ_WORKSPACES, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_SKILL_LIBRARY])
+export const KNOWN_REQ: ReadonlySet<string> = new Set<string>([REQ_CHAT_ALT, REQ_TASK_PRESETS, REQ_MODULE_BUCKETS, REQ_WORKSPACES, REQ_CHAT_DRAFTS, REQ_CONVERSATIONS, REQ_SKILL_LIBRARY, REQ_MCP_SERVERS])
 
 export const UNIT_TYPE = {
     commit: 1,

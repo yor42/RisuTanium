@@ -3,6 +3,8 @@ import type { UtilityWorkspace } from '../../../storage/database.svelte'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { bundledFor } from '../../../skills/registry'
+import { defHash } from '../../mcp/library/mcpServerHash'
+import { admitServerUrl, isServerId, readServerList } from '../../mcp/library/mcpServerRecord'
 import { readLibraryList } from '../library/libraryRecord'
 import {
     classifyConfig, DENY_ENTRY_MAX, denyPathKey, isPlainObject, parseDenyPath, parseDenyTool, readDenyList,
@@ -13,8 +15,9 @@ import {
  * The workspace config record (`UtilityWorkspace.config`): enabled library skills as references, the remembered task
  * preset, the instruction toggles and the deny rules. It travels inside the workspace's record, so older builds keep it
  * whole. Additive fields never bump `v`. A config this build cannot read is kept as it is: every mutator refuses it, a run
- * enables nothing from it and its deny rules deny everything. Reserved keys (`enabledMcp`, `hooks`, `folder`) are neither
- * typed nor read; they survive every write because each mutator spreads the old object.
+ * enables nothing from it and its deny rules deny everything. Enabled MCP servers are references too (`enabledMcp`). The
+ * reserved keys `hooks` and `folder` are neither typed nor read; they and any unknown key survive every write because each
+ * mutator spreads the old object.
  */
 
 export interface SkillRef {
@@ -26,9 +29,18 @@ export interface SkillRef {
     [key: string]: unknown
 }
 
+/** An enabled MCP server: the record id and the definition hash the enable was made against. */
+export interface McpRef {
+    id: string
+    hash: string
+    at: number
+    [key: string]: unknown
+}
+
 export interface UtilityWorkspaceConfig {
     v: 1
     enabledSkills?: SkillRef[]
+    enabledMcp?: McpRef[]
     presetId?: string
     instructions?: { agentsMd?: boolean, workspaceSkills?: boolean, [key: string]: unknown }
     denyTools?: string[]
@@ -62,6 +74,15 @@ export function readSkillRef(entry: unknown): SkillRef | null {
         return null
     }
     return entry as SkillRef
+}
+
+/** One stored MCP reference as a typed ref, or null when its shape is bad (it then reads as `missing`). */
+export function readMcpRef(entry: unknown): McpRef | null {
+    if (!isPlainObject(entry) || !isServerId(entry.id) || typeof entry.hash !== 'string' || !HASH_PATTERN.test(entry.hash)
+        || typeof entry.at !== 'number' || !Number.isFinite(entry.at)) {
+        return null
+    }
+    return entry as McpRef
 }
 
 export interface ConfigRefRead {
@@ -196,6 +217,65 @@ export function resolveSkillRefs(config: unknown, library?: unknown): ResolvedSk
     }
 }
 
+export type McpRefState = 'ok' | 'changed' | 'missing' | 'unreadable'
+
+export interface ResolvedMcpRef {
+    index: number
+    raw: unknown
+    ref: McpRef | null
+    state: McpRefState
+    /** The server's name and definition hash as of now; absent for `missing` and `unreadable`. */
+    name?: string
+    current?: { hash: string }
+    /** A repeated reference: kept in the config, never listed or used. */
+    shadowed: boolean
+}
+
+/**
+ * Resolves every stored `enabledMcp` reference by id against `servers`, the raw stored list, never throwing. `changed` means
+ * the definition hash differs. A list this build cannot read, a record it cannot read and an id held by more than one entry
+ * are `unreadable`; a bad reference or an absent id is `missing`. An unreadable config resolves nothing. The run-time states
+ * (LAN consent, missing secret, desktop-only, sign-in) are not part of this function.
+ */
+export function resolveMcpRefs(config: unknown, servers?: unknown): ResolvedMcpRef[] {
+    try {
+        const gate = classifyConfig(config)
+        if (gate.kind === 'unreadable') {
+            return []
+        }
+        const stored = gate.kind === 'readable' ? gate.config : {}
+        const list: unknown[] = Array.isArray(stored.enabledMcp) ? stored.enabledMcp : []
+        const read = readServerList(servers)
+        const seen = new Set<string>()
+        return list.map((entry, index): ResolvedMcpRef => {
+            const ref = readMcpRef(entry)
+            const shadowed = ref !== null && seen.has(ref.id)
+            if (ref !== null) {
+                seen.add(ref.id)
+            }
+            const base = { index, raw: entry, ref, shadowed }
+            if (ref === null) {
+                return { ...base, state: 'missing' }
+            }
+            if (read.ok === false) {
+                return { ...base, state: 'unreadable' }
+            }
+            const holders = read.entries.filter(item => isPlainObject(item.raw) && item.raw.id === ref.id)
+            if (holders.length === 0) {
+                return { ...base, state: 'missing' }
+            }
+            const found = holders[0]
+            if (found.read.ok === false || holders.length > 1) {
+                return { ...base, state: 'unreadable' }
+            }
+            const hash = defHash(found.read.record)
+            return { ...base, state: hash === ref.hash ? 'ok' : 'changed', name: found.read.record.name, current: { hash } }
+        })
+    } catch {
+        return []
+    }
+}
+
 // ---- writing ----
 
 export type ConfigRefusal =
@@ -211,6 +291,9 @@ export type ConfigRefusal =
     | 'changed'
     | 'not-found'
     | 'not-updated'
+    | 'list-unreadable'
+    | 'unreadable-entry'
+    | 'not-admitted'
 
 export type ConfigMutationResult = { ok: true } | { ok: false, reason: ConfigRefusal }
 
@@ -374,6 +457,92 @@ export function acceptSkillUpdate(workspaceId: string, src: 'bundled' | 'user', 
     const existing = listOf(target.stored, 'enabledSkills')
     existing[found.index] = next
     return commitConfig(target, { ...baseOf(target), enabledSkills: existing })
+}
+
+/**
+ * Adds a reference to a server record. The record is read from the live `DBState.db.utilityMcpServers` in the same
+ * synchronous step as the write, and the reference carries the definition hash of that record. An unreadable record, a
+ * record whose id more than one entry holds and an http URL that could never be admitted are refused.
+ */
+export function enableMcpServer(workspaceId: string, recordId: string, at: number = Date.now()): ConfigMutationResult {
+    const target = liveTarget(workspaceId)
+    if (isRefusal(target)) {
+        return target
+    }
+    const servers = readServerList(DBState.db.utilityMcpServers)
+    if (servers.ok === false) {
+        return refuse('list-unreadable')
+    }
+    const holders = servers.entries.filter(item => isPlainObject(item.raw) && item.raw.id === recordId)
+    if (!isServerId(recordId) || holders.length === 0) {
+        return refuse('not-found')
+    }
+    const found = holders[0]
+    if (found.read.ok === false || holders.length > 1) {
+        return refuse('unreadable-entry')
+    }
+    const record = found.read.record
+    if (record.kind === 'http' && (record.http === undefined || admitServerUrl(record.http.url, true).ok === false)) {
+        return refuse('not-admitted')
+    }
+    const existing = listOf(target.stored, 'enabledMcp')
+    if (existing.some(entry => isPlainObject(entry) && entry.id === recordId)) {
+        return refuse('duplicate')
+    }
+    if (existing.length >= CONFIG_LIMITS.refs) {
+        return refuse('too-many')
+    }
+    const ref: McpRef = { id: recordId, hash: defHash(record), at }
+    return commitConfig(target, { ...baseOf(target), enabledMcp: [...existing, ref] })
+}
+
+/** Removes the MCP reference at `index`, but only while it still equals `expected`. */
+export function removeMcpServer(workspaceId: string, index: number, expected: unknown): ConfigMutationResult {
+    const target = liveTarget(workspaceId)
+    if (isRefusal(target)) {
+        return target
+    }
+    const existing = listOf(target.stored, 'enabledMcp')
+    if (!Number.isInteger(index) || index < 0 || index >= existing.length || !sameValue(existing[index], expected)) {
+        return refuse('changed')
+    }
+    return commitConfig(target, { ...baseOf(target), enabledMcp: existing.filter((_, position) => position !== index) })
+}
+
+/**
+ * Rewrites the first reference to `id` to the hash it resolves to now. The resolution is read in the same synchronous step
+ * as the write, from the live `DBState.db.utilityMcpServers`. Only a `changed` reference passes, and an http URL that could
+ * never be admitted is refused; the reference keeps its other keys.
+ */
+export function acceptMcpChange(workspaceId: string, id: string): ConfigMutationResult {
+    const target = liveTarget(workspaceId)
+    if (isRefusal(target)) {
+        return target
+    }
+    const servers: unknown = DBState.db.utilityMcpServers
+    if (readServerList(servers).ok === false) {
+        return refuse('list-unreadable')
+    }
+    const found = resolveMcpRefs(target.stored, servers).find(item => item.ref !== null && !item.shadowed && item.ref.id === id)
+    if (found === undefined || found.ref === null || found.state === 'missing') {
+        return refuse('not-found')
+    }
+    if (found.state === 'unreadable') {
+        return refuse('unreadable-entry')
+    }
+    if (found.state !== 'changed' || found.current === undefined) {
+        return refuse('not-updated')
+    }
+    const live = readServerList(servers)
+    const record = live.ok ? live.entries.find(item => isPlainObject(item.raw) && item.raw.id === id)?.read : undefined
+    if (record !== undefined && record.ok && record.record.kind === 'http'
+        && (record.record.http === undefined || admitServerUrl(record.record.http.url, true).ok === false)) {
+        return refuse('not-admitted')
+    }
+    const next: McpRef = { ...found.ref, hash: found.current.hash }
+    const existing = listOf(target.stored, 'enabledMcp')
+    existing[found.index] = next
+    return commitConfig(target, { ...baseOf(target), enabledMcp: existing })
 }
 
 /** Sets the preferred task preset, or clears it with null. */

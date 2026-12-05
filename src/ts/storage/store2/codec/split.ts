@@ -1626,6 +1626,18 @@ function skillLibraryPresent(config: JsonObject): boolean {
     return !(Array.isArray(config.utilityLibrary) && config.utilityLibrary.length === 0)
 }
 
+/**
+ * Whether the stored config root holds MCP servers: the `utilityMcpServers` field is present and is anything but an
+ * empty array. A non-array container counts as present, so a build without the `mcp-servers` token opens the store
+ * read-only and a `.bin` import it would run can never drop the field.
+ */
+function mcpServersPresent(config: JsonObject): boolean {
+    if (!Object.hasOwn(config, 'utilityMcpServers') || config.utilityMcpServers === undefined) {
+        return false
+    }
+    return !(Array.isArray(config.utilityMcpServers) && config.utilityMcpServers.length === 0)
+}
+
 /** The loadouts list, the statics and the character order of the live database as plain JSON, each possibly kept at its last saved value. */
 interface FixedFields {
     loadouts: JsonValue[]
@@ -1878,6 +1890,7 @@ export function finishTree(
         utilityConversations,
         chatDrafts: chatDrafts?.ref,
         skillLibrary: skillLibraryPresent(config),
+        mcpServers: mcpServersPresent(config),
     }))
     encoder.parents.set('manifest', { type: UNIT_TYPE.manifest, body: manifest })
     const manifestUnit = encoder.sink.putFresh('manifest', UNIT_TYPE.manifest, manifest, 'manifest')
