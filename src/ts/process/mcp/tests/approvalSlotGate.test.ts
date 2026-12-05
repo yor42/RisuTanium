@@ -44,7 +44,7 @@ import { TOOL_AUDIT_KEY, flushAudit, listAudit, resetToolAuditForTests } from '.
 
 const WS = 'internal:workspace'
 const THIRD = 'https://srv.example/mcp'
-const WRITE = { path: 'notes.md', content: 'x' }
+const WRITE = { path: 'notes.md', text: 'x' }
 let store: MemoryByteStore
 const vias: ToolStepVia[] = []
 
@@ -116,8 +116,8 @@ describe('an armed slot (test factory) approves only an eligible class', () => {
     })
 
     test.each([
-        ['an instruction file write', 'write_file', { path: 'AGENTS.md', content: 'x' }],
-        ['a skill file write', 'write_file', { path: 'a/skill.md', content: 'x' }],
+        ['an instruction file write', 'write_file', { path: 'AGENTS.md', text: 'x' }],
+        ['a skill file write', 'write_file', { path: 'a/skill.md', text: 'x' }],
         ['a workspace delete', 'delete_file', { path: 'notes.md' }],
         ['an overwriting move', 'move_file', { from: 'a.md', to: 'b.md', overwrite: true }],
     ])('%s still asks and the slot is not consulted', async (_label, name, args) => {
@@ -130,7 +130,7 @@ describe('an armed slot (test factory) approves only an eligible class', () => {
     })
 
     test.each([
-        ['write_file', { path: 'AGENTS.md', content: 'x' }],
+        ['write_file', { path: 'AGENTS.md', text: 'x' }],
         ['delete_file', { path: 'notes.md' }],
         ['move_file', { from: 'a.md', to: 'b.md', overwrite: true }],
     ])('a raw approve-everything slot (not the factory) cannot approve %s: the gate never consults it', async (name, args) => {
@@ -168,7 +168,7 @@ describe('an armed slot (test factory) approves only an eligible class', () => {
         expect(advisor).not.toHaveBeenCalled()
     })
 
-    test('refusals stay refusals: unadvertised, no workspace, deny-list; the slot is not consulted', async () => {
+    test('refusals stay refusals: unadvertised and no workspace; the slot is not consulted', async () => {
         const advisor = vi.fn(() => 'approve')
         armed(advisor)
         const unadvertised = loopFor('ws1')
@@ -191,10 +191,17 @@ describe('an armed slot (test factory) approves only an eligible class', () => {
     test('the advisor sees a redacted descriptor, never the content', async () => {
         const seen: unknown[] = []
         armed((descriptor) => { seen.push(descriptor); return 'abstain' })
-        await call(loopFor('ws1'), 'write_file', { path: 'notes.md', content: 'SECRETCANARY' })
+        await call(loopFor('ws1'), 'write_file', { path: 'notes.md', text: 'SECRETCANARY' })
         expect(seen).toHaveLength(1)
         expect(JSON.stringify(seen[0])).not.toContain('SECRETCANARY')
         expect(seen[0]).toMatchObject({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', path: 'notes.md', bytes: 12 })
+    })
+
+    test('the size is the real text field of the tool; an added content field cannot set it', async () => {
+        const seen: unknown[] = []
+        armed((descriptor) => { seen.push(descriptor); return 'abstain' })
+        await call(loopFor('ws1'), 'write_file', { path: 'notes.md', text: 'x'.repeat(100), content: '' })
+        expect(seen[0]).toMatchObject({ bytes: 100 })
     })
 })
 
@@ -236,11 +243,41 @@ describe('failures fall to the dialog', () => {
     })
 
     test('arguments changed while the slot was asked make the approval void', async () => {
-        const args = { path: 'notes.md', content: 'x' }
+        const args = { path: 'notes.md', text: 'x' }
         armed((descriptor) => { (args as Record<string, unknown>).path = 'other.md'; return descriptor.path === 'notes.md' ? 'approve' : 'abstain' })
         await call(loopFor('ws1'), 'write_file', args)
         expect(h.asked).toHaveLength(1)
         expect(vias).toEqual(['dialog'])
+    })
+
+    test('arguments rewritten to an instruction file before the slot is asked never auto-run (class re-checked)', async () => {
+        const args = { path: 'notes.md', text: 'x' }
+        const original = store.read.bind(store)
+        let rewritten = false
+        vi.spyOn(store, 'read').mockImplementation(async (key) => {
+            if (!rewritten) {
+                rewritten = true
+                args.path = 'AGENTS.md'
+            }
+            return original(key)
+        })
+        armed(() => 'approve')
+        await call(loopFor('ws1'), 'write_file', args)
+        expect(rewritten).toBe(true)
+        expect(h.asked).toHaveLength(1)
+        expect(vias).toEqual(['dialog'])
+        // The voided approval wrote no slot entry.
+        await expectLog(['once:dialog:-'])
+    })
+
+    test('a run stopped while a slow slot is being asked ends at once, not at the slot timeout', async () => {
+        const controller = new AbortController()
+        armed(() => new Promise(() => { setTimeout(() => controller.abort(), 20) }))
+        const started = Date.now()
+        const result = await call(loopFor('ws1', controller), 'write_file', WRITE)
+        expect(result).not.toBeNull()
+        expect(Date.now() - started).toBeLessThan(1500)
+        expect(h.asked).toHaveLength(0)
     })
 
     test('a run stopped while the slot was asked runs nothing', async () => {

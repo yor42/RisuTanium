@@ -258,6 +258,11 @@ async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap:
     if(verdict === 'abstain') {
         return null
     }
+    // The verdict is bound to the arguments and class it was given for; a call that changed since is the dialog's, and no entry is written for it.
+    const unchanged = async () => classifyCapability(info.mcpURL ?? '', name, args) === cap && await slotArgsHash(args) === descriptor.argsHash
+    if(verdict === 'approve' && !(await unchanged())) {
+        return null
+    }
     const written = await appendAuditAwaited({ dec: verdict === 'approve' ? 'auto' : 'deny', src: 'slot', cap, tool: name, url: info.mcpURL, args, toolLoop: info.toolLoop }, signal)
     if(stopped()) {
         return stoppedBefore(name, cap)
@@ -269,7 +274,7 @@ async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap:
         return { content: refused(`Denied by the approval policy: ${name}`), outcome: 'denied' }
     }
     // The approval is bound to the arguments it was given for: arguments that changed meanwhile fall to the dialog.
-    if(await slotArgsHash(args) !== descriptor.argsHash) {
+    if(!(await unchanged())) {
         return null
     }
     return goVia('auto')

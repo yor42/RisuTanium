@@ -16,3 +16,12 @@ Keep: approve only classes with `autoApprove`; the gate-side checks above; per-c
 
 ## Verification
 mcp directory 1000+ tests pass; areaParts, localeParity, StudioPresetAdvancedForm.provider, fieldRegistry suites pass; svelte-check 0 errors. Scratch mutants killed: slotEligible always true, unarmed slot consulting advisors, advisor error approving, args-hash check removed, gate eligibility check removed, audit-failure check removed.
+
+## Gate 2
+Round 1 fresh opus-reviewer [REJECT] (F1 args binding did not cover the classification-to-hash window; F2 descriptor `bytes` read `content` instead of `text`; editorial F3-F7). Remediated: the verdict is void unless the class and args hash are unchanged, checked before the entry is written and after; `bytes` is keyed by tool (`write_file.text`, `edit_file.new_text`); fixtures use the real schema; stop-timing tests added; MC wording fixed. Re-check below.
+
+## Known limitations and leftovers
+- TS-14's "args hash at dispatch equals the approved hash" is not tested end to end through `callMCPTool`/`dispatchToClient`: nothing between the gate and dispatch rewrites args (A12 doctrine); the arming ticket adds that assertion.
+- The saved-grant cover has the same classification-to-cover window (pre-existing, out of S5).
+- S4 audit `n` (`contentBytesOf`) reads `content`, but `write_file` carries `text`, so audit `n` is null for real writes: a one-word follow-up to S4 (not fixed here).
+- The export-name guard test matches only set/register/install/arm prefixes; inertness rests on `activeApprovalSlot` being a constant.

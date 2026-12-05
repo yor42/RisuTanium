@@ -138,7 +138,10 @@ export async function buildSlotDescriptor(input: {
         return null
     }
     const record = input.args && typeof input.args === 'object' ? input.args as Record<string, unknown> : {}
-    const text = typeof record.content === 'string' ? record.content : typeof record.new_text === 'string' ? record.new_text : null
+    // Keyed by tool: a model-added field of another name must not set the size a judge sees.
+    const field = input.tool === 'write_file' ? 'text' : input.tool === 'edit_file' ? 'new_text' : null
+    const value = field === null ? undefined : record[field]
+    const text = typeof value === 'string' ? value : null
     return Object.freeze({
         cap: input.cap,
         tool: input.tool,

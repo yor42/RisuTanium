@@ -7,7 +7,7 @@ import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, createApp
 import { CAPABILITY_CLASSES } from '../toolCapability'
 
 async function descriptor(cap: SlotDescriptor['cap'] = 'workspace-write'): Promise<SlotDescriptor> {
-    const built = await buildSlotDescriptor({ cap, tool: 'write_file', ws: 'ws1', args: { path: 'a.md', content: 'héllo' }, mode: 'utility' })
+    const built = await buildSlotDescriptor({ cap, tool: 'write_file', ws: 'ws1', args: { path: 'a.md', text: 'héllo' }, mode: 'utility' })
     if (built === null) {
         throw new Error('descriptor')
     }
@@ -86,9 +86,11 @@ describe('failures are abstains', () => {
         stopped.abort()
         expect(await run([() => 'approve'], { signal: stopped.signal })).toBe('abstain')
         const during = new AbortController()
+        const started = Date.now()
         const pending = run([() => new Promise(() => { })], { signal: during.signal, timeoutMs: 5000 })
         during.abort()
         expect(await pending).toBe('abstain')
+        expect(Date.now() - started).toBeLessThan(2000)
     })
 
     test('one failing or abstaining advisor keeps an approval from standing; a deny wins over an approve', async () => {
@@ -106,7 +108,7 @@ describe('failures are abstains', () => {
 
 describe('the redacted descriptor', () => {
     test('carries class, tool, workspace, normalized path, byte size, mode and hash, and no argument text', async () => {
-        const built = await buildSlotDescriptor({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', args: { path: 'dir/a.md', content: 'héllo CANARY' }, mode: 'hybrid' })
+        const built = await buildSlotDescriptor({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', args: { path: 'dir/a.md', text: 'héllo CANARY' }, mode: 'hybrid' })
         expect(built).toMatchObject({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', path: 'dir/a.md', bytes: 13, mode: 'hybrid' })
         expect(built!.argsHash).toMatch(/^[0-9a-f]{64}$/)
         expect(JSON.stringify(built)).not.toContain('CANARY')
