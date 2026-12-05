@@ -166,6 +166,47 @@ export const utilityConversation: UtilityConversationState = $state({
  */
 export const utilitySelection: { presetId: string } = $state({ presetId: '' })
 
+/**
+ * The skill `/skill` pinned for the next run: the label `read_skill` resolves, or null. Module state only: never saved and
+ * never part of the conversation format. The next run consumes it; New, opening another conversation, deleting the open
+ * one and changing the workspace clear it.
+ */
+const utilityPin: { skill: string | null } = $state({ skill: null })
+
+/** The label of the pinned skill, or null. */
+export function getUtilityPinnedSkill(): string | null {
+    return utilityPin.skill
+}
+
+/** Pins a skill (by its enabled label) for the next run. Refused without a workspace, which is the only place a skill can be read. */
+export function pinUtilitySkill(label: string): boolean {
+    if (utilityConversation.workspaceId === null || label === '') {
+        return false
+    }
+    utilityPin.skill = label
+    return true
+}
+
+/** Removes the pin without running. */
+export function clearUtilityPin(): void {
+    utilityPin.skill = null
+}
+
+/**
+ * The text of the pinned skill with the "skill read" notice, or null when it cannot be read now. The read goes through
+ * `readSkillTool`, which resolves the name against the workspace's enabled skills at this moment, so a skill switched off
+ * after it was pinned is refused. Loaded on first use: only a run with a pin needs the workspace client.
+ */
+async function readPinnedSkill(workspaceId: string, label: string): Promise<string | null> {
+    const { readSkillTool } = await import('../mcp/workspaceclient')
+    const result = await readSkillTool(workspaceId, { name: label })
+    if ('error' in result || typeof result.text !== 'string') {
+        return null
+    }
+    const name = typeof result.name === 'string' ? result.name : label
+    return `${fillLang(language.utility.slash.skillReadNotice, { name })}\n\n${result.text}`
+}
+
 /** The tool steps of the current (or last) turn's run; a reader outside this module goes through this accessor. */
 export function getUtilitySteps(): readonly ToolStep[] {
     return utilityConversation.steps
@@ -230,6 +271,7 @@ export function setUtilityWorkspace(workspaceId: string | null): boolean {
         return false
     }
     utilityConversation.workspaceId = workspaceId
+    utilityPin.skill = null
     return true
 }
 
@@ -755,6 +797,7 @@ function clearOpenConversation(): void {
     utilityConversation.compactionNote = null
     utilityConversation.promptTooLong = false
     utilityConversation.compacting = false
+    utilityPin.skill = null
     // The mode is kept: New and a delete leave the open mode as it is.
     // A server allowed for the old conversation ends with it, and so does the live run's allowance (also ended by the aborted run's own unwind).
     noteActiveConversation(null)
@@ -989,6 +1032,9 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     }
     const workspaceId = getUtilityWorkspace()
     const db = DBState.db
+    // The pin belongs to this run alone: taken here, so it is gone however the run ends.
+    const pinnedSkill = utilityPin.skill
+    utilityPin.skill = null
 
     const turnsNow = utilityConversation.turns.length
     const keepTurns = again === null ? turnsNow : Math.max(turnsNow - 2, 0)
@@ -1176,8 +1222,15 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                         : entry.estimated !== null ? { tokens: entry.estimated.input, source: 'estimate' } : null
                 // A size measured under an earlier compaction no longer describes what the next send carries.
                 if (sent !== null && utilityConversation.conversationId === conversationId && (sendingCompaction()?.through ?? null) === sentThrough) {
-                    utilityConversation.lastPrompt = sent
-                    persistLastPrompt(conversationId)
+                    // A size measured with the pinned skill text does not describe the turns alone: the next send estimates in full.
+                    if (pinnedSkill === null) {
+                        utilityConversation.lastPrompt = sent
+                        persistLastPrompt(conversationId)
+                    }
+                    else {
+                        utilityConversation.lastPrompt = null
+                        clearStoredLastPrompt(conversationId)
+                    }
                 }
             }
             // A conversation server grant is offered and honoured only for the conversation now open (#1265).
@@ -1201,6 +1254,21 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     utilityConversation.instructions = { truncated: built.truncated, damaged: built.damaged, agentsPaths: built.agentsPaths, skills: built.skills }
                 }
             }
+            // The pinned skill is read now, through the live read_skill gate, and joins this run's instructions only. A skill
+            // switched off since the pin is refused here, and the run ends without a request. The text goes into `instructions`
+            // before `assemble` is defined, so the size estimate and the compaction check count it.
+            if (pinnedSkill !== null) {
+                const skillBlock = workspaceId === null ? null : await readPinnedSkill(workspaceId, pinnedSkill)
+                if (run.signal.aborted) {
+                    turn.state = 'stopped'
+                    return { status: 'sent', saved: persisted, notice }
+                }
+                if (skillBlock === null) {
+                    failedTurn(turn, fillLang(language.utility.slash.skillReadFailed, { name: pinnedSkill }))
+                    return { status: 'sent', saved: persisted, notice }
+                }
+                instructions = [instructions, skillBlock].filter((part) => part !== '').join('\n\n')
+            }
             // Automatic compaction (MC-7202, MC-7205c, MC-7206): before the main request and after the pre-send cap gate, never
             // inside the tool loop. The prompt is sized as it would be sent; at 80% of the model's window a summary replaces the
             // older turns in what is sent (the stored turns are untouched). An unknown window never compacts.
@@ -1212,7 +1280,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             if (contextWindow !== undefined) {
                 const lastShown = priorShown[priorShown.length - 1]
                 const last = utilityConversation.lastPrompt
-                const promptSize = last !== null && again === null && lastShown !== undefined && lastShown.role === 'assistant' && lastShown.content !== ''
+                // A run with a pinned skill sizes the whole prompt: the incremental path never sees the skill text.
+                const promptSize = pinnedSkill === null && last !== null && again === null && lastShown !== undefined && lastShown.role === 'assistant' && lastShown.content !== ''
                     ? last.tokens + await estimatePrompt([{ role: 'assistant', content: lastShown.content }, userMessage])
                     : await estimatePrompt(assemble())
                 let size = promptSize
@@ -1556,6 +1625,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     }))
     utilityConversation.steps = []
     utilityConversation.instructions = null
+    utilityPin.skill = null
     const workspaceId = typeof target.record.workspaceId === 'string' ? target.record.workspaceId : null
     utilityConversation.workspaceId = workspaceId
     const presetRecord = target.record.preset

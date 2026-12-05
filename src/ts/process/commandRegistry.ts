@@ -7,7 +7,7 @@ export type CommandSurface = 'chat' | 'utility'
 export type CommandDescKey = keyof typeof languageEnglish
 
 /** The kinds of value list the autocomplete can offer for an argument. */
-export type ArgSourceKind = 'trigger'
+export type ArgSourceKind = 'trigger' | 'skill'
 
 /** One argument of a command: a positional text, or a `name=value` pair. */
 export interface ArgSpec {
@@ -65,6 +65,22 @@ function upstreamCommand(
     }
 }
 
+/** A command of the Utility composer only: it is never matched on the chat surface, so a chat trigger gets unknown for it. */
+function utilityCommand(id: string, names: readonly string[], descKey: CommandDescKey, args: readonly ArgSpec[]): CommandEntry {
+    return {
+        id,
+        names,
+        origin: 'builtin',
+        upstream: false,
+        surfaces: ['utility'],
+        writes: false,
+        triggerAsk: false,
+        quotedNamed: [],
+        args,
+        descKey,
+    }
+}
+
 const TEXT: ArgSpec = { name: 'text', optional: true }
 const KEY: ArgSpec = { name: 'key', named: true }
 
@@ -93,6 +109,9 @@ export const BUILTIN_COMMANDS: readonly CommandEntry[] = [
     upstreamCommand('test_lorebook', 'slashDescTestLorebook', [], { writes: true }),
     upstreamCommand('trigger', 'slashDescTrigger', [{ name: 'name', source: 'trigger' }], { writes: true }),
     upstreamCommand('?', 'slashDescHelp', []),
+    utilityCommand('skill', ['skill'], 'slashDescSkill', [{ name: 'name', source: 'skill' }, TEXT]),
+    utilityCommand('compact', ['compact'], 'slashDescCompact', []),
+    utilityCommand('utility_help', ['?'], 'slashDescUtilityHelp', []),
 ]
 
 /**
@@ -122,6 +141,45 @@ export function lookupCommand(
         return entry
     }
     return null
+}
+
+/**
+ * The arguments of a command's raw argument text: split on spaces, empty tokens dropped. A token that starts with
+ * `"` runs to the next `"` (spaces inside it kept) and loses its quotes; an unclosed quote runs to the end of the text.
+ * Pure and free of UI imports so every command surface cuts arguments the same way.
+ */
+export function cutSlashArgs(raw: string): string[] {
+    const tokens: string[] = []
+    let rest = raw
+    for(let cut = cutFirstSlashArg(rest); cut !== null; cut = cutFirstSlashArg(rest)){
+        if(cut.token !== ''){
+            tokens.push(cut.token)
+        }
+        rest = cut.rest
+    }
+    return tokens
+}
+
+/**
+ * The first argument of `raw` and the text after it, or null when only spaces remain. The token is cut as
+ * `cutSlashArgs` cuts it; `rest` keeps whatever follows, spaces included, so a command can take the remainder as text.
+ */
+export function cutFirstSlashArg(raw: string): { token: string, rest: string } | null {
+    let at = 0
+    while(raw[at] === ' '){
+        at++
+    }
+    if(at >= raw.length){
+        return null
+    }
+    if(raw[at] === '"'){
+        const close = raw.indexOf('"', at + 1)
+        const end = close === -1 ? raw.length : close
+        return { token: raw.slice(at + 1, end), rest: raw.slice(end + 1) }
+    }
+    const space = raw.indexOf(' ', at)
+    const end = space === -1 ? raw.length : space
+    return { token: raw.slice(at, end), rest: raw.slice(end) }
 }
 
 /** `lookupCommand` over the built-in commands. */
