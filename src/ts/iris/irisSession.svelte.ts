@@ -415,6 +415,38 @@ export function closeIris(): void {
     dropCache()
 }
 
+/** True while the close confirm is on screen, so a second Close or Escape asks nothing more. */
+let closeAsking = false
+
+/** Whether the close confirm is showing; Back reads it to count the confirm as handled. */
+export function irisCloseAsking(): boolean {
+    return closeAsking
+}
+
+/**
+ * The user's own Close: cards still waiting for a decision are dropped by closing, so it asks first and leaves Iris
+ * open on cancel. With nothing waiting it closes at once.
+ */
+export async function requestCloseIris(): Promise<void> {
+    if (!cards.some(undecided)) {
+        closeIris()
+        return
+    }
+    if (closeAsking) {
+        return
+    }
+    closeAsking = true
+    try {
+        const plain = irisPersonaOf(DBState.db) === 'plain'
+        if (!await alertConfirm(plain ? language.iris.assistantCloseDiscardConfirm : language.iris.closeDiscardConfirm)) {
+            return
+        }
+    } finally {
+        closeAsking = false
+    }
+    closeIris()
+}
+
 /** The host went away: no run, no loaded bucket and no shown conversation outlive it. */
 export function teardownIris(): void {
     stopIris()

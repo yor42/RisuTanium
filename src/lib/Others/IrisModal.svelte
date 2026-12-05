@@ -10,7 +10,8 @@
     import { irisBucketKey, splitSentences, trimDialogueMeta } from "src/ts/iris/irisDialogue";
     import { irisPersonaOf } from "src/ts/iris/irisPersona";
     import {
-        closeIris,
+        requestCloseIris,
+        irisCloseAsking,
         continueIris,
         irisModelUnsupported,
         irisSession,
@@ -166,12 +167,12 @@
     // irisStore.open is already false, so a Back then is not handled. The effect reads no reactive state.
     $effect(() => registerBackHandler(backCloseHandler({
         isOpen: () => irisStore.open,
-        snapshot: () => `${irisStore.open}|${irisStore.view}|${showBacklog}`,
+        snapshot: () => `${irisStore.open}|${irisStore.view}|${showBacklog}|${irisCloseAsking()}`,
         close: () => {
             if (novel && showBacklog) {
                 closeBacklog();
             } else {
-                closeIris();
+                void requestCloseIris();
             }
         },
     })));
@@ -204,7 +205,7 @@
                 showBacklog = false;
                 return;
             }
-            closeIris();
+            void requestCloseIris();
             return;
         }
         if (!novel) return;
@@ -271,7 +272,7 @@
 
     <!-- Close button (mobile only) -->
     <button
-        onclick={closeIris}
+        onclick={() => { void requestCloseIris(); }}
         class="risu-focus-ring absolute right-4 top-4 flex min-h-11 items-center gap-1.5 rounded-lg border border-darkborderc bg-darkbg px-3 text-sm text-textcolor hover:bg-darkbutton"
         aria-label={language.uiCommon.close}
         data-part="modal-close"

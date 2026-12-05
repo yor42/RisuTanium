@@ -5231,6 +5231,8 @@ export const languageChinese = {
         "modelLine": "模型：{model}",
         "resetConfirm": "删除您与 Iris 关于 {name} 的对话并开始新对话？您与 Iris 关于其他角色的对话会保留。",
         "resetConfirmGeneral": "删除此 Iris 对话并开始新对话？您与 Iris 关于角色的对话会保留。",
+        "closeDiscardConfirm": "关闭 Iris？尚未应用或放弃的建议将会丢失。",
+        "assistantCloseDiscardConfirm": "关闭助手？尚未应用或放弃的建议将会丢失。",
         "deleteAllConfirm": "删除您所有的 Iris 对话（涉及所有角色，包括 Iris 无法读取的对话）？此操作无法撤销。",
         "deleteAllFailed": "无法删除 Iris 对话。未删除任何内容。",
         "loadFailed": "Iris 无法读取此对话，因此保持原样，您现在无法继续添加内容。请关闭并重新打开 Iris 再试。",

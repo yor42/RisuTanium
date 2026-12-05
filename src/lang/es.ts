@@ -5237,6 +5237,8 @@ export const languageSpanish = {
         modelLine: "Modelo: {model}",
         resetConfirm: "¿Eliminar tu conversación con Iris sobre {name} y empezar una nueva? Tus conversaciones con Iris sobre otros personajes se conservan.",
         resetConfirmGeneral: "¿Eliminar esta conversación con Iris y empezar una nueva? Tus conversaciones con Iris sobre personajes se conservan.",
+        closeDiscardConfirm: "¿Cerrar Iris? Las sugerencias que no hayas aplicado ni descartado se perderán.",
+        assistantCloseDiscardConfirm: "¿Cerrar el asistente? Las sugerencias que no hayas aplicado ni descartado se perderán.",
         deleteAllConfirm: "¿Eliminar todas tus conversaciones con Iris, de todos los personajes, incluidas las que Iris no pudo leer? Esta acción no se puede deshacer.",
         deleteAllFailed: "No se pudieron eliminar las conversaciones con Iris. No se eliminó nada.",
         loadFailed: "Iris no pudo leer esta conversación, así que se queda como está y ahora no puedes añadirle nada. Cierra y abre Iris para volver a intentarlo.",

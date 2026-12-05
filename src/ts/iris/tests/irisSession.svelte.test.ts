@@ -835,3 +835,47 @@ describe('the assistant persona', () => {
         expect(noteTexts()).toContain(expected)
     })
 })
+
+describe('closing with pending cards', () => {
+    test('T-C1 Close with nothing pending closes at once and asks nothing', async () => {
+        await open()
+        await session.requestCloseIris()
+        expect(h.events).not.toContain('confirm')
+        expect(h.iris.open).toBe(false)
+    })
+
+    test('T-C2 Close with a pending card asks first; cancel keeps Iris open and the card', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        await run.finish()
+        h.confirm = false
+        await session.requestCloseIris()
+        expect(vi.mocked(alertConfirm)).toHaveBeenLastCalledWith(language.iris.closeDiscardConfirm)
+        expect(h.iris.open).toBe(true)
+        expect(cards().map((card) => card.state)).toEqual(['pending'])
+    })
+
+    test('T-C3 confirming closes Iris and drops the pending card; the assistant persona uses its own wording', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        await run.finish()
+        h.db.assistantPersona = 'plain'
+        await session.requestCloseIris()
+        expect(vi.mocked(alertConfirm)).toHaveBeenLastCalledWith(language.iris.assistantCloseDiscardConfirm)
+        expect(h.iris.open).toBe(false)
+        expect(cards()).toEqual([])
+    })
+
+    test('T-C4 a second Close while the confirm shows asks nothing more', async () => {
+        const run = await runWith()
+        run.deliver(proposalOf('p1'))
+        await run.finish()
+        vi.mocked(alertConfirm).mockClear()
+        const first = session.requestCloseIris()
+        expect(session.irisCloseAsking()).toBe(true)
+        await session.requestCloseIris()
+        await first
+        expect(vi.mocked(alertConfirm)).toHaveBeenCalledTimes(1)
+        expect(session.irisCloseAsking()).toBe(false)
+    })
+})

@@ -5230,6 +5230,8 @@ export const languageVietnamese = {
         modelLine: "Mô hình: {model}",
         resetConfirm: "Xóa cuộc trò chuyện Iris về {name} và bắt đầu cuộc mới? Các cuộc trò chuyện Iris về nhân vật khác vẫn được giữ lại.",
         resetConfirmGeneral: "Xóa cuộc trò chuyện Iris này và bắt đầu cuộc mới? Các cuộc trò chuyện Iris về nhân vật vẫn được giữ lại.",
+        closeDiscardConfirm: "Đóng Iris? Các đề xuất bạn chưa áp dụng hoặc bỏ qua sẽ bị mất.",
+        assistantCloseDiscardConfirm: "Đóng trợ lý? Các đề xuất bạn chưa áp dụng hoặc bỏ qua sẽ bị mất.",
         deleteAllConfirm: "Xóa tất cả cuộc trò chuyện Iris của bạn, với mọi nhân vật, kể cả những cuộc Iris không đọc được? Không thể hoàn tác.",
         deleteAllFailed: "Không thể xóa các cuộc trò chuyện Iris. Không có gì bị xóa.",
         loadFailed: "Iris không đọc được cuộc trò chuyện này, nên nó được giữ nguyên và bạn không thể thêm vào lúc này. Hãy đóng rồi mở lại Iris để thử lại.",

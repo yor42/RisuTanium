@@ -5254,6 +5254,8 @@ export const languageGerman = {
         "modelLine": "Modell: {model}",
         "resetConfirm": "Ihre Iris-Unterhaltung über {name} löschen und eine neue beginnen? Ihre Iris-Unterhaltungen über andere Charaktere bleiben erhalten.",
         "resetConfirmGeneral": "Diese Iris-Unterhaltung löschen und eine neue beginnen? Ihre Iris-Unterhaltungen über Charaktere bleiben erhalten.",
+        "closeDiscardConfirm": "Iris schließen? Vorschläge, die Sie weder angewendet noch verworfen haben, gehen verloren.",
+        "assistantCloseDiscardConfirm": "Den Assistenten schließen? Vorschläge, die du weder angewendet noch verworfen hast, gehen verloren.",
         "deleteAllConfirm": "Alle Ihre Iris-Unterhaltungen für jeden Charakter löschen, auch die, die Iris nicht lesen konnte? Dies kann nicht rückgängig gemacht werden.",
         "deleteAllFailed": "Die Iris-Unterhaltungen konnten nicht gelöscht werden. Es wurde nichts gelöscht.",
         "loadFailed": "Iris konnte diese Unterhaltung nicht lesen, daher bleibt sie unverändert und Sie können jetzt nichts hinzufügen. Schließen und öffnen Sie Iris, um es erneut zu versuchen.",
