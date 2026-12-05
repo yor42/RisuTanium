@@ -11,3 +11,5 @@ O1: `.dockerignore` `!docs/design` is unneeded after S1 (evidence in MC-7751). N
 CI: `.github/**`, `src/styles/*.css` and `docs/design` non-Markdown files trigger the heavy jobs; Markdown-only and `Agents/**` changes would not.
 
 Verification and gate: see the PR body.
+
+Independent check (doc-verifier, fresh): claims 1 (comment/doc only), 2 (paths and links resolve), 3 (new wording true) PASS; claim 4 minor: `patterns/MOTION_CONTRACT.md` lines 5 and 26 keep bare `theme/nexus-tokens.css` (dated spec, listed with the exceptions). Tests: themePack + styles/tests 6868 passed (packBase.svelte.test.ts cannot load in a junction worktree, CI runs it), localeParity/fieldRegistry/StudioPresetAdvancedForm.provider 403 passed, ci-relevance.test.sh ran, svelte-check 0 errors.
