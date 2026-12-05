@@ -1572,6 +1572,15 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
     }
     const lorepmt = loreTap ? await loadLoreBookV3Prompt(subject, promptView, undefined, loreTap) : await loadLoreBookV3Prompt(subject, promptView)
 
+    // `@@disable_ui_prompt` of a sent entry. The default send path builds these two parts above; a custom prompt template leaves both empty.
+    const disabledUIPrompts = lorepmt.disabledUIPrompts ?? []
+    if(disabledUIPrompts.includes('system_prompt')){
+        unformated.main = []
+    }
+    if(disabledUIPrompts.includes('post_history_instructions')){
+        unformated.jailbreak = []
+    }
+
     const positionRegex = /{{position::(.+?)}}/g
     const replaceposition = (text:string):{text:string, replaced:boolean} => {
         let replaced = false
