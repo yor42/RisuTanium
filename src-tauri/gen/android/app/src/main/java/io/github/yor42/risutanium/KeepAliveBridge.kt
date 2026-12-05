@@ -29,15 +29,15 @@ class KeepAliveBridge(
   // Main thread only.
   private var running = false
 
-  // While a native import copies, the service is kept: the stop is deferred to the service's poll, which
-  // runs it once the copy has ended (NativeImportKeepAlive).
+  // While a native import copies or a native export writes, the service is kept: the stop is deferred to the
+  // service's poll, which runs it once the job has ended (NativeImportKeepAlive).
   private val delayedStop = Runnable {
     running = false
     try {
       if (KeepAliveService.pageStopAllowed(appContext, PageStop.LINGER)) {
         KeepAliveService.stop(appContext)
       } else {
-        Log.i(TAG, "keep-alive delayed stop deferred (native import)")
+        Log.i(TAG, "keep-alive delayed stop deferred (native job)")
       }
     } catch (error: Exception) {
       Log.w(TAG, "keep-alive delayed stop failed", error)
@@ -81,7 +81,7 @@ class KeepAliveBridge(
         if (KeepAliveService.pageStopAllowed(appContext, PageStop.STOP)) {
           KeepAliveService.stop(appContext)
         } else {
-          Log.i(TAG, "keep-alive service stop deferred (native import)")
+          Log.i(TAG, "keep-alive service stop deferred (native job)")
         }
       } catch (error: Exception) {
         Log.w(TAG, "keep-alive service stop failed", error)

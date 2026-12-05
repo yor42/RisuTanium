@@ -626,6 +626,18 @@ pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_nativeImpor
     std::panic::catch_unwind(native_import::copied_bytes).unwrap_or(-1)
 }
 
+// The native export's keep-alive poll, with the same shape: the bytes the
+// running export has written, or -1 when no export writes. It never takes the
+// export slot lock, which the URI open holds across the plugin call.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_io_github_yor42_risutanium_NativeStreams_nativeExportActiveBytes(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+) -> i64 {
+    std::panic::catch_unwind(native_export::active_bytes).unwrap_or(-1)
+}
+
 /// The plugins every target registers, in registration order. This is the only place the fs plugin is registered: a
 /// later registration under the same name would replace it.
 pub fn app_plugins<R: tauri::Runtime>(builder: tauri::Builder<R>, target_os: &str) -> tauri::Builder<R> {

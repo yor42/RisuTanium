@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// The wake lock and the stop guard of a native import. Each test names the behaviour it protects.
+// The wake lock and the stop guard of a native import or export. Each test names the behaviour it protects.
 class NativeImportKeepAliveTest {
   // Models PowerManager.WakeLock: reference counted unless the policy says otherwise, as on Android, so a
   // counted lock that was acquired twice and released once stays held.
@@ -253,5 +253,92 @@ class NativeImportKeepAliveTest {
     env.policy.poll()
     assertEquals(2, env.lock.acquires.size)
     assertTrue(env.lock.held)
+  }
+
+  // The service feeds the policy nativeJobBytes of the import and export readers.
+  private class JobEnv {
+    var clock = 1_000L
+    var importBytes = -1L
+    var exportBytes = -1L
+    val lock = FakeLock()
+    val policy = NativeImportKeepAlive({ clock }, lock, { nativeJobBytes(importBytes, exportBytes) })
+  }
+
+  @Test
+  fun job_bytes_is_minus_one_only_when_neither_job_runs_and_otherwise_sums_with_saturation() {
+    assertEquals(-1L, nativeJobBytes(-1, -1))
+    assertEquals(5L, nativeJobBytes(5, -1))
+    assertEquals(7L, nativeJobBytes(-1, 7))
+    assertEquals(0L, nativeJobBytes(0, -1))
+    assertEquals(0L, nativeJobBytes(-1, 0))
+    assertEquals(12L, nativeJobBytes(5, 7))
+    assertEquals(Long.MAX_VALUE, nativeJobBytes(Long.MAX_VALUE, 1))
+    assertEquals(Long.MAX_VALUE, nativeJobBytes(-1, Long.MAX_VALUE))
+  }
+
+  @Test
+  fun a_writing_export_holds_the_lock_defers_a_lingering_stop_and_its_end_runs_it() {
+    val env = JobEnv()
+    env.exportBytes = 0
+    env.policy.poll()
+    assertTrue(env.lock.held)
+    assertFalse(env.policy.pageStop(PageStop.LINGER))
+    env.exportBytes = 100
+    env.policy.poll()
+    assertEquals(2, env.lock.acquires.size)
+    env.exportBytes = -1
+    assertTrue(env.policy.poll())
+    assertFalse(env.lock.held)
+  }
+
+  @Test
+  fun a_stop_during_an_export_is_deferred_unless_it_answers_a_tap_inside_the_window() {
+    val env = JobEnv()
+    env.exportBytes = 10
+    assertFalse(env.policy.pageStop(PageStop.STOP))
+    env.policy.stopTapDelivered()
+    env.clock += 10_000
+    assertTrue(env.policy.pageStop(PageStop.STOP))
+  }
+
+  @Test
+  fun overlapping_import_and_export_keep_the_lock_and_the_deferral_until_both_end() {
+    val env = JobEnv()
+    env.importBytes = 50
+    env.exportBytes = 10
+    env.policy.poll()
+    assertTrue(env.lock.held)
+    assertFalse(env.policy.pageStop(PageStop.LINGER))
+    env.importBytes = -1
+    env.exportBytes = 20
+    assertFalse(env.policy.poll())
+    assertTrue(env.lock.held)
+    env.exportBytes = -1
+    assertTrue(env.policy.poll())
+    assertFalse(env.lock.held)
+  }
+
+  @Test
+  fun a_page_start_during_an_export_clears_the_deferral_so_the_export_end_runs_no_stop() {
+    val env = JobEnv()
+    env.exportBytes = 10
+    assertFalse(env.policy.pageStop(PageStop.LINGER))
+    env.policy.pageStarted()
+    env.exportBytes = -1
+    assertFalse(env.policy.poll())
+  }
+
+  @Test
+  fun a_stalled_export_releases_the_lock_after_the_timeout_but_keeps_the_stop_deferred() {
+    val env = JobEnv()
+    env.exportBytes = 100
+    env.policy.poll()
+    assertTrue(env.lock.held)
+    env.clock += timeout
+    env.policy.poll()
+    assertFalse(env.lock.held)
+    assertFalse(env.policy.pageStop(PageStop.LINGER))
+    env.exportBytes = -1
+    assertTrue(env.policy.poll())
   }
 }

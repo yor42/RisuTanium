@@ -32,7 +32,7 @@ use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 /// The size of the buffer an asset body or the database is copied through.
@@ -515,6 +515,9 @@ pub(crate) struct Slot {
     inner: Mutex<Option<Job>>,
     progress: Progress,
     bound: u64,
+    /// True only while a copy thread of the current job runs. Set and cleared
+    /// only while `inner` is held; read without any lock by the keep-alive.
+    writing: AtomicBool,
 }
 
 static SLOT: OnceLock<Arc<Slot>> = OnceLock::new();
@@ -627,11 +630,23 @@ impl Slot {
 
     /// A slot with its own memory bound, for tests.
     pub(crate) const fn with_bound(bound: u64) -> Slot {
-        Slot { inner: Mutex::new(None), progress: Progress::new(), bound }
+        Slot { inner: Mutex::new(None), progress: Progress::new(), bound, writing: AtomicBool::new(false) }
     }
 
     fn guard(&self) -> MutexGuard<'_, Option<Job>> {
         lock(&self.inner)
+    }
+
+    /// The bytes the running copy thread has written, or -1 when none runs.
+    /// Two atomic loads and no lock: the URI open holds `inner` across the
+    /// plugin call, and a poll on the main thread must never wait there.
+    #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+    pub(crate) fn active_bytes(&self) -> i64 {
+        if self.writing.load(Ordering::SeqCst) {
+            i64::try_from(self.progress.bytes.load(Ordering::SeqCst)).unwrap_or(i64::MAX)
+        } else {
+            -1
+        }
     }
 
     /// Runs `act` on the job named by `token`, or answers `noJob`.
@@ -1243,8 +1258,33 @@ struct Work {
     sealed: fs::File,
 }
 
-/// The copy thread's body. The handles drop before the terminal state is set.
+/// Clears `writing` when the copy thread unwinds past the terminal section, so
+/// the keep-alive never holds a lock for a thread that no longer runs. Taking
+/// `inner` orders the clear after `start_with`'s set.
+struct ClearWritingOnUnwind<'a> {
+    slot: &'a Slot,
+}
+
+impl Drop for ClearWritingOnUnwind<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let _held = self.slot.guard();
+            self.slot.writing.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
+/// The process slot's active byte count: see `Slot::active_bytes`.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub(crate) fn active_bytes() -> i64 {
+    slot().active_bytes()
+}
+
+/// The copy thread's body. The handles drop before the terminal state is set,
+/// and `writing` clears in the same critical section as the terminal state.
 fn run_export(slot: &Slot, work: Work) {
+    // Declared first so it drops last, after the handles and the terminal guard.
+    let _clear_on_unwind = ClearWritingOnUnwind { slot };
     let Work { token, arm, fs, base, out_path, keys, mut out, mut sealed } = work;
     let progress = &slot.progress;
     let result = catch_unwind(AssertUnwindSafe(|| copy_all(progress, &*fs, &base, &keys, &mut *out, &mut sealed)));
@@ -1301,6 +1341,7 @@ fn run_export(slot: &Slot, work: Work) {
             job.state = state;
         }
     }
+    slot.writing.store(false, Ordering::SeqCst);
 }
 
 /// Starts the copy thread and returns at once.
@@ -1340,6 +1381,9 @@ pub(crate) fn start_with(slot: &Arc<Slot>, token: &str) -> Value {
     job.state = State::Writing;
     let for_thread = slot.clone();
     std::thread::spawn(move || run_export(&for_thread, work));
+    // After the spawn, under the guard: no thread can clear before this set, and
+    // a failed spawn never leaves the flag set.
+    slot.writing.store(true, Ordering::SeqCst);
     json!({ "ok": true })
 }
 
@@ -1670,6 +1714,8 @@ mod tests {
         /// The output accepts at most this many bytes in total, then fails.
         out_limit: Mutex<Option<u64>>,
         sync_fails: AtomicBool,
+        /// `sync_all` panics, which the copy thread's body does not catch.
+        sync_panics: AtomicBool,
         lie_len: AtomicBool,
         fail_open: AtomicBool,
         handle_is_other: AtomicBool,
@@ -1758,6 +1804,9 @@ mod tests {
 
         fn sync_all(&self) -> io::Result<()> {
             self.state.syncs.fetch_add(1, Ordering::SeqCst);
+            if self.state.sync_panics.load(Ordering::SeqCst) {
+                panic!("sync refused by panic");
+            }
             if self.state.sync_fails.load(Ordering::SeqCst) {
                 Err(io::Error::new(io::ErrorKind::Other, "sync refused"))
             } else {
@@ -3354,5 +3403,248 @@ mod tests {
         assert_eq!(fs::read(&uri_path).unwrap(), path_bytes);
         assert_eq!(slot.close(&token)["closed"], "released");
         assert!(uri_path.exists(), "a URI job never removes its document");
+    }
+
+    // -----------------------------------------------------------------------
+    // C: the keep-alive reader (`active_bytes`)
+    //
+    // No test can hang: every holder of the slot lock releases itself after
+    // HOLD_BOUND, which exceeds every RECV_BOUND, and every reader call that can
+    // race a held lock runs on its own thread whose result main receives with a
+    // timeout. A reader that takes the lock fails by timeout instead.
+    // -----------------------------------------------------------------------
+
+    use std::sync::mpsc;
+
+    const HOLD_BOUND: Duration = Duration::from_secs(10);
+    const RECV_BOUND: Duration = Duration::from_secs(2);
+
+    struct Holder {
+        held: mpsc::Receiver<()>,
+        release: mpsc::Sender<()>,
+        thread: std::thread::JoinHandle<()>,
+    }
+
+    impl Holder {
+        /// Holds the slot lock until `finish`, or until HOLD_BOUND at the latest.
+        fn start(slot: &Arc<Slot>) -> Holder {
+            let (held_tx, held) = mpsc::channel();
+            let (release, release_rx) = mpsc::channel::<()>();
+            let for_holder = slot.clone();
+            let thread = std::thread::spawn(move || {
+                let _guard = for_holder.guard();
+                let _ = held_tx.send(());
+                let _ = release_rx.recv_timeout(HOLD_BOUND);
+            });
+            let holder = Holder { held, release, thread };
+            holder.held.recv_timeout(RECV_BOUND).expect("the holder did not take the slot lock");
+            holder
+        }
+
+        fn finish(self) {
+            let _ = self.release.send(());
+            self.thread.join().unwrap();
+        }
+    }
+
+    /// One `active_bytes` call on its own thread.
+    fn read_on_thread(slot: &Arc<Slot>) -> (mpsc::Receiver<i64>, std::thread::JoinHandle<()>) {
+        let (tx, rx) = mpsc::channel();
+        let for_reader = slot.clone();
+        let thread = std::thread::spawn(move || {
+            let _ = tx.send(for_reader.active_bytes());
+        });
+        (rx, thread)
+    }
+
+    fn wait_active(slot: &Slot, want: i64) {
+        let started = Instant::now();
+        while slot.active_bytes() != want {
+            assert!(started.elapsed() < Duration::from_secs(10), "active_bytes stayed {} (wanted {})", slot.active_bytes(), want);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// A started job blocked on its gated asset read, after one piece was
+    /// taken. The count is what the output holds once the entry header of the
+    /// gated asset is written, which precedes the read.
+    struct GatedExport {
+        slot: Arc<Slot>,
+        gate: Arc<Gate>,
+        token: String,
+        header_end: i64,
+        piece_end: i64,
+        dropped: Arc<AtomicBool>,
+    }
+
+    fn gated_export(name: &str) -> GatedExport {
+        let env = Env::new(name);
+        let fake = FakeFs::default();
+        let gate = Gate::new();
+        fake.add_asset(asset_path(&env, "assets/slow.bin"), FakeAssetSpec { gate: Some(gate.clone()), ..FakeAssetSpec::file(b"abc") });
+        let slot = Arc::new(Slot::new());
+        let token = install_job(&slot, &fake, &env, &fake_abs("out/export.bin"));
+        let dropped = Arc::new(AtomicBool::new(false));
+        if let Some(job) = slot.guard().as_mut() {
+            if let Some(inner) = job.out.take() {
+                job.out = Some(Box::new(TrackedOut { inner, kind: None, dropped: dropped.clone() }));
+            }
+        }
+        seal_ok(&slot, &env, &token);
+        stage_piece(&env, &token, 0, &frame(b"a.txt", b"hello"));
+        assert_eq!(slot.take(&token, 0)["ok"], true);
+        assert_eq!(slot.keys(&token, keys_of(&["assets/slow.bin"]))["ok"], true);
+        let piece_end = slot.progress.bytes.load(Ordering::SeqCst) as i64;
+        assert!(piece_end > 0);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let header_end = piece_end + entry_header("assets/slow.bin", 3).len() as i64;
+        GatedExport { slot, gate, token, header_end, piece_end, dropped }
+    }
+
+    #[test]
+    fn c1_no_job_and_an_open_job_with_bytes_read_minus_one() {
+        assert_eq!(Slot::new().active_bytes(), -1);
+        let env = Env::new("c1");
+        let fake = FakeFs::default();
+        let slot = Slot::new();
+        let (token, _out) = job_with_bytes(&slot, &fake, &env);
+        assert_eq!(slot.status(Some(&token), 0)["state"], "open");
+        assert!(slot.progress.bytes.load(Ordering::SeqCst) > 0);
+        assert_eq!(slot.active_bytes(), -1);
+    }
+
+    #[test]
+    fn c2_a_writing_job_reads_its_output_bytes_and_ends_at_minus_one() {
+        let run = gated_export("c2");
+        wait_active(&run.slot, run.header_end);
+        assert!(run.header_end > run.piece_end);
+        assert_eq!(run.slot.status(Some(&run.token), 0)["bytesWritten"], run.header_end);
+        run.gate.release();
+        let status = wait_terminal(&run.slot, &run.token);
+        assert_eq!(status["state"], "done");
+        assert_eq!(run.slot.active_bytes(), -1);
+    }
+
+    #[test]
+    fn c3_the_reader_answers_while_another_thread_holds_the_slot_lock() {
+        let run = gated_export("c3");
+        wait_active(&run.slot, run.header_end);
+        let holder = Holder::start(&run.slot);
+        let (rx, reader) = read_on_thread(&run.slot);
+        let got = rx.recv_timeout(RECV_BOUND);
+        holder.finish();
+        reader.join().unwrap();
+        run.gate.release();
+        wait_terminal(&run.slot, &run.token);
+        assert_eq!(got, Ok(run.header_end), "the reader waited for the slot lock");
+    }
+
+    #[test]
+    fn c4_the_reader_answers_minus_one_while_another_thread_holds_the_slot_lock() {
+        let slot = Arc::new(Slot::new());
+        let holder = Holder::start(&slot);
+        let (rx, reader) = read_on_thread(&slot);
+        let got = rx.recv_timeout(RECV_BOUND);
+        holder.finish();
+        reader.join().unwrap();
+        assert_eq!(got, Ok(-1), "the reader waited for the slot lock");
+    }
+
+    #[test]
+    fn c5_every_terminal_state_reads_minus_one_once_status_shows_it() {
+        let env = Env::new("c5-done");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        assert_eq!(wait_terminal(&slot, &token)["state"], "done");
+        assert_eq!(slot.active_bytes(), -1);
+
+        let env = Env::new("c5-failed");
+        let fake = FakeFs::default();
+        *lock(&fake.0.out_limit) = Some(20);
+        fake.add_asset(asset_path(&env, "assets/big.bin"), FakeAssetSpec::file(&[3u8; 64]));
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &["assets/big.bin"]);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        assert_eq!(wait_terminal(&slot, &token)["state"], "failed");
+        assert_eq!(slot.active_bytes(), -1);
+
+        let cases = vec![
+            ("changed", "changed", FakeAssetSpec { mode: ReadMode::ShortAt(2), ..FakeAssetSpec::file(b"0123") }),
+            ("toolarge", "tooLarge", FakeAssetSpec { reported_len: u64::from(u32::MAX) + 1, ..FakeAssetSpec::file(b"") }),
+        ];
+        for (label, state, spec) in cases {
+            let env = Env::new(&format!("c5-{}", label));
+            let fake = FakeFs::default();
+            fake.add_asset(asset_path(&env, "assets/one.bin"), spec);
+            let slot = Arc::new(Slot::new());
+            let token = sealed_fake_job(&slot, &fake, &env, &["assets/one.bin"]);
+            assert_eq!(start_with(&slot, &token)["ok"], true);
+            assert_eq!(wait_terminal(&slot, &token)["state"], state, "{}", label);
+            assert_eq!(slot.active_bytes(), -1, "{}", label);
+        }
+    }
+
+    #[test]
+    fn c6_the_flag_stays_set_until_the_terminal_state_is_stored() {
+        let run = gated_export("c6");
+        wait_active(&run.slot, run.header_end);
+        // With the lock held the copy thread can finish, sync and drop its output,
+        // but not store the terminal state.
+        let holder = Holder::start(&run.slot);
+        let (tx, rx) = mpsc::channel::<i64>();
+        let stop = Arc::new(AtomicBool::new(false));
+        let sampler = {
+            let (slot, stop) = (run.slot.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    if tx.send(slot.active_bytes()).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            })
+        };
+        run.gate.release();
+        let mut failure: Option<String> = None;
+        let mut check = |sample: Result<i64, mpsc::RecvTimeoutError>| match sample {
+            Ok(value) if value >= 0 => {}
+            Ok(value) => failure = failure.take().or(Some(format!("the flag cleared early: {}", value))),
+            Err(_) => failure = failure.take().or(Some("no sample arrived".to_string())),
+        };
+        let started = Instant::now();
+        while !run.dropped.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(5) {
+            check(rx.recv_timeout(RECV_BOUND));
+        }
+        let dropped = run.dropped.load(Ordering::SeqCst);
+        let window = Instant::now();
+        while window.elapsed() < Duration::from_millis(300) {
+            check(rx.recv_timeout(RECV_BOUND));
+        }
+        stop.store(true, Ordering::SeqCst);
+        holder.finish();
+        sampler.join().unwrap();
+        assert!(dropped, "the output was not dropped within 5 s");
+        assert_eq!(failure, None);
+        wait_active(&run.slot, -1);
+        assert_eq!(run.slot.status(Some(&run.token), 0)["state"], "done");
+    }
+
+    #[test]
+    fn c7_a_panic_after_the_copy_still_clears_the_flag() {
+        let env = Env::new("c7");
+        let fake = FakeFs::default();
+        fake.0.sync_panics.store(true, Ordering::SeqCst);
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        wait_active(&slot, -1);
+        assert_eq!(fake.0.syncs.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn c8_the_process_reader_reads_minus_one_without_a_job() {
+        assert_eq!(active_bytes(), -1);
     }
 }

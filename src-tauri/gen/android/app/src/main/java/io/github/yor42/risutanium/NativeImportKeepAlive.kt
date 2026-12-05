@@ -1,9 +1,9 @@
 package io.github.yor42.risutanium
 
-// Plain Kotlin with no android imports, so the rules run in JVM tests. While a native import copies, the
-// process holds a partial wake lock so a screen-off suspend cannot stall the copy, and a page stop that
-// would end the keep-alive service is deferred until the copy has ended. Only the Rust copy's own state
-// (copiedBytes) decides either: no page input takes the lock. Main thread only.
+// Plain Kotlin with no android imports, so the rules run in JVM tests. While a native import copies or a
+// native export writes, the process holds a partial wake lock so a screen-off suspend cannot stall the job,
+// and a page stop that would end the keep-alive service is deferred until the job has ended. Only the Rust
+// job's own state (copiedBytes) decides either: no page input takes the lock. Main thread only.
 
 // How often the service polls the copy's progress.
 const val NATIVE_IMPORT_POLL_MS = 15_000L
@@ -23,13 +23,25 @@ interface ImportWakeLock {
   fun release()
 }
 
+// The one byte count the policy watches while an import copy and an export write may overlap: -1 when
+// neither runs, else the sum of the non-negative counts (0 counts as running), saturating at Long.MAX_VALUE.
+// A sum, so a change in either job's count is progress and the stall release needs both to stand still.
+fun nativeJobBytes(importBytes: Long, exportBytes: Long): Long {
+  if (importBytes < 0L && exportBytes < 0L) {
+    return -1L
+  }
+  val a = if (importBytes < 0L) 0L else importBytes
+  val b = if (exportBytes < 0L) 0L else exportBytes
+  return if (a > Long.MAX_VALUE - b) Long.MAX_VALUE else a + b
+}
+
 // STOP is the page's stop(). LINGER is every stop the page schedules (stopAfter, stopAfterWithOutcome, the
 // delayed stop) and the service's early end.
 enum class PageStop { STOP, LINGER }
 
 // now must count time the device spends in deep sleep (SystemClock.elapsedRealtime on Android), so the tap
 // window and the lock deadline do not stretch while the device sleeps. copiedBytes is the bytes the running
-// copy has written, or -1 when nothing is copying.
+// native import copy or native export write has produced (see nativeJobBytes), or -1 when no job runs.
 class NativeImportKeepAlive(
   private val now: () -> Long,
   private val lock: ImportWakeLock,
