@@ -4,7 +4,7 @@ const state = vi.hoisted(() => ({ db: {} as { utilityWorkspaces?: unknown } }))
 vi.mock('../../../../stores.svelte', () => ({ DBState: state }))
 
 import {
-    denyPathMatches, getWorkspacePolicyView, parseDenyPath, parseDenyTool, policyViewOf, readDenyList, type WorkspacePolicyView,
+    denyPathMatches, filterDeniedPaths, getWorkspacePolicyView, parseDenyPath, parseDenyTool, policyViewOf, readDenyList, type WorkspacePolicyView,
 } from '../workspacePolicy'
 
 // T41-T44 and T48: the deny grammar, the fail-closed policy view and the path matcher (MC-7222).
@@ -319,6 +319,42 @@ describe('T48 adding an entry never opens a match', () => {
             all = next
         }
         expect(all).toBe(true)
+    })
+})
+
+describe('V3 filterDeniedPaths (NR)', () => {
+    const items = [{ path: 'a.txt', n: 1 }, { path: 'secret/k.txt', n: 2 }, { path: 'Secret/B.txt', n: 3 }, { path: 'docs/x.md', n: 4 }]
+
+    test('drops the matches, keeps the others in order and keeps the item objects', () => {
+        const kept = filterDeniedPaths(paths('secret'), items)
+        expect(kept.map(item => item.path)).toEqual(['a.txt', 'docs/x.md'])
+        expect(kept[0]).toBe(items[0])
+    })
+
+    test('with no rules every item is kept', () => {
+        expect(filterDeniedPaths(view({ v: 1 }), items)).toEqual(items)
+        expect(filterDeniedPaths(paths(), items)).toEqual(items)
+    })
+
+    test('a deny-all paths view drops every item', () => {
+        const all = paths(5)
+        expect(all.state).toBe('ok')
+        expect(all.denyAllPaths).toBe(true)
+        expect(filterDeniedPaths(all, items)).toEqual([])
+    })
+
+    test('a view that is not ok drops every item: missing, unreadable and no-workspace', () => {
+        const unreadable = view({ v: 2 })
+        const missing = policyViewOf('a', { id: 'b', config: { v: 1 } })
+        const none = policyViewOf(null, undefined)
+        expect([unreadable.state, missing.state, none.state]).toEqual(['unreadable', 'missing', 'no-workspace'])
+        for (const v of [unreadable, missing, none]) {
+            expect(filterDeniedPaths(v, items)).toEqual([])
+        }
+    })
+
+    test('an empty list answers an empty list', () => {
+        expect(filterDeniedPaths(paths('secret'), [])).toEqual([])
     })
 })
 

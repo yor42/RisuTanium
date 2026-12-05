@@ -8,7 +8,7 @@ import { baseCapability, capabilityFlags, classifyCapability, type CapabilityCla
 import { denyPathMatches, getWorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
 import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
-import { denyPathArgs } from './toolPathArgs'
+import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart } from 'src/ts/alert'
@@ -129,8 +129,14 @@ export function workspaceActionParts(name: string, args: unknown): ToolApprovalA
 }
 
 /**
+ * The server URLs whose path arguments the deny-path rules read. A call to any other server is never refused on a path.
+ */
+export const PATH_RULE_URLS: ReadonlySet<string> = new Set(['internal:workspace'])
+
+/**
  * Whether the run workspace's deny rules refuse the call: a policy that cannot be read, a deny-all list, an entry equal
- * to the tool name, the call's class or the tool's base class, or a path argument a deny path covers.
+ * to the tool name, the call's class or the tool's base class, deny-all paths for any path tool (also one that names no
+ * path, such as a listing or search of the whole workspace), or a path argument a deny path covers.
  */
 function denyListRefuses(workspaceId: string, url: string, name: string, args: unknown, cap: CapabilityClass, base: CapabilityClass): boolean {
     const view = getWorkspacePolicyView(workspaceId)
@@ -140,8 +146,11 @@ function denyListRefuses(workspaceId: string, url: string, name: string, args: u
     if(view.denyTools.some(entry => entry === name || entry === cap || entry === base)) {
         return true
     }
-    if(url !== 'internal:workspace') {
+    if(!PATH_RULE_URLS.has(url)) {
         return false
+    }
+    if(view.denyAllPaths && Object.hasOwn(WORKSPACE_DENY_PATH_ARGS, name)) {
+        return true
     }
     return denyPathArgs(name, args).some(path => denyPathMatches(view, path))
 }
