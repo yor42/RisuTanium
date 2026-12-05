@@ -328,17 +328,17 @@ test('T23 a lapsed dispatch still blocks its non-pool claims', async t => {
   expire(root, 'l1');
   await assert.rejects(register(root, device('d2', ['device:other', `checkout:${checkout}`])), /Declared resource ownership overlaps/);
 });
-test('T19 the device-runner role routes to sonnet and other roles stay refused', async t => {
+test('T19 the device-runner and device-tester roles route to sonnet; other roles, sonnet-coder included, stay refused', async t => {
   const { root } = fixture(t);
   const runner = await selectRoute({ root, jobId: 'dr-1', mode: 'implement', workClass: 'device', role: 'device-runner' });
   assert.equal(runner.model, 'sonnet'); assert.equal(runner.role, 'device-runner'); assert.equal(runner.provider, 'claude'); assert.equal(runner.effort, 'low');
-  const coder = await selectRoute({ root, jobId: 'dr-2', mode: 'implement', workClass: 'device', role: 'sonnet-coder' });
-  assert.equal(coder.model, 'sonnet'); assert.equal(coder.role, 'sonnet-coder');
+  const tester = await selectRoute({ root, jobId: 'dr-2', mode: 'implement', workClass: 'device', role: 'device-tester' });
+  assert.equal(tester.model, 'sonnet'); assert.equal(tester.role, 'device-tester');
   assert.equal((await selectRoute({ root, jobId: 'dr-3', mode: 'implement', workClass: 'device' })).model, 'sonnet');
-  for (const role of ['designer', 'haiku-editor', 'record-clerk', 'test-warrior']) await assert.rejects(selectRoute({ root, jobId: `dr-x-${role}`, mode: 'implement', workClass: 'device', role }), /Device primary/);
+  for (const role of ['designer', 'haiku-editor', 'record-clerk', 'test-warrior', 'sonnet-coder']) await assert.rejects(selectRoute({ root, jobId: `dr-x-${role}`, mode: 'implement', workClass: 'device', role }), /Device primary/);
   await assert.rejects(selectRoute({ root, jobId: 'dr-4', mode: 'implement', workClass: 'device', role: 'device-runner', changedContracts: ['dirty-dependencies'] }), /Device primary/);
   const policyFile = path.join(root, '.claude/workflow-policy.json'); const p = JSON.parse(fs.readFileSync(policyFile, 'utf8'));
-  p.scheduling.deviceRoles = ['sonnet-coder', 'ghost']; fs.writeFileSync(policyFile, JSON.stringify(p));
+  p.scheduling.deviceRoles = ['device-tester', 'ghost']; fs.writeFileSync(policyFile, JSON.stringify(p));
   await assert.rejects(selectRoute({ root, jobId: 'dr-5', mode: 'implement', workClass: 'device' }), /unsafe policy/);
 });
 test("T17 the committed standing list keeps the phone apps, has no duplicates and no helper-pattern package; dv603 is a keep-helper", () => {
