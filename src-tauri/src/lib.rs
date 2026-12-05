@@ -756,6 +756,7 @@ pub fn run() {
             native_import::native_import_status,
             native_import::native_import_close,
             native_export::native_export_open_path,
+            native_export::native_export_open_uri,
             native_export::native_export_seal,
             native_export::native_export_keys,
             native_export::native_export_take,

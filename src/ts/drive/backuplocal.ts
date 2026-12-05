@@ -1,6 +1,6 @@
 import { alertError, alertNormalWait, alertStore, alertWait, alertConfirm } from "../alert";
 import { TauriWriter, takeExportWriteStats, webWriterNeedsGesture, type ExportByteWriter, type ExportWriteCall } from "../exportWriters";
-import { EXPORT_PIECE_BYTES, NativeExportError, NativeExportFileTarget, NativeExportRejected, NativeExportWriter, NativeStagingError, exportDatabaseStagingKey, exportPieceStagingKey, nativeBackupCard, nativeExportBoot, nativeExportClose, nativeExportEligible, nativeExportFailureOf, nativeExportJobActive, nativeExportKeys, nativeExportOpenPath, nativeExportSeal, nativeExportStart, nativeExportTake, outcomeOfNativeFile, pageExportKeys, pollNativeExport, setNativeExportJob, type NativeExportFailure, type NativeExportOpen } from "./nativeExport";
+import { EXPORT_PIECE_BYTES, NativeExportError, NativeExportFileTarget, NativeExportRejected, NativeExportWriter, NativeStagingError, exportDatabaseStagingKey, exportPieceStagingKey, nativeBackupCard, nativeExportBoot, nativeExportClose, nativeExportEligible, nativeExportFailureOf, nativeExportJobActive, nativeExportKeys, nativeExportOpenPath, nativeExportOpenUri, nativeExportSeal, nativeExportStart, nativeExportTake, outcomeOfNativeFile, pageExportKeys, pollNativeExport, readNativeExportKnob, setNativeExportJob, type NativeExportFailure, type NativeExportKnob, type NativeExportOpen } from "./nativeExport";
 import { ExportCancelledError, type ExportCancelToken } from "../exportCancel";
 import { binCardDef, cardRestoreProgress, legacyRestoreProgress, restoreCleanupCardDef, type RestoreProgress } from "./restoreProgress";
 import { localBackupFileName } from "./backupFileName";
@@ -1366,7 +1366,8 @@ function nativeFailureError(failure: NativeExportFailure): Error {
 /**
  * A rejected open invoke is not a refusal: Rust may or may not hold a job. `boot` says which. An empty slot, or an
  * `open` job that `close` releases, lets the JS route run (a released job left a file it created or truncated, so the
- * JS writer counts as touched); a build without the commands at all (both calls unregistered) is the JS route as well.
+ * JS writer counts as touched, and so does an empty slot on a `content://` document, whose `wt` open may have run before
+ * the invoke failed); a build without the commands at all (both calls unregistered) is the JS route as well.
  * Anything else is a failure whose file outcome is whatever the abort of that job answers, `kept` when none can be asked.
  * Returns null for the JS route; throws otherwise.
  */
@@ -1386,6 +1387,10 @@ async function settleRejectedNativeOpen(local: LocalWriter, tauriWriter: TauriWr
         throw openError
     }
     if (boot.state === 'none') {
+        // The `wt` open of a content document may have run before the invoke failed and emptied it.
+        if (tauriWriter.documentExists) {
+            tauriWriter.claimTouched()
+        }
         noteImportPhase('native export: fallback (open rejected)')
         return null
     }
@@ -1414,19 +1419,23 @@ async function settleRejectedNativeOpen(local: LocalWriter, tauriWriter: TauriWr
 }
 
 /**
- * The native `.bin` export of a desktop page, run after the JS writer opened the person's chosen path: Rust opens the same
- * path, the database is encoded at once (the file is the data as of that moment) and staged, `seal`ed and the asset keys
- * are pushed; the page's own entries are staged in pieces and taken; Rust then copies the assets and appends the database
+ * The native `.bin` export, run after the JS writer opened the person's chosen target (a desktop path, or on Android a
+ * `content://` document in a measurement build): Rust opens the same target, the database is encoded at once (the file is
+ * the data as of that moment) and staged, `seal`ed and the asset keys are pushed; the page's own entries are staged in pieces and taken; Rust then copies the assets and appends the database
  * last. Returns the outcome, or null when no output byte exists and the JS route is to run over the same writer: a
  * refused open, a refused key push or seal, or a rejected staging write, each only while nothing was taken, and only once
  * `native_export_close` has answered `released` (any other answer aborts the job and fails the export, never two writers
  * on one target). Everything else is a failure thrown to `runExport`, whose file outcome is the abort's answer.
  */
-async function writeNativeBackup(session: ExportSession, local: LocalWriter, tauriWriter: TauriWriter, input: NativeBackupInput): Promise<ExportOutcome | null> {
+async function writeNativeBackup(session: ExportSession, local: LocalWriter, tauriWriter: TauriWriter, input: NativeBackupInput, knob: NativeExportKnob): Promise<ExportOutcome | null> {
     const { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store } = input
+    const documentArm = tauriWriter.documentExists
     let opened: NativeExportOpen
     try {
-        opened = await nativeExportOpenPath(tauriWriter.path)
+        // A `content://` document (Android save dialog) opens by URI; a desktop path opens by path. The refuse-open knob (document arm only) takes the refusal branch without any open.
+        opened = documentArm && knob.refuseOpen
+            ? { kind: 'refused', reason: 'unavailable', touched: 'none' }
+            : await (documentArm ? nativeExportOpenUri(tauriWriter.path) : nativeExportOpenPath(tauriWriter.path))
     } catch (error) {
         if (error instanceof NativeExportRejected) {
             return await settleRejectedNativeOpen(local, tauriWriter, error)
@@ -1473,6 +1482,10 @@ async function writeNativeBackup(session: ExportSession, local: LocalWriter, tau
         const databaseStage = new NativeExportWriter({ keyOf: () => exportDatabaseStagingKey(job), pieceBytes: null, onFinished: async () => { } })
         staging.push(databaseStage)
         const databaseWriter = stagingLocalWriter(databaseStage, session)
+        if (documentArm && knob.rejectStaging) {
+            // Measurement knob: the first staging write is rejected after a real open, which takes the in-window fallback.
+            throw new NativeStagingError(new Error('the database staging write was rejected'))
+        }
         await writeDatabaseEntry(databaseWriter, dbData)
         await databaseWriter.close()
         noteImportPhase('export database staged')
@@ -1749,8 +1762,10 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
         return { status: 'declined', cause: 'save-dialog-cancelled' }
     }
     noteImportPhase('export writer opened')
-    if (nativeExportEligible(serverExport) && writer.writer instanceof TauriWriter) {
-        const native = await writeNativeBackup(session, writer, writer.writer, { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store })
+    // Read once per export: eligibility and the knob's other switches follow the same answer.
+    const nativeKnob = readNativeExportKnob()
+    if (nativeExportEligible(serverExport, nativeKnob) && writer.writer instanceof TauriWriter) {
+        const native = await writeNativeBackup(session, writer, writer.writer, { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store }, nativeKnob)
         if (native !== null) {
             return native
         }

@@ -736,6 +736,18 @@ describe('the native route and its refusals (T2)', () => {
         expectValidJsFile(exported)
     })
 
+    // Compatibility guard: only a content document counts as touched after a rejected open with an empty slot; a desktop
+    // path the native side never opened stays untouched, so an existing file there is never removed.
+    test('T2 guard: a rejected open whose boot says none leaves the file untouched when the JS route fails before its first put', async () => {
+        plantSmall()
+        hooks.override = (command) => (command === 'native_export_open_path' ? { throws: 'the blocking task failed' } : undefined)
+        failJsRouteBeforeFirstPut()
+        const outcome = await exportNow()
+        expect(outcome.status).toBe('failed')
+        expect(nativeCommandsCalled()).toEqual(['native_export_open_path', 'native_export_boot'])
+        expect(fileOutcomeOf(outcome)).toBe('untouched')
+        expect(fakeFs.removeLog).not.toContain(BACKUP_PATH)
+    })
     test('T2: a rejected open whose boot names an open job closes it released, then runs the JS route', async () => {
         const exported = plantSmall()
         hooks.override = (command) => (command === 'native_export_open_path' ? { realThenThrows: 'the reply was lost' } : undefined)
