@@ -178,9 +178,9 @@ function expectAll(elements: Element[], part: string, parent: Element | null): v
 const CHRO0 = 'modal-chro-memory(modal-frame(modal-header(modal-title modal-close) modal-controls(modal-action modal-action) modal-body(modal-text)))'
 const L1 = 'modal-list(modal-row(modal-text modal-text) modal-row(modal-text modal-text) modal-row(modal-text modal-text) modal-row(modal-text modal-text)) modal-text modal-list(modal-row(modal-text modal-text modal-text) modal-row(modal-text modal-text))'
 const L2 = 'modal-title modal-row(modal-text modal-text modal-text modal-text) modal-list(modal-row(modal-text modal-text modal-text) modal-row(modal-text modal-text modal-text))'
-const I0 = 'modal-controls(modal-text) modal-controls(modal-text) modal-controls(modal-text) modal-controls(modal-text)'
-const I1 = 'modal-list(modal-row(modal-text modal-text) modal-row(modal-text modal-text) modal-row(modal-text modal-text) modal-row(modal-text modal-text)) modal-list(modal-row(modal-text modal-text)) modal-controls(modal-text) modal-controls(modal-text) modal-controls(modal-text modal-text) modal-controls(modal-text)'
-const I2 = 'modal-controls(modal-text) modal-controls(modal-text) modal-controls(modal-text) modal-controls(modal-text modal-text)'
+const I0 = 'modal-controls(modal-text) modal-controls(modal-text) modal-controls(modal-text)'
+const I1 = 'modal-list(modal-row(modal-text modal-text) modal-row(modal-text modal-text) modal-row(modal-text modal-text) modal-row(modal-text modal-text)) modal-list(modal-row(modal-text modal-text)) modal-controls(modal-text) modal-controls(modal-text modal-text) modal-controls(modal-text)'
+const I2 = 'modal-controls(modal-text) modal-controls(modal-text) modal-controls(modal-text modal-text)'
 
 describe('ChroMemoryModal shell overlay parts', () => {
     test('acceptance: the identity layer, the frame, the header, the tabs and the panel, and no part on the wrapper or the close icon', () => {
@@ -314,12 +314,12 @@ describe('Last send tab overlay parts', () => {
 })
 
 describe('Index tab overlay parts', () => {
-    test('acceptance: the four setting groups hold the shared Check and Button unparted and their descriptions are texts', () => {
+    test('acceptance: the three setting groups hold the shared Check and Button unparted and their descriptions are texts', () => {
         const target = mountModal()
         openIndexTab(target)
         const body = bodyOf(target)
         const labels = Array.from(body.querySelectorAll('label'))
-        expect(labels).toHaveLength(3)
+        expect(labels).toHaveLength(2)
         const groups = labels.map((label) => label.parentElement as HTMLElement)
         for (const [i, label] of labels.entries()) {
             expect(partOf(label)).toBeNull()
@@ -333,7 +333,7 @@ describe('Index tab overlay parts', () => {
         const rebuildGroup = wrapper.parentElement as HTMLElement
         expectAll([rebuildGroup], 'modal-controls', body)
         expectAll([rebuildGroup.querySelector(':scope > span') as HTMLElement], 'modal-text', rebuildGroup)
-        expect(body.querySelectorAll('input[type=checkbox]')).toHaveLength(3)
+        expect(body.querySelectorAll('input[type=checkbox]')).toHaveLength(2)
         for (const box of Array.from(body.querySelectorAll('input[type=checkbox]'))) expect(partOf(box)).toBeNull()
         expect(inside(body)).toBe(I0)
     })

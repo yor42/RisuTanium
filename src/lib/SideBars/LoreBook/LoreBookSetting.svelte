@@ -81,7 +81,7 @@
 </div>
 {#if submenu !== 2}
     <span class="text-textcolor2 mt-2 mb-6 text-sm">{submenu === 0 ? DBState.db.characters[$selectedCharID].type === 'group' ? language.groupLoreInfo : language.globalLoreInfo : language.localLoreInfo}</span>
-    <LoreBookList submenu={submenu} lorePlus={DBState.db.characters[$selectedCharID]?.lorePlus} />
+    <LoreBookList submenu={submenu} />
 {:else}
     {#if DBState.db.characters[$selectedCharID].loreSettings}
         <div class="flex items-center mt-4">

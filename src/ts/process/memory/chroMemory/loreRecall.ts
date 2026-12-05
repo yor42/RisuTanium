@@ -138,7 +138,7 @@ export interface ChroLoreTrace {
 export const LORE_TAU = 0.02
 
 /** The most entries recalled per send (an S4 output). */
-export const LORE_MAX_PICKS = 1
+export const LORE_MAX_PICKS = 3
 
 /** Bounds the CBS work a send spends on candidates it may drop: 2N + 2 renders. */
 export const LORE_MAX_RENDERS = 2 * LORE_MAX_PICKS + 2

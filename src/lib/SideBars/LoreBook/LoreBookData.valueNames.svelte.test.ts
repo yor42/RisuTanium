@@ -4,7 +4,7 @@
  * `LoreBookData.svelte` value controls: the activation probability and insert order numbers of an opened
  * entry are named by their visible label text through `aria-labelledby`, with that label first in
  * `aria-describedby`. The insert order label also holds a Help button, so its number is named by an inner
- * text span only. Folder and lorebook-plus rows have no value control. Mounts the REAL component with the
+ * text span only. Folder rows have no value control. Mounts the REAL component with the
  * real shared inputs and Help; mocks follow `LoreBookData.names.svelte.test.ts`.
  */
 import { flushSync, mount, tick, unmount } from 'svelte'
@@ -51,12 +51,12 @@ import LoreBookData from './LoreBookData.svelte'
 
 let mounted: Array<{ target: HTMLElement, app: Record<string, unknown> }> = []
 
-async function mountRow(value: loreBook, props: { isOpen?: boolean, lorePlus?: boolean } = {}): Promise<HTMLElement> {
+async function mountRow(value: loreBook, props: { isOpen?: boolean } = {}): Promise<HTMLElement> {
     const target = document.createElement('div')
     document.body.appendChild(target)
     const app = mount(LoreBookData, {
         target,
-        props: { value, idx: 0, idgroup: 'g', externalLoreBooks: [value], isOpen: props.isOpen ?? true, lorePlus: props.lorePlus ?? false },
+        props: { value, idx: 0, idgroup: 'g', externalLoreBooks: [value], isOpen: props.isOpen ?? true },
     }) as unknown as Record<string, unknown>
     mounted.push({ target, app })
     flushSync()
@@ -94,10 +94,6 @@ describe('LoreBookData value controls are named', () => {
 
     test('an entry with an activation probability adds that number before insert order', async () => {
         check(await mountRow(normal({ activationPercent: 50 })), names(language.activationProbability, language.insertOrder))
-    })
-
-    test('a lorebook-plus entry has no value control', async () => {
-        check(await mountRow(normal({ activationPercent: 50 }), { lorePlus: true }), [])
     })
 
     test('a folder row has no value control', async () => {

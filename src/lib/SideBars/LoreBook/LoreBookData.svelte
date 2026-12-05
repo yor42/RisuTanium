@@ -19,7 +19,6 @@
         onRemove?: (target: loreBook) => void;
         onClose?: () => void;
         onOpen?: () => void;
-        lorePlus?: boolean;
         idx: number;
         externalLoreBooks?: loreBook[];
         idgroup: string;
@@ -33,7 +32,6 @@
         onRemove = () => {},
         onClose = () => {},
         onOpen = () => {},
-        lorePlus = false,
         idx,
         externalLoreBooks = $bindable(),
         idgroup,
@@ -237,36 +235,30 @@
         <div class="border-0 outline-hidden w-full mt-2 flex flex-col mb-2">
             <span class="text-textcolor mt-6"><span id="{uid}-name">{language.name}</span> <Help key="loreName"/></span>
             <TextInput size="sm" labelId="{uid}-name" bind:value={value.comment}/>
-            {#if !lorePlus}
-                {#if !value.alwaysActive}
-                    <span class="text-textcolor mt-6"><span id="{uid}-keys">{language.activationKeys}</span> <Help key="loreActivationKey"/></span>
-                    <span class="text-xs text-textcolor2">{language.activationKeysInfo}</span>
-                    <TextInput size="sm" labelId="{uid}-keys" bind:value={value.key}/>
+            {#if !value.alwaysActive}
+                <span class="text-textcolor mt-6"><span id="{uid}-keys">{language.activationKeys}</span> <Help key="loreActivationKey"/></span>
+                <span class="text-xs text-textcolor2">{language.activationKeysInfo}</span>
+                <TextInput size="sm" labelId="{uid}-keys" bind:value={value.key}/>
 
-                    {#if value.selective}
-                        <span id="{uid}-secondary-keys" class="text-textcolor mt-6">{language.SecondaryKeys}</span>
-                        <span class="text-xs text-textcolor2">{language.activationKeysInfo}</span>
-                        <TextInput size="sm" labelId="{uid}-secondary-keys" bind:value={value.secondkey}/>
-                    {/if}
+                {#if value.selective}
+                    <span id="{uid}-secondary-keys" class="text-textcolor mt-6">{language.SecondaryKeys}</span>
+                    <span class="text-xs text-textcolor2">{language.activationKeysInfo}</span>
+                    <TextInput size="sm" labelId="{uid}-secondary-keys" bind:value={value.secondkey}/>
                 {/if}
             {/if}
-            {#if !lorePlus}
-                {#if !(value.activationPercent === undefined || value.activationPercent === null)}
-                    <span id="{uid}-activation-percent" class="text-textcolor mt-6">{language.activationProbability}</span>
-                    <NumberInput size="sm" labelId="{uid}-activation-percent" bind:value={value.activationPercent} onChange={() => {
-                        if(isNaN(value.activationPercent) || !value.activationPercent || value.activationPercent < 0){
-                            value.activationPercent = 0
-                        }
-                        if(value.activationPercent > 100){
-                            value.activationPercent = 100
-                        }
-                    }} />
-                {/if}
+            {#if !(value.activationPercent === undefined || value.activationPercent === null)}
+                <span id="{uid}-activation-percent" class="text-textcolor mt-6">{language.activationProbability}</span>
+                <NumberInput size="sm" labelId="{uid}-activation-percent" bind:value={value.activationPercent} onChange={() => {
+                    if(isNaN(value.activationPercent) || !value.activationPercent || value.activationPercent < 0){
+                        value.activationPercent = 0
+                    }
+                    if(value.activationPercent > 100){
+                        value.activationPercent = 100
+                    }
+                }} />
             {/if}
-            {#if !lorePlus}
-                <span class="text-textcolor mt-4"><span id="{uid}-insert-order">{language.insertOrder}</span> <Help key="loreorder"/></span>
-                <NumberInput size="sm" labelId="{uid}-insert-order" bind:value={value.insertorder} min={0} max={1000}/>
-            {/if}
+            <span class="text-textcolor mt-4"><span id="{uid}-insert-order">{language.insertOrder}</span> <Help key="loreorder"/></span>
+            <NumberInput size="sm" labelId="{uid}-insert-order" bind:value={value.insertorder} min={0} max={1000}/>
             <span id="{uid}-prompt" class="text-textcolor mt-4 mb-2">{language.prompt}</span>
             <TextAreaInput highlight autocomplete="off" labelId="{uid}-prompt" bind:value={value.content} />
             {#await getTokens(value.content)}
@@ -282,13 +274,13 @@
                     <Check check={isLocallyActivated(value)} onChange={(check: boolean) => toggleLocalActive(check, value)} name={language.alwaysActiveInChat}/>
                 </div>
             {/if}
-            {#if !lorePlus && !value.useRegex}
+            {#if !value.useRegex}
                 <div class="flex items-center mt-2">
                     <Check bind:check={value.selective} name={language.selective}/>
                     <Help key="loreSelective" name={language.selective}/>
                 </div>
             {/if}
-            {#if !lorePlus && !value.alwaysActive}
+            {#if !value.alwaysActive}
                 <div class="flex items-center mt-2">
                     <Check bind:check={value.useRegex} name={language.useRegexLorebook}/>
                     <Help key="useRegexLorebook" name={language.useRegexLorebook}/>

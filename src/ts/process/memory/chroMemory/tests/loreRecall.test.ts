@@ -331,8 +331,8 @@ describe('packing (T11)', () => {
         const r = await recall(base(), { tau: null, query: 'frozen', tokens: () => 5, picks: 3 })
         expect(r.picks).toEqual([idx(0), idx(1), idx(2)])
         const shipped = await recall(base(), { tau: null, query: 'frozen', tokens: () => 5 })
-        expect(shipped.picks).toEqual([idx(0)])
-        expect(shipped.picks).toHaveLength(LORE_MAX_PICKS)
+        // R6: the shipped default is a literal three picks, independent of the exported constant.
+        expect(shipped.picks).toEqual([idx(0), idx(1), idx(2)])
     })
 
     test('new rule: whole entries only, an overflowing entry is skipped and the walk continues', async () => {
