@@ -326,8 +326,28 @@ export class MCPClient{
                 }
                 Promise.resolve(this.customTransport.addListener(func))
                     .then(() => this.customTransport.send(body as JsonRPC))
-                    // TODO: handle send errors properly (e.g. timeout, reject with RPC error)
-                    .catch(() => {})
+                    .catch((error) => {
+                        // A failed send never gets a reply, so settle the call with an RPC error
+                        // instead of leaving it pending until the user stops.
+                        this.customTransport.removeListener(func)
+                        resolve({
+                            rpc: {
+                                jsonrpc: "2.0",
+                                id: body.id,
+                                error: {
+                                    code: -32000,
+                                    message: `MCP transport send failed: ${error instanceof Error ? error.message : String(error)}`,
+                                    data: {
+                                        method: method
+                                    }
+                                }
+                            },
+                            http: {
+                                status: 500,
+                                headers: {}
+                            }
+                        })
+                    })
             })
         }
 
