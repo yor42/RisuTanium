@@ -512,14 +512,15 @@ describe('chat display rows', () => {
         expect(target.querySelector('[data-part="settings-quote-preview"]')!.textContent).toContain(language.settingsShellQuotePreview('<<', '”', '‘', '’'))
     })
 
-    test('the dead memory-limit fields are neither rows nor in the way, and their values stay', async () => {
-        setProfile({ showMemoryLimit: true, memoryLimitThickness: 77 })
+    test('the memory-limit toggle is a row and only reveals the thickness slider; values stay', async () => {
+        setProfile({ showMemoryLimit: false, memoryLimitThickness: 77 })
         const { target } = showPage()
         await settle()
-        openAdvanced(target)
-        expect(maybeRow(target, 'display.showMemoryLimit')).toBeNull()
+        expect(maybeRow(target, 'display.showMemoryLimit')).not.toBeNull()
         expect(maybeRow(target, 'display.memoryLimitThickness')).toBeNull()
-        expect(DBState.db.showMemoryLimit).toBe(true)
+        DBState.db.showMemoryLimit = true
+        await settle()
+        expect(maybeRow(target, 'display.memoryLimitThickness')).not.toBeNull()
         expect(DBState.db.memoryLimitThickness).toBe(77)
     })
 

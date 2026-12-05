@@ -136,8 +136,8 @@ describe('placement of the legacy Display ids (T-B5)', () => {
         const ids = new Set(displayShellRowIds())
         for (const dead of DEAD_DISPLAY_IDS) expect(ids.has(dead)).toBe(false)
         for (const hidden of DISPLAY_NOT_OFFERED_IDS) expect(ids.has(hidden)).toBe(false)
-        expect(DEAD_DISPLAY_IDS.has('display.showMemoryLimit')).toBe(true)
-        expect(DEAD_DISPLAY_IDS.has('display.memoryLimitThickness')).toBe(true)
+        expect(ids.has('display.showMemoryLimit')).toBe(true)
+        expect(ids.has('display.memoryLimitThickness')).toBe(true)
     })
 
     test('the page only names ids the legacy list has, besides the quote boxes and the device motion rows', () => {

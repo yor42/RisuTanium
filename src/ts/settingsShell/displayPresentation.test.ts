@@ -133,8 +133,8 @@ describe('sizeStepKeyOf names every step from -5 to 5 once', () => {
 })
 
 describe('dead field sets', () => {
-    test('the dead Display ids are the two memory-limit fields', () => {
-        expect([...DEAD_DISPLAY_IDS].sort()).toEqual(['display.memoryLimitThickness', 'display.showMemoryLimit'])
+    test('no Display id is dead: the memory-limit fields are live', () => {
+        expect([...DEAD_DISPLAY_IDS]).toEqual([])
     })
 
     test('search excludes every dead Display id and the dead Accessibility field', () => {
@@ -142,7 +142,7 @@ describe('dead field sets', () => {
             expect(SEARCH_EXCLUDED_IDS.has(id)).toBe(true)
         }
         expect(SEARCH_EXCLUDED_IDS.has('acc.moveInsteadOfCopyOnCMPConvert')).toBe(true)
-        expect(SEARCH_EXCLUDED_IDS.size).toBe(3)
+        expect(SEARCH_EXCLUDED_IDS.size).toBe(1)
     })
 
     test('live Display rows are not in either set', () => {

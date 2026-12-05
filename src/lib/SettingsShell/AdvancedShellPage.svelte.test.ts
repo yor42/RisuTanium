@@ -196,13 +196,19 @@ describe('the Advanced page at index 6', () => {
         expect(maybeRow(target, 'adv.legacyMedia')).toBeNull()
     })
 
-    test('streaming display never shows, even with the experimental gate on', async () => {
+    test('streaming display shows with the experimental gate on, and not without it', async () => {
         DBState.db = freshProfile({ useExperimental: true })
         const { target, page } = showPage()
         await settle()
-        await page.reveal('adv.exp.cachePoint')
+        await page.reveal('adv.streamingDisplayOpt')
+        expect(maybeRow(target, 'adv.streamingDisplayOpt')).not.toBeNull()
+    })
+
+    test('streaming display is absent while the experimental gate is off', async () => {
+        DBState.db = freshProfile({ useExperimental: false })
+        const { target } = showPage()
+        await settle()
         expect(maybeRow(target, 'adv.streamingDisplayOpt')).toBeNull()
-        expect(await page.reveal('adv.streamingDisplayOpt')).toBeNull()
     })
 
     test('request info sits in Troubleshooting', async () => {

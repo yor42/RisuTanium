@@ -29,6 +29,8 @@ const DISPLAY_DEFAULTS: Readonly<Partial<Record<keyof Database, DefaultValue>>> 
     showFirstMessagePages: false,
     playMessage: false,
     showSavingIcon: false,
+    showMemoryLimit: false,
+    memoryLimitThickness: 1,
     showPromptComparison: false,
     hideAllImages: false,
     unformatQuotes: false,
