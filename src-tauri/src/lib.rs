@@ -11,6 +11,7 @@ mod chunked_io;
 mod durable_write;
 mod env_secret;
 mod export_append;
+mod folder_fs;
 mod free_space;
 #[cfg(test)]
 mod fs_boundary_tests;
@@ -683,7 +684,8 @@ pub fn run() {
         .manage(store2_gate::Store2Gate::new())
         .manage(streamed_fetch::process_registry())
         .manage(reply_store::ReplyStore::new())
-        .manage(app_fs::StartupSweep::new());
+        .manage(app_fs::StartupSweep::new())
+        .manage(folder_fs::roots::new_state());
 
     #[cfg(desktop)]
     {
@@ -787,7 +789,16 @@ pub fn run() {
             native_reply_consume,
             native_reply_discard,
             native_reply_park,
-            native_reply_cancel
+            native_reply_cancel,
+            folder_fs::commands::folder_pick,
+            folder_fs::commands::folder_retain,
+            folder_fs::commands::folder_forget,
+            folder_fs::commands::folder_forget_all,
+            folder_fs::commands::folder_check_root,
+            folder_fs::commands::folder_list,
+            folder_fs::commands::folder_walk,
+            folder_fs::commands::folder_read_many,
+            folder_fs::commands::folder_hash
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
