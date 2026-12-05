@@ -14,6 +14,7 @@ import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerCha
 import type { ToolApprovalActionPart } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance } from './toolAllowance.svelte'
+import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotArgsHash, slotEligible } from './approvalSlot'
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
@@ -234,6 +235,46 @@ function refusal(content: RPCToolCallContent[], reason: ToolRefusalReason, cap: 
     return { content, outcome: 'refused', reason, audit: { dec: 'refused', src: null, why: reason, cap } }
 }
 
+/**
+ * Consults the approval slot for one eligible call. Returns the decision when the slot approved (the call runs, nothing is
+ * granted or allowed) or denied, 'broken' when a verdict could not be recorded (the dialog asks, saying why), and null for
+ * an abstain, an unusable verdict or arguments that changed meanwhile (the dialog asks). A verdict is recorded before it
+ * takes effect; the slot never overrides anything the gate decided before this point.
+ */
+async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap: CapabilityClass, workspaceId: string, signal: AbortSignal | null): Promise<ToolDecision | 'broken' | null> {
+    const slot = activeApprovalSlot()
+    if(slot === NO_APPROVAL_SLOT) {
+        return null
+    }
+    const descriptor = await buildSlotDescriptor({ cap, tool: name, ws: workspaceId, args, mode: info.toolLoop?.conversation?.mode ?? 'rp' })
+    if(descriptor === null) {
+        return null
+    }
+    const stopped = () => signal?.aborted === true
+    const verdict = await consultApprovalSlot(slot, descriptor, { signal })
+    if(stopped()) {
+        return stoppedBefore(name, cap)
+    }
+    if(verdict === 'abstain') {
+        return null
+    }
+    const written = await appendAuditAwaited({ dec: verdict === 'approve' ? 'auto' : 'deny', src: 'slot', cap, tool: name, url: info.mcpURL, args, toolLoop: info.toolLoop }, signal)
+    if(stopped()) {
+        return stoppedBefore(name, cap)
+    }
+    if(!written) {
+        return 'broken'
+    }
+    if(verdict === 'deny') {
+        return { content: refused(`Denied by the approval policy: ${name}`), outcome: 'denied' }
+    }
+    // The approval is bound to the arguments it was given for: arguments that changed meanwhile fall to the dialog.
+    if(await slotArgsHash(args) !== descriptor.argsHash) {
+        return null
+    }
+    return goVia('auto')
+}
+
 async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<ToolDecision> {
     const url = info.mcpURL
     if(!url) {
@@ -338,6 +379,16 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         const result = await covered('server')
         if(result !== null) {
             return result
+        }
+    }
+    // The approval slot (PLAN G) is consulted last before the dialog, only for a class the capability table marks auto-approvable
+    // in a bound workspace, and only after every refusal and cover above. The slot in this build never approves.
+    if(workspaceId !== undefined && risuPlan === null && url === 'internal:workspace' && slotEligible(cap) && cap === base && !auditBroken) {
+        const slotDecision = await consultSlot(name, args, info, cap, workspaceId, signal)
+        if(slotDecision === 'broken') {
+            auditBroken = true
+        } else if(slotDecision !== null) {
+            return slotDecision
         }
     }
     const offerServer = serverKey !== null && (conversation ? isActiveConversation(serverKey) : isVisibleChat(serverKey))

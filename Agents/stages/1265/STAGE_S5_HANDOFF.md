@@ -1,0 +1,18 @@
+# STAGE_S5_HANDOFF #1265 (T2), 2026-12-05
+
+Delivered: S5 of PLAN.md section G: the inert approval slot and its contract tests. PR from `claude/1265-s5`, `Refs #1265`. Entries: `Agents/mc/1265-s5.md` (MC-7980..7982; 7983..7989 unused). No en.ts keys, no device rows.
+
+## Changed
+- New `src/ts/process/mcp/approvalSlot.ts`: `SlotVerdict`, redacted `SlotDescriptor` (cap, tool, ws, normalized path, byte size, mode, args hash), `ApprovalSlot`, `NO_APPROVAL_SLOT`, `activeApprovalSlot()` (constant; no setter), `slotEligible` (capability table `autoApprove`), `createApprovalSlot({armed, advisors})` (test factory only), `buildSlotDescriptor`, `slotArgsHash`, `consultApprovalSlot` (never throws; 3 s timeout, stop, malformed all abstain).
+- `toolAuthorize.ts`: `consultSlot` between the server-grant cover and the dialog. Consulted only for `autoApprove` classes with `cap === base` in a bound `internal:workspace`, after refusals and covers. Verdict audit awaited (`auto`/`deny`, src `slot`); write failure sets `auditBroken` (dialog asks, `audit-unwritable`); args hash re-checked after the awaited write; approve returns `goVia('auto')` with no grant/allowance; deny refuses without a dialog.
+- `toolLoop.ts`: `ToolStepVia` gains `'auto'` (unreachable; `ToolStepList` renders no label for it).
+- Tests: `approvalSlot.test.ts` (14), `approvalSlotGate.test.ts` (25).
+
+## Not changed on purpose
+S2c folder-consent store (ships with T6, amendment C3a). No setting, kill switch, chip or `via: auto` label (the arming ticket adds them with locale keys). Hook `allow` (T7) stays unmapped.
+
+## For the arming ticket
+Keep: approve only classes with `autoApprove`; the gate-side checks above; per-call approval with the args hash; awaited audit; opt-in per workspace plus a Settings > Advanced kill switch (R8). Add the `via: auto` label to `ToolStepList` and `utility.steps.via` in all locales.
+
+## Verification
+mcp directory 1000+ tests pass; areaParts, localeParity, StudioPresetAdvancedForm.provider, fieldRegistry suites pass; svelte-check 0 errors. Scratch mutants killed: slotEligible always true, unarmed slot consulting advisors, advisor error approving, args-hash check removed, gate eligibility check removed, audit-failure check removed.
