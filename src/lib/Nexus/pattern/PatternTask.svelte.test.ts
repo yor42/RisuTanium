@@ -279,6 +279,10 @@ describe('PatternTask card', () => {
         same.controller.fail({ headline: 'Broke', dataState: 'same' })
         flushSync()
         expect(part(same.target, 'pattern-task-result-data')!.textContent).toBe("Your data wasn't changed")
+        const withReason = open()
+        withReason.controller.fail({ headline: 'Broke', dataState: 'same', detail: 'The file could not be read.' })
+        flushSync()
+        expect(part(withReason.target, 'pattern-task-result-data')!.textContent).toBe("Your data wasn't changed. The file could not be read.")
     })
 
     test('a cancelled task ends in a result card that says nothing was changed', () => {

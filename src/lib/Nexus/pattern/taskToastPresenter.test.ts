@@ -153,6 +153,12 @@ describe('task toast presenter', () => {
         expect(host.tasks[0].line).toBe(language.patternTaskDataSame)
     })
 
+    test('the data line and the failure reason read as two sentences', () => {
+        const { host, presenter, id } = setup()
+        presenter.update(id, view({ state: 'failed', failure: { headline: 'Failed', dataState: 'same', detail: 'The file could not be read.' } }))
+        expect(host.tasks[0].line).toBe(`${language.patternTaskDataSame}. The file could not be read.`)
+    })
+
     test('a second update after the end state announces nothing more', () => {
         const { host, presenter, id } = setup()
         presenter.update(id, view({ state: 'done', result: { headline: 'Imported' } }))
