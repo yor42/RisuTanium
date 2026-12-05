@@ -120,15 +120,17 @@ One global object with these fields:
 
 - `budgetTokens`: default `min(2400, 15% of max context)` [E: S0 output, final settings].
 - `retrieval: 'lexical' | 'hybrid'`, default `lexical`. [D MC-2589]
-- `searchLore: boolean`. Its default is set by the S4 usefulness gate.
+- `searchLore: boolean`. Legacy: it stays in saved data but nothing reads it. Lore recall is switched per character by `lorePlus` (5.4). [D MC-8100]
 - `loreRecallCap`: default 5,000 tokens; the user may raise it. [D MC-2600]
 - `notesEnabled: boolean`, default `false`.
 - `shadow: boolean`.
 - S1 persists only the fields S1 reads. Later stages add theirs under the unknown-keys rule.
 
-**Running condition.** The engine and lore recall run only when both hold [C index.svelte.ts:1628; chatToggleScope.ts:247-252; challenge r3 F5]:
+**Running condition.** The engine runs only when both hold [C index.svelte.ts:1628; chatToggleScope.ts:247-252; challenge r3 F5]:
 - the flag is set;
 - `effectiveMemory(owner, chat)` is true, which is the same per-chat and per-character memory switch every engine respects.
+
+Lore recall does not share this condition (5.4).
 
 Its rules:
 
@@ -281,9 +283,8 @@ The engine runs at the existing memory slot, after the lorebook scan. [C index.s
    - At most 12 counts are made per send, retries included. One count of a line, of the heading or of the assembled block is one count. [C index.svelte.ts:1629-1632; tokenizer.ts]
    - If counting fails, step 6 applies.
 8. **Shadow mode.** Run steps 1 to 3, return K0 unchanged, and record P in the trace.
-   - Lore recall in shadow mode computes and traces its entries but places none.
 
-Lore recall does not use this slot. It runs at the lore stage (5.4) and is counted with lore. An error in lore recall places no recalled lore, is traced, and never fails the send.
+Lore recall does not use this slot, and shadow mode does not affect it [D MC-8105]. It runs at the lore stage (5.4) and is counted with lore. An error in lore recall places no recalled lore, is traced, and never fails the send.
 
 The added send latency is measured as a delta against a no-engine send on the same chat and device.
 
@@ -324,12 +325,12 @@ The added send latency is measured as a delta against a no-engine send on the sa
 **When it runs**
 
 - A post-scan step at the existing scan call. [C index.svelte.ts:1201]
-- It runs only when the engine is selected, `searchLore` is on, and the scan cut no entry for budget this turn.
+- It runs only when the scanned character's `lorePlus` is on, `useExperimental` is on, and the scan cut no entry for budget this turn. It does not depend on the selected memory engine, `effectiveMemory`, `shadow` or `searchLore`. [D MC-8100, MC-8104, MC-8105]
 - Its budget is `min(U, loreRecallCap)` [D MC-2597, MC-2600]:
   - U is the lore budget the scan left unused (`loreToken` minus the activated entries' tokens).
   - `loreRecallCap` defaults to 5,000 tokens and the user may raise it.
   - Unused budget is a ceiling, not a target: only admitted entries are packed.
-  - At most N recalled entries per send; N is an [E] S4 output.
+  - At most 3 recalled entries per send (a hard-coded limit in code). [D MC-8103]
 - Recalled entries are placed like normal-position lore and counted with lore before the memory slot. Total lore therefore never exceeds the user's lore budget.
 - Recalled lore never pushes history below the floor F (section 4, step 1).
 - **Query.** The newest sent message's raw `data`, taken from `splitSentMessages` (the same message 5.2 names), last 500 characters. Message records do not exist yet at this stage. [C index.svelte.ts:1201 vs 1650; challenge r3 F2]
@@ -397,7 +398,7 @@ A test pins all four.
   - drop it if it renders empty;
   - pack whole entries only, up to `min(U, loreRecallCap)`.
 
-**Default.** `searchLore` defaults on only if the S4 usefulness gate passes; otherwise it ships default-off.
+**Switch.** `lorePlus` is a per-character flag, off by default, and the only recall switch [D MC-8100]. Its toggle is shown only with `useExperimental` on, and recall runs only with it on [D MC-8101, MC-8104]. `ltmSettings.searchLore` is no longer read.
 
 ### 5.5 Dense scoring (stage S3, `retrieval: 'hybrid'`)
 
@@ -592,7 +593,7 @@ There is one "Memory" panel per chat:
 | Tab | Stage | Contents |
 |---|---|---|
 | Last send | S1 | The trace. |
-| Index | S1 | Units indexed, churn, time-box status, shadow toggle, rebuild. S3 adds vector progress; S4 adds the lore toggle and lore-index size. |
+| Index | S1 | Units indexed, churn, time-box status, shadow toggle, rebuild. S3 adds vector progress; S4 adds lore-index size. |
 | Notes | S5 | Filters: active, edited-source, off-path, source deleted. Actions: edit text, delete, jump to source. Also the "delete unreadable memory" action when the data is opaque. |
 
 - Labels follow the existing engine pattern.
@@ -658,7 +659,7 @@ P0's analyzer replaces these distributions with the maintainer's real aggregate 
 | S1 | The shared memory-dispatch function (no behaviour change for legacy engines), engine registration (flag, dropdown, labels, `.bin` strip and naming), the send order of section 4, lexical retrieval, packing, trace, shadow mode, Last send and Index tabs. Sizing should split it; the natural first cut is dispatch function plus registration plus shadow-only, then injection and the tabs. | global fork-only setting | `opus-reviewer`. I1/I2 tests. Section 9 rows on a Note 9. Pack recall at or above S0's gate value minus 0.05. "Latest value present in pack" reported on the 28 update cases. |
 | S3a | Worker embedding spike on the Note 9 WebView. Needs nothing from S1; needs CHORE-620's model choice, or a Korean-capable model named at S3a sizing. | none | Pass requires, for one named Korean-capable model (from CHORE-620): no main-thread task over 50 ms from embedding; renderer peak at most 1.5 GB above baseline; no renderer loss; indexing at least 1 message per second. Pass enables the local fallback on phones; fail means API-only on phones. Not a prerequisite of S3. [D MC-2592, MC-2656] |
 | S3 | Hybrid on API embeddings: dense ranking with RRF, post-dispatch indexing, vector store decision, keyword-only on provider failure. | possibly a vector store | Needs S1 and an API embedding provider; tests use synthetic embedding fixtures, never a real provider. Gains in paraphrase pack recall. Section 9 rows met. |
-| S4 | Lore recall (5.4). | none | Parity test (four items). No recalled entry fails the static or dynamic rule. Usefulness gate: on synthetic lore with paraphrased triggers and no-relevant turns, recalled-lore precision and the no-evidence recall rate are reported; this decides the `searchLore` default. |
+| S4 | Lore recall (5.4). | none | Parity test (four items). No recalled entry fails the static or dynamic rule. Usefulness gate: on synthetic lore with paraphrased triggers and no-relevant turns, recalled-lore precision and the no-evidence recall rate are reported; the result is reported only; `lorePlus` is off by default and no longer depends on it. |
 | S5 | Notes (section 6), the Notes tab, `ltmData` v1, the backfill button. | `ltmData` v1 | `opus-reviewer`. Storage tests. The evidence gate of 6.6. Outputs: notes share, cap policy. |
 | S6 (gated) | Supersession, event notes, arc summaries that never overwrite messages; only if S5 data shows need. | as needed | Must beat S5 on the eval. |
 | S7 (gated) | Who-knows-what and entity lookup. [D MC-2591] | new fields, kept under the unknown-keys rule | A stronger-model test, then a maintainer decision. |
@@ -692,7 +693,7 @@ P0's analyzer replaces these distributions with the maintainer's real aggregate 
 
 **Invariants**
 
-- I1: engine on with nothing injected keeps the same chats as engine off. Covered for empty D0, for admission rejecting every unit, for an engine error, for shadow mode, and for a chat or character with memory switched off (`effectiveMemory` false, which also places no recalled lore).
+- I1: engine on with nothing injected keeps the same chats as engine off. Covered for empty D0, for admission rejecting every unit, for an engine error, for shadow mode, and for a chat or character with memory switched off (`effectiveMemory` false).
 - I2: a send that fits engine-off never fails engine-on. Covered for small contexts and for `fits: false` during make-room.
 - The no-engine trim is unchanged by the additive dropped-chats return.
 - `lastMemory` is stamped before the memory message is prepended.
@@ -800,7 +801,7 @@ Code identifiers stay neutral (`ltmEngine`, `ltmSettings`, `ltmData`), so a late
 | N3 Budget starves snippets | Pins cut [D MC-2596]. Lore moved to the unused lore budget [D MC-2597]. Snippet floor 50%. All shares, budget and the unit split are S0 outputs. Long-reply profile plus the real aggregate analyzer [D MC-2598]. (5.6, 9, 10.) |
 | N4 S0 no go/no-go | Named-filler corpus; turn-shaped queries with and without a relevant fact; recency baseline; pre-stated +0.15 margin; stop-or-change rule. S1 floor taken from S0. (5.7, 10.) |
 | N5 Lore rule unreadable | Static exclusions (including selective and `additional_keys`) plus a drift guard. The dynamic part uses the scan's own final-pass primary-key result. Parity covers four items. (5.4.) |
-| N6 Lore over budget | [D MC-2597]: unused lore budget only; none when the scan cut; usefulness gate sets the default. Packing reads the live entry. (5.4.) |
+| N6 Lore over budget | [D MC-2597]: unused lore budget only; none when the scan cut; `lorePlus` is the only switch [D MC-8100]. Packing reads the live entry. (5.4.) |
 | N7 Derived note state | Windows come from dropped chats only. Active means in the sent set. Duplicates are dropped, not merged. `h` hashes raw data. The source-deleted state is defined. Coverage is resolved by path position. 400-note cap. (3.2, 6.) |
 | N8 Time box, churn | Box only if the build is over 300 ms; partial index plus post-dispatch build; D3 deferred to measurement. Raw-hash keys remove CBS churn. Churn is traced. The p95 row excludes first sends. (3.3, 9.) |
 | N9 Pins / loreExclude | Pins dropped [D]; `loreExclude` cut; former S2 removed; the per-chat format arrives only at S5. |
@@ -814,11 +815,11 @@ Code identifiers stay neutral (`ltmEngine`, `ltmSettings`, `ltmData`), so a late
 
 | r3 finding | Resolution in r4 |
 |---|---|
-| F1 Lore recall uncapped | Recall at most `min(U, loreRecallCap)`, default 5,000 tokens and user-raisable [D MC-2600], and at most N entries ([E] S4). The 5.6 admission rule applies to lore. (5.4.) |
-| F2 Lore query, shadow, errors | Query is the newest sent message's raw `data` from `splitSentMessages`, 500-character tail. Lore recall is lexical only, so the single dense query stays with snippets. Shadow places none; errors place none and are traced; index built off the send path, nothing recalled until ready. (4 step 8, 5.4.) |
+| F1 Lore recall uncapped | Recall at most `min(U, loreRecallCap)`, default 5,000 tokens and user-raisable [D MC-2600], and at most 3 entries [D MC-8103]. The 5.6 admission rule applies to lore. (5.4.) |
+| F2 Lore query, shadow, errors | Query is the newest sent message's raw `data` from `splitSentMessages`, 500-character tail. Lore recall is lexical only, so the single dense query stays with snippets. Shadow mode does not apply to lore recall [D MC-8105]; errors place none and are traced; index built off the send path, nothing recalled until ready. (4 step 8, 5.4.) |
 | F3 Go/no-go at the noise floor | Absolute floor 0.5 plus margin 0.15, both stated before the run; tune on one seed, gate on a fresh one; n raised until the 95% interval is narrower than the margin; no-fact packed share reported; FYI that the floor is the stop rule. Dispatch function moved to S1; S0 has no app code. (5.7, 10.) |
 | F4 Make-room details | Counts handed back with the dropped chats; varying-counter path uses the non-destructive form; history floor F (S0 output, at least 2) with recalled lore and P shrinking first; T is the assembled memory message count; evicted tokens traced; "newly dropped" wording. (4.) |
-| F5 Memory switch | Engine and lore recall run only with the flag and `effectiveMemory`; switched-off case in I1 tests. (3.1, 11.) |
+| F5 Memory switch | The engine runs only with the flag and `effectiveMemory`; switched-off case in I1 tests. Lore recall runs only with `lorePlus` and `useExperimental`, whatever the engine. [D MC-8100, MC-8104] (3.1, 11.) |
 | F6 Record text and name | `text` is the content before the group or `sendName` wrap; `name` always filled; snippet format always `[#index] name: text`; rank on index text, pack from this send's record. (2, 5.1.) |
 | F7 Note backlog | One window per settled reply; start from the trim boundary on enabling [D MC-2601]; backfill only by a button that shows the call count first; cap policy an [E] S5 output; buttons use the last send's records and are disabled before the first send; no builder outside a send; no retry before the next settle; "full window" defined. (6.1, 6.4.) |
 | F8 Static list and identity | `end` and `scan_depth` excluded; neutral list written; the live entry is this scan's own entry; shared identities skip both. (5.4.) |
