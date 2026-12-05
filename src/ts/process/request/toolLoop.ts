@@ -97,7 +97,7 @@ export type ToolStep = {
 }
 
 /** How an approved call was covered: the user's dialog answer, a saved grant, this reply's allowance or a server grant. */
-export type ToolStepVia = 'dialog' | 'grant' | 'run' | 'server'
+export type ToolStepVia = 'dialog' | 'grant' | 'run' | 'server' | 'auto'
 
 /** The longest argument summary a step keeps, in code points. */
 export const TOOL_STEP_SUMMARY_MAX = 120
