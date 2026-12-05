@@ -17,6 +17,7 @@ import { openOutsideBusy } from "./exportDialogBusy";
 import { language } from "src/lang";
 import type { ExportFile, ExportOutcome } from "./operationEnd";
 import { createExportTask, type ExportTask, type ExportTaskDef, type ExportTaskStepDef } from "../exportTask";
+import { NativeExportFileTarget } from "./nativeExport";
 
 /**
  * An asset of a full or partial export could not be read to its end after its
@@ -177,6 +178,11 @@ export interface ExportSession {
     progress: ExportProgress
     /** The run's busy entry, when the caller registered one; `openOutsideBusy` marks it while a save dialog is open. */
     busy?: BusyHandle
+    /**
+     * Replaces the run's task card by `card`, starting at its first step (the native `.bin` route reports on its own card and
+     * goes back to the full one when it falls back). Absent on a card-less run, where it does nothing.
+     */
+    switchCard?: (card: ExportShellCard) => void
 }
 
 /** The shared save-dialog helper lives in a leaf module so that callers outside the shell need not load its graph. */
@@ -225,7 +231,7 @@ export async function ensureGestureForWriter(session: ExportSession, needsGestur
  */
 export async function runExport(body: (session: ExportSession) => Promise<ExportOutcome>, busy?: BusyHandle, card: ExportShellCard | null = null): Promise<ExportOutcome> {
     const cancel = new ExportCancelToken()
-    const task = card === null ? null : createExportTask({ ...card.def, cancelledFileKeptNotice: language.backupCancelledFileIncomplete })
+    let task = card === null ? null : createExportTask({ ...card.def, cancelledFileKeptNotice: language.backupCancelledFileIncomplete })
     const progress = card === null || task === null ? gateProgress(createExportWaitGate(cancel, !isTauri)) : cardProgress(task, card.def.steps[0].id)
     if (task !== null) {
         // Cancel is offered on the web only, as the wait dialog's was.
@@ -233,6 +239,16 @@ export async function runExport(body: (session: ExportSession) => Promise<Export
         task.open()
     }
     const session: ExportSession = { writer: null, describeAsset: (key) => `'${key}'`, cancel, progress, busy }
+    if (task !== null) {
+        session.switchCard = (next) => {
+            // The old card is taken down without an ending; the new one opens at its first step and carries the run from here.
+            task?.close()
+            task = createExportTask({ ...next.def, cancelledFileKeptNotice: language.backupCancelledFileIncomplete })
+            task.useToken(isTauri ? null : cancel)
+            task.open()
+            session.progress = cardProgress(task, next.def.steps[0].id)
+        }
+    }
     try {
         return await body(session)
     } catch (error) {
@@ -271,6 +287,10 @@ export async function runExport(body: (session: ExportSession) => Promise<Export
 export async function discardFailedExportFile(target: ExportByteWriter | undefined, error: unknown): Promise<'untouched' | 'deleted' | 'kept'> {
     if (target === undefined) {
         return 'untouched'
+    }
+    if (target instanceof NativeExportFileTarget) {
+        // Rust owns the output: it releases the job and says what became of the file.
+        return await target.settle()
     }
     if (target instanceof TauriWriter) {
         if (!target.touchedFile) {

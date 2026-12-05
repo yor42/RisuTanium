@@ -137,7 +137,7 @@ fn is_dot_or_space_only(segment: &str) -> bool {
 /// starts with `assets/`, no segment is made only of dots and spaces, and the
 /// joined path holds no `..` and stays under `<base>/assets`. The caller has
 /// applied the creatable or the addressable rules first.
-fn guarded_asset_path(base: &Path, key: &str, windows: bool) -> Result<PathBuf, String> {
+pub(crate) fn guarded_asset_path(base: &Path, key: &str, windows: bool) -> Result<PathBuf, String> {
     if !key.starts_with(ASSET_PREFIX) {
         return Err("a key starts with assets/".to_string());
     }
