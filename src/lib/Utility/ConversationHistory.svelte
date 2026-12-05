@@ -68,6 +68,12 @@
         return readOnlyReason(conversation) === null
     }
 
+    /** The conversation names a workspace that no longer exists: it opens read-only but cannot be resumed (MC-3374). */
+    function workspaceGone(conversation: Conversation): boolean {
+        const id = workspaceOf(conversation)
+        return id !== null && !workspaces.some((workspace) => workspace.id === id)
+    }
+
     async function resume(id: string) {
         const result = await openUtilityConversation(id, () => alertConfirm(text.leaveConfirm))
         if (result === 'opened') {
@@ -119,13 +125,28 @@
                     </span>
                     {#if !resumable(conversation)}
                         <span class="text-sm text-draculared" data-testid="history-needs-newer">{text.needsNewer}</span>
+                    {:else if workspaceGone(conversation)}
+                        <span class="text-sm text-draculared" data-testid="history-workspace-gone">{text.workspaceGone}</span>
                     {/if}
                 </div>
-                <button
-                    class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
-                    data-testid="history-resume"
-                    onclick={() => resume(conversation.id)}
-                >{resumable(conversation) ? text.resume : text.openReadOnly}</button>
+                {#if resumable(conversation) && workspaceGone(conversation)}
+                    <button
+                        class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs risu-focus-ring disabled:cursor-not-allowed disabled:opacity-50"
+                        data-testid="history-resume"
+                        disabled
+                    >{text.resume}</button>
+                    <button
+                        class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+                        data-testid="history-open-readonly"
+                        onclick={() => resume(conversation.id)}
+                    >{text.openReadOnly}</button>
+                {:else}
+                    <button
+                        class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
+                        data-testid="history-resume"
+                        onclick={() => resume(conversation.id)}
+                    >{resumable(conversation) ? text.resume : text.openReadOnly}</button>
+                {/if}
                 <button
                     class="min-h-11 rounded-md border border-darkborderc bg-transparent px-4 py-2 text-md text-textcolor2 shadow-xs transition-colors duration-200 hover:bg-darkbg risu-focus-ring"
                     data-testid="history-delete"

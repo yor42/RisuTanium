@@ -165,6 +165,30 @@ describe('the list (T15)', () => {
         expect(h.confirm).not.toHaveBeenCalled()
     })
 
+    test('(G) MC-3374: a conversation whose workspace was deleted has Resume disabled with a reason, and still opens read-only', async () => {
+        db().utilityConversations = [stored('g', 100, { workspaceId: 'deleted-ws' }), stored('k', 200, { workspaceId: 'w1' })]
+        const opened = vi.fn()
+        const root = open(opened)
+
+        const gone = rowOf(root, 'title g')
+        const resume = byId<HTMLButtonElement>(gone, 'history-resume')
+        expect(resume.disabled).toBe(true)
+        expect(resume.textContent).toBe(language.utility.history.resume)
+        expect(byId(gone, 'history-workspace-gone').textContent).toBe(language.utility.history.workspaceGone)
+        resume.click()
+        expect(opened).not.toHaveBeenCalled()
+
+        byId<HTMLButtonElement>(gone, 'history-open-readonly').click()
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
+        expect(utilityConversation.conversationId).toBe('g')
+        expect(utilityConversation.readOnly).toBe('workspace')
+
+        const kept = rowOf(root, 'title k')
+        expect(byId<HTMLButtonElement>(kept, 'history-resume').disabled).toBe(false)
+        expect(kept.querySelector('[data-testid="history-workspace-gone"]')).toBeNull()
+        expect(kept.querySelector('[data-testid="history-open-readonly"]')).toBeNull()
+    })
+
     test('(G) T30: an unknown mode shows "other", the reason and an Open (read-only) button instead of Resume', () => {
         db().utilityConversations = [stored('h', 100, { mode: 'x-future' }), stored('x', 200, { mode: 'x' }), stored('u', 300)]
         const root = open()

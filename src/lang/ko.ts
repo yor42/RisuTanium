@@ -5548,6 +5548,7 @@ export const languageKorean = {
 
             leaveConfirm: "이 대화에서 나가시겠습니까? 진행 중인 응답이 중단되며, 저장되지 않은 대화는 사라집니다.",
             needsNewer: "더 새로운 버전의 앱이 필요합니다",
+            workspaceGone: "작업 공간이 삭제되어 읽기 전용으로만 열 수 있습니다.",
             delete: "삭제",
             deleteConfirm: (title: string) => `"${title}"을(를) 삭제하시겠습니까? 이 기기의 기록에서는 제거되지만, 이전 백업 파일에는 사본이 남아 있습니다.`,
             deleteAll: "모두 삭제",
