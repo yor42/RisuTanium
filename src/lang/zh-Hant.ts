@@ -4831,6 +4831,8 @@ export const languageChineseTraditional = {
     "vaultKeepPlainNotice": `RisuTanium 無法使用此裝置的安全儲存空間保護你的連線金鑰，因此這些金鑰目前仍以明文儲存。每次啟動以及每次修改金鑰時都會重試。`,
     "vaultNeedsReentryNotice": (names: string) =>
         `此裝置無法讀取以下項目已儲存的金鑰：${names}。請為每一項重新輸入金鑰。在你重新輸入之前，舊的已儲存金鑰不會被更動。`,
+    "vaultMcpSecretNeedsReentryNotice": (names: string) =>
+        `此裝置無法讀取以下 MCP 伺服器已儲存的金鑰值：${names}。請在每個伺服器的設定中重新輸入。在你重新輸入之前，舊的已儲存金鑰值不會被更動。`,
     "vaultNeedsReentryLabel": `需要重新輸入金鑰`,
     "vaultKeyTemporarilyUnavailable": `暫時無法讀取已儲存的金鑰，請稍後再試。`,
     "vaultKeyTemporarilyUnavailableHint": `金鑰暫時無法使用；解密後會顯示。`,

@@ -15,16 +15,18 @@ import { resetPageStorageModeForTests } from 'src/ts/storage/pageStorageMode'
 import { decodeSideLines } from 'src/ts/drive/rtb/sideLines'
 import { RTB_SIDE_TAGS } from 'src/ts/drive/rtb/sideTags'
 import { runRtbExportGuarded, type RtbExportDeps, type RtbExportResult } from 'src/ts/drive/rtbExport'
-import { liveRtbExportKeys } from 'src/ts/drive/exportKeys'
+import { binExportConnections, binKeySnapshot, exportKeysConfirmText, liveRtbExportKeys } from 'src/ts/drive/exportKeys'
+import type { Database } from 'src/ts/storage/database.svelte'
 import { installVaultHost, resetVaultStoreForTest, type VaultPlatform } from 'src/ts/connections/keyVaultStore.svelte'
 import type { Connection } from 'src/ts/connections/connections'
+import { cloned, WRITER_SHAPED, WRITER_SHAPED_ID } from 'src/ts/process/mcp/library/tests/mcpServerFixtures'
 import { buildSmall, type Obj } from 'src/ts/storage/tests/store2/codecFixtures'
 import { readRtbFile, rtbDeps, rtbManifestOf, rtbWorld, type RtbWorld } from 'src/ts/storage/tests/store2/rtbFixtures'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
 
-const box = vi.hoisted(() => ({ connections: [] as unknown[], log: [] as string[], confirmAnswer: true, onConfirm: null as null | (() => void) }))
+const box = vi.hoisted(() => ({ connections: [] as unknown[], servers: undefined as unknown, log: [] as string[], confirmAnswer: true, onConfirm: null as null | (() => void) }))
 
 const fake = vi.hoisted(() => {
     const s = { unwraps: [] as string[], codes: new Map<string, string>(), failAfterOpen: false }
@@ -83,7 +85,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({ remove: vi.fn(async () => { }), writeF
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined), convertFileSrc: (path: string) => path }))
 vi.mock('src/ts/drive/exportModules', () => ({ ExportModuleUnreadableError: class extends Error { } }))
 vi.mock('src/ts/drive/storeRestore', () => ({ saveFirst: vi.fn(async () => { }), SAVE_FIRST_BOUND_MS: 10_000 }))
-vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: () => ({ modules: [], connections: box.connections }), appVer: '0.0.0-test' }))
+vi.mock('src/ts/storage/database.svelte', () => ({ getDatabase: () => ({ modules: [], connections: box.connections, utilityMcpServers: box.servers }), appVer: '0.0.0-test' }))
 vi.mock('src/ts/process/files/inlayStore', () => ({
     fieldsOf: () => ({}),
     inlayBodyOf: async () => null,
@@ -139,6 +141,7 @@ beforeEach(() => {
     fake.s.failAfterOpen = false
     live = []
     box.connections = live
+    box.servers = undefined
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
     vi.spyOn(console, 'info').mockImplementation(() => { })
@@ -248,6 +251,115 @@ describe('T22: the .rtb names the keys it cannot carry before its writer opens, 
         const { bytes } = await exportKeys()
 
         expect(lines(await readRtbFile(bytes))).toEqual([])
+    })
+})
+
+describe('T29: MCP server secret slots travel in the same section and the same confirm', () => {
+    const TOKEN_ID = `mcp:${WRITER_SHAPED_ID}:token`
+
+    /** The S1 writer's record; the envelope on the token slot is hand-added (`key: ''` plus `keyWrapped` from the fake vault). */
+    function serverWith(envelope: string): unknown {
+        const record = cloned(WRITER_SHAPED)
+        record.secrets![0].key = ''
+        record.secrets![0].keyWrapped = envelope
+        return record
+    }
+
+    // regression reproducer: T29a, the section held connection lines only
+    test('T29a a readable slot becomes a line after the connection lines', async () => {
+        live.push(wrapped('conn-1', 'A', ENV_A))
+        box.servers = [serverWith(ENV_B)]
+        install('vault')
+
+        const { result, bytes } = await exportKeys()
+
+        expect(result.status === 'ended' && result.outcome.status).toBe('saved')
+        expect(box.log.some((entry) => entry.startsWith('confirm:'))).toBe(false)
+        const files = await readRtbFile(bytes)
+        expect(lines(files)).toEqual([
+            { key: 'conn-1', value: { e: ENV_A, p: 'SYNTH-KEY-A' } },
+            { key: TOKEN_ID, value: { e: ENV_B, p: 'SYNTH-KEY-B' } },
+        ])
+        expect(decoder.decode(files.get('manifest.json'))).not.toContain('SYNTH-KEY')
+    })
+
+    // regression reproducer: T29b, no confirm named the slot and the writer opened
+    test('T29b an unreadable slot has no line and is named in the one joint confirm before the writer opens', async () => {
+        live.push(wrapped('conn-2', 'Flagged', ENV_A))
+        box.servers = [serverWith(ENV_B)]
+        install('vault')
+        fake.s.codes.set(ENV_A, 'invalidated')
+        fake.s.codes.set(ENV_B, 'invalidated')
+
+        const { result, bytes, opens } = await exportKeys()
+
+        expect(result.status === 'ended' && result.outcome.status).toBe('saved')
+        const confirms = box.log.filter((entry) => entry.startsWith('confirm:'))
+        expect(confirms).toEqual([`confirm:${language.vaultExportUnreadableKeys('Flagged, Docs server (token)')}`])
+        expect(box.log.indexOf(confirms[0])).toBeLessThan(box.log.indexOf('open'))
+        expect(opens).toBe(1)
+        expect(lines(await readRtbFile(bytes))).toEqual([])
+    })
+
+    // regression reproducer: T29b
+    test('T29b declining the confirm for an unreadable slot ends declined and the writer is never opened', async () => {
+        box.servers = [serverWith(ENV_B)]
+        install('vault')
+        fake.s.codes.set(ENV_B, 'unreadable')
+        box.confirmAnswer = false
+
+        const { result, bytes, opens } = await exportKeys()
+
+        expect(box.log).toContain(`confirm:${language.vaultExportUnreadableKeys('Docs server (token)')}`)
+        expect(result).toMatchObject({ status: 'ended', outcome: { status: 'declined', cause: 'incomplete-data-declined' } })
+        expect(opens).toBe(0)
+        expect(bytes.length).toBe(0)
+    })
+
+    // compatibility guard (passes before and after): T-U8, an unreadable record is no carrier (I8, MC-350)
+    test('T-U8 an unreadable neighbour is never unwrapped, named or given a line', async () => {
+        // A newer build's record, hand-added: no S1 writer produces a `v: 2` record.
+        box.servers = [{
+            v: 2, id: 'other', kind: 'http', name: 'Newer', http: { url: 'https://newer.invalid/mcp' },
+            secrets: [{ id: 'mcp:other:token', name: 'Newer (token)', key: '', keyWrapped: ENV_C, slot: 'token', use: 'bearer' }],
+            rev: '0123456789abcdef0123456789abcdef', createdAt: 1, updatedAt: 1,
+        }]
+        install('vault')
+        fake.s.codes.set(ENV_C, 'invalidated')
+
+        const { bytes } = await exportKeys()
+
+        expect(fake.s.unwraps).toEqual([])
+        expect(box.log.some((entry) => entry.startsWith('confirm:'))).toBe(false)
+        expect(lines(await readRtbFile(bytes))).toEqual([])
+    })
+})
+
+// compatibility guard (passes before and after): T-B, a `.bin` never carries or names an MCP server secret slot
+describe('T-B the .bin key set holds no MCP server secret slot', () => {
+    function dbWithSlot(): Database {
+        // The S1 writer's record; the envelope on the token slot is hand-added (`key: ''` plus `keyWrapped` from the fake vault).
+        const record = cloned(WRITER_SHAPED)
+        record.secrets![0].key = ''
+        record.secrets![0].keyWrapped = ENV_C
+        return { openAIKey: 'SYNTH-PLAIN-OPENAI', botPresets: [], connections: [wrapped('conn-1', 'Mine', ENV_A)], utilityMcpServers: [record] } as unknown as Database
+    }
+
+    test('binExportConnections lists no slot id', () => {
+        const ids = binExportConnections(dbWithSlot()).map((item) => item.id)
+        expect(ids.length).toBeGreaterThan(0)
+        expect(ids.some((id) => id.startsWith('mcp:'))).toBe(false)
+    })
+
+    test('the .bin snapshot and its key confirm neither unwrap nor name an unreadable slot', async () => {
+        install('vault')
+        fake.s.codes.set(ENV_C, 'invalidated')
+
+        const snapshot = await binKeySnapshot(dbWithSlot())
+
+        expect(fake.s.unwraps).not.toContain(ENV_C)
+        expect(snapshot.unreadableNames).not.toContain('Docs server (token)')
+        expect(exportKeysConfirmText(snapshot) ?? '').not.toContain('Docs server')
     })
 })
 

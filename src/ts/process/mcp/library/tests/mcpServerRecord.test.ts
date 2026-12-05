@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
+import type { Connection } from '../../../../connections/connections'
 import {
-    admitServerUrl, isCodeEnvName, readServerList, readServerRecord, validateServerDefinition,
-    type McpServerRecord, type Slot,
+    admitServerUrl, isCodeEnvName, isMcpCarrierId, mcpSlotCarriers, readServerList, readServerRecord, validateServerDefinition,
+    vaultCarriers, type McpServerRecord, type Slot,
 } from '../mcpServerRecord'
 import { WRITER_SHAPED, WRITER_SHAPED_ID, WRITER_SHAPED_STDIO, WRITER_SHAPED_STDIO_ID, cloned } from './mcpServerFixtures'
 
@@ -236,5 +237,74 @@ describe('validateServerDefinition', () => {
         expect(refuse(cloned(Object.assign(cloned(WRITER_SHAPED_STDIO), { secrets: [envSlot('Path')] })))).toBe('code-env')
         expect(refuse(cloned(Object.assign(cloned(WRITER_SHAPED), { secrets: [{ id: 'x', name: 'n', key: '', slot: 'a', use: 'header', header: 'Authorization' }] })))).toBe('header')
         expect(refuse({ ...cloned(WRITER_SHAPED_STDIO), stdio: { command: 'x', args: [], env: [['1bad', 'v']] } })).toBe('env')
+    })
+})
+
+// T-U: new module code, so these rows have no pre-change base (new-behaviour rows).
+describe('T-U mcpSlotCarriers and vaultCarriers', () => {
+    // A newer build's record, hand-added: no S1 writer produces a `v: 2` record. Its slot id collides with the writer's.
+    function newerNeighbour(): Record<string, unknown> {
+        return {
+            v: 2, id: 'other', kind: 'http', name: 'Newer', http: { url: 'https://newer.invalid/mcp' },
+            secrets: [{ id: `mcp:${WRITER_SHAPED_ID}:token`, name: 'Newer (token)', key: 'NEIGHBOUR-KEY', slot: 'token', use: 'bearer' }],
+            rev: '0123456789abcdef0123456789abcdef', createdAt: 1, updatedAt: 1,
+        }
+    }
+
+    test('yields the live raw slot objects, never the reader copies', () => {
+        const record = cloned(WRITER_SHAPED)
+        const db = { utilityMcpServers: [record] }
+        const carriers = mcpSlotCarriers(db)
+        expect(carriers).toHaveLength(2)
+        expect(carriers[0]).toBe(record.secrets![0])
+        expect(carriers[1]).toBe(record.secrets![1])
+        const list = readServerList(db.utilityMcpServers)
+        const copy = list.ok && list.entries[0].read.ok ? list.entries[0].read.record.secrets![0] : undefined
+        expect(copy).toEqual(carriers[0])
+        expect(copy).not.toBe(carriers[0])
+    })
+
+    test('an unreadable neighbour yields nothing, even holding the same slot id', () => {
+        const neighbour = newerNeighbour()
+        const record = cloned(WRITER_SHAPED)
+        const carriers = mcpSlotCarriers({ utilityMcpServers: [neighbour, record] })
+        expect(carriers).toEqual(record.secrets)
+        expect(carriers[0]).toBe(record.secrets![0])
+        expect(carriers).not.toContain((neighbour.secrets as unknown[])[0])
+    })
+
+    test('records whose id is held by more than one entry yield nothing for any holder', () => {
+        const first = cloned(WRITER_SHAPED)
+        const second = cloned(WRITER_SHAPED)
+        const other = cloned(WRITER_SHAPED_STDIO)
+        expect(mcpSlotCarriers({ utilityMcpServers: [first, second, other] })).toEqual(other.secrets)
+    })
+
+    test('a list that is not an array, and a record without a slot array, yield nothing', () => {
+        expect(mcpSlotCarriers({})).toEqual([])
+        expect(mcpSlotCarriers({ utilityMcpServers: { not: 'a list' } })).toEqual([])
+        const bare = cloned(WRITER_SHAPED)
+        delete bare.secrets
+        expect(mcpSlotCarriers({ utilityMcpServers: [bare] })).toEqual([])
+    })
+
+    test('the union lists connections first, then slots, and the first holder of an id wins', () => {
+        const record = cloned(WRITER_SHAPED)
+        const connection: Connection = { id: 'conn-1', name: 'Conn', provider: 'openai', key: '' }
+        const crafted: Connection = { id: `mcp:${WRITER_SHAPED_ID}:token`, name: 'Crafted', provider: 'openai', key: '' }
+        const plain = vaultCarriers({ connections: [connection], utilityMcpServers: [record] })
+        expect(plain).toHaveLength(3)
+        expect(plain[0]).toBe(connection)
+        expect(plain[1]).toBe(record.secrets![0])
+        expect(plain[2]).toBe(record.secrets![1])
+        const hidden = vaultCarriers({ connections: [connection, crafted], utilityMcpServers: [record] })
+        expect(hidden.map(carrier => carrier.id)).toEqual(['conn-1', crafted.id, `mcp:${WRITER_SHAPED_ID}:team`])
+        expect(hidden[1]).toBe(crafted)
+        expect(hidden).not.toContain(record.secrets![0])
+    })
+
+    test('isMcpCarrierId tells a slot id from a connection id', () => {
+        expect(isMcpCarrierId(`mcp:${WRITER_SHAPED_ID}:token`)).toBe(true)
+        expect(isMcpCarrierId('conn-1')).toBe(false)
     })
 })

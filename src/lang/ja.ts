@@ -4929,6 +4929,8 @@ export const languageJapanese = {
     vaultKeepPlainNotice: `RisuTaniumはこの端末のセキュアストレージで接続キーを保護できなかったため、現在キーは平文のまま保存されています。起動のたび、およびキーを変更するたびに再試行します。`,
     vaultNeedsReentryNotice: (names: string) =>
         `この端末では次の保存済みキーを読み取れません: ${names}。それぞれのキーを入力し直してください。入力し直すまで、以前に保存されたキーはそのまま残ります。`,
+    vaultMcpSecretNeedsReentryNotice: (names: string) =>
+        `この端末では次の MCP サーバーの保存済みシークレット値を読み取れません: ${names}。各サーバーの設定で入力し直してください。入力し直すまで、以前に保存されたシークレット値はそのまま残ります。`,
     vaultNeedsReentryLabel: `キーの再入力が必要です`,
     vaultKeyTemporarilyUnavailable: `保存済みのキーを今は読み取れません。しばらくしてからもう一度お試しください。`,
     vaultKeyTemporarilyUnavailableHint: `キーは一時的に利用できません。復号されると表示されます。`,

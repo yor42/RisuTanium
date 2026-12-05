@@ -4932,6 +4932,8 @@ export const languageEnglish = {
     vaultKeepPlainNotice: `RisuTanium could not protect your connection keys with this device's secure storage, so they stay saved as plain text for now. It tries again at every start and whenever you change a key.`,
     vaultNeedsReentryNotice: (names: string) =>
         `This device cannot read the saved key of: ${names}. Enter the key again for each of them. The old saved key is left untouched until you do.`,
+    vaultMcpSecretNeedsReentryNotice: (names: string) =>
+        `This device cannot read these saved MCP server secrets: ${names}. Enter each one again in its server's settings. The old saved secret is left untouched until you do.`,
     vaultNeedsReentryLabel: `Key must be entered again`,
     vaultKeyTemporarilyUnavailable: `The saved key cannot be read right now. Try again in a moment.`,
     vaultKeyTemporarilyUnavailableHint: `Key temporarily unavailable; it will appear once decrypted.`,

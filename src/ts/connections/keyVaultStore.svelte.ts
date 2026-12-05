@@ -21,15 +21,21 @@ import type { Connection } from './connections'
 /** `vault`: Android with the message channel. `android-legacy`: Android without it. `none`: everything else. */
 export type VaultPlatform = 'vault' | 'android-legacy' | 'none'
 
+/**
+ * What the vault reads and writes in place: a connection or an MCP server secret slot. Both satisfy it
+ * structurally, so the state is keyed by `id` and envelope whatever holds the key.
+ */
+export type KeyCarrier = { id: string, name: string, key: string, keyWrapped?: string }
+
 /** A connection named in a notice. */
 export type FlaggedConnection = { id: string, name: string }
 
 export interface VaultHost {
     platform: VaultPlatform
-    /** The live connection with this id, looked up at the moment of use. */
-    findConnection(id: string): Connection | undefined
-    /** Every live connection. */
-    listConnections(): Connection[]
+    /** The live carrier with this id, looked up at the moment of use. */
+    findConnection(id: string): KeyCarrier | undefined
+    /** Every live carrier. */
+    listConnections(): KeyCarrier[]
     /** Asks for a save pass now. */
     requestSaveNow(): void
     /** Marks a boot-time write to the database. */
@@ -89,15 +95,15 @@ function bump(): void {
 }
 
 /** The envelope a connection holds, when it holds a non-empty string one. */
-export function wrappedOf(conn: Connection): string | undefined {
+export function wrappedOf(conn: KeyCarrier): string | undefined {
     return typeof conn.keyWrapped === 'string' && conn.keyWrapped !== '' ? conn.keyWrapped : undefined
 }
 
-function expectOf(conn: Connection): Expect {
+function expectOf(conn: KeyCarrier): Expect {
     return { key: conn.key, keyWrapped: wrappedOf(conn) }
 }
 
-function matches(conn: Connection, expect: Expect): boolean {
+function matches(conn: KeyCarrier, expect: Expect): boolean {
     return conn.key === expect.key && wrappedOf(conn) === expect.keyWrapped
 }
 
@@ -120,13 +126,13 @@ function armKeepPlain(active: VaultHost): void {
     }, KEEP_PLAIN_DEFER_MS)
 }
 
-function pendingFor(conn: Connection): Pending | undefined {
+function pendingFor(conn: KeyCarrier): Pending | undefined {
     const entry = pending.get(conn.id)
     return entry !== undefined && matches(conn, entry.expect) ? entry : undefined
 }
 
 /** A typed key is pending on this connection: it is user-owned, and no boot-side writer may change the connection. */
-function hasPendingKey(conn: Connection): boolean {
+function hasPendingKey(conn: KeyCarrier): boolean {
     return pendingFor(conn) !== undefined
 }
 
@@ -152,7 +158,7 @@ export function vaultPlatform(): VaultPlatform {
 }
 
 /** The sync value an editor shows: the pending typed key, a non-empty plain key, or a readable envelope's plain. */
-export function connectionKeyForUi(conn: Connection): string {
+export function connectionKeyForUi(conn: KeyCarrier): string {
     void vaultVersion
     const entry = pendingFor(conn)
     if (entry !== undefined) {
@@ -166,7 +172,7 @@ export function connectionKeyForUi(conn: Connection): string {
 }
 
 /** Whether the connection has a key that can ever be read here. */
-export function connectionHasKey(conn: Connection): boolean {
+export function connectionHasKey(conn: KeyCarrier): boolean {
     void vaultVersion
     if (pendingFor(conn) !== undefined) {
         return true
@@ -179,7 +185,7 @@ export function connectionHasKey(conn: Connection): boolean {
 }
 
 /** Whether the connection holds an envelope that this page can never read, so the user must type the key again. */
-export function connectionNeedsReentry(conn: Connection): boolean {
+export function connectionNeedsReentry(conn: KeyCarrier): boolean {
     void vaultVersion
     if (conn.key !== '' || pendingFor(conn) !== undefined) {
         return false
@@ -189,7 +195,7 @@ export function connectionNeedsReentry(conn: Connection): boolean {
 }
 
 /** Whether a wrapped key is not readable yet but will be (not decrypted yet, or a transient failure). `vault` only. */
-export function connectionKeyTemporarilyUnavailable(conn: Connection): boolean {
+export function connectionKeyTemporarilyUnavailable(conn: KeyCarrier): boolean {
     void vaultVersion
     if (platform() !== 'vault' || conn.key !== '' || pendingFor(conn) !== undefined) {
         return false
@@ -265,7 +271,7 @@ function isTransient(code: VaultErrorCode | undefined): boolean {
  * (not while the watchdog is stalled), then rejects with `VaultKeyUnavailableError`; it is never
  * treated as needing re-entry.
  */
-export async function connectionKey(conn: Connection): Promise<string> {
+export async function connectionKey(conn: KeyCarrier): Promise<string> {
     const typed = pendingFor(conn)
     if (typed !== undefined) {
         return typed.plain
@@ -303,7 +309,7 @@ export async function connectionKey(conn: Connection): Promise<string> {
     throw new VaultKeyUnavailableError(host.messages.keyUnavailable())
 }
 
-function removeWrapped(conn: Connection): void {
+function removeWrapped(conn: KeyCarrier): void {
     delete conn.keyWrapped
 }
 
@@ -313,7 +319,7 @@ function removeWrapped(conn: Connection): void {
  * On `vault` the database is not touched until the wrap is verified: the typed key is served from
  * `pending`, then swapped in as an envelope, or written plain when the wrap fails.
  */
-export function writeConnectionKey(conn: Connection, value: string, plainOnly: boolean): Promise<void> {
+export function writeConnectionKey(conn: KeyCarrier, value: string, plainOnly: boolean): Promise<void> {
     const id = conn.id
     if (value !== '') {
         // A pending entry whose precondition no longer holds will be dropped at settle, so it never
@@ -582,6 +588,12 @@ export interface ExportKeyReader {
     late(): string[]
 }
 
+/** The reader `exportKeyReader` returns; it also reads a slot, and is assignable to `ExportKeyReader`. */
+export interface CarrierKeyReader {
+    keyOf(conn: KeyCarrier): string
+    late(): string[]
+}
+
 /** Waits for the running wrap loops; each is bounded by the vault watchdog. */
 async function settlePendingWrites(): Promise<void> {
     while (pumps.size > 0) {
@@ -594,9 +606,9 @@ async function settlePendingWrites(): Promise<void> {
  * Typed keys settle first. A transient failure is retried once (not while the watchdog is stalled); an
  * envelope that is still unreadable is `unavailableNow`, one that can never be read here is `unreadable`.
  */
-export async function exportKeySnapshot(connections: readonly Connection[]): Promise<ExportKeySnapshot> {
+export async function exportKeySnapshot(connections: readonly KeyCarrier[]): Promise<ExportKeySnapshot> {
     await settlePendingWrites()
-    const carriers = new Map<string, Connection[]>()
+    const carriers = new Map<string, KeyCarrier[]>()
     for (const conn of connections) {
         const envelope = wrappedOf(conn)
         if (conn.key !== '' || envelope === undefined || readable.has(envelope)) {
@@ -649,7 +661,7 @@ export async function exportKeySnapshot(connections: readonly Connection[]): Pro
  * It never reads `pending` (an export reflects the database). An envelope in none of those, and not
  * already named by the confirm, is recorded once per connection for the export's report.
  */
-export function exportKeyReader(snapshot: ExportKeySnapshot): ExportKeyReader {
+export function exportKeyReader(snapshot: ExportKeySnapshot): CarrierKeyReader {
     const late = new Map<string, string>()
     return {
         keyOf(conn) {

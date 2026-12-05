@@ -4793,6 +4793,8 @@ export const languageSpanish = {
     vaultKeepPlainNotice: `RisuTanium no pudo proteger tus claves de conexión con el almacenamiento seguro de este dispositivo, así que por ahora siguen guardadas como texto sin cifrar. Lo intenta de nuevo en cada inicio y cada vez que cambias una clave.`,
     vaultNeedsReentryNotice: (names: string) =>
         `Este dispositivo no puede leer la clave guardada de: ${names}. Vuelve a introducir la clave de cada uno. La clave guardada anterior se conserva intacta hasta que lo hagas.`,
+    vaultMcpSecretNeedsReentryNotice: (names: string) =>
+        `Este dispositivo no puede leer los valores secretos guardados de estos servidores MCP: ${names}. Vuelve a introducirlos en los ajustes de cada servidor. El valor secreto guardado anteriormente se conserva intacto hasta que lo hagas.`,
     vaultNeedsReentryLabel: `Hay que volver a introducir la clave`,
     vaultKeyTemporarilyUnavailable: `La clave guardada no se puede leer ahora mismo. Inténtalo de nuevo en un momento.`,
     vaultKeyTemporarilyUnavailableHint: `Clave no disponible temporalmente; aparecerá cuando se descifre.`,

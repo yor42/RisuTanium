@@ -17,6 +17,7 @@ function make() {
     const notify = createVaultNotifier(storage, (message) => shown.push(message), {
         keepPlain: () => 'keep-plain',
         needsReentry: (names) => `reentry:${names}`,
+        slotNeedsReentry: (names) => `slot-reentry:${names}`,
     })
     return { storage, shown, notify }
 }
@@ -44,6 +45,32 @@ describe('vault notice cadence', () => {
         expect(shown).toHaveLength(3)
     })
 
+    // T-N2: the notice gives MCP server secret slots their own sentence under the one cadence key
+    it('T-N2 a mixed set shows one notice with the connection sentence then the slot sentence', () => {
+        const { shown, notify } = make()
+        const mixed = [{ id: 'conn-1', name: 'A' }, { id: 'mcp:srv:token', name: 'Docs (token)' }, { id: 'conn-2', name: 'B' }, { id: 'mcp:srv:team', name: 'Docs (team)' }]
+        notify.reentry(mixed)
+        expect(shown).toEqual(['reentry:A, B\n\nslot-reentry:Docs (token), Docs (team)'])
+        notify.reentry([...mixed].reverse())
+        expect(shown).toHaveLength(1)
+    })
+
+    it('T-N2 slots only give the slot sentence alone, and connections only give the connection sentence alone', () => {
+        const { shown, notify } = make()
+        notify.reentry([{ id: 'mcp:srv:token', name: 'Docs (token)' }])
+        expect(shown).toEqual(['slot-reentry:Docs (token)'])
+        notify.reentry([])
+        notify.reentry([{ id: 'conn-1', name: 'A' }])
+        expect(shown).toEqual(['slot-reentry:Docs (token)', 'reentry:A'])
+    })
+
+    it('T-N2 adding a slot to a shown set shows the notice again', () => {
+        const { shown, notify } = make()
+        notify.reentry([{ id: 'conn-1', name: 'A' }])
+        notify.reentry([{ id: 'conn-1', name: 'A' }, { id: 'mcp:srv:token', name: 'Docs (token)' }])
+        expect(shown).toEqual(['reentry:A', 'reentry:A\n\nslot-reentry:Docs (token)'])
+    })
+
     it('storage failures never throw', () => {
         const broken: NoticeStorage = {
             getItem: () => { throw new Error('denied') },
@@ -51,7 +78,7 @@ describe('vault notice cadence', () => {
             removeItem: () => { throw new Error('denied') },
         }
         const shown: string[] = []
-        const notify = createVaultNotifier(broken, (m) => shown.push(m), { keepPlain: () => 'k', needsReentry: () => 'r' })
+        const notify = createVaultNotifier(broken, (m) => shown.push(m), { keepPlain: () => 'k', needsReentry: () => 'r', slotNeedsReentry: () => 's' })
         expect(() => { notify.keepPlain(); notify.wrapped(); notify.reentry([{ id: 'a', name: 'A' }]) }).not.toThrow()
     })
 })

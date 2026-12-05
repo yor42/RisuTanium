@@ -4810,6 +4810,8 @@ export const languageGerman = {
     "vaultKeepPlainNotice": `RisuTanium konnte Ihre Verbindungsschlüssel nicht mit dem sicheren Speicher dieses Geräts schützen, daher bleiben sie vorerst als Klartext gespeichert. Es wird bei jedem Start und bei jeder Schlüsseländerung erneut versucht.`,
     "vaultNeedsReentryNotice": (names: string) =>
         `Dieses Gerät kann den gespeicherten Schlüssel von folgenden Einträgen nicht lesen: ${names}. Geben Sie den Schlüssel für jeden davon erneut ein. Der alte gespeicherte Schlüssel bleibt unverändert, bis Sie das tun.`,
+    "vaultMcpSecretNeedsReentryNotice": (names: string) =>
+        `Dieses Gerät kann die gespeicherten geheimen Werte folgender MCP-Server nicht lesen: ${names}. Geben Sie sie in den Einstellungen des jeweiligen Servers erneut ein. Der alte gespeicherte Wert bleibt unverändert, bis Sie das tun.`,
     "vaultNeedsReentryLabel": `Schlüssel muss erneut eingegeben werden`,
     "vaultKeyTemporarilyUnavailable": `Der gespeicherte Schlüssel kann gerade nicht gelesen werden. Versuchen Sie es gleich noch einmal.`,
     "vaultKeyTemporarilyUnavailableHint": `Schlüssel vorübergehend nicht verfügbar; er erscheint, sobald er entschlüsselt ist.`,

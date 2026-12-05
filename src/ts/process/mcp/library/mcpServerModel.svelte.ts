@@ -1,12 +1,16 @@
 import { v4 } from 'uuid'
+import { setConnectionKey } from '../../../connections/keyAccess'
+import { storedConnections } from '../../../connections/connections'
+import { isReferenceOnlyKey } from '../../../connections/keyVaultStore.svelte'
 import { restoreInProgress } from '../../../drive/restoreInProgress'
+import { isSecretRef } from '../../../secretRefPattern'
 import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { classifyConfig, isPlainObject } from '../../utility/workspace/workspacePolicy'
 import { readMcpRef } from '../../utility/workspace/workspaceConfig'
 import { defHash } from './mcpServerHash'
 import {
-    isValidServerName, readServerList, readServerRecord, SERVER_LIMITS, validateServerDefinition, admitServerUrl,
+    isValidServerName, readServerList, readServerRecord, SERVER_LIMITS, validateServerDefinition, admitServerUrl, vaultCarriers,
     type McpServerRecord, type ServerDefinitionRefusal, type ServerListEntry, type Slot, type SlotUse,
 } from './mcpServerRecord'
 import { FILESYSTEM_STARTER_VERSION, MCP_STARTERS } from './mcpStarters'
@@ -21,7 +25,7 @@ import { FILESYSTEM_STARTER_VERSION, MCP_STARTERS } from './mcpStarters'
 
 export type ModelRefusal =
     | 'restoring' | 'read-only' | 'list-unreadable' | 'not-found' | 'unreadable-entry' | 'too-many' | 'unpinned'
-    | 'unknown-slot' | 'invalid' | 'changed' | 'declined'
+    | 'unknown-slot' | 'invalid' | 'changed' | 'declined' | 'reference-only'
 
 export type ModelRefusalReason = ModelRefusal | ServerDefinitionRefusal
 
@@ -132,24 +136,17 @@ function findLiveRecord(id: string): McpServerRecord | undefined {
 }
 
 /**
- * The only place a typed or unwrapped secret value reaches a slot. The slot is found again by its carrier id on the one
- * element of the live list at the committed position, and only when that element carries the committed record id, so a
- * value never lands on another record, readable or not, and never on an object an earlier record also holds. `''` clears.
+ * The only place a typed secret value reaches a slot, and only after the commit. The live slot is found again by its
+ * carrier id through `vaultCarriers`, the union the vault host lists, so the value goes through the vault rules (pending
+ * until the wrap is verified on `vault`) on the object the saved database holds, never on another record's slot, and an
+ * unreadable or shared record is never reached. `''` clears.
  */
-function writeSlotValue(position: number, recordId: string, carrierId: string, value: string): void {
-    const list: unknown = DBState.db.utilityMcpServers
-    if (!Array.isArray(list)) {
-        return
-    }
-    const record: unknown = (list as unknown[])[position]
-    if (!isPlainObject(record) || record.id !== recordId || !Array.isArray(record.secrets)) {
-        return
-    }
-    for (const slot of record.secrets as unknown[]) {
-        if (isPlainObject(slot) && slot.id === carrierId) {
-            slot.key = value
-            delete slot.keyWrapped
-            return
+function applySlotValues(recordId: string, values: Record<string, string> | undefined): void {
+    for (const [name, value] of Object.entries(values ?? {})) {
+        const carrierId = `mcp:${recordId}:${name}`
+        const slot = vaultCarriers(DBState.db).find(carrier => carrier.id === carrierId)
+        if (slot !== undefined) {
+            void setConnectionKey(slot, value)
         }
     }
 }
@@ -178,6 +175,13 @@ function valueRefusal(values: Record<string, string> | undefined, slots: readonl
         if (typeof value !== 'string' || value.length > SERVER_LIMITS.slotValue) {
             return 'slot-value'
         }
+        if (value !== '' && isReferenceOnlyKey(value, isSecretRef)) {
+            return 'reference-only'
+        }
+        // Covers a clear too: a clear would drop the pending typed key of the connection that holds the id.
+        if (storedConnections(DBState.db).some(connection => connection.id === slot.id)) {
+            return 'invalid'
+        }
     }
     return null
 }
@@ -197,9 +201,7 @@ function commitNew(record: McpServerRecord, values: Record<string, string> | und
         return refuse('invalid')
     }
     DBState.db.utilityMcpServers = [...live.entries.map(item => item.raw as McpServerRecord), record]
-    for (const [name, value] of Object.entries(values ?? {})) {
-        writeSlotValue(live.entries.length, record.id, `mcp:${record.id}:${name}`, value)
-    }
+    applySlotValues(record.id, values)
     const stored = findLiveRecord(record.id)
     return stored === undefined ? refuse('invalid') : { ok: true, record: stored }
 }
@@ -297,8 +299,8 @@ function sameDefinition(a: McpServerRecord, b: McpServerRecord): boolean {
 
 /**
  * Writes one change onto an existing record. `reason` selects what may change and whether `rev` moves. The result is
- * `{...storedRaw, ...changedFields, rev, updatedAt}`, and the typed secret values are written after the commit on the live
- * committed slots. A result the reader cannot read is never committed. A `user-edit` re-validates the whole merged
+ * `{...storedRaw, ...changedFields, rev, updatedAt}`, and the typed secret values are written after the commit through the
+ * vault on the live committed slots. A result the reader cannot read is never committed. A `user-edit` re-validates the whole merged
  * definition, so a change of the name alone belongs to `rename`, which never re-validates the stored definition.
  */
 export function writeServerRecord<R extends WriteReason>(id: string, change: ChangeByReason[R], reason: R, seams: ModelSeams = {}): ModelResult {
@@ -432,9 +434,7 @@ export function writeServerRecord<R extends WriteReason>(id: string, change: Cha
         return refuse('invalid')
     }
     DBState.db.utilityMcpServers = live.entries.map(item => (item === entry ? next : item.raw) as McpServerRecord)
-    for (const [name, value] of Object.entries(values ?? {})) {
-        writeSlotValue(live.entries.indexOf(entry), id, `mcp:${id}:${name}`, value)
-    }
+    applySlotValues(id, values)
     const committed = findLiveRecord(id)
     return committed === undefined ? refuse('invalid') : { ok: true, record: committed }
 }

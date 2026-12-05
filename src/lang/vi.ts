@@ -4786,6 +4786,8 @@ export const languageVietnamese = {
     vaultKeepPlainNotice: `RisuTanium không thể bảo vệ các khóa kết nối của bạn bằng bộ nhớ bảo mật của thiết bị này, nên hiện tại các khóa vẫn được lưu dưới dạng văn bản thuần. Ứng dụng sẽ thử lại mỗi lần khởi động và mỗi khi bạn đổi khóa.`,
     vaultNeedsReentryNotice: (names: string) =>
         `Thiết bị này không thể đọc khóa đã lưu của: ${names}. Hãy nhập lại khóa cho từng mục. Khóa đã lưu trước đó được giữ nguyên cho đến khi bạn nhập lại.`,
+    vaultMcpSecretNeedsReentryNotice: (names: string) =>
+        `Thiết bị này không thể đọc các giá trị bí mật đã lưu của máy chủ MCP: ${names}. Hãy nhập lại trong phần cài đặt của từng máy chủ. Giá trị bí mật đã lưu trước đó được giữ nguyên cho đến khi bạn nhập lại.`,
     vaultNeedsReentryLabel: `Cần nhập lại khóa`,
     vaultKeyTemporarilyUnavailable: `Hiện chưa thể đọc khóa đã lưu. Hãy thử lại sau giây lát.`,
     vaultKeyTemporarilyUnavailableHint: `Khóa tạm thời không khả dụng; khóa sẽ hiển thị sau khi được giải mã.`,

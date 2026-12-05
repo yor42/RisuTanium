@@ -1,3 +1,4 @@
+import { isMcpCarrierId } from '../process/mcp/library/mcpServerRecord'
 import type { FlaggedConnection, VaultHost } from './keyVaultStore.svelte'
 
 const KEEP_PLAIN_FLAG = 'risutanium.vault.keepPlainNoticed'
@@ -11,13 +12,13 @@ export interface NoticeStorage {
 
 /**
  * The notice cadence: the keep-plain notice once per device until a wrap succeeds; the needs-re-entry
- * notice when the set of flagged connections differs from the last one shown. Storage failures
- * never throw.
+ * notice when the set of flagged carriers differs from the last one shown; connections and MCP server
+ * secret slots get their own sentence in that one notice. Storage failures never throw.
  */
 export function createVaultNotifier(
     storage: NoticeStorage,
     show: (message: string) => void,
-    texts: { keepPlain(): string, needsReentry(names: string): string },
+    texts: { keepPlain(): string, needsReentry(names: string): string, slotNeedsReentry(names: string): string },
 ): VaultHost['notify'] {
     const safe = <T>(fn: () => T): T | undefined => {
         try {
@@ -45,7 +46,17 @@ export function createVaultNotifier(
             }
             safe(() => storage.setItem(REENTRY_SET_KEY, shown))
             if (flagged.length > 0) {
-                show(texts.needsReentry(flagged.map((item) => item.name).join(', ')))
+                const names = (items: FlaggedConnection[]): string => items.map((item) => item.name).join(', ')
+                const slots = flagged.filter((item) => isMcpCarrierId(item.id))
+                const connections = flagged.filter((item) => !isMcpCarrierId(item.id))
+                const parts: string[] = []
+                if (connections.length > 0) {
+                    parts.push(texts.needsReentry(names(connections)))
+                }
+                if (slots.length > 0) {
+                    parts.push(texts.slotNeedsReentry(names(slots)))
+                }
+                show(parts.join('\n\n'))
             }
         },
     }

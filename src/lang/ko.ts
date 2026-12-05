@@ -4787,6 +4787,8 @@ export const languageKorean = {
     vaultKeepPlainNotice: `RisuTanium이 이 기기의 보안 저장소로 연결 키를 보호하지 못해, 지금은 키가 일반 텍스트로 저장되어 있습니다. 앱을 시작할 때마다, 그리고 키를 바꿀 때마다 다시 시도합니다.`,
     vaultNeedsReentryNotice: (names: string) =>
         `이 기기에서 다음 항목의 저장된 키를 읽을 수 없습니다: ${names}. 각 항목의 키를 다시 입력하세요. 다시 입력하기 전까지 이전에 저장된 키는 그대로 유지됩니다.`,
+    vaultMcpSecretNeedsReentryNotice: (names: string) =>
+        `이 기기에서 저장된 MCP 서버 비밀 값을 읽을 수 없습니다: ${names}. 각 서버의 설정에서 다시 입력하세요. 다시 입력하기 전까지 이전에 저장된 비밀 값은 그대로 유지됩니다.`,
     vaultNeedsReentryLabel: `키 다시 입력 필요`,
     vaultKeyTemporarilyUnavailable: `저장된 키를 지금은 읽을 수 없습니다. 잠시 후 다시 시도하세요.`,
     vaultKeyTemporarilyUnavailableHint: `키를 일시적으로 사용할 수 없습니다. 복호화되면 표시됩니다.`,
