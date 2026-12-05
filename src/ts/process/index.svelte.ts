@@ -1539,15 +1539,14 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
         }
     }
 
-    // Lore recall is optional: any failure while building its step leaves the literal scan call of an engine-off send.
+    // Lore recall runs for the scanned owner with Lore Plus and experimental features on, whatever the memory engine; any failure while building its step leaves the plain scan.
     let loreTap: LoreRecallTap | undefined
     const loreChatKey = `${nowChatroom.chaId}:${currentChat.id ?? ''}`
     try{
-        const loreMode = chroMemoryModeOf(DBState.db, effectiveMemory(nowChatroom, currentChat), DBState.db.ltmSettings)
         const loreSettings = readLtmSettings(DBState.db.ltmSettings, maxContextTokens)
-        if(loreMode !== 'off' && loreSettings.searchLore){
+        if(nowChatroom.lorePlus === true && DBState.db.useExperimental === true){
             loreTap = createLoreRecallStep({
-                mode: loreMode,
+                mode: 'inject',
                 settings: loreSettings,
                 query: loreQueryOf(currentChat.message, splitSentMessages),
                 ownerKey: nowChatroom.chaId,

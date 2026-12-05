@@ -105,4 +105,18 @@ describe('LoreBookSetting accessible names', () => {
         expect(unnamedControls(target, { fields: true })).toEqual([])
         expect(exposedIcons(target)).toEqual([])
     })
+
+    test('G6 guard: with useExperimental off the settings tab has its checkboxes but no Lore Plus one (passes before and after)', async () => {
+        install({ useExperimental: false }, true)
+        const target = await show()
+        const tabs = Array.from(target.querySelectorAll<HTMLButtonElement>('div.rounded-md button'))
+        // The settings tab is the third submenu; staying on the entry list would pass without looking.
+        tabs[2].click()
+        flushSync()
+        await tick()
+        flushSync()
+        const boxes = Array.from(target.querySelectorAll('input[type="checkbox"]'))
+        expect(boxes.length).toBeGreaterThanOrEqual(5)
+        expect(boxes.map(controlName)).not.toContain(language.lorePlus)
+    })
 })

@@ -23,7 +23,6 @@
   let { trace, chatKey, discarded, loreTrace = null }: Props = $props();
 
   const shadow = $derived(readLtmSettings(DBState.db.ltmSettings, 0).shadow);
-  const searchLore = $derived(readLtmSettings(DBState.db.ltmSettings, 0).searchLore);
   const hybrid = $derived(readLtmSettings(DBState.db.ltmSettings, 0).retrieval === "hybrid");
   // Shown whenever hybrid is on; it never looks at chat content.
   const englishOnlyModel = $derived(hybrid && isEnglishOnlyHypaModel(DBState.db.hypaModel || DEFAULT_HYPA_MODEL));
@@ -85,11 +84,6 @@
 <div data-part="modal-controls" class="flex flex-col gap-1">
   <Check check={shadow} name={language.chroMemoryShadow} onChange={(v) => writeLtmSettings(DBState.db, { shadow: v })} />
   <span data-part="modal-text" class="text-sm text-textcolor2">{language.chroMemoryShadowDesc}</span>
-</div>
-
-<div data-part="modal-controls" class="flex flex-col gap-1">
-  <Check check={searchLore} name={language.chroMemorySearchLore} onChange={(v) => writeLtmSettings(DBState.db, { searchLore: v })} />
-  <span data-part="modal-text" class="text-sm text-textcolor2">{language.chroMemorySearchLoreDesc}</span>
 </div>
 
 <div data-part="modal-controls" class="flex flex-col gap-1">

@@ -1,11 +1,12 @@
 // @vitest-environment node
 
 /**
- * ChroMemory lore recall on the send path (`../index.svelte`).
+ * Lore Plus recall on the send path (`../index.svelte`).
  *
- * With ChroMemory on, `ltmSettings.searchLore` set and the lore index built, a lore entry whose key missed but whose
- * text matches the newest sent message is placed like normal-position lore and counted with lore. Step 1 of the
- * context trim gives recalled lore up first, one entry at a time, lowest-ranked first.
+ * With the owner's `lorePlus` and `useExperimental` on (any memory engine or none) and the lore index built, a lore
+ * entry whose key missed but whose text matches the newest sent message is placed like normal-position lore and
+ * counted with lore, up to three entries. Step 1 of the context trim gives recalled lore up first, one entry at a
+ * time, lowest-ranked first.
  *
  * - `guard:` tests pin that a send which recalls nothing is the engine-off request (passes before and after).
  * - `regression reproducer:` tests fail on a send that never recalls (the tap is not wired) or never shrinks.
@@ -665,50 +666,151 @@ describe('lore recall on the send path', () => {
         return await sendWith(db, charExtra, messages, lores)
     }
 
-    const on = { ltmEngine: true, ltmSettings: { searchLore: true } }
+    /** The experimental switch the recall gate reads, with no memory engine. */
+    const onDb = { useExperimental: true }
+    /** The same switch with the ChroMemory engine on. */
+    const onChro = { ...onDb, ltmEngine: true }
+    /** The owner's Lore Plus switch. */
+    const onChar = { lorePlus: true }
 
     test('T22 regression reproducer: a recalled entry is in the request, counted with lore, and traced as placed', async () => {
         const off = await sendWith({}, {}, messagesFor(COUNT, true), loreSet())
         expect(off.ok).toBe(true)
         expect(requestHas('sky citadel')).toBe(false)
-        const inj = await recallSend(on, {}, messagesFor(COUNT, true), loreSet())
+        const inj = await recallSend(onChro, onChar, messagesFor(COUNT, true), loreSet())
         expect(inj.ok).toBe(true)
         expect(requestHas('sky citadel')).toBe(true)
+        expect(inj.lore).not.toBeNull()
         expect(inj.lore!.outcome).toBe('placed')
         expect(inj.lore!.items).toHaveLength(1)
         expect(inj.lore!.budget.used).toBe(Math.ceil(TARGET_TEXT.length / 4))
     })
 
+    describe('the recall gate is the owner lorePlus plus useExperimental, under any memory engine', () => {
+        test('R1 regression reproducer: no memory engine recalls', async () => {
+            const inj = await recallSend(onDb, onChar, messagesFor(COUNT, true), loreSet())
+            expect(requestHas('sky citadel')).toBe(true)
+            expect(inj.lore).not.toBeNull()
+            expect(inj.lore!.outcome).toBe('placed')
+        })
+
+        test('R2 regression reproducer: a legacy engine and ChroMemory with no saved settings recall', async () => {
+            const legacy = await recallSend({ ...onDb, hypaV3: true }, onChar, messagesFor(COUNT, true), loreSet())
+            expect(requestHas('sky citadel')).toBe(true)
+            expect(legacy.lore).not.toBeNull()
+            expect(legacy.lore!.outcome).toBe('placed')
+            const chro = await recallSend({ ...onChro, ltmSettings: {} }, onChar, messagesFor(COUNT, true), loreSet())
+            expect(requestHas('sky citadel')).toBe(true)
+            expect(chro.lore).not.toBeNull()
+            expect(chro.lore!.outcome).toBe('placed')
+        })
+
+        test('R3 regression reproducer: ChroMemory shadow mode does not turn the recall into a trace', async () => {
+            const settings = { searchLore: true, shadow: true }
+            const before = JSON.stringify(settings)
+            const inj = await recallSend({ ...onChro, ltmSettings: settings }, onChar, messagesFor(COUNT, true), loreSet())
+            expect(requestHas('sky citadel')).toBe(true)
+            expect(inj.lore).not.toBeNull()
+            expect(inj.lore!.outcome).toBe('placed')
+            // G4 compatibility guard: the gate reads and rewrites nothing in the saved settings.
+            expect(JSON.stringify((DBState.db as unknown as { ltmSettings: unknown }).ltmSettings)).toBe(before)
+        })
+
+        test('R4 regression reproducer: searchLore alone, with lorePlus absent or false, recalls nothing', async () => {
+            const off = await sendWith({}, {}, messagesFor(COUNT, true), loreSet())
+            for (const charExtra of [{}, { lorePlus: false }]) {
+                const inj = await recallSend({ ...onChro, ltmSettings: { searchLore: true } }, charExtra, messagesFor(COUNT, true), loreSet())
+                expect(requestHas('sky citadel')).toBe(false)
+                expect(inj.lore).toBeNull()
+                expect(inj.facts).toEqual(off.facts)
+            }
+        })
+
+        test('G1 guard: lorePlus with useExperimental absent or false recalls nothing, with or without ChroMemory', async () => {
+            const off = await sendWith({}, {}, messagesFor(COUNT, true), loreSet())
+            for (const db of [{}, { useExperimental: false }, { ltmEngine: true }, { ltmEngine: true, useExperimental: false }]) {
+                const inj = await recallSend(db, onChar, messagesFor(COUNT, true), loreSet())
+                expect(requestHas('sky citadel')).toBe(false)
+                expect(inj.lore).toBeNull()
+                expect(inj.facts).toEqual(off.facts)
+            }
+        })
+
+        test('G2 regression reproducer: the per-chat memory switch off still recalls', async () => {
+            const inj = await recallSend(onChro, { ...onChar, supaMemory: false }, messagesFor(COUNT, true), loreSet())
+            expect(requestHas('sky citadel')).toBe(true)
+            expect(inj.lore).not.toBeNull()
+            expect(inj.lore!.outcome).toBe('placed')
+        })
+    })
+
+    describe('picks and group owners', () => {
+        // Four targets each carry their own rare query token, so each stays under the admission threshold in a small book.
+        const TOKENS = ['aardwolf', 'bramblet', 'cindrel', 'dovetail']
+        const loreSetMany = (): Array<Record<string, unknown>> => [
+            ...TOKENS.map((t, i) => loreEntry(`target${i}`, `${t} marker text number ${i}`)),
+            ...Array.from({ length: 5 }, (_, i) => loreEntry(`filler${i}`, `filler number ${i} market weather harvest road`)),
+        ]
+        const manyMessages = (): Message[] => Array.from({ length: COUNT }, (_, i) => msg(i % 2 === 0 ? 'user' : 'char', body100(i) + (i === COUNT - 1 ? ' ' + TOKENS.join(' ') : '')))
+
+        test('R7 regression reproducer: four matching entries place at most three, all in the request', async () => {
+            const inj = await recallSend(onDb, onChar, manyMessages(), loreSetMany())
+            // The entry text, not the query token, which the newest message also carries.
+            const placed = TOKENS.filter((_, i) => requestHas(`marker text number ${i}`))
+            expect(placed).toHaveLength(3)
+            expect(inj.lore).not.toBeNull()
+            expect(inj.lore).not.toBeNull()
+            expect(inj.lore!.items).toHaveLength(3)
+        })
+
+        async function groupSend(group: Record<string, unknown>, memberExtra: Record<string, unknown>) {
+            const lores = loreSet().map((l) => ({ ...l }))
+            const member = makeChar('m1', 'Member', [makeChat('chat-M', [])], { supaMemory: true, ...memberExtra })
+            const chat = makeChat('chat-G', messagesFor(COUNT, true).map((m) => ({ ...m })))
+            const grp = makeGroup('group-1', ['m1'], [chat], { supaMemory: true, globalLore: lores, ...group })
+            installDb([grp, member], { maxContext: 999999, ...onDb })
+            selectedCharID.set(0)
+            h.request.mockReset()
+            shadow.resetChroMemoryShadowForTests()
+            loreTraceStore.set(null)
+            expect(await sendOnce(grp, grp.chats[0])).toBe(true)
+        }
+
+        test('R5 regression reproducer: the group lorePlus drives the recall, not the speaking member', async () => {
+            await groupSend({ lorePlus: true }, {})
+            await settled()
+            await groupSend({ lorePlus: true }, {})
+            expect(requestHas('sky citadel')).toBe(true)
+            expect(get(loreTraceStore)).not.toBeNull()
+            expect(get(loreTraceStore)!.outcome).toBe('placed')
+        })
+
+        test('G5 guard: a member lorePlus with the group switch off recalls nothing', async () => {
+            await groupSend({}, { lorePlus: true })
+            await settled()
+            await groupSend({}, { lorePlus: true })
+            expect(requestHas('sky citadel')).toBe(false)
+            expect(get(loreTraceStore)).toBeNull()
+        })
+    })
+
     describe('T21 I1: recalling nothing sends the engine-off request', () => {
         test('guard: no candidate matches the query', async () => {
             const off = await sendWith({}, {}, messagesFor(COUNT, false), loreSet())
-            const inj = await recallSend(on, {}, messagesFor(COUNT, false), loreSet())
+            const inj = await recallSend(onChro, onChar, messagesFor(COUNT, false), loreSet())
+            expect(inj.lore).not.toBeNull()
             expect(inj.lore!.outcome).toBe('no-candidates')
-            expect(inj.facts).toEqual(off.facts)
-        })
-
-        test('guard: shadow mode traces the pick and places nothing (no random CBS in the fixture)', async () => {
-            const off = await sendWith({}, {}, messagesFor(COUNT, true), loreSet())
-            const inj = await recallSend({ ltmEngine: true, ltmSettings: { searchLore: true, shadow: true } }, {}, messagesFor(COUNT, true), loreSet())
-            expect(inj.lore!.outcome).toBe('would-place')
-            expect(inj.lore!.items).toHaveLength(1)
             expect(inj.facts).toEqual(off.facts)
         })
 
         test('guard: the index is still building on the first send', async () => {
             const lores = loreSet(7)
             const off = await sendWith({}, {}, messagesFor(COUNT, true), lores)
-            const first = await sendWith(on, {}, messagesFor(COUNT, true), lores)
+            const first = await sendWith(onChro, onChar, messagesFor(COUNT, true), lores)
+            expect(first.lore).not.toBeNull()
             expect(first.lore!.outcome).toBe('index-building')
             expect(first.facts).toEqual(off.facts)
             await settled()
-        })
-
-        test('guard: effectiveMemory false runs no recall', async () => {
-            const off = await sendWith({}, { supaMemory: false }, messagesFor(COUNT, true), loreSet())
-            const inj = await recallSend(on, { supaMemory: false }, messagesFor(COUNT, true), loreSet())
-            expect(inj.lore).toBeNull()
-            expect(inj.facts).toEqual(off.facts)
         })
 
         test('row NLC guard: a template with no lorebook card places a recalled entry that is never sent, and the request is the engine-off one', async () => {
@@ -718,7 +820,8 @@ describe('lore recall on the send path', () => {
             ]
             const template = { promptTemplate: cards, promptSettings: {} }
             const off = await sendWith({ ...template }, {}, messagesFor(COUNT, true), loreSet())
-            const inj = await recallSend({ ...template, ...on }, {}, messagesFor(COUNT, true), loreSet())
+            const inj = await recallSend({ ...template, ...onChro }, onChar, messagesFor(COUNT, true), loreSet())
+            expect(inj.lore).not.toBeNull()
             expect(inj.lore!.outcome).toBe('placed')
             expect(requestHas('sky citadel')).toBe(false)
             expect(inj.facts).toEqual(off.facts)
@@ -726,25 +829,12 @@ describe('lore recall on the send path', () => {
     })
 
     describe('T26 gating', () => {
-        test('guard: searchLore absent, searchLore false and ltmEngine off each run no recall', async () => {
-            const off = await sendWith({}, {}, messagesFor(COUNT, true), loreSet())
-            for (const db of [
-                { ltmEngine: true, ltmSettings: {} },
-                { ltmEngine: true, ltmSettings: { searchLore: false } },
-                { ltmEngine: false, ltmSettings: { searchLore: true } },
-            ]) {
-                const inj = await recallSend(db, {}, messagesFor(COUNT, true), loreSet())
-                expect(inj.lore).toBeNull()
-                expect(inj.facts).toEqual(off.facts)
-            }
-        })
-
         test('T26b guard: a step that throws while it is built leaves the engine-off request', async () => {
             const off = await sendWith({}, {}, messagesFor(COUNT, true), loreSet())
-            await sendWith(on, {}, messagesFor(COUNT, true), loreSet())
+            await sendWith(onChro, onChar, messagesFor(COUNT, true), loreSet())
             await settled()
             createStepMock.mockImplementationOnce(() => { throw new Error('construction failed') })
-            const inj = await sendWith(on, {}, messagesFor(COUNT, true), loreSet())
+            const inj = await sendWith(onChro, onChar, messagesFor(COUNT, true), loreSet())
             expect(inj.ok).toBe(true)
             expect(inj.lore).toBeNull()
             expect(inj.facts).toEqual(off.facts)
@@ -754,7 +844,8 @@ describe('lore recall on the send path', () => {
     test('T25 guard: a turn whose lore budget cut an entry recalls nothing', async () => {
         const lores = [...loreSet(), loreEntry('always', 'y'.repeat(60), { alwaysActive: true, key: '' })]
         const off = await sendWith({ loreBookToken: 10 }, {}, messagesFor(COUNT, true), lores)
-        const inj = await recallSend({ ...on, loreBookToken: 10 }, {}, messagesFor(COUNT, true), lores)
+        const inj = await recallSend({ ...onChro, loreBookToken: 10 }, onChar,messagesFor(COUNT, true), lores)
+        expect(inj.lore).not.toBeNull()
         expect(inj.lore!.outcome).toBe('budget-cut')
         expect(requestHas('sky citadel')).toBe(false)
         expect(inj.facts).toEqual(off.facts)
@@ -767,19 +858,6 @@ describe('lore recall on the send path', () => {
         const WIDE_BOOK = 150
         const HUGE = 'roostline ' + 'wwwwwwww '.repeat(445)
         const trimmedOf = (r: { lore: { trimmed: { removed: number } | null } | null }) => r.lore!.trimmed
-
-        // The rows below need a second recalled entry, which the shipped N of 1 never places.
-        let actualStep: typeof import('../memory/chroMemory/loreRecall').createLoreRecallStep
-        let stepMock: ReturnType<typeof vi.fn>
-        beforeAll(async () => {
-            const mod = await import('../memory/chroMemory/loreRecall')
-            stepMock = mod.createLoreRecallStep as unknown as ReturnType<typeof vi.fn>
-            actualStep = (await vi.importActual<typeof import('../memory/chroMemory/loreRecall')>('../memory/chroMemory/loreRecall')).createLoreRecallStep
-        })
-        beforeEach(() => {
-            stepMock.mockImplementation((opts: Parameters<typeof actualStep>[0]) => actualStep({ ...opts, deps: { ...opts.deps, maxPicks: 3, maxRenders: 8 } }))
-        })
-        afterEach(() => { stepMock.mockImplementation(actualStep) })
 
         /** The smallest context at which the engine-off send keeps every message. */
         async function smallestContext(messages: Message[], lores: Array<Record<string, unknown>>): Promise<number> {
@@ -798,8 +876,9 @@ describe('lore recall on the send path', () => {
             const lores = loreSet(5, HUGE)
             const db = { maxContext: 400, maxResponse: 10 }
             const off = await sendWith(db, {}, messagesFor(6, true), lores)
-            const inj = await recallSend({ ...db, ...on }, {}, messagesFor(6, true), lores)
+            const inj = await recallSend({ ...db, ...onChro }, onChar, messagesFor(6, true), lores)
             expect(inj.ok).toBe(true)
+            expect(inj.lore).not.toBeNull()
             expect(inj.lore!.outcome).toBe('placed')
             expect(trimmedOf(inj)).toEqual({ removed: 1 })
             expect(requestHas('wwwwwwww')).toBe(false)
@@ -809,8 +888,9 @@ describe('lore recall on the send path', () => {
         test('T23 regression reproducer: only the lowest-ranked entry is removed when the rest fits', async () => {
             const lores = [loreEntry('target', TARGET_TEXT), loreEntry('huge', HUGE), ...loreSet(WIDE_BOOK).slice(1)]
             const db = { maxContext: 400, maxResponse: 10 }
-            const inj = await recallSend({ ...db, ...on }, {}, messagesFor(6, true), lores)
+            const inj = await recallSend({ ...db, ...onChro }, onChar, messagesFor(6, true), lores)
             expect(inj.ok).toBe(true)
+            expect(inj.lore).not.toBeNull()
             expect(inj.lore!.items).toHaveLength(2)
             expect(trimmedOf(inj)).toEqual({ removed: 1 })
             expect(requestHas('sky citadel')).toBe(true)
@@ -820,8 +900,9 @@ describe('lore recall on the send path', () => {
         test('T23 variant: a varying counter shrinks the same way', async () => {
             providerOptions.set('plug', { tokenizer: 'custom' })
             const varying = { aiModel: 'custom', currentPluginProvider: 'plug', maxContext: 400, maxResponse: 10 }
-            const inj = await recallSend({ ...varying, ...on }, {}, messagesFor(6, true), loreSet(5, HUGE))
+            const inj = await recallSend({ ...varying, ...onChro }, onChar, messagesFor(6, true), loreSet(5, HUGE))
             expect(inj.ok).toBe(true)
+            expect(inj.lore).not.toBeNull()
             expect(trimmedOf(inj)).toEqual({ removed: 1 })
             expect(requestHas('wwwwwwww')).toBe(false)
         })
@@ -830,8 +911,9 @@ describe('lore recall on the send path', () => {
             const messages = messagesFor(6, true)
             const lores = loreSet(5, 'roostline ' + 'q'.repeat(590))
             const fitting = await smallestContext(messages, lores)
-            const inj = await recallSend({ ...on, maxContext: fitting + 3, maxResponse: 10 }, {}, messages, lores)
+            const inj = await recallSend({ ...onChro, maxContext: fitting + 3, maxResponse: 10 }, onChar, messages, lores)
             expect(inj.ok).toBe(true)
+            expect(inj.lore).not.toBeNull()
             expect(inj.lore!.outcome).toBe('placed')
             expect(inj.kept.length).toBeGreaterThanOrEqual(4)
             expect(requestHas('qqqqqqqq')).toBe(false)
@@ -850,12 +932,13 @@ describe('lore recall on the send path', () => {
         test('T23 row NLC regression reproducer: a recalled chat no card counts is removed at a floor break without disturbing make-room', async () => {
             const db = { ltmEngine: true, ...template, maxContext: 150, maxResponse: 10 }
             const lores = loreSet()
-            const without = await recallSend({ ...db, ltmSettings: { searchLore: false } }, {}, messagesFor(14, true), lores)
-            const withLore = await recallSend({ ...db, ltmSettings: { searchLore: true } }, {}, messagesFor(14, true), lores)
+            const without = await recallSend({ ...db, useExperimental: true }, {}, messagesFor(14, true), lores)
+            const withLore = await recallSend({ ...db, useExperimental: true }, onChar, messagesFor(14, true), lores)
             expect(without.ok).toBe(true)
             expect(withLore.ok).toBe(true)
             // The engine-off trim keeps fewer than the floor, so the floored trim fails and the lore goes.
             expect(without.kept.length).toBeLessThan(4)
+            expect(withLore.lore).not.toBeNull()
             expect(withLore.lore!.outcome).toBe('placed')
             expect(trimmedOf(withLore)).toEqual({ removed: 1 })
             expect(without.trace!.outcome).toBe('injected')
@@ -867,11 +950,13 @@ describe('lore recall on the send path', () => {
 
         test('T30 regression reproducer: make-room sees the fixed part without the removed lore (no random CBS in the fixture)', async () => {
             const lores = [loreEntry('target', TARGET_TEXT), loreEntry('huge', HUGE), ...loreSet(WIDE_BOOK).slice(1)]
-            const base = { ltmEngine: true, maxContext: 300, maxResponse: 10 }
-            const a = await recallSend({ ...base, ltmSettings: { searchLore: true } }, {}, messagesFor(14, true), lores)
+            const base = { ...onChro, maxContext: 300, maxResponse: 10 }
+            const a = await recallSend(base, onChar, messagesFor(14, true), lores)
             const capOfFirst = Math.ceil(TARGET_TEXT.length / 4)
-            const b = await recallSend({ ...base, ltmSettings: { searchLore: true, loreRecallCap: capOfFirst } }, {}, messagesFor(14, true), lores)
+            const b = await recallSend({ ...base, ltmSettings: { loreRecallCap: capOfFirst } }, onChar, messagesFor(14, true), lores)
+            expect(a.lore).not.toBeNull()
             expect(a.lore!.items).toHaveLength(2)
+            expect(b.lore).not.toBeNull()
             expect(b.lore!.items).toHaveLength(1)
             expect(trimmedOf(a)).toEqual({ removed: 1 })
             expect(a.trace!.outcome).toBe('injected')
@@ -892,8 +977,9 @@ describe('lore recall on the send path', () => {
             const db = { ...lorebookTemplate, maxContext: 400, maxResponse: 10 }
             const off = await sendWith(db, {}, messagesFor(6, true), loreSet(5, HUGE))
             expect(off.ok).toBe(true)
-            const inj = await recallSend({ ...db, ...on }, {}, messagesFor(6, true), loreSet(5, HUGE))
+            const inj = await recallSend({ ...db, ...onChro }, onChar, messagesFor(6, true), loreSet(5, HUGE))
             expect(inj.ok).toBe(true)
+            expect(inj.lore).not.toBeNull()
             expect(inj.lore!.outcome).toBe('placed')
             expect(trimmedOf(inj)).toEqual({ removed: 1 })
             expect(requestHas('wwwwwwww')).toBe(false)
@@ -902,10 +988,11 @@ describe('lore recall on the send path', () => {
 
         test('T23 used: a placed recall is in the reply lore-use list and a recall step 1 removed is not', async () => {
             const latest = (await import('../loreUse')).latestLoreUse
-            const placed = await recallSend(on, {}, messagesFor(COUNT, true), loreSet())
+            const placed = await recallSend(onChro, onChar, messagesFor(COUNT, true), loreSet())
+            expect(placed.lore).not.toBeNull()
             expect(placed.lore!.outcome).toBe('placed')
             expect(get(latest)!.entries.map((e) => e.name)).toContain('target')
-            const removed = await recallSend({ maxContext: 400, maxResponse: 10, ...on }, {}, messagesFor(6, true), loreSet(5, HUGE))
+            const removed = await recallSend({ maxContext: 400, maxResponse: 10, ...onChro }, onChar, messagesFor(6, true), loreSet(5, HUGE))
             expect(removed.ok).toBe(true)
             expect(trimmedOf(removed)).toEqual({ removed: 1 })
             expect((get(latest)?.entries ?? []).map((e) => e.name)).not.toContain('target')
@@ -913,11 +1000,12 @@ describe('lore recall on the send path', () => {
     })
 
     describe('a send that runs no recall', () => {
-        test('regression reproducer: the lore trace of an earlier send is cleared when searchLore is off', async () => {
-            const first = await recallSend(on, {}, messagesFor(COUNT, true), loreSet())
+        test('G3 regression reproducer: the lore trace of an earlier send is cleared when lorePlus is turned off', async () => {
+            const first = await recallSend(onChro, onChar, messagesFor(COUNT, true), loreSet())
+            expect(first.lore).not.toBeNull()
             expect(first.lore!.outcome).toBe('placed')
-            const A = makeChar('char-A', 'Alice', [makeChat('chat-A', messagesFor(COUNT, true))], { supaMemory: true, globalLore: loreSet() })
-            installDb([A], { maxContext: 999999, ltmEngine: true, ltmSettings: { searchLore: false } })
+            const A = makeChar('char-A', 'Alice', [makeChat('chat-A', messagesFor(COUNT, true))], { supaMemory: true, globalLore: loreSet(), lorePlus: false })
+            installDb([A], { maxContext: 999999, ...onChro })
             selectedCharID.set(0)
             h.request.mockReset()
             shadow.resetChroMemoryShadowForTests()

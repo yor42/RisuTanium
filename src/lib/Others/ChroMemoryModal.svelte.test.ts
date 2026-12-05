@@ -436,23 +436,13 @@ describe('Recalled lore (S18)', () => {
         expect(target.textContent).not.toContain(language.chroMemoryLoreIndex)
     })
 
-    test('S18 (R): the searchLore check writes only through writeLtmSettings, keeps every other key, and mounting writes nothing', () => {
+    test('R9 (R): the Index tab holds the shadow and hybrid checks only, and mounting writes nothing', () => {
         const before = JSON.stringify(DBState.db.ltmSettings)
         const { target } = mountModal()
         tab(target, language.chroMemoryTabIndex).click()
         flushSync()
+        expect(target.querySelectorAll('input[type=checkbox]')).toHaveLength(2)
         expect(JSON.stringify(DBState.db.ltmSettings)).toBe(before)
-        const checks = target.querySelectorAll<HTMLInputElement>('input[type=checkbox]')
-        expect(checks).toHaveLength(3)
-        const lore = checks[1]
-        expect(lore.checked).toBe(false)
-        lore.click()
-        flushSync()
-        expect(DBState.db.ltmSettings).toEqual({ budgetTokens: 900, future: { x: 1 }, searchLore: true })
-        expect(target.textContent).toContain(language.chroMemorySearchLoreDesc)
-        lore.click()
-        flushSync()
-        expect(DBState.db.ltmSettings).toEqual({ budgetTokens: 900, future: { x: 1 }, searchLore: false })
     })
 })
 
@@ -468,7 +458,7 @@ describe('Hybrid retrieval (#688 S3)', () => {
         const before = JSON.stringify(DBState.db.ltmSettings)
         const target = openIndexTab()
         expect(JSON.stringify(DBState.db.ltmSettings)).toBe(before)
-        const hybrid = target.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[2]
+        const hybrid = target.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1]
         expect(hybrid.checked).toBe(false)
         expect(target.textContent).toContain(fillLang(language.chroMemoryHybridDesc, { cap: FOLDER_CAP }))
         hybrid.click()
@@ -487,7 +477,7 @@ describe('Hybrid retrieval (#688 S3)', () => {
         })
         const target = openIndexTab()
         expect(dropVectorsUnlessWanted).not.toHaveBeenCalled()
-        const hybrid = target.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[2]
+        const hybrid = target.querySelectorAll<HTMLInputElement>('input[type=checkbox]')[1]
         hybrid.click()
         flushSync()
         hybrid.click()
