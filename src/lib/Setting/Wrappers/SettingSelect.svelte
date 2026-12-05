@@ -10,9 +10,11 @@
     interface Props {
         item: SettingItem;
         ctx: SettingContext;
+        /** Id of a hint element the row renders beside the control; listed after the label in the select's description. */
+        describedBy?: string;
     }
 
-    let { item, ctx }: Props = $props();
+    let { item, ctx, describedBy = undefined }: Props = $props();
 
     const uid = $props.id();
 
@@ -50,7 +52,7 @@
     <span id="{uid}-label">{getLabel(item)}</span>
     {#if item.helpKey}<Help key={item.helpKey as any}/>{/if}
 </span>
-<SelectInput labelId="{uid}-label" bind:value={localValue}>
+<SelectInput labelId="{uid}-label" {describedBy} bind:value={localValue}>
     {#each processedOptions as opt}
         <OptionInput value={opt.value}>
             {opt.labelKey ? ((language as any)[opt.labelKey] ?? opt.label) : opt.label}
