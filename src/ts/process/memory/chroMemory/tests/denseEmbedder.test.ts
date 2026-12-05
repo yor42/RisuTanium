@@ -23,7 +23,7 @@ vi.mock('localforage', () => ({ default: { createInstance: () => h.forage } }))
 import { inFlightKinds, resetInFlightForTest } from '../../../inFlightWork'
 import { HypaProcesser } from '../../hypamemory'
 import { rawHash } from '../records'
-import { chroMemoryEmbedder, isEnglishOnlyHypaModel, resetDenseEmbedderForTests, type DenseProcessor } from '../denseEmbedder'
+import { chroMemoryEmbedder, isEnglishOnlyHypaModel, isLocalHypaModel, LORE_REMOTE_DENSE, loreEmbedder, resetDenseEmbedderForTests, type DenseProcessor } from '../denseEmbedder'
 
 beforeEach(() => {
     resetDenseEmbedderForTests()
@@ -143,6 +143,44 @@ describe('G-adapter the production adapter', () => {
     test('guard: the English-only list names the English-only models and no multilingual one', () => {
         for (const m of ['MiniLM', 'MiniLMGPU', 'bgeSmallEn', 'bgeSmallEnGPU', 'nomic', 'nomicGPU']) expect(isEnglishOnlyHypaModel(m), m).toBe(true)
         for (const m of ['openai3small', 'multiE5Small', 'bgem3', 'multiMiniLM', 'voyageContext3', undefined]) expect(isEnglishOnlyHypaModel(m), String(m)).toBe(false)
+    })
+})
+
+// G2: guards for new behaviour (the exports are new, so these cannot pass on the base).
+describe('G2 loreEmbedder gate (guard, new behaviour)', () => {
+    test('LORE_REMOTE_DENSE ships false and isLocalHypaModel names the local ids only', () => {
+        expect(LORE_REMOTE_DENSE).toBe(false)
+        for (const m of ['MiniLM', 'MiniLMGPU', 'bgeSmallEn', 'nomic', 'multiMiniLM', 'multiE5Small', 'bgem3', 'bgeM3Ko', 'bgem3GPU']) expect(isLocalHypaModel(m), m).toBe(true)
+        for (const m of ['openai3small', 'custom', 'voyageContext3', 'nonsense', '']) expect(isLocalHypaModel(m), m).toBe(false)
+    })
+
+    test('a remote model gives remote-not-enabled and builds no processor and makes no call', () => {
+        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+        for (const model of ['openai3small', 'custom', 'voyageContext3']) {
+            h.db.hypaModel = model
+            h.db.hypaCustomSettings = model === 'custom' ? { url: 'http://x/v1', model: 'm' } : undefined
+            expect(loreEmbedder(false, make)).toEqual({ embedder: null, reason: 'remote-not-enabled' })
+            expect(loreEmbedder(undefined, make)).toEqual({ embedder: null, reason: 'remote-not-enabled' })
+        }
+        expect(make).not.toHaveBeenCalled()
+        expect(h.fetch).not.toHaveBeenCalled()
+    })
+
+    test('loreEmbedder(true) delegates to chroMemoryEmbedder for a remote model', () => {
+        h.db.hypaModel = 'openai3small'
+        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+        const r = loreEmbedder(true, make)
+        expect(r.reason).toBeNull()
+        expect(r.embedder?.modelKey).toBe('openai3small|||')
+        expect(make).toHaveBeenCalledTimes(1)
+    })
+
+    test('a local model on a desktop delegates and on a phone is refused', () => {
+        h.db.hypaModel = 'MiniLM'
+        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+        expect(loreEmbedder(false, make).embedder?.modelKey.startsWith('MiniLM|')).toBe(true)
+        h.mobile = true
+        expect(loreEmbedder(false, make)).toEqual({ embedder: null, reason: 'local-model-on-phone' })
     })
 })
 

@@ -4,8 +4,12 @@
 import type { Message } from 'src/ts/storage/database.svelte'
 import { loreEntryName } from '../../loreUse'
 import { splitLoreKeys } from '../../loreKeys'
-import { tokenize, type Bm25Index } from './lexical'
-import { createLoreLiveLookup, type LoreIndexInfo, type LoreIndexStore, type LoreScanEntries } from './loreIndex'
+import { DenseTimeoutError, QUERY_TIMEOUT_MS, currentDensePause, isEnglishOnlyHypaModel, pauseDenseAfter, queryInput, raceTimeout, type DenseEmbedder, type DenseEmbedderResult, type DenseState } from './dense'
+import { hasCjkScript, tokenize, type Bm25Index } from './lexical'
+import { createLoreLiveLookup, loreFingerprint, type LoreIndexInfo, type LoreIndexStore, type LoreLiveLookup, type LoreScanEntries, type ReadyLoreIndex } from './loreIndex'
+import { fuseLore, loreCosineOrder, loreDenseFloor } from './loreDense'
+import type { LoreVectorSource, LoreVectorStatus } from './loreVectorFill'
+import { rawHash } from './records'
 import type { LtmSettings } from './settings'
 import { chroLoreTrace } from './traceStore'
 
@@ -110,9 +114,28 @@ export type LoreRecallOutcome =
 
 export interface ChroLoreTraceItem {
     source: { kind: 'lore', from: 'character' | 'chat' | 'module', index: number, name: string }
-    rank: { lexical: number, dense: null, fused: null }
+    /** `lexical` is 0 for an entry the lexical list does not hold; `dense` and `fused` are null on the lexical path. */
+    rank: { lexical: number, dense: number | null, fused: number | null }
     score: number
     tokens: number
+    /** The entry's cosine to the query; present only on the dense path, null when the entry has no vector. */
+    cosine?: number | null
+}
+
+/** What the dense side of one send did; absent on the trace when the step has no embedder. */
+export interface LoreDenseStatus {
+    state: DenseState
+    /** Why the state is off, paused or limited: an embedder refusal, a provider class or a persistence mode; null otherwise. */
+    reason: string | null
+    /** Eligible candidates that have a vector. */
+    vectors: number
+    /** Statically eligible keyword misses. */
+    candidates: number
+    /** Fused members the lexical list did not hold. */
+    denseOnly: number
+    floor: number | null
+    queryMs: number
+    ms: number
 }
 
 export interface ChroLoreTrace {
@@ -131,6 +154,7 @@ export interface ChroLoreTrace {
     renders: number
     droppedEmpty: number
     trimmed: { removed: number } | null
+    dense?: LoreDenseStatus
     error?: string
 }
 
@@ -221,6 +245,38 @@ export interface LoreRecallDeps {
     tau?: number | null
     maxPicks?: number
     maxRenders?: number
+    /** Dense ranking is on only with all three of `embedder`, `vectors` and a floor; without `embedder` the step is purely lexical. */
+    embedder?: () => DenseEmbedderResult
+    vectors?: LoreVectorSource
+    /** The model's cosine floor, or null for a model that has none; defaults to the fixed MC-8128 table. */
+    denseFloor?: (modelKey: string) => number | null
+    queryTimeoutMs?: number
+}
+
+interface LoreDenseOff {
+    kind: 'off'
+    reason: string
+    floor: number | null
+}
+
+interface LoreDenseOn {
+    kind: 'on'
+    embedder: DenseEmbedder
+    modelKey: string
+    floor: number
+    vectors: LoreVectorSource
+    st: LoreVectorStatus
+}
+
+/** What the dense side of a send is, settled before the recall step runs. */
+type LoreDenseContext = LoreDenseOff | LoreDenseOn
+
+/** The dense result the walk consumes: the fused order and each member's lexical and dense standing. */
+interface LoreDenseRun {
+    fused: Array<{ index: number, score: number }>
+    lexicalOf: Map<number, { rank: number, score: number }>
+    denseRankOf: Map<number, number>
+    cosineOf: Map<number, number>
 }
 
 export interface LoreRecallStepArgs {
@@ -273,6 +329,10 @@ function sourceOfIndex(view: LoreScanEntries, i: number): { from: 'character' | 
     return { from: 'module', index: chatIndex - view.chatCount }
 }
 
+function offStatus(reason: string, floor: number | null): LoreDenseStatus {
+    return { state: 'off', reason, vectors: 0, candidates: 0, denseOnly: 0, floor, queryMs: 0, ms: 0 }
+}
+
 function errorText(e: unknown): string {
     return (e instanceof Error ? e.message : String(e)).slice(0, ERROR_MAX_CHARS)
 }
@@ -310,9 +370,10 @@ export function createLoreRecallStep(args: LoreRecallStepArgs): LoreRecallTap {
                 droppedEmpty: 0,
                 trimmed: null,
             }
+            const dense = denseContext()
             let picks: number[] = []
             try {
-                picks = await recallInto(trace, view)
+                picks = await recallInto(trace, view, dense)
             } catch (e) {
                 picks = []
                 trace.outcome = 'error'
@@ -320,13 +381,48 @@ export function createLoreRecallStep(args: LoreRecallStepArgs): LoreRecallTap {
                 trace.items = []
                 trace.budget.used = 0
             }
+            requestFill(view, dense, trace.outcome)
             trace.ms = Math.max(0, safeNow() - startedAt)
             publishLoreTrace(trace)
             return mode === 'inject' && trace.outcome === 'placed' ? picks : []
         },
     }
 
-    async function recallInto(trace: ChroLoreTrace, view: LoreRecallView): Promise<number[]> {
+    /** Settles what the dense side of this send is; null when the step has no embedder. A throw is an `internal` off, never an error. */
+    function denseContext(): LoreDenseContext | null {
+        if (!deps.embedder) return null
+        try {
+            const resolved = deps.embedder()
+            if (!resolved.embedder) return { kind: 'off', reason: resolved.reason ?? 'unavailable', floor: null }
+            const modelKey = resolved.embedder.modelKey
+            const floor = (deps.denseFloor ?? loreDenseFloor)(modelKey)
+            if (floor === null) return { kind: 'off', reason: 'no-floor', floor: null }
+            if (!deps.vectors) return { kind: 'off', reason: 'internal', floor }
+            return { kind: 'on', embedder: resolved.embedder, modelKey, floor, vectors: deps.vectors, st: deps.vectors.prepare(modelKey) }
+        } catch {
+            return { kind: 'off', reason: 'internal', floor: null }
+        }
+    }
+
+    /** Asks the fill to cover this lore. It never embeds or awaits, and it does not depend on how far the dense path got. */
+    function requestFill(view: LoreRecallView, dense: LoreDenseContext | null, outcome: LoreRecallOutcome): void {
+        if (!dense || dense.kind !== 'on' || dense.st.storage === 'none' || dense.st.stopped || outcome === 'error') return
+        try {
+            dense.vectors.request({
+                ownerKey,
+                entries: view.entries,
+                moduleOwners: view.moduleOwners,
+                linkedIds: view.linkedIds,
+                modelKey: dense.modelKey,
+                fingerprint: loreFingerprint(view),
+            })
+        } catch {
+            // A fill request never fails the send.
+        }
+    }
+
+    async function recallInto(trace: ChroLoreTrace, view: LoreRecallView, dense: LoreDenseContext | null): Promise<number[]> {
+        if (dense && dense.kind === 'off') trace.dense = offStatus(dense.reason, dense.floor)
         const ready = deps.store.ensure(ownerKey, view)
         trace.index = deps.store.info()
         if (view.cutForBudget) {
@@ -348,16 +444,58 @@ export function createLoreRecallStep(args: LoreRecallStepArgs): LoreRecallTap {
         const scoring = scoreLoreCandidates(ready.bm25, query, tau)
         trace.query.terms = scoring.qTokens.length
         trace.admission.rejected = scoring.rejected
-        if (scoring.ranked.length === 0) {
-            trace.outcome = scoring.rejected > 0 ? 'nothing-admitted' : 'no-candidates'
-            return []
-        }
         const lookup = createLoreLiveLookup(view, (i) => view.missed.has(i), deps.hash)
         const taken: number[] = []
         const takenSet = new Set<number>()
         let used = 0
         let rebuild = false
-        for (let rank = 0; rank < scoring.ranked.length; rank++) {
+        let run: LoreDenseRun | null = null
+        if (dense && dense.kind === 'on') {
+            const counted = { ...trace.candidates }
+            try {
+                run = await denseRunOf(trace, view, dense, ready, scoring, lookup, () => { rebuild = true })
+            } catch {
+                run = null
+                rebuild = false
+                trace.candidates = counted
+                trace.dense = offStatus('internal', dense.floor)
+            }
+        }
+        if (scoring.ranked.length === 0 && (!run || run.fused.length === 0)) {
+            trace.outcome = scoring.rejected > 0 ? 'nothing-admitted' : 'no-candidates'
+            return []
+        }
+        const place = async (i: number, lexical: number, score: number, ranks: { dense: number | null, fused: number, cosine: number | null } | null): Promise<void> => {
+            trace.candidates.eligible++
+            trace.renders++
+            const rendered = await view.render(i)
+            if (rendered.text.trim() === '') {
+                trace.droppedEmpty++
+                return
+            }
+            if (!(used + rendered.tokens <= view.limit)) return
+            used += rendered.tokens
+            taken.push(i)
+            takenSet.add(i)
+            const src = sourceOfIndex(view, i)
+            const item: ChroLoreTraceItem = {
+                source: { kind: 'lore', from: src.from, index: src.index, name: loreEntryName(view.entries[i]) },
+                rank: ranks ? { lexical, dense: ranks.dense, fused: ranks.fused } : { lexical, dense: null, fused: null },
+                score,
+                tokens: rendered.tokens,
+            }
+            if (ranks) item.cosine = ranks.cosine
+            trace.items.push(item)
+        }
+        if (run) {
+            for (let f = 0; f < run.fused.length; f++) {
+                if (taken.length >= maxPicks || trace.renders >= maxRenders) break
+                const i = run.fused[f].index
+                if (takenSet.has(i)) continue
+                const lexical = run.lexicalOf.get(i)
+                await place(i, lexical?.rank ?? 0, lexical?.score ?? 0, { dense: run.denseRankOf.get(i) ?? null, fused: f + 1, cosine: run.cosineOf.get(i) ?? null })
+            }
+        } else for (let rank = 0; rank < scoring.ranked.length; rank++) {
             if (taken.length >= maxPicks || trace.renders >= maxRenders) break
             const { doc, score } = scoring.ranked[rank]
             const res = lookup.resolve(ready.docs[doc])
@@ -384,24 +522,7 @@ export function createLoreRecallStep(args: LoreRecallStepArgs): LoreRecallTap {
                 trace.candidates.staticExcluded++
                 continue
             }
-            trace.candidates.eligible++
-            trace.renders++
-            const rendered = await view.render(i)
-            if (rendered.text.trim() === '') {
-                trace.droppedEmpty++
-                continue
-            }
-            if (!(used + rendered.tokens <= view.limit)) continue
-            used += rendered.tokens
-            taken.push(i)
-            takenSet.add(i)
-            const src = sourceOfIndex(view, i)
-            trace.items.push({
-                source: { kind: 'lore', from: src.from, index: src.index, name: loreEntryName(view.entries[i]) },
-                rank: { lexical: rank + 1, dense: null, fused: null },
-                score,
-                tokens: rendered.tokens,
-            })
+            await place(i, rank + 1, score, null)
         }
         trace.budget.used = used
         if (rebuild) deps.store.requestRebuild(ownerKey, view)
@@ -411,5 +532,123 @@ export function createLoreRecallStep(args: LoreRecallStepArgs): LoreRecallTap {
         }
         trace.outcome = mode === 'inject' ? 'placed' : 'would-place'
         return taken
+    }
+
+    /**
+     * The dense side of one send, after the lexical scoring: null whenever dense is unavailable (the walk then stays
+     * lexical), otherwise the fused order. It awaits only the raced query, never the store, the load or an entry embed.
+     */
+    async function denseRunOf(
+        trace: ChroLoreTrace,
+        view: LoreRecallView,
+        dense: LoreDenseOn,
+        ready: ReadyLoreIndex,
+        scoring: LoreScoring,
+        lookup: LoreLiveLookup,
+        markRebuild: () => void,
+    ): Promise<LoreDenseRun | null> {
+        const { vectors, st, embedder, modelKey, floor } = dense
+        const startedAt = safeNow()
+        const record = (state: DenseState, reason: string | null, extra: Partial<LoreDenseStatus> = {}): null => {
+            trace.dense = { state, reason, vectors: 0, candidates: 0, denseOnly: 0, floor, queryMs: 0, ms: Math.max(0, safeNow() - startedAt), ...extra }
+            return null
+        }
+        if (st.storage === 'none') return record('off', 'no-store')
+        if (st.storage === 'pending') return record('building', 'loading')
+        if (st.stopped) return record('paused', 'error')
+        const pause = currentDensePause()
+        if (pause) return record('paused', pause.reason)
+        if (!st.loaded) return record('building', 'loading')
+
+        // Eligible candidates: keyword misses that pass the static rules with the scan's own decorators and hold a body.
+        const candidates: Array<{ i: number, hash: string }> = []
+        for (const [i, missed] of view.missed) {
+            const entry = view.entries[i]
+            if (!entry || missed.body === '') continue
+            if (staticExclusion(entry, missed.decorators, view.linkedIds) !== null) continue
+            candidates.push({ i, hash: rawHash(missed.body) })
+        }
+        const stored: Array<Float32Array | undefined> = new Array<Float32Array | undefined>(view.entries.length)
+        let have = 0
+        for (const c of candidates) {
+            const v = vectors.lookup(modelKey, c.hash)
+            if (!v) continue
+            stored[c.i] = v
+            have++
+        }
+        if (have < candidates.length) vectors.noteMissing()
+        const counts = { vectors: have, candidates: candidates.length }
+        if (isEnglishOnlyHypaModel(modelKey.split('|')[0]) && hasCjkScript(query)) return record('off', 'script', counts)
+        if (candidates.length === 0) return record('off', 'no-candidates', counts)
+        if (have === 0) return record('building', st.busy ? 'fill-busy' : 'no-vectors', counts)
+        if (st.busy) return record('partial', 'fill-busy', counts)
+        if (st.queryPending) return record('off', 'query-pending', counts)
+
+        const queryStart = safeNow()
+        const pending = (async () => embedder.embedQuery(queryInput(query)))()
+        vectors.trackQuery(pending)
+        let q: Float32Array
+        try {
+            q = await raceTimeout(pending, deps.queryTimeoutMs ?? QUERY_TIMEOUT_MS)
+        } catch (e) {
+            const queryMs = Math.max(0, safeNow() - queryStart)
+            if (e instanceof DenseTimeoutError) return record('off', 'timeout', { ...counts, queryMs })
+            return record('paused', pauseDenseAfter(e), { ...counts, queryMs })
+        }
+        const queryMs = Math.max(0, safeNow() - queryStart)
+        if (candidates.some((c) => stored[c.i] !== undefined && stored[c.i]!.length !== q.length)) vectors.noteQueryDim(modelKey, q.length)
+        const order = loreCosineOrder(q, stored)
+
+        // The lexical list, resolved eagerly into live entries by the same rules the lexical walk applies.
+        const lexicalOf = new Map<number, { rank: number, score: number }>()
+        const blocked = new Set<number>()
+        const lex: number[] = []
+        for (let rank = 0; rank < scoring.ranked.length; rank++) {
+            const { doc, score } = scoring.ranked[rank]
+            const res = lookup.resolve(ready.docs[doc])
+            if (res.kind === 'prefiltered') continue
+            if (res.indexes.length === 0) {
+                trace.candidates.identityMiss++
+                markRebuild()
+                continue
+            }
+            if (res.indexes.length >= 2) {
+                trace.candidates.duplicate++
+                for (const j of res.indexes) blocked.add(j)
+                continue
+            }
+            const i = res.indexes[0]
+            if (lexicalOf.has(i)) continue
+            const missed = view.missed.get(i)
+            if (!missed) continue
+            const exclusion = staticExclusion(view.entries[i], missed.decorators, view.linkedIds)
+            if (exclusion === 'linked') {
+                trace.candidates.linked++
+                continue
+            }
+            if (exclusion === 'static') {
+                trace.candidates.staticExcluded++
+                continue
+            }
+            lexicalOf.set(i, { rank: rank + 1, score })
+            lex.push(i)
+        }
+        const denseRankOf = new Map<number, number>()
+        const cosineOf = new Map<number, number>()
+        order.forEach((d, pos) => {
+            denseRankOf.set(d.index, pos + 1)
+            cosineOf.set(d.index, d.cosine)
+        })
+        const fused = fuseLore(lex, order, floor).filter((m) => !blocked.has(m.index))
+        let reason: string | null = null
+        if (st.storage === 'memory-only') reason = 'persist-failed'
+        else if (st.storage === 'read-only') reason = 'read-only'
+        else if (st.capped) reason = 'cap'
+        record(have === candidates.length ? 'ready' : 'partial', reason, {
+            ...counts,
+            denseOnly: fused.reduce((n, m) => n + (lexicalOf.has(m.index) ? 0 : 1), 0),
+            queryMs,
+        })
+        return { fused, lexicalOf, denseRankOf, cosineOf }
     }
 }

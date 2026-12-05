@@ -47,6 +47,17 @@ const h = vi.hoisted(() => ({
     modelInfo: {} as Record<string, unknown>,
     /** Runs inside every model-info lookup (the send looks the model up once before the prompt loop, and once per message that holds an inlay). */
     onModelInfo: null as null | (() => void),
+    /** What the platform stand-in answers for a phone page. */
+    mobile: false,
+    /** The floor the lore dense stand-in answers; null (no floor) keeps every S1 row lexical. */
+    loreFloor: vi.fn((_modelKey: string): number | null => null),
+    /** Every document batch the hypamemory stand-in embedded. */
+    embedCalls: [] as string[][],
+    /** Every query the hypamemory stand-in embedded. */
+    queryCalls: [] as string[],
+    /** Set by the dense rows: the vector function and the in-flight wrapper the stand-in uses. */
+    vec: null as null | ((text: string) => Float32Array),
+    inflight: null as null | (<T>(kind: 'embed', fn: () => Promise<T>) => Promise<T>),
     /** What the Android-transport stand-in answers. */
     android: false,
 }))
@@ -99,6 +110,7 @@ vi.mock(import('../../storage/tauriByteTransport'), async (importOriginal) => {
 vi.mock(import('../../platform'), () => ({
     isTauri: false,
     isNodeServer: false,
+    get isMobile() { return h.mobile },
 }) as unknown as typeof import('../../platform'))
 
 vi.mock(import('../../stores.svelte'), () => {
@@ -186,9 +198,28 @@ vi.mock(import('../files/inlays'), () => ({
 }) as unknown as typeof import('../files/inlays'))
 
 vi.mock(import('../memory/hypamemory'), () => ({
+    localModels: {
+        models: {
+            MiniLM: 'Xenova/all-MiniLM-L6-v2', MiniLMGPU: 'Xenova/all-MiniLM-L6-v2', nomic: 'nomic-ai/nomic-embed-text-v1.5', nomicGPU: 'nomic-ai/nomic-embed-text-v1.5',
+            bgeSmallEn: 'Xenova/bge-small-en-v1.5', bgeSmallEnGPU: 'Xenova/bge-small-en-v1.5', bgem3: 'Xenova/bge-m3', bgem3GPU: 'Xenova/bge-m3',
+            multiMiniLM: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2', multiMiniLMGPU: 'Xenova/paraphrase-multilingual-MiniLM-L12-v2',
+            bgeM3Ko: 'HyperBlaze/BGE-m3-ko', bgeM3KoGPU: 'HyperBlaze/BGE-m3-ko', multiE5Small: 'Xenova/multilingual-e5-small',
+        },
+        gpuModels: ['MiniLMGPU', 'nomicGPU', 'bgeSmallEnGPU', 'bgem3GPU', 'multiMiniLMGPU', 'bgeM3KoGPU'],
+    },
     HypaProcesser: class {
         async addText() {}
         async similaritySearch() { return [] }
+        async getEmbeds(input: string | string[], _type?: 'query' | 'document') {
+            const text = Array.isArray(input) ? input.join(' ') : input
+            h.queryCalls.push(text)
+            return [Array.from(h.vec?.(text) ?? new Float32Array(1))]
+        }
+        async embedDocuments(texts: string[]) {
+            h.embedCalls.push(texts)
+            const run = async () => texts.map((t) => h.vec?.(t) ?? new Float32Array(1))
+            return h.inflight ? h.inflight('embed', run) : run()
+        }
     },
 }) as unknown as typeof import('../memory/hypamemory'))
 
@@ -334,6 +365,17 @@ vi.mock(import('../transformers'), () => ({
 vi.mock(import('../memory/chroMemory/loreRecall'), async (importOriginal) => {
     const actual = await importOriginal()
     return { ...actual, createLoreRecallStep: vi.fn(actual.createLoreRecallStep) } as typeof actual
+})
+
+// A floor row per test: S1 rows keep `null` (no floor, so lexical only); the dense rows set 0.5. The factory tolerates a
+// missing module, so the base still loads this file.
+vi.mock('../memory/chroMemory/loreDense', async (importOriginal) => {
+    try {
+        const actual = await importOriginal<Record<string, unknown>>()
+        return { ...actual, loreDenseFloor: (modelKey: string) => h.loreFloor(modelKey) }
+    } catch {
+        return {}
+    }
 })
 
 //#endregion
@@ -1014,4 +1056,123 @@ describe('lore recall on the send path', () => {
             expect(get(loreTraceStore)).toBeNull()
         })
     })
-})
+
+    describe('S2 dense recall on the send path (guard unless named a reproducer)', () => {
+        let dense: typeof import('../memory/chroMemory/dense')
+        let injectStore: typeof import('../../storage/store/appStore').injectAppStore
+        let pageMode: typeof import('../../storage/pageStorageMode')
+        let memStore: ReturnType<typeof import('../files/tests/memoryByteStore').createMemoryByteStore>
+        let fixtures: typeof import('../memory/chroMemory/tests/denseFixtures')
+
+        // The dense-only pair: the entry shares no token with the query, the concept vectors put them together.
+        const DENSE_TARGET = 'hound kennel canine pack'
+        const DENSE_QUERY = 'puppy'
+        const denseLores = () => [loreEntry('hound', DENSE_TARGET), ...Array.from({ length: 5 }, (_, i) => loreEntry(`filler${i}`, `filler number ${i} market weather harvest road`))]
+        const denseMessages = () => Array.from({ length: COUNT }, (_, i) => msg(i % 2 === 0 ? 'user' : 'char', body100(i) + (i === COUNT - 1 ? ` ${DENSE_QUERY}` : '')))
+        const denseDb = { ...onDb, hypaModel: 'MiniLM' }
+
+        beforeAll(async () => {
+            dense = await import('../memory/chroMemory/dense')
+            injectStore = (await import('../../storage/store/appStore')).injectAppStore
+            pageMode = await import('../../storage/pageStorageMode')
+            fixtures = await import('../memory/chroMemory/tests/denseFixtures')
+        })
+
+        async function resetSingletons(): Promise<void> {
+            // The lore vector singletons live in the send module; a reset exported from anywhere else would be a silent no-op.
+            const mod = await import('../index.svelte') as { resetLoreVectorsForTests?: () => void }
+            mod.resetLoreVectorsForTests?.()
+        }
+
+        beforeEach(async () => {
+            const { createMemoryByteStore } = await import('../files/tests/memoryByteStore')
+            memStore = createMemoryByteStore()
+            injectStore(memStore, 'tauri')
+            pageMode.setPageStorageMode({ kind: 'store2' } as Parameters<typeof pageMode.setPageStorageMode>[0])
+            dense.resetDensePauseForTests()
+            await resetSingletons()
+            h.mobile = false
+            h.loreFloor.mockImplementation(() => 0.5)
+            h.vec = fixtures.conceptVector
+            h.embedCalls.length = 0
+            h.queryCalls.length = 0
+            h.inflight = null
+        })
+
+        afterEach(async () => {
+            vi.useRealTimers()
+            await resetSingletons()
+            injectStore(null)
+            pageMode.resetPageStorageModeForTests()
+            h.mobile = false
+            h.loreFloor.mockImplementation(() => null)
+            h.vec = null
+            h.inflight = null
+        })
+
+        test('R3 dense recall: a dense-only entry is placed on a later send once the idle fill has stored its vector', async () => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(denseDb, onChar, denseMessages(), denseLores())
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            const second = await sendWith(denseDb, onChar, denseMessages(), denseLores())
+            expect(second.ok).toBe(true)
+            expect(requestHas(DENSE_TARGET)).toBe(true)
+            expect(second.lore).not.toBeNull()
+            expect(second.lore!.outcome).toBe('placed')
+        })
+
+        test('G3 remote model: no document or query is embedded and the byte store is never written', async () => {
+            const remote = await recallSend({ ...onDb, hypaModel: 'openai3small' }, onChar, denseMessages(), denseLores())
+            expect(remote.ok).toBe(true)
+            expect(h.embedCalls).toHaveLength(0)
+            expect(h.queryCalls).toHaveLength(0)
+            expect([...memStore.files.keys()].filter((k) => k.startsWith('derived/lore-vectors/'))).toEqual([])
+            expect(requestHas(DENSE_TARGET)).toBe(false)
+        })
+
+        test('G4 phone: the dense leg is off and embeds nothing', async () => {
+            h.mobile = true
+            const phone = await recallSend(denseDb, onChar, denseMessages(), denseLores())
+            expect(phone.ok).toBe(true)
+            expect(h.embedCalls).toHaveLength(0)
+            expect(h.queryCalls).toHaveLength(0)
+            expect(requestHas(DENSE_TARGET)).toBe(false)
+        })
+
+        test('G21 Lore Plus off: no lore vector key is listed, read, written or deleted', async () => {
+            await sendWith(denseDb, {}, denseMessages(), denseLores())
+            await settled()
+            await sendWith(denseDb, {}, denseMessages(), denseLores())
+            expect(h.embedCalls).toHaveLength(0)
+            expect([...memStore.files.keys()].filter((k) => k.startsWith('derived/lore-vectors/'))).toEqual([])
+        })
+
+        test('G35 order: a hung list does not stop a fresh fill after the singletons reset', async () => {
+            const realList = memStore.list.bind(memStore)
+            let hung = true
+            memStore.list = ((...args: Parameters<typeof memStore.list>) => hung ? new Promise<never>(() => {}) : realList(...args)) as typeof memStore.list
+            await sendWith(denseDb, onChar, denseMessages(), denseLores())
+            await settled()
+            hung = false
+            await resetSingletons()
+            dense.resetDensePauseForTests()
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(denseDb, onChar, denseMessages(), denseLores())
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            expect(h.embedCalls.length).toBeGreaterThan(0)
+        })
+
+        test('S22 parity: a model with no floor row reports dense off and touches no store key', async () => {
+            h.loreFloor.mockImplementation(() => null)
+            const r = await recallSend(denseDb, onChar, denseMessages(), denseLores())
+            expect(r.ok).toBe(true)
+            expect(h.embedCalls).toHaveLength(0)
+            expect(memStore.files.size).toBe(0)
+            expect(r.lore).not.toBeNull()
+            expect(r.lore!.dense).toMatchObject({ state: 'off', reason: 'no-floor' })
+        })
+    })})
