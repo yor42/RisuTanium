@@ -1,0 +1,38 @@
+{
+ "note": "local model loaded, GPU ~23.9/24 GB used, i9-13900KF/RTX 3090 best-case hardware, not a phone",
+ "arm": "a1",
+ "seed": 5283,
+ "limit": null,
+ "itemCount": 819,
+ "datasetHash": "9ccf7ae073bfe0c1e9ef06d2cfcd96202d810d503b8b79aaf43523aec27265d7",
+ "promptHash": "1a9d54a4e6f31a179b5db62053111280e723e08f72e5ccae29f821b3f06d2cba",
+ "classifierHash": "0f5cee1be9068aac5bfa3d2c9658a913c13c3a728e59f170a14e59a086816b70",
+ "maxTokens": 2048,
+ "retryFailed": false,
+ "probe": {
+  "baseUrl": "http://127.0.0.1:9931",
+  "model": "Qwen4-35B-A3B-Q4_K_M",
+  "loaded": true,
+  "contextLength": 100352,
+  "healthMs": 29
+ },
+ "caps": {
+  "flag": 900,
+  "env": null,
+  "effective": 900
+ },
+ "timeoutMs": 60000,
+ "startedAt": "2026-12-05T07:47:20.965Z",
+ "resumes": 1,
+ "hardware": {
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",
+  "cpus": 32,
+  "totalMemGb": 63.8,
+  "freeMemGb": 11.1,
+  "nvidiaSmi": "NVIDIA GeForce RTX 3090, 23781 MiB, 24576 MiB"
+ },
+ "finishedAt": "2026-12-05T08:17:17.277Z",
+ "requestsSent": 785,
+ "precheckAnswered": 187,
+ "exitCode": 0
+}
