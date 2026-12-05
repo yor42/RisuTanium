@@ -193,6 +193,8 @@ const EMBEDDED = [
     'src/lib/ChatScreens/PartialEditController.svelte',
     // The chat-level "still replying" status above the shell composer (#514).
     'src/lib/ChatScreens/ReplyRunningNotice.svelte',
+    // The slash-command list above both chat composers (#1399).
+    'src/lib/ChatScreens/SlashSuggest.svelte',
     'src/lib/ChatScreens/Suggestion.svelte',
     // Enters through the TaskYieldHarness test harness; in production App renders it over the chat.
     'src/lib/Others/AlertComp.svelte',
