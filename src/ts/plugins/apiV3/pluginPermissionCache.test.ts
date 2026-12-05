@@ -84,6 +84,35 @@ describe('PluginPermissionSessionCache', () => {
         expect(cache.get('new-script-hash', 'db')).toBeUndefined()
     })
 
+    it('serves a grant until its expiry instant and drops it one millisecond later', () => {
+        const cache = new PluginPermissionSessionCache()
+
+        cache.set('script-hash', 'db', true, 1000)
+
+        expect(cache.get('script-hash', 'db', 999)).toBe(true)
+        expect(cache.get('script-hash', 'db', 1000)).toBe(true)
+        expect(cache.get('script-hash', 'db', 1001)).toBeUndefined()
+        expect(cache.get('script-hash', 'db', 0)).toBeUndefined()
+    })
+
+    it('never expires a decision stored without an expiry', () => {
+        const cache = new PluginPermissionSessionCache()
+
+        cache.set('script-hash', 'mainDom', true)
+        cache.set('script-hash', 'sendChat', false)
+
+        expect(cache.get('script-hash', 'mainDom', Number.MAX_SAFE_INTEGER)).toBe(true)
+        expect(cache.get('script-hash', 'sendChat', Number.MAX_SAFE_INTEGER)).toBe(false)
+    })
+
+    it('expires against the real clock when no time is passed', () => {
+        const cache = new PluginPermissionSessionCache()
+
+        cache.set('script-hash', 'db', true, Date.now() - 1)
+
+        expect(cache.get('script-hash', 'db')).toBeUndefined()
+    })
+
     it('preserves the existing persistent permission key format', () => {
         expect(getPluginPermissionKey('script-hash', 'provider')).toBe('script-hash_provider')
     })

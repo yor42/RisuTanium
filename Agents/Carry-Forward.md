@@ -523,14 +523,14 @@ Source: the [Roadmap](Roadmap.md) batch 39 section and the CHORE-624 row; the pl
 - **W2a's optional items** (Report 35 section 12): skip the image-prompt request when there is no
   reply to append to; align the non-streaming continue whose target is already missing with the
   streaming one.
-- **The upstream batch** (`MC-101`; ledger rows 302-303) leaves three items, all the same on
-  `upstream/main`:
-  - a session-cached plugin permission grant skips the periodic reconfirm for the rest of the
-    session;
-  - `hasher` (`src/ts/parser/parser.svelte.ts`) needs `crypto.subtle`, so plugin permission checks
-    throw on a plain-HTTP LAN origin;
-  - a partial `loadoutApplyOptions` object, which only a hand-edited save can hold, hides the missing
-    toggles.
+- **The upstream batch** (`MC-101`; ledger rows 302-303) left three items, all the same on
+  `upstream/main`. All three are now resolved in the fork:
+  - a session-cached plugin permission grant skipped the periodic reconfirm for the rest of the
+    session: resolved by #1378 (a cached grant now expires 3 days after its grant time);
+  - `hasher` (`src/ts/parser/parser.svelte.ts`) needed `crypto.subtle`, so plugin permission checks
+    threw on a plain-HTTP LAN origin: resolved earlier by #443 (`hasher` now uses `sha256Hex`);
+  - a partial `loadoutApplyOptions` object, which only a hand-edited save can hold, hid the missing
+    toggles: resolved by #1378 (loading fills each missing toggle with its default, on).
 - **Escape on alerts stage 2 residuals** (Report 41 section 7):
   - the hosted first-run password prompt, if two ever run at once, would now be asked in turn, and
     the server refuses the second password without telling the client;

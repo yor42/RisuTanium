@@ -633,3 +633,95 @@ describe('guard (D12): the getters never ask for dbWrite', () => {
         expect(promptTexts()).toEqual([dbPromptText(script)])
     })
 })
+
+describe('a session grant of a periodic permission lapses with the 3-day window', () => {
+    const START = Date.parse('2030-01-01T00:00:00Z')
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(START)
+    })
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    test.each(['db', 'dbWrite'] as const)('E1: a fresh %s grant is asked again once 3 days and 1 ms have passed', async (permission) => {
+        const api = makeApi(`e1-${permission}`)
+
+        expect(await api.requestPluginPermission(permission)).toBe(true)
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+
+        vi.setSystemTime(START + 3 * DAY_MS)
+        expect(await api.requestPluginPermission(permission)).toBe(true)
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+
+        vi.setSystemTime(START + 3 * DAY_MS + 1)
+        expect(await api.requestPluginPermission(permission)).toBe(true)
+        expect(alertConfirmMock).toHaveBeenCalledTimes(2)
+    })
+
+    test('E2: a grant taken from the store is asked again 3 days after the stored grant time', async () => {
+        const script = 'e2-stored'
+        await seedStoredGrant(script, 'dbWrite', 2 * DAY_MS)
+        const api = makeApi(script)
+
+        expect(await api.requestPluginPermission('dbWrite')).toBe(true)
+        expect(alertConfirmMock).not.toHaveBeenCalled()
+
+        vi.setSystemTime(START + DAY_MS)
+        expect(await api.requestPluginPermission('dbWrite')).toBe(true)
+        expect(alertConfirmMock).not.toHaveBeenCalled()
+
+        vi.setSystemTime(START + DAY_MS + 1)
+        expect(await api.requestPluginPermission('dbWrite')).toBe(true)
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('E3: a setter after the window asks for the consent again and a no stops the write', async () => {
+        const script = 'e3-setter'
+        const api = makeApi(script)
+        await api.setDatabase(databaseUpdate)
+        expect(alertConfirmMock).toHaveBeenCalledTimes(2)
+        installDb()
+        answers.dbWrite = false
+        const before = live()
+
+        vi.setSystemTime(START + 3 * DAY_MS + 1)
+        const outcome = await settle(() => api.setDatabase(databaseUpdate))
+
+        expect(outcome.rejected).toBe(true)
+        expect(live()).toEqual(before)
+    })
+
+    test('guard (E4): within 3 days a granted permission is not asked again', async () => {
+        const api = makeApi('e4-within')
+
+        await api.requestPluginPermission('db')
+        vi.setSystemTime(START + 2 * DAY_MS)
+        await api.requestPluginPermission('db')
+
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('guard (E5): a grant of a permission that is never re-asked is not asked again past 3 days', async () => {
+        const api = makeApi('e5-fetchLogs')
+
+        await api.requestPluginPermission('fetchLogs')
+        vi.setSystemTime(START + 30 * DAY_MS)
+        await api.requestPluginPermission('fetchLogs')
+
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('guard (E6): a denial stays cached for the session past 3 days', async () => {
+        answers.db = false
+        const api = makeApi('e6-denied')
+
+        expect(await api.requestPluginPermission('db')).toBe(false)
+        vi.setSystemTime(START + 30 * DAY_MS)
+        expect(await api.requestPluginPermission('db')).toBe(false)
+
+        expect(alertConfirmMock).toHaveBeenCalledTimes(1)
+    })
+})

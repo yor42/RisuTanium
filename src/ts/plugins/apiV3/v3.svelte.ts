@@ -5,7 +5,7 @@ import { modulesCopyAt, readStubBodies } from "./moduleStubCopy.svelte";
 import { ensureCurrentModules } from "src/ts/process/moduleEnsure";
 import { hasModuleStubs, unloadedModulesOf } from "src/ts/process/moduleRefList";
 import { createSendSubject, originOf, resolveOriginWithHint, type Origin, type OriginHint } from "src/ts/process/chatOrigin";
-import { createPluginScriptHashGetter, getPluginPermissionKey, PluginPermissionSessionCache, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
+import { createPluginScriptHashGetter, getPluginPermissionKey, PLUGIN_PERMISSION_RECONFIRM_MS, PluginPermissionSessionCache, runWithPluginPermission, type PluginPermission } from "./pluginPermissionCache";
 import { getCurrentCharacter, getCurrentChat, getDatabase, type Chat } from "src/ts/storage/database.svelte";
 import { markCharacterForSave } from "src/ts/storage/characterSaveMarks";
 import {
@@ -742,12 +742,17 @@ const requestPluginPermission = async (pluginName: string, scriptHash: string, p
     const permissionKey = getPluginPermissionKey(scriptHash, permissionDesc)
 
     let requiresReconfirm = false;
+    // A session grant of a 'periodically' permission lapses with the stored grant.
+    let storedGrantExpiresAt: number | undefined
 
     if(reconfirm === 'periodically'){
         const lastGrantTime:number = await permissionForage.getItem(pluginName + '_' + permissionDesc + '_lastGrantTime');
         const now = Date.now();
-        if(!lastGrantTime || now - lastGrantTime > 3 * 24 * 60 * 60 * 1000){ //3 days
+        if(!lastGrantTime || now - lastGrantTime > PLUGIN_PERMISSION_RECONFIRM_MS){
             requiresReconfirm = true;
+        }
+        else{
+            storedGrantExpiresAt = lastGrantTime + PLUGIN_PERMISSION_RECONFIRM_MS
         }
     }
     else if(reconfirm === true){
@@ -755,7 +760,7 @@ const requestPluginPermission = async (pluginName: string, scriptHash: string, p
     }
 
     if(!requiresReconfirm && await permissionForage.getItem(permissionKey)){
-        permissionSessionCache.set(scriptHash, permissionDesc, true)
+        permissionSessionCache.set(scriptHash, permissionDesc, true, storedGrantExpiresAt)
         return true;
     }
 
@@ -763,10 +768,11 @@ const requestPluginPermission = async (pluginName: string, scriptHash: string, p
     const alertTitle = permissionConsentTexts[permissionDesc]().replace('{}', pluginName)
     const conf = await alertConfirm(alertTitle)
     if(conf && permissionKey){
-        permissionSessionCache.set(scriptHash, permissionDesc, true)
+        const grantTime = Date.now()
+        permissionSessionCache.set(scriptHash, permissionDesc, true, reconfirm === 'periodically' ? grantTime + PLUGIN_PERMISSION_RECONFIRM_MS : undefined)
         await permissionForage.setItem(permissionKey, true);
         if(reconfirm === 'periodically'){
-            await permissionForage.setItem(pluginName + '_' + permissionDesc + '_lastGrantTime', Date.now());
+            await permissionForage.setItem(pluginName + '_' + permissionDesc + '_lastGrantTime', grantTime);
         }
         return true;
     }
