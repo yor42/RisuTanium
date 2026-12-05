@@ -206,7 +206,7 @@
         </div>
 
         <div role="tabpanel" data-part="studio-display-panel" data-seg="assets" hidden={segment !== 'assets'} class="flex flex-col gap-3">
-            {#if segment === 'assets' && DBState.db.newImageHandlingBeta}
+            {#if segment === 'assets'}
                 {@render flagRow(language.insertAssetPrompt, assetCommandControl)}
                 <div class="flex flex-col gap-1">
                     <label id="{idBase}-style-label" for="{idBase}-style" class="font-bold">{language.assetStyle}</label>

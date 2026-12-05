@@ -271,14 +271,13 @@ describe('close names', () => {
         expect(previewOf('{{image::smile}} {{image::SMILE}}').closeNames).toEqual([])
     })
 
-    test('an img src near a module asset reports it; a macro with the same name does not; with the setting off neither does', () => {
+    test('an img src near a module asset reports it; a macro with the same name does not', () => {
         const modules: ModuleSource[] = [{ id: 'm', name: 'pack', assets: [['smile_m', 'p']] }]
         const text = '<img src="smile_n"> {{img::smile_n}} <img src="sm">'
         const rows: Rows = [assetRow('a', 'assets/a.png'), assetRow('b', 'assets/a.png')]
         const run = (settings: Partial<typeof DEFAULT_SETTINGS>) => buildMergePreview(
             characterOwner({ additionalAssets: rows, desc: text }), 'asset', groupOf(rows, ['a', 'b']), 'a', modules, { ...DEFAULT_SETTINGS, ...settings })
         expect(run({}).closeNames.map((entry) => [entry.name, entry.via, entry.before, entry.after])).toEqual([['smile_n', 'imgSrc', 'smile_m', 'smile_m']])
-        expect(run({ newImageHandlingBeta: false }).closeNames).toEqual([])
     })
 
     test('a module owner lists near names through img src only, over its own rows', () => {

@@ -365,7 +365,7 @@ describe('CharConfigPanel (character) accessible names', () => {
                 additionalAssets: [['one', 'one.png', 'png'], ['two', 'two.png', 'png']],
                 prebuiltAssetExclude: ['two.png'],
             },
-            db: { useAdditionalAssetsPreview: true, newImageHandlingBeta: true },
+            db: { useAdditionalAssetsPreview: true },
         })
         await pickView(target, 2)
         expect(unnamed(target)).toEqual([])

@@ -299,7 +299,7 @@ describe('CharConfigPanel value control names', () => {
     })
 
     test('additional assets page: the asset style select is named by its visible label', async () => {
-        const target = await show(1, { db: { newImageHandlingBeta: true } })
+        const target = await show(1, { db: { newImageHandlingBeta: false } })
         await pickView(target, 2)
         // The insert-asset-prompt checkbox shares the select's parent and shows its own text, so it is not the select's toggle.
         expect(fieldNameProblems(target, names(language.assetStyle))).toEqual([])

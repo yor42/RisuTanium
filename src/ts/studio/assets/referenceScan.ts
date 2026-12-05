@@ -299,7 +299,6 @@ export type NameRow = readonly [name: string, ...rest: string[]]
 export interface CloseMatchSettings {
     assetMaxDifference: number
     legacyMediaFindings: boolean
-    newImageHandlingBeta: boolean
 }
 
 export type CloseMatchPath = 'macro' | 'imgSrc'
@@ -342,7 +341,7 @@ function trimmedName(value: string): string {
  * alone are searched for the nearest by trimmed distance within `assetMaxDifference`; the first minimum wins.
  * Module rows never fuzzy-match here.
  *
- * `'imgSrc'` (a raw `<img src>`, only with `newImageHandlingBeta`): a src with `:` or longer than 200 is no
+ * `'imgSrc'` (a raw `<img src>`): a src with `:` or longer than 200 is no
  * name; the exact lookup follows (character first); a src shorter than 3 then ends; otherwise the rows whose
  * folded name starts with the src's extension-less prefix are compared by raw distance, module rows first, the
  * first minimum within `assetMaxDifference` winning. This path does not read `legacyMediaFindings`.
@@ -359,7 +358,7 @@ export function closeMatch(
 ): string | null {
     const key = assetPoolKey(name)
     if (path === 'imgSrc') {
-        if (!settings.newImageHandlingBeta || key.length > MAX_SRC_LENGTH || key.includes(':')) {
+        if (key.length > MAX_SRC_LENGTH || key.includes(':')) {
             return null
         }
     }

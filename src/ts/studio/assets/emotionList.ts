@@ -92,7 +92,7 @@ export function emotionFinderRows(rows: readonly EmotionRow[]): EmotionFinderRow
 /** What the merge source reads, at each call: the database, and the character the list shows. */
 export interface EmotionMergeDeps {
     chaId: string
-    db(): Partial<Pick<Database, 'characters' | 'assetMaxDifference' | 'legacyMediaFindings' | 'newImageHandlingBeta'>>
+    db(): Partial<Pick<Database, 'characters' | 'assetMaxDifference' | 'legacyMediaFindings'>>
 }
 
 /**
@@ -116,7 +116,6 @@ export function emotionMergeSource(deps: EmotionMergeDeps): MergeSource {
             return {
                 assetMaxDifference: db.assetMaxDifference ?? 4,
                 legacyMediaFindings: db.legacyMediaFindings === true,
-                newImageHandlingBeta: db.newImageHandlingBeta === true,
             }
         },
         countChats: (query, signal, onProgress) => countChatMentions(liveCharacter()?.chats ?? [], query, { signal, onProgress }),

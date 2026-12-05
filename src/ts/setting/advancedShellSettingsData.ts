@@ -97,7 +97,6 @@ export const ADVANCED_SHELL_SECTIONS: readonly ShellSection[] = [
             relabelled('adv.disableSeperateParameterChangeOnPresetChange', 'settingsShellAdvDisableSeparate'),
             relabelled('adv.dynamicModelRegistry', 'settingsShellAdvDynamicModelRegistry'),
             relabelled('adv.noWaitTrans', 'settingsShellAdvNoWaitTrans'),
-            relabelled('adv.newImgBeta', 'settingsShellAdvNewImgBeta'),
             relabelled('adv.remPunc', 'settingsShellAdvRemPunc'),
             relabelled('adv.openAIFlex', 'settingsShellAdvOpenAIFlex', { hintKey: 'settingsShellAdvStillExperimental' }),
             relabelled('adv.claudeCache', 'settingsShellAdvClaudeCache', { hintKey: 'settingsShellAdvStillExperimental' }),

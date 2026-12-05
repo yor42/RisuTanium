@@ -72,7 +72,6 @@ These points apply across the whole page:
 | **Additional Chat Load Count** | `chatLoadAdditionalPages` | The number of older messages that the app renders each time you scroll to the top. A higher value reduces repeated loading, but it makes each load heavier. | 15 | min 1 | always |
 | **Image Compression** | `imageCompression` | Compresses images when you export a character. If an animated image stops working after the export, try to turn this off. | true | none | always |
 | **Legacy Media Findings** | `legacyMediaFindings` | Uses the old method to find media assets, without the newer search algorithm. | not set (off, uses the new method) | none | always |
-| **New Image Handling (Beta)** | `newImageHandlingBeta` | Switches the rendering of chat images to a newer path that constructs the image body. | not set (off) | none | always |
 | **Allow all in file select** (not translated, fallback label) | `allowAllExtentionFiles` | Widens the native file picker, so it no longer restricts by extension. | not set (off) | none | always |
 | **No Wait for Translate** | `noWaitForTranslate` | When it is on, the display of the message does not wait for the auto-translate step to finish. | not set (off) | none | always |
 | **Enable Scroll to Active Character** | `enableScrollToActiveChar` | The hotkey, or Ctrl held while you drag a character, scrolls the sidebar to the active character. The sidebar opens closed folders automatically. | true | none | always |

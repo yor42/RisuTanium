@@ -246,8 +246,7 @@ describe('closeMatch against the hand-derived engine table', () => {
         expect(macro(['abcdef'], ['smile'], 'smile_')).toBeNull()
     })
 
-    test('imgSrc: nothing resolves unless newImageHandlingBeta is on', () => {
-        expect(imgSrc(['Smile.png'], [], 'smile.png', { newImageHandlingBeta: false })).toBeNull()
+    test('imgSrc: resolves a name case-insensitively with no setting beyond the distance', () => {
         expect(imgSrc(['Smile.png'], [], 'smile.PNG')).toBe('Smile.png')
     })
 

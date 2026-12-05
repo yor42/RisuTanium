@@ -1354,6 +1354,7 @@ export interface Database{
     simplifiedToolUse:boolean
     /** Kept for the upstream `.bin` round trip only; nothing reads it (CHORE-557). */
     requestLocation:string
+    /** Kept for the upstream `.bin` round trip only; nothing reads it (the new image handling is the only path). */
     newImageHandlingBeta?: boolean
     showFirstMessagePages:boolean
     streamGeminiThoughts:boolean

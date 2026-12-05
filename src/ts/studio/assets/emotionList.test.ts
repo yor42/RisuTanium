@@ -114,9 +114,9 @@ describe('emotionMergeSource', () => {
 
     test('P4: settings default to 4 and off, and follow the database; a character name falls back to its id', () => {
         const { db, source } = sourceOver([owner()])
-        expect(source.settings()).toEqual({ assetMaxDifference: 4, legacyMediaFindings: false, newImageHandlingBeta: false })
-        Object.assign(db, { assetMaxDifference: 7, legacyMediaFindings: true, newImageHandlingBeta: true })
-        expect(source.settings()).toEqual({ assetMaxDifference: 7, legacyMediaFindings: true, newImageHandlingBeta: true })
+        expect(source.settings()).toEqual({ assetMaxDifference: 4, legacyMediaFindings: false })
+        Object.assign(db, { assetMaxDifference: 7, legacyMediaFindings: true })
+        expect(source.settings()).toEqual({ assetMaxDifference: 7, legacyMediaFindings: true })
         expect(source.characterName('A')).toBe('Ann')
         expect(source.characterName('Z')).toBe('Z')
     })
