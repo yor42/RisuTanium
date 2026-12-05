@@ -458,7 +458,8 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
     // Final-pass keyword misses by `fullLore` index: the entry's key was evaluated and returned false.
     const missed = tap ? new Map<number, { body: string, decorators: string[] }>() : null
     let activatedIndexes:number[] = []
-    let disabledUIPrompts:string[] = []
+    // By `fullLore` index, for activated entries only: an entry that never reaches the prompt disables nothing.
+    const disabledUIPromptsByIndex = new Map<number, string[]>()
     let matchTimes = 0
     while(matching){
         matching = false
@@ -503,6 +504,7 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
             let order = fullLore[i].insertorder
             let priority = fullLore[i].insertorder
             let forceState:string = 'none'
+            const entryDisabledPrompts:string[] = []
             let role:'system'|'user'|'assistant' = 'system'
             let searchQueries:{
                 keys:string[],
@@ -750,7 +752,7 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                     }
                     case 'disable_ui_prompt':{
                         if(['post_history_instructions','system_prompt'].includes(arg[0])){
-                            disabledUIPrompts.push(arg[0])
+                            entryDisabledPrompts.push(arg[0])
                             return
                         }
                         return false
@@ -877,6 +879,9 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                 actives.push(active)
                 activeIndexOf.set(active, i)
                 activatedIndexes.push(i)
+                if(entryDisabledPrompts.length > 0){
+                    disabledUIPromptsByIndex.set(i, entryDisabledPrompts)
+                }
 
                 if(keepActivateAfterMatch){
                     setChatVar('__internal_ka_' + (fullLore[i].id ?? pickHashRand(5555,fullLore[i].content).toString()), 'true', flagSubject)
@@ -1103,16 +1108,25 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
             }
         }
     }
+    const disabledUIPrompts = new Set<'system_prompt'|'post_history_instructions'>()
+    for(const act of sentActives){
+        for(const part of disabledUIPromptsByIndex.get(activeIndexOf.get(act)) ?? []){
+            disabledUIPrompts.add(part as 'system_prompt'|'post_history_instructions')
+        }
+    }
     const result: {
         actives: typeof sentActives,
         matchLog: typeof matchLog,
         used: LoreUsedEntry[],
         recalled?: typeof recalled,
+        /** The prompt parts (`system_prompt`, `post_history_instructions`) switched off by a sent entry's `@@disable_ui_prompt`. */
+        disabledUIPrompts: ('system_prompt'|'post_history_instructions')[],
     } = {
         actives: sentActives,
         matchLog: matchLog,
         /** Every entry whose text reached the prompt: the sent entries in `actives` order, then merged injectors. */
         used,
+        disabledUIPrompts: [...disabledUIPrompts],
     }
     if(tap){
         result.recalled = recalled
