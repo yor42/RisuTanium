@@ -4288,6 +4288,8 @@ export const languageJapanese = {
     toolApprovalTitle: "このツール呼び出しを許可しますか？",
     toolApprovalAllowOnce: "今回のみ許可",
     toolApprovalAllowAlways: "このワークスペースでこのツールを常に許可",
+    toolApprovalAllowRunWrites: "この返信の間ファイルの書き込みを許可",
+    toolApprovalAllowRunDeletes: "この返信の間ファイルの削除を許可",
     toolApprovalAllowServer: "このチャットの間このサーバーを許可",
     toolApprovalDeny: "拒否",
     toolApprovalInstructionsWarning: "これはワークスペースの指示を変更します。AGENTS.mdとSKILL.mdファイルは、このワークスペースでの以降の実行におけるAIの動作を左右します。",
@@ -5948,6 +5950,18 @@ export const languageJapanese = {
                 stopped: "停止",
             },
             blockedByRule: "ワークスペースのルールによりブロック",
+            via: {
+                grant: "保存済みの承認",
+                run: "この返信で許可",
+                server: "サーバー許可済み",
+            },
+        },
+        allowance: {
+            chip: (classes: string) => `この返信で許可中: ${classes}`,
+            writes: "ファイルの書き込み",
+            deletes: "ファイルの削除",
+            end: "終了",
+            endLabel: "この返信に与えた許可を終了",
         },
         toolGrants: {
             heading: "ワークスペースツールの承認",

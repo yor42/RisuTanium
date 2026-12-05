@@ -4151,6 +4151,8 @@ export const languageKorean = {
     "toolApprovalTitle": "이 도구 호출을 허용하시겠습니까?",
     "toolApprovalAllowOnce": "한 번만 허용",
     "toolApprovalAllowAlways": "이 워크스페이스에서 이 도구 항상 허용",
+    "toolApprovalAllowRunWrites": "이 답변 동안 파일 쓰기 허용",
+    "toolApprovalAllowRunDeletes": "이 답변 동안 파일 삭제 허용",
     "toolApprovalAllowServer": "이 채팅이 끝날 때까지 이 서버 허용",
     "toolApprovalDeny": "거부",
     "toolApprovalInstructionsWarning": "워크스페이스 지침이 변경됩니다. AGENTS.md와 SKILL.md 파일은 이 워크스페이스에서 이후 실행할 때 AI가 하는 일을 좌우합니다.",
@@ -5795,6 +5797,18 @@ export const languageKorean = {
                 stopped: "중지됨",
             },
             blockedByRule: "워크스페이스 규칙으로 차단됨",
+            via: {
+                grant: "저장된 승인",
+                run: "이 답변에서 허용됨",
+                server: "서버 허용됨",
+            },
+        },
+        allowance: {
+            chip: (classes: string) => `이 답변에서 허용됨: ${classes}`,
+            writes: "파일 쓰기",
+            deletes: "파일 삭제",
+            end: "종료",
+            endLabel: "이 답변에 부여한 허용 종료",
         },
         toolGrants: {
             heading: "워크스페이스 도구 승인",

@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, denyListedToolContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome } from '../request/toolLoop'
+import { advertisedToolKey, denyListedToolContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, type CapabilityClass } from './toolCapability'
@@ -11,12 +11,15 @@ import { addToolGrant, hasToolGrant, toolGrantsOffered } from './toolGrants'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
+import { allowanceKey, grantAllowance, hasAllowance } from './toolAllowance.svelte'
 
 /** What an authorization needs to know about the call. */
 export type ToolCallInfo = {
     subject?: RunSubject
     mcpURL?: string
     toolLoop?: ToolLoopState
+    /** Called once, just before a call that needed an approval is let through, with how it was covered; the caller shows it on the `ran` step. */
+    onVia?: (via: ToolStepVia) => void
 }
 
 function refused(text: string): RPCToolCallContent[] {
@@ -198,6 +201,12 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
     // A call that may run is reported by `callMCPTool` after it ends, so it is the one step of that call.
     if(decision.content) {
         reportToolStep(info.toolLoop, name, args, decision.outcome, decision.reason)
+    } else if(decision.via !== undefined) {
+        try {
+            info.onVia?.(decision.via)
+        } catch {
+            // A display hand-off must not change what the run does.
+        }
     }
     return decision.content
 }
@@ -206,9 +215,15 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
  * The answer for the model (null when the call may run) and how the call ended for the run's step list; `reason` says
  * why a `refused` call was refused.
  */
-type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason }
+type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia }
 
+/** A call that needs no approval goes through with no `via`; the shared constant is never mutated. */
 const GO: ToolDecision = { content: null, outcome: 'ran' }
+
+/** A call let through by an approval, carrying how it was covered. */
+function goVia(via: ToolStepVia): ToolDecision {
+    return { content: null, outcome: 'ran', via }
+}
 
 function stoppedBefore(name: string): ToolDecision {
     return { content: refused(`Stopped before ${name} ran.`), outcome: 'stopped' }
@@ -262,16 +277,26 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     // "always": an instruction file, an overwriting move and an unlisted tool are never covered (MC-3409, MC-3614).
     const grantable = workspaceId !== undefined && cap === base && capabilityFlags(cap).always
     if(grantable && await hasToolGrant(workspaceId, url, name, cap)) {
-        return stopped() ? stoppedBefore(name) : GO
+        return stopped() ? stoppedBefore(name) : goVia('grant')
+    }
+    // "Allow for this reply" covers the elevating classes of the run's own workspace, for this run's state only; it is
+    // offered and honoured only when the call is of the tool's own class, so an instruction file or an overwriting move is never covered.
+    const toolLoop = info.toolLoop
+    const allowKey = workspaceId !== undefined && cap === base && toolLoop !== undefined && url === 'internal:workspace' && capabilityFlags(cap).elevate
+        ? allowanceKey(workspaceId, cap)
+        : null
+    if(allowKey !== null && toolLoop !== undefined && hasAllowance(toolLoop, allowKey)) {
+        return stopped() ? stoppedBefore(name) : goVia('run')
     }
     // A server grant covers a third-party server for the conversation of a Utility or Hybrid run (MC-7197) or, without
     // one, for the chat on screen only (MC-3413); internal tools never get one.
     const conversation = info.toolLoop?.conversation
     const serverKey = kind === 'third-party' && !url.startsWith('internal:') ? (conversation ? conversation.key : chatKeyOf(info.subject)) : null
     if(serverKey !== null && (conversation ? hasServerConversationGrant(serverKey, url) : hasServerChatGrant(serverKey, url))) {
-        return stopped() ? stoppedBefore(name) : GO
+        return stopped() ? stoppedBefore(name) : goVia('server')
     }
     const offerServer = serverKey !== null && (conversation ? isActiveConversation(serverKey) : isVisibleChat(serverKey))
+    const offerRun = allowKey !== null
     const request: ToolApprovalRequest = {
         tool: name,
         url,
@@ -306,6 +331,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
                 ? clipCodePoints((args as Record<string, string>).new_text, TOOL_SUMMARY_LIMIT)
                 : null,
             offerAlways: grantable && toolGrantsOffered(),
+            ...(offerRun && (cap === 'workspace-write' || cap === 'workspace-delete') ? { offerRun: true, runClass: cap } : {}),
         }
     }
     const decision = await askToolApproval(request, { signal })
@@ -316,8 +342,13 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         return { content: refused(`Denied by the user: ${name}`), outcome: 'denied' }
     }
     // Only an answer the dialog offered is honoured: any other widening answer is a denial and creates nothing.
-    if((decision === 'always' && request.view?.offerAlways !== true) || (decision === 'server' && !offerServer)) {
+    if((decision === 'always' && request.view?.offerAlways !== true) || (decision === 'server' && !offerServer) || (decision === 'run' && request.view?.offerRun !== true)) {
         return { content: refused(`Denied by the user: ${name}`), outcome: 'denied' }
+    }
+    if(decision === 'run' && allowKey !== null && toolLoop !== undefined) {
+        // Granted at the epoch current now: a revoke-all that happened while the dialog was open already ended the
+        // allowances it covered, and this answer, given after it, is a fresh one.
+        grantAllowance(toolLoop, allowKey)
     }
     if(decision === 'always' && grantable) {
         if(!(await addToolGrant(workspaceId, url, name))) {
@@ -342,5 +373,5 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         // Only the user's yes for this very arguments object lets the risuai client write.
         recordApproval(args, risuPlan.binding)
     }
-    return GO
+    return goVia('dialog')
 }

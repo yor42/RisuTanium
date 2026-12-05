@@ -43,7 +43,7 @@ const VIEW: ToolApprovalView = {
 const mountedTargets: HTMLElement[] = []
 const mountedInstances: unknown[] = []
 
-function mountPrompt(view: ToolApprovalView, onanswer: (message: 'once' | 'always' | 'deny') => void = () => { }): HTMLElement {
+function mountPrompt(view: ToolApprovalView, onanswer: (message: 'once' | 'always' | 'server' | 'run' | 'deny') => void = () => { }): HTMLElement {
     const target = document.createElement('div')
     document.body.appendChild(target)
     mountedTargets.push(target)
@@ -125,6 +125,43 @@ describe('ToolApprovalPrompt.svelte', () => {
         button(offered, language.toolApprovalAllowServer)!.click()
         expect(answers).toEqual(['server'])
         expect(button(mountPrompt(VIEW), language.toolApprovalAllowServer)).toBeUndefined()
+    })
+
+    test('(TS-17) the actions render once, this reply, always, deny in that order, named for the class', () => {
+        const writes = mountPrompt({ ...VIEW, offerRun: true, runClass: 'workspace-write' })
+        expect([...writes.querySelectorAll('[data-tool-approval-actions] button')].map(b => b.textContent?.trim())).toEqual([
+            language.toolApprovalAllowOnce, language.toolApprovalAllowRunWrites, language.toolApprovalAllowAlways, language.toolApprovalDeny,
+        ])
+        const deletes = mountPrompt({ ...VIEW, offerRun: true, runClass: 'workspace-delete' })
+        expect(button(deletes, language.toolApprovalAllowRunDeletes)).toBeDefined()
+        expect(language.toolApprovalAllowRunWrites).toBe('Allow file writes for this reply')
+    })
+
+    test('(TS-17, M31) never more than three action buttons and Deny, whichever offers are combined', () => {
+        for (const offerAlways of [false, true]) {
+            for (const offerRun of [false, true]) {
+                for (const offerServer of [false, true]) {
+                    const target = mountPrompt({ ...VIEW, offerAlways, offerRun, offerServer, runClass: 'workspace-write' })
+                    const labels = [...target.querySelectorAll('[data-tool-approval-actions] button')].map(b => b.textContent?.trim())
+                    expect(labels.length).toBeLessThanOrEqual(4)
+                    expect(labels.at(-1)).toBe(language.toolApprovalDeny)
+                    expect(labels[0]).toBe(language.toolApprovalAllowOnce)
+                    expect(target.querySelector('[data-tool-approval-allow-run]') !== null && target.querySelector('[data-tool-approval-allow-server]') !== null).toBe(false)
+                }
+            }
+        }
+    })
+
+    test('(TS-17) an instruction view offers once and Deny only, and the this-reply button answers run', () => {
+        const instruction = mountPrompt({ ...VIEW, instructionTarget: true, offerAlways: false })
+        expect([...instruction.querySelectorAll('[data-tool-approval-actions] button')].map(b => b.textContent?.trim())).toEqual([
+            language.toolApprovalAllowOnce, language.toolApprovalDeny,
+        ])
+
+        const answers: string[] = []
+        const target = mountPrompt({ ...VIEW, offerRun: true, runClass: 'workspace-write' }, (message) => answers.push(message))
+        target.querySelector<HTMLButtonElement>('[data-tool-approval-allow-run]')!.click()
+        expect(answers).toEqual(['run'])
     })
 
     test('every button is at least 44 px tall and the body scrolls inside half the screen above them', () => {
@@ -244,6 +281,22 @@ describe('the prompt through the alert pipeline', () => {
             void out.then((answer) => { value = answer })
             await vi.advanceTimersByTimeAsync(ANSWER_GUARD_MS + 1)
             alertStore.set({ type: 'none', msg: 'server' })
+            await vi.advanceTimersByTimeAsync(0)
+            expect(value).toBe(expected)
+        }
+    })
+
+    test('a run answer is run only when the prompt offered it, otherwise deny; a server answer never wins over run', async () => {
+        for (const [view, answer, expected] of [
+            [{ ...VIEW, offerRun: true, runClass: 'workspace-write' }, 'run', 'run'],
+            [{ ...VIEW, offerAlways: false }, 'run', 'deny'],
+            [{ ...VIEW, offerRun: true, offerServer: true }, 'server', 'deny'],
+        ] as const) {
+            const out = alertToolApproval(view)
+            let value: string | undefined
+            void out.then((result) => { value = result })
+            await vi.advanceTimersByTimeAsync(ANSWER_GUARD_MS + 1)
+            alertStore.set({ type: 'none', msg: answer })
             await vi.advanceTimersByTimeAsync(0)
             expect(value).toBe(expected)
         }

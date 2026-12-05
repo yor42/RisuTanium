@@ -57,6 +57,7 @@
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
+    import AllowanceChip from './AllowanceChip.svelte'
     import ConversationHistory, { formatWhen } from './ConversationHistory.svelte'
     import ConversationLimits from './ConversationLimits.svelte'
     import InstructionSources from './InstructionSources.svelte'
@@ -224,6 +225,7 @@
                 <ArrowLeft />
             </button>
             <h1 class="text-2xl font-bold">{language.utility.title}</h1>
+            <AllowanceChip />
         </div>
 
         <div class="flex flex-wrap items-center gap-2">

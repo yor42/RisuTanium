@@ -86,7 +86,12 @@ export type ToolStep = {
     readonly outcome: ToolStepOutcome
     /** Set on a `refused` step: why the gate refused the call. */
     readonly reason?: ToolRefusalReason
+    /** Set on a `ran` step that needed an approval: how it was covered. A display label only; nothing reads it for policy. */
+    readonly via?: ToolStepVia
 }
+
+/** How an approved call was covered: the user's dialog answer, a saved grant, this reply's allowance or a server grant. */
+export type ToolStepVia = 'dialog' | 'grant' | 'run' | 'server'
 
 /** The longest argument summary a step keeps, in code points. */
 export const TOOL_STEP_SUMMARY_MAX = 120
@@ -122,7 +127,7 @@ export function summarizeToolArgs(args: unknown): string {
  * Counts the step toward the run's consecutive-error cap, then gives the run's step hook the step. A run without a hook
  * only counts, and a hook that throws never reaches the loop.
  */
-export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason): void {
+export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia): void {
     if(state){
         if(outcome === 'error'){
             state.consecutiveErrors = (state.consecutiveErrors ?? 0) + 1
@@ -140,7 +145,7 @@ export function reportToolStep(state: ToolLoopState | undefined, name: string, a
         return
     }
     try{
-        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), outcome, ...(reason === undefined ? {} : { reason }) })
+        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), outcome, ...(reason === undefined ? {} : { reason }), ...(via === undefined || outcome !== 'ran' ? {} : { via }) })
     }
     catch{
         // A display hook must not change what the run does.

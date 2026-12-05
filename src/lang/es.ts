@@ -4156,6 +4156,8 @@ export const languageSpanish = {
     "toolApprovalTitle": "¿Permitir esta llamada a la herramienta?",
     "toolApprovalAllowOnce": "Permitir una vez",
     "toolApprovalAllowAlways": "Permitir siempre esta herramienta en este espacio de trabajo",
+    "toolApprovalAllowRunWrites": "Permitir escrituras de archivos en esta respuesta",
+    "toolApprovalAllowRunDeletes": "Permitir eliminaciones de archivos en esta respuesta",
     "toolApprovalAllowServer": "Permitir este servidor durante el resto de este chat",
     "toolApprovalDeny": "Denegar",
     "toolApprovalInstructionsWarning": "Esto cambia las instrucciones del espacio de trabajo: los archivos AGENTS.md y SKILL.md dirigen lo que hace la IA en ejecuciones posteriores en este espacio de trabajo.",
@@ -5807,6 +5809,18 @@ export const languageSpanish = {
                 stopped: "detenido",
             },
             blockedByRule: "bloqueado por regla del espacio de trabajo",
+            via: {
+                grant: "aprobación guardada",
+                run: "permitido para esta respuesta",
+                server: "servidor permitido",
+            },
+        },
+        allowance: {
+            chip: (classes: string) => `Permitido para esta respuesta: ${classes}`,
+            writes: "escrituras de archivos",
+            deletes: "eliminaciones de archivos",
+            end: "Finalizar",
+            endLabel: "Finalizar el permiso concedido para esta respuesta",
         },
         toolGrants: {
             heading: "Aprobaciones de herramientas del espacio de trabajo",

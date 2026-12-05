@@ -4292,6 +4292,8 @@ export const languageEnglish = {
     toolApprovalTitle: "Allow this tool call?",
     toolApprovalAllowOnce: "Allow once",
     toolApprovalAllowAlways: "Always allow this tool in this workspace",
+    toolApprovalAllowRunWrites: "Allow file writes for this reply",
+    toolApprovalAllowRunDeletes: "Allow file deletes for this reply",
     toolApprovalAllowServer: "Allow this server for the rest of this chat",
     toolApprovalDeny: "Deny",
     toolApprovalInstructionsWarning: "This changes workspace instructions: AGENTS.md and SKILL.md files steer what the AI does in later runs in this workspace.",
@@ -5960,6 +5962,18 @@ export const languageEnglish = {
                 stopped: "stopped",
             },
             blockedByRule: "blocked by workspace rule",
+            via: {
+                grant: "saved approval",
+                run: "allowed for this reply",
+                server: "server allowed",
+            },
+        },
+        allowance: {
+            chip: (classes: string) => `Allowed for this reply: ${classes}`,
+            writes: "file writes",
+            deletes: "file deletes",
+            end: "End",
+            endLabel: "End the permission given for this reply",
         },
         toolGrants: {
             heading: "Workspace tool approvals",

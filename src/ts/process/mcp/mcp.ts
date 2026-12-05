@@ -17,7 +17,7 @@ import { isAndroidTransport } from "src/ts/storage/tauriByteTransport";
 import { sleep } from "src/ts/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
-import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome } from "../request/toolLoop";
+import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
 import { authorizeToolCall } from "./toolAuthorize";
 import { markUserCall } from "./risuaccess/approvalBinding";
 import { raceAbort } from "../abortRace";
@@ -461,7 +461,8 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     }
     // A refusal, denial or stop before dispatch is reported by the authorization; an authorized call is reported
     // here, once, after it ends.
-    const refusal = await authorizeToolCall(methodName, args, { subject, mcpURL, toolLoop });
+    let via:ToolStepVia | undefined;
+    const refusal = await authorizeToolCall(methodName, args, { subject, mcpURL, toolLoop, onVia: (covered) => { via = covered; } });
     if(refusal) {
         return refusal;
     }
@@ -472,7 +473,8 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
         reportToolStep(toolLoop, methodName, args, 'error');
         throw error;
     }
-    reportToolStep(toolLoop, methodName, args, dispatchOutcome(methodName, result, toolLoop));
+    // `reportToolStep` keeps the via of a `ran` step only: an `error` or `stopped` dispatch carries none.
+    reportToolStep(toolLoop, methodName, args, dispatchOutcome(methodName, result, toolLoop), undefined, via);
     return result;
 }
 

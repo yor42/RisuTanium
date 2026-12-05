@@ -1,4 +1,4 @@
-import { alertConfirm, alertToolApproval, type ToolApprovalActionPart } from 'src/ts/alert'
+import { alertConfirm, alertToolApproval, type ToolApprovalActionPart, type ToolApprovalRunClass } from 'src/ts/alert'
 import { language } from 'src/lang'
 import { parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
 
@@ -22,6 +22,9 @@ export type ToolApprovalRequest = {
         offerAlways: boolean
         /** "Allow this server for the rest of this chat" is offered. */
         offerServer?: boolean
+        /** "Allow this class for this reply" is offered, naming `runClass` (only a bound workspace's write or delete). */
+        offerRun?: boolean
+        runClass?: ToolApprovalRunClass
     }
 }
 
@@ -53,7 +56,7 @@ export async function describeServer(url: string): Promise<string> {
     }
 }
 
-export type ToolDecision = 'once' | 'always' | 'server' | 'deny'
+export type ToolDecision = 'once' | 'always' | 'server' | 'run' | 'deny'
 
 /** The most characters of a call's summary that the prompt shows. */
 export const TOOL_SUMMARY_LIMIT = 800

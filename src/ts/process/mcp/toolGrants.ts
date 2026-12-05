@@ -1,5 +1,7 @@
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import { baseCapability, capabilityFlags, classifiedInternalUrls, isCapabilityClass } from './toolCapability'
+import { bumpAllowanceEpoch } from './toolAllowance.svelte'
+import { clearServerConversationGrants } from './serverConversationGrants'
 
 /**
  * "Always for this workspace" grants (MC-3371, MC-3409, MC-7195): one mutating tool of one client in one workspace, keyed
@@ -333,6 +335,9 @@ export function revokeToolGrant(workspaceId: string, url: string, tool: string):
 
 /** Takes back every grant. In `unwritable` mode this empties the in-memory hold only; the stored bytes are kept. */
 export function revokeAllToolGrants(): Promise<boolean> {
+    // Live "allow for this reply" allowances end with the saved grants, whatever the write's outcome. An approval answered
+    // after this is fresh and is granted at the new epoch.
+    bumpAllowanceEpoch()
     return applyDelta((grants) => {
         for (const workspaceId of Object.keys(grants)) {
             delete grants[workspaceId]
@@ -378,7 +383,10 @@ export type ToolGrantsClear = { ok: true, release: () => void } | { ok: false, d
  * seal itself and names the cause. Never rejects.
  */
 export async function clearToolGrantsForRestore(): Promise<ToolGrantsClear> {
+    // All synchronous and first: from this moment no live allowance, sealed workspace grant or conversation server grant matches.
+    bumpAllowanceEpoch()
     sealed = true
+    clearServerConversationGrants()
     const release = () => { sealed = false }
     const step = chain.then(async (): Promise<ToolGrantsClear> => {
         try {
