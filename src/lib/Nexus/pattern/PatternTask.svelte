@@ -3,6 +3,7 @@
     import PatternDialog from './PatternDialog.svelte'
     import NexusStatusMark from '../brand/NexusStatusMark.svelte'
     import { language } from '../../../lang'
+    import { joinDataLine } from './dataLine'
     import { patternSurfaceTone } from '../../../ts/gui/surfaceTone'
     import { createArmGuard, type ArmGuard } from './armGuard'
     import { armDelayMs, splitConsequences, spokenOpening } from './patternWarning'
@@ -99,7 +100,7 @@
             : failure.dataState === 'partial'
                 ? language.patternTaskDataPartial(failure.kept ?? 0, failure.failed ?? 0)
                 : language.patternTaskDataUnknown
-        return failure.detail ? `${base} ${failure.detail}` : base
+        return joinDataLine(base, failure.detail)
     })
 
     let expanded = $state(false)

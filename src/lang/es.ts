@@ -5302,6 +5302,7 @@ export const languageSpanish = {
     cardUpdate: {
         menuUpdate: "Actualizar desde archivo",
         taskTitle: "Leyendo el archivo de la tarjeta",
+        readFailed: (name: string) => `No se pudo leer ${name}`,
         refusal: {
             gone: "Este personaje ya no está en tu biblioteca. No se actualizó nada.",
             stub: "Este personaje está archivado. Restáuralo primero. No se actualizó nada.",
@@ -5342,6 +5343,7 @@ export const languageSpanish = {
         newPicture: "Imagen nueva",
         greetingsWarning: "Los saludos cambian. Los chats existentes conservan sus mensajes, pero muestran el primer mensaje del archivo.",
         flagNote: "Puede contener tus adiciones.",
+        nothingNew: "El archivo no contiene nada nuevo para este personaje, así que no hay nada que actualizar.",
         unchanged: "Sin cambios",
         changedCount: (count: number) => count === 1 ? "1 cambio" : `${count} cambios`,
         willRemove: (count: number) => count === 1 ? "Se eliminará 1 elemento" : `Se eliminarán ${count} elementos`,

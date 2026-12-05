@@ -26,7 +26,7 @@ vi.mock('./process/memory/busyActions', () => ({
 import { language } from 'src/lang'
 import { ModuleRefusal } from './process/moduleRefusal'
 import { ModuleImportStopped } from './process/moduleImportStop'
-import { outcomeOfError, outcomeReason, runImportBatch, summariseImport, type ImportItem, type ImportOutcome } from './importBatch'
+import { outcomeOfError, composeImportResult, outcomeReason, runImportBatch, summariseImport, type ImportItem, type ImportOutcome } from './importBatch'
 import { answerTask, resetTaskHostForTests, setTaskClockForTests, taskHostView, taskResultShowing } from './alertTask.svelte'
 import type { TaskClock, TaskView } from '../lib/Nexus/pattern/taskProgress'
 
@@ -208,6 +208,13 @@ describe('runImportBatch', () => {
         const { card } = await runOnCard([item('a', done({ kind: 'refused', reason: 'own text' }))])
         expect(card?.failure?.headline).toBe(language.importTaskFailedOne('a'))
         expect(card?.failure?.detail).toBe('own text')
+    })
+
+    it('names a caller-supplied headline for a single failed file instead of the import wording', () => {
+        const composed = composeImportResult([item('f0', done({ kind: 'declined' }))], [{ kind: 'refused', reason: 'bad' }], [false], { failedHeadline: (name) => `Couldn't read ${name}` })
+        expect(composed.kind === 'fail' && composed.failure.headline).toBe("Couldn't read f0")
+        const plain = composeImportResult([item('f0', done({ kind: 'declined' }))], [{ kind: 'refused', reason: 'bad' }], [false])
+        expect(plain.kind === 'fail' && plain.failure.headline).toBe(language.importTaskFailedOne('f0'))
     })
 
     it('shows a result with no listed files when everything imported or was declined', async () => {

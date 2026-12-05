@@ -388,6 +388,8 @@ describe('Update and Restore on the library the application holds', () => {
         const toast = h.toasts[0] as UndoToastInit
         expect(toast.text).toContain('Ann')
         expect(toast.text).toContain('Trash')
+        expect(toast.durationMs).toBe(10000)
+        expect(toast.actionLabel).toBe(language.uiCommon.undo)
         const outcome = await toast.action.run()
         expect(outcome).toEqual({ ok: true, text: language.cardUpdate.restored })
         expect(slot.desc).toBe('desc')

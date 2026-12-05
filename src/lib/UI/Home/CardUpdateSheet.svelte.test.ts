@@ -196,6 +196,40 @@ describe('Update is disabled without a changed ticked section', () => {
         expect(apply().disabled).toBe(true)
     })
 
+    test('(RR) nothing new for any offered section says why Update is off; a changed section hides the hint', () => {
+        show(summaryOf())
+        expect(part('card-update-nothing-new')?.textContent).toBe(language.cardUpdate.nothingNew)
+        unmount(mounted!)
+        mounted = null
+        show(summaryOf({ name: { changed: true, entryCount: 1 } }))
+        expect(part('card-update-nothing-new')).toBeNull()
+    })
+
+    test('(RR) Cancel and Update sit outside the scrolling body, so they stay reachable; the body scrolls', () => {
+        show(summaryOf({ name: { changed: true, entryCount: 1 } }))
+        const body = part('card-update-body') as HTMLElement
+        const actions = part('card-update-actions') as HTMLElement
+        expect(body.contains(apply())).toBe(false)
+        expect(actions.contains(apply())).toBe(true)
+        expect(actions.contains(part('card-update-cancel'))).toBe(true)
+        expect(body.className).toContain('overflow-y-auto')
+        expect(body.contains(row('name'))).toBe(true)
+    })
+
+    test('(RR) opening focuses Cancel without scrolling the body', () => {
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        show(summaryOf({ name: { changed: true, entryCount: 1 } }))
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+        expect(document.activeElement).toBe(part('card-update-cancel'))
+        focus.mockRestore()
+    })
+
+    test('(RR) a section checkbox is a 24 px target inside a label row at least 44 px high', () => {
+        show(summaryOf({ name: { changed: true, entryCount: 1 } }))
+        expect(box('name').className).toContain('size-6')
+        expect(box('name').closest('label')?.className).toContain('min-h-11')
+    })
+
     test('(CG) Cancel and Escape both cancel, and neither updates', () => {
         const calls = show(summaryOf({ name: { changed: true, entryCount: 1 } }))
         ;(part('card-update-cancel') as HTMLButtonElement).click()

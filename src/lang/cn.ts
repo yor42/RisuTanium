@@ -5296,6 +5296,7 @@ export const languageChinese = {
     "cardUpdate": {
         "menuUpdate": "从文件更新",
         "taskTitle": "正在读取卡片文件",
+        "readFailed": (name: string) => `无法读取 ${name}`,
         "refusal": {
             "gone": "此角色已不在你的资料库中。未进行任何更新。",
             "stub": "此角色已归档。请先恢复。未进行任何更新。",
@@ -5334,6 +5335,7 @@ export const languageChinese = {
         "newPicture": "新图片",
         "greetingsWarning": "问候语将会改变。现有聊天会保留其消息,但会显示文件中的第一条消息。",
         "flagNote": "可能包含你添加的内容。",
+        "nothingNew": "文件中没有该角色的新内容,无需更新。",
         "unchanged": "无变化",
         "changedCount": (count: number) => `${count} 处变更`,
         "willRemove": (count: number) => `将移除 ${count} 项`,
