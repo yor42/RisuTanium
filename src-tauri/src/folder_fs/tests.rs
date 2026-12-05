@@ -891,7 +891,8 @@ fn folder_r15_a_real_root_that_is_gone_or_renamed_is_root_missing() {
     // Replaced by a link to the moved directory.
     if symlink_dir(&moved, &canon).is_ok() {
         assert_eq!(walk::list(&RealFs, &canon, "", 10, host_fold()).err(), Some(Code::RootMissing));
-        let _ = fs::remove_dir(&canon);
+        // A directory symlink is removed with remove_file on Unix and with remove_dir on Windows.
+        fs::remove_file(&canon).or_else(|_| fs::remove_dir(&canon)).unwrap();
     } else {
         eprintln!("SKIPPED folder_r15 link row: symlink creation failed");
     }
