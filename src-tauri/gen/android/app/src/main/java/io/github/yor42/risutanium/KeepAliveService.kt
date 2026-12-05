@@ -90,13 +90,13 @@ class KeepAliveService : Service() {
     syncCountTimer()
   }
 
-  // The native import poll: it keeps the wake lock in line with the copy and runs a page stop that was
-  // deferred while the copy ran. It reschedules before it can stop, and every post goes through
+  // The native job poll: it keeps the wake lock in line with a native import copy or export write and runs
+  // a page stop that was deferred while the job ran. It reschedules before it can stop, and every post goes through
   // schedulePoll, so exactly one chain is pending.
   private val nativeImportPoll = Runnable {
     schedulePoll(NATIVE_IMPORT_POLL_MS)
     if (nativeImportPolicy(applicationContext).poll()) {
-      Log.i(TAG, "Deferred stop run (native import ended)")
+      Log.i(TAG, "Deferred stop run (native job ended)")
       try {
         KeepAliveService.stop(applicationContext)
       } catch (error: Exception) {
@@ -328,10 +328,10 @@ class KeepAliveService : Service() {
   // current card posted, and nothing posts after a successful stop.
   private fun endIfWanted(site: String) {
     if (!display.endWanted()) return
-    // Consulted only once an end is wanted: a deferral set earlier would stop the importing page's service
-    // when the copy ends, while the page still commits.
+    // Consulted only once an end is wanted: a deferral set earlier would stop the importing or exporting
+    // page's service when the job ends, while the page still commits.
     if (!nativeImportPolicy(applicationContext).pageStop(PageStop.LINGER)) {
-      Log.i(TAG, "Early end deferred (native import)")
+      Log.i(TAG, "Early end deferred (native job)")
       return
     }
     if (stopSelfResult(lastStartId)) {
@@ -556,7 +556,7 @@ class KeepAliveService : Service() {
       return intent
     }
 
-    // The process-wide native import policy; main thread only. Its clock is elapsedRealtime because deep
+    // The process-wide native job policy (import copy and export write); main thread only. Its clock is elapsedRealtime because deep
     // sleep must count toward the tap window and the lock deadline.
     private var nativeImport: NativeImportKeepAlive? = null
 
@@ -565,14 +565,19 @@ class KeepAliveService : Service() {
       val created = NativeImportKeepAlive(
         { SystemClock.elapsedRealtime() },
         PowerImportWakeLock(context.applicationContext),
-        { NativeStreams.nativeImportCopiedBytesOrNone() }
+        {
+          nativeJobBytes(
+            NativeStreams.nativeImportCopiedBytesOrNone(),
+            NativeStreams.nativeExportActiveBytesOrNone()
+          )
+        }
       )
       nativeImport = created
       return created
     }
 
-    // True when the page's stop may end the service now; false while a native copy runs (the stop is
-    // deferred to the first poll after the copy). Main thread only.
+    // True when the page's stop may end the service now; false while a native job runs (the stop is
+    // deferred to the first poll after the job). Main thread only.
     fun pageStopAllowed(context: Context, kind: PageStop): Boolean =
       nativeImportPolicy(context).pageStop(kind)
 
@@ -581,7 +586,7 @@ class KeepAliveService : Service() {
       nativeImportPolicy(context).pageStarted()
     }
 
-    // The PARTIAL wake lock of a native import. It is not reference counted, and a failure to acquire or
+    // The PARTIAL wake lock of a native import or export. It is not reference counted, and a failure to acquire or
     // release is logged and never reaches the caller.
     private class PowerImportWakeLock(context: Context) : ImportWakeLock {
       private val wakeLock: PowerManager.WakeLock? =
