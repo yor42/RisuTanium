@@ -5701,6 +5701,7 @@ export const languageJapanese = {
 
             leaveConfirm: "この会話を離れますか？進行中の返信は停止し、保存されていない会話は失われます。",
             needsNewer: "新しいバージョンのアプリが必要です",
+            workspaceGone: "ワークスペースが削除されたため、読み取り専用でのみ開けます。",
             delete: "削除",
             deleteConfirm: (title: string) => `「${title}」を削除しますか？このデバイスの履歴からは削除されますが、以前のバックアップファイルにはコピーが残ります。`,
             deleteAll: "すべて削除",

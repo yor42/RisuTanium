@@ -5592,6 +5592,7 @@ export const languageChineseTraditional = {
 
             "leaveConfirm": "要離開此對話嗎？進行中的回覆將停止，未儲存的對話將遺失。",
             "needsNewer": "需要較新版本的應用程式",
+            "workspaceGone": "其工作區已被刪除，只能以唯讀方式開啟。",
             "delete": "刪除",
             "deleteConfirm": (title: string) => `要刪除「${title}」嗎？它將從此裝置的歷史記錄中移除；較早的備份檔案仍保留一份副本。`,
             "deleteAll": "全部刪除",

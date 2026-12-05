@@ -5577,6 +5577,7 @@ export const languageGerman = {
 
             "leaveConfirm": "Diese Unterhaltung verlassen? Eine laufende Antwort wird gestoppt, und eine nicht gespeicherte Unterhaltung geht verloren.",
             "needsNewer": "Erfordert eine neuere Version der App",
+            "workspaceGone": "Der Arbeitsbereich wurde gelöscht, daher kann die Unterhaltung nur zum Lesen geöffnet werden.",
             "delete": "Löschen",
             "deleteConfirm": (title: string) => `"${title}" löschen? Sie wird aus dem Verlauf dieses Geräts entfernt; ältere Backup-Dateien behalten eine Kopie.`,
             "deleteAll": "Alle löschen",

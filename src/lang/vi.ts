@@ -5547,6 +5547,7 @@ export const languageVietnamese = {
 
             leaveConfirm: "Rời khỏi cuộc trò chuyện này? Phản hồi đang diễn ra sẽ dừng lại, và cuộc trò chuyện chưa được lưu sẽ bị mất.",
             needsNewer: "Cần phiên bản ứng dụng mới hơn",
+            workspaceGone: "Không gian làm việc của nó đã bị xóa nên chỉ có thể mở để đọc.",
             delete: "Xóa",
             deleteConfirm: (title: string) => `Xóa "${title}"? Nó sẽ bị gỡ khỏi lịch sử trên thiết bị này; các tệp sao lưu cũ hơn vẫn giữ một bản sao.`,
             deleteAll: "Xóa tất cả",

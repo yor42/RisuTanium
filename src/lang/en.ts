@@ -5711,6 +5711,7 @@ export const languageEnglish = {
             openReadOnly: "Open (read-only)",
             leaveConfirm: "Leave this conversation? A reply in progress stops, and a conversation that is not saved is lost.",
             needsNewer: "Needs a newer version of the app",
+            workspaceGone: "Its workspace was deleted, so it can only be opened to read.",
             delete: "Delete",
             deleteConfirm: (title: string) => `Delete "${title}"? It is removed from this device's history; older backup files keep a copy.`,
             deleteAll: "Delete all",

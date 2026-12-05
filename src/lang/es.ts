@@ -5560,6 +5560,7 @@ export const languageSpanish = {
 
             leaveConfirm: "¿Salir de esta conversación? Una respuesta en curso se detiene y una conversación que no está guardada se pierde.",
             needsNewer: "Requiere una versión más reciente de la aplicación",
+            workspaceGone: "Su espacio de trabajo se eliminó, así que solo se puede abrir para leer.",
             delete: "Eliminar",
             deleteConfirm: (title: string) => `¿Eliminar "${title}"? Se quita del historial de este dispositivo; las copias de seguridad anteriores conservan una copia.`,
             deleteAll: "Eliminar todas",
