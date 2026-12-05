@@ -1,0 +1,264 @@
+import { splitCommandLine } from './command'
+import {
+    BUILTIN_COMMANDS,
+    lookupCommand,
+    type ArgSourceKind,
+    type CommandDescKey,
+    type CommandEntry,
+    type CommandEnv,
+    type CommandSurface,
+} from './commandRegistry'
+import type { triggerscript } from './triggers'
+
+/** The most rows the list shows. */
+export const SLASH_SUGGEST_LIMIT = 8
+
+/**
+ * The value lists the argument stage reads, one provider per source kind a
+ * command's `ArgSpec.source` names. A provider only reads state that is
+ * already resident: typing never starts a load. A kind with no provider lists
+ * nothing.
+ */
+export type SlashSources = Partial<Record<ArgSourceKind, () => readonly string[]>>
+
+export type SlashSuggestItem = {
+    /** Unique within one result; the listbox keys on it. */
+    key: string
+    kind: 'command' | 'trigger' | 'value'
+    /** The text a row shows as its name, such as `/trigger` or `/trigger scene`. */
+    label: string
+    /** The text an accept writes over the result's range. */
+    insert: string
+    /** The key of the one-line description; a customs description may not be a string, so the row guards it. */
+    descKey: CommandDescKey | null
+    /** The key of the reason this item cannot run now, or null when it can. */
+    reason: CommandDescKey | null
+    /** The source this command's argument reads: accepting such a command goes on to list its values. */
+    argSource: ArgSourceKind | null
+}
+
+export type SlashSuggestResult = {
+    items: SlashSuggestItem[]
+    /** The text range `[from, to)` an accept replaces. */
+    from: number
+    to: number
+    stage: 'name' | 'argument'
+    /** True once the typed command token is exactly the name of a listed command, as it is in the argument stage. */
+    fullName: boolean
+}
+
+/** The environment `available` reads on a surface. */
+export function commandEnvFor(surface: CommandSurface): CommandEnv {
+    return { surface }
+}
+
+function reasonOf(entry: CommandEntry, surface: CommandSurface): CommandDescKey | null {
+    return entry.available ? entry.available(commandEnvFor(surface)) : null
+}
+
+function argSourceOf(entry: CommandEntry): ArgSourceKind | null {
+    for (const arg of entry.args) {
+        if (arg.source) return arg.source
+    }
+    return null
+}
+
+function isSpace(char: string | undefined): boolean {
+    return char !== undefined && /\s/.test(char)
+}
+
+// A caret inside a run of three or more `|` sits in `/multisend`'s own separator, not in a command.
+function insidePipeRun(text: string, caret: number): boolean {
+    if (text[caret - 1] !== '|' || text[caret] !== '|') return false
+    let start = caret - 1
+    while (start > 0 && text[start - 1] === '|') start--
+    let end = caret
+    while (text[end + 1] === '|') end++
+    return end - start + 1 >= 3
+}
+
+// The line splitter toggles quoting on every `"`, so the parity of the quotes before the caret is its state.
+function insideQuotes(text: string, caret: number): boolean {
+    let quotes = 0
+    for (let i = 0; i < caret; i++) {
+        if (text[i] === '"') quotes++
+    }
+    return quotes % 2 === 1
+}
+
+function nameRank(entry: CommandEntry, query: string): number | null {
+    const lowered = query.toLowerCase()
+    const names = entry.names.map((name) => name.toLowerCase())
+    if (names.includes(lowered)) return 0
+    const primary = names[0] ?? ''
+    if (primary.startsWith(lowered)) return 1
+    if (names.slice(1).some((name) => name.startsWith(lowered))) return 2
+    if (primary.includes(lowered)) return 3
+    return null
+}
+
+function valueRank(value: string, query: string): number | null {
+    const lowered = query.toLowerCase()
+    const name = value.toLowerCase()
+    if (name === lowered) return 0
+    if (name.startsWith(lowered)) return 1
+    if (name.includes(lowered)) return 2
+    return null
+}
+
+function rankedBy<T>(entries: readonly T[], rank: (entry: T) => number | null): T[] {
+    const kept: { entry: T, rank: number, order: number }[] = []
+    entries.forEach((entry, order) => {
+        const value = rank(entry)
+        if (value !== null) kept.push({ entry, rank: value, order })
+    })
+    kept.sort((a, b) => a.rank - b.rank || a.order - b.order)
+    return kept.map((item) => item.entry)
+}
+
+function nameStage(
+    text: string,
+    surface: CommandSurface,
+    from: number,
+    to: number,
+    sources: SlashSources,
+): SlashSuggestResult | null {
+    const query = text.slice(from + 1, to)
+    const entries = BUILTIN_COMMANDS.filter((entry) => entry.surfaces.includes(surface))
+    const items: SlashSuggestItem[] = rankedBy(entries, (entry) => query === '' ? 1 : nameRank(entry, query)).map((entry) => ({
+        key: `command:${entry.id}`,
+        kind: 'command' as const,
+        label: `/${entry.names[0]}`,
+        insert: `/${entry.names[0]}`,
+        descKey: entry.descKey,
+        reason: reasonOf(entry, surface),
+        argSource: argSourceOf(entry),
+    }))
+    // Manual triggers follow every command that matches; a bare slash lists commands only.
+    const triggerEntry = lookupCommand(BUILTIN_COMMANDS, 'trigger', surface, true)
+    if (query !== '' && triggerEntry && argSourceOf(triggerEntry) === 'trigger') {
+        const names = sources.trigger?.() ?? []
+        for (const name of rankedBy(names, (value) => valueRank(value, query))) {
+            items.push({
+                key: `trigger:${name}`,
+                kind: 'trigger',
+                label: `/trigger ${name}`,
+                insert: `/trigger ${name}`,
+                descKey: triggerEntry.descKey,
+                reason: reasonOf(triggerEntry, surface),
+                argSource: null,
+            })
+        }
+    }
+    const shown = items.slice(0, SLASH_SUGGEST_LIMIT)
+    if (shown.length === 0) return null
+    const token = text.slice(from + 1, to)
+    const fullName = lookupCommand(entries, token, surface, true) !== null
+    return { items: shown, from, to, stage: 'name', fullName }
+}
+
+function argumentStage(
+    text: string,
+    caret: number,
+    surface: CommandSurface,
+    entry: CommandEntry,
+    segmentEnd: number,
+    nameEnd: number,
+    sources: SlashSources,
+): SlashSuggestResult | null {
+    const kind = argSourceOf(entry)
+    const provider = kind ? sources[kind] : undefined
+    if (!kind || !provider) return null
+    let from = nameEnd
+    while (from < segmentEnd && isSpace(text[from])) from++
+    // Whitespace that trails the segment stays outside the range.
+    const to = Math.max(from, text.slice(0, segmentEnd).trimEnd().length)
+    const query = text.slice(from, Math.max(from, Math.min(caret, to)))
+    const values = rankedBy(provider(), (value) => query === '' ? 1 : valueRank(value, query))
+    const reason = reasonOf(entry, surface)
+    const items: SlashSuggestItem[] = values.slice(0, SLASH_SUGGEST_LIMIT).map((value) => ({
+        key: `value:${value}`,
+        kind: 'value' as const,
+        label: value,
+        insert: value,
+        descKey: null,
+        reason,
+        argSource: null,
+    }))
+    if (items.length === 0) return null
+    return { items, from, to, stage: 'argument', fullName: true }
+}
+
+/**
+ * What the autocomplete offers at `caret` in `text`, or null when it stays closed.
+ *
+ * The segment is the caret's command of `splitCommandLine`, so a `|||` run and
+ * quoted text never open it. On the chat surface a segment opens it only when
+ * its trimmed text starts with `/`; on the utility surface the whole draft is
+ * the segment and a `|` does not split it. The name stage lists commands (and
+ * manual triggers as `/trigger <name>`); once the token is a full command name
+ * followed by a space, the argument stage lists the values of that argument's source.
+ */
+export function suggest(text: string, caret: number, surface: CommandSurface, sources: SlashSources): SlashSuggestResult | null {
+    if (caret < 0 || caret > text.length) return null
+    if (insideQuotes(text, caret) || insidePipeRun(text, caret)) return null
+    let start = 0
+    let segmentText = text
+    if (surface === 'chat') {
+        const segments = splitCommandLine(text)
+        let found = segments[0]
+        for (const segment of segments) {
+            if (segment.start <= caret) found = segment
+        }
+        if (!found || caret > found.start + found.text.length) return null
+        start = found.start
+        segmentText = found.text
+    }
+    const segmentEnd = start + segmentText.length
+    let slash = start
+    while (slash < segmentEnd && isSpace(text[slash])) slash++
+    if (text[slash] !== '/') return null
+    const nameFrom = slash
+    let nameEnd = nameFrom + 1
+    while (nameEnd < segmentEnd && !isSpace(text[nameEnd])) nameEnd++
+    if (caret <= nameFrom) return null
+    if (caret <= nameEnd) return nameStage(text, surface, nameFrom, nameEnd, sources)
+    const token = text.slice(nameFrom + 1, nameEnd)
+    const entry = lookupCommand(BUILTIN_COMMANDS, token, surface, true)
+    if (!entry) return null
+    return argumentStage(text, caret, surface, entry, segmentEnd, nameEnd, sources)
+}
+
+/** The draft and caret after accepting `item` of `result` in `text`. */
+export function acceptItem(text: string, result: SlashSuggestResult, item: SlashSuggestItem): { text: string, caret: number } {
+    const before = text.slice(0, result.from)
+    const after = text.slice(result.to)
+    // A command that takes an argument gets its separating space, so the caret lands where the value starts.
+    const wantsSpace = item.kind === 'command'
+    if (wantsSpace) {
+        const spaced = isSpace(after[0])
+        return { text: before + item.insert + (spaced ? '' : ' ') + after, caret: before.length + item.insert.length + 1 }
+    }
+    return { text: before + item.insert + after, caret: before.length + item.insert.length }
+}
+
+/**
+ * The names of the manual triggers a character and its loaded modules offer.
+ * `moduleTriggers` is read from state that is already resident, so a module
+ * that is not loaded contributes nothing and this never starts a load.
+ */
+export function manualTriggerNames(
+    owner: { type?: string, triggerscript?: readonly triggerscript[] } | null | undefined,
+    moduleTriggers: () => readonly triggerscript[],
+): string[] {
+    // `/trigger` does nothing in a group.
+    if (!owner || owner.type === 'group') return []
+    const names: string[] = []
+    for (const trigger of [...(owner.triggerscript ?? []), ...moduleTriggers()]) {
+        const name = trigger?.comment
+        if (trigger?.type === 'manual' && typeof name === 'string' && name !== '' && !names.includes(name)) {
+            names.push(name)
+        }
+    }
+    return names
+}

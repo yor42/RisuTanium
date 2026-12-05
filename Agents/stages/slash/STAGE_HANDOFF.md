@@ -1,6 +1,64 @@
+# #1386 slash command engine — stage handoff after S2 (#1399, 2026-12-05)
+
+The S1 handoff and the plan-stage handoff follow below, unchanged. This section is the current resume point for S4 (Utility surface) and S3a.
+
+## Completed in S2
+
+- PR from branch `claude/slash-s2` (`Closes #1399`), base origin/main 3323c218f (S1 merge). Tier 2; plan already Gate-1-accepted; the S1 exports matched what the plan assumes (A6 re-read by the coder), so no new Gate 1.
+- Files: new `src/ts/process/slashSuggest.ts`, new `src/lib/ChatScreens/SlashSuggest.svelte`, `src/lib/ChatScreens/DefaultChatScreen.svelte`, `src/lib/ChatShell/ShellComposer.svelte`, `src/ts/process/commandRegistry.ts` (`ArgSourceKind`, `ArgSpec.source`, `/trigger`'s arg gets `source: 'trigger'`), `src/lang/en.ts` plus the 7 locales (translator; keys `slashSuggestLabel`, `slashSuggestCount`), and `src/ts/themePack/areaParts.ts` (scope amendment approved by lane A: the six `chat-slash-*` names added to `SHARED_CHAT_PARTS` and `CHAT_PART_NAMES`, required by the T0a-24 guard). New tests: `src/ts/process/tests/slashS2.suggest.test.ts`, `src/lib/ChatScreens/SlashSuggest.svelte.test.ts`, `src/lib/ChatShell/ShellComposer.slash.svelte.test.ts`, `src/lib/ChatScreens/DefaultChatScreen.slash.svelte.test.ts`.
+- Records: `gates/s2-gate2.md`. No new maintainer decisions, so no MC entries from the S2 block (8150..8159 unused).
+
+## What S2 exports (build on these, not on the plan text)
+
+`src/ts/process/commandRegistry.ts`:
+- `type ArgSourceKind = 'trigger'` and `ArgSpec.source?: ArgSourceKind`. `CommandEnv` (`{ surface }`) and `available` are unchanged; no built-in defines `available` yet.
+
+`src/ts/process/slashSuggest.ts` (pure):
+- `SLASH_SUGGEST_LIMIT = 8`
+- `type SlashSources = Partial<Record<ArgSourceKind, () => readonly string[]>>`. Extension point: a later stage adds a member to `ArgSourceKind`, sets its command's `ArgSpec.source`, and supplies a provider in `sources`.
+- `type SlashSuggestItem = { key; kind: 'command' | 'trigger' | 'value'; label; insert; descKey: CommandDescKey | null; reason: CommandDescKey | null; argSource: ArgSourceKind | null }`
+- `type SlashSuggestResult = { items; from; to; stage: 'name' | 'argument'; fullName: boolean }` (`fullName`: the typed token exactly names a listed command; always true in the argument stage).
+- `suggest(text, caret, surface: CommandSurface, sources: SlashSources): SlashSuggestResult | null`
+- `acceptItem(text, result, item): { text, caret }` (a command gets a separating space; value and trigger items replace the range only).
+- `commandEnvFor(surface): CommandEnv`
+- `manualTriggerNames(owner, moduleTriggers: () => readonly triggerscript[]): string[]` (type `manual`, name = `comment`, deduplicated; a group owner gives `[]`).
+- Utility branch is implemented but not wired: the whole draft is the segment (no `|` split), still opened by a leading `/`.
+
+`src/lib/ChatScreens/SlashSuggest.svelte`:
+- Props: `area`, `text`, `locked`, `surface`, `owner`, `origin` (`Origin | null`), `sources?` (extra providers merged over the built-in trigger provider), `listId`, `onaccept(text, caret)`, `open?` (bindable), `activeId?` (bindable). Export: `handleKey(event): boolean` (true = the key was taken; the caller returns).
+- It builds the trigger provider itself from `owner` and `origin`; module triggers come from `getModuleTriggers(createRunSubject(origin))`, which reads only resident modules and never loads. The slash engine, modules and chatOrigin are imported lazily on the first focused draft containing `/`.
+- S4 wires the Utility composer with `surface="utility"` and its own `sources` (skills). S3a/S3b add personas, presets, models and chats as `ArgSourceKind` members with providers, and `available` reasons on their entries (dimmed rows already render and accept, R24).
+
+Composer wiring: `slash?.handleKey(event)` is the first statement of ShellComposer's `keydown` (before `enter.observeKey`) and of DefaultChatScreen's textarea `onkeydown`. Not taken: IME composition (`isComposing` or 229), locked draft, closed list, Ctrl/Alt/Meta, Shift+Enter, Shift+Tab. Plain Enter accepts only while `!fullName`. Accept writes through the composer's `writeDraft`. Data-parts `chat-slash-list|option|name|desc|reason|count`; rows `min-h-11` (44 px); list above the composer.
+
+## Test and gate results
+
+- Red on base 3323c218f: the two composer test files with `slashSuggest.ts` present give 25 failed / 11 passed (the passing rows are guards and T2.6); the pure and component test files fail on the base by missing file.
+- Mutants M2.1–M2.6 each killed, rerun independently in a scratch worktree outside the tree (1 to 6 failing tests each).
+- svelte-check: 0 errors (5 pre-existing warnings, none in changed files). Source-scan, locale, theme-pack, composer and slash tests: 439 files, 10,699 tests passed.
+- Gate 2 (fresh native Sonnet adversarial-reviewer, per plan): [EDITORIAL], F1 import indent (fixed), F2 first-slash import race (known limitation), F3 no test pins the order against `enter.observeKey` (jsdom cannot produce trusted events; source order correct). Record: `gates/s2-gate2.md`.
+
+## Amendment answers (S2)
+
+- A5: met (records here, this file updated). A6: met (premises re-read on 3323c218f). A1–A4: not S2.
+
+## Leftovers
+
+- F2: before the first lazy import settles, `/he` + Enter takes the existing Enter path (sends as today). Once per page life; nothing lost.
+- F3: the order against `enter.observeKey` is pinned by source only. Arrow keys the list takes do not mark a hardware keyboard (intended).
+- The chat composers have no Back layer: Back closes the list through blur. Confirm on D2.
+- `/trigger` lists nothing in group chats (the command does nothing there). Trigger rows appear after command rows and only for a non-empty query; the 8-row cap can hide them.
+- Korean strings `명령어`, `${n}개 일치` await the maintainer's review.
+- Device rows owed (synthetic data): D1 PC Tauri both chat composers; D2 Note 9 at 360 dp (list above Gboard, 44 px taps, touch Enter keeps the newline, Korean IME never accepts, Back closes).
+
+## Next stage (S4, Utility surface)
+
+1. Base: origin/main after the S2 merge. Read this section, PLAN.md S4, T4.*, M4.*.
+2. Wire `SlashSuggest` into the Utility composer with `surface="utility"`; add `'skill'` to `ArgSourceKind` and a skills provider (enabled skills only, I14).
+---
 # #1386 slash command engine — stage handoff after S1 (#1398, 2026-12-05)
 
-The plan-stage handoff follows below, unchanged ("after the plan PR"). This section is the current resume point for S2 (#1399).
+The plan-stage handoff follows below, unchanged ("after the plan PR"). This section was the resume point for S2 (#1399).
 
 ## Completed in S1
 

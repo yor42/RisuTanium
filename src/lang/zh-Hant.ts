@@ -1063,6 +1063,8 @@ export const languageChineseTraditional = {
     "slashDescTestLorebook": "顯示已啟用的世界書條目。",
     "slashDescTrigger": "依名稱執行觸發器。",
     "slashDescHelp": "列出所有指令。",
+    "slashSuggestLabel": "指令",
+    "slashSuggestCount": (n: number) => `${n} 個相符項目`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - 顯示輸入對話框" +

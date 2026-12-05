@@ -19,6 +19,7 @@
     import { shellGenerationSource } from '../../ts/chatShell/sendFailure.svelte'
     import { language } from '../../lang'
     import Suggestion from '../ChatScreens/Suggestion.svelte'
+    import SlashSuggest from '../ChatScreens/SlashSuggest.svelte'
     import ExtrasStrip from './ExtrasStrip.svelte'
     import { createEnterKeyController } from '../../ts/chatShell/enterKey'
     import { streamTextHold } from '../../ts/chatShell/streamTextHold'
@@ -67,6 +68,10 @@
     let input = $state<HTMLTextAreaElement>()
     let translateInput = $state<HTMLTextAreaElement>()
     let popupTimer: ReturnType<typeof setInterval> | null = null
+    let slash = $state<{ handleKey: (event: KeyboardEvent) => boolean }>()
+    let slashOpen = $state(false)
+    let slashActiveId = $state<string | undefined>(undefined)
+    const slashListId = `chat-slash-list-${composerDraftKey}`
 
     function selectSticker(asset: [string, string, string]): void {
         if (shownLocked) return
@@ -176,6 +181,8 @@
     }
 
     function keydown(event: KeyboardEvent): void {
+        // The list takes its keys before the Enter rules see them.
+        if (slash?.handleKey(event)) return
         enter.observeKey(event)
         onhardwarechange?.(enter.hardwareSeen)
         if (event.key.toLowerCase() === 'm' && event.ctrlKey && !event.isComposing && event.keyCode !== 229) {
@@ -234,9 +241,10 @@
     {#if DBState.db.useAutoTranslateInput && DBState.db.translator}
         <textarea bind:this={translateInput} data-part="chat-composer-translate" data-kind="field" aria-label={language.enterMessageForTranslateToEnglish} placeholder={language.enterMessageForTranslateToEnglish} value={shownDraft.messageInputTranslate} readonly={shownLocked} oninput={(event) => { surface.writeDraft((record) => { record.messageInputTranslate = event.currentTarget.value }); const key = surface.resolveDraftKeyForWrite(); if (key) void updateInputTransateMessage(key, true) }} onkeydown={keydown}></textarea>
     {/if}
+    <SlashSuggest bind:this={slash} bind:open={slashOpen} bind:activeId={slashActiveId} area={input} text={shownDraft.messageInput} locked={shownLocked} surface="chat" owner={character} origin={shownOrigin} listId={slashListId} onaccept={(next) => surface.writeDraft((record) => { record.messageInput = next })} />
     <div data-part="chat-composer-row">
         <button data-part="chat-composer-plus" data-kind="icon-button" aria-label={language.tools} onclick={(event) => onplus(event.currentTarget)}><PlusIcon aria-hidden="true" /></button>
-        <textarea bind:this={input} data-part="chat-composer-input" data-kind="field" aria-label={language.chatShellMessage} placeholder={language.chatShellMessage} value={shownDraft.messageInput} readonly={shownLocked} oninput={(event) => { surface.writeDraft((record) => { record.messageInput = event.currentTarget.value }); const key = surface.resolveDraftKeyForWrite(); if (key) void updateInputTransateMessage(key, false) }} onpaste={paste} onkeydown={keydown} oncontextmenu={openPopup}></textarea>
+        <textarea bind:this={input} data-part="chat-composer-input" data-kind="field" aria-label={language.chatShellMessage} placeholder={language.chatShellMessage} value={shownDraft.messageInput} readonly={shownLocked} aria-autocomplete={slashOpen ? 'list' : undefined} aria-controls={slashOpen ? slashListId : undefined} aria-activedescendant={slashOpen ? slashActiveId : undefined} oninput={(event) => { surface.writeDraft((record) => { record.messageInput = event.currentTarget.value }); const key = surface.resolveDraftKeyForWrite(); if (key) void updateInputTransateMessage(key, false) }} onpaste={paste} onkeydown={keydown} oncontextmenu={openPopup}></textarea>
         {#if shownBusy && shownOrigin}
             <button data-part="chat-composer-stop" data-kind="icon-button" aria-label={language.chatShellStop} onclick={() => stopComposerWorkIn(shownOrigin)}><span data-part="chat-composer-progress" data-stage={processStageIn(shownOrigin)} use:streamTextHold={{ origin: shownOrigin }}></span><SquareIcon aria-hidden="true" fill="currentColor" /></button>
         {:else}
@@ -257,6 +265,8 @@
     [data-part="chat-composer"] { position: relative; flex: none; padding: var(--space-3) var(--space-7) max(var(--space-7), env(safe-area-inset-bottom)); background: var(--nexus-canvas); color: var(--nexus-text); border-top: 1px solid var(--nexus-edge); }
     /* Reserve the tab strip height only when a notice precedes the composer so the tab never overlaps a notice. */
     [data-part="chat-composer"]:not(:first-child) { margin-block-start: var(--size-touch); }
+    /* The list stands above the persona tab, which sits at the same edge. */
+    [data-part="chat-composer"] > :global([data-part="chat-slash-list"]) { inset-block-end: calc(100% + var(--size-touch)); }
     [data-part="chat-composer-row"] { display: flex; align-items: end; gap: var(--space-3); }
     [data-part="chat-composer-row"] > button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-3); min-width: var(--size-touch); min-height: var(--size-touch); color: inherit; }
     [data-part="chat-composer-row"] > button :global(svg) { flex: none; width: calc(var(--icon-size-lg) * var(--icon-scale)); height: calc(var(--icon-size-lg) * var(--icon-scale)); stroke-width: var(--icon-stroke); }

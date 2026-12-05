@@ -3,6 +3,7 @@
     import { isImeComposing } from "src/ts/ime/compositionGuard";
 
     import Suggestion from './Suggestion.svelte';
+    import SlashSuggest from './SlashSuggest.svelte';
     import NotificationsOffNotice from './NotificationsOffNotice.svelte';
     import ReplyRunningNotice from './ReplyRunningNotice.svelte';
     import { CameraIcon, DatabaseIcon, DicesIcon, GlobeIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, SparkleIcon } from "@lucide/svelte";
@@ -386,6 +387,10 @@
     // A native reply the page no longer holds targets this chat: no unit holds it, but a send into it is refused.
     const shownNativeReply = $derived(shownOrigin ? nativeReplyRunsIn(shownOrigin) : false)
     const shownLocked = $derived(shownOrigin ? isComposerLockedIn(shownOrigin) : false)
+    let slash = $state<{ handleKey: (event: KeyboardEvent) => boolean }>()
+    let slashOpen = $state(false)
+    let slashActiveId = $state<string | undefined>(undefined)
+    const slashListId = `chat-slash-list-${composerUid}`
     // Only the refusal for a native reply re-lists; a unit that writes in the shown chat shows Stop and wins.
     relistWhileNativeBlocked(() => shownNativeReply && !shownBusy ? shownOrigin : null)
     // Rendered state of the tree controls; the composer's own gate still decides each press.
@@ -675,7 +680,7 @@
             <div
                     data-classic-composer
                     bind:this={composerRow}
-                    class="{DBState.db.fixedChatTextarea ? 'sticky pt-2 pb-2 right-0 bottom-0 bg-bgcolor' : 'mt-2 mb-2'} flex items-stretch w-full"
+                    class="{DBState.db.fixedChatTextarea ? 'sticky pt-2 pb-2 right-0 bottom-0 bg-bgcolor' : 'relative mt-2 mb-2'} flex items-stretch w-full"
                     style="{DBState.db.fixedChatTextarea ? 'z-index:29;' : ''}"
             >
                 {#if DBState.db.useChatSticker && currentCharacter.type !== 'group'}
@@ -687,12 +692,19 @@
                     </button>
                 {/if}
 
+                <SlashSuggest bind:this={slash} bind:open={slashOpen} bind:activeId={slashActiveId} area={inputEle} text={shownDraft.messageInput} locked={shownLocked} surface="chat" owner={currentCharacter} origin={shownOrigin} listId={slashListId} onaccept={(next) => writeDraft((record) => { record.messageInput = next })} />
                 <span id="{composerUid}-msg" class="sr-only">{language.chatShellMessage}</span>
                 <textarea aria-label={language.chatShellMessage} aria-labelledby="{composerUid}-msg" aria-describedby="{composerUid}-msg" class="peer text-input-area focus:border-textcolor transition-colors outline-hidden text-textcolor p-2 min-w-0 border border-r-0 bg-transparent rounded-md rounded-r-none input-text text-xl grow ml-4 border-darkborderc resize-none overflow-y-hidden overflow-x-hidden max-w-full placeholder:text-sm"
                           bind:value={() => shownDraft.messageInput, (value) => writeDraft((record) => { record.messageInput = value })}
                           bind:this={inputEle}
                           readonly={shownLocked}
+                          aria-autocomplete={slashOpen ? 'list' : undefined}
+                          aria-controls={slashOpen ? slashListId : undefined}
+                          aria-activedescendant={slashOpen ? slashActiveId : undefined}
                           onkeydown={(e) => {
+                        if(slash?.handleKey(e)){
+                            return
+                        }
                         if(e.key.toLocaleLowerCase() === "enter" && !isImeComposing(e)){
                             if(DBState.db.sendWithEnter && (!e.shiftKey)){
                                 send()
