@@ -1366,7 +1366,8 @@ function nativeFailureError(failure: NativeExportFailure): Error {
 /**
  * A rejected open invoke is not a refusal: Rust may or may not hold a job. `boot` says which. An empty slot, or an
  * `open` job that `close` releases, lets the JS route run (a released job left a file it created or truncated, so the
- * JS writer counts as touched); a build without the commands at all (both calls unregistered) is the JS route as well.
+ * JS writer counts as touched, and so does an empty slot on a `content://` document, whose `wt` open may have run before
+ * the invoke failed); a build without the commands at all (both calls unregistered) is the JS route as well.
  * Anything else is a failure whose file outcome is whatever the abort of that job answers, `kept` when none can be asked.
  * Returns null for the JS route; throws otherwise.
  */
@@ -1386,6 +1387,10 @@ async function settleRejectedNativeOpen(local: LocalWriter, tauriWriter: TauriWr
         throw openError
     }
     if (boot.state === 'none') {
+        // The `wt` open of a content document may have run before the invoke failed and emptied it.
+        if (tauriWriter.documentExists) {
+            tauriWriter.claimTouched()
+        }
         noteImportPhase('native export: fallback (open rejected)')
         return null
     }

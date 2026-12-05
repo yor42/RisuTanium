@@ -650,6 +650,38 @@ describe('the document arm and its fences (T11-B)', () => {
         expect(removeLog.paths).toEqual(touched === 'kept' ? [DOCUMENT_URI] : [])
     })
 
+    // Compatibility guard: the touched claim after a rejected open leaves the truncation in place, so the JS route's first
+    // append still creates the document from scratch.
+    test('T11-B (j) guard: a rejected open invoke with boot none runs the JS route, whose first append truncates', async () => {
+        const exported = plantSmall()
+        setKnob('android')
+        hooks.override = (command) => command === 'native_export_open_uri' ? { throws: 'the export task failed: panicked' } : undefined
+
+        const outcome = await exportNow()
+
+        expect(outcome.status).toBe('saved')
+        expect(nativeCommandsCalled()).toEqual(['native_export_open_uri', 'native_export_boot'])
+        expect(appendBox.calls[0].create).toBe(true)
+        expect(appendBox.calls.filter((call) => call.create)).toHaveLength(1)
+        expectValidJsFile(exported)
+    })
+    // A rejected open invoke with an empty slot runs the JS route, but the `wt` open may have run first, so the document
+    // counts as touched: a JS failure before its first write attempts the remove and reports it kept.
+    test('T11-B (j): a rejected open invoke with boot none makes a JS failure before its first write report kept', async () => {
+        plantSmall()
+        setKnob('android')
+        hooks.override = (command) => command === 'native_export_open_uri' ? { throws: 'the export task failed: panicked' } : undefined
+        failJsRouteBeforeFirstPut()
+
+        const outcome = await exportNow()
+
+        expect(outcome.status).toBe('failed')
+        expect(nativeCommandsCalled()).toEqual(['native_export_open_uri', 'native_export_boot'])
+        expect(appendBox.calls).toEqual([])
+        expect(removeLog.paths).toEqual([DOCUMENT_URI])
+        expect(fileOutcomeOf(outcome)).toBe('kept')
+    })
+
     // Compatibility guard: the refusal that touched nothing runs the JS route over the untouched document.
     test('T11-B (r): an open refused with touched none runs the JS route and says nothing about it', async () => {
         const exported = plantSmall()
