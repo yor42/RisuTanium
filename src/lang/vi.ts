@@ -4150,6 +4150,8 @@ export const languageVietnamese = {
     "toolApprovalTitle": "Cho phép lệnh gọi công cụ này?",
     "toolApprovalAllowOnce": "Cho phép một lần",
     "toolApprovalAllowAlways": "Luôn cho phép công cụ này trong không gian làm việc này",
+    "toolApprovalAllowRunWrites": "Cho phép ghi tệp trong phản hồi này",
+    "toolApprovalAllowRunDeletes": "Cho phép xóa tệp trong phản hồi này",
     "toolApprovalAllowServer": "Cho phép máy chủ này trong phần còn lại của cuộc trò chuyện này",
     "toolApprovalDeny": "Từ chối",
     "toolApprovalInstructionsWarning": "Thao tác này thay đổi hướng dẫn của không gian làm việc: các tệp AGENTS.md và SKILL.md điều khiển việc AI làm trong những lần chạy sau trong không gian làm việc này.",
@@ -5794,6 +5796,18 @@ export const languageVietnamese = {
                 stopped: "đã dừng",
             },
             blockedByRule: "bị chặn bởi quy tắc không gian làm việc",
+            via: {
+                grant: "phê duyệt đã lưu",
+                run: "được phép cho phản hồi này",
+                server: "máy chủ được phép",
+            },
+        },
+        allowance: {
+            chip: (classes: string) => `Được phép cho phản hồi này: ${classes}`,
+            writes: "ghi tệp",
+            deletes: "xóa tệp",
+            end: "Kết thúc",
+            endLabel: "Kết thúc quyền đã cấp cho phản hồi này",
         },
         toolGrants: {
             heading: "Phê duyệt công cụ không gian làm việc",

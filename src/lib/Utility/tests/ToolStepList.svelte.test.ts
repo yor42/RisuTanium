@@ -70,6 +70,23 @@ describe('ToolStepList', () => {
         expect(language.utility.steps.blockedByRule).toBe('blocked by workspace rule')
     })
 
+    test('(R) a saved approval, this reply and a server allowance show one short label; a dialog answer and no via show none', () => {
+        const root = open([
+            { name: 'write_file', summary: 'a.md', outcome: 'ran', via: 'grant' },
+            { name: 'write_file', summary: 'b.md', outcome: 'ran', via: 'run' },
+            { name: 'remote', summary: '', outcome: 'ran', via: 'server' },
+            { name: 'write_file', summary: 'c.md', outcome: 'ran', via: 'dialog' },
+            { name: 'read_file', summary: 'd.md', outcome: 'ran' },
+        ])
+
+        expect(all(root, 'tool-step-via').map(node => node.textContent)).toEqual([
+            language.utility.steps.via.grant,
+            language.utility.steps.via.run,
+            language.utility.steps.via.server,
+        ])
+        expect(language.utility.steps.via.run).toBe('allowed for this reply')
+    })
+
     test('(R) a hostile path and tool name render as text, never as markup', () => {
         const hostile = `<img src=x onerror="window.pwned=1"><b>bold</b>${RLO}evil.md`
         const root = open([{ name: '<script>alert(1)</script>', summary: hostile, outcome: 'ran' }])

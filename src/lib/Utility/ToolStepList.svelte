@@ -27,6 +27,9 @@
                     {#if step.summary !== ''}
                         <bdi class="min-w-0 break-all text-textcolor2" data-testid="tool-step-target">{step.summary}</bdi>
                     {/if}
+                    {#if step.via === 'grant' || step.via === 'run' || step.via === 'server'}
+                        <span class="text-xs text-textcolor2" data-testid="tool-step-via">{language.utility.steps.via[step.via]}</span>
+                    {/if}
                 </li>
             {/each}
         </ul>

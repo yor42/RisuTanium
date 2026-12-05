@@ -1,6 +1,7 @@
 import { untrack } from 'svelte'
 import type { RunSubject } from '../chatOrigin'
 import { DBState, selIdState } from 'src/ts/stores.svelte'
+import { resetServerConversationGrantsForTests } from './serverConversationGrants'
 
 /**
  * "Allow this server for the rest of this chat" (MC-3413): which third-party MCP servers the user allowed for the chat
@@ -45,44 +46,17 @@ export function addServerChatGrant(key: string | null, url: string): boolean {
 }
 
 /**
- * "Allow this server for the rest of this conversation" (MC-7197): the same grant for a Utility or Hybrid conversation,
- * held per (active conversation key, server url) and only for a run whose `toolLoop.conversation` carries that key. Module
- * memory only, so a restart clears it, and any change of the active conversation (New, leaving it, none) drops every grant.
+ * The conversation server grants (MC-7197) live in a module with no stores import, so a restore's clear can reach them
+ * without loading the stores; they are re-exported here for the existing importers.
  */
-let activeConversationKey: string | null = null
-let conversationUrls = new Set<string>()
-
-/** Records which conversation is active (null for none). Any change drops every conversation server grant. */
-export function noteActiveConversation(key: string | null): void {
-    if (key !== activeConversationKey) {
-        activeConversationKey = key
-        conversationUrls = new Set<string>()
-    }
-}
-
-/** Whether a conversation server grant may be offered or honoured for `key`: it must be the active conversation now. */
-export function isActiveConversation(key: string | null): key is string {
-    return key !== null && key === activeConversationKey
-}
-
-export function hasServerConversationGrant(key: string | null, url: string): boolean {
-    return isActiveConversation(key) && conversationUrls.has(url)
-}
-
-/** Grants `url` for the active conversation; false, with nothing recorded, when `key` is not the active conversation. */
-export function addServerConversationGrant(key: string | null, url: string): boolean {
-    if (!isActiveConversation(key)) {
-        return false
-    }
-    conversationUrls.add(url)
-    return true
-}
+export {
+    addServerConversationGrant, clearServerConversationGrants, hasServerConversationGrant, isActiveConversation, noteActiveConversation,
+} from './serverConversationGrants'
 
 export function resetServerChatGrantsForTests(): void {
     visibleKey = null
     urls = new Set<string>()
-    activeConversationKey = null
-    conversationUrls = new Set<string>()
+    resetServerConversationGrantsForTests()
 }
 
 /**

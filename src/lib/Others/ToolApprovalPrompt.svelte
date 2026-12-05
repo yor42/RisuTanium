@@ -6,13 +6,14 @@
      * The dialog of a model-driven tool call. Every string comes from a model's tool arguments and renders as text only,
      * never as markup; each path sits in its own isolated run so a bidi control in it cannot reorder the words around it.
      * The long parts (the call, an edit's replacement) show their first 400 code points until expanded and scroll inside
-     * half the screen, so the buttons stay in view. Allow once answers `once`, the always button (only when offered)
-     * answers `always`, Deny answers `deny`. A press inside the prompt's answer guard is discarded by the prompt queue.
+     * half the screen, so the buttons stay in view. Allow once answers `once`, the this-reply button (only when offered,
+     * and shown in place of the server button) answers `run`, the always button (only when offered) answers `always`,
+     * Deny answers `deny`: at most three action buttons and Deny. A press inside the prompt's answer guard is discarded by the prompt queue.
      */
     interface Props {
         view: ToolApprovalView
         messageId: string
-        onanswer: (message: 'once' | 'always' | 'server' | 'deny') => void
+        onanswer: (message: 'once' | 'always' | 'server' | 'run' | 'deny') => void
     }
 
     const PREVIEW_CODE_POINTS = 400
@@ -65,11 +66,13 @@
     </div>
     <div class="flex flex-col gap-2" data-tool-approval-actions>
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="confirm" data-tool-approval-once onclick={() => onanswer('once')}>{language.toolApprovalAllowOnce}</button>
+        {#if view.offerRun}
+            <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-run onclick={() => onanswer('run')}>{view.runClass === 'workspace-delete' ? language.toolApprovalAllowRunDeletes : language.toolApprovalAllowRunWrites}</button>
+        {:else if view.offerServer}
+            <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-server onclick={() => onanswer('server')}>{language.toolApprovalAllowServer}</button>
+        {/if}
         {#if view.offerAlways}
             <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-always onclick={() => onanswer('always')}>{language.toolApprovalAllowAlways}</button>
-        {/if}
-        {#if view.offerServer}
-            <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-server onclick={() => onanswer('server')}>{language.toolApprovalAllowServer}</button>
         {/if}
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="secondary" data-tool-approval-deny onclick={() => onanswer('deny')}>{language.toolApprovalDeny}</button>
     </div>

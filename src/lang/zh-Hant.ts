@@ -4196,6 +4196,8 @@ export const languageChineseTraditional = {
     "toolApprovalTitle": "要允許此工具呼叫嗎？",
     "toolApprovalAllowOnce": "僅允許一次",
     "toolApprovalAllowAlways": "在此工作區中一律允許此工具",
+    "toolApprovalAllowRunWrites": "在本次回覆中允許寫入檔案",
+    "toolApprovalAllowRunDeletes": "在本次回覆中允許刪除檔案",
     "toolApprovalAllowServer": "在本次聊天剩餘期間允許此伺服器",
     "toolApprovalDeny": "拒絕",
     "toolApprovalInstructionsWarning": "這會變更工作區指示：AGENTS.md 和 SKILL.md 檔案會左右 AI 在此工作區之後執行時的行為。",
@@ -5839,6 +5841,18 @@ export const languageChineseTraditional = {
                 "stopped": "已停止",
             },
             "blockedByRule": "已被工作區規則阻擋",
+            "via": {
+                "grant": "已儲存的核准",
+                "run": "本次回覆已允許",
+                "server": "伺服器已允許",
+            },
+        },
+        "allowance": {
+            "chip": (classes: string) => `本次回覆允許: ${classes}`,
+            "writes": "檔案寫入",
+            "deletes": "檔案刪除",
+            "end": "結束",
+            "endLabel": "結束本次回覆所授予的權限",
         },
         "toolGrants": {
             "heading": "工作區工具核准",

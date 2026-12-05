@@ -4150,6 +4150,8 @@ export const languageChinese = {
     "toolApprovalTitle": "允许此工具调用吗？",
     "toolApprovalAllowOnce": "仅允许一次",
     "toolApprovalAllowAlways": "在此工作区中始终允许此工具",
+    "toolApprovalAllowRunWrites": "在本次回复中允许写入文件",
+    "toolApprovalAllowRunDeletes": "在本次回复中允许删除文件",
     "toolApprovalAllowServer": "在本次聊天剩余时间内允许此服务器",
     "toolApprovalDeny": "拒绝",
     "toolApprovalInstructionsWarning": "这会更改工作区指令：AGENTS.md 和 SKILL.md 文件会左右 AI 在此工作区之后运行时的行为。",
@@ -5795,6 +5797,18 @@ export const languageChinese = {
                 "stopped": "已停止",
             },
             "blockedByRule": "已被工作区规则阻止",
+            "via": {
+                "grant": "已保存的批准",
+                "run": "本次回复已允许",
+                "server": "服务器已允许",
+            },
+        },
+        "allowance": {
+            "chip": (classes: string) => `本次回复允许: ${classes}`,
+            "writes": "文件写入",
+            "deletes": "文件删除",
+            "end": "结束",
+            "endLabel": "结束本次回复所授予的权限",
         },
         "toolGrants": {
             "heading": "工作区工具批准",

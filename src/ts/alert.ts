@@ -25,9 +25,12 @@ export interface ToolApprovalActionPart {
     path?: boolean
 }
 
+/** The classes "allow for this reply" can cover; the dialog words the button for the class. */
+export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete'
+
 /**
  * What a tool approval shows. Everything comes from a model's tool call and renders as text only. Its answer is
- * `once`, `always` (only when `offerAlways`) or `deny`.
+ * `once`, `always` (only when `offerAlways`), `run` (only when `offerRun`), `server` (only when `offerServer`) or `deny`.
  */
 export interface ToolApprovalView {
     /** The client the call is routed to. */
@@ -41,6 +44,9 @@ export interface ToolApprovalView {
     offerAlways: boolean
     /** "Allow this server for the rest of this chat" is offered (a third-party server, in the chat on screen). */
     offerServer?: boolean
+    /** "Allow this class for this reply" is offered, worded for `runClass`; never offered together with `offerServer`. */
+    offerRun?: boolean
+    runClass?: ToolApprovalRunClass
     /** The text an edit puts in place of the matched text; null for any other call. Empty is shown as empty. */
     replacement: string | null
 }
@@ -332,10 +338,11 @@ export async function alertUpdateOffer(offer: UpdateOffer): Promise<'install' | 
 }
 
 /**
- * Asks whether one tool call may run. Any answer other than `once`, an offered `always` or an offered `server`,
- * including Escape, Back and a withdrawn prompt, is `deny`.
+ * Asks whether one tool call may run. Any answer other than `once`, an offered `always`, an offered `run` or an offered
+ * `server`, including Escape, Back and a withdrawn prompt, is `deny`. The dialog shows `run` in place of `server`, so a
+ * view that offers both honours only `run`.
  */
-export async function alertToolApproval(view: ToolApprovalView, options?: { signal?: AbortSignal | null }): Promise<'once' | 'always' | 'server' | 'deny'>{
+export async function alertToolApproval(view: ToolApprovalView, options?: { signal?: AbortSignal | null }): Promise<'once' | 'always' | 'server' | 'run' | 'deny'>{
     const answer = await askPrompt({
         type: 'toolApproval',
         msg: '',
@@ -345,8 +352,11 @@ export async function alertToolApproval(view: ToolApprovalView, options?: { sign
     if(answer === 'once'){
         return 'once'
     }
+    if(answer === 'run'){
+        return view.offerRun === true ? 'run' : 'deny'
+    }
     if(answer === 'server'){
-        return view.offerServer === true ? 'server' : 'deny'
+        return view.offerServer === true && view.offerRun !== true ? 'server' : 'deny'
     }
     return answer === 'always' && view.offerAlways ? 'always' : 'deny'
 }

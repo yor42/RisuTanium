@@ -4156,6 +4156,8 @@ export const languageGerman = {
     "toolApprovalTitle": "Diesen Tool-Aufruf zulassen?",
     "toolApprovalAllowOnce": "Einmal zulassen",
     "toolApprovalAllowAlways": "Dieses Tool in diesem Arbeitsbereich immer zulassen",
+    "toolApprovalAllowRunWrites": "Dateischreibvorgänge für diese Antwort zulassen",
+    "toolApprovalAllowRunDeletes": "Dateilöschungen für diese Antwort zulassen",
     "toolApprovalAllowServer": "Diesen Server für den Rest dieses Chats zulassen",
     "toolApprovalDeny": "Ablehnen",
     "toolApprovalInstructionsWarning": "Dies ändert Anweisungen des Arbeitsbereichs: AGENTS.md- und SKILL.md-Dateien steuern, was die KI in späteren Durchläufen in diesem Arbeitsbereich tut.",
@@ -5824,6 +5826,18 @@ export const languageGerman = {
                 "stopped": "gestoppt",
             },
             "blockedByRule": "durch Arbeitsbereich-Regel blockiert",
+            "via": {
+                "grant": "gespeicherte Genehmigung",
+                "run": "für diese Antwort erlaubt",
+                "server": "Server erlaubt",
+            },
+        },
+        "allowance": {
+            "chip": (classes: string) => `Für diese Antwort erlaubt: ${classes}`,
+            "writes": "Dateischreibvorgänge",
+            "deletes": "Dateilöschungen",
+            "end": "Beenden",
+            "endLabel": "Die für diese Antwort erteilte Erlaubnis beenden",
         },
         "toolGrants": {
             "heading": "Werkzeug-Freigaben für Arbeitsbereiche",

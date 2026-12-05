@@ -11,6 +11,8 @@ import type { TaskPreset } from './taskPreset'
 import { advertisedFor } from './advertisedFor'
 import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
 import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
+import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
+import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
 import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
@@ -157,6 +159,35 @@ export const utilitySelection: { presetId: string } = $state({ presetId: '' })
 /** The tool steps of the current (or last) turn's run; a reader outside this module goes through this accessor. */
 export function getUtilitySteps(): readonly ToolStep[] {
     return utilityConversation.steps
+}
+
+/**
+ * The loop state of the live run, held beside the open conversation so the "allowed for this reply" chip can read and end
+ * that run's allowance. A plain module variable, never inside `utilityConversation` or any `$state`: Svelte would proxy the
+ * object and the allowance, keyed by the raw object, would then be missed. It is never exported. Only the Utility owner
+ * binds `toolLoop.workspace` today; a later owner that binds one (Hybrid) must show the chip for its own run too.
+ */
+let heldRun: { runId: string, state: ToolLoopState } | null = null
+
+/** Ends the allowance of the held run at once (New, open another, delete) so the chip goes without waiting for the run to unwind. */
+function endHeldAllowance(): void {
+    if (heldRun !== null) {
+        endAllowance(heldRun.state)
+    }
+}
+
+/** The classes the live run of the open conversation holds an allowance for; empty with no live run. Tracks every grant, end and revoke. */
+export function getUtilityAllowance(): readonly CapabilityClass[] {
+    const held = heldRun
+    return allowanceClasses(held !== null && held.runId === utilityConversation.runId ? held.state : null)
+}
+
+/** Ends the live run's allowance ("End" on the chip); the next write asks again. */
+export function endUtilityAllowance(): void {
+    const held = heldRun
+    if (held !== null && held.runId === utilityConversation.runId) {
+        endAllowance(held.state)
+    }
 }
 
 /** The instruction sources of the current (or last) turn's run, or null. */
@@ -681,8 +712,9 @@ function clearOpenConversation(): void {
     utilityConversation.compactionNote = null
     utilityConversation.promptTooLong = false
     utilityConversation.compacting = false
-    // A server allowed for the old conversation ends with it.
+    // A server allowed for the old conversation ends with it, and so does the live run's allowance (also ended by the aborted run's own unwind).
     noteActiveConversation(null)
+    endHeldAllowance()
 }
 
 interface PresetCopy {
@@ -1018,6 +1050,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             return { status: 'sent', saved: persisted, notice }
         }
         utilityConversation.runId = run.id
+        // Ended in the `finally` below, before any await, whatever way the run ends.
+        let allowanceState: ToolLoopState | null = null
 
         try {
             // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
@@ -1029,6 +1063,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
             const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: workspaceId === null ? null : { id: workspaceId }, skills })
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
+            allowanceState = toolLoop
+            heldRun = { runId: run.id, state: toolLoop }
             toolLoop.advertised = advertised
             toolLoop.conversation = { key: `utility:${conversationId}`, mode: 'utility' }
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
@@ -1205,6 +1241,14 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         }
         finally {
             run.end()
+            // The run's allowance ends with it: Stop, an error, a cap and a cost stop all land here, before any await. The
+            // held reference is cleared only if it is still this run's, because an aborted run can unwind after the next began.
+            if (allowanceState !== null) {
+                endAllowance(allowanceState)
+                if (heldRun !== null && heldRun.state === allowanceState) {
+                    heldRun = null
+                }
+            }
             // The remembered library zip is dropped when a workspace run ends. A read that a Stop abandoned mid-load can still
             // store its zip after this; it is then dropped when the next workspace run ends. Only a run with a workspace can
             // read one, and the reader module (which loads the app store) is not loaded for a run that has none.
@@ -1411,6 +1455,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
         return 'unavailable'
     }
     stopUtility()
+    endHeldAllowance()
     utilityConversation.runId = null
     utilityConversation.conversationId = target.id
     // A server allowed for the old conversation ends with it; the opened one starts with none.
