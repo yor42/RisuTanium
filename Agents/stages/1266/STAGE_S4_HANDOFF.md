@@ -66,7 +66,15 @@ Stage S4 covers compaction of Utility conversations. Branch `claude/1266-s4`, cu
 - The device cannot show auto compaction: with Wi-Fi off the model catalog is empty, so W is unknown. Auto compaction is unit-tested (T20, T21).
 
 ## Device rows (MC-2713, from the actual diff)
-- D5 Note 9: the Compact now button, the boundary note and the no-auto note at phone width. See the PR and the results recorded on it.
+- D5 Note 9: PASS. Run on phone 2, lease released clean.
+  - APK: a release-kind test build of 4e8cf0b97 (signed SHA-256 4F5D231FF7BBF380F99C5EDBF2B0519954AD7BF2D1B8A853CF8E2E7866053266, test key 69c387cd…29aaf).
+  - Run folder: `%TEMP%/risu-b715/1266s4/dev` (`s4-d5-result.md`, screenshots in `shots/`). The mock was a local OpenAI-compatible endpoint, with Wi-Fi off.
+  - After two exchanges, Compact now was enabled, and the no-auto note showed because W is unknown with Wi-Fi off.
+  - Compact now sent one non-streamed request with 2 messages. The boundary note then followed the first reply (`through` = the turn before the newest user turn), and the 4 turns were unchanged. Compact now was disabled, because only 2 turns were uncovered.
+  - The next send was 1 request with 4 messages: the summary, "two", its reply and "three". The earlier turns were not sent.
+  - At 360 px nothing is clipped.
+  - After a force-stop, a relaunch and a resume from History, the 6 turns and the note position held, so the compaction persisted.
+  - Runner deviations: the mock was started with Start-Process; one stray guarded `cat /proc/net/unix`; the existing "S3 preset" was used. The profile's S2 and S3 data was left untouched.
 - D1-D3, D6, D7, D9 and D10 are not touched by S4 and stay owed for the ticket.
 
 ## Next stage
