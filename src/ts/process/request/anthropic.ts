@@ -435,7 +435,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
 
         const AMZ_HOST = "bedrock-runtime.%REGION%.amazonaws.com";
         const host = AMZ_HOST.replace("%REGION%", region);
-        const stream = false;   // todo?
+        const stream = Boolean(useStreaming);
 
         // https://docs.claude.com/en/api/claude-on-amazon-bedrock#global-vs-regional-endpoints
         let useGlobal = false;
@@ -470,7 +470,7 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
         let bedrockHeaders: Record<string, string> = {
             ["Host"]: host,
             ["Content-Type"]: "application/json",
-            ["accept"]: "application/json",
+            ["accept"]: stream ? "application/vnd.amazon.eventstream" : "application/json",
         }
 
         if(additionalParams.length > 0){
@@ -505,6 +505,11 @@ export async function requestClaude(arg:RequestDataArgumentExtended):Promise<req
                 })
             }
 
+        }
+
+        if(stream){
+            // The body is signed as JSON.stringify(params), which is also what the streaming loop sends.
+            return await requestClaudeHTTP(url, signed.headers, params, arg, true)
         }
 
         const res = await globalFetch(url, {
@@ -936,7 +941,7 @@ function reportMessageUsage(arg:RequestDataArgumentExtended, rawUsage:unknown):v
     } catch (error) {}
 }
 
-async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:string}, body:any, arg:RequestDataArgumentExtended):Promise<requestDataResponse> {
+async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:string}, body:any, arg:RequestDataArgumentExtended, eventStreamFrames:boolean = false):Promise<requestDataResponse> {
     const db = getDatabase()
     
     if(arg.useStreaming){
@@ -971,6 +976,7 @@ async function requestClaudeHTTP(replacerURL:string, headers:{[key:string]:strin
                     let reader = res.body.getReader()
                     let retries = 0
                     const parser = createAnthropicStreamReader({
+                        eventStreamFrames,
                         onUsage: (usage) => arg.usageMeter?.report(usage),
                         onFailed: () => arg.usageMeter?.markFailed(),
                         retryOverload: () => Boolean(db.antiServerOverloads) && retries < (db.requestRetrys ?? 0),
