@@ -99,14 +99,15 @@ describe('misc field names', () => {
         expect(unnamedControls(target, { fields: true })).toEqual([])
     })
 
-    test('TaskPresetEditor: the name and instructions fields are named by their label elements; the temperature switches are named', () => {
+    test('TaskPresetEditor: the name, instructions and persona fields are named by their label elements; the temperature switches are named', () => {
         const target = show(TaskPresetEditor)
         buttonWithText(target, 'one').click()
         flushSync()
-        const [name, instructions] = fields(target)
+        const [name, instructions, persona] = fields(target)
         expectNamed(name, language.utility.editor.name)
         expectNamed(instructions, language.utility.editor.instructions)
-        expect(fields(target)).toHaveLength(2)
+        expectNamed(persona, language.utility.editor.persona)
+        expect(fields(target)).toHaveLength(3)
         const boxes = [...target.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')]
         expect(boxes.map((box) => box.getAttribute('aria-label'))).toEqual([language.utility.editor.useGlobalTemperature, language.utility.editor.useGlobalMaxTokens])
         expect(unnamedControls(target, { fields: true })).toEqual([])
