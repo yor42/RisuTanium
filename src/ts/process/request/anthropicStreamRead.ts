@@ -1,4 +1,5 @@
 import { mergeAnthropicStreamUsage } from '../../usage/usageParse'
+import { bedrockFrameEventJson, createAwsEventStreamDecoder } from './awsEventStream'
 import type { TokenUsage } from '../../usage/usageTypes'
 
 /** The parse context of a recorded Anthropic stream. The stream is read with no rule: it extracts nothing. */
@@ -17,6 +18,8 @@ export interface AnthropicStreamIo {
     onFailed?: () => void
     /** Asked when an overload error arrives; true makes `feed` answer `'overload'` so the caller can refetch. */
     retryOverload?: () => boolean
+    /** The bytes are Bedrock's binary event-stream frames, each carrying one event, not server-sent-event text lines. */
+    eventStreamFrames?: boolean
 }
 
 export interface AnthropicStreamReader {
@@ -42,6 +45,7 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
     // The decoded text after the last LF: at most one unfinished line carried to the next read.
     let tail = ''
     let decoder = new TextDecoder()
+    const frames = io.eventStreamFrames ? createAwsEventStreamDecoder() : null
     // Usage of the response being read: `message_start` gives the start, the last `message_delta` the cumulative update.
     let startUsage: unknown = null
     let deltaUsage: unknown = null
@@ -99,6 +103,15 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
 
     return {
         feed(bytes) {
+            if(frames){
+                for(const message of frames.feed(bytes)){
+                    const json = bedrockFrameEventJson(message)
+                    if(json !== null && parseEvent(json) === 'overload'){
+                        return 'overload'
+                    }
+                }
+                return null
+            }
             const decoded = decoder.decode(bytes, {stream: true})
             let lines: string[] = []
             if(decoded.includes('\n')){
@@ -143,6 +156,7 @@ export function createAnthropicStreamReader(io: AnthropicStreamIo): AnthropicStr
             startUsage = null
             deltaUsage = null
             decoder = new TextDecoder()
+            frames?.reset()
         },
     }
 }
