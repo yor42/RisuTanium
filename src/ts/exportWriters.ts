@@ -272,6 +272,15 @@ export class TauriWriter {
         return this.attempted
     }
 
+    /**
+     * Records that something else already created or truncated the file at `path` (a native export that opened it and then
+     * released it unwritten). The writer buffers before its first call, so without this a failure before that call would
+     * report the file untouched while an empty file is there. `firstWrite` stays true: the first call still truncates.
+     */
+    claimTouched(): void {
+        this.attempted = true
+    }
+
     /** Whether the target is the Android save dialog's `content://` document, which exists from the moment the picker returned, before any byte is written. */
     get documentExists(): boolean {
         return this.viaAppendCommand

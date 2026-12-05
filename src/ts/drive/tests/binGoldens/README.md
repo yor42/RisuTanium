@@ -54,6 +54,8 @@ The guard is `src/ts/drive/tests/binGoldens.test.ts` (runs under `pnpm test`). I
 
 The subfolder `native-copy/` holds the vectors of the native import copy (its own README); it is not read by `binGoldens.test.ts`.
 
+The subfolder `native-export/` holds the cross-language goldens of the native `.bin` export (`src-tauri/src/native_export.rs`); it is not read by `binGoldens.test.ts`. `vectors.json` is written by the Rust side (entry headers for a set of keys and body lengths) and checked by `nativeExportVectors.test.ts` (T10) and by the Rust test `r1_header_bytes_match_the_shared_vectors`. `page-db.bin` (the staged database entry), `page-out.bin` (the staged page pieces joined) and `expected.bin` (the file the export leaves: page pieces, the framed assets in key order, then the database) are captured from the real producer, `SaveLocalBackup` on its native route over `nativeExportFake.ts`; `assets.json` holds the asset bytes (base64) and the key order the page sent. The Rust test `r2_golden_page_bytes_through_the_core_equal_the_producer_file` feeds `page-db.bin` and `page-out.bin` (cut at odd offsets) through the core and requires `expected.bin` byte for byte; `nativeExportVectors.test.ts` (T9) re-runs the export, requires the same bytes, and restores `expected.bin` through the real `LoadLocalBackup`. The database encode is deterministic here (compared twice). Regenerate only when the export format or the fixture set is meant to change: `NATIVE_EXPORT_GOLDENS_OUT=src/ts/drive/tests/binGoldens/native-export node node_modules/vitest/vitest.mjs run src/ts/drive/tests/nativeExportVectors.test.ts`, then run the Rust test again.
+
 ## SHA-256
 
 ```

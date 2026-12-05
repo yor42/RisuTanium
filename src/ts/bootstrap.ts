@@ -52,6 +52,7 @@ import { getStore2Boot, type Store2BootNotice, type Store2BootResult } from "./s
 import { getActiveStore2Save } from "./storage/store2/saveActive";
 import { startStore2Maintenance } from "./storage/store2/maintenance";
 import { nativeImportAtBoot } from "./drive/nativeImport";
+import { nativeExportAtBoot } from "./drive/nativeExport";
 import { clearBootScreen } from "./storage/store2/ui/bootScreen.svelte";
 import { noticeText } from "./storage/store2/ui/bootText";
 import { LEGACY_MAIN_FILE_KEY } from "./storage/blockKeys";
@@ -474,6 +475,8 @@ export async function loadData() {
             // below look. It asks the native side for its status once, closes a job that never started copying, and never throws.
             if (isTauri) {
                 await nativeImportAtBoot()
+                // The same rule for an export a previous page left writing: its flag keeps the asset sweep stopped.
+                await nativeExportAtBoot()
             }
             // Recording attaches handlers to the promise, which marks a failure
             // as handled so it never reaches the `unhandledrejection` handler;

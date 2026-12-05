@@ -618,23 +618,23 @@ pub(crate) trait PathFs {
 }
 
 #[cfg(unix)]
-fn file_id(meta: &fs::Metadata) -> FileId {
+pub(crate) fn file_id(meta: &fs::Metadata) -> FileId {
     use std::os::unix::fs::MetadataExt;
     FileId(meta.dev(), meta.ino(), 0)
 }
 
 #[cfg(windows)]
-fn file_id(meta: &fs::Metadata) -> FileId {
+pub(crate) fn file_id(meta: &fs::Metadata) -> FileId {
     use std::os::windows::fs::MetadataExt;
     FileId(meta.file_size(), meta.creation_time(), meta.last_write_time())
 }
 
 #[cfg(not(any(unix, windows)))]
-fn file_id(meta: &fs::Metadata) -> FileId {
+pub(crate) fn file_id(meta: &fs::Metadata) -> FileId {
     FileId(meta.len(), 0, 0)
 }
 
-fn meta_of(meta: &fs::Metadata) -> Meta {
+pub(crate) fn meta_of(meta: &fs::Metadata) -> Meta {
     let kind = meta.file_type();
     let kind = if kind.is_symlink() {
         Kind::Link

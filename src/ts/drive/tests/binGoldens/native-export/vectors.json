@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "headers": [
+    {
+      "name": "plain",
+      "key": "assets/a.png",
+      "bodyLength": 5,
+      "headerHex": "05000000612e706e6705000000"
+    },
+    {
+      "name": "nested",
+      "key": "assets/sub/dir/b.webp",
+      "bodyLength": 300,
+      "headerHex": "06000000622e776562702c010000"
+    },
+    {
+      "name": "backslash",
+      "key": "assets\\sub\\c.png",
+      "bodyLength": 17,
+      "headerHex": "05000000632e706e6711000000"
+    },
+    {
+      "name": "multibyte",
+      "key": "assets/한글-é-🙂.png",
+      "bodyLength": 9,
+      "headerHex": "12000000ed959ceab8802dc3a92df09f99822e706e6709000000"
+    },
+    {
+      "name": "empty body",
+      "key": "assets/empty.bin",
+      "bodyLength": 0,
+      "headerHex": "09000000656d7074792e62696e00000000"
+    },
+    {
+      "name": "body 1 MiB - 1",
+      "key": "assets/edge-below.bin",
+      "bodyLength": 1048575,
+      "headerHex": "0e000000656467652d62656c6f772e62696effff0f00"
+    },
+    {
+      "name": "body 1 MiB + 1",
+      "key": "assets/edge-above.bin",
+      "bodyLength": 1048577,
+      "headerHex": "0e000000656467652d61626f76652e62696e01001000"
+    }
+  ]
+}

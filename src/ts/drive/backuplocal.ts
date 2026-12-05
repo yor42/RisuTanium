@@ -1,5 +1,6 @@
 import { alertError, alertNormalWait, alertStore, alertWait, alertConfirm } from "../alert";
-import { takeExportWriteStats, webWriterNeedsGesture, type ExportByteWriter, type ExportWriteCall } from "../exportWriters";
+import { TauriWriter, takeExportWriteStats, webWriterNeedsGesture, type ExportByteWriter, type ExportWriteCall } from "../exportWriters";
+import { EXPORT_PIECE_BYTES, NativeExportError, NativeExportFileTarget, NativeExportRejected, NativeExportWriter, NativeStagingError, exportDatabaseStagingKey, exportPieceStagingKey, nativeBackupCard, nativeExportBoot, nativeExportClose, nativeExportEligible, nativeExportFailureOf, nativeExportJobActive, nativeExportKeys, nativeExportOpenPath, nativeExportSeal, nativeExportStart, nativeExportTake, outcomeOfNativeFile, pageExportKeys, pollNativeExport, setNativeExportJob, type NativeExportFailure, type NativeExportOpen } from "./nativeExport";
 import { ExportCancelledError, type ExportCancelToken } from "../exportCancel";
 import { binCardDef, cardRestoreProgress, legacyRestoreProgress, restoreCleanupCardDef, type RestoreProgress } from "./restoreProgress";
 import { localBackupFileName } from "./backupFileName";
@@ -1320,7 +1321,276 @@ function partialBackupCard(): ExportShellCard {
     return { def: { ...full.def, title: language.backupTaskPartialTitle, steps: full.def.steps.filter((step) => step.id !== 'inlays') } }
 }
 
+/** A refusal of the native side before any output byte exists: the export may fall back to the JS route. */
+class NativeRouteRefusal extends Error {
+    constructor(readonly reason: string) {
+        super(`the native export route was refused (${reason})`)
+        this.name = 'NativeRouteRefusal'
+    }
+}
+
+/** A rejected invoke whose text says the command is not registered: a build without the native export. */
+const NATIVE_COMMAND_UNAVAILABLE = /not found|not allowed|unknown command/i
+
+/** Everything the native route needs of the export that ran before the writer opened. */
+interface NativeBackupInput {
+    db: Database
+    modules: RisuModule[] | null
+    cold: BackupColdStorage
+    listing: { keys: string[] }
+    leftOut: string[]
+    assetMap: ReadonlyMap<string, { charName: string, assetName: string }>
+    forkOnlyLabels: ReturnType<typeof exportForkOnlyLabels>
+    keySnapshot: ExportKeySnapshot
+    store: ByteStore
+}
+
+/** A `LocalWriter` over a staging writer, so the shared entry framing and the cancel switch apply to it. */
+function stagingLocalWriter(staging: NativeExportWriter, session: ExportSession): LocalWriter {
+    const local = new LocalWriter()
+    local.writer = staging
+    local.useCancel(session.cancel)
+    return local
+}
+
+function nativeFailureError(failure: NativeExportFailure): Error {
+    if (failure.kind === 'changed') {
+        return new BackupAssetChangedError(failure.key, new Error('the native export reported the asset changed or unreadable'))
+    }
+    if (failure.kind === 'tooLarge') {
+        return new BackupAssetTooLargeError(failure.key, 0x100000000)
+    }
+    return new NativeExportError('failed', `the native export failed (${failure.reason})`)
+}
+
+/**
+ * A rejected open invoke is not a refusal: Rust may or may not hold a job. `boot` says which. An empty slot, or an
+ * `open` job that `close` releases, lets the JS route run (a released job left a file it created or truncated, so the
+ * JS writer counts as touched); a build without the commands at all (both calls unregistered) is the JS route as well.
+ * Anything else is a failure whose file outcome is whatever the abort of that job answers, `kept` when none can be asked.
+ * Returns null for the JS route; throws otherwise.
+ */
+async function settleRejectedNativeOpen(local: LocalWriter, tauriWriter: TauriWriter, openError: NativeExportRejected): Promise<null> {
+    let boot: Awaited<ReturnType<typeof nativeExportBoot>>
+    try {
+        boot = await nativeExportBoot()
+    } catch (bootError) {
+        if (bootError instanceof NativeExportRejected && NATIVE_COMMAND_UNAVAILABLE.test(bootError.text) && NATIVE_COMMAND_UNAVAILABLE.test(openError.text)) {
+            noteImportPhase('native export: fallback (unavailable)')
+            return null
+        }
+        console.error(bootError)
+        const target = new NativeExportFileTarget(null)
+        target.known = 'kept'
+        local.writer = target
+        throw openError
+    }
+    if (boot.state === 'none') {
+        noteImportPhase('native export: fallback (open rejected)')
+        return null
+    }
+    if (boot.state === 'open' && boot.job !== null) {
+        setNativeExportJob(true)
+        let released = false
+        try {
+            released = await nativeExportClose(boot.job) === 'released'
+        } catch (closeError) {
+            console.error(closeError)
+        }
+        if (released) {
+            setNativeExportJob(false)
+            tauriWriter.claimTouched()
+            noteImportPhase('native export: fallback (open rejected)')
+            return null
+        }
+    }
+    if (boot.job !== null) {
+        setNativeExportJob(true)
+    }
+    const target = new NativeExportFileTarget(boot.job)
+    target.known = boot.job === null ? 'kept' : null
+    local.writer = target
+    throw openError
+}
+
+/**
+ * The native `.bin` export of a desktop page, run after the JS writer opened the person's chosen path: Rust opens the same
+ * path, the database is encoded at once (the file is the data as of that moment) and staged, `seal`ed and the asset keys
+ * are pushed; the page's own entries are staged in pieces and taken; Rust then copies the assets and appends the database
+ * last. Returns the outcome, or null when no output byte exists and the JS route is to run over the same writer: a
+ * refused open, a refused key push or seal, or a rejected staging write, each only while nothing was taken, and only once
+ * `native_export_close` has answered `released` (any other answer aborts the job and fails the export, never two writers
+ * on one target). Everything else is a failure thrown to `runExport`, whose file outcome is the abort's answer.
+ */
+async function writeNativeBackup(session: ExportSession, local: LocalWriter, tauriWriter: TauriWriter, input: NativeBackupInput): Promise<ExportOutcome | null> {
+    const { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store } = input
+    let opened: NativeExportOpen
+    try {
+        opened = await nativeExportOpenPath(tauriWriter.path)
+    } catch (error) {
+        if (error instanceof NativeExportRejected) {
+            return await settleRejectedNativeOpen(local, tauriWriter, error)
+        }
+        // A reply of no known shape: Rust may have created the file, so the outcome is `kept`.
+        const target = new NativeExportFileTarget(null)
+        target.known = 'kept'
+        local.writer = target
+        throw error
+    }
+    if (opened.kind === 'refused' && opened.reason === 'exportBusy') {
+        // Another export job still writes; the JS route would write the same file, so nothing runs and nothing was written.
+        const target = new NativeExportFileTarget(null)
+        target.known = 'untouched'
+        local.writer = target
+        throw new NativeExportError('exportBusy', 'another native export job is still writing')
+    }
+    if (opened.kind === 'refused') {
+        noteImportPhase(`native export: fallback (${opened.reason})`)
+        if (opened.touched === 'kept') {
+            tauriWriter.claimTouched()
+        }
+        return null
+    }
+    const job = opened.job
+    setNativeExportJob(true)
+    const target = new NativeExportFileTarget(job)
+    local.writer = target
+    session.switchCard?.(nativeBackupCard())
+    noteImportPhase('native export: opened')
+
+    // The stub map as it stood before the encode and before any release replaces it; kept until the first output byte.
+    let heldStubs: ReadonlyMap<string, MintedStubEntry> | null = cold.stubEntries
+    let outputBytes = 0
+    let started = false
+    const staging: NativeExportWriter[] = []
+    try {
+        session.progress.phase('nativeDatabase', language.backupSaveDatabase)
+        const encoded = await encodeDatabaseWithLateColdStorage(db, cold, modules, forkOnlyConfirmKeys(forkOnlyLabels), exportKeyReader(keySnapshot))
+        session.cancel.throwIfCancelled()
+        noteImportPhase('export database encoded')
+        const { dbData, late, repairNotice, stubPayloads, lateAlternatives, lateForkChatData, lateConnectionKeys } = encoded
+
+        const databaseStage = new NativeExportWriter({ keyOf: () => exportDatabaseStagingKey(job), pieceBytes: null, onFinished: async () => { } })
+        staging.push(databaseStage)
+        const databaseWriter = stagingLocalWriter(databaseStage, session)
+        await writeDatabaseEntry(databaseWriter, dbData)
+        await databaseWriter.close()
+        noteImportPhase('export database staged')
+        if (await nativeExportSeal(job) === 'refusedIo') {
+            throw new NativeRouteRefusal('seal')
+        }
+        for (const page of pageExportKeys(listing.keys)) {
+            if ((await nativeExportKeys(job, page)).kind === 'overBound') {
+                throw new NativeRouteRefusal('overBound')
+            }
+        }
+
+        session.progress.phase('nativePageEntries', null)
+        const pieceStage = new NativeExportWriter({
+            keyOf: (index) => exportPieceStagingKey(job, index),
+            pieceBytes: EXPORT_PIECE_BYTES,
+            onFinished: async (index) => {
+                outputBytes = await nativeExportTake(job, index)
+                if (outputBytes > 0) {
+                    heldStubs = null
+                }
+            },
+        })
+        staging.push(pieceStage)
+        const pages = stagingLocalWriter(pieceStage, session)
+        const tauriSource = await exportTauriPieceSource()
+        const inlayResult = await writeInlaysToBackup(pages, store, {
+            streaming: tauriSource !== null,
+            onProgress: (done, total) => session.progress.count('nativePageEntries', done - 1, total, language.backupSaveInlays(done, total)),
+        })
+        session.cancel.throwIfCancelled()
+        noteImportPhase('export inlays done')
+        const payloads = cold.collected.payloads
+        for (let i = 0; i < payloads.length; i++) {
+            session.progress.count('nativePageEntries', i, payloads.length, language.backupSaveColdData(i + 1, payloads.length))
+            await pages.writeBackup(payloads[i].backupName, payloads[i].encoded)
+        }
+        noteImportPhase('export cold payloads done')
+        await writeStubPayloadsAndRelease(pages, cold, [...stubPayloads], (done, total) => language.backupSaveColdData(done, total), (done, total, text) => session.progress.count('nativePageEntries', done, total, text))
+        for (let i = 0; i < late.payloads.length; i++) {
+            session.progress.count('nativePageEntries', i, late.payloads.length, language.backupSaveColdData(i + 1, late.payloads.length))
+            await pages.writeBackup(late.payloads[i].backupName, late.payloads[i].encoded)
+        }
+        await pages.close()
+        noteImportPhase('export page entries staged')
+
+        started = true
+        await nativeExportStart(job)
+        session.progress.phase('nativeAssets', null)
+        const skippedLine = (missing: readonly string[]): string => {
+            const items = missing.map((key) => {
+                const info = assetMap.get(key)
+                return info ? language.backupSaveSkippedAsset(info.assetName, info.charName) : `'${key}'`
+            }).join(', ')
+            return `\n${language.backupSaveSkipping(items)}`
+        }
+        const end = await pollNativeExport(job, (status, missing) => {
+            const message = language.backupSaveProgress(Math.min(status.index + 1, status.total), status.total) + (missing.length > 0 ? skippedLine(missing) : '')
+            session.progress.count('nativeAssets', status.index, status.total, message)
+        })
+        noteImportPhase(`export assets done, native state=${end.status.state} missing=${end.missing.length}`)
+        const failure = nativeExportFailureOf(end.status)
+        if (failure !== null) {
+            target.known = outcomeOfNativeFile(end.status.file)
+            throw nativeFailureError(failure)
+        }
+        session.progress.count('nativeAssets', end.status.total, end.status.total, null)
+        session.progress.phase('nativeFinish', null)
+        // A close that cannot be confirmed leaves a finished file the app cannot vouch for.
+        target.known = 'kept'
+        if (await nativeExportClose(job) !== 'released') {
+            throw new NativeExportError('close', 'the native export job did not release after it finished')
+        }
+        target.known = null
+        setNativeExportJob(false)
+        noteImportPhase('export closed')
+        return reportBackupSaved(session, { missingAssets: end.missing, assetMap, late, inlayResult, unavailableKeys: cold.unavailableKeys, leftOut, repairNotice, lateAlternatives, lateForkChatData, lateConnectionKeys, snapshotNote: true })
+    } catch (error) {
+        const inWindow = !started && outputBytes === 0 && (error instanceof NativeStagingError || error instanceof NativeRouteRefusal)
+        // Live staging writers give up their temp files first, in the window or not.
+        for (const stage of staging) {
+            await stage.abort()
+        }
+        if (!inWindow) {
+            throw error
+        }
+        if (await nativeExportClose(job) !== 'released') {
+            throw new NativeExportError('close', 'the native export job did not release, so the JS route cannot run')
+        }
+        // Released with no output byte: Rust left an empty file it created or truncated, and the JS route writes it from scratch.
+        setNativeExportJob(false)
+        if (heldStubs !== null) {
+            cold.stubEntries = heldStubs
+        }
+        tauriWriter.claimTouched()
+        local.writer = tauriWriter
+        session.switchCard?.(fullBackupCard())
+        noteImportPhase(`native export: fallback (${error instanceof NativeRouteRefusal ? error.reason : 'staging'})`)
+        return null
+    }
+}
+
+/**
+ * The gate every `.bin` export entry takes first: while a native export job may still write (including one a previous
+ * page left), a new export is refused with one line, before any prompt, dialog or writer open, so nothing is written.
+ */
+function refusedWhileNativeExportRuns(): boolean {
+    if (!nativeExportJobActive()) {
+        return false
+    }
+    alertError(language.exportStillRunning)
+    return true
+}
+
 export function SaveLocalBackup(options: BackupExportOptions = {}): Promise<ExportOutcome>{
+    if (refusedWhileNativeExportRuns()) {
+        return Promise.resolve({ status: 'declined', cause: 'save-dialog-cancelled' })
+    }
     return withBusy('backupSave', (busy) => runExport((session) => writeLocalBackup(session, options), busy, fullBackupCard()))
 }
 
@@ -1479,6 +1749,12 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
         return { status: 'declined', cause: 'save-dialog-cancelled' }
     }
     noteImportPhase('export writer opened')
+    if (nativeExportEligible(serverExport) && writer.writer instanceof TauriWriter) {
+        const native = await writeNativeBackup(session, writer, writer.writer, { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store })
+        if (native !== null) {
+            return native
+        }
+    }
     session.progress.phase('assets', null)
 
     const assetKeys = listing.keys
@@ -1602,12 +1878,36 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
     await writer.close()
     noteImportPhase(MEASURE ? `export closed ${describeWriteMeasure()}${describeNetMeasure()}` : 'export closed')
 
+    return reportBackupSaved(session, { missingAssets, assetMap, late, inlayResult, unavailableKeys: cold.unavailableKeys, leftOut, repairNotice, lateAlternatives, lateForkChatData, lateConnectionKeys, snapshotNote: false })
+}
+
+/** What a finished full `.bin` export says about what it left out; both routes report through `reportBackupSaved`. */
+interface BackupSavedReport {
+    missingAssets: readonly string[]
+    assetMap: ReadonlyMap<string, { charName: string, assetName: string }>
+    late: EncodedBackupDatabase['late']
+    inlayResult: Awaited<ReturnType<typeof writeInlaysToBackup>>
+    unavailableKeys: readonly string[]
+    leftOut: string[]
+    repairNotice: EncodedBackupDatabase['repairNotice']
+    lateAlternatives: EncodedBackupDatabase['lateAlternatives']
+    lateForkChatData: EncodedBackupDatabase['lateForkChatData']
+    lateConnectionKeys: EncodedBackupDatabase['lateConnectionKeys']
+    /** The native route's export is the data at its start: the file says so, in the notice or the done summary. */
+    snapshotNote: boolean
+}
+
+type EncodedBackupDatabase = Awaited<ReturnType<typeof encodeDatabaseWithLateColdStorage>>
+
+/** Posts the end of a finished full `.bin` export: a notice that lists what was left out, or the plain saved summary. */
+function reportBackupSaved(session: ExportSession, report: BackupSavedReport): ExportOutcome {
+    const { missingAssets, assetMap, late, inlayResult, unavailableKeys, leftOut, repairNotice, lateAlternatives, lateForkChatData, lateConnectionKeys, snapshotNote } = report
     const lateColdStorageReport = describeLateColdStorageKeys(late)
     const leftOutInlayNames = inlayResult.leftOut.map((left) => left.id)
     const omitted: ExportOmitted = {
         assets: [...missingAssets],
         oversize: [...leftOut],
-        units: [...new Set([...cold.unavailableKeys, ...late.missingKeys, ...late.invalidKeys])],
+        units: [...new Set([...unavailableKeys, ...late.missingKeys, ...late.invalidKeys])],
         inlays: [...inlayResult.leftOut],
         oldStoreUnlisted: inlayResult.oldStoreUnlisted,
         repaired: repairNotice,
@@ -1657,10 +1957,13 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
         if (lateConnectionKeys.length > 0) {
             message += (message.endsWith('\n') ? '\n' : '\n\n') + exportKeysLateText(lateConnectionKeys)
         }
+        if (snapshotNote) {
+            message += (message.endsWith('\n') ? '\n' : '\n\n') + language.backupSnapshotNote
+        }
         session.progress.notice('markdown', message)
         return { status: 'saved', notices: [message], omitted, inlays: inlayResult }
     }
-    session.progress.done([downloadNotice(language.rtbExportSaved)])
+    session.progress.done(snapshotNote ? [downloadNotice(language.rtbExportSaved), language.backupSnapshotNote] : [downloadNotice(language.rtbExportSaved)])
     return { status: 'saved', notices: [], omitted, inlays: inlayResult }
 }
 
@@ -1675,6 +1978,9 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
  * - Ideal for backing up core visual identity without bulk data
  */
 export async function SavePartialLocalBackup(options: BackupExportOptions = {}, entry: { assetsExplained?: boolean } = {}): Promise<ExportOutcome>{
+    if (refusedWhileNativeExportRuns()) {
+        return { status: 'declined', cause: 'save-dialog-cancelled' }
+    }
     // A caller that already told the person what a partial backup leaves out (the Data page chooser) skips the two
     // explanations; every other caller keeps both.
     if (entry.assetsExplained !== true) {
@@ -1703,6 +2009,9 @@ export async function SavePartialLocalBackup(options: BackupExportOptions = {}, 
  * unit that is gone surfaces through the incomplete-data prompt, and declining it returns `declined`.
  */
 export function exportThisTabBackup(options: BackupExportOptions = {}): Promise<ExportOutcome>{
+    if (refusedWhileNativeExportRuns()) {
+        return Promise.resolve({ status: 'declined', cause: 'save-dialog-cancelled' })
+    }
     return withBusy('backupSave', (busy) => runExport((session) => writePartialLocalBackup(session, options), busy))
 }
 

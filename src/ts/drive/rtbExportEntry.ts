@@ -16,6 +16,7 @@ import { alertClear, alertConfirm, alertError, alertNormal } from '../alert'
 import { shownPromptNames } from './backupUpstreamSizes'
 import { exportKeysLateText } from './exportKeys'
 import type { ExportTaskStepDef } from '../exportTask'
+import { nativeExportJobActive } from './nativeExportFlag'
 import { exportSettingsRtb, type SettingsRtbResult } from './rtbSettingsExport'
 import {
     exportRtb, rtbExportRefusal,
@@ -54,6 +55,9 @@ export function rtbProgressText(event: RtbExportProgress): string {
 }
 
 export function rtbRefusalText(reason: RtbExportRefusal): string {
+    if (reason === 'export-running') {
+        return language.exportStillRunning
+    }
     return reason === 'read-only'
         ? language.rtbExportRefusedReadOnly(language.saveBackupLocal)
         : language.rtbExportUnavailable(language.saveBackupLocal)
@@ -207,6 +211,11 @@ export interface SettingsRtbEntryDeps {
  */
 export async function startSettingsRtbExport(deps: SettingsRtbEntryDeps = { run: exportSettingsRtb, isTauri }, options: { password?: string } = {}): Promise<SettingsRtbResult | null> {
     if (settingsInFlight) {
+        return null
+    }
+    // A native export job that may still write refuses a new export of any kind, before any run, dialog or writer.
+    if (nativeExportJobActive()) {
+        alertError(language.exportStillRunning)
         return null
     }
     settingsInFlight = true

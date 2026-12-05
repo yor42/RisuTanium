@@ -24,6 +24,7 @@
  *  - Every exit after the derivation (saved, declined, failed or cancelled) abandons the prepared seal, so the key
  *    and the sealing sink's held plaintext are zeroed whether or not a sink was ever taken.
  */
+import { nativeExportJobActive } from './nativeExportFlag'
 import { withBusy } from '../process/memory/busyActions'
 import { holdVectorPersist } from '../process/memory/chroMemory/vectorPersist'
 import { getDatabase, appVer } from '../storage/database.svelte'
@@ -128,7 +129,7 @@ export interface RtbExportDeps {
     seal?: { params: SealParams } & SealDeps
 }
 
-export type RtbExportRefusal = 'read-only' | 'not-store2' | 'no-session'
+export type RtbExportRefusal = 'read-only' | 'not-store2' | 'no-session' | 'export-running'
 
 export interface RtbExportReport {
     fileName: string
@@ -156,6 +157,10 @@ export type RtbExportResult =
     | { status: 'ended', outcome: ExportOutcome, report: RtbExportReport | null }
 
 async function refusalOf(deps: RtbExportDeps): Promise<RtbExportRefusal | null> {
+    // A native `.bin` job that may still write (one a previous page left included) refuses every new export first.
+    if (nativeExportJobActive()) {
+        return 'export-running'
+    }
     const mode = deps.pageMode()
     if (mode.kind === 'read-only') {
         return 'read-only'
