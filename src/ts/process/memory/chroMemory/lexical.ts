@@ -1,6 +1,6 @@
 // Spec 5.3 tokeniser and BM25 scorer, written so S1 can move it into src unchanged: no imports, and only erasable
 // TypeScript (no enums, namespaces or parameter properties), so Node's type stripping can load it from .mjs files.
-// This copy differs from Agents/Tools/ltm-eval/s0/lexical.ts only by Bm25Index.truncate; the S0 copy stays the oracle
+// This copy differs from Agents/Tools/ltm-eval/s0/lexical.ts only by Bm25Index.truncate and hasCjkScript; the S0 copy stays the oracle
 // and tests/s0Parity.test.ts pins that the two rank alike.
 
 // The M2 stopword list plus the contraction fragments left by splitting at apostrophes.
@@ -10,6 +10,11 @@ export const STOPWORDS: ReadonlySet<string> = new Set(
 
 const CJK_CLASS = '\\p{Script=Hangul}\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u30FC\\u3005'
 const CJK_FIRST = new RegExp(`[${CJK_CLASS}]`, 'u')
+/** True when `text` holds a Hangul, Han, Hiragana or Katakana character, or U+30FC or U+3005: the characters `tokenize` treats as CJK. */
+export function hasCjkScript(text: string): boolean {
+    return CJK_FIRST.test(text)
+}
+
 const RUNS = new RegExp(`[${CJK_CLASS}]+|(?:(?![${CJK_CLASS}])[\\p{L}\\p{M}\\p{N}])+`, 'gu')
 
 // NFKC and lowercase first. CJK runs become overlapping code-point bigrams (a run of one character stays a unigram),

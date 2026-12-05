@@ -55,7 +55,10 @@ import { openMemorySettings } from "./memory/memorySettingsLink";
 import { chroMemoryModeOf, memoryTakesChatsOf } from "./memory/memoryEngine";
 import { createSendCapture, type FirstMessageSource } from "./memory/chroMemory/records";
 import { HISTORY_FLOOR, markChroMemoryDroppedAtRecheck, runChroMemorySafely } from "./memory/chroMemory/shadow";
-import { chroMemoryEmbedder } from "./memory/chroMemory/denseEmbedder";
+import { chroMemoryEmbedder, loreEmbedder } from "./memory/chroMemory/denseEmbedder";
+import { loreDenseFloor } from "./memory/chroMemory/loreDense";
+import { createLoreVectorCache } from "./memory/chroMemory/loreVectors";
+import { createLoreVectorFill } from "./memory/chroMemory/loreVectorFill";
 import { readLtmSettings } from "./memory/chroMemory/settings";
 import { createLoreIndexStore, defaultLoreIndexScheduler } from "./memory/chroMemory/loreIndex";
 import { clearLoreRecallTrace, createLoreRecallStep, loreQueryOf, markLoreRecallTrimmed, type LoreRecallTap } from "./memory/chroMemory/loreRecall";
@@ -170,7 +173,13 @@ const loreIndexStore = createLoreIndexStore({
     schedule: defaultLoreIndexScheduler,
     now: () => performance.now(),
 })
+// One lore vector cache and its background fill for the app; the fill embeds at idle and a send only reads what is stored.
+const loreVectors = createLoreVectorFill(createLoreVectorCache({}), { embedder: () => loreEmbedder() })
 let messageMapRebuilds = 0
+
+export function resetLoreVectorsForTests(): void {
+    loreVectors.resetForTests()
+}
 
 /** Test-only count of the message-to-index maps the prompt pass has built. */
 export function messageMapRebuildsForTests(): number {
@@ -1551,7 +1560,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 query: loreQueryOf(currentChat.message, splitSentMessages),
                 ownerKey: nowChatroom.chaId,
                 chatKey: loreChatKey,
-                deps: { store: loreIndexStore, hash: (content) => pickHashRand(5555, content), now: () => performance.now() },
+                deps: { store: loreIndexStore, hash: (content) => pickHashRand(5555, content), now: () => performance.now(), embedder: () => loreEmbedder(), vectors: loreVectors, denseFloor: loreDenseFloor },
             })
         }
     }
