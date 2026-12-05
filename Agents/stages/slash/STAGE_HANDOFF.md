@@ -1,3 +1,61 @@
+# #1386 slash command engine — stage handoff after S1 (#1398, 2026-12-05)
+
+The plan-stage handoff follows below, unchanged ("after the plan PR"). This section is the current resume point for S2 (#1399).
+
+## Completed in S1
+
+- PR from branch `claude/slash-s1` (`Closes #1398, closes #1376`), base origin/main 5e21d099c. Tier 2; plan already Gate-1-accepted; the stage base matched the plan's premises (A6 re-read by the coder), so no new Gate 1.
+- Files: `src/ts/process/command.ts`, new `src/ts/process/commandRegistry.ts`, `src/ts/process/triggers.ts` (`source: 'trigger'` only), `src/ts/process/composerActions.svelte.ts` (`source: 'user'`, `/setinput` put-back), `src/lang/en.ts` plus the 7 locales (translator), `src/ts/process/command.help.test.ts`, new tests `src/ts/process/tests/slashS1.{grammar,registry,svelte,source.svelte}.test.ts`.
+- Records: `gates/s1-gate2.md` (both Gate 2 rounds). No new maintainer decisions, so no MC entries from the S1 block (8140..8149 unused).
+
+## What S1 exports (build on these, not on the plan text)
+
+`src/ts/process/commandRegistry.ts`:
+- `type CommandSurface = 'chat' | 'utility'`
+- `type CommandDescKey = keyof typeof languageEnglish`
+- `interface ArgSpec { name: string; named?: boolean; optional?: boolean }` (minimal; S2 may extend it)
+- `interface CommandEnv { surface: CommandSurface }`
+- `interface CommandEntry { id: string; names: readonly string[]; origin: 'builtin' | 'custom'; upstream: boolean; surfaces: readonly CommandSurface[]; writes: boolean; triggerAsk: boolean; askEach?: boolean; quotedNamed: readonly string[]; args: readonly ArgSpec[]; descKey: CommandDescKey; available?: (env: CommandEnv) => CommandDescKey | null }`. Note: `quotedNamed` is the list of keys read as `key="value with spaces"` (plan said boolean; changed at Gate 2 F1 so `/sendas` reads only `name`). `/sendas` has `['name']`; the other 19 have `[]`. New commands list their own keys.
+- `const BUILTIN_COMMANDS: readonly CommandEntry[]` — the 20 upstream commands, ids `input, echo, popup, pass, buttons, setinput, speak, send, sendas, comment, cut, del, len, multisend, setvar, addvar, getvar, test_lorebook, trigger, ?`; `upstream: true`, `surfaces: ['chat']`, `triggerAsk: false`; `writes` true for `send, sendas, comment, cut, del, setvar, addvar, multisend, trigger, test_lorebook, setinput`.
+- `lookupCommand(entries: readonly CommandEntry[], name: string | undefined, surface: CommandSurface, slashed: boolean): CommandEntry | null` — pure; first entry whose `names` includes `name` exactly (case-sensitive) on that surface; a non-upstream entry only when `slashed` (R29).
+- `findCommand(name: string | undefined, surface: CommandSurface, slashed: boolean): CommandEntry | null` — `lookupCommand` over `BUILTIN_COMMANDS`. S5 appends customs after the built-ins (case-insensitive for customs, per plan).
+
+`src/ts/process/command.ts`:
+- `type CommandSource = 'user' | 'trigger'`; `commandSourceOf(ctx: { source?: CommandSource }): CommandSource` (absent = `'trigger'`).
+- `CommandContext` gains `source?: CommandSource` and `setInput?: (text: string) => void` (the composer's `/setinput` sink; absent on trigger lines, which write the origin chat's draft through `composerDrafts.write`).
+- `splitCommandLine(text: string): { text: string, start: number }[]` — base splitter rules; `start` is the untrimmed segment's offset (for S2 ranges).
+- `commandParser(command: string, pipe: string)` (now exported) returns `{ commandName, arg, namedArg, rawArg, slashed, entry }`; `rawArg` is everything after the name token, untouched (leading space included); `entry` is `findCommand(commandName, 'chat', slashed)`.
+- `processMultiCommand` dispatches on `entry?.id`; `ctx.noteWrite` is called when `entry?.writes`, before any await. `WRITING_COMMANDS` no longer exists.
+- Locale keys: `slashDescInput` … `slashDescHelp` (20 one-line descriptions, `descKey` of each built-in); `slashCommandHelp` gained a `/setinput` section and the `name=` and group lines.
+
+## Behaviour delivered (#1376, R7, R19, R20)
+
+- `/setinput <text>` returns the incoming pipe; composer: the last value becomes the draft on every put-back path (handled, refused, cancelled with the busy button); trigger: writes the origin chat's composer draft.
+- `/sendas name=X text`: group member X (display name, exact, first in group order) posts with `saying`; otherwise `name: X`. `name="Bob Smith"` keeps the space; any other quoted key parses as upstream.
+- Group `/speak`: the member who said the last reply speaks the argument, or that reply's text when empty; no member, nothing.
+
+## Test and gate results
+
+- Red on base 5e21d099c: 71 of 99 new tests failed (registry file absent; reproducers T1.1, T1.2, T1.3, T1.6, T1.7, T1.8 fail through the real paths).
+- Mutants M1.1–M1.10 plus extras killed (independent rerun and post-remediation rerun), including G-i (`ctx.setInput` branch), which a late-draft-write row pins (Gate 2 R2-E1).
+- Gate 2 (opus-reviewer, contracts: upstream command strings, `noteWrite` before first await): round 1 [REJECT] (F1 quoted keys beyond `name`, F2 cancelled `/setinput` lost the draft; both fixed), round 2 [EDITORIAL] (applied); both contracts held. Record: `gates/s1-gate2.md`.
+
+## Amendment answers (S1)
+
+- A5: met (records in `Agents/stages/slash/`, this file updated). A6: met (coder re-read premises on 5e21d099c; none differed). A1–A4: not S1.
+
+## Leftovers
+
+- F3 known limitation: composer `/setinput a | /trigger t` where `t` runs `/setinput foo` gives draft `afoo` (the nested trigger writes the draft record, the composer's put-back prefixes its own value). Nothing is lost and nothing leaves its chat.
+- A trigger `/setinput` while a plain composer send has taken the draft: if that send is put back, the draft becomes taken text + trigger text; if the send lands, the trigger text stays.
+- `console.log` in `processMultiCommand` kept (plan leftover).
+
+## Next stage (S2 #1399, autocomplete)
+
+1. Base: origin/main after the S1 merge. Read this section, PLAN.md S2, T2.*, M2.*, and the exports above.
+2. Autocomplete reads `BUILTIN_COMMANDS`/`lookupCommand`, `descKey` and `available`, and uses `splitCommandLine` offsets for ranges; `ArgSpec` may be extended there.
+
+---
 # #1386 slash command engine — stage handoff after the plan PR (2026-12-05)
 
 ## Completed

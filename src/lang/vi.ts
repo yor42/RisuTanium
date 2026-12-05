@@ -1043,6 +1043,26 @@ export const languageVietnamese = {
         "downloading": "Đang tải xuống...",
     },
     "loadingEllipsis": "Đang tải...",
+    "slashDescInput": "Yêu cầu nhập văn bản và chuyển tiếp.",
+    "slashDescEcho": "Hiển thị một tin nhắn.",
+    "slashDescPopup": "Hiển thị một tin nhắn.",
+    "slashDescPass": "Chuyển văn bản cho lệnh tiếp theo.",
+    "slashDescButtons": "Hiển thị nút và chuyển tiếp nút được chọn.",
+    "slashDescSetinput": "Thay bản nháp bằng văn bản.",
+    "slashDescSpeak": "Đọc văn bản thành tiếng.",
+    "slashDescSend": "Thêm một tin nhắn với tư cách bạn.",
+    "slashDescSendas": "Thêm một tin nhắn với tư cách nhân vật.",
+    "slashDescComment": "Thêm bình luận vào tin nhắn cuối cùng.",
+    "slashDescCut": "Xóa tin nhắn theo số thứ tự hoặc ID.",
+    "slashDescDel": "Xóa các tin nhắn mới nhất.",
+    "slashDescLen": "Đếm số mục trong danh sách.",
+    "slashDescMultisend": "Gửi lần lượt nhiều tin nhắn.",
+    "slashDescSetvar": "Đặt một biến trò chuyện.",
+    "slashDescAddvar": "Cộng một số vào biến trò chuyện.",
+    "slashDescGetvar": "Đọc một biến trò chuyện.",
+    "slashDescTestLorebook": "Hiển thị các mục sổ tri thức đang hoạt động.",
+    "slashDescTrigger": "Chạy một trình kích hoạt theo tên.",
+    "slashDescHelp": "Liệt kê các lệnh.",
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Hiển thị hộp thoại nhập liệu" +
@@ -1063,15 +1083,21 @@ export const languageVietnamese = {
             "\n            - Hiển thị hộp thoại lựa chọn" +
             "\n            - Trả về nhãn đã chọn" +
             "\n            - Ví dụ: /buttons Yes§No" +
+            "\n            # /setinput [text]" +
+            "\n            - Thay bản nháp bằng văn bản" +
+            "\n            - Trả về văn bản đã nhập" +
+            "\n            - Ví dụ: /setinput Hello World" +
             "\n            # /speak [text]" +
             "\n            - Đọc văn bản thành tiếng" +
+            "\n            - Trong nhóm, dùng giọng của thành viên đã gửi phản hồi cuối cùng" +
             "\n            - Ví dụ: /speak Hello World" +
             "\n            # /send [text]" +
             "\n            - Gửi văn bản vào cuộc trò chuyện" +
             "\n            - Ví dụ: /send Hello World" +
-            "\n            # /sendas [text]" +
+            "\n            # /sendas [name=NAME] [text]" +
             "\n            - Gửi văn bản vào cuộc trò chuyện với tư cách nhân vật" +
-            "\n            - Ví dụ: /sendas Hello World" +
+            "\n            - Trong nhóm, tên thành viên sẽ đăng với tư cách thành viên đó" +
+            "\n            - Ví dụ: /sendas name=\"Bob Smith\" Hello World" +
             "\n            # /comment [text]" +
             "\n            - Thêm bình luận vào cuộc trò chuyện" +
             "\n            - Ví dụ: /comment Hello World" +

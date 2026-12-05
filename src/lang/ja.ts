@@ -1052,6 +1052,26 @@ export const languageJapanese = {
         downloading: "ダウンロード中…",
     },
     loadingEllipsis: "読み込み中…",
+    slashDescInput: "テキストの入力を求め、渡します。",
+    slashDescEcho: "メッセージを表示します。",
+    slashDescPopup: "メッセージを表示します。",
+    slashDescPass: "テキストを次のコマンドに渡します。",
+    slashDescButtons: "ボタンを表示し、選択された項目を渡します。",
+    slashDescSetinput: "下書きをそのテキストに置き換えます。",
+    slashDescSpeak: "テキストを読み上げます。",
+    slashDescSend: "自分としてメッセージを追加します。",
+    slashDescSendas: "キャラクターとしてメッセージを追加します。",
+    slashDescComment: "最後のメッセージにコメントを追加します。",
+    slashDescCut: "番号またはIDでメッセージを削除します。",
+    slashDescDel: "最新のメッセージを削除します。",
+    slashDescLen: "リストの項目数を数えます。",
+    slashDescMultisend: "複数のメッセージを順に送信します。",
+    slashDescSetvar: "チャット変数を設定します。",
+    slashDescAddvar: "チャット変数に数値を加算します。",
+    slashDescGetvar: "チャット変数を読み取ります。",
+    slashDescTestLorebook: "有効なロアブックのエントリを表示します。",
+    slashDescTrigger: "名前を指定してトリガーを実行します。",
+    slashDescHelp: "コマンドの一覧を表示します。",
     slashCommandHelp:
             "\n            # /input [text]" +
             "\n            - 入力ダイアログを表示します" +
@@ -1072,15 +1092,21 @@ export const languageJapanese = {
             "\n            - 選択ダイアログを表示します" +
             "\n            - 選択されたラベルを返します" +
             "\n            - 例：/buttons Yes§No" +
+            "\n            # /setinput [text]" +
+            "\n            - 下書きをそのテキストに置き換えます" +
+            "\n            - 入力されたテキストを返します" +
+            "\n            - 例：/setinput Hello World" +
             "\n            # /speak [text]" +
             "\n            - テキストを読み上げます" +
+            "\n            - グループでは、最後の返信を送ったメンバーの声を使用します" +
             "\n            - 例：/speak Hello World" +
             "\n            # /send [text]" +
             "\n            - チャットにテキストを送信します" +
             "\n            - 例：/send Hello World" +
-            "\n            # /sendas [text]" +
+            "\n            # /sendas [name=NAME] [text]" +
             "\n            - キャラクターとしてチャットにテキストを送信します" +
-            "\n            - 例：/sendas Hello World" +
+            "\n            - グループでは、メンバーの名前を指定するとそのメンバーとして投稿されます" +
+            "\n            - 例：/sendas name=\"Bob Smith\" Hello World" +
             "\n            # /comment [text]" +
             "\n            - チャットにコメントを追加します" +
             "\n            - 例：/comment Hello World" +

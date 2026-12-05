@@ -1043,6 +1043,26 @@ export const languageChineseTraditional = {
         "downloading": "下載中...",
     },
     "loadingEllipsis": "載入中...",
+    "slashDescInput": "請求輸入文字並傳遞。",
+    "slashDescEcho": "顯示一則訊息。",
+    "slashDescPopup": "顯示一則訊息。",
+    "slashDescPass": "將文字傳遞給下一個指令。",
+    "slashDescButtons": "顯示按鈕並傳遞所選項目。",
+    "slashDescSetinput": "將草稿取代為該文字。",
+    "slashDescSpeak": "朗讀文字。",
+    "slashDescSend": "以你的身分新增一則訊息。",
+    "slashDescSendas": "以角色身分新增一則訊息。",
+    "slashDescComment": "為最後一則訊息新增註解。",
+    "slashDescCut": "依編號或 ID 刪除訊息。",
+    "slashDescDel": "刪除最新的訊息。",
+    "slashDescLen": "計算清單中的項目數。",
+    "slashDescMultisend": "依序傳送多則訊息。",
+    "slashDescSetvar": "設定聊天變數。",
+    "slashDescAddvar": "為聊天變數加上一個數字。",
+    "slashDescGetvar": "讀取聊天變數。",
+    "slashDescTestLorebook": "顯示已啟用的世界書條目。",
+    "slashDescTrigger": "依名稱執行觸發器。",
+    "slashDescHelp": "列出所有指令。",
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - 顯示輸入對話框" +
@@ -1063,15 +1083,21 @@ export const languageChineseTraditional = {
             "\n            - 顯示選擇對話框" +
             "\n            - 回傳所選標籤" +
             "\n            - 示例：/buttons Yes§No" +
+            "\n            # /setinput [text]" +
+            "\n            - 將草稿取代為該文字" +
+            "\n            - 回傳輸入的文字" +
+            "\n            - 示例：/setinput Hello World" +
             "\n            # /speak [text]" +
             "\n            - 朗讀文字" +
+            "\n            - 在群組中，使用傳送上一則回覆的成員的聲音" +
             "\n            - 示例：/speak Hello World" +
             "\n            # /send [text]" +
             "\n            - 傳送文字到聊天" +
             "\n            - 示例：/send Hello World" +
-            "\n            # /sendas [text]" +
+            "\n            # /sendas [name=NAME] [text]" +
             "\n            - 以角色身分傳送文字到聊天" +
-            "\n            - 示例：/sendas Hello World" +
+            "\n            - 在群組中，指定成員名稱即以該成員身分發佈" +
+            "\n            - 示例：/sendas name=\"Bob Smith\" Hello World" +
             "\n            # /comment [text]" +
             "\n            - 在聊天中新增註解" +
             "\n            - 示例：/comment Hello World" +

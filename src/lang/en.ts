@@ -1055,6 +1055,26 @@ export const languageEnglish = {
         downloading: "Downloading...",
     },
     loadingEllipsis: "Loading...",
+    slashDescInput: "Ask for text and pass it on.",
+    slashDescEcho: "Show a message.",
+    slashDescPopup: "Show a message.",
+    slashDescPass: "Pass text on to the next command.",
+    slashDescButtons: "Show buttons and pass on the one picked.",
+    slashDescSetinput: "Replace the draft with the text.",
+    slashDescSpeak: "Read text aloud.",
+    slashDescSend: "Add a message as you.",
+    slashDescSendas: "Add a message as a character.",
+    slashDescComment: "Add a comment to the last message.",
+    slashDescCut: "Remove messages by number or id.",
+    slashDescDel: "Remove the latest messages.",
+    slashDescLen: "Count the items in a list.",
+    slashDescMultisend: "Send several messages in turn.",
+    slashDescSetvar: "Set a chat variable.",
+    slashDescAddvar: "Add a number to a chat variable.",
+    slashDescGetvar: "Read a chat variable.",
+    slashDescTestLorebook: "Show the lorebook entries that are active.",
+    slashDescTrigger: "Run a trigger by name.",
+    slashDescHelp: "List the commands.",
     slashCommandHelp:
             "\n            # /input [text]" +
             "\n            - Show input dialog" +
@@ -1075,15 +1095,21 @@ export const languageEnglish = {
             "\n            - Show select dialog" +
             "\n            - Return selected label" +
             "\n            - Example: /buttons Yes§No" +
+            "\n            # /setinput [text]" +
+            "\n            - Replace the draft with the text" +
+            "\n            - Return input text" +
+            "\n            - Example: /setinput Hello World" +
             "\n            # /speak [text]" +
             "\n            - Speak text" +
+            "\n            - In a group, use the voice of the member who sent the last reply" +
             "\n            - Example: /speak Hello World" +
             "\n            # /send [text]" +
             "\n            - Send text to chat" +
             "\n            - Example: /send Hello World" +
-            "\n            # /sendas [text]" +
+            "\n            # /sendas [name=NAME] [text]" +
             "\n            - Send text to chat as character" +
-            "\n            - Example: /sendas Hello World" +
+            "\n            - In a group, a member's name posts as that member" +
+            "\n            - Example: /sendas name=\"Bob Smith\" Hello World" +
             "\n            # /comment [text]" +
             "\n            - Add comment to chat" +
             "\n            - Example: /comment Hello World" +

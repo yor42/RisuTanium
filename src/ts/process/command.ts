@@ -12,6 +12,22 @@ import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./t
 import { language } from "src/lang";
 import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear } from "./chatTree";
+import { findCommand, type CommandEntry } from "./commandRegistry";
+import * as composerDrafts from "./composerDrafts.svelte";
+import { liveMember, memberName } from "./groupMembers";
+import { DBState } from "../stores.svelte";
+import type { Message } from "../storage/database.svelte";
+
+/**
+ * Where a command line came from: the user's own composer, or a trigger's
+ * `command` effect. A context that does not say is a trigger's, so a caller
+ * that forgets the field never gains the user's reach.
+ */
+export type CommandSource = 'user' | 'trigger'
+
+export function commandSourceOf(ctx: { source?: CommandSource }): CommandSource {
+    return ctx.source ?? 'trigger'
+}
 
 /**
  * What a command line runs against. Every field is fixed when the line
@@ -52,51 +68,69 @@ export interface CommandContext {
      */
     lowLevelAccess?: boolean
     /**
-     * Called at the start of every command that can change chat state, before
+     * Called at the start of every command that can change chat state or the composer draft, before
      * anything is awaited, whether or not that command then changes anything.
      */
     noteWrite?: () => void
+    /**
+     * Where the line came from; see `commandSourceOf`. The composer says
+     * 'user' and a trigger's command effect says 'trigger'.
+     */
+    source?: CommandSource
+    /**
+     * Receives the text of `/setinput`, which the composer puts back as the
+     * draft once the line ends. Without it (a trigger's line) the command
+     * writes the origin chat's composer draft itself.
+     */
+    setInput?: (text: string) => void
 }
 
-// Every command outside this set changes no chat state: `/speak`, `/echo`,
-// `/popup`, `/pass`, `/input`, `/buttons`, `/len`, `/getvar`, `/setinput`,
-// `/?` and an unknown command.
-const WRITING_COMMANDS = new Set([
-    'send', 'sendas', 'comment', 'cut', 'del', 'setvar', 'addvar', 'multisend', 'trigger', 'test_lorebook',
-])
+// Every command whose registry entry does not write changes no chat state:
+// `/speak`, `/echo`, `/popup`, `/pass`, `/input`, `/buttons`, `/len`,
+// `/getvar`, `/?` and an unknown command. `/setinput` writes the composer's
+// draft and so is a writing command.
 
-export async function processMultiCommand(command:string, ctx:CommandContext) {
-    let pipe = ''
-    const splited:string[] = []
+/**
+ * The segments of a command line, each with the offset of its untrimmed text
+ * in `text`. A `"` toggles protection of the `|` after it; an unquoted run of
+ * one or two `|` separates commands, and two leave an empty command between
+ * them; an unquoted run of three or more stays in the command's text
+ * (`/multisend` splits its segments on it).
+ */
+export function splitCommandLine(text:string):{ text: string, start: number }[] {
+    const segments:{ text: string, start: number }[] = []
     let lastIndex = 0
     let quoteDepth = false
-    for(let i = 0; i<command.length; i++){
-        const char = command[i]
+    for(let i = 0; i<text.length; i++){
+        const char = text[i]
         if(char === '"'){
             quoteDepth = !quoteDepth
         }
         else if(char === '|' && quoteDepth === false){
-            // An unquoted run of three or more stays in the command's text
-            // (`/multisend` splits its segments on it); one or two separate
-            // commands, and two leave an empty command between them.
             let run = 1
-            while(command[i + run] === '|'){
+            while(text[i + run] === '|'){
                 run++
             }
             if(run >= 3){
                 i += run - 1
                 continue
             }
-            splited.push(command.slice(lastIndex, i))
+            segments.push({ text: text.slice(lastIndex, i), start: lastIndex })
             lastIndex = i+1
         }
     }
-    splited.push(command.slice(lastIndex))
-    console.log(splited)
+    segments.push({ text: text.slice(lastIndex), start: lastIndex })
+    return segments
+}
+
+export async function processMultiCommand(command:string, ctx:CommandContext) {
+    let pipe = ''
+    const splited = splitCommandLine(command)
+    console.log(splited.map((segment) => segment.text))
     const subject = ctx.hint ? createSendSubject(ctx.origin, ctx.hint) : createRunSubject(ctx.origin)
     const recursion = ctx.recursion ?? { count: 0 }
     for(let i = 0; i<splited.length; i++){
-        const result = await processCommand(splited[i].trim(), pipe, ctx, subject, recursion)
+        const result = await processCommand(splited[i].text.trim(), pipe, ctx, subject, recursion)
         console.log(pipe)
         if(result === false){
             return false
@@ -120,9 +154,9 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
         return false
     }
     const currentChar = resolved.owner
-    let {commandName, arg, namedArg} = commandParser(command, pipe)
+    let {entry, arg, namedArg} = commandParser(command, pipe)
 
-    if(WRITING_COMMANDS.has(commandName)){
+    if(entry?.writes){
         ctx.noteWrite?.()
     }
 
@@ -143,7 +177,7 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
         })
     }
 
-    switch(commandName){
+    switch(entry?.id){
         //STScript compatibility commands
         case 'input':{
             pipe = await alertInput(arg)
@@ -170,8 +204,17 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
             return pipe
         }
         case 'setinput': {
-            //NOT IMPLEMENTED
-            return false
+            // The value is the parsed argument, falling back to the pipe; the
+            // pipe itself passes on unchanged.
+            if(ctx.setInput){
+                ctx.setInput(arg)
+            }
+            else{
+                composerDrafts.write({ chaId: subject.origin.chaId, chatId: subject.origin.chatId }, (record) => {
+                    record.messageInput = arg
+                })
+            }
+            return pipe
         }
         case 'speak': {
             if(currentChar.type === 'character'){
@@ -179,7 +222,14 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
                 return pipe
             }
             if(currentChar.type === 'group'){
-                //NOT IMPLEMENTED
+                // The voice is the member who said the last reply; an empty
+                // argument speaks that reply. With no such member nothing is spoken.
+                const lastReply = resolved.chat.message.findLast((message) => message.role === 'char')
+                const member = lastReply?.saying ? liveMember(DBState.db.characters, lastReply.saying) : null
+                if(!lastReply || !member){
+                    return pipe
+                }
+                await sayTTS(member, stripThoughtsForCopy(arg === '' ? lastReply.data : arg), { signal: ctx.signal })
                 return pipe
             }
             return pipe
@@ -193,11 +243,25 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
             return pipe
         }
         case 'sendas': {
-            //name not implemented
-            resolved.chat.message.push({
+            const message:Message = {
                 role: "char",
                 data: arg
-            })
+            }
+            const speaker = namedArg.name
+            if(speaker){
+                // A group member by display name (first match in the group's
+                // order) speaks as that member; any other name is a label.
+                const memberId = currentChar.type === 'group'
+                    ? currentChar.characters.find((id) => memberName(DBState.db.characters, currentChar, id) === speaker)
+                    : undefined
+                if(memberId !== undefined){
+                    message.saying = memberId
+                }
+                else{
+                    message.name = speaker
+                }
+            }
+            resolved.chat.message.push(message)
             subject.mark()
             return pipe
         }
@@ -376,26 +440,73 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
 }
 
 
-function commandParser(command:string, pipe:string){
-    if(command.startsWith('/')){
+/**
+ * The `key="value with spaces"` arguments of `rawArg` for the allowed keys and
+ * what is left of it, or null when it holds no complete quoted pair that opens
+ * a named argument of an allowed key.
+ * Quotes elsewhere in the text stay in it, and the rest splits on single
+ * spaces exactly as the unquoted parse does.
+ */
+function parseQuotedNamed(rawArg:string, keys:readonly string[]):{ named: {[key:string]:string}, tokens: string[] } | null {
+    const named:{[key:string]:string} = {}
+    const tokens:string[] = []
+    let found = false
+    let i = 0
+    while(i < rawArg.length){
+        if(rawArg[i] === ' '){
+            i++
+            continue
+        }
+        const open = /^([^\s="]+)="/.exec(rawArg.slice(i))
+        if(open && keys.includes(open[1])){
+            const valueStart = i + open[0].length
+            const close = rawArg.indexOf('"', valueStart)
+            if(close !== -1 && (close + 1 === rawArg.length || rawArg[close + 1] === ' ')){
+                named[open[1]] = rawArg.slice(valueStart, close)
+                found = true
+                i = close + 1
+                continue
+            }
+        }
+        let end = rawArg.indexOf(' ', i)
+        if(end === -1){
+            end = rawArg.length
+        }
+        tokens.push(rawArg.slice(i, end))
+        i = end
+    }
+    return found ? { named, tokens } : null
+}
+
+export function commandParser(command:string, pipe:string){
+    const slashed = command.startsWith('/')
+    if(slashed){
         command = command.slice(1)
     }
     const sliced = command.split(' ').filter((e)=>e!='')
     const commandName = sliced[0]
+    const entry:CommandEntry | null = findCommand(commandName, 'chat', slashed)
+    const nameEnd = commandName === undefined ? command.length : command.indexOf(commandName) + commandName.length
+    const rawArg = command.slice(nameEnd)
     let argArray:string[] = []
     let namedArg:{[key:string]:string} = {}
-    for(let i = 1; i<sliced.length; i++){
-        if(sliced[i].includes('=')){
-            const [key, value] = sliced[i].split('=')
+    const quoted = entry && entry.quotedNamed.length > 0 ? parseQuotedNamed(rawArg, entry.quotedNamed) : null
+    const tokens = quoted ? quoted.tokens : sliced.slice(1)
+    if(quoted){
+        namedArg = quoted.named
+    }
+    for(const token of tokens){
+        if(token.includes('=')){
+            const [key, value] = token.split('=')
             namedArg[key] = value
         }
         else{
-            argArray.push(sliced[i])
+            argArray.push(token)
         }
     }
     const arg = argArray.join(' ')
         .replace('{{pipe}}', pipe) //STScript compatibility
         .replace('{{slot}}', pipe) //Risu default
-    return {commandName, arg, namedArg}
+    return {commandName, arg, namedArg, rawArg, slashed, entry}
 
 }

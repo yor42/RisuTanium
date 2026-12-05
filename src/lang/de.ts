@@ -1047,6 +1047,26 @@ export const languageGerman = {
         "downloading": "Wird heruntergeladen...",
     },
     "loadingEllipsis": "Wird geladen...",
+    "slashDescInput": "Text abfragen und weitergeben.",
+    "slashDescEcho": "Eine Nachricht anzeigen.",
+    "slashDescPopup": "Eine Nachricht anzeigen.",
+    "slashDescPass": "Text an den nächsten Befehl weitergeben.",
+    "slashDescButtons": "Schaltflächen anzeigen und die gewählte weitergeben.",
+    "slashDescSetinput": "Den Entwurf durch den Text ersetzen.",
+    "slashDescSpeak": "Text vorlesen.",
+    "slashDescSend": "Eine Nachricht als du hinzufügen.",
+    "slashDescSendas": "Eine Nachricht als Charakter hinzufügen.",
+    "slashDescComment": "Der letzten Nachricht einen Kommentar hinzufügen.",
+    "slashDescCut": "Nachrichten nach Nummer oder ID entfernen.",
+    "slashDescDel": "Die neuesten Nachrichten entfernen.",
+    "slashDescLen": "Die Elemente einer Liste zählen.",
+    "slashDescMultisend": "Mehrere Nachrichten nacheinander senden.",
+    "slashDescSetvar": "Eine Chatvariable setzen.",
+    "slashDescAddvar": "Eine Zahl zu einer Chatvariable addieren.",
+    "slashDescGetvar": "Eine Chatvariable lesen.",
+    "slashDescTestLorebook": "Die aktiven Lorebook-Einträge anzeigen.",
+    "slashDescTrigger": "Einen Trigger nach Namen ausführen.",
+    "slashDescHelp": "Die Befehle auflisten.",
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Eingabedialog anzeigen" +
@@ -1067,15 +1087,21 @@ export const languageGerman = {
             "\n            - Auswahldialog anzeigen" +
             "\n            - Ausgewählte Bezeichnung zurückgeben" +
             "\n            - Beispiel: /buttons Yes§No" +
+            "\n            # /setinput [text]" +
+            "\n            - Den Entwurf durch den Text ersetzen" +
+            "\n            - Eingegebenen Text zurückgeben" +
+            "\n            - Beispiel: /setinput Hello World" +
             "\n            # /speak [text]" +
             "\n            - Text vorlesen" +
+            "\n            - In einer Gruppe wird die Stimme des Mitglieds verwendet, das die letzte Antwort gesendet hat" +
             "\n            - Beispiel: /speak Hello World" +
             "\n            # /send [text]" +
             "\n            - Text an den Chat senden" +
             "\n            - Beispiel: /send Hello World" +
-            "\n            # /sendas [text]" +
+            "\n            # /sendas [name=NAME] [text]" +
             "\n            - Text als Charakter an den Chat senden" +
-            "\n            - Beispiel: /sendas Hello World" +
+            "\n            - In einer Gruppe wird mit dem Namen eines Mitglieds als dieses Mitglied gepostet" +
+            "\n            - Beispiel: /sendas name=\"Bob Smith\" Hello World" +
             "\n            # /comment [text]" +
             "\n            - Kommentar zum Chat hinzufügen" +
             "\n            - Beispiel: /comment Hello World" +
