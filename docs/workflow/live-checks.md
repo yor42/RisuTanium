@@ -96,6 +96,8 @@ Identify a device by serial and model before any command; never run a command ag
 - Record each PID in a pids file at spawn and kill only those; never kill by image name or by a shared tool name in the command line.
 - Shell safety for helpers is in [ownership](ownership.md#shell-and-guard-pitfalls) (unique serial variables, absolute paths, alias-checked helper names).
 
+**Local model (#1282).** A row may use the maintainer's local llama.cpp router on loopback (`Agents/Tools/local-model/`): run its `probe.mjs` first and stop the row when it exits non-zero; synthetic prompts only, no key, loopback only, never start, stop or reconfigure the server. A phone reaches it only through the leased device-runner: `adbg ... reverse tcp:<own> tcp:<own>` plus `relay.mjs --listen <own>` (the guard refuses `reverse` to 9931). While the model is loaded it holds about 23.9 of the RTX 3090's 24 GB, so every PC perf row taken then says so and records `nvidia-smi` memory at the start.
+
 **PC browser and desktop rows.**
 
 - Drive the page only through CDP inside the agent's own spawned Chrome. File pickers go through `Page.setInterceptFileChooserDialog` or `DOM.setFileInputFiles`. No OS keyboard or mouse input (it lands on the maintainer's desktop); if a row cannot be done that way, mark it NOT RUN. OS input only with the maintainer's explicit "I'm away" for that run.
