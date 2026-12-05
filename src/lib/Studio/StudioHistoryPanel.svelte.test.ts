@@ -862,6 +862,14 @@ describe('a revert that did not undo older first-message changes says so', () =>
     })
 })
 
+describe('the deleted-items section names every kind of item it lists', () => {
+    // The section lists deleted first messages and deleted script rows (triggers, regex scripts, lorebook rows) alike.
+    test('its heading and empty line do not call the items first messages', () => {
+        expect(languageEnglish.studioHistoryDeleted).toBe('Deleted items')
+        expect(languageEnglish.studioHistoryDeletedEmpty).toBe('No deleted items.')
+    })
+})
+
 // ---------------------------------------------------------------- a step that changed the first message with the alternates
 
 describe('a step that changed the first message together with the alternate first messages and no longer fits', () => {
