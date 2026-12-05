@@ -25,10 +25,14 @@ function restoreOutcome(result:CardUpdateResult):UndoOutcome {
     return {ok: true, text: language.cardUpdate.restored}
 }
 
+/** Long enough to read the section count and reach the button; the shared default is shorter. */
+export const UNDO_VISIBLE_MS = 10000
+
 function postRestoreToast(result:CardUpdateResult):void {
     postUndoToast({
         text: language.cardUpdate.updated(result.name, result.sectionCount),
         actionLabel: language.uiCommon.undo,
+        durationMs: UNDO_VISIBLE_MS,
         action: {
             id: 'card-update:' + result.chaId + ':' + result.trashedAt,
             failedText: language.cardUpdate.undoFailed,
@@ -87,7 +91,7 @@ export async function runCardUpdate(ref:character, file:File):Promise<void> {
             //Declined, not imported: the card closes silently and records no "Imported" result or Undo.
             return {kind: 'declined'}
         },
-    }], {task: {title: language.cardUpdate.taskTitle, steps: ['read', 'check', 'assets']}})
+    }], {task: {title: language.cardUpdate.taskTitle, steps: ['read', 'check', 'assets']}, failedHeadline: language.cardUpdate.readFailed})
     const incoming = read.character
     const carriage = read.carriage
     if(!incoming || !carriage || batch.cancelled || batch.notStarted){

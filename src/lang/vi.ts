@@ -5293,6 +5293,7 @@ export const languageVietnamese = {
     cardUpdate: {
         menuUpdate: "Cập nhật từ tệp",
         taskTitle: "Đang đọc tệp thẻ",
+        readFailed: (name: string) => `Không thể đọc ${name}`,
         refusal: {
             gone: "Nhân vật này không còn trong thư viện của bạn. Chưa có gì được cập nhật.",
             stub: "Nhân vật này đã được lưu trữ. Hãy khôi phục trước. Chưa có gì được cập nhật.",
@@ -5331,6 +5332,7 @@ export const languageVietnamese = {
         newPicture: "Ảnh mới",
         greetingsWarning: "Lời chào sẽ thay đổi. Các cuộc trò chuyện hiện có vẫn giữ tin nhắn, nhưng sẽ hiển thị tin nhắn đầu tiên của tệp.",
         flagNote: "Có thể chứa nội dung bạn đã thêm.",
+        nothingNew: "Tệp không có nội dung mới cho nhân vật này nên không có gì để cập nhật.",
         unchanged: "Không thay đổi",
         changedCount: (count: number) => `${count} thay đổi`,
         willRemove: (count: number) => `Sẽ xóa ${count} mục`,

@@ -1,6 +1,7 @@
 import { language } from '../../../lang'
 import type { TaskToastPresenter } from '../../../ts/alertTask.svelte'
 import type { TaskToastAnnouncement, TaskToastContent, TaskToastPhase, ToastHost } from '../../../ts/toast/toastHost.svelte'
+import { joinDataLine } from './dataLine'
 import { afterFrameSettle } from './patternFocus'
 import { taskAnnouncement, taskToastContent, taskToastPhase, type TaskLabels, type TaskView } from './taskProgress'
 
@@ -20,7 +21,7 @@ export function buildTaskLabels(): TaskLabels {
                 : failure.dataState === 'partial'
                     ? language.patternTaskDataPartial(failure.kept ?? 0, failure.failed ?? 0)
                     : language.patternTaskDataUnknown
-            return failure.detail ? `${base} ${failure.detail}` : base
+            return joinDataLine(base, failure.detail)
         },
     }
 }

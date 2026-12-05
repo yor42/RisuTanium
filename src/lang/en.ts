@@ -5454,6 +5454,7 @@ export const languageEnglish = {
     cardUpdate: {
         menuUpdate: "Update from file",
         taskTitle: "Reading the card file",
+        readFailed: (name: string) => `Couldn't read ${name}`,
         refusal: {
             gone: "This character is no longer in your library. Nothing was updated.",
             stub: "This character is archived. Restore it first. Nothing was updated.",
@@ -5494,6 +5495,7 @@ export const languageEnglish = {
         newPicture: "New picture",
         greetingsWarning: "The greetings change. Existing chats keep their messages, but they show the file's first message.",
         flagNote: "May contain your additions.",
+        nothingNew: "The file has nothing new for this character, so there is nothing to update.",
         unchanged: "No change",
         changedCount: (count: number) => count === 1 ? "1 change" : `${count} changes`,
         willRemove: (count: number) => count === 1 ? "Will remove 1 item" : `Will remove ${count} items`,

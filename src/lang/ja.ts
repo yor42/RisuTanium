@@ -5442,6 +5442,7 @@ export const languageJapanese = {
     cardUpdate: {
         menuUpdate: "ファイルから更新",
         taskTitle: "カードファイルを読み込み中",
+        readFailed: (name: string) => `${name} を読み込めませんでした`,
         refusal: {
             gone: "このキャラクターはライブラリにありません。何も更新されませんでした。",
             stub: "このキャラクターはアーカイブされています。先に復元してください。何も更新されませんでした。",
@@ -5480,6 +5481,7 @@ export const languageJapanese = {
         newPicture: "新しい画像",
         greetingsWarning: "挨拶が変更されます。既存のチャットのメッセージは保持されますが、ファイルの最初のメッセージが表示されます。",
         flagNote: "あなたが追加した内容が含まれている可能性があります。",
+        nothingNew: "ファイルにこのキャラクターの新しい内容がないため、更新するものはありません。",
         unchanged: "変更なし",
         changedCount: (count: number) => `${count} 件の変更`,
         willRemove: (count: number) => `${count} 件を削除します`,

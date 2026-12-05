@@ -124,6 +124,28 @@ describe('durations and configuration', () => {
         expect(host.visible.map((toast) => toast.kind)).toEqual(['warning'])
     })
 
+    test('TH1b an undo toast with its own durationMs outlives undoMs and ends at that time; an invalid one is refused', () => {
+        const { clock, host } = setup()
+        const id = host.postUndo({ text: 'Removed', actionLabel: 'Undo', action: ok(), durationMs: 10_000 })
+        clock.advance(9999)
+        expect(ids(host)).toEqual([id])
+        clock.advance(1)
+        expect(host.visible).toHaveLength(0)
+        expect(host.postUndo({ text: 'x', actionLabel: 'Undo', action: ok(), durationMs: 0 })).toBe(NO_TOAST)
+        expect(host.visible).toHaveLength(0)
+    })
+
+    test('TH1c the success text after a run ends after successMs, not the undo duration', async () => {
+        const { clock, host } = setup()
+        const id = host.postUndo({ text: 'Removed', actionLabel: 'Undo', action: ok('Back'), durationMs: 10_000 })
+        await host.activate(id)
+        expect(texts(host)).toEqual(['Back'])
+        clock.advance(4999)
+        expect(texts(host)).toEqual(['Back'])
+        clock.advance(1)
+        expect(host.visible).toHaveLength(0)
+    })
+
     test('TH2 config overrides are honoured and invalid configs throw', () => {
         const { clock, host } = setup({ infoMs: 1000, undoMs: 2000 })
         host.post({ text: 'i' })

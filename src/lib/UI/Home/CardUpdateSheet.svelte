@@ -64,7 +64,7 @@
     }
 
     onMount(() => {
-        cancelButton?.focus()
+        cancelButton?.focus({ preventScroll: true })
         let alive = true
         void load(oldImage).then((src) => { if (alive) oldSrc = src })
         void load(newImage).then((src) => { if (alive) newSrc = src })
@@ -89,7 +89,8 @@
 <svelte:window {onkeydown} />
 
 <div data-part="card-update-layer" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center">
-    <div role="dialog" aria-modal="true" aria-labelledby="card-update-title" data-part="card-update-sheet" class="flex max-h-full w-full max-w-md flex-col gap-3 overflow-y-auto rounded-md border border-darkborderc bg-darkbg p-4 text-textcolor">
+    <div role="dialog" aria-modal="true" aria-labelledby="card-update-title" data-part="card-update-sheet" class="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-md border border-darkborderc bg-darkbg text-textcolor">
+        <div data-part="card-update-body" class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         <h2 id="card-update-title" class="text-lg font-bold">{language.cardUpdate.sheetTitle}</h2>
         <p class="text-sm text-textcolor2">{language.cardUpdate.sheetIntro}</p>
 
@@ -135,7 +136,7 @@
             {#each rows as row (row.id)}
                 <li data-part="card-update-section" data-section={row.id} class="flex flex-col rounded-md border border-darkborderc p-2" class:opacity-60={!row.offered}>
                     <label class="flex min-h-11 items-center gap-2">
-                        <input type="checkbox" data-part="card-update-section-check" checked={row.ticked} disabled={!row.offered} onchange={(event) => { overrides[row.id] = event.currentTarget.checked }} />
+                        <input type="checkbox" class="size-6 shrink-0" data-part="card-update-section-check" checked={row.ticked} disabled={!row.offered} onchange={(event) => { overrides[row.id] = event.currentTarget.checked }} />
                         <span class="flex-1">{labelOf(row.id)}</span>
                         {#if row.offered}
                             <span data-part="card-update-section-count" class="text-sm text-textcolor2">{row.changed ? language.cardUpdate.changedCount(row.entryCount) : language.cardUpdate.unchanged}</span>
@@ -162,7 +163,12 @@
             <p data-part="card-update-posthistory-note" class="text-sm text-textcolor2">{language.cardUpdate.postHistoryNote}</p>
         {/if}
 
-        <div class="flex justify-end gap-2">
+        {#if !summary.sections.some((section) => section.offered && section.changed)}
+            <p role="status" data-part="card-update-nothing-new" class="text-sm text-textcolor2">{language.cardUpdate.nothingNew}</p>
+        {/if}
+        </div>
+
+        <div data-part="card-update-actions" class="flex shrink-0 justify-end gap-2 border-t border-darkborderc p-3">
             <button bind:this={cancelButton} type="button" data-part="card-update-cancel" class={buttonClass} onclick={oncancel}>{language.cancel}</button>
             <button type="button" data-part="card-update-apply" class="{buttonClass} bg-selected" disabled={!canUpdate} onclick={update}>{language.cardUpdate.update}</button>
         </div>

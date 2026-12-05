@@ -5317,6 +5317,7 @@ export const languageGerman = {
     "cardUpdate": {
         "menuUpdate": "Aus Datei aktualisieren",
         "taskTitle": "Kartendatei wird gelesen",
+        "readFailed": (name: string) => `${name} konnte nicht gelesen werden`,
         "refusal": {
             "gone": "Dieser Charakter ist nicht mehr in deiner Bibliothek. Es wurde nichts aktualisiert.",
             "stub": "Dieser Charakter ist archiviert. Stelle ihn zuerst wieder her. Es wurde nichts aktualisiert.",
@@ -5357,6 +5358,7 @@ export const languageGerman = {
         "newPicture": "Neues Bild",
         "greetingsWarning": "Die Begrüßungen ändern sich. Bestehende Chats behalten ihre Nachrichten, zeigen aber die erste Nachricht aus der Datei.",
         "flagNote": "Kann deine Ergänzungen enthalten.",
+        "nothingNew": "Die Datei enthält nichts Neues für diesen Charakter, daher gibt es nichts zu aktualisieren.",
         "unchanged": "Keine Änderung",
         "changedCount": (count: number) => count === 1 ? "1 Änderung" : `${count} Änderungen`,
         "willRemove": (count: number) => count === 1 ? "1 Element wird entfernt" : `${count} Elemente werden entfernt`,

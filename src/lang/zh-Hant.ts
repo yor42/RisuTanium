@@ -5338,6 +5338,7 @@ export const languageChineseTraditional = {
     "cardUpdate": {
         "menuUpdate": "從檔案更新",
         "taskTitle": "正在讀取卡片檔案",
+        "readFailed": (name: string) => `無法讀取 ${name}`,
         "refusal": {
             "gone": "此角色已不在你的資料庫中。未進行任何更新。",
             "stub": "此角色已封存。請先還原。未進行任何更新。",
@@ -5376,6 +5377,7 @@ export const languageChineseTraditional = {
         "newPicture": "新圖片",
         "greetingsWarning": "問候語將會改變。現有聊天會保留其訊息,但會顯示檔案中的第一則訊息。",
         "flagNote": "可能包含你新增的內容。",
+        "nothingNew": "檔案中沒有該角色的新內容,無需更新。",
         "unchanged": "無變更",
         "changedCount": (count: number) => `${count} 項變更`,
         "willRemove": (count: number) => `將移除 ${count} 個項目`,

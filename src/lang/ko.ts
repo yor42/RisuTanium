@@ -5294,6 +5294,7 @@ export const languageKorean = {
     cardUpdate: {
         menuUpdate: "파일로 업데이트",
         taskTitle: "카드 파일 읽는 중",
+        readFailed: (name: string) => `${name}을(를) 읽을 수 없습니다`,
         refusal: {
             gone: "이 캐릭터는 더 이상 라이브러리에 없습니다. 아무것도 업데이트되지 않았습니다.",
             stub: "이 캐릭터는 보관 처리되어 있습니다. 먼저 복원하세요. 아무것도 업데이트되지 않았습니다.",
@@ -5332,6 +5333,7 @@ export const languageKorean = {
         newPicture: "새 이미지",
         greetingsWarning: "첫 메시지가 변경됩니다. 기존 채팅의 메시지는 유지되지만, 파일의 첫 메시지가 표시됩니다.",
         flagNote: "직접 추가한 내용이 포함되어 있을 수 있습니다.",
+        nothingNew: "파일에 이 캐릭터의 새로운 내용이 없어 업데이트할 항목이 없습니다.",
         unchanged: "변경 없음",
         changedCount: (count: number) => `${count}개 변경`,
         willRemove: (count: number) => `${count}개 항목이 제거됩니다`,

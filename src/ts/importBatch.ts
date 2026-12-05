@@ -152,7 +152,7 @@ type TaskComposition =
  * `declinedReason` is given, a skipped one is counted); done-with-skips when something imported, a failure otherwise.
  * Retry covers exactly the failed items without a marker.
  */
-export function composeImportResult(items:ImportItem[], outcomes:ImportOutcome[], markers:boolean[], opts:{declinedReason?:string} = {}):TaskComposition {
+export function composeImportResult(items:ImportItem[], outcomes:ImportOutcome[], markers:boolean[], opts:{declinedReason?:string, failedHeadline?:(name:string) => string} = {}):TaskComposition {
     const retryable = outcomes.filter((outcome, i) => outcome.kind === 'failed' && !markers[i]).length
     const actions = retryable > 0 ? [{id: 'retry', label: language.importTaskRetryFailed(retryable)}] : undefined
     const unknown = outcomes.some((outcome, i) => outcome.kind === 'failed' && markers[i])
@@ -191,7 +191,7 @@ export function composeImportResult(items:ImportItem[], outcomes:ImportOutcome[]
             return {kind: 'close'}
         }
         return {kind: 'fail', failure: {
-            headline: language.importTaskFailedOne(items[0].name),
+            headline: (opts.failedHeadline ?? language.importTaskFailedOne)(items[0].name),
             dataState: unknown ? 'unknown' : 'same',
             detail: outcomeReason(outcome),
             ...(actions ? {actions} : {}),
@@ -433,7 +433,7 @@ async function runRoundWithGuard(entries:RoundEntry[], number:number, task:Impor
         return {summary: {...summary, cancelled: true}, closed: handle.settleCancel(undefined, offered ? undo : undefined), retry: [], handle, offered}
     }
     const retry = items.filter((_, i) => outcomes[i].kind === 'failed' && !markers[i]).map((item) => ({item}))
-    const composed = composeImportResult(items, outcomes, markers, {declinedReason: opts.declinedReason})
+    const composed = composeImportResult(items, outcomes, markers, {declinedReason: opts.declinedReason, failedHeadline: opts.failedHeadline})
     let closed:Promise<TaskCloseAnswer>
     if(composed.kind === 'finish'){
         closed = handle.finish(offered ? {...composed.result, actions: [...undo, ...(composed.result.actions ?? [])]} : composed.result)
@@ -455,7 +455,7 @@ async function runRoundWithGuard(entries:RoundEntry[], number:number, task:Impor
  * logged. `mayReplace` marks a batch whose files can answer Replace to a duplicate question: while one of its rounds can
  * still do so, no card offers the background (see `registerDetachedModulesRound`).
  */
-type ImportBatchOptions = {afterImported?:(outcome:ImportOutcome) => void, afterRound?:(number:number) => void, declinedReason?:string, task:ImportTaskSpec, outerBusy?:BusyHandle, preflight?:true, mayReplace?:true}
+type ImportBatchOptions = {afterImported?:(outcome:ImportOutcome) => void, afterRound?:(number:number) => void, declinedReason?:string, failedHeadline?:(name:string) => string, task:ImportTaskSpec, outerBusy?:BusyHandle, preflight?:true, mayReplace?:true}
 
 function notStartedSummary():ImportSummary {
     return {imported: 0, skipped: 0, declined: 0, notImported: 0, notes: [], own: null, message: null, notStarted: true}

@@ -77,6 +77,8 @@ export interface UndoToastInit {
     sub?: string
     actionLabel: string
     action: UndoAction
+    /** Optional positive duration in ms while Undo is offered; `undoMs` when omitted. */
+    durationMs?: number
 }
 
 export interface ToastView {
@@ -631,7 +633,10 @@ export function createToastHost(opts: { clock?: ToastClock, config?: Partial<Toa
             if (isBlank(init.action.id)) {
                 return refuse('action.id')
             }
-            const entry = newEntry('undo', init.text, init.sub, null)
+            if (init.durationMs !== undefined && (typeof init.durationMs !== 'number' || !Number.isFinite(init.durationMs) || init.durationMs <= 0)) {
+                return refuse('durationMs')
+            }
+            const entry = newEntry('undo', init.text, init.sub, null, init.durationMs)
             entry.actionLabel = init.actionLabel
             entry.action = init.action
             admit(entry)
@@ -927,7 +932,7 @@ export function createToastHost(opts: { clock?: ToastClock, config?: Partial<Toa
         }
         if (outcome !== null && outcome.ok === false && outcome.after === 'keep') {
             entry.text = text
-            entry.remaining = cfg.undoMs
+            entry.remaining = entry.durationMs ?? cfg.undoMs
         } else {
             entry.kind = outcome !== null && outcome.ok ? 'success' : 'info'
             entry.text = text
