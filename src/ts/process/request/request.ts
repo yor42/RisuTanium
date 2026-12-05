@@ -174,21 +174,27 @@ function normalizeFetchHeaders(headers?: HeadersInit): { [key: string]: string }
     return headers as { [key: string]: string }
 }
 
-async function ollamaCloudFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
-    const url = input instanceof Request ? input.url : input.toString()
-    const method = (init.method ?? (input instanceof Request ? input.method : 'GET')) as 'POST' | 'GET' | 'PUT' | 'DELETE'
-    const headers = normalizeFetchHeaders(init.headers ?? (input instanceof Request ? input.headers : undefined))
-    const body = init.body ?? (input instanceof Request ? await input.arrayBuffer() : undefined)
+/**
+ * The Ollama client's fetch for the cloud host, built per request. The run's signal is the one `fetchNative` checks for
+ * interceptor suppression, so it replaces the SDK's own signal whenever the run carries one.
+ */
+function ollamaCloudFetchFor(runSignal: AbortSignal | null | undefined): typeof fetch {
+    return async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+        const url = input instanceof Request ? input.url : input.toString()
+        const method = (init.method ?? (input instanceof Request ? input.method : 'GET')) as 'POST' | 'GET' | 'PUT' | 'DELETE'
+        const headers = normalizeFetchHeaders(init.headers ?? (input instanceof Request ? input.headers : undefined))
+        const body = init.body ?? (input instanceof Request ? await input.arrayBuffer() : undefined)
 
-    const response = await fetchNative(url, {
-        body: body as string | Uint8Array | ArrayBuffer | undefined,
-        headers,
-        method,
-        signal: init.signal as AbortSignal,
-        interceptor: 'ollama_sdk',
-    })
+        const response = await fetchNative(url, {
+            body: body as string | Uint8Array | ArrayBuffer | undefined,
+            headers,
+            method,
+            signal: (runSignal ?? init.signal) as AbortSignal,
+            interceptor: 'ollama_sdk',
+        })
 
-    return normalizeOllamaStreamResponse(response)
+        return normalizeOllamaStreamResponse(response)
+    }
 }
 
 /** The local server's NDJSON is read by the SDK chunk by chunk; whole characters keep a split multibyte character intact. */
@@ -1469,7 +1475,7 @@ async function requestOllama(arg:RequestDataArgumentExtended):Promise<requestDat
     const ollama = new Ollama({
         host: isCloud ? 'https://ollama.com' : db.ollamaURL,
         headers: Object.keys(customHeaders).length > 0 ? customHeaders : undefined,
-        fetch: isCloud ? ollamaCloudFetch : ollamaLocalFetch
+        fetch: isCloud ? ollamaCloudFetchFor(arg.abortSignal) : ollamaLocalFetch
     })
 
     if(!arg.useStreaming){
