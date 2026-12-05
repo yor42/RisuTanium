@@ -13,7 +13,7 @@ import SettingButton from 'src/lib/Setting/Wrappers/SettingButton.svelte';
 import SettingAccordion from 'src/lib/Setting/Wrappers/SettingAccordion.svelte';
 import SettingCustom from 'src/lib/Setting/Wrappers/SettingCustom.svelte';
 
-type WrapperComponent = Component<{ item: SettingItem; ctx: SettingContext }>;
+type WrapperComponent = Component<{ item: SettingItem; ctx: SettingContext; describedBy?: string }>;
 
 export const settingRegistry: Record<SettingType, WrapperComponent> = {
     'check': SettingCheck,

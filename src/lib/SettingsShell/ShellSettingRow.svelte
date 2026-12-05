@@ -35,6 +35,9 @@
     }
     let { id, ctx, item, condition, dim, note, ends, hintKey, children }: Props = $props()
 
+    const uid = $props.id()
+    const hintId = `${uid}-hint`
+
     const shown = $derived(condition ? condition(ctx) : item ? checkCondition(item, ctx) : true)
     const dimmed = $derived(dim ? dim.when(ctx.db) : false)
     // The marker shows only for a row bound to one stored field that has a known default.
@@ -54,7 +57,7 @@
         {:else if item}
             {@const Control = settingRegistry[item.type]}
             <div class:opacity-60={dimmed}>
-                <Control {item} {ctx} />
+                <Control {item} {ctx} describedBy={hintKey ? hintId : undefined} />
             </div>
         {:else}
             <div class:opacity-60={dimmed}>
@@ -68,7 +71,7 @@
             </div>
         {/if}
         {#if hintKey}
-            <p class="text-xs text-(--settings-text-2) mb-2" data-part="settings-row-hint">{settingsLabel(hintKey)}</p>
+            <p id={hintId} class="text-xs text-(--settings-text-2) mb-2" data-part="settings-row-hint">{settingsLabel(hintKey)}</p>
         {/if}
         {#if dimmed && dim}
             <p class="text-sm text-(--settings-text-2) mt-1" data-part="settings-row-reason">{settingsLabel(dim.reasonKeyOf?.() ?? dim.reasonKey)}</p>
