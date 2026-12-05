@@ -21,7 +21,7 @@ import {
 
 export type WritePlan =
     | { ok: false, error: string }
-    | { ok: true, action: ToolApprovalActionPart[], summary: string, binding: WriteBinding }
+    | { ok: true, action: ToolApprovalActionPart[], summary: string, binding: WriteBinding, target: { kind: string, id: string } }
 
 export const GROUP_REFUSAL = 'Error: The id pointed to a group chat, not a character.'
 export const CHARACTER_LUA_REFUSAL = 'Error: User must first change the first trigger type to Lua manually.'
@@ -321,5 +321,8 @@ function plan(tool: string, args: unknown, subject?: RunSubject): WritePlan {
         action: rendered.action,
         summary: rendered.summary,
         binding: { tool, target: resolved.target, entry: entryBinding, lowLevelAccess: boundLowLevel, argsJson: JSON.stringify(args) },
+        // The approval log's target: the kind and the id only. `binding.target` and `binding.argsJson` hold the whole
+        // character object and every argument, so the log never reads them; an empty chaId stays an empty id.
+        target: { kind: resolved.kind, id: typeof resolved.id === 'string' ? resolved.id : '' },
     }
 }

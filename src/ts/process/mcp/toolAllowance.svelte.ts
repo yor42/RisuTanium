@@ -36,8 +36,24 @@ export function hasAllowance(state: ToolLoopState, key: string): boolean {
 
 /** Drops every allowance of the run `state`. */
 export function endAllowance(state: ToolLoopState): void {
+    const held = allowances.get(state)
     if (allowances.delete(state)) {
         version++
+    }
+    if (held === undefined) {
+        return
+    }
+    // One `revoked` entry per allowance that was still live; the log module loads on demand and never delays or fails the end.
+    for (const [key, at] of held) {
+        if (at !== epoch) {
+            continue
+        }
+        const cut = key.lastIndexOf('|')
+        const workspaceId = key.slice(0, cut)
+        const cap = key.slice(cut + 1)
+        void import('./toolAudit').then(({ appendAudit }) => appendAudit({
+            dec: 'revoked', src: 'run', cap, ws: workspaceId, tool: null, url: 'internal:workspace', toolLoop: state,
+        })).catch(() => { })
     }
 }
 

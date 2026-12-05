@@ -16,7 +16,6 @@ import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
 import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
-import { WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
@@ -126,8 +125,6 @@ export type CompactionNote = 'compacted' | 'failed'
 
 /** The files a run's instructions came from: WorkspaceInstructions without the text itself. */
 export type InstructionSummary = Omit<WorkspaceInstructions, 'text'>
-
-const WORKSPACE_FILE_TOOLS: ReadonlySet<string> = new Set(WORKSPACE_TOOLS.map((tool) => tool.name))
 
 export const utilityConversation: UtilityConversationState = $state({
     turns: [],
@@ -1127,7 +1124,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 toolLoop.maxConsecutiveErrors = TOOL_LOOP_MAX_CONSECUTIVE_ERRORS
                 // A step of a run that New replaced or a later turn superseded can no longer reach the list.
                 toolLoop.onStep = (step) => {
-                    runSteps.push(storedStep(step, WORKSPACE_FILE_TOOLS))
+                    runSteps.push(storedStep(step))
                     if (utilityConversation.runId === run.id) {
                         utilityConversation.steps.push(step)
                     }
@@ -1249,6 +1246,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     heldRun = null
                 }
             }
+            // The run's approval-log entries are written at its end; not awaited, and a failure never changes the run's end.
+            void import('../mcp/toolAudit').then(({ flushAudit }) => flushAudit()).catch(() => { })
             // The remembered library zip is dropped when a workspace run ends. A read that a Stop abandoned mid-load can still
             // store its zip after this; it is then dropped when the next workspace run ends. Only a run with a workspace can
             // read one, and the reader module (which loads the app store) is not loaded for a run that has none.

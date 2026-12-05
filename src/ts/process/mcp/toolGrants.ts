@@ -212,26 +212,58 @@ function viewEntry(url: string, tool: string, entry: unknown, now: number): Entr
  * covered and the row is left as it is. Never throws; false while sealed or when the grants cannot be read.
  */
 export async function hasToolGrant(workspaceId: string, url: string, tool: string, cap: string): Promise<boolean> {
+    return (await lookupToolGrant(workspaceId, url, tool, cap)) === 'active'
+}
+
+/**
+ * One fresh read of the stored row of a tool: `active` when `hasToolGrant` would honour it, `stale` when a row is stored
+ * but is not honoured now (expired, another class than `cap`, an unknown class or key), `none` when there is no row, the
+ * grants cannot be read, or a restore holds the seal (so a restore never reports a stale row). Never throws.
+ */
+export async function lookupToolGrant(workspaceId: string, url: string, tool: string, cap: string): Promise<'active' | 'stale' | 'none'> {
     try {
         if (sealed || !validKey(workspaceId, url, tool)) {
-            return false
+            return 'none'
         }
         const state = await loadState()
         const grants = await freshGrants(state)
         // Sealed again means a restore began while this read was in flight.
         if (sealed || grants === null) {
-            return false
+            return 'none'
         }
         const tools = Object.hasOwn(grants, workspaceId) && Object.hasOwn(grants[workspaceId], url) ? grants[workspaceId][url] : undefined
         if (tools === undefined || !Object.hasOwn(tools, tool)) {
-            return false
+            return 'none'
         }
         const view = viewEntry(url, tool, tools[tool], Date.now())
-        return view.status === 'active' && view.cap === cap
+        return view.status === 'active' && view.cap === cap ? 'active' : 'stale'
     } catch (error) {
         console.error(error)
-        return false
+        return 'none'
     }
+}
+
+/**
+ * A grant end made in settings or by a workspace delete, for the approval log. The log module is loaded on demand and
+ * nothing here waits for it or fails because of it, so the grants keep their static graph.
+ */
+function logRevoked(fields: { workspaceId: string | null, url: string | null, tool: string | null }): void {
+    void import('./toolAudit').then(({ appendAudit }) => appendAudit({
+        dec: 'revoked',
+        src: 'settings',
+        ws: fields.workspaceId,
+        url: fields.url,
+        tool: fields.tool,
+        cap: fields.url !== null && fields.tool !== null ? baseCapability(fields.url, fields.tool) : null,
+    })).catch(() => { })
+}
+
+async function revoked(done: Promise<boolean>, fields: { workspaceId: string | null, url: string | null, tool: string | null }): Promise<boolean> {
+    const ok = await done
+    if (ok) {
+        logRevoked(fields)
+    }
+    return ok
 }
 
 /** Whether a prompt may offer "always" now: not while a restore holds the clear. */
@@ -317,7 +349,7 @@ export function revokeToolGrant(workspaceId: string, url: string, tool: string):
     if (!validKey(workspaceId, url, tool)) {
         return Promise.resolve(false)
     }
-    return applyDelta((grants) => {
+    return revoked(applyDelta((grants) => {
         const urls = grants[workspaceId]
         const tools = urls === undefined ? undefined : urls[url]
         if (tools === undefined) {
@@ -330,7 +362,7 @@ export function revokeToolGrant(workspaceId: string, url: string, tool: string):
         if (Object.keys(urls).length === 0) {
             delete grants[workspaceId]
         }
-    })
+    }), { workspaceId, url, tool })
 }
 
 /** Takes back every grant. In `unwritable` mode this empties the in-memory hold only; the stored bytes are kept. */
@@ -338,11 +370,11 @@ export function revokeAllToolGrants(): Promise<boolean> {
     // Live "allow for this reply" allowances end with the saved grants, whatever the write's outcome. An approval answered
     // after this is fresh and is granted at the new epoch.
     bumpAllowanceEpoch()
-    return applyDelta((grants) => {
+    return revoked(applyDelta((grants) => {
         for (const workspaceId of Object.keys(grants)) {
             delete grants[workspaceId]
         }
-    })
+    }), { workspaceId: null, url: null, tool: null })
 }
 
 /** Drops every grant of a deleted workspace, whatever its client. */
@@ -350,9 +382,9 @@ export function removeWorkspaceToolGrants(workspaceId: string): Promise<boolean>
     if (typeof workspaceId !== 'string' || workspaceId === '') {
         return Promise.resolve(false)
     }
-    return applyDelta((grants) => {
+    return revoked(applyDelta((grants) => {
         delete grants[workspaceId]
-    })
+    }), { workspaceId, url: null, tool: null })
 }
 
 /** Every stored grant, stale ones included, for a settings list. Empty while sealed. */

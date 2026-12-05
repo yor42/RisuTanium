@@ -371,27 +371,26 @@ describe('the stored error', () => {
     })
 })
 
-describe('stored steps (X7 interim rule)', () => {
-    const FILE_TOOLS = new Set(['read_file', 'write_file', 'move_file'])
+describe('stored steps (redacted step summary)', () => {
     const canary = 'CANARY-ARGUMENT-TEXT'
 
-    test('a file tool keeps its path, a move keeps from -> to, anything else stores an empty summary', () => {
-        expect(storedStep({ name: 'read_file', summary: 'notes/a.md', outcome: 'ran' }, FILE_TOOLS).summary).toBe('notes/a.md')
-        expect(storedStep({ name: 'move_file', summary: 'a.md -> b.md', outcome: 'ran' }, FILE_TOOLS).summary).toBe('a.md -> b.md')
-        expect(storedStep({ name: 'write_file', summary: `{"path":"a.md","content":"${canary}"}`, outcome: 'ran' }, FILE_TOOLS).summary).toBe('')
-        expect(storedStep({ name: 'web_search', summary: canary, outcome: 'ran' }, FILE_TOOLS).summary).toBe('')
-        expect(storedStep({ name: 'read_file', summary: '', outcome: 'error' }, FILE_TOOLS).summary).toBe('')
+    test('a stored step keeps the redacted text only, never the live summary', () => {
+        expect(storedStep({ name: 'read_file', redacted: 'notes/a.md', outcome: 'ran' }).summary).toBe('notes/a.md')
+        expect(storedStep({ name: 'move_file', redacted: 'a.md -> b.md', outcome: 'ran' }).summary).toBe('a.md -> b.md')
+        const withLiveSummary = { name: 'web_search', redacted: '', summary: canary, outcome: 'ran' }
+        expect(storedStep(withLiveSummary).summary).toBe('')
+        expect(JSON.stringify(storedStep(withLiveSummary))).not.toContain(canary)
     })
 
     test('the name is cut, `via` travels and an absent via is not invented', () => {
-        const stored = storedStep({ name: 'n'.repeat(500), summary: '', outcome: 'ran', via: 'internal:workspace' } as { name: string, summary: string, outcome: string }, FILE_TOOLS)
+        const stored = storedStep({ name: 'n'.repeat(500), redacted: '', outcome: 'ran', via: 'internal:workspace' } as { name: string, redacted: string, outcome: string })
         expect(Array.from(stored.name)).toHaveLength(STEP_NAME_MAX)
         expect(stored.via).toBe('internal:workspace')
-        expect(Object.hasOwn(storedStep({ name: 'a', summary: '', outcome: 'ran' }, FILE_TOOLS), 'via')).toBe(false)
+        expect(Object.hasOwn(storedStep({ name: 'a', redacted: '', outcome: 'ran' }), 'via')).toBe(false)
     })
 
     test('a turn keeps at most STEPS_MAX steps and counts the rest', () => {
-        const steps = Array.from({ length: STEPS_MAX + 40 }, (_, index) => storedStep({ name: `read_file`, summary: `f${index}.md`, outcome: 'ran' }, FILE_TOOLS))
+        const steps = Array.from({ length: STEPS_MAX + 40 }, (_, index) => storedStep({ name: `read_file`, redacted: `f${index}.md`, outcome: 'ran' }))
         const stored = storedAssistantTurn(turn('a', 'assistant', 'done', { steps }), 0)
         expect(stored.steps).toHaveLength(STEPS_MAX)
         expect(stored.stepsOmitted).toBe(40)

@@ -39,11 +39,11 @@ describe('ToolStepList', () => {
 
     test('(G) each step shows its tool, its outcome in words and its target', () => {
         const root = open([
-            { name: 'read_file', summary: 'notes/a.md', outcome: 'ran' },
-            { name: 'delete_file', summary: 'b.md', outcome: 'denied' },
-            { name: 'write_file', summary: 'c.md', outcome: 'refused' },
-            { name: 'edit_file', summary: 'd.md', outcome: 'error' },
-            { name: 'move_file', summary: 'e.md -> f.md', outcome: 'stopped' },
+            { name: 'read_file', summary: 'notes/a.md', redacted: '', outcome: 'ran' },
+            { name: 'delete_file', summary: 'b.md', redacted: '', outcome: 'denied' },
+            { name: 'write_file', summary: 'c.md', redacted: '', outcome: 'refused' },
+            { name: 'edit_file', summary: 'd.md', redacted: '', outcome: 'error' },
+            { name: 'move_file', summary: 'e.md -> f.md', redacted: '', outcome: 'stopped' },
         ])
 
         expect(all(root, 'tool-step-name').map(node => node.textContent)).toEqual(['read_file', 'delete_file', 'write_file', 'edit_file', 'move_file'])
@@ -55,10 +55,10 @@ describe('ToolStepList', () => {
 
     test('(R) a deny-list refusal shows the workspace rule text; other refusals keep the generic word', () => {
         const root = open([
-            { name: 'write_file', summary: 'a.md', outcome: 'refused', reason: 'deny-list' },
-            { name: 'write_file', summary: 'b.md', outcome: 'refused' },
-            { name: 'write_file', summary: 'c.md', outcome: 'refused', reason: 'no-folder' },
-            { name: 'write_file', summary: 'd.md', outcome: 'denied' },
+            { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'deny-list' },
+            { name: 'write_file', summary: 'b.md', redacted: '', outcome: 'refused' },
+            { name: 'write_file', summary: 'c.md', redacted: '', outcome: 'refused', reason: 'no-folder' },
+            { name: 'write_file', summary: 'd.md', redacted: '', outcome: 'denied' },
         ])
 
         expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([
@@ -72,11 +72,11 @@ describe('ToolStepList', () => {
 
     test('(R) a saved approval, this reply and a server allowance show one short label; a dialog answer and no via show none', () => {
         const root = open([
-            { name: 'write_file', summary: 'a.md', outcome: 'ran', via: 'grant' },
-            { name: 'write_file', summary: 'b.md', outcome: 'ran', via: 'run' },
-            { name: 'remote', summary: '', outcome: 'ran', via: 'server' },
-            { name: 'write_file', summary: 'c.md', outcome: 'ran', via: 'dialog' },
-            { name: 'read_file', summary: 'd.md', outcome: 'ran' },
+            { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'ran', via: 'grant' },
+            { name: 'write_file', summary: 'b.md', redacted: '', outcome: 'ran', via: 'run' },
+            { name: 'remote', summary: '', redacted: '', outcome: 'ran', via: 'server' },
+            { name: 'write_file', summary: 'c.md', redacted: '', outcome: 'ran', via: 'dialog' },
+            { name: 'read_file', summary: 'd.md', redacted: '', outcome: 'ran' },
         ])
 
         expect(all(root, 'tool-step-via').map(node => node.textContent)).toEqual([
@@ -89,7 +89,7 @@ describe('ToolStepList', () => {
 
     test('(R) a hostile path and tool name render as text, never as markup', () => {
         const hostile = `<img src=x onerror="window.pwned=1"><b>bold</b>${RLO}evil.md`
-        const root = open([{ name: '<script>alert(1)</script>', summary: hostile, outcome: 'ran' }])
+        const root = open([{ name: '<script>alert(1)</script>', summary: hostile, redacted: '', outcome: 'ran' }])
 
         expect(root.querySelector('img')).toBeNull()
         expect(root.querySelector('b')).toBeNull()
@@ -99,7 +99,7 @@ describe('ToolStepList', () => {
     })
 
     test('(G) the model-supplied texts sit in bidi isolation elements', () => {
-        const root = open([{ name: 'read_file', summary: `a${RLO}b.md`, outcome: 'ran' }])
+        const root = open([{ name: 'read_file', summary: `a${RLO}b.md`, redacted: '', outcome: 'ran' }])
 
         expect(all(root, 'tool-step-target')[0].tagName).toBe('BDI')
         expect(all(root, 'tool-step-name')[0].tagName).toBe('BDI')

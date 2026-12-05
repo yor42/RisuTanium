@@ -46,6 +46,10 @@ vi.mock(import('./Advanced/WorkspaceToolGrants.svelte'), () => ({
     default: () => undefined,
 }) as unknown as typeof import('./Advanced/WorkspaceToolGrants.svelte'))
 
+vi.mock(import('./Advanced/ToolApprovalLog.svelte'), () => ({
+    default: () => undefined,
+}) as unknown as typeof import('./Advanced/ToolApprovalLog.svelte'))
+
 vi.mock(import('../SettingRenderer.svelte'), () => ({
     default: () => undefined,
 }) as unknown as typeof import('../SettingRenderer.svelte'))
