@@ -4787,6 +4787,8 @@ export const languageChinese = {
     "vaultKeepPlainNotice": `RisuTanium 无法使用此设备的安全存储保护你的连接密钥，因此这些密钥目前仍以明文保存。每次启动以及每次修改密钥时都会重试。`,
     "vaultNeedsReentryNotice": (names: string) =>
         `此设备无法读取以下项目已保存的密钥：${names}。请为每一项重新输入密钥。在你重新输入之前，旧的已保存密钥不会被改动。`,
+    "vaultMcpSecretNeedsReentryNotice": (names: string) =>
+        `此设备无法读取以下 MCP 服务器已保存的密钥值：${names}。请在每个服务器的设置中重新输入。在你重新输入之前，旧的已保存密钥值不会被改动。`,
     "vaultNeedsReentryLabel": `需要重新输入密钥`,
     "vaultKeyTemporarilyUnavailable": `暂时无法读取已保存的密钥，请稍后再试。`,
     "vaultKeyTemporarilyUnavailableHint": `密钥暂时不可用；解密后会显示。`,

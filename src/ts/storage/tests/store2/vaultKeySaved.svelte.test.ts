@@ -16,6 +16,8 @@ import { buildSmall } from 'src/ts/storage/tests/store2/codecFixtures'
 import { createListDerivation } from 'src/ts/storage/store2/lists/derive'
 import type { Database, StoredDatabase } from 'src/ts/storage/database.svelte'
 import type { Connection } from 'src/ts/connections/connections'
+import type { McpServerRecord } from 'src/ts/process/mcp/library/mcpServerRecord'
+import { cloned, SLOT_KEY_CANARY, WRITER_SHAPED, WRITER_SHAPED_ID } from 'src/ts/process/mcp/library/tests/mcpServerFixtures'
 
 vi.setConfig({ testTimeout: 40_000 })
 
@@ -122,6 +124,7 @@ function profile(): Database {
     ;(db as unknown as Record<string, unknown>).connections = [
         { id: 'conn-1', name: 'OpenAI', provider: 'openai', key: OLD_KEY },
     ]
+    ;(db as unknown as Record<string, unknown>).utilityMcpServers = [cloned(WRITER_SHAPED)]
     return db
 }
 
@@ -139,11 +142,13 @@ async function startPage(): Promise<Page> {
     const store = await import('src/ts/connections/keyVaultStore.svelte')
     const { registerLeaveFlush, startSaveOnHide } = await import('src/ts/process/saveOnHide')
     const list = () => (h.db as unknown as StoredDatabase).connections as unknown as Connection[]
+    // The live slots are listed here by test code, so the row exercises the model's own write path.
+    const slots = () => ((h.db as unknown as { utilityMcpServers?: McpServerRecord[] }).utilityMcpServers ?? []).flatMap((record) => record.secrets ?? [])
     let saveRequests = 0
     store.installVaultHost({
         platform: 'vault',
-        findConnection: (id) => list().find((conn) => conn.id === id),
-        listConnections: list,
+        findConnection: (id) => [...list(), ...slots()].find((carrier) => carrier.id === id),
+        listConnections: () => [...list(), ...slots()],
         requestSaveNow: () => { saveRequests++; w.api.requestSaveNow() },
         markBootWrite: () => {},
         isReadOnlyPage: () => false,
@@ -158,6 +163,11 @@ async function startPage(): Promise<Page> {
 async function savedConnections(page: Page): Promise<string> {
     const saved = await page.k.saved() as unknown as StoredDatabase
     return JSON.stringify(saved.connections)
+}
+
+async function savedServers(page: Page): Promise<string> {
+    const saved = await page.k.saved() as unknown as StoredDatabase
+    return JSON.stringify((saved as unknown as { utilityMcpServers?: unknown }).utilityMcpServers)
 }
 
 async function releaseVault(): Promise<void> {
@@ -225,6 +235,59 @@ describe('a connection key typed on the vault platform, over the real save loop'
             await settled(page.w)
             const written = await savedConnections(page)
             expect(written).not.toContain(TYPED_KEY)
+            expect(written).toContain('keyWrapped')
+        } finally {
+            delete (document as { visibilityState?: unknown }).visibilityState
+            page.stopHide()
+        }
+    })
+})
+
+const SLOT_TYPED = 'SYNTH-TYPED-SLOT-0003'
+
+describe('T28s an MCP server secret typed through the model on the vault platform, over the real save loop', () => {
+    // regression reproducer: before S2a the model wrote the plain into the slot at once and never wrapped it
+    test('the written config unit holds the envelope and never the typed plain; the old plain is gone too', async () => {
+        const page = await startPage()
+        try {
+            const { writeServerRecord } = await import('src/ts/process/mcp/library/mcpServerModel.svelte')
+            const result = writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: SLOT_TYPED } }, 'user-edit')
+            expect(result.ok).toBe(true)
+            await sleepReal(900)
+            await settled(page.w)
+            const written = await savedServers(page)
+            expect(written).not.toContain(SLOT_TYPED)
+            expect(written).not.toContain(SLOT_KEY_CANARY)
+            expect(written).toContain('keyWrapped')
+        } finally {
+            page.stopHide()
+        }
+    })
+
+    // regression reproducer
+    test('a hide before the reply saves the typed value plain once; the swap is then written as the envelope only', async () => {
+        const page = await startPage()
+        try {
+            const { writeServerRecord } = await import('src/ts/process/mcp/library/mcpServerModel.svelte')
+            vault.hold = true
+            expect(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: SLOT_TYPED } }, 'user-edit').ok).toBe(true)
+            await sleepReal(300)
+            await settled(page.w)
+            expect(await savedServers(page)).not.toContain(SLOT_TYPED)
+            Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+            document.dispatchEvent(new Event('visibilitychange'))
+            document.dispatchEvent(new Event('visibilitychange'))
+            await sleepReal(300)
+            await settled(page.w)
+            expect(page.saveRequests()).toBe(1)
+            expect(await savedServers(page)).toContain(SLOT_TYPED)
+            delete (document as { visibilityState?: unknown }).visibilityState
+            await releaseVault()
+            await releaseVault()
+            await sleepReal(900)
+            await settled(page.w)
+            const written = await savedServers(page)
+            expect(written).not.toContain(SLOT_TYPED)
             expect(written).toContain('keyWrapped')
         } finally {
             delete (document as { visibilityState?: unknown }).visibilityState

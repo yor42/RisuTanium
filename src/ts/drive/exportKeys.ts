@@ -5,17 +5,19 @@
  * snapshot and the synchronous reader are used: no vault call can stall or fail the export.
  *
  * A `.bin` snapshot covers only the connections its translation resolves (a slot, the root pair, a
- * preset, a custom model, an OpenAI-compatible provider); a `.rtb` snapshot covers every connection,
- * because its config unit carries them all.
+ * preset, a custom model, an OpenAI-compatible provider) and never an MCP server secret slot; a `.rtb`
+ * snapshot covers every connection and every slot of a readable, non-shared record, because its config unit
+ * carries them; the config unit carries the slots of other records unchanged, with no line and no confirm name.
  */
 import { language } from 'src/lang'
 import { alertConfirm } from '../alert'
 import { keyStateOf, writeLegacyFromConnections } from '../connections/binTranslate'
-import { storedConnections, type Connection } from '../connections/connections'
+import type { Connection } from '../connections/connections'
 import {
-    exportKeyReader, exportKeySnapshot, wrappedOf, type ExportKeyReader, type ExportKeySnapshot,
+    exportKeyReader, exportKeySnapshot, wrappedOf, type ExportKeyReader, type ExportKeySnapshot, type KeyCarrier,
 } from '../connections/keyVaultStore.svelte'
 import { migrateConnections } from '../connections/migrate'
+import { vaultCarriers } from '../process/mcp/library/mcpServerRecord'
 import { getDatabase, type Database, type StoredDatabase } from '../storage/database.svelte'
 import { shownPromptNames } from './backupUpstreamSizes'
 import { confirmDuringExport, type ExportSession } from './exportShell'
@@ -91,11 +93,11 @@ function byCodeUnit(a: string, b: string): number {
 }
 
 /**
- * The `.rtb` section's lines: one per live carrier that holds an envelope and no plain key and whose
- * plain is known, sorted by (connection id, envelope). The reader is envelope-keyed, so a carrier whose
+ * The `.rtb` section's lines: one per live carrier (a connection or an MCP server secret slot) that holds an
+ * envelope and no plain key and whose plain is known, sorted by (carrier id, envelope). The reader is envelope-keyed, so a carrier whose
  * envelope the snapshot did not read gets no line and is returned as late.
  */
-export function rtbKeyRecords(connections: readonly Connection[], snapshot: ExportKeySnapshot): { records: SideRecord[], late: string[] } {
+export function rtbKeyRecords(connections: readonly KeyCarrier[], snapshot: ExportKeySnapshot): { records: SideRecord[], late: string[] } {
     const reader = exportKeyReader(snapshot)
     const rows: Array<{ id: string, e: string, p: string }> = []
     for (const conn of connections) {
@@ -114,8 +116,8 @@ export function rtbKeyRecords(connections: readonly Connection[], snapshot: Expo
 
 export function liveRtbExportKeys(): RtbExportKeys {
     return {
-        snapshot: () => exportKeySnapshot(storedConnections(getDatabase())),
+        snapshot: () => exportKeySnapshot(vaultCarriers(getDatabase())),
         confirm: confirmExportKeys,
-        lines: (snapshot) => rtbKeyRecords(storedConnections(getDatabase()), snapshot),
+        lines: (snapshot) => rtbKeyRecords(vaultCarriers(getDatabase()), snapshot),
     }
 }

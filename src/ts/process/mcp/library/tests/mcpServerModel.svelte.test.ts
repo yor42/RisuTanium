@@ -513,3 +513,77 @@ describe('T-ST starters', () => {
         expect(db().utilityMcpServers).toBeUndefined()
     })
 })
+
+describe('T-R a value that is only ${NAME} references is refused before the commit', () => {
+    // regression reproducer: before S2a the writer stored a reference-only value in the slot
+    test('a reference-only value gives reference-only with the list and rev unchanged; a mixed value is accepted', () => {
+        seed({ ...cloned(WRITER_SHAPED), rev: REV_A })
+        const before = JSON.stringify(list())
+        const listBefore = liveList()
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: '${MY_KEY}' } }, 'user-edit', seams()))).toBe('reference-only')
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: '${A}\n${B}' } }, 'user-edit', seams()))).toBe('reference-only')
+        expect(JSON.stringify(list())).toBe(before)
+        expect(liveList()).toBe(listBefore)
+        expect(stored().rev).toBe(REV_A)
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: 'Bearer ${MY_KEY}' } }, 'user-edit', seams()))).toBe('ok')
+        expect(slots()[0].key).toBe('Bearer ${MY_KEY}')
+        expect(stored().rev).toBe(REV_B)
+    })
+
+    test('an add with a reference-only value commits nothing', () => {
+        expect(reason(addServerRecord({
+            kind: 'http', name: 'Docs server', url: URL_CANARY, slots: [{ slot: 'token', use: 'bearer' }], secretValues: { token: '${MY_KEY}' },
+        }, seams()))).toBe('reference-only')
+        expect(db().utilityMcpServers).toBeUndefined()
+    })
+
+    // compatibility guard: a clear is never a reference, so it still passes
+    test('a clear is still accepted', () => {
+        seed({ ...cloned(WRITER_SHAPED), rev: REV_A })
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: '' } }, 'user-edit', seams()))).toBe('ok')
+        expect(slots()[0].key).toBe('')
+    })
+})
+
+describe('T-C a carrier id a connection holds is refused before the commit', () => {
+    // A connection with a crafted `mcp:` id is hand-added: every connection writer mints `conn-<n>`.
+    const CRAFTED_ID = `mcp:${WRITER_SHAPED_ID}:token`
+    const crafted = { id: CRAFTED_ID, name: 'Crafted', provider: 'openai', key: 'CONN-KEY' }
+
+    function seedWithConnection(): void {
+        DBState.db = { utilityMcpServers: [{ ...cloned(WRITER_SHAPED), rev: REV_A }], connections: [{ ...crafted }] } as unknown as Database
+    }
+
+    function connection(): Obj {
+        return $state.snapshot((db() as unknown as { connections: Obj[] }).connections)[0]
+    }
+
+    test('a typed value and a clear give invalid, and the connection and the record are unchanged', () => {
+        seedWithConnection()
+        const before = JSON.stringify(list())
+        const listBefore = liveList()
+        for (const value of ['typed', '']) {
+            expect(reason(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: value } }, 'user-edit', seams())), JSON.stringify(value)).toBe('invalid')
+        }
+        expect(connection()).toStrictEqual(crafted)
+        expect(JSON.stringify(list())).toBe(before)
+        expect(liveList()).toBe(listBefore)
+        expect(stored().rev).toBe(REV_A)
+    })
+
+    test('an add whose slot id a connection holds commits nothing', () => {
+        DBState.db = { connections: [{ ...crafted }] } as unknown as Database
+        expect(reason(addServerRecord({
+            kind: 'http', name: 'Docs server', url: URL_CANARY, slots: [{ slot: 'token', use: 'bearer' }], secretValues: { token: 'typed' },
+        }, seams()))).toBe('invalid')
+        expect(db().utilityMcpServers).toBeUndefined()
+        expect(connection()).toStrictEqual(crafted)
+    })
+
+    test('a typed value for a slot no connection holds is still written', () => {
+        seedWithConnection()
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { team: 'typed' } }, 'user-edit', seams()))).toBe('ok')
+        expect(slots()[1].key).toBe('typed')
+        expect(connection()).toStrictEqual(crafted)
+    })
+})

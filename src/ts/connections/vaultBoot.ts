@@ -14,13 +14,13 @@ import { hostChannelPresent } from '../android/hostBridge'
 import { markBootWrite } from '../bootWindow'
 import { requestSaveNow } from '../globalApi.svelte'
 import { registerLeaveFlush } from '../process/saveOnHide'
+import { vaultCarriers } from '../process/mcp/library/mcpServerRecord'
 import { secretRefName } from '../secretRefPattern'
 import { getDatabase } from '../storage/database.svelte'
 import { getPageStorageMode } from '../storage/pageStorageMode'
 import { isAndroidTransport } from '../storage/tauriByteTransport'
 import { RESTORED_KEYS_STORE } from '../drive/rtb/sideStoreConfig'
 import { applyRestoredKeys } from './restoredKeys'
-import { storedConnections } from './connections'
 import { createVaultNotifier } from './vaultNotifier'
 import {
     beginVaultBoot, endVaultBoot, installVaultHost, noticeReentry, unwrapAllForBoot, vaultLeaveFlush,
@@ -40,14 +40,15 @@ function platformOfPage(): VaultPlatform {
 function buildHost(): VaultHost {
     return {
         platform: platformOfPage(),
-        findConnection: (id) => storedConnections(getDatabase()).find((conn) => conn.id === id),
-        listConnections: () => storedConnections(getDatabase()),
+        findConnection: (id) => vaultCarriers(getDatabase()).find((carrier) => carrier.id === id),
+        listConnections: () => vaultCarriers(getDatabase()),
         requestSaveNow,
         markBootWrite,
         isReadOnlyPage: () => getPageStorageMode().kind === 'read-only',
         notify: createVaultNotifier(localStorage, queueNotice, {
             keepPlain: () => language.vaultKeepPlainNotice,
             needsReentry: (names) => language.vaultNeedsReentryNotice(names),
+            slotNeedsReentry: (names) => language.vaultMcpSecretNeedsReentryNotice(names),
         }),
         messages: { keyUnavailable: () => language.vaultKeyTemporarilyUnavailable },
     }

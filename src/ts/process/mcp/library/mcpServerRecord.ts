@@ -1,9 +1,10 @@
 /**
  * The stored record of one MCP server and its pure reader. The list lives under the `Database.utilityMcpServers`
- * config-root field. This file has no writer and no DBState code. A record this build cannot read is kept as it is by
+ * config-root field. This file has no writer and no DBState code (the carrier helpers take the database as a parameter). A record this build cannot read is kept as it is by
  * every writer and is shown as needing a newer version; the reader never judges the limits or the URL, so a later
  * build's larger limit or a rule that changed since the record was saved never makes it unreadable.
  */
+import { storedConnections, type Connection, type ConnectionHolder } from '../../../connections/connections'
 
 export type SlotUse = 'header' | 'bearer' | 'env' | 'oauth-refresh' | 'oauth-client-secret'
 
@@ -380,6 +381,63 @@ export function readServerList(raw: unknown): ServerListResult {
         }
     }
     return { ok: true, entries }
+}
+
+function isLiveSlot(value: unknown, id: string): value is Slot {
+    return isRecordObject(value) && value.id === id
+}
+
+/**
+ * The live raw slot objects of every readable, non-shared record, in list order, never the reader's copies: a vault
+ * write on a copy would not reach the database. A record this build cannot read, a record whose id more than one entry
+ * holds, and a list that is not an array yield nothing (MC-350), so such slots are never wrapped, unwrapped or named in
+ * the export confirm; only crafted or corrupt data reaches that state. A carrier id already yielded is skipped.
+ */
+export function mcpSlotCarriers(db: { utilityMcpServers?: unknown }): Slot[] {
+    const list = readServerList(db.utilityMcpServers)
+    if (list.ok === false) {
+        return []
+    }
+    const seen = new Set<string>()
+    const carriers: Slot[] = []
+    for (const entry of list.entries) {
+        if (entry.read.ok === false || entry.shared || !isRecordObject(entry.raw) || !Array.isArray(entry.raw.secrets)) {
+            continue
+        }
+        const rawSlots: unknown[] = entry.raw.secrets
+        const readSlots = entry.read.record.secrets ?? []
+        for (let index = 0; index < readSlots.length; index++) {
+            const live = rawSlots[index]
+            if (seen.has(readSlots[index].id) || !isLiveSlot(live, readSlots[index].id)) {
+                continue
+            }
+            seen.add(readSlots[index].id)
+            carriers.push(live)
+        }
+    }
+    return carriers
+}
+
+/**
+ * Every object whose key the vault owns: the stored connections, then the MCP server slots; the first holder of an id
+ * wins. A slot value is read only from the slot object this returns (identity): a connection with a crafted `mcp:` id
+ * hides the slot of that id, and a copy or a re-read object counts as no value.
+ */
+export function vaultCarriers(db: ConnectionHolder & { utilityMcpServers?: unknown }): Array<Connection | Slot> {
+    const carriers: Array<Connection | Slot> = []
+    const seen = new Set<string>()
+    for (const carrier of [...storedConnections(db), ...mcpSlotCarriers(db)]) {
+        if (!seen.has(carrier.id)) {
+            seen.add(carrier.id)
+            carriers.push(carrier)
+        }
+    }
+    return carriers
+}
+
+/** Whether a carrier id belongs to an MCP server secret slot. */
+export function isMcpCarrierId(id: string): boolean {
+    return id.startsWith('mcp:')
 }
 
 export type UrlAdmission =
