@@ -25,7 +25,7 @@ Principles:
 
 ### Warmth
 
-The mockup that shows this is [mockups/onboarding.html](mockups/onboarding.html). The colours are tokens in [theme/nexus-tokens.css](theme/nexus-tokens.css) (section 2).
+The mockup that shows this is [mockups/onboarding.html](mockups/onboarding.html). The colours are tokens in [src/ts/themePack/reference/theme/nexus-tokens.css](../../src/ts/themePack/reference/theme/nexus-tokens.css) (section 2).
 
 - **Warm hue.** `--nexus-warm` (`#ffb38a`) is used for names, greetings and the person's own things. It measures 11.42:1 on the onboarding card. It is never used for status, warnings or errors: the caution yellow `#ffd166` and the error `#ff6b81` always come with an icon or words, so the three cannot be confused by hue alone.
 - **Avatar placeholder.** A warm gradient (`--nexus-warm-from` to `--nexus-warm-to`) with the initial in canvas colour (9.95:1 at the darker end), instead of an empty dashed box. Its ring is warm at 55% (3.8:1 against the card and canvas).
@@ -41,7 +41,7 @@ Tailwind gets `text-nexus-warm`, `from-nexus-warm-from` and `to-nexus-warm-to` f
 
 ## 2. Color tokens
 
-Defined in [theme/nexus-tokens.css](theme/nexus-tokens.css). All ratios are WCAG 2.x contrast after alpha compositing. They were computed with the WCAG relative-luminance formula against the canvas `#00011C`. The worst case is the bloom region (`#00023B`), and the second column gives that value.
+Defined in [src/ts/themePack/reference/theme/nexus-tokens.css](../../src/ts/themePack/reference/theme/nexus-tokens.css). All ratios are WCAG 2.x contrast after alpha compositing. They were computed with the WCAG relative-luminance formula against the canvas `#00011C`. The worst case is the bloom region (`#00023B`), and the second column gives that value.
 
 | Token | Value | Use | Contrast canvas / bloom |
 |---|---|---|---|

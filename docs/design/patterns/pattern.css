@@ -1,6 +1,6 @@
 /*
   PATTERN: visual warnings and task progress, wave 0 (patterns/WARNINGS_AND_PROGRESS.md; DD-219..234). Layout, colour and type only; every animation and transition is in motion.css.
-  Needs theme/nexus-tokens.css, theme/pattern-tokens.css, brand/nexus-mark.css. Tokens only (DD-143): a literal here is 0, a 1px hairline, a keyword or a percentage; the csslit classifier of chat/checks/th
+  Needs src/ts/themePack/reference/theme/nexus-tokens.css, src/ts/themePack/reference/theme/pattern-tokens.css, brand/nexus-mark.css. Tokens only (DD-143): a literal here is 0, a 1px hairline, a keyword or a percentage; the csslit classifier of chat/checks/th
   passes over this file (patterns/checks/tests-node.mjs). Parts carry data-part; the protected ones also carry data-part-critical (DD-149). State is data-* (spec 6.2): data-pattern-severity, data-task-kind,
   data-task-state, data-step-state, data-has-skips, data-has-leftout, data-low-power, data-compact. A pack styles by those, never by class or text.
   Layout comes from html[data-layout=wide|mid|phone] (DD-147) or the same attribute on a demo stage.

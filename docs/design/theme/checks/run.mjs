@@ -269,7 +269,7 @@ for (const [area, { tokens, reg }] of Object.entries(FUZZ)) {
   A(`fuzz:${area}:colours`, 'no colour or channel token accepts an unresolvable colour (color-mix, oklch, light-dark, currentcolor, unresolved var, two-number channel)', colPass.length === 0, colPass.slice(0, 5).join('; '));
 }
 
-// ================= 8. shared tokens (theme/nexus-tokens.css)
+// ================= 8. shared tokens (src/ts/themePack/reference/theme/nexus-tokens.css)
 sec('8 shared tokens');
 {
   const css = readTokenReference('theme/nexus-tokens.css'); const g = (n) => (new RegExp('(' + n + ')\\s*:\\s*([^;]+);').exec(css) || [])[2];

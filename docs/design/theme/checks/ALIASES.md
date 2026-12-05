@@ -1,6 +1,6 @@
 # DD-235 shared tokens: values chosen and the aliases each area should adopt
 
-Added to `theme/nexus-tokens.css` (additive). Nothing in the areas is rewired by this change; each area adopts the aliases in its next round, then packs state each value once.
+Added to `src/ts/themePack/reference/theme/nexus-tokens.css` (additive). Nothing in the areas is rewired by this change; each area adopts the aliases in its next round, then packs state each value once.
 
 | Shared token | Value | Taken from | Why |
 |---|---|---|---|
@@ -14,9 +14,9 @@ Added to `theme/nexus-tokens.css` (additive). Nothing in the areas is rewired by
 
 ## Aliases per area (to adopt; not done here)
 
-- **chat** (`chat/theme-tokens.css`): `--size-touch: var(--nexus-touch)`; `--focus-ring-w: var(--nexus-focus-ring-width)`; `--focus-ring-offset: var(--nexus-focus-ring-offset)`; stop defining `--chat-speaker-0`'s warm copy if it equals `rgb(var(--nexus-warm-rgb))`.
-- **Settings** (`settings/theme-tokens.css`): `--color-success: rgb(var(--nexus-success-rgb))`; `--size-touch: var(--nexus-touch)`; `--focus-ring-w: var(--nexus-focus-ring-width)`; `--focus-ring-offset: var(--nexus-focus-ring-offset)`; `--color-warning` already derives from `--nexus-warning-rgb`.
-- **Home** (`home/home-tokens.css`): `--home-warm-rgb: var(--nexus-warm-rgb)`; `--home-success-rgb: var(--nexus-success-rgb)`; `--home-touch: var(--nexus-touch)`; `--home-focus-w: var(--nexus-focus-ring-width)`; `--home-focus-offset: var(--nexus-focus-ring-offset)`; `--home-warning-rgb: var(--nexus-warning-rgb)` (Home's `255 210 122` differs from the shared `255 209 102`: one pixel check).
-- **Studio** (`studio/studio-tokens.css`): `--studio-warm-rgb: var(--nexus-warm-rgb)`; `--studio-size-touch: var(--nexus-touch)`; `--studio-size-ring: var(--nexus-focus-ring-width)`; `--studio-ring-offset: var(--nexus-focus-ring-offset)`.
+- **chat** (`src/ts/themePack/reference/chat/theme-tokens.css`): `--size-touch: var(--nexus-touch)`; `--focus-ring-w: var(--nexus-focus-ring-width)`; `--focus-ring-offset: var(--nexus-focus-ring-offset)`; stop defining `--chat-speaker-0`'s warm copy if it equals `rgb(var(--nexus-warm-rgb))`.
+- **Settings** (`src/ts/themePack/reference/settings/theme-tokens.css`): `--color-success: rgb(var(--nexus-success-rgb))`; `--size-touch: var(--nexus-touch)`; `--focus-ring-w: var(--nexus-focus-ring-width)`; `--focus-ring-offset: var(--nexus-focus-ring-offset)`; `--color-warning` already derives from `--nexus-warning-rgb`.
+- **Home** (`src/ts/themePack/reference/home/home-tokens.css`): `--home-warm-rgb: var(--nexus-warm-rgb)`; `--home-success-rgb: var(--nexus-success-rgb)`; `--home-touch: var(--nexus-touch)`; `--home-focus-w: var(--nexus-focus-ring-width)`; `--home-focus-offset: var(--nexus-focus-ring-offset)`; `--home-warning-rgb: var(--nexus-warning-rgb)` (Home's `255 210 122` differs from the shared `255 209 102`: one pixel check).
+- **Studio** (`src/ts/themePack/reference/studio/studio-tokens.css`): `--studio-warm-rgb: var(--nexus-warm-rgb)`; `--studio-size-touch: var(--nexus-touch)`; `--studio-size-ring: var(--nexus-focus-ring-width)`; `--studio-ring-offset: var(--nexus-focus-ring-offset)`.
 
 Once an area aliases a token, its registry floors for the old name can move to the shared name (the shared floors are already in `chat/checks/th/packlint.mjs`, `SHARED_MINIMUMS` / `SHARED_MAXIMUMS`).

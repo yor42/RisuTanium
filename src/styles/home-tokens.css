@@ -1,4 +1,4 @@
-/* Home tokens: the runtime binding of the registry names the landing reads (docs/design/home/home-tokens.css).
+/* Home tokens: the runtime binding of the registry names the landing reads (src/ts/themePack/reference/home/home-tokens.css).
    Every name here is a registry name, declared at :root so a pack's plain :root value reaches Home. Non-colour
    values equal the registry's; the colour roles alias the app's scheme-derived roles instead of the registry's
    raw scheme formulas. No shared name (the nexus, colour, pattern or scheme names) is redefined, and

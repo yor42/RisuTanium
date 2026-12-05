@@ -4,7 +4,7 @@ name: CI
 # The required status check is the final job, "CI gate" (see docs/workflow/ci-gate.md). A required check never reports on a
 # workflow that a path filter skipped, so this workflow always runs and the "changes" job decides what is heavy: Markdown,
 # Agents/ and docs/ outside docs/design/ skip the heavy jobs, except Agents/Tools, src and theme-packs (tests collect or read
-# files there) and docs/design (the theme-pack validator in src bundles it).
+# files there) and docs/design (tests read its theme sheets, validator scripts and fixtures).
 # The rules live in .github/scripts/ci-relevance.sh and fail toward running everything.
 on:
   push:

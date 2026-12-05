@@ -1,6 +1,6 @@
 /* Settings' fixed base while a pack paints the Settings screens (H-7.3). The gate sets data-theme-pack-base and data-theme-pack-area="settings"
    only while Settings' pack sheet is on; otherwise no rule here matches. The values are the
-   registry's reference scheme (docs/design/settings/theme-tokens.css), the colours the pack was judged against, so a role the
+   registry's reference scheme (src/ts/themePack/reference/settings/theme-tokens.css), the colours the pack was judged against, so a role the
    pack leaves unset resolves to a judged value whatever scheme the user runs. The role defaults in settings-roles.css sit at
    zero specificity, so this block wins in any import order; SettingsShell still imports it last. A pack's own :root, in the
    body, still wins. --settings-text-2 is the one role lifted above the reference scheme's raw secondary text (#64748b is

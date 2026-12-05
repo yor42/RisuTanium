@@ -8,8 +8,8 @@ Open [demo.html](demo.html) (serve `docs/design` and open `/patterns/demo.html`)
 
 | Path | What |
 |---|---|
-| `../theme/pattern-tokens.css` | the `--pattern-*` look tokens, the `--warning-*` and `--task-*` motion tokens (DD-226: one shared file) |
-| `../theme/nexus-tokens.css` | additive block: the 7 shared motion tokens (`--nexus-ease-out`, `--nexus-ease-in`, `--nexus-duration-exit`, `--nexus-duration-lowpower-cap`, `--nexus-dialog-enter-distance`, `--nexus-sheet-enter-distance`, `--nexus-scrim-duration`). No existing value changed |
+| `src/ts/themePack/reference/theme/pattern-tokens.css` | the `--pattern-*` look tokens, the `--warning-*` and `--task-*` motion tokens (DD-226: one shared file) |
+| `src/ts/themePack/reference/theme/nexus-tokens.css` | additive block: the 7 shared motion tokens (`--nexus-ease-out`, `--nexus-ease-in`, `--nexus-duration-exit`, `--nexus-duration-lowpower-cap`, `--nexus-dialog-enter-distance`, `--nexus-sheet-enter-distance`, `--nexus-scrim-duration`). No existing value changed |
 | `pattern.css` | layout, colour, type. No animation, no literal (the csslit classifier passes over it) |
 | `motion.css` | every transition and animation; the five `--pm-*` mode switches that give full motion, low power and reduced motion without duplicated rules |
 | `pattern.js` | `window.RisuPattern`: the task state machine, warning sheet and banner, task card, background toasts, undo toast, strings (KO/EN). Also loads in Node (the state machine is unit-checked there) |
@@ -21,7 +21,7 @@ Open [demo.html](demo.html) (serve `docs/design` and open `/patterns/demo.html`)
 
 ## How a lane adopts the pattern
 
-1. **Load order.** `theme/nexus-tokens.css`, `theme/pattern-tokens.css`, `brand/nexus-mark.css`, `patterns/pattern.css`, `patterns/motion.css`, then the lane's own CSS. For the script: `mockups/nexusMark.iife.js` (the status mark and the boot step model, reused, not forked), then `patterns/pattern.js`.
+1. **Load order.** `src/ts/themePack/reference/theme/nexus-tokens.css`, `src/ts/themePack/reference/theme/pattern-tokens.css`, `brand/nexus-mark.css`, `patterns/pattern.css`, `patterns/motion.css`, then the lane's own CSS. For the script: `mockups/nexusMark.iife.js` (the status mark and the boot step model, reused, not forked), then `patterns/pattern.js`.
 2. **Alias, do not copy.** A lane that wants its own names writes `--chat-warn-edge-width: var(--pattern-warn-edge-width)` the way DD-217 aliased the warning channel. It keeps its own frame parts (`settings-dialog`, `studio-critical-sheet`, `chat-critical-*`, `home-confirm`) and puts the pattern's parts inside; the children keep the pattern's names.
 3. **Merge the registry fragment** (DD-226) into the lane's registry, and lint the lane's packs with it:
    ```js
@@ -89,7 +89,7 @@ Open [demo.html](demo.html) (serve `docs/design` and open `/patterns/demo.html`)
 | 257 headlines | target 36 KO / 60 EN, two lines allowed; the mark stays in its row | A: 360 px |
 | 224 Cancel before first write | `step.cancel`, `step.write`; the button is `hidden` and a reason line takes its place | B: per kind, Esc, focus |
 | 225 grouped "Undo import" | result card of an import, one step, same 10 s | B |
-| 226 token home | `theme/pattern-tokens.css` + 7 nexus tokens + registry fragment | node: lanes merge |
+| 226 token home | `src/ts/themePack/reference/theme/pattern-tokens.css` + 7 nexus tokens + registry fragment | node: lanes merge |
 | 227 leave-out list | synthetic, marked mock, in the .bin warning and the export result | A, B |
 | 228 `.bin` and `.rtb` | demo copy | A: no `.risub` anywhere |
 | 229 one confirm with counts and size | restore, purge and the others carry counts and sizes; one sheet | A: copy rules |
@@ -126,7 +126,7 @@ Not verified, and not claimed: any device (Note 9, Pi 3, WebKitGTK, Android WebV
 
 ## Where the spec and the contract disagreed, and what was built
 
-1. **Token home.** MOTION_CONTRACT puts `--task-*` and `--warning-*` in `patterns/motion.css`; DD-226 and the brief say one shared file. They are in `theme/pattern-tokens.css`; `motion.css` only reads them. There is no `motion.js`: its jobs (dwell queue, count throttle, arm guard, toast hold, `html.rm` sync) are in `pattern.js`.
+1. **Token home.** MOTION_CONTRACT puts `--task-*` and `--warning-*` in `patterns/motion.css`; DD-226 and the brief say one shared file. They are in `src/ts/themePack/reference/theme/pattern-tokens.css`; `motion.css` only reads them. There is no `motion.js`: its jobs (dwell queue, count throttle, arm guard, toast hold, `html.rm` sync) are in `pattern.js`.
 2. **State names (spec wins).** `done-with-skips` (not `done-skips`); no `cancelled` state: a settled cancel is `done` (nothing written) or `done-with-skips` with `data-task-cancelled`. `data-step-state` (not `data-at`), `data-task-state` on the bar (not `data-state`), `data-pattern-severity` with five levels (the contract had two).
 3. **Cancel unsafe.** The contract disables Cancel in place (`aria-disabled`, 0.55 opacity); DD-224 says hidden with a reason. Built hidden; the reason line takes its slot (same row, no layout shift: checked). During `cancelling` Cancel stays visible and `aria-disabled`, as the contract says.
 4. **Paused.** The contract's T3 pauses "on the person" with a question card; DD-230 says a question is a confirm step. `task.block()` accepts only offline, other-tab and background. T3's motion is kept for those.

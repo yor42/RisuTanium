@@ -53,7 +53,7 @@ export function worstCaseHeights(T) {
   return { warn: Math.round(warn), task: Math.round(task), result: Math.round(result), max: Math.round(Math.max(warn, task, result)) };
 }
 
-// ---- token values: defaults from theme/pattern-tokens.css (the touch height, 44, is the default; the 40 under html[data-input=hover] is not taller), then a pack's declarations
+// ---- token values: defaults from src/ts/themePack/reference/theme/pattern-tokens.css (the touch height, 44, is the default; the 40 under html[data-input=hover] is not taller), then a pack's declarations
 const readTokens = (css, into) => { for (const m of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) into.set(m[1], m[2].trim()); return into; };
 const DEFAULTS = readTokens(strip(readTokenReference('theme/pattern-tokens.css')), new Map()); DEFAULTS.set('--pattern-warn-action-height', '44px');
 const solve = (v, T, d = 0) => (d > 14 ? v : v.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (m, n, fb) => (T.has(n) ? solve(T.get(n), T, d + 1) : fb !== undefined ? solve(fb, T, d + 1) : m)));

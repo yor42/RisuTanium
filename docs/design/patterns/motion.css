@@ -1,6 +1,6 @@
 /*
   PATTERN MOTION (patterns/MOTION_CONTRACT.md; DD-222, DD-231, DD-233, DD-234). Every transition and animation of the warning and task pattern lives here; pattern.css has none.
-  Rules: only transform and opacity animate (colour, border and height snap); durations, delays, distances and easings are tokens (theme/pattern-tokens.css, theme/nexus-tokens.css);
+  Rules: only transform and opacity animate (colour, border and height snap); durations, delays, distances and easings are tokens (src/ts/themePack/reference/theme/pattern-tokens.css, src/ts/themePack/reference/theme/nexus-tokens.css);
   one infinite animation outside .nexus-mark per surface (the sweep or the hold pulse); no backdrop-filter anywhere; will-change only on the fill and the sweep while they work.
 
   Modes without duplicated rules. The five --pm-* switches below are the whole difference between full motion, low power and reduced motion; the part rules read them and never branch.
