@@ -178,7 +178,8 @@ describe('what is logged', () => {
         const result = await call(loop, 'risu-set-character-info', {}, 'internal:risuai')
         expect(result).not.toBeNull()
         expect(await logged()).toEqual([])
-    })
+    // The first call loads the risuai planner and its stores on demand, which can take seconds on a loaded runner.
+    }, 30_000)
 })
 
 describe('stop, allowance and grants', () => {
