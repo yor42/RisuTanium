@@ -216,3 +216,39 @@ describe('T36 applyWorkspacePreset', () => {
         expect(apply({ v: 2, presetId: 'p1' }, 0, ['p1'], 'p2')).toEqual({ outcome: 'unchanged', selection: { presetId: 'p2' } })
     })
 })
+
+describe('U16 applyWorkspacePreset in Hybrid (MC-7889b)', () => {
+    function apply(mode: string | undefined, current: string, personaPresetIds: string[], presetIds = ['p1', 'voice', 'plain', 'other']) {
+        const selection = { presetId: current }
+        const outcome = applyWorkspacePreset({
+            config: { v: 1, presetId: 'p1' }, messageCount: 0, presetIds, selection,
+            ...(mode === undefined ? {} : { mode }), personaPresetIds,
+        })
+        return { outcome, selection }
+    }
+
+    test('RR: Hybrid with a persona preset selected keeps the selection', () => {
+        expect(apply('hybrid', 'voice', ['voice', 'other'])).toEqual({ outcome: 'unchanged', selection: { presetId: 'voice' } })
+    })
+
+    test('RR: Hybrid with a persona-less selection still applies the remembered preset', () => {
+        expect(apply('hybrid', 'plain', ['voice'])).toEqual({ outcome: 'applied', selection: { presetId: 'p1' } })
+    })
+
+    test('CG: Utility, or no mode, applies the remembered preset over a persona preset', () => {
+        expect(apply('utility', 'voice', ['voice'])).toEqual({ outcome: 'applied', selection: { presetId: 'p1' } })
+        expect(apply(undefined, 'voice', ['voice'])).toEqual({ outcome: 'applied', selection: { presetId: 'p1' } })
+    })
+
+    test('CG: Hybrid with no list of persona presets behaves as before', () => {
+        const selection = { presetId: 'voice' }
+        expect(applyWorkspacePreset({ config: { v: 1, presetId: 'p1' }, messageCount: 0, presetIds: ['p1', 'voice'], selection, mode: 'hybrid' })).toBe('applied')
+        expect(selection.presetId).toBe('p1')
+    })
+
+    test('CG: a conversation with messages is never changed in Hybrid either', () => {
+        const selection = { presetId: 'plain' }
+        expect(applyWorkspacePreset({ config: { v: 1, presetId: 'p1' }, messageCount: 2, presetIds: ['p1', 'plain'], selection, mode: 'hybrid', personaPresetIds: [] })).toBe('unchanged')
+        expect(selection.presetId).toBe('plain')
+    })
+})

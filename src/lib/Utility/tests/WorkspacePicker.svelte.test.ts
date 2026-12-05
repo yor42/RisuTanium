@@ -34,6 +34,7 @@ vi.mock('src/ts/process/mcp/toolGrants', () => ({ removeWorkspaceToolGrants: vi.
 import { language } from 'src/lang'
 import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { LLMFormat } from 'src/ts/model/types'
+import { setUtilityMode } from 'src/ts/process/utility/utilityConversation.svelte'
 import {
     getUtilityWorkspace, newUtilityConversation, sendUtility, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
@@ -251,5 +252,52 @@ describe('the remembered preset of a picked workspace (T36)', () => {
         choose(root, 'w1')
         expect(utilitySelection.presetId).toBe('p1')
         expect(root.querySelector('[data-testid="workspace-picker-preset-missing"]')).toBeNull()
+    })
+})
+
+describe('the remembered preset of a picked workspace in Hybrid (U16)', () => {
+    beforeEach(() => {
+        utilityConversation.mode = 'utility'
+        DBState.db.taskPresets = [
+            { id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o' },
+            { id: 'voice', name: 'Voice', instructions: 'x', model: 'gpt4o', persona: 'Speak like a pirate.' },
+            { id: 'plain', name: 'Plain', instructions: 'y', model: 'gpt4o' },
+        ]
+        DBState.db.utilityWorkspaces![0].config = { v: 1, presetId: 'p1' } as never
+    })
+
+    afterEach(() => {
+        utilityConversation.mode = 'utility'
+    })
+
+    test('RR: an empty Hybrid chat with a persona preset selected keeps it when the workspace remembers another', () => {
+        expect(setUtilityMode('hybrid')).toBe(true)
+        utilitySelection.presetId = 'voice'
+        const root = open()
+
+        choose(root, 'w1')
+
+        expect(getUtilityWorkspace()).toBe('w1')
+        expect(utilitySelection.presetId).toBe('voice')
+        expect(root.querySelector('[data-testid="workspace-picker-preset-missing"]')).toBeNull()
+    })
+
+    test('RR: a Hybrid chat whose selected preset has no persona still takes the remembered preset', () => {
+        expect(setUtilityMode('hybrid')).toBe(true)
+        utilitySelection.presetId = 'plain'
+        const root = open()
+
+        choose(root, 'w1')
+
+        expect(utilitySelection.presetId).toBe('p1')
+    })
+
+    test('CG: in Utility the remembered preset replaces even a persona preset', () => {
+        utilitySelection.presetId = 'voice'
+        const root = open()
+
+        choose(root, 'w1')
+
+        expect(utilitySelection.presetId).toBe('p1')
     })
 })

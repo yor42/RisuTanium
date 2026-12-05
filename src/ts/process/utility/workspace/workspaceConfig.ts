@@ -624,17 +624,25 @@ export interface WorkspacePresetInput {
     presetIds: readonly string[]
     /** The Utility screen's selection; set in place when the preset applies. */
     selection: { presetId: string }
+    /** The mode of the open conversation; absent is Utility. */
+    mode?: string
+    /** The ids of the task presets that carry a persona; read only in Hybrid. */
+    personaPresetIds?: readonly string[]
 }
 
 export type WorkspacePresetOutcome = 'applied' | 'unchanged' | 'preset-missing'
 
 /**
  * Picking a workspace in an empty conversation applies its remembered task preset. A deleted preset is reported and the
- * reference is kept. A conversation with messages is never changed.
+ * reference is kept. A conversation with messages is never changed. In Hybrid, a selected preset that has a persona is
+ * kept, so a workspace pick does not replace the voice the user chose.
  */
 export function applyWorkspacePreset(input: WorkspacePresetInput): WorkspacePresetOutcome {
     const read = readWorkspaceConfig(input.config)
     if (!read.ok || read.config.presetId === undefined || input.messageCount > 0) {
+        return 'unchanged'
+    }
+    if (input.mode === 'hybrid' && (input.personaPresetIds ?? []).includes(input.selection.presetId)) {
         return 'unchanged'
     }
     if (!input.presetIds.includes(read.config.presetId)) {

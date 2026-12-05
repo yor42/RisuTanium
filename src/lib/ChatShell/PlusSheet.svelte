@@ -7,6 +7,7 @@
     import { DBState, selIdState, selectedCharID, additionalChatMenu, easyPanelStore, hypaV3ModalOpen } from '../../ts/stores.svelte'
     import { pageStorageModeStore } from '../../ts/storage/pageStorageMode'
     import { utilityOpen, utilityVisible } from '../Utility/utilityGate'
+    import { hybridEntryVisible, openHybridEntry } from '../Utility/hybridEntry'
     import { language } from '../../lang'
     import { sendContinue, reroll, type ComposerActionsSource } from '../../ts/process/composerActions.svelte'
     import { shellGenerationSource } from '../../ts/chatShell/sendFailure.svelte'
@@ -320,6 +321,9 @@
         {/if}
         {#if utilityVisible($pageStorageModeStore)}
             <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { selectedCharID.set(-1); utilityOpen.set(true) })}>{language.chatShellUtility}</button>
+        {/if}
+        {#if hybridEntryVisible({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes }, $pageStorageModeStore)}
+            <button data-part="chat-sheet-item" data-kind="button" role="menuitem" onclick={() => activate(() => { void openHybridEntry().then((entered) => { if (entered) selectedCharID.set(-1) }) })}>{language.settingsShellModesNameHybrid}</button>
         {/if}
         {#if ontoggles && !chipsLead}
             {@render togglesItem(false)}

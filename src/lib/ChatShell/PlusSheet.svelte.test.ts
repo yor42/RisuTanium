@@ -16,11 +16,16 @@ vi.mock('../../ts/stores.svelte', () => {
 })
 vi.mock('../../ts/storage/pageStorageMode', () => ({ pageStorageModeStore: writable({ kind: 'store2' }) }))
 vi.mock('../Utility/utilityGate', () => ({ utilityVisible: vi.fn(() => false), utilityOpen: writable(false) }))
+// Keeps the real visibility rule and stubs only the tap action, which loads the conversation engine on demand.
+vi.mock('../Utility/hybridEntry', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../Utility/hybridEntry')>()),
+    openHybridEntry: vi.fn(async () => false),
+}))
 vi.mock('../../lang', () => ({ language: {
     chatShellMoreActions: 'More actions', tools: 'Tools', continueResponse: 'Continue', ttsStop: 'Stop speech',
     chatShellStickers: 'Stickers', chatList: 'Chat list', easyPanel: 'Easy panel',
     hypaMemoryV2Modal: 'Hypa V2', hypaMemoryV3Modal: 'Hypa V3', chroMemoryModal: 'ChroMemory Modal', screenshot: 'Screenshot',
-    modules: 'Modules', reroll: 'Reroll', chatShellUtility: 'Utility', chatShellTogglesTitle: 'Toggles',
+    modules: 'Modules', reroll: 'Reroll', chatShellUtility: 'Utility', settingsShellModesNameHybrid: 'Hybrid', chatShellTogglesTitle: 'Toggles',
     alerts: { screenshotTaking: 'Taking screenshot', screenshotMerging: 'Merging' },
     screenshotSaved: 'Saved', errors: { screenshotFailed: 'Screenshot failed' },
 } }))
@@ -47,6 +52,7 @@ describe('PlusSheet', () => {
         Object.assign(DBState.db, {
             useChatSticker: false, showMenuChatList: false, enableRisuaiProTools: false,
             showMenuHypaMemoryModal: false, supaModelType: 'none', hypav2: false, hypaV3: false, sideMenuRerollButton: false, ltmEngine: undefined,
+            hideUnusedModes: false, visibleModes: ['rp', 'hybrid', 'utility'],
         })
         Object.assign(DBState.db.characters[0].chats[0], { message: [{ role: 'user', data: '' }, { role: 'char', data: '' }], modules: [] })
         easyPanelStore.open = false
@@ -107,10 +113,10 @@ describe('PlusSheet', () => {
         const props = $state({ open: true, opener: null, background: [], onclose: () => { props.open = false }, onstickers: vi.fn(), onchatlist: vi.fn(), onmodules: vi.fn() })
         const app = mount(PlusSheet, { target, props })
         flushSync()
-        for (const label of ['Stickers', 'Chat list', 'Easy panel', 'Hypa V2', 'Modules', 'Reroll', 'Utility', 'Plugin menu']) expect(row(target, label)).toBeDefined()
+        for (const label of ['Stickers', 'Chat list', 'Easy panel', 'Hypa V2', 'Modules', 'Reroll', 'Utility', 'Hybrid', 'Plugin menu']) expect(row(target, label)).toBeDefined()
         row(target, 'Stickers')?.focus()
         row(target, 'Stickers')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
-        expect(document.activeElement).toBe(row(target, 'Utility'))
+        expect(document.activeElement).toBe(row(target, 'Hybrid'))
         row(target, 'Chat list')?.click()
         expect(props.onchatlist).toHaveBeenCalledOnce()
         flushSync()
@@ -132,6 +138,65 @@ describe('PlusSheet', () => {
         await unmount(app)
         target.remove()
     })
+
+    // RR: the Hybrid item asks openHybridEntry and leaves the chat only when the entry was granted (a declined ask changes nothing).
+    for (const [outcome, entered, expectedId] of [['declined or refused', false, 3], ['granted', true, -1]] as const) {
+        test(`tapping the Hybrid item calls openHybridEntry once; ${outcome} -> selectedCharID ${expectedId}`, async () => {
+            const { selectedCharID } = await import('../../ts/stores.svelte')
+            const utility = await import('../Utility/utilityGate')
+            const { openHybridEntry } = await import('../Utility/hybridEntry')
+            vi.mocked(utility.utilityVisible).mockReturnValue(true)
+            vi.mocked(openHybridEntry).mockResolvedValueOnce(entered)
+            selectedCharID.set(3)
+            utility.utilityOpen.set(false)
+            const { default: PlusSheet } = await import('./PlusSheet.svelte')
+            const target = document.createElement('div')
+            document.body.appendChild(target)
+            const props = $state({ open: true, opener: null, background: [], onclose: () => { props.open = false }, onstickers: vi.fn(), onchatlist: vi.fn(), onmodules: vi.fn() })
+            const app = mount(PlusSheet, { target, props })
+            flushSync()
+            row(target, 'Hybrid')?.click()
+            // The id is untouched until the ask resolves: no clearing before the entry is granted.
+            expect(get(selectedCharID)).toBe(3)
+            await vi.waitFor(() => expect(get(selectedCharID)).toBe(expectedId))
+            await new Promise((resolve) => setTimeout(resolve, 0))
+            expect(openHybridEntry).toHaveBeenCalledOnce()
+            expect(get(selectedCharID)).toBe(expectedId)
+            expect(get(utility.utilityOpen)).toBe(false)
+            expect(props.open).toBe(false)
+            await unmount(app)
+            target.remove()
+        })
+    }
+
+    // U10 (RR for the Hybrid row, CG for the Utility row): the Hybrid item shows iff the Hybrid toggle is on and Utility is available.
+    for (const [hide, visible, utilityOn, hybridOn] of [
+        [false, ['rp', 'hybrid', 'utility'], true, true],
+        [false, ['rp'], true, true],
+        [true, ['rp', 'utility'], true, false],
+        [true, ['rp', 'hybrid'], true, true],
+        [true, ['rp', 'hybrid'], false, false],
+        [false, ['rp', 'hybrid', 'utility'], false, false],
+        [true, ['rp', 'utility'], false, false],
+    ] as const) {
+        test(`U10: hideUnusedModes=${hide} visibleModes=${visible.join('+')} utilityVisible=${utilityOn} -> Hybrid item ${hybridOn}`, async () => {
+            const { DBState } = await import('../../ts/stores.svelte')
+            const utility = await import('../Utility/utilityGate')
+            Object.assign(DBState.db, { hideUnusedModes: hide, visibleModes: [...visible] })
+            vi.mocked(utility.utilityVisible).mockReturnValue(utilityOn)
+            const { default: PlusSheet } = await import('./PlusSheet.svelte')
+            const target = document.createElement('div')
+            document.body.appendChild(target)
+            const props = $state({ open: true, opener: null, background: [], onclose: () => { props.open = false }, onstickers: vi.fn(), onchatlist: vi.fn(), onmodules: vi.fn() })
+            const app = mount(PlusSheet, { target, props })
+            flushSync()
+            expect(row(target, 'Hybrid') !== undefined).toBe(hybridOn)
+            // CG: the Utility item follows utilityVisible alone and never the mode toggles.
+            expect(row(target, 'Utility') !== undefined).toBe(utilityOn)
+            await unmount(app)
+            target.remove()
+        })
+    }
 
     test('Back closes the open menu', async () => {
         const { default: PlusSheet } = await import('./PlusSheet.svelte')

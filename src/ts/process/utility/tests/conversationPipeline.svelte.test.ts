@@ -384,7 +384,7 @@ describe('keyed conversations: New, open and delete', () => {
 
     test('a conversation of an unknown mode, or of a deleted workspace, opens read-only and refuses sends; an unknown capped shows as failed with no Continue', async () => {
         seedSaved(
-            saved('future', [turn('u', 'user', 'x')], 5, { mode: 'hybrid' }),
+            saved('future', [turn('u', 'user', 'x')], 5, { mode: 'x-future' }),
             saved('gone-ws', [turn('u', 'user', 'x')], 6, { workspaceId: 'missing' }),
             saved('odd-cap', [turn('u', 'user', 'x'), turn('a', 'assistant', 'y', { state: 'failed', capped: 'future-cap' })], 7),
         )

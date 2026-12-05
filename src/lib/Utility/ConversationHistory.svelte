@@ -61,7 +61,7 @@
     }
 
     function badge(conversation: Conversation): string {
-        return conversation.record.mode === 'utility' ? text.modeUtility : text.modeOther
+        return conversation.record.mode === 'utility' ? text.modeUtility : conversation.record.mode === 'hybrid' ? text.modeHybrid : text.modeOther
     }
 
     function resumable(conversation: Conversation): boolean {

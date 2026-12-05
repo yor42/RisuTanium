@@ -2,14 +2,18 @@
     import { language } from 'src/lang'
     import { DBState } from 'src/ts/stores.svelte'
     import type { HomeMode } from 'src/ts/storage/homeModes'
+    import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
+    import { utilityVisible } from '../../Utility/utilityGate'
+    import { openHybridEntry } from '../../Utility/hybridEntry'
     import { switcherEntries } from './homeSwitcher'
 
     // Read-only: the entries follow the stored mode fields through `shownModes` and nothing here
-    // writes them. A held mode is an inert, disabled radio carrying its "coming later" tag.
+    // writes them. A held mode is an inert, disabled radio carrying its "coming later" tag; Hybrid is a
+    // button that opens the Utility screen in Hybrid while Utility is available, and held otherwise.
     const entries = $derived(switcherEntries({
         visibleModes: DBState.db.visibleModes,
         hideUnusedModes: DBState.db.hideUnusedModes,
-    }))
+    }, undefined, utilityVisible($pageStorageModeStore) ? ['hybrid'] : []))
 
     // Two switchers can be mounted together, so the description ids carry the instance id.
     const uid = $props.id()
@@ -26,6 +30,16 @@
     <fieldset class="mt-2 flex flex-wrap items-center gap-2 max-[767.98px]:gap-1.5 border-0 p-0">
         <legend class="sr-only">{language.homeModeSwitcherLabel}</legend>
         {#each entries as entry (entry.mode)}
+            {#if entry.navigable}
+                <button
+                    type="button"
+                    class="risu-focus-ring flex min-h-11 items-center gap-2 max-[767.98px]:gap-1.5 rounded-md border border-borderc/10 bg-darkbg px-4 max-[767.98px]:px-2.5 py-2 text-textcolor2 cursor-pointer hover:bg-selected/50"
+                    data-testid="home-mode-{entry.mode}"
+                    onclick={() => {
+                        void openHybridEntry()
+                    }}
+                >{modeNames[entry.mode]()}</button>
+            {:else}
             <label
                 class="flex min-h-11 items-center gap-2 max-[767.98px]:gap-1.5 rounded-md border px-4 max-[767.98px]:px-2.5 py-2 {entry.current
                     ? 'border-selected bg-selected/30 text-textcolor'
@@ -47,6 +61,7 @@
                     <span id="{uid}-{entry.mode}-held" class="text-xs text-textcolor2 max-[767.98px]:sr-only">{language.homeModeComingLater}</span>
                 {/if}
             </label>
+            {/if}
         {/each}
     </fieldset>
 {/if}

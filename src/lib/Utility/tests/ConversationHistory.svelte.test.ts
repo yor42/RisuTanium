@@ -165,8 +165,8 @@ describe('the list (T15)', () => {
         expect(h.confirm).not.toHaveBeenCalled()
     })
 
-    test('(G) T30: a hybrid or unknown mode shows "other", the reason and an Open (read-only) button instead of Resume', () => {
-        db().utilityConversations = [stored('h', 100, { mode: 'hybrid' }), stored('x', 200, { mode: 'x' }), stored('u', 300)]
+    test('(G) T30: an unknown mode shows "other", the reason and an Open (read-only) button instead of Resume', () => {
+        db().utilityConversations = [stored('h', 100, { mode: 'x-future' }), stored('x', 200, { mode: 'x' }), stored('u', 300)]
         const root = open()
 
         for (const title of ['title h', 'title x']) {
@@ -183,7 +183,7 @@ describe('the list (T15)', () => {
     })
 
     test('(G) E-1: Open (read-only) opens a newer-mode conversation read-only, with the reason still shown', async () => {
-        db().utilityConversations = [stored('h', 100, { mode: 'hybrid' })]
+        db().utilityConversations = [stored('h', 100, { mode: 'x-future' })]
         const opened = vi.fn()
         const root = open(opened)
 
@@ -283,5 +283,33 @@ describe('the unreadable footer (T31)', () => {
 
         expect(byId(root, 'history-total').textContent).toBe(language.utility.history.total(0))
         expect(buttonWithText(root, language.utility.history.deleteAll).disabled).toBe(true)
+    })
+})
+
+describe('the Hybrid badge (U4)', () => {
+    test('RR: U4: a hybrid record shows the Hybrid badge and Resume; an unknown mode still shows other', () => {
+        db().utilityConversations = [stored('h', 100, { mode: 'hybrid' }), stored('f', 200, { mode: 'x-future' })]
+        const root = open()
+
+        const hybrid = rowOf(root, 'title h')
+        expect(byId(hybrid, 'history-badge').textContent).toBe(language.utility.history.modeHybrid)
+        expect(byId(hybrid, 'history-resume').textContent).toBe(language.utility.history.resume)
+        expect(hybrid.querySelector('[data-testid="history-needs-newer"]')).toBeNull()
+        expect(byId(rowOf(root, 'title f'), 'history-badge').textContent).toBe(language.utility.history.modeOther)
+        expect(language.utility.history.modeHybrid).not.toBe(language.utility.history.modeOther)
+    })
+
+    test('RR: U4: Resume opens a hybrid record editable and in Hybrid', async () => {
+        db().utilityConversations = [stored('h', 100, { mode: 'hybrid' })]
+        const opened = vi.fn()
+        const root = open(opened)
+
+        byId<HTMLButtonElement>(rowOf(root, 'title h'), 'history-resume').click()
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledTimes(1))
+
+        expect(utilityConversation.conversationId).toBe('h')
+        expect(utilityConversation.readOnly).toBeNull()
+        expect(utilityConversation.mode).toBe('hybrid')
+        utilityConversation.mode = 'utility'
     })
 })
