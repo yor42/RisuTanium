@@ -107,6 +107,53 @@ impl OutFile for RealOut {
     }
 }
 
+/// An output that runs `after` once its inner handle is closed. The plugin
+/// detaches the descriptor of a content URI at open, so a provider that records
+/// the size on that event records an empty file. The invariant: `after` runs
+/// only after every byte is written and the writer's descriptor is closed, and
+/// the reopen it performs never truncates, so a provider that records the size
+/// on open records the finished size. A panic in `after` is contained.
+pub(crate) struct ReportSizeOnClose {
+    inner: Option<Box<dyn OutFile>>,
+    after: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl ReportSizeOnClose {
+    pub(crate) fn new(inner: Box<dyn OutFile>, after: Box<dyn FnOnce() + Send>) -> ReportSizeOnClose {
+        ReportSizeOnClose { inner: Some(inner), after: Some(after) }
+    }
+
+    fn held(&self) -> io::Result<&dyn OutFile> {
+        self.inner.as_deref().ok_or_else(|| io::Error::new(io::ErrorKind::Other, "output closed"))
+    }
+}
+
+impl OutFile for ReportSizeOnClose {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match self.inner.as_mut() {
+            Some(inner) => inner.write(buf),
+            None => Err(io::Error::new(io::ErrorKind::Other, "output closed")),
+        }
+    }
+
+    fn stat(&self) -> io::Result<Stat> {
+        self.held()?.stat()
+    }
+
+    fn sync_all(&self) -> io::Result<()> {
+        self.held()?.sync_all()
+    }
+}
+
+impl Drop for ReportSizeOnClose {
+    fn drop(&mut self) {
+        drop(self.inner.take());
+        if let Some(after) = self.after.take() {
+            let _ = catch_unwind(AssertUnwindSafe(after));
+        }
+    }
+}
+
 struct RealAsset(fs::File);
 
 impl AssetFile for RealAsset {
@@ -1440,8 +1487,15 @@ pub async fn native_export_open_uri<R: tauri::Runtime>(app: tauri::AppHandle<R>,
                 use tauri_plugin_fs::FsExt;
                 let mut options = tauri_plugin_fs::OpenOptions::new();
                 options.read(false).write(true).truncate(true);
-                let file = app.fs().open(tauri_plugin_fs::FilePath::Url(target), options)?;
-                Ok(Box::new(RealOut(file)) as Box<dyn OutFile>)
+                let file = app.fs().open(tauri_plugin_fs::FilePath::Url(target.clone()), options)?;
+                let reopen_app = app.clone();
+                let after = move || {
+                    // Append mode never truncates; a provider that records the size on open sees the finished document.
+                    let mut options = tauri_plugin_fs::OpenOptions::new();
+                    options.read(false).write(true).append(true);
+                    let _ = reopen_app.fs().open(tauri_plugin_fs::FilePath::Url(target), options);
+                };
+                Ok(Box::new(ReportSizeOnClose::new(Box::new(RealOut(file)), Box::new(after))) as Box<dyn OutFile>)
             },
             Arc::new(RealFs),
         )
@@ -3403,6 +3457,146 @@ mod tests {
         assert_eq!(fs::read(&uri_path).unwrap(), path_bytes);
         assert_eq!(slot.close(&token)["closed"], "released");
         assert!(uri_path.exists(), "a URI job never removes its document");
+    }
+
+    /// A counting `after` around `inner`.
+    fn counted(inner: Box<dyn OutFile>, count: &Arc<AtomicUsize>) -> Box<dyn OutFile> {
+        let count = count.clone();
+        Box::new(ReportSizeOnClose::new(
+            inner,
+            Box::new(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            }),
+        ))
+    }
+
+    /// A fake output that logs its own close.
+    struct ClosingOut {
+        log: Arc<Mutex<Vec<&'static str>>>,
+    }
+
+    impl OutFile for ClosingOut {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+
+        fn stat(&self) -> io::Result<Stat> {
+            Err(io::Error::new(io::ErrorKind::Other, "no stat"))
+        }
+
+        fn sync_all(&self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Drop for ClosingOut {
+        fn drop(&mut self) {
+            self.log.lock().unwrap().push("closed");
+        }
+    }
+
+    fn open_counted_uri(slot: &Slot, env: &Env, target: PathBuf, count: &Arc<AtomicUsize>) -> String {
+        let context = OpenContext { app_data: &env.app, app_roots: &[], import_held: false };
+        let count = count.clone();
+        let reply = open_uri_with(
+            slot,
+            SAF_URI,
+            OWN,
+            &context,
+            move |_| Ok(counted(RealFs.open_out(&target)?, &count)),
+            Arc::new(RealFs),
+        );
+        assert_eq!(reply["ok"], true, "open refused: {}", reply);
+        reply["job"].as_str().unwrap().to_string()
+    }
+
+    // The reopen that makes the provider record the real size runs once, after the writer's descriptor is closed with
+    // every byte on disk, and before the terminal state is published.
+    #[test]
+    fn f1405_the_reopen_runs_once_after_the_last_byte_and_before_done_is_published() {
+        let env = Env::new("f1405-done");
+        let slot = Arc::new(Slot::new());
+        let target = env.out("t.bin");
+        let seen: Arc<Mutex<Vec<(u64, Value)>>> = Arc::new(Mutex::new(Vec::new()));
+        let context = OpenContext { app_data: &env.app, app_roots: &[], import_held: false };
+        let (probe_slot, probe_seen, probe_path) = (slot.clone(), seen.clone(), target.clone());
+        let reply = open_uri_with(
+            &slot,
+            SAF_URI,
+            OWN,
+            &context,
+            move |_| {
+                let after = move || {
+                    let len = fs::metadata(&probe_path).unwrap().len();
+                    probe_seen.lock().unwrap().push((len, probe_slot.status(None, 0)));
+                };
+                Ok(Box::new(ReportSizeOnClose::new(RealFs.open_out(&target)?, Box::new(after))) as Box<dyn OutFile>)
+            },
+            Arc::new(RealFs),
+        );
+        assert_eq!(reply["ok"], true, "open refused: {}", reply);
+        let token = reply["job"].as_str().unwrap().to_string();
+        stage_db(&env, &token, &db_frame(b"the sealed database body"));
+        assert_eq!(slot.seal(&token)["ok"], true);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let status = wait_terminal(&slot, &token);
+        assert_eq!(status["state"], "done");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "the reopen runs exactly once");
+        let (len, at_reopen) = &seen[0];
+        let final_len = fs::metadata(env.out("t.bin")).unwrap().len();
+        assert_eq!(*len, final_len, "every byte is on disk when the reopen runs");
+        assert_eq!(*len, status["bytesWritten"].as_u64().unwrap());
+        assert_ne!(at_reopen["state"], "done", "the page cannot see done before the reopen has run");
+    }
+
+    // The inner descriptor is closed before `after` starts, and a panicking `after` never escapes the drop.
+    #[test]
+    fn f1405_the_inner_handle_closes_before_after_and_a_panic_in_after_is_contained() {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let after_log = log.clone();
+        let out = ReportSizeOnClose::new(
+            Box::new(ClosingOut { log: log.clone() }),
+            Box::new(move || after_log.lock().unwrap().push("after")),
+        );
+        drop(out);
+        assert_eq!(*log.lock().unwrap(), vec!["closed", "after"]);
+
+        let panicking = ReportSizeOnClose::new(Box::new(ClosingOut { log: log.clone() }), Box::new(|| panic!("provider gone")));
+        drop(panicking);
+        assert_eq!(log.lock().unwrap().last(), Some(&"closed"), "the drop returned after the panic");
+    }
+
+    // A document handed to the page and then dropped without a copy still gets its reopen exactly once, on an
+    // abort and on the notFile refusal.
+    #[test]
+    fn f1405_an_aborted_job_and_a_notfile_refusal_each_run_the_reopen_once() {
+        let env = Env::new("f1405-abort");
+        let slot = Slot::new();
+        let count = Arc::new(AtomicUsize::new(0));
+        let token = open_counted_uri(&slot, &env, env.out("a.bin"), &count);
+        assert_eq!(count.load(Ordering::SeqCst), 0, "an open job holds the document");
+        assert_eq!(slot.abort(&token), json!({ "ok": true, "file": "kept" }));
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+
+        let fake = FakeFs::default();
+        let refused_count = Arc::new(AtomicUsize::new(0));
+        let context = OpenContext { app_data: &env.app, app_roots: &[], import_held: false };
+        let (opener_fs, opener_count) = (fake.clone(), refused_count.clone());
+        let reply = open_uri_with(
+            &slot,
+            SAF_URI,
+            OWN,
+            &context,
+            move |_| {
+                let inner = opener_fs.open_out(&fake_abs("uri-doc"))?;
+                let tracked = TrackedOut { inner, kind: Some(Kind::Other), dropped: Arc::new(AtomicBool::new(false)) };
+                Ok(counted(Box::new(tracked), &opener_count))
+            },
+            Arc::new(fake.clone()),
+        );
+        assert_eq!(reply, json!({ "refused": "notFile", "touched": "kept" }));
+        assert_eq!(refused_count.load(Ordering::SeqCst), 1);
     }
 
     // -----------------------------------------------------------------------
