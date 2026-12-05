@@ -456,7 +456,7 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     const toolLoop = ctx?.toolLoop;
     // The run's token budget is asked before anything else: a call it stops reaches neither the approval nor a client.
     if(await budgetGate(toolLoop) === 'stop') {
-        reportToolStep(toolLoop, methodName, args, 'stopped');
+        reportToolStep(toolLoop, methodName, args, 'stopped', undefined, undefined, mcpURL);
         return [{ type: 'text', text: stoppedBeforeText(methodName) }];
     }
     // A refusal, denial or stop before dispatch is reported by the authorization; an authorized call is reported
@@ -470,11 +470,11 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     try {
         result = await dispatchToClient(mcpURL, methodName, args, subject, toolLoop);
     } catch(error) {
-        reportToolStep(toolLoop, methodName, args, 'error');
+        reportToolStep(toolLoop, methodName, args, 'error', undefined, undefined, mcpURL);
         throw error;
     }
     // `reportToolStep` keeps the via of a `ran` step only: an `error` or `stopped` dispatch carries none.
-    reportToolStep(toolLoop, methodName, args, dispatchOutcome(methodName, result, toolLoop), undefined, via);
+    reportToolStep(toolLoop, methodName, args, dispatchOutcome(methodName, result, toolLoop), undefined, via, mcpURL);
     return result;
 }
 

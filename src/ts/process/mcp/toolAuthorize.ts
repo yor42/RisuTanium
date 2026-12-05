@@ -7,7 +7,9 @@ import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, type CapabilityClass } from './toolCapability'
 import { denyPathMatches, getWorkspacePolicyView } from '../utility/workspace/workspacePolicy'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
-import { addToolGrant, hasToolGrant, toolGrantsOffered } from './toolGrants'
+import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
+import { denyPathArgs } from './toolPathArgs'
+import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
@@ -125,43 +127,6 @@ export function workspaceActionParts(name: string, args: unknown): ToolApprovalA
     return parts
 }
 
-/** The workspace tools that name a path, by the argument keys that carry it; `optional` keys may be left out of a call. */
-const WORKSPACE_DENY_PATH_ARGS: Readonly<Record<string, { keys: readonly string[], optional: boolean }>> = {
-    read_file: { keys: ['path'], optional: false },
-    write_file: { keys: ['path'], optional: false },
-    edit_file: { keys: ['path'], optional: false },
-    delete_file: { keys: ['path'], optional: false },
-    move_file: { keys: ['from', 'to'], optional: false },
-    list_files: { keys: ['dir'], optional: true },
-    search_files: { keys: ['path_prefix'], optional: true },
-}
-
-/**
- * The paths of a workspace call that the deny-path rules are matched against. A required path that is missing or not a
- * string is passed as an empty path, which never normalizes, so a workspace with path rules refuses the call. An
- * optional path left out (a listing of the whole workspace) names no path.
- */
-function denyPathArgs(name: string, args: unknown): string[] {
-    const entry = Object.hasOwn(WORKSPACE_DENY_PATH_ARGS, name) ? WORKSPACE_DENY_PATH_ARGS[name] : undefined
-    if(!entry) {
-        return []
-    }
-    const record = args && typeof args === 'object' ? args as Record<string, unknown> : {}
-    const paths: string[] = []
-    for(const key of entry.keys) {
-        const value = record[key]
-        if(typeof value === 'string') {
-            const path = entry.optional ? value.replace(/\/+$/, '') : value
-            if(!entry.optional || path !== '') {
-                paths.push(path)
-            }
-        } else if(!entry.optional) {
-            paths.push('')
-        }
-    }
-    return paths
-}
-
 /**
  * Whether the run workspace's deny rules refuse the call: a policy that cannot be read, a deny-all list, an entry equal
  * to the tool name, the call's class or the tool's base class, or a path argument a deny path covers.
@@ -195,12 +160,13 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
     try {
         decision = await decideToolCall(name, args, info)
     } catch (error) {
-        reportToolStep(info.toolLoop, name, args, 'error')
+        reportToolStep(info.toolLoop, name, args, 'error', undefined, undefined, info.mcpURL)
         throw error
     }
+    recordDecision(decision.audit, name, args, info)
     // A call that may run is reported by `callMCPTool` after it ends, so it is the one step of that call.
     if(decision.content) {
-        reportToolStep(info.toolLoop, name, args, decision.outcome, decision.reason)
+        reportToolStep(info.toolLoop, name, args, decision.outcome, decision.reason, undefined, info.mcpURL)
     } else if(decision.via !== undefined) {
         try {
             info.onVia?.(decision.via)
@@ -215,22 +181,57 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
  * The answer for the model (null when the call may run) and how the call ended for the run's step list; `reason` says
  * why a `refused` call was refused.
  */
-type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia }
+type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, audit?: DecisionAudit }
+
+/**
+ * What the approval log records for a decision, named by the gate and appended by `authorizeToolCall` after the decision
+ * is made: it never changes `content`, `outcome` or `via`. A decision whose entry was already written (an awaited one)
+ * carries none.
+ */
+type DecisionAudit = {
+    dec: AuditDecision
+    src: AuditSource | null
+    why: AuditWhy | null
+    cap: string | null
+    target?: { readonly kind: string, readonly id: string } | null
+}
+
+/** Appends the decision's entry. The entry is debounced and the builder reads only named fields; a failure here changes nothing about the call. */
+function recordDecision(audit: DecisionAudit | undefined, name: string, args: unknown, info: ToolCallInfo): void {
+    if(audit === undefined) {
+        return
+    }
+    try {
+        appendAudit({
+            dec: audit.dec,
+            src: audit.src,
+            why: audit.why,
+            cap: audit.cap,
+            tool: name,
+            url: info.mcpURL ?? null,
+            args,
+            toolLoop: info.toolLoop,
+            target: audit.target ?? null,
+        })
+    } catch (error) {
+        console.error(error)
+    }
+}
 
 /** A call that needs no approval goes through with no `via`; the shared constant is never mutated. */
 const GO: ToolDecision = { content: null, outcome: 'ran' }
 
 /** A call let through by an approval, carrying how it was covered. */
-function goVia(via: ToolStepVia): ToolDecision {
-    return { content: null, outcome: 'ran', via }
+function goVia(via: ToolStepVia, audit?: DecisionAudit): ToolDecision {
+    return audit === undefined ? { content: null, outcome: 'ran', via } : { content: null, outcome: 'ran', via, audit }
 }
 
-function stoppedBefore(name: string): ToolDecision {
-    return { content: refused(`Stopped before ${name} ran.`), outcome: 'stopped' }
+function stoppedBefore(name: string, cap: string | null): ToolDecision {
+    return { content: refused(`Stopped before ${name} ran.`), outcome: 'stopped', audit: { dec: 'stopped', src: null, why: null, cap } }
 }
 
-function refusal(content: RPCToolCallContent[], reason: ToolRefusalReason): ToolDecision {
-    return { content, outcome: 'refused', reason }
+function refusal(content: RPCToolCallContent[], reason: ToolRefusalReason, cap: string | null = null): ToolDecision {
+    return { content, outcome: 'refused', reason, audit: { dec: 'refused', src: null, why: reason, cap } }
 }
 
 async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<ToolDecision> {
@@ -243,17 +244,17 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     const base = baseCapability(url, name)
     const advertised = info.toolLoop?.advertised
     if(advertised && !advertised.has(advertisedToolKey(name, url))) {
-        return refusal(refusedToolContent(name), 'unadvertised')
+        return refusal(refusedToolContent(name), 'unadvertised', cap)
     }
     if(url === 'internal:workspace' && !info.toolLoop?.workspace) {
-        return refusal(refusedToolContent(name), 'no-workspace')
+        return refusal(refusedToolContent(name), 'no-workspace', cap)
     }
     if(url === 'internal:folder' && !info.toolLoop?.folder) {
-        return refusal(refusedToolContent(name), 'no-folder')
+        return refusal(refusedToolContent(name), 'no-folder', cap)
     }
     const policyWorkspaceId = url === 'internal:folder' ? info.toolLoop?.folder?.workspaceId : info.toolLoop?.workspace?.id
     if(policyWorkspaceId !== undefined && denyListRefuses(policyWorkspaceId, url, name, args, cap, base)) {
-        return refusal(denyListedToolContent(name), 'deny-list')
+        return refusal(denyListedToolContent(name), 'deny-list', cap)
     }
     const kind = classifyTool(url, name)
     if(!capabilityFlags(cap).prompt) {
@@ -262,7 +263,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     const signal = info.toolLoop?.signal ?? null
     const stopped = () => signal?.aborted === true
     if(stopped()) {
-        return stoppedBefore(name)
+        return stoppedBefore(name, cap)
     }
     // A mutating risuai tool is planned against the live data first: a call that cannot run is refused here with
     // no dialog, and the plan supplies the structured approval and the binding the handler holds the write to.
@@ -276,8 +277,46 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     // A grant covers one tool of this client in the bound workspace, and only a call of the tool's own class that allows
     // "always": an instruction file, an overwriting move and an unlisted tool are never covered (MC-3409, MC-3614).
     const grantable = workspaceId !== undefined && cap === base && capabilityFlags(cap).always
-    if(grantable && await hasToolGrant(workspaceId, url, name, cap)) {
-        return stopped() ? stoppedBefore(name) : goVia('grant')
+    const planTarget = risuPlan?.ok ? risuPlan.target : null
+    // Set once an awaited audit write of this call failed: every later no-dialog cover is skipped and the dialog asks,
+    // its entry saying why.
+    let auditBroken = false
+    // A call covered without a dialog. A class that requires its audit record writes it first, awaited, and only then runs;
+    // when it cannot be written (or the run was stopped meanwhile) the call is not covered. Other classes append after the decision.
+    const covered = async (src: 'grant' | 'run' | 'server'): Promise<ToolDecision | null> => {
+        if(auditBroken) {
+            return null
+        }
+        if(capabilityFlags(cap).auditRequired) {
+            const written = await appendAuditAwaited({ dec: 'covered', src, cap, tool: name, url, args, toolLoop: info.toolLoop, target: planTarget }, signal)
+            // A stop that arrived while the entry was being written ends the call before it runs.
+            if(stopped()) {
+                return stoppedBefore(name, cap)
+            }
+            if(!written) {
+                auditBroken = true
+                return null
+            }
+            // The entry is already written: this decision carries none.
+            return goVia(src)
+        }
+        return stopped() ? stoppedBefore(name, cap) : goVia(src, { dec: 'covered', src, why: null, cap, target: planTarget })
+    }
+    if(grantable) {
+        const state = await lookupToolGrant(workspaceId, url, name, cap)
+        if(state === 'active') {
+            const result = await covered('grant')
+            if(result !== null) {
+                return result
+            }
+        } else if(state === 'stale') {
+            // A stored row that is no longer honoured is reported once per launch; an escalated call never gets here.
+            try {
+                appendAuditOnce(`${workspaceId}\n${url}\n${name}\nstale`, { dec: 'expired', src: 'grant', cap, tool: name, url, args, toolLoop: info.toolLoop })
+            } catch (error) {
+                console.error(error)
+            }
+        }
     }
     // "Allow for this reply" covers the elevating classes of the run's own workspace, for this run's state only; it is
     // offered and honoured only when the call is of the tool's own class, so an instruction file or an overwriting move is never covered.
@@ -286,14 +325,20 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         ? allowanceKey(workspaceId, cap)
         : null
     if(allowKey !== null && toolLoop !== undefined && hasAllowance(toolLoop, allowKey)) {
-        return stopped() ? stoppedBefore(name) : goVia('run')
+        const result = await covered('run')
+        if(result !== null) {
+            return result
+        }
     }
     // A server grant covers a third-party server for the conversation of a Utility or Hybrid run (MC-7197) or, without
     // one, for the chat on screen only (MC-3413); internal tools never get one.
     const conversation = info.toolLoop?.conversation
     const serverKey = kind === 'third-party' && !url.startsWith('internal:') ? (conversation ? conversation.key : chatKeyOf(info.subject)) : null
     if(serverKey !== null && (conversation ? hasServerConversationGrant(serverKey, url) : hasServerChatGrant(serverKey, url))) {
-        return stopped() ? stoppedBefore(name) : goVia('server')
+        const result = await covered('server')
+        if(result !== null) {
+            return result
+        }
     }
     const offerServer = serverKey !== null && (conversation ? isActiveConversation(serverKey) : isVisibleChat(serverKey))
     const offerRun = allowKey !== null
@@ -336,15 +381,18 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     }
     const decision = await askToolApproval(request, { signal })
     if(stopped()) {
-        return stoppedBefore(name)
+        return stoppedBefore(name, cap)
     }
+    const why: AuditWhy | null = auditBroken ? 'audit-unwritable' : null
+    const dialogAudit = (dec: AuditDecision): DecisionAudit => ({ dec, src: 'dialog', why, cap, target: planTarget })
     if(decision === 'deny') {
-        return { content: refused(`Denied by the user: ${name}`), outcome: 'denied' }
+        return { content: refused(`Denied by the user: ${name}`), outcome: 'denied', audit: dialogAudit('deny') }
     }
     // Only an answer the dialog offered is honoured: any other widening answer is a denial and creates nothing.
     if((decision === 'always' && request.view?.offerAlways !== true) || (decision === 'server' && !offerServer) || (decision === 'run' && request.view?.offerRun !== true)) {
-        return { content: refused(`Denied by the user: ${name}`), outcome: 'denied' }
+        return { content: refused(`Denied by the user: ${name}`), outcome: 'denied', audit: dialogAudit('deny') }
     }
+    let answered: AuditDecision = decision
     if(decision === 'run' && allowKey !== null && toolLoop !== undefined) {
         // Granted at the epoch current now: a revoke-all that happened while the dialog was open already ended the
         // allowances it covered, and this answer, given after it, is a fresh one.
@@ -355,10 +403,12 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
             // The call still runs once; the user is told the approval will be asked for again.
             const { queueNotice } = await import('src/ts/alertPrompts')
             queueNotice(language.alerts.workspaceToolGrantNotSaved)
+            // Not saved, so what the user gave is a single approval.
+            answered = 'once'
         }
         // A stop that arrived while the grant was being saved ends the call before it runs.
         if(stopped()) {
-            return stoppedBefore(name)
+            return stoppedBefore(name, cap)
         }
     }
     if(decision === 'server' && offerServer) {
@@ -373,5 +423,5 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         // Only the user's yes for this very arguments object lets the risuai client write.
         recordApproval(args, risuPlan.binding)
     }
-    return goVia('dialog')
+    return goVia('dialog', dialogAudit(answered))
 }

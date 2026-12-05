@@ -158,6 +158,8 @@ function concat(parts: Uint8Array[]): Uint8Array {
 const WORKSPACE_ID = 'ws-grant-marker-7f3a91'
 const TOOL = 'write_file'
 const GRANTS_KEY = 'consent/workspace-tool-grants.json'
+const AUDIT_KEY = 'consent/tool-audit.json'
+const AUDIT_TOOL = 'audit-canary-tool-4c1d'
 
 async function exportsWithAGrant() {
     const locks = new FakeLockManagerCore()
@@ -182,6 +184,12 @@ async function exportsWithAGrant() {
     const { getAppStore } = await import('src/ts/storage/store/appStore')
     const store = await getAppStore()
     expect(await store.has(GRANTS_KEY)).toBe(true)
+
+    const { appendAudit, flushAudit, resetToolAuditForTests } = await import('src/ts/process/mcp/toolAudit')
+    resetToolAuditForTests()
+    appendAudit({ dec: 'once', src: 'dialog', cap: 'workspace-write', tool: AUDIT_TOOL, url: 'internal:workspace', ws: WORKSPACE_ID })
+    await flushAudit()
+    expect(await store.has(AUDIT_KEY)).toBe(true)
 
     const streamSaver = (await import('src/ts/vendor/streamSaver')).default
     const written: Uint8Array[] = []
@@ -220,6 +228,7 @@ describe('the saved tool grants are in neither export format', () => {
             expect(entry.name).not.toContain('consent')
             expect(latin1.decode(entry.data)).not.toContain('consent/')
             expect(latin1.decode(entry.data)).not.toContain(WORKSPACE_ID)
+            expect(latin1.decode(entry.data)).not.toContain(AUDIT_TOOL)
         }
         expect(result.databaseText).not.toContain(WORKSPACE_ID)
         expect(result.databaseText).not.toContain('workspace-tool-grants')
@@ -230,5 +239,9 @@ describe('the saved tool grants are in neither export format', () => {
         expect(rtbText).not.toContain('workspace-tool-grants')
         expect(rtbText).not.toContain(WORKSPACE_ID)
         expect(result.sideIds.join(',')).not.toContain('grant')
+        expect(rtbText).not.toContain('tool-audit')
+        expect(rtbText).not.toContain(AUDIT_TOOL)
+        expect(result.databaseText).not.toContain(AUDIT_TOOL)
+        expect(result.sideIds.join(',')).not.toContain('audit')
     })
 })

@@ -18,6 +18,7 @@ import { leftOutLines, realSideDeps, restoreSides, stageConnectionKeys } from '.
 import { acquireRestoreHold, type HoldAcquire, type HoldOptions, type RestoreHold } from './rtbRestoreHold'
 import { clearPluginGrants, rereadUnits } from './rtbRestoreInstall'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
+import { auditRestore } from '../process/mcp/toolAudit'
 import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, type RtbVerifyEnd, type VerifiedRtb } from './rtbRestorePlan'
 
 /**
@@ -71,6 +72,8 @@ export interface RtbBootDeps {
     planRestore(input: RestorePlanInput): RestoreRequest
     /** Clears the saved tool approvals and seals them (MC-3415); never rejects. */
     clearToolGrants(): Promise<ToolGrantsClear>
+    /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
+    auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     clearGrants(plan: RtbBootPlan): Promise<void>
     /** Stages the connection keys inside the gate, before the profile commit can land; never rejects. */
     stageKeys(plan: RtbBootPlan): Promise<SideRestoreResult | null>
@@ -136,6 +139,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         reread: (plan) => rereadUnits(plan),
         planRestore,
         clearToolGrants: clearToolGrantsForRestore,
+        auditRestore,
         clearGrants: (plan) => clearPluginGrants(plan, defaultSideBackends),
         stageKeys: (plan) => stageConnectionKeys(plan, realSideDeps()),
         applySides: (plan, staged) => restoreSides(plan, realSideDeps(), staged),
@@ -207,6 +211,21 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
     // The seal of the tool-approvals clear, and the text of a clear that failed.
     let grantsSeal: (() => void) | null = null
     let grantsText: string | null = null
+    // The approval log's entry of this restore: set once the restore is known to have landed (or may have), and the label a
+    // stop after the approvals clear gets when it is still unset. A failure of the entry is logged and never changes an end.
+    let auditLabel: 'restore' | 'restore-stopped' | null = null
+    let auditWritten = false
+    const writeAudit = async (kind: 'restore' | 'restore-stopped'): Promise<void> => {
+        if (auditWritten) {
+            return
+        }
+        auditWritten = true
+        try {
+            await deps.auditRestore(kind)
+        } catch (error) {
+            console.error(error)
+        }
+    }
     try {
         // Opened with no await before it and before `beginBusy`: a throwing `beginBusy` leaves no card behind (the `finally` leaves it).
         try {
@@ -318,8 +337,15 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             // `reclassify` (also from a marker that ended `conflict`, `abandoned` or `unknown`, one refused with `store-not-empty`,
             // or an install that ended `abandoned`), `blocked` and `exit` (no profile write; the fence may have been written):
             // the dispatch or the recovery screen takes it from here, and the hold is released `false` by the `finally`.
+            // `reclassify` may have landed, so it is logged as `restore` like the gate's throw below; `blocked` and `exit` wrote no
+            // profile, so the `finally` logs `restore-stopped` for them when the approvals clear had succeeded.
+            if (outcome.status === 'reclassify') {
+                auditLabel = 'restore'
+            }
             return { kind: 'finished', result: outcome }
         }
+        // The profile landed: logged before the side data, the reload or the recovery exit, so both ends carry it.
+        await writeAudit('restore')
 
         // B11: the side data and the notices. A failure here is logged and never changes the end: the profile landed.
         try {
@@ -370,6 +396,7 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
         leaveCard()
         if (gatePassed) {
             // No profile write is promised any more: the installer may have landed. The boot classifies again.
+            auditLabel = 'restore'
             try {
                 deps.error(language.store2ImportUnconfirmed)
                 await deps.waitAlert()
@@ -397,6 +424,11 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
                 await hold?.release(false)
             } catch (error) {
                 console.error(error)
+            }
+            // After the seal and the hold are released, so it cannot delay them: a restore that did not land after the approvals
+            // clear succeeded is logged; one that stopped before the clear logs nothing.
+            if (grantsSeal !== null) {
+                await writeAudit(auditLabel ?? 'restore-stopped')
             }
         }
         try {

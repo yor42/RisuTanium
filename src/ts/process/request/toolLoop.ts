@@ -2,6 +2,7 @@ import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import type { RPCToolCallContent } from '../mcp/mcplib'
 import { escapeBidiControls } from '../mcp/bidiEscape'
+import { workspacePathTarget } from '../mcp/toolPathArgs'
 import type { RequestDataArgumentExtended, requestDataResponse } from './request'
 
 /** The most tool rounds one user turn may spend, across every loop, retry, fallback and nested call. */
@@ -83,6 +84,11 @@ export type ToolStepOutcome = 'ran' | 'denied' | 'refused' | 'error' | 'stopped'
 export type ToolStep = {
     readonly name: string
     readonly summary: string
+    /**
+     * What may be stored of the arguments (`redactedStepSummary`): the normalized paths of a workspace file tool and nothing
+     * else, empty for every other tool and for a step reported without a server. `summary` is display only and is never stored.
+     */
+    readonly redacted: string
     readonly outcome: ToolStepOutcome
     /** Set on a `refused` step: why the gate refused the call. */
     readonly reason?: ToolRefusalReason
@@ -124,10 +130,35 @@ export function summarizeToolArgs(args: unknown): string {
 }
 
 /**
- * Counts the step toward the run's consecutive-error cap, then gives the run's step hook the step. A run without a hook
- * only counts, and a hook that throws never reaches the loop.
+ * The part of a call's arguments a stored step may keep: for a workspace file tool (`internal:workspace`, or the folder
+ * client) the normalized path(s), `from -> to` for a move, with `<invalid path>` for a path that does not normalize, escaped
+ * and cut to `TOOL_STEP_SUMMARY_MAX` code points. Every other tool (third-party, stdio, `internal:fs`, risuai, code-run,
+ * unknown) gives an empty string, so no argument text can reach a stored step. Pure; never throws.
  */
-export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia): void {
+export function redactedStepSummary(url: string | undefined, name: string, args: unknown): string {
+    try {
+        if(url !== 'internal:workspace' && url !== 'internal:folder'){
+            return ''
+        }
+        const target = workspacePathTarget(name, args)
+        if(target === null){
+            return ''
+        }
+        const escaped = escapeBidiControls(target)
+        const points = Array.from(escaped)
+        return points.length > TOOL_STEP_SUMMARY_MAX ? `${points.slice(0, TOOL_STEP_SUMMARY_MAX).join('')}...` : escaped
+    }
+    catch{
+        return ''
+    }
+}
+
+/**
+ * Counts the step toward the run's consecutive-error cap, then gives the run's step hook the step. A run without a hook
+ * only counts, and a hook that throws never reaches the loop. `url` is the server of the call; without it the step's
+ * `redacted` text is empty.
+ */
+export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, url?: string): void {
     if(state){
         if(outcome === 'error'){
             state.consecutiveErrors = (state.consecutiveErrors ?? 0) + 1
@@ -145,7 +176,7 @@ export function reportToolStep(state: ToolLoopState | undefined, name: string, a
         return
     }
     try{
-        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), outcome, ...(reason === undefined ? {} : { reason }), ...(via === undefined || outcome !== 'ran' ? {} : { via }) })
+        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), redacted: redactedStepSummary(url, name, args), outcome, ...(reason === undefined ? {} : { reason }), ...(via === undefined || outcome !== 'ran' ? {} : { via }) })
     }
     catch{
         // A display hook must not change what the run does.

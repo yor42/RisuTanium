@@ -14,7 +14,7 @@ describe('reportToolStep', () => {
             reportToolStep(state, 'write_file', { path: 'a.md' }, outcome)
         }
 
-        expect(steps).toEqual(outcomes.map(outcome => ({ name: 'write_file', summary: 'a.md', outcome })))
+        expect(steps).toEqual(outcomes.map(outcome => ({ name: 'write_file', summary: 'a.md', redacted: '', outcome })))
     })
 
     test('a hook that throws is caught and the next step is still delivered', () => {

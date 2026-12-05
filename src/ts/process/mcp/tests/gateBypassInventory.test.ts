@@ -1,0 +1,65 @@
+/**
+ * Which paths reach an MCP client without the authorization gate (#1265 S4, TS-13). The approval log is written by the gate, so
+ * a path around the gate leaves no entry. The inventory is a source scan: only the user's own Playground call
+ * (`callMCPToolByUser`) and the iris client's read-only delegation to the risuaccess client may reach a client without
+ * `authorizeToolCall`. A new route must be added here on purpose. The scan is textual and cannot see a client reached through
+ * a variable alias or a dynamic import; that limit is accepted (A13), and the gate tests prove the routes it can see.
+ */
+import { describe, expect, test } from 'vitest'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, sep } from 'node:path'
+
+const ROOT = join(process.cwd(), 'src')
+
+function sources(dir: string, out: string[] = []): string[] {
+    for (const name of readdirSync(dir)) {
+        const path = join(dir, name)
+        if (statSync(path).isDirectory()) {
+            if (name !== 'tests' && name !== 'node_modules') {
+                sources(path, out)
+            }
+        } else if (/\.(ts|svelte)$/.test(name) && !/\.test\./.test(name)) {
+            out.push(path)
+        }
+    }
+    return out
+}
+
+const rel = (path: string) => relative(ROOT, path).split(sep).join('/')
+
+function callersOf(pattern: RegExp): string[] {
+    return sources(ROOT)
+        .filter((path) => pattern.test(readFileSync(path, 'utf8')))
+        .map(rel)
+        .sort()
+}
+
+describe('routes to an MCP client', () => {
+    test('only mcp.ts dispatches to a client, and only callMCPTool (after the gate) and callMCPToolByUser call the dispatcher', () => {
+        expect(callersOf(/\bdispatchToClient\(/)).toEqual(['ts/process/mcp/mcp.ts'])
+        const text = readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
+        const calls = [...text.matchAll(/\bdispatchToClient\(/g)].length
+        // The definition, the gated call and the Playground call.
+        expect(calls).toBe(3)
+        const gated = text.slice(text.indexOf('export async function callMCPTool('), text.indexOf('export async function callMCPToolByUser('))
+        expect(gated.indexOf('authorizeToolCall(')).toBeGreaterThan(-1)
+        expect(gated.indexOf('authorizeToolCall(')).toBeLessThan(gated.indexOf('dispatchToClient('))
+    })
+
+    test('only the Playground calls callMCPToolByUser', () => {
+        expect(callersOf(/\bcallMCPToolByUser\(/)).toEqual(['lib/Playground/PlaygroundMCP.svelte', 'ts/process/mcp/mcp.ts'])
+    })
+
+    test('a client method is called only by mcp.ts and the iris client delegating to the risuaccess client', () => {
+        const members = sources(join(ROOT, 'ts'))
+            .filter((path) => /\.callTool\(/.test(readFileSync(path, 'utf8')))
+            .map(rel)
+            .sort()
+        expect(members).toEqual(['ts/process/mcp/irisclient.ts', 'ts/process/mcp/mcp.ts'])
+    })
+
+    test('the model-driven request paths reach tools through callTool, which is callMCPTool', () => {
+        const text = readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
+        expect(text).toMatch(/export async function callTool\([^)]*\)\s*\{\s*return await callMCPTool\(/)
+    })
+})

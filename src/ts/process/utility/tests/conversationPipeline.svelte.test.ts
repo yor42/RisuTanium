@@ -674,12 +674,15 @@ describe('T39: the stored step log', () => {
     test('a workspace run stores the file path only, never argument text, and counts steps past the cap', async () => {
         setUtilityWorkspace('w1')
         h.request.mockImplementation(async (arg: Arg) => {
-            reportToolStep(arg.toolLoop, 'write_file', { path: 'notes/a.md', content: canary }, 'ran')
-            reportToolStep(arg.toolLoop, 'write_file', { content: canary }, 'ran')
-            reportToolStep(arg.toolLoop, 'web_search', { path: 'looks/like/a.path', query: canary }, 'ran')
-            reportToolStep(arg.toolLoop, 'move_file', { from: 'a.md', to: 'b.md' }, 'ran')
+            const ws = 'internal:workspace'
+            reportToolStep(arg.toolLoop, 'write_file', { path: 'notes/a.md', content: canary }, 'ran', undefined, undefined, ws)
+            reportToolStep(arg.toolLoop, 'write_file', { content: canary }, 'ran', undefined, undefined, ws)
+            reportToolStep(arg.toolLoop, 'web_search', { path: 'looks/like/a.path', query: canary }, 'ran', undefined, undefined, 'https://search.example/mcp')
+            reportToolStep(arg.toolLoop, 'move_file', { from: 'a.md', to: 'b.md' }, 'ran', undefined, undefined, ws)
+            reportToolStep(arg.toolLoop, 'write_file', { path: `CANARY-${canary}`, content: canary }, 'ran', undefined, undefined, 'stdio:{"command":"x","args":["y"]}')
+            reportToolStep(arg.toolLoop, 'risu-set-character-info', { id: canary, data: { name: canary } }, 'ran', undefined, undefined, 'internal:risuai')
             for (let index = 0; index < 120; index++) {
-                reportToolStep(arg.toolLoop, 'read_file', { path: `f${index}.md` }, 'ran')
+                reportToolStep(arg.toolLoop, 'read_file', { path: `f${index}.md` }, 'ran', undefined, undefined, ws)
             }
             return { type: 'success', result: 'done' }
         })
@@ -688,10 +691,12 @@ describe('T39: the stored step log', () => {
 
         const stored = getSavedConversation(openId())!.turns[1]
         expect(stored.steps).toHaveLength(100)
-        expect(stored.stepsOmitted).toBe(24)
+        expect(stored.stepsOmitted).toBe(26)
         expect(stored.truncated).toBe(true)
-        expect(stored.steps!.slice(0, 4).map(step => [step.name, step.summary])).toEqual([
-            ['write_file', 'notes/a.md'], ['write_file', ''], ['web_search', ''], ['move_file', 'a.md -> b.md'],
+        // The stored text is the redacted summary: normalized paths of a workspace file tool, an invalid path as the fixed
+        // marker, and nothing for a third-party, stdio or risuai call.
+        expect(stored.steps!.slice(0, 6).map(step => [step.name, step.summary])).toEqual([
+            ['write_file', 'notes/a.md'], ['write_file', '<invalid path>'], ['web_search', ''], ['move_file', 'a.md -> b.md'], ['write_file', ''], ['risu-set-character-info', ''],
         ])
         expect(JSON.stringify(db().utilityConversations)).not.toContain(canary)
     })

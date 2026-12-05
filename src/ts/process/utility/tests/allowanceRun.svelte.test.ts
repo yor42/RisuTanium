@@ -345,7 +345,7 @@ describe('the step via is stored, the allowance never is (TS-11 persistence)', (
     test('a ran step with via run lands in the stored turn; reopening and sending again prompts', async () => {
         h.request.mockImplementation(async (arg: Arg) => {
             await write(arg)
-            reportToolStep(loopOf(arg), 'write_file', { path: 'a.md', text: 'x' }, 'ran', undefined, 'run')
+            reportToolStep(loopOf(arg), 'write_file', { path: 'a.md', text: 'x' }, 'ran', undefined, 'run', 'internal:workspace')
             return { type: 'success', result: 'done' }
         })
         await sendUtility('p1', 'go')

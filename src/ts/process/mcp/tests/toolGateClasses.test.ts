@@ -165,7 +165,7 @@ describe('refusals come before any dialog and carry a truthful reason (TS-21, TS
         const result = await authorizeToolCall('write_file', {}, { toolLoop: loopFor('ws1', ALL, steps) })
 
         expect(result).not.toBeNull()
-        expect(steps).toEqual([{ name: 'write_file', summary: '{}', outcome: 'refused', reason: 'no-server' }])
+        expect(steps).toEqual([{ name: 'write_file', summary: '{}', redacted: '', outcome: 'refused', reason: 'no-server' }])
     })
 
     test('a workspace call of a run that advertised nothing and has no workspace is refused unadvertised', async () => {

@@ -192,8 +192,8 @@ describe('the steps and instruction sources of a run', () => {
         await sendUtility('p1', 'go')
 
         expect(getUtilitySteps()).toEqual([
-            { name: 'read_file', summary: 'AGENTS.md', outcome: 'ran' },
-            { name: 'delete_file', summary: 'x.md', outcome: 'denied' },
+            { name: 'read_file', summary: 'AGENTS.md', outcome: 'ran', redacted: '' },
+            { name: 'delete_file', summary: 'x.md', outcome: 'denied', redacted: '' },
         ])
         expect(getUtilityInstructions()).toEqual({
             truncated: false,
@@ -212,7 +212,7 @@ describe('the steps and instruction sources of a run', () => {
 
         callsDuring([['write_file', { path: 'b.md' }, 'refused']])
         await sendUtility('p1', 'two')
-        expect(getUtilitySteps()).toEqual([{ name: 'write_file', summary: 'b.md', outcome: 'refused' }])
+        expect(getUtilitySteps()).toEqual([{ name: 'write_file', summary: 'b.md', outcome: 'refused', redacted: '' }])
 
         await newUtilityConversation(async () => true)
         expect(getUtilitySteps()).toEqual([])

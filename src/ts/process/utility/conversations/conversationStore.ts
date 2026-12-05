@@ -5,7 +5,7 @@ import { canonicalJson } from '../../../storage/store2/format/canonicalJson'
 import { DBState } from '../../../stores.svelte'
 import { escapeBidiControls } from '../../mcp/bidiEscape'
 import {
-    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, STEP_NAME_MAX,
+    boundAssistantTurn, canContinueCapped, cutToCodePoints, ENTRY_MAX_BYTES, isPlaceholder, PRESET_NAME_MAX, STEP_NAME_MAX, STEP_SUMMARY_MAX,
     TITLE_MAX, turnBytes, type Conversation, type ConversationRecord, type Placeholder, type RecordPreset, type SavedConversation, type Step, type Turn,
 } from './conversationModel'
 
@@ -231,21 +231,16 @@ function plainTurn(turn: Turn): Turn {
     return JSON.parse(JSON.stringify(turn)) as Turn
 }
 
-/** A live step summary that starts like this is compact JSON of arguments, not a path. */
-const NOT_A_PATH_PREFIX = /^[{["]/
-
 /**
- * One step as it is stored. Tool arguments are never stored: until the redacted step summary of the grants work lands, a
- * step keeps its summary only for a file tool of the workspace (`fileTools`), and only when that summary is a path (the
- * path, or `from -> to` for a move), never the compact JSON the live list shows for other argument shapes. Every other
- * step stores an empty summary. `via` is kept when the step carries one. Fields are cut to their stored caps.
+ * One step as it is stored. Tool arguments are never stored: the summary kept is the step's `redacted` text (the
+ * normalized paths of a workspace file tool, empty for every other tool), never the live `summary` that shows argument
+ * text. `via` is kept when the step carries one. Fields are cut to their stored caps. The stored shape is unchanged.
  */
-export function storedStep(step: { readonly name: string, readonly summary: string, readonly outcome: string }, fileTools: ReadonlySet<string>): Step {
-    const keepSummary = fileTools.has(step.name) && step.summary !== '' && !NOT_A_PATH_PREFIX.test(step.summary)
+export function storedStep(step: { readonly name: string, readonly redacted: string, readonly outcome: string }): Step {
     const via = (step as { readonly via?: unknown }).via
     return {
         name: cutToCodePoints(step.name, STEP_NAME_MAX),
-        summary: keepSummary ? step.summary : '',
+        summary: cutToCodePoints(step.redacted, STEP_SUMMARY_MAX),
         outcome: step.outcome,
         ...(typeof via === 'string' ? { via } : {}),
     }

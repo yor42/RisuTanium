@@ -117,7 +117,7 @@ describe('the step via (callMCPTool)', () => {
 
         await mcp.callMCPTool('fs_read_file', { path: 'a.txt' }, { mcpURL: 'internal:fs', toolLoop })
 
-        expect(steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', outcome: 'ran', via }])
+        expect(steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', redacted: '', outcome: 'ran', via }])
     })
 
     test('a call that needed no approval has no via', async () => {
@@ -125,7 +125,7 @@ describe('the step via (callMCPTool)', () => {
 
         await mcp.callMCPTool('fs_read_file', { path: 'a.txt' }, { mcpURL: 'internal:fs', toolLoop })
 
-        expect(steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', outcome: 'ran' }])
+        expect(steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', redacted: '', outcome: 'ran' }])
     })
 
     test('an error dispatch and a stopped dispatch carry no via', async () => {
@@ -133,7 +133,7 @@ describe('the step via (callMCPTool)', () => {
         h.clientText = 'Error: nope'
         const failed = loopWithSteps()
         await mcp.callMCPTool('fs_read_file', { path: 'a.txt' }, { mcpURL: 'internal:fs', toolLoop: failed.toolLoop })
-        expect(failed.steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', outcome: 'error' }])
+        expect(failed.steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', redacted: '', outcome: 'error' }])
 
         h.clientText = 'fs-ran'
         const controller = new AbortController()

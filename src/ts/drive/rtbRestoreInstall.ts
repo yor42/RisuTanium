@@ -14,6 +14,7 @@ import { copyRtbEntries, landedFactsOf, withCopiedKept, type CopyEnd, type RtbCo
 import { checkAuthoritativeBase, isRtbBusyAbort, rtbGuardedCommitter, type RestoreHold } from './rtbRestoreHold'
 import { stageConnectionKeys } from './rtbRestoreFinish'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
+import { auditRestore } from '../process/mcp/toolAudit'
 import type { RestorePlan } from './rtbRestorePlan'
 import type { Store2ImportRefusal } from './storeImport'
 
@@ -79,6 +80,8 @@ export interface RtbInstallDeps {
     sideBackends: SideBackends
     /** Clears the saved tool approvals and seals them (MC-3415); never rejects. */
     clearToolGrants(): Promise<ToolGrantsClear>
+    /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
+    auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     error(text: string): void
     wait(text: string): void
 }
@@ -90,6 +93,7 @@ function realInstallDeps(): Omit<RtbInstallDeps, 'copy'> {
         facts: landedFactsOf,
         sideBackends: defaultSideBackends,
         clearToolGrants: clearToolGrantsForRestore,
+        auditRestore,
         error: alertError,
         wait: alertWait,
     }
@@ -349,6 +353,21 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
                 deps.wait(language.store2ImportUnconfirmed)
             } else if (end.kind === 'stopped' && decided.message !== null) {
                 deps.error(decided.message)
+            }
+        } catch (error) {
+            console.error(error)
+        }
+        // The approval log keeps its entries across a restore and gains one. `landed` and `unconfirmed` both log `restore`: an
+        // unconfirmed commit may have landed, and the saved approvals were cleared either way. A stop after the approvals
+        // clear succeeded (`grantsSeal` is set) logs `restore-stopped`; a stop before it logs nothing. In its own try, after
+        // the hold release and the message, so it can neither delay them nor change the end.
+        try {
+            if (end.kind === 'stopped') {
+                if (grantsSeal !== null) {
+                    await deps.auditRestore('restore-stopped')
+                }
+            } else {
+                await deps.auditRestore('restore')
             }
         } catch (error) {
             console.error(error)

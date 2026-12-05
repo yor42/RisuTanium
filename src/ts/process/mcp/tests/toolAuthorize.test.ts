@@ -57,8 +57,14 @@ vi.mock('../toolApproval', () => ({
         return await h.answer()
     }),
 }))
+vi.mock('../toolAudit', () => ({
+    appendAudit: vi.fn(),
+    appendAuditAwaited: vi.fn(async () => true),
+    appendAuditOnce: vi.fn(),
+}))
 vi.mock('../toolGrants', () => ({
     hasToolGrant: vi.fn(async () => false),
+    lookupToolGrant: vi.fn(async () => 'none'),
     addToolGrant: vi.fn(async () => true),
     toolGrantsOffered: () => true,
 }))
@@ -119,6 +125,15 @@ describe('a mutating built-in tool', () => {
         expect(h.approvals[0].summary).toContain('a.txt')
         expect(textOf(result)).toBe('fs-ran:fs_write_file')
         expect(h.calls).toEqual(['internal:fs#fs_write_file'])
+    })
+
+    test('an approval-log append that throws never changes the decision: the call still runs', async () => {
+        const audit = await import('../toolAudit')
+        vi.mocked(audit.appendAudit).mockImplementationOnce(() => { throw new Error('log broke') })
+
+        const result = await mcp.callMCPTool('fs_write_file', { path: 'a.txt', content: 'x' }, { mcpURL: 'internal:fs' })
+
+        expect(textOf(result)).toBe('fs-ran:fs_write_file')
     })
 
     test('a denied call starts no client and calls nothing', async () => {
@@ -402,9 +417,9 @@ describe('step events', () => {
 
         expect(steps).toEqual([
             // The bound workspace has no stored files here, so the real workspace client answers with a failure.
-            { name: 'read_file', summary: 'a.md', outcome: 'error' },
-            { name: 'delete_file', summary: 'b.md', outcome: 'denied' },
-            { name: 'write_file', summary: 'c.md', outcome: 'refused', reason: 'unadvertised' },
+            { name: 'read_file', summary: 'a.md', redacted: 'a.md', outcome: 'error' },
+            { name: 'delete_file', summary: 'b.md', redacted: 'b.md', outcome: 'denied' },
+            { name: 'write_file', summary: 'c.md', redacted: 'c.md', outcome: 'refused', reason: 'unadvertised' },
         ])
     })
 
@@ -438,7 +453,7 @@ describe('step events', () => {
 
         await mcp.callMCPTool('write_file', { path: 'a.md', text: 'x' }, { mcpURL: WS, toolLoop })
 
-        expect(steps).toEqual([{ name: 'write_file', summary: 'a.md', outcome: 'error' }])
+        expect(steps).toEqual([{ name: 'write_file', summary: 'a.md', redacted: 'a.md', outcome: 'error' }])
     })
 
     test('a decision that throws gives an error step and the error still reaches the caller', async () => {
@@ -447,7 +462,7 @@ describe('step events', () => {
 
         await expect(mcp.callMCPTool('write_file', { path: 'a.md', text: 'x' }, { mcpURL: WS, toolLoop })).rejects.toThrow('approver down')
 
-        expect(steps).toEqual([{ name: 'write_file', summary: 'a.md', outcome: 'error' }])
+        expect(steps).toEqual([{ name: 'write_file', summary: 'a.md', redacted: 'a.md', outcome: 'error' }])
     })
 
     test('a hook that throws changes nothing about the answer', async () => {
