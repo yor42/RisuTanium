@@ -13,8 +13,8 @@ export interface TokenUsage {
 /** The request modes a usage purpose can fall back to. Mirrors `ModelModeExtended`. */
 export type UsageMode = 'model' | 'submodel' | 'memory' | 'emotion' | 'otherAx' | 'translate'
 
-/** Persisted in ledger keys: the codes are never respelled. */
-export type UsagePurpose = 'chat' | 'utility' | 'plugin' | UsageMode
+/** Persisted in ledger keys: the codes are never respelled; a new code is only added. */
+export type UsagePurpose = 'chat' | 'utility' | 'hybrid' | 'plugin' | UsageMode
 
 /** One settled request attempt. `reported` and `estimated` are never both set. */
 export interface UsageEntry {

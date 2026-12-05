@@ -56,3 +56,35 @@ describe('assembleUtilityPrompt', () => {
         expect(assembleUtilityPrompt({ instructions: ' Fix. ' }, [], '')[0].content).toBe(' Fix. ')
     })
 })
+
+describe('T2 (RR): the persona slot of the system message', () => {
+    const turns = [{ role: 'user' as const, content: 'a' }]
+
+    test('the persona comes first, then the preset instructions, then the workspace text, blank-line joined and verbatim', () => {
+        expect(assembleUtilityPrompt({ instructions: ' Fix. ' }, turns, 'WS', undefined, ' voice\n')).toEqual([
+            { role: 'system', content: ' voice\n\n\n Fix. \n\nWS' },
+            { role: 'user', content: 'a' },
+        ])
+    })
+
+    // CG: a blank part was already omitted before the persona slot existed, so this leg passes on the pre-fix base too.
+    test('a blank persona is omitted', () => {
+        expect(assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', undefined, ' \n\t')[0]).toEqual({ role: 'system', content: 'Fix.' })
+        expect(assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', undefined, '')[0]).toEqual({ role: 'system', content: 'Fix.' })
+    })
+
+    test('a persona alone is one system message', () => {
+        expect(assembleUtilityPrompt({ instructions: ' ' }, turns, '', undefined, 'voice')).toEqual([
+            { role: 'system', content: 'voice' },
+            { role: 'user', content: 'a' },
+        ])
+    })
+
+    test('the summary stays its own second message after the persona message', () => {
+        const messages = assembleUtilityPrompt({ instructions: 'Fix.' }, turns, '', 'SUM', 'voice')
+
+        expect(messages.map((message) => message.role)).toEqual(['system', 'system', 'user'])
+        expect(messages[0].content).toBe('voice\n\nFix.')
+        expect(messages[1].content.endsWith('SUM')).toBe(true)
+    })
+})

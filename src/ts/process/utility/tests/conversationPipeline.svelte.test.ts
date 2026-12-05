@@ -75,6 +75,8 @@ function failsOnRounds(): void {
 const prompts = { confirmDeleteOldest: vi.fn(async (_info: DeleteOldestPrompt) => true) }
 
 beforeEach(async () => {
+    // New keeps the open mode, so a test that sets it must not leak it into the next.
+    utilityConversation.mode = 'utility'
     h.request.mockReset()
     saveNow.mockReset()
     prompts.confirmDeleteOldest.mockReset()
@@ -89,6 +91,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+    utilityConversation.mode = 'utility'
     setUtilityPrompts(null)
     setConversationHooks(null)
     resetConversationWriter()

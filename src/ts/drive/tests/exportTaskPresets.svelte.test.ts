@@ -429,6 +429,20 @@ describe.each([
         expect((db as unknown as { taskPresets: Obj[] }).taskPresets.map(preset => preset.id)).toEqual(['task-0', 'task-1'])
     }, 120_000)
 
+    test('guard (T15, passes on the base too): a preset with a persona is named in the prompt, its persona never reaches the file, and the page keeps it', async () => {
+        const db = await pageOf([{ id: 'task-0', name: 'Voice', instructions: 'i', model: 'm', persona: 'PERSONAMARK voice', futureKey: { n: 1 } }])
+
+        const outcome = await run({ mode: 'inline' })
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(taskPrompts()).toHaveLength(1)
+        expect(taskPrompts()[0]).toContain('Voice')
+        const text = await fileText()
+        expect(text).not.toContain('PERSONAMARK')
+        expect(text).not.toContain('taskPresets')
+        expect((db as unknown as { taskPresets: Obj[] }).taskPresets[0].persona).toBe('PERSONAMARK voice')
+    }, 120_000)
+
     test('reproducer: declining the prompt ends the export as declined, with nothing written', async () => {
         await pageOf(PRESETS)
         alertConfirmMock.mockImplementation(async (message: string) => !message.includes(PROMPT))

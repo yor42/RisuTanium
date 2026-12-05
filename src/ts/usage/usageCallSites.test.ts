@@ -69,6 +69,38 @@ describe('Utility send', () => {
         const calls = request.mock.calls as unknown as Array<[Record<string, unknown>, string]>
         expect(calls[0][0].usagePurpose).toBe('utility')
     }, COLD)
+
+    test('the request argument of a Hybrid send is labelled hybrid (regression reproducer: red while the open mode is ignored)', async () => {
+        const request = vi.fn(async () => ({ type: 'success', result: 'fixed' }))
+        // The one stores object the module under test and this test both see, whatever the module cache holds.
+        const stores = { DBState: { db: {} as never } }
+        const utility = await withMocks({
+            '../process/request/request': () => ({ requestChatDataMain: request }),
+            '../storage/tauriByteTransport': () => ({ isDesktopTransport: () => true }),
+            '../stores.svelte': () => stores,
+            '../globalApi.svelte': () => ({ requestSaveNow: () => {} }),
+            '../model/modellist': async () => {
+                const types = await import('../model/types')
+                return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }) }
+            },
+        }, () => import('../process/utility/utilityConversation.svelte'))
+        const { DBState } = stores
+        const { setPageStorageMode } = await import('../storage/pageStorageMode')
+        const { LLMFormat } = await import('../model/types')
+        DBState.db = { taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o' }], customAPIFormat: LLMFormat.OpenAICompatible, useInstructPrompt: false } as never
+        setPageStorageMode({ kind: 'store2' })
+        // The module graph is fresh per test, so the mode needs no reset; it is set back so a reused graph could not leak it.
+        utility.utilityConversation.mode = 'hybrid'
+        try {
+            await utility.sendUtility('p1', 'broken')
+        }
+        finally {
+            utility.utilityConversation.mode = 'utility'
+        }
+
+        const calls = request.mock.calls as unknown as Array<[Record<string, unknown>, string]>
+        expect(calls[0][0].usagePurpose).toBe('hybrid')
+    }, COLD)
 })
 
 // ---- V3 runLLMModel ----

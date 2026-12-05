@@ -8,15 +8,16 @@ export interface UtilityPromptTurn {
 }
 
 /**
- * The messages of a Utility request: the preset's instructions as the system message, then the turns in order. The
- * text is literal; nothing is expanded, replaced or added from a character, persona, lorebook or the chat. A blank
- * instruction leaves out the system message rather than sending an empty one. Workspace instruction text, when a run
- * has a workspace, follows the preset's instructions in the same system message; it is data and nothing else is derived
- * from it.
+ * The messages of a Utility or Hybrid request: one system message, then the turns in order. The system text is, in
+ * order, the Hybrid persona (first; '' in Utility), the preset's instructions and the workspace instructions of a run with
+ * a workspace, each kept only when not blank and joined by a blank line. Every part is literal: nothing is trimmed,
+ * parsed, expanded or replaced, and nothing is added from a character, user persona, lorebook or the chat. A request with
+ * no system text leaves out the system message rather than sending an empty one. Workspace instruction text is data and
+ * nothing else is derived from it.
  */
-export function assembleUtilityPrompt(preset: Pick<TaskPreset, 'instructions'>, turns: readonly UtilityPromptTurn[], workspaceInstructions = '', summary?: string): OpenAIChat[] {
+export function assembleUtilityPrompt(preset: Pick<TaskPreset, 'instructions'>, turns: readonly UtilityPromptTurn[], workspaceInstructions = '', summary?: string, persona = ''): OpenAIChat[] {
     const messages: OpenAIChat[] = []
-    const system = [preset.instructions, workspaceInstructions].filter(part => part.trim() !== '').join('\n\n')
+    const system = [persona, preset.instructions, workspaceInstructions].filter(part => part.trim() !== '').join('\n\n')
     if (system !== '') {
         messages.push({ role: 'system', content: system })
     }

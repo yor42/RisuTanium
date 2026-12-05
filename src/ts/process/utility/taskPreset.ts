@@ -17,9 +17,26 @@ export interface TaskPreset {
     temperature?: number
     /** The response token limit; absent means the global setting. */
     maxTokens?: number
+    /**
+     * The voice a Hybrid conversation speaks in: a literal string for good, sent verbatim as the first system text in Hybrid
+     * only and never read in Utility. Structured voice data would take other keys. A value that is not a string (a later
+     * build's) is ignored and never rewritten.
+     */
+    persona?: string
 }
 
 export const TASK_PRESET_TEMPERATURE_MAX = 2
+
+/** The persona text of `preset`: its `persona` property when that is a string, else ''. */
+export function personaOf(preset: object): string {
+    const persona = (preset as { persona?: unknown }).persona
+    return typeof persona === 'string' ? persona : ''
+}
+
+/** Whether `preset` carries persona text that is not blank. */
+export function hasPersona(preset: object): boolean {
+    return personaOf(preset).trim() !== ''
+}
 
 /**
  * The problems with the R1 fields of `value`, one message per problem; an empty list means usable. It reads only and

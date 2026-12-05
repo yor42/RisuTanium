@@ -211,4 +211,30 @@ describe('dirty tracking of the task presets field', () => {
 
         cleanup()
     })
+
+    test('guard (T12): setting and editing a persona in place on an existing preset marks the database changed', () => {
+        installDb()
+        const { markChanged, cleanup } = wire()
+
+        ;(DBState.db.taskPresets as { persona?: string }[])[0].persona = 'x'
+        flushSync()
+        expect(markChanged).toHaveBeenCalledTimes(1)
+
+        ;(DBState.db.taskPresets as { persona?: string }[])[0].persona = 'xy'
+        flushSync()
+        expect(markChanged).toHaveBeenCalledTimes(2)
+
+        cleanup()
+    })
+})
+
+describe('plugin exposure of a persona (T12)', () => {
+    test('guard: a persona on a preset is not readable through the V2 getDatabase proxy', () => {
+        installDb()
+        ;(DBState.db.taskPresets as { persona?: string }[])[0].persona = 'PRIVATE-VOICE'
+        const pluginDb = getV2PluginAPIs().getDatabase() as unknown as Record<string, unknown>
+
+        expect(pluginDb[FIELD]).toBeUndefined()
+        expect(JSON.stringify(Object.keys(pluginDb))).not.toContain('PRIVATE-VOICE')
+    })
 })

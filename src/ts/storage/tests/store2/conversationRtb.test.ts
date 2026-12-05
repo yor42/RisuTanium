@@ -20,6 +20,7 @@ import { classifyRtbUnitAlone } from 'src/ts/storage/store2/rtb/unitCheck'
 import {
     assembleStore, captureExport, commitRestore, conversationUnitsOf, damagedFrame, newerTypeFrame, rtbWorld, type Captured, type RtbWorld,
 } from './rtbFixtures'
+import { buildSmall, type Obj } from './codecFixtures'
 
 const layout = vi.hoisted(() => ({ MODULE_INDEX_LAYOUT: 1 }))
 vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_PARAMS: layout }))
@@ -141,6 +142,32 @@ describe('T5 and T7: a clean export carries pages, records and chunks', () => {
     test('the restore of the clean file reproduces the conversations', async () => {
         const file = await captured(new Map())
         expect(await restored(file)).toEqual(original())
+    })
+})
+
+describe('T14: a Hybrid record and a persona preset travel in a full .rtb (compatibility guard, passes on the base too)', () => {
+    test('the real producer encodes them, the export carries them and the restore deep-equals the original', async () => {
+        const database = JSON.parse(JSON.stringify(buildSmall(2))) as Obj
+        database.taskPresets = [
+            { id: 'tp1', name: 'Voice', instructions: 'i', model: 'm', persona: '  {{char}} voice\n', futureKey: { n: [1] } },
+            { id: 'tp2', name: 'Newer', instructions: 'j', model: 'm', persona: { v: 1 } },
+        ]
+        database.utilityConversations = [
+            { id: 'h1', record: { mode: 'hybrid', workspaceId: null, preset: { id: 'tp1', name: 'Voice' }, title: 'Talk', createdAt: 1, updatedAt: 2 }, turns: [{ id: 't1', role: 'user', content: 'hello', at: 10, state: 'done' }, { id: 't2', role: 'assistant', content: 'hi', at: 11, state: 'done' }] },
+        ]
+        const hybrid = await rtbWorld({ layout: 1, database })
+        const file = await captureExport(await hybrid.open())
+        expect(file.omitted).toEqual([])
+
+        const request = planRestore({ frames: file.frames, root: file.root, omitted: new Set(), target: { legacyKeep: null, req: [] } })
+        const result = await commitRestore(request)
+        const back = assembleStore(result.units, result.manifestKey) as Obj
+        const before = assembleStore(hybrid.store, hybrid.manifestKey) as Obj
+
+        expect(back).toEqual(before)
+        expect((back.utilityConversations as Obj[])[0].record).toMatchObject({ mode: 'hybrid', preset: { id: 'tp1', name: 'Voice' } })
+        expect((back.taskPresets as Obj[]).map((preset) => preset.persona)).toEqual(['  {{char}} voice\n', { v: 1 }])
+        expect((back.taskPresets as Obj[])[0].futureKey).toEqual({ n: [1] })
     })
 })
 

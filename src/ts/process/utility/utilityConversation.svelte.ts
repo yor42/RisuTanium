@@ -7,7 +7,7 @@ import { DBState } from '../../stores.svelte'
 import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { UsageSinkEntry } from '../../usage/usageCapture'
-import type { TaskPreset } from './taskPreset'
+import { personaOf, type TaskPreset } from './taskPreset'
 import { advertisedFor } from './advertisedFor'
 import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
 import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
@@ -20,7 +20,7 @@ import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, typ
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
 import {
-    checkUserTurn, readCompaction, readLastPrompt, readOnlyReason, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
+    checkUserTurn, readCompaction, readLastPrompt, readOnlyReason, RUNNABLE_MODES, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
 } from './conversations/conversationModel'
 import {
     checkSummary, compactionTarget, COMPACT_NOW_MIN_TURNS, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens, uncoveredCount,
@@ -47,7 +47,7 @@ import { hasWorkspace } from './workspace/workspaceModel.svelte'
  * its request from the preset and the turns alone and calls `requestChatDataMain` with a pinned model, so no chat,
  * character, persona, lorebook or trigger can reach the body. Calling `requestChatDataMain` directly skips the before and
  * after request hooks, and `blockPlugins` refuses plugin model providers. V3 body interceptors with the replacer grant
- * still see and can replace the body of a run without a workspace, but never of a run with one. Without a workspace, tools are not advertised
+ * still see and can replace the body of a Utility run without a workspace, but never of a run with one or of a Hybrid run. Without a workspace, tools are not advertised
  * (`tools: []`) and the reply streams, but on the non-streaming Anthropic path a tool result can still be appended to
  * the body. A conversation that has picked a workspace advertises only the workspace tools, fixed before any workspace
  * text is read, and is not streamed. The workspace id lives in this state and is never read from a model's output.
@@ -78,7 +78,16 @@ export interface UtilityTurnMeta {
 /** Why the open conversation cannot be continued: a reading tier of its record, or its workspace is gone. */
 export type UtilityReadOnly = ReadOnlyReason | 'workspace'
 
+/** The modes of the shared Utility engine. Only a mode in `RUNNABLE_MODES` is ever held by the open state. */
+export type UtilityMode = 'utility' | 'hybrid'
+
 export interface UtilityConversationState {
+    /**
+     * The mode of the open conversation. Holds only a mode in `RUNNABLE_MODES`; written only by this module
+     * (`setUtilityMode`, `enterUtilityMode`, `openUtilityConversation`); a test may set it directly as the seam. A reader
+     * outside this module uses `getUtilityMode()`.
+     */
+    mode: UtilityMode
     turns: UtilityTurn[]
     /** The id of the live run, or null. */
     runId: string | null
@@ -127,6 +136,7 @@ export type CompactionNote = 'compacted' | 'failed'
 export type InstructionSummary = Omit<WorkspaceInstructions, 'text'>
 
 export const utilityConversation: UtilityConversationState = $state({
+    mode: 'utility',
     turns: [],
     runId: null,
     presetName: null,
@@ -217,6 +227,31 @@ export function setUtilityWorkspace(workspaceId: string | null): boolean {
         return false
     }
     utilityConversation.workspaceId = workspaceId
+    return true
+}
+
+/** The mode of the open conversation; a reader outside this module goes through this accessor. */
+export function getUtilityMode(): UtilityMode {
+    return utilityConversation.mode
+}
+
+/**
+ * Sets the mode of the open conversation. A mode outside `RUNNABLE_MODES` is refused, and so is any change while the
+ * conversation is locked (it has turns, or a send is being checked or a run is live). Setting the current mode is true.
+ * Returns whether the open mode is now `mode`.
+ */
+export function setUtilityMode(mode: string): boolean {
+    if (!RUNNABLE_MODES.includes(mode)) {
+        return false
+    }
+    if (utilityConversation.mode === mode) {
+        return true
+    }
+    if (isUtilityWorkspaceLocked()) {
+        return false
+    }
+    // Sound while RUNNABLE_MODES is a subset of UtilityMode.
+    utilityConversation.mode = mode as UtilityMode
     return true
 }
 
@@ -548,11 +583,19 @@ interface CompactionInput {
 type CompactionOutcome = { status: 'stored', compaction: Compaction } | { status: 'failed' } | { status: 'aborted' }
 
 /**
+ * Whether a run of this mode and workspace registers for plugin body interceptor suppression: every Hybrid run, and every
+ * run with a workspace. A Utility run without a workspace keeps its interceptors.
+ */
+function suppressesInterceptors(mode: UtilityMode, workspaceId: string | null): boolean {
+    return mode === 'hybrid' || workspaceId !== null
+}
+
+/**
  * The summary step shared by the automatic compaction and Compact now (MC-7202: the same model and connection as the
  * conversation). One request, no retry. A stop at any point after the request stores nothing; an unusable or over-limit
  * summary is a failure and is never cut. The conversation's turns are never touched; only the compaction is kept.
  */
-async function runCompaction(run: UtilityRun, conversationId: string, preset: PresetCopy, limits: UtilityLimits, target: CompactionTarget, input: CompactionInput): Promise<CompactionOutcome> {
+async function runCompaction(run: UtilityRun, conversationId: string, mode: UtilityMode, preset: PresetCopy, limits: UtilityLimits, target: CompactionTarget, input: CompactionInput): Promise<CompactionOutcome> {
     const summaryBytes = effectiveSummaryBytes(limits)
     let result: requestDataResponse
     try {
@@ -567,7 +610,7 @@ async function runCompaction(run: UtilityRun, conversationId: string, preset: Pr
             extractJson: '',
             noJsonSchema: true,
             blockPlugins: true,
-            usagePurpose: 'utility',
+            usagePurpose: mode,
             usageSink: (entry) => addUsageTo(conversationId, entry),
         }, 'model', run.signal)
     }
@@ -709,6 +752,7 @@ function clearOpenConversation(): void {
     utilityConversation.compactionNote = null
     utilityConversation.promptTooLong = false
     utilityConversation.compacting = false
+    // The mode is kept: New and a delete leave the open mode as it is.
     // A server allowed for the old conversation ends with it, and so does the live run's allowance (also ended by the aborted run's own unwind).
     noteActiveConversation(null)
     endHeldAllowance()
@@ -721,10 +765,14 @@ interface PresetCopy {
     model: string
     temperature?: number
     maxTokens?: number
+    /** The preset's persona as this send reads it: set only in Hybrid, '' otherwise. Never stored. */
+    persona: string
 }
 
 interface GoSend {
     kind: 'go'
+    /** The mode taken when the send was prepared; locked from `preparing`, so the whole send reads this, never the live field. */
+    mode: UtilityMode
     userTurn: Turn
     preset: PresetCopy
     limits: UtilityLimits
@@ -742,7 +790,7 @@ interface GoSend {
 type Prepared = { kind: 'refused', result: SendResult } | GoSend
 
 /** The conversation as the open state holds it, for a save of an unsaved one: its first `keepTurns` turns, then `extra`. */
-function openAsConversation(limits: UtilityLimits, preset: PresetCopy, extra: Turn[], keepTurns: number): Conversation {
+function openAsConversation(limits: UtilityLimits, mode: UtilityMode, preset: PresetCopy, extra: Turn[], keepTurns: number): Conversation {
     const turns: Turn[] = []
     for (let index = 0; index < keepTurns; index++) {
         turns.push(storedTurnAt(index, limits.turnBytes))
@@ -750,6 +798,7 @@ function openAsConversation(limits: UtilityLimits, preset: PresetCopy, extra: Tu
     turns.push(...extra)
     const first = turns.find((turn) => turn.role === 'user')
     const record = newConversationRecord({
+        mode,
         workspaceId: utilityConversation.workspaceId,
         preset: recordPresetOf(preset),
         firstText: first?.content ?? '',
@@ -769,6 +818,8 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const db = DBState.db
     const limits = readUtilityLimits(db)
     const conversationId = utilityConversation.conversationId
+    // Read once: the mode is locked from `preparing`, and every use below and in runSend takes this value.
+    const mode = utilityConversation.mode
     if (utilityConversation.readOnly !== null) {
         return { kind: 'refused', result: refused('read-only', language.utility.refusalReadOnly) }
     }
@@ -800,6 +851,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
         model: found.model,
         temperature: found.temperature,
         maxTokens: found.maxTokens,
+        persona: mode === 'hybrid' ? personaOf(found) : '',
     }
     // A preset the model check refuses sends nothing, so it creates no record and asks no count or total question.
     const modelRefusal = utilityRefusal(preset, db)
@@ -810,6 +862,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const saved = getSavedConversation(conversationId)
     const go = (extra: Partial<GoSend>): Prepared => ({
         kind: 'go',
+        mode,
         userTurn,
         preset,
         limits,
@@ -829,7 +882,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     const keep = again === null ? turnsNow : Math.max(turnsNow - 2, 0)
     const measured: Conversation = saved !== undefined
         ? (again === null ? saved : { id: saved.id, record: saved.record, turns: [...saved.turns.slice(0, -2), userTurn] })
-        : openAsConversation(limits, preset, again === null ? [] : [userTurn], keep)
+        : openAsConversation(limits, mode, preset, again === null ? [] : [userTurn], keep)
     if (limits.conversationBytes > 0 && conversationBytes(measured) >= limits.conversationBytes) {
         return { kind: 'refused', result: refused('conversation-full', language.utility.refusalConversationFull) }
     }
@@ -926,7 +979,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         return prepared.result
     }
     // Everything from here to the request runs without a wait: the checks above cannot go stale before the writes below.
-    const { userTurn, preset, limits, conversationId } = prepared
+    const { userTurn, preset, limits, conversationId, mode } = prepared
     if (utilityConversation.conversationId !== conversationId || utilityConversation.turns.length !== prepared.turnCountAtStart
         || (getSavedConversation(conversationId) !== undefined) !== prepared.savedAtStart) {
         return refused('stale', '')
@@ -954,7 +1007,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         else if (keepTurns === 0) {
             const created = createConversation({
                 id: conversationId,
-                record: newConversationRecord({ workspaceId, preset: recordPresetOf(preset), firstText: userTurn.content, at: utilityConversation.createdAt }),
+                record: newConversationRecord({ mode, workspaceId, preset: recordPresetOf(preset), firstText: userTurn.content, at: utilityConversation.createdAt }),
                 turns: [],
             })
             const written = created.ok ? appendUserTurn(conversationId, userTurn, recordPresetOf(preset)) : created
@@ -967,7 +1020,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             }
         }
         else {
-            const written = saveUnsavedWhole(openAsConversation(limits, preset, [userTurn], keepTurns))
+            const written = saveUnsavedWhole(openAsConversation(limits, mode, preset, [userTurn], keepTurns))
             if (written.ok === false) {
                 persisted = false
                 notice = written.reason === 'entry-full' ? 'entry-full' : 'too-many-pages'
@@ -1058,12 +1111,19 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             // The library skills come from the workspace config and records only (no asset or skill text is read), so the
             // tool set is still fixed before any text is read.
             const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
-            const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: workspaceId === null ? null : { id: workspaceId }, skills })
+            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, skills })
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
             toolLoop.advertised = advertised
-            toolLoop.conversation = { key: `utility:${conversationId}`, mode: 'utility' }
+            toolLoop.conversation = { key: `${mode}:${conversationId}`, mode }
+            // Plugin body interceptors never see a request that offers workspace tools (file text and tool arguments stay
+            // away from plugins) or any Hybrid request (MC-3378, MC-7886). Registered before instructions, automatic
+            // compaction and the main request, so main, follow-ups, Continue and the auto summary all carry it. A Utility run
+            // without a workspace stays unregistered and keeps its interceptors.
+            if (suppressesInterceptors(mode, workspaceId)) {
+                suppressInterceptorsFor(run.signal)
+            }
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
             // The first round's prompt size of the main request (input and cache), and the compaction point it was sent with.
@@ -1129,9 +1189,6 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                         utilityConversation.steps.push(step)
                     }
                 }
-                // Plugin body interceptors never see a request that offers workspace tools: file text and tool arguments
-                // stay away from plugins. Registered only here, so a run without a workspace keeps its interceptors.
-                suppressInterceptorsFor(run.signal)
             }
             let instructions = ''
             if (workspaceId !== null) {
@@ -1147,7 +1204,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             const userMessage: UtilityPromptTurn = { role: 'user', content: text }
             let through = priorThrough
             let summary = priorThrough !== null && priorCompaction !== null ? priorCompaction.summary : undefined
-            const assemble = (): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary)
+            const assemble = (): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary, preset.persona)
             const contextWindow = getModelContextLimit(getModelInfo(preset.model), db)
             if (contextWindow !== undefined) {
                 const lastShown = priorShown[priorShown.length - 1]
@@ -1165,7 +1222,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     let outcome: CompactionOutcome
                     try {
                         const fromIndex = through === null ? 0 : priorIds.indexOf(through) + 1
-                        outcome = await runCompaction(run, conversationId, preset, limits, target, {
+                        outcome = await runCompaction(run, conversationId, mode, preset, limits, target, {
                             previousSummary: through === null ? null : summary ?? null,
                             turns: priorShown.slice(fromIndex, target.coveredTo + 1).filter(carriesSummaryText),
                         })
@@ -1209,7 +1266,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 extractJson: '',
                 noJsonSchema: true,
                 blockPlugins: true,
-                usagePurpose: 'utility',
+                usagePurpose: mode,
                 usageSink: applyUsage,
                 usageProgress: (soFar) => {
                     runReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
@@ -1381,7 +1438,9 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     if (target === null || uncoveredCount(view.ids, view.through) < COMPACT_NOW_MIN_TURNS) {
         return 'refused'
     }
-    const preset: PresetCopy = { id: found.id, name: found.name, instructions: found.instructions, model: found.model, temperature: found.temperature, maxTokens: found.maxTokens }
+    // Summaries are persona-neutral: no persona is carried into this copy.
+    const preset: PresetCopy = { id: found.id, name: found.name, instructions: found.instructions, model: found.model, temperature: found.temperature, maxTokens: found.maxTokens, persona: '' }
+    const mode = getUtilityMode()
     const limits = readUtilityLimits(db)
     const conversationId = utilityConversation.conversationId
     const run = startUtilityRun(conversationId)
@@ -1393,13 +1452,13 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     utilityConversation.promptTooLong = false
     utilityConversation.compacting = true
     try {
-        // Plugin body interceptors never see a summary of a conversation that has a workspace (MC-3378).
-        if (workspaceId !== null) {
+        // Plugin body interceptors never see a summary of a conversation that has a workspace or is Hybrid (MC-3378, MC-7886).
+        if (suppressesInterceptors(mode, workspaceId)) {
             suppressInterceptorsFor(run.signal)
         }
         const current = sendingCompaction()
         const turns = utilityConversation.turns.slice(target.coveredFrom, target.coveredTo + 1).map(labelledTurn).filter(carriesSummaryText)
-        const outcome = await runCompaction(run, conversationId, preset, limits, target, { previousSummary: current === null ? null : current.summary, turns })
+        const outcome = await runCompaction(run, conversationId, mode, preset, limits, target, { previousSummary: current === null ? null : current.summary, turns })
         if (utilityConversation.conversationId === conversationId) {
             utilityConversation.compactionNote = outcome.status === 'stored' ? 'compacted' : outcome.status === 'failed' ? 'failed' : null
         }
@@ -1433,6 +1492,27 @@ export async function newUtilityConversation(confirmDiscard: () => Promise<boole
     stopUtility()
     clearOpenConversation()
     return true
+}
+
+/**
+ * Makes `mode` the open mode for an entry. A mode outside `RUNNABLE_MODES` changes nothing and asks nothing. The current
+ * mode is true. Unlocked (an empty idle conversation) the mode is set at once. Otherwise a New runs first, with the same ask
+ * (`newUtilityConversation`, which also holds the end-of-allowance hooks); declined changes nothing and resolves false.
+ */
+export async function enterUtilityMode(mode: string, confirmDiscard: () => Promise<boolean>): Promise<boolean> {
+    if (!RUNNABLE_MODES.includes(mode)) {
+        return false
+    }
+    if (utilityConversation.mode === mode) {
+        return true
+    }
+    if (!isUtilityWorkspaceLocked()) {
+        return setUtilityMode(mode)
+    }
+    if (!(await newUtilityConversation(confirmDiscard))) {
+        return false
+    }
+    return setUtilityMode(mode)
 }
 
 /**
@@ -1485,6 +1565,11 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     utilityConversation.compactionNote = null
     utilityConversation.promptTooLong = false
     utilityConversation.compacting = false
+    // Only a record mode this build can run is adopted (sound while RUNNABLE_MODES is a subset of UtilityMode); any other
+    // record opens read-only and leaves the open mode as it is. Opening never writes the record.
+    if (typeof target.record.mode === 'string' && RUNNABLE_MODES.includes(target.record.mode)) {
+        utilityConversation.mode = target.record.mode as UtilityMode
+    }
     utilityConversation.readOnly = readOnlyReason(target) ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
     return 'opened'
 }
