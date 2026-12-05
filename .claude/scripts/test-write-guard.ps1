@@ -232,7 +232,7 @@ Test-FixtureHook 'ungranted external temporary scratch for a scratch role' $unre
 $unregistered.agent_type = 'sonnet-coder'; Test-FixtureHook 'ungranted external temporary scratch for a writer role' $unregistered 0
 $unregistered.agent_type = 'code-reader'; Test-FixtureHook 'read-only role external scratch' $unregistered
 $unregistered.agent_type = 'opus-reviewer'; $unregistered.tool_input.file_path = Join-Path $repo 'src/unregistered.ts'; Test-FixtureHook 'ungranted repository target for a scratch role' $unregistered
-foreach ($scratchOnlyRole in @('designer', 'code-searcher', 'haiku-triager', 'doc-verifier', 'senior-advisor')) {
+foreach ($scratchOnlyRole in @('designer', 'code-searcher', 'haiku-triager', 'doc-verifier', 'senior-advisor', 'device-runner', 'device-tester')) {
     $probe = New-FixturePayload (Join-Path $fixture 'scratch-only-probe.md'); $probe.agent_id = 'scratch-only-agent'; $probe.agent_type = $scratchOnlyRole
     Test-FixtureHook "scratch-only role $scratchOnlyRole external temporary scratch" $probe 0
     $probe.tool_input.file_path = Join-Path $repo 'src/scratch-only.ts'; Test-FixtureHook "scratch-only role $scratchOnlyRole repository target" $probe
