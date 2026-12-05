@@ -91,66 +91,114 @@ export function createApprovalSlot(options: { armed: boolean, advisors: readonly
 }
 
 /**
- * The canonical text of a call's arguments for hashing; null when it cannot be rendered (a cycle, a throwing getter, a
- * bigint), which the gate treats as "no slot".
+ * The canonical text of a call's arguments, the one snapshot a slot verdict is bound to; null unless the arguments are
+ * plain data (strings, finite numbers, booleans, null, arrays and plain objects with enumerable own data properties
+ * only). An object with a getter, a non-enumerable key, a `toJSON` or another prototype can read differently each time, so
+ * equal text would not mean equal arguments; such a call gets no slot. Synchronous: it reads the arguments once.
  */
-function canonicalArgs(args: unknown): string | null {
+export function snapshotArgs(args: unknown): string | null {
     try {
-        return JSON.stringify(args, (_key, value) => {
-            if(value && typeof value === 'object' && !Array.isArray(value)) {
-                const sorted: Record<string, unknown> = {}
-                for(const key of Object.keys(value).sort()) {
-                    sorted[key] = (value as Record<string, unknown>)[key]
-                }
-                return sorted
-            }
-            return value
-        }) ?? null
+        return plainText(args, 0)
     } catch {
         return null
     }
 }
 
-/** SHA-256 hex of the arguments, or null when they cannot be rendered. Never throws. */
-export async function slotArgsHash(args: unknown): Promise<string | null> {
-    try {
-        const text = canonicalArgs(args)
-        if(text === null) {
+function plainText(value: unknown, depth: number): string | null {
+    if(depth > 32) {
+        return null
+    }
+    if(value === null || typeof value === 'boolean' || typeof value === 'string') {
+        return JSON.stringify(value)
+    }
+    if(typeof value === 'number') {
+        return Number.isFinite(value) ? JSON.stringify(value) : null
+    }
+    if(typeof value !== 'object') {
+        return null
+    }
+    if(Array.isArray(value)) {
+        const items: string[] = []
+        for(let index = 0; index < value.length; index++) {
+            const descriptor = Object.getOwnPropertyDescriptor(value, index)
+            if(!descriptor || !('value' in descriptor)) {
+                return null
+            }
+            const item = plainText(descriptor.value, depth + 1)
+            if(item === null) {
+                return null
+            }
+            items.push(item)
+        }
+        return Object.getOwnPropertyNames(value).length === value.length + 1 && Object.getOwnPropertySymbols(value).length === 0 ? `[${items.join(',')}]` : null
+    }
+    const proto = Object.getPrototypeOf(value)
+    if(proto !== Object.prototype && proto !== null) {
+        return null
+    }
+    if(Object.getOwnPropertySymbols(value).length > 0) {
+        return null
+    }
+    const entries: string[] = []
+    for(const key of Object.getOwnPropertyNames(value).sort()) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key)
+        if(!descriptor || !('value' in descriptor) || descriptor.enumerable !== true) {
             return null
         }
+        const item = plainText(descriptor.value, depth + 1)
+        if(item === null) {
+            return null
+        }
+        entries.push(`${JSON.stringify(key)}:${item}`)
+    }
+    return `{${entries.join(',')}}`
+}
+
+/** SHA-256 hex of a snapshot. Never throws; null when hashing fails. */
+export async function hashSnapshot(snapshot: string): Promise<string | null> {
+    try {
         const { sha256Hex } = await import('src/ts/assetHash')
-        return await sha256Hex(new TextEncoder().encode(text))
+        return await sha256Hex(new TextEncoder().encode(snapshot))
     } catch {
         return null
     }
 }
 
-/** The redacted descriptor of a call; null when its arguments cannot be hashed. */
+/** SHA-256 hex of the arguments, or null when they are not plain data. Never throws. */
+export async function slotArgsHash(args: unknown): Promise<string | null> {
+    const snapshot = snapshotArgs(args)
+    return snapshot === null ? null : hashSnapshot(snapshot)
+}
+
+/**
+ * The redacted descriptor of a call, built only from its snapshot (no live reads, nothing awaited before the fields are
+ * read), so the judge's view and its hash are one value. Null when the snapshot cannot be read or hashed.
+ */
 export async function buildSlotDescriptor(input: {
     cap: CapabilityClass
     tool: string
     ws: string | null
-    args: unknown
+    snapshot: string
     mode: 'utility' | 'hybrid' | 'rp'
 }): Promise<SlotDescriptor | null> {
-    const argsHash = await slotArgsHash(input.args)
-    if(argsHash === null) {
+    let parsed: unknown
+    try {
+        parsed = JSON.parse(input.snapshot)
+    } catch {
         return null
     }
-    const record = input.args && typeof input.args === 'object' ? input.args as Record<string, unknown> : {}
+    const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
     // Keyed by tool: a model-added field of another name must not set the size a judge sees.
     const field = input.tool === 'write_file' ? 'text' : input.tool === 'edit_file' ? 'new_text' : null
     const value = field === null ? undefined : record[field]
     const text = typeof value === 'string' ? value : null
-    return Object.freeze({
-        cap: input.cap,
-        tool: input.tool,
-        ws: input.ws,
-        path: workspacePathTarget(input.tool, input.args),
-        bytes: text === null ? null : new TextEncoder().encode(text).length,
-        mode: input.mode,
-        argsHash,
-    })
+    const path = workspacePathTarget(input.tool, parsed)
+    const bytes = text === null ? null : new TextEncoder().encode(text).length
+    const argsHash = await hashSnapshot(input.snapshot)
+    if(argsHash === null) {
+        return null
+    }
+    return Object.freeze({ cap: input.cap, tool: input.tool, ws: input.ws, path, bytes, mode: input.mode, argsHash })
 }
 
 /**

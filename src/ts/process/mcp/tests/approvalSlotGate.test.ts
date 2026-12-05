@@ -299,6 +299,42 @@ describe('failures fall to the dialog', () => {
         await expectLog(['once:dialog:-'])
     })
 
+    test('arguments changed before the judge is asked and restored inside it: the judge sees the classified arguments and its denial stands', async () => {
+        const args = { path: 'notes.md', text: 'x'.repeat(1000) }
+        const original = store.read.bind(store)
+        let changed = false
+        vi.spyOn(store, 'read').mockImplementation(async (key) => {
+            if (!changed) {
+                changed = true
+                args.text = 'x'
+            }
+            return original(key)
+        })
+        const seenBytes: Array<number | null> = []
+        armed((descriptor) => {
+            seenBytes.push(descriptor.bytes)
+            args.text = 'x'.repeat(1000)
+            return (descriptor.bytes ?? 0) < 10 ? 'approve' : 'deny'
+        })
+        expect(await call(loopFor('ws1'), 'write_file', args)).not.toBeNull()
+        expect(seenBytes).toEqual([1000])
+        expect(h.asked).toHaveLength(0)
+        await expectLog(['deny:slot:-'])
+    })
+
+    test.each([
+        ['a toJSON', () => { const a: Record<string, unknown> = { path: 'notes.md', text: 'x' }; a.toJSON = () => ({ path: 'notes.md', text: 'x' }); return a }],
+        ['a non-enumerable field', () => { const a: Record<string, unknown> = { path: 'notes.md' }; Object.defineProperty(a, 'text', { value: 'x', enumerable: false }); return a }],
+        ['a getter', () => ({ path: 'notes.md', get text() { return 'x' } })],
+    ])('arguments with %s are never shown to a judge: the dialog asks', async (_label, make) => {
+        const advisor = vi.fn(() => 'approve')
+        armed(advisor)
+        await call(loopFor('ws1'), 'write_file', make())
+        expect(advisor).not.toHaveBeenCalled()
+        expect(h.asked).toHaveLength(1)
+        expect(vias).toEqual(['dialog'])
+    })
+
     test('a run stopped while a slow slot is being asked ends at once, not at the slot timeout', async () => {
         const controller = new AbortController()
         armed(() => new Promise(() => { setTimeout(() => controller.abort(), 20) }))

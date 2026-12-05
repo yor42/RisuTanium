@@ -3,11 +3,11 @@
  * default slot, the test factory and the consult wrapper.
  */
 import { describe, expect, test, vi } from 'vitest'
-import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, createApprovalSlot, NO_APPROVAL_SLOT, slotArgsHash, slotEligible, type SlotAdvisor, type SlotDescriptor } from '../approvalSlot'
+import { activeApprovalSlot, buildSlotDescriptor, snapshotArgs, consultApprovalSlot, createApprovalSlot, NO_APPROVAL_SLOT, slotArgsHash, slotEligible, type SlotAdvisor, type SlotDescriptor } from '../approvalSlot'
 import { CAPABILITY_CLASSES } from '../toolCapability'
 
 async function descriptor(cap: SlotDescriptor['cap'] = 'workspace-write'): Promise<SlotDescriptor> {
-    const built = await buildSlotDescriptor({ cap, tool: 'write_file', ws: 'ws1', args: { path: 'a.md', text: 'héllo' }, mode: 'utility' })
+    const built = await buildSlotDescriptor({ cap, tool: 'write_file', ws: 'ws1', snapshot: snapshotArgs({ path: 'a.md', text: 'héllo' })!, mode: 'utility' })
     if (built === null) {
         throw new Error('descriptor')
     }
@@ -106,9 +106,30 @@ describe('failures are abstains', () => {
     })
 })
 
+describe('the snapshot is plain data only (equal text must mean equal arguments)', () => {
+    test('a toJSON, a non-enumerable key, a getter, a class instance, a symbol key and a sparse array give no snapshot', () => {
+        const withToJson: Record<string, unknown> = { path: 'a.md', text: 'x' }
+        withToJson.toJSON = () => ({ path: 'a.md', text: 'x' })
+        const hidden: Record<string, unknown> = { path: 'a.md' }
+        Object.defineProperty(hidden, 'text', { value: 'x', enumerable: false })
+        const getter = { path: 'a.md', get text() { return 'x' } }
+        class Args { path = 'a.md' }
+        const symbol: Record<PropertyKey, unknown> = { path: 'a.md' }
+        symbol[Symbol('s')] = 1
+        for (const bad of [withToJson, hidden, getter, new Args(), symbol, [1, , 3], { n: Infinity }, { f: () => 1 }, { u: undefined }]) {
+            expect(snapshotArgs(bad)).toBeNull()
+        }
+    })
+
+    test('plain data gives a key-order independent snapshot, and nested plain data is allowed', () => {
+        expect(snapshotArgs({ b: [1, 'x', null, true], a: { c: 'd' } })).toBe(snapshotArgs({ a: { c: 'd' }, b: [1, 'x', null, true] }))
+        expect(snapshotArgs(Object.create(null))).toBe('{}')
+    })
+})
+
 describe('the redacted descriptor', () => {
     test('carries class, tool, workspace, normalized path, byte size, mode and hash, and no argument text', async () => {
-        const built = await buildSlotDescriptor({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', args: { path: 'dir/a.md', text: 'héllo CANARY' }, mode: 'hybrid' })
+        const built = await buildSlotDescriptor({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', snapshot: snapshotArgs({ path: 'dir/a.md', text: 'héllo CANARY' })!, mode: 'hybrid' })
         expect(built).toMatchObject({ cap: 'workspace-write', tool: 'write_file', ws: 'ws1', path: 'dir/a.md', bytes: 13, mode: 'hybrid' })
         expect(built!.argsHash).toMatch(/^[0-9a-f]{64}$/)
         expect(JSON.stringify(built)).not.toContain('CANARY')
@@ -121,6 +142,6 @@ describe('the redacted descriptor', () => {
         const cyclic: Record<string, unknown> = {}
         cyclic.self = cyclic
         expect(await slotArgsHash(cyclic)).toBeNull()
-        expect(await buildSlotDescriptor({ cap: 'workspace-write', tool: 'write_file', ws: null, args: cyclic, mode: 'rp' })).toBeNull()
+        expect(snapshotArgs(cyclic)).toBeNull()
     })
 })
