@@ -5462,6 +5462,13 @@ export const languageKorean = {
         usagePriceUnknown: "가격 알 수 없음",
         capLabel: "토큰 한도",
         capHelp: "이 대화가 확인을 요청하기 전까지 사용할 수 있는 토큰 수입니다. 0이면 한도를 끕니다.",
+        compactionBoundary: "이 위쪽 턴은 모델에 보낼 때 요약됩니다. 전체 내용은 여기에 그대로 남습니다.",
+        compactionFailed: "이전 턴을 요약하지 못해 요약 없이 보냈습니다.",
+        compactionTooLong: "이 대화는 이 모델에 비해 너무 길 수 있습니다.",
+        compacting: "이전 턴을 요약하는 중…",
+        compactNow: "지금 압축",
+        compactNeedsPreset: "압축하려면 작업 프리셋을 선택하세요.",
+        compactNoAuto: "이 모델의 컨텍스트 크기를 알 수 없어 이전 턴을 자동으로 요약하지 않습니다.",
         turnUnreadable: "(이 턴은 표시할 수 없습니다)",
 
         savedCopyShortened: "복사본이 줄어들었습니다",

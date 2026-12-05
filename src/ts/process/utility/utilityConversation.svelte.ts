@@ -4,6 +4,7 @@ import type { Database } from '../../storage/database.svelte'
 import { getPageStorageMode } from '../../storage/pageStorageMode'
 import { isAndroidTransport, isDesktopTransport } from '../../storage/tauriByteTransport'
 import { DBState } from '../../stores.svelte'
+import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { UsageSinkEntry } from '../../usage/usageCapture'
 import type { TaskPreset } from './taskPreset'
@@ -14,10 +15,17 @@ import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
 import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
 import { WORKSPACE_TOOLS } from '../mcp/workspaceclient'
-import { assembleUtilityPrompt, type UtilityPromptTurn } from './utilityPrompt'
+import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
-import { checkUserTurn, readOnlyReason, TURN_STATES, type Conversation, type ReadOnlyReason, type Step, type Turn } from './conversations/conversationModel'
+import {
+    checkUserTurn, readCompaction, readLastPrompt, readOnlyReason, TURN_STATES, type Compaction, type Conversation, type ReadOnlyReason, type Step, type Turn,
+} from './conversations/conversationModel'
+import {
+    checkSummary, compactionTarget, COMPACT_NOW_MIN_TURNS, effectiveSummaryBytes, overWindow, shouldAutoCompact, summaryMaxTokens, uncoveredCount,
+    type CompactionTarget,
+} from './conversations/compaction'
+import { getModelContextLimit } from '../../model/modelData/modelDataService.svelte'
 import {
     appendUserTurn, canAddConversation, continueCapped, conversationBytes, createConversation, deleteAllConversations, deleteConversation, deleteOldest,
     deletionCandidates, entryGuardTripped, getSavedConversation, newConversationRecord, readableConversations, recordPresetOf, saveUnsavedWhole,
@@ -95,7 +103,24 @@ export interface UtilityConversationState {
     usage: ConversationUsage
     /** The open conversation's token cap and the allowance a Continue or an edit set. */
     cap: CapField
+    /** The compaction of the open conversation, saved or not. The shown and stored turns are never changed by it; only what is sent is. */
+    compaction: Compaction | null
+    /** The size of the last main request's prompt, reported or estimated, or null when unknown (also after a compaction). */
+    lastPrompt: LastPrompt | null
+    /** What the last send or Compact now did about compaction. Transient: never persisted, cleared by each send, New and open. */
+    compactionNote: CompactionNote | null
+    /** True when the last send's prompt was still over the model's window after any compaction. Transient, like `compactionNote`. */
+    promptTooLong: boolean
+    /** True while a summary request is in flight. */
+    compacting: boolean
 }
+
+export interface LastPrompt {
+    tokens: number
+    source: 'reported' | 'estimate'
+}
+
+export type CompactionNote = 'compacted' | 'failed'
 
 /** The files a run's instructions came from: WorkspaceInstructions without the text itself. */
 export type InstructionSummary = Omit<WorkspaceInstructions, 'text'>
@@ -116,6 +141,11 @@ export const utilityConversation: UtilityConversationState = $state({
     preparing: false,
     usage: emptyUsage(),
     cap: {},
+    compaction: null,
+    lastPrompt: null,
+    compactionNote: null,
+    promptTooLong: false,
+    compacting: false,
 })
 
 /**
@@ -359,7 +389,28 @@ function persistUsage(conversationId: string): void {
     writeRecordField(conversationId, { key: 'usage', value: usageJson(utilityConversation.usage) })
 }
 
-/** After an unsaved conversation was saved: the usage and cap it gathered while unsaved go to its new record. */
+/** Writes `compaction` to the saved copy of `conversationId` (the writer asks for an immediate save); an unsaved or deleted conversation ignores it. */
+function persistCompaction(conversationId: string, compaction: Compaction): void {
+    writeRecordField(conversationId, {
+        key: 'compaction',
+        value: { summary: compaction.summary, through: compaction.through, createdAt: compaction.createdAt, modelKey: compaction.modelKey },
+    })
+}
+
+/** Writes the open conversation's last prompt size to its saved copy; an unsaved or deleted conversation ignores it. */
+function persistLastPrompt(conversationId: string): void {
+    const last = utilityConversation.lastPrompt
+    if (last !== null) {
+        writeRecordField(conversationId, { key: 'lastPrompt', value: { tokens: last.tokens, source: last.source } })
+    }
+}
+
+/** A stored compaction makes the saved last prompt size stale: null reads back as absent, so a reopen starts from a full estimate. */
+function clearStoredLastPrompt(conversationId: string): void {
+    writeRecordField(conversationId, { key: 'lastPrompt', value: null })
+}
+
+/** After an unsaved conversation was saved: the usage, cap, compaction and last prompt it gathered while unsaved go to its new record. */
 function persistGathered(conversationId: string): void {
     if (!isEmptyUsage(utilityConversation.usage)) {
         persistUsage(conversationId)
@@ -367,6 +418,147 @@ function persistGathered(conversationId: string): void {
     if (Object.keys(capJson(utilityConversation.cap)).length > 0) {
         persistCap(conversationId)
     }
+    if (utilityConversation.compaction !== null) {
+        persistCompaction(conversationId, utilityConversation.compaction)
+    }
+    persistLastPrompt(conversationId)
+}
+
+/**
+ * Adds one settled attempt's usage to `conversationId`. The open conversation takes it in memory and in its saved copy; after
+ * the user moved on, a saved copy still takes it, and a deleted or never-saved one drops it.
+ */
+function addUsageTo(conversationId: string, entry: UsageSinkEntry): void {
+    if (utilityConversation.conversationId === conversationId) {
+        utilityConversation.usage = addUsage(utilityConversation.usage, entry)
+        persistUsage(conversationId)
+        return
+    }
+    const saved = getSavedConversation(conversationId)
+    if (saved !== undefined) {
+        const stored = readUsage(saved.record.usage)
+        if (!stored.memoryOnly) {
+            writeRecordField(conversationId, { key: 'usage', value: usageJson(addUsage(stored, entry)) })
+        }
+    }
+}
+
+/**
+ * Keeps a new compaction. The open conversation holds it in memory (its last prompt size no longer describes what is sent,
+ * so it is dropped from memory) and writes it. For a conversation the user moved away from while the summary was made, a
+ * saved copy takes it only when its stored turns still contain `through` and it holds no newer compaction; a deleted
+ * conversation takes nothing.
+ */
+function storeCompaction(conversationId: string, compaction: Compaction): void {
+    if (utilityConversation.conversationId === conversationId) {
+        utilityConversation.compaction = compaction
+        utilityConversation.lastPrompt = null
+        persistCompaction(conversationId, compaction)
+        clearStoredLastPrompt(conversationId)
+        return
+    }
+    const saved = getSavedConversation(conversationId)
+    if (saved === undefined || !saved.turns.some((turn) => turn.id === compaction.through)) {
+        return
+    }
+    const stored = readCompaction(saved)
+    if (stored !== undefined && stored.createdAt >= compaction.createdAt) {
+        return
+    }
+    persistCompaction(conversationId, compaction)
+    clearStoredLastPrompt(conversationId)
+}
+
+/** The compaction the open conversation sends with, or null when it has none or its `through` is not among the shown turns. */
+function sendingCompaction(): Compaction | null {
+    const compaction = utilityConversation.compaction
+    return compaction !== null && utilityConversation.turnMeta.some((meta) => meta.id === compaction.through) ? compaction : null
+}
+
+/** A turn a summary request reads: one with text, or a stopped or failed one (its label and error say how it ended). */
+function carriesSummaryText(turn: LabelledTurn): boolean {
+    return turn.content !== '' || turn.state !== undefined
+}
+
+/** A shown turn as a summary request reads it, labelled when it was stopped or failed. */
+function labelledTurn(turn: UtilityTurn): LabelledTurn {
+    const labelled: LabelledTurn = { role: turn.role, content: turn.content }
+    if (turn.role === 'assistant' && (turn.state === 'stopped' || turn.state === 'failed')) {
+        labelled.state = turn.state
+        if (turn.state === 'failed' && turn.error !== undefined) {
+            labelled.error = turn.error
+        }
+    }
+    return labelled
+}
+
+/**
+ * The prompt size as the global tokenizer counts it (not the preset's model), plus a small per-message overhead. A tokenizer
+ * that fails counts as 0: compaction is best effort and must not fail the send.
+ */
+async function estimatePrompt(messages: readonly OpenAIChat[]): Promise<number> {
+    try {
+        // Loaded on first use: the tokenizer pulls in the whole chat pipeline. Every send whose model window is known loads it; a send whose window is unknown never does.
+        const { tokenizeNum } = await import('../../tokenizer')
+        let total = 0
+        for (const message of messages) {
+            total += (await tokenizeNum(message.content)).length + 4
+        }
+        return total
+    }
+    catch {
+        return 0
+    }
+}
+
+/** What a summary request reads: the summary so far (folded in) and the turns it newly covers. */
+interface CompactionInput {
+    previousSummary: string | null
+    turns: LabelledTurn[]
+}
+
+type CompactionOutcome = { status: 'stored', compaction: Compaction } | { status: 'failed' } | { status: 'aborted' }
+
+/**
+ * The summary step shared by the automatic compaction and Compact now (MC-7202: the same model and connection as the
+ * conversation). One request, no retry. A stop at any point after the request stores nothing; an unusable or over-limit
+ * summary is a failure and is never cut. The conversation's turns are never touched; only the compaction is kept.
+ */
+async function runCompaction(run: UtilityRun, conversationId: string, preset: PresetCopy, limits: UtilityLimits, target: CompactionTarget, input: CompactionInput): Promise<CompactionOutcome> {
+    const summaryBytes = effectiveSummaryBytes(limits)
+    let result: requestDataResponse
+    try {
+        result = await requestChatDataMain({
+            formated: assembleCompactionPrompt(input.previousSummary, input.turns),
+            bias: {},
+            staticModel: preset.model,
+            tools: [],
+            noMultiGen: true,
+            useStreaming: false,
+            maxTokens: summaryMaxTokens(preset.maxTokens, summaryBytes),
+            extractJson: '',
+            noJsonSchema: true,
+            blockPlugins: true,
+            usagePurpose: 'utility',
+            usageSink: (entry) => addUsageTo(conversationId, entry),
+        }, 'model', run.signal)
+    }
+    catch {
+        return run.signal.aborted ? { status: 'aborted' } : { status: 'failed' }
+    }
+    if (run.signal.aborted) {
+        return { status: 'aborted' }
+    }
+    if (result.type !== 'success' || typeof result.result !== 'string') {
+        return { status: 'failed' }
+    }
+    const checked = checkSummary(result.result, summaryBytes)
+    if (!checked.ok) {
+        return { status: 'failed' }
+    }
+    const compaction: Compaction = { summary: checked.summary, through: target.through, createdAt: Date.now(), modelKey: preset.model }
+    storeCompaction(conversationId, compaction)
+    return { status: 'stored', compaction }
 }
 
 /** Sets the open conversation's cap to `cap` and keeps the saved copy in step. */
@@ -484,6 +676,11 @@ function clearOpenConversation(): void {
     utilityConversation.readOnly = null
     utilityConversation.usage = emptyUsage()
     utilityConversation.cap = {}
+    utilityConversation.compaction = null
+    utilityConversation.lastPrompt = null
+    utilityConversation.compactionNote = null
+    utilityConversation.promptTooLong = false
+    utilityConversation.compacting = false
     // A server allowed for the old conversation ends with it.
     noteActiveConversation(null)
 }
@@ -752,10 +949,18 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         }
     }
 
-    const prior: UtilityPromptTurn[] = utilityConversation.turns
-        .slice(0, keepTurns)
-        .filter((turn) => turn.content !== '')
-        .map((turn) => ({ role: turn.role, content: turn.content }))
+    // The turns before this send, with their ids, as copies: what is sent and what a summary covers are taken from these.
+    const priorShown: LabelledTurn[] = utilityConversation.turns.slice(0, keepTurns).map(labelledTurn)
+    const priorIds: string[] = utilityConversation.turnMeta.slice(0, keepTurns).map((meta) => meta.id)
+    const priorCompaction = sendingCompaction()
+    const priorThrough = priorCompaction !== null && priorIds.includes(priorCompaction.through) ? priorCompaction.through : null
+    // The turns a prompt carries after the compaction point `through` (all of them when null); empty turns carry nothing.
+    const promptTurnsAfter = (through: string | null): UtilityPromptTurn[] => priorShown
+        .slice(through === null ? 0 : priorIds.indexOf(through) + 1)
+        .filter((shown) => shown.content !== '')
+        .map((shown) => ({ role: shown.role, content: shown.content }))
+    utilityConversation.compactionNote = null
+    utilityConversation.promptTooLong = false
     if (again !== null) {
         utilityConversation.turns.splice(keepTurns, utilityConversation.turns.length - keepTurns)
         utilityConversation.turnMeta.splice(keepTurns, utilityConversation.turnMeta.length - keepTurns)
@@ -828,6 +1033,10 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             toolLoop.conversation = { key: `utility:${conversationId}`, mode: 'utility' }
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
+            // The first round's prompt size of the main request (input and cache), and the compaction point it was sent with.
+            // The usage meter sums every tool round, so only the first round is the size of one prompt.
+            let firstRound: number | null = null
+            let sentThrough: string | null = priorThrough
             let pendingBudget: Promise<'go' | 'stop'> | null = null
             const askInRun = async (): Promise<'go' | 'stop'> => {
                 const used = usedTokens(utilityConversation.usage) + runReported
@@ -859,20 +1068,20 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     return 'stop'
                 }
             }
+            // The main request's sink: the usage, and the size of one prompt: the first round's when rounds were reported,
+            // else the reported or estimated total. A summary request's sink adds usage only, so it never sets the last prompt.
             const applyUsage = (entry: UsageSinkEntry): void => {
                 runReported = 0
-                if (utilityConversation.conversationId === conversationId) {
-                    utilityConversation.usage = addUsage(utilityConversation.usage, entry)
-                    persistUsage(conversationId)
-                    return
-                }
-                // The user moved on: a saved copy still takes the usage; a deleted or never-saved one drops it.
-                const saved = getSavedConversation(conversationId)
-                if (saved !== undefined) {
-                    const stored = readUsage(saved.record.usage)
-                    if (!stored.memoryOnly) {
-                        writeRecordField(conversationId, { key: 'usage', value: usageJson(addUsage(stored, entry)) })
-                    }
+                addUsageTo(conversationId, entry)
+                const sent: LastPrompt | null = firstRound !== null
+                    ? { tokens: firstRound, source: 'reported' }
+                    : entry.reported !== null
+                        ? { tokens: entry.reported.input + entry.reported.cacheRead + entry.reported.cacheWrite, source: 'reported' }
+                        : entry.estimated !== null ? { tokens: entry.estimated.input, source: 'estimate' } : null
+                // A size measured under an earlier compaction no longer describes what the next send carries.
+                if (sent !== null && utilityConversation.conversationId === conversationId && (sendingCompaction()?.through ?? null) === sentThrough) {
+                    utilityConversation.lastPrompt = sent
+                    persistLastPrompt(conversationId)
                 }
             }
             // A conversation server grant is offered and honoured only for the conversation now open (#1265).
@@ -899,8 +1108,63 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     utilityConversation.instructions = { truncated: built.truncated, damaged: built.damaged, agentsPaths: built.agentsPaths, skills: built.skills }
                 }
             }
+            // Automatic compaction (MC-7202, MC-7205c, MC-7206): before the main request and after the pre-send cap gate, never
+            // inside the tool loop. The prompt is sized as it would be sent; at 80% of the model's window a summary replaces the
+            // older turns in what is sent (the stored turns are untouched). An unknown window never compacts.
+            const userMessage: UtilityPromptTurn = { role: 'user', content: text }
+            let through = priorThrough
+            let summary = priorThrough !== null && priorCompaction !== null ? priorCompaction.summary : undefined
+            const assemble = (): OpenAIChat[] => assembleUtilityPrompt(preset, [...promptTurnsAfter(through), userMessage], instructions, summary)
+            const contextWindow = getModelContextLimit(getModelInfo(preset.model), db)
+            if (contextWindow !== undefined) {
+                const lastShown = priorShown[priorShown.length - 1]
+                const last = utilityConversation.lastPrompt
+                const promptSize = last !== null && again === null && lastShown !== undefined && lastShown.role === 'assistant' && lastShown.content !== ''
+                    ? last.tokens + await estimatePrompt([{ role: 'assistant', content: lastShown.content }, userMessage])
+                    : await estimatePrompt(assemble())
+                let size = promptSize
+                const ids = [...priorIds, userTurn.id]
+                const target = shouldAutoCompact(promptSize, contextWindow)
+                    ? compactionTarget(ids, [...priorShown.map((shown) => shown.role), 'user'], through)
+                    : null
+                if (target !== null) {
+                    utilityConversation.compacting = true
+                    let outcome: CompactionOutcome
+                    try {
+                        const fromIndex = through === null ? 0 : priorIds.indexOf(through) + 1
+                        outcome = await runCompaction(run, conversationId, preset, limits, target, {
+                            previousSummary: through === null ? null : summary ?? null,
+                            turns: priorShown.slice(fromIndex, target.coveredTo + 1).filter(carriesSummaryText),
+                        })
+                    }
+                    finally {
+                        if (utilityConversation.conversationId === conversationId) {
+                            utilityConversation.compacting = false
+                        }
+                    }
+                    if (outcome.status === 'aborted') {
+                        turn.state = 'stopped'
+                        return { status: 'sent', saved: persisted, notice }
+                    }
+                    if (outcome.status === 'stored') {
+                        through = target.through
+                        summary = outcome.compaction.summary
+                        size = await estimatePrompt(assemble())
+                        if (utilityConversation.conversationId === conversationId) {
+                            utilityConversation.compactionNote = 'compacted'
+                        }
+                    }
+                    else if (utilityConversation.conversationId === conversationId) {
+                        utilityConversation.compactionNote = 'failed'
+                    }
+                }
+                if (overWindow(size, contextWindow) && utilityConversation.conversationId === conversationId) {
+                    utilityConversation.promptTooLong = true
+                }
+            }
+            sentThrough = through
             const result = await requestChatDataMain({
-                formated: assembleUtilityPrompt(preset, [...prior, { role: 'user', content: text }], instructions),
+                formated: assemble(),
                 bias: {},
                 staticModel: preset.model,
                 tools,
@@ -916,6 +1180,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 usageSink: applyUsage,
                 usageProgress: (soFar) => {
                     runReported = soFar.input + soFar.output + soFar.cacheRead + soFar.cacheWrite
+                    firstRound ??= soFar.input + soFar.cacheRead + soFar.cacheWrite
                 },
             }, 'model', run.signal)
             await settleTurn(result, turn, run.signal)
@@ -991,6 +1256,123 @@ export function stopUtility(): void {
     }
 }
 
+/** The ids, roles and compaction point of the shown turns, as a compaction target is judged from them. */
+function compactionView(): { ids: string[], roles: ('user' | 'assistant')[], through: string | null } {
+    const compaction = sendingCompaction()
+    return {
+        ids: utilityConversation.turnMeta.map((meta) => meta.id),
+        roles: utilityConversation.turns.map((shown) => shown.role),
+        through: compaction === null ? null : compaction.through,
+    }
+}
+
+export type CompactNowReason = 'no-preset' | 'running' | 'read-only' | 'too-few' | 'refused'
+
+export interface UtilityCompactionView {
+    /** The id of the last turn the current summary covers, or null. */
+    through: string | null
+    note: CompactionNote | null
+    /** The last send's prompt was still over the model's window; it can show beside a 'failed' note. */
+    tooLong: boolean
+    compacting: boolean
+    canCompactNow: boolean
+    /** Why Compact now is off, or null when it is on. */
+    compactNowReason: CompactNowReason | null
+    /** Whether the chosen preset's model has a known context window (false when no preset is chosen). */
+    windowKnown: boolean
+}
+
+/** What the screen shows about compaction for the open conversation and the chosen preset. */
+export function getUtilityCompaction(): UtilityCompactionView {
+    const db = DBState.db
+    const preset = db.taskPresets?.find((candidate) => candidate.id === utilitySelection.presetId)
+    const view = compactionView()
+    const workspaceId = utilityConversation.workspaceId
+    let reason: CompactNowReason | null = null
+    if (preset === undefined) {
+        reason = 'no-preset'
+    }
+    else if (utilityConversation.runId !== null || utilityConversation.preparing) {
+        reason = 'running'
+    }
+    else if (utilityConversation.readOnly !== null || (workspaceId !== null && !hasWorkspace(workspaceId))) {
+        reason = 'read-only'
+    }
+    else if (uncoveredCount(view.ids, view.through) < COMPACT_NOW_MIN_TURNS || compactionTarget(view.ids, view.roles, view.through) === null) {
+        reason = 'too-few'
+    }
+    else if (utilityRefusal(preset, db) !== null || !utilityAvailable()) {
+        reason = 'refused'
+    }
+    return {
+        through: view.through,
+        note: utilityConversation.compactionNote,
+        tooLong: utilityConversation.promptTooLong,
+        compacting: utilityConversation.compacting,
+        canCompactNow: reason === null,
+        compactNowReason: reason,
+        windowKnown: preset !== undefined && getModelContextLimit(getModelInfo(preset.model), db) !== undefined,
+    }
+}
+
+/**
+ * Summarizes the older turns of the open conversation now (Compact now). It covers every turn before the newest user
+ * turn that the current summary does not, so it needs at least `COMPACT_NOW_MIN_TURNS` such turns and no live run. It is
+ * a run of its own: Stop aborts it, and a delete of the conversation aborts it and stores nothing.
+ */
+export async function compactUtilityNow(presetId: string): Promise<'stored' | 'failed' | 'aborted' | 'refused'> {
+    const db = DBState.db
+    if (utilityConversation.runId !== null || utilityConversation.preparing || utilityConversation.readOnly !== null) {
+        return 'refused'
+    }
+    const found = db.taskPresets?.find((candidate) => candidate.id === presetId)
+    if (!found || utilityRefusal(found, db) !== null || !utilityAvailable()) {
+        return 'refused'
+    }
+    const workspaceId = getUtilityWorkspace()
+    if (workspaceId !== null && !hasWorkspace(workspaceId)) {
+        return 'refused'
+    }
+    const view = compactionView()
+    const target = compactionTarget(view.ids, view.roles, view.through)
+    if (target === null || uncoveredCount(view.ids, view.through) < COMPACT_NOW_MIN_TURNS) {
+        return 'refused'
+    }
+    const preset: PresetCopy = { id: found.id, name: found.name, instructions: found.instructions, model: found.model, temperature: found.temperature, maxTokens: found.maxTokens }
+    const limits = readUtilityLimits(db)
+    const conversationId = utilityConversation.conversationId
+    const run = startUtilityRun(conversationId)
+    if (run === null) {
+        return 'refused'
+    }
+    utilityConversation.runId = run.id
+    utilityConversation.compactionNote = null
+    utilityConversation.promptTooLong = false
+    utilityConversation.compacting = true
+    try {
+        // Plugin body interceptors never see a summary of a conversation that has a workspace (MC-3378).
+        if (workspaceId !== null) {
+            suppressInterceptorsFor(run.signal)
+        }
+        const current = sendingCompaction()
+        const turns = utilityConversation.turns.slice(target.coveredFrom, target.coveredTo + 1).map(labelledTurn).filter(carriesSummaryText)
+        const outcome = await runCompaction(run, conversationId, preset, limits, target, { previousSummary: current === null ? null : current.summary, turns })
+        if (utilityConversation.conversationId === conversationId) {
+            utilityConversation.compactionNote = outcome.status === 'stored' ? 'compacted' : outcome.status === 'failed' ? 'failed' : null
+        }
+        return outcome.status
+    }
+    finally {
+        if (utilityConversation.conversationId === conversationId) {
+            utilityConversation.compacting = false
+        }
+        run.end()
+        if (utilityConversation.runId === run.id) {
+            utilityConversation.runId = null
+        }
+    }
+}
+
 /** A New or an open-other asks first when a run is live or the open conversation is unsaved and not empty. */
 function needsDiscardAsk(): boolean {
     return utilityConversation.runId !== null || (!isUtilityConversationSaved() && utilityConversation.turns.length > 0)
@@ -1051,6 +1433,14 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     }
     utilityConversation.usage = readUsage(target.record.usage)
     utilityConversation.cap = readCap(target.record.cap)
+    utilityConversation.compaction = readCompaction(target) ?? null
+    const storedPrompt = readLastPrompt(target)
+    utilityConversation.lastPrompt = storedPrompt === undefined
+        ? null
+        : { tokens: storedPrompt.tokens, source: storedPrompt.source === 'reported' ? 'reported' : 'estimate' }
+    utilityConversation.compactionNote = null
+    utilityConversation.promptTooLong = false
+    utilityConversation.compacting = false
     utilityConversation.readOnly = readOnlyReason(target) ?? (workspaceId !== null && !hasWorkspace(workspaceId) ? 'workspace' : null)
     return 'opened'
 }

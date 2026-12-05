@@ -5506,6 +5506,13 @@ export const languageChineseTraditional = {
         "usagePriceUnknown": "價格未知",
         "capLabel": "Token 上限",
         "capHelp": "此對話在詢問確認前可使用的 token 數。0 表示關閉上限。",
+        "compactionBoundary": "上方的輪次在傳送給模型時會被摘要，完整內容仍保留在此處。",
+        "compactionFailed": "無法摘要之前的輪次，已在沒有摘要的情況下傳送。",
+        "compactionTooLong": "此對話對該模型來說可能過長。",
+        "compacting": "正在摘要之前的輪次…",
+        "compactNow": "立即壓縮",
+        "compactNeedsPreset": "請選擇任務預設以進行壓縮。",
+        "compactNoAuto": "該模型的上下文長度未知，因此不會自動摘要之前的輪次。",
         "turnUnreadable": "（無法顯示此輪）",
 
         "savedCopyShortened": "已儲存的副本被縮短",

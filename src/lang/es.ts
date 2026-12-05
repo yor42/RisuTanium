@@ -5474,6 +5474,13 @@ export const languageSpanish = {
         usagePriceUnknown: "precio desconocido",
         capLabel: "Límite de tokens",
         capHelp: "Tokens que puede usar esta conversación antes de preguntar. 0 desactiva el límite.",
+        compactionBoundary: "Los turnos de arriba se resumen al enviarlos al modelo. El texto completo se conserva aquí.",
+        compactionFailed: "No se pudieron resumir los turnos anteriores; se envió sin resumen.",
+        compactionTooLong: "Esta conversación puede ser demasiado larga para este modelo.",
+        compacting: "Resumiendo los turnos anteriores…",
+        compactNow: "Compactar ahora",
+        compactNeedsPreset: "Elige un preset de tarea para compactar.",
+        compactNoAuto: "Se desconoce el tamaño de contexto de este modelo, así que los turnos anteriores no se resumen automáticamente.",
         turnUnreadable: "(este turno no se puede mostrar)",
 
         savedCopyShortened: "Copia guardada acortada",

@@ -5615,6 +5615,13 @@ export const languageJapanese = {
         usagePriceUnknown: "価格不明",
         capLabel: "トークン上限",
         capHelp: "確認を求めるまでにこの会話が使えるトークン数です。0 で上限をオフにします。",
+        compactionBoundary: "上のターンはモデルへの送信時に要約されます。全文はここに残ります。",
+        compactionFailed: "以前のターンを要約できなかったため、要約なしで送信しました。",
+        compactionTooLong: "この会話はこのモデルには長すぎる可能性があります。",
+        compacting: "以前のターンを要約中…",
+        compactNow: "今すぐ圧縮",
+        compactNeedsPreset: "圧縮するにはタスクプリセットを選択してください。",
+        compactNoAuto: "このモデルのコンテキストサイズが不明なため、以前のターンは自動で要約されません。",
         turnUnreadable: "（このターンは表示できません）",
 
         savedCopyShortened: "保存されたコピーが短縮されました",
