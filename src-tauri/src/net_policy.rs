@@ -17,6 +17,9 @@ use std::sync::Arc;
 /// Prefix of every refusal text; the TypeScript side recognises it.
 pub const BLOCKED_MARKER: &str = "NATIVE_DESTINATION_BLOCKED";
 
+/// Prefix of the refusal text for a redirect that leaves the request's origin.
+pub const REDIRECT_MARKER: &str = "NATIVE_REDIRECT_REFUSED";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Loopback,
@@ -24,12 +27,16 @@ pub enum Kind {
     Public,
 }
 
-/// The wire form is `{"allowPrivate": bool}`. A malformed policy fails the
+/// The wire form is `{"allowPrivate": bool}` plus an optional
+/// `sameOriginRedirects` flag that defaults to false. A malformed policy fails the
 /// command's argument deserialization, so no request is made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NetPolicy {
     pub allow_private: bool,
+    /// Refuses any redirect hop that changes scheme, host or port.
+    #[serde(default)]
+    pub same_origin_redirects: bool,
 }
 
 /// Name lookup, injectable so tests need no real DNS.
@@ -45,6 +52,10 @@ pub fn system_lookup() -> Lookup {
 
 pub fn blocked_message(host: &str) -> String {
     format!("{} (private): {}", BLOCKED_MARKER, host)
+}
+
+pub fn redirect_refused_message(host: &str) -> String {
+    format!("{} (cross-origin): {}", REDIRECT_MARKER, host)
 }
 
 fn classify_v4(bytes: [u8; 4]) -> Kind {
@@ -271,11 +282,11 @@ mod tests {
         let parse_policy = |value: serde_json::Value| serde_json::from_value::<NetPolicy>(value);
         assert_eq!(
             parse_policy(serde_json::json!({ "allowPrivate": false })).unwrap(),
-            NetPolicy { allow_private: false }
+            NetPolicy { allow_private: false, same_origin_redirects: false }
         );
         assert_eq!(
             parse_policy(serde_json::json!({ "allowPrivate": true })).unwrap(),
-            NetPolicy { allow_private: true }
+            NetPolicy { allow_private: true, same_origin_redirects: false }
         );
         assert!(parse_policy(serde_json::json!({ "allow_private": true })).is_err());
     }
@@ -295,20 +306,51 @@ mod tests {
     }
 
     #[test]
+    fn same_origin_redirects_is_optional_and_camel_case_only() {
+        let parse_policy = |value: serde_json::Value| serde_json::from_value::<NetPolicy>(value);
+        let without = parse_policy(serde_json::json!({ "allowPrivate": true })).unwrap();
+        assert!(!without.same_origin_redirects);
+        let with = parse_policy(
+            serde_json::json!({ "allowPrivate": false, "sameOriginRedirects": true }),
+        )
+        .unwrap();
+        assert!(with.same_origin_redirects);
+        assert!(!with.allow_private);
+        assert!(parse_policy(
+            serde_json::json!({ "allowPrivate": true, "same_origin_redirects": true })
+        )
+        .is_err());
+        assert!(parse_policy(
+            serde_json::json!({ "allowPrivate": true, "sameOriginRedirects": "yes" })
+        )
+        .is_err());
+        // The flag alone, without allowPrivate, is still a malformed policy.
+        assert!(parse_policy(serde_json::json!({ "sameOriginRedirects": true })).is_err());
+    }
+
+    #[test]
+    fn redirect_refusal_text_carries_the_marker_and_host() {
+        let message = redirect_refused_message("other.test");
+        assert!(message.starts_with(REDIRECT_MARKER), "got: {}", message);
+        assert!(message.contains("other.test"), "got: {}", message);
+        assert_ne!(REDIRECT_MARKER, BLOCKED_MARKER);
+    }
+
+    #[test]
     fn optional_policy_maps_null_to_none() {
         let absent: Option<NetPolicy> = serde_json::from_value(serde_json::Value::Null).unwrap();
         assert_eq!(absent, None);
         let present: Option<NetPolicy> =
             serde_json::from_value(serde_json::json!({ "allowPrivate": true })).unwrap();
-        assert_eq!(present, Some(NetPolicy { allow_private: true }));
+        assert_eq!(present, Some(NetPolicy { allow_private: true, same_origin_redirects: false }));
     }
 
     #[test]
     fn literal_refusal_honours_the_toggle_for_private_literals() {
         let url = url::Url::parse("http://10.0.0.1/").unwrap();
-        assert_eq!(literal_refusal(&url, &NetPolicy { allow_private: true }), None);
+        assert_eq!(literal_refusal(&url, &NetPolicy { allow_private: true, same_origin_redirects: false }), None);
         assert_eq!(
-            literal_refusal(&url, &NetPolicy { allow_private: false }),
+            literal_refusal(&url, &NetPolicy { allow_private: false, same_origin_redirects: false }),
             Some("10.0.0.1".to_string())
         );
     }
@@ -328,11 +370,11 @@ mod tests {
     #[test]
     fn resolver_refuses_a_private_resolution() {
         let lookup = fixed_lookup(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)));
-        let message = resolve_with(NetPolicy { allow_private: false }, lookup.clone())
+        let message = resolve_with(NetPolicy { allow_private: false, same_origin_redirects: false }, lookup.clone())
             .expect_err("private answer must be refused");
         assert!(message.contains(BLOCKED_MARKER), "got: {}", message);
         assert!(message.contains("box.test"), "got: {}", message);
-        let allowed = resolve_with(NetPolicy { allow_private: true }, lookup)
+        let allowed = resolve_with(NetPolicy { allow_private: true, same_origin_redirects: false }, lookup)
             .expect("opted-in private answer must resolve");
         assert_eq!(allowed.len(), 1);
     }
@@ -340,7 +382,7 @@ mod tests {
     #[test]
     fn resolver_returns_exactly_the_checked_addresses() {
         let loopback = fixed_lookup(IpAddr::V4(Ipv4Addr::LOCALHOST));
-        let resolved = resolve_with(NetPolicy { allow_private: false }, loopback)
+        let resolved = resolve_with(NetPolicy { allow_private: false, same_origin_redirects: false }, loopback)
             .expect("loopback must resolve");
         assert_eq!(resolved, vec![SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)]);
         let mixed: Lookup = Arc::new(|_host: &str, port: u16| {
@@ -349,6 +391,6 @@ mod tests {
                 SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5)), port),
             ])
         });
-        assert!(resolve_with(NetPolicy { allow_private: false }, mixed).is_err());
+        assert!(resolve_with(NetPolicy { allow_private: false, same_origin_redirects: false }, mixed).is_err());
     }
 }

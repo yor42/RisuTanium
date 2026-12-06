@@ -1,0 +1,385 @@
+import { language } from 'src/lang'
+import { connectionKey } from '../../connections/keyAccess'
+import { VaultKeyUnavailableError } from '../../connections/keyVaultStore.svelte'
+import { getAllowPrivate } from '../../network/privateNetworkConsent'
+import { hasServerLanConsent } from '../../network/mcpServerNetworkConsent'
+import { isTauri as platformIsTauri } from '../../platform'
+import { isAndroidTransport } from '../../storage/tauriByteTransport'
+import { DBState } from '../../stores.svelte'
+import { defHash } from '../mcp/library/mcpServerHash'
+import {
+    admitServerUrl, readServerList, vaultCarriers,
+    type McpServerRecord,
+} from '../mcp/library/mcpServerRecord'
+import { createLibraryTransport, type TransportFailure, type TransportSeams, type TransportSlot } from '../mcp/libraryTransport'
+import { MCPClient } from '../mcp/mcplib'
+import {
+    armServerBudget, beginRunServerClients, createRunServerClient, getRunServerClient, readServerStamp,
+    type CreateResult, type ServerStamp,
+} from '../mcp/runServerClients'
+import { admitTools, SERVER_TOOL_LIMITS } from '../mcp/serverToolText'
+import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
+import { buildWorkspaceServerUrl } from '../mcp/workspaceServerUrl'
+import type { ToolLoopState } from '../request/toolLoop'
+import { resolveMcpRefs } from './workspace/workspaceConfig'
+import type { AdvertisedTool } from './advertisedFor'
+
+/**
+ * The tools the HTTP servers enabled in a run's workspace offer to that run. The listing runs once per send, after the run's
+ * loop state exists and before any workspace text is read, so the tool set is fixed first. Every server connects through a
+ * client that belongs to the run (`runServerClients`), in parallel under one budget; the order of tools, notices and caps is
+ * always the order of the workspace's references. It never throws: a server that cannot be listed gives a notice and no tools.
+ */
+
+/** How long the HTTP servers together may take to connect and list their tools. */
+export const SERVER_LISTING_BUDGET_MS = 20_000
+
+export type ServerNotice = { key: string, text: string }
+
+export type ServerListing = { tools: AdvertisedTool[], notices: ServerNotice[] }
+
+export type ServerListingSeams = {
+    isTauri?: boolean
+    /** Whether stdio servers could run here; the default is the desktop app. */
+    desktop?: boolean
+    connectionKey?: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>
+    fetch?: TransportSeams['fetch']
+    budgetMs?: number
+}
+
+type OfferedRef = {
+    id: string
+    name: string
+    kind: McpServerRecord['kind']
+    hash: string
+    wsUrl: string | null
+    stamp: ServerStamp
+}
+
+type PreparedRef = OfferedRef & {
+    url: string
+    origin: string
+    slots: TransportSlot[]
+}
+
+type Prepared = { ok: true, ref: PreparedRef } | { ok: false, notice: ServerNotice | null }
+
+const WORKSPACE_TOOL_NAMES = [...WORKSPACE_TOOLS, READ_SKILL_TOOL].map((tool) => tool.name)
+
+function workspaceConfigOf(workspaceId: string): unknown {
+    const list: unknown = DBState.db.utilityWorkspaces
+    if (!Array.isArray(list)) {
+        return undefined
+    }
+    const found = (list as unknown[]).find((item) => typeof item === 'object' && item !== null && (item as { id?: unknown }).id === workspaceId)
+    return (found as { config?: unknown } | undefined)?.config
+}
+
+/** The live record of `id` when exactly one readable entry holds it. */
+function liveRecord(id: string): McpServerRecord | null {
+    const list = readServerList(DBState.db.utilityMcpServers)
+    if (list.ok === false) {
+        return null
+    }
+    const holders = list.entries.filter((entry) => typeof entry.raw === 'object' && entry.raw !== null && (entry.raw as { id?: unknown }).id === id)
+    if (holders.length !== 1 || holders[0].shared || holders[0].read.ok === false) {
+        return null
+    }
+    return holders[0].read.record
+}
+
+function notice(key: string, text: string): ServerNotice {
+    return { key, text }
+}
+
+function stampChanged(ref: OfferedRef, workspaceId: string): boolean {
+    const now = readServerStamp(ref.id, workspaceId)
+    return now.epoch !== ref.stamp.epoch || now.wsEpoch !== ref.stamp.wsEpoch
+}
+
+function failureNotice(ref: OfferedRef, failure: TransportFailure | null): ServerNotice {
+    const servers = language.utility.servers
+    if (failure === 'redirect-refused') {
+        return notice(`redirectRefused:${ref.id}`, servers.redirectRefused(ref.name))
+    }
+    if (failure === 'blocked-private') {
+        return notice(`needsLan:${ref.id}`, servers.needsLan(ref.name))
+    }
+    if (failure === 'auth-required') {
+        return notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
+    }
+    return notice(`unreachable:${ref.id}`, servers.unreachable(ref.name))
+}
+
+function changedNotice(ref: OfferedRef): ServerNotice {
+    return notice(`serverChanged:${ref.id}`, language.utility.servers.serverChanged(ref.name))
+}
+
+export async function listWorkspaceServerTools(
+    input: { mode: 'utility' | 'hybrid', workspaceId: string, toolLoop: ToolLoopState },
+    seams: ServerListingSeams = {},
+): Promise<ServerListing> {
+    const notices: ServerNotice[] = []
+    const tools: AdvertisedTool[] = []
+    try {
+        await listInto(input.workspaceId, input.toolLoop, seams, tools, notices)
+    } catch (error) {
+        console.error('Utility: Failed to list the workspace servers:', error)
+        return { tools: [], notices }
+    }
+    return { tools, notices }
+}
+
+async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: ServerListingSeams, tools: AdvertisedTool[], notices: ServerNotice[]): Promise<void> {
+    const servers = language.utility.servers
+    const tauri = seams.isTauri ?? platformIsTauri
+    const desktop = seams.desktop ?? (tauri && !isAndroidTransport())
+    const readKey = seams.connectionKey ?? connectionKey
+    const stopped = () => toolLoop.signal?.aborted === true
+
+    beginRunServerClients(toolLoop, workspaceId)
+
+    // Resolution, the stamp and the URL come from one synchronous step: nothing can change between them.
+    const offered: OfferedRef[] = []
+    let unavailable = false
+    for (const resolved of resolveMcpRefs(workspaceConfigOf(workspaceId), DBState.db.utilityMcpServers)) {
+        if (resolved.shadowed || resolved.ref === null) {
+            continue
+        }
+        const record = resolved.state === 'ok' || resolved.state === 'changed' ? liveRecord(resolved.ref.id) : null
+        if (record === null || resolved.current === undefined) {
+            unavailable = true
+            continue
+        }
+        const hash = resolved.current.hash
+        offered.push({
+            id: record.id,
+            name: record.name,
+            kind: record.kind,
+            hash,
+            wsUrl: buildWorkspaceServerUrl({ kind: record.kind, id: record.id, hash }),
+            stamp: readServerStamp(record.id, workspaceId),
+        })
+    }
+    if (unavailable) {
+        notices.push(notice('unavailableEntry', servers.unavailableEntry))
+    }
+
+    const prepared: Array<{ ref: OfferedRef, result: Prepared }> = []
+    let appOnly = false
+    for (const ref of offered) {
+        if (stopped()) {
+            return
+        }
+        if (ref.kind === 'stdio') {
+            if (!desktop) {
+                notices.push(notice(`desktopOnly:${ref.id}`, servers.desktopOnly(ref.name)))
+            }
+            continue
+        }
+        if (!tauri) {
+            appOnly = true
+            continue
+        }
+        const result = await prepareHttpRef(ref, workspaceId, toolLoop, readKey)
+        if (stopped()) {
+            return
+        }
+        prepared.push({ ref, result })
+    }
+    if (appOnly) {
+        notices.push(notice('appOnly', servers.appOnly))
+    }
+
+    // The HTTP phase: every client connects in parallel under one budget. Each call's synchronous prefix (the stamp compare,
+    // the build and the live registration) runs before the next call starts.
+    const budget = new AbortController()
+    const timer = setTimeout(() => budget.abort(), seams.budgetMs ?? SERVER_LISTING_BUDGET_MS)
+    const disarm = armServerBudget(toolLoop, budget.signal)
+    type Created = CreateResult<unknown[]>
+    const created: Array<Created | 'skipped'> = []
+    try {
+        const pending: Array<Promise<Created | 'skipped'>> = []
+        for (const { result } of prepared) {
+            if (result.ok === false) {
+                pending.push(Promise.resolve('skipped'))
+                continue
+            }
+            const target = result.ref
+            pending.push(createRunServerClient<unknown[]>(toolLoop, {
+                url: target.wsUrl ?? '',
+                entryId: target.id,
+                stamp: target.stamp,
+                build: () => {
+                    const transport = createLibraryTransport({
+                        origin: target.origin,
+                        slots: target.slots,
+                        allowPrivate: async () => (await getAllowPrivate()) || await hasServerLanConsent(target.id, target.url),
+                    }, { fetch: seams.fetch, isTauri: tauri })
+                    return { transport, client: new MCPClient(target.url, { send: transport.send, oauth: 'off' }) }
+                },
+                connect: async ({ client }) => {
+                    await client.checkHandshake()
+                    return await client.getToolList()
+                },
+                budget: budget.signal,
+            }).catch((): Created => null))
+        }
+        created.push(...await Promise.all(pending))
+    } finally {
+        clearTimeout(timer)
+        disarm()
+        // The transport holds its own copy of the values; none stays here, whatever each client's outcome.
+        for (const { result } of prepared) {
+            if (result.ok) {
+                result.ref.slots = []
+            }
+        }
+    }
+    const budgetExpired = budget.signal.aborted
+    // A Stop closes the stored clients itself; reporting them as changed would be false.
+    if (stopped()) {
+        return
+    }
+
+    // Results in reference order, so the caps and the name collisions never depend on which server answered first.
+    const taken = new Set<string>(WORKSPACE_TOOL_NAMES)
+    let overRunCap = 0
+    for (let index = 0; index < prepared.length; index++) {
+        const { ref, result } = prepared[index]
+        if (result.ok === false) {
+            if (result.notice !== null) {
+                notices.push(result.notice)
+            }
+            continue
+        }
+        const outcome = created[index]
+        if (outcome === 'skipped') {
+            continue
+        }
+        if (outcome === null) {
+            if (stopped()) {
+                continue
+            }
+            notices.push(budgetExpired ? notice(`timedOut:${ref.id}`, servers.timedOut(ref.name)) : changedNotice(ref))
+            continue
+        }
+        if ('refused' in outcome) {
+            notices.push(changedNotice(ref))
+            continue
+        }
+        if (outcome.ok === false) {
+            notices.push(failureNotice(ref, outcome.failure))
+            continue
+        }
+        // A server whose client was closed after it settled (an edit or a disable during the later servers' waits) offers nothing.
+        if (ref.wsUrl === null || getRunServerClient(toolLoop, ref.wsUrl) === null) {
+            notices.push(changedNotice(ref))
+            continue
+        }
+        const admitted = admitTools(outcome.value, taken, SERVER_TOOL_LIMITS.perRun - tools.length)
+        if (admitted.skipped > 0) {
+            notices.push(notice(`skippedTools:${ref.id}`, servers.skippedTools(ref.name, admitted.skipped)))
+        }
+        if (admitted.overServerCap > 0) {
+            notices.push(notice(`serverCap:${ref.id}`, servers.serverCap(ref.name, admitted.overServerCap)))
+        }
+        overRunCap += admitted.overRunCap
+        for (const tool of admitted.tools) {
+            tools.push({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, mcpURL: ref.wsUrl })
+        }
+    }
+    if (overRunCap > 0) {
+        notices.push(notice('runCap', servers.runCap(overRunCap)))
+    }
+}
+
+/**
+ * Everything one HTTP server needs before its client may be built: the live record, the address, the consent and the slot
+ * values. Every await is followed by the run check and the stamp check, so a change made meanwhile skips the server with a
+ * notice; the guard that decides is `createRunServerClient`'s own stamp compare.
+ */
+async function prepareHttpRef(
+    ref: OfferedRef,
+    workspaceId: string,
+    toolLoop: ToolLoopState,
+    readKey: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>,
+): Promise<Prepared> {
+    const servers = language.utility.servers
+    const skip = (notice_: ServerNotice | null): Prepared => ({ ok: false, notice: notice_ })
+    const changed = () => skip(changedNotice(ref))
+    const gone = () => toolLoop.signal?.aborted === true
+
+    if (ref.wsUrl === null) {
+        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+    }
+    const record = liveRecord(ref.id)
+    if (stampChanged(ref, workspaceId) || record === null || record.kind !== 'http') {
+        return changed()
+    }
+    const rawUrl = record.http?.url
+    if (typeof rawUrl !== 'string') {
+        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+    }
+
+    const lan = (await getAllowPrivate()) || await hasServerLanConsent(ref.id, rawUrl)
+    if (gone()) {
+        return skip(null)
+    }
+    if (stampChanged(ref, workspaceId)) {
+        return changed()
+    }
+    const admission = admitServerUrl(rawUrl, lan)
+    if (admission.ok === false) {
+        if (admission.reason === 'needs-lan') {
+            return skip(notice(`needsLan:${ref.id}`, servers.needsLan(ref.name)))
+        }
+        if (admission.reason === 'public-http') {
+            return skip(notice(`publicHttp:${ref.id}`, servers.publicHttp(ref.name)))
+        }
+        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+    }
+
+    const slots: TransportSlot[] = []
+    for (const slot of record.secrets ?? []) {
+        if (slot.use !== 'header' && slot.use !== 'bearer') {
+            continue
+        }
+        const carrier = vaultCarriers(DBState.db).find((candidate) => candidate.id === slot.id)
+        let value = ''
+        if (carrier !== undefined) {
+            try {
+                value = await readKey(carrier)
+            } catch (error) {
+                if (gone()) {
+                    return skip(null)
+                }
+                return skip(error instanceof VaultKeyUnavailableError
+                    ? notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name))
+                    : notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name)))
+            }
+        }
+        if (gone()) {
+            return skip(null)
+        }
+        if (stampChanged(ref, workspaceId)) {
+            return changed()
+        }
+        if (value.trim() === '') {
+            return skip(notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name)))
+        }
+        slots.push({ use: slot.use, header: slot.header, value })
+    }
+
+    const again = liveRecord(ref.id)
+    if (again === null || defHash(again) !== ref.hash) {
+        return changed()
+    }
+    let origin: string
+    try {
+        origin = new URL(admission.url).origin
+    } catch {
+        return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
+    }
+    return { ok: true, ref: { ...ref, url: admission.url, origin, slots } }
+}

@@ -5868,6 +5868,31 @@ export const languageEnglish = {
             deviceOnlyNote: "Task presets are saved on this device and in full .rtb backups. .bin backups leave them out.",
             globalSettingsNote: "Utility requests still use your other global settings, such as additional parameters, thinking and the other sampler values. An additional parameter named temperature replaces the temperature set here.",
         },
+        servers: {
+            unreachable: (server: string) => `Could not connect to ${server}. Its tools are unavailable in this reply.`,
+            redirectRefused: (server: string) => `${server} redirected to another address. Enter its final URL in the server's settings.`,
+            needsLan: (server: string) => `${server} is on your local network. Allow local network access for it to use its tools.`,
+            publicHttp: (server: string) => `${server} uses an http:// address that is not this device or a local IP address. Use an https:// URL or the server's local IP address.`,
+            invalidAddress: (server: string) => `${server} has an address the app can't use. Enter an https:// URL in the server's settings.`,
+            needsSignIn: (server: string) => `${server} requires sign-in. Sign in from the server's page.`,
+            needsSecret: (server: string) => `${server} is missing a secret. Enter it in the server's settings.`,
+            secretUnavailable: (server: string) => `A secret for ${server} can't be read right now. Try again in a moment.`,
+            desktopOnly: (server: string) => `${server} runs only in the desktop app.`,
+            appOnly: "Workspace servers work only in the app, not in a browser. Their tools are unavailable in this reply.",
+            serverChanged: (server: string) => `${server} changed while this reply was starting. Its tools are unavailable in this reply.`,
+            timedOut: (server: string) => `${server} did not respond within 20 seconds.`,
+            unavailableEntry: "A server enabled in this workspace is missing or needs a newer version of the app.",
+            skippedTools: (server: string, count: number) => count === 1
+                ? `Skipped 1 tool from ${server}: invalid or duplicate name.`
+                : `Skipped ${count} tools from ${server}: invalid or duplicate names.`,
+            serverCap: (server: string, count: number) => count === 1
+                ? `${server} offers more than 64 tools; 1 was left out.`
+                : `${server} offers more than 64 tools; ${count} were left out.`,
+            runCap: (count: number) => count === 1
+                ? "Only 128 server tools fit in one reply; 1 was left out."
+                : `Only 128 server tools fit in one reply; ${count} were left out.`,
+            lanWarning: (server: string, host: string) => `Let ${server} connect to ${host} on your local network? Its requests, and any secrets saved for it, are sent to ${host}.`,
+        },
         workspaces: {
             pickerLabel: "Workspace",
             pickerNone: "No workspace",

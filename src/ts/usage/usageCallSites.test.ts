@@ -72,6 +72,9 @@ describe('Utility send', () => {
             '../stores.svelte': () => ({ DBState: { db: {} } }),
             // The saved-conversation limits request a save through globalApi, whose import graph reads `window`.
             '../globalApi.svelte': () => ({ requestSaveNow: () => {} }),
+            // The node environment has no window; the workspace server listing and its client teardown pull in platform and the character-card graph, and these sends carry no workspace.
+            '../process/utility/runServerTools': () => ({ listWorkspaceServerTools: async () => ({ tools: [], notices: [] }) }),
+            '../process/mcp/runServerClients': () => ({ endRunServerClients: () => {} }),
             '../model/modellist': async () => {
                 const types = await import('../model/types')
                 return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }) }
@@ -101,6 +104,9 @@ describe('Utility send', () => {
             '../storage/tauriByteTransport': () => ({ isDesktopTransport: () => true }),
             '../stores.svelte': () => stores,
             '../globalApi.svelte': () => ({ requestSaveNow: () => {} }),
+            // The node environment has no window; the workspace server listing and its client teardown pull in platform and the character-card graph, and these sends carry no workspace.
+            '../process/utility/runServerTools': () => ({ listWorkspaceServerTools: async () => ({ tools: [], notices: [] }) }),
+            '../process/mcp/runServerClients': () => ({ endRunServerClients: () => {} }),
             '../model/modellist': async () => {
                 const types = await import('../model/types')
                 return { LLMFormat: types.LLMFormat, getModelInfo: (id: string) => ({ id, format: types.LLMFormat.OpenAICompatible }) }

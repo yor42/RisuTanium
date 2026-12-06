@@ -18,14 +18,16 @@ export type AdvertisedFor = {
  * The tools a Utility or Hybrid run offers, and the set the gate holds the run's calls to. A run without a workspace is
  * offered no workspace, folder or file-system tool, and its empty `advertised` set makes the gate refuse a call to one
  * the model invents anyway. The two modes follow the same rule. `folder` names the real folder of a workspace the user
- * consented to on this device; no folder tool exists yet, so it adds none. `read_skill` is added only for a workspace with
+ * consented to on this device; no folder tool exists yet, so it adds none. `servers` are the tools the run's workspace servers
+ * listed (already filtered and capped), appended after the workspace tools and keyed by their own URLs; they are offered only
+ * with a workspace. `read_skill` is added only for a workspace with
  * at least one enabled library skill; the decision uses the passed list (config and records), never skill text.
  */
-export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[] }): AdvertisedFor {
+export function advertisedFor(input: { mode: 'utility' | 'hybrid', workspace: ToolLoopWorkspace | null, folder?: ToolLoopFolder | null, skills?: readonly RunSkill[], servers?: readonly AdvertisedTool[] }): AdvertisedFor {
     if (input.workspace === null) {
         return { tools: [], advertised: new Set() }
     }
     const offered = input.skills !== undefined && input.skills.length > 0 ? [...WORKSPACE_TOOLS, READ_SKILL_TOOL] : WORKSPACE_TOOLS
-    const tools = offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL }))
-    return { tools, advertised: new Set(tools.map((tool) => advertisedToolKey(tool.name, WORKSPACE_URL))) }
+    const tools: AdvertisedTool[] = [...offered.map((tool) => ({ ...tool, mcpURL: WORKSPACE_URL })), ...(input.servers ?? [])]
+    return { tools, advertised: new Set(tools.map((tool) => advertisedToolKey(tool.name, tool.mcpURL))) }
 }

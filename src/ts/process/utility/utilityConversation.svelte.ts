@@ -8,7 +8,9 @@ import type { OpenAIChat } from '../index.svelte'
 import { requestChatDataMain, type requestDataResponse } from '../request/request'
 import type { UsageSinkEntry } from '../../usage/usageCapture'
 import { personaOf, type TaskPreset } from './taskPreset'
-import { advertisedFor } from './advertisedFor'
+import { advertisedFor, type AdvertisedTool } from './advertisedFor'
+import { listWorkspaceServerTools, type ServerNotice } from './runServerTools'
+import { endRunServerClients } from '../mcp/runServerClients'
 import { runInstructionToggles, runSkillCandidates } from './library/runSkills'
 import { noteActiveConversation } from '../mcp/serverChatGrants.svelte'
 import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
@@ -102,6 +104,8 @@ export interface UtilityConversationState {
     steps: ToolStep[]
     /** Which instruction files fed the current run (no text), or null when it has no workspace or has not read them yet. Cleared with steps. */
     instructions: InstructionSummary | null
+    /** What the workspace-server listing of the current run could not offer (a text per server problem). Cleared with steps; a screen shows it. */
+    serverNotices: ServerNotice[]
     /** The id of the open conversation, saved or not. A new one is made by New. */
     conversationId: string
     /** When the open conversation was started. */
@@ -146,6 +150,7 @@ export const utilityConversation: UtilityConversationState = $state({
     workspaceId: null,
     steps: [],
     instructions: null,
+    serverNotices: [],
     conversationId: crypto.randomUUID(),
     createdAt: Date.now(),
     turnMeta: [],
@@ -812,6 +817,7 @@ function clearOpenConversation(): void {
     utilityConversation.workspaceId = null
     utilityConversation.steps = []
     utilityConversation.instructions = null
+    utilityConversation.serverNotices = []
     utilityConversation.conversationId = newId()
     utilityConversation.createdAt = Date.now()
     utilityConversation.readOnly = null
@@ -1123,6 +1129,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
     }
     utilityConversation.steps = []
     utilityConversation.instructions = null
+    utilityConversation.serverNotices = []
     const assistantMeta: UtilityTurnMeta = { id: newId(), at: Date.now() }
     utilityConversation.turns.push({ role: 'user', content: text })
     utilityConversation.turnMeta.push({ id: userTurn.id, at: userTurn.at })
@@ -1185,11 +1192,9 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             // The library skills come from the workspace config and records only (no asset or skill text is read), so the
             // tool set is still fixed before any text is read.
             const skills = workspaceId === null ? [] : runSkillCandidates(workspaceId)
-            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, skills })
             const toolLoop: ToolLoopState = newToolLoop(run.signal)
             allowanceState = toolLoop
             heldRun = { runId: run.id, state: toolLoop }
-            toolLoop.advertised = advertised
             toolLoop.conversation = { key: `${mode}:${conversationId}`, mode }
             // Plugin body interceptors never see a request that offers workspace tools (file text and tool arguments stay
             // away from plugins) or any Hybrid request (MC-3378, MC-7886). Registered before instructions, automatic
@@ -1198,6 +1203,23 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             if (suppressesInterceptors(mode, workspaceId)) {
                 suppressInterceptorsFor(run.signal)
             }
+            // The workspace's HTTP servers list their tools now: after the loop state exists (its clients belong to this run and
+            // close in the `finally` below) and before any workspace text is read, so the tool set is still fixed first. A
+            // run without a workspace lists nothing. Hybrid reaches the same code.
+            let serverTools: AdvertisedTool[] = []
+            if (workspaceId !== null) {
+                const listing = await listWorkspaceServerTools({ mode, workspaceId, toolLoop })
+                serverTools = listing.tools
+                if (utilityConversation.runId === run.id) {
+                    utilityConversation.serverNotices = listing.notices
+                }
+                if (run.signal.aborted) {
+                    turn.state = 'stopped'
+                    return { status: 'sent', saved: persisted, notice }
+                }
+            }
+            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, skills, servers: serverTools })
+            toolLoop.advertised = advertised
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
             // The first round's prompt size of the main request (input and cache), and the compaction point it was sent with.
@@ -1395,6 +1417,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             // The run's allowance ends with it: Stop, an error, a cap and a cost stop all land here, before any await. The
             // held reference is cleared only if it is still this run's, because an aborted run can unwind after the next began.
             if (allowanceState !== null) {
+                endRunServerClients(allowanceState)
                 endAllowance(allowanceState)
                 if (heldRun !== null && heldRun.state === allowanceState) {
                     heldRun = null
@@ -1650,6 +1673,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     }))
     utilityConversation.steps = []
     utilityConversation.instructions = null
+    utilityConversation.serverNotices = []
     utilityPin.skill = null
     const workspaceId = typeof target.record.workspaceId === 'string' ? target.record.workspaceId : null
     utilityConversation.workspaceId = workspaceId

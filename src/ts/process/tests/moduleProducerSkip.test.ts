@@ -227,6 +227,18 @@ describe('the six body getters skip a stub', () => {
         expect(modulesApi.getModuleMcps()).toEqual(['http://mcp.test'])
     })
 
+    test('R T39a a module naming a workspace server URL gets no MCP entry; its neighbour keeps its own', () => {
+        const hash = 'a'.repeat(64)
+        installDb([
+            { ...residentModule('w1'), mcp: { url: `wsmcp:http/some-id/${hash}` } },
+            { ...residentModule('w2'), mcp: { url: `wsmcp:stdio/some-id/${hash}` } },
+            { ...residentModule('w3'), mcp: { url: 'wsmcp:garbage' } },
+            residentModule('m1'),
+        ])
+        expect(modulesApi.getModuleMcps()).toEqual(['http://mcp.test'])
+        expect(modulesApi.getModuleMcpEntries().map((entry) => entry.moduleId)).toEqual(['m1'])
+    })
+
     test('G getModules-still-returns-stub', () => {
         installDb([wellFormedStub('s1'), residentModule('m1')])
         expect(modulesApi.getModules().map((m) => m.id)).toEqual(['s1', 'm1'])

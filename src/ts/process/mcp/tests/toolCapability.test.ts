@@ -333,6 +333,13 @@ describe('baseCapability', () => {
         expect(baseCapability(WS, 'constructor')).toBe('unknown')
     })
 
+    test('T12 a workspace stdio server is stdio-call, even malformed; a workspace http server is network-mcp', () => {
+        const hash = 'a'.repeat(64)
+        expect(baseCapability(`wsmcp:stdio/abc/${hash}`, 'read_file')).toBe('stdio-call')
+        expect(baseCapability('wsmcp:stdio/', 'read_file')).toBe('stdio-call')
+        expect(baseCapability(`wsmcp:http/abc/${hash}`, 'read_file')).toBe('network-mcp')
+    })
+
     test('risuai setters are data-write except the Lua scripts, which are code-write', () => {
         expect(baseCapability('internal:risuai', 'risu-set-character-lua-script')).toBe('code-write')
         expect(baseCapability('internal:risuai', 'risu-set-module-lua-script')).toBe('code-write')

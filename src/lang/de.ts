@@ -5732,6 +5732,31 @@ export const languageGerman = {
             "deviceOnlyNote": "Aufgaben-Voreinstellungen werden auf diesem Gerät und in vollständigen .rtb-Backups gespeichert. .bin-Backups enthalten sie nicht.",
             "globalSettingsNote": "Anfragen des Dienstprogramms verwenden weiterhin Ihre übrigen globalen Einstellungen, etwa zusätzliche Parameter, Thinking und die anderen Sampler-Werte. Ein zusätzlicher Parameter namens temperature ersetzt die hier eingestellte Temperatur.",
         },
+        "servers": {
+            "unreachable": (server: string) => `Verbindung zu ${server} nicht möglich. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
+            "redirectRefused": (server: string) => `${server} hat auf eine andere Adresse weitergeleitet. Geben Sie die endgültige URL in den Servereinstellungen ein.`,
+            "needsLan": (server: string) => `${server} befindet sich in Ihrem lokalen Netzwerk. Erlauben Sie ihm den Zugriff auf das lokale Netzwerk, damit es seine Tools nutzen kann.`,
+            "publicHttp": (server: string) => `${server} verwendet eine http://-Adresse, die weder dieses Gerät noch eine lokale IP-Adresse ist. Verwenden Sie eine https://-URL oder die lokale IP-Adresse des Servers.`,
+            "invalidAddress": (server: string) => `${server} hat eine Adresse, die die App nicht verwenden kann. Geben Sie in den Servereinstellungen eine https://-URL ein.`,
+            "needsSignIn": (server: string) => `${server} verlangt eine Anmeldung. Melden Sie sich auf der Seite des Servers an.`,
+            "needsSecret": (server: string) => `Für ${server} fehlt ein geheimer Wert. Geben Sie ihn in den Servereinstellungen ein.`,
+            "secretUnavailable": (server: string) => `Ein geheimer Wert für ${server} kann gerade nicht gelesen werden. Versuchen Sie es gleich noch einmal.`,
+            "desktopOnly": (server: string) => `${server} läuft nur in der Desktop-App.`,
+            "appOnly": "Arbeitsbereich-Server funktionieren nur in der App, nicht im Browser. Ihre Tools sind in dieser Antwort nicht verfügbar.",
+            "serverChanged": (server: string) => `${server} hat sich geändert, während diese Antwort gestartet wurde. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
+            "timedOut": (server: string) => `${server} hat nicht innerhalb von 20 Sekunden geantwortet.`,
+            "unavailableEntry": "Ein in diesem Arbeitsbereich aktivierter Server fehlt oder benötigt eine neuere Version der App.",
+            "skippedTools": (server: string, count: number) => count === 1
+                ? `1 Tool von ${server} übersprungen: ungültiger oder doppelter Name.`
+                : `${count} Tools von ${server} übersprungen: ungültige oder doppelte Namen.`,
+            "serverCap": (server: string, count: number) => count === 1
+                ? `${server} bietet mehr als 64 Tools an; 1 wurde weggelassen.`
+                : `${server} bietet mehr als 64 Tools an; ${count} wurden weggelassen.`,
+            "runCap": (count: number) => count === 1
+                ? "In eine Antwort passen nur 128 Server-Tools; 1 wurde weggelassen."
+                : `In eine Antwort passen nur 128 Server-Tools; ${count} wurden weggelassen.`,
+            "lanWarning": (server: string, host: string) => `Soll ${server} sich in Ihrem lokalen Netzwerk mit ${host} verbinden dürfen? Seine Anfragen und alle für ihn gespeicherten geheimen Werte werden an ${host} gesendet.`,
+        },
         "workspaces": {
             "pickerLabel": "Arbeitsbereich",
             "pickerNone": "Kein Arbeitsbereich",

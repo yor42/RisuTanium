@@ -4,6 +4,7 @@ import type { ToolLoopState } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifiedInternalUrls, isCapabilityClass } from './toolCapability'
 import { workspacePathTarget } from './toolPathArgs'
+import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 
 /**
  * The tool approval log (MC-7194, #1265 S4): one small entry per decision that needed a policy, kept on this device only in
@@ -164,6 +165,10 @@ export async function auditServer(url: string): Promise<string> {
         if (url.startsWith('plugin:')) {
             const id = url.slice('plugin:'.length)
             return id === '' ? 'invalid' : `plugin:${cleanText(id, ID_MAX_POINTS)}`
+        }
+        if (isWorkspaceServerUrl(url)) {
+            const parsed = parseWorkspaceServerUrl(url)
+            return parsed === null ? 'invalid' : `wsmcp:${parsed.kind}/${parsed.id}/${parsed.hash}`
         }
         if (url.startsWith('http://') || url.startsWith('https://')) {
             const parsed = new URL(url)

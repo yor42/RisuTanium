@@ -5715,6 +5715,31 @@ export const languageSpanish = {
             deviceOnlyNote: "Los presets de tarea se guardan en este dispositivo y en las copias .rtb completas. Las copias .bin los dejan fuera.",
             globalSettingsNote: "Las solicitudes de Utilidad siguen usando tus demás ajustes globales, como los parámetros adicionales, el thinking y los demás valores del sampler. Un parámetro adicional llamado temperature reemplaza la temperatura establecida aquí.",
         },
+        servers: {
+            unreachable: (server: string) => `No se pudo conectar con ${server}. Sus herramientas no están disponibles en esta respuesta.`,
+            redirectRefused: (server: string) => `${server} redirigió a otra dirección. Introduce su URL final en los ajustes del servidor.`,
+            needsLan: (server: string) => `${server} está en tu red local. Permite el acceso a la red local para que use sus herramientas.`,
+            publicHttp: (server: string) => `${server} usa una dirección http:// que no es este dispositivo ni una dirección IP local. Usa una URL https:// o la dirección IP local del servidor.`,
+            invalidAddress: (server: string) => `${server} tiene una dirección que la aplicación no puede usar. Introduce una URL https:// en los ajustes del servidor.`,
+            needsSignIn: (server: string) => `${server} requiere iniciar sesión. Inicia sesión desde la página del servidor.`,
+            needsSecret: (server: string) => `A ${server} le falta un valor secreto. Introdúcelo en los ajustes del servidor.`,
+            secretUnavailable: (server: string) => `Ahora mismo no se puede leer un valor secreto de ${server}. Inténtalo de nuevo en un momento.`,
+            desktopOnly: (server: string) => `${server} solo se ejecuta en la aplicación de escritorio.`,
+            appOnly: "Los servidores de espacio de trabajo solo funcionan en la aplicación, no en un navegador. Sus herramientas no están disponibles en esta respuesta.",
+            serverChanged: (server: string) => `${server} cambió mientras esta respuesta se iniciaba. Sus herramientas no están disponibles en esta respuesta.`,
+            timedOut: (server: string) => `${server} no respondió en 20 segundos.`,
+            unavailableEntry: "Un servidor activado en este espacio de trabajo no existe o necesita una versión más reciente de la aplicación.",
+            skippedTools: (server: string, count: number) => count === 1
+                ? `Se omitió 1 herramienta de ${server}: nombre no válido o duplicado.`
+                : `Se omitieron ${count} herramientas de ${server}: nombres no válidos o duplicados.`,
+            serverCap: (server: string, count: number) => count === 1
+                ? `${server} ofrece más de 64 herramientas; se excluyó 1.`
+                : `${server} ofrece más de 64 herramientas; se excluyeron ${count}.`,
+            runCap: (count: number) => count === 1
+                ? "En una respuesta solo caben 128 herramientas de servidor; se excluyó 1."
+                : `En una respuesta solo caben 128 herramientas de servidor; se excluyeron ${count}.`,
+            lanWarning: (server: string, host: string) => `¿Permitir que ${server} se conecte a ${host} en tu red local? Sus solicitudes y los valores secretos guardados para él se envían a ${host}.`,
+        },
         workspaces: {
             pickerLabel: "Espacio de trabajo",
             pickerNone: "Sin espacio de trabajo",

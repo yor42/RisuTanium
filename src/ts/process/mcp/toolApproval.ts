@@ -1,6 +1,7 @@
 import { alertConfirm, alertToolApproval, type ToolApprovalActionPart, type ToolApprovalRunClass } from 'src/ts/alert'
 import { language } from 'src/lang'
 import { parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
+import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 
 /** What the user is asked to decide about one model-driven tool call. */
 export type ToolApprovalRequest = {
@@ -35,6 +36,9 @@ export type ToolApprovalRequest = {
  * shows its scheme, host and port; one that cannot be read shows a fixed marker.
  */
 export async function describeServer(url: string): Promise<string> {
+    if(isWorkspaceServerUrl(url)) {
+        return await describeWorkspaceServer(url)
+    }
     const parsed = parseMcpUrl(url)
     switch(parsed.kind) {
         case 'stdio-spawn': {
@@ -53,6 +57,37 @@ export async function describeServer(url: string): Promise<string> {
             return 'stdio: (invalid spec)'
         default:
             return url
+    }
+}
+
+/**
+ * A workspace server is named by its current record: "<name> (<origin>)", or "<name> (stdio)", both escaped. The label
+ * comes from the record, never from the URL, so an id the model made up names nothing; a record that is gone or cannot
+ * be read gives a fixed marker.
+ */
+async function describeWorkspaceServer(url: string): Promise<string> {
+    const parsed = parseWorkspaceServerUrl(url)
+    if(parsed === null) {
+        return 'workspace server: (invalid address)'
+    }
+    const [{ DBState }, { readServerList }] = await Promise.all([
+        import('src/ts/stores.svelte'),
+        import('./library/mcpServerRecord'),
+    ])
+    const list = readServerList(DBState.db.utilityMcpServers)
+    const holders = list.ok ? list.entries.filter(item => typeof item.raw === 'object' && item.raw !== null && (item.raw as { id?: unknown }).id === parsed.id) : []
+    if(holders.length !== 1 || holders[0].read.ok === false) {
+        return 'workspace server: (removed server)'
+    }
+    const record = holders[0].read.record
+    const name = quoteForConsent(record.name).slice(1, -1)
+    if(record.kind !== 'http') {
+        return `${name} (stdio)`
+    }
+    try {
+        return `${name} (${quoteForConsent(new URL(record.http?.url ?? '').origin).slice(1, -1)})`
+    } catch {
+        return `${name} (invalid address)`
     }
 }
 

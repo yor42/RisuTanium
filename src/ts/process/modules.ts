@@ -38,6 +38,7 @@ import { DuplicateSession, applyModulePlacement, describeReplace, type Duplicate
 import { withBusy, type BusyHandle } from "./memory/busyActions"
 import { openOutsideBusy } from "../drive/exportDialogBusy"
 import { assetByteLimit, charxLimits } from "./processzip"
+import { isWorkspaceServerUrl } from "./mcp/workspaceServerUrl"
 import { IMPORT_PIECE_BYTES, WindowedReader, importSourceOfBytes, importSourceOfFile, isImportSource, type ImportSource, type ImportSourceStat } from "../importSource"
 
 export interface MCPModule{
@@ -1062,7 +1063,8 @@ export function getModuleMcpEntries(subject?: RunSubject) {
 
     const entries: { moduleId: string, moduleName: string, url: string }[] = []
     for (const module of modules) {
-        if (isModuleStub(module) || !module.mcp?.url) {
+        // A workspace server is reached only through a run client; a module naming one gets nothing.
+        if (isModuleStub(module) || !module.mcp?.url || isWorkspaceServerUrl(module.mcp.url)) {
             continue
         }
         entries.push({ moduleId: module.id, moduleName: module.name, url: module.mcp.url })

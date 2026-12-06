@@ -1684,7 +1684,11 @@ function buildTimeoutSignal(originalSignal?: AbortSignal, timeoutMs?: number) {
  * Internal third parameter of `globalFetch` and `fetchNative`: the native destination policy of an
  * untrusted caller. Only `network/untrustedFetch` supplies it; it is not part of the options bag.
  */
-export type NativeInternal = { nativePolicy: { allowPrivate: boolean } };
+export type NativeInternal = {
+    nativePolicy: { allowPrivate: boolean, sameOriginRedirects?: boolean },
+    /** Header names whose values are masked in the fetch log whatever their length or name. */
+    redactHeaders?: readonly string[],
+};
 
 /**
  * Interface representing the arguments for the global fetch function.
@@ -1764,12 +1768,20 @@ export function addFetchLog(arg: {
     url: string,
     resType?: string,
     chatId?: string,
-    status?: number
+    status?: number,
+    redactHeaders?: readonly string[]
 }): fetchLog {
     const redact = fetchLogRedactor()
+    let loggedHeaders = arg.headers
+    if (loggedHeaders && arg.redactHeaders && arg.redactHeaders.length > 0) {
+        const masked = new Set(arg.redactHeaders.map((name) => name.toLowerCase()))
+        loggedHeaders = Object.fromEntries(
+            Object.entries(loggedHeaders).map(([name, value]) => [name, masked.has(name.toLowerCase()) ? '[redacted]' : value])
+        )
+    }
     const entry: fetchLog = {
         body: redact('body', typeof (arg.body) === 'string' ? arg.body : JSON.stringify(arg.body, null, 2)),
-        header: redact('header', JSON.stringify(arg.headers ?? {}, null, 2)),
+        header: redact('header', JSON.stringify(loggedHeaders ?? {}, null, 2)),
         response: redact('response', typeof (arg.response) === 'string' ? arg.response : JSON.stringify(arg.response, null, 2)),
         responseType: arg.resType ?? 'json',
         success: arg.success,
@@ -3059,6 +3071,7 @@ export async function fetchNative(url: string, arg: {
             url: url,
             resType: 'stream',
             chatId: arg.chatId,
+            redactHeaders: internal?.redactHeaders,
         })
     }
     try {

@@ -788,3 +788,37 @@ describe('a plugin MCP callback receives exactly the tool name and the arguments
         expect(callback.mock.calls.map((c) => c.length)).toEqual([2, 2])
     })
 })
+
+describe('a workspace server URL never gets a client from the registry', () => {
+    const WS_URL = `wsmcp:http/srv-1/${'a'.repeat(64)}`
+
+    // Passes before the change too ("Invalid MCP URL"); it fails an implementation that builds a client for the URL, for
+    // example by mapping it to the record's own address.
+    test('T13h guard: listing, ensuring and the Playground call of a wsmcp:http URL build no client and find no tool', async () => {
+        install([[]], [])
+
+        const tools = await mcp.getMCPTools([WS_URL])
+        const byUser = await mcp.callMCPToolByUser(WS_URL, 'lookup', {})
+
+        expect(tools).toEqual([])
+        expect(textOf(byUser)).toBe('Tool lookup not found on any MCP')
+        expect(f.created).toEqual([])
+        expect(Object.keys(mcp.MCPs)).toEqual([])
+    })
+
+    test('T39 a module that names a wsmcp: URL gets no client, no listing and no call', async () => {
+        install([[M_X]], [mod(M_X, WS_URL)])
+        const request = subjectAt(0)
+
+        const tools = await mcp.getMCPTools(undefined, request)
+        const meta = await mcp.getMCPMeta(undefined, request)
+        const called = await mcp.callTool('lookup', {}, { subject: request, mcpURL: WS_URL })
+
+        expect(tools).toEqual([])
+        expect(meta).toEqual({})
+        expect(textOf(called)).toBe('Tool lookup not found on any MCP')
+        expect(f.created).toEqual([])
+        expect(f.calls).toEqual([])
+        expect(h.fetches).toEqual([])
+    })
+})

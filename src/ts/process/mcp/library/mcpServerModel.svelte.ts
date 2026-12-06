@@ -8,6 +8,7 @@ import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { classifyConfig, isPlainObject } from '../../utility/workspace/workspacePolicy'
 import { readMcpRef } from '../../utility/workspace/workspaceConfig'
+import { invalidateServerClients } from '../runServerClients'
 import { defHash } from './mcpServerHash'
 import {
     isValidServerName, readServerList, readServerRecord, SERVER_LIMITS, validateServerDefinition, admitServerUrl, vaultCarriers,
@@ -435,6 +436,10 @@ export function writeServerRecord<R extends WriteReason>(id: string, change: Cha
     }
     DBState.db.utilityMcpServers = live.entries.map(item => (item === entry ? next : item.raw) as McpServerRecord)
     applySlotValues(id, values)
+    // A new `rev` is a changed definition or a typed secret: every client built for the old one closes at once.
+    if (rev !== stored.rev) {
+        invalidateServerClients(id)
+    }
     const committed = findLiveRecord(id)
     return committed === undefined ? refuse('invalid') : { ok: true, record: committed }
 }
@@ -505,5 +510,8 @@ export async function removeServerRecord(
         return { ok: false, reason: 'changed' }
     }
     DBState.db.utilityMcpServers = [...live.slice(0, at), ...live.slice(at + 1)] as McpServerRecord[]
+    if (id !== null) {
+        invalidateServerClients(id)
+    }
     return { ok: true }
 }

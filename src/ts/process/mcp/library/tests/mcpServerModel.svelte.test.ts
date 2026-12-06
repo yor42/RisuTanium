@@ -22,6 +22,7 @@ import {
     type ModelResult, type ModelSeams,
 } from '../mcpServerModel.svelte'
 import type { McpServerRecord } from '../mcpServerRecord'
+import { readServerStamp } from '../../runServerClients'
 import {
     cloned, SLOT_KEY_CANARY, URL_CANARY, WRITER_SHAPED, WRITER_SHAPED_ID, WRITER_SHAPED_STDIO, WRITER_SHAPED_STDIO_ID,
 } from './mcpServerFixtures'
@@ -431,6 +432,31 @@ describe('T46g writer refusals, forward keys and remove by identity', () => {
         expect(reason(await removeServerRecord(cloned(list()[0]), async () => true))).toBe('changed')
         expect(reason(await removeServerRecord(liveList()[0], async () => false))).toBe('declined')
         expect(JSON.stringify(list())).toBe(before)
+    })
+
+    test('T10m a user edit that moves rev, a typed re-entry and a removal bump the server\'s stamp; a rename, a sign-out and a refused write do not', async () => {
+        seed(cloned(WRITER_SHAPED))
+        const epoch = () => readServerStamp(WRITER_SHAPED_ID, 'w').epoch
+
+        const start = epoch()
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { name: 'Other name' }, 'rename', seams()))).toBe('ok')
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, {}, 'sign-out', seams({ newRev: () => REV_A })))).toBe('ok')
+        expect(reason(writeServerRecord('absent', { name: 'Y' }, 'rename', seams()))).toBe('not-found')
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { url: 'ftp://nope.invalid/' }, 'user-edit', seams()))).not.toBe('ok')
+        expect(epoch()).toBe(start)
+
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { url: 'https://moved.invalid/mcp' }, 'user-edit', seams({ newRev: () => REV_B })))).toBe('ok')
+        expect(epoch()).toBe(start + 1)
+
+        expect(reason(writeServerRecord(WRITER_SHAPED_ID, { secretValues: { token: 'typed-again' } }, 'user-edit', seams({ newRev: () => REV_A })))).toBe('ok')
+        expect(epoch()).toBe(start + 2)
+
+        expect(reason(await removeServerRecord(liveList()[0], async () => true))).toBe('ok')
+        expect(epoch()).toBe(start + 3)
+
+        seed(cloned(WRITER_SHAPED))
+        expect(reason(await removeServerRecord(liveList()[0], async () => false))).toBe('declined')
+        expect(epoch()).toBe(start + 3)
     })
 
     test('the list that changed during the confirm deletes the right record or none', async () => {

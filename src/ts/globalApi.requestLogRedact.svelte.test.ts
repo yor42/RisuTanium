@@ -585,3 +585,52 @@ describe('request log credential redaction', () => {
         expect(log.header).toContain('Bearer [redacted …abcd]')
     })
 })
+
+describe('request log redactHeaders', () => {
+    test('T30 addFetchLog masks a named header whatever its length or name, case-insensitively', () => {
+        addFetchLog({
+            body: '{}',
+            headers: { 'X-Team': 'abc12', 'X-Long': 'SYNTHETIClongvalue0000zzzz', 'Content-Type': 'application/json' },
+            response: 'ok',
+            success: true,
+            url: 'https://srv.example.invalid/mcp',
+            redactHeaders: ['x-team', 'X-LONG'],
+        })
+        const [log] = getFetchLogs()
+        const header = JSON.parse(log.header)
+        expect(header['X-Team']).toBe('[redacted]')
+        expect(header['X-Long']).toBe('[redacted]')
+        expect(header['Content-Type']).toBe('application/json')
+        expect(log.header).not.toContain('abc12')
+    })
+
+    test('T30 without redactHeaders a short value under a non-secret name stays in the log', () => {
+        addFetchLog({
+            body: '{}',
+            headers: { 'X-Team': 'abc12' },
+            response: 'ok',
+            success: true,
+            url: 'https://srv.example.invalid/mcp',
+        })
+        expect(JSON.parse(getFetchLogs()[0].header)['X-Team']).toBe('abc12')
+    })
+
+    test('T30 fetchNative applies internal.redactHeaders to its log entry', async () => {
+        invokeMock.mockImplementation(async (command: string) => (
+            command === 'streamed_fetch' ? JSON.stringify({ success: true }) : ''
+        ))
+        const pending = fetchNative('https://srv.example.invalid/mcp', {
+            body: '{}',
+            headers: { 'X-Team': 'abc12', 'Content-Type': 'application/json' },
+        }, { nativePolicy: { allowPrivate: false, sameOriginRedirects: true }, redactHeaders: ['X-Team'] })
+        pending.catch(() => {})
+        await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('streamed_fetch', expect.anything()))
+        const sent = invokeMock.mock.calls[0][1] as { policy: unknown, headers: string }
+        expect(sent.policy).toEqual({ allowPrivate: false, sameOriginRedirects: true })
+        expect(JSON.parse(sent.headers)['X-Team']).toBe('abc12')
+        const [log] = getFetchLogs()
+        const header = JSON.parse(log.header)
+        expect(header['X-Team']).toBe('[redacted]')
+        expect(header['Content-Type']).toBe('application/json')
+    })
+})

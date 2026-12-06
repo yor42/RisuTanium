@@ -62,6 +62,16 @@ describe('auditServer (never the raw URL)', () => {
         expect(await auditServer(url)).toBe(expected)
     })
 
+    test('T23 a workspace server is its kind, id and definition hash; a malformed URL is invalid', async () => {
+        const hash = 'b'.repeat(64)
+        const id = '0b6f2a9e-1c3d-4e5f-8a7b-9c0d1e2f3a4b'
+        expect(await auditServer(`wsmcp:http/${id}/${hash}`)).toBe(`wsmcp:http/${id}/${hash}`)
+        expect(await auditServer(`wsmcp:stdio/${id}/${hash}`)).toBe(`wsmcp:stdio/${id}/${hash}`)
+        for(const bad of [`wsmcp:http/${id}`, `wsmcp:http/${id}/short`, `wsmcp:http/a\u202eb/${hash}`, `wsmcp:http/CANARY:pw@h/${hash}`, 'wsmcp:']) {
+            expect(await auditServer(bad)).toBe('invalid')
+        }
+    })
+
     test('a stdio spawn is its spec hash, an inner url is the hash of its text, neither carries a secret', async () => {
         const spawn = await auditServer('stdio:{"command":"node","args":["CANARY-ARG"],"env":{"K":"CANARY-ENV"}}')
         expect(spawn).toMatch(/^stdio:[0-9a-f]{64}$/)

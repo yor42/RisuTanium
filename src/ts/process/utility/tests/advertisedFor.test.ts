@@ -50,6 +50,26 @@ describe('advertisedFor', () => {
         expect(advertised.size).toBe(0)
     })
 
+    const SERVER_URL = `wsmcp:http/srv-1/${'a'.repeat(64)}`
+    const SERVER_TOOL = { name: 'lookup', description: 'd', inputSchema: { type: 'object' }, mcpURL: SERVER_URL }
+
+    test.each(['utility', 'hybrid'] as const)('T11 %s with a workspace appends the server tools after the workspace tools, keyed by their own URL', (mode) => {
+        const { tools, advertised } = advertisedFor({ mode, workspace: { id: 'w1' }, servers: [SERVER_TOOL] })
+
+        expect(tools.map(tool => tool.name)).toEqual([...WORKSPACE_TOOLS.map(tool => tool.name), 'lookup'])
+        expect(tools[tools.length - 1].mcpURL).toBe(SERVER_URL)
+        expect(advertised.has(advertisedToolKey('lookup', SERVER_URL))).toBe(true)
+        expect(advertised.has(advertisedToolKey('lookup', 'internal:workspace'))).toBe(false)
+        expect(advertised.size).toBe(WORKSPACE_TOOLS.length + 1)
+    })
+
+    test('T11 without a workspace the server tools are not offered and nothing is advertised', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: null, servers: [SERVER_TOOL] })
+
+        expect(tools).toEqual([])
+        expect(advertised.size).toBe(0)
+    })
+
     test('no tool of another file client is ever offered', () => {
         const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: { workspaceId: 'w1' } })
 

@@ -5856,6 +5856,31 @@ export const languageJapanese = {
             deviceOnlyNote: "タスクプリセットはこのデバイスと完全な.rtbバックアップに保存されます。.binバックアップには含まれません。",
             globalSettingsNote: "ユーティリティのリクエストは、追加パラメータ、思考、その他のサンプラー値など、ほかのグローバル設定も引き続き使用します。temperatureという名前の追加パラメータは、ここで設定した温度を置き換えます。",
         },
+        servers: {
+            unreachable: (server: string) => `${server} に接続できませんでした。この返信ではそのツールを使用できません。`,
+            redirectRefused: (server: string) => `${server} が別のアドレスにリダイレクトしました。サーバーの設定に最終的な URL を入力してください。`,
+            needsLan: (server: string) => `${server} はローカルネットワーク上にあります。ツールを使用するには、このサーバーにローカルネットワークへのアクセスを許可してください。`,
+            publicHttp: (server: string) => `${server} が使用している http:// アドレスは、このデバイスでもローカル IP アドレスでもありません。https:// の URL か、サーバーのローカル IP アドレスを使用してください。`,
+            invalidAddress: (server: string) => `${server} のアドレスはアプリで使用できません。サーバーの設定に https:// の URL を入力してください。`,
+            needsSignIn: (server: string) => `${server} にはサインインが必要です。サーバーのページからサインインしてください。`,
+            needsSecret: (server: string) => `${server} のシークレット値がありません。サーバーの設定で入力してください。`,
+            secretUnavailable: (server: string) => `${server} のシークレット値を現在読み取れません。しばらくしてからもう一度お試しください。`,
+            desktopOnly: (server: string) => `${server} はデスクトップアプリでのみ実行されます。`,
+            appOnly: "ワークスペースのサーバーは、ブラウザではなくアプリでのみ動作します。この返信ではそのツールを使用できません。",
+            serverChanged: (server: string) => `この返信の開始中に ${server} が変更されました。この返信ではそのツールを使用できません。`,
+            timedOut: (server: string) => `${server} が 20 秒以内に応答しませんでした。`,
+            unavailableEntry: "このワークスペースで有効にしたサーバーが見つからないか、新しいバージョンのアプリが必要です。",
+            skippedTools: (server: string, count: number) => count === 1
+                ? `${server} のツール 1 件をスキップしました：名前が無効か重複しています。`
+                : `${server} のツール ${count} 件をスキップしました：名前が無効か重複しています。`,
+            serverCap: (server: string, count: number) => count === 1
+                ? `${server} は 64 個を超えるツールを提供しているため、1 件を除外しました。`
+                : `${server} は 64 個を超えるツールを提供しているため、${count} 件を除外しました。`,
+            runCap: (count: number) => count === 1
+                ? "1 回の返信に含められるサーバーツールは 128 個までのため、1 件を除外しました。"
+                : `1 回の返信に含められるサーバーツールは 128 個までのため、${count} 件を除外しました。`,
+            lanWarning: (server: string, host: string) => `${server} がローカルネットワーク上の ${host} に接続することを許可しますか？ このサーバーのリクエストと保存されているシークレット値が ${host} に送信されます。`,
+        },
         workspaces: {
             pickerLabel: "ワークスペース",
             pickerNone: "ワークスペースなし",

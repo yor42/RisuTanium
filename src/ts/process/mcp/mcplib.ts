@@ -2,6 +2,7 @@ import { v4 } from "uuid"
 import { sha256 } from '@noble/hashes/sha2.js'
 import { openURL } from "../../globalApi.svelte"
 import { untrustedNativeFetch } from "../../network/untrustedFetch"
+import type { LibrarySend, LibrarySendInit } from "./libraryTransport"
 import { alertConfirm, alertInput } from "../../alert";
 import { ALERT_INPUT_CANCEL } from "../../alertCancel";
 import { language } from "src/lang";
@@ -173,14 +174,31 @@ export class MCPClient{
         tokenUrl:string
     }>) | null = null
 
+    /** Replaces the native fetch of every request this client makes. Absent, requests take the untrusted native path. */
+    private readonly send?: LibrarySend
+    /**
+     * `'off'` is for a client whose server the user did not sign in to here: a 401 never starts a sign-in, never
+     * names the helper and never reads or writes a refresh token.
+     */
+    private readonly oauthMode:'helper' | 'off'
+
     constructor(url:string, arg:{
         accessToken?:string
         debug?:boolean
+        send?:LibrarySend
+        oauth?:'helper' | 'off'
     } = {}){
         this.url = url
+        this.send = arg.send
+        this.oauthMode = arg.oauth ?? 'helper'
         if(arg.accessToken){
             this.accessToken = arg.accessToken
         }
+    }
+
+    /** The one place a request leaves the client; resolved per call so a replaced fetch module is still honoured. */
+    private sendFetch(url:string, init:LibrarySendInit):Promise<Response>{
+        return this.send ? this.send(url, init) : untrustedNativeFetch(url, init)
     }
 
     async connectSSE(stream:ReadableStream, abortController?:AbortController){
@@ -407,7 +425,7 @@ export class MCPClient{
                 })
             }
 
-            const response = await untrustedNativeFetch(url, requestParams)
+            const response = await this.sendFetch(url, requestParams)
 
             if(this.sseEndpoint && options.notifications){
                 return {
@@ -609,7 +627,7 @@ export class MCPClient{
                 headers['Authorization'] = `Bearer ${this.accessToken}`
             }
 
-            const connection = await untrustedNativeFetch(this.url, {
+            const connection = await this.sendFetch(this.url, {
                 method: "GET",
                 headers: headers
             })
@@ -665,6 +683,9 @@ export class MCPClient{
         }
 
         if(http.status === 401){
+            if(this.oauthMode === 'off'){
+                throw new Error('MCP server requires sign-in')
+            }
             await this.oauthLogin({ allowRefresh: !refreshTried })
             if(this.oauthDeclined){
                 return this.serverInfo
@@ -699,11 +720,15 @@ export class MCPClient{
 
     async oauthLogin(options:{ allowRefresh?:boolean } = {}){
 
+        if(this.oauthMode === 'off'){
+            throw new Error('MCP server requires sign-in')
+        }
+
         if(this.getRefreshToken && options.allowRefresh !== false){
             const refreshTokenData = await this.getRefreshToken()
             if(refreshTokenData && !isHelperHost(refreshTokenData.tokenUrl)){
                 //get access token using refresh token
-                const tokenResponse = await untrustedNativeFetch(refreshTokenData.tokenUrl, {
+                const tokenResponse = await this.sendFetch(refreshTokenData.tokenUrl, {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/x-www-form-urlencoded"
@@ -738,7 +763,7 @@ export class MCPClient{
 
         const OauthDiscovery = new URL(this.url)
         OauthDiscovery.pathname = "/.well-known/oauth-authorization-server"
-        const oauthResponse = await untrustedNativeFetch(OauthDiscovery.toString(), {
+        const oauthResponse = await this.sendFetch(OauthDiscovery.toString(), {
             method: "GET",
             headers: {
                 "Accept": "application/json"
@@ -758,7 +783,7 @@ export class MCPClient{
 
         const redirectURL = `${OAUTH_HELPER_ORIGIN}/oauthhelper` //Just a placeholder, should be replaced with actual redirect URL
 
-        const registerResponse = await untrustedNativeFetch(discoveryURLS.registration_endpoint, {
+        const registerResponse = await this.sendFetch(discoveryURLS.registration_endpoint, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -798,7 +823,7 @@ export class MCPClient{
             throw new Error("Failed to get authorization code from helper")
         }
 
-        const authHelperResponse = await untrustedNativeFetch(`${OAUTH_HELPER_ORIGIN}/oauthhelper/api`, {
+        const authHelperResponse = await this.sendFetch(`${OAUTH_HELPER_ORIGIN}/oauthhelper/api`, {
             method: "POST",
             body: JSON.stringify({
                 code: code,
@@ -816,7 +841,7 @@ export class MCPClient{
 
         const payload = authHelperResponseJson.payload
 
-        const tokenResponse = await untrustedNativeFetch(discoveryURLS.token_endpoint, {
+        const tokenResponse = await this.sendFetch(discoveryURLS.token_endpoint, {
             method: "POST",
             headers: {
                 "Content-Type": "application/x-www-form-urlencoded"

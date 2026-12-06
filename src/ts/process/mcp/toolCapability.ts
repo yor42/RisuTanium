@@ -195,7 +195,10 @@ export function isToolClassified(url: string, name: string): boolean {
 /** The class of a tool by its client and name alone, with no argument looked at. */
 export function baseCapability(url: string, name: string): CapabilityClass {
     if(!url.startsWith('internal:')) {
-        return url.startsWith('stdio:') ? 'stdio-call' : 'network-mcp'
+        if(url.startsWith('stdio:') || url.startsWith('wsmcp:stdio/')) {
+            return 'stdio-call'
+        }
+        return 'network-mcp'
     }
     if(!isToolClassified(url, name)) {
         return 'unknown'
