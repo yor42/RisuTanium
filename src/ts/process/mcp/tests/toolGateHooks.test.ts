@@ -210,6 +210,8 @@ describe('a hook deny at the gate', () => {
 
         expect(textOf(result)).toBe('Tool folder_read is not allowed by a workspace rule.')
         expect(h.asked).toHaveLength(0)
+        const [entry] = await logged()
+        expect(entry).toMatchObject({ why: 'hook', ws: 'ws2' })
     })
 
     test('(R) W12 leg 2: a third-party tool with a hook deny and no deny entry is refused and logged with the rule and workspace', async () => {

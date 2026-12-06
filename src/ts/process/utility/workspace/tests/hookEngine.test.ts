@@ -223,7 +223,7 @@ describe('W11 caps and cleaning at use', () => {
         const body = text(out).slice('\n\n'.length)
         expect(body).toBe([
             `[Workspace rule: A] ${'x'.repeat(900)}`,
-            `[Workspace rule: B] ${'x'.repeat(900)}`.replace('B', 'B'),
+            `[Workspace rule: B] ${'x'.repeat(900)}`,
             `[Workspace rule: D] ${'x'.repeat(40)}`,
         ].join('\n\n'))
         expect(Array.from(body).length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX)

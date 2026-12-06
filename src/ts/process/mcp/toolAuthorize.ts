@@ -347,7 +347,7 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(url === 'internal:folder' && !info.toolLoop?.folder) {
         return refusal(refusedToolContent(name), 'no-folder', cap)
     }
-    // One view read judges the deny list and the hook rules on the same snapshot; nothing awaits between it and the classification below.
+    // One view read judges the deny list and the hook rules on the same snapshot; nothing awaits between it and `classifyTool` below.
     const policyWorkspaceId = hookWorkspaceIdOf(url, info.toolLoop)
     if(policyWorkspaceId !== undefined) {
         const view = getWorkspacePolicyView(policyWorkspaceId)
