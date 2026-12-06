@@ -6,6 +6,12 @@ import { bundledFor } from '../../../skills/registry'
 import { defHash } from '../../mcp/library/mcpServerHash'
 import { admitServerUrl, isServerId, readServerList } from '../../mcp/library/mcpServerRecord'
 import { readLibraryList } from '../library/libraryRecord'
+import { isCapabilityClass } from '../../mcp/toolCapability'
+import {
+    blockLock, cleanHookText, EVENT_RULES, HOOK_DETECTORS, HOOK_LABEL_MAX, HOOK_LIST_WRITE_MAX, HOOK_LITERAL_WRITE_MAX,
+    HOOK_MODES, HOOK_RULES_WRITE_MAX, HOOK_TEXT_MAX, HOOK_WHEN_KEYS, HOOKS_BYTES_MAX, isHookEventId, isHookVerb, readHooks,
+    type HookEventId, type HooksRead, type HookVerb, type HookWhenKey,
+} from './hookRules'
 import {
     classifyConfig, DENY_ENTRY_MAX, denyPathKey, isPlainObject, parseDenyPath, parseDenyTool, readDenyList,
     type ConfigUnreadableReason, type DenyListName, type DenyRead,
@@ -16,8 +22,9 @@ import {
  * preset, the instruction toggles and the deny rules. It travels inside the workspace's record, so older builds keep it
  * whole. Additive fields never bump `v`. A config this build cannot read is kept as it is: every mutator refuses it, a run
  * enables nothing from it and its deny rules deny everything. Enabled MCP servers are references too (`enabledMcp`). The
- * reserved keys `hooks` and `folder` are neither typed nor read; they and any unknown key survive every write because each
- * mutator spreads the old object.
+ * `hooks` block is typed in `hookRules.ts`, read through `readHooks` and written only by the hook mutators below, which
+ * keep unknown, newer and blocking data verbatim. The reserved key `folder` is neither typed nor read. It and any unknown
+ * key survive every write because each mutator spreads the old object.
  */
 
 export interface SkillRef {
@@ -294,6 +301,8 @@ export type ConfigRefusal =
     | 'list-unreadable'
     | 'unreadable-entry'
     | 'not-admitted'
+    | 'hooks-newer'
+    | 'hooks-too-large'
 
 export type ConfigMutationResult = { ok: true } | { ok: false, reason: ConfigRefusal }
 
@@ -611,6 +620,470 @@ export function removeDenyEntry(workspaceId: string, list: DenyListName, index: 
         return refuse('changed')
     }
     return commitConfig(target, { ...baseOf(target), [field]: existing.filter((_, position) => position !== index) })
+}
+
+// ---- hook rules ----
+
+export interface HookRuleInput {
+    label: string
+    on: HookEventId
+    do: HookVerb
+    when?: Partial<Record<HookWhenKey, readonly string[]>>
+    text?: string
+}
+
+export interface HookPresetInput {
+    id: string
+    version: string
+    rules: readonly HookRuleInput[]
+    denyTools?: readonly string[]
+    denyPaths?: readonly string[]
+}
+
+/** What the caller saw of the unreadable part of `hooks`: the whole block, or the corrupt rules by index. */
+export type UnreadableHooksExpected =
+    | { kind: 'block' }
+    | { kind: 'rules', rules: readonly { index: number, entry: unknown }[] }
+
+type Refusal = { ok: false, reason: ConfigRefusal }
+
+type HookIssueKind = 'newer' | 'corrupt'
+
+interface HookEditContext {
+    blockCorrupt: false
+    target: Target
+    read: HooksRead
+    /** The stored `hooks` object, or undefined when the config has none. */
+    oldHooks: Record<string, unknown> | undefined
+    /** A copy of the stored rule list; every element, readable or not, is the stored value. */
+    oldRules: unknown[]
+    issueKind: (index: number) => HookIssueKind | undefined
+}
+
+type HookContext = HookEditContext | { blockCorrupt: true, target: Target, read: HooksRead }
+
+/**
+ * The one step every hook mutator starts with, after `liveTarget`'s refusals. A block a later build wrote (`hooks-newer`)
+ * and a block the read threw on (`config-unreadable`) are refused in both modes. A corrupt block is refused in `edit` mode
+ * (`list-unreadable`) and handed to the repair as `blockCorrupt`, which carries no rule data.
+ */
+function hookTarget(workspaceId: string, mode: 'edit'): HookEditContext | Refusal
+function hookTarget(workspaceId: string, mode: 'repair'): HookContext | Refusal
+function hookTarget(workspaceId: string, mode: 'edit' | 'repair'): HookContext | Refusal {
+    const target = liveTarget(workspaceId)
+    if (isRefusal(target)) {
+        return target
+    }
+    const read = readHooks(target.stored)
+    const lock = blockLock(read)
+    if (lock === 'newer') {
+        return refuse('hooks-newer')
+    }
+    if (lock === 'config') {
+        return refuse('config-unreadable')
+    }
+    if (lock === 'corrupt') {
+        return mode === 'edit' ? refuse('list-unreadable') : { blockCorrupt: true, target, read }
+    }
+    const stored = target.stored?.hooks
+    const oldHooks = isPlainObject(stored) ? stored : undefined
+    const oldRules: unknown[] = []
+    if (oldHooks !== undefined && Array.isArray(oldHooks.rules)) {
+        for (let i = 0; i < oldHooks.rules.length; i++) {
+            oldRules.push(oldHooks.rules[i])
+        }
+    }
+    const kinds = new Map<number, HookIssueKind>()
+    for (const issue of read.skipped) {
+        kinds.set(issue.index, issue.kind)
+    }
+    for (const issue of read.blocking) {
+        kinds.set(issue.index, issue.kind)
+    }
+    return { blockCorrupt: false, target, read, oldHooks, oldRules, issueKind: index => kinds.get(index) }
+}
+
+function isHookRefusal(value: HookContext | Refusal): value is Refusal {
+    return 'ok' in value
+}
+
+/**
+ * Writes the rule list. The `hooks` block keeps every key it had. Its 24 KiB budget refuses growth only, so a block that is
+ * already over it can still shrink; `extra` carries config keys the same commit sets (a preset's deny lists).
+ */
+function writeHooks(ctx: HookEditContext, nextRules: unknown[], extra?: Record<string, unknown>): ConfigMutationResult {
+    const nextHooks = { ...(ctx.oldHooks ?? { v: 1 }), rules: nextRules }
+    const after = jsonBytes(nextHooks)
+    const before = jsonBytes(ctx.oldHooks)
+    if (after === null || before === null) {
+        return refuse('config-unreadable')
+    }
+    if (after > before && after > HOOKS_BYTES_MAX) {
+        return refuse('hooks-too-large')
+    }
+    return commitConfig(ctx.target, { ...baseOf(ctx.target), ...extra, hooks: nextHooks })
+}
+
+function codePointCount(text: string): number {
+    return Array.from(text).length
+}
+
+/** One `when` list as it is stored, or null when any entry or the list itself is out of grammar. */
+function cleanWhenList(key: HookWhenKey, on: HookEventId, list: unknown): string[] | null {
+    if (!Array.isArray(list) || list.length < 1 || list.length > HOOK_LIST_WRITE_MAX) {
+        return null
+    }
+    const cleaned: string[] = []
+    for (let i = 0; i < list.length; i++) {
+        const item: unknown = list[i]
+        if (typeof item !== 'string') {
+            return null
+        }
+        if (key === 'tools') {
+            const tool = parseDenyTool(item.normalize('NFC'))
+            if (tool === null) {
+                return null
+            }
+            cleaned.push(tool)
+        } else if (key === 'textContains') {
+            const literal = cleanHookText(item).normalize('NFC')
+            const points = codePointCount(literal)
+            if (points < 1 || points > HOOK_LITERAL_WRITE_MAX) {
+                return null
+            }
+            cleaned.push(literal)
+        } else if (key === 'classes') {
+            if (!isCapabilityClass(item)) {
+                return null
+            }
+            cleaned.push(item)
+        } else {
+            const vocabulary: readonly string[] = key === 'detectors' ? HOOK_DETECTORS
+                : key === 'modes' ? HOOK_MODES
+                : EVENT_RULES[on].outcomes ?? []
+            if (!vocabulary.includes(item)) {
+                return null
+            }
+            cleaned.push(item)
+        }
+    }
+    return cleaned
+}
+
+interface CleanHookRule {
+    label: string
+    on: HookEventId
+    do: HookVerb
+    when: Record<string, string[]> | undefined
+    /** Absent when empty after cleaning. */
+    text: string | undefined
+}
+
+/** The rule as it is stored, or null when it breaks the write grammar (`bad-entry`). */
+function validateRuleInput(input: unknown): CleanHookRule | null {
+    if (!isPlainObject(input) || !isHookEventId(input.on) || !isHookVerb(input.do) || typeof input.label !== 'string') {
+        return null
+    }
+    const on = input.on
+    const verb = input.do
+    const rule = EVENT_RULES[on]
+    if (!rule.verbs.includes(verb)) {
+        return null
+    }
+    const label = cleanHookText(input.label)
+    const labelPoints = codePointCount(label)
+    if (labelPoints < 1 || labelPoints > HOOK_LABEL_MAX) {
+        return null
+    }
+    let when: Record<string, string[]> | undefined
+    if (input.when !== undefined) {
+        if (!isPlainObject(input.when)) {
+            return null
+        }
+        const given = input.when
+        for (const key of Object.keys(given)) {
+            if (!(HOOK_WHEN_KEYS as readonly string[]).includes(key) || !(rule.when as readonly string[]).includes(key)) {
+                return null
+            }
+        }
+        for (const key of HOOK_WHEN_KEYS) {
+            if (!Object.hasOwn(given, key)) {
+                continue
+            }
+            const list = cleanWhenList(key, on, given[key])
+            if (list === null) {
+                return null
+            }
+            when ??= {}
+            when[key] = list
+        }
+    }
+    let text: string | undefined
+    if (input.text !== undefined) {
+        if (typeof input.text !== 'string') {
+            return null
+        }
+        const cleaned = cleanHookText(input.text)
+        if (codePointCount(cleaned) > HOOK_TEXT_MAX) {
+            return null
+        }
+        text = cleaned === '' ? undefined : cleaned
+    }
+    if (verb === 'context' && text === undefined) {
+        return null
+    }
+    return { label, on, do: verb, when, text }
+}
+
+const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
+/** An id no stored rule holds, newer and corrupt rules included, and no rule of the same write holds. */
+function newRuleId(taken: Set<string>): string {
+    for (;;) {
+        const bytes = new Uint8Array(8)
+        crypto.getRandomValues(bytes)
+        let id = ''
+        for (const byte of bytes) {
+            id += ID_ALPHABET[byte % ID_ALPHABET.length]
+        }
+        if (!taken.has(id)) {
+            taken.add(id)
+            return id
+        }
+    }
+}
+
+function takenIds(rules: readonly unknown[]): Set<string> {
+    const taken = new Set<string>()
+    for (const rule of rules) {
+        if (isPlainObject(rule) && typeof rule.id === 'string') {
+            taken.add(rule.id)
+        }
+    }
+    return taken
+}
+
+/** The stored key order of a new rule: `id, label, on, do, when, text, from, at`. */
+function newStoredRule(id: string, clean: CleanHookRule, at: number, from?: { preset: string, version: string }): Record<string, unknown> {
+    const rule: Record<string, unknown> = { id, label: clean.label, on: clean.on, do: clean.do }
+    if (clean.when !== undefined) {
+        rule.when = clean.when
+    }
+    if (clean.text !== undefined) {
+        rule.text = clean.text
+    }
+    if (from !== undefined) {
+        rule.from = from
+    }
+    rule.at = at
+    return rule
+}
+
+/** The rule at `index`, once it is still the rule the caller saw and this build can read it. */
+function pickHookRule(ctx: HookEditContext, index: number, expected: unknown): Refusal | { entry: unknown } {
+    if (!Number.isInteger(index) || index < 0 || index >= ctx.oldRules.length || !sameValue(ctx.oldRules[index], expected)) {
+        return refuse('changed')
+    }
+    if (ctx.issueKind(index) === 'newer') {
+        return refuse('hooks-newer')
+    }
+    return { entry: ctx.oldRules[index] }
+}
+
+/** Adds a rule with a new id. `at` is the time of the add. */
+export function addHookRule(workspaceId: string, input: HookRuleInput, at: number = Date.now()): ConfigMutationResult {
+    const ctx = hookTarget(workspaceId, 'edit')
+    if (isHookRefusal(ctx)) {
+        return ctx
+    }
+    const clean = validateRuleInput(input)
+    if (clean === null) {
+        return refuse('bad-entry')
+    }
+    if (ctx.oldRules.length >= HOOK_RULES_WRITE_MAX) {
+        return refuse('too-many')
+    }
+    const rule = newStoredRule(newRuleId(takenIds(ctx.oldRules)), clean, at)
+    return writeHooks(ctx, [...ctx.oldRules, rule])
+}
+
+/** Replaces the content of the rule at `index` while it still equals `expected`. The rule keeps its id, `off`, `from` and unknown keys. */
+export function updateHookRule(workspaceId: string, index: number, expected: unknown, next: HookRuleInput, at: number = Date.now()): ConfigMutationResult {
+    const ctx = hookTarget(workspaceId, 'edit')
+    if (isHookRefusal(ctx)) {
+        return ctx
+    }
+    const picked = pickHookRule(ctx, index, expected)
+    if ('ok' in picked) {
+        return picked
+    }
+    const clean = validateRuleInput(next)
+    if (clean === null || !isPlainObject(picked.entry)) {
+        return refuse('bad-entry')
+    }
+    const copy: Record<string, unknown> = { ...picked.entry }
+    copy.label = clean.label
+    copy.on = clean.on
+    copy.do = clean.do
+    if (clean.when !== undefined) {
+        copy.when = clean.when
+    } else {
+        delete copy.when
+    }
+    if (clean.text !== undefined) {
+        copy.text = clean.text
+    } else {
+        delete copy.text
+    }
+    copy.at = at
+    const rules = [...ctx.oldRules]
+    rules[index] = copy
+    return writeHooks(ctx, rules)
+}
+
+/** Turns the rule at `index` off or on while it still equals `expected`. Turning it on removes the `off` key. */
+export function setHookRuleOff(workspaceId: string, index: number, expected: unknown, off: boolean): ConfigMutationResult {
+    const ctx = hookTarget(workspaceId, 'edit')
+    if (isHookRefusal(ctx)) {
+        return ctx
+    }
+    const picked = pickHookRule(ctx, index, expected)
+    if ('ok' in picked) {
+        return picked
+    }
+    if (!isPlainObject(picked.entry)) {
+        return refuse('bad-entry')
+    }
+    const copy: Record<string, unknown> = { ...picked.entry }
+    if (off) {
+        copy.off = true
+    } else {
+        delete copy.off
+    }
+    const rules = [...ctx.oldRules]
+    rules[index] = copy
+    return writeHooks(ctx, rules)
+}
+
+/** Removes the rule at `index` while it still equals `expected`. A rule a later build wrote is never removed. */
+export function removeHookRule(workspaceId: string, index: number, expected: unknown): ConfigMutationResult {
+    const ctx = hookTarget(workspaceId, 'edit')
+    if (isHookRefusal(ctx)) {
+        return ctx
+    }
+    const picked = pickHookRule(ctx, index, expected)
+    if ('ok' in picked) {
+        return picked
+    }
+    return writeHooks(ctx, ctx.oldRules.filter((_, position) => position !== index))
+}
+
+/**
+ * Removes what this build cannot read and a later build did not write: a corrupt `hooks` block as a whole, or the corrupt
+ * rules, but only while they are exactly what the caller saw. Newer rules and a newer block are never touched.
+ */
+export function removeUnreadableHookRules(workspaceId: string, expected: UnreadableHooksExpected): ConfigMutationResult {
+    const ctx = hookTarget(workspaceId, 'repair')
+    if (isHookRefusal(ctx)) {
+        return ctx
+    }
+    const seen: unknown = expected
+    if (ctx.blockCorrupt === true) {
+        if (!isPlainObject(seen) || seen.kind !== 'block') {
+            return refuse('changed')
+        }
+        const next = baseOf(ctx.target)
+        delete next.hooks
+        return commitConfig(ctx.target, next)
+    }
+    const corrupt = [...ctx.read.blocking, ...ctx.read.skipped]
+        .filter(issue => issue.kind === 'corrupt')
+        .sort((a, b) => a.index - b.index)
+    if (!isPlainObject(seen) || seen.kind !== 'rules' || !Array.isArray(seen.rules)
+        || corrupt.length === 0 || seen.rules.length !== corrupt.length) {
+        return refuse('changed')
+    }
+    const listed: unknown[] = seen.rules
+    for (let i = 0; i < corrupt.length; i++) {
+        const item = listed[i]
+        if (!isPlainObject(item) || item.index !== corrupt[i].index || !sameValue(item.entry, corrupt[i].entry)) {
+            return refuse('changed')
+        }
+    }
+    const drop = new Set(corrupt.map(issue => issue.index))
+    return writeHooks(ctx, ctx.oldRules.filter((_, position) => !drop.has(position)))
+}
+
+/**
+ * Applies a preset in one commit: its rules (new ids, `from` set) and the deny entries it brings. A deny entry that folds
+ * to one already present is skipped. Nothing is written unless everything fits.
+ */
+export function applyHookPreset(workspaceId: string, preset: HookPresetInput, at: number = Date.now()): ConfigMutationResult {
+    const ctx = hookTarget(workspaceId, 'edit')
+    if (isHookRefusal(ctx)) {
+        return ctx
+    }
+    if (!isPlainObject(preset) || typeof preset.id !== 'string' || preset.id.length < 1 || preset.id.length > CONFIG_LIMITS.idMax
+        || typeof preset.version !== 'string' || preset.version.length < 1 || preset.version.length > CONFIG_LIMITS.versionMax
+        || !Array.isArray(preset.rules)) {
+        return refuse('bad-entry')
+    }
+    const cleaned: CleanHookRule[] = []
+    for (const input of preset.rules as unknown[]) {
+        const clean = validateRuleInput(input)
+        if (clean === null) {
+            return refuse('bad-entry')
+        }
+        cleaned.push(clean)
+    }
+    const extra: Record<string, unknown> = {}
+    let denyTooMany = false
+    for (const list of ['tools', 'paths'] as const) {
+        const incoming: unknown = list === 'tools' ? preset.denyTools : preset.denyPaths
+        if (incoming === undefined) {
+            continue
+        }
+        if (!Array.isArray(incoming)) {
+            return refuse('bad-entry')
+        }
+        const field = denyField(list)
+        const existing = listOf(ctx.target.stored, field)
+        const folds = new Set<string>()
+        for (const item of existing) {
+            if (typeof item === 'string') {
+                folds.add(denyFold(list, item))
+            }
+        }
+        const added: string[] = []
+        for (const entry of incoming as unknown[]) {
+            if (typeof entry !== 'string') {
+                return refuse('bad-entry')
+            }
+            const typed = entry.normalize('NFC')
+            const parsed = list === 'tools' ? parseDenyTool(typed) : parseDenyPath(typed)
+            if (parsed === null) {
+                return refuse('bad-entry')
+            }
+            const key = denyFold(list, parsed)
+            if (!folds.has(key)) {
+                folds.add(key)
+                added.push(parsed)
+            }
+        }
+        if (added.length > 0) {
+            if (existing.length + added.length > DENY_ENTRY_MAX) {
+                denyTooMany = true
+            }
+            extra[field] = [...existing, ...added]
+        }
+    }
+    if (denyTooMany || ctx.oldRules.length + cleaned.length > HOOK_RULES_WRITE_MAX) {
+        return refuse('too-many')
+    }
+    const taken = takenIds(ctx.oldRules)
+    const from = { preset: preset.id, version: preset.version }
+    const rules = cleaned.map(clean => newStoredRule(newRuleId(taken), clean, at, from))
+    return writeHooks(ctx, [...ctx.oldRules, ...rules], extra)
 }
 
 // ---- remembered preset ----

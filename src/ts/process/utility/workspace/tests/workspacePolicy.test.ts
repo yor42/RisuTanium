@@ -231,13 +231,122 @@ describe('T44 the policy view never throws and fails closed', () => {
         expect(bad.denyAllTools).toBe(false)
     })
 
-    test('reserved keys hooks and folder are never read and change nothing', () => {
+    test('the reserved key folder is never read; hooks is read and a non-object block locks', () => {
         const v = view({ v: 1, hooks: [1], folder: { path: '/' } })
-        expect(v.enabled).toEqual({ skills: false, mcp: false, hooks: false, folder: false })
+        expect(v.enabled).toEqual({ skills: false, mcp: false, hooks: true, folder: false })
+        expect(v.hooks.state).toBe('locked')
+        expect(v.hooks.lock).toBe('corrupt')
         const on = view({ v: 1, hooks: true, folder: true })
-        expect(on.enabled.hooks).toBe(false)
+        expect(on.enabled.hooks).toBe(true)
+        expect(on.hooks.state).toBe('locked')
+        expect(on.hooks.lock).toBe('corrupt')
         expect(on.enabled.folder).toBe(false)
         expect(on.state).toBe('ok')
+    })
+
+    test('K1 a stored hook rule block makes the policy view hooks-enabled and readable', () => {
+        const rule = { id: 'abcd1234', label: 'No writes', on: 'before-tool-call', do: 'deny', when: { tools: ['write_file'] }, at: 1 }
+        const v = view({ v: 1, hooks: { v: 1, rules: [rule] } })
+        expect(v.enabled.hooks).toBe(true)
+        const hooks = (v as unknown as { hooks: { state: string, rules: unknown[] } }).hooks
+        expect(hooks.state).toBe('ok')
+        expect(hooks.rules).toHaveLength(1)
+    })
+
+    test('K3 guard: garbage in hooks leaves classifyConfig readable and the deny, skills and mcp views unchanged', () => {
+        const plain = { v: 1, denyTools: ['read_file'], denyPaths: ['secrets'], enabledSkills: [{}], enabledMcp: [{ id: 'm' }] }
+        const base = view(plain)
+        for (const garbage of [1, true, 'x', { v: 9 }, null]) {
+            const config = { ...plain, hooks: garbage }
+            expect(classifyConfig(config).kind, JSON.stringify(garbage)).toBe('readable')
+            const v = view(config)
+            expect(v.state).toBe(base.state)
+            expect(v.denyTools).toEqual(base.denyTools)
+            expect(v.denyPaths).toEqual(base.denyPaths)
+            expect(v.denyAllTools).toBe(base.denyAllTools)
+            expect(v.denyAllPaths).toBe(base.denyAllPaths)
+            expect(v.unparsable).toEqual(base.unparsable)
+            expect(v.enabled.skills).toBe(base.enabled.skills)
+            expect(v.enabled.mcp).toBe(base.enabled.mcp)
+        }
+    })
+
+    test('K12 hook-looking files in the workspace never enable hooks: only config.hooks does', () => {
+        const file = (id: string, path: string, text: string) => ({ id, path, text, size: text.length, mtime: 5 })
+        const files = [
+            file('f1', '.claude/settings.json', '{"hooks":{"PreToolUse":[]}}'),
+            file('f2', 'skills/x/SKILL.md', '---\nname: x\nhooks:\n  - a\n---\nbody'),
+            file('f3', 'AGENTS.md', 'Run the pre-send hook before every send.'),
+        ]
+        const v = policyViewOf('w', { id: 'w', name: 'W', createdAt: 1, files, config: { v: 1 } })
+        expect(v.enabled.hooks).toBe(false)
+        expect(v.hooks.state).toBe('absent')
+        expect(v.hooks.rules).toEqual([])
+    })
+
+    test('K14 a config without hooks gives the absent constant, and the view fields of a hooks-free config are otherwise unchanged', () => {
+        expect(view(undefined).hooks.state).toBe('absent')
+        expect(view({ v: 1 }).hooks.state).toBe('absent')
+        expect(view({ v: 1 }).enabled.hooks).toBe(false)
+        expect(policyViewOf(null, undefined).hooks.state).toBe('absent')
+        expect(policyViewOf(null, undefined).state).toBe('no-workspace')
+    })
+
+    test('K14 a missing record, a throwing list and a throwing record all lock as config, never absent', () => {
+        const missing = policyViewOf('w', undefined)
+        expect(missing.hooks.state).toBe('locked')
+        expect(missing.hooks.lock).toBe('config')
+        expect(missing.enabled.hooks).toBe(true)
+        state.db = { get utilityWorkspaces(): unknown { throw new Error('boom') } }
+        const listed = getWorkspacePolicyView('w')
+        expect(listed.hooks.state).toBe('locked')
+        expect(listed.hooks.lock).toBe('config')
+        const hostile = policyViewOf('w', { id: 'w', get config(): unknown { throw new Error('boom') } })
+        expect(hostile.hooks.state).toBe('locked')
+        expect(hostile.hooks.lock).toBe('config')
+        expect(hostile.state).toBe('unreadable')
+    })
+
+    test('K14 the record config is read once per view', () => {
+        let reads = 0
+        const cfg = { v: 1, hooks: { v: 1, rules: [{ id: 'abcd1234', label: 'No writes', on: 'before-tool-call', do: 'deny', at: 1 }] } }
+        const record = { id: 'w', get config(): unknown { reads++; return cfg } }
+        expect(policyViewOf('w', record).hooks.state).toBe('ok')
+        expect(reads).toBe(1)
+    })
+
+    test('K14 an unreadable v1 container does not lock valid rules; a corrupt block there reads as a config lock, a newer one stays newer', () => {
+        const good = { id: 'abcd1234', label: 'No writes', on: 'before-tool-call', do: 'deny', at: 1 }
+        const valid = view({ v: 1, denyTools: 'x', hooks: { v: 1, rules: [good] } })
+        expect(valid.state).toBe('unreadable')
+        expect(valid.hooks.state).toBe('ok')
+        expect(valid.hooks.rules).toHaveLength(1)
+        expect(valid.hooks.lock).toBeUndefined()
+        const corrupt = view({ v: 1, denyTools: 'x', hooks: { v: 1, rules: [good, { ...good, id: 'BAD' }] } })
+        expect(corrupt.hooks.state).toBe('locked')
+        expect(corrupt.hooks.lock).toBe('config')
+        const newer = view({ v: 1, denyTools: 'x', hooks: { v: 1, rules: [{ ...good, on: 'before-compaction' }] } })
+        expect(newer.hooks.lock).toBe('newer')
+    })
+
+    test('K14 a config with an unreadable version locks hooks by the reader table', () => {
+        expect(view({ v: 2, hooks: { v: 1, rules: [] } }).hooks.lock).toBe('newer')
+        expect(view({ v: 'x', hooks: { v: 1, rules: [] } }).hooks.lock).toBe('config')
+        expect(view('config').hooks.lock).toBe('config')
+        expect(view({ v: 2 }).hooks.state).toBe('absent')
+    })
+
+    test('K14 the hooks object and its arrays are frozen and an issue entry is not', () => {
+        const entry = { id: 'BAD', label: 'x', on: 'before-tool-call', do: 'deny' }
+        const v = view({ v: 1, hooks: { v: 1, rules: [entry] } })
+        expect(Object.isFrozen(v.hooks)).toBe(true)
+        expect(Object.isFrozen(v.hooks.rules)).toBe(true)
+        expect(Object.isFrozen(v.hooks.skipped)).toBe(true)
+        expect(Object.isFrozen(v.hooks.blocking)).toBe(true)
+        expect(v.hooks.blocking[0].entry).toBe(entry)
+        expect(Object.isFrozen(v.hooks.blocking[0].entry)).toBe(false)
+        expect(Object.isFrozen(view(undefined).hooks)).toBe(true)
+        expect(Object.isFrozen(view(undefined).hooks.rules)).toBe(true)
     })
 
     test('T8 a malformed enabledMcp container makes the config unreadable and the view deny-all', () => {

@@ -1,13 +1,15 @@
 import type { UtilityWorkspace } from '../../../storage/database.svelte'
 import { isWellFormedUtf16 } from '../../../storage/store/keyRules'
 import { DBState } from '../../../stores.svelte'
+import { HOOKS_ABSENT, HOOKS_LOCKED_CONFIG, readHooks, type HooksRead } from './hookRules'
 import { normalizeWorkspacePath, workspacePathKey } from './paths'
 
 /**
  * The workspace's deny rules and the one place that decides whether its config can be read at all. Deny rules only
  * narrow what the model may reach: an entry or a container this build cannot read never means "no rule", it denies the
- * whole scope it belongs to (fail closed). `enabledMcp` is read only as a container and for the `enabled.mcp` flag; the reserved
- * config keys `hooks` and `folder` are never read here.
+ * whole scope it belongs to (fail closed). `enabledMcp` is read only as a container and for the `enabled.mcp` flag. `hooks`
+ * is read through `readHooks` into `view.hooks`: a block this build cannot read locks, it never reads as empty. The
+ * reserved config key `folder` stays unread.
  */
 
 export const DENY_TOOL_PATTERN = /^[A-Za-z0-9_./-]{1,128}$/
@@ -135,12 +137,15 @@ export interface WorkspacePolicyView {
     readonly denyAllTools: boolean
     readonly denyAllPaths: boolean
     readonly unparsable: readonly UnparsableEntry[]
+    /** The hook rules of the config. Only the three arrays and this object are frozen; an issue's `entry` is the stored element. */
+    readonly hooks: HooksRead
     readonly enabled: {
         /** True when the config lists at least one skill reference. */
         readonly skills: boolean
         /** True when the config lists at least one MCP server reference. */
         readonly mcp: boolean
-        readonly hooks: false
+        /** True when the config has a `hooks` block, readable or not. */
+        readonly hooks: boolean
         readonly folder: false
     }
 }
@@ -149,15 +154,36 @@ function freezeView(view: WorkspacePolicyView): WorkspacePolicyView {
     Object.freeze(view.denyTools)
     Object.freeze(view.denyPaths)
     Object.freeze(view.unparsable)
+    Object.freeze(view.hooks.rules)
+    Object.freeze(view.hooks.skipped)
+    Object.freeze(view.hooks.blocking)
+    Object.freeze(view.hooks)
     Object.freeze(view.enabled)
     return Object.freeze(view)
 }
 
-function viewOf(workspaceId: string | null, state: PolicyState, denyAll: boolean, skills: boolean, mcp: boolean = false): WorkspacePolicyView {
+/** A view whose hooks are not known locks by default: only a branch that read the hooks may say otherwise. */
+function viewOf(
+    workspaceId: string | null, state: PolicyState, denyAll: boolean, skills: boolean, mcp: boolean = false,
+    hooks: HooksRead = HOOKS_LOCKED_CONFIG,
+): WorkspacePolicyView {
     return freezeView({
         workspaceId, state, denyTools: [], denyPaths: [], denyAllTools: denyAll, denyAllPaths: denyAll, unparsable: [],
-        enabled: { skills, mcp, hooks: false, folder: false },
+        hooks,
+        enabled: { skills, mcp, hooks: hooks.state !== 'absent', folder: false },
     })
+}
+
+/**
+ * The hook rules of a stored config. A config this build cannot read for its deny rules gives no reason to trust a block
+ * that looks damaged: the damage may be the config's, so that lock reads as a config lock.
+ */
+function hooksForView(raw: unknown, gate: ConfigGate): HooksRead {
+    const read = readHooks(raw)
+    if (gate.kind === 'unreadable' && read.state === 'locked' && read.lock === 'corrupt') {
+        return { ...read, lock: 'config' }
+    }
+    return read
 }
 
 /**
@@ -168,17 +194,19 @@ export function policyViewOf(workspaceId: unknown, record: unknown): WorkspacePo
     const id = typeof workspaceId === 'string' ? workspaceId : null
     try {
         if (workspaceId === null) {
-            return viewOf(null, 'no-workspace', false, false)
+            return viewOf(null, 'no-workspace', false, false, false, HOOKS_ABSENT)
         }
         if (id === null || id === '' || !isPlainObject(record) || record.id !== id) {
             return viewOf(id, 'missing', true, false)
         }
-        const gate = classifyConfig(record.config)
+        const raw: unknown = record.config
+        const gate = classifyConfig(raw)
+        const hooks = hooksForView(raw, gate)
         if (gate.kind === 'unreadable') {
-            return viewOf(id, 'unreadable', true, false)
+            return viewOf(id, 'unreadable', true, false, false, hooks)
         }
         if (gate.kind === 'absent') {
-            return viewOf(id, 'ok', false, false)
+            return viewOf(id, 'ok', false, false, false, hooks)
         }
         const tools = readDenyList(gate.config.denyTools, 'tools')
         const paths = readDenyList(gate.config.denyPaths, 'paths')
@@ -189,7 +217,8 @@ export function policyViewOf(workspaceId: unknown, record: unknown): WorkspacePo
             denyTools: tools.entries, denyPaths: paths.entries,
             denyAllTools: tools.denyAll, denyAllPaths: paths.denyAll,
             unparsable: [...tools.unparsable, ...paths.unparsable],
-            enabled: { skills, mcp, hooks: false, folder: false },
+            hooks,
+            enabled: { skills, mcp, hooks: hooks.state !== 'absent', folder: false },
         })
     } catch {
         return viewOf(id, 'unreadable', true, false)
