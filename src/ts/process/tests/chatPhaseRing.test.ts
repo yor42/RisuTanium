@@ -14,7 +14,7 @@ vi.mock('../memory/measureFlag', () => ({
     },
 }))
 
-import { CHAT_PHASE_RING_LIMIT, noteChatSelect, noteEditConfirm, noteScriptPass, type ChatPhaseRingHandle } from '../chatPhaseRing'
+import { CHAT_PHASE_RING_LIMIT, cbsCallerOf, noteCbsParse, noteChatSelect, noteEditConfirm, noteScriptPass, type CbsCaller, type ChatPhaseRingHandle } from '../chatPhaseRing'
 
 type RingGlobal = { __risuChatPhases?: ChatPhaseRingHandle }
 
@@ -80,6 +80,7 @@ describe('chat phase ring', () => {
         expect(() => noteChatSelect('start', hostile)).not.toThrow()
         expect(() => noteScriptPass('editdisplay', 0, 'hit', 0, 0, hostile)).not.toThrow()
         expect(() => noteEditConfirm(0, hostile)).not.toThrow()
+        expect(() => noteCbsParse('other', 0, 0, true, hostile)).not.toThrow()
     })
 
     test('with the measurement flag off there is no global and nothing recorded', () => {
@@ -87,6 +88,62 @@ describe('chat phase ring', () => {
         noteChatSelect('start')
         noteScriptPass('editdisplay', 0, 'hit', 0, 0)
         noteEditConfirm(0)
+        noteCbsParse('display', 1, 10, false)
         expect(ringOf()).toBeUndefined()
+    })
+})
+
+describe('cbs parse totals', () => {
+    test('sums per caller, splits early returns from full scans, and appends after the ring records', () => {
+        noteChatSelect('start')
+        noteCbsParse('display', 2, 100, true)
+        noteCbsParse('display', 3, 50, false)
+        noteCbsParse('script', 1, 7, false)
+        const snapshot = ringOf()!.snapshot()
+        expect(snapshot.map(record => record.kind)).toEqual(['select', 'cbs', 'cbs'])
+        const cbs = snapshot.flatMap(record => record.kind === 'cbs' ? [record] : [])
+        expect(cbs.find(record => record.caller === 'display')).toEqual({ kind: 'cbs', caller: 'display', count: 2, ms: 5, chars: 150, earlyReturns: 1, fullScans: 1 })
+        expect(cbs.find(record => record.caller === 'script')).toEqual({ kind: 'cbs', caller: 'script', count: 1, ms: 1, chars: 7, earlyReturns: 0, fullScans: 1 })
+    })
+
+    test('a flood of parses never evicts ring records, and reset clears the totals', () => {
+        noteChatSelect('start')
+        noteScriptPass('display', performance.now(), 'hit', 0, 0)
+        for (let index = 0; index < CHAT_PHASE_RING_LIMIT + 500; index++) {
+            noteCbsParse('other', 0, 1, true)
+        }
+        const snapshot = ringOf()!.snapshot()
+        expect(snapshot.map(record => record.kind)).toEqual(['select', 'script', 'cbs'])
+        const total = snapshot[2]
+        expect(total.kind === 'cbs' && total.count).toBe(CHAT_PHASE_RING_LIMIT + 500)
+        ringOf()!.reset()
+        expect(ringOf()!.snapshot()).toEqual([])
+    })
+
+    test('a snapshot of the totals is a copy', () => {
+        noteCbsParse('prompt', 1, 1, false)
+        const first = ringOf()!.snapshot()[0]
+        if (first.kind === 'cbs') {
+            first.count = 99
+        }
+        const again = ringOf()!.snapshot()[0]
+        expect(again.kind === 'cbs' && again.count).toBe(1)
+    })
+})
+
+describe('cbsCallerOf', () => {
+    const table: [string, Parameters<typeof cbsCallerOf>[0], CbsCaller][] = [
+        ['no options', {}, 'other'],
+        ['visualize', { visualize: true }, 'display'],
+        ['visualize wins over a script condition', { visualize: true, cbsConditions: {} }, 'display'],
+        ['runVar', { runVar: true }, 'chatvar'],
+        ['cbsConditions', { cbsConditions: {} }, 'script'],
+        ['cbsConditions wins over promptView', { cbsConditions: {}, promptView: {} }, 'script'],
+        ['role with promptView', { role: 'user', promptView: {} }, 'role-prompt'],
+        ['promptView alone', { promptView: {} }, 'prompt'],
+        ['role alone', { role: 'user' }, 'other'],
+    ]
+    test.each(table)('%s', (_name, arg, expected) => {
+        expect(cbsCallerOf(arg)).toBe(expected)
     })
 })

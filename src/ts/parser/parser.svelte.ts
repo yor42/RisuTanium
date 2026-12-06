@@ -35,6 +35,8 @@ import { formatMiB } from '../drive/backupUpstreamSizes'
 import { registerGuiReloadHook } from '../guiReloadHooks'
 import { untrack } from 'svelte'
 import { sha256Hex } from '../assetHash'
+import { MEASURE } from '../process/memory/measureFlag'
+import { cbsCallerOf, noteCbsParse } from '../process/chatPhaseRing'
 
 const markdownItOptions = {
     html: true,
@@ -1912,6 +1914,28 @@ function blockEndMatcher(p1:string,type:{type:blockMatch,type2?:string,mode?:str
 // The role tags the parser rewrites to macros; the early return in `risuChatParser` must test the same set, without `g` so `test` keeps no state.
 const ROLE_TAG_PATTERN = /<(?:user|char|bot)>/i
 
+// Text without a macro, a `{#` or a role tag passes the scan unchanged.
+function isCbsIdentityText(da:string):boolean{
+    return typeof da === 'string' && !da.includes('{{') && !da.includes('{#') && !ROLE_TAG_PATTERN.test(da)
+}
+
+// Nonzero while a measured outermost parse runs; nested parses are inside its time and are not counted again.
+let cbsMeasureDepth = 0
+
+function measuredRisuChatParser(da:string, arg:Parameters<typeof risuChatParser>[1]):string{
+    const startT = performance.now()
+    cbsMeasureDepth++
+    let result:string
+    try{
+        result = risuChatParser(da, arg)
+    }finally{
+        cbsMeasureDepth--
+    }
+    const ms = performance.now() - startT
+    noteCbsParse(cbsCallerOf(arg), ms, typeof da === 'string' ? da.length : 0, isCbsIdentityText(da))
+    return result
+}
+
 export function risuChatParser(da:string, arg:{
     chatID?:number
     db?:Database
@@ -1930,6 +1954,9 @@ export function risuChatParser(da:string, arg:{
     // Set only by the parses that build the prompt; never read from `cbsConditions`.
     promptView?:PromptView
 } = {}):string{
+    if(MEASURE && cbsMeasureDepth === 0){
+        return measuredRisuChatParser(da, arg)
+    }
     const chatID = arg.chatID ?? arg.promptView?.at ?? -1
     const db = arg.db ?? DBState.db
     const aChara = arg.chara
@@ -1976,7 +2003,7 @@ export function risuChatParser(da:string, arg:{
 
     // Text without a macro, a `{#` or a role tag passes the scan below unchanged. The depth
     // count above still runs first: callers that reuse one options object depend on it.
-    if(typeof da === 'string' && !da.includes('{{') && !da.includes('{#') && !ROLE_TAG_PATTERN.test(da)){
+    if(isCbsIdentityText(da)){
         return da
     }
 
