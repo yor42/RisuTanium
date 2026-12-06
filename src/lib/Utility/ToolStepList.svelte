@@ -9,9 +9,10 @@
         return outcome === 'denied' || outcome === 'refused' || outcome === 'error'
     }
 
-    // A refusal by a workspace rule (deny list or hook) says so; every other step keeps its generic outcome word.
+    // A refusal by a deny rule or by a hook says which; every other step keeps its generic outcome word.
     function outcomeText(step: ToolStep): string {
-        if (step.outcome === 'refused' && (step.reason === 'deny-list' || step.reason === 'hook')) return language.utility.steps.blockedByRule
+        if (step.outcome === 'refused' && step.reason === 'hook') return language.utility.steps.blockedByHook
+        if (step.outcome === 'refused' && step.reason === 'deny-list') return language.utility.steps.blockedByRule
         return language.utility.steps.outcome[step.outcome]
     }
 </script>

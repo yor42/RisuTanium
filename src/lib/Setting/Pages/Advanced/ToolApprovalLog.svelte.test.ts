@@ -118,6 +118,20 @@ describe('ToolApprovalLog', () => {
         expect(lines[0]).toBe(t.decision.expired)
     })
 
+    test('a refusal by a hook names the hook as its reason, apart from the deny-list reason', async () => {
+        h.entries = [
+            entry(2, { dec: 'deny', src: 'dialog', why: 'hook' }),
+            entry(1, { dec: 'deny', src: 'dialog', why: 'deny-list' }),
+        ]
+        const root = await open()
+        const lines = all(root, 'tool-audit-decision').map((node) => node.textContent ?? '')
+        expect(language.utility.toolAudit.why.hook).not.toBe('')
+        expect(lines[0]).toContain(language.utility.toolAudit.why.hook)
+        expect(lines[0]).not.toContain(language.utility.toolAudit.why.denyList)
+        expect(lines[1]).toContain(language.utility.toolAudit.why.denyList)
+        expect(lines[1]).not.toContain(language.utility.toolAudit.why.hook)
+    })
+
     test('the workspace filter narrows the rows, and a deleted workspace is named as such', async () => {
         h.entries = [entry(2, { ws: 'ws-a', tool: 'in-a' }), entry(1, { ws: 'ws-gone', tool: 'in-gone' })]
         const root = await open()

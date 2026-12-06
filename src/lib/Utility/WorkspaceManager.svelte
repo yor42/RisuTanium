@@ -41,6 +41,7 @@
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import TextInput from '../UI/GUI/TextInput.svelte'
     import LibrarySheet from './LibrarySheet.svelte'
+    import WorkspaceHooks from './WorkspaceHooks.svelte'
     import { formatBytes, importPickedFiles, type PickedFile } from './workspaceFiles'
 
     const text = $derived(language.utility.workspaces)
@@ -605,6 +606,8 @@
                     <Button className="min-h-11" disabled={!configRead.ok || group.damaged} onclick={() => addDeny(selected.id, group.list)}>{lib.deny.add}</Button>
                 </div>
             {/each}
+
+            <WorkspaceHooks workspaceId={selected.id} workspaceName={selected.name} />
 
             <h3 class="font-bold">{text.files}</h3>
             {#if files.length === 0}
