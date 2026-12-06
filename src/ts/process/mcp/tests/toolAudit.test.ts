@@ -226,6 +226,21 @@ describe('TS-7b: ring, age, unreadable bytes and the chain', () => {
         expect(mergeAuditEntries([odd], [], now)).toEqual([odd])
     })
 
+    test('(G) a stored hook refusal with its extra key survives a merge, a flush and a listing as parsed', async () => {
+        const stored = {
+            t: Date.now(), seq: 1, launch: 'aaaaaaaa', run: null, conv: null, mode: 'utility', ws: 'ws1', cap: 'workspace-write',
+            tool: 'write_file', srv: WS, dec: 'refused', src: null, why: 'hook', tgt: null, n: null, hook: 'before-tool-call:abcd1234',
+        }
+        expect(mergeAuditEntries([stored], [], Date.now())).toEqual([stored])
+
+        store.files.set(TOOL_AUDIT_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, entries: [stored] })))
+        appendAudit({ dec: 'once', src: 'dialog', tool: 'a', url: WS })
+        await flushAudit()
+
+        expect(fileEntries().find((entry) => entry.launch === 'aaaaaaaa')).toEqual(stored)
+        expect((await listAudit()).find((entry) => entry.launch === 'aaaaaaaa')).toEqual(stored)
+    })
+
     test('a flush merges de-duplicated by launch and seq', async () => {
         appendAudit({ dec: 'once', src: 'dialog', tool: 'a', url: WS })
         await flushAudit()

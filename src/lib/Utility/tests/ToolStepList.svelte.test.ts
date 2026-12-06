@@ -70,6 +70,12 @@ describe('ToolStepList', () => {
         expect(language.utility.steps.blockedByRule).toBe('blocked by workspace rule')
     })
 
+    test('(R) a hook refusal shows the workspace rule text, like a deny-list refusal', () => {
+        const root = open([{ name: 'write_file', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'hook' }])
+
+        expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([language.utility.steps.blockedByRule])
+    })
+
     test('(R) a saved approval, this reply and a server allowance show one short label; a dialog answer and no via show none', () => {
         const root = open([
             { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'ran', via: 'grant' },
