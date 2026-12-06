@@ -4,7 +4,7 @@
  * calls. Every store call is injected, so the tests also state what the plan may ask of a store: one sized listing and
  * nothing else.
  *
- * Labels: compatibility guards of a new contract (no pre-fix base); each turns red on a named scratch mutant.
+ * Labels: compatibility guards of a new contract (no pre-fix base), except the one test labelled a regression reproducer; each turns red on a named scratch mutant.
  */
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import { assetEntryName } from 'src/ts/drive/rtb/assetName'
@@ -104,6 +104,17 @@ describe('uncreatable names (T9)', () => {
         expect(creatableViolation({ kind: 'node', platform: 'posix' }, `assets/${LITERAL}`)).toBeNull()
         expect(creatableViolation({ kind: 'tauri', platform: 'windows' }, `assets/${TAURI_DOT}`)).not.toBeNull()
         expect(creatableViolation({ kind: 'tauri', platform: 'posix' }, `assets/${IDB_DOT}`)).not.toBeNull()
+    })
+
+    test('an asset key whose last segment is database.risudat or encryption.risudat is refused on every store, since the .bin writer would name its entry database.risudat (regression reproducer: fails before the fix)', () => {
+        for (const key of ['database.risudat', 'sub/database.risudat', 'encryption.risudat', 'sub/encryption.risudat']) {
+            for (const rule of [{ kind: 'node', platform: 'posix' }, { kind: 'tauri', platform: 'posix' }, { kind: 'tauri', platform: 'windows' }] as const) {
+                expect(creatableViolation(rule, `assets/${key}`)).not.toBeNull()
+            }
+        }
+        for (const key of ['database.risudat.png', 'xdatabase.risudat', 'database.risudat/a.png']) {
+            expect(creatableViolation({ kind: 'tauri', platform: 'posix' }, `assets/${key}`)).toBeNull()
+        }
     })
 })
 
