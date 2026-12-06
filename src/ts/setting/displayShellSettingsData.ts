@@ -241,6 +241,8 @@ export const DISPLAY_SHELL_SECTIONS: readonly DisplaySection[] = [
                 },
             },
             plain('display.useChatCopy'),
+            plain('display.showMemoryLimit'),
+            plain('display.memoryLimitThickness'),
             plain('display.showSavingIcon'),
             plain('display.roundIcons'),
             plain('display.showFolderName'),

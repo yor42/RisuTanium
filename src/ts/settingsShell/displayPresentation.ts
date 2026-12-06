@@ -99,12 +99,9 @@ export function sizeStepKeyOf(step: number): SizeStepKey {
 
 /**
  * Display fields with no reader. They are not on the page and not searchable; their stored
- * values stay untouched.
+ * values stay untouched. None at present: the memory-limit fields are live again.
  */
-export const DEAD_DISPLAY_IDS: ReadonlySet<string> = new Set([
-    'display.showMemoryLimit',
-    'display.memoryLimitThickness',
-])
+export const DEAD_DISPLAY_IDS: ReadonlySet<string> = new Set<string>()
 
 /** Ids left out of search: the dead Display fields plus the dead Accessibility field. */
 export const SEARCH_EXCLUDED_IDS: ReadonlySet<string> = new Set([

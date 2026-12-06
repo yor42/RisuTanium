@@ -450,7 +450,7 @@ describe('source lists and view targets (T-A5)', () => {
             .filter((item) => item.type !== 'header' && (item.labelKey !== undefined || item.fallbackLabel))
             .filter((item) => item.condition === undefined)
             .map((item) => item.id)
-            .filter((id) => id !== 'acc.moveInsteadOfCopyOnCMPConvert' && id !== 'display.showMemoryLimit')
+            .filter((id) => id !== 'acc.moveInsteadOfCopyOnCMPConvert')
         for (const id of labelled) expect(ids, id).toContain(id)
     })
 
@@ -477,12 +477,12 @@ describe('source lists and view targets (T-A5)', () => {
         expect(instant?.target).toEqual({ index: 11, rowId: 'acc.instantRemove' })
     })
 
-    test('T8: the streaming row is not searchable, and the old media finder follows the unrecommended gate', () => {
+    test('T8: the streaming row is searchable under the experimental gate, and the old media finder follows the unrecommended gate', () => {
         const gated = contextWith('chatml')
         gated.db.useExperimental = true
         gated.db.showUnrecommended = false
         const idsOn = buildSearchSources(gated).map((source) => source.id)
-        expect(idsOn).not.toContain('adv.streamingDisplayOpt')
+        expect(idsOn).toContain('adv.streamingDisplayOpt')
         expect(idsOn).toContain('adv.exp.cachePoint')
         expect(idsOn).not.toContain('adv.legacyMedia')
         gated.db.showUnrecommended = true
@@ -499,8 +499,7 @@ describe('source lists and view targets (T-A5)', () => {
 
     test('dead fields are not searchable and headers are not settings', () => {
         const ids = everything.map((source) => source.id)
-        expect(ids).not.toContain('display.showMemoryLimit')
-        expect(ids).not.toContain('display.memoryLimitThickness')
+        expect(ids).toContain('display.showMemoryLimit')
         expect(ids).not.toContain('acc.moveInsteadOfCopyOnCMPConvert')
         expect(ids).not.toContain('acc.header')
     })

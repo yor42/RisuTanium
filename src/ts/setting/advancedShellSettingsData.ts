@@ -20,11 +20,10 @@ import type { SettingItem } from './types';
 const legacy = legacyLookup(advancedSettingsItems, 'advanced');
 const legacyAccessibility = legacyLookup(accessibilitySettingsItems, 'accessibility');
 
-/** Legacy Advanced ids the page does not offer: the title, the red warning, and the streaming optimisation row. */
+/** Legacy Advanced ids the page does not offer: the title and the red warning. */
 export const ADVANCED_NOT_OFFERED_IDS: ReadonlySet<string> = new Set([
     'adv.header',
     'adv.warn',
-    'adv.streamingDisplayOpt',
 ]);
 
 type RowExtra = Pick<ShellSettingRow, 'hintKey'>;
@@ -191,6 +190,7 @@ export const ADVANCED_SHELL_SECTIONS: readonly ShellSection[] = [
         collapsed: true,
         when: (db) => db.useExperimental === true,
         rows: [
+            plain('adv.streamingDisplayOpt'),
             relabelled('adv.exp.googleToken', 'settingsShellAdvGoogleToken'),
             relabelled('adv.exp.cachePoint', 'settingsShellAdvCachePoint'),
             relabelled('adv.exp.googleTrans', 'settingsShellAdvGoogleTrans'),

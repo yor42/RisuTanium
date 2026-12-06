@@ -70,10 +70,10 @@ describe('Advanced page sections', () => {
         }
     })
 
-    test('the streaming row, the title and the red warning are not placed', () => {
+    test('the title and the red warning are not placed; the streaming row sits in the experimental section', () => {
         const ids = advancedShellRowIds()
         for (const id of ADVANCED_NOT_OFFERED_IDS) expect(ids).not.toContain(id)
-        expect(ids).not.toContain('adv.streamingDisplayOpt')
+        expect(advancedSectionOfRow('adv.streamingDisplayOpt')).toBe('adv.experimental')
         expect(unplacedLegacyAdvancedIds()).toEqual([])
     })
 
