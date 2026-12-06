@@ -89,15 +89,30 @@ describe('TS-7: nothing outside the whitelist reaches the file', () => {
         return fileText()
     }
 
+    test('size n reads the argument each write tool really carries and no other', () => {
+        const FOLDER = 'internal:folder'
+        const FS = 'internal:fs'
+        const size = (tool: string, url: string, args: Record<string, unknown>) => buildAuditEntry({ dec: 'once', src: 'dialog', tool, url, args }, url).n
+        expect(size('write_file', WS, { path: 'a.md', text: 'hé' })).toBe(3)
+        expect(size('write_file', WS, { path: 'a.md', text: '' })).toBe(0)
+        expect(size('write_file', WS, { path: 'a.md', content: 'abc' })).toBeNull()
+        expect(size('write_file', WS, { path: 'a.md', text: 5 })).toBeNull()
+        expect(size('fs_write_file', FS, { path: 'a.md', content: 'abcd' })).toBe(4)
+        expect(size('fs_write_file', FS, { path: 'a.md', text: 'abcd' })).toBeNull()
+        expect(size('write_file', FOLDER, { path: 'a.md', text: 'abc' })).toBe(3)
+        expect(size('edit_file', WS, { path: 'a.md', old_text: 'a', new_text: 'bcd' })).toBeNull()
+        expect(size('write_file', 'https://srv.example/mcp', { path: 'a.md', text: 'abc' })).toBeNull()
+    })
+
     test('arguments, edit text, written content, third-party args and stdio secrets never appear', async () => {
         const toolLoop = newToolLoop(null)
         const bytes = await written([
-            { dec: 'once', src: 'dialog', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop, args: { path: 'notes/a.md', content: CANARY, other: CANARY } },
+            { dec: 'once', src: 'dialog', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop, args: { path: 'notes/a.md', text: CANARY, other: CANARY } },
             { dec: 'once', src: 'dialog', cap: 'workspace-write', tool: 'edit_file', url: WS, toolLoop, args: { path: 'notes/a.md', old_text: CANARY, new_text: CANARY } },
             { dec: 'once', src: 'dialog', cap: 'network-mcp', tool: 'search', url: 'https://u:CANARY-SECRET@host.example/p?k=CANARY-SECRET', args: { q: CANARY, key: CANARY } },
             { dec: 'once', src: 'dialog', cap: 'stdio-call', tool: 'run', url: `stdio:{"command":"node","args":["${CANARY}"],"env":{"K":"${CANARY}"}}`, args: { a: CANARY } },
             { dec: 'once', src: 'dialog', cap: 'stdio-call', tool: 'run', url: `stdio:{"url":"https://u:${CANARY}@h/?k=${CANARY}"}`, args: { a: CANARY } },
-            { dec: 'once', src: 'dialog', cap: 'workspace-write', tool: 'write_file', url: WS, args: { path: `../${CANARY}`, content: CANARY } },
+            { dec: 'once', src: 'dialog', cap: 'workspace-write', tool: 'write_file', url: WS, args: { path: `../${CANARY}`, text: CANARY } },
             { dec: 'refused', src: null, why: 'unadvertised', cap: 'unknown', tool: `${'t'.repeat(64)}${CANARY}`, url: WS, args: {} },
         ])
 

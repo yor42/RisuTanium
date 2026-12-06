@@ -93,9 +93,9 @@ describe('what is logged', () => {
     test('acceptance 2: an always answer is one entry and the next write is exactly one covered grant entry', async () => {
         const loop = loopFor('ws1')
         h.answer = 'always'
-        expect(await call(loop, 'write_file', { path: 'notes.md', content: 'abc' })).toBeNull()
+        expect(await call(loop, 'write_file', { path: 'notes.md', text: 'abc' })).toBeNull()
         h.answer = 'deny'
-        expect(await call(loop, 'write_file', { path: 'notes.md', content: 'abc' })).toBeNull()
+        expect(await call(loop, 'write_file', { path: 'notes.md', text: 'abc' })).toBeNull()
 
         const entries = await logged()
         expect(decisions(entries)).toEqual(['always:dialog:-', 'covered:grant:-'])

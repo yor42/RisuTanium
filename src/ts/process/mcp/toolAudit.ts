@@ -193,11 +193,23 @@ function targetOf(input: AuditInput): string | null {
     return null
 }
 
+/** The argument that carries the written text, by server and tool: the workspace and folder `write_file` take `text`, the file-system client's `fs_write_file` takes `content`. */
+function writtenTextKey(input: AuditInput): 'text' | 'content' | null {
+    if ((input.url === 'internal:workspace' || input.url === 'internal:folder') && input.tool === 'write_file') {
+        return 'text'
+    }
+    if (input.url === 'internal:fs' && input.tool === 'fs_write_file') {
+        return 'content'
+    }
+    return null
+}
+
 function contentBytesOf(input: AuditInput): number | null {
-    if (input.url === 'internal:workspace' && input.tool === 'write_file' && isRecord(input.args)) {
-        const content = input.args.content
-        if (typeof content === 'string') {
-            return utf8Length(content)
+    const key = writtenTextKey(input)
+    if (key !== null && isRecord(input.args)) {
+        const value = input.args[key]
+        if (typeof value === 'string') {
+            return utf8Length(value)
         }
     }
     return null
