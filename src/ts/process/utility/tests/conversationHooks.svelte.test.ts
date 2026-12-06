@@ -40,7 +40,7 @@ import type { Conversation, Placeholder, Turn } from '../conversations/conversat
 import { getSavedConversation, newConversationRecord, resetConversationWriter, setConversationHooks } from '../conversations/conversationStore'
 import {
     continueUtility, getUtilityInstructions, newUtilityConversation, openUtilityConversation, sendUtility, setUtilityPrompts, setUtilityWorkspace,
-    utilityConversation, type CapPrompt, type DeleteOldestPrompt,
+    stopUtility, utilityConversation, type CapPrompt, type DeleteOldestPrompt,
 } from '../utilityConversation.svelte'
 import { addHookRule, setHookRuleOff, type HookRuleInput } from '../workspace/workspaceConfig'
 import { getWorkspacePolicyView } from '../workspace/workspacePolicy'
@@ -650,6 +650,118 @@ describe('S12: the refusal is audited by key only', () => {
         const entries = await hookEntries()
 
         expect(entries[0]).toMatchObject({ mode: 'hybrid', conv: `hybrid:${openId()}` })
+    })
+})
+
+describe('S13: the event facts reach the rules', () => {
+    async function openHybrid(): Promise<void> {
+        utilityConversation.mode = 'hybrid'
+        await newUtilityConversation(async () => true)
+        setUtilityWorkspace(W)
+    }
+
+    test('(N) S13a a before-send deny scoped to Hybrid sends in Utility and refuses in Hybrid', async () => {
+        addRule({ label: 'Hybrid only', on: 'before-send', do: 'deny', when: { modes: ['hybrid'] } })
+        expect(await sendUtility('p1', 'hello')).toEqual({ status: 'sent', saved: true })
+
+        await openHybrid()
+
+        expect(await sendUtility('p1', 'hello')).toEqual({ status: 'refused', reason: 'hook-blocked', message: DENIED('Hybrid only') })
+    })
+
+    test('(N) S13b an after-reply rule judges the reply text, not the typed message', async () => {
+        addRule({ label: 'Reply', on: 'after-reply', do: 'context', text: 'Seen.', when: { textContains: ['magic'] } })
+        ok('the MAGIC reply')
+        await sendUtility('p1', 'one')
+
+        await sendUtility('p1', 'two')
+
+        expect(system().endsWith(`${HEAD}- Reply: Seen.`)).toBe(true)
+    })
+
+    test('(N) S13b the typed message alone never fires an after-reply text rule', async () => {
+        addRule({ label: 'Reply', on: 'after-reply', do: 'context', text: 'Seen.', when: { textContains: ['magic'] } })
+        ok('a plain reply')
+        await sendUtility('p1', 'magic in the message')
+
+        await sendUtility('p1', 'two')
+
+        expect(system()).not.toContain('- Reply:')
+    })
+
+    test('(N) S13c a stopped run queues its run-end rule for the next send', async () => {
+        addRule({ label: 'Halted', on: 'run-end', do: 'context', text: 'Stopped.', when: { outcomes: ['stopped'] } })
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        h.request.mockReset()
+        h.request.mockResolvedValue({ type: 'success', result: 'reply' })
+        h.request.mockImplementationOnce(async () => {
+            await gate
+            return { type: 'success', result: 'late' }
+        })
+        const hung = sendUtility('p1', 'hang')
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalledTimes(1))
+        stopUtility()
+        release()
+        await hung
+
+        await sendUtility('p1', 'next')
+
+        expect(system().endsWith(`${HEAD}- Halted: Stopped.`)).toBe(true)
+    })
+
+    test('(N) S13d a run-start rule scoped to Hybrid joins in Hybrid and not in Utility', async () => {
+        addRule(ctx('Hybrid start', 'H.', 'run-start', { modes: ['hybrid'] }))
+        await sendUtility('p1', 'hello')
+        expect(system()).not.toContain('- Hybrid start:')
+
+        await openHybrid()
+        await sendUtility('p1', 'hello')
+
+        expect(system().endsWith(`${HEAD}- Hybrid start: H.`)).toBe(true)
+    })
+
+    test('(N) S13e the queue holds 2000 code points in all: a run-end line that does not fit stays out', async () => {
+        addRule(ctx('A1', 'a'.repeat(900), 'after-reply'))
+        addRule(ctx('A2', 'b'.repeat(900), 'after-reply'))
+        addRule(ctx('E', 'e'.repeat(900), 'run-end', { outcomes: ['done'] }))
+        await sendUtility('p1', 'one')
+
+        await sendUtility('p1', 'two')
+
+        expect(system()).toContain(`- A1: ${'a'.repeat(900)}`)
+        expect(system()).toContain(`- A2: ${'b'.repeat(900)}`)
+        expect(system()).not.toContain('- E:')
+    })
+
+    test('(N) S13f run-start rules obey the 2000 code point cap too', async () => {
+        const sizes: Array<[string, string, number]> = [['L1', 'a', 900], ['L2', 'b', 900], ['L3', 'c', 900], ['L4', 'd', 100]]
+        for (const [label, letter, size] of sizes) {
+            addRule(ctx(label, letter.repeat(size), 'run-start'))
+        }
+
+        await sendUtility('p1', 'one')
+
+        const sent = system()
+        expect(sent).toContain(`- L1: ${'a'.repeat(900)}`)
+        expect(sent).toContain(`- L2: ${'b'.repeat(900)}`)
+        expect(sent).not.toContain('- L3:')
+        expect(sent).toContain(`- L4: ${'d'.repeat(100)}`)
+    })
+
+    test('(G) S13g a conversation without a workspace carries no rules block, in Utility and Hybrid', async () => {
+        addRule(ctx('Start', 'R.', 'run-start'))
+        await sendUtility('p1', 'control')
+        expect(system()).toContain('Workspace rules set by the user:')
+
+        for (const mode of ['utility', 'hybrid'] as const) {
+            utilityConversation.mode = mode
+            await newUtilityConversation(async () => true)
+            setUtilityWorkspace(null)
+            expect(await sendUtility('p1', 'hello')).toMatchObject({ status: 'sent' })
+
+            expect(system()).not.toContain('Workspace rules set by the user:')
+        }
     })
 })
 

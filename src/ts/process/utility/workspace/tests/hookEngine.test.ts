@@ -320,6 +320,12 @@ describe('before-send and run-event units', () => {
         expect(hookContextAt(readOf([start]), 'run-start', { mode: 'utility' })).toEqual([{ label: 'L', line: '- L: T.' }])
     })
 
+    test('hookContextAt applies the 2000 code point cap to run-start lines', () => {
+        const sizes: Array<[string, number]> = [['L1', 900], ['L2', 900], ['L3', 900], ['L4', 100]]
+        const rules = sizes.map(([label, size], index) => ruleOf({ index, id: `cap0000${index}`, label, on: 'run-start', text: 'x'.repeat(size) }))
+        expect(hookContextAt(readOf(rules), 'run-start', { mode: 'utility' }).map(item => item.label)).toEqual(['L1', 'L2', 'L4'])
+    })
+
     test('hookSystemBlock is empty for no items and keeps the heading and line order otherwise', () => {
         expect(hookSystemBlock([])).toBe('')
         expect(hookSystemBlock([{ label: 'A', line: '- A: 1' }, { label: 'B', line: '- B: 2' }])).toBe(`${HOOK_SYSTEM_BLOCK_HEADER}\n- A: 1\n- B: 2`)
