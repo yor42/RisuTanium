@@ -311,6 +311,12 @@ describe('delete (T37)', () => {
 })
 
 describe('limits', () => {
+    test('(G) compatibility guard, jsdom has no layout: the label column keeps a flex basis so a narrow row wraps the controls instead of squeezing the label', () => {
+        const label = limitRow(open(), 'entries').querySelector('[id^="library-limit-"]')!.parentElement!
+        expect(label.className).toContain('basis-40')
+        expect(limitRow(open(), 'entries').className).toContain('flex-wrap')
+    })
+
     test('(R) T33: cancelling the loosening confirm writes nothing and leaves no save mark', async () => {
         const root = open()
         h.confirm.mockResolvedValue(false)

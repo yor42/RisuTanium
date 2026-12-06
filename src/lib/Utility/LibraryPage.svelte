@@ -271,7 +271,7 @@
     <ul class="flex flex-col gap-2" data-testid="library-limits">
         {#each LIBRARY_LIMIT_KEYS as key (key)}
             <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="library-limit-row">
-                <div class="flex min-w-0 flex-1 flex-col">
+                <div class="flex min-w-0 flex-1 basis-40 flex-col">
                     <span id="library-limit-{key}" class="font-bold">{text.limitKey[key]}</span>
                     <span class="text-sm text-textcolor2" data-testid="library-limit-value">
                         {text.limitValue(storedLimits[key] === 0 && !limitsRead.limitsUnreadable ? text.limitOff : shown(key, limitsRead.limits[key]), shown(key, LIBRARY_LIMIT_RULES[key].default))}
