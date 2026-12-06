@@ -102,11 +102,11 @@ async function settle(): Promise<void> {
     await drainMicrotasks()
 }
 
-async function show(overrides: Record<string, unknown>, segment: DisplaySegment = 'screen', beta = false): Promise<void> {
+async function show(overrides: Record<string, unknown>, segment: DisplaySegment = 'screen', stored: { newImageHandlingBeta?: boolean } = {}): Promise<void> {
     db.db = studioDbOf(makeInput({
         character: { ...makeCharacter({ chats: [makeChat({ id: 'chat-1', name: 'First chat' })] }), name: 'Alice', ...overrides },
     }))
-    db.db.newImageHandlingBeta = beta
+    Object.assign(db.db, stored)
     writeDisplaySegment('cha-1', segment)
     openStudio(displayTarget, null)
     service = createOwnerHistoryService({
@@ -238,13 +238,15 @@ describe('A-T5: the screen panel gates what each mode shows', () => {
         }
     })
 
-    test('the asset list is in the assets segment, and the beta switches show only with newImageHandlingBeta', async () => {
-        await show({ additionalAssets: [['a', 'assets/a.png', 'png']] }, 'assets', false)
+    test.each([
+        ['false', { newImageHandlingBeta: false }],
+        ['true', { newImageHandlingBeta: true }],
+        ['absent', {}],
+    ])('the asset list is in the assets segment, and the asset switches always show (stored flag %s)', async (_label, stored) => {
+        await show({ additionalAssets: [['a', 'assets/a.png', 'png']] }, 'assets', stored)
         expect(part('studio-asset-list')?.closest('[data-seg]')?.getAttribute('data-seg')).toBe('assets')
-        expect(part('studio-display-prebuilt-asset-command')).toBeNull()
-        expect(part('studio-display-prebuilt-asset-style')).toBeNull()
-        await show({ additionalAssets: [['a', 'assets/a.png', 'png']] }, 'assets', true)
         expect(part('studio-display-prebuilt-asset-command')).not.toBeNull()
+        expect(part('studio-display-prebuilt-asset-style')).not.toBeNull()
         const style = part('studio-display-prebuilt-asset-style') as HTMLSelectElement
         style.value = 'dynamic'
         style.dispatchEvent(new Event('change', { bubbles: true }))

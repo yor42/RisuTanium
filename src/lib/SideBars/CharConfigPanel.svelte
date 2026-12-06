@@ -674,7 +674,6 @@
         {/if}
     {:else if viewSubMenu === 2}
 
-            {#if DBState.db.newImageHandlingBeta}
             <CheckInput bind:check={() => DBState.db.characters[$selectedCharID].prebuiltAssetCommand ?? false, (v) => DBState.db.characters[$selectedCharID].prebuiltAssetCommand = v} name={language.insertAssetPrompt}/>
 
             <span id="{uid}-asset-style" class="text-textcolor mt-2">{language.assetStyle}</span>
@@ -682,7 +681,6 @@
                 <OptionInput value="">{language.static}</OptionInput>
                 <OptionInput value="dynamic">{language.dynamic}</OptionInput>
             </SelectInput>
-            {/if}
             <div class="w-full max-w-full border border-selected rounded-md p-2 mt-2">
                 <table class="contain w-full max-w-full tabler mt-2">
                 <tbody>

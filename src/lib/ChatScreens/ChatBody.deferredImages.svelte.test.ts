@@ -246,8 +246,7 @@ describe('four 60 MiB images in one message', () => {
         expect(body.target.querySelector(`[${DEFERRED_IMAGE_SRC_ATTRIBUTE}]`)).toBeNull()
     })
 
-    test('T5: with the Beta image handling no image is marked noimage and all four show', async () => {
-        setDb({ newImageHandlingBeta: true })
+    test('T5: no image is marked noimage and all four show', async () => {
         for (const key of KEYS) {
             await seed(key, 60)
         }
@@ -286,6 +285,32 @@ describe('four 60 MiB images in one message', () => {
 
         expect(realOf(body.target)).toHaveLength(4)
         expect(body.target.querySelector(`[${DEFERRED_IMAGE_SRC_ATTRIBUTE}]`)).toBeNull()
+    })
+})
+
+describe('an unresolved image source, whatever the stored newImageHandlingBeta', () => {
+    const withAsset = (flag: Record<string, unknown>) => setDb({
+        ...flag,
+        characters: [{
+            chaId: 'a', type: 'character', chatPage: 0, modules: [], customscript: [],
+            additionalAssets: [['hero.png', 'assets/hero-key', 'png']],
+            chats: [{ id: 'cA', modules: [], message: [] }],
+        }],
+    })
+    const cases: Array<[string, Record<string, unknown>]> = [
+        ['false', { newImageHandlingBeta: false }],
+        ['true', { newImageHandlingBeta: true }],
+        ['absent', { newImageHandlingBeta: undefined }],
+    ]
+
+    test.each(cases)('R1: a bare <img src="name"> resolves to the asset with the stored flag %s', async (_label, flag) => {
+        withAsset(flag)
+        const body = mountBody()
+        await answerParse(0, '<img src="hero.png">')
+
+        const img = body.target.querySelector('img')
+        expect(img?.hasAttribute('noimage')).toBe(false)
+        expect(img?.getAttribute('src')).toBe(URL_OF('assets/hero-key'))
     })
 })
 

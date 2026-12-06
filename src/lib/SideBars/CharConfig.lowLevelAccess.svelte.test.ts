@@ -303,8 +303,8 @@ interface FlagCase {
     open: () => Promise<HTMLElement>
 }
 
-const withBeta = (): void => {
-    ;(DBState.db as unknown as Record<string, unknown>).newImageHandlingBeta = true
+const withStoredImageFlag = (value: boolean): void => {
+    ;(DBState.db as unknown as Record<string, unknown>).newImageHandlingBeta = value
 }
 
 const FLAG_CASES: FlagCase[] = [
@@ -333,7 +333,7 @@ const FLAG_CASES: FlagCase[] = [
         name: 'prebuiltAssetCommand on the additional assets tab',
         key: 'prebuiltAssetCommand',
         label: () => language.insertAssetPrompt,
-        setup: () => { install('character'); withBeta() },
+        setup: () => install('character'),
         open: () => mountOn(1, language.additionalAssets),
     },
     {
@@ -379,13 +379,27 @@ describe('the optional flag checkboxes outside the advanced tab', () => {
 
     test('guard: an empty-string prebuiltAssetCommand stays an empty string and displays unchecked', async () => {
         install('character', { prebuiltAssetCommand: '' })
-        withBeta()
 
         const root = await mountOn(1, language.additionalAssets)
 
         expect(checkbox(root, language.insertAssetPrompt).checked).toBe(false)
         expect(currentCharacter().prebuiltAssetCommand).toBe('')
     })
+
+    test.each([['false', false], ['true', true], ['absent', undefined]])(
+        'the asset command checkbox and asset style select render with the stored newImageHandlingBeta %s',
+        async (_label, stored) => {
+            install('character')
+            if (stored !== undefined) {
+                withStoredImageFlag(stored)
+            }
+
+            const root = await mountOn(1, language.additionalAssets)
+
+            expect(checkbox(root, language.insertAssetPrompt)).toBeTruthy()
+            expect(root.textContent).toContain(language.assetStyle)
+        },
+    )
 })
 
 //#endregion

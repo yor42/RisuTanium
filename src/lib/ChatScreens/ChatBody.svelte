@@ -244,7 +244,7 @@
     }
 
     const checkImg = () => {
-        if(!DBState.db.newImageHandlingBeta || !bodyRoot){
+        if(!bodyRoot){
             return
         }
         const imgs = bodyRoot.querySelectorAll(UNRESOLVED_IMAGE_SELECTOR) as NodeListOf<HTMLImageElement>

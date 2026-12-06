@@ -1041,7 +1041,6 @@
         settings: () => ({
             assetMaxDifference: DBState.db.assetMaxDifference ?? 4,
             legacyMediaFindings: DBState.db.legacyMediaFindings === true,
-            newImageHandlingBeta: DBState.db.newImageHandlingBeta === true,
         }),
         countChats: (query, signal, onProgress) => countChatMentions(live?.chats ?? [], query, { signal, onProgress }),
         countCharacters: (query, signal, onProgress) => countEnablingCharacters({

@@ -82,4 +82,4 @@ export function applyEditsTo(text: string, target: string, edits: readonly TextE
     return result
 }
 
-export const DEFAULT_SETTINGS = { assetMaxDifference: 4, legacyMediaFindings: false, newImageHandlingBeta: true }
+export const DEFAULT_SETTINGS = { assetMaxDifference: 4, legacyMediaFindings: false }
