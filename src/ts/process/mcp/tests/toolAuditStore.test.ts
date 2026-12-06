@@ -122,6 +122,40 @@ describe('TS-31: awaited entries and the chain', () => {
         expect(await a.appendAuditAwaited({ dec: 'covered', src: 'grant', tool: 'y', url: WS }, controller.signal)).toBe(false)
     })
 
+    test('a restore entry gives up after the wait bound with a store that never answers and is not written when the store recovers', async () => {
+        let release: () => void = () => { }
+        const store = versionedStore({ gate: (n) => (n === 1 ? new Promise<void>((resolve) => { release = resolve }) : undefined) })
+        h.store = store
+        const a = await page()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+            let settled = false
+            const result = a.auditRestore('restore').then((ok) => { settled = true; return ok })
+            // vi.waitFor would advance the faked clock; microtasks alone carry the call to its first read.
+            for (let turn = 0; turn < 50 && store.readCount() < 1; turn++) {
+                await Promise.resolve()
+            }
+            expect(store.readCount()).toBe(1)
+            await vi.advanceTimersByTimeAsync(a.RESTORE_AUDIT_WAIT_MS - 1)
+            expect(settled).toBe(false)
+            await vi.advanceTimersByTimeAsync(1)
+            expect(await result).toBe(false)
+        } finally {
+            vi.useRealTimers()
+        }
+        release()
+        expect(await a.appendAuditAwaited({ dec: 'once', src: 'dialog', tool: 'after', url: WS })).toBe(true)
+        expect(decode(store.files.get(KEY)!.bytes).entries.map((entry) => (entry as { dec?: string }).dec)).toEqual(['once'])
+    })
+
+    test('a restore entry that the store answers in time is written and resolves true', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        expect(await a.auditRestore('restore')).toBe(true)
+        expect(decode(store.files.get(KEY)!.bytes).entries.map((entry) => (entry as { dec?: string }).dec)).toEqual(['restore'])
+    })
+
     test('two pages interleave read A, read B, write A, write B and both entries are present', async () => {
         const releases: Array<() => void> = []
         const store = versionedStore({
