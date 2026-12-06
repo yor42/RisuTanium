@@ -14,6 +14,7 @@ import {
     nodeCreatableViolation, tauriAddressableViolation, tauriCreatableViolation, type FilePlatform,
 } from '../../storage/store/keyRules'
 import type { AppStoreKind } from '../../storage/store/appStore'
+import { BACKUP_ENCRYPTION_MARKER_NAME } from '../backupContainer'
 import { unescAssetName } from './assetName'
 import type { InlayPair } from './inlayEntries'
 import type { ZipIndex } from './zip64Reader'
@@ -66,8 +67,18 @@ export interface AssetPlanDeps {
     sizedListing(): Promise<SizedListing | null>
 }
 
-/** Why the page's store cannot create `key` (the full store key, `assets/...`), or null. It is the store's own pre-write predicate. */
+/**
+ * The `.bin` writer names every entry by the last segment of its key, so an asset whose last segment is a name the readers
+ * reserve would be written as a root entry of that name. A second `database.risudat` is dropped by current readers and taken
+ * as the database by older upstream readers; an `encryption.risudat` makes every fork reader refuse the whole backup (MC-081).
+ */
+const RESERVED_ENTRY_NAMES: ReadonlySet<string> = new Set(['database.risudat', BACKUP_ENCRYPTION_MARKER_NAME])
+
+/** Why the page's store cannot create `key` (the full store key, `assets/...`), or null: the store's pre-write predicate, plus the names a `.bin` writer would turn into a reserved entry. */
 export function creatableViolation(rule: CreatableRule, key: string): string | null {
+    if (RESERVED_ENTRY_NAMES.has(key.slice(key.lastIndexOf('/') + 1))) {
+        return 'an asset is not named like a reserved entry of a .bin backup'
+    }
     switch (rule.kind) {
         case 'tauri':
             return tauriAddressableViolation(key, rule.platform) ?? tauriCreatableViolation(key)
