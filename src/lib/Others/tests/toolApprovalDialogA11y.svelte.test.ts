@@ -54,12 +54,16 @@ describe('ToolApprovalPrompt accessibility and narrow screens', () => {
         expect(allowServer?.textContent?.trim()).toBe(language.toolApprovalAllowServer)
     })
 
-    test('the scrolling body is a focusable labelled region', () => {
+    test('the scrolling body is a focusable labelled region whose name is text inside it', () => {
         const body = mountPrompt().querySelector('[data-tool-approval-body]')!
 
         expect(body.getAttribute('tabindex')).toBe('0')
         expect(body.getAttribute('role')).toBe('region')
-        expect(body.getAttribute('aria-label')).toBe(language.toolApprovalDetails)
+        const label = body.querySelector('[data-tool-approval-body-label]')!
+        expect(body.getAttribute('aria-labelledby')).toBe(label.id)
+        expect(label.id).not.toBe('')
+        expect(label.textContent).toBe(language.toolApprovalDetails)
+        expect(label.className).toContain('sr-only')
         expect(language.toolApprovalDetails).toBe('Details of the tool call')
     })
 
