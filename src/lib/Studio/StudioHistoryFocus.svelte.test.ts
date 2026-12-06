@@ -457,6 +457,31 @@ describe('F: focus lands on the first message an Undo, Redo or Restore put back 
         expect(document.activeElement).toBe(box)
     })
 
+    test('THF an Undo of a LoreBook+ entries-per-message step opens the collapsed settings and focuses the picks input', async () => {
+        Object.assign(db.db, { useExperimental: true })
+        const rig = await screenWithPanel({ target: loreTarget })
+        for (let turns = 0; turns < 100 && part('studio-lore-settings') === null; turns++) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 20))
+            await settle()
+        }
+        expect(part('studio-lore-settings')).not.toBeNull()
+        expect(rig.service.editField(A, 'lorePlus', true, { coalesceKey: null }).ok).toBe(true)
+        rig.service.closeOpenStep(A)
+        expect(rig.service.editValue(A, 'loreMaxPicks', 5, { coalesce: true }).ok).toBe(true)
+        rig.service.closeOpenStep(A)
+        flushSync()
+        expect(part('studio-lore-plus-picks')).toBeNull()
+        await press('studio-history-undo')
+        expect('loreMaxPicks' in live()).toBe(false)
+        for (let turns = 0; turns < 50 && part('studio-lore-plus-picks') === null; turns++) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 20))
+            await settle()
+        }
+        const box = document.querySelector<HTMLElement>('[data-part="studio-lore-settings"] [data-part="studio-lore-plus-picks"]')
+        expect(box).not.toBeNull()
+        expect(document.activeElement).toBe(box!.querySelector('input'))
+    })
+
     test('F8 a refused Undo leaves focus on Undo and says why (guard)', async () => {
         const rig = await screenWithPanel()
         edit(rig, 'e1')

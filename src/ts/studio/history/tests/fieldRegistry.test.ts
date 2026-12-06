@@ -69,15 +69,15 @@ describe('T-P1: the derived tables equal the literal lists (compatibility guard)
         const TEXT_FIX = ['systemPromptFix', 'replaceGlobalNoteFix', 'additionalTextFix', 'personalityFix', 'scenarioFix']
         const DEPTH_FIX = ['depthPromptFix']
         const GREETING_FIX = ['firstMessageFix', 'exampleMessageFix']
-        expect(SET_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX])
+        expect(SET_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX, 'loreMaxPicks'])
         expect(SET_PATHS_BY_KIND.chat).toEqual(['note'])
         expect(SET_PATHS_BY_KIND.module).toEqual(['customModuleToggle', ...S5])
         expect(CHARACTER_SET_PATHS).toEqual(SET_PATHS_BY_KIND.character)
         expect(CHAT_SET_PATHS).toEqual(['note'])
-        expect(RESTORE_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX, 'alternateGreetings'])
+        expect(RESTORE_PATHS_BY_KIND.character).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', ...S1, ...S2A, ...S2B, ...S2C, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX, 'loreMaxPicks', 'alternateGreetings'])
         expect(RESTORE_PATHS_BY_KIND.chat).toEqual(['note'])
         expect(RESTORE_PATHS_BY_KIND.module).toEqual(['customModuleToggle', ...S5])
-        expect(RESTORE_PATH_ORDER).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1, ...S5, ...PRESET_FORM_PATHS, ...S2A, ...S2B, ...S2C, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, 'orderByOrder', ...TEXT_FIX, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, ...DEPTH_FIX, ...GREETING_FIX, ...PRESET_707A_PATHS, 'alternateGreetings'])
+        expect(RESTORE_PATH_ORDER).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete', 'note', ...S1, ...S5, ...PRESET_FORM_PATHS, ...S2A, ...S2B, ...S2C, ...PRESET_S4B_PATHS, ...PRESET_S4C_PATHS, ...PRESET_S4D_PATHS, 'lorePlus', ...S3A, ...SC1, ...RISKY_FIX, ...BIAS_FIX, 'orderByOrder', ...TEXT_FIX, ...PRESET_706A_PATHS, ...PRESET_706B_PATHS, ...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS, ...DEPTH_FIX, ...GREETING_FIX, ...PRESET_707A_PATHS, 'loreMaxPicks', 'alternateGreetings'])
         expect(BOOLEAN_SET_PATHS).toEqual(['hideChatIcon', 'risutanium_render_when_complete', 'moduleHideIcon', 'moduleLowLevelAccess', ...PRESET_FORM_BOOLEAN_PATHS, 'removedQuotes', ...S2B, 'lorePlus', 'largePortrait', 'inlayViewScreen', 'prebuiltAssetCommand', ...RISKY_FIX, 'orderByOrder', ...PRESET_706C_BOOLEAN_PATHS, ...PRESET_706D_BOOLEAN_PATHS, ...PRESET_706E_BOOLEAN_PATHS])
         expect(textPathsFor('character')).toEqual(['desc', 'firstMessage', 'exampleMessage', 'customModuleToggle', ...S1, 'creatorNotes', ...S3A_TEXT, ...SC1, ...TEXT_FIX, ...DEPTH_FIX, ...GREETING_FIX])
         expect(textPathsFor('chat')).toEqual(['note'])
@@ -130,7 +130,7 @@ describe('T-P3: a value of the wrong type for a registered path refuses the reco
 
     test.each(rows)('$path', ({ path, facts }) => {
         const kind = KINDS.find((candidate) => SET_PATHS_BY_KIND[candidate].includes(path)) as OwnerKind
-        const right = facts.value === 'bool' ? true : facts.value === 'biasList' ? [['tok', 5]] : 'x'
+        const right = facts.value === 'bool' ? true : facts.value === 'biasList' ? [['tok', 5]] : facts.value === 'number' ? 5 : 'x'
         const wrong = facts.value === 'bool' ? 'x' : facts.value === 'biasList' ? 'x' : true
         const restoreOf = (value: unknown): unknown => ({ visitId: 'v1', at: 2, fields: { [path]: { before: { had: false }, last: { had: true, value } } } })
         expect(parseOwnerRecord(rawRecord(kind, { path, label: { kind: 'field', field: path }, after: { had: true, value: right } }), KEYS[kind]), 'right set').not.toBeNull()
@@ -432,6 +432,7 @@ describe('T-L1: the label key of every registered path (diagnostic)', () => {
         presetSepParamOverridesReasoningEffort: 'studioPresetReasoningEffort',
         presetSepParamOverridesVerbosity: 'studioPresetVerbosity',
         presetPromptTemplate: 'promptTemplate',
+        loreMaxPicks: 'lorePlusMaxPicks',
     }
 
     test.each(Object.entries(EXPECTED))('%s', (path, key) => {

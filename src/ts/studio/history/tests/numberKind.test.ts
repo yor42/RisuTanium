@@ -112,7 +112,10 @@ describe('S4b-T11 (helper): one decision of which kind each path carries', () =>
             }
         }
         for (const kind of ['character', 'chat', 'module'] as const) {
-            expect(valuePathsFor(kind).every((path) => FIELD_SPECS[path].value === 'bool'), kind).toBe(true)
+            // The one character-held number path is the Lore Plus pick cap; every other stored path is a boolean.
+            const held = kind === 'character' ? 'loreMaxPicks' : null
+            expect(valuePathsFor(kind).every((path) => FIELD_SPECS[path].value === 'bool' || path === held), kind).toBe(true)
+            expect(valuePathsFor(kind).includes('loreMaxPicks'), kind).toBe(kind === 'character')
         }
     })
 

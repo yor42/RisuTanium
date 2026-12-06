@@ -11,6 +11,11 @@ const h = vi.hoisted(() => ({
     marks: 0,
     alertMd: vi.fn<(text: string) => void>(),
     reveal: null as null | ((path: string) => Promise<void>),
+    mobile: false,
+}))
+
+vi.mock('src/ts/platform', () => ({
+    get isMobile() { return h.mobile },
 }))
 
 vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => h.marks }))
@@ -59,7 +64,7 @@ let service: OwnerHistoryService
 let mounted: { app: ReturnType<typeof mount>; host: HTMLElement }[] = []
 let results: StudioResult[] = []
 
-async function start(overrides: Partial<LiveCharacter> = {}, db: Record<string, unknown> = {}): Promise<void> {
+async function start(overrides: Partial<LiveCharacter> & { lorePlus?: boolean, loreMaxPicks?: number } = {}, db: Record<string, unknown> = {}): Promise<void> {
     DBState.db = { characters: [makeCharacter(overrides)], loreBookDepth: 7, loreBookToken: 1234, useExperimental: false, ...db } as unknown as typeof DBState.db
     service = createOwnerHistoryService({
         store: createMemoryStudioStore(),
@@ -126,6 +131,7 @@ const SEEDED = { tokenBudget: 800, scanDepth: 5, recursiveScanning: false }
 
 beforeEach(() => {
     h.marks = 0
+    h.mobile = false
     h.reveal = null
     h.alertMd.mockClear()
     results = []
@@ -327,6 +333,98 @@ describe('T23j LorePlus', () => {
         show().input('studio-lore-plus').click()
         flushSync()
         expect(dbBag().useExperimental).toBe(true)
+    })
+})
+
+describe('T23m Lore Plus entries per message and the status line', () => {
+    const picks = (): number | undefined => (liveChar() as unknown as { loreMaxPicks?: number }).loreMaxPicks
+    const lineOf = (view: View): string | undefined => view.part('studio-lore-plus-status')?.textContent ?? undefined
+
+    test('T12 regression reproducer: the input and the line exist only while Lore Plus is on inside the experimental block', async () => {
+        await start({}, { useExperimental: true })
+        const off = show()
+        expect(off.part('studio-lore-plus-picks')).toBeNull()
+        expect(off.part('studio-lore-plus-status')).toBeNull()
+        off.input('studio-lore-plus').click()
+        flushSync()
+        expect(off.part('studio-lore-plus-picks')).not.toBeNull()
+        expect(lineOf(off)).toBe(language.loreStatusNoSend)
+        await start({ lorePlus: true }, { useExperimental: false })
+        const hidden = show()
+        expect(hidden.part('studio-lore-plus-picks')).toBeNull()
+        expect(hidden.part('studio-lore-plus-status')).toBeNull()
+    })
+
+    test('T12 regression reproducer: on a phone with a local model the line names the refusal before any send', async () => {
+        h.mobile = true
+        await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'MiniLM' })
+        expect(lineOf(show())).toBe(language.loreStatusPhone)
+    })
+
+    test('T12 regression reproducer: an online model says online models are not supported yet', async () => {
+        await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'openai3small' })
+        expect(lineOf(show())).toBe(language.loreStatusRemoteOff)
+    })
+
+    test('T6 regression reproducer: typing writes one coalesced step, undo makes the key absent and redo restores it', async () => {
+        await start({ lorePlus: true }, { useExperimental: true })
+        const view = show()
+        const input = view.input('studio-lore-plus-picks')
+        typeNumber(input, '4')
+        typeNumber(input, '5')
+        expect(picks()).toBe(5)
+        expect(service.view(A).done).toHaveLength(1)
+        expect(h.marks).toBeGreaterThan(0)
+        blur(input)
+        expect(service.undo(A)).toEqual({ ok: true })
+        expect('loreMaxPicks' in liveChar()).toBe(false)
+        expect(service.redo(A)).toEqual({ ok: true })
+        expect(picks()).toBe(5)
+    })
+
+    test('M8 regression reproducer: a typed 99 is clamped to 8 before it is written, and 0 to 1', async () => {
+        await start({ lorePlus: true }, { useExperimental: true })
+        const input = show().input('studio-lore-plus-picks')
+        typeNumber(input, '99')
+        expect(picks()).toBe(8)
+        blur(input)
+        typeNumber(input, '0')
+        expect(picks()).toBe(1)
+    })
+
+    test('clearing the field writes nothing, and editable false disables the input', async () => {
+        await start({ lorePlus: true, loreMaxPicks: 4 }, { useExperimental: true })
+        const view = show()
+        typeNumber(view.input('studio-lore-plus-picks'), '')
+        expect(picks()).toBe(4)
+        expect(service.view(A).done).toHaveLength(0)
+        const locked = show({ editable: false })
+        expect(locked.input('studio-lore-plus-picks').disabled).toBe(true)
+    })
+
+    test('the registry focus selector of loreMaxPicks finds the rendered input', async () => {
+        const focus = FIELD_PRESENTATION.loreMaxPicks.focus
+        if (focus === null || typeof focus !== 'object') throw new Error('loreMaxPicks has no focus target')
+        await start({ lorePlus: true }, { useExperimental: true })
+        const view = show()
+        expect(view.host.querySelector(`[data-part="${focus.form}"] [data-part="${focus.part}"]`)).toBe(view.part('studio-lore-plus-picks'))
+    })
+
+    test('a reveal of loreMaxPicks opens the collapsed section; with Lore Plus off the input is absent and the reveal is a no-op', async () => {
+        await start({ lorePlus: true }, { useExperimental: true })
+        const on = show({ open: false })
+        expect(on.part('studio-lore-plus-picks')).toBeNull()
+        const pending = h.reveal?.('loreMaxPicks')
+        flushSync()
+        await pending
+        expect(on.part('studio-lore-plus-picks')).not.toBeNull()
+        await start({}, { useExperimental: true })
+        const off = show({ open: false })
+        const pendingOff = h.reveal?.('loreMaxPicks')
+        flushSync()
+        await pendingOff
+        expect(off.part('studio-lore-settings-body')).not.toBeNull()
+        expect(off.part('studio-lore-plus-picks')).toBeNull()
     })
 })
 

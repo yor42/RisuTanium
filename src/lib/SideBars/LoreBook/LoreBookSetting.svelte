@@ -9,9 +9,35 @@
     import LoreBookList from "./LoreBookList.svelte";
     import Help from "src/lib/Others/Help.svelte";
     import { selectedCharID } from "src/ts/stores.svelte";
+    import { clampLorePicks, LORE_PICKS_DEFAULT, LORE_PICKS_RANGE } from "src/ts/process/memory/chroMemory/lorePicks";
+    import { LORE_STATUS_REMOTE_DENSE, loreStatusOf, loreStatusText, ownerLoreTrace } from "src/ts/process/memory/chroMemory/loreStatus";
+    import { chroLoreTrace } from "src/ts/process/memory/chroMemory/traceStore";
+    import { DEFAULT_HYPA_MODEL } from "src/ts/process/memory/embeddingModels";
+    import { isMobile } from "src/ts/platform";
 
     let submenu = $state(0)
     const uid = $props.id()
+
+    // The typed cap is clamped on change, so the page never shows a value the recall does not apply; a cleared field
+    // removes the key and the default applies.
+    function settlePicks(event: Event & { currentTarget: HTMLInputElement }) {
+        const owner = DBState.db.characters[$selectedCharID]
+        const value = clampLorePicks(owner.loreMaxPicks)
+        if(value === null){
+            delete owner.loreMaxPicks
+        }
+        else{
+            owner.loreMaxPicks = value
+        }
+        event.currentTarget.value = value === null ? '' : String(value)
+    }
+
+    const loreStatus = $derived(loreStatusText(loreStatusOf({
+        model: DBState.db.hypaModel || DEFAULT_HYPA_MODEL,
+        mobile: isMobile,
+        remoteEnabled: LORE_STATUS_REMOTE_DENSE,
+        trace: ownerLoreTrace($chroLoreTrace, DBState.db.characters[$selectedCharID]?.chaId),
+    })))
 
     // An upstream card export writes `loreExt` as the card extensions, so the stored copy follows the option.
     function syncLoreExtFlag(name: 'risu_fullWordAsciiBoundary' | 'risu_cjkWordStart', on: boolean) {
@@ -132,6 +158,11 @@
         {/if}
 
     </div>
+    {#if DBState.db.useExperimental && DBState.db.characters[$selectedCharID].lorePlus === true}
+        <span id="{uid}-lore-picks" class="text-textcolor mt-4 mb-2">{language.lorePlusMaxPicks}</span>
+        <NumberInput size="sm" min={LORE_PICKS_RANGE.min} max={LORE_PICKS_RANGE.max} placeholder={String(LORE_PICKS_DEFAULT)} labelId="{uid}-lore-picks" bind:value={DBState.db.characters[$selectedCharID].loreMaxPicks} onChange={settlePicks} />
+        <span class="text-textcolor2 text-sm">{loreStatus}</span>
+    {/if}
 {/if}
 {#if submenu !== 2}
 

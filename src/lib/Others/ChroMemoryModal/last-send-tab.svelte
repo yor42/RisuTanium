@@ -3,6 +3,7 @@
   import { fillLang } from "src/lang/fill";
   import type { ChroMemoryTrace } from "src/ts/process/memory/chroMemory/shadow";
   import type { ChroLoreTrace } from "src/ts/process/memory/chroMemory/loreRecall";
+  import { denseReasonText, loreDenseLine, loreStatusText } from "src/ts/process/memory/chroMemory/loreStatus";
   import { FIRST_MESSAGE_ID } from "src/ts/process/memory/chroMemory/records";
   import type { Message } from "src/ts/storage/database.svelte";
 
@@ -60,15 +61,6 @@
     if (!m || m.chatId !== source.chatId) return "";
     const flat = m.data.replace(/\s+/g, " ").trim();
     return flat.length > EXCERPT_CHARS ? flat.slice(0, EXCERPT_CHARS) + "…" : flat;
-  }
-
-  function denseReasonText(reason: string | null): string {
-    switch (reason) {
-      case "timeout": return language.chroMemoryDenseReasonTimeout;
-      case "auth": return language.chroMemoryDenseReasonAuth;
-      case "local-model-on-phone": return language.chroMemoryDenseReasonPhoneLocal;
-      default: return language.chroMemoryDenseReasonError;
-    }
   }
 
   function denseText(d: NonNullable<ChroMemoryTrace["dense"]>): string {
@@ -162,7 +154,7 @@
     <div data-part="modal-row" class="p-2 border rounded-md bg-bgcolor/50 border-darkborderc">
       <div data-part="modal-text" class="text-xs text-textcolor2">{language.chroMemoryOutcome}</div>
       <div data-part="modal-text" class="text-sm font-semibold wrap-break-word {loreTrace.outcome === 'error' ? 'text-draculared' : 'text-textcolor'}">{loreOutcomeText(loreTrace)}</div>
-      <div data-part="modal-text" class="mt-1 text-sm tabular-nums text-textcolor2">{fillLang(language.chroMemoryLoreUsed, { used: loreTrace.budget.used, limit: loreTrace.budget.limit })}</div>
+      <div data-part="modal-text" class="mt-1 text-sm tabular-nums text-textcolor2">{fillLang(language.chroMemoryLoreUsed, { used: loreTrace.budget.used, limit: loreTrace.budget.limit })}<span class="block"><span>{language.chroMemoryDense}:</span> <span class="text-textcolor">{loreStatusText(loreDenseLine(loreTrace.dense))}</span></span></div>
       {#if loreTrace.trimmed && loreTrace.trimmed.removed > 0}
         <div data-part="modal-text" class="mt-1 text-sm text-textcolor2">{language.chroMemoryLoreRemoved(loreTrace.trimmed.removed)}</div>
       {/if}
@@ -173,7 +165,7 @@
           <li data-part="modal-row" class="p-2 border rounded-md border-darkborderc">
             <div class="flex flex-wrap items-baseline justify-between gap-x-2">
               <span data-part="modal-text" class="font-semibold text-textcolor wrap-break-word">{item.source.name}</span>
-              <span data-part="modal-text" class="tabular-nums text-textcolor2">{fillLang(language.chroMemoryItemMeta, { tokens: item.tokens, rank: item.rank.lexical })}</span>
+              <span data-part="modal-text" class="tabular-nums text-textcolor2">{fillLang(language.chroMemoryItemMeta, { tokens: item.tokens, rank: item.rank.fused ?? item.rank.lexical })}</span>
             </div>
             <div data-part="modal-text" class="mt-1 text-textcolor2">{loreFromText(item.source.from)}</div>
           </li>

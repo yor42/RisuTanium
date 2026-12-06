@@ -805,11 +805,37 @@ describe('lore recall on the send path', () => {
             expect(inj.lore!.items).toHaveLength(3)
         })
 
-        async function groupSend(group: Record<string, unknown>, memberExtra: Record<string, unknown>) {
-            const lores = loreSet().map((l) => ({ ...l }))
+        // Six matching entries, each with its own rare query token.
+        const SIX = [...TOKENS, 'emberwick', 'fenwater']
+        const loreSetSix = (): Array<Record<string, unknown>> => [
+            ...SIX.map((t, i) => loreEntry(`target${i}`, `${t} marker text number ${i}`)),
+            ...Array.from({ length: 5 }, (_, i) => loreEntry(`filler${i}`, `filler number ${i} market weather harvest road`)),
+        ]
+        const sixMessages = (): Message[] => Array.from({ length: COUNT }, (_, i) => msg(i % 2 === 0 ? 'user' : 'char', body100(i) + (i === COUNT - 1 ? ' ' + SIX.join(' ') : '')))
+        const placedOfSix = () => SIX.filter((_, i) => requestHas(`marker text number ${i}`)).length
+
+        test('T1 regression reproducer: the owner loreMaxPicks caps the recalled entries (1 places one, 5 places five of six)', async () => {
+            const one = await recallSend(onDb, { ...onChar, loreMaxPicks: 1 }, sixMessages(), loreSetSix())
+            expect(placedOfSix()).toBe(1)
+            expect(one.lore!.items).toHaveLength(1)
+            const five = await recallSend(onDb, { ...onChar, loreMaxPicks: 5 }, sixMessages(), loreSetSix())
+            expect(placedOfSix()).toBe(5)
+            expect(five.lore!.items).toHaveLength(5)
+        })
+
+        test('T5 guard (passes before and after): an absent or unusable loreMaxPicks keeps three picks', async () => {
+            for (const extra of [{}, { loreMaxPicks: null }, { loreMaxPicks: 'x' }]) {
+                const r = await recallSend(onDb, { ...onChar, ...extra }, sixMessages(), loreSetSix())
+                expect(placedOfSix()).toBe(3)
+                expect(r.lore!.items).toHaveLength(3)
+            }
+        })
+
+        async function groupSend(group: Record<string, unknown>, memberExtra: Record<string, unknown>, lores: Array<Record<string, unknown>> = loreSet(), messages: Message[] = messagesFor(COUNT, true)) {
+            const loreCopies = lores.map((l) => ({ ...l }))
             const member = makeChar('m1', 'Member', [makeChat('chat-M', [])], { supaMemory: true, ...memberExtra })
-            const chat = makeChat('chat-G', messagesFor(COUNT, true).map((m) => ({ ...m })))
-            const grp = makeGroup('group-1', ['m1'], [chat], { supaMemory: true, globalLore: lores, ...group })
+            const chat = makeChat('chat-G', messages.map((m) => ({ ...m })))
+            const grp = makeGroup('group-1', ['m1'], [chat], { supaMemory: true, globalLore: loreCopies, ...group })
             installDb([grp, member], { maxContext: 999999, ...onDb })
             selectedCharID.set(0)
             h.request.mockReset()
@@ -825,6 +851,14 @@ describe('lore recall on the send path', () => {
             expect(requestHas('sky citadel')).toBe(true)
             expect(get(loreTraceStore)).not.toBeNull()
             expect(get(loreTraceStore)!.outcome).toBe('placed')
+        })
+
+        test('T2 regression reproducer: a group chat reads the group loreMaxPicks, not the speaking member', async () => {
+            await groupSend({ lorePlus: true, loreMaxPicks: 1 }, { loreMaxPicks: 5 }, loreSetSix(), sixMessages())
+            await settled()
+            await groupSend({ lorePlus: true, loreMaxPicks: 1 }, { loreMaxPicks: 5 }, loreSetSix(), sixMessages())
+            expect(placedOfSix()).toBe(1)
+            expect(get(loreTraceStore)!.items).toHaveLength(1)
         })
 
         test('G5 guard: a member lorePlus with the group switch off recalls nothing', async () => {
