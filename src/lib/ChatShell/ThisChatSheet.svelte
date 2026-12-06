@@ -303,9 +303,8 @@
     function exportThisChat(): void {
         const at = session
         if (!at) return
-        const page = at.owner.chats.indexOf(at.chat)
-        if (page === -1) return
-        leave(() => { void exportChat(page) })
+        if (!at.owner.chats.includes(at.chat)) return
+        leave(() => { void exportChat(at.chat) })
     }
 
     async function deleteChat(): Promise<void> {

@@ -1088,6 +1088,18 @@ export const languageVietnamese = {
     "slashNoticeRan": (ran: string) => `Đã chạy: ${ran}. Chỉ phần còn lại được đưa về ô nhập tin nhắn.`,
     "slashNoticeFollowUpDropped": "Một yêu cầu tạo lại hoặc tiếp tục đang chờ cho cuộc trò chuyện này. Yêu cầu này đã bị bỏ.",
     "slashNoticeFollowUpOffScreen": "Cuộc trò chuyện này không ở trên màn hình, nên yêu cầu tạo lại hoặc tiếp tục không chạy.",
+    "slashDescNew": "Bắt đầu một cuộc trò chuyện mới. Cuộc trò chuyện mở khi dòng kết thúc.",
+    "slashDescChat": "Chuyển sang một cuộc trò chuyện theo tên. Cuộc trò chuyện mở khi dòng kết thúc.",
+    "slashKindChat": "cuộc trò chuyện",
+    "slashFailArchived": "Nhân vật này đã được lưu trữ. Hãy khôi phục trước khi bắt đầu cuộc trò chuyện.",
+    "slashFailColdChat": (name: string) => `"${name}" vẫn nằm trong bộ nhớ lưu trữ. Hãy mở từ danh sách trò chuyện trước.`,
+    "slashNoticeNewReused": (name: string) => `"${name}" đang trống nên đã được dùng thay cho cuộc trò chuyện mới.`,
+    "slashNoticeSwitchSkipped": (name: string) => `Không chuyển sang "${name}". Hãy mở từ danh sách trò chuyện.`,
+    "slashAskTrigger": (source: string, chat: string, line: string) => `${source} muốn chạy lệnh này trong "${chat}":\n${line}\n\nCho phép?`,
+    "slashAskActsOn": (chat: string) => `Lệnh tác động lên "${chat}".`,
+    "slashSourceCharacter": (name: string) => `Nhân vật "${name}"`,
+    "slashSourceModule": (name: string) => `Mô-đun "${name}"`,
+    "slashNoticeAutoDenied": (chat: string) => `Một trình kích hoạt đã yêu cầu chạy lệnh, nhưng "${chat}" không ở trên màn hình. Yêu cầu đã bị từ chối.`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Hiển thị hộp thoại nhập liệu" +

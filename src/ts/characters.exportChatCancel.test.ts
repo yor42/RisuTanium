@@ -112,13 +112,14 @@ vi.mock(import('./media'), () => ({} as unknown as typeof import('./media')))
 //#endregion
 
 import { exportChat } from './characters'
+import { DBState } from './stores.svelte'
 import { ALERT_SELECT_CANCEL } from './alertCancel'
 import { resetTaskHostForTests, taskHostView } from './alertTask.svelte'
 
 // Mode '0' is JSON, '1' text and '2' an HTML file, which also asks the translate and persona questions.
 const exportMode = async (selections: string[]) => {
   h.selections = selections
-  await exportChat(0)
+  await exportChat(DBState.db.characters[0].chats[0])
 }
 
 beforeEach(() => {

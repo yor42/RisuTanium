@@ -1088,6 +1088,18 @@ export const languageKorean = {
     "slashNoticeRan": (ran: string) => `이미 실행됨: ${ran}. 나머지만 입력창에 되돌려 놓았습니다.`,
     "slashNoticeFollowUpDropped": "이 채팅에 다시 생성 또는 이어쓰기가 이미 대기 중입니다. 이번 요청은 취소되었습니다.",
     "slashNoticeFollowUpOffScreen": "이 채팅이 화면에 없어서 다시 생성 또는 이어쓰기가 실행되지 않았습니다.",
+    "slashDescNew": "새 채팅을 시작합니다. 줄이 끝나면 열립니다.",
+    "slashDescChat": "이름으로 채팅을 전환합니다. 줄이 끝나면 열립니다.",
+    "slashKindChat": "채팅",
+    "slashFailArchived": "이 캐릭터는 보관되어 있습니다. 채팅을 시작하기 전에 복원하세요.",
+    "slashFailColdChat": (name: string) => `"${name}" 채팅은 아직 저장소에 있습니다. 먼저 채팅 목록에서 여세요.`,
+    "slashNoticeNewReused": (name: string) => `"${name}" 채팅이 비어 있어 새 채팅 대신 사용했습니다.`,
+    "slashNoticeSwitchSkipped": (name: string) => `"${name}"(으)로 전환하지 않았습니다. 채팅 목록에서 여세요.`,
+    "slashAskTrigger": (source: string, chat: string, line: string) => `${source}이(가) "${chat}"에서 이 명령을 실행하려고 합니다:\n${line}\n\n허용하시겠습니까?`,
+    "slashAskActsOn": (chat: string) => `"${chat}"에 적용됩니다.`,
+    "slashSourceCharacter": (name: string) => `캐릭터 "${name}"`,
+    "slashSourceModule": (name: string) => `모듈 "${name}"`,
+    "slashNoticeAutoDenied": (chat: string) => `트리거가 명령 실행을 요청했지만 "${chat}"이(가) 화면에 없어 거부했습니다.`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - 입력 대화상자를 표시합니다" +

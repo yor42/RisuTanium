@@ -1,6 +1,51 @@
+# #1386 slash command engine — stage handoff after S3b (#1402, 2026-12-06)
+
+The S3a, S4, S2, S1 and plan-stage handoffs follow below, unchanged. This section is the current resume point for S5.
+
+## Completed in S3b
+
+- PR from branch `claude/slash-s3b` (`Closes #1402`), base origin/main fb8baaebc (after S3a #1431 and the A4 survey #1433). Tier 2: designer stage addendum `S3b-PLAN.md` (delta on PLAN.md v4), Gate 1 opus-reviewer round 1 [REJECT] (F1-F3), round 2 [EDITORIAL] (N1-N8, carried as G1-G8 in `gates/s3b-gate1-amendments.md`); Gate 2 opus-reviewer round 1 [REJECT] (S1-S3), round 2 [EDITORIAL] (N1-N5). Records: `gates/s3b-gate1-r1.md`, `s3b-gate1-r2.md`, `s3b-gate1-amendments.md`, `s3b-gate2-r1.md`, `s3b-gate2-r2.md`; decisions `Agents/mc/slash-s3b.md` (MC-8370..MC-8375).
+- Engine: new `src/ts/process/runShared.ts`, `src/ts/process/triggerAsk.ts`; `command.ts`, `commandShortcuts.ts` (`/new`, `/chat`, quote-pair stripping for `/persona` `/preset` `/model` `/chat`), `commandRegistry.ts` (entries, argument sources), `commandFollowUps.ts` (targets, withdraw), `triggers.ts` and `modules.ts` (source labels, `shared` carriage, run wrapper), `composerActions.svelte.ts` (RunShared creator, settle), `slashSuggest.ts`, `SlashSuggest.svelte`, `alertPrompts.ts` (`stillWanted`), `alert.ts` (option type), en plus the 7 locales (12 keys, translator).
+- A4 sites (MC-8371), each holding the chat object: `SideChatList.svelte` duplicate (owner and existence re-checked), `exportChat(chat)` with its five callers, `importLoreBook`, `runAutopilot` (origin resolved once), `addGroupChar`.
+
+## What S3b exports (S5 builds on these)
+
+`src/ts/process/runShared.ts`: `RunShared` (origin, asks memo, `deniedRun`, posted follow-ups, `switchTo`, signal), `createRunShared(origin, signal?)`, `settleRun(shared, outcome)` (the one switch point; releases or withdraws posted follow-ups in a `finally`), `enterLine`/`leaveLine`/`openLineCount` (page-wide open-line counter, MC-8373/8374), `noteTriggerSource`/`triggerSourceOf` (run-local `kind:id` labels; no persisted type change), `SwitchTarget`, `PostedFollowUp`, `postedKey`, `setSettlePort`. S5 draws its expansion budget from `RunShared` and carries `shared` by reference into the expansion line (A2).
+`src/ts/process/triggerAsk.ts`: `askTrigger(entry, resolvedLine, {shared, from, subject, signal})`: checks page denial, run denial, memo (`source\0segment`, skipped for `askEach`), origin on screen, then a confirm raced with the signal and re-checked at show time (`stillWanted`) and at answer time.
+Composer and trigger runs each create one `RunShared` per outermost entry; nested `/trigger`, `runtrigger` and `v2RunTrigger` carry it. A creator's abort listener withdraws its posted follow-ups at Stop.
+
+## Test and gate results
+
+- New: `src/ts/process/tests/slashS3b.composer.svelte.test.ts`, `slashS3b.suggest.test.ts`, `src/lib/SideBars/SideChatList.duplicateTarget.svelte.test.ts`, `src/ts/characters.exportChatTarget.test.ts`, `src/ts/process/tests/lorebook.importLoreBook.target.test.ts`, `src/ts/process/tests/groupAddCharTarget.test.ts`, rows in `devToolActions.test.ts`; exportChat ripple in 13 existing test files.
+- Red on base fb8baaebc: part D rows fail on assertions (lorebook global character-switch row is a guard); the S3b composer file fails on import on base, and with the two new-module imports shimmed 60 of 73 rows fail on behaviour.
+- Mutants: every M3b mutant of the plan plus G4b and G5, and the Gate 2 round 1 mutants, killed; two documented survivors after round 1b (composer abort-settle now equivalent to the abort listener; an id notice guard unreachable because a duplicate-id origin is refused earlier).
+- Gate 2 round 2 [EDITORIAL]; its N1-N5 are listed under leftovers.
+
+## Amendment answers (S3b)
+
+- A1 met (memo key is the asking command's own segment; `askEach` skips the memo; M3b.24 killed by T3b.17a and T3b.9). A3 met (a trigger post drains only when its run returns). A4 met (survey merged; five sites fixed, MC-8371; plugin API MC-8370, #1434). A5 met. A6 met (premises re-read on fb8baaebc in `S3b-PLAN.md`).
+
+## Leftovers and known limitations
+
+- Plugin API v3 index contract unchanged (MC-8370, #1434).
+- E3: a yes already remembered in the run acts even if the origin chat has since gone off screen (accepted I6 check order).
+- G3: a follow-up posted by a send's trigger run that settled before Stop on the typed line that started the send is not withdrawn by that Stop.
+- G4a: a typed line skips its switch, with the notice, while another command line is open on the page. G4c: an input-trigger `/new` switches before the user's message lands; message and reply land in the origin chat, off screen.
+- MC-8375: `/reroll | /new` drops the reroll with a notice.
+- E2: `/new`'s archived-owner refusal is defense in depth; the composer refuses an archived owner first.
+- Gate 2 r2: N1 the folder-list duplicate guard has no killing row; N2 a failing T3b.35 cascades into three later rows; N3 no timing row for the early withdraw in the trigger-run creators; N4 some same-chat tests still go by origin id (duplicate-id chats); N5 a fix-report claim no longer matches the tree (records only).
+- Korean strings await the maintainer's review.
+- Device rows owed (Note 9, synthetic data): D3b (PLAN.md) — `/new | /send hi` posts in the new chat and switches after the line, old composer locked until then; `/new | /chat zz` no switch; trigger `/reroll` asks with name and line and runs after the send; trigger `/new | /persona x` asks twice naming the origin chat; trigger `/model x` with the app in the background auto-denies with a toast.
+
+## Next stage (S5, custom commands)
+
+1. Base: origin/main after the S3b merge. Read this section, PLAN.md S5, T5.*, M5.*, A2.
+2. Draw the expansion budget from `RunShared`; carry `line`, `recursion`, `signal`, `source`, `shared` and pipe into the expansion line (A2).
+---
+
 # #1386 slash command engine — stage handoff after S3a (#1401, 2026-12-06)
 
-The S4, S2, S1 and plan-stage handoffs follow below, unchanged. This section is the current resume point for S3b and S5.
+The S4, S2, S1 and plan-stage handoffs follow below, unchanged. This section was the resume point for S3b.
 
 ## Completed in S3a
 

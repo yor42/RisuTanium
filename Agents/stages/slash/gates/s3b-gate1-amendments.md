@@ -1,0 +1,12 @@
+# S3b Gate 1 amendments (orchestrator arbitration of Gate 1 round 2 [EDITORIAL], 2026-12-06)
+
+Carried into the coder briefs; the hand-back answers each as met / not met / amendment requested. Source: `gates/s3b-gate1-r2.md` N1-N8.
+
+- G1 (N1): M3b.20 is killed by the prompt count (one `/new` prompt instead of two; two chats either way). Fix the row and the F1 disposition text when records are written.
+- G2 (N2): T3b.18g pins fixtures that make the first token resolve wrongly: personas "My P" and "My Q" (first token ambiguous), and a persona named "My" (exact beats prefix), so M3b.33 is killed.
+- G3 (N3): known limitation: a follow-up posted by a send's trigger run (its own RunShared) that settled before the user pressed Stop on the typed line that started the send is not withdrawn by that line's abort. E7 is ADDRESSED for a run's own posts only.
+- G4 (N4): (a) known limitation: a typed line also skips its switch, with the notice, while another command line is open on the page (MC-8374 last sentence). (b) Enforce I6 at show time: `askPrompt` options gain an optional `stillWanted?: () => boolean`, checked in `advance()` before `show()`; when false the prompt resolves with the cancel answer and is never shown. The trigger ask passes `() => isChatOnScreen(shared.origin)`; the answer-time re-check stays. Test row and mutant (predicate ignored). (c) known limitation: an input-trigger `/new` switches at its run end, before the user's message lands; the message and reply land in the origin chat, off screen (extends R-y).
+- G5 (N5): `/chat` matching the current subject chat leaves `subject`, `hint`, `ownsWindow` unchanged; `settleRun` treats a `switchTo` that is already the shown chat as done (no `openChatOf`, no notice). Test rows: `/chat <own> | /multisend hi` generates a reply; no `changeChatTo` call.
+- G6 (N6): T3b.20 base failure: typed `/persona "My P"` fails `slashFailNoMatch` (persona unchanged, draft put back); no listbox row on base. T3b.18: `{{char}}` and pipe-fallback parts are G inside the row.
+- G7 (N7): `settleRun` releases or withdraws the posted follow-ups in a `finally` around the switch steps.
+- G8 (N8): R2 `exportChat(chat)`: after the dialogs and after the ensure wait, the stale check is `!owner.chats.includes(chat)`. R4 `runAutopilot`: fill the id of the owner and this chat only, after the fillability pre-check (as `beginWork`, `chatOrigin.ts` near 965-978), and mark for save only when an id was actually filled (detect by comparing the id before and after).

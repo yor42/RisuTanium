@@ -440,7 +440,7 @@ export async function alertSelectChar(){
     })
 }
 
-export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme']}){
+export async function alertConfirm(msg:string, options?:{signal?:AbortSignal|null, ownScheme?:alertData['ownScheme'], stillWanted?:() => boolean}){
 
     return (await askPrompt({
         'type': 'ask',

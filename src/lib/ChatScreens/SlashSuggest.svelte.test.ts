@@ -61,7 +61,7 @@ afterEach(async () => {
     app = null; host = null
 })
 
-async function mountList(text: string, extra: { locked?: boolean, onaccept?: (text: string, caret: number) => void, sources?: Record<string, () => string[]> } = {}) {
+async function mountList(text: string, extra: { locked?: boolean, onaccept?: (text: string, caret: number) => void, sources?: Record<string, () => string[]>, chats?: unknown[] } = {}) {
     host = document.createElement('div')
     document.body.appendChild(host)
     const area = document.createElement('textarea')
@@ -74,7 +74,7 @@ async function mountList(text: string, extra: { locked?: boolean, onaccept?: (te
     app = mount(SlashSuggest, {
         target: host,
         props: {
-            area, text, locked: extra.locked ?? false, surface: 'chat', owner: { type: 'character', triggerscript: [] }, origin: null, sources: extra.sources ?? {}, listId: 'list-1',
+            area, text, locked: extra.locked ?? false, surface: 'chat', owner: { type: 'character', triggerscript: [], chats: extra.chats as never }, origin: null, sources: extra.sources ?? {}, listId: 'list-1',
             onaccept: extra.onaccept ?? (() => {}),
             get open() { return props.open }, set open(value: boolean) { props.open = value },
             get activeId() { return props.activeId }, set activeId(value: string | undefined) { props.activeId = value },
@@ -123,5 +123,25 @@ describe('SlashSuggest on its own', () => {
         expect(instance.handleKey(key({ key: 'Enter', shiftKey: true }))).toBe(false)
         expect(instance.handleKey(key({ key: 'Enter', isComposing: true }))).toBe(false)
         expect(instance.handleKey(key({ key: 'ArrowDown' }))).toBe(true)
+    })
+
+    test('T3b.19 /chat lists the owner chats by name, leaving out a chat in storage and a name that holds a quote', async () => {
+        const { coldStorageHeader } = await import('../../ts/process/coldstorageData')
+        const chats = [
+            { name: 'Alpha one', message: [] },
+            { name: 'Gone', message: [{ data: `${coldStorageHeader}x` }] },
+            { name: 'Say "hi"', message: [] },
+            { name: 'Beta', message: [] },
+        ]
+        const { host: node } = await mountList('/chat ', { chats })
+        const labels = [...node.querySelectorAll('[data-part="chat-slash-name"]')].map((item) => item.textContent)
+        expect(labels).toEqual(['Alpha one', 'Beta'])
+    })
+
+    test('T3b.19 accepting a persona name with a space writes it inside quotes', async () => {
+        const onaccept = vi.fn()
+        const { host: node } = await mountList('/persona ', { onaccept, sources: { persona: () => ['Ann B'] } })
+        node.querySelector<HTMLElement>('[data-part="chat-slash-option"]')!.click()
+        expect(onaccept).toHaveBeenCalledWith('/persona "Ann B"', 16)
     })
 })

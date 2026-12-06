@@ -1092,6 +1092,18 @@ export const languageGerman = {
     "slashNoticeRan": (ran: string) => `Bereits ausgeführt: ${ran}. Nur der Rest steht wieder im Nachrichtenfeld.`,
     "slashNoticeFollowUpDropped": "Für diesen Chat wartet bereits ein Reroll oder Fortsetzen. Dieses wurde verworfen.",
     "slashNoticeFollowUpOffScreen": "Dieser Chat ist nicht auf dem Bildschirm, daher wurde das Reroll oder Fortsetzen nicht ausgeführt.",
+    "slashDescNew": "Startet einen neuen Chat. Er öffnet sich, wenn die Zeile endet.",
+    "slashDescChat": "Wechselt per Name zu einem Chat. Er öffnet sich, wenn die Zeile endet.",
+    "slashKindChat": "Chat",
+    "slashFailArchived": "Dieser Charakter ist archiviert. Stelle ihn wieder her, bevor du einen Chat startest.",
+    "slashFailColdChat": (name: string) => `"${name}" liegt noch im Speicher. Öffne den Chat zuerst über die Chatliste.`,
+    "slashNoticeNewReused": (name: string) => `"${name}" ist leer, daher wurde er statt eines neuen Chats verwendet.`,
+    "slashNoticeSwitchSkipped": (name: string) => `Nicht zu "${name}" gewechselt. Öffne den Chat über die Chatliste.`,
+    "slashAskTrigger": (source: string, chat: string, line: string) => `${source} möchte diesen Befehl in "${chat}" ausführen:\n${line}\n\nZulassen?`,
+    "slashAskActsOn": (chat: string) => `Der Befehl wirkt auf "${chat}".`,
+    "slashSourceCharacter": (name: string) => `Der Charakter "${name}"`,
+    "slashSourceModule": (name: string) => `Das Modul "${name}"`,
+    "slashNoticeAutoDenied": (chat: string) => `Ein Trigger wollte einen Befehl ausführen, aber "${chat}" ist nicht auf dem Bildschirm. Er wurde abgelehnt.`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Eingabedialog anzeigen" +

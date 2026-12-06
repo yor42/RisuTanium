@@ -178,6 +178,7 @@ vi.mock(import('./media'), () => ({} as unknown as typeof import('./media')))
 //#endregion
 
 import { exportChat } from './characters'
+import { DBState } from './stores.svelte'
 import { withFileIncompleteSentence } from './exportWriters'
 import {
     alertTask,
@@ -207,7 +208,7 @@ async function turns(count = 20): Promise<void> {
 /** Mode '2' is an HTML file and '3' an HTML embed; both ask translate ('0' translates) and persona questions. */
 const run = async (selections: string[]) => {
     h.selections = selections
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
 }
 
 /** The Android download: the hook wraps exactly the picker; a write failure throws the incomplete-file error. */

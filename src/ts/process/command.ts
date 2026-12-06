@@ -5,15 +5,19 @@ import { risuChatParser } from "../parser/parser.svelte";
 import { sendChat } from "./index.svelte";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
 import { runTrigger } from "./triggers";
-import { createRunSubject, createSendSubject, registerWork, type Origin, type OriginHint, type RunSubject } from "./chatOrigin";
-import { composerWindowFor } from "./generationOwnership.svelte";
+import { createRunSubject, createSendSubject, isShownChat, registerWork, type Origin, type OriginHint, type RunSubject } from "./chatOrigin";
+import { composerWindowFor, notifyChatReleased } from "./generationOwnership.svelte";
+import { openChatOf, selectedOwner } from "../chatShell/chatOpen";
+import { createRunShared, enterLine, leaveLine, openLineCount, postedKey, setSettlePort, settleRun, type RunOutcome, type RunShared, type TriggerSource } from "./runShared";
+import { askTrigger } from "./triggerAsk";
+import { withdrawFollowUp } from "./commandFollowUps";
 import { sendRefusalIn } from "./sendAdmission";
 import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./triggerLimits";
 import { language } from "src/lang";
 import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear } from "./chatTree";
 import { BUILTIN_COMMANDS, findCommand, type CommandEntry } from "./commandRegistry";
-import { failText, generatedHelp, interimAsk, postLineFollowUps, runShortcut, type CommandLine } from "./commandShortcuts";
+import { failText, generatedHelp, postLineFollowUps, runShortcut, type CommandLine } from "./commandShortcuts";
 import * as composerDrafts from "./composerDrafts.svelte";
 import { liveMember, memberName } from "./groupMembers";
 import { DBState } from "../stores.svelte";
@@ -89,7 +93,25 @@ export interface CommandContext {
      * which top-level segment failed and which commands had run by then.
      */
     onLine?: (line: CommandLine) => void
+    /**
+     * The state of the run this line belongs to. The run's creator (the composer, `runTrigger`) passes it down so every
+     * nested line shares one ask memo, denial and switch; a line given none is its own run and settles it at its end.
+     */
+    shared?: RunShared
+    /** The trigger whose effect runs the line, which a prompt names; a trigger line without one is refused. */
+    triggerSource?: TriggerSource
 }
+
+// The switch and the follow-up releases `settleRun` applies are done through these; registered here so the run state
+// module itself imports nothing that loads the app. Each is looked up when used.
+setSettlePort({
+    selectedOwner: () => selectedOwner(),
+    openChatOf: (owner, chat) => openChatOf(owner, chat),
+    isShown: (target) => isShownChat(target),
+    skipped: (chatName) => alertToast(language.slashNoticeSwitchSkipped(chatName)),
+    release: (target) => notifyChatReleased(target),
+    withdraw: (target, followUp) => withdrawFollowUp(target, followUp),
+})
 
 // Every command whose registry entry does not write changes no chat state:
 // `/speak`, `/echo`, `/popup`, `/pass`, `/input`, `/buttons`, `/len`,
@@ -130,42 +152,107 @@ export function splitCommandLine(text:string):{ text: string, start: number }[] 
 }
 
 export async function processMultiCommand(command:string, ctx:CommandContext) {
-    let pipe = ''
-    const splited = splitCommandLine(command)
-    console.log(splited.map((segment) => segment.text))
-    const subject = ctx.hint ? createSendSubject(ctx.origin, ctx.hint) : createRunSubject(ctx.origin)
-    const recursion = ctx.recursion ?? { count: 0 }
-    // The state every command of this line reads. `subject`, `hint` and
-    // `ownsWindow` are set when the line starts and never reassigned. Four
-    // fields are written while it runs:
-    // `failedAt` by the failure path of a command, `ran` and `ranAt` by the
-    // dispatcher below and `followUps` by `postFollowUpCommand` in
-    // `commandShortcuts.ts`.
-    const line: CommandLine = {
-        subject,
-        hint: ctx.hint,
-        ownsWindow: ctx.ownsWindow,
-        failedAt: null,
-        ran: [],
-        ranAt: [],
-        followUps: [],
-    }
-    ctx.onLine?.(line)
-    for(let i = 0; i<splited.length; i++){
-        const result = await processCommand(splited[i].text.trim(), pipe, ctx, line, i, recursion)
-        console.log(pipe)
-        if(result === false){
-            return false
+    const shared = ctx.shared ?? createRunShared(ctx.origin, ctx.signal)
+    const own = !ctx.shared
+    let line: CommandLine | null = null
+    let result: false | string = false
+    // The line is open from here to its `finally`, however it exits: the page-wide count is what keeps a switch from
+    // being applied under any line.
+    enterLine()
+    try {
+        let pipe = ''
+        const splited = splitCommandLine(command)
+        console.log(splited.map((segment) => segment.text))
+        const subject = ctx.hint ? createSendSubject(ctx.origin, ctx.hint) : createRunSubject(ctx.origin)
+        const recursion = ctx.recursion ?? { count: 0 }
+        // The state every command of this line reads. `subject`, `hint` and
+        // `ownsWindow` start as the line's chat; `/new` and `/chat` move all three
+        // (and set `switchTo`) to the chat they name. Further fields are written while it runs:
+        // `failedAt` by the failure path of a command, `ran` and `ranAt` by the
+        // dispatcher below and `followUps` by `postFollowUpCommand` in
+        // `commandShortcuts.ts`.
+        const started: CommandLine = {
+            subject,
+            hint: ctx.hint,
+            ownsWindow: ctx.ownsWindow,
+            failedAt: null,
+            ran: [],
+            ranAt: [],
+            followUps: [],
+            shared,
+            switchTo: null,
         }
-        else{
-            pipe = result
+        line = started
+        ctx.onLine?.(started)
+        for(let i = 0; i<splited.length; i++){
+            const segmentResult = await processCommand(splited[i].text.trim(), pipe, ctx, started, i, recursion)
+            console.log(pipe)
+            if(segmentResult === false){
+                return false
+            }
+            else{
+                pipe = segmentResult
+            }
+        }
+        // A follow-up is posted only by a line that ended well and was not stopped.
+        if(started.followUps.length > 0 && !ctx.signal?.aborted){
+            for(const posted of await postLineFollowUps(started, ctx.signal)){
+                shared.posted.set(postedKey(posted.target), posted)
+            }
+        }
+        result = pipe
+        return pipe
+    }
+    finally {
+        let outcome: RunOutcome = 'ok'
+        try {
+            const switchTo = (line as CommandLine | null)?.switchTo ?? null
+            if(ctx.signal?.aborted){
+                outcome = 'aborted'
+            }
+            else if(result === false){
+                shared.failed = true
+                outcome = 'failed'
+                if(switchTo){
+                    alertToast(language.slashNoticeSwitchSkipped(switchTo.chat.name))
+                }
+            }
+            else if(switchTo){
+                // Only a line with no other line open records the switch; a line inside another line (through
+                // `/trigger`, `runtrigger` or a send) only names the chat it made.
+                if(openLineCount() === 1){
+                    shared.switchTo = switchTo
+                }
+                else if(!(switchTo.owner === selectedOwner() && switchTo.owner.chats[switchTo.owner.chatPage] === switchTo.chat)){
+                    // A chat already on screen needs no notice that the switch was skipped.
+                    alertToast(language.slashNoticeSwitchSkipped(switchTo.chat.name))
+                }
+            }
+        }
+        finally {
+            leaveLine()
+        }
+        if(own){
+            settleRun(shared, outcome)
         }
     }
-    // A follow-up is posted only by a line that ended well and was not stopped.
-    if(line.followUps.length > 0 && !ctx.signal?.aborted){
-        await postLineFollowUps(line, ctx.signal)
+}
+
+/**
+ * The name a name-taking command reads from its argument text: one surrounding quote pair is stripped and what is inside
+ * kept verbatim; an unquoted name has its runs of spaces collapsed, as the unquoted parse joins its tokens. An empty
+ * name falls back to the pipe.
+ */
+function nameArgOf(rawArg:string, pipe:string):string{
+    let name = rawArg.trim()
+    if(name.length >= 2 && name.startsWith('"') && name.endsWith('"')){
+        name = name.slice(1, -1)
     }
-    return pipe
+    else{
+        name = name.replace(/ {2,}/g, ' ')
+    }
+    name = name.replace('{{pipe}}', pipe).replace('{{slot}}', pipe)
+    return name === '' ? pipe : name
 }
 
 /** What the segment's command is called in the notice that names the commands that already ran. */
@@ -196,10 +283,15 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
         return false
     }
     const currentChar = resolved.owner
-    let {entry, arg, namedArg} = commandParser(command, pipe)
+    let {entry, arg, namedArg, rawArg} = commandParser(command, pipe)
 
     if(entry?.writes || entry?.writesWhen?.(arg || pipe)){
         ctx.noteWrite?.()
+    }
+
+    // A name is the whole argument text: `=` and `|` inside it stay part of it.
+    if(entry?.readsName){
+        arg = nameArgOf(rawArg, pipe)
     }
 
     if(!arg){
@@ -233,7 +325,12 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
                 line.failedAt ??= index
                 return false
             },
-            ask: () => interimAsk(source),
+            ask: (askEntry, resolvedLine) => source === 'user' ? true : askTrigger(askEntry, resolvedLine, {
+                shared: line.shared,
+                from: ctx.triggerSource,
+                subject: line.subject,
+                signal: ctx.signal,
+            }),
         })
     }
 
@@ -483,6 +580,7 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
                     recursiveCount: recursion.count,
                     signal: ctx.signal,
                     ownsWindow: line.ownsWindow,
+                    shared: line.shared,
                 });
             } finally {
                 workHandle.end()

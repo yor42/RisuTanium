@@ -102,6 +102,7 @@ vi.mock(import('./media'), () => ({} as unknown as typeof import('./media')))
 //#endregion
 
 import { exportChat } from './characters'
+import { DBState } from './stores.svelte'
 
 const HOSTILE = '</title><script>x</script><b>'
 
@@ -109,7 +110,7 @@ const HOSTILE = '</title><script>x</script><b>'
 // answer is "do not translate", the third includes the persona name.
 const exportHtmlFile = async () => {
   selections = ['2', '1', '0']
-  await exportChat(0)
+  await exportChat(DBState.db.characters[0].chats[0])
   expect(downloads).toHaveLength(1)
   return downloads[0].data.toString('utf-8')
 }
@@ -125,7 +126,7 @@ const exportTable = async () => {
   })
   vi.stubGlobal('navigator', { clipboard: { write } })
   selections = ['3', '1', '0']
-  await exportChat(0)
+  await exportChat(DBState.db.characters[0].chats[0])
   expect(write).toHaveBeenCalledTimes(1)
   return written
 }

@@ -15,6 +15,7 @@ import { playUiSound } from '../uiSound/uiSound'
 import { sendCharacterMessage } from './sendCharacterMessage'
 import { processMultiCommand, splitCommandLine } from './command'
 import type { CommandLine } from './commandShortcuts'
+import { createRunShared, settleRun, type RunShared } from './runShared'
 import { ensureModulesOrAlert } from './moduleEnsure'
 import { hasModuleStubs } from './moduleRefList'
 import { isColdChat } from './coldstorageData'
@@ -358,6 +359,10 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
     // that also throws when the finally unregisters the draft is not covered.
     let outcome: 'appended' | 'commandHandled' | 'refused' = 'refused'
     let messageLanded = false
+    // The state of a typed slash line and every trigger run it starts. The chat a `/new` or `/chat` of the line moved
+    // to is shown, once, by `settleRun` in the finally, and only when the line ended well.
+    let shared: RunShared | null = null
+    let switchOutcome: 'ok' | 'failed' = 'failed'
     try {
         registerDraft(record.draftKey, COMPOSER_DRAFT_KIND)
 
@@ -379,8 +384,10 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
             // preceding `/setinput` and deferred follow-up segments, so that
             // value travels in the text; the text always starts with `/`.
             let line: CommandLine | null = null
+            shared = createRunShared(workHandle.origin, controller.signal)
             const commandProcessed = await processMultiCommand(workingText, {
                 origin: workHandle.origin,
+                shared,
                 hint: { owner: char, chat: startChat },
                 signal: controller.signal,
                 ownsWindow: true,
@@ -435,6 +442,9 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
                 // staged files and the translation go back into the origin's
                 // record, in front of anything a late file result already
                 // placed there.
+                if(commandProcessed !== false){
+                    switchOutcome = 'ok'
+                }
                 composerDrafts.putBack(workHandle.origin, {
                     messageInput: record.setInputText ?? '',
                     messageInputTranslate: takenMessageInputTranslate,
@@ -561,6 +571,11 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
         }
         lock.release()
         window.close()
+        // After the window closes and in the same synchronous stretch, so every follow-up drain the release queues sees the
+        // chat the line moved to.
+        if(shared){
+            settleRun(shared, alreadySettled || controller.signal.aborted ? 'aborted' : switchOutcome)
+        }
     }
 }
 

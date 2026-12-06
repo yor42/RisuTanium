@@ -37,7 +37,7 @@ vi.mock('src/ts/globalApi.svelte', () => ({ aiWatermarkingLawApplies: () => fals
 vi.mock('src/ts/storage/characterSaveMarks', () => ({ markCharacterForSave: (chaId: string) => h.mark(chaId) }))
 vi.mock('../../ts/storage/characterSaveMarks', () => ({ markCharacterForSave: (chaId: string) => h.mark(chaId) }))
 vi.mock('src/ts/process/modules', () => ({ getModuleToggles: () => '' }))
-vi.mock('../../ts/characters', () => ({ removeChatConfirmed: (...args: unknown[]) => h.removeChat(...args), exportChat: (page: number) => { h.order.push('export'); return h.exportChat(page) } }))
+vi.mock('../../ts/characters', () => ({ removeChatConfirmed: (...args: unknown[]) => h.removeChat(...args), exportChat: (chat: Chat) => { h.order.push('export'); return h.exportChat(chat) } }))
 vi.mock('../../ts/alert', () => ({ alertError: (text: string) => h.alertError(text), showHypaV2Alert: () => h.hypa2() }))
 vi.mock('../../ts/alertPrompts', () => ({ pageCovered: () => false }))
 vi.mock('../../ts/alertBack', () => ({ closeDialogForBack: vi.fn() }))
@@ -413,12 +413,12 @@ describe('close-first rows', () => {
         expect(parts('plugin')).toHaveLength(0)
     })
 
-    test('Export closes the sheet and then exports this chat by its page', async () => {
+    test('Export closes the sheet and then exports this chat object', async () => {
         await show()
         part('export')!.click()
         await tick()
         expect(h.order).toEqual(['close', 'export'])
-        expect(h.exportChat).toHaveBeenCalledWith(0)
+        expect(h.exportChat).toHaveBeenCalledWith(chat)
     })
 
     test('the rows that stay open keep the sheet open', async () => {

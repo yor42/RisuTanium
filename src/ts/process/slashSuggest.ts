@@ -158,6 +158,13 @@ function nameStage(
     return { items: shown, from, to, stage: 'name', fullName }
 }
 
+const NAME_KINDS: readonly ArgSourceKind[] = ['persona', 'preset', 'model', 'chat']
+
+/** A name with a space, `|` or `=` goes in inside one quote pair; any other name goes in as it is. */
+function quotedName(value: string): string {
+    return /[\s|=]/.test(value) ? `"${value}"` : value
+}
+
 function argumentStage(
     text: string,
     caret: number,
@@ -176,13 +183,17 @@ function argumentStage(
     // Whitespace that trails the segment stays outside the range.
     const to = Math.max(from, text.slice(0, segmentEnd).trimEnd().length)
     const query = text.slice(from, Math.max(from, Math.min(caret, to)))
-    const values = rankedBy(provider(), (value) => query === '' ? 1 : valueRank(value, query))
+    // A name is read as the whole argument, so a value that needs it goes in quoted; a name that holds a quote cannot be
+    // written back and is left out. A trigger name is one token and goes in as it is.
+    const quoting = NAME_KINDS.includes(kind)
+    const offered = quoting ? provider().filter((value) => !value.includes('"')) : provider()
+    const values = rankedBy(offered, (value) => query === '' ? 1 : valueRank(value, query))
     const reason = reasonOf(entry, surface, busy)
     const items: SlashSuggestItem[] = values.slice(0, SLASH_SUGGEST_LIMIT).map((value) => ({
         key: `value:${value}`,
         kind: 'value' as const,
         label: value,
-        insert: value,
+        insert: quoting ? quotedName(value) : value,
         descKey: null,
         reason,
         argSource: null,

@@ -3,10 +3,15 @@ import { alertConfirm, alertToast } from '../alert'
 import { language } from 'src/lang'
 import { fillLang } from 'src/lang/fill'
 import { DBState } from '../stores.svelte'
-import type { OriginHint, RunSubject } from './chatOrigin'
+import { createSendSubject, originOf, type OriginHint, type RunSubject } from './chatOrigin'
 import type { CommandEntry } from './commandRegistry'
 import type { CommandSource } from './command'
-import { postFollowUp, type FollowUpAction } from './commandFollowUps'
+import { postFollowUp, type ChatTarget, type FollowUpAction } from './commandFollowUps'
+import type { PostedFollowUp, RunShared, SwitchTarget } from './runShared'
+import { isArchivedChat } from '../chatShell/chatListModel'
+import { fillMissingChatSlotId } from './chatIds'
+import { markCharacterForSave } from '../storage/characterSaveMarks'
+import type { Chat, character, groupChat } from '../storage/database.svelte'
 import { chroMemoryOn } from './memory/memoryEngine'
 import { openMemoryPanel } from './memory/memoryPanel'
 import { sendRefusalIn } from './sendAdmission'
@@ -14,7 +19,7 @@ import { chroMemoryDiscarded, chroMemoryTrace } from './memory/chroMemory/traceS
 
 /**
  * The chat-surface commands the fork added: `/memory`, `/memory rebuild`,
- * `/reroll`, `/continue`, `/persona`, `/preset` and `/model`. They match only
+ * `/reroll`, `/continue`, `/persona`, `/preset`, `/model`, `/new` and `/chat`. They match only
  * when slashed. A failure goes through `ctx.fail`, which names the reason in a
  * toast and stops the line; a refusal of a trigger's line (`ctx.ask` false) is
  * silent and stops the line without putting anything back.
@@ -26,13 +31,17 @@ export interface PendingFollowUp {
     source: CommandSource
     /** The top-level segment that asked for it. */
     segment: number
+    /** The chat that was the line's subject at that segment; the follow-up acts on it or is dropped. */
+    target: ChatTarget
 }
 
 /**
  * State of one command line, built by `processMultiCommand` and read by every
  * command of the line. `failedAt` is the top-level segment that failed, `ran`
  * the commands that completed before it (a deferred follow-up is not one of
- * them) and `ranAt` their segments.
+ * them) and `ranAt` their segments. `/new` and `/chat` move `subject`, `hint`
+ * and `ownsWindow` to the chat they name and record it in `switchTo`; the
+ * shown chat itself moves only when the run ends (`settleRun`).
  */
 export interface CommandLine {
     subject: RunSubject
@@ -42,6 +51,8 @@ export interface CommandLine {
     ran: string[]
     ranAt: number[]
     followUps: PendingFollowUp[]
+    shared: RunShared
+    switchTo: SwitchTarget | null
 }
 
 /** The language keys a failure may name. Every one is a string or a function of at most two strings. */
@@ -53,6 +64,8 @@ export type FailKey =
     | 'slashFailMemoryArg'
     | 'slashFailNoPanel'
     | 'slashFailOffScreen'
+    | 'slashFailArchived'
+    | 'slashFailColdChat'
 
 type FailText = string | ((first: string, second: string) => string)
 
@@ -72,15 +85,8 @@ export interface ShortcutCtx {
     segment: number
     signal?: AbortSignal
     fail: (key: FailKey, args?: readonly string[], options?: FailOptions) => false
-    ask: (entry: CommandEntry, resolvedLine: string) => boolean
-}
-
-/**
- * Whether a trigger's line may run an asking command. Until the trigger asks
- * exist, a user's line always may and a trigger's never does, without a prompt.
- */
-export function interimAsk(source: CommandSource): boolean {
-    return source === 'user'
+    /** Whether the line may run `entry`: always for a typed line, a trigger's after its ask. Callers await the result. */
+    ask: (entry: CommandEntry, resolvedLine: string) => boolean | Promise<boolean>
 }
 
 export type NameMatch<T> =
@@ -135,10 +141,10 @@ function pick<T>(ctx: ShortcutCtx, kind: string, name: string, items: readonly {
     return ctx.fail('slashFailNoMatch', [kind, name])
 }
 
-async function memoryCommand(ctx: ShortcutCtx, entry: CommandEntry, arg: string, pipe: string): Promise<false | string> {
+async function memoryCommand(ctx: ShortcutCtx, arg: string, pipe: string): Promise<false | string> {
     const sub = arg.trim().toLowerCase()
     if (sub === 'rebuild') {
-        return rebuildMemory(ctx, entry, pipe)
+        return rebuildMemory(ctx, pipe)
     }
     if (sub !== '') {
         return ctx.fail('slashFailMemoryArg', [arg.trim()])
@@ -155,10 +161,7 @@ async function memoryCommand(ctx: ShortcutCtx, entry: CommandEntry, arg: string,
     return pipe
 }
 
-async function rebuildMemory(ctx: ShortcutCtx, entry: CommandEntry, pipe: string): Promise<false | string> {
-    if (!ctx.ask(entry, '/memory rebuild')) {
-        return false
-    }
+async function rebuildMemory(ctx: ShortcutCtx, pipe: string): Promise<false | string> {
     const key = chatKeyOf(ctx.line.subject)
     if (sendRefusalIn(key) !== null) {
         return ctx.fail('slashReasonBusy')
@@ -170,7 +173,8 @@ async function rebuildMemory(ctx: ShortcutCtx, entry: CommandEntry, pipe: string
         alertToast(language.slashNoticeNothingToRebuild)
         return pipe
     }
-    if (!await alertConfirm(language.slashConfirmRebuild, { signal: ctx.signal })) {
+    // A trigger's line was confirmed by its ask before this ran; the engine's own confirm is for the typed line.
+    if (ctx.source === 'user' && !await alertConfirm(language.slashConfirmRebuild, { signal: ctx.signal })) {
         return ctx.fail('slashReasonBusy', [], { silent: true })
     }
     if (ctx.signal?.aborted) {
@@ -186,13 +190,98 @@ async function rebuildMemory(ctx: ShortcutCtx, entry: CommandEntry, pipe: string
 }
 
 async function postFollowUpCommand(ctx: ShortcutCtx, action: FollowUpAction, pipe: string): Promise<false | string> {
-    if (sendRefusalIn(chatKeyOf(ctx.line.subject)) !== null) {
+    // Read once: the follow-up belongs to the chat that is the subject now, whatever a later `/new` or `/chat` moves the line to.
+    const target = chatKeyOf(ctx.line.subject)
+    // A trigger's follow-up waits for the chat's holds to release, so a busy chat does not refuse it.
+    if (ctx.source !== 'trigger' && sendRefusalIn(target) !== null) {
         return ctx.fail('slashReasonBusy')
     }
     if (ctx.signal?.aborted) {
         return false
     }
-    ctx.line.followUps.push({ action, source: ctx.source, segment: ctx.segment })
+    ctx.line.followUps.push({ action, source: ctx.source, segment: ctx.segment, target })
+    return pipe
+}
+
+/** Moves the line to `chat` of `owner`: later commands act on it, and the run switches the screen to it when it ends well. */
+function moveLineTo(line: CommandLine, owner: character | groupChat, chat: Chat): void {
+    const origin = originOf(owner, chat)
+    if (!origin) {
+        return
+    }
+    line.hint = { owner, chat }
+    line.subject = createSendSubject(origin, line.hint)
+    line.ownsWindow = false
+    line.switchTo = { owner, chat }
+    line.subject.mark()
+}
+
+/** A chat with nothing in it worth keeping: no messages, or (in a group) only the members' greetings. */
+function isEmptyChat(owner: character | groupChat, chat: Chat): boolean {
+    if (owner.type !== 'group') {
+        return chat.message.length === 0
+    }
+    const greetings = new Map<string, string>()
+    for (const id of owner.characters) {
+        const member = (DBState.db.characters ?? []).find((candidate) => candidate?.chaId === id)
+        if (member && member.type !== 'group') {
+            greetings.set(id, member.firstMessage)
+        }
+    }
+    return chat.message.every((message) => message.role === 'char' && message.saying !== undefined && greetings.get(message.saying) === message.data)
+}
+
+async function newChatCommand(ctx: ShortcutCtx, pipe: string): Promise<false | string> {
+    const [{ createNewChat }, { keepChatPageOf }] = await Promise.all([import('../characters'), import('../chatShell/chatOpen')])
+    // Nothing below awaits: the open chat is read, the new one inserted and the page pointed back at the open one in one stretch.
+    const resolved = ctx.line.subject.resolve()
+    if (!resolved) {
+        return false
+    }
+    const owner = resolved.owner
+    if (owner.coldstorage) {
+        return ctx.fail('slashFailArchived')
+    }
+    if (isEmptyChat(owner, resolved.chat)) {
+        alertToast(language.slashNoticeNewReused(resolved.chat.name))
+        ctx.line.switchTo = { owner, chat: resolved.chat }
+        return pipe
+    }
+    const open = owner.chats[owner.chatPage]
+    createNewChat(owner)
+    if (open) {
+        keepChatPageOf(owner, open)
+    }
+    moveLineTo(ctx.line, owner, owner.chats[0])
+    return pipe
+}
+
+async function chatCommand(ctx: ShortcutCtx, arg: string, pipe: string): Promise<false | string> {
+    if (arg.trim() === '') {
+        return ctx.fail('slashFailNoName', [language.slashKindChat])
+    }
+    const resolved = ctx.line.subject.resolve()
+    if (!resolved) {
+        return false
+    }
+    const owner = resolved.owner
+    const found = pick(ctx, language.slashKindChat, arg, owner.chats.map((chat) => ({ label: chat.name, value: chat })))
+    if (found === false) {
+        return false
+    }
+    const chat = found.value
+    if (isArchivedChat(chat)) {
+        return ctx.fail('slashFailColdChat', [chat.name])
+    }
+    // The chat the line already acts on: nothing moves.
+    if (chat === resolved.chat) {
+        return pipe
+    }
+    if (!chat.id) {
+        fillMissingChatSlotId(chat)
+        markCharacterForSave(owner.chaId)
+    }
+    moveLineTo(ctx.line, owner, chat)
     return pipe
 }
 
@@ -264,11 +353,17 @@ async function modelCommand(ctx: ShortcutCtx, arg: string, pipe: string): Promis
  * stops here.
  */
 export async function runShortcut(entry: CommandEntry, arg: string, pipe: string, ctx: ShortcutCtx): Promise<false | string> {
-    if (entry.triggerAsk && ctx.source === 'trigger' && !ctx.ask(entry, `/${entry.names[0]} ${arg}`.trimEnd())) {
-        return false
+    if (entry.triggerAsk && (entry.askWhen?.(arg) ?? true) && ctx.source === 'trigger') {
+        // The result is awaited before it is tested: a pending promise is truthy.
+        const yes = await ctx.ask(entry, `/${entry.names[0]} ${arg}`.trimEnd())
+        if (!yes) {
+            return false
+        }
     }
     switch (entry.id) {
-        case 'memory': return memoryCommand(ctx, entry, arg, pipe)
+        case 'memory': return memoryCommand(ctx, arg, pipe)
+        case 'new': return newChatCommand(ctx, pipe)
+        case 'chat': return chatCommand(ctx, arg, pipe)
         case 'reroll': return postFollowUpCommand(ctx, 'reroll', pipe)
         case 'continue': return postFollowUpCommand(ctx, 'continue', pipe)
         case 'persona': return personaCommand(ctx, arg, pipe)
@@ -282,10 +377,14 @@ export async function runShortcut(entry: CommandEntry, arg: string, pipe: string
  * Posts what a line that ended well asked for. A line that stopped, failed or
  * was aborted never gets here, so it posts nothing.
  */
-export async function postLineFollowUps(line: CommandLine, signal?: AbortSignal): Promise<void> {
+export async function postLineFollowUps(line: CommandLine, signal?: AbortSignal): Promise<PostedFollowUp[]> {
+    const posted: PostedFollowUp[] = []
     for (const followUp of line.followUps) {
-        await postFollowUp({ chaId: line.subject.origin.chaId, chatId: line.subject.origin.chatId }, followUp, signal)
+        if (await postFollowUp(followUp.target, followUp, signal)) {
+            posted.push({ target: followUp.target, followUp })
+        }
     }
+    return posted
 }
 
 /** The help entries of the fork's chat commands the hand-written help does not describe: one per non-upstream chat built-in. Utility commands have their own /?. */

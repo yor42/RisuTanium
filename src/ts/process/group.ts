@@ -12,6 +12,8 @@ export async function addGroupChar(){
     let selectedId = get(selectedCharID)
     let group = DBState.db.characters[selectedId]
     if(group.type === 'group'){
+        // The greeting goes to the chat shown when the add began; a chat switch during the dialogs must not redirect it.
+        const chat = group.chats[group.chatPage]
         const res = await alertSelectChar()
         if(res){
             if(group.characters.includes(res)){
@@ -39,8 +41,8 @@ export async function addGroupChar(){
                         greetingAvailable = false
                     }
                 }
-                if(greetingAvailable && await alertConfirm(language.askLoadFirstMsg)){
-                    group.chats[group.chatPage].message.push({
+                if(greetingAvailable && await alertConfirm(language.askLoadFirstMsg) && group.chats.includes(chat)){
+                    chat.message.push({
                         role:'char',
                         data: findCharacterbyId(res).firstMessage,
                         saying: res,

@@ -38,7 +38,7 @@
                 <div class="grow flex justify-end">
                     <div class="text-textcolor2 hover:text-textcolor mr-2 cursor-pointer" role="button" tabindex="0" aria-label={language.chatShellExportChat} onclick={async (e) => {
                         e.stopPropagation()
-                        exportChat(i)
+                        exportChat(chat)
                     }} onkeydown={(e) => {
                         if (e.target !== e.currentTarget) return
                         if (e.key === 'Enter' || e.key === ' ') {

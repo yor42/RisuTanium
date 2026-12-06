@@ -322,6 +322,46 @@ describe('a second prompt asked for while a prompt is waiting', () => {
     })
 })
 
+describe('a prompt that is no longer wanted when its turn comes', () => {
+    test('a waiting confirm whose stillWanted is false at its turn resolves with its cancel answer and is never shown', async () => {
+        let wanted = true
+        const first = track(alertConfirm('First?'))
+        const second = track(alertConfirm('Second?', { stillWanted: () => wanted }))
+        const third = track(alertConfirm('Third?'))
+        wanted = false
+
+        await passGuard()
+        answer('yes')
+        await settle()
+
+        expect.soft(first, 'the first confirm').toMatchObject({ settled: true, value: true })
+        expect.soft(second, 'the unwanted confirm').toMatchObject({ settled: true, value: false })
+        expect.soft(shown(), 'the store shows the next wanted prompt').toMatchObject({ type: 'ask', msg: 'Third?' })
+        expect.soft(third.settled).toBe(false)
+    })
+
+    test('guard: a waiting confirm that is still wanted at its turn is shown', async () => {
+        const first = track(alertConfirm('First?'))
+        const second = track(alertConfirm('Second?', { stillWanted: () => true }))
+        await passGuard()
+        answer('yes')
+        await settle()
+
+        expect.soft(first.value).toBe(true)
+        expect.soft(second.settled).toBe(false)
+        expect.soft(shown(), 'the store').toMatchObject({ type: 'ask', msg: 'Second?' })
+    })
+
+    test('guard: a confirm that is the only prompt is asked at once with its predicate unread until a later turn', async () => {
+        const only = track(alertConfirm('Only?', { stillWanted: () => true }))
+        expect.soft(shown(), 'the store').toMatchObject({ type: 'ask', msg: 'Only?' })
+        await passGuard()
+        answer('yes')
+        await settle()
+        expect.soft(only.value).toBe(true)
+    })
+})
+
 describe('a consent prompt goes ahead of a waiting prompt', () => {
     interface ConsentSpec {
         name: string
