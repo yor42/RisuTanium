@@ -4,6 +4,11 @@
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
     import { buildLoreFlag, buildLoreNumber, buildUseGlobal, LORE_NUMBER_RANGE, type LoreFlag, type LoreNumber } from '../../ts/studio/edit/loreSettingsOps'
+    import { clampLorePicks, LORE_PICKS_DEFAULT, LORE_PICKS_RANGE } from '../../ts/process/memory/chroMemory/lorePicks'
+    import { LORE_STATUS_REMOTE_DENSE, loreStatusOf, loreStatusText, ownerLoreTrace } from '../../ts/process/memory/chroMemory/loreStatus'
+    import { chroLoreTrace } from '../../ts/process/memory/chroMemory/traceStore'
+    import { DEFAULT_HYPA_MODEL } from '../../ts/process/memory/embeddingModels'
+    import { isMobile } from '../../ts/platform'
     import type { character } from '../../ts/storage/database.svelte'
     import type { OwnerHistoryService, StudioResult } from '../../ts/studio/history/ownerHistory.svelte'
     import type { OwnerKey } from '../../ts/studio/history/ownerPhase'
@@ -34,6 +39,14 @@
     const useGlobal = $derived(live?.loreSettings === undefined)
     const settings = $derived(live?.loreSettings)
     const showLorePlus = $derived(DBState.db.useExperimental === true)
+    // The picks input and the status line exist only while Lore Plus is on, inside the experimental block.
+    const lorePlusOn = $derived(showLorePlus && live?.lorePlus === true)
+    const statusText = $derived(loreStatusText(loreStatusOf({
+        model: DBState.db.hypaModel || DEFAULT_HYPA_MODEL,
+        mobile: isMobile,
+        remoteEnabled: LORE_STATUS_REMOTE_DENSE,
+        trace: ownerLoreTrace($chroLoreTrace, live?.chaId),
+    })))
 
     // The section is collapsed until opened. A history focus on LorePlus opens it for that placement only: the next tap on
     // the header decides from what is shown.
@@ -45,7 +58,7 @@
         revealed = false
     }
     $effect(() => registerFieldReveal(async (path) => {
-        if (host !== 'character' || path !== 'lorePlus' || expanded) return
+        if (host !== 'character' || (path !== 'lorePlus' && path !== 'loreMaxPicks') || expanded) return
         revealed = true
         await afterFlush()
     }))
@@ -92,6 +105,18 @@
         service?.closeOpenStep(owner)
         const current = numberOf(field)
         event.currentTarget.value = current === undefined ? '' : String(current)
+    }
+
+    // Typing coalesces into one step; a value that is not a finite number writes nothing, and a number is clamped first.
+    function writePicks(raw: number | null | undefined): void {
+        if (!service || !editable) return
+        const value = clampLorePicks(raw)
+        if (value === null) return
+        noted(service.editValue(owner, 'loreMaxPicks', value, { coalesce: true }))
+    }
+    function onPicksSettled(event: Event & { currentTarget: HTMLInputElement }): void {
+        service?.closeOpenStep(owner)
+        event.currentTarget.value = typeof live?.loreMaxPicks === 'number' ? String(live.loreMaxPicks) : ''
     }
 
     function onLorePlusChange(event: Event & { currentTarget: HTMLInputElement }): void {
@@ -192,6 +217,26 @@
                         <Help key="lorePlus" />
                         <Help key="experimental" />
                     </div>
+                    {#if lorePlusOn}
+                        <div class="flex flex-col gap-1">
+                            <span id="{uid}-lore-picks" class="font-bold">{language.lorePlusMaxPicks}</span>
+                            <!-- The history focus targets this box; it hands the focus on to the input inside it. -->
+                            <div data-part="studio-lore-plus-picks" tabindex="-1" onfocus={(event) => event.currentTarget.querySelector('input')?.focus()}>
+                                <NumberInput
+                                    size="md"
+                                    fullwidth
+                                    min={LORE_PICKS_RANGE.min}
+                                    max={LORE_PICKS_RANGE.max}
+                                    placeholder={String(LORE_PICKS_DEFAULT)}
+                                    labelId="{uid}-lore-picks"
+                                    disabled={!editable}
+                                    bind:value={() => live?.loreMaxPicks ?? undefined, (value) => writePicks(value)}
+                                    onChange={onPicksSettled}
+                                />
+                            </div>
+                        </div>
+                        <p data-part="studio-lore-plus-status" class="text-sm text-textcolor2">{statusText}</p>
+                    {/if}
                 {/if}
             </div>
         {/if}

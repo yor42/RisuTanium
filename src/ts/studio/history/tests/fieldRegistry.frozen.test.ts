@@ -3,7 +3,7 @@
 // never edited or removed: a later PR appends its own row (with its own readBack and whole-record refusal tests) and
 // lifts the rule assertions (F-d′, F-e) only when it implements further nested containers or value kinds. F-e admits
 // text, bool, `number`, `textList` and `biasList`; `biasList` has its own reader, writer, parse guard and structural
-// comparison, and `number` (S4b) and `textList` (S4c) are carried by session-only paths alone. This table is a literal on purpose: deriving it from the registry would make the guard pass for any registry.
+// comparison, and `number` (S4b) and `textList` (S4c) are carried by session-only paths alone, except the one character-held number `loreMaxPicks` (Lore Plus S3). This table is a literal on purpose: deriving it from the registry would make the guard pass for any registry.
 import { describe, expect, test } from 'vitest'
 import { CONTAINER_SEEDS, FIELD_SPECS, type FieldFacts } from '../fieldRegistry'
 import { RESTORE_PATH_ORDER } from '../historyModel'
@@ -314,6 +314,7 @@ const FROZEN_FIELD_FACTS: readonly (readonly [string, FieldFacts])[] = [
     ['exampleMessageFix', { value: 'text', holders: ['character'], absent: 'delete', editWhenAbsent: true, property: 'exampleMessage', keepForeign: true }],
     // The preset prompt template list (#707 stage a): session-only, created only by the enabling switch.
     ['presetPromptTemplate', { value: 'promptItemList', holders: [], absent: 'keep', editWhenAbsent: false }],
+    ['loreMaxPicks', { value: 'number', holders: ['character'], absent: 'delete', editWhenAbsent: true }],
 ]
 
 // The containers a dotted path names, with the value an absent container reads as. An undo replays a seed reading, so
@@ -382,11 +383,14 @@ describe('T-FZ: the persisted facts of the registered paths are frozen', () => {
             expect(specs[path].holders, path).toEqual(characterForeign.has(path) ? ['character'] : [...PRESET_706C_PATHS, ...PRESET_706D_PATHS, ...PRESET_706E_PATHS, ...PRESET_706F_PATHS].some((each) => each === path) ? [] : ['module'])
         }
     })
-    test('F-e: every value type is text, bool, number, textList, biasList, numberList or promptItemList; a number, textList, numberList or promptItemList path is session-only (no builtin holder)', () => {
+    test('F-e: every value type is text, bool, number, textList, biasList, numberList or promptItemList; a number, textList, numberList or promptItemList path is session-only (no builtin holder), except the character-held number loreMaxPicks', () => {
         const specs: Record<string, FieldFacts> = FIELD_SPECS
         for (const path of Object.keys(specs)) {
             expect(['text', 'bool', 'number', 'textList', 'biasList', 'numberList', 'promptItemList'], path).toContain(specs[path].value)
-            if (specs[path].value === 'number' || specs[path].value === 'textList' || specs[path].value === 'numberList' || specs[path].value === 'promptItemList') {
+            if (path === 'loreMaxPicks') {
+                expect(specs[path].value, path).toBe('number')
+                expect(specs[path].holders, path).toEqual(['character'])
+            } else if (specs[path].value === 'number' || specs[path].value === 'textList' || specs[path].value === 'numberList' || specs[path].value === 'promptItemList') {
                 expect(specs[path].holders, path).toEqual([])
             }
         }

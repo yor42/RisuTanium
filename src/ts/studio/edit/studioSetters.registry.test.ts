@@ -21,13 +21,13 @@ function makeCharacter(over: Record<string, unknown> = {}): character {
 }
 
 const set = (path: SetPath, value: FieldValue): WriteOp => ({ op: 'set', path, value })
-const had = (value: string | boolean | BiasRow[]): FieldValue => ({ had: true, value })
+const had = (value: string | boolean | number | BiasRow[]): FieldValue => ({ had: true, value })
 const ABSENT: FieldValue = { had: false }
 
 const KEEP_ON_CHARACTER = ['desc', 'firstMessage', 'exampleMessage'] as const
 const DELETE_ON_CHARACTER = ['customModuleToggle', 'hideChatIcon', 'risutanium_render_when_complete'] as const
 // The stored paths: the preset form's and the group's session-only paths have no builtin holder to write.
-const VALUE_OF: Record<Exclude<SetPath, `preset${string}` | 'orderByOrder'>, string | boolean | BiasRow[]> = {
+const VALUE_OF: Record<Exclude<SetPath, `preset${string}` | 'orderByOrder'>, string | boolean | number | BiasRow[]> = {
     desc: 'new desc',
     firstMessage: 'new first',
     exampleMessage: 'new example',
@@ -83,6 +83,7 @@ const VALUE_OF: Record<Exclude<SetPath, `preset${string}` | 'orderByOrder'>, str
     depthPromptFix: 'new depth prompt',
     firstMessageFix: 'new first message',
     exampleMessageFix: 'new example message',
+    loreMaxPicks: 5,
 }
 
 describe('T-W1: the writers of the builtin holders', () => {
@@ -102,6 +103,16 @@ describe('T-W1: the writers of the builtin holders', () => {
         const live = makeCharacter({ customModuleToggle: 'on', hideChatIcon: true, risutanium_render_when_complete: true })
         applyCharacterWrites(live, [set(path, ABSENT)], null)
         expect(path in live).toBe(false)
+    })
+
+    test('the character writer assigns the number loreMaxPicks on had:true, deletes it on had:false, and refuses a non-number', () => {
+        const live = makeCharacter()
+        applyCharacterWrites(live, [set('loreMaxPicks', had(VALUE_OF.loreMaxPicks))], null)
+        expect(live.loreMaxPicks).toBe(5)
+        applyCharacterWrites(live, [set('loreMaxPicks', had('6'))], null)
+        expect(live.loreMaxPicks).toBe(5)
+        applyCharacterWrites(live, [set('loreMaxPicks', ABSENT)], null)
+        expect('loreMaxPicks' in live).toBe(false)
     })
 
     test('the character writer writes nothing for note, and nothing for a value of the wrong type', () => {

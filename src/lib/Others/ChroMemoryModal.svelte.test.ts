@@ -357,6 +357,23 @@ describe('Recalled lore (S18)', () => {
         expect(text).not.toContain(language.chroMemoryNoSend)
     })
 
+    test('regression reproducer: a lore item shows its fused place when the send fused, else the keyword place, with the dense status row', () => {
+        chroLoreTrace.set(loreTraceFor(KEY, {
+            dense: { state: 'ready', reason: null, vectors: 3, candidates: 2, denseOnly: 1, floor: 0.5, queryMs: 1, ms: 2 },
+            items: [
+                { source: { kind: 'lore', from: 'chat', index: 4, name: 'Dense only' }, rank: { lexical: 0, dense: 2, fused: 2 }, score: 1, tokens: 40 },
+                { source: { kind: 'lore', from: 'chat', index: 5, name: 'Keyword' }, rank: { lexical: 7, dense: null, fused: null }, score: 1, tokens: 24 },
+            ],
+        }))
+        const { target } = mountModal()
+        const text = target.textContent ?? ''
+        expect(text).toContain(fillLang(language.chroMemoryItemMeta, { tokens: 40, rank: 2 }))
+        expect(text).not.toContain(fillLang(language.chroMemoryItemMeta, { tokens: 40, rank: 0 }))
+        expect(text).toContain(fillLang(language.chroMemoryItemMeta, { tokens: 24, rank: 7 }))
+        expect(text).toContain(`${language.chroMemoryDense}:`)
+        expect(text).toContain(language.loreStatusReady)
+    })
+
     test('S18 (R): another chat lore trace shows nothing of it', () => {
         chroLoreTrace.set(loreTraceFor('other:chat'))
         const { target } = mountModal()

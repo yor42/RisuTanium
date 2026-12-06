@@ -8,6 +8,7 @@ import { DenseTimeoutError, QUERY_TIMEOUT_MS, currentDensePause, isEnglishOnlyHy
 import { hasCjkScript, tokenize, type Bm25Index } from './lexical'
 import { createLoreLiveLookup, loreFingerprint, type LoreIndexInfo, type LoreIndexStore, type LoreLiveLookup, type LoreScanEntries, type ReadyLoreIndex } from './loreIndex'
 import { fuseLore, loreCosineOrder, loreDenseFloor } from './loreDense'
+import { LORE_PICKS_DEFAULT } from './lorePicks'
 import type { LoreVectorSource, LoreVectorStatus } from './loreVectorFill'
 import { rawHash } from './records'
 import type { LtmSettings } from './settings'
@@ -161,11 +162,16 @@ export interface ChroLoreTrace {
 /** The admission threshold for lore (an S4 output, tuned by the harness). */
 export const LORE_TAU = 0.02
 
-/** The most entries recalled per send (an S4 output). */
-export const LORE_MAX_PICKS = 3
+/** The most entries recalled per send when the owner sets no cap (an S4 output); see `lorePicksOf`. */
+export const LORE_MAX_PICKS = LORE_PICKS_DEFAULT
 
-/** Bounds the CBS work a send spends on candidates it may drop: 2N + 2 renders. */
+/** Bounds the CBS work a send spends on candidates it may drop: 2N + 2 renders for the default cap. */
 export const LORE_MAX_RENDERS = 2 * LORE_MAX_PICKS + 2
+
+/** The render bound that goes with a cap of `maxPicks` entries: 2N + 2. */
+function rendersFor(maxPicks: number): number {
+    return 2 * maxPicks + 2
+}
 
 /** The query is the last this many code points of the newest sent message. */
 export const LORE_QUERY_CHARS = 500
@@ -243,7 +249,9 @@ export interface LoreRecallDeps {
     hash(content: string): number
     now(): number
     tau?: number | null
+    /** The owner's effective cap (`lorePicksOf`); defaults to `LORE_MAX_PICKS`. */
     maxPicks?: number
+    /** Defaults to 2 x `maxPicks` + 2. */
     maxRenders?: number
     /** Dense ranking is on only with all three of `embedder`, `vectors` and a floor; without `embedder` the step is purely lexical. */
     embedder?: () => DenseEmbedderResult
@@ -341,7 +349,7 @@ export function createLoreRecallStep(args: LoreRecallStepArgs): LoreRecallTap {
     const { mode, settings, query, ownerKey, chatKey, deps } = args
     const tau = deps.tau === undefined ? LORE_TAU : deps.tau
     const maxPicks = deps.maxPicks ?? LORE_MAX_PICKS
-    const maxRenders = deps.maxRenders ?? LORE_MAX_RENDERS
+    const maxRenders = deps.maxRenders ?? rendersFor(maxPicks)
     const safeNow = (): number => {
         try {
             return deps.now()

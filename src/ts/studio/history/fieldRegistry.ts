@@ -17,7 +17,7 @@
 //   deleted. A restore onto an existing container writes into it, and a restore whose live reading already equals
 //   `before` writes nothing, so it creates no container. A session owner kind that lists a dotted path owns the seed
 //   and container rule in its own adapter. The generic reader and writer support text, boolean
-//   and bias-list values; a number path (session-only today) reads and records a finite number, nothing else, and a
+//   and bias-list values; a number path (session-only except `loreMaxPicks`) reads and records a finite number, nothing else, and a
 //   `textList` path (session-only) reads and records an array of strings, nothing else; a `numberList` path
 //   (session-only) reads and records an array of finite numbers, nothing else; a `promptItemList` path (session-only)
 //   reads and records an array the codec can copy as plain JSON, every entry as plain JSON, and compares two object
@@ -153,8 +153,8 @@ export const FIELD_SPECS = {
     escapeOutput: { value: 'bool', holders: ['character'], absent: 'delete', editWhenAbsent: true },
     bias: { value: 'biasList', holders: ['character'], absent: 'keep', editWhenAbsent: false },
     // The preset advanced form's model and parameter paths (S4b): session-only like the rows above. The `number` rows are
-    // the first number kind; no builtin holder carries one, so a stored character, chat or module record never holds a
-    // number.
+    // the first number kind; none of these rows has a builtin holder, so they never write a stored character, chat or
+    // module record (`loreMaxPicks` is the one number path a stored character holds).
     presetAiModel: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
     presetSubModel: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
     presetAuxMemory: { value: 'text', holders: [], absent: 'keep', editWhenAbsent: true },
@@ -429,6 +429,9 @@ export const FIELD_SPECS = {
     // `keepForeign`: `null` is the normal no-template value. `editWhenAbsent: false` makes the edit builder refuse every
     // `editField` while the preset has no template; only the enabling switch, a `sessionEdit`, creates the list.
     presetPromptTemplate: { value: 'promptItemList', holders: [], absent: 'keep', editWhenAbsent: false },
+    // Lore Plus S3: the entries a character or group recalls per message. The one number path a stored character holds;
+    // typing coalesces through `editValue`, and an undo of a first edit deletes the key (absent reads as three).
+    loreMaxPicks: { value: 'number', holders: ['character'], absent: 'delete', editWhenAbsent: true },
 } as const satisfies Record<string, FieldFacts>
 
 // The containers a dotted path names, with the value an absent container reads as: the classic character select's own
@@ -739,6 +742,7 @@ export const FIELD_PRESENTATION: { readonly [P in SetPath]: FieldPresentation } 
     firstMessageFix: { labelKey: 'firstMessage', focus: 'firstMessage' },
     exampleMessageFix: { labelKey: 'exampleMessage', focus: 'example' },
     presetPromptTemplate: { labelKey: 'promptTemplate', focus: { form: 'studio-preset-advanced-form', part: 'studio-preset-presetPromptTemplate' } },
+    loreMaxPicks: { labelKey: 'lorePlusMaxPicks', focus: { form: 'studio-lore-settings', part: 'studio-lore-plus-picks' } },
 }
 
 // Compile-time check: every registered path's holder property (`property`, else the path) is a key of each listed

@@ -81,6 +81,8 @@ interface Options {
     tau?: number | null
     /** Overrides the shipped N; the render bound follows as 2N + 2. */
     picks?: number
+    /** Passes only `maxPicks`, so the render bound is the step's own default for that cap. */
+    picksOnly?: number
     unused?: number
     render?: (i: number) => Promise<LoreRender>
     /** The entries the index is built from; defaults to the live ones. */
@@ -128,7 +130,7 @@ async function recall(entries: LoreRecallEntry[], o: Options = {}) {
         query: o.query ?? 'what about the frozen cannons',
         ownerKey: 'c',
         chatKey: 'chat1',
-        deps: { store, hash: (c) => { m.deps.hash(c); return pickHashRand(5555, c) }, now: m.deps.now, tau: o.tau, ...(o.picks === undefined ? {} : { maxPicks: o.picks, maxRenders: 2 * o.picks + 2 }) },
+        deps: { store, hash: (c) => { m.deps.hash(c); return pickHashRand(5555, c) }, now: m.deps.now, tau: o.tau, ...(o.picks === undefined ? {} : { maxPicks: o.picks, maxRenders: 2 * o.picks + 2 }), ...(o.picksOnly === undefined ? {} : { maxPicks: o.picksOnly }) },
     })
     const picks = await step.run(view)
     return { picks, trace: get(chroLoreTrace)!, rendered, m, store, view, step }
@@ -367,6 +369,22 @@ describe('packing (T11)', () => {
         const r = await recall([...fillers(20), ...matching(10)], { tau: null, query: 'frozen', texts: Object.fromEntries(Array.from({ length: 10 }, (_, k) => [idx(k), ''])) })
         expect(r.picks).toEqual([])
         expect(r.rendered).toHaveLength(2 * LORE_MAX_PICKS + 2)
+    })
+
+    test('T3 regression reproducer: the default render bound follows the effective maxPicks (5 picks after 6 oversized entries)', async () => {
+        const entries = [...fillers(20), ...matching(11)]
+        const r = await recall(entries, { tau: null, query: 'frozen', limit: 40, picksOnly: 5, tokens: (i) => (i <= idx(5) ? 50 : 5) })
+        expect(r.picks).toEqual([idx(6), idx(7), idx(8), idx(9), idx(10)])
+        expect(r.rendered).toHaveLength(11)
+    })
+
+    test('T3b: the default render bound is 2 x maxPicks + 2 for any cap', async () => {
+        const entries = [...fillers(20), ...matching(14)]
+        const texts = Object.fromEntries(Array.from({ length: 14 }, (_, k) => [idx(k), '']))
+        const r = await recall(entries, { tau: null, query: 'frozen', texts, picksOnly: 5 })
+        expect(r.rendered).toHaveLength(12)
+        const one = await recall(entries, { tau: null, query: 'frozen', texts, picksOnly: 1 })
+        expect(one.rendered).toHaveLength(4)
     })
 
     test('new rule: only a keyword miss is a candidate', async () => {

@@ -56,6 +56,7 @@ import { chroMemoryModeOf, memoryTakesChatsOf } from "./memory/memoryEngine";
 import { createSendCapture, type FirstMessageSource } from "./memory/chroMemory/records";
 import { HISTORY_FLOOR, markChroMemoryDroppedAtRecheck, runChroMemorySafely } from "./memory/chroMemory/shadow";
 import { chroMemoryEmbedder, loreEmbedder } from "./memory/chroMemory/denseEmbedder";
+import { lorePicksOf } from "./memory/chroMemory/lorePicks";
 import { loreDenseFloor } from "./memory/chroMemory/loreDense";
 import { createLoreVectorCache } from "./memory/chroMemory/loreVectors";
 import { createLoreVectorFill } from "./memory/chroMemory/loreVectorFill";
@@ -1560,7 +1561,7 @@ async function sendChatBody(chatProcessIndex = -1,arg:SendChatArg = {}, callCtx:
                 query: loreQueryOf(currentChat.message, splitSentMessages),
                 ownerKey: nowChatroom.chaId,
                 chatKey: loreChatKey,
-                deps: { store: loreIndexStore, hash: (content) => pickHashRand(5555, content), now: () => performance.now(), embedder: () => loreEmbedder(), vectors: loreVectors, denseFloor: loreDenseFloor },
+                deps: { store: loreIndexStore, hash: (content) => pickHashRand(5555, content), now: () => performance.now(), embedder: () => loreEmbedder(), vectors: loreVectors, denseFloor: loreDenseFloor, maxPicks: lorePicksOf(nowChatroom) },
             })
         }
     }

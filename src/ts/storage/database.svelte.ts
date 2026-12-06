@@ -1640,6 +1640,8 @@ export interface character{
     extentions?:{[key:string]:any}
     largePortrait?:boolean
     lorePlus?:boolean
+    /** Fork-only: Lore Plus entries recalled per message, 1 to 8; absent reads as 3. */
+    loreMaxPicks?:number
     inlayViewScreen?:boolean
     hfTTS?: {
         model: string
@@ -1738,6 +1740,8 @@ export interface groupChat{
     oneAtTime?:boolean
     virtualscript?:string
     lorePlus?:boolean
+    /** Fork-only: Lore Plus entries recalled per message, 1 to 8; absent reads as 3. */
+    loreMaxPicks?:number
     trashTime?:number
     nickname?:string
     defaultVariables?:string
