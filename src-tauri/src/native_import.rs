@@ -23,6 +23,7 @@
 use crate::asset_batch::{lock, prepare_put, write_one_streamed, DirState, StreamedFailure};
 use crate::durable_write::{FileOps, RealOps};
 use crate::native_measure::{self as measure, Stage};
+use crate::native_paths::{path_text_refusal, under_root_by};
 use crate::store2_gate::ungated_write_refusal;
 use base64::{engine::general_purpose, Engine as _};
 use serde::Deserialize;
@@ -678,114 +679,22 @@ impl PathFs for RealPathFs {
         let meta = meta_of(&file.metadata()?);
         #[cfg(unix)]
         if meta.kind == Kind::File {
-            clear_nonblocking(&file)?;
+            crate::native_paths::clear_nonblocking(&file)?;
         }
         Ok((FileSource(file), meta))
     }
 }
 
-#[cfg(unix)]
-fn clear_nonblocking(file: &fs::File) -> io::Result<()> {
-    use std::os::unix::io::AsRawFd;
-    let fd = file.as_raw_fd();
-    // SAFETY: `fd` is owned by `file`, which outlives both calls.
-    unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFL);
-        if flags == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        if libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK) == -1 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
-}
-
-/// The longest path text the opener looks at.
-const MAX_PATH_BYTES: usize = 32 * 1024;
 const REFUSED_OUT_OF_SCOPE: &str = "refused-path: not in scope";
 
 fn refused_path(reason: &str) -> String {
     format!("refused-path: {}", reason)
 }
 
-/// The rules that need no file system. A reason never carries the path.
-fn path_text_refusal(path: &str) -> Option<&'static str> {
-    if path.is_empty() {
-        return Some("empty");
-    }
-    if path.len() > MAX_PATH_BYTES {
-        return Some("too long");
-    }
-    if path.contains('\0') {
-        return Some("contains NUL");
-    }
-    let path = Path::new(path);
-    if !path.is_absolute() {
-        return Some("not absolute");
-    }
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        let mut components = path.components();
-        match components.next() {
-            Some(Component::Prefix(prefix)) => {
-                if !matches!(
-                    prefix.kind(),
-                    Prefix::Disk(_) | Prefix::UNC(..) | Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..)
-                ) {
-                    return Some("unsupported prefix");
-                }
-            }
-            _ => return Some("unsupported prefix"),
-        }
-        // A colon after the prefix names an alternate data stream.
-        if components.any(|component| component.as_os_str().to_string_lossy().contains(':')) {
-            return Some("stream name");
-        }
-    }
-    None
-}
-
-/// Component-wise prefix test; `fold` ignores letter case (Windows).
-fn starts_with_components(path: &Path, root: &Path, fold: bool) -> bool {
-    let same = |a: &std::ffi::OsStr, b: &std::ffi::OsStr| {
-        if fold {
-            a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
-        } else {
-            a == b
-        }
-    };
-    let mut walk = path.components();
-    for want in root.components() {
-        match walk.next() {
-            Some(have) if same(have.as_os_str(), want.as_os_str()) => {}
-            _ => return false,
-        }
-    }
-    true
-}
-
-/// Whether the canonical `path` lies in or is the canonical `root`. A file
-/// system that folds case (macOS) is also caught on unix by comparing the
-/// identity of every ancestor with the root's.
+/// Whether the canonical `path` lies in or is the canonical `root`; an identity
+/// the file system cannot answer refuses the path as unresolvable.
 fn under_root<F: PathFs>(fs: &F, path: &Path, root: &Path) -> Result<bool, String> {
-    if starts_with_components(path, root, cfg!(windows)) {
-        return Ok(true);
-    }
-    #[cfg(unix)]
-    {
-        let root_id = fs.lstat(root).map_err(|_| refused_path("unresolvable"))?.id;
-        for ancestor in path.ancestors() {
-            let id = fs.lstat(ancestor).map_err(|_| refused_path("unresolvable"))?.id;
-            if id == root_id {
-                return Ok(true);
-            }
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = fs;
-    Ok(false)
+    under_root_by(path, root, |candidate| fs.lstat(candidate).map(|meta| meta.id)).map_err(|()| refused_path("unresolvable"))
 }
 
 /// Opens the file at `path` read-only and puts the job in `slot`. The steps run
@@ -1425,6 +1334,7 @@ pub async fn native_import_close(job: String) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::durable_write::is_temp_name;
+    use crate::native_paths::MAX_PATH_BYTES;
     use std::io::Cursor;
     use std::time::{Duration, Instant, SystemTime};
 

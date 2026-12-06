@@ -522,7 +522,8 @@ export function outcomeOfNativeFile(file: NativeFile | null): NativeFileOutcome 
  * through `native_export_abort` (an `open` job's output is removed by Rust under its own checks, a terminal job just
  * releases) and answers what became of the file. A recorded outcome wins over the abort's answer; an abort that
  * cannot be asked, or a job that still writes, leaves the file `kept` and the job flag set, because Rust may still be
- * writing. It takes no page bytes.
+ * writing; the job is then handed to a quiet follow, which clears the flag once the slot has let go of the job.
+ * It takes no page bytes.
  */
 export class NativeExportFileTarget implements ExportByteWriter {
     job: string | null
@@ -545,15 +546,21 @@ export class NativeExportFileTarget implements ExportByteWriter {
         let answered: NativeFileOutcome = 'kept'
         const job = this.job
         if (job !== null) {
+            let released = false
             try {
                 const reply = await nativeExportAbort(job)
                 if (reply !== 'busy') {
+                    released = true
                     setNativeExportJob(false)
                     this.job = null
                     answered = reply === 'gone' ? 'kept' : outcomeOfNativeFile(reply)
                 }
             } catch (error) {
                 console.error(error)
+            }
+            if (!released) {
+                void followNativeExport(null, job, { quiet: true })
+                this.job = null
             }
         }
         return this.known ?? answered
@@ -615,22 +622,42 @@ export function nativeExportFailureOf(status: NativeExportStatus): NativeExportF
     return { kind: 'failed', reason: status.reason ?? status.state }
 }
 
+/** Consecutive rejected status reads after which the poll gives up (about 10 s at the poll interval). */
+const POLL_REJECTIONS_MAX = 20
+
 /**
  * Polls `job` until Rust ends it. Every poll reads the missing keys not seen yet (a page at a time), so `onStatus` always
- * holds the whole list so far. A job that is gone, or still `open` after `start`, throws. Returns the terminal status.
+ * holds the whole list so far. A status read the host rejects is read again on the next poll, and the
+ * `POLL_REJECTIONS_MAX`th rejection in a row is thrown; any fully read status resets that count. A job that is gone, or
+ * still `open` after `start`, or a reply that is not a status, throws at once. Returns the terminal status.
  */
 export async function pollNativeExport(job: string, onStatus: (status: NativeExportStatus, missing: readonly string[]) => void): Promise<{ status: NativeExportStatus, missing: string[] }> {
     const missing: string[] = []
+    let rejections = 0
     for (;;) {
         await pollSleep(NATIVE_EXPORT_POLL_MS)
-        let status = await nativeExportStatus(job, missing.length)
-        for (;;) {
-            missing.push(...status.missingKeys)
-            if (status.missingNext === null || status.missingKeys.length === 0) {
-                break
-            }
+        let status: NativeExportStatus
+        try {
             status = await nativeExportStatus(job, missing.length)
+            for (;;) {
+                missing.push(...status.missingKeys)
+                if (status.missingNext === null || status.missingKeys.length === 0) {
+                    break
+                }
+                status = await nativeExportStatus(job, missing.length)
+            }
+        } catch (error) {
+            if (!(error instanceof NativeExportRejected)) {
+                throw error
+            }
+            console.error(error)
+            rejections += 1
+            if (rejections >= POLL_REJECTIONS_MAX) {
+                throw error
+            }
+            continue
         }
+        rejections = 0
         if (status.state === 'none' || status.state === 'open') {
             throw new NativeExportError('state', 'the native job is not copying after the start')
         }
@@ -647,6 +674,8 @@ export async function pollNativeExport(job: string, onStatus: (status: NativeExp
 
 export interface NativeExportFollowDeps {
     sleep?: (ms: number) => Promise<void>
+    /** No card and no notice: the follow only closes the job and clears the flag. */
+    quiet?: boolean
 }
 
 /** Close failures after a terminal state that the follower retries before it gives up and leaves the flag set. */
@@ -670,13 +699,15 @@ function followFailureText(status: NativeExportStatus): string {
  * then closes that job (a close that does not answer `released` is retried), clears the flag, ends the busy entry and
  * tells the person how it ended. Only `job` is polled and closed: when the slot no longer holds it (`noJob`, for example
  * after a later open released it) the follow ends and clears the flag, which that job owned. A job that is writing is never
- * closed. Any other failure to read the status keeps polling and keeps the busy entry.
+ * closed. A job that is still `open` is aborted, and the abort is asked again until it answers. Any other failure to read
+ * the status keeps polling and keeps the busy entry. A quiet follow (`deps.quiet`, no busy entry) creates no card and
+ * tells nothing; it only releases the job and clears the flag.
  */
-export async function followNativeExport(busy: BusyHandle, job: string, deps: NativeExportFollowDeps = {}): Promise<void> {
-    const task = createExportTask({ ...nativeBackupCard().def, cancelledFileKeptNotice: language.backupCancelledFileIncomplete })
-    task.useToken(null)
-    task.open()
-    task.step('nativeAssets')
+export async function followNativeExport(busy: BusyHandle | null, job: string, deps: NativeExportFollowDeps = {}): Promise<void> {
+    const task = deps.quiet === true ? null : createExportTask({ ...nativeBackupCard().def, cancelledFileKeptNotice: language.backupCancelledFileIncomplete })
+    task?.useToken(null)
+    task?.open()
+    task?.step('nativeAssets')
     let closeFailures = 0
     try {
         for (;;) {
@@ -694,8 +725,16 @@ export async function followNativeExport(busy: BusyHandle, job: string, deps: Na
                     break
                 }
                 setNativeExportJob(true)
-                if (!nativeExportTerminal(status.state)) {
-                    task.count(status.index, status.total)
+                if (status.state === 'open') {
+                    try {
+                        if (await nativeExportAbort(job) !== 'busy') {
+                            break
+                        }
+                    } catch (error) {
+                        console.error(error)
+                    }
+                } else if (!nativeExportTerminal(status.state)) {
+                    task?.count(status.index, status.total)
                 } else {
                     let released = false
                     try {
@@ -705,18 +744,18 @@ export async function followNativeExport(busy: BusyHandle, job: string, deps: Na
                     }
                     if (released) {
                         setNativeExportJob(false)
-                        busy.end()
+                        busy?.end()
                         if (status.state === 'done') {
-                            task.done([language.backupFinishedAfterReload, language.backupSnapshotNote])
+                            task?.done([language.backupFinishedAfterReload, language.backupSnapshotNote])
                         } else {
-                            task.failedWith(followFailureText(status), outcomeOfNativeFile(status.file) === 'kept')
+                            task?.failedWith(followFailureText(status), outcomeOfNativeFile(status.file) === 'kept')
                         }
                         return
                     }
                     closeFailures += 1
                     if (closeFailures >= FOLLOW_CLOSE_ATTEMPTS) {
-                        busy.end()
-                        task.close()
+                        busy?.end()
+                        task?.close()
                         return
                     }
                 }
@@ -725,13 +764,13 @@ export async function followNativeExport(busy: BusyHandle, job: string, deps: Na
         }
     } catch (error) {
         console.error(error)
-        busy.end()
-        task.close()
+        busy?.end()
+        task?.close()
         return
     }
     setNativeExportJob(false)
-    busy.end()
-    task.close()
+    busy?.end()
+    task?.close()
 }
 
 /**

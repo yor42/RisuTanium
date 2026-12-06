@@ -27,6 +27,7 @@
 
 use crate::asset_batch::{addressable_violation, guarded_asset_path, lock};
 use crate::native_import::{self, meta_of, Kind, Meta, MEMORY_BOUND_BYTES};
+use crate::native_paths::{path_text_refusal, under_root_by};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -47,7 +48,6 @@ const MISSING_PAGE: usize = 256;
 /// The name of the database entry.
 const DB_ENTRY_NAME: &[u8] = b"database.risudat";
 const ASSET_PREFIX: &str = "assets/";
-const MAX_PATH_BYTES: usize = 32 * 1024;
 
 // ---------------------------------------------------------------------------
 // The file system seam
@@ -206,27 +206,10 @@ impl ExportFs for RealFs {
         let file = options.open(path)?;
         #[cfg(unix)]
         if file.metadata()?.is_file() {
-            clear_nonblocking(&file)?;
+            crate::native_paths::clear_nonblocking(&file)?;
         }
         Ok(Box::new(RealAsset(file)))
     }
-}
-
-#[cfg(unix)]
-fn clear_nonblocking(file: &fs::File) -> io::Result<()> {
-    use std::os::unix::io::AsRawFd;
-    let fd = file.as_raw_fd();
-    // SAFETY: `fd` is owned by `file`, which outlives both calls.
-    unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFL);
-        if flags == -1 {
-            return Err(io::Error::last_os_error());
-        }
-        if libc::fcntl(fd, libc::F_SETFL, flags & !libc::O_NONBLOCK) == -1 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -912,83 +895,10 @@ impl Slot {
 // The path opener
 // ---------------------------------------------------------------------------
 
-/// The rules that need no file system. A reason never carries the path.
-fn path_text_refusal(path: &str) -> Option<&'static str> {
-    if path.is_empty() {
-        return Some("empty");
-    }
-    if path.len() > MAX_PATH_BYTES {
-        return Some("too long");
-    }
-    if path.contains('\0') {
-        return Some("contains NUL");
-    }
-    let path = Path::new(path);
-    if !path.is_absolute() {
-        return Some("not absolute");
-    }
-    #[cfg(windows)]
-    {
-        use std::path::{Component, Prefix};
-        let mut components = path.components();
-        match components.next() {
-            Some(Component::Prefix(prefix)) => {
-                if !matches!(
-                    prefix.kind(),
-                    Prefix::Disk(_) | Prefix::UNC(..) | Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(..)
-                ) {
-                    return Some("unsupported prefix");
-                }
-            }
-            _ => return Some("unsupported prefix"),
-        }
-        // A colon after the prefix names an alternate data stream.
-        if components.any(|component| component.as_os_str().to_string_lossy().contains(':')) {
-            return Some("stream name");
-        }
-    }
-    None
-}
-
-/// Component-wise prefix test; `fold` ignores letter case (Windows).
-fn starts_with_components(path: &Path, root: &Path, fold: bool) -> bool {
-    let same = |a: &std::ffi::OsStr, b: &std::ffi::OsStr| {
-        if fold {
-            a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
-        } else {
-            a == b
-        }
-    };
-    let mut walk = path.components();
-    for want in root.components() {
-        match walk.next() {
-            Some(have) if same(have.as_os_str(), want.as_os_str()) => {}
-            _ => return false,
-        }
-    }
-    true
-}
-
-/// Whether the canonical `path` lies in or is the canonical `root`. A file
-/// system that folds case (macOS) is also caught on unix by comparing the
-/// identity of every ancestor with the root's.
+/// Whether the canonical `path` lies in or is the canonical `root`; an identity
+/// the file system cannot answer is an error.
 fn under_root(fs: &dyn ExportFs, path: &Path, root: &Path) -> Result<bool, ()> {
-    if starts_with_components(path, root, cfg!(windows)) {
-        return Ok(true);
-    }
-    #[cfg(unix)]
-    {
-        let root_id = fs.lstat(root).map_err(|_| ())?.meta.id;
-        for ancestor in path.ancestors() {
-            let id = fs.lstat(ancestor).map_err(|_| ())?.meta.id;
-            if id == root_id {
-                return Ok(true);
-            }
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = fs;
-    Ok(false)
+    under_root_by(path, root, |candidate| fs.lstat(candidate).map(|stat| stat.meta.id))
 }
 
 /// What the opener needs besides the path: the app data directory, the roots
@@ -1327,11 +1237,15 @@ pub(crate) fn active_bytes() -> i64 {
     slot().active_bytes()
 }
 
-/// The copy thread's body. The handles drop before the terminal state is set,
-/// and `writing` clears in the same critical section as the terminal state.
+/// The export of one started job, run on the copy thread. Every step that can
+/// panic runs under its own `catch_unwind`, so the terminal state is always
+/// reached: a panic in the copy or in the finish step ends the job `failed`
+/// with the reason `internal` (the output then follows the arm's failure rule,
+/// and a removal that panics leaves the file `kept`), and a panic while a
+/// handle drops keeps the state the export computed. The handles drop before
+/// the terminal state is set, and `writing` clears in the same critical section
+/// as the terminal state. Code added after the copy brings its own catch.
 fn run_export(slot: &Slot, work: Work) {
-    // Declared first so it drops last, after the handles and the terminal guard.
-    let _clear_on_unwind = ClearWritingOnUnwind { slot };
     let Work { token, arm, fs, base, out_path, keys, mut out, mut sealed } = work;
     let progress = &slot.progress;
     let result = catch_unwind(AssertUnwindSafe(|| copy_all(progress, &*fs, &base, &keys, &mut *out, &mut sealed)));
@@ -1342,12 +1256,17 @@ fn run_export(slot: &Slot, work: Work) {
     };
     let mut synced = None;
     if stop.is_none() {
-        synced = Some(out.sync_all().is_ok());
-        // A regular file of another size than was written is a failed export.
-        if let Ok(stat) = out.stat() {
-            if stat.meta.kind == Kind::File && stat.len != progress.bytes.load(Ordering::SeqCst) {
-                stop = Some(Stop::Failed("size"));
+        let finished = catch_unwind(AssertUnwindSafe(|| {
+            synced = Some(out.sync_all().is_ok());
+            // A regular file of another size than was written is a failed export.
+            if let Ok(stat) = out.stat() {
+                if stat.meta.kind == Kind::File && stat.len != progress.bytes.load(Ordering::SeqCst) {
+                    stop = Some(Stop::Failed("size"));
+                }
             }
+        }));
+        if finished.is_err() {
+            stop = Some(Stop::Failed("internal"));
         }
     }
     let mut end = End { synced, ..End::default() };
@@ -1359,7 +1278,7 @@ fn run_export(slot: &Slot, work: Work) {
         Some(stop) => {
             let bytes = progress.bytes.load(Ordering::SeqCst);
             end.file = Some(if removes_on_failure(arm) {
-                remove_under_fence(&*fs, &out_path, &*out, bytes)
+                catch_unwind(AssertUnwindSafe(|| remove_under_fence(&*fs, &out_path, &*out, bytes))).unwrap_or(FileOutcome::Kept)
             } else {
                 FileOutcome::Kept
             });
@@ -1379,8 +1298,11 @@ fn run_export(slot: &Slot, work: Work) {
             }
         }
     };
-    drop(out);
-    drop(sealed);
+    // A panic while a handle drops leaves the computed state in place.
+    let _ = catch_unwind(AssertUnwindSafe(move || {
+        drop(out);
+        drop(sealed);
+    }));
     let mut guard = slot.guard();
     if let Some(job) = guard.as_mut() {
         if job.token == token {
@@ -1391,8 +1313,84 @@ fn run_export(slot: &Slot, work: Work) {
     slot.writing.store(false, Ordering::SeqCst);
 }
 
+/// Takes the handles and the key list out of the job the copy thread was
+/// started for, under the slot lock. Without both handles the job ends `failed`
+/// with the reason `internal`: whatever handle remains is dropped first, and a
+/// path-arm output is removed under the fence only while its handle is there.
+/// None when there is nothing to copy.
+fn take_work(slot: &Slot, job: &mut Job, token: u64) -> Option<Work> {
+    if job.token != token || job.state != State::Writing {
+        return None;
+    }
+    match (job.out.take(), job.sealed.take()) {
+        (Some(out), Some(sealed)) => Some(Work {
+            token: job.token,
+            arm: job.arm,
+            fs: job.fs.clone(),
+            base: job.app_data.clone(),
+            out_path: job.out_path.clone(),
+            keys: std::mem::take(&mut job.keys),
+            out,
+            sealed,
+        }),
+        (out, sealed) => {
+            let bytes = slot.progress.bytes.load(Ordering::SeqCst);
+            let file = match &out {
+                Some(held) if removes_on_failure(job.arm) => {
+                    catch_unwind(AssertUnwindSafe(|| remove_under_fence(&*job.fs, &job.out_path, &**held, bytes)))
+                        .unwrap_or(FileOutcome::Kept)
+                }
+                _ => FileOutcome::Kept,
+            };
+            let _ = catch_unwind(AssertUnwindSafe(move || {
+                drop(out);
+                drop(sealed);
+            }));
+            job.end = End { reason: Some("internal".to_string()), file: Some(file), ..End::default() };
+            job.state = State::Failed;
+            None
+        }
+    }
+}
+
+/// The copy thread. It blocks on the slot lock until `start_with` has set
+/// `writing`, so it can never clear the flag before the set, then takes its
+/// job's handles. When the slot does not hold that job in `writing` there is
+/// nothing to copy and the flag clears, unless another job's thread owns it.
+fn copy_thread(slot: &Slot, token: u64) {
+    // Declared first so it drops last, after the handles and the terminal guard.
+    let _clear_on_unwind = ClearWritingOnUnwind { slot };
+    let work = {
+        let mut guard = slot.guard();
+        let work = guard.as_mut().and_then(|job| take_work(slot, job, token));
+        if work.is_none() {
+            let another_writes = matches!(guard.as_ref(), Some(job) if job.token != token && job.state == State::Writing);
+            if !another_writes {
+                slot.writing.store(false, Ordering::SeqCst);
+            }
+        }
+        work
+    };
+    if let Some(work) = work {
+        run_export(slot, work);
+    }
+}
+
 /// Starts the copy thread and returns at once.
 pub(crate) fn start_with(slot: &Arc<Slot>, token: &str) -> Value {
+    start_with_spawner(slot, token, |body| {
+        std::thread::Builder::new().name("native-export-copy".into()).spawn(body).map(|_| ())
+    })
+}
+
+/// `start_with` over the thread spawner. The job is `writing`, and the flag set,
+/// only once the spawner accepted the body, both under the slot lock; a refused
+/// spawn answers `spawn` and leaves the job `open` with its handles and keys.
+fn start_with_spawner(
+    slot: &Arc<Slot>,
+    token: &str,
+    spawn: impl FnOnce(Box<dyn FnOnce() + Send + 'static>) -> io::Result<()>,
+) -> Value {
     let Some(parsed) = parse_token(token) else {
         return no_job();
     };
@@ -1412,24 +1410,17 @@ pub(crate) fn start_with(slot: &Arc<Slot>, token: &str) -> Value {
     if !job.framing.on_boundary() {
         return failure("badStaging");
     }
-    let (Some(out), Some(sealed)) = (job.out.take(), job.sealed.take()) else {
+    if job.out.is_none() || job.sealed.is_none() {
         return failure("state");
-    };
-    let work = Work {
-        token: job.token,
-        arm: job.arm,
-        fs: job.fs.clone(),
-        base: job.app_data.clone(),
-        out_path: job.out_path.clone(),
-        keys: std::mem::take(&mut job.keys),
-        out,
-        sealed,
-    };
-    job.state = State::Writing;
+    }
+    let job_token = job.token;
     let for_thread = slot.clone();
-    std::thread::spawn(move || run_export(&for_thread, work));
+    if spawn(Box::new(move || copy_thread(&for_thread, job_token))).is_err() {
+        return failure("spawn");
+    }
     // After the spawn, under the guard: no thread can clear before this set, and
     // a failed spawn never leaves the flag set.
+    job.state = State::Writing;
     slot.writing.store(true, Ordering::SeqCst);
     json!({ "ok": true })
 }
@@ -1563,6 +1554,7 @@ mod tests {
     use super::*;
     use base64::{engine::general_purpose, Engine as _};
     use crate::native_import::FileId;
+    use crate::native_paths::MAX_PATH_BYTES;
     use std::collections::HashMap;
     use std::sync::atomic::AtomicBool;
     use std::sync::Condvar;
@@ -1768,8 +1760,14 @@ mod tests {
         /// The output accepts at most this many bytes in total, then fails.
         out_limit: Mutex<Option<u64>>,
         sync_fails: AtomicBool,
-        /// `sync_all` panics, which the copy thread's body does not catch.
+        /// `sync_all` panics.
         sync_panics: AtomicBool,
+        /// `OutFile::stat` of the fake output panics.
+        stat_panics: AtomicBool,
+        /// `remove_file` panics before it records or removes anything.
+        remove_panics: AtomicBool,
+        /// How many `lstat` calls ran.
+        lstats: AtomicUsize,
         lie_len: AtomicBool,
         fail_open: AtomicBool,
         handle_is_other: AtomicBool,
@@ -1848,6 +1846,9 @@ mod tests {
         }
 
         fn stat(&self) -> io::Result<Stat> {
+            if self.state.stat_panics.load(Ordering::SeqCst) {
+                panic!("stat refused by panic");
+            }
             let kind = if self.state.handle_is_other.load(Ordering::SeqCst) { Kind::Other } else { Kind::File };
             // Inode semantics: while the node at the path is this handle's file, its length is the handle's length.
             let node_len = lock(&self.state.nodes).get(&self.path).filter(|node| node.id == self.id).map(|node| node.len);
@@ -1934,6 +1935,7 @@ mod tests {
 
     impl ExportFs for FakeFs {
         fn lstat(&self, path: &Path) -> io::Result<Stat> {
+            self.0.lstats.fetch_add(1, Ordering::SeqCst);
             match lock(&self.0.nodes).get(path) {
                 Some(node) => Ok(Stat { meta: Meta { kind: node.kind, id: fake_id(node.id) }, len: node.len }),
                 None => Err(io::Error::new(io::ErrorKind::NotFound, "not found")),
@@ -1954,6 +1956,9 @@ mod tests {
         }
 
         fn remove_file(&self, path: &Path) -> io::Result<()> {
+            if self.0.remove_panics.load(Ordering::SeqCst) {
+                panic!("remove refused by panic");
+            }
             lock(&self.0.removed).push(path.to_path_buf());
             lock(&self.0.nodes).remove(path);
             Ok(())
@@ -3835,6 +3840,299 @@ mod tests {
         assert_eq!(start_with(&slot, &token)["ok"], true);
         wait_active(&slot, -1);
         assert_eq!(fake.0.syncs.load(Ordering::SeqCst), 1);
+        let status = wait_ended(&slot, &token);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["reason"], "internal");
+    }
+
+    /// The job's state once it left `open` and `writing`, within a short bound.
+    fn wait_ended(slot: &Slot, token: &str) -> Value {
+        let started = Instant::now();
+        loop {
+            let status = slot.status(Some(token), 0);
+            let state = status["state"].as_str().unwrap().to_string();
+            if !matches!(state.as_str(), "open" | "writing") {
+                return status;
+            }
+            assert!(started.elapsed() < Duration::from_secs(5), "the job did not end: {}", state);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// An output whose drop panics once, outside an unwind.
+    struct PanicOnDropOut {
+        inner: Box<dyn OutFile>,
+    }
+
+    impl OutFile for PanicOnDropOut {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.inner.write(buf)
+        }
+
+        fn stat(&self) -> io::Result<Stat> {
+            self.inner.stat()
+        }
+
+        fn sync_all(&self) -> io::Result<()> {
+            self.inner.sync_all()
+        }
+    }
+
+    impl Drop for PanicOnDropOut {
+        fn drop(&mut self) {
+            if !std::thread::panicking() {
+                panic!("drop refused by panic");
+            }
+        }
+    }
+
+    #[test]
+    fn r19a_a_sync_panic_on_the_path_arm_ends_failed_internal_and_removes_under_the_fence() {
+        let env = Env::new("r19a");
+        let fake = FakeFs::default();
+        fake.0.sync_panics.store(true, Ordering::SeqCst);
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let status = wait_ended(&slot, &token);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["reason"], "internal");
+        assert_eq!(status["synced"], Value::Null);
+        assert_eq!(status["file"], "removed");
+        assert_eq!(fake.removed(), vec![fake_abs("out/export.bin")]);
+        wait_active(&slot, -1);
+        assert_eq!(slot.close(&token)["closed"], "released");
+    }
+
+    #[test]
+    fn r19b_a_sync_panic_on_the_uri_arm_keeps_the_document_and_never_reaches_the_fence() {
+        let env = Env::new("r19b");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = uri_job(&slot, &env, &fake);
+        seal_ok(&slot, &env, &token);
+        fake.0.sync_panics.store(true, Ordering::SeqCst);
+        let before = fake.0.lstats.load(Ordering::SeqCst);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let status = wait_ended(&slot, &token);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["reason"], "internal");
+        assert_eq!(status["file"], "kept");
+        assert!(fake.removed().is_empty());
+        assert_eq!(fake.0.lstats.load(Ordering::SeqCst), before, "the fence ran on the URI arm");
+        wait_active(&slot, -1);
+    }
+
+    #[test]
+    fn r19c_a_stat_panic_in_the_size_check_ends_failed_internal_and_keeps_the_file() {
+        let env = Env::new("r19c");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        fake.0.stat_panics.store(true, Ordering::SeqCst);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let status = wait_ended(&slot, &token);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["reason"], "internal");
+        assert_eq!(status["synced"], true);
+        assert_eq!(status["file"], "kept");
+        assert!(fake.removed().is_empty());
+        wait_active(&slot, -1);
+    }
+
+    #[test]
+    fn r19d_a_removal_panic_after_a_sync_panic_keeps_the_file() {
+        let env = Env::new("r19d");
+        let fake = FakeFs::default();
+        fake.0.sync_panics.store(true, Ordering::SeqCst);
+        fake.0.remove_panics.store(true, Ordering::SeqCst);
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let status = wait_ended(&slot, &token);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["reason"], "internal");
+        assert_eq!(status["file"], "kept");
+        assert!(fake.removed().is_empty());
+        assert!(fake.node(&fake_abs("out/export.bin")).is_some());
+        wait_active(&slot, -1);
+    }
+
+    #[test]
+    fn r19e_a_drop_panic_after_a_clean_copy_keeps_the_done_state() {
+        let env = Env::new("r19e");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = install_job(&slot, &fake, &env, &fake_abs("out/export.bin"));
+        seal_ok(&slot, &env, &token);
+        if let Some(job) = slot.guard().as_mut() {
+            if let Some(inner) = job.out.take() {
+                job.out = Some(Box::new(PanicOnDropOut { inner }));
+            }
+        }
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        let status = wait_ended(&slot, &token);
+        assert_eq!(status["state"], "done");
+        assert_eq!(status["file"], "untouched");
+        assert!(fake.removed().is_empty());
+        wait_active(&slot, -1);
+        assert_eq!(slot.active_bytes(), -1);
+    }
+
+    type Body = Box<dyn FnOnce() + Send + 'static>;
+
+    /// A spawner that keeps the body instead of running it, and the place it is kept.
+    fn deferring() -> (Arc<Mutex<Option<Body>>>, impl FnOnce(Body) -> io::Result<()>) {
+        let held: Arc<Mutex<Option<Body>>> = Arc::new(Mutex::new(None));
+        let keep = held.clone();
+        (held, move |body| {
+            *lock(&keep) = Some(body);
+            Ok(())
+        })
+    }
+
+    fn run_held(held: &Arc<Mutex<Option<Body>>>) {
+        let body = lock(held).take().expect("the spawner kept a body");
+        body();
+    }
+
+    #[test]
+    fn r20_a_refused_spawn_answers_spawn_and_leaves_the_job_open_and_untouched() {
+        let env = Env::new("r20");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let (token, _out) = job_with_bytes(&slot, &fake, &env);
+        slot.keys(&token, keys_of(&[]));
+        let reply = start_with_spawner(&slot, &token, |_body| Err(io::Error::other("no thread")));
+        assert_eq!(reply, json!({ "error": "spawn" }));
+        assert_eq!(slot.status(Some(&token), 0)["state"], "open");
+        assert_eq!(slot.active_bytes(), -1);
+        // The handles stayed in the job: the same job starts again with the real spawner.
+        assert_eq!(start_with(&slot, &token)["ok"], true);
+        assert_eq!(wait_ended(&slot, &token)["state"], "done");
+    }
+
+    #[test]
+    fn r20_a_refused_spawn_leaves_the_output_for_the_abort_to_remove() {
+        let env = Env::new("r20-abort");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let (token, out) = job_with_bytes(&slot, &fake, &env);
+        let reply = start_with_spawner(&slot, &token, |_body| Err(io::Error::other("no thread")));
+        assert_eq!(reply, json!({ "error": "spawn" }));
+        stage_piece(&env, &token, 5, b"stray");
+        assert_eq!(slot.abort(&token), json!({ "ok": true, "file": "removed" }));
+        assert_eq!(fake.removed(), vec![out]);
+        assert!(!piece_staging_path(&env.app, &token, 5).exists());
+        assert_eq!(slot.status(Some(&token), 0), no_job());
+    }
+
+    #[test]
+    fn r20b_a_deferred_spawn_is_writing_with_the_flag_set_and_ends_done_when_the_body_runs() {
+        let env = Env::new("r20b");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        let (held, spawner) = deferring();
+        assert_eq!(start_with_spawner(&slot, &token, spawner)["ok"], true);
+        assert_eq!(slot.status(Some(&token), 0)["state"], "writing");
+        assert!(slot.active_bytes() >= 0);
+        run_held(&held);
+        assert_eq!(wait_ended(&slot, &token)["state"], "done");
+        assert_eq!(slot.active_bytes(), -1);
+    }
+
+    #[test]
+    fn r20c_a_body_that_finds_no_job_to_copy_clears_the_flag_and_changes_nothing() {
+        let env = Env::new("r20c-none");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        let (held, spawner) = deferring();
+        assert_eq!(start_with_spawner(&slot, &token, spawner)["ok"], true);
+        *slot.guard() = None;
+        run_held(&held);
+        assert_eq!(slot.active_bytes(), -1);
+        assert!(slot.guard().is_none());
+    }
+
+    #[test]
+    fn r20c_a_writing_job_without_an_output_ends_failed_internal_kept_and_clears_the_flag() {
+        let env = Env::new("r20c-out");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        let (held, spawner) = deferring();
+        assert_eq!(start_with_spawner(&slot, &token, spawner)["ok"], true);
+        if let Some(job) = slot.guard().as_mut() {
+            job.out = None;
+        }
+        run_held(&held);
+        let status = slot.status(Some(&token), 0);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["reason"], "internal");
+        assert_eq!(status["file"], "kept");
+        assert!(fake.removed().is_empty());
+        assert_eq!(slot.active_bytes(), -1);
+    }
+
+    #[test]
+    fn r20d_a_writing_job_without_its_database_handle_drops_the_output_and_removes_it_under_the_fence() {
+        let env = Env::new("r20d");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        let (held, spawner) = deferring();
+        assert_eq!(start_with_spawner(&slot, &token, spawner)["ok"], true);
+        if let Some(job) = slot.guard().as_mut() {
+            job.sealed = None;
+        }
+        run_held(&held);
+        let status = slot.status(Some(&token), 0);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["reason"], "internal");
+        assert_eq!(status["file"], "removed");
+        assert_eq!(fake.removed(), vec![fake_abs("out/export.bin")]);
+        assert_eq!(slot.active_bytes(), -1);
+        assert!(slot.guard().as_ref().is_some_and(|job| job.out.is_none()));
+    }
+
+    #[test]
+    fn r20d_the_uri_arm_without_its_database_handle_keeps_the_document_and_never_reaches_the_fence() {
+        let env = Env::new("r20d-uri");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = uri_job(&slot, &env, &fake);
+        seal_ok(&slot, &env, &token);
+        let (held, spawner) = deferring();
+        assert_eq!(start_with_spawner(&slot, &token, spawner)["ok"], true);
+        if let Some(job) = slot.guard().as_mut() {
+            job.sealed = None;
+        }
+        let before = fake.0.lstats.load(Ordering::SeqCst);
+        run_held(&held);
+        let status = slot.status(Some(&token), 0);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(status["file"], "kept");
+        assert!(fake.removed().is_empty());
+        assert_eq!(fake.0.lstats.load(Ordering::SeqCst), before);
+        assert_eq!(slot.active_bytes(), -1);
+    }
+
+    #[test]
+    fn r20e_a_body_that_finds_another_writing_job_leaves_the_flag_to_that_job() {
+        let env = Env::new("r20e");
+        let fake = FakeFs::default();
+        let slot = Arc::new(Slot::new());
+        let token = sealed_fake_job(&slot, &fake, &env, &[]);
+        let (held, spawner) = deferring();
+        assert_eq!(start_with_spawner(&slot, &token, spawner)["ok"], true);
+        if let Some(job) = slot.guard().as_mut() {
+            job.token ^= 1;
+        }
+        run_held(&held);
+        assert!(slot.active_bytes() >= 0);
+        assert_eq!(slot.guard().as_ref().map(|job| job.state), Some(State::Writing));
     }
 
     #[test]
