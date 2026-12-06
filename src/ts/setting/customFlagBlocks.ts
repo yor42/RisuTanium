@@ -21,7 +21,6 @@ export const CUSTOM_FLAG_ROWS = [
     { name: 'hasAudioInput', flag: 2 },
     { name: 'hasAudioOutput', flag: 3 },
     { name: 'hasPrefill', flag: 4 },
-    { name: 'hasCache', flag: 5 },
     { name: 'hasFullSystemPrompt', flag: 6 },
     { name: 'hasFirstSystemPrompt', flag: 7 },
     { name: 'hasStreaming', flag: 8 },
@@ -44,6 +43,7 @@ export const CUSTOM_FLAG_ROWS = [
 
 // The flags the classic block has no button for; a stored entry for one of them is kept as an unknown entry.
 export const NO_CUSTOM_FLAG_BUTTONS = [
+    'hasCache',
     'poolSupported',
     'noStructuredOutput',
     'geminiThinkingNoMinimal',

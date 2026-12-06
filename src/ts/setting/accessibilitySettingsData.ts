@@ -217,6 +217,7 @@ export const accessibilitySettingsItems: SettingItem[] = [
         labelKey: 'moveInsteadOfCopyOnCMPConvert',
         bindKey: 'moveInsteadOfCopyOnCMPConvert',
         keywords: ['move', 'instead', 'of', 'copy', 'on', 'CMP', 'convert'],
+        condition: () => false,
     },
     {
         id: 'acc.applyAdditionalParamsToAll',

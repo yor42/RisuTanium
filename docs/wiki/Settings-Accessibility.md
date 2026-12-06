@@ -30,7 +30,7 @@ This page belongs to [[Settings]]. To open it, go to **Settings → Accessibilit
 | **New Message Button Style** | Picks the position of a "jump to new message" button. The page shows this setting only when Auto scroll to new message is on and Always scroll to new message is off. | Bottom Center (Default) |
 | **Create Folder on Branch** | When you branch a chat that has no folder yet, the app creates a folder automatically. | on |
 | **Move Menu Button to Bottom of Sidebar** | Moves the hamburger menu button from the top of the sidebar to the bottom. | off |
-| **Move Instead of Copy on CMP Convert** | A checkbox that has no observed effect in the current build. | off |
+| **Move Instead of Copy on CMP Convert** | Not shown in the current build: the checkbox had no observed effect and its row is hidden everywhere. | off |
 | **Apply Additional Parameters to All Models** | Sends the **Additional Parameters** table (Chat Bot → Others) with requests to ordinary models. Without this setting, the app sends the table only to **Reverse Proxy**. Custom models from Advanced Settings use their own parameters field in both cases. | off |
 | **Enable Risuai Pro Tools** | Shows an extra "Easy Panel" menu button and feature area. | on if you have at least one plugin installed, otherwise off |
 | **Custom Sidebar Config** (button) | Opens a dialog where you configure the icon layout of the sidebar. | none |
