@@ -324,7 +324,8 @@ import { setTaskClockForTests, taskHostView } from 'src/ts/alertTask.svelte'
 import { downloadNotice } from 'src/ts/exportNotice'
 import { language } from 'src/lang'
 import { collectColdStorageBackupPayloads } from 'src/ts/process/coldstorage.svelte'
-import { nativeBackupCard, setNativeExportJob } from 'src/ts/drive/nativeExport'
+import { nativeBackupCard, overrideNativeExportPollSleepForTests, setNativeExportJob } from 'src/ts/drive/nativeExport'
+import { nativeExportJobActive } from 'src/ts/drive/nativeExportFlag'
 import { save as saveDialogMock } from '@tauri-apps/plugin-dialog'
 import type { ExportOutcome } from 'src/ts/drive/operationEnd'
 import type { MintedStubEntry } from 'src/ts/drive/exportInline'
@@ -844,6 +845,7 @@ describe('failures after the native job owns the output (T3)', () => {
         ['take answers badStaging', 'native_export_take', { error: 'badStaging' }],
         ['seal answers badStaging', 'native_export_seal', { error: 'badStaging' }],
         ['start answers badStaging', 'native_export_start', { error: 'badStaging' }],
+        ['start answers spawn', 'native_export_start', { error: 'spawn' }],
     ])('T3: when %s the export fails, the job is aborted, the JS route never runs and nothing was written', async (_name, command, answer) => {
         plantSmall()
         hooks.override = (called) => (called === command ? { value: answer } : undefined)
@@ -1289,6 +1291,104 @@ describe('an export that is still running refuses a new one, and a busy Rust slo
         expect(outcome.status).toBe('saved')
         expect(alertErrorMock).not.toHaveBeenCalled()
         expect(exported.length).toBeGreaterThan(0)
+    })
+})
+
+describe('the job flag after a failure while Rust still holds the job', () => {
+    beforeEach(() => {
+        resetHooks()
+        overrideNativeExportPollSleepForTests(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    })
+
+    afterEach(async () => {
+        // Every follow ends inside its own test, so a leaked follow cannot clear the flag of a later one.
+        await vi.waitFor(() => expect(nativeExportJobActive()).toBe(false)).catch(() => { })
+        overrideNativeExportPollSleepForTests(null)
+        resetHooks()
+        setNativeExportJob(false)
+    })
+
+    // Regression reproducer (T-E3a): the start ran, its reply was lost and the job still writes, so the abort answers busy
+    // and the page flag stayed set for good.
+    test('T-E3a: a start whose reply is lost while the job writes clears the flag once Rust ends it, with no extra card', async () => {
+        plantSmall()
+        nativeFake.knobs.writingPolls = 2
+        hooks.override = (command) => (command === 'native_export_start' ? { realThenThrows: 'the reply was lost' } : undefined)
+        const flagAtStatus: boolean[] = []
+        const stateAtClose: string[] = []
+        hooks.onInvoke = (command) => {
+            if (command === 'native_export_status') {
+                flagAtStatus.push(nativeExportJobActive())
+            }
+            if (command === 'native_export_close') {
+                stateAtClose.push(nativeFake.jobState())
+            }
+        }
+        const outcome = await exportNow()
+        expect(outcome.status).toBe('failed')
+        const cardAfterFailure = taskHostView()
+        expect(cardAfterFailure?.failure).toBeDefined()
+        await vi.waitFor(() => expect(nativeExportJobActive()).toBe(false))
+        expect(flagAtStatus.length).toBeGreaterThan(0)
+        expect(flagAtStatus.every((flag) => flag)).toBe(true)
+        expect(countOf('native_export_close')).toBe(1)
+        expect(stateAtClose).toEqual(['done'])
+        expect(nativeFake.currentJob()).toBeNull()
+        expect(taskHostView()?.id).toBe(cardAfterFailure?.id)
+        expect(taskHostView()?.failure).toEqual(cardAfterFailure?.failure)
+    })
+
+    // Regression reproducer (T-E3b): one rejected status read ended a healthy export as failed.
+    test('T-E3b: one rejected status read while the job writes does not fail the export', async () => {
+        plantSmall()
+        nativeFake.knobs.writingPolls = 3
+        let statusCalls = 0
+        hooks.override = (command) => (command === 'native_export_status' && (statusCalls += 1) === 1 ? { throws: 'the status read was rejected' } : undefined)
+        const outcome = await exportNow()
+        expect(outcome.status).toBe('saved')
+        expect(nativeFake.jobState()).toBe('none')
+        expect(nativeExportJobActive()).toBe(false)
+    })
+
+    // Regression reproducer (T-E3c): the start and the first abort are rejected while the job is open with bytes, so the
+    // abort has to be asked again, by the follow, for the output to go and the flag to clear.
+    test('T-E3c: an open job whose abort is rejected is aborted by the follow, which removes the output and clears the flag', async () => {
+        plantSmall()
+        hooks.stubs = [mintStub(0, 3000), mintStub(1, 2000)].map((stub) => stub.entry)
+        let aborts = 0
+        hooks.override = (command) => {
+            if (command === 'native_export_start') {
+                return { throws: 'the start was rejected' }
+            }
+            if (command === 'native_export_abort' && (aborts += 1) === 1) {
+                return { throws: 'the abort was rejected' }
+            }
+            return undefined
+        }
+        const outcome = await exportNow()
+        expect(outcome.status).toBe('failed')
+        expect(fileOutcomeOf(outcome)).toBe('kept')
+        await vi.waitFor(() => expect(nativeExportJobActive()).toBe(false))
+        expect(countOf('native_export_abort')).toBe(2)
+        expect(nativeFake.outputExists()).toBe(false)
+        expect(nativeFake.currentJob()).toBeNull()
+    })
+
+    // Regression reproducer (T-E3h, MC-8393): a status read that keeps being rejected stops the route after 20 reads in a row,
+    // and the follow then closes the job it cannot release.
+    test('T-E3h: twenty rejected status reads in a row fail the export, then the follow closes the job and clears the flag', async () => {
+        plantSmall()
+        nativeFake.knobs.writingPolls = 1
+        let statusCalls = 0
+        hooks.override = (command) => (command === 'native_export_status' && (statusCalls += 1) <= 20 ? { throws: 'the status read was rejected' } : undefined)
+        const outcome = await exportNow()
+        expect(outcome.status).toBe('failed')
+        const commands = nativeFake.commands()
+        const firstAbort = commands.indexOf('native_export_abort')
+        expect(firstAbort).toBeGreaterThan(0)
+        expect(commands.slice(0, firstAbort).filter((command) => command === 'native_export_status')).toHaveLength(20)
+        await vi.waitFor(() => expect(nativeExportJobActive()).toBe(false))
+        expect(nativeFake.currentJob()).toBeNull()
     })
 })
 //#endregion

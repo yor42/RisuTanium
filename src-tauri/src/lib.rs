@@ -21,6 +21,7 @@ mod native_asset;
 mod native_export;
 mod native_import;
 mod native_measure;
+mod native_paths;
 mod net_policy;
 mod reply_notice;
 mod reply_store;

@@ -626,13 +626,16 @@ describe('NativeExportFileTarget reports what became of the file through the abo
         const known = new NativeExportFileTarget(TOKEN)
         known.known = 'kept'
         expect(await known.settle()).toBe('kept')
-        box.script = () => ({ refused: 'busy' })
-        setNativeExportJob(true)
-        expect(await new NativeExportFileTarget(TOKEN).settle()).toBe('kept')
-        expect(nativeExportJobActive()).toBe(true)
-        box.script = () => { throw 'boom' }
-        expect(await new NativeExportFileTarget(TOKEN).settle()).toBe('kept')
-        expect(nativeExportJobActive()).toBe(true)
+        // An abort that cannot release the job hands it to a quiet follow: the flag is still set when `settle` returns, and
+        // it clears only once the follow sees the slot has let go of the job.
+        overrideNativeExportPollSleepForTests(() => new Promise((resolve) => setTimeout(resolve, 0)))
+        for (const abort of [() => ({ refused: 'busy' }), () => { throw 'boom' }]) {
+            box.script = (command) => command === 'native_export_abort' ? abort() : status({ job: null, state: 'none' })
+            setNativeExportJob(true)
+            expect(await new NativeExportFileTarget(TOKEN).settle()).toBe('kept')
+            expect(nativeExportJobActive()).toBe(true)
+            await vi.waitFor(() => expect(nativeExportJobActive()).toBe(false))
+        }
         expect(await new NativeExportFileTarget(null).settle()).toBe('kept')
     })
 })
@@ -662,6 +665,44 @@ describe('pollNativeExport reads every missing key page and ends on the first te
             box.script = () => status({ state })
             expect(await rejectionOf(pollNativeExport(TOKEN, () => { }))).toBeInstanceOf(NativeExportError)
         }
+    })
+
+    // Compatibility guard (T-E3f): only a rejected invoke is retried; a reply the page cannot use ends the poll at once.
+    test('a job that is gone and a reply that is not a status throw at once, after one status call', async () => {
+        overrideNativeExportPollSleepForTests(async () => { })
+        for (const answer of [{ refused: 'noJob' }, 'not an object']) {
+            box.calls.length = 0
+            box.script = () => answer
+            expect(await rejectionOf(pollNativeExport(TOKEN, () => { }))).toBeInstanceOf(NativeExportError)
+            expect(box.calls.filter((call) => call.command === 'native_export_status')).toHaveLength(1)
+        }
+    })
+
+    // Regression reproducer (T-E3g, MC-8393): a rejected status read is read again, up to 20 rejections in a row.
+    test('20 rejected reads in a row end the poll with the rejection, and a good read resets the count', async () => {
+        overrideNativeExportPollSleepForTests(async () => { })
+        let calls = 0
+        box.script = () => {
+            calls += 1
+            if (calls <= 20) {
+                throw 'the status read was rejected'
+            }
+            return status({ state: 'done', total: 1, index: 1 })
+        }
+        expect(await rejectionOf(pollNativeExport(TOKEN, () => { }))).toBeInstanceOf(NativeExportRejected)
+        expect(calls).toBe(20)
+
+        calls = 0
+        box.script = () => {
+            calls += 1
+            if (calls <= 19 || (calls > 20 && calls <= 39)) {
+                throw 'the status read was rejected'
+            }
+            return calls === 20 ? status({ state: 'writing', total: 1, index: 0 }) : status({ state: 'done', total: 1, index: 1 })
+        }
+        const end = await pollNativeExport(TOKEN, () => { })
+        expect(end.status.state).toBe('done')
+        expect(calls).toBe(40)
     })
 })
 
@@ -863,6 +904,96 @@ describe('the boot follow of a job a previous page left (T6)', () => {
         expect(busyKinds()).toContain('backupSave')
         await vi.waitFor(() => expect(taskHostView()?.state).toBe('done'))
         expect(reads).toBe(3)
+    })
+})
+
+describe('the quiet follow of a job the page could not release', () => {
+    const writing = status({ state: 'writing', total: 4, index: 1 })
+
+    // A follow that never ends would starve the event loop on an instant sleep, so the wait gives up after 200 waits.
+    function boundedSleep(): () => Promise<void> {
+        let rounds = 0
+        return async () => {
+            rounds += 1
+            if (rounds > 200) {
+                throw new Error('the follow did not end')
+            }
+        }
+    }
+
+    // Every call the follow makes is checked for a card and a busy entry, so a leaked one fails at the moment it appears.
+    function quietScript(answer: (command: string, n: number) => unknown): { cardSeen: () => boolean } {
+        let cards = 0
+        const counts = new Map<string, number>()
+        box.script = (command) => {
+            if (taskHostView() !== null || busyKinds().length > 0) {
+                cards += 1
+            }
+            const n = (counts.get(command) ?? 0) + 1
+            counts.set(command, n)
+            return answer(command, n)
+        }
+        return { cardSeen: () => cards > 0 }
+    }
+
+    test('it polls its own token, never closes a writing job, closes the ended one and clears the flag, with no card and no busy entry', async () => {
+        const watch = quietScript((command, n) => {
+            if (command === 'native_export_status') {
+                return n < 3 ? writing : status({ state: 'done', total: 4, index: 4 })
+            }
+            return { ok: true, closed: 'released' }
+        })
+        setNativeExportJob(true)
+        await followNativeExport(null, TOKEN, { quiet: true, sleep: boundedSleep() })
+        expect(commandsCalled()).toEqual(['native_export_status', 'native_export_status', 'native_export_status', 'native_export_close'])
+        expect(box.calls.every((call) => call.args?.job === TOKEN)).toBe(true)
+        expect(nativeExportJobActive()).toBe(false)
+        expect(watch.cardSeen()).toBe(false)
+        expect(taskHostView()).toBeNull()
+        expect(busyKinds()).toEqual([])
+    })
+
+    test.each([
+        ['noJob', { refused: 'noJob' }],
+        ['none', status({ job: null, state: 'none' })],
+    ])('it ends and clears the flag when the status answers %s', async (_name, answer) => {
+        quietScript(() => answer)
+        setNativeExportJob(true)
+        await followNativeExport(null, TOKEN, { quiet: true, sleep: boundedSleep() })
+        expect(nativeExportJobActive()).toBe(false)
+        expect(taskHostView()).toBeNull()
+    })
+
+    // The flag has to stay set while the abort is refused or rejected: Rust still holds the job.
+    test('an open job is aborted again until the abort answers, and the flag clears only then', async () => {
+        const flagAtAbort: boolean[] = []
+        quietScript((command, n) => {
+            if (command === 'native_export_abort') {
+                flagAtAbort.push(nativeExportJobActive())
+                if (n === 1) {
+                    return { refused: 'busy' }
+                }
+                if (n === 2) {
+                    throw 'the abort was rejected'
+                }
+                return { ok: true, file: 'removed' }
+            }
+            return status({ state: 'open' })
+        })
+        setNativeExportJob(true)
+        await followNativeExport(null, TOKEN, { quiet: true, sleep: boundedSleep() })
+        expect(commandsCalled().filter((command) => command === 'native_export_abort')).toHaveLength(3)
+        expect(flagAtAbort).toEqual([true, true, true])
+        expect(nativeExportJobActive()).toBe(false)
+        expect(taskHostView()).toBeNull()
+    })
+
+    test('an open job whose abort answers the job is gone ends the follow and clears the flag', async () => {
+        quietScript((command) => command === 'native_export_abort' ? { refused: 'noJob' } : status({ state: 'open' }))
+        setNativeExportJob(true)
+        await followNativeExport(null, TOKEN, { quiet: true, sleep: boundedSleep() })
+        expect(commandsCalled().filter((command) => command === 'native_export_abort')).toHaveLength(1)
+        expect(nativeExportJobActive()).toBe(false)
     })
 })
 
