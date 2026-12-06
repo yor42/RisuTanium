@@ -18,6 +18,7 @@ import { sleep } from "src/ts/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
 import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
+import { withAfterToolContext } from "../utility/workspace/hookEngine";
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
 import { snapshotArgs } from "./approvalSlot";
 import { markUserCall } from "./risuaccess/approvalBinding";
@@ -499,8 +500,10 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
         throw error;
     }
     // `reportToolStep` keeps the via of a `ran` step only: an `error` or `stopped` dispatch carries none.
-    reportToolStep(toolLoop, methodName, args, dispatchOutcome(methodName, result, toolLoop), undefined, via, mcpURL);
-    return result;
+    // The outcome is judged on the unmodified result; after-tool context is added afterwards and never changes it.
+    const outcome = dispatchOutcome(methodName, result, toolLoop);
+    reportToolStep(toolLoop, methodName, args, outcome, undefined, via, mcpURL);
+    return withAfterToolContext(result, methodName, args, mcpURL, toolLoop, outcome);
 }
 
 /**

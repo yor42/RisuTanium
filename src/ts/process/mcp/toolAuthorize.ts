@@ -1,11 +1,12 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, denyListedToolContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
+import { advertisedToolKey, denyListedToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, type CapabilityClass } from './toolCapability'
-import { denyPathMatches, getWorkspacePolicyView } from '../utility/workspace/workspacePolicy'
+import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } from '../utility/workspace/workspacePolicy'
+import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
 import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
@@ -145,10 +146,10 @@ export const PATH_RULE_URLS: ReadonlySet<string> = new Set(['internal:workspace'
 /**
  * Whether the run workspace's deny rules refuse the call: a policy that cannot be read, a deny-all list, an entry equal
  * to the tool name, the call's class or the tool's base class, deny-all paths for any path tool (also one that names no
- * path, such as a listing or search of the whole workspace), or a path argument a deny path covers.
+ * path, such as a listing or search of the whole workspace), or a path argument a deny path covers. It judges the view it
+ * is given, so the hook rules judged right after it see the same snapshot.
  */
-function denyListRefuses(workspaceId: string, url: string, name: string, args: unknown, cap: CapabilityClass, base: CapabilityClass): boolean {
-    const view = getWorkspacePolicyView(workspaceId)
+function denyListRefuses(view: WorkspacePolicyView, url: string, name: string, args: unknown, cap: CapabilityClass, base: CapabilityClass): boolean {
     if(view.state !== 'ok' || view.denyAllTools) {
         return true
     }
@@ -167,7 +168,8 @@ function denyListRefuses(workspaceId: string, url: string, name: string, args: u
 /**
  * Decides one model-driven tool call before any client is looked up or started. The call is classified first, then
  * refused, before any question and for read classes too, when it has no server, is outside the run's advertised set,
- * names a workspace or folder tool without a bound workspace or folder, or is denied by the workspace's deny list.
+ * names a workspace or folder tool without a bound workspace or folder, is denied by the workspace's deny list, or is
+ * refused by a workspace hook rule (a deny rule, or rules that cannot be read), judged right after the deny list.
  * Classes that do not prompt go through; every other class needs the user's answer, and a run that was stopped
  * before or during the question runs nothing. In a bound workspace a saved "always" grant for the tool skips the
  * question when the class of the call is the tool's own class and allows "always" (never an instruction file or a
@@ -216,6 +218,9 @@ type DecisionAudit = {
     why: AuditWhy | null
     cap: string | null
     target?: { readonly kind: string, readonly id: string } | null
+    /** Set together, only by a hook refusal: the hook key and the workspace whose rules refused. */
+    hook?: string
+    ws?: string
 }
 
 /** Appends the decision's entry. The entry is debounced and the builder reads only named fields; a failure here changes nothing about the call. */
@@ -234,6 +239,7 @@ function recordDecision(audit: DecisionAudit | undefined, name: string, args: un
             args,
             toolLoop: info.toolLoop,
             target: audit.target ?? null,
+            ...(audit.hook === undefined ? {} : { hook: audit.hook, ws: audit.ws }),
         })
     } catch (error) {
         console.error(error)
@@ -259,6 +265,16 @@ function stoppedBefore(name: string, cap: string | null): ToolDecision {
 
 function refusal(content: RPCToolCallContent[], reason: ToolRefusalReason, cap: string | null = null): ToolDecision {
     return { content, outcome: 'refused', reason, audit: { dec: 'refused', src: null, why: reason, cap } }
+}
+
+/** The one builder that sets `hook` and `ws` on an audit; it refuses, never allows. */
+function hookRefusal(refused: HookToolRefusal, name: string, cap: CapabilityClass, ws: string): ToolDecision {
+    return {
+        content: refused.kind === 'denied' ? hookDeniedContent(name, refused.note) : hookLockedContent(name),
+        outcome: 'refused',
+        reason: 'hook',
+        audit: { dec: 'refused', src: null, why: 'hook', cap, hook: hookToolAuditKey(refused), ws },
+    }
 }
 
 /**
@@ -331,9 +347,17 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(url === 'internal:folder' && !info.toolLoop?.folder) {
         return refusal(refusedToolContent(name), 'no-folder', cap)
     }
-    const policyWorkspaceId = url === 'internal:folder' ? info.toolLoop?.folder?.workspaceId : info.toolLoop?.workspace?.id
-    if(policyWorkspaceId !== undefined && denyListRefuses(policyWorkspaceId, url, name, args, cap, base)) {
-        return refusal(denyListedToolContent(name), 'deny-list', cap)
+    // One view read judges the deny list and the hook rules on the same snapshot; nothing awaits between it and `classifyTool` below.
+    const policyWorkspaceId = hookWorkspaceIdOf(url, info.toolLoop)
+    if(policyWorkspaceId !== undefined) {
+        const view = getWorkspacePolicyView(policyWorkspaceId)
+        if(denyListRefuses(view, url, name, args, cap, base)) {
+            return refusal(denyListedToolContent(name), 'deny-list', cap)
+        }
+        const hooked = hookRefuses(view, name, cap, base)
+        if(hooked !== null) {
+            return hookRefusal(hooked, name, cap, policyWorkspaceId)
+        }
     }
     const kind = classifyTool(url, name)
     if(!capabilityFlags(cap).prompt) {

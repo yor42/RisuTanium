@@ -32,7 +32,7 @@ const DEBOUNCE_MS = 1000
 
 export type AuditDecision = 'once' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped'
 export type AuditSource = 'dialog' | 'grant' | 'run' | 'server' | 'restore' | 'settings' | 'slot'
-export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'audit-unwritable'
+export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'audit-unwritable' | 'hook'
 export type AuditMode = 'utility' | 'hybrid' | 'rp'
 
 /** One stored entry. `n` is the byte size of written content when known and null otherwise (the key is always present). */
@@ -52,6 +52,8 @@ export type AuditEntry = {
     why: AuditWhy | null
     tgt: string | null
     n: number | null
+    /** Written only on hook decisions: the event and the rule id (or `locked`/`error`). */
+    hook?: string
 }
 
 /**
@@ -69,9 +71,10 @@ export type AuditInput = {
     ws?: string | null
     toolLoop?: ToolLoopState
     target?: { readonly kind: string, readonly id: string } | null
+    hook?: string
 }
 
-const FIELD_KEYS: readonly string[] = ['t', 'seq', 'launch', 'run', 'conv', 'mode', 'ws', 'cap', 'tool', 'srv', 'dec', 'src', 'why', 'tgt', 'n']
+const FIELD_KEYS: readonly string[] = ['t', 'seq', 'launch', 'run', 'conv', 'mode', 'ws', 'cap', 'tool', 'srv', 'dec', 'src', 'why', 'tgt', 'n', 'hook']
 
 function randomHex(bytes: number): string {
     const buffer = new Uint8Array(bytes)
@@ -241,6 +244,7 @@ function buildSkeleton(input: AuditInput): Skeleton {
         why: input.why ?? null,
         tgt: targetOf(input),
         n: contentBytesOf(input),
+        ...(typeof input.hook === 'string' ? { hook: cleanText(input.hook, ID_MAX_POINTS) } : {}),
     }
 }
 
@@ -249,6 +253,10 @@ function fitEntry(skeleton: Skeleton, srv: string | null): AuditEntry {
         t: skeleton.t, seq: skeleton.seq, launch: skeleton.launch, run: skeleton.run, conv: skeleton.conv, mode: skeleton.mode,
         ws: skeleton.ws, cap: skeleton.cap, tool: skeleton.tool, srv: srv === null ? null : clipEnd(srv, SERVER_MAX_POINTS),
         dec: skeleton.dec, src: skeleton.src, why: skeleton.why, tgt: skeleton.tgt, n: skeleton.n,
+    }
+    // Set before the size loop so its bytes count toward the limit; last, so an entry without it keeps its exact keys.
+    if (skeleton.hook !== undefined) {
+        entry.hook = skeleton.hook
     }
     const size = () => utf8Length(JSON.stringify(entry))
     // The shorter, less telling fields go first: target (still with its middle mark), then tool, then server.

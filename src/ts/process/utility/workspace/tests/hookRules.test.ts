@@ -577,8 +577,10 @@ describe('K13 the verb set has no allow', () => {
     })
 
     test('the source accepts no allow or approve literal', () => {
-        const source = readFileSync('src/ts/process/utility/workspace/hookRules.ts', 'utf8')
-        expect(source).not.toMatch(/['"](?:allow|approve)['"]/)
+        for (const file of ['hookRules.ts', 'hookEngine.ts']) {
+            const source = readFileSync(`src/ts/process/utility/workspace/${file}`, 'utf8')
+            expect(source).not.toMatch(/['"](?:allow|approve)['"]/)
+        }
     })
 })
 

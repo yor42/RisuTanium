@@ -75,7 +75,7 @@ export type ToolLoopFolder = {
 }
 
 /** Why the gate refused a call, as the step list can tell the user; the model is never told more than the matching refusal text. */
-export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list'
+export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'hook'
 
 /** How a tool call ended: it `ran` (was let through to run), the user `denied` it, the loop `refused` it, it failed with an `error`, or the run was `stopped`. */
 export type ToolStepOutcome = 'ran' | 'denied' | 'refused' | 'error' | 'stopped'
@@ -312,5 +312,24 @@ export function denyListedToolContent(name: string): RPCToolCallContent[] {
     return [{
         type: 'text',
         text: `Tool ${name} is not allowed in this workspace.`
+    }]
+}
+
+/**
+ * What the gate answers a call that a workspace hook rule refuses. The text names only the rule's own note (already
+ * cleaned and clipped when the rules were read), never the rule, the class or the path that matched.
+ */
+export function hookDeniedContent(name: string, note: string | null): RPCToolCallContent[] {
+    return [{
+        type: 'text',
+        text: `Tool ${name} is not allowed by a workspace rule.` + (note === null ? '' : `\nNote from the user: ${note}`)
+    }]
+}
+
+/** What the gate answers a call when the workspace's hook rules cannot be read or judged; it names nothing of the rules. */
+export function hookLockedContent(name: string): RPCToolCallContent[] {
+    return [{
+        type: 'text',
+        text: `Tool ${name} is not allowed: this workspace's rules can't be read.`
     }]
 }

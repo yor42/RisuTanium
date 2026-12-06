@@ -226,6 +226,21 @@ describe('TS-7b: ring, age, unreadable bytes and the chain', () => {
         expect(mergeAuditEntries([odd], [], now)).toEqual([odd])
     })
 
+    test('(G) a stored hook refusal with its extra key survives a merge, a flush and a listing as parsed', async () => {
+        const stored = {
+            t: Date.now(), seq: 1, launch: 'aaaaaaaa', run: null, conv: null, mode: 'utility', ws: 'ws1', cap: 'workspace-write',
+            tool: 'write_file', srv: WS, dec: 'refused', src: null, why: 'hook', tgt: null, n: null, hook: 'before-tool-call:abcd1234',
+        }
+        expect(mergeAuditEntries([stored], [], Date.now())).toEqual([stored])
+
+        store.files.set(TOOL_AUDIT_KEY, new TextEncoder().encode(JSON.stringify({ v: 1, entries: [stored] })))
+        appendAudit({ dec: 'once', src: 'dialog', tool: 'a', url: WS })
+        await flushAudit()
+
+        expect(fileEntries().find((entry) => entry.launch === 'aaaaaaaa')).toEqual(stored)
+        expect((await listAudit()).find((entry) => entry.launch === 'aaaaaaaa')).toEqual(stored)
+    })
+
     test('a flush merges de-duplicated by launch and seq', async () => {
         appendAudit({ dec: 'once', src: 'dialog', tool: 'a', url: WS })
         await flushAudit()
@@ -301,5 +316,48 @@ describe('TS-7c: an unwritable log', () => {
         expect(write).toHaveBeenCalledTimes(2)
         expect(auditWritable()).toBe(true)
         expect(fileEntries()).toHaveLength(1)
+    })
+})
+
+describe('H2a: the hook key of an entry', () => {
+    const HOOK = 'before-tool-call:abcd1234'
+
+    test('(b) a hook decision carries the key last and an entry without one has none', () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.workspace = { id: 'ws1' }
+        const hooked = buildAuditEntry({ dec: 'refused', src: null, why: 'hook', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop, ws: 'ws1', hook: HOOK }, WS)
+        expect(Object.keys(hooked)).toEqual([...AUDIT_ENTRY_KEYS])
+        expect(hooked.hook).toBe(HOOK)
+        expect(hooked.ws).toBe('ws1')
+        const plain = buildAuditEntry({ dec: 'refused', src: null, why: 'deny-list', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop }, WS)
+        expect(Object.keys(plain)).toEqual(AUDIT_ENTRY_KEYS.filter((key) => key !== 'hook'))
+        expect('hook' in plain).toBe(false)
+        expect(buildAuditEntry({ dec: 'refused', src: null, why: 'hook', tool: 'x', url: WS, hook: 5 as unknown as string }, WS)).not.toHaveProperty('hook')
+    })
+
+    test('(b2) the key counts toward the 512 byte limit because it is set before the shrink loop', () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.conversation = { key: 'utility:c1', mode: 'utility' }
+        toolLoop.workspace = { id: 'w'.repeat(40) }
+        const srv = 'https://' + 'h'.repeat(120)
+        const bytes = (entry: AuditEntry) => new TextEncoder().encode(JSON.stringify(entry)).length
+        const build = (length: number, hook?: string) => buildAuditEntry({
+            dec: 'refused', src: null, why: 'hook', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop,
+            args: { path: 'q'.repeat(length) }, ...(hook === undefined ? {} : { hook }),
+        }, srv)
+        let length = 1
+        while (length < 120 && bytes(build(length)) < 490) {
+            length++
+        }
+        const without = build(length)
+        expect(bytes(without)).toBeGreaterThanOrEqual(490)
+        expect(bytes(without)).toBeLessThanOrEqual(505)
+        expect(without.tgt).toBe('q'.repeat(length))
+        expect(without.tool).toBe('write_file')
+        expect(without.srv).toBe(srv)
+        const withHook = build(length, HOOK)
+        expect(bytes(withHook)).toBeLessThanOrEqual(AUDIT_ENTRY_MAX_BYTES)
+        expect(withHook.hook).toBe(HOOK)
+        expect(Object.keys(withHook).pop()).toBe('hook')
     })
 })
