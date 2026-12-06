@@ -41,12 +41,32 @@ afterEach(() => {
 
 const COLD = 120000
 
+/**
+ * Stand-ins for the modules the Utility send loads lazily during a run: the tokenizer (sizing the prompt once the model's
+ * window is known) and the approval-log flush (started without a wait when the run ends). Left real, each pulls the chat
+ * pipeline into a `node` environment where `window` does not exist, and the import then settles whenever the shard's
+ * module loader gets to it, which can be after the test body has moved on. The stand-ins keep the graph closed, so the
+ * result no longer depends on how slow the shard is.
+ */
+function lazyStandIns(counts: { tokenized: number }): MockSet {
+    return {
+        '../tokenizer': () => ({ tokenizeNum: async () => { counts.tokenized += 1; return [1] } }),
+        '../process/mcp/toolAudit': () => ({ flushAudit: async () => {} }),
+        '../model/modelData/modelDataService.svelte': async () => ({
+            ...(await vi.importActual<object>('../model/modelData/modelDataService.svelte')),
+            getModelContextLimit: () => 8000,
+        }),
+    }
+}
+
 // ---- Utility send ----
 
 describe('Utility send', () => {
     test('the request argument is labelled utility', async () => {
         const request = vi.fn(async () => ({ type: 'success', result: 'fixed' }))
+        const counts = { tokenized: 0 }
         const utility = await withMocks({
+            ...lazyStandIns(counts),
             '../process/request/request': () => ({ requestChatDataMain: request }),
             '../storage/tauriByteTransport': () => ({ isDesktopTransport: () => true }),
             '../stores.svelte': () => ({ DBState: { db: {} } }),
@@ -72,9 +92,11 @@ describe('Utility send', () => {
 
     test('the request argument of a Hybrid send is labelled hybrid (regression reproducer: red while the open mode is ignored)', async () => {
         const request = vi.fn(async () => ({ type: 'success', result: 'fixed' }))
+        const counts = { tokenized: 0 }
         // The one stores object the module under test and this test both see, whatever the module cache holds.
         const stores = { DBState: { db: {} as never } }
         const utility = await withMocks({
+            ...lazyStandIns(counts),
             '../process/request/request': () => ({ requestChatDataMain: request }),
             '../storage/tauriByteTransport': () => ({ isDesktopTransport: () => true }),
             '../stores.svelte': () => stores,
@@ -100,6 +122,8 @@ describe('Utility send', () => {
 
         const calls = request.mock.calls as unknown as Array<[Record<string, unknown>, string]>
         expect(calls[0][0].usagePurpose).toBe('hybrid')
+        // The prompt was sized through the stand-in, so the lazy tokenizer import this guards was exercised.
+        expect(counts.tokenized).toBeGreaterThan(0)
     }, COLD)
 })
 
