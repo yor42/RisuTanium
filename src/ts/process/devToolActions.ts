@@ -6,6 +6,10 @@ import { applyChatTemplate } from "./templates/chatTemplate"
 import { sendChat, type OpenAIChat, type PreviewResult } from "./index.svelte"
 import { memberLabel, previewMayStart, renderPromptResult, runPreview } from "./previewRunner"
 import { selectedChatKey, starterRefusalIn } from "./sendAdmission"
+import { originOf, writeAt } from "./chatOrigin"
+import { fillMissingChatSlotId } from "./chatIds"
+import { markCharacterForSave } from "../storage/characterSaveMarks"
+import { v4 as uuidv4 } from "uuid"
 
 function isBusy(): boolean {
     return starterRefusalIn(selectedChatKey()) !== null
@@ -107,20 +111,37 @@ export async function runPreviewPrompt(
 }
 
 export async function runAutopilot(autopilot: string[]){
+    // The chat is fixed once: a chat or character switch during a send must not move the later messages
+    // or their sends, which address this chat by its origin.
+    const owner = DBState.db.characters[get(selectedCharID)]
+    const chat = owner.chats[owner.chatPage]
+    if(!DBState.db.characters.includes(owner) || !owner.chats.includes(chat)){
+        return
+    }
+    const ownerIdBefore = owner.chaId
+    const chatIdBefore = chat.id
+    fillMissingChatSlotId(chat)
+    if(!owner.chaId){
+        owner.chaId = uuidv4()
+    }
+    if(owner.chaId !== ownerIdBefore || chat.id !== chatIdBefore){
+        markCharacterForSave(owner.chaId)
+    }
+    const origin = originOf(owner, chat)
     for(let i=0;i<autopilot.length;i++){
         if(isBusy()){
             return
         }
-        const db = (DBState.db)
-        let currentChar = db.characters[get(selectedCharID)]
-        let currentChat = currentChar.chats[currentChar.chatPage]
-        currentChat.message.push({
-            role: 'user',
-            data: autopilot[i]
+        const pushed = writeAt(origin, (context) => {
+            context.chat.message.push({
+                role: 'user',
+                data: autopilot[i]
+            })
         })
-        currentChar.chats[currentChar.chatPage] = currentChat
-        db.characters[get(selectedCharID)] = currentChar
-        if(!(await sendChat(i))){
+        if(!pushed){
+            return
+        }
+        if(!(await sendChat(i, { origin, originHint: { owner, chat } }))){
             return
         }
     }

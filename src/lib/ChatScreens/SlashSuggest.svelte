@@ -6,6 +6,8 @@
     import type { Origin } from '../../ts/process/chatOrigin'
     import type { SlashSources, SlashSuggestResult } from '../../ts/process/slashSuggest'
     import type { triggerscript } from '../../ts/process/triggers'
+    import type { Chat } from '../../ts/storage/database.svelte'
+    import { DBState } from '../../ts/stores.svelte'
     import { composerWindowFor } from '../../ts/process/generationOwnership.svelte'
 
     // The slash command list of one composer: a listbox above the composer's field that follows the draft and
@@ -21,7 +23,7 @@
         locked: boolean
         surface: CommandSurface
         // The character whose manual triggers `/trigger` lists, and the chat's origin that finds its loaded modules.
-        owner: { type?: string, triggerscript?: readonly triggerscript[] } | null | undefined
+        owner: { type?: string, triggerscript?: readonly triggerscript[], chats?: readonly Chat[] } | null | undefined
         origin: Origin | null
         // Value lists beyond the triggers, by source kind; later stages add theirs.
         sources?: SlashSources
@@ -46,6 +48,8 @@
         getModuleTriggers: typeof import('../../ts/process/modules').getModuleTriggers
         createRunSubject: typeof import('../../ts/process/chatOrigin').createRunSubject
         isBusyIn: typeof import('../../ts/process/chatOrigin').isBusyIn
+        getModelList: typeof import('../../ts/model/modellist').getModelList
+        isArchivedChat: typeof import('../../ts/chatShell/chatListModel').isArchivedChat
     }
     let engine = $state.raw<Engine | null>(null)
     let loading = false
@@ -57,7 +61,9 @@
             import('../../ts/process/slashSuggest'),
             import('../../ts/process/modules'),
             import('../../ts/process/chatOrigin'),
-        ]).then(([suggestions, modules, chatOrigin]) => {
+            import('../../ts/model/modellist'),
+            import('../../ts/chatShell/chatListModel'),
+        ]).then(([suggestions, modules, chatOrigin, modelList, chatList]) => {
             engine = {
                 suggest: suggestions.suggest,
                 acceptItem: suggestions.acceptItem,
@@ -65,6 +71,8 @@
                 getModuleTriggers: modules.getModuleTriggers,
                 createRunSubject: chatOrigin.createRunSubject,
                 isBusyIn: (target: { chaId: string, chatId?: string }) => chatOrigin.isBusyIn(target),
+                getModelList: () => modelList.getModelList(),
+                isArchivedChat: (chat: Chat) => chatList.isArchivedChat(chat),
             }
         }, () => { loading = false })
     })
@@ -73,6 +81,11 @@
     function sourcesOf(loaded: Engine): SlashSources {
         return {
             trigger: () => loaded.manualTriggerNames(owner, () => loaded.getModuleTriggers(origin ? loaded.createRunSubject(origin) : undefined)),
+            persona: () => (DBState.db.personas ?? []).map((persona) => persona.name),
+            preset: () => (DBState.db.botPresets ?? []).map((preset) => preset.name),
+            model: () => loaded.getModelList().map((model) => model.name),
+            // A chat still in cold storage is left out: `/chat` refuses it.
+            chat: () => (owner?.chats ?? []).filter((chat) => !loaded.isArchivedChat(chat)).map((chat) => chat.name),
             ...sources,
         }
     }

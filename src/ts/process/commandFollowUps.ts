@@ -19,7 +19,7 @@ export interface FollowUp {
     source: CommandSource
 }
 
-interface ChatTarget {
+export interface ChatTarget {
     chaId: string
     chatId: string
 }
@@ -80,6 +80,17 @@ export async function postFollowUp(target: ChatTarget, followUp: FollowUp, signa
     }
     slots.set(key, followUp)
     return true
+}
+
+/**
+ * Takes `followUp` back out of `target`'s slot when the slot still holds that very object: a run that was stopped
+ * withdraws what it posted, and never a newer follow-up another line parked there.
+ */
+export function withdrawFollowUp(target: ChatTarget, followUp: FollowUp): void {
+    const key = keyOf(target)
+    if (slots.get(key) === followUp) {
+        slots.delete(key)
+    }
 }
 
 /** True while a follow-up waits for `target`'s chat. */

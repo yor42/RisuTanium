@@ -111,6 +111,7 @@ vi.mock(import('./media'), () => ({} as unknown as typeof import('./media')))
 
 import { language } from '../lang'
 import { exportChat } from './characters'
+import { DBState } from './stores.svelte'
 import { resetTaskHostForTests } from './alertTask.svelte'
 
 beforeEach(() => {
@@ -133,7 +134,7 @@ describe('exportChat plain-HTTP clipboard availability', () => {
     vi.stubGlobal('navigator', { clipboard: { write: vi.fn() } })
     h.selections = [OFFERED_CANCEL]
 
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
 
     expect(h.select).toHaveBeenCalledTimes(1)
     expect(h.select.mock.calls[0][0]).toEqual([
@@ -151,7 +152,7 @@ describe('exportChat plain-HTTP clipboard availability', () => {
     vi.stubGlobal('navigator', {})
     h.selections = [OFFERED_CANCEL]
 
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
 
     expect(h.select).toHaveBeenCalledTimes(1)
     expect(h.select.mock.calls[0][0]).toEqual([
@@ -164,7 +165,7 @@ describe('exportChat plain-HTTP clipboard availability', () => {
     vi.stubGlobal('navigator', { clipboard: {} })
     h.selections = [OFFERED_CANCEL]
 
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
 
     expect(h.select).toHaveBeenCalledTimes(1)
     expect(h.select.mock.calls[0][0]).toEqual([
@@ -186,7 +187,7 @@ describe('exportChat plain-HTTP clipboard availability', () => {
     vi.stubGlobal('navigator', { clipboard: { write } })
     h.selections = ['3', '1', '0']
 
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
 
     expect(h.select.mock.calls[0][0]).toEqual([
       language.alerts.exportAsJson,
@@ -206,15 +207,15 @@ describe('exportChat plain-HTTP clipboard availability', () => {
     h.download.mockResolvedValue(true)
 
     h.selections = ['0']
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
     expect(h.download.mock.calls[0][0]).toMatch(/\.json$/)
 
     h.selections = ['1']
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
     expect(h.download.mock.calls[1][0]).toMatch(/\.txt$/)
 
     h.selections = ['2', '1', '0']
-    await exportChat(0)
+    await exportChat(DBState.db.characters[0].chats[0])
     expect(h.download.mock.calls[2][0]).toMatch(/\.html$/)
   })
 })

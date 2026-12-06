@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
 /**
- * Slash stage S3a, the failure rule of the command line (T3a.5, T3a.6, T3a.7, T3a.10, T3a.13, T3a.14).
+ * Slash stage S3a, the failure rule of the command line (T3a.5, T3a.6, T3a.7, T3a.10, T3a.13, T3a.14). T3a.13 now
+ * covers a trigger context with no source label; the real asks are in `slashS3b.ask.test.ts`.
  *
  * The REAL `processMultiCommand`, command registry and shortcut handlers run over a plain database; the
  * alerts, the parser, generation and the modules a handler imports lazily are fakes. Tests titled "guard"
@@ -190,9 +191,10 @@ describe('the slash rule (R29)', () => {
     }
 })
 
-describe('trigger lines (interim ask)', () => {
+describe('trigger lines with no source label', () => {
+    // A context that names no trigger cannot be asked about, so its asking commands are refused silently.
     for (const line of ['/persona Ann', '/preset Alpha', '/model gpt', '/reroll', '/continue', '/memory rebuild']) {
-        test(`guard T3a.13: a trigger's ${line} does nothing and prompts nothing`, async () => {
+        test(`guard T3a.13: a label-less trigger's ${line} does nothing and prompts nothing`, async () => {
             install({ ltmEngine: true })
             const state = await run(line, { source: 'trigger' })
             expect(state.result).toBe(false)

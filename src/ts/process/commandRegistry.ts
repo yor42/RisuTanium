@@ -7,7 +7,7 @@ export type CommandSurface = 'chat' | 'utility'
 export type CommandDescKey = keyof typeof languageEnglish
 
 /** The kinds of value list the autocomplete can offer for an argument. */
-export type ArgSourceKind = 'trigger' | 'skill'
+export type ArgSourceKind = 'trigger' | 'skill' | 'persona' | 'preset' | 'model' | 'chat'
 
 /** One argument of a command: a positional text, or a `name=value` pair. */
 export interface ArgSpec {
@@ -40,7 +40,12 @@ export interface CommandEntry {
     writesWhen?: (arg: string) => boolean
     /** True when a trigger-run line must be confirmed before this command acts. */
     triggerAsk: boolean
+    /** True when the ask is made when the command's argument says so; absent means every time. */
+    askWhen?: (arg: string) => boolean
+    /** True when a yes covers one invocation only, so the same line in the same run asks again. */
     askEach?: boolean
+    /** True when the argument is a name: one surrounding quote pair is stripped and `=` does not start a named argument. */
+    readsName?: boolean
     /** The keys whose `key="value with spaces"` is read as one named argument; every other key parses as upstream does. */
     quotedNamed: readonly string[]
     args: readonly ArgSpec[]
@@ -90,7 +95,15 @@ function shortcutCommand(
     id: string,
     descKey: CommandDescKey,
     args: readonly ArgSpec[],
-    options: { writes?: boolean, triggerAsk?: boolean, writesWhen?: (arg: string) => boolean, available?: (env: CommandEnv) => CommandDescKey | null } = {},
+    options: {
+        writes?: boolean
+        triggerAsk?: boolean
+        askWhen?: (arg: string) => boolean
+        askEach?: boolean
+        readsName?: boolean
+        writesWhen?: (arg: string) => boolean
+        available?: (env: CommandEnv) => CommandDescKey | null
+    } = {},
 ): CommandEntry {
     return {
         id,
@@ -101,6 +114,9 @@ function shortcutCommand(
         writes: options.writes ?? false,
         writesWhen: options.writesWhen,
         triggerAsk: options.triggerAsk ?? false,
+        ...(options.askWhen ? { askWhen: options.askWhen } : {}),
+        ...(options.askEach ? { askEach: true } : {}),
+        ...(options.readsName ? { readsName: true } : {}),
         quotedNamed: [],
         args,
         descKey,
@@ -113,7 +129,11 @@ function reasonWhenBusy(env: CommandEnv): CommandDescKey | null {
     return env.busy ? 'slashReasonBusy' : null
 }
 
-const TEXT: ArgSpec = { name: 'text', optional: true }
+function isRebuild(arg: string): boolean {
+    return arg.trim().toLowerCase() === 'rebuild'
+}
+
+const TEXT: ArgSpec ={ name: 'text', optional: true }
 const KEY: ArgSpec = { name: 'key', named: true }
 
 /**
@@ -144,12 +164,14 @@ export const BUILTIN_COMMANDS: readonly CommandEntry[] = [
     utilityCommand('skill', ['skill'], 'slashDescSkill', [{ name: 'name', source: 'skill' }, TEXT]),
     utilityCommand('compact', ['compact'], 'slashDescCompact', []),
     utilityCommand('utility_help', ['?'], 'slashDescUtilityHelp', []),
-    shortcutCommand('memory', 'slashDescMemory', [{ name: 'rebuild', optional: true }], { writesWhen: (arg) => arg.trim().toLowerCase() === 'rebuild' }),
+    shortcutCommand('memory', 'slashDescMemory', [{ name: 'rebuild', optional: true }], { writesWhen: isRebuild, triggerAsk: true, askWhen: isRebuild }),
     shortcutCommand('reroll', 'slashDescReroll', [], { triggerAsk: true, available: reasonWhenBusy }),
     shortcutCommand('continue', 'slashDescContinue', [], { triggerAsk: true, available: reasonWhenBusy }),
-    shortcutCommand('persona', 'slashDescPersona', [{ name: 'name' }], { writes: true, triggerAsk: true }),
-    shortcutCommand('preset', 'slashDescPreset', [{ name: 'name' }], { writes: true, triggerAsk: true }),
-    shortcutCommand('model', 'slashDescModel', [{ name: 'name' }], { writes: true, triggerAsk: true }),
+    shortcutCommand('persona', 'slashDescPersona', [{ name: 'name', source: 'persona' }], { writes: true, triggerAsk: true, readsName: true }),
+    shortcutCommand('preset', 'slashDescPreset', [{ name: 'name', source: 'preset' }], { writes: true, triggerAsk: true, readsName: true }),
+    shortcutCommand('model', 'slashDescModel', [{ name: 'name', source: 'model' }], { writes: true, triggerAsk: true, readsName: true }),
+    shortcutCommand('new', 'slashDescNew', [], { writes: true, triggerAsk: true, askEach: true }),
+    shortcutCommand('chat', 'slashDescChat', [{ name: 'name', source: 'chat' }], { writes: true, triggerAsk: true, readsName: true }),
 ]
 
 /**

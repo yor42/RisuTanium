@@ -99,11 +99,12 @@ vi.mock(import('./media'), () => ({} as unknown as typeof import('./media')))
 
 import { language } from '../lang'
 import { exportChat } from './characters'
+import { DBState } from './stores.svelte'
 
 // Mode '1' is "export as text file", which asks no translate or persona questions.
 const exportTextFile = async () => {
   alerts.selections = ['1']
-  await exportChat(0)
+  await exportChat(DBState.db.characters[0].chats[0])
 }
 
 beforeEach(() => {

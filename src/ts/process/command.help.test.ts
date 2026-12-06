@@ -155,6 +155,10 @@ const ENGLISH_GENERATED_TAIL = [
     "            - Switch the preset by name.",
     "            # /model [name]",
     "            - Switch the main model by name.",
+    "            # /new",
+    "            - Start a new chat. It opens when the line ends.",
+    "            # /chat [name]",
+    "            - Switch to a chat by name. It opens when the line ends.",
 ].join('\n')
 
 const locales = {
@@ -215,7 +219,7 @@ describe('/? help text', () => {
         expect(shown.startsWith(languageKorean.slashCommandHelp)).toBe(true)
         // The generated entries keep the English command headings in every locale.
         const tailHeadings = shown.slice(languageKorean.slashCommandHelp.length).split('\n').filter(isHeading).map((l) => l.trim())
-        expect(tailHeadings).toEqual(['# /memory [rebuild]', '# /reroll', '# /continue', '# /persona [name]', '# /preset [name]', '# /model [name]'])
+        expect(tailHeadings).toEqual(['# /memory [rebuild]', '# /reroll', '# /continue', '# /persona [name]', '# /preset [name]', '# /model [name]', '# /new', '# /chat [name]'])
         expect(shown).toContain('- 입력 대화상자를 표시합니다')
         expect(shown).toContain('- 예시: /input Hello World')
         expect(shown).not.toContain('Show input dialog')

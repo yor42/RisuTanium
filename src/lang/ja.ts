@@ -1097,6 +1097,18 @@ export const languageJapanese = {
     slashNoticeRan: (ran: string) => `実行済み: ${ran}。残りの部分だけが入力欄に戻りました。`,
     slashNoticeFollowUpDropped: "このチャットでは再生成または続行がすでに待機中です。今回の要求は破棄されました。",
     slashNoticeFollowUpOffScreen: "このチャットは画面上にないため、再生成または続行は実行されませんでした。",
+    slashDescNew: "新しいチャットを開始します。行の終了時に開きます。",
+    slashDescChat: "名前でチャットに切り替えます。行の終了時に開きます。",
+    slashKindChat: "チャット",
+    slashFailArchived: "このキャラクターはアーカイブされています。チャットを開始する前に復元してください。",
+    slashFailColdChat: (name: string) => `"${name}" はまだ保存領域にあります。先にチャット一覧から開いてください。`,
+    slashNoticeNewReused: (name: string) => `"${name}" が空のため、新しいチャットの代わりに使用しました。`,
+    slashNoticeSwitchSkipped: (name: string) => `"${name}" に切り替えませんでした。チャット一覧から開いてください。`,
+    slashAskTrigger: (source: string, chat: string, line: string) => `${source}が "${chat}" で次のコマンドを実行しようとしています:\n${line}\n\n許可しますか?`,
+    slashAskActsOn: (chat: string) => `"${chat}" に対して実行されます。`,
+    slashSourceCharacter: (name: string) => `キャラクター "${name}"`,
+    slashSourceModule: (name: string) => `モジュール "${name}"`,
+    slashNoticeAutoDenied: (chat: string) => `トリガーがコマンドの実行を要求しましたが、"${chat}" が画面上にないため拒否しました。`,
     slashCommandHelp:
             "\n            # /input [text]" +
             "\n            - 入力ダイアログを表示します" +

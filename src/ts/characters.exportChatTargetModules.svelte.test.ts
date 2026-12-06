@@ -213,7 +213,7 @@ async function start(r: Row, answers: string[], page = 0) {
     const menu = deferred()
     h.menuAnswered = menu.resolve
     h.selections = [...answers]
-    const done = r.exportChat(page)
+    const done = r.exportChat(r.db.characters[0].chats[page])
     await menu.promise
     // Let the export resume from its menu answers until it has entered an ensure or written (or stopped before any),
     // before a test mutates state.

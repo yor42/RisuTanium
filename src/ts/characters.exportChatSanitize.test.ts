@@ -100,13 +100,14 @@ vi.mock(import('./media'), () => ({} as unknown as typeof import('./media')))
 //#endregion
 
 import { exportChat } from './characters'
+import { DBState } from './stores.svelte'
 import { parseMarkdownSafe } from './parser/parser.svelte'
 
 // Mode '2' is "export as HTML file"; the second answer picks translation
 // ('0') or no translation ('1'); the third includes the persona name.
 const exportHtml = async (translate: boolean) => {
   selections = ['2', translate ? '0' : '1', '0']
-  await exportChat(0)
+  await exportChat(DBState.db.characters[0].chats[0])
   expect(downloads).toHaveLength(1)
   return downloads[0].data.toString('utf-8')
 }

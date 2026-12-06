@@ -103,7 +103,7 @@ describe('ChatList keyboard, state and colour', () => {
     test.each(['Enter', ' '])('regression reproducer: %j on a row download div exports the chat', (key) => {
         const root = showList()
         rowDivs(root)[0].dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
-        expect(spies.exportChat).toHaveBeenCalledWith(0)
+        expect(spies.exportChat).toHaveBeenCalledWith(DBState.db.characters[0].chats[0])
     })
 
     test('regression reproducer: the edit button exposes its state', () => {

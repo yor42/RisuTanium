@@ -4,6 +4,7 @@ import { fillLang } from "src/lang/fill"
 import { alertClear, alertConfirm, alertError, alertModuleSelect, alertNormal, alertStore, alertWait } from "../alert"
 import { getCurrentCharacter, getDatabase, setCurrentCharacter, setDatabase, type customscript, type loreBook, type triggerscript } from "../storage/database.svelte"
 import type { RunSubject } from "./chatOrigin"
+import { noteTriggerSource, type TriggerSource } from "./runShared"
 import { ASSET_PIECE_SAVE_MIN_BYTES } from "../assetHash"
 import { AppendableBuffer, AssetSourceChangedError, forageStorage, LocalWriter, readImage, saveAsset, saveAssetFromPieces, VirtualWriter } from "../globalApi.svelte"
 import { checkPersonaBinded, selectFileByDom, sleep } from "../util"
@@ -1000,20 +1001,31 @@ export function getModuleAssets(subject?: RunSubject) {
 }
 
 
-export function getModuleTriggers(subject?: RunSubject) {
+/**
+ * The triggers of the loaded modules, each as a copy with its module's `lowLevelAccess`, and the module each came from.
+ * The copy is also labelled (`triggerSourceOf`), so the run that holds it can say where it came from.
+ */
+export function getLabelledModuleTriggers(subject?: RunSubject): { trigger: triggerscript, source: TriggerSource }[] {
     const modules = getModules(subject)
-    let triggers: triggerscript[] = []
+    const found: { trigger: triggerscript, source: TriggerSource }[] = []
     for (const module of modules) {
         if(!module || isModuleStub(module)){
             continue
         }
         if (module.trigger) {
-            triggers = triggers.concat(module.trigger.map((t) => {
-                return { ...t, lowLevelAccess: module.lowLevelAccess }
-            }))
+            const source: TriggerSource = { key: `module:${module.id}`, kind: 'module', name: module.name }
+            for (const t of module.trigger) {
+                const trigger: triggerscript = { ...t, lowLevelAccess: module.lowLevelAccess }
+                noteTriggerSource(trigger, source)
+                found.push({ trigger, source })
+            }
         }
     }
-    return triggers
+    return found
+}
+
+export function getModuleTriggers(subject?: RunSubject) {
+    return getLabelledModuleTriggers(subject).map((entry) => entry.trigger)
 }
 
 export function getModuleRegexScripts(subject?: RunSubject) {

@@ -1088,6 +1088,18 @@ export const languageChinese = {
     "slashNoticeRan": (ran: string) => `已运行:${ran}。只有其余部分放回了输入框。`,
     "slashNoticeFollowUpDropped": "此聊天已有一个重新生成或继续的请求在等待。本次请求已丢弃。",
     "slashNoticeFollowUpOffScreen": "此聊天不在屏幕上,因此重新生成或继续未运行。",
+    "slashDescNew": "开始新聊天。该行结束后打开。",
+    "slashDescChat": "按名称切换到某个聊天。该行结束后打开。",
+    "slashKindChat": "聊天",
+    "slashFailArchived": "此角色已归档。请先恢复,再开始聊天。",
+    "slashFailColdChat": (name: string) => `"${name}" 仍在存储中。请先从聊天列表打开。`,
+    "slashNoticeNewReused": (name: string) => `"${name}" 为空,因此使用了它,未新建聊天。`,
+    "slashNoticeSwitchSkipped": (name: string) => `未切换到 "${name}"。请从聊天列表打开。`,
+    "slashAskTrigger": (source: string, chat: string, line: string) => `${source}想在 "${chat}" 中运行此命令:\n${line}\n\n是否允许?`,
+    "slashAskActsOn": (chat: string) => `作用于 "${chat}"。`,
+    "slashSourceCharacter": (name: string) => `角色 "${name}"`,
+    "slashSourceModule": (name: string) => `模块 "${name}"`,
+    "slashNoticeAutoDenied": (chat: string) => `触发器请求运行命令,但 "${chat}" 不在屏幕上,已拒绝。`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - 显示输入对话框" +

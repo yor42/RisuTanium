@@ -41,6 +41,8 @@ interface WaitingPrompt {
     resolve: (answer: string) => void
     /** A `performance.now()` reading: an answer given before it is discarded and the prompt stays up. */
     guardUntil: number
+    /** Asked again when the prompt's turn comes; false withdraws it unshown. */
+    stillWanted?: () => boolean
 }
 
 let current: WaitingPrompt | null = null
@@ -115,8 +117,18 @@ function advance(): void {
     if (isPromptType(get(alertStore).type)) {
         return
     }
-    current = queue.shift()!
-    show(current)
+    // A prompt whose caller no longer wants it when its turn comes is answered with its cancel answer and never shown.
+    while (queue.length > 0) {
+        const next = queue.shift()!
+        if (next.stillWanted && !next.stillWanted()) {
+            next.resolve(next.data.cancelAnswer ?? '')
+            continue
+        }
+        current = next
+        show(current)
+        return
+    }
+    publishIdle()
 }
 
 function onValue(value: alertData): void {
@@ -166,6 +178,11 @@ function ensureWatching(): void {
 export interface AskPromptOptions {
     /** When it aborts, the prompt is withdrawn from the queue or the screen and resolves with its `cancelAnswer` (empty when it has none). */
     signal?: AbortSignal | null
+    /**
+     * Asked when the prompt's turn comes, before it is shown. False resolves it with its `cancelAnswer` (empty when it
+     * has none) and never shows it, so a prompt that waited behind another is not put up for a question that no longer applies.
+     */
+    stillWanted?: () => boolean
 }
 
 /**
@@ -213,7 +230,7 @@ export function askPrompt(data: alertData, options?: AskPromptOptions): Promise<
             signal?.removeEventListener('abort', onAbort)
             settle(answer)
         }
-        const prompt: WaitingPrompt = { data, resolve, guardUntil: 0 }
+        const prompt: WaitingPrompt = { data, resolve, guardUntil: 0, stillWanted: options?.stillWanted }
         signal?.addEventListener('abort', onAbort, { once: true })
         if (current === null && !isPromptType(get(alertStore).type)) {
             current = prompt

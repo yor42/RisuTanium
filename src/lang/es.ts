@@ -1092,6 +1092,18 @@ export const languageSpanish = {
     "slashNoticeRan": (ran: string) => `Ya se ejecutó: ${ran}. Solo el resto vuelve al cuadro de mensaje.`,
     "slashNoticeFollowUpDropped": "Ya hay una regeneración o continuación en espera para este chat. Esta se descartó.",
     "slashNoticeFollowUpOffScreen": "Este chat no está en pantalla, así que la regeneración o continuación no se ejecutó.",
+    "slashDescNew": "Inicia un chat nuevo. Se abre cuando termina la línea.",
+    "slashDescChat": "Cambia a un chat por su nombre. Se abre cuando termina la línea.",
+    "slashKindChat": "chat",
+    "slashFailArchived": "Este personaje está archivado. Restáuralo antes de iniciar un chat.",
+    "slashFailColdChat": (name: string) => `"${name}" sigue en almacenamiento. Ábrelo primero desde la lista de chats.`,
+    "slashNoticeNewReused": (name: string) => `"${name}" está vacío, así que se usó en lugar de un chat nuevo.`,
+    "slashNoticeSwitchSkipped": (name: string) => `No se cambió a "${name}". Ábrelo desde la lista de chats.`,
+    "slashAskTrigger": (source: string, chat: string, line: string) => `${source} quiere ejecutar este comando en "${chat}":\n${line}\n\n¿Permitirlo?`,
+    "slashAskActsOn": (chat: string) => `Actúa sobre "${chat}".`,
+    "slashSourceCharacter": (name: string) => `El personaje "${name}"`,
+    "slashSourceModule": (name: string) => `El módulo "${name}"`,
+    "slashNoticeAutoDenied": (chat: string) => `Un activador pidió ejecutar un comando, pero "${chat}" no está en pantalla. Se rechazó.`,
     "slashCommandHelp":
             "\n            # /input [text]" +
             "\n            - Mostrar cuadro de diálogo de entrada" +

@@ -536,12 +536,12 @@ describe('the menu actions', () => {
         expect(get(sideBarClosing)).toBe(false)
     })
 
-    test('Export hands the chat index to the exporter and closes the menu', () => {
-        fixture()
+    test('Export hands the chat to the exporter and closes the menu', () => {
+        const { A } = fixture()
         render()
         click(rowMenuButton('Two'))
         click(menuItem('export'))
-        expect(mocks.exportChat).toHaveBeenCalledWith(1)
+        expect(mocks.exportChat).toHaveBeenCalledWith(A.chats[1])
         expect(menuOpen()).toBe(false)
     })
 

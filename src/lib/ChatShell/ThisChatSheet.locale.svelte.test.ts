@@ -34,7 +34,7 @@ vi.mock('src/ts/globalApi.svelte', () => ({ aiWatermarkingLawApplies: () => fals
 vi.mock('src/ts/storage/characterSaveMarks', () => ({ markCharacterForSave: (chaId: string) => h.mark(chaId) }))
 vi.mock('../../ts/storage/characterSaveMarks', () => ({ markCharacterForSave: (chaId: string) => h.mark(chaId) }))
 vi.mock('src/ts/process/modules', () => ({ getModuleToggles: () => '' }))
-vi.mock('../../ts/characters', () => ({ removeChatConfirmed: (...args: unknown[]) => h.removeChat(...args), exportChat: (page: number) => { h.order.push('export'); return h.exportChat(page) } }))
+vi.mock('../../ts/characters', () => ({ removeChatConfirmed: (...args: unknown[]) => h.removeChat(...args), exportChat: (chat: Chat) => { h.order.push('export'); return h.exportChat(chat) } }))
 vi.mock('../../ts/alert', () => ({ alertError: (text: string) => h.alertError(text), showHypaV2Alert: () => h.hypa2() }))
 vi.mock('../../ts/alertPrompts', () => ({ pageCovered: () => false }))
 vi.mock('../../ts/alertBack', () => ({ closeDialogForBack: vi.fn() }))

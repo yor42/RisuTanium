@@ -1144,14 +1144,19 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
 }
 
 export async function importLoreBook(mode:'global'|'local'){
-    const selectedID = get(selectedCharID)
-    const page = DBState.db.characters[selectedID].chatPage
-    let lore = 
-        mode === 'global' ? DBState.db.characters[selectedID].globalLore : 
-        DBState.db.characters[selectedID].chats[page].localLore
+    // The target is fixed before the picker: a chat inserted, a chat switch or a character switch meanwhile
+    // must not change where the imported entries land.
+    const owner = DBState.db.characters[get(selectedCharID)]
+    const chat = mode === 'local' ? owner.chats[owner.chatPage] : undefined
+    let lore =
+        mode === 'global' ? owner.globalLore :
+        chat.localLore
     const file = await selectSingleFile(['json', 'lorebook', 'png'])
     const lorebook = file?.data
     if(!lorebook){
+        return
+    }
+    if(!DBState.db.characters.includes(owner) || (chat && !owner.chats.includes(chat))){
         return
     }
 
@@ -1162,10 +1167,10 @@ export async function importLoreBook(mode:'global'|'local'){
             lore.push(data as loreBook)
         }
         if(mode === 'global'){
-            DBState.db.characters[selectedID].globalLore = lore
+            owner.globalLore = lore
         }
         else{
-            DBState.db.characters[selectedID].chats[page].localLore = lore
+            chat.localLore = lore
         }
     } catch (error) {
         alertError(error instanceof NoLorebookInPng ? language.errors.noData : error)

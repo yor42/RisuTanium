@@ -371,9 +371,8 @@
         const current = menu;
         closeMenu();
         if (current?.kind === "chat" && owner) {
-            const page = owner.chats.indexOf(current.chat);
-            if (page !== -1) {
-                void exportChat(page);
+            if (owner.chats.includes(current.chat)) {
+                void exportChat(current.chat);
             }
         }
     }

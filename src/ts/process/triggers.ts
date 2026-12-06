@@ -20,6 +20,7 @@ import { runScripted } from "./scriptings";
 import { countLuaScripts } from "./luaScriptCount";
 import { calcString } from "./infunctions";
 import { createRunSubject, type Origin } from "./chatOrigin";
+import { createRunShared, settleRun, triggerSourceOf, type RunOutcome, type RunShared, type TriggerSource } from "./runShared";
 import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./triggerLimits";
 import { withSupaRepoint } from "./memory/supaResume";
 
@@ -1081,6 +1082,7 @@ type RunTriggerLiveArg = {
     promptFirstSent?: boolean
     signal?: AbortSignal
     ownsWindow?: boolean
+    shared?: RunShared
 }
 type RunTriggerDisplayArg = {
     chat: Chat
@@ -1096,6 +1098,7 @@ type RunTriggerDisplayArg = {
     promptFirstSent?: undefined
     signal?: AbortSignal
     ownsWindow?: boolean
+    shared?: RunShared
 }
 // `promptFirstSent` is set only on the run the send makes for its start
 // trigger, with the send's own decision on whether the first message is sent;
@@ -1104,10 +1107,28 @@ type RunTriggerDisplayArg = {
 // `signal` stops the run's command lines before their next command and the run
 // itself before its next trigger, effect or loop step (the effect already
 // running finishes, but saves no chat variable after the abort), and `ownsWindow` marks work that opened the composer's
-// window; both are carried on by every run this one starts.
+// window; both are carried on by every run this one starts. `shared` is the state of the run this one belongs to
+// (see `./runShared`); a run given none that has an origin is its own run and settles it when it returns. The run
+// never writes its own `shared` onto the caller's `arg`.
 export type RunTriggerArg = RunTriggerLiveArg | RunTriggerDisplayArg
 
 export async function runTrigger(char:character,mode:triggerMode, arg: RunTriggerArg){
+    const own = arg.shared ? null : (arg.origin ? createRunShared(arg.origin, arg.signal) : null)
+    let outcome: RunOutcome = 'failed'
+    try {
+        const result = await runTriggerBody(char, mode, arg, arg.shared ?? own)
+        // The run went well when it returned, was not stopped, and no line of it, at any depth, failed.
+        outcome = arg.signal?.aborted ? 'aborted' : (own?.failed ? 'failed' : 'ok')
+        return result
+    }
+    finally {
+        if(own){
+            settleRun(own, arg.signal?.aborted ? 'aborted' : outcome)
+        }
+    }
+}
+
+async function runTriggerBody(char:character,mode:triggerMode, arg: RunTriggerArg, shared: RunShared | null | undefined){
     arg.recursiveCount ??= 0
     let varChanged = false
     let stopSending = arg.stopSending ?? false
@@ -1132,8 +1153,16 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
     // `lowLevelAccess`, computed for this run only. The module list itself
     // is taken once here, before any effect runs, from the origin rather
     // than the selection.
+    // The copies of this character's own triggers are labelled here; a module's copies carry the label `getModuleTriggers`
+    // gave them. A prompt names the label, and a copy with none is refused.
+    const characterSource: TriggerSource | null = char.chaId ? { key: `character:${char.chaId}`, kind: 'character', name: char.name } : null
+    const sourceOf = new Map<triggerscript, TriggerSource>()
     const triggers = char.triggerscript.map((v): triggerscript => {
-        return { ...v, lowLevelAccess: CharacterlowLevelAccess }
+        const copy: triggerscript = { ...v, lowLevelAccess: CharacterlowLevelAccess }
+        if(characterSource){
+            sourceOf.set(copy, characterSource)
+        }
+        return copy
     }).concat(getModuleTriggers(subject))
     // Every script this pass can run keeps its engine in its mode.
     const liveLuaScripts = countLuaScripts(triggers)
@@ -1202,7 +1231,7 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
     // The context a command line of this run acts in: the run's own chat, its
     // cancel signal, whether it owns the composer's window, and the run's own
     // recursion count, which the line's `/trigger`s advance.
-    function commandContext(lowLevelAccess: boolean | undefined): CommandContext | null {
+    function commandContext(trigger: triggerscript): CommandContext | null {
         if (!arg.origin) {
             return null
         }
@@ -1215,7 +1244,9 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
                 get count() { return arg.recursiveCount ?? 0 },
                 set count(value: number) { arg.recursiveCount = value },
             },
-            lowLevelAccess,
+            lowLevelAccess: trigger.lowLevelAccess,
+            shared: shared ?? undefined,
+            triggerSource: sourceOf.get(trigger) ?? triggerSourceOf(trigger),
         }
     }
 
@@ -1549,7 +1580,7 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
                 }
                 case 'command':{
                     const effectValue = risuChatParser(effect.value,{chara:char, subject})
-                    const commandCtx = commandContext(trigger.lowLevelAccess)
+                    const commandCtx = commandContext(trigger)
                     if(commandCtx){
                         await processMultiCommand(effectValue, commandCtx)
                     }
@@ -1576,6 +1607,7 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
                             promptFirstSent: arg.promptFirstSent,
                             signal: arg.signal,
                             ownsWindow: arg.ownsWindow,
+                            shared: shared ?? undefined,
                         })
                         if(r){
                             additonalSysPrompt = r.additonalSysPrompt
@@ -1997,6 +2029,7 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
                             promptFirstSent: arg.promptFirstSent,
                             signal: arg.signal,
                             ownsWindow: arg.ownsWindow,
+                            shared: shared ?? undefined,
                         })
                         if(r){
                             additonalSysPrompt = r.additonalSysPrompt
@@ -2057,7 +2090,7 @@ export async function runTrigger(char:character,mode:triggerMode, arg: RunTrigge
                 }
                 case 'v2Command':{
                     let value = effect.valueType === 'value' ? risuChatParser(effect.value,{chara:char, subject}) : getVar(risuChatParser(effect.value,{chara:char, subject}))
-                    const commandCtx = commandContext(trigger.lowLevelAccess)
+                    const commandCtx = commandContext(trigger)
                     if(commandCtx){
                         await processMultiCommand(value, commandCtx)
                     }

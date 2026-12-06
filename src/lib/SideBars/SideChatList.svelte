@@ -296,22 +296,29 @@
                                     e.currentTarget.click()
                                 }
                             }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async () => {
+                                // The clicked chat is fixed before the dialog: a chat inserted meanwhile must not change which one acts.
+                                const target = chat
+                                const owner = chara
                                 const option = await alertChatOptions()
                                 switch(option){
                                     case 0:{
-                                        const newChat = $state.snapshot(chara.chats[chara.chats.indexOf(chat)])
+                                        // Another character or a deleted chat must not receive a copy.
+                                        if(chara !== owner || !owner.chats.includes(target)){
+                                            break
+                                        }
+                                        const newChat = $state.snapshot(target)
                                         newChat.name = createChatCopyName(newChat.name, 'Copy')
                                         newChat.id = v4()
-                                        chara.chats.unshift(newChat)
+                                        owner.chats.unshift(newChat)
                                         changeChatTo(0)
-                                        chara.chats = chara.chats
+                                        owner.chats = owner.chats
                                         break
                                     }
                                     case 1:{
-                                        if(chat.bindedPersona){
+                                        if(target.bindedPersona){
                                             const confirm = await alertConfirm(language.doYouWantToUnbindCurrentPersona)
                                             if(confirm){
-                                                chat.bindedPersona = ''
+                                                target.bindedPersona = ''
                                                 alertNormal(language.personaUnbindedSuccess)
                                             }
                                         }
@@ -321,7 +328,7 @@
                                                 if(!DBState.db.personas[DBState.db.selectedPersona].id){
                                                     DBState.db.personas[DBState.db.selectedPersona].id = v4()
                                                 }
-                                                chat.bindedPersona = DBState.db.personas[DBState.db.selectedPersona].id
+                                                target.bindedPersona = DBState.db.personas[DBState.db.selectedPersona].id
                                                 console.log(DBState.db.personas[DBState.db.selectedPersona])
                                                 alertNormal(language.personaBindedSuccess)
                                             }
@@ -355,7 +362,7 @@
                                 }
                             }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async (e) => {
                                 e.stopPropagation()
-                                exportChat(chara.chats.indexOf(chat))
+                                exportChat(chat)
                             }}>
                                 <DownloadIcon size={18} aria-hidden="true"/>
                             </div>
@@ -411,19 +418,26 @@
                             e.currentTarget.click()
                         }
                     }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async () => {
+                        // The clicked chat is fixed before the dialog: a chat inserted meanwhile must not change which one acts.
+                        const target = chat
+                        const owner = chara
                         const option = await alertChatOptions()
                         switch(option){
                             case 0:{
-                                const newChat = $state.snapshot(chara.chats[i])
+                                // Another character or a deleted chat must not receive a copy.
+                                if(chara !== owner || !owner.chats.includes(target)){
+                                    break
+                                }
+                                const newChat = $state.snapshot(target)
                                 newChat.name = createChatCopyName(newChat.name, 'Copy')
                                 newChat.id = v4()
-                                chara.chats.unshift(newChat)
+                                owner.chats.unshift(newChat)
                                 changeChatTo(0)
-                                chara.chats = chara.chats
+                                owner.chats = owner.chats
                                 break
                             }
                             case 1:{
-                                const chat = chara.chats[i]
+                                const chat = target
                                 if(chat.bindedPersona){
                                     const confirm = await alertConfirm(language.doYouWantToUnbindCurrentPersona)
                                     if(confirm){
@@ -471,7 +485,7 @@
                         }
                     }} class="text-textcolor2 hover:text-textcolor mr-1 cursor-pointer" onclick={async (e) => {
                         e.stopPropagation()
-                        exportChat(i)
+                        exportChat(chat)
                     }}>
                         <DownloadIcon size={18} aria-hidden="true"/>
                     </div>

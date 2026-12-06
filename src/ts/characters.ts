@@ -398,10 +398,17 @@ function canCopyHtmlEmbed(): boolean {
     return typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function'
 }
 
-export async function exportChat(page:number){
+export async function exportChat(chat:Chat){
     // The card of the HTML modes only: instant modes and every stop before the render never create it.
     let task: ExportTask<'messages' | 'write'> | null = null
     try {
+        // The owner is fixed at the click: a later chat switch, character switch or chat insert must not
+        // change which chat is exported, whose name the file carries or which folders it lists.
+        const selectedID = get(selectedCharID)
+        const owner = DBState.db.characters[selectedID]
+        if(!owner?.chats.includes(chat)){
+            return
+        }
 
         const exportModes = [
             language.alerts.exportAsJson,
@@ -429,10 +436,11 @@ export async function exportChat(page:number){
             }
             anonymous = personaAnswer === '1'
         }
-        const selectedID = get(selectedCharID)
         const db = DBState.db
-        const chat = db.characters[selectedID].chats[page]
-        const char = db.characters[selectedID]
+        if(db.characters[selectedID] !== owner || !owner.chats.includes(chat)){
+            return
+        }
+        const char = owner
         // The display pass reads the modules of the subject's chat. A chat with no id has no subject,
         // so it can only be exported while it is the current chat: stop rather than read another chat's modules.
         const hint = { owner: char, chat }
@@ -450,7 +458,7 @@ export async function exportChat(page:number){
             const resolved = subject.resolve()
             if(getCurrentChat() !== passChat
                 || DBState.db.characters[selectedID] !== char
-                || DBState.db.characters[selectedID]?.chats?.[page] !== chat
+                || !owner.chats.includes(chat)
                 || !resolved || resolved.owner !== char || resolved.chat !== chat
                 || unloadedModulesOf(subject).length > 0){
                 return
@@ -466,7 +474,7 @@ export async function exportChat(page:number){
             // A newly unloaded reference would let that pass omit a module, so stop without writing.
             if(getCurrentChat() !== passChat
                 || DBState.db.characters[selectedID] !== char
-                || DBState.db.characters[selectedID]?.chats?.[page] !== chat
+                || !owner.chats.includes(chat)
                 || unloadedModulesOf().some(slot => !unloadedBefore.has(slot))){
                 return
             }
@@ -494,7 +502,7 @@ export async function exportChat(page:number){
         if(mode === '0'){
             let folders = []
             if(chat.folderId) {
-                folders = db.characters[selectedID].chatFolders?.filter(f => f.id === chat.folderId)
+                folders = owner.chatFolders?.filter(f => f.id === chat.folderId)
             }
             const stringl = Buffer.from(JSON.stringify({
                 type: 'risuChat',
