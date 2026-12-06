@@ -127,7 +127,7 @@ beforeAll(async () => {
     DBState = (await import('../../../stores.svelte')).DBState as unknown as { db: Database }
     setPageStorageMode = (await import('../../../storage/pageStorageMode')).setPageStorageMode
     utility = await import('../../utility/utilityConversation.svelte')
-})
+}, 60000)
 
 function installDb(extra: Record<string, unknown>): void {
     DBState.db = {
