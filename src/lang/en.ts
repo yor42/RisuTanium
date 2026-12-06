@@ -5898,6 +5898,8 @@ export const languageEnglish = {
                 sourceBundled: "Built in",
                 sourceLibrary: "Library",
                 unnamed: "(unnamed)",
+                deletedName: "Deleted library skill",
+                unreadableName: "Unreadable library skill",
                 state: {
                     ok: "Enabled",
                     updated: "Updated",

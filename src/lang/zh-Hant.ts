@@ -5777,6 +5777,8 @@ export const languageChineseTraditional = {
                 "sourceBundled": "內建",
                 "sourceLibrary": "程式庫",
                 "unnamed": "（未命名）",
+                "deletedName": "已刪除的程式庫技能",
+                "unreadableName": "無法讀取的程式庫技能",
                 "state": {
                     "ok": "已啟用",
                     "updated": "已更新",

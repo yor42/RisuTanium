@@ -5733,6 +5733,8 @@ export const languageKorean = {
                 sourceBundled: "기본 제공",
                 sourceLibrary: "라이브러리",
                 unnamed: "(이름 없음)",
+                deletedName: "삭제된 라이브러리 스킬",
+                unreadableName: "읽을 수 없는 라이브러리 스킬",
                 state: {
                     ok: "켜짐",
                     updated: "업데이트됨",

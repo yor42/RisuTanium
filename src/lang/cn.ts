@@ -5733,6 +5733,8 @@ export const languageChinese = {
                 "sourceBundled": "内置",
                 "sourceLibrary": "库",
                 "unnamed": "（未命名）",
+                "deletedName": "已删除的库技能",
+                "unreadableName": "无法读取的库技能",
                 "state": {
                     "ok": "已启用",
                     "updated": "已更新",

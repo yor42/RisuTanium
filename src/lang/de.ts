@@ -5762,6 +5762,8 @@ export const languageGerman = {
                 "sourceBundled": "Integriert",
                 "sourceLibrary": "Bibliothek",
                 "unnamed": "(unbenannt)",
+                "deletedName": "Gelöschter Bibliotheks-Skill",
+                "unreadableName": "Nicht lesbarer Bibliotheks-Skill",
                 "state": {
                     "ok": "Aktiviert",
                     "updated": "Aktualisiert",

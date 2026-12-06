@@ -129,6 +129,23 @@ describe('rows and badges', () => {
         expect(rows[1].textContent).toContain(lib.skills.updatedNote)
     })
 
+    test('(R) a deleted or unreadable library skill is labelled, never named by its internal id', () => {
+        const goneId = '4f1c9a2e-7b3d-4e6a-9c1d-2b8e5f0a7d31'
+        const badId = '9d2e7c4b-1a6f-4b3e-8c5d-0e7a2f9b1c64'
+        install(
+            { v: 1, enabledSkills: [userRef(goneId, H1), userRef(badId, H1)] },
+            [{ v: 9, id: badId }],
+        )
+        const root = open()
+        const rows = all(root, 'workspace-skill')
+        expect(rows).toHaveLength(2)
+        const names = rows.map((row) => row.querySelector('[data-testid="workspace-skill-name"]')?.textContent)
+        expect(names).toEqual([lib.skills.deletedName, lib.skills.unreadableName])
+        expect(root.textContent).not.toContain(goneId)
+        expect(root.textContent).not.toContain(badId)
+        expect(rows[0].querySelector('[data-testid="workspace-skill-state"]')?.textContent).toBe(lib.skills.state.missing)
+    })
+
     test('(R) a built-in reference shows its source and resolves against the workspace skills', () => {
         h.bundled.push({ name: 'helper', description: 'built in', body: 'Body', audience: ['workspace'], hash: H1 })
         install({ v: 1, enabledSkills: [{ src: 'bundled', id: 'helper', hash: H1, at: 1 }] })
@@ -302,7 +319,7 @@ describe('skill-supplied text in the manager', () => {
         for (const name of all(root, 'workspace-skill-name')) {
             expect(name.textContent).not.toContain('\u202E')
         }
-        expect(all(root, 'workspace-skill-name').some((name) => (name.textContent ?? '').includes('gone'))).toBe(true)
+        expect(all(root, 'workspace-skill-name').some((name) => name.textContent === lib.skills.deletedName)).toBe(true)
         buttonIn(root, lib.skills.addFromLibrary).click()
         flushSync()
         expect(root.textContent).not.toContain('\u202E')
