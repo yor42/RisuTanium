@@ -167,6 +167,27 @@ describe('MCPClient native requests carry the policy', () => {
         expect(callTo('https://mcp.example.invalid/token').internal).toEqual(POLICY_OFF)
     })
 
+    test('T63 compatibility guard: a client built without options sends the same calls, OAuth path included', async () => {
+        answer({
+            [SERVER]: () => json({}, 401),
+        })
+        await expect(new MCPClient(SERVER).handshake()).rejects.toThrow('stop')
+
+        const [initialize, discovery] = calls()
+        expect(initialize.url).toBe(SERVER)
+        expect(initialize.arg).toStrictEqual({
+            body: expect.any(String),
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
+            signal: expect.any(AbortSignal),
+        })
+        expect(JSON.parse((initialize.arg as { body: string }).body)).toMatchObject({ jsonrpc: '2.0', method: 'initialize' })
+        expect(initialize.internal).toStrictEqual(POLICY_OFF)
+        expect(discovery.url).toBe('https://mcp.example.invalid/.well-known/oauth-authorization-server')
+        expect(discovery.arg).toStrictEqual({ method: 'GET', headers: { 'Accept': 'application/json' } })
+        expect(discovery.internal).toStrictEqual(POLICY_OFF)
+    })
+
     test('guard: no request of any flow went out without the policy', async () => {
         answer({
             'https://mcp.example.invalid/.well-known/oauth-authorization-server': () => json({}, 404),

@@ -207,6 +207,22 @@ describe('the V3 fetch APIs of a plugin', () => {
         expect(h.oldNativeFetch).not.toHaveBeenCalled()
     })
 
+    test('T33a nativeFetch hands library-only flags in the options to the wrapper, which never reads them', async () => {
+        h.untrustedNative.mockResolvedValue(new Response('ok'))
+        const options = {
+            method: 'GET' as const,
+            sameOriginRedirects: true,
+            redactHeaders: ['X-Key'],
+            nativePolicy: { allowPrivate: true },
+        } as unknown as Parameters<ReturnType<typeof makeApi>['nativeFetch']>[1]
+
+        await makeApi().nativeFetch('https://192.168.1.10/x', options)
+
+        expect(h.untrustedNative).toHaveBeenCalledTimes(1)
+        expect(h.untrustedNative.mock.calls[0][0]).toBe('https://192.168.1.10/x')
+        expect(h.oldNativeFetch).not.toHaveBeenCalled()
+    })
+
     test('T1 risuFetch goes through the untrusted wrapper', async () => {
         const outcome = { ok: true, data: {}, headers: {}, status: 200 }
         h.untrustedGlobal.mockResolvedValue(outcome)

@@ -31,6 +31,7 @@ vi.mock('../../../../skills/registry', () => ({ bundledFor: (audience: string) =
 
 import { DBState, selectedCharID } from '../../../../stores.svelte'
 import { defHash } from '../../../mcp/library/mcpServerHash'
+import { readServerStamp } from '../../../mcp/runServerClients'
 import { cloned, WRITER_SHAPED } from '../../../mcp/library/tests/mcpServerFixtures'
 import {
     acceptMcpChange, acceptSkillUpdate, addDenyEntry, CONFIG_LIMITS, enableMcpServer, enableSkill, removeDenyEntry, removeMcpServer, removeSkill, setWorkspacePresetId,
@@ -338,6 +339,28 @@ describe('T10 the MCP enable, remove and accept mutators', () => {
         expect(reason(removeMcpServer('w', 0, mcpRef()))).toBe('ok')
         expect(configOf()).toEqual({ v: 1, enabledMcp: [mcpRef({ id: 'other' })], zz: 1 })
         expect(reason(removeMcpServer('w', 0, mcpRef()))).toBe('changed')
+    })
+
+    test('T10 a removed reference bumps only that workspace\'s stamp of that server; a refused removal and every other mutator bump nothing', () => {
+        seed({ v: 1, enabledMcp: [mcpRef(), mcpRef({ id: 'other' })] })
+        const before = readServerStamp(SERVER_ID, 'w')
+        const otherWorkspace = readServerStamp(SERVER_ID, 'elsewhere')
+        const otherServer = readServerStamp('other', 'w')
+
+        expect(reason(removeMcpServer('w', 1, mcpRef()))).toBe('changed')
+        expect(readServerStamp(SERVER_ID, 'w')).toEqual(before)
+
+        expect(reason(removeMcpServer('w', 0, mcpRef()))).toBe('ok')
+        const after = readServerStamp(SERVER_ID, 'w')
+        expect(after.wsEpoch).toBe(before.wsEpoch + 1)
+        expect(after.epoch).toBe(before.epoch)
+        expect(readServerStamp(SERVER_ID, 'elsewhere')).toEqual(otherWorkspace)
+        expect(readServerStamp('other', 'w')).toEqual(otherServer)
+
+        const settled = readServerStamp(SERVER_ID, 'w')
+        expect(reason(enableMcpServer('w', SERVER_ID, 9))).toBe('ok')
+        expect(reason(acceptMcpChange('w', SERVER_ID))).toBe('not-updated')
+        expect(readServerStamp(SERVER_ID, 'w')).toEqual(settled)
     })
 
     test('accept passes only on changed, resolves the live list and keeps the reference keys', () => {

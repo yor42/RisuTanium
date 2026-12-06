@@ -4,6 +4,7 @@ import { getPageStorageMode } from '../../../storage/pageStorageMode'
 import { DBState } from '../../../stores.svelte'
 import { bundledFor } from '../../../skills/registry'
 import { defHash } from '../../mcp/library/mcpServerHash'
+import { invalidateServerClients } from '../../mcp/runServerClients'
 import { admitServerUrl, isServerId, readServerList } from '../../mcp/library/mcpServerRecord'
 import { readLibraryList } from '../library/libraryRecord'
 import {
@@ -506,7 +507,13 @@ export function removeMcpServer(workspaceId: string, index: number, expected: un
     if (!Number.isInteger(index) || index < 0 || index >= existing.length || !sameValue(existing[index], expected)) {
         return refuse('changed')
     }
-    return commitConfig(target, { ...baseOf(target), enabledMcp: existing.filter((_, position) => position !== index) })
+    const removed = readMcpRef(existing[index])
+    const result = commitConfig(target, { ...baseOf(target), enabledMcp: existing.filter((_, position) => position !== index) })
+    // Disabled in this workspace only: clients of runs bound to it close, other workspaces' clients stay.
+    if (result.ok && removed !== null) {
+        invalidateServerClients(removed.id, { workspaceId })
+    }
+    return result
 }
 
 /**

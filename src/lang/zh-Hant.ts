@@ -5747,6 +5747,31 @@ export const languageChineseTraditional = {
             "deviceOnlyNote": "任務預設集儲存在此裝置上，也包含在完整 .rtb 備份中。.bin 備份不包含它們。",
             "globalSettingsNote": "工具請求仍會使用您的其他全域設定，例如附加參數、思考和其他取樣器數值。名為 temperature 的附加參數會取代此處設定的溫度。",
         },
+        "servers": {
+            "unreachable": (server: string) => `無法連線到 ${server}。其工具在本次回覆中無法使用。`,
+            "redirectRefused": (server: string) => `${server} 重新導向到另一個位址。請在伺服器的設定中輸入其最終 URL。`,
+            "needsLan": (server: string) => `${server} 位於您的區域網路內。請允許它存取區域網路，以便使用其工具。`,
+            "publicHttp": (server: string) => `${server} 使用的 http:// 位址既不是本裝置，也不是區域網路 IP 位址。請使用 https:// URL 或該伺服器的區域網路 IP 位址。`,
+            "invalidAddress": (server: string) => `${server} 的位址應用程式無法使用。請在伺服器的設定中輸入 https:// URL。`,
+            "needsSignIn": (server: string) => `${server} 需要登入。請在伺服器頁面中登入。`,
+            "needsSecret": (server: string) => `${server} 缺少金鑰值。請在伺服器的設定中輸入。`,
+            "secretUnavailable": (server: string) => `目前無法讀取 ${server} 的金鑰值。請稍後再試。`,
+            "desktopOnly": (server: string) => `${server} 僅在桌面應用程式中執行。`,
+            "appOnly": "工作區伺服器僅能在應用程式中使用，無法在瀏覽器中使用。其工具在本次回覆中無法使用。",
+            "serverChanged": (server: string) => `${server} 在本次回覆開始時發生了變更。其工具在本次回覆中無法使用。`,
+            "timedOut": (server: string) => `${server} 在 20 秒內未回應。`,
+            "unavailableEntry": "此工作區中啟用的某個伺服器不存在，或需要更新版本的應用程式。",
+            "skippedTools": (server: string, count: number) => count === 1
+                ? `已略過 ${server} 的 1 個工具：名稱無效或重複。`
+                : `已略過 ${server} 的 ${count} 個工具：名稱無效或重複。`,
+            "serverCap": (server: string, count: number) => count === 1
+                ? `${server} 提供的工具超過 64 個；已排除 1 個。`
+                : `${server} 提供的工具超過 64 個；已排除 ${count} 個。`,
+            "runCap": (count: number) => count === 1
+                ? "一次回覆最多容納 128 個伺服器工具；已排除 1 個。"
+                : `一次回覆最多容納 128 個伺服器工具；已排除 ${count} 個。`,
+            "lanWarning": (server: string, host: string) => `允許 ${server} 連線到您區域網路內的 ${host} 嗎？它的請求以及為它儲存的所有金鑰值都會傳送到 ${host}。`,
+        },
         "workspaces": {
             "pickerLabel": "工作區",
             "pickerNone": "無工作區",

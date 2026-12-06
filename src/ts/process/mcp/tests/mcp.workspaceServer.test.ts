@@ -1,0 +1,236 @@
+// @vitest-environment node
+/**
+ * The `wsmcp:http/` branch of the dispatcher (`callMCPTool` in the real `mcp.ts`): a call reaches only the client the run
+ * itself holds, never creates one, is capped, is raced against the closing of the client, and finds nothing after the
+ * server's definition changed. Module clients keep their results uncapped.
+ *
+ * Real: `mcp.ts`, the authorization gate, `MCPClient`, the library transport, the run clients. MOCKED: the native fetch
+ * (the recording `fetch` seam, scripted replies shaped like a streamable and a legacy SSE server), the approval dialog
+ * (answers once), platform, storage and alerts.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { newToolLoop, type ToolLoopState } from '../../request/toolLoop'
+
+vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
+vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false), mkdir: vi.fn(), readFile: vi.fn(), BaseDirectory: { AppData: 0 } }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(async () => null) }))
+vi.mock('@tauri-apps/api/path', () => ({ basename: vi.fn(async (p: string) => p.split('/').pop()) }))
+vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn(() => ({ listen: vi.fn(), setTitle: vi.fn() })) }))
+vi.mock('src/lib/UI/PopupList.svelte', () => ({ default: class {} }))
+vi.mock('dompurify', () => ({ default: { addHook: vi.fn(), sanitize: (html: string) => html } }))
+vi.mock('../../../platform', () => ({ isTauri: false, isNodeServer: false }))
+vi.mock('../../../storage/database.svelte', () => ({ getDatabase: () => ({}) }))
+vi.mock('../../../stores.svelte', async () => {
+    const { writable } = await import('svelte/store')
+    return {
+        DBState: { db: {} }, CharEmotion: writable({}), selectedCharID: writable(-1), selIdState: { selId: 0 },
+        CurrentTriggerIdStore: writable(null), ReloadChatPointer: writable({}), ReloadGUIPointer: writable(0),
+        HideIconStore: writable(false), moduleBackgroundEmbedding: writable(''),
+    }
+})
+vi.mock('../../../alert', () => ({ alertError: vi.fn(), alertInput: vi.fn(async () => ''), alertNormal: vi.fn(), alertConfirm: vi.fn(async () => true) }))
+vi.mock('../../../util', () => ({ sleep: async () => {} }))
+vi.mock('../../../globalApi.svelte', () => ({ fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn() }))
+vi.mock('../../../network/privateNetworkConsent', () => ({ getAllowPrivate: vi.fn(async () => false) }))
+vi.mock('../../modules', () => ({ getModuleMcpEntries: () => [], getModuleMcps: () => [] }))
+vi.mock('../toolApproval', () => ({
+    TOOL_SUMMARY_LIMIT: 800,
+    askToolApproval: vi.fn(async () => 'once'),
+}))
+
+import type { libraryNativeFetch } from '../../../network/untrustedFetch'
+import { createLibraryTransport } from '../libraryTransport'
+import type { MCPClient as MCPClientType } from '../mcplib'
+
+const ORIGIN = 'https://mcp.example.invalid'
+const ENTRY = 'srv-1'
+const WS_URL = `wsmcp:http/${ENTRY}/${'a'.repeat(64)}`
+
+type Call = { url: string, method: string, body: string | undefined }
+type Reply = (call: Call) => Response | Promise<Response>
+
+let mcp: typeof import('../mcp')
+let runClients: typeof import('../runServerClients')
+let MCPClient: typeof MCPClientType
+let toolLoop: ToolLoopState
+let controller: AbortController
+let calls: Call[]
+
+const json = (value: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json', ...headers },
+})
+const parse = (call: Call): { id?: string, method?: string } => (call.body ? JSON.parse(call.body) : {})
+
+function result(method: string | undefined, id: string | undefined, content: unknown[]) {
+    if (method === 'initialize') {
+        return { jsonrpc: '2.0', id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 's', version: '1' } } }
+    }
+    if (method === 'tools/list') {
+        return { jsonrpc: '2.0', id, result: { tools: [{ name: 'echo', description: 'd', inputSchema: { type: 'object' } }] } }
+    }
+    return { jsonrpc: '2.0', id, result: { content } }
+}
+
+function streamable(content: unknown[]): Reply {
+    return (call) => {
+        const { id, method } = parse(call)
+        if (id === undefined) {
+            return new Response('', { status: 202 })
+        }
+        return json(result(method, id, content), method === 'initialize' ? { 'Mcp-Session-Id': 's1' } : {})
+    }
+}
+
+/** A legacy SSE server whose tools/call is never answered on the stream. */
+function silentSse(): Reply {
+    let stream: ReadableStreamDefaultController<Uint8Array> | null = null
+    const encoder = new TextEncoder()
+    const frame = (event: string, data: string) => stream?.enqueue(encoder.encode(`event: ${event}\ndata: ${data}\n\n`))
+    return (call) => {
+        if (call.method === 'GET') {
+            return new Response(new ReadableStream<Uint8Array>({
+                start(c) {
+                    stream = c
+                    frame('endpoint', '/messages?session=1')
+                },
+            }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+        }
+        if (call.url === `${ORIGIN}/mcp`) {
+            return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+        }
+        const { id, method } = parse(call)
+        if (id !== undefined && method !== 'tools/call') {
+            frame('message', JSON.stringify(result(method, id, [])))
+        }
+        return new Response('Accepted', { status: 202 })
+    }
+}
+
+async function store(reply: Reply) {
+    const seam = (async (url: string, arg: Parameters<typeof libraryNativeFetch>[1]) => {
+        const call: Call = { url, method: arg.method, body: arg.body }
+        calls.push(call)
+        return reply(call)
+    }) as typeof libraryNativeFetch
+    const created = await runClients.createRunServerClient(toolLoop, {
+        url: WS_URL,
+        entryId: ENTRY,
+        stamp: runClients.readServerStamp(ENTRY, 'w'),
+        build: () => {
+            const transport = createLibraryTransport({ origin: ORIGIN, slots: [], allowPrivate: async () => false }, { fetch: seam, isTauri: true })
+            return { transport, client: new MCPClient(`${ORIGIN}/mcp`, { send: transport.send, oauth: 'off' }) }
+        },
+        connect: async ({ client }) => {
+            await client.checkHandshake()
+            return await client.getToolList()
+        },
+        budget: new AbortController().signal,
+    })
+    expect(created, JSON.stringify(created, (_key, value) => (value instanceof Error ? value.message : value))).toMatchObject({ ok: true })
+}
+
+const textOf = (content: Array<{ type: string, text?: string }>) => content.map((part) => part.text ?? '').join('|')
+
+beforeEach(async () => {
+    vi.resetModules()
+    mcp = await import('../mcp')
+    runClients = await import('../runServerClients')
+    MCPClient = (await import('../mcplib')).MCPClient
+    controller = new AbortController()
+    toolLoop = newToolLoop(controller.signal)
+    runClients.beginRunServerClients(toolLoop, 'w')
+    calls = []
+    vi.stubGlobal('document', new EventTarget())
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+}, 60_000)
+
+afterEach(() => {
+    runClients.endRunServerClients(toolLoop)
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+})
+
+describe('a call to a workspace server tool', () => {
+    test('reaches the run\'s client and returns one capped text part', async () => {
+        await store(streamable([{ type: 'text', text: 'pong' }, { type: 'image', data: 'x', mimeType: 'image/png' }]))
+
+        const answer = await mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
+
+        expect(answer).toEqual([{ type: 'text', text: 'pong\n[1 non-text part was left out.]' }])
+    })
+
+    test('T26 a result over 64 KiB is cut; a module client\'s result of the same size is not', async () => {
+        await store(streamable([{ type: 'text', text: 'x'.repeat(70_000) }]))
+        const pluginMcp = await import('../pluginmcp')
+        await pluginMcp.registerMCPModule({ identifier: 'plugin:big', name: 'big', version: '1', description: 'd' }, async () => [], async () => [{ type: 'text', text: 'y'.repeat(70_000) }])
+
+        const capped = await mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
+        const uncapped = await mcp.callMCPTool('big', {}, { mcpURL: 'plugin:big', toolLoop })
+
+        expect(capped).toHaveLength(1)
+        expect(new TextEncoder().encode(capped[0].type === 'text' ? capped[0].text : '').length).toBeLessThanOrEqual(64 * 1024)
+        expect(uncapped).toEqual([{ type: 'text', text: 'y'.repeat(70_000) }])
+    })
+
+    test('T54 after an edit or removal the old URL is found nowhere: zero sends, and no client is created in its place', async () => {
+        await store(streamable([{ type: 'text', text: 'pong' }]))
+        const before = calls.length
+        runClients.invalidateServerClients(ENTRY)
+
+        const answer = await mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
+
+        expect(textOf(answer)).toBe('Tool echo not found on any MCP')
+        expect(calls).toHaveLength(before)
+        expect(Object.keys(mcp.MCPs)).toEqual([])
+    })
+
+    test('a call with no run (the Playground) finds nothing even while the run holds the client', async () => {
+        await store(streamable([{ type: 'text', text: 'pong' }]))
+        const before = calls.length
+
+        const answer = await mcp.callMCPToolByUser(WS_URL, 'echo', {})
+
+        expect(textOf(answer)).toBe('Tool echo not found on any MCP')
+        expect(calls).toHaveLength(before)
+    })
+
+    test('a stdio URL and a malformed one find nothing', async () => {
+        await store(streamable([{ type: 'text', text: 'pong' }]))
+        const before = calls.length
+
+        const stdio = await mcp.callMCPTool('echo', {}, { mcpURL: `wsmcp:stdio/${ENTRY}/${'a'.repeat(64)}`, toolLoop })
+        const bad = await mcp.callMCPTool('echo', {}, { mcpURL: 'wsmcp:http/srv-1/short', toolLoop })
+
+        expect(textOf(stdio)).toBe('Tool echo not found on any MCP')
+        expect(textOf(bad)).toBe('Tool echo not found on any MCP')
+        expect(calls).toHaveLength(before)
+    })
+
+    test('T64e a call waiting for its SSE event ends when the client closes, and nothing is sent afterwards', async () => {
+        await store(silentSse())
+        const pending = mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
+        await vi.waitFor(() => expect(calls.some((call) => call.body?.includes('tools/call'))).toBe(true))
+        const sent = calls.length
+
+        runClients.invalidateServerClients(ENTRY)
+        const answer = await pending
+
+        expect(textOf(answer)).toBe('Error calling echo: the server connection was closed.')
+        expect(calls).toHaveLength(sent)
+    })
+
+    test('a Stop while the call waits ends it as stopped', async () => {
+        await store(silentSse())
+        const pending = mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
+        await vi.waitFor(() => expect(calls.some((call) => call.body?.includes('tools/call'))).toBe(true))
+
+        controller.abort()
+        const answer = await pending
+
+        expect(textOf(answer)).toBe('Stopped before echo ran.')
+        expect(runClients.getRunServerClient(toolLoop, WS_URL)).toBeNull()
+    })
+})

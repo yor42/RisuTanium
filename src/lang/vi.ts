@@ -5702,6 +5702,31 @@ export const languageVietnamese = {
             deviceOnlyNote: "Cài đặt trước tác vụ được lưu trên thiết bị này và trong các bản sao lưu .rtb đầy đủ. Bản sao lưu .bin không bao gồm chúng.",
             globalSettingsNote: "Các yêu cầu Tiện ích vẫn dùng các cài đặt chung khác của bạn, chẳng hạn tham số bổ sung, thinking và các giá trị sampler khác. Một tham số bổ sung có tên temperature sẽ thay thế nhiệt độ được đặt ở đây.",
         },
+        servers: {
+            unreachable: (server: string) => `Không thể kết nối với ${server}. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
+            redirectRefused: (server: string) => `${server} đã chuyển hướng sang địa chỉ khác. Hãy nhập URL cuối cùng trong phần cài đặt của máy chủ.`,
+            needsLan: (server: string) => `${server} nằm trong mạng cục bộ của bạn. Hãy cho phép máy chủ này truy cập mạng cục bộ để dùng các công cụ của nó.`,
+            publicHttp: (server: string) => `${server} dùng địa chỉ http:// không phải là thiết bị này hay địa chỉ IP cục bộ. Hãy dùng URL https:// hoặc địa chỉ IP cục bộ của máy chủ.`,
+            invalidAddress: (server: string) => `${server} có địa chỉ mà ứng dụng không thể dùng. Hãy nhập URL https:// trong phần cài đặt của máy chủ.`,
+            needsSignIn: (server: string) => `${server} yêu cầu đăng nhập. Hãy đăng nhập từ trang của máy chủ.`,
+            needsSecret: (server: string) => `${server} thiếu giá trị bí mật. Hãy nhập giá trị này trong phần cài đặt của máy chủ.`,
+            secretUnavailable: (server: string) => `Hiện không thể đọc giá trị bí mật của ${server}. Hãy thử lại sau giây lát.`,
+            desktopOnly: (server: string) => `${server} chỉ chạy trong ứng dụng máy tính.`,
+            appOnly: "Máy chủ không gian làm việc chỉ hoạt động trong ứng dụng, không hoạt động trong trình duyệt. Các công cụ của chúng không khả dụng trong câu trả lời này.",
+            serverChanged: (server: string) => `${server} đã thay đổi trong lúc câu trả lời này đang bắt đầu. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
+            timedOut: (server: string) => `${server} không phản hồi trong vòng 20 giây.`,
+            unavailableEntry: "Một máy chủ được bật trong không gian làm việc này bị thiếu hoặc cần phiên bản ứng dụng mới hơn.",
+            skippedTools: (server: string, count: number) => count === 1
+                ? `Đã bỏ qua 1 công cụ từ ${server}: tên không hợp lệ hoặc trùng lặp.`
+                : `Đã bỏ qua ${count} công cụ từ ${server}: tên không hợp lệ hoặc trùng lặp.`,
+            serverCap: (server: string, count: number) => count === 1
+                ? `${server} cung cấp hơn 64 công cụ; 1 công cụ đã bị loại.`
+                : `${server} cung cấp hơn 64 công cụ; ${count} công cụ đã bị loại.`,
+            runCap: (count: number) => count === 1
+                ? "Một câu trả lời chỉ chứa được 128 công cụ máy chủ; 1 công cụ đã bị loại."
+                : `Một câu trả lời chỉ chứa được 128 công cụ máy chủ; ${count} công cụ đã bị loại.`,
+            lanWarning: (server: string, host: string) => `Cho phép ${server} kết nối với ${host} trong mạng cục bộ của bạn? Các yêu cầu của máy chủ này và mọi giá trị bí mật đã lưu cho nó sẽ được gửi đến ${host}.`,
+        },
         workspaces: {
             pickerLabel: "Không gian làm việc",
             pickerNone: "Không có không gian làm việc",

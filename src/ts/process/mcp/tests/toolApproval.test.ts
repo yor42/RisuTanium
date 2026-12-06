@@ -6,6 +6,10 @@ import { describe, test, expect, vi, beforeEach } from 'vitest'
 
 const h = vi.hoisted(() => ({ asked: [] as string[], yes: true, structured: [] as unknown[], decision: 'always' as 'once' | 'always' | 'deny' }))
 
+const db = vi.hoisted(() => ({ state: { db: {} as Record<string, unknown> } }))
+
+vi.mock('src/ts/stores.svelte', () => ({ DBState: db.state }))
+
 vi.mock('src/ts/alert', () => ({
     alertConfirm: vi.fn(async (text: string) => { h.asked.push(text); return h.yes }),
     alertToolApproval: vi.fn(async (view: unknown) => { h.structured.push(view); return h.decision }),
@@ -13,6 +17,7 @@ vi.mock('src/ts/alert', () => ({
 
 import { askToolApproval, describeServer } from '../toolApproval'
 import { stdioSpecHash } from '../stdioSpec'
+import { cloned, WRITER_SHAPED, WRITER_SHAPED_ID, WRITER_SHAPED_STDIO, WRITER_SHAPED_STDIO_ID } from '../library/tests/mcpServerFixtures'
 
 const request = { tool: 'fs_write_file', url: 'internal:fs', kind: 'mutating' as const, summary: 'fs_write_file({"path":"a.txt"})' }
 
@@ -113,5 +118,55 @@ describe('the server line of the dialog never shows a stdio spec (TS-28)', () =>
     test('internal and http URLs are shown as they are', async () => {
         expect(await describeServer('internal:fs')).toBe('internal:fs')
         expect(await describeServer('https://x.test/mcp?a=b')).toBe('https://x.test/mcp?a=b')
+    })
+})
+
+describe('T23 the server line of a workspace server comes from its record', () => {
+    const HASH = 'c'.repeat(64)
+
+    function seed(...records: unknown[]): void {
+        db.state.db = { utilityMcpServers: records }
+    }
+
+    test('an http server is its escaped name and the origin of its URL, never the path or the hash', async () => {
+        seed(cloned(WRITER_SHAPED))
+        const line = await describeServer(`wsmcp:http/${WRITER_SHAPED_ID}/${HASH}`)
+        expect(line).toBe('Docs server (https://canary-mcp.invalid)')
+        expect(line).not.toContain('/mcp')
+        expect(line).not.toContain(HASH)
+    })
+
+    test('a stdio server is its name and the word stdio, with no command or environment', async () => {
+        seed(cloned(WRITER_SHAPED_STDIO))
+        const line = await describeServer(`wsmcp:stdio/${WRITER_SHAPED_STDIO_ID}/${HASH}`)
+        expect(line).toBe('Local files (stdio)')
+        expect(line).not.toContain('npx')
+    })
+
+    test('a name with a bidi control or quote is escaped', async () => {
+        const record = cloned(WRITER_SHAPED)
+        record.name = 'a\u202eb"c'
+        seed(record)
+        const line = await describeServer(`wsmcp:http/${WRITER_SHAPED_ID}/${HASH}`)
+        expect(line).toContain('a\\u202eb\\"c')
+        expect(line).not.toContain('\u202e')
+    })
+
+    test('a removed or unreadable record and a malformed URL give fixed markers', async () => {
+        seed()
+        expect(await describeServer(`wsmcp:http/${WRITER_SHAPED_ID}/${HASH}`)).toBe('workspace server: (removed server)')
+        seed({ id: WRITER_SHAPED_ID, v: 9 })
+        expect(await describeServer(`wsmcp:http/${WRITER_SHAPED_ID}/${HASH}`)).toBe('workspace server: (removed server)')
+        seed(cloned(WRITER_SHAPED), cloned(WRITER_SHAPED))
+        expect(await describeServer(`wsmcp:http/${WRITER_SHAPED_ID}/${HASH}`)).toBe('workspace server: (removed server)')
+        expect(await describeServer('wsmcp:http/CANARY')).toBe('workspace server: (invalid address)')
+    })
+
+    test('the plain dialog shows that line and not the URL', async () => {
+        seed(cloned(WRITER_SHAPED))
+        const url = `wsmcp:http/${WRITER_SHAPED_ID}/${HASH}`
+        await askToolApproval({ tool: 't', url, kind: 'third-party', summary: 't({})' })
+        expect(h.asked[0]).toContain('Docs server (https://canary-mcp.invalid)')
+        expect(h.asked[0]).not.toContain(HASH)
     })
 })

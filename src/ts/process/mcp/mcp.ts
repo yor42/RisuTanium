@@ -21,7 +21,10 @@ import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome, t
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
 import { snapshotArgs } from "./approvalSlot";
 import { markUserCall } from "./risuaccess/approvalBinding";
-import { raceAbort } from "../abortRace";
+import { linkedAbort, raceAbort } from "../abortRace";
+import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from "./workspaceServerUrl";
+import { getRunServerClient } from "./runServerClients";
+import { capResult } from "./serverToolText";
 
 export type MCPToolWithURL = MCPTool & {
     mcpURL: string;
@@ -116,6 +119,11 @@ function stdioSpawnRefusal():string|null {
 }
 
 async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined> {
+    // A workspace server's client belongs to one run (`runServerClients`); this registry never builds, stores or
+    // sweeps one, whatever the module or the caller names.
+    if(isWorkspaceServerUrl(mcp)) {
+        return undefined;
+    }
     let mcpUrl = mcp;
 
     if(mcp.startsWith('internal:')) {
@@ -564,7 +572,47 @@ export async function callMCPToolByUser(mcpURL:string, methodName:string, args:a
     return await dispatchToClient(mcpURL, methodName, args, undefined, undefined);
 }
 
+/**
+ * A call to a tool a workspace server offered in this run. Only the run's own client answers it: this never creates one,
+ * so a call with no run (the Playground), an unknown or stale URL, a closed client and a stdio URL find nothing.
+ */
+async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, toolLoop:ToolLoopState | undefined):Promise<RPCToolCallContent[]> {
+    const notFound:RPCToolCallContent[] = [{ type: 'text', text: `Tool ${methodName} not found on any MCP` }];
+    const parsed = parseWorkspaceServerUrl(mcpURL);
+    if(parsed === null || parsed.kind !== 'http' || toolLoop === undefined) {
+        return notFound;
+    }
+    const held = getRunServerClient(toolLoop, mcpURL);
+    if(held === null) {
+        return notFound;
+    }
+    if(toolLoop.signal?.aborted === true) {
+        return [{ type: 'text', text: stoppedBeforeText(methodName) }];
+    }
+    const stopped = ():boolean => toolLoop.signal?.aborted === true;
+    const link = linkedAbort(toolLoop.signal, held.transport.closedSignal);
+    try {
+        const raced = await raceAbort(link.signal, async () => await held.client.callTool(methodName, args), { label: 'A workspace server tool call' });
+        if(!raced.settled) {
+            return [{ type: 'text', text: stopped()
+                ? stoppedBeforeText(methodName)
+                : `Error calling ${methodName}: the server connection was closed.` }];
+        }
+        return capResult(raced.value ?? []);
+    } catch {
+        if(stopped()) {
+            return [{ type: 'text', text: stoppedBeforeText(methodName) }];
+        }
+        return [{ type: 'text', text: `Error calling ${methodName}: the server did not answer.` }];
+    } finally {
+        link.dispose();
+    }
+}
+
 async function dispatchToClient(mcpURL:string | undefined, methodName:string, args:any, subject:RunSubject | undefined, toolLoop:ToolLoopState | undefined, approvedSnapshot?:string):Promise<RPCToolCallContent[]> {
+    if(mcpURL !== undefined && isWorkspaceServerUrl(mcpURL)) {
+        return await callWorkspaceServer(mcpURL, methodName, args, toolLoop);
+    }
     if(mcpURL) {
         const { urls, selectionUrls, owners } = activityUrlsOf([mcpURL, ...callOnlyMCPUrls], subject);
         const ensured = await beginMCPActivity(urls, selectionUrls, owners, [mcpURL]);

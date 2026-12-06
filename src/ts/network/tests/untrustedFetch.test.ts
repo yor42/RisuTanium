@@ -23,7 +23,7 @@ vi.mock('src/ts/network/privateNetworkConsent', () => ({
     getAllowPrivate: h.allow,
 }))
 
-import { untrustedGlobalFetch, untrustedNativeFetch } from '../untrustedFetch'
+import { libraryNativeFetch, NativeDestinationError, untrustedGlobalFetch, untrustedNativeFetch } from '../untrustedFetch'
 
 const MARKER = 'NATIVE_DESTINATION_BLOCKED (private): 192.168.1.10'
 
@@ -60,6 +60,17 @@ describe('the policy handed to the request layer', () => {
         const smuggled = { method: 'GET', policy: null, nativePolicy: { allowPrivate: true }, untrusted: false } as unknown as Parameters<typeof untrustedNativeFetch>[1]
         await untrustedNativeFetch('https://example.invalid/', smuggled)
         expect(h.fetchNative.mock.calls[0][2]).toEqual({ nativePolicy: { allowPrivate: false } })
+    })
+
+    test('T33a library flags smuggled in the options do not reach the internal argument', async () => {
+        const smuggled = {
+            method: 'GET',
+            sameOriginRedirects: true,
+            redactHeaders: ['X-Key'],
+            nativePolicy: { allowPrivate: true, sameOriginRedirects: true },
+        } as unknown as Parameters<typeof untrustedNativeFetch>[1]
+        await untrustedNativeFetch('https://example.invalid/', smuggled)
+        expect(h.fetchNative.mock.calls[0][2]).toStrictEqual({ nativePolicy: { allowPrivate: false } })
     })
 
     test('T9 a failed toggle read means allowPrivate false', async () => {
@@ -108,5 +119,49 @@ describe('the blocked text', () => {
         const reply = { ok: false, data: 'upstream said no', headers: {}, status: 502 }
         h.globalFetch.mockResolvedValue(reply)
         expect(await untrustedGlobalFetch('https://example.invalid/', {})).toBe(reply)
+    })
+})
+
+describe('libraryNativeFetch', () => {
+    const REDIRECT = 'NATIVE_REDIRECT_REFUSED (cross-origin): other.example'
+
+    test('T57 sets sameOriginRedirects and the redacted names only in the internal argument', async () => {
+        const signal = new AbortController().signal
+        await libraryNativeFetch('https://srv.example/mcp', { method: 'POST', headers: { 'X-Key': 'v' }, body: '{}', signal }, { allowPrivate: true, redactHeaders: ['X-Key'] })
+        const [url, arg, internal] = h.fetchNative.mock.calls[0]
+        expect(url).toBe('https://srv.example/mcp')
+        expect(arg).toEqual({ method: 'POST', headers: { 'X-Key': 'v' }, body: '{}', signal })
+        expect(internal).toEqual({ nativePolicy: { allowPrivate: true, sameOriginRedirects: true }, redactHeaders: ['X-Key'] })
+    })
+
+    test('T57 a secret-less request still carries sameOriginRedirects and no redactHeaders key', async () => {
+        const signal = new AbortController().signal
+        await libraryNativeFetch('https://srv.example/mcp', { method: 'GET', headers: {}, signal }, { allowPrivate: false })
+        expect(h.fetchNative.mock.calls[0][2]).toEqual({ nativePolicy: { allowPrivate: false, sameOriginRedirects: true } })
+        expect(h.fetchNative.mock.calls[0][1]).not.toHaveProperty('body')
+    })
+
+    test('T57 CG: untrustedNativeFetch keeps the internal argument at nativePolicy allowPrivate only', async () => {
+        await untrustedNativeFetch('https://example.invalid/', { method: 'GET' })
+        expect(h.fetchNative.mock.calls[0][2]).toStrictEqual({ nativePolicy: { allowPrivate: false } })
+    })
+
+    test('T-RD the redirect marker becomes a redirect-refused error naming the host', async () => {
+        h.fetchNative.mockRejectedValue(new Error(REDIRECT))
+        const failure = await libraryNativeFetch('https://srv.example/', { method: 'GET', headers: {}, signal: new AbortController().signal }, { allowPrivate: false }).catch((e: unknown) => e)
+        expect(failure).toBeInstanceOf(NativeDestinationError)
+        expect(failure).toMatchObject({ kind: 'redirect-refused', host: 'other.example' })
+    })
+
+    test('T-RD the blocked marker becomes a blocked-private error naming the host', async () => {
+        h.fetchNative.mockRejectedValue(new Error(MARKER))
+        const failure = await libraryNativeFetch('https://srv.example/', { method: 'GET', headers: {}, signal: new AbortController().signal }, { allowPrivate: false }).catch((e: unknown) => e)
+        expect(failure).toMatchObject({ kind: 'blocked-private', host: '192.168.1.10' })
+    })
+
+    test('any other failure passes through unchanged', async () => {
+        const failure = new Error('connection refused')
+        h.fetchNative.mockRejectedValue(failure)
+        await expect(libraryNativeFetch('https://srv.example/', { method: 'GET', headers: {}, signal: new AbortController().signal }, { allowPrivate: false })).rejects.toBe(failure)
     })
 })

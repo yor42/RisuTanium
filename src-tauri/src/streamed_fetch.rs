@@ -11,7 +11,8 @@
 
 use base64::{engine::general_purpose, Engine as _};
 use crate::net_policy::{
-    blocked_message, literal_refusal, system_lookup, CheckedResolver, Lookup, NetPolicy,
+    blocked_message, literal_refusal, redirect_refused_message, system_lookup, CheckedResolver,
+    Lookup, NetPolicy,
 };
 use crate::reply_notice::{process_notices, NoticeLink, Visibility, CODE_QUIET};
 use futures::future::{AbortHandle, AbortRegistration, Abortable};
@@ -808,6 +809,9 @@ fn decode_body(body: &str) -> Result<Vec<u8>, String> {
 /// With a policy the client ignores system proxies (a proxy would resolve and
 /// dial on its own), resolves names through the checking resolver and refuses
 /// redirects to disallowed IP literals; without one it is the plain client.
+/// A policy with `same_origin_redirects` also refuses every redirect hop whose
+/// scheme, host or port differs from the hop before it, so a followed redirect
+/// can never leave the origin the caller named.
 fn build_client(policy: Option<&NetPolicy>, lookup: Lookup, idle: Option<Duration>) -> reqwest::Result<reqwest::Client> {
     let with_idle = |builder: reqwest::ClientBuilder| match idle {
         Some(duration) => builder.read_timeout(duration),
@@ -822,6 +826,21 @@ fn build_client(policy: Option<&NetPolicy>, lookup: Lookup, idle: Option<Duratio
         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() > MAX_REDIRECTS {
                 return attempt.error("too many redirects");
+            }
+            if policy.same_origin_redirects {
+                let next = attempt.url();
+                let left_origin = match attempt.previous().last() {
+                    Some(from) => {
+                        from.scheme() != next.scheme()
+                            || from.host_str() != next.host_str()
+                            || from.port_or_known_default() != next.port_or_known_default()
+                    }
+                    None => false,
+                };
+                if left_origin {
+                    let message = redirect_refused_message(next.host_str().unwrap_or(""));
+                    return attempt.error(message);
+                }
             }
             if let Some(host) = literal_refusal(attempt.url(), &policy) {
                 return attempt.error(blocked_message(&host));
@@ -1472,7 +1491,7 @@ mod tests {
     }
 
     fn with_policy(allow_private: bool, mut req: FetchRequest) -> FetchRequest {
-        req.policy = Some(NetPolicy { allow_private });
+        req.policy = Some(NetPolicy { allow_private, same_origin_redirects: false });
         req
     }
 
@@ -1640,6 +1659,119 @@ mod tests {
         let (result, _) = run_with_lookup(req, names_lookup());
         join.join().unwrap();
         blocked_body(&result);
+    }
+
+    fn with_same_origin(mut req: FetchRequest, same_origin_redirects: bool) -> FetchRequest {
+        req.policy = Some(NetPolicy { allow_private: false, same_origin_redirects });
+        req
+    }
+
+    // Runs one request against listener A (first connection answers with a
+    // redirect to `location(port_a, port_b)`, later ones with 200) while
+    // listener B answers 200; returns the result and the connection counts.
+    fn run_origin_redirect<L>(
+        same_origin_redirects: bool,
+        start_host: &str,
+        location: L,
+    ) -> (String, usize, usize)
+    where
+        L: FnOnce(u16, u16) -> String + Send + 'static,
+    {
+        let (listener_a, port_a) = bind_stub();
+        let (listener_b, port_b) = bind_stub();
+        let ok = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        let join_a = thread::spawn(move || {
+            let mut count = 0;
+            let mut wait = Duration::from_secs(5);
+            let mut location = Some(location);
+            while let Some(mut stream) = accept_within(&listener_a, wait) {
+                read_request(&mut stream);
+                count += 1;
+                match location.take() {
+                    Some(build) => write_redirect(&mut stream, &build(port_a, port_b)),
+                    None => {
+                        let _ = stream.write_all(ok);
+                    }
+                }
+                wait = Duration::from_millis(700);
+            }
+            count
+        });
+        let join_b = thread::spawn(move || {
+            let mut count = 0;
+            while let Some(mut stream) = accept_within(&listener_b, Duration::from_millis(1500)) {
+                read_request(&mut stream);
+                count += 1;
+                let _ = stream.write_all(ok);
+            }
+            count
+        });
+        let req = with_same_origin(
+            request("so", format!("http://{}:{}/", start_host, port_a)),
+            same_origin_redirects,
+        );
+        let (result, _) = run_with_lookup(req, names_lookup());
+        (result, join_a.join().unwrap(), join_b.join().unwrap())
+    }
+
+    fn assert_redirect_refused(result: &str, host: &str) {
+        let parsed = parse(result);
+        assert_eq!(parsed["success"], json!(false), "got: {}", result);
+        let text = parsed["body"].as_str().unwrap_or("");
+        assert!(text.contains("NATIVE_REDIRECT_REFUSED (cross-origin)"), "got: {}", text);
+        assert!(text.contains(host), "got: {}", text);
+    }
+
+    #[test]
+    fn same_origin_flag_refuses_a_host_change() {
+        let (result, a, b) = run_origin_redirect(true, "loop.test", |port_a, _| {
+            format!("http://127.0.0.1:{}/x", port_a)
+        });
+        assert_redirect_refused(&result, "127.0.0.1");
+        assert_eq!((a, b), (1, 0), "the second hop made a connection");
+    }
+
+    #[test]
+    fn same_origin_flag_refuses_a_port_change() {
+        let (result, a, b) = run_origin_redirect(true, "127.0.0.1", |_, port_b| {
+            format!("http://127.0.0.1:{}/x", port_b)
+        });
+        assert_redirect_refused(&result, "127.0.0.1");
+        assert_eq!((a, b), (1, 0), "the second hop made a connection");
+    }
+
+    #[test]
+    fn same_origin_flag_refuses_a_scheme_change() {
+        let (result, a, b) = run_origin_redirect(true, "127.0.0.1", |port_a, _| {
+            format!("https://127.0.0.1:{}/x", port_a)
+        });
+        assert_redirect_refused(&result, "127.0.0.1");
+        assert_eq!((a, b), (1, 0), "the second hop made a connection");
+    }
+
+    #[test]
+    fn same_origin_flag_follows_a_same_origin_redirect() {
+        let (result, a, b) = run_origin_redirect(true, "127.0.0.1", |_, _| "/ok".to_string());
+        assert_eq!(parse(&result), json!({ "success": true }), "got: {}", result);
+        assert_eq!((a, b), (2, 0));
+    }
+
+    #[test]
+    fn without_the_flag_a_host_change_is_followed() {
+        let (result, a, b) = run_origin_redirect(false, "loop.test", |port_a, _| {
+            format!("http://127.0.0.1:{}/x", port_a)
+        });
+        assert_eq!(parse(&result), json!({ "success": true }), "got: {}", result);
+        assert_eq!((a, b), (2, 0));
+    }
+
+    #[test]
+    fn without_the_flag_a_port_change_is_followed() {
+        let (result, a, b) = run_origin_redirect(false, "127.0.0.1", |_, port_b| {
+            format!("http://127.0.0.1:{}/x", port_b)
+        });
+        assert_eq!(parse(&result), json!({ "success": true }), "got: {}", result);
+        assert_eq!((a, b), (1, 1));
     }
 
     fn port_of(stream: &TcpStream) -> u16 {

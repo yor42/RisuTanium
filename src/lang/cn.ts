@@ -5703,6 +5703,31 @@ export const languageChinese = {
             "deviceOnlyNote": "任务预设保存在此设备上，也包含在完整 .rtb 备份中。.bin 备份不包含它们。",
             "globalSettingsNote": "工具请求仍会使用您的其他全局设置，例如附加参数、思考和其他采样器数值。名为 temperature 的附加参数会替换此处设置的温度。",
         },
+        "servers": {
+            "unreachable": (server: string) => `无法连接到 ${server}。其工具在本次回复中不可用。`,
+            "redirectRefused": (server: string) => `${server} 重定向到了另一个地址。请在服务器的设置中输入其最终 URL。`,
+            "needsLan": (server: string) => `${server} 位于您的局域网内。请允许它访问局域网，以便使用其工具。`,
+            "publicHttp": (server: string) => `${server} 使用的 http:// 地址既不是本设备，也不是局域网 IP 地址。请使用 https:// URL 或该服务器的局域网 IP 地址。`,
+            "invalidAddress": (server: string) => `${server} 的地址应用无法使用。请在服务器的设置中输入 https:// URL。`,
+            "needsSignIn": (server: string) => `${server} 需要登录。请在服务器页面中登录。`,
+            "needsSecret": (server: string) => `${server} 缺少密钥值。请在服务器的设置中输入。`,
+            "secretUnavailable": (server: string) => `目前无法读取 ${server} 的密钥值。请稍后再试。`,
+            "desktopOnly": (server: string) => `${server} 仅在桌面应用中运行。`,
+            "appOnly": "工作区服务器仅在应用中可用，在浏览器中无法使用。其工具在本次回复中不可用。",
+            "serverChanged": (server: string) => `${server} 在本次回复开始时发生了变化。其工具在本次回复中不可用。`,
+            "timedOut": (server: string) => `${server} 在 20 秒内未响应。`,
+            "unavailableEntry": "此工作区中启用的某个服务器缺失，或需要更新版本的应用。",
+            "skippedTools": (server: string, count: number) => count === 1
+                ? `已跳过 ${server} 的 1 个工具：名称无效或重复。`
+                : `已跳过 ${server} 的 ${count} 个工具：名称无效或重复。`,
+            "serverCap": (server: string, count: number) => count === 1
+                ? `${server} 提供的工具超过 64 个；已排除 1 个。`
+                : `${server} 提供的工具超过 64 个；已排除 ${count} 个。`,
+            "runCap": (count: number) => count === 1
+                ? "一次回复最多容纳 128 个服务器工具；已排除 1 个。"
+                : `一次回复最多容纳 128 个服务器工具；已排除 ${count} 个。`,
+            "lanWarning": (server: string, host: string) => `允许 ${server} 连接到您局域网内的 ${host} 吗？它的请求以及为它保存的所有密钥值都会发送到 ${host}。`,
+        },
         "workspaces": {
             "pickerLabel": "工作区",
             "pickerNone": "无工作区",

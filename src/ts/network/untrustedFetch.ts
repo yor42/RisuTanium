@@ -51,6 +51,71 @@ export async function untrustedNativeFetch(url: string, arg: NativeFetchArgs): P
     }
 }
 
+const REDIRECT_MARKER = /NATIVE_REDIRECT_REFUSED \(cross-origin\): (\S*)/;
+
+export type NativeDestinationErrorKind = 'blocked-private' | 'redirect-refused';
+
+/** A library request the native side refused: a private destination or a redirect that left the origin. */
+export class NativeDestinationError extends Error {
+    readonly kind: NativeDestinationErrorKind;
+    readonly host: string;
+
+    constructor(kind: NativeDestinationErrorKind, host: string, message: string) {
+        super(message);
+        this.name = 'NativeDestinationError';
+        this.kind = kind;
+        this.host = host;
+    }
+}
+
+export type LibraryNativeFetchArgs = {
+    method: 'GET' | 'POST',
+    headers: { [key: string]: string },
+    body?: string,
+    signal: AbortSignal,
+};
+
+/**
+ * Native fetch for the workspace-server transport (libraryTransport.ts is its only caller). The caller
+ * names the private-network decision; every request refuses a redirect that changes scheme, host or port.
+ * Both flags travel in the third parameter and never through `arg`, so no plugin-facing options object
+ * can set them. `redactHeaders` masks those header values in the fetch log.
+ */
+export async function libraryNativeFetch(
+    url: string,
+    arg: LibraryNativeFetchArgs,
+    policy: { allowPrivate: boolean, redactHeaders?: readonly string[] },
+): Promise<Response> {
+    const internal: NativeInternal = {
+        nativePolicy: { allowPrivate: policy.allowPrivate, sameOriginRedirects: true },
+    };
+    if (policy.redactHeaders !== undefined && policy.redactHeaders.length > 0) {
+        internal.redactHeaders = policy.redactHeaders;
+    }
+    const nativeArg: NativeFetchArgs = {
+        method: arg.method,
+        headers: arg.headers,
+        signal: arg.signal,
+    };
+    if (arg.method === 'POST') {
+        nativeArg.body = arg.body ?? '';
+    }
+    try {
+        return await fetchNative(url, nativeArg, internal);
+    } catch (error) {
+        const text = error instanceof Error ? error.message : String(error);
+        const redirect = REDIRECT_MARKER.exec(text);
+        if (redirect !== null) {
+            throw new NativeDestinationError('redirect-refused', redirect[1], text);
+        }
+        const blocked = BLOCKED_MARKER.exec(text);
+        if (blocked !== null) {
+            throw new NativeDestinationError('blocked-private', blocked[1], text);
+        }
+        throw error;
+    }
+}
+
 export async function untrustedGlobalFetch(url: string, arg: GlobalFetchArgs = {}): Promise<GlobalFetchOutcome> {
     const internal = await currentPolicy();
     const result = await globalFetch(url, arg, internal);

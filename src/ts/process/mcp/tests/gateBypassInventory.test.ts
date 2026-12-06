@@ -58,6 +58,26 @@ describe('routes to an MCP client', () => {
         expect(members).toEqual(['ts/process/mcp/irisclient.ts', 'ts/process/mcp/mcp.ts'])
     })
 
+    test('T33c the workspace-server listing and run clients never call a client method; the wsmcp: call is made inside mcp.ts', () => {
+        for (const path of ['ts/process/utility/runServerTools.ts', 'ts/process/mcp/runServerClients.ts', 'ts/process/mcp/libraryTransport.ts']) {
+            expect(readFileSync(join(ROOT, path), 'utf8'), path).not.toMatch(/\.callTool\(/)
+        }
+        const text = readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
+        const branch = text.slice(text.indexOf('async function callWorkspaceServer('), text.indexOf('async function dispatchToClient('))
+        expect(branch).toMatch(/\.callTool\(/)
+        expect(branch).toMatch(/getRunServerClient\(/)
+        expect(branch).not.toMatch(/ensureMCP\(|createMCPClient\(|registerMCP\(/)
+    })
+
+    test('T33b only the library transport reaches the library native fetch, and no plugin or module surface imports the transport', () => {
+        expect(callersOf(/\blibraryNativeFetch\b/)).toEqual(['ts/network/untrustedFetch.ts', 'ts/process/mcp/libraryTransport.ts'])
+        const importers = callersOf(/from\s+["'][^"']*\blibraryTransport["']/)
+        expect(importers).toEqual(['ts/process/mcp/mcplib.ts', 'ts/process/mcp/runServerClients.ts', 'ts/process/utility/runServerTools.ts'])
+        for (const path of importers) {
+            expect(path.startsWith('ts/plugins/'), path).toBe(false)
+        }
+    })
+
     test('the model-driven request paths reach tools through callTool, which is callMCPTool', () => {
         const text = readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
         expect(text).toMatch(/export async function callTool\([^)]*\)\s*\{\s*return await callMCPTool\(/)

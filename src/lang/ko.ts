@@ -5703,6 +5703,31 @@ export const languageKorean = {
             deviceOnlyNote: "작업 프리셋은 이 기기와 전체 .rtb 백업에 저장됩니다. .bin 백업에는 포함되지 않습니다.",
             globalSettingsNote: "유틸리티 요청은 추가 매개변수, 사고(thinking) 및 기타 샘플러 값 같은 나머지 전역 설정도 그대로 사용합니다. temperature라는 이름의 추가 매개변수는 여기에서 설정한 온도를 대체합니다.",
         },
+        servers: {
+            unreachable: (server: string) => `${server}에 연결할 수 없습니다. 이 답변에서는 해당 서버의 도구를 사용할 수 없습니다.`,
+            redirectRefused: (server: string) => `${server}이(가) 다른 주소로 리디렉션했습니다. 서버 설정에 최종 URL을 입력하세요.`,
+            needsLan: (server: string) => `${server}은(는) 로컬 네트워크에 있습니다. 도구를 사용하려면 해당 서버에 로컬 네트워크 접근을 허용하세요.`,
+            publicHttp: (server: string) => `${server}은(는) 이 기기나 로컬 IP 주소가 아닌 http:// 주소를 사용합니다. https:// URL 또는 서버의 로컬 IP 주소를 사용하세요.`,
+            invalidAddress: (server: string) => `${server}의 주소를 앱에서 사용할 수 없습니다. 서버 설정에 https:// URL을 입력하세요.`,
+            needsSignIn: (server: string) => `${server}에 로그인해야 합니다. 서버 페이지에서 로그인하세요.`,
+            needsSecret: (server: string) => `${server}에 비밀 값이 없습니다. 서버 설정에 입력하세요.`,
+            secretUnavailable: (server: string) => `${server}의 비밀 값을 지금은 읽을 수 없습니다. 잠시 후 다시 시도하세요.`,
+            desktopOnly: (server: string) => `${server}은(는) 데스크톱 앱에서만 실행됩니다.`,
+            appOnly: "워크스페이스 서버는 브라우저가 아닌 앱에서만 작동합니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.",
+            serverChanged: (server: string) => `이 답변을 시작하는 동안 ${server}이(가) 변경되었습니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
+            timedOut: (server: string) => `${server}이(가) 20초 안에 응답하지 않았습니다.`,
+            unavailableEntry: "이 워크스페이스에서 켜 둔 서버 중 하나를 찾을 수 없거나, 그 서버를 쓰려면 더 새로운 버전의 앱이 필요합니다.",
+            skippedTools: (server: string, count: number) => count === 1
+                ? `${server}의 도구 1개를 건너뛰었습니다: 이름이 잘못되었거나 중복됩니다.`
+                : `${server}의 도구 ${count}개를 건너뛰었습니다: 이름이 잘못되었거나 중복됩니다.`,
+            serverCap: (server: string, count: number) => count === 1
+                ? `${server}이(가) 64개를 넘는 도구를 제공하여 1개를 제외했습니다.`
+                : `${server}이(가) 64개를 넘는 도구를 제공하여 ${count}개를 제외했습니다.`,
+            runCap: (count: number) => count === 1
+                ? "한 답변에는 서버 도구를 128개까지만 넣을 수 있어 1개를 제외했습니다."
+                : `한 답변에는 서버 도구를 128개까지만 넣을 수 있어 ${count}개를 제외했습니다.`,
+            lanWarning: (server: string, host: string) => `${server}이(가) 로컬 네트워크의 ${host}에 연결하도록 허용하시겠습니까? 이 서버의 요청과 저장된 비밀 값이 ${host}(으)로 전송됩니다.`,
+        },
         workspaces: {
             pickerLabel: "워크스페이스",
             pickerNone: "워크스페이스 없음",
