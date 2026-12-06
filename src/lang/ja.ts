@@ -5886,6 +5886,8 @@ export const languageJapanese = {
                 sourceBundled: "組み込み",
                 sourceLibrary: "ライブラリ",
                 unnamed: "（名前なし）",
+                deletedName: "削除されたライブラリスキル",
+                unreadableName: "読み取れないライブラリスキル",
                 state: {
                     ok: "有効",
                     updated: "更新済み",

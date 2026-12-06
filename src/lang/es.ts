@@ -5745,6 +5745,8 @@ export const languageSpanish = {
                 sourceBundled: "Integrada",
                 sourceLibrary: "Biblioteca",
                 unnamed: "(sin nombre)",
+                deletedName: "Habilidad de la biblioteca eliminada",
+                unreadableName: "Habilidad de la biblioteca ilegible",
                 state: {
                     ok: "Activada",
                     updated: "Actualizada",

@@ -5732,6 +5732,8 @@ export const languageVietnamese = {
                 sourceBundled: "Tích hợp sẵn",
                 sourceLibrary: "Thư viện",
                 unnamed: "(chưa đặt tên)",
+                deletedName: "Kỹ năng thư viện đã bị xóa",
+                unreadableName: "Kỹ năng thư viện không đọc được",
                 state: {
                     ok: "Đã bật",
                     updated: "Đã cập nhật",

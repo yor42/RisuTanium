@@ -159,6 +159,21 @@
 
     const skillEncoder = new TextEncoder()
 
+    // A library reference is keyed by an internal id, never a readable name; without a resolved name the row says what happened instead.
+    // A bundled id is the skill's own name, so it stays readable.
+    function skillRowName(row: ResolvedSkillRef): string {
+        if (row.name !== undefined) {
+            return escapeBidiControls(row.name)
+        }
+        if (row.ref === null) {
+            return lib.skills.unnamed
+        }
+        if (row.ref.src === 'bundled') {
+            return escapeBidiControls(row.ref.id)
+        }
+        return row.state === 'missing' ? lib.skills.deletedName : lib.skills.unreadableName
+    }
+
     // The text a built-in skill is copied as: its header is rebuilt from the parsed fields, quoted so any value stays one string.
     function bundledSkillText(skill: { name: string, description: string, version?: string, body: string }): string {
         const header = [`name: ${JSON.stringify(skill.name)}`, `description: ${JSON.stringify(skill.description)}`]
@@ -500,7 +515,7 @@
                         {#each skillRows as row (row.index)}
                             <li class="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 {row.state === 'ok' ? 'border-darkborderc' : 'border-draculared'}" data-testid="workspace-skill">
                                 <div class="flex min-w-0 flex-1 flex-col">
-                                    <span class="break-words font-bold" data-testid="workspace-skill-name">{escapeBidiControls(row.name ?? row.ref?.id ?? lib.skills.unnamed)}</span>
+                                    <span class="break-words font-bold" data-testid="workspace-skill-name">{skillRowName(row)}</span>
                                     <span class="text-sm text-textcolor2" data-testid="workspace-skill-source">{row.ref === null ? lib.skills.unnamed : row.ref.src === 'bundled' ? lib.skills.sourceBundled : lib.skills.sourceLibrary}</span>
                                     <span class="text-sm font-bold {row.state === 'ok' ? 'text-textcolor2' : 'text-draculared'}" data-testid="workspace-skill-state">{lib.skills.state[row.state]}</span>
                                     {#if row.state === 'updated'}
