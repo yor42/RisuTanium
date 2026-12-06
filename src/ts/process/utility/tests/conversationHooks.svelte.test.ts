@@ -679,7 +679,7 @@ describe('S13: the event facts reach the rules', () => {
         expect(system().endsWith(`${HEAD}- Reply: Seen.`)).toBe(true)
     })
 
-    test('(N) S13b the typed message alone never fires an after-reply text rule', async () => {
+    test('(G) S13b the typed message alone never fires an after-reply text rule', async () => {
         addRule({ label: 'Reply', on: 'after-reply', do: 'context', text: 'Seen.', when: { textContains: ['magic'] } })
         ok('a plain reply')
         await sendUtility('p1', 'magic in the message')
@@ -749,7 +749,7 @@ describe('S13: the event facts reach the rules', () => {
         expect(sent).toContain(`- L4: ${'d'.repeat(100)}`)
     })
 
-    test('(G) S13g a conversation without a workspace carries no rules block, in Utility and Hybrid', async () => {
+    test('(N) S13g a conversation without a workspace carries no rules block, in Utility and Hybrid', async () => {
         addRule(ctx('Start', 'R.', 'run-start'))
         await sendUtility('p1', 'control')
         expect(system()).toContain('Workspace rules set by the user:')
