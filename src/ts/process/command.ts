@@ -16,8 +16,9 @@ import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./t
 import { language } from "src/lang";
 import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear } from "./chatTree";
-import { BUILTIN_COMMANDS, findCommand, type CommandEntry } from "./commandRegistry";
-import { failText, generatedHelp, postLineFollowUps, runShortcut, type CommandLine } from "./commandShortcuts";
+import { BUILTIN_COMMANDS, customCommandEntry, findCommand, splitCommandLine, type CommandEntry } from "./commandRegistry";
+import { effectOf, failText, generatedCustomHelp, generatedHelp, noteInnerEffect, postLineFollowUps, runShortcut, type CommandLine, type ShortcutCtx } from "./commandShortcuts";
+import { activeCustoms, fillSegment, fillSlots, findActiveCustom, type ActiveCustom } from "./customCommands";
 import * as composerDrafts from "./composerDrafts.svelte";
 import { liveMember, memberName } from "./groupMembers";
 import { DBState } from "../stores.svelte";
@@ -118,38 +119,7 @@ setSettlePort({
 // `/getvar`, `/?` and an unknown command. `/setinput` writes the composer's
 // draft and so is a writing command.
 
-/**
- * The segments of a command line, each with the offset of its untrimmed text
- * in `text`. A `"` toggles protection of the `|` after it; an unquoted run of
- * one or two `|` separates commands, and two leave an empty command between
- * them; an unquoted run of three or more stays in the command's text
- * (`/multisend` splits its segments on it).
- */
-export function splitCommandLine(text:string):{ text: string, start: number }[] {
-    const segments:{ text: string, start: number }[] = []
-    let lastIndex = 0
-    let quoteDepth = false
-    for(let i = 0; i<text.length; i++){
-        const char = text[i]
-        if(char === '"'){
-            quoteDepth = !quoteDepth
-        }
-        else if(char === '|' && quoteDepth === false){
-            let run = 1
-            while(text[i + run] === '|'){
-                run++
-            }
-            if(run >= 3){
-                i += run - 1
-                continue
-            }
-            segments.push({ text: text.slice(lastIndex, i), start: lastIndex })
-            lastIndex = i+1
-        }
-    }
-    segments.push({ text: text.slice(lastIndex), start: lastIndex })
-    return segments
-}
+export { splitCommandLine }
 
 export async function processMultiCommand(command:string, ctx:CommandContext) {
     const shared = ctx.shared ?? createRunShared(ctx.origin, ctx.signal)
@@ -168,9 +138,9 @@ export async function processMultiCommand(command:string, ctx:CommandContext) {
         // The state every command of this line reads. `subject`, `hint` and
         // `ownsWindow` start as the line's chat; `/new` and `/chat` move all three
         // (and set `switchTo`) to the chat they name. Further fields are written while it runs:
-        // `failedAt` by the failure path of a command, `ran` and `ranAt` by the
-        // dispatcher below and `followUps` by `postFollowUpCommand` in
-        // `commandShortcuts.ts`.
+        // `failedAt` by the failure path of a command, `ran`, `ranAt`, `inside`
+        // and `pending` by the dispatcher below and `followUps` by
+        // `postFollowUpCommand` in `commandShortcuts.ts`.
         const started: CommandLine = {
             subject,
             hint: ctx.hint,
@@ -179,6 +149,8 @@ export async function processMultiCommand(command:string, ctx:CommandContext) {
             ran: [],
             ranAt: [],
             followUps: [],
+            inside: { segment: -1, name: '', ran: [], setInput: false, deferred: false },
+            pending: [],
             shared,
             switchTo: null,
         }
@@ -261,12 +233,36 @@ function ranNameOf(entry: CommandEntry | null, command:string):string{
 }
 
 async function processCommand(command:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:{ count: number }):Promise<false | string>{
+    const parsed = commandParser(command, pipe)
+    // Read before the command awaits anything: a custom stays the one this segment started as.
+    const custom = parsed.entry === null ? findActiveCustom(DBState.db.slashCommands, parsed.commandName, parsed.slashed) : null
+    const inside = { segment: index, name: custom ? `/${custom.name}` : '', ran: [] as string[], setInput: false, deferred: false }
+    line.inside = inside
     const deferredBefore = line.followUps.length
     const result = await runCommand(command, pipe, ctx, line, index, recursion)
-    // A deferred follow-up has not run yet, so it is not named as run.
-    if(result !== false && line.followUps.length === deferredBefore){
-        line.ran.push(ranNameOf(commandParser(command, pipe).entry, command))
+    if(result === false){
+        return result
+    }
+    if(!custom){
+        // A deferred follow-up has not run yet, so it is not named as run.
+        if(effectOf(parsed.entry, line.followUps.length > deferredBefore) !== 'deferred'){
+            line.ran.push(ranNameOf(parsed.entry, command))
+            line.ranAt.push(index)
+        }
+        return result
+    }
+    // A custom counts as run exactly when something inside it ran. One that only wrote the draft counts as a typed
+    // `/setinput`, and one that only deferred a follow-up counts as nothing, so the put-back walks back over either.
+    if(inside.ran.length > 0){
+        line.ran.push(`/${custom.name}`)
         line.ranAt.push(index)
+    }
+    else if(inside.setInput){
+        line.ran.push('/setinput')
+        line.ranAt.push(index)
+    }
+    if(inside.setInput || inside.deferred){
+        line.pending.push({ segment: index, name: `/${custom.name}` })
     }
     return result
 }
@@ -283,10 +279,29 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
         return false
     }
     const currentChar = resolved.owner
-    let {entry, arg, namedArg, rawArg} = commandParser(command, pipe)
+    let {entry, arg, namedArg, rawArg, commandName, slashed} = commandParser(command, pipe)
 
     if(entry?.writes || entry?.writesWhen?.(arg || pipe)){
         ctx.noteWrite?.()
+    }
+
+    // The failure path of a new command: the reason in a toast, the line stopped at this top-level segment.
+    const fail: ShortcutCtx['fail'] = (key, args, options) => {
+        if(!options?.silent){
+            alertToast(failText(key, args))
+        }
+        line.failedAt ??= index
+        return false
+    }
+
+    // A built-in always matches first. The argument is not CBS-parsed here: a custom reads the text as typed, and the
+    // command it expands to parses its own argument once.
+    if(!entry){
+        const custom = findActiveCustom(DBState.db.slashCommands, commandName, slashed)
+        if(custom){
+            ctx.noteWrite?.()
+            return runCustom(custom, rawArg, pipe, ctx, line, index, recursion, fail)
+        }
     }
 
     // A name is the whole argument text: `=` and `|` inside it stay part of it.
@@ -318,13 +333,7 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
             line,
             segment: index,
             signal: ctx.signal,
-            fail: (key, args, options) => {
-                if(!options?.silent){
-                    alertToast(failText(key, args))
-                }
-                line.failedAt ??= index
-                return false
-            },
+            fail,
             ask: (askEntry, resolvedLine) => source === 'user' ? true : askTrigger(askEntry, resolvedLine, {
                 shared: line.shared,
                 from: ctx.triggerSource,
@@ -588,7 +597,7 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
             return pipe
         }
         case '?':{
-            alertMd(language.slashCommandHelp + generatedHelp(BUILTIN_COMMANDS))
+            alertMd(language.slashCommandHelp + generatedHelp(BUILTIN_COMMANDS) + generatedCustomHelp(activeCustoms(DBState.db.slashCommands, 'chat')))
             return 'help'
         }
 
@@ -597,6 +606,94 @@ async function runCommand(command:string, pipe:string, ctx:CommandContext, line:
     return false
 }
 
+
+const MAX_EXPANSION_DEPTH = 3
+const MAX_EXPANSIONS_PER_RUN = 16
+
+/**
+ * Runs a custom command on the line it was typed in: the same `line`, `ctx`, `recursion` and `shared`, through
+ * `runCommand`, so a `/new` inside it switches at the end of the outer line and every inner command asks for itself.
+ * Every inner command reports the outer segment `index`, so a failure puts the line back from the custom. `pipe` goes
+ * in as the first inner pipe and the last one comes out.
+ */
+async function runCustom(custom:ActiveCustom, rawArg:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:{ count: number }, fail:ShortcutCtx['fail']):Promise<false | string>{
+    const shared = line.shared
+    if(shared.depth >= MAX_EXPANSION_DEPTH || shared.expansions >= MAX_EXPANSIONS_PER_RUN){
+        return fail('slashFailCustomLimit', [custom.name])
+    }
+    shared.expansions++
+    shared.depth++
+    try {
+        if(custom.kind === 'text'){
+            return await runTextCustom(custom, rawArg, ctx, line)
+        }
+        // The stored text is split first and slots are filled inside each segment's argument afterwards, so a
+        // typed value never adds, removes or renames a segment.
+        let innerPipe = pipe
+        for(const segment of splitCommandLine(custom.expansion)){
+            if(ctx.signal?.aborted){
+                return false
+            }
+            const text = fillSegment(segment.text.trim(), rawArg)
+            const parsed = commandParser(text, innerPipe)
+            const innerCustom = parsed.entry === null && findActiveCustom(DBState.db.slashCommands, parsed.commandName, parsed.slashed) !== null
+            if(parsed.entry === null && !innerCustom){
+                return fail('slashFailCustomUnknown', [`/${custom.name}`, text.split(' ').find((token) => token !== '') ?? text])
+            }
+            const deferredBefore = line.followUps.length
+            const result = await runCommand(text, innerPipe, ctx, line, index, recursion)
+            if(result === false){
+                return false
+            }
+            // A custom inside this one records what ran inside itself.
+            if(!innerCustom){
+                noteInnerEffect(line, ranNameOf(parsed.entry, text), effectOf(parsed.entry, line.followUps.length > deferredBefore))
+            }
+            innerPipe = result
+        }
+        return innerPipe
+    }
+    finally {
+        shared.depth--
+    }
+}
+
+/**
+ * A text custom outside the composer's one-segment line: its text is posted to the line's chat as a message, never
+ * through `/multisend` (no `clear`, no `|||` split). A trigger's line asks first.
+ */
+async function runTextCustom(custom:ActiveCustom, rawArg:string, ctx:CommandContext, line:CommandLine):Promise<false | string>{
+    if(commandSourceOf(ctx) === 'trigger'){
+        // The result is awaited before it is tested: a pending promise is truthy.
+        const yes = await askTrigger(customCommandEntry(custom.name), `/${custom.name} ${rawArg.trim()}`.trimEnd(), {
+            shared: line.shared,
+            from: ctx.triggerSource,
+            subject: line.subject,
+            signal: ctx.signal,
+        })
+        if(!yes){
+            return false
+        }
+    }
+    const subject = line.subject
+    const resolved = subject.resolve()
+    if(!resolved){
+        return false
+    }
+    // Replies are generated under the rule `/multisend` uses, read before the post.
+    const chatKey = { chaId: subject.origin.chaId, chatId: subject.origin.chatId }
+    const generates = sendRefusalIn(chatKey) === null && (line.ownsWindow === true || !composerWindowFor(chatKey))
+    resolved.chat.message.push({
+        role: 'user',
+        data: fillSlots(custom.expansion, rawArg),
+    })
+    subject.mark()
+    if(generates){
+        await sendChat(-1, { origin: subject.origin, originHint: line.hint, signal: ctx.signal })
+    }
+    noteInnerEffect(line, `/${custom.name}`, 'ran')
+    return ''
+}
 
 /**
  * The `key="value with spaces"` arguments of `rawArg` for the allowed keys and

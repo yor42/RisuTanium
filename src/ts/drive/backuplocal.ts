@@ -85,6 +85,7 @@ import { irisHistoryPresent } from "../iris/irisDialogue";
 import { isPlaceholder } from "../process/utility/conversations/conversationModel";
 import { countChatDrafts } from "../chatDraftsModel";
 import { flushPersistedDrafts } from "../draftContentOrphanGate";
+import { readCustoms } from "../process/customCommands";
 
 function getBasename(data:string){
     const baseNameRegex = /\\/g
@@ -343,6 +344,9 @@ async function exportCopyOf(db: Database, inlined: ReadonlyMap<string, Database[
     // The MCP server records and their secret slots are fork-only and have no place in a .bin (the export confirm names them
     // first); the key is removed, not set to undefined, and the page keeps its value.
     delete plain.utilityMcpServers
+    // The custom slash commands have no place in a .bin (the export confirm names them first); the key is removed, not set to
+    // undefined, and the page keeps its value.
+    delete plain.slashCommands
     // Upstream resolves a loadout's preset by name only. A loadout whose preset id resolves carries that preset's current
     // name in the copy, so both builds select the same preset; the page's loadouts are never changed.
     if (Array.isArray(db.loadouts) && Array.isArray(db.botPresets)) {
@@ -1169,6 +1173,39 @@ async function confirmOmitMcpServers(session: ExportSession, names: readonly str
 }
 
 /**
+ * What a `.bin` leaves out of the custom slash commands: one label per record (name, or position when there is no readable
+ * name), the position label of a container that is not an array, and how many of them this version cannot read (a container
+ * that is not an array counts as one). An absent field or an empty array names nothing, and then nothing is asked.
+ */
+function slashCommandsLeftOut(db: Database): { names: string[], unreadable: number } {
+    const stored: unknown = db.slashCommands
+    if (Array.isArray(stored)) {
+        const names = stored.map((record: unknown, index) => {
+            const name = typeof record === 'object' && record !== null ? (record as { name?: unknown }).name : undefined
+            return typeof name === 'string' && name.trim() !== '' ? name : `#${index + 1}`
+        })
+        return { names, unreadable: readCustoms(stored).filter((view) => !view.readable).length }
+    }
+    return stored !== undefined ? { names: ['#1'], unreadable: 1 } : { names: [], unreadable: 0 }
+}
+
+/**
+ * Asks, before the writer opens, whether to create the backup without the custom slash commands (a `.bin` has no place for
+ * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
+ * writes nothing.
+ */
+async function confirmOmitSlashCommands(session: ExportSession, left: { names: readonly string[], unreadable: number }): Promise<boolean> {
+    const present = left.names.length > 0
+    return await confirmDuringExport(session, present, async () => {
+        if (!present) {
+            return true
+        }
+        const shown = shownPromptNames(left.names)
+        return await alertConfirm(language.backupSlashCommandsConfirm(language.settingsShellDataLeaveOutSlashCommands(left.names.length, left.unreadable), shown, left.names.length - shown.length))
+    })
+}
+
+/**
  * Asks, before the writer opens, whether to create the backup without the Iris conversations (a `.bin` has no place for
  * them; this device keeps them and a `.rtb` carries them). True when there are none or the person confirms; declining
  * writes nothing.
@@ -1237,7 +1274,7 @@ async function confirmOmitTaskParameters(session: ExportSession, left: { lines: 
 }
 
 /**
- * The fork-only consent before the writer opens: the fourteen per-kind prompts, or one answer to `options.askLeaveOut` that
+ * The fork-only consent before the writer opens: the fifteen per-kind prompts, or one answer to `options.askLeaveOut` that
  * names every present kind. A summary with nothing in it asks nothing. An unanswered summary (`null`) falls back to the
  * per-kind prompts, so a sheet that could not be shown never turns the consent silent. `true` when the export may go on.
  */
@@ -1265,11 +1302,12 @@ async function confirmForkOnlyLeaveOut(session: ExportSession, options: BackupEx
         && await confirmOmitConversations(session, conversationsLeftOut(db))
         && await confirmOmitSkillLibrary(session, skillLibraryLeftOut(db))
         && await confirmOmitMcpServers(session, mcpServersLeftOut(db))
+        && await confirmOmitSlashCommands(session, slashCommandsLeftOut(db))
     const ask = options.askLeaveOut
     if (ask === undefined) {
         return await perKind()
     }
-    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db) })
+    const summary = binLeaveOutSummary({ chats: forkOnlyLabels, taskPresets: taskPresetLabels(db), workspaces: workspaceLabels(db), workspacesConfigured: configuredWorkspaceLabels(db), themePacks: themePackLabels(db), usageStats: hasUsageData(db), chroMemory: chroMemoryLeftOut(db, vectors), chatDrafts: chatDraftsLeftOut(db), presetLocks: forkOnlyLockIds(db), taskParameters: taskParameterLeaveOut(db), irisHistory, utilityConversations: conversationsLeftOut(db), skillLibrary: skillLibraryLeftOut(db), mcpServers: mcpServersLeftOut(db), slashCommands: slashCommandsLeftOut(db) })
     if (summary.length === 0) {
         return true
     }

@@ -13,6 +13,7 @@
     import PromptSettings from '../Setting/Pages/PromptSettings.svelte'
     import ModuleSettings from '../Setting/Pages/Module/ModuleSettings.svelte'
     import HotkeySettings from '../Setting/Pages/HotkeySettings.svelte'
+    import SlashCommandsSettings from '../Setting/Pages/SlashCommandsSettings.svelte'
     import UsageStatisticsPage from '../Setting/Pages/UsageStatisticsPage.svelte'
     import AdvancedShellPage from './AdvancedShellPage.svelte'
     import ConnectionsShellPage from './ConnectionsShellPage.svelte'
@@ -38,8 +39,9 @@
     let { index, phone, scrollMemory }: Props = $props()
 
     // The views still drawn by the legacy pages with scheme utilities (BotSettings, OtherBotSettings, PromptSettings,
-    // ModuleSettings, HotkeySettings, UsageStatisticsPage). A native page never carries the host: its rows and controls do.
-    const LEGACY_VIEWS: ReadonlySet<number> = new Set([1, 2, 13, 14, 15, 17])
+    // ModuleSettings, HotkeySettings, SlashCommandsSettings, UsageStatisticsPage). A native page never carries the host:
+    // its rows and controls do.
+    const LEGACY_VIEWS: ReadonlySet<number> = new Set([1, 2, 13, 14, 15, 17, 20])
 
     let scroller = $state<HTMLElement>()
     let heading = $state<HTMLElement>()
@@ -159,6 +161,8 @@
                     <ModuleSettings />
                 {:else if current === 15}
                     <HotkeySettings />
+                {:else if current === 20}
+                    <SlashCommandsSettings />
                 {:else if current === 17}
                     <UsageStatisticsPage />
                 {:else if current === 18 || current === 19}

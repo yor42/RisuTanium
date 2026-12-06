@@ -1,6 +1,50 @@
+# #1386 slash command engine — stage handoff after S5 (#1403, 2026-12-06)
+
+S5 is the last stage of the plan's delivery order. The S3b, S3a, S4, S2, S1 and plan-stage handoffs follow below, unchanged.
+
+## Completed in S5
+
+- PR from branch `claude/slash-s5` (`Closes #1403`), stage base origin/main 1eb44fbd0 (S3b merge), rebased on current main before the push. Tier 2, critical contracts save-format and security-boundary.
+- Plan: designer stage addendum in three deltas on PLAN.md v4 S5: `S5-PLAN-v1.md`, `S5-PLAN-v2.md`, `S5-PLAN.md` (v3, with a mechanism reconsideration at the second consecutive substantive reject: one inner-effect record per segment, from which `processCommand` derives `line.ran`). Gate 1 opus-reviewer: round 1 [REJECT] (F1, F2), round 2 [REJECT] (N1-N3), round 3 [EDITORIAL] (O1-O5, carried as G1-G5 in `gates/s5-gate1-amendments.md`). The reject streak stopped at two; no advisor escalation was due.
+- Decisions: `Agents/mc/slash-s5.md` MC-8440 (a failure inside a custom puts the line back from the custom and names what ran inside it), MC-8441 (editor is a second view on the settings shell's Shortcuts page; legacy menu entry), MC-8442 (an unknown command inside a custom fails the custom with a toast).
+- Implementation in three serial Sonnet coder dispatches (A engine, B persistence, C editor and suggest), then the translator (7 locales, 40 keys each) and one remediation round after Gate 2.
+- Gate 2 opus-reviewer (xhigh): round 1 [REJECT] (S1: the editor's add used `crypto.randomUUID`, missing on plain-HTTP self-hosting; E1-E9), remediated; round 2 [APPROVE] (N1 editorial, known limitation). Records: `gates/s5-gate2-r1.md`, `gates/s5-gate2-r2.md`.
+
+## What S5 adds
+
+- `src/ts/process/customCommands.ts` (new): format v1 note and record type, `readCustoms` (any non-array value reads as no customs), validation, `activeCustoms`/`findActiveCustom` (slashed only, built-ins first, first valid wins), slot filling after the split, `kindOf` on the stored text, editor writers (add with a `uuid` id, edit keeping unknown keys, R30 name-only rename, delete by identity on the live array), `composerTextExpansion`.
+- Engine (`command.ts`, `commandRegistry.ts`, `commandShortcuts.ts`, `runShared.ts`): `RunShared.expansions`/`depth` (3 deep, 16 per outermost run, depth released in a `finally`); command customs run their segments through `runCommand` on the same line, ctx, recursion and `shared` (A2); text customs take their own R22 path with the trigger ask; `line.pending` and the inner-effect record drive the put-back and the "already ran" and "did not take effect" notices; help lists active customs. `splitCommandLine` moved to `commandRegistry.ts` and is re-exported from `command.ts`.
+- Composer (`composerActions.svelte.ts`): a one-segment text custom resolves before `refuseGeneration` and is sent as the message; a refusal restores the typed line.
+- Persistence: `Database.slashCommands` type; `EXCLUDED_BY_NAME` entry (settings-only `.rtb`); `.bin` export deletes the field, names it in the data sheet and as the 15th per-kind confirm (`confirmOmitSlashCommands`), with count, unreadable count and names; `.bin` import keeps the page value verbatim through the overlay Pick lists and drops the file key. No REQ token; `allowedDbKeys` unchanged.
+- Editor: `src/lib/Setting/Pages/SlashCommandsSettings.svelte` (validate on blur, counters, badges, alphabetical, read-only for a non-array container), settings shell view `slashCommands` on the Shortcuts page, legacy menu button (index 20, before Hotkey so the existing Statistics pin holds); autocomplete lists active customs with their descriptions.
+
+## Test and gate results
+
+- New test files: `slashS5.engine.test.ts`, `slashS5.composer.svelte.test.ts`, `slashS5.trigger.svelte.test.ts`, `slashS5.model.test.ts`, `slashS5.suggest.test.ts`, `SlashCommandsSettings.svelte.test.ts`, `binExportSlashCommands.svelte.test.ts`, `binImportSlashCommands.svelte.test.ts`, `rtb/rtbExportSlashCommands.test.ts`, `rtb/settingsExcludesSlashCommands.test.ts`, `store2/slashCommandsKind.test.ts`; rows added in `binLeaveOut.test.ts`, `dataLeaveOutSheet.test.ts`, `settingsPages.test.ts`, `schemeHostCensus.svelte.test.ts`.
+- Red on base 1eb44fbd0: every R row fails on assertions (engine, trigger, composer: 66 of 72 at the time, the 6 passing rows being guards; persistence: 22 base failures; the model and editor modules do not exist on base). The S1 reproducers fail on the pre-fix code with the `randomUUID` TypeError.
+- Mutants: every M5 mutant of the plan for each dispatch, the Gate 1 additions and the Gate 2 mutants (M5.21 on the real `allowedDbKeys` import, G2M10) killed; M5.2 killed by the T5.7 rows. Equivalent: M5.1 (a built-in-named custom is never active), M5.50 (N1), M5.59 (G5).
+- After remediation: 416 test files, 7585 tests passed (slash, drive, Setting/Pages, lang); repo-wide source-scan set 181 files passed; `pnpm check` 0 errors (5 pre-existing warnings).
+
+## Leftovers and known limitations
+
+- Gate 2 r2 N1: the R22 row pins the null branch but not that the chat is resolved again after the trigger ask (mutant G2R2-M1, resolve hoisted above the ask, survives the S5 rows; one assertion on the removed chat's message count kills it, shown in the reviewer's scratch). The code is correct today.
+- Gate 2 r1 E8: `slashDescCustom` is set on the run-local custom entry but never shown (the ask prompt does not read `descKey`).
+- 360 px is checked structurally in jsdom (tap-target classes, single column); the live check is device row D5.
+- The legacy `Settings.svelte` menu button has no direct test; the shell side is pinned.
+- R-s5a..R-s5e (S5-PLAN-v1.md) and R-g, R-h, R-i (PLAN.md) stand.
+- Korean strings await the maintainer's review.
+- Device rows owed (synthetic data): D5 (PLAN.md) on Note 9 — editor at 360 dp; `/ooc hi` as a text custom and a command custom; `.bin` export names the leave-out from the old settings page and from the data sheet; one save pass with 100×2000 Korean characters (soft).
+- Plan leftovers unchanged (PLAN.md "Requirements and scope", out of scope): Utility customs (`surfaces` reserved), aliases, per-character or per-module customs, names containing `"`.
+
+## Next stage
+
+None: S5 completes the #1386 delivery order. Remaining work is the owed device rows (D1-D5 across stages) and the leftovers above.
+
+---
+
 # #1386 slash command engine — stage handoff after S3b (#1402, 2026-12-06)
 
-The S3a, S4, S2, S1 and plan-stage handoffs follow below, unchanged. This section is the current resume point for S5.
+The S3a, S4, S2, S1 and plan-stage handoffs follow below, unchanged. This section was the resume point for S5.
 
 ## Completed in S3b
 

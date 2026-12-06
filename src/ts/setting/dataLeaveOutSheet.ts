@@ -109,6 +109,10 @@ export function leaveOutSheetDef(summary: readonly BinLeaveOutEntry[]): PatternW
                 appItems.push(language.settingsShellDataLeaveOutMcpServers(entry.count));
                 named.push(namedLine(language.settingsShellDataKindMcpServers, shownPromptNames(entry.names), entry.count));
                 break;
+            case 'slashCommands':
+                appItems.push(language.settingsShellDataLeaveOutSlashCommands(entry.count, entry.unreadable));
+                named.push(namedLine(language.settingsShellDataKindSlashCommands, shownPromptNames(entry.names), entry.count));
+                break;
         }
     }
     if (appItems.length > 0) {
@@ -146,6 +150,7 @@ export function leftOutKindLabels(summary: readonly BinLeaveOutEntry[]): string[
             case 'utilityConversations': return language.settingsShellDataKindConversations;
             case 'skillLibrary': return language.settingsShellDataKindSkillLibrary;
             case 'mcpServers': return language.settingsShellDataKindMcpServers;
+            case 'slashCommands': return language.settingsShellDataKindSlashCommands;
         }
     });
 }

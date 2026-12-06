@@ -5,6 +5,7 @@ import { fillLang } from 'src/lang/fill'
 import { DBState } from '../stores.svelte'
 import { createSendSubject, originOf, type OriginHint, type RunSubject } from './chatOrigin'
 import type { CommandEntry } from './commandRegistry'
+import type { CustomView } from './customCommands'
 import type { CommandSource } from './command'
 import { postFollowUp, type ChatTarget, type FollowUpAction } from './commandFollowUps'
 import type { PostedFollowUp, RunShared, SwitchTarget } from './runShared'
@@ -42,6 +43,9 @@ export interface PendingFollowUp {
  * them) and `ranAt` their segments. `/new` and `/chat` move `subject`, `hint`
  * and `ownsWindow` to the chat they name and record it in `switchTo`; the
  * shown chat itself moves only when the run ends (`settleRun`).
+ * `inside` is what the commands inside the current top-level segment's custom
+ * command did, and `pending` names each custom segment that ended well with a
+ * draft value or a follow-up still to take effect; both exist for the put-back.
  */
 export interface CommandLine {
     subject: RunSubject
@@ -51,8 +55,52 @@ export interface CommandLine {
     ran: string[]
     ranAt: number[]
     followUps: PendingFollowUp[]
+    inside: InsideRecord
+    pending: PendingEffect[]
     shared: RunShared
     switchTo: SwitchTarget | null
+}
+
+/** What happened inside the custom command of one top-level segment, at any depth. A segment that is no custom leaves it empty. */
+export interface InsideRecord {
+    segment: number
+    /** `/name` of the custom the segment typed, or '' when it typed none. */
+    name: string
+    /** The commands that ran inside it, in order. */
+    ran: string[]
+    /** A `/setinput` ran inside it. */
+    setInput: boolean
+    /** A `/reroll` or `/continue` was deferred inside it. */
+    deferred: boolean
+}
+
+/** A custom segment that ended well but left a draft value or a deferred follow-up that only takes effect if the line goes on. */
+export interface PendingEffect {
+    segment: number
+    name: string
+}
+
+export type InnerEffect = 'ran' | 'deferred' | 'setinput'
+
+/** How a command that returned non-false counts: deferred when it queued a follow-up, `/setinput` for the draft, else ran. */
+export function effectOf(entry: CommandEntry | null, deferredSomething: boolean): InnerEffect {
+    if (deferredSomething) {
+        return 'deferred'
+    }
+    return entry?.id === 'setinput' ? 'setinput' : 'ran'
+}
+
+/** Records what a command inside a custom did on the current segment's record. */
+export function noteInnerEffect(line: CommandLine, name: string, kind: InnerEffect): void {
+    if (kind === 'ran') {
+        line.inside.ran.push(name)
+    }
+    else if (kind === 'setinput') {
+        line.inside.setInput = true
+    }
+    else {
+        line.inside.deferred = true
+    }
 }
 
 /** The language keys a failure may name. Every one is a string or a function of at most two strings. */
@@ -66,6 +114,8 @@ export type FailKey =
     | 'slashFailOffScreen'
     | 'slashFailArchived'
     | 'slashFailColdChat'
+    | 'slashFailCustomLimit'
+    | 'slashFailCustomUnknown'
 
 type FailText = string | ((first: string, second: string) => string)
 
@@ -398,6 +448,19 @@ export function generatedHelp(entries: readonly CommandEntry[]): string {
         text += `\n            # /${entry.names[0]}${args ? ` ${args}` : ''}`
         const description = language[entry.descKey]
         text += `\n            - ${typeof description === 'string' ? description : ''}`
+    }
+    return text
+}
+
+/** The help tail for the user's own commands, in the line format of `generatedHelp`: a heading, then one entry per active custom. Nothing when there are none. */
+export function generatedCustomHelp(views: readonly Pick<CustomView, 'name' | 'description'>[]): string {
+    if (views.length === 0) {
+        return ''
+    }
+    let text = `\n            ## ${language.slashHelpCustomHeading}`
+    for (const view of views) {
+        text += `\n            # /${view.name}`
+        text += `\n            - ${view.description ?? ''}`
     }
     return text
 }

@@ -242,7 +242,60 @@ export function cutFirstSlashArg(raw: string): { token: string, rest: string } |
     return { token: raw.slice(at, end), rest: raw.slice(end) }
 }
 
+/**
+ * The segments of a command line, each with the offset of its untrimmed text
+ * in `text`. A `"` toggles protection of the `|` after it; an unquoted run of
+ * one or two `|` separates commands, and two leave an empty command between
+ * them; an unquoted run of three or more stays in the command's text
+ * (`/multisend` splits its segments on it). Pure, so the custom command model
+ * cuts a stored expansion exactly as a typed line is cut.
+ */
+export function splitCommandLine(text:string):{ text: string, start: number }[] {
+    const segments:{ text: string, start: number }[] = []
+    let lastIndex = 0
+    let quoteDepth = false
+    for(let i = 0; i<text.length; i++){
+        const char = text[i]
+        if(char === '"'){
+            quoteDepth = !quoteDepth
+        }
+        else if(char === '|' && quoteDepth === false){
+            let run = 1
+            while(text[i + run] === '|'){
+                run++
+            }
+            if(run >= 3){
+                i += run - 1
+                continue
+            }
+            segments.push({ text: text.slice(lastIndex, i), start: lastIndex })
+            lastIndex = i+1
+        }
+    }
+    segments.push({ text: text.slice(lastIndex), start: lastIndex })
+    return segments
+}
+
 /** `lookupCommand` over the built-in commands. */
 export function findCommand(name: string | undefined, surface: CommandSurface, slashed: boolean): CommandEntry | null {
     return lookupCommand(BUILTIN_COMMANDS, name, surface, slashed)
+}
+
+/**
+ * The entry of a custom command, for the write note and the trigger ask only. It is never part of `BUILTIN_COMMANDS`, so
+ * a built-in name always resolves before a custom one.
+ */
+export function customCommandEntry(name: string): CommandEntry {
+    return {
+        id: `custom:${name}`,
+        names: [name],
+        origin: 'custom',
+        upstream: false,
+        surfaces: ['chat'],
+        writes: true,
+        triggerAsk: true,
+        quotedNamed: [],
+        args: [TEXT],
+        descKey: 'slashDescCustom',
+    }
 }
