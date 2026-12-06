@@ -88,7 +88,7 @@ import { noteReplyArrived } from "../storage/saveRequestProbe";
 import { activeUnits, type ActiveUnitKey } from "./activeUnits";
 import { selectedChatKey, sendRefusalIn } from "./sendAdmission";
 import { beginWork, createSendSubject, isShownChat, registerWork, resolveOriginWithHint, type Origin, type OriginContext, type SendSubject, type WorkHandle, type WorkKind, type WorkStop } from "./chatOrigin";
-import { noteTurnReached, publishUnit, releaseUnit, setProcessStage } from "./generationOwnership.svelte";
+import { noteTurnReached, notifyChatReleased, publishUnit, releaseUnit, setProcessStage } from "./generationOwnership.svelte";
 import { addActiveStream, addReplySpeaker, noteStreamReceived, noteStreamText } from "./activeStreams";
 import { splitAtOpenCbsSpan } from "../chatShell/streamSpans";
 import { isChatOnScreen } from "./chatOnScreen.svelte";
@@ -528,12 +528,17 @@ export async function sendChat(chatProcessIndex = -1, arg: SendChatArg = {}): Pr
             try {
                 settleSendChatCall(entry)
             } finally {
-                // After the registration has ended, so the chat no longer reads as writing when the chip appears. Its own
-                // try: a failing notice must not turn a finished send into a failed one.
+                // The chat is free of this send: a follow-up waiting for it starts after this finally has returned.
                 try {
-                    announceReply(announcement, callerSignal, nativeAnnounced)
-                } catch (error) {
-                    console.error('The reply notice could not be posted', error)
+                    notifyChatReleased(entry.context.origin)
+                } finally {
+                    // After the registration has ended, so the chat no longer reads as writing when the chip appears. Its own
+                    // try: a failing notice must not turn a finished send into a failed one.
+                    try {
+                        announceReply(announcement, callerSignal, nativeAnnounced)
+                    } catch (error) {
+                        console.error('The reply notice could not be posted', error)
+                    }
                 }
             }
         }
@@ -745,7 +750,11 @@ export async function applyRecoveredReply(input: RecoveredReplyInput): Promise<A
                 active.release()
             } finally {
                 if(held){
-                    rerunDeferredApply(origin)
+                    try {
+                        rerunDeferredApply(origin)
+                    } finally {
+                        notifyChatReleased(origin)
+                    }
                 }
             }
         }
@@ -921,7 +930,11 @@ export async function applyRecoveredStreamReply(input: RecoveredStreamInput): Pr
                 active.release()
             } finally {
                 if(held){
-                    rerunDeferredApply(origin)
+                    try {
+                        rerunDeferredApply(origin)
+                    } finally {
+                        notifyChatReleased(origin)
+                    }
                 }
             }
         }

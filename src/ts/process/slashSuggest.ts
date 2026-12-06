@@ -48,12 +48,12 @@ export type SlashSuggestResult = {
 }
 
 /** The environment `available` reads on a surface. */
-export function commandEnvFor(surface: CommandSurface): CommandEnv {
-    return { surface }
+export function commandEnvFor(surface: CommandSurface, busy: boolean = false): CommandEnv {
+    return { surface, busy }
 }
 
-function reasonOf(entry: CommandEntry, surface: CommandSurface): CommandDescKey | null {
-    return entry.available ? entry.available(commandEnvFor(surface)) : null
+function reasonOf(entry: CommandEntry, surface: CommandSurface, busy: boolean): CommandDescKey | null {
+    return entry.available ? entry.available(commandEnvFor(surface, busy)) : null
 }
 
 function argSourceOf(entry: CommandEntry): ArgSourceKind | null {
@@ -122,6 +122,7 @@ function nameStage(
     from: number,
     to: number,
     sources: SlashSources,
+    busy: boolean,
 ): SlashSuggestResult | null {
     const query = text.slice(from + 1, to)
     const entries = BUILTIN_COMMANDS.filter((entry) => entry.surfaces.includes(surface))
@@ -131,7 +132,7 @@ function nameStage(
         label: `/${entry.names[0]}`,
         insert: `/${entry.names[0]}`,
         descKey: entry.descKey,
-        reason: reasonOf(entry, surface),
+        reason: reasonOf(entry, surface, busy),
         argSource: argSourceOf(entry),
     }))
     // Manual triggers follow every command that matches; a bare slash lists commands only.
@@ -145,7 +146,7 @@ function nameStage(
                 label: `/trigger ${name}`,
                 insert: `/trigger ${name}`,
                 descKey: triggerEntry.descKey,
-                reason: reasonOf(triggerEntry, surface),
+                reason: reasonOf(triggerEntry, surface, busy),
                 argSource: null,
             })
         }
@@ -165,6 +166,7 @@ function argumentStage(
     segmentEnd: number,
     nameEnd: number,
     sources: SlashSources,
+    busy: boolean,
 ): SlashSuggestResult | null {
     const kind = argSourceOf(entry)
     const provider = kind ? sources[kind] : undefined
@@ -175,7 +177,7 @@ function argumentStage(
     const to = Math.max(from, text.slice(0, segmentEnd).trimEnd().length)
     const query = text.slice(from, Math.max(from, Math.min(caret, to)))
     const values = rankedBy(provider(), (value) => query === '' ? 1 : valueRank(value, query))
-    const reason = reasonOf(entry, surface)
+    const reason = reasonOf(entry, surface, busy)
     const items: SlashSuggestItem[] = values.slice(0, SLASH_SUGGEST_LIMIT).map((value) => ({
         key: `value:${value}`,
         kind: 'value' as const,
@@ -197,9 +199,10 @@ function argumentStage(
  * its trimmed text starts with `/`; on the utility surface the whole draft is
  * the segment and a `|` does not split it. The name stage lists commands (and
  * manual triggers as `/trigger <name>`); once the token is a full command name
- * followed by a space, the argument stage lists the values of that argument's source.
+ * followed by a space, the argument stage lists the values of that argument's source. `busy` is whether the chat
+ * the draft belongs to is writing a reply, which `available` reads.
  */
-export function suggest(text: string, caret: number, surface: CommandSurface, sources: SlashSources): SlashSuggestResult | null {
+export function suggest(text: string, caret: number, surface: CommandSurface, sources: SlashSources, busy: boolean = false): SlashSuggestResult | null {
     if (caret < 0 || caret > text.length) return null
     if (insideQuotes(text, caret) || insidePipeRun(text, caret)) return null
     let start = 0
@@ -222,11 +225,11 @@ export function suggest(text: string, caret: number, surface: CommandSurface, so
     let nameEnd = nameFrom + 1
     while (nameEnd < segmentEnd && !isSpace(text[nameEnd])) nameEnd++
     if (caret <= nameFrom) return null
-    if (caret <= nameEnd) return nameStage(text, surface, nameFrom, nameEnd, sources)
+    if (caret <= nameEnd) return nameStage(text, surface, nameFrom, nameEnd, sources, busy)
     const token = text.slice(nameFrom + 1, nameEnd)
     const entry = lookupCommand(BUILTIN_COMMANDS, token, surface, true)
     if (!entry) return null
-    return argumentStage(text, caret, surface, entry, segmentEnd, nameEnd, sources)
+    return argumentStage(text, caret, surface, entry, segmentEnd, nameEnd, sources, busy)
 }
 
 /** The draft and caret after accepting `item` of `result` in `text`. */

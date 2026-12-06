@@ -41,7 +41,37 @@ export function isComposerWindowOpen(): boolean {
 export function openComposerWindow(origin: { chaId: string, chatId: string }): ComposerWindow {
     const entry: WindowEntry = { target: { chaId: origin.chaId, chatId: origin.chatId } }
     composerWindows.add(entry)
-    return { close: () => { composerWindows.delete(entry) } }
+    return { close: () => {
+        if(composerWindows.delete(entry)){
+            notifyChatReleased(entry.target)
+        }
+    } }
+}
+
+type ChatReleasedListener = (target: { chaId: string, chatId: string }) => void
+
+const releasedListeners = new Set<ChatReleasedListener>()
+
+/**
+ * Registers `listener` to hear that a hold on a chat has just been released: a composer window closed, a send's
+ * registration ended, a recovered reply was placed. The caller decides whether the chat is free; a notification
+ * promises nothing about other holds. Returns the function that removes the listener.
+ */
+export function onChatReleased(listener: ChatReleasedListener): () => void {
+    releasedListeners.add(listener)
+    return () => { releasedListeners.delete(listener) }
+}
+
+/** Tells every listener that a hold on `target`'s chat was released. A listener that throws is logged and skipped. */
+export function notifyChatReleased(target: { chaId: string, chatId: string }): void {
+    for(const listener of [...releasedListeners]){
+        try {
+            listener({ chaId: target.chaId, chatId: target.chatId })
+        }
+        catch(error){
+            console.error(error)
+        }
+    }
 }
 
 /** True while at least one window is open for this chat. Reactive, like `isComposerWindowOpen`. */

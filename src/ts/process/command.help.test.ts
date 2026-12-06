@@ -140,6 +140,23 @@ const ENGLISH_HELP_LINES = [
 ]
 const ENGLISH_HELP = ENGLISH_HELP_LINES.join('\n')
 
+/** The entries generated from the registry for the commands the fork added, appended after the fixed block. */
+const ENGLISH_GENERATED_TAIL = [
+    "",
+    "            # /memory [rebuild]",
+    "            - Open the memory panel. Add rebuild to rebuild this chat's index.",
+    "            # /reroll",
+    "            - Get a new reply to the last message.",
+    "            # /continue",
+    "            - Continue the last reply.",
+    "            # /persona [name]",
+    "            - Switch your persona by name.",
+    "            # /preset [name]",
+    "            - Switch the preset by name.",
+    "            # /model [name]",
+    "            - Switch the main model by name.",
+].join('\n')
+
 const locales = {
     cn: languageChinese,
     de: languageGerman,
@@ -176,8 +193,8 @@ afterEach(() => {
 })
 
 describe('/? help text', () => {
-    test('guard: English shows the exact fixed help block', async () => {
-        expect(await shownHelp()).toBe(ENGLISH_HELP)
+    test('reproducer T3a.12: English shows the exact fixed help block, then one generated entry per added command', async () => {
+        expect(await shownHelp()).toBe(ENGLISH_HELP + ENGLISH_GENERATED_TAIL)
     })
 
     test('guard: the English help lists every command heading, each with an example line except /trigger and /?', () => {
@@ -195,7 +212,10 @@ describe('/? help text', () => {
     test('regression reproducer: Korean selected, /? passes the Korean help to the alert', async () => {
         changeLanguage('ko')
         const shown = await shownHelp()
-        expect(shown).toBe(languageKorean.slashCommandHelp)
+        expect(shown.startsWith(languageKorean.slashCommandHelp)).toBe(true)
+        // The generated entries keep the English command headings in every locale.
+        const tailHeadings = shown.slice(languageKorean.slashCommandHelp.length).split('\n').filter(isHeading).map((l) => l.trim())
+        expect(tailHeadings).toEqual(['# /memory [rebuild]', '# /reroll', '# /continue', '# /persona [name]', '# /preset [name]', '# /model [name]'])
         expect(shown).toContain('- 입력 대화상자를 표시합니다')
         expect(shown).toContain('- 예시: /input Hello World')
         expect(shown).not.toContain('Show input dialog')
