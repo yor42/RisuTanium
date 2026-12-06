@@ -9,7 +9,8 @@
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
-import type { Database, UtilityWorkspace, UtilityWorkspaceConfig } from 'src/ts/storage/database.svelte'
+import type { Database, UtilityWorkspace } from 'src/ts/storage/database.svelte'
+import type { UtilityWorkspaceConfig } from '../../utility/workspace/workspaceConfig'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 import { newToolLoop, advertisedToolKey, denyListedToolContent, refusedToolContent, type ToolLoopState } from '../../request/toolLoop'
 import type { RPCToolCallContent } from '../mcplib'
@@ -115,7 +116,8 @@ function putRawRule(id: string, rule: Obj): void {
     const config: unknown = workspace.config
     const base = isObj(config) ? config : {}
     const hooks = isObj(base.hooks) ? base.hooks : { v: 1 }
-    workspace.config = { ...base, hooks: { ...hooks, rules: [...rulesOf(id), rule] } } as UtilityWorkspaceConfig
+    // Stored data from another build need not match this build's config type; the reader judges it as found.
+    workspace.config = { ...base, hooks: { ...hooks, rules: [...rulesOf(id), rule] } } as unknown as UtilityWorkspaceConfig
 }
 
 function loopFor(workspaceId: string, advertise: Array<[string, string]> = []): ToolLoopState {

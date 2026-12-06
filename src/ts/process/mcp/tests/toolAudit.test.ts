@@ -318,3 +318,46 @@ describe('TS-7c: an unwritable log', () => {
         expect(fileEntries()).toHaveLength(1)
     })
 })
+
+describe('H2a: the hook key of an entry', () => {
+    const HOOK = 'before-tool-call:abcd1234'
+
+    test('(b) a hook decision carries the key last and an entry without one has none', () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.workspace = { id: 'ws1' }
+        const hooked = buildAuditEntry({ dec: 'refused', src: null, why: 'hook', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop, ws: 'ws1', hook: HOOK }, WS)
+        expect(Object.keys(hooked)).toEqual([...AUDIT_ENTRY_KEYS])
+        expect(hooked.hook).toBe(HOOK)
+        expect(hooked.ws).toBe('ws1')
+        const plain = buildAuditEntry({ dec: 'refused', src: null, why: 'deny-list', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop }, WS)
+        expect(Object.keys(plain)).toEqual(AUDIT_ENTRY_KEYS.filter((key) => key !== 'hook'))
+        expect('hook' in plain).toBe(false)
+        expect(buildAuditEntry({ dec: 'refused', src: null, why: 'hook', tool: 'x', url: WS, hook: 5 as unknown as string }, WS)).not.toHaveProperty('hook')
+    })
+
+    test('(b2) the key counts toward the 512 byte limit because it is set before the shrink loop', () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.conversation = { key: 'utility:c1', mode: 'utility' }
+        toolLoop.workspace = { id: 'w'.repeat(40) }
+        const srv = 'https://' + 'h'.repeat(120)
+        const bytes = (entry: AuditEntry) => new TextEncoder().encode(JSON.stringify(entry)).length
+        const build = (length: number, hook?: string) => buildAuditEntry({
+            dec: 'refused', src: null, why: 'hook', cap: 'workspace-write', tool: 'write_file', url: WS, toolLoop,
+            args: { path: 'q'.repeat(length) }, ...(hook === undefined ? {} : { hook }),
+        }, srv)
+        let length = 1
+        while (length < 120 && bytes(build(length)) < 490) {
+            length++
+        }
+        const without = build(length)
+        expect(bytes(without)).toBeGreaterThanOrEqual(490)
+        expect(bytes(without)).toBeLessThanOrEqual(505)
+        expect(without.tgt).toBe('q'.repeat(length))
+        expect(without.tool).toBe('write_file')
+        expect(without.srv).toBe(srv)
+        const withHook = build(length, HOOK)
+        expect(bytes(withHook)).toBeLessThanOrEqual(AUDIT_ENTRY_MAX_BYTES)
+        expect(withHook.hook).toBe(HOOK)
+        expect(Object.keys(withHook).pop()).toBe('hook')
+    })
+})
