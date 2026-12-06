@@ -1,6 +1,6 @@
 //! Stage timing of the native import copy (#1154, row N1). It exists only in a
 //! build made with the `measure` Cargo feature; without the feature every item
-//! here is an empty stand-in, the copy runs on `RealOps` and the status carries
+//! here is an empty stand-in, the copy runs on `ImportOps` and the status carries
 //! no `measure` key.
 //!
 //! The timing splits one written file into: reading the source, creating the
@@ -58,7 +58,8 @@ mod off {
 #[cfg(feature = "measure")]
 mod on {
     use super::{Stage, Value};
-    use crate::durable_write::{is_temp_name, FileOps, RealOps};
+    use crate::durable_write::{is_temp_name, FileOps, FsCommitFd, RealOps};
+    use crate::native_import::ImportOps;
     use serde::Deserialize;
     use serde_json::json;
     use std::cell::Cell;
@@ -284,11 +285,13 @@ mod on {
     const TEMP_SUBDIR: &str = "risu-measure-tmp";
 
     /// Switches of a measurement copy. Every field defaults to off, which is the
-    /// durable copy `RealOps` performs.
+    /// durable copy `ImportOps` performs (a batched file system commit where the
+    /// platform has one).
     #[derive(Deserialize, Default, Clone, Copy, Debug)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     pub(crate) struct Knobs {
-        /// Skips the per-file flush (`sync_all` or `sync_file`).
+        /// Skips the per-file flush (`sync_all` or `sync_file`) and the batched
+        /// file system commit: no flush of any kind happens.
         #[serde(default)]
         pub(crate) no_file_sync: bool,
         /// Creates temp files in `risu-measure-tmp` beside the target and renames
@@ -300,18 +303,22 @@ mod on {
     /// `RealOps` with every step timed. `create_synced` repeats the three calls of
     /// `RealOps::create_synced` one by one so the open, the write and the flush are
     /// timed apart; every other step delegates to `RealOps` unchanged, except for
-    /// the two `Knobs`.
+    /// the two `Knobs`. The batched commit follows the release copy
+    /// (`ImportOps`): where it has a file system commit the copy defers renames
+    /// behind it, and `sync_fs` is timed under `Stage::Sync`.
     pub(crate) struct MeasuredOps {
         knobs: Knobs,
         /// File flushes performed, which the tests read.
         file_syncs: AtomicU64,
+        /// File system commits attempted, which the tests read.
+        fs_syncs: AtomicU64,
         /// Temp directories already created.
         made: Mutex<HashSet<PathBuf>>,
     }
 
     impl MeasuredOps {
         pub(crate) fn new(knobs: Knobs) -> MeasuredOps {
-            MeasuredOps { knobs, file_syncs: AtomicU64::new(0), made: Mutex::new(HashSet::new()) }
+            MeasuredOps { knobs, file_syncs: AtomicU64::new(0), fs_syncs: AtomicU64::new(0), made: Mutex::new(HashSet::new()) }
         }
 
         /// Where the temp file `path` lives: unchanged, or in `TEMP_SUBDIR` beside
@@ -390,6 +397,21 @@ mod on {
         }
         fn open_read(&self, path: &Path) -> io::Result<Box<dyn io::Read + Send>> {
             RealOps.open_read(path)
+        }
+        fn create_unflushed(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            let temp = self.temp_path(temp)?;
+            let mut file = time(Stage::Create, || OpenOptions::new().write(true).create_new(true).open(&temp))?;
+            time(Stage::Write, || file.write_all(bytes))
+        }
+        fn open_fs_commit(&self, dir: &Path) -> Option<io::Result<FsCommitFd>> {
+            if self.knobs.no_file_sync {
+                return None;
+            }
+            ImportOps.open_fs_commit(dir)
+        }
+        fn sync_fs(&self, fd: &FsCommitFd) -> io::Result<()> {
+            self.fs_syncs.fetch_add(1, Ordering::Relaxed);
+            time(Stage::Sync, || ImportOps.sync_fs(fd))
         }
     }
 
@@ -580,6 +602,63 @@ mod on {
             let temp: Knobs = serde_json::from_str(r#"{"tempSubdir":true}"#).unwrap();
             assert!(!temp.no_file_sync && temp.temp_subdir);
             assert!(serde_json::from_str::<Knobs>(r#"{"x":1}"#).is_err());
+        }
+
+        /// One unflushed temp write of `PAYLOAD` (single piece, or four-byte
+        /// pieces when `multi`), then the rename into the target.
+        fn unflushed_write(knobs: Knobs, multi: bool) -> Run {
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let target = dir.join("one.bin");
+            let ops = MeasuredOps::new(knobs);
+            let dirs = crate::asset_batch::DirState::new();
+            let mut buf = vec![0u8; if multi { 4 } else { 64 }];
+            let mut piece = |done: u64, out: &mut [u8]| -> Result<usize, String> {
+                let length = out.len().min(PAYLOAD.len() - done as usize);
+                out[..length].copy_from_slice(&PAYLOAD[done as usize..done as usize + length]);
+                Ok(length)
+            };
+            let written = crate::asset_batch::write_temp_streamed(&ops, &dirs, &target, PAYLOAD.len() as u64, &mut buf, &mut piece, crate::asset_batch::TempFlush::Unflushed);
+            let outcome = written.and_then(|(_, temp)| {
+                ops.rename(&temp, &target).map_err(|e| crate::asset_batch::StreamedFailure::Write(e.to_string()))?;
+                Ok(target.clone())
+            });
+            Run { ops, dir, target, outcome }
+        }
+
+        #[test]
+        fn an_unflushed_write_performs_no_flush_and_still_writes_the_bytes() {
+            for temp_subdir in [false, true] {
+                for multi in [false, true] {
+                    let knobs = Knobs { temp_subdir, ..Knobs::default() };
+                    let done = unflushed_write(knobs, multi);
+                    done.outcome.as_ref().unwrap();
+                    assert_eq!(syncs(&done), 0);
+                    assert_eq!(std::fs::read(&done.target).unwrap(), PAYLOAD);
+                    assert!(temp_names_in(&done.dir).is_empty());
+                    assert_eq!(done.dir.join(TEMP_SUBDIR).exists(), temp_subdir);
+                }
+            }
+        }
+
+        #[test]
+        fn no_file_sync_opens_no_file_system_commit() {
+            // Off Android the release operations have no commit either way, so this
+            // holds on the host whether or not the knob is honoured; the Android
+            // build is where the knob decides.
+            let ops = MeasuredOps::new(Knobs { no_file_sync: true, ..Knobs::default() });
+            let dir = std::env::temp_dir();
+            assert!(ops.open_fs_commit(&dir).is_none());
+        }
+
+        #[test]
+        fn a_file_system_commit_is_counted_and_follows_the_release_operations() {
+            let ops = MeasuredOps::new(Knobs::default());
+            let result = ops.sync_fs(&FsCommitFd::detached());
+            assert_eq!(ops.fs_syncs.load(Ordering::Relaxed), 1);
+            assert_eq!(ops.file_syncs.load(Ordering::Relaxed), 0);
+            // A detached descriptor holds no file, so the commit cannot succeed.
+            assert!(result.is_err());
         }
     }
 }

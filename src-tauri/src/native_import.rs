@@ -19,9 +19,17 @@
 //! every target is an `assets/` key that passes the creatable rules. A target is
 //! old, absent or complete: bytes go to a `risu-write-<hex>.tmp` in the target's
 //! directory, are flushed and renamed. Directories are flushed before `done`.
+//!
+//! Where the platform can commit a whole file system at once (`FileOps::sync_fs`,
+//! Android API 28 and later), a target that is absent and alone in its fold group
+//! skips its own flush: its temp waits in a batch and gets its final name only
+//! after one commit of the file system covers it. A final name written by the
+//! copy therefore holds committed bytes or is absent.
 
-use crate::asset_batch::{lock, prepare_put, write_one_streamed, DirState, StreamedFailure};
-use crate::durable_write::{FileOps, RealOps};
+use crate::asset_batch::{
+    lock, prepare_put, write_one_streamed, write_temp_streamed, DirState, StreamedFailure, TempFlush,
+};
+use crate::durable_write::{rename_with_retry, FileOps, FsCommitFd, RealOps};
 use crate::native_measure::{self as measure, Stage};
 use crate::native_paths::{path_text_refusal, under_root_by};
 use crate::store2_gate::ungated_write_refusal;
@@ -29,7 +37,7 @@ use base64::{engine::general_purpose, Engine as _};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::hash_map::RandomState;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Read};
@@ -74,6 +82,11 @@ const OTHER_REASON: &str = "refused key";
 pub(crate) const MEMORY_BOUND_BYTES: u64 = 192 * 1024 * 1024;
 const MAX_WORKERS: u32 = 4;
 const INVALID_PAGE: usize = 1024;
+/// A batch commits when it holds this many temps, this many data bytes or this
+/// many bytes of temp and target paths. The path bound caps the pending list.
+const BATCH_FILES: usize = 1000;
+const BATCH_BYTES: u64 = 64 * 1024 * 1024;
+const BATCH_PATH_BYTES: usize = 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // The source seam
@@ -901,6 +914,228 @@ pub(crate) fn group_queues(plan: &[PlanItem]) -> Vec<Vec<usize>> {
     queues
 }
 
+/// The file operations of the release copy: the real file system, plus a batched
+/// commit where the platform has one. Off Android there is none, so every file
+/// keeps its own flush.
+pub(crate) struct ImportOps;
+
+#[cfg(target_os = "android")]
+type SyncfsFn = extern "C" fn(libc::c_int) -> libc::c_int;
+
+/// `syncfs` from the C library, resolved once. It is looked up at run time:
+/// the NDK stub for API 24 has no such symbol, so linking it directly would
+/// stop the app from loading on API 24 to 27. A null result means no batch.
+#[cfg(target_os = "android")]
+fn syncfs_symbol() -> Option<SyncfsFn> {
+    static SYMBOL: OnceLock<Option<SyncfsFn>> = OnceLock::new();
+    *SYMBOL.get_or_init(|| {
+        let name = b"syncfs\0";
+        // SAFETY: `name` is NUL-terminated and RTLD_DEFAULT searches the loaded libraries.
+        let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr() as *const libc::c_char) };
+        if address.is_null() {
+            None
+        } else {
+            // SAFETY: the C library's `syncfs` has this signature.
+            Some(unsafe { std::mem::transmute::<*mut libc::c_void, SyncfsFn>(address) })
+        }
+    })
+}
+
+impl FileOps for ImportOps {
+    fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealOps.create_synced(temp, bytes)
+    }
+    fn create_empty(&self, temp: &Path) -> io::Result<()> {
+        RealOps.create_empty(temp)
+    }
+    fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        RealOps.append(temp, offset, bytes)
+    }
+    fn sync_file(&self, path: &Path) -> io::Result<()> {
+        RealOps.sync_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealOps.rename(from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        RealOps.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        RealOps.remove(path)
+    }
+    fn sleep_ms(&self, ms: u64) {
+        RealOps.sleep_ms(ms)
+    }
+    fn temp_name(&self) -> String {
+        RealOps.temp_name()
+    }
+
+    fn create_unflushed(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(temp)?;
+        file.write_all(bytes)
+    }
+
+    #[cfg(target_os = "android")]
+    fn open_fs_commit(&self, dir: &Path) -> Option<io::Result<FsCommitFd>> {
+        syncfs_symbol()?;
+        Some(FsCommitFd::open(dir))
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn open_fs_commit(&self, _dir: &Path) -> Option<io::Result<FsCommitFd>> {
+        None
+    }
+
+    #[cfg(target_os = "android")]
+    fn sync_fs(&self, fd: &FsCommitFd) -> io::Result<()> {
+        use std::os::fd::AsRawFd;
+        let Some(syncfs) = syncfs_symbol() else {
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "no file system commit"));
+        };
+        let Some(file) = fd.file() else {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the commit descriptor holds no file"));
+        };
+        if syncfs(file.as_raw_fd()) == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn sync_fs(&self, _fd: &FsCommitFd) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no file system commit"))
+    }
+}
+
+/// The groups of a plan with at least two members. Their members keep the
+/// per-file flush and the immediate rename, in plan order.
+fn multi_member_groups(plan: &[PlanItem]) -> HashSet<u32> {
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut multi: HashSet<u32> = HashSet::new();
+    for item in plan {
+        if !seen.insert(item.group) {
+            multi.insert(item.group);
+        }
+    }
+    multi
+}
+
+/// How much a batch holds before it commits.
+#[derive(Clone, Copy)]
+struct BatchLimits {
+    files: usize,
+    bytes: u64,
+    path_bytes: usize,
+}
+
+const RELEASE_BATCH_LIMITS: BatchLimits =
+    BatchLimits { files: BATCH_FILES, bytes: BATCH_BYTES, path_bytes: BATCH_PATH_BYTES };
+
+struct BatchState {
+    /// (temp, target) in the order the temps were queued.
+    pending: Vec<(PathBuf, PathBuf)>,
+    files: usize,
+    bytes: u64,
+    path_bytes: usize,
+    /// Set by a failed commit or rename. From then on `add` only queues, so
+    /// `discard` removes every temp.
+    failed: bool,
+}
+
+/// The temps whose data is written but not committed. A temp gets its final name
+/// only inside `commit_locked`, under the lock, after `FileOps::sync_fs`
+/// returned `Ok` for a call that began after every queued temp was written.
+struct Batch {
+    fd: FsCommitFd,
+    limits: BatchLimits,
+    state: Mutex<BatchState>,
+}
+
+impl Batch {
+    fn new(fd: FsCommitFd) -> Batch {
+        Batch::with_limits(fd, RELEASE_BATCH_LIMITS)
+    }
+
+    fn with_limits(fd: FsCommitFd, limits: BatchLimits) -> Batch {
+        Batch {
+            fd,
+            limits,
+            state: Mutex::new(BatchState { pending: Vec::new(), files: 0, bytes: 0, path_bytes: 0, failed: false }),
+        }
+    }
+
+    /// Queues a written temp. The caller has finished writing it. Commits the
+    /// batch when a limit is reached; an `Err` is the job's failure message and
+    /// the pending temps are already removed.
+    fn add<O: FileOps>(&self, ops: &O, temp: PathBuf, target: PathBuf, data_len: u64) -> Result<(), String> {
+        let mut state = lock(&self.state);
+        state.path_bytes += temp.as_os_str().len() + target.as_os_str().len();
+        state.bytes += data_len;
+        state.files += 1;
+        state.pending.push((temp, target));
+        let full = state.files >= self.limits.files
+            || state.bytes >= self.limits.bytes
+            || state.path_bytes >= self.limits.path_bytes;
+        if state.failed || !full {
+            return Ok(());
+        }
+        self.commit_locked(ops, &mut state)
+    }
+
+    /// Commits the temps still queued, if any, once the last entry was written.
+    fn finish<O: FileOps>(&self, ops: &O) -> Result<(), String> {
+        let mut state = lock(&self.state);
+        if state.pending.is_empty() {
+            return Ok(());
+        }
+        if state.failed {
+            Self::remove_pending(ops, &mut state);
+            return Err("the batch commit failed".to_string());
+        }
+        self.commit_locked(ops, &mut state)
+    }
+
+    /// Removes the queued temps without a commit or a rename.
+    fn discard<O: FileOps>(&self, ops: &O) {
+        let mut state = lock(&self.state);
+        Self::remove_pending(ops, &mut state);
+    }
+
+    fn remove_pending<O: FileOps>(ops: &O, state: &mut BatchState) {
+        for (temp, _) in state.pending.drain(..) {
+            let _ = ops.remove(&temp);
+        }
+        state.files = 0;
+        state.bytes = 0;
+        state.path_bytes = 0;
+    }
+
+    fn commit_locked<O: FileOps>(&self, ops: &O, state: &mut BatchState) -> Result<(), String> {
+        if let Err(error) = ops.sync_fs(&self.fd) {
+            state.failed = true;
+            Self::remove_pending(ops, state);
+            return Err(format!("the batch commit failed: {}", error));
+        }
+        let pending = std::mem::take(&mut state.pending);
+        state.files = 0;
+        state.bytes = 0;
+        state.path_bytes = 0;
+        let mut queue = pending.into_iter();
+        while let Some((temp, target)) = queue.next() {
+            if let Err(error) = rename_with_retry(ops, &temp, &target) {
+                state.failed = true;
+                let _ = ops.remove(&temp);
+                for (rest, _) in queue {
+                    let _ = ops.remove(&rest);
+                }
+                return Err(format!("failed to rename {} to {}: {}", temp.display(), target.display(), error));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Why a copy ended before its end.
 #[derive(Debug)]
 enum Stop {
@@ -929,6 +1164,10 @@ struct Shared<'a, O: FileOps + Sync> {
     stop: AtomicBool,
     verdict: Mutex<Option<Stop>>,
     processed: AtomicU64,
+    /// Present only where the ops can commit a file system at once.
+    batch: Option<Batch>,
+    /// Groups with at least two plan items; empty without a batch.
+    multi: HashSet<u32>,
 }
 
 impl<O: FileOps + Sync> Shared<'_, O> {
@@ -1078,7 +1317,37 @@ fn process_entry<O: FileOps + Sync>(shared: &Shared<'_, O>, buffers: &mut Buffer
         }
         Ok(want)
     };
-    match write_one_streamed(shared.ops, &shared.dirs, &target, data_len, &mut buffers.piece[..PIECE_BYTES], &mut piece) {
+    // Only a target that is absent and alone in its fold group defers its flush
+    // to the batch commit. An existing target keeps its per-file flush, an
+    // `is_file` error counts as existing, and a group with several members
+    // keeps plan order through immediate renames.
+    let deferred = match &shared.batch {
+        Some(batch) if !shared.multi.contains(&item.group) && matches!(shared.ops.is_file(&target), Ok(false)) => {
+            Some(batch)
+        }
+        _ => None,
+    };
+    let written = match deferred {
+        Some(batch) => {
+            match write_temp_streamed(
+                shared.ops,
+                &shared.dirs,
+                &target,
+                data_len,
+                &mut buffers.piece[..PIECE_BYTES],
+                &mut piece,
+                TempFlush::Unflushed,
+            ) {
+                Ok((directory, temp)) => batch
+                    .add(shared.ops, temp, target.clone(), data_len)
+                    .map(|()| directory)
+                    .map_err(StreamedFailure::Write),
+                Err(failure) => Err(failure),
+            }
+        }
+        None => write_one_streamed(shared.ops, &shared.dirs, &target, data_len, &mut buffers.piece[..PIECE_BYTES], &mut piece),
+    };
+    match written {
         Ok(directory) => {
             lock(&shared.touched).insert(directory);
             progress.written.fetch_add(1, Ordering::SeqCst);
@@ -1123,6 +1392,17 @@ fn flush_directories<O: FileOps + Sync>(shared: &Shared<'_, O>) {
 
 /// Runs the copy to a terminal state: the failure message for `Failed`.
 fn run_copy<O: FileOps + Sync>(slot: &Slot, job: &CopyJob, ops: &O, workers: usize) -> (State, Option<String>) {
+    // The descriptor opens before any write, so the commit's error check covers
+    // everything this job dirties.
+    let batch = match ops.open_fs_commit(&job.base) {
+        Some(Ok(fd)) => Some(Batch::new(fd)),
+        Some(Err(error)) => {
+            eprintln!("native import: no batched commit, each file keeps its own flush: {}", error);
+            None
+        }
+        None => None,
+    };
+    let multi = if batch.is_some() { multi_member_groups(&job.plan) } else { HashSet::new() };
     let shared = Shared {
         slot,
         job,
@@ -1132,6 +1412,8 @@ fn run_copy<O: FileOps + Sync>(slot: &Slot, job: &CopyJob, ops: &O, workers: usi
         stop: AtomicBool::new(false),
         verdict: Mutex::new(None),
         processed: AtomicU64::new(0),
+        batch,
+        multi,
     };
     if workers <= 1 {
         let order: Vec<usize> = (0..job.plan.len()).collect();
@@ -1155,11 +1437,25 @@ fn run_copy<O: FileOps + Sync>(slot: &Slot, job: &CopyJob, ops: &O, workers: usi
         });
     }
     let verdict = lock(&shared.verdict).take();
+    if verdict.is_some() {
+        // The workers have joined. This stop path commits nothing and renames
+        // nothing; the queued temps go. A commit that a worker reached after the
+        // halt, by filling a batch with an entry it had already started, has
+        // finished and its renamed files hold committed bytes.
+        if let Some(batch) = &shared.batch {
+            batch.discard(ops);
+        }
+    }
     match verdict {
         Some(Stop::Changed) => return (State::Changed, None),
         Some(Stop::SourceRead) => return (State::SourceRead, None),
         Some(Stop::Failed(message)) => return (State::Failed, Some(message)),
         None => {}
+    }
+    if let Some(batch) = &shared.batch {
+        if let Err(message) = batch.finish(ops) {
+            return (State::Failed, Some(message));
+        }
     }
     // Directories are flushed before the closing size check, and `done` follows both.
     flush_directories(&shared);
@@ -1302,7 +1598,7 @@ pub async fn native_import_plan(job: String, entries: Vec<PlanItem>) -> Result<V
 #[cfg(not(feature = "measure"))]
 #[tauri::command]
 pub async fn native_import_copy(job: String, workers: Option<u32>) -> Result<Value, String> {
-    start_copy(slot(), &job, workers, Arc::new(RealOps))
+    start_copy(slot(), &job, workers, Arc::new(ImportOps))
 }
 
 /// Starts the copy on its own thread and returns at once. A measurement build
@@ -1430,6 +1726,23 @@ mod tests {
         fail_sync_file: bool,
         fail_rename: bool,
         fail_open_read: bool,
+        /// A batched commit exists; off by default, so every vector of the
+        /// per-file steps stays as it was.
+        batch_on: bool,
+        fail_open_commit: bool,
+        /// The 1-based call of `sync_fs` that fails.
+        fail_sync_fs: Option<usize>,
+        fail_is_file: bool,
+        /// The 1-based call of `is_file` that fails.
+        fail_is_file_nth: Option<usize>,
+        on_sync_fs: Option<Hook>,
+        sync_fs_calls: AtomicU64,
+        is_file_calls: AtomicU64,
+        /// The keys of `files` at each `sync_fs`.
+        sync_snapshots: Mutex<Vec<Vec<String>>>,
+        /// Every step with the path it touched (a rename also names its target),
+        /// in call order.
+        trace: Mutex<Vec<(&'static str, PathBuf, Option<PathBuf>)>>,
     }
 
     impl MemOps {
@@ -1452,7 +1765,25 @@ mod tests {
                 fail_sync_file: false,
                 fail_rename: false,
                 fail_open_read: false,
+                batch_on: false,
+                fail_open_commit: false,
+                fail_sync_fs: None,
+                fail_is_file: false,
+                fail_is_file_nth: None,
+                on_sync_fs: None,
+                sync_fs_calls: AtomicU64::new(0),
+                is_file_calls: AtomicU64::new(0),
+                sync_snapshots: Mutex::new(Vec::new()),
+                trace: Mutex::new(Vec::new()),
             }
+        }
+
+        fn note(&self, what: &'static str, path: &Path) {
+            lock(&self.trace).push((what, path.to_path_buf(), None));
+        }
+
+        fn count(&self, event: &str) -> usize {
+            lock(&self.events).iter().filter(|e| e.as_str() == event).count()
         }
 
         fn key_of(&self, path: &Path) -> String {
@@ -1480,6 +1811,7 @@ mod tests {
     impl FileOps for MemOps {
         fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
             self.log("create_synced");
+            self.note("create_synced", temp);
             lock(&self.created).push(temp.to_path_buf());
             lock(&self.temps).insert(temp.to_path_buf(), bytes.to_vec());
             if let Some(hook) = &self.on_create {
@@ -1493,6 +1825,7 @@ mod tests {
 
         fn create_empty(&self, temp: &Path) -> io::Result<()> {
             self.log("create_empty");
+            self.note("create_empty", temp);
             lock(&self.created).push(temp.to_path_buf());
             lock(&self.temps).insert(temp.to_path_buf(), Vec::new());
             if let Some(hook) = &self.on_create {
@@ -1503,6 +1836,7 @@ mod tests {
 
         fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
             self.log("append");
+            self.note("append", temp);
             lock(&self.appends).push(bytes.len());
             let mut temps = lock(&self.temps);
             let held = temps.get_mut(temp).ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no temp"))?;
@@ -1513,8 +1847,9 @@ mod tests {
             Ok(())
         }
 
-        fn sync_file(&self, _path: &Path) -> io::Result<()> {
+        fn sync_file(&self, path: &Path) -> io::Result<()> {
             self.log("sync_file");
+            self.note("sync_file", path);
             if self.fail_sync_file {
                 return Err(io::Error::new(io::ErrorKind::Other, "injected sync fault"));
             }
@@ -1526,6 +1861,7 @@ mod tests {
                 hook(to);
             }
             self.log("rename");
+            lock(&self.trace).push(("rename", from.to_path_buf(), Some(to.to_path_buf())));
             lock(&self.rename_froms).push(from.to_path_buf());
             if self.fail_rename {
                 return Err(io::Error::new(io::ErrorKind::Other, "injected rename fault"));
@@ -1546,6 +1882,7 @@ mod tests {
 
         fn remove(&self, path: &Path) -> io::Result<()> {
             self.log("remove");
+            self.note("remove", path);
             lock(&self.temps).remove(path);
             Ok(())
         }
@@ -1563,6 +1900,10 @@ mod tests {
         }
 
         fn is_file(&self, path: &Path) -> io::Result<bool> {
+            let call = self.is_file_calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if self.fail_is_file || self.fail_is_file_nth == Some(call as usize) {
+                return Err(io::Error::new(io::ErrorKind::Other, "injected metadata fault"));
+            }
             Ok(self.file(path).is_some())
         }
 
@@ -1574,6 +1915,48 @@ mod tests {
                 Some(bytes) => Ok(Box::new(Cursor::new(bytes))),
                 None => Err(io::Error::new(io::ErrorKind::NotFound, "absent")),
             }
+        }
+
+        fn create_unflushed(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            self.log("create_unflushed");
+            self.note("create_unflushed", temp);
+            lock(&self.created).push(temp.to_path_buf());
+            lock(&self.temps).insert(temp.to_path_buf(), bytes.to_vec());
+            if let Some(hook) = &self.on_create {
+                hook(temp);
+            }
+            if self.fail_create {
+                return Err(io::Error::new(io::ErrorKind::Other, "injected create fault"));
+            }
+            Ok(())
+        }
+
+        fn open_fs_commit(&self, dir: &Path) -> Option<io::Result<FsCommitFd>> {
+            self.note("open_fs_commit", dir);
+            if self.fail_open_commit {
+                return Some(Err(io::Error::new(io::ErrorKind::Other, "injected open fault")));
+            }
+            if self.batch_on {
+                Some(Ok(FsCommitFd::detached()))
+            } else {
+                None
+            }
+        }
+
+        fn sync_fs(&self, _fd: &FsCommitFd) -> io::Result<()> {
+            let call = self.sync_fs_calls.fetch_add(1, Ordering::SeqCst) + 1;
+            self.log("sync_fs");
+            self.note("sync_fs", Path::new(""));
+            let mut keys: Vec<String> = lock(&self.files).keys().cloned().collect();
+            keys.sort();
+            lock(&self.sync_snapshots).push(keys);
+            if let Some(hook) = &self.on_sync_fs {
+                hook(Path::new(""));
+            }
+            if self.fail_sync_fs == Some(call as usize) {
+                return Err(io::Error::new(io::ErrorKind::Other, "injected commit fault"));
+            }
+            Ok(())
         }
     }
 
@@ -1613,6 +1996,49 @@ mod tests {
         }
         fn temp_name(&self) -> String {
             RealOps.temp_name()
+        }
+    }
+
+    /// The real file system with a batched commit that always succeeds, so the
+    /// deferred renames run on a real disk.
+    struct BatchReal;
+
+    impl FileOps for BatchReal {
+        fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            RealOps.create_synced(temp, bytes)
+        }
+        fn create_empty(&self, temp: &Path) -> io::Result<()> {
+            RealOps.create_empty(temp)
+        }
+        fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+            RealOps.append(temp, offset, bytes)
+        }
+        fn sync_file(&self, path: &Path) -> io::Result<()> {
+            RealOps.sync_file(path)
+        }
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            RealOps.rename(from, to)
+        }
+        fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+            RealOps.sync_dir(dir)
+        }
+        fn remove(&self, path: &Path) -> io::Result<()> {
+            RealOps.remove(path)
+        }
+        fn sleep_ms(&self, ms: u64) {
+            RealOps.sleep_ms(ms)
+        }
+        fn temp_name(&self) -> String {
+            RealOps.temp_name()
+        }
+        fn create_unflushed(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            ImportOps.create_unflushed(temp, bytes)
+        }
+        fn open_fs_commit(&self, _dir: &Path) -> Option<io::Result<FsCommitFd>> {
+            Some(Ok(FsCommitFd::detached()))
+        }
+        fn sync_fs(&self, _fd: &FsCommitFd) -> io::Result<()> {
+            Ok(())
         }
     }
 
@@ -2338,6 +2764,541 @@ mod tests {
         assert!(is_temp_name(&RealOps.temp_name()));
     }
 
+    #[test]
+    fn tc2_a_directory_at_the_target_fails_a_batched_copy_and_leaves_no_temp() {
+        let base = scratch("tc2-dir");
+        let target = base.join("assets").join("t.bin");
+        fs::create_dir_all(&target).unwrap();
+        let source = TestSource::new(container(&[("n", vec![1; 10])]));
+        let (_, status) = run_job(&new_slot(), &source, &Arc::new(BatchReal), &base, vec![item(0, "assets/t.bin", true, 0)], None);
+        assert_eq!(status["state"], "failed");
+        assert!(target.is_dir());
+        let leftovers: Vec<String> = fs::read_dir(base.join("assets"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| is_temp_name(name))
+            .collect();
+        assert!(leftovers.is_empty(), "{:?}", leftovers);
+    }
+
+    // -----------------------------------------------------------------------
+    // TB: the batched commit
+    // -----------------------------------------------------------------------
+
+    fn batch_ops() -> MemOps {
+        let mut ops = MemOps::new();
+        ops.batch_on = true;
+        ops
+    }
+
+    fn at(base: &Path, key: &str) -> PathBuf {
+        base.join("assets").join(key.trim_start_matches("assets/"))
+    }
+
+    /// Runs `count` small fresh entries, each alone in its group, in plan order.
+    fn fresh_run(ops: &Arc<MemOps>, base: &Path, count: usize) -> Value {
+        let mut bytes = Vec::new();
+        let mut plan = Vec::new();
+        for index in 0..count {
+            bytes.extend(frame(format!("n{}", index).as_bytes(), &[(index % 251) as u8; 8]));
+            plan.push(item(index as u32, &format!("assets/f{}.bin", index), false, index as u32));
+        }
+        run_job(&new_slot(), &TestSource::new(bytes), ops, base, plan, None).1
+    }
+
+    /// The renames that follow each `sync_fs`, up to the next one.
+    fn renames_after_each_sync_fs(events: &[String]) -> Vec<usize> {
+        let mut out: Vec<usize> = Vec::new();
+        for event in events {
+            match event.as_str() {
+                "sync_fs" => out.push(0),
+                "rename" => {
+                    if let Some(last) = out.last_mut() {
+                        *last += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn strings(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn tb1_fresh_targets_wait_for_the_commit_and_existing_ones_keep_their_flush() {
+        let base = scratch("tb1");
+        let ops = Arc::new(batch_ops());
+        ops.put_file(&at(&base, "c.bin"), vec![0; 5]);
+        ops.put_file(&at(&base, "d.bin"), vec![0; 5]);
+        let bodies = [vec![1u8; 2_500_000], vec![2u8; 10], vec![3u8; 10], vec![4u8; 2_500_000]];
+        let source = TestSource::new(container(&[
+            ("a", bodies[0].clone()),
+            ("b", bodies[1].clone()),
+            ("c", bodies[2].clone()),
+            ("d", bodies[3].clone()),
+        ]));
+        let plan = vec![
+            item(0, "assets/a.bin", false, 0),
+            item(1, "assets/b.bin", false, 1),
+            item(2, "assets/c.bin", false, 2),
+            item(3, "assets/d.bin", false, 3),
+        ];
+        let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "done");
+        assert_eq!(
+            lock(&ops.events).clone(),
+            strings(&[
+                "create_empty", "append", "append", "append", "create_unflushed", "create_synced", "rename", "create_empty",
+                "append", "append", "append", "sync_file", "rename", "sync_fs", "rename", "rename", "sync_dir", "sync_dir"
+            ])
+        );
+        // At the commit neither fresh target had its final name yet.
+        let snapshots = lock(&ops.sync_snapshots).clone();
+        assert_eq!(snapshots.len(), 1);
+        assert!(!snapshots[0].iter().any(|key| key.ends_with("/a.bin") || key.ends_with("/b.bin")), "{:?}", snapshots[0]);
+        for (name, body) in ["a", "b", "c", "d"].iter().zip(&bodies) {
+            assert_eq!(ops.file(&at(&base, &format!("{}.bin", name))).as_ref(), Some(body), "{}", name);
+        }
+    }
+
+    #[test]
+    fn tb2_the_job_is_copying_inside_the_commit_and_the_size_check_follows_the_last_rename() {
+        let slot = new_slot();
+        let base = scratch("tb2");
+        let at_commit: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let mut ops = batch_ops();
+        {
+            let slot = slot.clone();
+            let seen = at_commit.clone();
+            ops.on_sync_fs = Some(Box::new(move |_| lock(&seen).push(state_of(&slot))));
+        }
+        let ops = Arc::new(ops);
+        let source = TestSource::new(container(&[("a", vec![1; 10]), ("b", vec![2; 10])]));
+        let at_len: Arc<Mutex<Vec<(String, usize)>>> = Arc::new(Mutex::new(Vec::new()));
+        {
+            let slot = slot.clone();
+            let seen = at_len.clone();
+            let ops = ops.clone();
+            *lock(&source.on_len) = Some(Box::new(move || lock(&seen).push((state_of(&slot), ops.count("rename")))));
+        }
+        let plan = vec![item(0, "assets/a.bin", false, 0), item(1, "assets/b.bin", false, 1)];
+        let (_, status) = run_job(&slot, &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "done");
+        assert_eq!(lock(&at_commit).clone(), strings(&["copying"]));
+        assert_eq!(lock(&at_len).last().cloned(), Some(("copying".to_string(), 2)));
+    }
+
+    #[test]
+    fn tb3_a_failed_final_commit_renames_nothing_removes_the_temps_and_skips_the_directory_flush() {
+        let base = scratch("tb3");
+        let mut ops = batch_ops();
+        ops.fail_sync_fs = Some(1);
+        let ops = Arc::new(ops);
+        ops.put_file(&at(&base, "c.bin"), vec![9; 4]);
+        let source = TestSource::new(container(&[("a", vec![1; 10]), ("b", vec![2; 10]), ("c", vec![3; 10])]));
+        let plan = vec![
+            item(0, "assets/a.bin", false, 0),
+            item(1, "assets/b.bin", false, 1),
+            item(2, "assets/c.bin", false, 2),
+        ];
+        let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "failed");
+        assert!(status["failure"].as_str().unwrap().contains("batch commit"), "{}", status["failure"]);
+        let events = lock(&ops.events).clone();
+        let commit = events.iter().position(|event| event == "sync_fs").unwrap();
+        assert!(events[commit..].iter().all(|event| event != "rename" && event != "sync_dir"), "{:?}", events);
+        assert_eq!(ops.file(&at(&base, "a.bin")), None);
+        assert_eq!(ops.file(&at(&base, "b.bin")), None);
+        assert!(lock(&ops.temps).is_empty());
+        // The existing target was replaced by its own flushed write.
+        assert_eq!(ops.file(&at(&base, "c.bin")), Some(vec![3; 10]));
+    }
+
+    #[test]
+    fn tb3b_a_failed_intermediate_commit_stops_the_copy_with_nothing_renamed() {
+        let base = scratch("tb3b");
+        let mut ops = batch_ops();
+        ops.fail_sync_fs = Some(1);
+        let ops = Arc::new(ops);
+        let status = fresh_run(&ops, &base, 1001);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(ops.count("sync_fs"), 1);
+        assert_eq!(ops.count("rename"), 0);
+        assert_eq!(ops.count("sync_dir"), 0);
+        assert!(lock(&ops.files).is_empty());
+        assert!(lock(&ops.temps).is_empty());
+    }
+
+    #[test]
+    fn tb3c_a_failed_deferred_rename_fails_the_copy_and_removes_the_temps() {
+        let base = scratch("tb3c");
+        let mut ops = batch_ops();
+        ops.fail_rename = true;
+        let ops = Arc::new(ops);
+        let status = fresh_run(&ops, &base, 2);
+        assert_eq!(status["state"], "failed");
+        assert_eq!(ops.count("sync_fs"), 1);
+        assert_eq!(ops.count("rename"), 1);
+        assert_eq!(ops.count("sync_dir"), 0);
+        assert!(lock(&ops.temps).is_empty());
+        assert!(lock(&ops.files).is_empty());
+    }
+
+    #[test]
+    fn tb4_a_copy_that_writes_nothing_commits_nothing() {
+        let base = scratch("tb4");
+        let ops = Arc::new(batch_ops());
+        ops.put_file(&at(&base, "a.bin"), vec![1; 10]);
+        ops.put_file(&at(&base, "b.bin"), vec![2; 10]);
+        let source = TestSource::new(container(&[("a", vec![1; 10]), ("b", vec![2; 10])]));
+        let plan = vec![item(0, "assets/a.bin", true, 0), item(1, "assets/b.bin", true, 1)];
+        let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "done");
+        assert_eq!(status["counts"]["present"], 2);
+        assert_eq!(ops.count("sync_fs"), 0);
+        let events = lock(&ops.events).clone();
+        assert!(events.iter().all(|event| !event.starts_with("create") && event != "rename"), "{:?}", events);
+    }
+
+    #[test]
+    fn tb5_a_stopped_copy_commits_and_renames_nothing_and_removes_its_temps() {
+        for variant in ["changed", "sourceRead", "failed"] {
+            let base = scratch("tb5");
+            let big = vec![3u8; 2_500_000];
+            let third = if variant == "failed" { big } else { vec![3; 10] };
+            let source = TestSource::new(container(&[("n", vec![1; 10]), ("n", vec![2; 10]), ("n", third)]));
+            let mut ops = batch_ops();
+            if variant == "failed" {
+                ops.fail_sync_file = true;
+            } else {
+                // After the second fresh entry was written, the source changes under the job.
+                let creates = AtomicUsize::new(0);
+                let source = source.clone();
+                let corrupt = variant == "changed";
+                ops.on_create = Some(Box::new(move |_| {
+                    if creates.fetch_add(1, Ordering::SeqCst) == 1 {
+                        let mut bytes = lock(&source.bytes);
+                        if corrupt {
+                            bytes[42] ^= 1;
+                        } else {
+                            bytes.truncate(38);
+                        }
+                    }
+                }));
+            }
+            let ops = Arc::new(ops);
+            if variant == "failed" {
+                ops.put_file(&at(&base, "c.bin"), vec![9; 4]);
+            }
+            let plan = vec![
+                item(0, "assets/a.bin", false, 0),
+                item(1, "assets/b.bin", false, 1),
+                item(2, "assets/c.bin", false, 2),
+            ];
+            let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+            assert_eq!(status["state"], variant);
+            assert_eq!(ops.count("sync_fs"), 0, "{}", variant);
+            assert_eq!(ops.count("rename"), 0, "{}", variant);
+            assert_eq!(ops.file(&at(&base, "a.bin")), None, "{}", variant);
+            assert_eq!(ops.file(&at(&base, "b.bin")), None, "{}", variant);
+            assert!(lock(&ops.temps).is_empty(), "{}", variant);
+        }
+    }
+
+    #[test]
+    fn tb6_with_four_workers_every_deferred_rename_follows_the_one_commit_and_the_others_their_flush() {
+        let base = scratch("tb6");
+        let ops = Arc::new(batch_ops());
+        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut plan: Vec<PlanItem> = Vec::new();
+        let mut push = |key: String, group: u32, data: Vec<u8>, entries: &mut Vec<(String, Vec<u8>)>| {
+            plan.push(item(entries.len() as u32, &format!("assets/{}.bin", key), false, group));
+            entries.push((key, data));
+        };
+        for index in 0..24u32 {
+            push(format!("f{}", index), index, vec![index as u8 + 1; 16], &mut entries);
+        }
+        for pair in 0..4u32 {
+            push(format!("m{}a", pair), 100 + pair, vec![50 + pair as u8; 16], &mut entries);
+            push(format!("m{}b", pair), 100 + pair, vec![60 + pair as u8; 16], &mut entries);
+        }
+        for index in 0..8u32 {
+            push(format!("e{}", index), 200 + index, vec![70 + index as u8; 16], &mut entries);
+            ops.put_file(&at(&base, &format!("e{}.bin", index)), vec![0; 3]);
+        }
+        assert_eq!(entries.len(), 40);
+        let bytes: Vec<u8> = entries.iter().flat_map(|(name, data)| frame(name.as_bytes(), data)).collect();
+        let (_, status) = run_job(&new_slot(), &TestSource::new(bytes), &ops, &base, plan, Some(4));
+        assert_eq!(status["state"], "done");
+        assert_eq!(ops.count("sync_fs"), 1);
+        assert_eq!(ops.count("rename"), 40);
+        let trace = lock(&ops.trace).clone();
+        for (index, (what, from, to)) in trace.iter().enumerate() {
+            if *what != "rename" {
+                continue;
+            }
+            let name = to.as_ref().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+            let flushed = trace[..index]
+                .iter()
+                .any(|(step, path, _)| (*step == "create_synced" || *step == "sync_file") && path == from);
+            if name.starts_with('e') || name.starts_with('m') {
+                assert!(flushed, "{} was renamed without its own flush", name);
+            } else {
+                assert!(!flushed, "{} was flushed one file at a time", name);
+                let last_write = trace[..index]
+                    .iter()
+                    .rposition(|(step, path, _)| matches!(*step, "create_unflushed" | "create_empty" | "append") && path == from)
+                    .unwrap();
+                assert!(trace[last_write..index].iter().any(|(step, _, _)| *step == "sync_fs"), "{} was renamed before a commit", name);
+            }
+        }
+        for (key, data) in &entries {
+            assert_eq!(ops.file(&at(&base, &format!("{}.bin", key))).as_ref(), Some(data), "{}", key);
+        }
+    }
+
+    #[test]
+    fn tb7_a_metadata_error_on_the_target_takes_the_flushed_path() {
+        let base = scratch("tb7");
+        let mut ops = batch_ops();
+        ops.fail_is_file = true;
+        let ops = Arc::new(ops);
+        let status = one_entry_run(vec![1; 10], false, |_| {}, ops.clone(), &base);
+        assert_eq!(status["state"], "done");
+        assert_eq!(lock(&ops.events).clone(), strings(&["create_synced", "rename", "sync_dir", "sync_dir"]));
+    }
+
+    #[test]
+    fn tb8_the_batch_commits_every_thousand_files_and_once_more_for_the_rest() {
+        let base = scratch("tb8");
+        let ops = Arc::new(batch_ops());
+        let status = fresh_run(&ops, &base, 2001);
+        assert_eq!(status["state"], "done");
+        let events = lock(&ops.events).clone();
+        assert_eq!(renames_after_each_sync_fs(&events), vec![1000, 1000, 1]);
+        let sizes: Vec<usize> = lock(&ops.sync_snapshots).iter().map(|keys| keys.len()).collect();
+        assert_eq!(sizes, vec![0, 1000, 2000]);
+        assert_eq!(lock(&ops.files).len(), 2001);
+
+        let base = scratch("tb8-exact");
+        let ops = Arc::new(batch_ops());
+        let status = fresh_run(&ops, &base, 2000);
+        assert_eq!(status["state"], "done");
+        assert_eq!(renames_after_each_sync_fs(&lock(&ops.events)), vec![1000, 1000]);
+    }
+
+    #[test]
+    fn tb10_a_duplicate_key_ends_as_the_later_entry_through_the_per_file_path() {
+        let base = scratch("tb10");
+        let ops = Arc::new(batch_ops());
+        let key = at(&base, "k.bin");
+        ops.put_file(&key, vec![2; 10]);
+        let source = TestSource::new(container(&[("a", vec![1; 10]), ("b", vec![2; 10])]));
+        let plan = vec![item(0, "assets/k.bin", false, 0), item(1, "assets/k.bin", true, 0)];
+        let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "done");
+        assert_eq!(ops.file(&key), Some(vec![2; 10]));
+        assert_eq!(ops.count("create_synced"), 2);
+        assert_eq!(ops.count("sync_fs"), 0);
+    }
+
+    #[test]
+    fn tb10b_a_group_with_two_members_never_defers_even_when_a_later_metadata_call_fails() {
+        let base = scratch("tb10b");
+        let mut ops = batch_ops();
+        // Only a deferral decision calls `is_file` here (compare is off), so the
+        // second call exists only if a member of the group was considered for it.
+        ops.fail_is_file_nth = Some(2);
+        let ops = Arc::new(ops);
+        let source = TestSource::new(container(&[("a", vec![1; 10]), ("b", vec![2; 10])]));
+        let plan = vec![item(0, "assets/k.bin", false, 0), item(1, "assets/k.bin", false, 0)];
+        let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "done");
+        assert_eq!(ops.file(&at(&base, "k.bin")), Some(vec![2; 10]));
+        assert_eq!(ops.count("sync_fs"), 0);
+    }
+
+    #[test]
+    fn tb11_the_members_of_a_fold_group_are_written_per_file_and_the_later_one_wins() {
+        let base = scratch("tb11");
+        let mut ops = batch_ops();
+        ops.fold_on = true;
+        let ops = Arc::new(ops);
+        let source = TestSource::new(container(&[("a", vec![1; 10]), ("b", vec![2; 10])]));
+        let plan = vec![item(0, "assets/A.png", false, 0), item(1, "assets/a.png", false, 0)];
+        let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "done");
+        assert_eq!(
+            lock(&ops.events).clone(),
+            strings(&["create_synced", "rename", "create_synced", "rename", "sync_dir", "sync_dir"])
+        );
+        assert_eq!(ops.file(&at(&base, "a.png")), Some(vec![2; 10]));
+    }
+
+    #[test]
+    fn tb12_the_commit_descriptor_opens_once_before_any_write_and_a_failed_open_means_the_per_file_steps() {
+        let base = scratch("tb12");
+        let ops = Arc::new(batch_ops());
+        let status = fresh_run(&ops, &base, 2);
+        assert_eq!(status["state"], "done");
+        let trace = lock(&ops.trace).clone();
+        assert_eq!(trace.iter().filter(|(step, _, _)| *step == "open_fs_commit").count(), 1);
+        assert_eq!(trace[0].0, "open_fs_commit");
+
+        let base = scratch("tb12-fail");
+        let mut ops = MemOps::new();
+        ops.fail_open_commit = true;
+        let ops = Arc::new(ops);
+        let source = TestSource::new(container(&[("big", vec![1; 2_500_000]), ("small", vec![2; 10])]));
+        let plan = vec![item(0, "assets/big.bin", false, 0), item(1, "assets/small.bin", false, 1)];
+        let (_, status) = run_job(&new_slot(), &source, &ops, &base, plan, None);
+        assert_eq!(status["state"], "done");
+        assert_eq!(
+            lock(&ops.events).clone(),
+            strings(&[
+                "create_empty", "append", "append", "append", "sync_file", "rename", "create_synced", "rename", "sync_dir",
+                "sync_dir"
+            ])
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // TU1: the batch on its own
+    // -----------------------------------------------------------------------
+
+    fn queued(ops: &MemOps, name: &str) -> (PathBuf, PathBuf) {
+        let temp = Path::new("d").join(format!("risu-write-{}.tmp", name));
+        ops.create_unflushed(&temp, b"x").unwrap();
+        (temp, Path::new("d").join(format!("{}.bin", name)))
+    }
+
+    fn unit_batch(files: usize, bytes: u64, path_bytes: usize) -> Batch {
+        Batch::with_limits(FsCommitFd::detached(), BatchLimits { files, bytes, path_bytes })
+    }
+
+    #[test]
+    fn tu1_each_bound_commits_and_resets_and_finish_commits_only_what_is_pending() {
+        // Files.
+        let ops = MemOps::new();
+        let batch = unit_batch(3, u64::MAX, usize::MAX);
+        for round in 0..2 {
+            for index in 0..2 {
+                let (temp, target) = queued(&ops, &format!("f{}{}", round, index));
+                batch.add(&ops, temp, target, 1).unwrap();
+            }
+            assert_eq!(ops.count("sync_fs"), round, "two files do not fill a batch of three");
+            let (temp, target) = queued(&ops, &format!("f{}x", round));
+            batch.add(&ops, temp, target, 1).unwrap();
+            assert_eq!(ops.count("sync_fs"), round + 1);
+            assert_eq!(ops.count("rename"), 3 * (round + 1));
+        }
+        // Nothing pending: finish commits nothing; with a pending temp it commits.
+        batch.finish(&ops).unwrap();
+        assert_eq!(ops.count("sync_fs"), 2);
+        let (temp, target) = queued(&ops, "last");
+        batch.add(&ops, temp, target, 1).unwrap();
+        assert_eq!(ops.count("sync_fs"), 2);
+        batch.finish(&ops).unwrap();
+        assert_eq!(ops.count("sync_fs"), 3);
+        assert!(ops.file(Path::new("d/last.bin")).is_some());
+
+        // Data bytes.
+        let ops = MemOps::new();
+        let batch = unit_batch(usize::MAX, 100, usize::MAX);
+        let (temp, target) = queued(&ops, "b1");
+        batch.add(&ops, temp, target, 60).unwrap();
+        assert_eq!(ops.count("sync_fs"), 0);
+        let (temp, target) = queued(&ops, "b2");
+        batch.add(&ops, temp, target, 60).unwrap();
+        assert_eq!(ops.count("sync_fs"), 1);
+
+        // Path bytes: two entries of equal path length reach exactly twice one entry's.
+        let ops = MemOps::new();
+        let (first_temp, first_target) = queued(&ops, "p1");
+        let one = first_temp.as_os_str().len() + first_target.as_os_str().len();
+        let batch = unit_batch(usize::MAX, u64::MAX, 2 * one);
+        batch.add(&ops, first_temp, first_target, 1).unwrap();
+        assert_eq!(ops.count("sync_fs"), 0);
+        let (temp, target) = queued(&ops, "p2");
+        batch.add(&ops, temp, target, 1).unwrap();
+        assert_eq!(ops.count("sync_fs"), 1);
+    }
+
+    #[test]
+    fn tu1_after_a_failed_commit_the_batch_only_queues_and_discard_removes_the_temps() {
+        let mut ops = MemOps::new();
+        ops.fail_sync_fs = Some(1);
+        let batch = unit_batch(1, u64::MAX, usize::MAX);
+        let (temp, target) = queued(&ops, "x1");
+        let error = batch.add(&ops, temp, target, 1).unwrap_err();
+        assert!(error.contains("batch commit"), "{}", error);
+        assert!(lock(&ops.temps).is_empty());
+        for name in ["x2", "x3"] {
+            let (temp, target) = queued(&ops, name);
+            batch.add(&ops, temp, target, 1).unwrap();
+        }
+        assert_eq!(ops.count("sync_fs"), 1, "a failed batch never commits again");
+        assert_eq!(lock(&ops.temps).len(), 2);
+        batch.discard(&ops);
+        assert!(lock(&ops.temps).is_empty());
+        assert_eq!(ops.count("rename"), 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // TI: the release ops
+    // -----------------------------------------------------------------------
+
+    #[test]
+    #[cfg(not(target_os = "android"))]
+    fn ti1_off_android_the_release_ops_have_no_batched_commit() {
+        assert!(ImportOps.open_fs_commit(Path::new("unused")).is_none());
+        let error = ImportOps.sync_fs(&FsCommitFd::detached()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    }
+
+    #[test]
+    fn ti2_an_unflushed_create_writes_the_bytes_and_refuses_an_existing_temp() {
+        let dir = scratch("ti2");
+        let temp = dir.join("risu-write-0123456789abcdef.tmp");
+        ImportOps.create_unflushed(&temp, b"payload").unwrap();
+        assert_eq!(fs::read(&temp).unwrap(), b"payload");
+        let error = ImportOps.create_unflushed(&temp, b"other").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&temp).unwrap(), b"payload");
+    }
+
+    #[test]
+    fn ti3_the_vectors_copy_through_the_release_ops_as_through_the_real_ones() {
+        let vectors = vectors();
+        let plan = vectors.plan();
+        let copy = |ops_name: &str, run: &dyn Fn(&PathBuf) -> Value| -> (PathBuf, Value) {
+            let base = scratch(ops_name);
+            let status = run(&base);
+            (base, status)
+        };
+        let source = |_: ()| TestSource::new(vectors.bytes.clone());
+        let (real_base, real) = copy("ti3-real", &|base| {
+            run_job(&new_slot(), &source(()), &Arc::new(RealOps), base, plan.clone(), None).1
+        });
+        let (import_base, import) = copy("ti3-import", &|base| {
+            run_job(&new_slot(), &source(()), &Arc::new(ImportOps), base, plan.clone(), None).1
+        });
+        assert_eq!(real["state"], "done");
+        assert_eq!(import["state"], "done");
+        assert_eq!(real["counts"], import["counts"]);
+        for entry in &plan {
+            if entry.key == "assets/.hidden.png" {
+                continue;
+            }
+            let relative = entry.key.trim_start_matches("assets/");
+            let expected = fs::read(real_base.join("assets").join(relative)).unwrap();
+            assert_eq!(fs::read(import_base.join("assets").join(relative)).unwrap(), expected, "{}", entry.key);
+        }
+    }
+
     // -----------------------------------------------------------------------
     // T12: the slot
     // -----------------------------------------------------------------------
@@ -2585,6 +3546,15 @@ mod tests {
 
     #[test]
     fn t5_the_vectors_copy_to_disk_as_the_host_folds_them_sequentially_and_with_workers() {
+        t5_vectors_on_disk(Arc::new(RealOps));
+    }
+
+    #[test]
+    fn t5_the_vectors_copy_the_same_through_a_batched_commit_on_disk() {
+        t5_vectors_on_disk(Arc::new(BatchReal));
+    }
+
+    fn t5_vectors_on_disk<O: FileOps + Send + Sync + 'static>(ops: Arc<O>) {
         let vectors = vectors();
         let plan = vectors.plan();
         for workers in [1u32, 4] {
@@ -2593,7 +3563,7 @@ mod tests {
             let multi = fold_groups(&plan);
             let slot = new_slot();
             let source = TestSource::new(vectors.bytes.clone());
-            let (_, status) = run_job(&slot, &source, &Arc::new(RealOps), &base, plan.clone(), Some(workers));
+            let (_, status) = run_job(&slot, &source, &ops, &base, plan.clone(), Some(workers));
             assert_eq!(status["state"], "done");
             // `.hidden.png` is refused; everything else is written.
             assert_eq!(status["counts"]["written"], 7);
