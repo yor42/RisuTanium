@@ -162,9 +162,34 @@ export const utilityConversation: UtilityConversationState = $state({
 
 /**
  * The task preset the Utility screen has chosen. It lives here, not in the screen, so leaving and reopening the screen
- * keeps Send enabled. It is session-only (never saved) and survives New conversation.
+ * keeps Send enabled. It is never saved and survives New conversation; `restoreUtilitySelection` refills it after a restart.
  */
 export const utilitySelection: { presetId: string } = $state({ presetId: '' })
+
+/**
+ * Fills an empty choice from the task preset the most recently updated saved conversation was run with, when that preset
+ * still exists. The choice itself is never saved, so after an app restart this is what keeps the last preset in the
+ * picker. A choice already made is left alone.
+ */
+export function restoreUtilitySelection(): void {
+    if (utilitySelection.presetId !== '') {
+        return
+    }
+    const presets = DBState.db.taskPresets ?? []
+    let newest: Conversation | undefined
+    for (const conversation of readableConversations()) {
+        const recorded = conversation.record.preset
+        if (recorded === null || typeof recorded.id !== 'string' || !presets.some((preset) => preset.id === recorded.id)) {
+            continue
+        }
+        if (newest === undefined || conversation.record.updatedAt > newest.record.updatedAt) {
+            newest = conversation
+        }
+    }
+    if (newest?.record.preset) {
+        utilitySelection.presetId = newest.record.preset.id
+    }
+}
 
 /**
  * The skill `/skill` pinned for the next run: the label `read_skill` resolves, or null. Module state only: never saved and
