@@ -136,6 +136,9 @@ function installDb(extra: Record<string, unknown>): void {
         top_k: 1, top_p: 1, frequencyPenalty: 0, PresensePenalty: 0, reverseProxyOobaArgs: {}, reverseProxyOobaMode: false,
         modelTools: [], customAPIFormat: 0, customProxyRequestModel: 'proxy-m', forceReplaceUrl: 'http://proxy.test/v1/chat/completions',
         jsonSchemaEnabled: false, jsonSchema: '', extractJson: '', useInstructPrompt: false,
+        // hasWorkspace is mocked true, so the record it stands for exists too: a missing record reads as locked rules,
+        // which refuse every send in that workspace.
+        utilityWorkspaces: [{ id: 'ws-1', name: 'W', createdAt: 1, files: [] }],
         ...extra,
     } as unknown as Database
 }

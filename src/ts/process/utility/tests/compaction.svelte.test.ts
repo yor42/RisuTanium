@@ -42,6 +42,7 @@ import {
     compactUtilityNow, deleteSavedConversation, getUtilityCompaction, getUtilityUsage, newUtilityConversation, openUtilityConversation, sendUtility,
     setUtilityPrompts, setUtilityWorkspace, stopUtility, utilitySelection, utilityConversation, type CapPrompt, type DeleteOldestPrompt,
 } from '../utilityConversation.svelte'
+import { addHookRule, type HookRuleInput } from '../workspace/workspaceConfig'
 
 type Chat = { role: string, content: string }
 type Arg = {
@@ -903,5 +904,163 @@ describe('lastPrompt', () => {
         expect(await compactUtilityNow('p1')).toBe('stored')
 
         expect(utilityConversation.lastPrompt).toBeNull()
+    })
+})
+
+// #1270 H2b: workspace hook rules in a long conversation. The rules are written by the real H1 mutator on the plain `w1`
+// record; a newer element is one mutator-written rule with a single element changed by plain reassignment. (R) rows
+// fail on the base by assertion; (G) rows pass before and after.
+const HOOK_HEAD = '\n\nWorkspace rules set by the user:\n'
+
+function hookRules(): Array<Record<string, unknown>> {
+    const workspace = (DBState.db.utilityWorkspaces as unknown as Array<{ id: string, config?: { hooks?: { rules?: unknown[] } } }>).find((item) => item.id === 'w1')!
+    return (workspace.config?.hooks?.rules ?? []) as Array<Record<string, unknown>>
+}
+
+function addHook(input: HookRuleInput): void {
+    expect(addHookRule('w1', input)).toEqual({ ok: true })
+}
+
+/** Writes a deny rule and changes its `on` to an event this build does not know, so the block is locked as newer. */
+function lockHooks(): void {
+    addHook({ label: 'Lock', on: 'before-send', do: 'deny', when: { textContains: ['x'] } })
+    const workspace = (DBState.db.utilityWorkspaces as unknown as Array<{ id: string, config: { hooks: { rules: unknown[] } } }>).find((item) => item.id === 'w1')!
+    const rules = hookRules()
+    const last = rules.length - 1
+    rules[last] = { ...rules[last], on: 'before-compaction' }
+    workspace.config = { ...workspace.config, hooks: { ...workspace.config.hooks, rules } }
+}
+
+describe('H2b: after-reply context survives a send that ends before its main request', () => {
+    test('(R) S8c the queued line rides the next send that does reach the model', async () => {
+        setUtilityWorkspace('w1')
+        await history(2)
+        addHook({ label: 'After', on: 'after-reply', do: 'context', text: 'Recap.' })
+        expect((await sendUtility('p1', 'q1')).status).toBe('sent')
+        h.limit.mockReturnValue(1000)
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        h.script.summary = async () => {
+            await gate
+            return { type: 'success', result: 'LATE' }
+        }
+        const stopped = sendUtility('p1', 'q2')
+        await vi.waitFor(() => expect(utilityConversation.compacting).toBe(true))
+        stopUtility()
+        release()
+        await stopped
+        h.limit.mockReturnValue(undefined)
+        h.request.mockClear()
+
+        await sendUtility('p1', 'q3')
+
+        expect(argOf(mainCalls()[0]).formated[0].content.endsWith(`${HOOK_HEAD}- After: Recap.`)).toBe(true)
+    })
+})
+
+describe('H2b: hook context changes the prompt, so the last prompt size is not reused', () => {
+    test('(R) S9 leg 1 queued after-reply context: the next send is sized in full and stores no last prompt', async () => {
+        setUtilityWorkspace('w1')
+        addHook({ label: 'After', on: 'after-reply', do: 'context', text: 'Recap.' })
+        h.script.main = async (arg) => {
+            arg.usageSink?.({ modelKey: 'm', reported: tokens(900), estimated: null })
+            return { type: 'success', result: 'short' }
+        }
+        await sendUtility('p1', 'short question')
+        h.request.mockClear()
+        h.limit.mockReturnValue(1000)
+
+        await sendUtility('p1', 'next')
+
+        expect(summaryCalls()).toHaveLength(0)
+        expect(utilityConversation.lastPrompt).toBeNull()
+        expect(readLastPrompt(getSavedConversation(openId())!)).toBeUndefined()
+    })
+
+    test('(R) S9 leg 2 before-send context: the same holds', async () => {
+        setUtilityWorkspace('w1')
+        h.script.main = async (arg) => {
+            arg.usageSink?.({ modelKey: 'm', reported: tokens(900), estimated: null })
+            return { type: 'success', result: 'short' }
+        }
+        await sendUtility('p1', 'short question')
+        addHook({ label: 'Send', on: 'before-send', do: 'context', text: 'Careful.' })
+        h.request.mockClear()
+        h.limit.mockReturnValue(1000)
+
+        await sendUtility('p1', 'next')
+
+        expect(summaryCalls()).toHaveLength(0)
+        expect(utilityConversation.lastPrompt).toBeNull()
+        expect(readLastPrompt(getSavedConversation(openId())!)).toBeUndefined()
+    })
+})
+
+describe('H2b: Compact now is refused while the workspace rules are locked', () => {
+    test('(R) S13 leg 1 compactUtilityNow refuses before any request and changes nothing', async () => {
+        setUtilityWorkspace('w1')
+        await history(2)
+        lockHooks()
+
+        expect(await compactUtilityNow('p1')).toBe('refused')
+
+        expect(h.request).not.toHaveBeenCalled()
+        expect(utilityConversation.compaction).toBeNull()
+        expect(record().compaction).toBeUndefined()
+        expect(utilityConversation.runId).toBeNull()
+    })
+
+    test('(R) S13 leg 2 the state says refused and the button is off', async () => {
+        setUtilityWorkspace('w1')
+        await history(2)
+        lockHooks()
+
+        expect(getUtilityCompaction()).toMatchObject({ canCompactNow: false, compactNowReason: 'refused' })
+    })
+
+    test('(G) S14 leg 1 a readable context rule leaves Compact now available', async () => {
+        setUtilityWorkspace('w1')
+        await history(2)
+        addHook({ label: 'Send', on: 'before-send', do: 'context', text: 'Careful.' })
+
+        expect(getUtilityCompaction()).toMatchObject({ canCompactNow: true, compactNowReason: null })
+        expect(await compactUtilityNow('p1')).toBe('stored')
+    })
+
+    test('(G) S14 leg 2 a workspace with no config leaves Compact now available', async () => {
+        setUtilityWorkspace('w1')
+        await history(2)
+
+        expect(getUtilityCompaction()).toMatchObject({ canCompactNow: true, compactNowReason: null })
+        expect(await compactUtilityNow('p1')).toBe('stored')
+    })
+
+    test('(G) S14 leg 3 a live run is reported as running, not refused, even when the rules lock', async () => {
+        setUtilityWorkspace('w1')
+        await history(2)
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        h.script.main = async () => {
+            await gate
+            return { type: 'success', result: 'late' }
+        }
+        const live = sendUtility('p1', 'hang')
+        await vi.waitFor(() => expect(utilityConversation.runId).not.toBeNull())
+        lockHooks()
+
+        expect(getUtilityCompaction()).toMatchObject({ canCompactNow: false, compactNowReason: 'running' })
+
+        release()
+        await live
+    })
+
+    test('(G) S14 leg 4 a config with no hooks block leaves Compact now available', async () => {
+        setUtilityWorkspace('w1')
+        await history(2)
+        const workspace = (DBState.db.utilityWorkspaces as unknown as Array<{ id: string, config?: unknown }>).find((item) => item.id === 'w1')!
+        workspace.config = { v: 1, denyTools: 'x' }
+
+        expect(getUtilityCompaction()).toMatchObject({ canCompactNow: true, compactNowReason: null })
+        expect(await compactUtilityNow('p1')).toBe('stored')
     })
 })

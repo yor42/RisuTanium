@@ -361,3 +361,12 @@ describe('H2a: the hook key of an entry', () => {
         expect(Object.keys(withHook).pop()).toBe('hook')
     })
 })
+
+describe('H2b S15 (G): an entry built without mode or conv keeps the run-state defaults', () => {
+    test('conv and mode come from the loop, and without a loop they are null and rp', () => {
+        const toolLoop = newToolLoop(null)
+        toolLoop.conversation = { key: 'utility:c1', mode: 'utility' }
+        expect(buildAuditEntry({ dec: 'once', src: 'dialog', tool: 'write_file', url: WS, toolLoop }, WS)).toMatchObject({ conv: 'utility:c1', mode: 'utility' })
+        expect(buildAuditEntry({ dec: 'refused', src: null, why: 'hook', tool: 'write_file', url: WS, hook: 'before-tool-call:abcd1234' }, WS)).toMatchObject({ conv: null, mode: 'rp' })
+    })
+})

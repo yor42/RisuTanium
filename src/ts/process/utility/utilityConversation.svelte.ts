@@ -41,6 +41,11 @@ import {
 import { resolvePrice } from '../../usage/usageView'
 import { buildWorkspaceInstructions, type WorkspaceInstructions } from './workspace/instructionSources'
 import { hasWorkspace } from './workspace/workspaceModel.svelte'
+import { getWorkspacePolicyView } from './workspace/workspacePolicy'
+import {
+    beforeSendAuditKey, evaluateBeforeSend, fitHookContextItems, hookContextAt, hookSystemBlock, type BeforeSendDecision, type HookContextItem,
+} from './workspace/hookEngine'
+import { appendAudit } from '../mcp/toolAudit'
 
 /**
  * The open Utility conversation. Its turns are shown from this in-memory state; a conversation that is saved is also kept
@@ -140,7 +145,10 @@ export interface LastPrompt {
 export type CompactionNote = 'compacted' | 'failed'
 
 /** The files a run's instructions came from: WorkspaceInstructions without the text itself. */
-export type InstructionSummary = Omit<WorkspaceInstructions, 'text'>
+export type InstructionSummary = Omit<WorkspaceInstructions, 'text'> & {
+    /** The labels of the workspace context rules that joined the current run's prompt; set only when there are any, memory only. */
+    hookLabels?: string[]
+}
 
 export const utilityConversation: UtilityConversationState = $state({
     mode: 'utility',
@@ -249,6 +257,21 @@ export function getUtilitySteps(): readonly ToolStep[] {
  * binds `toolLoop.workspace` today; a later owner that binds one (Hybrid) must show the chip for its own run too.
  */
 let heldRun: { runId: string, state: ToolLoopState } | null = null
+
+/**
+ * The context an after-reply or run-end rule queued for the next send of the same open conversation. Module memory only:
+ * never persisted or exported, taken by exactly one main request, and dropped when the conversation is left or opened.
+ */
+let queuedHookContext: { key: string, items: HookContextItem[] } | null = null
+
+/** Adds items to the queue of one conversation key, keeping the queued total within the context cap. */
+function queueHookContext(key: string, items: readonly HookContextItem[]): void {
+    if (items.length === 0) {
+        return
+    }
+    const existing = queuedHookContext !== null && queuedHookContext.key === key ? queuedHookContext.items : []
+    queuedHookContext = { key, items: fitHookContextItems([...existing, ...items]) }
+}
 
 /** Ends the allowance of the held run at once (New, open another, delete) so the chip goes without waiting for the run to unwind. */
 function endHeldAllowance(): void {
@@ -439,6 +462,7 @@ async function settleTurn(result: requestDataResponse, turn: UtilityTurn, signal
 export type SendRefusal =
     | 'busy' | 'empty' | 'turn-over-limit' | 'turn-over-ceiling' | 'workspace-gone' | 'preset-gone'
     | 'conversation-full' | 'entry-full' | 'storage-full' | 'read-only' | 'stale' | 'model-refused' | 'cap-stopped'
+    | 'hook-blocked' | 'hooks-unreadable'
 
 /**
  * How a send ended. A refusal at send steps 1 to 5 (and a refused total prompt on a saved conversation) creates no record
@@ -832,6 +856,7 @@ function clearOpenConversation(): void {
     // The mode is kept: New and a delete leave the open mode as it is.
     // A server allowed for the old conversation ends with it, and so does the live run's allowance (also ended by the aborted run's own unwind).
     noteActiveConversation(null)
+    queuedHookContext = null
     endHeldAllowance()
 }
 
@@ -852,6 +877,8 @@ interface GoSend {
     mode: UtilityMode
     userTurn: Turn
     preset: PresetCopy
+    /** What the before-send rules add to this send's prompt, already capped; empty for a conversation with no workspace. */
+    hookContext: readonly HookContextItem[]
     limits: UtilityLimits
     /** Whether this send is kept in the saved list. */
     persist: boolean
@@ -865,6 +892,19 @@ interface GoSend {
 }
 
 type Prepared = { kind: 'refused', result: SendResult } | GoSend
+
+function hookLockMessage(lock: 'newer' | 'corrupt' | 'config'): string {
+    return lock === 'newer' ? language.utility.refusalHooksNewer : lock === 'config' ? language.utility.refusalHooksConfig : language.utility.refusalHooksCorrupt
+}
+
+/** The refusal of a send a workspace rule blocks or cannot judge; a denying rule's note follows its message after one space. */
+function hookRefusal(decision: Exclude<BeforeSendDecision, { kind: 'go' }>): SendResult {
+    if (decision.kind === 'denied') {
+        const filled = fillLang(language.utility.refusalHookBlocked, { label: decision.label })
+        return refused('hook-blocked', decision.note === null ? filled : `${filled} ${decision.note}`)
+    }
+    return refused('hooks-unreadable', decision.kind === 'locked' ? hookLockMessage(decision.lock) : language.utility.refusalHooksCorrupt)
+}
 
 /** The conversation as the open state holds it, for a save of an unsaved one: its first `keepTurns` turns, then `extra`. */
 function openAsConversation(limits: UtilityLimits, mode: UtilityMode, preset: PresetCopy, extra: Turn[], keepTurns: number): Conversation {
@@ -935,6 +975,17 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
     if (modelRefusal !== null) {
         return { kind: 'refused', result: refused('model-refused', modelRefusal) }
     }
+    // The workspace's before-send rules judge the typed text and the mode only, before any question, write or request, so a
+    // refused message leaves no trace but the audit key.
+    let hookContext: readonly HookContextItem[] = []
+    if (workspaceId !== null) {
+        const decision = evaluateBeforeSend(getWorkspacePolicyView(workspaceId).hooks, { text, mode })
+        if (decision.kind !== 'go') {
+            appendAudit({ dec: 'refused', src: null, why: 'hook', tool: null, ws: workspaceId, hook: beforeSendAuditKey(decision), mode, conv: `${mode}:${conversationId}` })
+            return { kind: 'refused', result: hookRefusal(decision) }
+        }
+        hookContext = decision.context
+    }
     utilityConversation.presetName = preset.name
     const saved = getSavedConversation(conversationId)
     const go = (extra: Partial<GoSend>): Prepared => ({
@@ -942,6 +993,7 @@ async function prepareSend(presetId: string, text: string, again: { userTurnId: 
         mode,
         userTurn,
         preset,
+        hookContext,
         limits,
         persist: true,
         deleteIds: [],
@@ -1183,6 +1235,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
         utilityConversation.runId = run.id
         // Ended in the `finally` below, before any await, whatever way the run ends.
         let allowanceState: ToolLoopState | null = null
+        const hookKey = `${mode}:${conversationId}`
 
         try {
             // The tool set and the loop's workspace binding are fixed here, before any workspace text is read: instruction
@@ -1225,6 +1278,9 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
             // The first round's prompt size of the main request (input and cache), and the compaction point it was sent with.
             // The usage meter sums every tool round, so only the first round is the size of one prompt.
             let firstRound: number | null = null
+            // True when workspace context rules put text in this prompt that the next send may not carry: a size measured with
+            // it, or the incremental size shortcut, would be wrong for the next send.
+            let hookVaries = false
             let sentThrough: string | null = priorThrough
             let pendingBudget: Promise<'go' | 'stop'> | null = null
             const askInRun = async (): Promise<'go' | 'stop'> => {
@@ -1270,7 +1326,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 // A size measured under an earlier compaction no longer describes what the next send carries.
                 if (sent !== null && utilityConversation.conversationId === conversationId && (sendingCompaction()?.through ?? null) === sentThrough) {
                     // A size measured with the pinned skill text does not describe the turns alone: the next send estimates in full.
-                    if (pinnedSkill === null) {
+                    if (pinnedSkill === null && hookVaries === false) {
                         utilityConversation.lastPrompt = sent
                         persistLastPrompt(conversationId)
                     }
@@ -1316,6 +1372,20 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 }
                 instructions = [instructions, skillBlock].filter((part) => part !== '').join('\n\n')
             }
+            // Workspace context rules join the system prompt in a fixed order: the before-send rules of this message, the
+            // run-start rules, then what an earlier reply or run end queued for this conversation.
+            if (workspaceId !== null) {
+                const runStart = hookContextAt(getWorkspacePolicyView(workspaceId).hooks, 'run-start', { mode })
+                const queuedItems: readonly HookContextItem[] = queuedHookContext !== null && queuedHookContext.key === hookKey ? queuedHookContext.items : []
+                hookVaries = prepared.hookContext.length > 0 || queuedItems.length > 0
+                const hookItems = [...prepared.hookContext, ...runStart, ...queuedItems]
+                if (hookItems.length > 0) {
+                    instructions = [instructions, hookSystemBlock(hookItems)].filter((part) => part !== '').join('\n\n')
+                    if (utilityConversation.runId === run.id && utilityConversation.instructions !== null) {
+                        utilityConversation.instructions = { ...utilityConversation.instructions, hookLabels: hookItems.map((item) => item.label) }
+                    }
+                }
+            }
             // Automatic compaction (MC-7202, MC-7205c, MC-7206): before the main request and after the pre-send cap gate, never
             // inside the tool loop. The prompt is sized as it would be sent; at 80% of the model's window a summary replaces the
             // older turns in what is sent (the stored turns are untouched). An unknown window never compacts.
@@ -1328,7 +1398,7 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 const lastShown = priorShown[priorShown.length - 1]
                 const last = utilityConversation.lastPrompt
                 // A run with a pinned skill sizes the whole prompt: the incremental path never sees the skill text.
-                const promptSize = pinnedSkill === null && last !== null && again === null && lastShown !== undefined && lastShown.role === 'assistant' && lastShown.content !== ''
+                const promptSize = pinnedSkill === null && hookVaries === false && last !== null && again === null && lastShown !== undefined && lastShown.role === 'assistant' && lastShown.content !== ''
                     ? last.tokens + await estimatePrompt([{ role: 'assistant', content: lastShown.content }, userMessage])
                     : await estimatePrompt(assemble())
                 let size = promptSize
@@ -1372,6 +1442,11 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 }
             }
             sentThrough = through
+            // The queued context rides exactly one main request: cleared here, in the same synchronous step as the request, so
+            // a send that ended earlier (stop during the summary, listing abort) keeps it for the next one.
+            if (queuedHookContext !== null && queuedHookContext.key === hookKey) {
+                queuedHookContext = null
+            }
             const result = await requestChatDataMain({
                 formated: assemble(),
                 bias: {},
@@ -1403,6 +1478,9 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     turn.capped = 'rounds'
                 }
             }
+            if (workspaceId !== null && turn.state === 'done' && utilityConversation.runId === run.id && utilityConversation.conversationId === conversationId) {
+                queueHookContext(hookKey, hookContextAt(getWorkspacePolicyView(workspaceId).hooks, 'after-reply', { mode, text: turn.content }))
+            }
         }
         catch (error) {
             if (run.signal.aborted) {
@@ -1421,6 +1499,15 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 endAllowance(allowanceState)
                 if (heldRun !== null && heldRun.state === allowanceState) {
                     heldRun = null
+                }
+            }
+            // The run-end rules queue context for the next send; skipped when a newer run or another conversation took over.
+            if (workspaceId !== null && utilityConversation.runId === run.id && utilityConversation.conversationId === conversationId) {
+                const outcome = turn.capped === 'rounds' ? 'capped-rounds'
+                    : turn.capped === 'errors' ? 'capped-errors'
+                        : turn.state === 'done' || turn.state === 'stopped' || turn.state === 'failed' ? turn.state : null
+                if (outcome !== null) {
+                    queueHookContext(hookKey, hookContextAt(getWorkspacePolicyView(workspaceId).hooks, 'run-end', { mode, outcome }))
                 }
             }
             // The run's approval-log entries are written at its end; not awaited, and a failure never changes the run's end.
@@ -1502,6 +1589,11 @@ export interface UtilityCompactionView {
     windowKnown: boolean
 }
 
+/** Whether the workspace's rules are locked (unreadable by this build), which refuses every send and Compact now. */
+function workspaceHooksLocked(workspaceId: string | null): boolean {
+    return workspaceId !== null && getWorkspacePolicyView(workspaceId).hooks.state === 'locked'
+}
+
 /** What the screen shows about compaction for the open conversation and the chosen preset. */
 export function getUtilityCompaction(): UtilityCompactionView {
     const db = DBState.db
@@ -1521,7 +1613,7 @@ export function getUtilityCompaction(): UtilityCompactionView {
     else if (uncoveredCount(view.ids, view.through) < COMPACT_NOW_MIN_TURNS || compactionTarget(view.ids, view.roles, view.through) === null) {
         reason = 'too-few'
     }
-    else if (utilityRefusal(preset, db) !== null || !utilityAvailable()) {
+    else if (utilityRefusal(preset, db) !== null || !utilityAvailable() || workspaceHooksLocked(workspaceId)) {
         reason = 'refused'
     }
     return {
@@ -1551,6 +1643,10 @@ export async function compactUtilityNow(presetId: string): Promise<'stored' | 'f
     }
     const workspaceId = getUtilityWorkspace()
     if (workspaceId !== null && !hasWorkspace(workspaceId)) {
+        return 'refused'
+    }
+    // Rules this build cannot read lock this request like every send; no wait sits between this check and the request.
+    if (workspaceHooksLocked(workspaceId)) {
         return 'refused'
     }
     const view = compactionView()
@@ -1664,6 +1760,7 @@ export async function openUtilityConversation(id: string, confirmDiscard: () => 
     utilityConversation.conversationId = target.id
     // A server allowed for the old conversation ends with it; the opened one starts with none.
     noteActiveConversation(null)
+    queuedHookContext = null
     utilityConversation.createdAt = target.record.createdAt
     utilityConversation.turns = target.turns.map(shownTurnOf)
     utilityConversation.turnMeta = target.turns.map((turn) => ({

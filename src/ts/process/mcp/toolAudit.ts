@@ -72,6 +72,10 @@ export type AuditInput = {
     toolLoop?: ToolLoopState
     target?: { readonly kind: string, readonly id: string } | null
     hook?: string
+    /** Set only by a caller with no tool loop (the before-send refusal); every other caller leaves it unset and keeps the loop-derived value. */
+    mode?: AuditMode
+    /** Set only by a caller with no tool loop (the before-send refusal); every other caller leaves it unset and keeps the loop-derived value. */
+    conv?: string | null
 }
 
 const FIELD_KEYS: readonly string[] = ['t', 'seq', 'launch', 'run', 'conv', 'mode', 'ws', 'cap', 'tool', 'srv', 'dec', 'src', 'why', 'tgt', 'n', 'hook']
@@ -234,8 +238,10 @@ function buildSkeleton(input: AuditInput): Skeleton {
         seq: seqCounter++,
         launch: launchId,
         run: runIdOf(loop),
-        conv: loop?.conversation ? cleanText(loop.conversation.key, ID_MAX_POINTS) : null,
-        mode: loop?.conversation?.mode ?? 'rp',
+        conv: input.conv !== undefined
+            ? (typeof input.conv === 'string' ? cleanText(input.conv, ID_MAX_POINTS) : null)
+            : loop?.conversation ? cleanText(loop.conversation.key, ID_MAX_POINTS) : null,
+        mode: input.mode ?? loop?.conversation?.mode ?? 'rp',
         ws: typeof ws === 'string' ? cleanText(ws, ID_MAX_POINTS) : null,
         cap: typeof input.cap === 'string' && isCapabilityClass(input.cap) ? input.cap : null,
         tool: typeof input.tool === 'string' ? cleanText(input.tool, TOOL_MAX_POINTS) : null,

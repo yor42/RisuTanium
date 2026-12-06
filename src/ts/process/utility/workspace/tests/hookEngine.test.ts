@@ -9,8 +9,9 @@ vi.mock('../../../../skills/registry', () => ({ bundledFor: () => [] }))
 
 import { addHookRule, type ConfigMutationResult, type HookRuleInput } from '../workspaceConfig'
 import { getWorkspacePolicyView } from '../workspacePolicy'
+import type { CompiledRule, HooksRead } from '../hookRules'
 import {
-    HOOK_CONTEXT_MAX, fitHookContext, hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, withAfterToolContext,
+    HOOK_CONTEXT_MAX, HOOK_SYSTEM_BLOCK_HEADER, evaluateBeforeSend, fitHookContext, hookContextAt, hookSystemBlock, hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, withAfterToolContext,
     type HookToolRefusal,
 } from '../hookEngine'
 import { hookDeniedContent, hookLockedContent, newToolLoop, type ToolLoopState } from '../../../request/toolLoop'
@@ -276,5 +277,57 @@ describe('W13 the engine can never allow or grant', () => {
             expect(['../../request/toolLoop', '../../mcp/mcplib']).toContain(entry.from)
         }
         expect(source).not.toMatch(/toolGrants|toolAllowance|serverChatGrants|approvalSlot|toolApproval|alert/)
+    })
+})
+
+describe('before-send and run-event units', () => {
+    function readOf(rules: CompiledRule[], extra: Partial<HooksRead> = {}): HooksRead {
+        return { state: 'ok', rules, skipped: [], blocking: [], ...extra }
+    }
+
+    function ruleOf(over: Partial<CompiledRule>): CompiledRule {
+        return { index: 0, id: 'abcd1234', label: 'L', on: 'before-send', do: 'context', text: 'T.', off: false, when: {}, ...over }
+    }
+
+    test('evaluateBeforeSend returns locked per lock and defaults to corrupt', () => {
+        for (const lock of ['newer', 'corrupt', 'config'] as const) {
+            expect(evaluateBeforeSend(readOf([], { state: 'locked', lock }), { text: 'x', mode: 'utility' })).toEqual({ kind: 'locked', lock })
+        }
+        expect(evaluateBeforeSend(readOf([], { state: 'locked' }), { text: 'x', mode: 'utility' })).toEqual({ kind: 'locked', lock: 'corrupt' })
+        expect(evaluateBeforeSend(readOf([], { state: 'absent' }), { text: 'x', mode: 'utility' })).toEqual({ kind: 'go', context: [] })
+    })
+
+    test('evaluateBeforeSend returns error when a rule needs a fact it was not given', () => {
+        const needsOutcome = ruleOf({ when: { outcomes: ['done'] } })
+        expect(evaluateBeforeSend(readOf([needsOutcome]), { text: 'x', mode: 'utility' })).toEqual({ kind: 'error' })
+    })
+
+    test('evaluateBeforeSend names the first deny even after a context rule and caps the context', () => {
+        const deny = ruleOf({ id: 'deny0001', label: 'D', do: 'deny', text: null })
+        const context = ruleOf({ id: 'ctx00001', label: 'C' })
+        expect(evaluateBeforeSend(readOf([context, deny]), { text: 'x', mode: 'utility' })).toEqual({ kind: 'denied', ruleId: 'deny0001', label: 'D', note: null })
+        const big = ['a', 'b', 'c'].map((label, index) => ruleOf({ id: `big0000${index}`, label, text: 'x'.repeat(900) }))
+        const decision = evaluateBeforeSend(readOf(big), { text: 'x', mode: 'utility' })
+        expect(decision.kind === 'go' ? decision.context.map(item => item.label) : null).toEqual(['a', 'b'])
+    })
+
+    test('hookContextAt returns nothing for absent or locked rules and when judging throws', () => {
+        const start = ruleOf({ on: 'run-start' })
+        expect(hookContextAt(readOf([start], { state: 'absent' }), 'run-start', { mode: 'utility' })).toEqual([])
+        expect(hookContextAt(readOf([start], { state: 'locked', lock: 'newer' }), 'run-start', { mode: 'utility' })).toEqual([])
+        const needsOutcome = ruleOf({ on: 'run-start', when: { outcomes: ['done'] } })
+        expect(hookContextAt(readOf([needsOutcome]), 'run-start', { mode: 'utility' })).toEqual([])
+        expect(hookContextAt(readOf([start]), 'run-start', { mode: 'utility' })).toEqual([{ label: 'L', line: '- L: T.' }])
+    })
+
+    test('hookContextAt applies the 2000 code point cap to run-start lines', () => {
+        const sizes: Array<[string, number]> = [['L1', 900], ['L2', 900], ['L3', 900], ['L4', 100]]
+        const rules = sizes.map(([label, size], index) => ruleOf({ index, id: `cap0000${index}`, label, on: 'run-start', text: 'x'.repeat(size) }))
+        expect(hookContextAt(readOf(rules), 'run-start', { mode: 'utility' }).map(item => item.label)).toEqual(['L1', 'L2', 'L4'])
+    })
+
+    test('hookSystemBlock is empty for no items and keeps the heading and line order otherwise', () => {
+        expect(hookSystemBlock([])).toBe('')
+        expect(hookSystemBlock([{ label: 'A', line: '- A: 1' }, { label: 'B', line: '- B: 2' }])).toBe(`${HOOK_SYSTEM_BLOCK_HEADER}\n- A: 1\n- B: 2`)
     })
 })
