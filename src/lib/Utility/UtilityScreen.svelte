@@ -53,6 +53,7 @@
         setUtilityCap,
         setUtilityMode,
         setUtilityPrompts,
+        restoreUtilitySelection,
         stopUtility,
         utilityConversation,
         utilitySelection,
@@ -98,6 +99,8 @@
     const showModeSwitch = $derived(
         hybrid || hybridEntryVisible({ visibleModes: DBState.db.visibleModes, hideUnusedModes: DBState.db.hideUnusedModes }, $pageStorageModeStore),
     )
+
+    restoreUtilitySelection()
 
     const presets = $derived(DBState.db.taskPresets ?? [])
     const chosen = $derived(presets.find((preset) => preset.id === utilitySelection.presetId))

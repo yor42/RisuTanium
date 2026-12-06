@@ -28,7 +28,7 @@ import {
 } from '../conversations/conversationStore'
 import {
     continueUtility, deleteAllSavedConversations, deleteSavedConversation, getUtilityReadOnly, isUtilityConversationSaved, isUtilityInterrupted,
-    newUtilityConversation, openUtilityConversation, sendUtility, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection,
+    newUtilityConversation, openUtilityConversation, restoreUtilitySelection, sendUtility, setUtilityPrompts, setUtilityWorkspace, utilityConversation, utilitySelection,
     type DeleteOldestPrompt,
 } from '../utilityConversation.svelte'
 
@@ -380,6 +380,33 @@ describe('keyed conversations: New, open and delete', () => {
             { role: 'assistant', content: 'answer', state: 'done', truncated: true },
         ])
         expect(getUtilityReadOnly()).toBeNull()
+    })
+
+    test('restoreUtilitySelection refills an empty choice from the newest saved conversation whose preset still exists (regression for #1355)', () => {
+        seedDb({ taskPresets: [
+            { id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o' },
+            { id: 'p2', name: 'Other', instructions: 'Other.', model: 'gpt4o' },
+        ] })
+        seedSaved(
+            saved('old', [turn('t', 'user', 'x')], 5, { preset: { id: 'p1', name: 'Fixer' } }),
+            saved('new', [turn('t', 'user', 'x')], 9, { preset: { id: 'p2', name: 'Other' } }),
+            saved('gone', [turn('t', 'user', 'x')], 20, { preset: { id: 'deleted', name: 'Gone' } }),
+        )
+        utilitySelection.presetId = ''
+
+        restoreUtilitySelection()
+        expect(utilitySelection.presetId).toBe('p2')
+
+        utilitySelection.presetId = 'p1'
+        restoreUtilitySelection()
+        expect(utilitySelection.presetId).toBe('p1')
+    })
+
+    test('restoreUtilitySelection leaves the choice empty when no saved conversation names an existing preset', () => {
+        seedSaved(saved('c', [turn('t', 'user', 'x')], 5, { preset: { id: 'deleted', name: 'Gone' } }), saved('d', [turn('t', 'user', 'x')], 6))
+        utilitySelection.presetId = ''
+        restoreUtilitySelection()
+        expect(utilitySelection.presetId).toBe('')
     })
 
     test('a conversation of an unknown mode, or of a deleted workspace, opens read-only and refuses sends; an unknown capped shows as failed with no Continue', async () => {
