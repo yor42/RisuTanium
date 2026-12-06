@@ -23,6 +23,7 @@
     let expanded = $state(false)
 
     const bodyId = $derived(`${messageId}-body`)
+    const labelId = $derived(`${messageId}-body-label`)
 
     function preview(text: string, open: boolean): { text: string, clipped: boolean } {
         if (open || text.length <= PREVIEW_CODE_POINTS) {
@@ -44,7 +45,8 @@
         <button type="button" class="self-start min-h-[44px] px-2 text-sm text-textcolor2 underline" aria-expanded={expanded} aria-controls={bodyId} data-tool-approval-expand onclick={() => (expanded = !expanded)}>{expanded ? language.toolApprovalShowLess : language.toolApprovalShowMore}</button>
     {/if}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div id={bodyId} class="flex min-w-0 flex-col gap-3 max-h-[50vh] overflow-y-auto" tabindex="0" role="region" aria-label={language.toolApprovalDetails} data-tool-approval-body>
+    <div id={bodyId} class="flex min-w-0 flex-col gap-3 max-h-[50vh] overflow-y-auto" tabindex="0" role="region" aria-labelledby={labelId} data-tool-approval-body>
+        <span id={labelId} class="sr-only" data-tool-approval-body-label>{language.toolApprovalDetails}</span>
         <div class="min-w-0 text-sm text-textcolor2 break-all [overflow-wrap:anywhere]" data-tool-approval-server><bdi>{view.server}</bdi></div>
         {#if view.action.length > 0}
             <div class="min-w-0 text-base text-textcolor whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-tool-approval-action>{#each view.action as part}{#if part.path}<bdi class="font-mono">{part.text}</bdi>{:else}{part.text}{/if}{/each}</div>
