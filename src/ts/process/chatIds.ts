@@ -4,7 +4,9 @@ import { v4 as uuidv4 } from "uuid"
  * Pure id fill and duplicate-warning helpers for chats and characters. Every
  * install route that can bring an id-less chat or character into the
  * database fills the missing id with a fresh one, and the install fills and
- * duplicate warnings never reassign or move an id already present.
+ * duplicate warnings never reassign or move an id already present. A
+ * per-slot chat write that would duplicate a chat id is refused instead of
+ * warned (by `setChatToIndexImpl`, through `chatSlotIdHolderElsewhere`).
  * `repairDatabaseIds` is the one exception: it is boot's own repair. It must
  * never run against the live database at runtime; it runs only at boot and
  * on a decoded backup, before that backup is installed. Work that holds a
@@ -249,25 +251,23 @@ function warnDuplicateId(kind: 'chat id' | 'chaId', id: string, pluginName: stri
 }
 
 /**
- * Warns when installing `newId` at a chat slot introduces a duplicate: some
- * other chat in `chats` (excluding the slot itself) already held `newId`
- * before this call. Never fires when `newId` equals the slot's previous id
- * (nothing changed) or when nothing was filled or supplied.
+ * A per-slot chat write whose present id differs from the slot's current id
+ * and is already held by another slot of the same list would leave two chats
+ * with one id; the caller refuses it. Returns the index of the first other
+ * slot holding `newId`, or -1 when there is none. Returns -1 as well when
+ * nothing was supplied (`newId` falsy), when `newId` equals the slot's
+ * current id (nothing changed), and when `chats` is not an array. Reads only.
  */
-export function warnIfChatSlotIdDuplicated(
+export function chatSlotIdHolderElsewhere(
     chats: unknown,
     slotIndex: number,
     newId: string | undefined,
     oldId: string | undefined,
-    pluginName?: string,
-): void {
+): number {
     if (!newId || newId === oldId || !Array.isArray(chats)) {
-        return
+        return -1
     }
-    const collides = chats.some((c, i) => i !== slotIndex && isChatLike(c) && c.id === newId)
-    if (collides) {
-        warnDuplicateId('chat id', newId, pluginName)
-    }
+    return chats.findIndex((c, i) => i !== slotIndex && isChatLike(c) && c.id === newId)
 }
 
 /**

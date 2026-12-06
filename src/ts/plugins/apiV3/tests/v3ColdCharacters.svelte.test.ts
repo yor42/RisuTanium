@@ -18,7 +18,9 @@
  *   unit key is accepted, and a full character may replace a stub.
  * - `setChatToIndex` on an archived character restores it first, then writes
  *   into the restored character found again by `chaId`, and marks it. A failed
- *   restore writes nothing, rejects, and the stub stays.
+ *   restore writes nothing, rejects, and the stub stays. A write refused
+ *   because it would give a present chat id to a second chat leaves the
+ *   character restored and its chats unchanged.
  *
  * Drives the REAL `v3.svelte.ts`, `plugins.svelte.ts`, `chatIds.ts`,
  * `coldCharacter.ts`, `coldCharacterRestore.ts`, `characterSaveMarks.ts`,
@@ -830,6 +832,57 @@ describe('V3 setChatToIndex on an archived character', () => {
 
         expect(liveOf('hero').coldstorage).toBeUndefined()
         expect(liveOf('hero').chats[1].message[0].data).toBe('written by the plugin')
+        expect(liveOf('inserted').chats[1].message[0].data).toBe('second')
+        expect(liveOf('warm').chats[1].message[0].data).toBe('second')
+    })
+
+    test('a write that would give a present chat id to a second chat is refused after the restore: the character stays restored with its chats unchanged', async () => {
+        const full = fullCharacter('hero')
+        putUnit('unit-hero', full)
+        installDb([fullCharacter('warm'), stubOf(full, 'unit-hero')])
+        const api = makeRisuaiAPIV3({} as HTMLIFrameElement, makePlugin())
+        // The real producer: slot 1 of the unit, carrying 'hero-chat-1'.
+        const incoming = await api.getChatFromIndex(1, 1)
+
+        await expect(api.setChatToIndex(1, 0, incoming)).rejects.toThrow(
+            new RegExp(`${PLUGIN_NAME}.*setChatToIndex\\(1, 0\\)`)
+        )
+
+        const hero = liveOf('hero')
+        expect(hero.coldstorage).toBeUndefined()
+        expect(hero.chats.map((c) => c.id)).toEqual(['hero-chat-0', 'hero-chat-1', 'hero-chat-2'])
+        expect(hero.chats.map((c) => c.message[0].data)).toEqual(['first', 'second', 'third'])
+        expect(warnedAbout('setChatToIndex(1, 0)')).toBe(true)
+    })
+
+    test('a refusal after a character was inserted in front of the stub names the plugin\'s own character index, not the restored slot', async () => {
+        const full = fullCharacter('hero')
+        putUnit('unit-hero', full)
+        installDb([fullCharacter('warm'), stubOf(full, 'unit-hero')])
+        const api = makeRisuaiAPIV3({} as HTMLIFrameElement, makePlugin())
+        const incoming = await api.getChatFromIndex(1, 1)
+        // The wait below watches for the write's own read of the unit.
+        readColdStorageItemMock.mockClear()
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        readColdStorageItemMock.mockImplementation(async () => {
+            await gate
+            return { status: 'ok', value: { character: structuredClone(full) } }
+        })
+
+        const pending = api.setChatToIndex(1, 0, incoming)
+        const outcome = settled(() => pending)
+        for (let i = 0; i < 20 && readColdStorageItemMock.mock.calls.length === 0; i++) {
+            await new Promise((resolve) => setTimeout(resolve, 0))
+        }
+        DBState.db.characters.unshift(fullCharacter('inserted'))
+        release()
+
+        const error = await outcome.then(() => undefined, (e: unknown) => e as Error)
+        expect(error?.message).toMatch(/setChatToIndex\(1, 0\)/)
+        expect(error?.message).not.toMatch(/setChatToIndex\(2, 0\)/)
+        expect(liveOf('hero').coldstorage).toBeUndefined()
+        expect(liveOf('hero').chats.map((c) => c.message[0].data)).toEqual(['first', 'second', 'third'])
         expect(liveOf('inserted').chats[1].message[0].data).toBe('second')
         expect(liveOf('warm').chats[1].message[0].data).toBe('second')
     })

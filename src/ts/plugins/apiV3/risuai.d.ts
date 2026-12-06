@@ -1580,6 +1580,18 @@ interface RisuaiPluginAPI {
      * writes only after both checks and before its promise settles; when
      * either is denied the promise rejects with an `Error`
      * naming that permission and nothing is written.
+     *
+     * **Fork-specific note (not upstream RisuAI):** this call enforces chat-id
+     * uniqueness within a character. When `chat.id` is present, differs from the id of
+     * the chat now at `chatIndex`, and is already held by another chat of the
+     * same character, the call is refused: the promise rejects with an `Error`
+     * naming the plugin and the indices, a warning is logged, and the refused
+     * call writes nothing. A missing id (filled fresh), a new id, the slot's
+     * own id, and an id held only by another character are written as before.
+     * Upstream writes the duplicate. To reorder chats, write the whole
+     * character with `setCharacterToIndex()` or `setCharacter()`: a per-slot
+     * swap or sort is refused at its first colliding call. An archived
+     * character stays loaded after a refusal.
      */
     setChatToIndex(characterIndex: number, chatIndex: number, chat: any): Promise<void>;
 

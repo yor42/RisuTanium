@@ -6,10 +6,13 @@
  * `chats`/`characters` arrays, one array element at a time, rather than
  * through `setChatToIndexImpl` (`src/ts/plugins/apiV3/v3.svelte.ts`), to
  * avoid the large mock scaffold `v3SaveMarks.svelte.test.ts` needs for that
- * path. A direct element write reproduces the exact intermediate state a
- * per-slot setter leaves behind (`db.characters[i].chats[j] = chat` /
- * `db.characters[i] = char`), which is all the origin module's own
- * resolution rules care about.
+ * path. `setChatToIndexImpl` refuses a per-slot write that would give a
+ * present chat id to a second chat of the same character, so the chat case
+ * stands for a within-character duplicate that predates the session or
+ * arrives through a whole-character install; the character case still matches the
+ * intermediate state `setCharacterToIndex` leaves behind
+ * (`db.characters[i] = char`). Either way the direct element write is all the
+ * origin module's own resolution rules care about.
  */
 import { describe, test, expect, vi, afterEach } from 'vitest'
 import { writable } from 'svelte/store'
@@ -89,7 +92,7 @@ describe('an ambiguous id is skipped with a warning, never guessed (MC-078)', ()
         expect(ctx?.chat.note).toBe('original')
     })
 
-    test('a chat-id duplicate from a mid-swap: the overwritten slot is gone, the moved-in id is ambiguous, and both resolve once the second setter completes the swap', () => {
+    test('a chat-id duplicate left by a direct element write: the overwritten slot is gone, the moved-in id is ambiguous, and both resolve once the second write completes the swap', () => {
         installDb([makeCharacter('char-a', [
             makeChat('k0'),
             makeChat('A', { note: 'A-content' }),

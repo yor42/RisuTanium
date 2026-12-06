@@ -7,7 +7,10 @@
  * reassign an id already present, and warn (naming the plugin) when the
  * incoming value counts an id twice or more where the baseline just before
  * the call did not. That is a noise filter; the warning reports the state
- * after the call, not blame. Driven through the real `makeRisuaiAPIV3` so
+ * after the call, not blame. The one exception is the per-slot chat write:
+ * `setChatToIndexImpl` refuses a write that would give a present chat id to a
+ * second slot of the same character, and the refused call writes nothing.
+ * Driven through the real `makeRisuaiAPIV3` so
  * the warning tests below reach a real plugin name.
  *
  * `plugins.svelte.ts` is loaded for real here (not stubbed), because
@@ -571,21 +574,22 @@ describe('a chat swap between an id-less side and an id-bearing side never leave
         ] as unknown as CharacterFixture['chats']
     }
 
-    // Coverage, not proof: an unfilled id-less chat's id stays undefined,
-    // which is still distinct from 'k1', so this passes without any fill
-    // ever running.
-    test('id-bearing side installed first: neither chat duplicates an id', () => {
+    // The id-bearing side first would give 'k1' to slot 0 while slot 1 still
+    // holds it, so the call is refused and the state is unchanged.
+    test('id-bearing side installed first: the call is refused and neither chat changes', () => {
         makeXAndK1()
-        const xClone = { ...DBState.db.characters[0].chats[0] }
-        const kClone = { ...DBState.db.characters[0].chats[1] }
+        const x = DBState.db.characters[0].chats[0]
+        const k = DBState.db.characters[0].chats[1]
+        const kClone = { ...k }
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-        setChatToIndexImpl(0, 0, kClone)
-        setChatToIndexImpl(0, 1, xClone)
+        expect(() => setChatToIndexImpl(0, 0, kClone)).toThrow()
 
-        const ids = DBState.db.characters[0].chats.map((c) => c.id)
-        expect(new Set(ids).size).toBe(ids.length)
-        expect(DBState.db.characters[0].chats[0].id).toBe('k1')
-        expect(DBState.db.characters[0].chats[1].id).not.toBe('k1')
+        warnSpy.mockRestore()
+        expect(DBState.db.characters[0].chats[0]).toBe(x)
+        expect(DBState.db.characters[0].chats[1]).toBe(k)
+        expect(DBState.db.characters[0].chats[0].id).toBeUndefined()
+        expect(DBState.db.characters[0].chats[1].id).toBe('k1')
     })
 
     // A missing chat id is always fresh, so no installation order can hand
@@ -609,28 +613,27 @@ describe('a chat swap between an id-less side and an id-bearing side never leave
     })
 })
 
-describe('a three-way chat rotation with one id-less member never leaves a duplicate chat id', () => {
-    test('[X(no id), K, J] installed to [J, X, K] in slot order: every id is distinct', () => {
+describe('a three-way chat rotation with one id-less member is refused at its first colliding call', () => {
+    test('[X(no id), K, J] installed to [J, X, K] in slot order: the first call is refused and the chats keep their order and ids', () => {
         installDb()
         DBState.db.characters[0].chats = [
             makeChat(undefined, 'x'),
             makeChat('k1', 'k'),
             makeChat('j1', 'j'),
         ] as unknown as CharacterFixture['chats']
-        const xClone = { ...DBState.db.characters[0].chats[0] }
-        const kClone = { ...DBState.db.characters[0].chats[1] }
+        const originals = [...DBState.db.characters[0].chats]
         const jClone = { ...DBState.db.characters[0].chats[2] }
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-        setChatToIndexImpl(0, 0, jClone)
-        setChatToIndexImpl(0, 1, xClone)
-        setChatToIndexImpl(0, 2, kClone)
+        expect(() => setChatToIndexImpl(0, 0, jClone)).toThrow()
 
-        const ids = DBState.db.characters[0].chats.map((c) => c.id)
-        expect(new Set(ids).size).toBe(3)
-        expect(DBState.db.characters[0].chats[0].id).toBe('j1')
-        expect(DBState.db.characters[0].chats[2].id).toBe('k1')
-        expect(typeof DBState.db.characters[0].chats[1].id).toBe('string')
-        expect((DBState.db.characters[0].chats[1].id as string).length).toBeGreaterThan(0)
+        warnSpy.mockRestore()
+        const chats = DBState.db.characters[0].chats
+        expect(chats.length).toBe(3)
+        for (let i = 0; i < originals.length; i++) {
+            expect(chats[i]).toBe(originals[i])
+        }
+        expect(chats.map((c) => c.id)).toEqual([undefined, 'k1', 'j1'])
     })
 })
 
@@ -766,8 +769,8 @@ describe('a chat-id duplicate check is skipped entirely once a chaId has more th
     })
 })
 
-describe('duplicate chat id warnings on a v3 install', () => {
-    test('a chat swap made with two setChatToIndexImpl calls: the first call warns, and the second does not warn again for the same duplicate', () => {
+describe('a v3 per-slot chat write that would duplicate a chat id is refused', () => {
+    test('a chat swap made with two setChatToIndexImpl calls: the first call is refused and warns once, and nothing is written', () => {
         installDb()
         DBState.db.characters[0].chats = [
             makeChat('x', 'x'),
@@ -777,49 +780,95 @@ describe('duplicate chat id warnings on a v3 install', () => {
         const xChat = DBState.db.characters[0].chats[0]
         const kChat = DBState.db.characters[0].chats[1]
 
-        // First call: kChat's id now lives at both slot 0 and slot 1.
-        setChatToIndexImpl(0, 0, { ...kChat })
-        const callsAfterFirst = warnSpy.mock.calls.length
-        expect(callsAfterFirst).toBeGreaterThan(0)
+        expect(() => setChatToIndexImpl(0, 0, { ...kChat })).toThrow()
+        expect(warnSpy.mock.calls.length).toBe(1)
 
-        // Second call completes the swap; the duplicate the first call made
-        // is still present until this call resolves it, so no new warning
-        // is expected for it.
-        setChatToIndexImpl(0, 1, { ...xChat })
-        const callsAfterSecond = warnSpy.mock.calls.length
+        // The second call of the swap collides the same way.
+        expect(() => setChatToIndexImpl(0, 1, { ...xChat })).toThrow()
+        expect(warnSpy.mock.calls.length).toBe(2)
 
         warnSpy.mockRestore()
-        expect(callsAfterSecond).toBe(callsAfterFirst)
+        expect(DBState.db.characters[0].chats[0]).toBe(xChat)
+        expect(DBState.db.characters[0].chats[1]).toBe(kChat)
     })
 
     // Exercises the real api.setChatToIndex wrapper from makeRisuaiAPIV3,
     // not setChatToIndexImpl directly: that wrapper is the only place the
     // plugin's own name reaches setChatToIndexImpl's pluginName parameter.
-    test('a duplicate introduced through the v3 setChatToIndex wrapper warns and names the plugin', async () => {
+    // The incoming chat is what getChatFromIndex returns, the real producer.
+    test('a duplicate through the v3 setChatToIndex wrapper rejects and warns naming the plugin and the indices, and writes nothing', async () => {
         installDb()
         DBState.db.characters[0].chats = [
             makeChat('x', 'x'),
             makeChat('k1', 'k'),
         ] as unknown as CharacterFixture['chats']
         const api = makeApi('naming-test-plugin')
-        const kChat = DBState.db.characters[0].chats[1]
+        const before0 = DBState.db.characters[0].chats[0]
+        const before1 = DBState.db.characters[0].chats[1]
+        const snapshot = await api.getChatFromIndex(0, 1)
+        const snapshotBefore = JSON.stringify(snapshot)
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-        await api.setChatToIndex(0, 0, { ...kChat })
+        const refused = api.setChatToIndex(0, 0, snapshot)
+        await expect(refused).rejects.toThrow(/naming-test-plugin/)
+        await expect(refused).rejects.toThrow(/setChatToIndex\(0, 0\)/)
+        await expect(refused).rejects.toThrow(/chat 1/)
+        await expect(refused).rejects.toThrow(/setCharacterToIndex/)
 
         const warnedWithPluginName = warnSpy.mock.calls.some((args) =>
             args.some((a) => typeof a === 'string' && a.includes('naming-test-plugin')))
         warnSpy.mockRestore()
         expect(warnedWithPluginName).toBe(true)
+        expect(DBState.db.characters[0].chats[0]).toBe(before0)
+        expect(DBState.db.characters[0].chats[1]).toBe(before1)
+        expect(JSON.stringify(snapshot)).toBe(snapshotBefore)
+    })
+
+    // The refusal runs before keepCapturedChatAlt, which deletes the incoming
+    // `alt`: a refused call leaves the plugin's object untouched.
+    test('a refused call leaves the incoming object untouched, including its alt', () => {
+        installDb()
+        DBState.db.characters[0].chats = [
+            makeChat('x', 'x'),
+            makeChat('k1', 'k'),
+        ] as unknown as CharacterFixture['chats']
+        const incoming = {
+            ...makeChat('k1', 'k'),
+            alt: [{ message: [{ role: 'user', data: 'alt', time: 1 }] }],
+        } as unknown as ChatFixture
+        const keysBefore = Object.keys(incoming)
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+        expect(() => setChatToIndexImpl(0, 0, incoming)).toThrow()
+
+        warnSpy.mockRestore()
+        expect('alt' in incoming).toBe(true)
+        expect(Object.keys(incoming)).toEqual(keysBefore)
+    })
+
+    // Compatibility guards (pass before and after): an id held only by
+    // another character's chat is not a collision within this character.
+    test('an id held only by another character is written without a throw or a warning', async () => {
+        installDb()
+        const api = makeApi()
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+        await api.setChatToIndex(0, 0, makeChat('char-1-chat-0', 'copy'))
+
+        const warned = warnSpy.mock.calls.length > 0
+        warnSpy.mockRestore()
+        expect(DBState.db.characters[0].chats[0].id).toBe('char-1-chat-0')
+        expect(warned).toBe(false)
     })
 })
 
 // Coverage, not proof: every chat sorted here already carries its own id
 // before the sort starts, so neither the install fill nor the repair is ever
 // exercised against a missing or duplicated id -- this pins that sorting by
-// id, alone, does not disturb anything.
-describe('after sorting every chat through setChatToIndexImpl, boot\'s repair changes nothing', () => {
-    test('repairDatabaseIds leaves the sorted chats untouched', () => {
+// id, alone, does not disturb anything. The sort is a whole-character write,
+// the supported way to reorder chats.
+describe('after sorting every chat through setCharacterToIndex, boot\'s repair changes nothing', () => {
+    test('repairDatabaseIds leaves the sorted chats untouched', async () => {
         installDb()
         const scrambled = [
             makeChat('c3', 'content-3'),
@@ -828,11 +877,15 @@ describe('after sorting every chat through setChatToIndexImpl, boot\'s repair ch
             makeChat('c0', 'content-0'),
         ]
         DBState.db.characters[0].chats = scrambled as unknown as CharacterFixture['chats']
-        const sorted = [...scrambled].sort((a, b) => (a.id as string).localeCompare(b.id as string))
-        for (let i = 0; i < sorted.length; i++) {
-            setChatToIndexImpl(0, i, sorted[i])
-        }
+        const api = makeApi()
+        const copy = await api.getCharacterFromIndex(0) as CharacterFixture
+        copy.chats = [...copy.chats].sort((a, b) => (a.id as string).localeCompare(b.id as string))
+        await api.setCharacterToIndex(0, copy)
 
+        expect(DBState.db.characters[0].chats.map((c) => c.id)).toEqual(['c0', 'c1', 'c2', 'c3'])
+        for (const chat of DBState.db.characters[0].chats) {
+            expect(chat.name).toBe(`content-${(chat.id as string).slice(1)}`)
+        }
         const before = $state.snapshot(DBState.db.characters)
         repairDatabaseIds({ characters: DBState.db.characters as unknown as unknown[] })
 
@@ -1148,10 +1201,11 @@ describe('a duplicate introduced through each v3 install path warns and names th
 // Coverage, not proof: every chat and character swapped or sorted below
 // already carries its own id or chaId from the moment the fixture is built,
 // so none of the three tests here ever exercises the fill against a missing
-// id -- they pin that a present id is never moved or reassigned by a swap or
-// a sort, independent of whether the fill runs at all.
-describe('chat and character swaps and sorts done with per-slot v3 setters keep every id with its own content', () => {
-    test('a chat swap made with two setChatToIndexImpl calls ends [k3, k1, k2, k0], each id with its own content', () => {
+// id -- they pin that a refused per-slot chat write moves nothing and that a
+// present id is never moved or reassigned, independent of whether the fill
+// runs at all.
+describe('chat swaps and sorts done with per-slot v3 setters are refused and keep every id with its own content; character swaps keep each chaId', () => {
+    test('a chat swap made with two setChatToIndexImpl calls: each call is refused, ids stay [k0, k1, k2, k3] each with its own content', () => {
         installDb()
         DBState.db.characters[0].chats = [
             makeChat('k0', 'content-0'),
@@ -1159,20 +1213,23 @@ describe('chat and character swaps and sorts done with per-slot v3 setters keep 
             makeChat('k2', 'content-2'),
             makeChat('k3', 'content-3'),
         ] as unknown as CharacterFixture['chats']
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
         const original0 = DBState.db.characters[0].chats[0]
         const original3 = DBState.db.characters[0].chats[3]
-        setChatToIndexImpl(0, 0, original3)
-        setChatToIndexImpl(0, 3, original0)
+        expect(() => setChatToIndexImpl(0, 0, original3)).toThrow()
+        expect(() => setChatToIndexImpl(0, 3, original0)).toThrow()
 
+        expect(warnSpy.mock.calls.length).toBe(2)
+        warnSpy.mockRestore()
         const ids = DBState.db.characters[0].chats.map(c => c.id)
-        expect(ids).toEqual(['k3', 'k1', 'k2', 'k0'])
+        expect(ids).toEqual(['k0', 'k1', 'k2', 'k3'])
         for (const chat of DBState.db.characters[0].chats) {
             expect(chat.name).toBe(`content-${(chat.id as string).slice(1)}`)
         }
     })
 
-    test('a sort of every chat by id, done through setChatToIndexImpl, keeps every id with its own content', () => {
+    test('a sort of every chat by id, done through setChatToIndexImpl, is refused at its first colliding call and changes nothing', () => {
         installDb()
         const scrambled = [
             makeChat('c3', 'content-3'),
@@ -1181,17 +1238,18 @@ describe('chat and character swaps and sorts done with per-slot v3 setters keep 
             makeChat('c0', 'content-0'),
         ]
         DBState.db.characters[0].chats = scrambled as unknown as CharacterFixture['chats']
+        const originals = [...DBState.db.characters[0].chats]
         const sorted = [...scrambled].sort((a, b) => (a.id as string).localeCompare(b.id as string))
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-        for (let i = 0; i < sorted.length; i++) {
-            setChatToIndexImpl(0, i, sorted[i])
-        }
+        expect(() => setChatToIndexImpl(0, 0, sorted[0])).toThrow()
 
-        const ids = DBState.db.characters[0].chats.map(c => c.id)
-        expect(ids).toEqual(['c0', 'c1', 'c2', 'c3'])
-        for (const chat of DBState.db.characters[0].chats) {
-            expect(chat.name).toBe(`content-${(chat.id as string).slice(1)}`)
+        warnSpy.mockRestore()
+        const chats = DBState.db.characters[0].chats
+        for (let i = 0; i < originals.length; i++) {
+            expect(chats[i]).toBe(originals[i])
         }
+        expect(chats.map(c => c.id)).toEqual(['c3', 'c1', 'c2', 'c0'])
     })
 
     test('a character swap made with two setCharacterToIndex calls, then a full encode and decode: each character appears once with its own chaId', async () => {

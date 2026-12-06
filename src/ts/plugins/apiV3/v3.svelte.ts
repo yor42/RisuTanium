@@ -13,7 +13,7 @@ import {
     fillMissingChatSlotId,
     warnIfCharacterChaIdDuplicated,
     warnIfCharacterInstallDuplicatesChatIds,
-    warnIfChatSlotIdDuplicated,
+    chatSlotIdHolderElsewhere,
 } from "src/ts/process/chatIds";
 import { SafeLocalPluginStorage, tagWhitelist } from "../pluginSafeClass";
 import { PLUGIN_PERMISSIONS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
@@ -818,20 +818,34 @@ const authorizationHeaders = [
  * write invisible to both the selected-character tracker and the identity
  * tracker (element/whole-array replacement only), so it does not persist
  * unless marked explicitly. Marks the target character for save after the
- * write.
+ * write. A write that would give a present chat id to a second slot of the
+ * same character is refused before anything is read into or written to the
+ * slot (`chatSlotIdHolderElsewhere`): it warns and throws, and the refused
+ * call writes nothing. `callCharacterIndex` is the index the plugin passed,
+ * which the refusal text names (`characterIndex` can differ after an
+ * archived character is restored).
  */
-export function setChatToIndexImpl(characterIndex: number, chatIndex: number, chat: any, pluginName?: string): void {
+export function setChatToIndexImpl(characterIndex: number, chatIndex: number, chat: any, pluginName?: string, callCharacterIndex: number = characterIndex): void {
     const db = DBState.db
     const charIds = Object.keys(db.characters);
     const charId = charIds[characterIndex];
     if(charId){
         const chats = db.characters[charId].chats;
         if(chats && chats[chatIndex]){
+            const holder = chatSlotIdHolderElsewhere(chats, chatIndex, chat?.id, chats[chatIndex]?.id)
+            if(holder !== -1){
+                const prefix = pluginName ? `Plugin "${pluginName}": ` : ''
+                const text = `${prefix}setChatToIndex(${callCharacterIndex}, ${chatIndex}) was refused and wrote nothing. `
+                    + `The chat passed has id "${chat.id}", which chat ${holder} of this character already holds, `
+                    + `so writing it into chat ${chatIndex} would give two chats the same id. `
+                    + `To reorder chats, write the whole character with setCharacterToIndex or setCharacter.`
+                console.warn(text)
+                throw new Error(text)
+            }
             const replaced = chats[chatIndex]
             // Read before the assignment: the live alternatives are the only copy.
             const liveAlt = captureChatAlt(replaced)
             fillMissingChatSlotId(chat)
-            warnIfChatSlotIdDuplicated(chats, chatIndex, chat?.id, replaced?.id, pluginName)
             keepCapturedChatAlt(liveAlt, chat)
             DBState.db.characters[charId].chats[chatIndex] = chat
             clearSupaMemoryIfEmpty(DBState.db.characters[charId].chats[chatIndex])
@@ -853,8 +867,11 @@ async function readArchivedCopyOrThrow(stub: Parameters<typeof readArchivedChara
     return copy.character
 }
 
-/** `setChatToIndexImpl` on the archived character holding `chaId`, once it is restored. */
-async function setChatOfArchivedCharacter(chaId: string, chatIndex: number, chat: any, pluginName: string): Promise<void> {
+/**
+ * `setChatToIndexImpl` on the archived character holding `chaId`, once it is restored.
+ * A refused write leaves the character restored and its chats unchanged.
+ */
+async function setChatOfArchivedCharacter(chaId: string, chatIndex: number, chat: any, pluginName: string, callCharacterIndex: number): Promise<void> {
     const ready = await restoreArchivedForWrite(chaId)
     if(ready.status === 'failed'){
         throw new Error(ready.message)
@@ -862,7 +879,7 @@ async function setChatOfArchivedCharacter(chaId: string, chatIndex: number, chat
     if(ready.status === 'gone'){
         throw new Error('The character is not in the character list.')
     }
-    setChatToIndexImpl(ready.index, chatIndex, chat, pluginName)
+    setChatToIndexImpl(ready.index, chatIndex, chat, pluginName, callCharacterIndex)
 }
 
 /** Measurement only: how many chats of the live characters hold `alt`, and how many alternative records they hold. Read after the copy, so the copy never reads `alt`. */
@@ -1476,11 +1493,12 @@ export const makeRisuaiAPIV3 = (iframe:HTMLIFrameElement,plugin:RisuPlugin) => {
             // Fork-specific: a write to an archived character restores it
             // first and lands on the restored character, found again by its
             // chaId because the list may change during the read. A failed
-            // restore writes nothing and rejects.
+            // restore writes nothing and rejects. A write refused for a
+            // duplicate chat id also rejects, and writes nothing.
             const db = DBState.db
             const target = db.characters[Object.keys(db.characters)[characterIndex]]
             if(target?.coldstorage){
-                return setChatOfArchivedCharacter(target.chaId, chatIndex, chat, plugin.name)
+                return setChatOfArchivedCharacter(target.chaId, chatIndex, chat, plugin.name, characterIndex)
             }
             setChatToIndexImpl(characterIndex, chatIndex, chat, plugin.name)
         },
