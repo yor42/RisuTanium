@@ -1,5 +1,5 @@
 /**
- * The page side of the native `.bin` export (`src-tauri/src/native_export.rs`, desktop): Rust opens the file the person
+ * The page side of the native `.bin` export (`src-tauri/src/native_export.rs`, desktop and Android): Rust opens the file the person
  * picked, copies every `assets/**` file into it and appends the staged database last, so no asset byte travels through the
  * page. The page keeps the prompts, the omissions, the database encode and the notices; its own bytes (the database, the
  * inlays, cold payloads and stub entries) go through the shared chunked writer into `derived/export-staging/`, and Rust
@@ -75,20 +75,19 @@ export function pageExportKeys(keys: readonly string[]): string[][] {
 
 /** Measurement-build switches of the Android route, parsed from the stored knob; all false in a normal build. */
 export interface NativeExportKnob {
-    /** The Android route may run (a document opened by URI). */
-    android: boolean
     /** The page takes the refusal branch (`unavailable`, nothing touched) without calling the open. */
     refuseOpen: boolean
     /** The database staging rejects its first write after a real open. */
     rejectStaging: boolean
 }
 
-const NATIVE_EXPORT_KNOB_OFF: NativeExportKnob = { android: false, refuseOpen: false, rejectStaging: false }
+const NATIVE_EXPORT_KNOB_OFF: NativeExportKnob = { refuseOpen: false, rejectStaging: false }
 const NATIVE_EXPORT_KNOB_KEY = 'risu-measure-native-export'
 
 /**
- * The knob a stored value names: a comma list of the exact lowercase tokens `android`, `refuse-open` and `reject-staging`.
- * Any other token, or an empty value, is no knob; `refuse-open` and `reject-staging` count only together with `android`.
+ * The knob a stored value names: a comma list of the exact lowercase tokens `refuse-open` and `reject-staging`; the token
+ * `android` (the old opt-in to the Android route, now the default) is accepted and changes nothing, so a stored value from an
+ * earlier measurement run keeps its other switches. Any other token, or an empty value, is no knob.
  * Outside a measurement build (`measure` false) the stored value is ignored.
  */
 export function parseNativeExportKnob(measure: boolean, raw: string | null): NativeExportKnob {
@@ -96,10 +95,10 @@ export function parseNativeExportKnob(measure: boolean, raw: string | null): Nat
         return NATIVE_EXPORT_KNOB_OFF
     }
     const tokens = raw.split(',')
-    if (!tokens.every((token) => token === 'android' || token === 'refuse-open' || token === 'reject-staging') || !tokens.includes('android')) {
+    if (!tokens.every((token) => token === 'android' || token === 'refuse-open' || token === 'reject-staging')) {
         return NATIVE_EXPORT_KNOB_OFF
     }
-    return { android: true, refuseOpen: tokens.includes('refuse-open'), rejectStaging: tokens.includes('reject-staging') }
+    return { refuseOpen: tokens.includes('refuse-open'), rejectStaging: tokens.includes('reject-staging') }
 }
 
 /** Measurement builds only (`MEASURE`): the stored knob, read each time it is asked for, so once per export; off when absent or unreadable. */
@@ -115,15 +114,16 @@ export function readNativeExportKnob(): NativeExportKnob {
 }
 
 /**
- * The native route runs on the desktop app, and on Android only in a measurement build whose stored knob names `android`
- * (a normal build keeps the JS route there); never for a server export.
+ * The native route runs on the desktop app and on Android (a document opened by URI); never for a server export. When the
+ * native open is refused the caller falls back to the JS route. The knob's switches only change what a measurement build
+ * does after this answer.
  */
-export function nativeExportEligible(serverExport: boolean = false, knob: NativeExportKnob = readNativeExportKnob()): boolean {
+export function nativeExportEligible(serverExport: boolean = false): boolean {
     if (!isTauri || isNodeServer || serverExport) {
         return false
     }
     const kind = transportKind()
-    return kind === 'desktop' || (kind === 'android' && knob.android)
+    return kind === 'desktop' || kind === 'android'
 }
 
 //#endregion

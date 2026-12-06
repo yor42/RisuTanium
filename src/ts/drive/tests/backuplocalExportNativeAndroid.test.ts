@@ -3,13 +3,13 @@
 /**
  * `SaveLocalBackup` (`src/ts/drive/backuplocal.ts`) on an Android page whose save dialog returned a `content://` document,
  * over `nativeExportFake.ts` (the native export commands, including `native_export_open_uri`) and a stand-in of the
- * `export_append_b64` command the Android JS writer uses. The Android native route is a measurement route until the device
- * rows pass: it runs only when `MEASURE` is true and the stored knob `risu-measure-native-export` names `android`.
+ * `export_append_b64` command the Android JS writer uses. The Android native route is the default in every build; the stored knob `risu-measure-native-export` is read only in a
+ * measurement build and only carries the `refuse-open` and `reject-staging` switches (the token `android` is a no-op).
  *
- * T1-B (regression reproducer): with the measurement build and the knob, the export opens the document through
+ * T1-B (regression reproducer): with the Android page, the export opens the document through
  * `native_export_open_uri`, stages the database and the page entries through `write_chunk` only, and moves no asset byte
- * and no `export_append_b64` call through the bridge. T2-B (guard): a build without `MEASURE`, or a measurement build
- * without the right knob, never calls a `native_export_*` command. T11-B: the in-window fallback and the refusals on the
+ * and no `export_append_b64` call through the bridge. T2-B (regression reproducer): a build without `MEASURE`, or a measurement build
+ * without a knob, runs the native route; the two switches act only in a measurement build. T11-B: the in-window fallback and the refusals on the
  * document arm. T20: the route runs inside a live `backupSave` busy entry. T21: a desktop path still opens by path.
  * A mocked command is not evidence about the native side; the Rust behaviour is covered by the `native_export` tests of
  * `src-tauri`.
@@ -543,16 +543,17 @@ describe('an Android export through the native export commands (T1-B)', () => {
 })
 
 describe('the shipped default on Android (T2-B)', () => {
-    // Compatibility guard (passes before and after): no native export command is ever called.
+    // Regression reproducer: on the base a build without the measurement knob always ran the JS route.
     test.each([
-        ['MEASURE false, knob android', false, 'android'],
-        ['MEASURE false, knob android,refuse-open', false, 'android,refuse-open'],
-        ['MEASURE false, knob android,reject-staging', false, 'android,reject-staging'],
+        ['MEASURE false, no knob', false, null],
+        ['MEASURE false, knob android,refuse-open (ignored outside a measurement build)', false, 'android,refuse-open'],
+        ['MEASURE false, knob android,reject-staging (ignored outside a measurement build)', false, 'android,reject-staging'],
+        ['MEASURE false, knob refuse-open', false, 'refuse-open'],
         ['MEASURE true, no knob', true, null],
+        ['MEASURE true, knob android (a no-op)', true, 'android'],
         ['MEASURE true, wrong knob', true, 'on'],
-        ['MEASURE true, knob without android', true, 'refuse-open'],
         ['MEASURE true, knob in the wrong case', true, 'Android'],
-    ] as const)('T2-B: %s runs the JS route and calls no native_export command', async (_name, measure, knob) => {
+    ] as const)('T2-B: %s runs the native route and moves no asset byte through export_append_b64', async (_name, measure, knob) => {
         flags.measure = measure
         setKnob(knob)
         const exported = plantSmall()
@@ -560,9 +561,25 @@ describe('the shipped default on Android (T2-B)', () => {
         const outcome = await exportNow()
 
         expect(outcome.status).toBe('saved')
-        expect(nativeCommandsCalled()).toEqual([])
-        expect(appendBox.calls.length).toBeGreaterThanOrEqual(1)
-        expect(appendBox.calls[0].create).toBe(true)
+        expect(nativeCommandsCalled()).toContain('native_export_open_uri')
+        expect(nativeFake.callsOf('export_append_b64')).toHaveLength(0)
+        const entries = entriesOf(nativeFake.outputBytes() ?? new Uint8Array(0))
+        expect(entries.slice(0, -1).map((entry) => entry.name).sort()).toEqual(exported.map((asset) => asset.key.slice('assets/'.length)).sort())
+    })
+
+    // Measurement-only switches: refuse-open and reject-staging act only in a measurement build, and alone (without android).
+    test.each([
+        ['refuse-open', 'refuse-open', []],
+        ['reject-staging', 'reject-staging', ['native_export_open_uri', 'native_export_close']],
+    ] as const)('T2-B: a measurement build with knob %s alone takes the refusal branch and the JS route writes a valid file', async (_name, knob, commands) => {
+        flags.measure = true
+        setKnob(knob)
+        const exported = plantSmall()
+
+        const outcome = await exportNow()
+
+        expect(outcome.status).toBe('saved')
+        expect(nativeCommandsCalled()).toEqual(commands)
         expectValidJsFile(exported)
     })
 })

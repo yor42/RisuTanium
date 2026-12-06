@@ -327,11 +327,12 @@ describe('the command wrappers parse the contract shapes and treat everything el
 })
 
 describe('eligibility, key paging and staging names', () => {
-    test('the native route runs on a desktop Tauri page only, never for a server export', () => {
+    test('the native route runs on a desktop or Android Tauri page, never for a server export or another platform', () => {
         expect(nativeExportEligible()).toBe(true)
         expect(nativeExportEligible(true)).toBe(false)
         box.os = 'android'
-        expect(nativeExportEligible()).toBe(false)
+        expect(nativeExportEligible()).toBe(true)
+        expect(nativeExportEligible(true)).toBe(false)
         box.os = 'ios'
         expect(nativeExportEligible()).toBe(false)
         box.os = 'linux'
@@ -340,43 +341,32 @@ describe('eligibility, key paging and staging names', () => {
         expect(nativeExportEligible()).toBe(false)
     })
 
-    test('the Android route is eligible only with the knob (a measurement build), whatever else is stored', () => {
-        box.os = 'android'
-        expect(nativeExportEligible(false, { android: false, refuseOpen: false, rejectStaging: false })).toBe(false)
-        expect(nativeExportEligible(false, { android: true, refuseOpen: false, rejectStaging: false })).toBe(true)
-        expect(nativeExportEligible(true, { android: true, refuseOpen: false, rejectStaging: false })).toBe(false)
-        box.os = 'windows'
-        expect(nativeExportEligible(false, { android: false, refuseOpen: false, rejectStaging: false })).toBe(true)
-        box.os = 'ios'
-        expect(nativeExportEligible(false, { android: true, refuseOpen: false, rejectStaging: false })).toBe(false)
-    })
-
     // T19: the knob parse is pure; a stored value counts only in a measurement build.
-    test('T19: parseNativeExportKnob takes exact lowercase tokens with android, and nothing else', () => {
-        const off = { android: false, refuseOpen: false, rejectStaging: false }
+    test('T19: parseNativeExportKnob takes exact lowercase tokens (android is a no-op) and nothing else', () => {
+        const off = { refuseOpen: false, rejectStaging: false }
         expect(parseNativeExportKnob(true, null)).toEqual(off)
         expect(parseNativeExportKnob(true, '')).toEqual(off)
         expect(parseNativeExportKnob(true, 'on')).toEqual(off)
-        expect(parseNativeExportKnob(true, 'android')).toEqual({ android: true, refuseOpen: false, rejectStaging: false })
-        expect(parseNativeExportKnob(true, 'android,refuse-open')).toEqual({ android: true, refuseOpen: true, rejectStaging: false })
-        expect(parseNativeExportKnob(true, 'android,reject-staging')).toEqual({ android: true, refuseOpen: false, rejectStaging: true })
-        expect(parseNativeExportKnob(true, 'reject-staging,refuse-open,android')).toEqual({ android: true, refuseOpen: true, rejectStaging: true })
-        expect(parseNativeExportKnob(true, 'refuse-open')).toEqual(off)
-        expect(parseNativeExportKnob(true, 'reject-staging')).toEqual(off)
+        expect(parseNativeExportKnob(true, 'android')).toEqual(off)
+        expect(parseNativeExportKnob(true, 'android,refuse-open')).toEqual({ refuseOpen: true, rejectStaging: false })
+        expect(parseNativeExportKnob(true, 'android,reject-staging')).toEqual({ refuseOpen: false, rejectStaging: true })
+        expect(parseNativeExportKnob(true, 'reject-staging,refuse-open,android')).toEqual({ refuseOpen: true, rejectStaging: true })
+        expect(parseNativeExportKnob(true, 'refuse-open')).toEqual({ refuseOpen: true, rejectStaging: false })
+        expect(parseNativeExportKnob(true, 'reject-staging')).toEqual({ refuseOpen: false, rejectStaging: true })
         for (const refused of [' android', 'android ', 'Android', 'ANDROID', 'android, refuse-open', 'android,', ',android', 'android,refuse-open,other', 'android;refuse-open', 'android,Refuse-Open']) {
             expect(parseNativeExportKnob(true, refused), JSON.stringify(refused)).toEqual(off)
         }
-        for (const stored of ['android', 'android,refuse-open', 'android,reject-staging']) {
+        for (const stored of ['android', 'android,refuse-open', 'android,reject-staging', 'refuse-open', 'reject-staging']) {
             expect(parseNativeExportKnob(false, stored), `a normal build ignores ${stored}`).toEqual(off)
         }
     })
 
     test('T19: readNativeExportKnob reads the stored key in a measurement build and is off when it is absent', () => {
         localStorage.removeItem('risu-measure-native-export')
-        expect(readNativeExportKnob()).toEqual({ android: false, refuseOpen: false, rejectStaging: false })
+        expect(readNativeExportKnob()).toEqual({ refuseOpen: false, rejectStaging: false })
         localStorage.setItem('risu-measure-native-export', 'android,refuse-open')
         try {
-            expect(readNativeExportKnob()).toEqual({ android: true, refuseOpen: true, rejectStaging: false })
+            expect(readNativeExportKnob()).toEqual({ refuseOpen: true, rejectStaging: false })
         } finally {
             localStorage.removeItem('risu-measure-native-export')
         }

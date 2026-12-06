@@ -696,6 +696,8 @@ describe('the export phases', () => {
             ...FIRST_FIXED,
             `export listed, ${small.length + 1} assets`,
             'export writer opened',
+            // The Android native route is the default; this file registers no native command, so its open is refused and the JS route runs.
+            'native export: fallback (unavailable)',
             `export assets done, batched=${small.length} fallback=1 missing=0 numberArrayReplies=1`,
             ...LAST_FIXED,
         ])
