@@ -81,6 +81,33 @@ describe('InstructionSources', () => {
         expect(q(root, 'instruction-sources-none')?.textContent).toBe(language.utility.sources.none)
     })
 
+    test('(G) without hookLabels the view is unchanged: no hook list, and an empty workspace still says none', () => {
+        const root = open(FULL)
+
+        expect(q(root, 'instruction-hook-label')).toBeNull()
+        expect(root.textContent).not.toContain(language.utility.sources.hookLabelsHeading)
+        expect(q(open({ truncated: false, damaged: [], agentsPaths: [], skills: [] }), 'instruction-sources-none')).not.toBeNull()
+    })
+
+    test('(R) hook labels are listed under their heading, and the none text is not shown when only labels exist', () => {
+        const root = open({ truncated: false, damaged: [], agentsPaths: [], skills: [], hookLabels: ['Protect secrets', 'Name changed files'] })
+
+        expect(all(root, 'instruction-hook-label').map(node => node.textContent)).toEqual(['Protect secrets', 'Name changed files'])
+        expect(root.textContent).toContain(language.utility.sources.hookLabelsHeading)
+        expect(q(root, 'instruction-sources-none')).toBeNull()
+    })
+
+    test('(R) a hook label renders as escaped text in an isolation element, never as markup', () => {
+        const hostile = `<img src=x onerror="window.pwned=1">${RLO}`
+        const root = open({ truncated: false, damaged: [], agentsPaths: ['AGENTS.md'], skills: [], hookLabels: [`<b>${hostile}</b>`] })
+
+        expect(root.querySelector('img')).toBeNull()
+        expect(root.querySelector('b')).toBeNull()
+        expect(all(root, 'instruction-hook-label')[0].textContent).toBe(`<b>${hostile.replace(RLO, '\\u202e')}</b>`)
+        expect(all(root, 'instruction-hook-label')[0].tagName).toBe('BDI')
+        expect(root.textContent).not.toContain(RLO)
+    })
+
     test('(R) hostile paths, skill names and descriptions render as text in isolation elements', () => {
         const hostile = `<img src=x onerror="window.pwned=1">${RLO}`
         const root = open({

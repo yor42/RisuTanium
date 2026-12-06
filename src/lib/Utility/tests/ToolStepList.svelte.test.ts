@@ -70,10 +70,18 @@ describe('ToolStepList', () => {
         expect(language.utility.steps.blockedByRule).toBe('blocked by workspace rule')
     })
 
-    test('(R) a hook refusal shows the workspace rule text, like a deny-list refusal', () => {
-        const root = open([{ name: 'write_file', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'hook' }])
+    test('(R) a hook refusal says it was blocked by a hook, while a deny-list refusal keeps the workspace rule text', () => {
+        const root = open([
+            { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'hook' },
+            { name: 'write_file', summary: 'b.md', redacted: '', outcome: 'refused', reason: 'deny-list' },
+        ])
 
-        expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([language.utility.steps.blockedByRule])
+        expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([
+            language.utility.steps.blockedByHook,
+            language.utility.steps.blockedByRule,
+        ])
+        expect(language.utility.steps.blockedByHook).not.toBe(language.utility.steps.blockedByRule)
+        expect(language.utility.steps.blockedByHook).toBe('blocked by hook')
     })
 
     test('(R) a saved approval, this reply and a server allowance show one short label; a dialog answer and no via show none', () => {

@@ -5,7 +5,8 @@
 
     let { sources }: { sources: InstructionSummary | null } = $props()
 
-    const empty = $derived(sources !== null && sources.agentsPaths.length === 0 && sources.skills.length === 0 && sources.damaged.length === 0)
+    const hookLabels = $derived(sources?.hookLabels ?? [])
+    const empty = $derived(sources !== null && sources.agentsPaths.length === 0 && sources.skills.length === 0 && sources.damaged.length === 0 && hookLabels.length === 0)
 </script>
 
 <!-- Paths, skill names and descriptions come from workspace files: they are rendered as text only and isolated from the words around them. -->
@@ -40,6 +41,16 @@
                                     <bdi class="block break-words text-textcolor2" data-testid="instruction-skill-description">{escapeBidiControls(skill.description)}</bdi>
                                 {/if}
                             </li>
+                        {/each}
+                    </ul>
+                </div>
+            {/if}
+            {#if hookLabels.length > 0}
+                <div>
+                    <div class="text-textcolor2">{language.utility.sources.hookLabelsHeading}</div>
+                    <ul class="list-disc pl-6">
+                        {#each hookLabels as label, index (index)}
+                            <li><bdi class="break-words" data-testid="instruction-hook-label">{escapeBidiControls(label)}</bdi></li>
                         {/each}
                     </ul>
                 </div>

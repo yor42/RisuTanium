@@ -67,6 +67,7 @@
             case "no-workspace": return text.why.noWorkspace;
             case "no-folder": return text.why.noFolder;
             case "deny-list": return text.why.denyList;
+            case "hook": return text.why.hook;
             case "floor": return text.why.floor;
             case "audit-unwritable": return text.why.auditUnwritable;
             default: return "";
