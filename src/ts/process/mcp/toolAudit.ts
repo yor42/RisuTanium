@@ -353,6 +353,8 @@ let mode: 'loaded' | 'unwritable' = 'loaded'
 let lastFlushFailed = false
 let noticeShown = false
 let pending: AuditEntry[] = []
+// Entries whose awaiting caller gave up: a batch already taken leaves them out of its write.
+const dropped = new WeakSet<AuditEntry>()
 /** Every store step is one link of this chain, so a flush and a clear never interleave their read and write. */
 let chain: Promise<unknown> = Promise.resolve()
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -435,7 +437,7 @@ async function flushStep(): Promise<boolean> {
     const batch = pending.slice()
     try {
         const store = await getAppStore()
-        const result = await writeGuarded(store, (stored) => mergeAuditEntries(stored, batch, Date.now()))
+        const result = await writeGuarded(store, (stored) => mergeAuditEntries(stored, batch.filter((entry) => !dropped.has(entry)), Date.now()))
         if (result === 'unreadable') {
             markUnwritable()
             return false
@@ -504,9 +506,10 @@ export function appendAuditOnce(key: string, input: AuditInput): void {
 
 /**
  * Records a decision and flushes now on the chain: true only when this entry is durably written. Resolves false at once when
- * `signal` aborts, so a hung store write never holds a call past Stop. Never throws.
+ * `signal` aborts, so a hung store write never holds a call past Stop. Never throws. With `dropOnAbort` an entry still waiting
+ * when the signal aborts is removed from the queue, so a later flush does not write it.
  */
-export async function appendAuditAwaited(input: AuditInput, signal?: AbortSignal | null): Promise<boolean> {
+export async function appendAuditAwaited(input: AuditInput, signal?: AbortSignal | null, options?: { dropOnAbort?: boolean }): Promise<boolean> {
     try {
         if (signal?.aborted) {
             return false
@@ -526,7 +529,13 @@ export async function appendAuditAwaited(input: AuditInput, signal?: AbortSignal
             return await written
         }
         return await new Promise<boolean>((resolve) => {
-            const onAbort = () => resolve(false)
+            const onAbort = () => {
+                if (options?.dropOnAbort) {
+                    dropped.add(entry)
+                    pending = pending.filter((queued) => queued !== entry)
+                }
+                resolve(false)
+            }
             signal.addEventListener('abort', onAbort, { once: true })
             if (signal.aborted) {
                 resolve(false)
@@ -628,9 +637,22 @@ export function auditSpawnDecision(input: { url: string, dec: 'once' | 'always' 
     appendAudit({ dec: input.dec, src: 'dialog', cap: 'stdio-call', url: input.url, toolLoop: input.toolLoop })
 }
 
-/** The restore's entry, awaited: `restore` for a restore that landed (or may have), `restore-stopped` for one stopped after the grants clear. */
-export function auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean> {
-    return appendAuditAwaited({ dec: kind, src: 'restore' })
+/** How long a restore waits for its entry before it ends without it. */
+export const RESTORE_AUDIT_WAIT_MS = 5000
+
+/**
+ * The restore's entry, awaited for at most `RESTORE_AUDIT_WAIT_MS`: `restore` for a restore that landed (or may have),
+ * `restore-stopped` for one stopped after the grants clear. A store that does not answer in time loses the entry (false), so it
+ * can never hold the restore's end.
+ */
+export async function auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean> {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), RESTORE_AUDIT_WAIT_MS)
+    try {
+        return await appendAuditAwaited({ dec: kind, src: 'restore' }, controller.signal, { dropOnAbort: true })
+    } finally {
+        clearTimeout(timeout)
+    }
 }
 
 export function resetToolAuditForTests(): void {
