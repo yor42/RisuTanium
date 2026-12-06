@@ -1,4 +1,54 @@
-# #1386 slash command engine — stage handoff after S2 (#1399, 2026-12-05)
+# #1386 slash command engine — stage handoff after S4 (#1400, 2026-12-06)
+
+The S2, S1 and plan-stage handoffs follow below, unchanged. This section is the current resume point for S3a (#1401) and S5.
+
+## Completed in S4
+
+- PR from branch `claude/slash-s4` (`Closes #1400`), stage base origin/main 19e327c62 (S2 merge), rebased on current main before the push. Tier 2; plan already Gate-1-accepted; the S1/S2 exports matched the plan (A6 re-read on 19e327c62), so no new Gate 1.
+- Files: `src/ts/process/commandRegistry.ts`, new `src/ts/process/utility/slashUtility.ts`, `src/ts/process/mcp/workspaceclient.ts` (`readSkillTool` exported, logic unchanged), `src/ts/process/utility/utilityConversation.svelte.ts`, `src/lib/Utility/UtilityScreen.svelte`, `src/ts/process/tests/slashS1.registry.test.ts` (the twenty-built-ins guard filters `upstream` entries and pins them as the first 20), `src/lang/en.ts` plus the 7 locales (translator). New tests: `src/ts/process/utility/tests/slashS4.{parse,registry,skillPin}.test.ts`, `src/lib/Utility/UtilityScreen.slash.svelte.test.ts`. No new `data-part` names (the list reuses `chat-slash-*`; the chip uses `data-testid`), so `areaParts.ts` is unchanged.
+- Records: `gates/s4-gate2.md`. No new maintainer decisions, so no MC entries from the S4 block (8160..8169 unused).
+
+## What S4 exports (S3a and S5 build on these)
+
+`src/ts/process/commandRegistry.ts`:
+- `type ArgSourceKind = 'trigger' | 'skill'`.
+- Argument cut (PLAN S4; S5 slots `{{arg1}}`..`{{arg9}}` reuse it): `cutSlashArgs(raw: string): string[]` splits on spaces, drops empty tokens; a token starting with `"` runs to the next `"`, quotes stripped; an unclosed quote runs to the end. Note for S5: an explicit `""` is dropped, which shifts later positions. `cutFirstSlashArg(raw: string): { token: string, rest: string } | null` gives the first token and the untouched rest.
+- `utilityCommand(id, names, descKey, args)` builds a Utility built-in: `{ origin: 'builtin', upstream: false, surfaces: ['utility'], writes: false, triggerAsk: false, quotedNamed: [] }`.
+- Entries appended after the 20 upstream ones (order of the 20 unchanged): id `skill` (names `['skill']`, args `[{ name: 'name', source: 'skill' }, { name: 'text', optional: true }]`), id `compact`, id `utility_help` (names `['?']`; the chat `?` keeps id `?`). On surface `'chat'` all three look up as null, so a chat trigger gets unknown (false), I15, R11. S3a appends its chat entries after these; `lookupCommand` order is first match per surface.
+- New descKeys `slashDescSkill`, `slashDescCompact`, `slashDescUtilityHelp`.
+
+`src/ts/process/utility/slashUtility.ts` (pure):
+- `parseUtilityLine(draft): { kind: 'message' } | { kind: 'skill' | 'compact' | 'help', rawArg: string }` — the Utility surface's command recognizer (whole draft, no `|` split; any other `/x` is `message` and is sent as today).
+- `splitSkillArg(rawArg): { name, text } | null`, `matchSkill(candidates, name): RunSkillResolution` (R20: exact via `resolveRunSkill`, exact ignoring case, unique prefix, unique substring; ambiguous lists up to `SKILL_AMBIGUOUS_MAX` = 5), `skillSuggestValues(candidates)` (labels with whitespace come quoted), `utilityHelpText(candidates)`.
+
+`src/ts/process/utility/utilityConversation.svelte.ts`:
+- `getUtilityPinnedSkill(): string | null`, `pinUtilitySkill(label): boolean` (false without a workspace), `clearUtilityPin()`. Pin = module state, never persisted. Consumed at run start in `runSend` (after the stale check); cleared by every started run, `setUtilityWorkspace`, `clearOpenConversation` (New, delete) and `openUtilityConversation`. The read goes through `readSkillTool` (live `runSkillCandidates`); a refused read is a failed turn with `skillReadFailed` and no model request. The text joins that run's `instructions` after `skillReadNotice`; a pinned run takes the full size estimate and records no `lastPrompt`.
+
+`src/lib/Utility/UtilityScreen.svelte`: `SlashSuggest` with `surface="utility"` and a `skill` provider (enabled skills only, I14); slash branch at the top of `send` (peek draft, clear on success, keep draft plus `alertToast` on failure, R13); the removable skill chip.
+
+## Test and gate results
+
+- Red on base 19e327c62: 18 failed / 6 passed of the runnable rows, two files fail at load (the parse rows are Gn backed by M4.5, not reproducers); screen file with all S4 source except the screen: 16 failed / 3 passed (guards pass).
+- Mutants M4.1–M4.5 killed (implementer); reviewer independently killed clear-point mutants A–D, an M4.1 variant and M4.4; fix mutants killed.
+- svelte-check 0 errors (5 pre-existing warnings). Targeted Utility, slash and locale tests green. Source-scan set (273 files) green except two tool-loop files that time out only under full load (pass alone) and `src/styles/tests/packBase.svelte.test.ts`, which cannot load `@tailwindcss/oxide` on this machine (same failure in the main checkout; CI runs it).
+- Gate 2 (opus-reviewer, security-boundary): round 1 [REJECT] (F1 size estimate on later turns, fixed), round 2 [EDITORIAL]. Record: `gates/s4-gate2.md`.
+
+## Amendment answers (S4)
+
+- A5: met. A6: met (premises re-read on 19e327c62; none differed). A1–A4: not S4.
+
+## Leftovers
+
+- Known limitations (Gate 2): F4 accepting a skill with the caret mid-draft replaces the text after it; F5 64 KiB skill cap without a cut note; F6 `/compact` and `/?` ignore trailing text, `/?` needs a task preset; R2-1 two saved-size clear mutants survive the PR's tests; R2-2 parse header label nit; R2-3 `skillReadFailed` prints a label with a space unquoted.
+- Korean strings for the 16 new keys await the maintainer's review.
+- Device row owed: D4 (Note 9, synthetic data): Utility composer `/skill` autocomplete, chip, `/compact`, `/?` toast at 360 dp.
+
+## Next stage (S3a #1401)
+
+1. Base: current origin/main. Read this section, PLAN.md S3a, T3a.*, M3a.*.
+2. Append chat entries after the three Utility entries; reuse `cutSlashArgs` for typed arguments; add `ArgSourceKind` members with providers per the S2 extension point.
+
+---# #1386 slash command engine — stage handoff after S2 (#1399, 2026-12-05)
 
 The S1 handoff and the plan-stage handoff follow below, unchanged. This section is the current resume point for S4 (Utility surface) and S3a.
 

@@ -352,8 +352,9 @@ function moveTool(workspaceId: string, args: unknown): ToolResult {
 /**
  * `read_skill`: the candidates are read live from the workspace config at call time, so the model can only reach a skill
  * enabled now. A bundled skill has no file but SKILL.md (its text after the frontmatter); a user skill reads one member of its zip.
+ * Exported so the Utility composer's `/skill` pin reads through this same live gate, never around it.
  */
-async function readSkillTool(workspaceId: string, args: unknown): Promise<ToolResult> {
+export async function readSkillTool(workspaceId: string, args: unknown): Promise<ToolResult> {
     const name = argString(args, 'name');
     if (name === undefined || name === '') {
         return fail('"name" must be a non-empty string.');

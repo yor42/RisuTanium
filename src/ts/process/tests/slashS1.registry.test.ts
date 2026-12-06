@@ -33,8 +33,11 @@ function fixtureEntry(id: string, over: Partial<CommandEntry> = {}): CommandEntr
 
 describe('built-in registry', () => {
     test('guard: the twenty upstream commands, in upstream order, all upstream, chat-only and never asking', () => {
-        expect(BUILTIN_COMMANDS.map((entry) => entry.id)).toEqual(UPSTREAM_NAMES)
-        for (const entry of BUILTIN_COMMANDS) {
+        const upstream = BUILTIN_COMMANDS.filter((entry) => entry.upstream)
+        expect(upstream.map((entry) => entry.id)).toEqual(UPSTREAM_NAMES)
+        // The Utility-only commands follow the twenty, so upstream's order and every chat lookup stay as they were.
+        expect(BUILTIN_COMMANDS.slice(0, UPSTREAM_NAMES.length)).toEqual(upstream)
+        for (const entry of upstream) {
             expect(entry.names).toEqual([entry.id])
             expect(entry.origin).toBe('builtin')
             expect(entry.upstream).toBe(true)

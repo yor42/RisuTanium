@@ -29,16 +29,18 @@
 <script lang="ts">
     import { ArrowLeft } from '@lucide/svelte'
     import { fillLang } from 'src/lang/fill'
-    import { alertConfirm } from 'src/ts/alert'
+    import { alertConfirm, alertToast } from 'src/ts/alert'
     import { copyPlainText } from 'src/ts/chatCopy'
     import { downloadFile } from 'src/ts/globalApi.svelte'
     import { hasPersona, validateTaskPreset } from 'src/ts/process/utility/taskPreset'
     import {
+        clearUtilityPin,
         compactUtilityNow,
         continueUtility,
         getUtilityCompaction,
         getUtilityInstructions,
         getUtilityMode,
+        getUtilityPinnedSkill,
         getUtilitySteps,
         getUtilityUsage,
         getUtilityWorkspace,
@@ -46,6 +48,7 @@
         isUtilityInterrupted,
         isUtilityWorkspaceLocked,
         newUtilityConversation,
+        pinUtilitySkill,
         sendUtility,
         setUtilityCap,
         setUtilityMode,
@@ -56,10 +59,13 @@
         type SendResult,
         type UnsavedNotice,
     } from 'src/ts/process/utility/utilityConversation.svelte'
+    import { runSkillCandidates } from 'src/ts/process/utility/library/runSkills'
+    import { matchSkill, parseUtilityLine, skillSuggestValues, splitSkillArg, utilityHelpText, type UtilityLine } from 'src/ts/process/utility/slashUtility'
     import { listWorkspaces } from 'src/ts/process/utility/workspace/workspaceModel.svelte'
     import { formatUsd } from 'src/ts/usage/usageView'
     import { DBState } from 'src/ts/stores.svelte'
     import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
+    import SlashSuggest from '../ChatScreens/SlashSuggest.svelte'
     import Button from '../UI/GUI/Button.svelte'
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import AllowanceChip from './AllowanceChip.svelte'
@@ -74,6 +80,10 @@
     import WorkspacePicker from './WorkspacePicker.svelte'
 
     let draft = $state('')
+    let draftField = $state<HTMLTextAreaElement>()
+    let slash = $state<{ handleKey: (event: KeyboardEvent) => boolean }>()
+    let slashOpen = $state(false)
+    let slashActiveId = $state<string | undefined>(undefined)
     let editing = $state(false)
     let managing = $state(false)
     let historyOpen = $state(false)
@@ -127,6 +137,7 @@
     })
 
     const compaction = $derived(getUtilityCompaction())
+    const pinnedSkill = $derived(getUtilityPinnedSkill())
 
     async function compactNow() {
         if (!compaction.canCompactNow) {
@@ -195,8 +206,85 @@
         }
     }
 
+    /** The enabled skills of the open conversation's workspace; none without one. */
+    function enabledSkills() {
+        const workspaceId = getUtilityWorkspace()
+        return workspaceId === null ? [] : runSkillCandidates(workspaceId)
+    }
+
+    const slashSources = { skill: () => skillSuggestValues(enabledSkills()) }
+
+    /** Why `/compact` cannot run now, in the words of the Compact now button where it has them. */
+    function compactRefusal(): string {
+        const reason = compaction.compactNowReason
+        return reason === 'no-preset' ? language.utility.compactNeedsPreset
+            : reason === 'too-few' ? language.utility.slash.compactNothing
+                : language.utility.slash.compactUnavailable
+    }
+
+    /**
+     * Runs a Utility slash command. The draft is only peeked: it is cleared once the command is accepted, and a refusal
+     * leaves it in place with a toast that names the reason and the fix.
+     */
+    async function runSlash(line: Exclude<UtilityLine, { kind: 'message' }>) {
+        const typed = draft
+        const skills = enabledSkills()
+        if (line.kind === 'help') {
+            alertToast(utilityHelpText(skills))
+            draft = ''
+            return
+        }
+        if (line.kind === 'compact') {
+            if (!compaction.canCompactNow) {
+                alertToast(compactRefusal())
+                return
+            }
+            notice = ''
+            draft = ''
+            if (await compactUtilityNow(utilitySelection.presetId) === 'refused') {
+                if (draft === '') {
+                    draft = typed
+                }
+                alertToast(language.utility.slash.compactUnavailable)
+            }
+            return
+        }
+        const asked = splitSkillArg(line.rawArg)
+        if (asked === null) {
+            alertToast(language.utility.slash.skillNeedsName)
+            return
+        }
+        if (getUtilityWorkspace() === null) {
+            alertToast(language.utility.slash.skillNoWorkspace)
+            return
+        }
+        const found = matchSkill(skills, asked.name)
+        if ('error' in found) {
+            alertToast(found.error === 'ambiguous'
+                ? fillLang(language.utility.slash.skillAmbiguous, { name: asked.name, skills: found.candidates.join(', ') })
+                : fillLang(language.utility.slash.skillNotFound, { name: asked.name }))
+            return
+        }
+        pinUtilitySkill(found.skill.label)
+        draft = ''
+        if (asked.text === '') {
+            return
+        }
+        notice = ''
+        const result = await sendUtility(utilitySelection.presetId, asked.text)
+        if (result.status === 'refused' && draft === '') {
+            draft = typed
+        }
+        showResult(result)
+    }
+
     async function send() {
         if (!canSend) {
+            return
+        }
+        const line = parseUtilityLine(draft)
+        if (line.kind !== 'message') {
+            await runSlash(line)
             return
         }
         const text = draft
@@ -449,14 +537,46 @@
         </div>
 
         <span id="utility-input-label" class="sr-only">{language.utility.messagePlaceholder}</span>
-        <textarea
-            class="min-h-24 w-full resize-y rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
-            placeholder={language.utility.messagePlaceholder}
-            aria-labelledby="utility-input-label"
-            aria-describedby="utility-input-label"
-            data-testid="utility-input"
-            bind:value={draft}
-        ></textarea>
+        {#if pinnedSkill !== null}
+            <div class="flex items-center gap-2 text-sm text-textcolor2" data-testid="utility-skill-pin">
+                <span>{fillLang(language.utility.slash.skillChip, { name: pinnedSkill })}</span>
+                <button
+                    class="flex min-h-11 min-w-11 items-center justify-center rounded-md border border-darkborderc text-textcolor2 hover:bg-darkbg risu-focus-ring"
+                    aria-label={fillLang(language.utility.slash.skillChipRemove, { name: pinnedSkill })}
+                    data-testid="utility-skill-pin-remove"
+                    onclick={clearUtilityPin}
+                >&times;</button>
+            </div>
+        {/if}
+        <div class="relative w-full">
+            <SlashSuggest
+                bind:this={slash}
+                bind:open={slashOpen}
+                bind:activeId={slashActiveId}
+                area={draftField}
+                text={draft}
+                locked={false}
+                surface="utility"
+                owner={null}
+                origin={null}
+                sources={slashSources}
+                listId="utility-slash-list"
+                onaccept={(next) => { draft = next }}
+            />
+            <textarea
+                bind:this={draftField}
+                class="min-h-24 w-full resize-y rounded-md border border-darkborderc bg-transparent px-4 py-2 text-textcolor focus:border-borderc focus:outline-hidden risu-focus-ring"
+                placeholder={language.utility.messagePlaceholder}
+                aria-labelledby="utility-input-label"
+                aria-describedby="utility-input-label"
+                aria-autocomplete={slashOpen ? 'list' : undefined}
+                aria-controls={slashOpen ? 'utility-slash-list' : undefined}
+                aria-activedescendant={slashOpen ? slashActiveId : undefined}
+                data-testid="utility-input"
+                bind:value={draft}
+                onkeydown={(event) => { slash?.handleKey(event) }}
+            ></textarea>
+        </div>
 
         <div class="flex flex-wrap items-center gap-2">
             {#if running}
