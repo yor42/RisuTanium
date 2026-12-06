@@ -157,6 +157,49 @@ pub trait FileOps {
     fn open_read(&self, path: &Path) -> io::Result<Box<dyn io::Read + Send>> {
         Ok(Box::new(fs::File::open(path)?))
     }
+    /// Creates `temp` (it must not exist) and writes `bytes` without flushing
+    /// the file. The caller owns the commit. The default keeps the flush.
+    fn create_unflushed(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.create_synced(temp, bytes)
+    }
+    /// Opens the descriptor that `sync_fs` commits through, on the file system
+    /// that holds `dir`. `None` means this substitute has no batched commit and
+    /// every file keeps its own flush.
+    fn open_fs_commit(&self, _dir: &Path) -> Option<io::Result<FsCommitFd>> {
+        None
+    }
+    /// Writes back every file of the file system behind `fd` that was dirty when
+    /// the call began, and waits for it. Without a batched commit it is
+    /// unsupported.
+    fn sync_fs(&self, _fd: &FsCommitFd) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "no file system commit"))
+    }
+}
+
+/// A descriptor on a directory of the file system that `FileOps::sync_fs`
+/// commits. A test double holds none. Only an Android build constructs a real
+/// one, so other targets see it unused.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub struct FsCommitFd {
+    file: Option<fs::File>,
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+impl FsCommitFd {
+    /// Opens `dir` read-only; a directory opens.
+    pub fn open(dir: &Path) -> io::Result<FsCommitFd> {
+        Ok(FsCommitFd { file: Some(fs::File::open(dir)?) })
+    }
+
+    /// A descriptor that holds no file, for a test double.
+    #[cfg(test)]
+    pub fn detached() -> FsCommitFd {
+        FsCommitFd { file: None }
+    }
+
+    pub fn file(&self) -> Option<&fs::File> {
+        self.file.as_ref()
+    }
 }
 
 pub struct RealOps;
@@ -688,6 +731,64 @@ mod tests {
         let key = decode_key_header("%2Fetc%2Fx").unwrap();
         assert!(write_key_durable(&base, &key, b"x").is_err());
         assert!(names_in(&base).is_empty());
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Only the required steps; every defaulted method stays at its default.
+    struct Minimal {
+        synced: Cell<u32>,
+    }
+
+    impl FileOps for Minimal {
+        fn create_synced(&self, _temp: &Path, _bytes: &[u8]) -> io::Result<()> {
+            self.synced.set(self.synced.get() + 1);
+            Ok(())
+        }
+        fn create_empty(&self, _temp: &Path) -> io::Result<()> {
+            Ok(())
+        }
+        fn append(&self, _temp: &Path, _offset: u64, _bytes: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+        fn sync_file(&self, _path: &Path) -> io::Result<()> {
+            Ok(())
+        }
+        fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
+            Ok(())
+        }
+        fn sync_dir(&self, _dir: &Path) -> io::Result<()> {
+            Ok(())
+        }
+        fn remove(&self, _path: &Path) -> io::Result<()> {
+            Ok(())
+        }
+        fn sleep_ms(&self, _ms: u64) {}
+        fn temp_name(&self) -> String {
+            "risu-write-0000000000000000.tmp".to_string()
+        }
+    }
+
+    #[test]
+    fn the_batch_defaults_keep_the_per_file_flush() {
+        let ops = Minimal { synced: Cell::new(0) };
+        ops.create_unflushed(Path::new("temp"), b"x").unwrap();
+        assert_eq!(ops.synced.get(), 1, "the default create_unflushed flushes through create_synced");
+        assert!(ops.open_fs_commit(Path::new("dir")).is_none(), "no batched commit by default");
+        let error = ops.sync_fs(&FsCommitFd::detached()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    }
+
+    #[test]
+    fn a_commit_descriptor_opens_a_path_and_a_detached_one_holds_none() {
+        let base = scratch("fsfd");
+        // A directory opens on Unix only; a file opens everywhere.
+        let file = base.join("probe");
+        fs::write(&file, b"x").unwrap();
+        assert!(FsCommitFd::open(&file).unwrap().file().is_some());
+        #[cfg(unix)]
+        assert!(FsCommitFd::open(&base).unwrap().file().is_some());
+        assert!(FsCommitFd::detached().file().is_none());
+        assert!(FsCommitFd::open(&base.join("missing")).is_err());
         fs::remove_dir_all(&base).unwrap();
     }
 }

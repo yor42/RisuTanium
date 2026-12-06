@@ -304,6 +304,41 @@ pub(crate) fn write_one_streamed<O: FileOps>(
     buf: &mut [u8],
     piece: &mut dyn FnMut(u64, &mut [u8]) -> Result<usize, String>,
 ) -> Result<PathBuf, StreamedFailure> {
+    let (directory, temp) = write_temp_streamed(ops, dirs, target, total, buf, piece, TempFlush::Flushed)?;
+    if let Err(error) = rename_with_retry(ops, &temp, target) {
+        let _ = ops.remove(&temp);
+        return Err(StreamedFailure::Write(format!(
+            "failed to rename {} to {}: {}",
+            temp.display(),
+            target.display(),
+            error
+        )));
+    }
+    Ok(directory)
+}
+
+/// Whether `write_temp_streamed` flushes the temp's data before it returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TempFlush {
+    Flushed,
+    /// The caller commits the data (a file system commit) before the temp gets
+    /// its final name.
+    Unflushed,
+}
+
+/// The write half of `write_one_streamed`: the temp in the target's directory
+/// holds all `total` bytes (flushed or not, as `flush` says) and has not been
+/// renamed. Returns the target's directory and the temp. On failure nothing is
+/// renamed and the call's own temp is removed.
+pub(crate) fn write_temp_streamed<O: FileOps>(
+    ops: &O,
+    dirs: &DirState,
+    target: &Path,
+    total: u64,
+    buf: &mut [u8],
+    piece: &mut dyn FnMut(u64, &mut [u8]) -> Result<usize, String>,
+    flush: TempFlush,
+) -> Result<(PathBuf, PathBuf), StreamedFailure> {
     let directory = target
         .parent()
         .ok_or_else(|| StreamedFailure::Write("the target has no parent directory".to_string()))?;
@@ -320,7 +355,11 @@ pub(crate) fn write_one_streamed<O: FileOps>(
             if length as u64 != total {
                 return Err(StreamedFailure::Piece("a piece is shorter than its entry".to_string()));
             }
-            return ops.create_synced(&temp, &buf[..length]).map_err(|e| {
+            let created = match flush {
+                TempFlush::Flushed => ops.create_synced(&temp, &buf[..length]),
+                TempFlush::Unflushed => ops.create_unflushed(&temp, &buf[..length]),
+            };
+            return created.map_err(|e| {
                 foreign = e.kind() == io::ErrorKind::AlreadyExists;
                 refused(e)
             });
@@ -337,7 +376,10 @@ pub(crate) fn write_one_streamed<O: FileOps>(
             ops.append(&temp, done, &buf[..length]).map_err(refused)?;
             done += length as u64;
         }
-        ops.sync_file(&temp).map_err(refused)
+        match flush {
+            TempFlush::Flushed => ops.sync_file(&temp).map_err(refused),
+            TempFlush::Unflushed => Ok(()),
+        }
     })();
     if let Err(failure) = outcome {
         // An existing temp is not this call's file and is left alone.
@@ -346,16 +388,7 @@ pub(crate) fn write_one_streamed<O: FileOps>(
         }
         return Err(failure);
     }
-    if let Err(error) = rename_with_retry(ops, &temp, target) {
-        let _ = ops.remove(&temp);
-        return Err(StreamedFailure::Write(format!(
-            "failed to rename {} to {}: {}",
-            temp.display(),
-            target.display(),
-            error
-        )));
-    }
-    Ok(directory.to_path_buf())
+    Ok((directory.to_path_buf(), temp))
 }
 
 struct Entry<'a> {
