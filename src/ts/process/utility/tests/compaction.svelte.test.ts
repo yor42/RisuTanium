@@ -974,7 +974,7 @@ describe('H2b: hook context changes the prompt, so the last prompt size is not r
 
         expect(summaryCalls()).toHaveLength(0)
         expect(utilityConversation.lastPrompt).toBeNull()
-        expect(readLastPrompt(getSavedConversation(openId())!.record)).toBeUndefined()
+        expect(readLastPrompt(getSavedConversation(openId())!)).toBeUndefined()
     })
 
     test('(R) S9 leg 2 before-send context: the same holds', async () => {
@@ -992,7 +992,7 @@ describe('H2b: hook context changes the prompt, so the last prompt size is not r
 
         expect(summaryCalls()).toHaveLength(0)
         expect(utilityConversation.lastPrompt).toBeNull()
-        expect(readLastPrompt(getSavedConversation(openId())!.record)).toBeUndefined()
+        expect(readLastPrompt(getSavedConversation(openId())!)).toBeUndefined()
     })
 })
 

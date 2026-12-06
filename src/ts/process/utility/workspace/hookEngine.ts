@@ -1,13 +1,13 @@
-import { matchRule, type CompiledRule, type HookFacts } from './hookRules'
+import { matchRule, prepareHookText, type CompiledRule, type HookFacts, type HookMode, type HooksRead } from './hookRules'
 import { getWorkspacePolicyView, type WorkspacePolicyView } from './workspacePolicy'
 import { baseCapability, classifyCapability, type CapabilityClass } from '../../mcp/toolCapability'
 import type { ToolLoopState, ToolStepOutcome } from '../../request/toolLoop'
 import type { RPCToolCallContent } from '../../mcp/mcplib'
 
 /**
- * Tool-event hooks: a before-tool-call rule can only refuse a call and an after-tool-call rule can only add text to a
- * result. Nothing here allows, approves, covers or grants a call, and nothing rewrites arguments; the tool gate stays the
- * one place that decides.
+ * Workspace hooks: a before-tool-call or before-send rule can only refuse, and a context rule (after-tool-call, before-send,
+ * run-start, after-reply, run-end) can only add text. Nothing here allows, approves, covers or grants a call or a send,
+ * and nothing rewrites arguments or the typed message; the tool gate and the send gate stay the places that decide.
  */
 
 /** The most code points of after-tool context added to one result. */
@@ -75,6 +75,117 @@ export function fitHookContext(pieces: readonly string[], separator: string, max
         length += added
     }
     return kept
+}
+
+/** One context rule's contribution to a prompt: its label (kept in memory for the instruction sources) and its prompt line. */
+export interface HookContextItem {
+    readonly label: string
+    readonly line: string
+}
+
+/** The heading of the system-prompt block that carries workspace context rules. */
+export const HOOK_SYSTEM_BLOCK_HEADER = 'Workspace rules set by the user:'
+
+/** The block appended to the system prompt: empty for no items, else the heading and one line per item. */
+export function hookSystemBlock(items: readonly HookContextItem[]): string {
+    if (items.length === 0) {
+        return ''
+    }
+    return `${HOOK_SYSTEM_BLOCK_HEADER}\n${items.map(item => item.line).join('\n')}`
+}
+
+/** The items whose lines fit the code point cap, in order; a whole item that does not fit is left out, never clipped. */
+export function fitHookContextItems(items: readonly HookContextItem[], max: number = HOOK_CONTEXT_MAX): HookContextItem[] {
+    const keptLines = fitHookContext(items.map(item => item.line), '\n', max)
+    const kept: HookContextItem[] = []
+    let next = 0
+    for (const item of items) {
+        if (next < keptLines.length && item.line === keptLines[next]) {
+            kept.push(item)
+            next++
+        }
+    }
+    return kept
+}
+
+function contextItemOf(rule: CompiledRule): HookContextItem | null {
+    return rule.do === 'context' && rule.text !== null ? { label: rule.label, line: `- ${rule.label}: ${rule.text}` } : null
+}
+
+/** What the before-send rules decide for one message: send it with context, refuse it, or refuse it because the rules cannot be read or judged. */
+export type BeforeSendDecision =
+    | { readonly kind: 'go', readonly context: readonly HookContextItem[] }
+    | { readonly kind: 'denied', readonly ruleId: string, readonly label: string, readonly note: string | null }
+    | { readonly kind: 'locked', readonly lock: 'newer' | 'corrupt' | 'config' }
+    | { readonly kind: 'error' }
+
+/**
+ * Judges a message on the workspace's before-send rules, from the typed text and the mode only. Rules this build cannot
+ * read lock the send and an exception while judging refuses it, so a send never goes out on an unreadable policy. The first
+ * matching deny rule in list order names the refusal, even when a context rule comes before it. It never returns an allowance.
+ */
+export function evaluateBeforeSend(hooks: HooksRead, input: { readonly text: string, readonly mode: HookMode }): BeforeSendDecision {
+    try {
+        if (hooks.state === 'locked') {
+            return { kind: 'locked', lock: hooks.lock ?? 'corrupt' }
+        }
+        if (hooks.state !== 'ok') {
+            return { kind: 'go', context: [] }
+        }
+        const facts: HookFacts = { event: 'before-send', text: prepareHookText(input.text), mode: input.mode }
+        const items: HookContextItem[] = []
+        for (const rule of hooks.rules) {
+            if (rule.do === 'deny') {
+                if (matchRule(rule, facts)) {
+                    return { kind: 'denied', ruleId: rule.id, label: rule.label, note: rule.text }
+                }
+                continue
+            }
+            const item = contextItemOf(rule)
+            if (item !== null && matchRule(rule, facts)) {
+                items.push(item)
+            }
+        }
+        return { kind: 'go', context: fitHookContextItems(items) }
+    } catch {
+        return { kind: 'error' }
+    }
+}
+
+/** The audit key of a before-send refusal; at most 20 bytes because a rule id is 8 characters of [a-z0-9]. */
+export function beforeSendAuditKey(decision: Exclude<BeforeSendDecision, { kind: 'go' }>): string {
+    if (decision.kind === 'denied') {
+        return `before-send:${decision.ruleId}`
+    }
+    return decision.kind === 'locked' ? 'before-send:locked' : 'before-send:error'
+}
+
+/**
+ * The context the workspace's rules add at a run event. Rules this build cannot read, or an exception while judging, add
+ * nothing; deny rules never run here.
+ */
+export function hookContextAt(hooks: HooksRead, event: 'run-start' | 'after-reply' | 'run-end', input: { readonly mode: HookMode, readonly text?: string, readonly outcome?: string }): HookContextItem[] {
+    try {
+        if (hooks.state !== 'ok') {
+            return []
+        }
+        const facts: HookFacts = {
+            event,
+            mode: input.mode,
+            ...(input.text !== undefined ? { text: prepareHookText(input.text) } : {}),
+            ...(input.outcome !== undefined ? { outcome: input.outcome } : {}),
+        }
+        const items: HookContextItem[] = []
+        for (const rule of hooks.rules) {
+            const item = contextItemOf(rule)
+            if (item !== null && matchRule(rule, facts)) {
+                items.push(item)
+            }
+        }
+        return fitHookContextItems(items)
+    } catch {
+        return []
+    }
 }
 
 /**

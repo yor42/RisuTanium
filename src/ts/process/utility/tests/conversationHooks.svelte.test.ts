@@ -460,7 +460,7 @@ describe('S8: the queue slot', () => {
     test('(N) S8d a superseded run queues nothing', async () => {
         addRule(ctx('End', 'E.', 'run-end'))
         seedSaved(saved('x', [turn('t1', 'user', 'q'), turn('t2', 'assistant', 'a')], 10, { workspaceId: W }))
-        await openUtilityConversation('x')
+        await openUtilityConversation('x', async () => true)
         await sendUtility('p1', 'control')
         let release!: () => void
         const gate = new Promise<void>((resolve) => { release = resolve })
@@ -475,7 +475,7 @@ describe('S8: the queue slot', () => {
         // Control: the earlier run in this conversation did queue its run-end line, and this send carried it.
         expect(system()).toContain('- End: E.')
         await newUtilityConversation(async () => true)
-        await openUtilityConversation('x')
+        await openUtilityConversation('x', async () => true)
         release()
         await hung
 
@@ -491,8 +491,8 @@ describe('S8: the queue slot', () => {
         await sendUtility('p1', 'control')
         expect(system()).toContain(LINE)
         const own = openId()
-        await openUtilityConversation('y')
-        await openUtilityConversation(own)
+        await openUtilityConversation('y', async () => true)
+        await openUtilityConversation(own, async () => true)
 
         await sendUtility('p1', 'two')
 
