@@ -55,7 +55,7 @@ These points apply across the whole page:
 | **Claude 1 Hour Caching** | `claude1HourCaching` | Sets the extended-TTL cache control on the last cached content block in Anthropic requests. It also sends the corresponding beta header. | not set (off) | none | always |
 | **Claude Batching** | `claudeBatching` | Removes the `stream` field from outgoing Anthropic requests (except Ollama-Cloud-Anthropic). This switches to the shape of the non-streaming batch API. | not set (off) | none | always (flask icon, not controlled by **Use Experimental**) |
 | **Simplified tool usage** | `simplifiedToolUse` | Changes how the request builders for OpenAI and Google build tool calls. In the Google format specifically, it controls whether the app keeps the text response next to a tool call. | false | none | always |
-| **Force Proxy Format as OpenAI** | `forceProxyAsOpenAI` | The label says that it forces the request format of OpenAI when you use a reverse proxy. It has no effect now. Nothing in the codebase reads this field except its own type declaration, the definition of this setting, and the language strings. | not set (off) | none | always |
+| **Force Proxy Format as OpenAI** | `forceProxyAsOpenAI` | The label says that it forces the request format of OpenAI when you use a reverse proxy. It has no effect now, so the row is hidden. Nothing in the codebase reads this field except its own type declaration, the definition of this setting, and the language strings. | not set (off) | none | never (hidden) |
 
 <!-- src/ts/setting/advancedSettingsData.ts:46-56,60-68,109-118,127-142,162,166-168,172-177,204-217; src/lang/en.ts:171-175,206-207,862,1061,1111,1494,1499-1502,1560-1568,1687 -->
 
@@ -135,7 +135,7 @@ Fork difference: Upstream has three more rows in this group: **Kei Server URL**,
 | Setting | Field | What it does | Default | Range/options | Shown when |
 |---|---|---|---|---|---|
 | **Enable Dev Tools** | `enableDevTools` | Shows a second "dev tool" tab button in the header of the character sidebar. | not set (off) | none | always |
-| **Plugin Develop Mode** | `pluginDevelopMode` | The label says that it is a toggle for a plugin-developer mode. It has no effect now. Nothing in the codebase reads this field except its own type declaration, the definition of this setting, and the language strings. | not set (off) | none | always |
+| **Plugin Develop Mode** | `pluginDevelopMode` | The label says that it is a toggle for a plugin-developer mode. It has no effect now, so the row is hidden. Nothing in the codebase reads this field except its own type declaration, the definition of this setting, and the language strings. | not set (off) | none | never (hidden) |
 | **Add Prompt Info to Chat** | `promptInfoInsideChat` | Stores the name of the prompt preset, the active toggles, and the prompt text in chat metadata. The help text notes that this can slightly increase processing time and storage use. It controls the setting below. | false | none | Node-server or Tauri builds only |
 | **Add Prompt Text to Chat** | `promptTextInfoInsideChat` | Adds the full prompt text (not only metadata) next to the field above. | not set (off) | none | Node-server or Tauri builds only, and only when **Add Prompt Info to Chat** is on |
 

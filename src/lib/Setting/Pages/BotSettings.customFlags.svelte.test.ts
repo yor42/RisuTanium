@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 /**
- * The Custom Flags accordion of the classic `BotSettings.svelte` page: the 24 flag buttons in render order with their raw
+ * The Custom Flags accordion of the classic `BotSettings.svelte` page: the 23 flag buttons in render order with their raw
  * flag name as label, which of them are pressed (`bg-darkbutton`) and which are not (`bg-transparent`) for each stored
  * list (duplicates and unknown ids included), that no button shows while `enableCustomFlags` is false, that the check is
  * bound to `DBState.db.enableCustomFlags`, and the stored list after a click on each button. Compatibility guard: it passes
@@ -113,10 +113,10 @@ import { language } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import BotSettings from './BotSettings.svelte'
 
-// The buttons of the classic block in render order. Flag 11 (poolSupported) and flags 25 to 27 have no button.
+// The buttons of the classic block in render order. Flags 5 (hasCache), 11 (poolSupported) and 25 to 27 have no button.
 const BUTTONS: ReadonlyArray<readonly [string, number]> = [
     ['hasImageInput', 0], ['hasImageOutput', 1], ['hasAudioInput', 2], ['hasAudioOutput', 3], ['hasPrefill', 4],
-    ['hasCache', 5], ['hasFullSystemPrompt', 6], ['hasFirstSystemPrompt', 7], ['hasStreaming', 8],
+    ['hasFullSystemPrompt', 6], ['hasFirstSystemPrompt', 7], ['hasStreaming', 8],
     ['requiresAlternateRole', 9], ['mustStartWithUserInput', 10], ['hasVideoInput', 12], ['OAICompletionTokens', 13],
     ['DeveloperRole', 14], ['geminiThinking', 15], ['geminiBlockOff', 16], ['deepSeekPrefix', 17],
     ['deepSeekThinkingInput', 18], ['deepSeekThinkingOutput', 19], ['noCivilIntegrity', 20], ['claudeThinking', 21],
@@ -134,16 +134,16 @@ const STORED: Record<string, number[]> = {
 // The stored list after one click on each button of BUTTONS, in the same order: an absent flag is appended, a present
 // flag removes every equal entry, unknown entries and the order of the rest stay.
 const CLICK_GOLDEN: Record<string, number[][]> = {
-    empty: [[0], [1], [2], [3], [4], [5], [6], [7], [8], [9], [10], [12], [13], [14], [15], [16], [17], [18], [19], [20], [21], [22], [23], [24]],
-    dupes: [[3, 3, 5, 0], [3, 3, 5, 1], [3, 3, 5, 2], [5], [3, 3, 5, 4], [3, 3], [3, 3, 5, 6], [3, 3, 5, 7], [3, 3, 5, 8], [3, 3, 5, 9], [3, 3, 5, 10], [3, 3, 5, 12], [3, 3, 5, 13], [3, 3, 5, 14], [3, 3, 5, 15], [3, 3, 5, 16], [3, 3, 5, 17], [3, 3, 5, 18], [3, 3, 5, 19], [3, 3, 5, 20], [3, 3, 5, 21], [3, 3, 5, 22], [3, 3, 5, 23], [3, 3, 5, 24]],
-    unknown: [[11, 99, 0], [11, 99, 1], [11, 99, 2], [11, 99, 3], [11, 99, 4], [11, 99, 5], [11, 99, 6], [11, 99, 7], [11, 99, 8], [11, 99, 9], [11, 99, 10], [11, 99, 12], [11, 99, 13], [11, 99, 14], [11, 99, 15], [11, 99, 16], [11, 99, 17], [11, 99, 18], [11, 99, 19], [11, 99, 20], [11, 99, 21], [11, 99, 22], [11, 99, 23], [11, 99, 24]],
-    mixed: [[24, 99, 12], [24, 99, 0, 12, 1], [24, 99, 0, 12, 2], [24, 99, 0, 12, 3], [24, 99, 0, 12, 4], [24, 99, 0, 12, 5], [24, 99, 0, 12, 6], [24, 99, 0, 12, 7], [24, 99, 0, 12, 8], [24, 99, 0, 12, 9], [24, 99, 0, 12, 10], [24, 99, 0], [24, 99, 0, 12, 13], [24, 99, 0, 12, 14], [24, 99, 0, 12, 15], [24, 99, 0, 12, 16], [24, 99, 0, 12, 17], [24, 99, 0, 12, 18], [24, 99, 0, 12, 19], [24, 99, 0, 12, 20], [24, 99, 0, 12, 21], [24, 99, 0, 12, 22], [24, 99, 0, 12, 23], [99, 0, 12]],
+    empty: [[0], [1], [2], [3], [4], [6], [7], [8], [9], [10], [12], [13], [14], [15], [16], [17], [18], [19], [20], [21], [22], [23], [24]],
+    dupes: [[3, 3, 5, 0], [3, 3, 5, 1], [3, 3, 5, 2], [5], [3, 3, 5, 4], [3, 3, 5, 6], [3, 3, 5, 7], [3, 3, 5, 8], [3, 3, 5, 9], [3, 3, 5, 10], [3, 3, 5, 12], [3, 3, 5, 13], [3, 3, 5, 14], [3, 3, 5, 15], [3, 3, 5, 16], [3, 3, 5, 17], [3, 3, 5, 18], [3, 3, 5, 19], [3, 3, 5, 20], [3, 3, 5, 21], [3, 3, 5, 22], [3, 3, 5, 23], [3, 3, 5, 24]],
+    unknown: [[11, 99, 0], [11, 99, 1], [11, 99, 2], [11, 99, 3], [11, 99, 4], [11, 99, 6], [11, 99, 7], [11, 99, 8], [11, 99, 9], [11, 99, 10], [11, 99, 12], [11, 99, 13], [11, 99, 14], [11, 99, 15], [11, 99, 16], [11, 99, 17], [11, 99, 18], [11, 99, 19], [11, 99, 20], [11, 99, 21], [11, 99, 22], [11, 99, 23], [11, 99, 24]],
+    mixed: [[24, 99, 12], [24, 99, 0, 12, 1], [24, 99, 0, 12, 2], [24, 99, 0, 12, 3], [24, 99, 0, 12, 4], [24, 99, 0, 12, 6], [24, 99, 0, 12, 7], [24, 99, 0, 12, 8], [24, 99, 0, 12, 9], [24, 99, 0, 12, 10], [24, 99, 0], [24, 99, 0, 12, 13], [24, 99, 0, 12, 14], [24, 99, 0, 12, 15], [24, 99, 0, 12, 16], [24, 99, 0, 12, 17], [24, 99, 0, 12, 18], [24, 99, 0, 12, 19], [24, 99, 0, 12, 20], [24, 99, 0, 12, 21], [24, 99, 0, 12, 22], [24, 99, 0, 12, 23], [99, 0, 12]],
 }
 
 // The pressed buttons (by flag) for each stored list.
 const PRESSED_GOLDEN: Record<string, number[]> = {
     empty: [],
-    dupes: [3, 5],
+    dupes: [3],
     unknown: [],
     mixed: [0, 12, 24],
 }
@@ -230,7 +230,7 @@ function flagButtons(container: HTMLElement): HTMLButtonElement[] {
 afterEach(unmountAll)
 
 describe('the classic Custom Flags accordion renders as it did before it moved into customFlagBlocks', () => {
-    test('the 24 buttons show the raw flag name in render order', async () => {
+    test('the 23 buttons show the raw flag name in render order', async () => {
         const container = await mountOpen(true, [])
         const observed = flagButtons(container).map((button) => button.textContent?.trim())
         expect(observed).toEqual(BUTTONS.map(([name]) => name))

@@ -80,9 +80,15 @@ export function checkCondition(item: SettingItem, ctx: SettingContext): boolean 
 
 /**
  * Items that exist as settings rows but are never offered as chat sidebar controls: a row that runs a whole
- * install/remove flow is not a sidebar control.
+ * install/remove flow is not a sidebar control, and a row whose stored value nothing reads is hidden everywhere
+ * (its `condition` is always false), so pinning it would render an empty entry.
  */
-export const SIDEBAR_EXCLUDED_IDS: ReadonlySet<string> = new Set(['display.themePack']);
+export const SIDEBAR_EXCLUDED_IDS: ReadonlySet<string> = new Set([
+    'display.themePack',
+    'adv.forceProxy',
+    'adv.devMode',
+    'acc.moveInsteadOfCopyOnCMPConvert',
+]);
 
 export function getFullSettingsData(searchTerm = '') {
     const full =  accessibilitySettingsItems.concat(

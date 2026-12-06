@@ -184,7 +184,9 @@ describe('placement of the legacy Display ids (T-B5)', () => {
     })
 
     test('the sidebar picker list is the union of its nine lists minus the rows that are not sidebar controls, and gains nothing from the shell page', () => {
-        expect([...SIDEBAR_EXCLUDED_IDS]).toEqual(['display.themePack'])
+        expect([...SIDEBAR_EXCLUDED_IDS]).toEqual(['display.themePack', 'adv.forceProxy', 'adv.devMode', 'acc.moveInsteadOfCopyOnCMPConvert'])
+        const offered = new Set(getFullSettingsData().map((candidate) => candidate.id))
+        for (const id of ['adv.forceProxy', 'adv.devMode', 'acc.moveInsteadOfCopyOnCMPConvert']) expect(offered.has(id), id).toBe(false)
         expect(displaySettingsItems.map((candidate) => candidate.id)).toContain('display.themePack')
         const nine = [
             ...accessibilitySettingsItems,

@@ -95,6 +95,7 @@ describe('presetProviderView custom flags (#706 stage e)', () => {
         slotBag(1).enableCustomFlags = true
         expect(presetProviderView(ids[1]).customFlagsOn).toBe(true)
         expect(presetProviderView(ids[1]).customFlagRows).toEqual(CUSTOM_FLAG_ROWS)
+        expect(presetProviderView(ids[1]).customFlagRows.some((row) => row.flag === 5)).toBe(false)
         // Inactive slot off, working switch on.
         dbBag().enableCustomFlags = true
         slotBag(1).enableCustomFlags = false
