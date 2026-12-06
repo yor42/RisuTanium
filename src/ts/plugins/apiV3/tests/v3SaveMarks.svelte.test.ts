@@ -348,4 +348,47 @@ describe('V3 setChatToIndexImpl (persisted via an explicit mark)', () => {
 
         cleanup()
     })
+
+    // A refused call writes nothing and adds no save mark. char-1 holds its two
+    // chats before the tracker is wired, so building the list marks nothing.
+    test('a refused write into a NON-selected character adds no save mark and leaves the stored chat unchanged', async () => {
+        installDb()
+        DBState.db.characters[1].chats = [
+            { id: 'char-1-chat-0', message: [{ role: 'user', data: 'original', time: 1 }], note: '', name: '', localLore: [] },
+            { id: 'char-1-chat-1', message: [{ role: 'user', data: 'second', time: 1 }], note: '', name: '', localLore: [] },
+        ] as unknown as CharacterFixture['chats']
+        selectedCharID.set(0)
+
+        const tracker = makeTracker()
+        const markChanged = vi.fn()
+        const cleanup = $effect.root(() => {
+            registerDbChangeEffects({ tracker, markChanged })
+        })
+        flushSync()
+        installCharacterSaveMarks({ tracker, schedule: () => {} })
+
+        const encoder = new RisuSaveEncoder()
+        await encoder.init(snapshotDb(DBState.db), { compression: false })
+
+        tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
+
+        const duplicating = { id: 'char-1-chat-1', message: [{ role: 'user', data: 'plugin-written chat', time: 2 }], note: '', name: '', localLore: [] }
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        expect(() => setChatToIndexImpl(1, 0, duplicating)).toThrow()
+        warnSpy.mockRestore()
+        flushSync()
+
+        const toSave = structuredClone(tracker) as toSaveType
+        expect(toSave.character).not.toContain('char-1')
+
+        await encoder.set(snapshotDb(DBState.db), toSave)
+        const decoded = await decodeRisuSave(new Uint8Array(encoder.encode()!))
+        const decodedChar1 = decoded.characters?.find((c: CharacterFixture) => c.chaId === 'char-1')
+
+        expect(decodedChar1).toBeTruthy()
+        expect(decodedChar1!.chats[0].message[0].data).toBe('original')
+        expect(decodedChar1!.chats.length).toBe(2)
+
+        cleanup()
+    })
 })

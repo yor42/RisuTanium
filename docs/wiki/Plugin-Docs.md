@@ -133,7 +133,7 @@ Plugins can also ask in advance with `risuai.requestPluginPermission(kind)`.
 
 ## Known issue: writing to a non-selected character
 
-`setCharacterToIndex(index, character)` and `setChatToIndex(characterIndex, chatIndex, chat)` write directly into the character list in memory, by index. You get the same indices from `characterIndex` and `chatIndex` of `addRisuChatListener`, or from `getCurrentCharacterIndex()`. <!-- src/ts/plugins/apiV3/v3.svelte.ts:884-891,947-957 -->
+`setCharacterToIndex(index, character)` and `setChatToIndex(characterIndex, chatIndex, chat)` write directly into the character list in memory, by index. You get the same indices from `characterIndex` and `chatIndex` of `addRisuChatListener`, or from `getCurrentCharacterIndex()`. The fork refuses a `setChatToIndex()` call that would give a chat id to a second chat of the same character (the promise rejects and the refused call writes nothing); see the chat-id note in `plugins.md`. <!-- src/ts/plugins/apiV3/v3.svelte.ts:884-891,947-957 -->
 
 There is a known issue that nobody fixed yet. A write that targets a character other than the one open in the UI can fail to persist to disk until you open that character at least once. This also applies to a `characters` array that you pass to `setDatabase()` or `setDatabaseLite()`. Until the issue is fixed, a plugin that needs a reliable write must target the selected character (`getCurrentCharacterIndex()`). It must not target an arbitrary index from a background listener.
 
