@@ -72,6 +72,20 @@ function workspaces(): Entry[] {
             },
         },
         { id: 'w-none', name: 'None', createdAt: 3, files: [] },
+        {
+            id: 'w-hooks', name: 'Hooks', createdAt: 4, files: [],
+            config: {
+                v: 1, enabledSkills: [],
+                hooks: {
+                    v: 1, futureBlock: { k: [1, { deep: true }] },
+                    rules: [
+                        { id: 'abcd1234', label: 'No writes', on: 'before-tool-call', do: 'deny', when: { tools: ['write_file'] }, at: 1 },
+                        { id: 'ctx00001', label: 'Note', on: 'run-start', do: 'context', text: '한국어 note', from: { preset: 'p', version: '1' }, at: 2 },
+                        { id: 'newer001', label: 'Later', on: 'before-compaction', do: 'deny', futureKey: [1], at: 3 },
+                    ],
+                },
+            },
+        },
     ]
 }
 
@@ -81,6 +95,7 @@ function expectSame(actual: unknown, expected: Entry[]): void {
     expect(Object.hasOwn(list[2], 'config')).toBe(false)
     expect(list[0].config).toStrictEqual(expected[0].config)
     expect(list[1].config).toStrictEqual(expected[1].config)
+    expect(list[3].config).toStrictEqual(expected[3].config)
 }
 
 describe('T2/T46 the full .rtb export and restore', () => {

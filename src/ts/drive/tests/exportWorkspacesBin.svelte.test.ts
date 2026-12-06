@@ -442,6 +442,21 @@ describe.each([
         expect(alertErrorMock).not.toHaveBeenCalled()
     }, 120_000)
 
+    test('guard: a workspace that holds only hook rules is named once in the prompt and its rules stay out of the file', async () => {
+        const rule = { id: 'abcd1234', label: 'HOOKCANARY', on: 'before-tool-call', do: 'deny', when: { tools: ['write_file'] }, at: 1 }
+        const db = await pageOf([{ id: 'ws-h', name: 'Hook rules', config: { v: 1, hooks: { v: 1, rules: [rule] } } }])
+
+        const outcome = await run({ mode: 'inline' })
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(workspacePrompts()).toHaveLength(1)
+        expect(workspacePrompts()[0].split('Hook rules')).toHaveLength(3)
+        const text = await fileText()
+        expect(text).not.toContain('HOOKCANARY')
+        expect(text).not.toContain('utilityWorkspaces')
+        expect((db as unknown as { utilityWorkspaces: Obj[] }).utilityWorkspaces.map(workspace => workspace.id)).toEqual(['ws-h'])
+    }, 120_000)
+
     test('guard: a page without utility workspaces gets no such prompt and no such key in the file', async () => {
         await pageOf([])
 

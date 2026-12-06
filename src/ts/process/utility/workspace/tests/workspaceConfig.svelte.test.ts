@@ -511,3 +511,30 @@ describe('T5 the save sees every config mutation', () => {
         expect(changesAfter(() => { addDenyEntry('w', 'tools', 'a') })).toBe(0)
     })
 })
+
+describe('K9 guard: the T4 writers keep a hooks block verbatim', () => {
+    // Passes before and after the hook code exists: this file imports no hook export. The block is shaped like the hook
+    // mutators write it, with an unknown block key and a rule a later build wrote.
+    const block = (): Obj => ({
+        v: 1,
+        futureBlock: { k: [1, { deep: true }] },
+        rules: [
+            { id: 'abcd1234', label: 'No writes', on: 'before-tool-call', do: 'deny', when: { tools: ['write_file'] }, at: 1 },
+            { id: 'newer001', label: 'Later', on: 'before-compaction', do: 'deny', futureKey: [1], at: 2 },
+        ],
+    })
+
+    test('enableSkill, addDenyEntry, setWorkspacePresetId and enableMcpServer leave hooks strictly equal', () => {
+        reset({ v: 1, hooks: block() })
+        db().utilityMcpServers = [cloned(WRITER_SHAPED)] as Database['utilityMcpServers']
+        expect(reason(enableSkill('w', skill(), 5))).toBe('ok')
+        expect(configOf()?.hooks).toStrictEqual(block())
+        expect(reason(addDenyEntry('w', 'tools', 'new-tool'))).toBe('ok')
+        expect(configOf()?.hooks).toStrictEqual(block())
+        expect(reason(setWorkspacePresetId('w', 'preset'))).toBe('ok')
+        expect(configOf()?.hooks).toStrictEqual(block())
+        expect(reason(enableMcpServer('w', WRITER_SHAPED.id, 9))).toBe('ok')
+        expect(configOf()?.hooks).toStrictEqual(block())
+        expect(configOf()?.v).toBe(1)
+    })
+})
