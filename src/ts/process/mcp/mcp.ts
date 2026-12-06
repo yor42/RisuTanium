@@ -18,7 +18,8 @@ import { sleep } from "src/ts/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
 import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
-import { authorizeToolCall } from "./toolAuthorize";
+import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
+import { snapshotArgs } from "./approvalSlot";
 import { markUserCall } from "./risuaccess/approvalBinding";
 import { raceAbort } from "../abortRace";
 
@@ -422,7 +423,10 @@ type SubjectAwareClient = {
     callTool(toolName:string, args:any, ctx?:{ subject?: RunSubject, toolLoop?: ToolLoopState }):Promise<RPCToolCallContent[]>;
 };
 
-async function callOnClient(url:string, client:MCPClientInstance, methodName:string, args:any, callCtx:{ subject?: RunSubject, toolLoop?: ToolLoopState }) {
+/** Thrown inside the race's work when the arguments no longer match the snapshot an approval slot approved; `callMCPTool` turns it into a refusal. Never exported. */
+class SlotArgsChanged extends Error {}
+
+async function callOnClient(url:string, client:MCPClientInstance, methodName:string, args:any, callCtx:{ subject?: RunSubject, toolLoop?: ToolLoopState }, approvedSnapshot?:string) {
     const entry = registry.get(url);
     // The count is taken inside the race's work and released by the very promise the race handles: a call that is
     // never started takes no count, a rejecting call leaves no unhandled rejection, and an abandoned call keeps
@@ -434,6 +438,11 @@ async function callOnClient(url:string, client:MCPClientInstance, methodName:str
         }
     };
     const raced = await raceAbort(callCtx.toolLoop?.signal, () => {
+        // The first statement of the work: nothing is awaited between this compare and the handler reading the arguments,
+        // and it comes before the count is taken so a refused call leaves none behind.
+        if(approvedSnapshot !== undefined && snapshotArgs(args) !== approvedSnapshot) {
+            throw new SlotArgsChanged();
+        }
         if(entry) {
             entry.inFlight++;
             entry.lastUsed = Date.now();
@@ -462,20 +471,53 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     // A refusal, denial or stop before dispatch is reported by the authorization; an authorized call is reported
     // here, once, after it ends.
     let via:ToolStepVia | undefined;
-    const refusal = await authorizeToolCall(methodName, args, { subject, mcpURL, toolLoop, onVia: (covered) => { via = covered; } });
+    let approval:SlotApproval | undefined;
+    const refusal = await authorizeToolCall(methodName, args, { subject, mcpURL, toolLoop, onVia: (covered) => { via = covered; }, onSlotApproval: (approved) => { approval = approved; } });
     if(refusal) {
         return refusal;
     }
+    // A call let through as slot-approved with no snapshot to hold it to cannot be checked, so it does not run.
+    if(via === 'auto' && approval === undefined) {
+        return await refuseSlotCall(methodName, args, approval, toolLoop, mcpURL);
+    }
     let result:RPCToolCallContent[];
     try {
-        result = await dispatchToClient(mcpURL, methodName, args, subject, toolLoop);
+        result = await dispatchToClient(mcpURL, methodName, args, subject, toolLoop, approval?.snapshot);
     } catch(error) {
+        if(error instanceof SlotArgsChanged) {
+            return await refuseSlotCall(methodName, args, approval, toolLoop, mcpURL);
+        }
         reportToolStep(toolLoop, methodName, args, 'error', undefined, undefined, mcpURL);
         throw error;
     }
     // `reportToolStep` keeps the via of a `ran` step only: an `error` or `stopped` dispatch carries none.
     reportToolStep(toolLoop, methodName, args, dispatchOutcome(methodName, result, toolLoop), undefined, via, mcpURL);
     return result;
+}
+
+/**
+ * Refuses a slot-approved call that must not run: one whose arguments changed before it ran, or one with no approval
+ * snapshot to hold it to (fail-closed). It never throws and does not depend on the audit write: the refusal is recorded
+ * (awaited, existing `refused`/`slot` values) from the approved snapshot only, never from the live arguments. The step
+ * shows the approved arguments when an approval snapshot exists, else the call's own arguments.
+ */
+async function refuseSlotCall(methodName:string, args:unknown, approval:SlotApproval | undefined, toolLoop:ToolLoopState | undefined, mcpURL:string | undefined):Promise<RPCToolCallContent[]> {
+    let approvedArgs:unknown = undefined;
+    if(approval) {
+        try {
+            approvedArgs = JSON.parse(approval.snapshot);
+        } catch {
+            approvedArgs = undefined;
+        }
+    }
+    try {
+        const { appendAuditAwaited } = await import('./toolAudit');
+        await appendAuditAwaited({ dec: 'refused', src: 'slot', why: null, cap: approval?.cap ?? null, tool: methodName, url: mcpURL, args: approvedArgs, toolLoop }, toolLoop?.signal);
+    } catch(error) {
+        console.error(error);
+    }
+    reportToolStep(toolLoop, methodName, approval ? approvedArgs : args, 'refused', undefined, undefined, mcpURL);
+    return [{ type: 'text', text: `Tool ${methodName} was not run: its arguments changed after they were approved.` }];
 }
 
 function stoppedBeforeText(methodName:string):string {
@@ -522,7 +564,7 @@ export async function callMCPToolByUser(mcpURL:string, methodName:string, args:a
     return await dispatchToClient(mcpURL, methodName, args, undefined, undefined);
 }
 
-async function dispatchToClient(mcpURL:string | undefined, methodName:string, args:any, subject:RunSubject | undefined, toolLoop:ToolLoopState | undefined):Promise<RPCToolCallContent[]> {
+async function dispatchToClient(mcpURL:string | undefined, methodName:string, args:any, subject:RunSubject | undefined, toolLoop:ToolLoopState | undefined, approvedSnapshot?:string):Promise<RPCToolCallContent[]> {
     if(mcpURL) {
         const { urls, selectionUrls, owners } = activityUrlsOf([mcpURL, ...callOnlyMCPUrls], subject);
         const ensured = await beginMCPActivity(urls, selectionUrls, owners, [mcpURL]);
@@ -531,7 +573,7 @@ async function dispatchToClient(mcpURL:string | undefined, methodName:string, ar
             return [{ type: 'text', text: stoppedBeforeText(methodName) }]
         }
         if(routed) {
-            return await callOnClient(mcpURL, routed[1], methodName, args, { subject, toolLoop });
+            return await callOnClient(mcpURL, routed[1], methodName, args, { subject, toolLoop }, approvedSnapshot);
         }
     }
     return  [{

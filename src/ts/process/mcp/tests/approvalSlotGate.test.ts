@@ -258,6 +258,24 @@ describe('failures fall to the dialog', () => {
         expect(vias).toEqual(['dialog'])
     })
 
+    test('arguments changed while the slot entry is being written make the approval void: the second compare sends it to the dialog', async () => {
+        const args = { path: 'notes.md', text: 'x' }
+        const original = store.write.bind(store)
+        let changed = false
+        vi.spyOn(store, 'write').mockImplementation(async (key, bytes, condition) => {
+            if (key === TOOL_AUDIT_KEY && !changed) {
+                changed = true
+                args.text = 'y'
+            }
+            return original(key, bytes, condition)
+        })
+        armed(() => 'approve')
+        await call(loopFor('ws1'), 'write_file', args)
+        expect(changed).toBe(true)
+        expect(h.asked).toHaveLength(1)
+        expect(vias).toEqual(['dialog'])
+    })
+
     test('arguments rewritten to an instruction file before the slot is asked never auto-run (class re-checked)', async () => {
         const args = { path: 'notes.md', text: 'x' }
         const original = store.read.bind(store)

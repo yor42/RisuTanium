@@ -10,7 +10,7 @@ import {
 } from '../toolAllowance.svelte'
 
 const h = vi.hoisted(() => ({
-    via: undefined as undefined | 'dialog' | 'grant' | 'run' | 'server',
+    via: undefined as undefined | 'dialog' | 'grant' | 'run' | 'server' | 'auto',
     clientText: 'fs-ran',
 }))
 
@@ -43,6 +43,7 @@ vi.mock('../toolAuthorize', () => ({
         return null
     },
 }))
+vi.mock('../toolAudit', () => ({ appendAuditAwaited: vi.fn(async () => true) }))
 vi.mock('../filesystemclient', () => ({
     FileSystemClient: class {
         url = 'internal:fs'
@@ -126,6 +127,16 @@ describe('the step via (callMCPTool)', () => {
         await mcp.callMCPTool('fs_read_file', { path: 'a.txt' }, { mcpURL: 'internal:fs', toolLoop })
 
         expect(steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', redacted: '', outcome: 'ran' }])
+    })
+
+    test('a call reported as slot-approved with no snapshot to hold it to is refused and never reaches the client', async () => {
+        h.via = 'auto'
+        const { steps, toolLoop } = loopWithSteps()
+
+        const result = await mcp.callMCPTool('fs_read_file', { path: 'a.txt' }, { mcpURL: 'internal:fs', toolLoop })
+
+        expect(steps).toEqual([{ name: 'fs_read_file', summary: 'a.txt', redacted: '', outcome: 'refused' }])
+        expect(JSON.stringify(result)).not.toContain('fs-ran')
     })
 
     test('an error dispatch and a stopped dispatch carry no via', async () => {

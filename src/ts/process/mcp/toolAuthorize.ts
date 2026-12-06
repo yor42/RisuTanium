@@ -23,7 +23,16 @@ export type ToolCallInfo = {
     toolLoop?: ToolLoopState
     /** Called once, just before a call that needed an approval is let through, with how it was covered; the caller shows it on the `ran` step. */
     onVia?: (via: ToolStepVia) => void
+    /**
+     * Called once, just before `onVia`, only for a call the approval slot approved, with the arguments snapshot that approval is
+     * bound to. It is not wrapped: a throw ends the call before dispatch and reports no step. The caller compares the snapshot with
+     * the arguments right before the handler runs.
+     */
+    onSlotApproval?: (approval: SlotApproval) => void
 }
+
+/** The arguments snapshot and class an approval slot approved a call for. */
+export type SlotApproval = { readonly snapshot: string, readonly cap: CapabilityClass }
 
 function refused(text: string): RPCToolCallContent[] {
     return [{ type: 'text', text }]
@@ -178,6 +187,9 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
     if(decision.content) {
         reportToolStep(info.toolLoop, name, args, decision.outcome, decision.reason, undefined, info.mcpURL)
     } else if(decision.via !== undefined) {
+        if(decision.via === 'auto' && decision.approved !== undefined) {
+            info.onSlotApproval?.(decision.approved)
+        }
         try {
             info.onVia?.(decision.via)
         } catch {
@@ -191,7 +203,7 @@ export async function authorizeToolCall(name: string, args: unknown, info: ToolC
  * The answer for the model (null when the call may run) and how the call ended for the run's step list; `reason` says
  * why a `refused` call was refused.
  */
-type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, audit?: DecisionAudit }
+type ToolDecision = { content: RPCToolCallContent[] | null, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, audit?: DecisionAudit, approved?: SlotApproval }
 
 /**
  * What the approval log records for a decision, named by the gate and appended by `authorizeToolCall` after the decision
@@ -234,6 +246,11 @@ const GO: ToolDecision = { content: null, outcome: 'ran' }
 /** A call let through by an approval, carrying how it was covered. */
 function goVia(via: ToolStepVia, audit?: DecisionAudit): ToolDecision {
     return audit === undefined ? { content: null, outcome: 'ran', via } : { content: null, outcome: 'ran', via, audit }
+}
+
+/** A call the approval slot approved, carrying the snapshot and class the approval is bound to; only the slot's approve exit builds it. */
+function goAuto(snapshot: string, cap: CapabilityClass): ToolDecision {
+    return { content: null, outcome: 'ran', via: 'auto', approved: Object.freeze({ snapshot, cap }) }
 }
 
 function stoppedBefore(name: string, cap: string | null): ToolDecision {
@@ -291,7 +308,7 @@ async function consultSlot(name: string, args: unknown, info: ToolCallInfo, cap:
     if(!unchanged()) {
         return null
     }
-    return goVia('auto')
+    return goAuto(snapshot, cap)
 }
 
 async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): Promise<ToolDecision> {
