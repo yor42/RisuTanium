@@ -1456,7 +1456,7 @@ async function settleRejectedNativeOpen(local: LocalWriter, tauriWriter: TauriWr
 
 /**
  * The native `.bin` export, run after the JS writer opened the person's chosen target (a desktop path, or on Android a
- * `content://` document in a measurement build): Rust opens the same target, the database is encoded at once (the file is
+ * `content://` document): Rust opens the same target, the database is encoded at once (the file is
  * the data as of that moment) and staged, `seal`ed and the asset keys are pushed; the page's own entries are staged in pieces and taken; Rust then copies the assets and appends the database
  * last. Returns the outcome, or null when no output byte exists and the JS route is to run over the same writer: a
  * refused open, a refused key push or seal, or a rejected staging write, each only while nothing was taken, and only once
@@ -1798,9 +1798,9 @@ async function writeLocalBackupWithModules(session: ExportSession, options: Back
         return { status: 'declined', cause: 'save-dialog-cancelled' }
     }
     noteImportPhase('export writer opened')
-    // Read once per export: eligibility and the knob's other switches follow the same answer.
+    // Read once per export: the knob's switches follow the same answer.
     const nativeKnob = readNativeExportKnob()
-    if (nativeExportEligible(serverExport, nativeKnob) && writer.writer instanceof TauriWriter) {
+    if (nativeExportEligible(serverExport) && writer.writer instanceof TauriWriter) {
         const native = await writeNativeBackup(session, writer, writer.writer, { db, modules, cold, listing, leftOut, assetMap, forkOnlyLabels, keySnapshot, store }, nativeKnob)
         if (native !== null) {
             return native
