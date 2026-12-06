@@ -42,6 +42,7 @@ vi.mock('../../ts/process/chatOrigin', () => ({
     beginWork: vi.fn(),
     originOf: (owner: { chaId: string }, chat: { id: string }) => ({ chaId: owner.chaId, chatId: chat.id }),
     createRunSubject: (origin: unknown) => ({ origin, resolve: () => null }),
+    isBusyIn: () => false,
 }))
 vi.mock('../../ts/process/modules', () => ({ getModuleTriggers: () => { moduleTriggers.read += 1; return moduleTriggers.loaded } }))
 vi.mock('../../ts/process/moduleEnsure', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../ts/process/moduleEnsure')>()), ...ensure }))
@@ -152,7 +153,7 @@ describe('T2.1 the list follows the draft', () => {
         await type(input, '/se')
         expect(node.querySelector('[data-part="chat-slash-list"]')).not.toBeNull()
         expect(node.querySelector('[role="listbox"]')).not.toBeNull()
-        expect(optionNames(node)).toEqual(['/setinput', '/send', '/sendas', '/setvar', '/multisend'])
+        expect(optionNames(node)).toEqual(['/setinput', '/send', '/sendas', '/setvar', '/multisend', '/preset'])
         expect(options(node)[0].getAttribute('aria-selected')).toBe('true')
         expect(options(node)[1].getAttribute('aria-selected')).toBe('false')
         expect(options(node)[0].querySelector('[data-part="chat-slash-desc"]')?.textContent).toBe('Replace the draft with the text.')

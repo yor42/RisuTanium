@@ -1,3 +1,61 @@
+# #1386 slash command engine — stage handoff after S3a (#1401, 2026-12-06)
+
+The S4, S2, S1 and plan-stage handoffs follow below, unchanged. This section is the current resume point for S3b and S5.
+
+## Completed in S3a
+
+- PR from branch `claude/slash-s3a` (`Closes #1401`), rebased on origin/main after S4 (#1400, PR #1421) merged. Tier 2; plan already Gate-1-accepted; the merged S1/S2 exports matched the plan (A6 re-read by the coder), so no new Gate 1.
+- Source: `src/ts/process/command.ts` (line object, `ctx.fail`, `ctx.ask`, dispatch of fork entries, help tail), new `src/ts/process/commandShortcuts.ts` (handlers, matching, line types), `src/ts/process/commandRegistry.ts` (six entries, `CommandEnv.busy`, `CommandEntry.writesWhen`), new `src/ts/process/commandFollowUps.ts`, `src/ts/process/composerActions.svelte.ts` (failed-line put-back), `src/ts/process/generationOwnership.svelte.ts` (`onChatReleased`), `src/ts/process/index.svelte.ts` (release notifications), new `src/ts/process/memory/memoryPanel.ts`, `src/lib/ChatShell/ThisChatSheet.svelte`, `src/ts/process/slashSuggest.ts` and `src/lib/ChatScreens/SlashSuggest.svelte` (busy dimming), `src/lang/en.ts` plus the 7 locales (translator; 21 keys).
+- Tests: new `src/ts/process/tests/slashS3a.{failure,shortcuts,followUps,composer.svelte,suggest}.test.ts`, `src/lib/ChatShell/ThisChatSheet.memoryPanel.svelte.test.ts`; edited `command.help.test.ts`, `slashS1.registry.test.ts` (scoped to the upstream entries), `ShellComposer.slash.svelte.test.ts` (mock gains `isBusyIn`; `/se` list gains `/preset`).
+- Records: `gates/s3a-gate2.md` (four Gate 2 rounds and the senior-advisor escalation), `Agents/mc/slash-s3a.md` (MC-8250, MC-8251, MC-8252).
+
+## What S3a exports (build on these, not on the plan text)
+
+`src/ts/process/commandShortcuts.ts`:
+- `interface CommandLine { subject: RunSubject; hint: OriginHint | undefined; ownsWindow: boolean | undefined; failedAt: number | null; ran: string[]; ranAt: number[]; followUps: PendingFollowUp[] }`. Built once per `processMultiCommand` call; `subject`, `hint`, `ownsWindow` are never reassigned in S3a (S3b reassigns `subject`, `hint`, `ownsWindow` for `/new` and `/chat`). `failedAt` is the first failed top-level segment; `ran`/`ranAt` are the ran commands (`/name` of `names[0]`) and their segment indices, pushed by `processCommand`; a segment that only deferred a follow-up is not pushed.
+- `interface PendingFollowUp { action: FollowUpAction; source: CommandSource; segment: number }`.
+- `interface ShortcutCtx { source; line: CommandLine; segment: number; signal?; fail(key: FailKey, args?, options?: { silent?: boolean }): false; ask(entry: CommandEntry, resolvedLine: string): boolean }`.
+- `ctx.fail` (built in `command.ts`): a non-modal `alertToast(failText(key, args))` unless silent, `line.failedAt ??= segment`, returns `false`. `type FailKey` = `slashReasonBusy | slashFailNoMatch | slashFailAmbiguous | slashFailNoName | slashFailMemoryArg | slashFailNoPanel | slashFailOffScreen`; S3b adds its own keys here.
+- `ctx.ask` is `interimAsk(source)`: true for `'user'`, false for `'trigger'` with no prompt. S3b replaces it with the real ask (RunShared, A1, A3); its call sites are already in place in every trigger-asking handler.
+- `matchName<T>(items: { label, value: T }[], query): NameMatch<T>` (R20: exact > unique prefix > unique substring, case-insensitive; `many` lists up to 5). S3b's `/chat` reuses it.
+- `runShortcut(entry, arg, pipe, ctx): Promise<false | string>`, `postLineFollowUps(line, signal?)`, `generatedHelp(entries)` (fork entries on the chat surface only).
+
+`src/ts/process/commandFollowUps.ts`: `type FollowUpAction = 'reroll' | 'continue'`; `interface FollowUp { action; source }`; `postFollowUp(target, followUp, signal?): Promise<boolean>` (one slot per chat; a second post is dropped with a notice; registers the release listener on first use); `drainFollowUp(target)` (keeps the slot while `starterRefusalIn` refuses; runs `regenerateNewest`/`sendContinue` only when the chat is the selected one, else drops with a notice); `hasFollowUp(target)`; `resetFollowUpsForTests()`. S3b's trigger follow-ups post here and drain when the outermost run returns (I10, A3).
+
+`src/ts/process/generationOwnership.svelte.ts`: `onChatReleased(listener): () => void`, `notifyChatReleased(target)`. Notified by a composer window `close()` after its entry is deleted, by `sendChat`'s outer `finally` after `settleSendChatCall` and before `announceReply`, and at both recovered-apply release sites. The follow-up listener only queues a microtask.
+
+`src/ts/process/memory/memoryPanel.ts`: `openMemoryPanel(owner, chat): boolean`.
+
+`src/ts/process/commandRegistry.ts`: entries `memory` (`writesWhen: arg === 'rebuild'`), `reroll`, `continue` (`triggerAsk`, `available`: busy reason), `persona`, `preset`, `model` (`writes`, `triggerAsk`), all chat-only, slashed only (R29); `CommandEnv.busy?: boolean`; `CommandEntry.writesWhen?: (arg: string) => boolean` (evaluated on `arg || pipe`, before the first await). `commandEnvFor(surface, busy = false)`, `suggest(..., busy = false)`. `CommandContext.onLine?(line)` lets the composer read the line.
+
+## Failed-line put-back (composer; MC-8066, MC-8250, MC-8251, MC-8252)
+
+Start at the failed segment; move back over the unbroken run of directly preceding segments that are a ran `/setinput` or a deferred `/reroll`/`/continue`; the draft is the typed text from there on, with a leading `/` added when missing; the notice names every command that ran before the start. This amends S1's "the last /setinput value becomes the draft on every put-back path" for a failed line: the value travels in the put-back text, or is lost when another command ran in between. Pinned by an enumerated property test (474 lines) in `slashS3a.composer.svelte.test.ts`. S3b's `/new` and `/chat` failures (R21) go through the same branch: a failed line after `/new` or `/chat` does not switch, and the draft goes to the origin chat.
+
+## Test and gate results
+
+- Red on base 1cb9be6fa for the reproducers (T3a.1-T3a.8, T3a.11, T3a.12); guards T3a.10, T3a.13, T3a.14 pass before and after; T3a.9 Gn backed by mutants.
+- Mutants M3a.1-M3a.6 and M3a.8-M3a.12 killed (M3a.7 withdrawn); remediation mutants killed in each round (see the gate record).
+- Gate 2 (opus-reviewer): [REJECT] x3, senior-advisor escalation (fix as is, property test), round 4 [EDITORIAL]. Record: `gates/s3a-gate2.md`.
+
+## Amendment answers (S3a)
+
+- A5: met (records here). A6: met (premises re-read on 1cb9be6fa; S4's exports integrated on rebase). A1-A4: not S3a.
+
+## Leftovers and known limitations
+
+- Trigger-asking commands (`/reroll`, `/continue`, `/persona`, `/preset`, `/model`, `/memory rebuild`) do nothing from triggers until S3b (R-b).
+- MC-8251 loss, MC-8252 empty pipe on resend, S1 F3 concatenation on a failed put-back, pipe-fed `/setinput` value lost on a failed line, a deferred `/reroll` before an unknown command dropped silently, MF4b unpinned.
+- Stop while the rebuild or `/model` confirm is open empties the draft (S1 rule); typed `/model` keeps the picker's caution prompt for a model known from one source only (S3b: a trigger `/model` may show the ask and this caution); a typed `/reroll` while busy is refused by admission before the line runs; "nothing to rebuild" reads only the in-memory trace.
+- Korean strings await the maintainer's review.
+- Not in S3a (no T3a row; carried to S3b): autocomplete argument sources for `/persona`, `/preset`, `/model` (`ArgSourceKind` members and providers per the S2 extension point, S4 handoff item 2); `/persona`, `/preset`, `/model` read the parser's `arg` (CBS applied, pipe fallback) and do not yet strip one surrounding quote pair as PLAN.md S1 describes for name-taking commands or reuse S4's `cutSlashArgs`; S3b fixes this together with the argument sources, since a quoted autocomplete insert needs it.
+- Device rows owed (Note 9, synthetic data): D3a (`/memory` per engine; rebuild confirm and cancel; `/send a | /preset zz` posts `a` once, draft `/preset zz`, notice names `/send`; typed `/reroll` after the window closes; dimmed row reason).
+
+## Next stage (S3b, line state, `/new`, `/chat`, trigger asks)
+
+1. Base: origin/main after the S3a merge. Entry condition A4/N6: the `src/lib` `chatPage` survey (code-searcher) is complete and dispositioned first.
+2. Read this section, PLAN.md S3b, T3b.*, M3b.*, A1 and A3. Replace `interimAsk` with the RunShared ask; reassign `line.subject`/`hint`/`ownsWindow` for `/new`, `/chat`; post trigger follow-ups to `commandFollowUps.ts` and drain them when the outermost run returns.
+---
 # #1386 slash command engine — stage handoff after S4 (#1400, 2026-12-06)
 
 The S2, S1 and plan-stage handoffs follow below, unchanged. This section is the current resume point for S3a (#1401) and S5.

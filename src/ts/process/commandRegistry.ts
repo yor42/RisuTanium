@@ -22,6 +22,8 @@ export interface ArgSpec {
 /** What `available` reads to decide whether a command can run right now. */
 export interface CommandEnv {
     surface: CommandSurface
+    /** True while the chat the draft belongs to is writing a reply or holds an open composer window. */
+    busy?: boolean
 }
 
 export interface CommandEntry {
@@ -34,6 +36,8 @@ export interface CommandEntry {
     surfaces: readonly CommandSurface[]
     /** True when the command can change chat state or the composer draft: the line calls `noteWrite` before it awaits anything. */
     writes: boolean
+    /** True when the command writes only for some arguments: it then calls `noteWrite` for those too. */
+    writesWhen?: (arg: string) => boolean
     /** True when a trigger-run line must be confirmed before this command acts. */
     triggerAsk: boolean
     askEach?: boolean
@@ -81,6 +85,34 @@ function utilityCommand(id: string, names: readonly string[], descKey: CommandDe
     }
 }
 
+/** A command the fork added: it matches only when slashed (R29), so no upstream line changes meaning. */
+function shortcutCommand(
+    id: string,
+    descKey: CommandDescKey,
+    args: readonly ArgSpec[],
+    options: { writes?: boolean, triggerAsk?: boolean, writesWhen?: (arg: string) => boolean, available?: (env: CommandEnv) => CommandDescKey | null } = {},
+): CommandEntry {
+    return {
+        id,
+        names: [id],
+        origin: 'builtin',
+        upstream: false,
+        surfaces: ['chat'],
+        writes: options.writes ?? false,
+        writesWhen: options.writesWhen,
+        triggerAsk: options.triggerAsk ?? false,
+        quotedNamed: [],
+        args,
+        descKey,
+        ...(options.available ? { available: options.available } : {}),
+    }
+}
+
+/** `/reroll` and `/continue` cannot start while the chat writes a reply. */
+function reasonWhenBusy(env: CommandEnv): CommandDescKey | null {
+    return env.busy ? 'slashReasonBusy' : null
+}
+
 const TEXT: ArgSpec = { name: 'text', optional: true }
 const KEY: ArgSpec = { name: 'key', named: true }
 
@@ -112,6 +144,12 @@ export const BUILTIN_COMMANDS: readonly CommandEntry[] = [
     utilityCommand('skill', ['skill'], 'slashDescSkill', [{ name: 'name', source: 'skill' }, TEXT]),
     utilityCommand('compact', ['compact'], 'slashDescCompact', []),
     utilityCommand('utility_help', ['?'], 'slashDescUtilityHelp', []),
+    shortcutCommand('memory', 'slashDescMemory', [{ name: 'rebuild', optional: true }], { writesWhen: (arg) => arg.trim().toLowerCase() === 'rebuild' }),
+    shortcutCommand('reroll', 'slashDescReroll', [], { triggerAsk: true, available: reasonWhenBusy }),
+    shortcutCommand('continue', 'slashDescContinue', [], { triggerAsk: true, available: reasonWhenBusy }),
+    shortcutCommand('persona', 'slashDescPersona', [{ name: 'name' }], { writes: true, triggerAsk: true }),
+    shortcutCommand('preset', 'slashDescPreset', [{ name: 'name' }], { writes: true, triggerAsk: true }),
+    shortcutCommand('model', 'slashDescModel', [{ name: 'name' }], { writes: true, triggerAsk: true }),
 ]
 
 /**

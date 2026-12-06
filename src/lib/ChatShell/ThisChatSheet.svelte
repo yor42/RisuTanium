@@ -3,9 +3,9 @@
     import { afterFlush } from '../../ts/afterFlush'
     import { language } from '../../lang'
     import { appIntlTag } from '../../ts/appIntl.svelte'
-    import { DBState, additionalChatMenu, hypaV3ModalOpen, settingsOpen } from '../../ts/stores.svelte'
+    import { DBState, additionalChatMenu, settingsOpen } from '../../ts/stores.svelte'
     import type { Chat, character, groupChat } from '../../ts/storage/database.svelte'
-    import { alertError, showHypaV2Alert } from '../../ts/alert'
+    import { alertError } from '../../ts/alert'
     import { openStudio } from '../../ts/studio/studioScreen.svelte'
     import { studioVisitEligible } from '../../ts/studio/studioSwitch.svelte'
     import { exportChat, removeChatConfirmed } from '../../ts/characters'
@@ -14,6 +14,7 @@
     import { isImeComposing } from '../../ts/ime/compositionGuard'
     import { chroMemoryOn, legacyEngineFields, showsMemoryToggle } from '../../ts/process/memory/memoryEngine'
     import { memoryToggleLabel } from '../../ts/process/memory/memoryLabels'
+    import { openMemoryPanel } from '../../ts/process/memory/memoryPanel'
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte'
     import { ownScheme } from '../UI/ownScheme.svelte'
     import ShellSheet from './ShellSheet.svelte'
@@ -296,16 +297,7 @@
     function openMemoryView(): void {
         const at = session
         if (!at) return
-        leave(() => {
-            if (chroMemoryOn(DBState.db)) {
-                hypaV3ModalOpen.set(true)
-            } else if (lv.hypav2) {
-                at.chat.hypaV2Data ??= { lastMainChunkID: 0, mainChunks: [], chunks: [] }
-                showHypaV2Alert()
-            } else if (lv.hypaV3) {
-                hypaV3ModalOpen.set(true)
-            }
-        })
+        leave(() => { openMemoryPanel(at.owner, at.chat) })
     }
 
     function exportThisChat(): void {

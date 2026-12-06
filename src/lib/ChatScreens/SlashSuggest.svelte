@@ -6,6 +6,7 @@
     import type { Origin } from '../../ts/process/chatOrigin'
     import type { SlashSources, SlashSuggestResult } from '../../ts/process/slashSuggest'
     import type { triggerscript } from '../../ts/process/triggers'
+    import { composerWindowFor } from '../../ts/process/generationOwnership.svelte'
 
     // The slash command list of one composer: a listbox above the composer's field that follows the draft and
     // the caret. It opens from the draft value and caret, never from a key press, and writes only through
@@ -44,6 +45,7 @@
         manualTriggerNames: typeof import('../../ts/process/slashSuggest').manualTriggerNames
         getModuleTriggers: typeof import('../../ts/process/modules').getModuleTriggers
         createRunSubject: typeof import('../../ts/process/chatOrigin').createRunSubject
+        isBusyIn: typeof import('../../ts/process/chatOrigin').isBusyIn
     }
     let engine = $state.raw<Engine | null>(null)
     let loading = false
@@ -62,6 +64,7 @@
                 manualTriggerNames: suggestions.manualTriggerNames,
                 getModuleTriggers: modules.getModuleTriggers,
                 createRunSubject: chatOrigin.createRunSubject,
+                isBusyIn: (target: { chaId: string, chatId?: string }) => chatOrigin.isBusyIn(target),
             }
         }, () => { loading = false })
     })
@@ -78,10 +81,16 @@
         return `${listId}-option-${index}`
     }
 
+    // True while the draft's chat writes a reply or holds an open composer window: `available` dims what cannot start.
+    // Only the chat surface has commands that wait for a free chat.
+    function busyNow(loaded: Engine): boolean {
+        return surface === 'chat' && origin !== null && (loaded.isBusyIn(origin) || composerWindowFor(origin))
+    }
+
     const result: SlashSuggestResult | null = $derived.by(() => {
         void caretTick
         if (!engine || !focused || locked || !area) return null
-        return engine.suggest(text, area.selectionStart ?? text.length, surface, sourcesOf(engine))
+        return engine.suggest(text, area.selectionStart ?? text.length, surface, sourcesOf(engine), busyNow(engine))
     })
     // Esc closes the list until the token it was opened on changes.
     function keyOf(found: SlashSuggestResult, draft: string = text): string {
@@ -137,7 +146,7 @@
         onaccept(next.text, next.caret)
         // A chosen value ends the list: it stays closed until the token changes. A command opens on its values.
         if (item.kind !== 'command') {
-            const after = engine.suggest(next.text, next.caret, surface, sourcesOf(engine))
+            const after = engine.suggest(next.text, next.caret, surface, sourcesOf(engine), busyNow(engine))
             dismissedKey = after ? keyOf(after, next.text) : null
         }
         // The draft lands in the field on the next flush; the caret goes after it. The list then follows the new

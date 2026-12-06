@@ -1,4 +1,4 @@
-import { alertInput, alertMd, alertNormal, alertSelect } from "../alert";
+import { alertInput, alertMd, alertNormal, alertSelect, alertToast } from "../alert";
 import { sayTTS } from "./tts";
 import { stripThoughtsForCopy } from "../chatCopy";
 import { risuChatParser } from "../parser/parser.svelte";
@@ -12,7 +12,8 @@ import { LOW_LEVEL_NESTED_TRIGGER_LIMIT, NORMAL_NESTED_TRIGGER_LIMIT } from "./t
 import { language } from "src/lang";
 import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear } from "./chatTree";
-import { findCommand, type CommandEntry } from "./commandRegistry";
+import { BUILTIN_COMMANDS, findCommand, type CommandEntry } from "./commandRegistry";
+import { failText, generatedHelp, interimAsk, postLineFollowUps, runShortcut, type CommandLine } from "./commandShortcuts";
 import * as composerDrafts from "./composerDrafts.svelte";
 import { liveMember, memberName } from "./groupMembers";
 import { DBState } from "../stores.svelte";
@@ -83,6 +84,11 @@ export interface CommandContext {
      * writes the origin chat's composer draft itself.
      */
     setInput?: (text: string) => void
+    /**
+     * Receives the line object when the line starts, so the composer can read
+     * which top-level segment failed and which commands had run by then.
+     */
+    onLine?: (line: CommandLine) => void
 }
 
 // Every command whose registry entry does not write changes no chat state:
@@ -129,8 +135,24 @@ export async function processMultiCommand(command:string, ctx:CommandContext) {
     console.log(splited.map((segment) => segment.text))
     const subject = ctx.hint ? createSendSubject(ctx.origin, ctx.hint) : createRunSubject(ctx.origin)
     const recursion = ctx.recursion ?? { count: 0 }
+    // The state every command of this line reads. `subject`, `hint` and
+    // `ownsWindow` are set when the line starts and never reassigned. Four
+    // fields are written while it runs:
+    // `failedAt` by the failure path of a command, `ran` and `ranAt` by the
+    // dispatcher below and `followUps` by `postFollowUpCommand` in
+    // `commandShortcuts.ts`.
+    const line: CommandLine = {
+        subject,
+        hint: ctx.hint,
+        ownsWindow: ctx.ownsWindow,
+        failedAt: null,
+        ran: [],
+        ranAt: [],
+        followUps: [],
+    }
+    ctx.onLine?.(line)
     for(let i = 0; i<splited.length; i++){
-        const result = await processCommand(splited[i].text.trim(), pipe, ctx, subject, recursion)
+        const result = await processCommand(splited[i].text.trim(), pipe, ctx, line, i, recursion)
         console.log(pipe)
         if(result === false){
             return false
@@ -139,11 +161,31 @@ export async function processMultiCommand(command:string, ctx:CommandContext) {
             pipe = result
         }
     }
+    // A follow-up is posted only by a line that ended well and was not stopped.
+    if(line.followUps.length > 0 && !ctx.signal?.aborted){
+        await postLineFollowUps(line, ctx.signal)
+    }
     return pipe
 }
 
+/** What the segment's command is called in the notice that names the commands that already ran. */
+function ranNameOf(entry: CommandEntry | null, command:string):string{
+    return entry ? `/${entry.names[0]}` : command.split(' ')[0]
+}
 
-async function processCommand(command:string, pipe:string, ctx:CommandContext, subject:RunSubject, recursion:{ count: number }):Promise<false | string>{
+async function processCommand(command:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:{ count: number }):Promise<false | string>{
+    const deferredBefore = line.followUps.length
+    const result = await runCommand(command, pipe, ctx, line, index, recursion)
+    // A deferred follow-up has not run yet, so it is not named as run.
+    if(result !== false && line.followUps.length === deferredBefore){
+        line.ran.push(ranNameOf(commandParser(command, pipe).entry, command))
+        line.ranAt.push(index)
+    }
+    return result
+}
+
+async function runCommand(command:string, pipe:string, ctx:CommandContext, line:CommandLine, index:number, recursion:{ count: number }):Promise<false | string>{
+    const subject = line.subject
     // A cancelled line, or one whose chat is gone (or ambiguous with no hint
     // to tell the holders apart), runs nothing more.
     if(ctx.signal?.aborted){
@@ -156,7 +198,7 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
     const currentChar = resolved.owner
     let {entry, arg, namedArg} = commandParser(command, pipe)
 
-    if(entry?.writes){
+    if(entry?.writes || entry?.writesWhen?.(arg || pipe)){
         ctx.noteWrite?.()
     }
 
@@ -174,6 +216,24 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
         namedArg[key] = risuChatParser(namedArg[key], {
             chara: currentChar.type === 'character' ? currentChar : null,
             subject
+        })
+    }
+
+    if(entry && !entry.upstream){
+        const source = commandSourceOf(ctx)
+        return runShortcut(entry, arg, pipe, {
+            source,
+            line,
+            segment: index,
+            signal: ctx.signal,
+            fail: (key, args, options) => {
+                if(!options?.silent){
+                    alertToast(failText(key, args))
+                }
+                line.failedAt ??= index
+                return false
+            },
+            ask: () => interimAsk(source),
         })
     }
 
@@ -349,7 +409,7 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
             // between one segment's settling and the next push. Another
             // chat's work does not matter here.
             const chatKey = { chaId: subject.origin.chaId, chatId: subject.origin.chatId }
-            const generates = sendRefusalIn(chatKey) === null && (ctx.ownsWindow === true || !composerWindowFor(chatKey))
+            const generates = sendRefusalIn(chatKey) === null && (line.ownsWindow === true || !composerWindowFor(chatKey))
             for(const e of splited){
                 if(ctx.signal?.aborted){
                     break
@@ -371,7 +431,7 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
                     data: e
                 })
                 subject.mark()
-                if(generates && !(await sendChat(-1, { origin: subject.origin, originHint: ctx.hint, signal: ctx.signal }))){
+                if(generates && !(await sendChat(-1, { origin: subject.origin, originHint: line.hint, signal: ctx.signal }))){
                     break
                 }
             }
@@ -422,7 +482,7 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
                     origin: subject.origin,
                     recursiveCount: recursion.count,
                     signal: ctx.signal,
-                    ownsWindow: ctx.ownsWindow,
+                    ownsWindow: line.ownsWindow,
                 });
             } finally {
                 workHandle.end()
@@ -430,7 +490,7 @@ async function processCommand(command:string, pipe:string, ctx:CommandContext, s
             return pipe
         }
         case '?':{
-            alertMd(language.slashCommandHelp)
+            alertMd(language.slashCommandHelp + generatedHelp(BUILTIN_COMMANDS))
             return 'help'
         }
 

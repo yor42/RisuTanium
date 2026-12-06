@@ -9,11 +9,12 @@ import { replyChatLabel } from './replyErrorLabel'
 import type { SendChatOriginHint } from './index.svelte'
 import { sleep } from '../util'
 import { language } from '../../lang'
-import { alertError } from '../alert'
+import { alertError, alertToast } from '../alert'
 import sendSound from '../../etc/send.mp3'
 import { playUiSound } from '../uiSound/uiSound'
 import { sendCharacterMessage } from './sendCharacterMessage'
-import { processMultiCommand } from './command'
+import { processMultiCommand, splitCommandLine } from './command'
+import type { CommandLine } from './commandShortcuts'
 import { ensureModulesOrAlert } from './moduleEnsure'
 import { hasModuleStubs } from './moduleRefList'
 import { isColdChat } from './coldstorageData'
@@ -372,8 +373,12 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
         if(workingText.startsWith('/')){
             // The line acts on the chat the take started from, stops when the
             // take is cancelled, and owns the window the take opened.
-            // The last `/setinput` of the line gives the draft that goes back
-            // in place of the consumed text, also when the line then fails.
+            // The last `/setinput` of a line that ends well gives the draft that
+            // goes back in place of the consumed text. A line that fails puts
+            // back from the failed segment, moved back over the directly
+            // preceding `/setinput` and deferred follow-up segments, so that
+            // value travels in the text; the text always starts with `/`.
+            let line: CommandLine | null = null
             const commandProcessed = await processMultiCommand(workingText, {
                 origin: workHandle.origin,
                 hint: { owner: char, chat: startChat },
@@ -382,8 +387,46 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
                 source: 'user',
                 noteWrite: () => { record.wrote = true },
                 setInput: (text) => { record.setInputText = text },
+                onLine: (started) => { line = started },
             })
             if(controller.signal.aborted){
+                return
+            }
+            const failedLine = line as CommandLine | null
+            if(failedLine && failedLine.failedAt !== null){
+                // A command failed: what did not run goes back in the draft. The start is the failed segment, moved
+                // back over the directly preceding /setinput and deferred /reroll or /continue segments (a /setinput
+                // keeps its value in the text, a deferred follow-up never ran and nothing posts it). It does not move
+                // past any other command that ran, because that command would repeat when the line is sent again;
+                // a /setinput or follow-up before such a command is lost. The commands before the start are named,
+                // not repeated. Nothing is sent.
+                const segments = splitCommandLine(takenMessageInput)
+                const putBackSegments = new Set<number>(failedLine.followUps.map((followUp) => followUp.segment))
+                failedLine.ran.forEach((name, at) => {
+                    if(name === '/setinput'){
+                        putBackSegments.add(failedLine.ranAt[at])
+                    }
+                })
+                let startAt = failedLine.failedAt
+                while(startAt > 0 && putBackSegments.has(startAt - 1)){
+                    startAt--
+                }
+                const segment = segments[startAt]
+                // Postcondition on the text, whatever chose the start: the draft is a command line again, so
+                // sending it never posts it as a chat message. An upstream command also matches with the slash.
+                const fromStart = segment ? takenMessageInput.slice(segment.start).trimStart() : takenMessageInput
+                const putBackText = fromStart.startsWith('/') ? fromStart : `/${fromStart}`
+                const ranBefore = failedLine.ran.filter((_, at) => failedLine.ranAt[at] < startAt)
+                if(ranBefore.length > 0){
+                    alertToast(language.slashNoticeRan(ranBefore.join(', ')))
+                }
+                composerDrafts.putBack(workHandle.origin, {
+                    messageInput: putBackText,
+                    messageInputTranslate: takenMessageInputTranslate,
+                    fileInput: takenFileInput,
+                })
+                outcome = 'commandHandled'
+                inflights.delete(record)
                 return
             }
             if(commandProcessed !== false || record.wrote){

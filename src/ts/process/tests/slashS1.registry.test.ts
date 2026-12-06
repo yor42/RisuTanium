@@ -47,7 +47,7 @@ describe('built-in registry', () => {
     })
 
     test('T1.5 writes is true for exactly the ten writing commands of today and /setinput', () => {
-        expect(BUILTIN_COMMANDS.filter((entry) => entry.writes).map((entry) => entry.id).sort()).toEqual(
+        expect(BUILTIN_COMMANDS.filter((entry) => entry.writes && entry.upstream).map((entry) => entry.id).sort()).toEqual(
             ['addvar', 'comment', 'cut', 'del', 'multisend', 'send', 'sendas', 'setinput', 'setvar', 'test_lorebook', 'trigger'].sort(),
         )
     })
