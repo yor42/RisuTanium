@@ -1022,7 +1022,11 @@ export const languageKorean = {
         "mcpStdioConsentArgument": (index: number, argument: string) => `인수 ${index}: ${argument}`,
         "mcpStdioConsentEnvironment": (name: string, value: string) => `환경 변수 ${name}: ${value}`,
         "mcpStdioConsentQuestion": "이 인수로 프로그램을 시작할까요? 이 모듈의 출처를 신뢰하는 경우에만 허용하세요. 시작된 프로그램은 이 기기의 파일을 읽고 변경할 수 있습니다.",
+        "mcpWorkspaceStdioConsent": (server: string, workspace: string) => `${server} 서버가 ${workspace} 워크스페이스에서 MCP 도구를 제공하기 위해 이 기기에서 프로그램을 시작하려고 합니다.`,
+        "mcpStdioConsentSecretEnvironment": (name: string) => `환경 변수 ${name}: (비밀)`,
+        "mcpWorkspaceStdioConsentQuestion": "이 인수로 프로그램을 시작할까요? 이 서버를 신뢰하는 경우에만 허용하세요. 시작된 프로그램은 이 기기의 파일을 읽고 변경할 수 있습니다.",
         "mcpStdioApprovalsUnreadable": (location: string) => `저장된 MCP 프로그램 승인 내역을 읽을 수 없어 그대로 두었으며, 앱을 다시 시작할 때까지 승인이 저장되지 않습니다. 프로그램마다 다시 확인을 요청합니다. 위치: ${location}`,
+        "mcpStdioApprovalsNotCleared": (location: string) => `저장된 MCP 프로그램 승인 내역을 읽을 수 없어 복원 시 그대로 두었습니다. 워크스페이스 서버는 프로그램을 시작하기 전에 다시 확인을 요청합니다. 위치: ${location}`,
         "workspaceToolGrantsUnreadable": (location: string) => `워크스페이스 도구의 저장된 "항상 허용" 승인을 읽을 수 없어 저장된 파일은 그대로 두었습니다. 지금 하시는 승인은 메모리에만 유지되어 앱을 다시 시작할 때까지만 유효하며, 저장되지 않습니다. 위치: ${location}`,
         "workspaceToolGrantNotSaved": "이 승인은 저장되지 않아 다음에 다시 묻습니다.",
         "toolAuditUnwritable": "승인 기록을 저장할 수 없습니다.",
@@ -5031,6 +5035,7 @@ export const languageKorean = {
     rtbRestoreInstalling: "백업을 불러오는 중...",
     rtbRestoreCopiedKept: "백업의 이미지나 채팅 미디어 일부가 이미 추가되었거나 교체되었을 수 있습니다. 이 항목들은 이 기기에 그대로 남으며, 같은 백업을 다시 복원하면 이미 있는 항목은 건너뜁니다.",
     toolGrantsClearFailed: (detail: string) => `백업을 복원하지 않았습니다. 워크스페이스 도구의 저장된 "항상 허용" 승인을 지우지 못했습니다(${detail}). 복원된 워크스페이스가 다시 확인을 요청하도록 복원 전에 먼저 지워야 합니다. 현재 데이터는 변경되지 않았습니다. 다시 시도할 수 있습니다.`,
+    mcpStdioApprovalsClearFailed: (detail: string) => `백업을 복원하지 않았습니다. 워크스페이스 서버 프로그램을 시작하기 위해 저장된 승인을 지우지 못했습니다(${detail}). 복원된 워크스페이스 서버가 프로그램을 시작하기 전에 다시 확인을 요청하도록 복원 전에 먼저 지워야 합니다. 워크스페이스 도구의 저장된 "항상 허용" 승인은 이미 지워졌습니다. 그 외 현재 데이터는 변경되지 않았습니다. 다시 시도할 수 있습니다.`,
     rtbRestoreLeftOut: (lines: string[]) => `백업을 복원했지만 다음 항목은 제외되었습니다.\n\n${lines.join('\n')}`,
     rtbRestoreLineNewerParts: (names: string[]) => `- 더 새로운 버전의 RisuTanium에서 만든 부분입니다. 복원되지 않았으며 백업 파일에만 남아 있습니다: ${names.join(', ')}`,
     rtbRestoreLineOmittedUnits: (count: number) => `- 백업을 만들 때 제외된 손상 항목 ${count}개 (작업 프리셋 또는 채팅 대안)`,
@@ -5720,6 +5725,7 @@ export const languageKorean = {
             appOnly: "워크스페이스 서버는 브라우저가 아닌 앱에서만 작동합니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.",
             serverChanged: (server: string) => `이 답변을 시작하는 동안 ${server}이(가) 변경되었습니다. 이 답변에서는 해당 도구를 사용할 수 없습니다.`,
             timedOut: (server: string) => `${server}이(가) 20초 안에 응답하지 않았습니다.`,
+            declinedOnPage: (server: string) => `${server}을(를) 거부했으므로 시작하지 않았습니다. 다시 확인을 받으려면 앱을 다시 시작하세요.`,
             unavailableEntry: "이 워크스페이스에서 켜 둔 서버 중 하나를 찾을 수 없거나, 그 서버를 쓰려면 더 새로운 버전의 앱이 필요합니다.",
             skippedTools: (server: string, count: number) => count === 1
                 ? `${server}의 도구 1개를 건너뛰었습니다: 이름이 잘못되었거나 중복됩니다.`

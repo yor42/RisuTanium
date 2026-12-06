@@ -262,3 +262,26 @@ describe('F1 and N1: a file another page made unreadable or newer is never writt
         expect((await a.listAudit()).map((entry) => entry.tool)).toEqual(['mine'])
     })
 })
+describe('the entry of a spawn consent (auditSpawnDecision)', () => {
+    const HASH = 'ab'.repeat(32)
+
+    test('a workspace answer carries the workspace and names the server by its definition hash, with no tool', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.auditSpawnDecision({ url: `wsmcp:stdio/srv1/${HASH}`, dec: 'always', ws: 'wsA' })
+        await a.flushAudit()
+        expect(await a.listAudit()).toMatchObject([{ dec: 'always', src: 'dialog', cap: 'stdio-call', tool: null, ws: 'wsA', srv: `wsmcp:stdio/srv1/${HASH}` }])
+    })
+
+    test('a module answer carries no workspace and names the program by its spec hash', async () => {
+        const store = versionedStore()
+        h.store = store
+        const a = await page()
+        a.auditSpawnDecision({ url: 'stdio:{"command":"node","args":["x"]}', dec: 'deny', ws: null })
+        await a.flushAudit()
+        const [entry] = await a.listAudit()
+        expect(entry).toMatchObject({ dec: 'deny', cap: 'stdio-call', ws: null })
+        expect(entry.srv).toMatch(/^stdio:[0-9a-f]{64}$/)
+    })
+})

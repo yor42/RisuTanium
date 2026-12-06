@@ -154,6 +154,7 @@ function rig(options: Options = {}): Rig {
         reread: async () => { log.push('reread'); return { kind: 'ok', frames: new Map() } },
         planRestore: (input) => { log.push('plan'); planInputs.push(input); return { newUnits: 1, build: () => { throw new Error('not built') } } },
         clearToolGrants: async () => { log.push('gate:clear-tool-grants'); return { ok: true, release: () => { log.push('grants-seal-released') } } },
+        clearStdioApprovals: async () => ({ ok: true, release: () => { } }),
         clearGrants: async () => { log.push('gate:clear-grants') },
         stageKeys: async () => { log.push('gate:stage-keys'); return options.staged ?? null },
         applySides: async (_plan, staged) => { log.push('sides'); stagedSeen.push(staged); return [] },

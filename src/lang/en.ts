@@ -1032,8 +1032,14 @@ export const languageEnglish = {
         mcpStdioConsentArgument: (index: number, argument: string) => `Argument ${index}: ${argument}`,
         mcpStdioConsentEnvironment: (name: string, value: string) => `Environment ${name}: ${value}`,
         mcpStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust where this module came from: a program you start can read and change files on this device.",
+        mcpWorkspaceStdioConsent: (server: string, workspace: string) =>
+            `The server ${server} in the workspace ${workspace} wants to start a program on this device to provide MCP tools.`,
+        mcpStdioConsentSecretEnvironment: (name: string) => `Environment ${name}: (secret)`,
+        mcpWorkspaceStdioConsentQuestion: "Start this program with these arguments? Only allow it if you trust this server: a program you start can read and change files on this device.",
         mcpStdioApprovalsUnreadable: (location: string) =>
             `The saved approvals for MCP programs could not be read, so they were left untouched and no approval will be saved until the app is restarted. You will be asked again for each program. Location: ${location}`,
+        mcpStdioApprovalsNotCleared: (location: string) =>
+            `The saved approvals for MCP programs could not be read, so the restore left them untouched. Workspace servers ask again before starting a program. Location: ${location}`,
         workspaceToolGrantsUnreadable: (location: string) =>
             `The saved "always allow" approvals for workspace tools could not be read, so the saved file was left untouched. Approvals you give now are kept in memory only: they last until the app is restarted and are not saved. Location: ${location}`,
         workspaceToolGrantNotSaved: "This approval was not saved, so you will be asked again next time.",
@@ -5177,6 +5183,7 @@ export const languageEnglish = {
     rtbRestoreInstalling: "Loading backup...",
     rtbRestoreCopiedKept: "Some images or chat media from the backup may already have been added or replaced. They stay on this device, and restoring the same backup again skips the ones already there.",
     toolGrantsClearFailed: (detail: string) => `The backup was not restored. The saved "always allow" approvals for workspace tools could not be cleared (${detail}), and a restore must clear them first so that restored workspaces ask again. Nothing in your current data was changed. You can try again.`,
+    mcpStdioApprovalsClearFailed: (detail: string) => `The backup was not restored. The saved approvals to start workspace server programs could not be cleared (${detail}), and a restore must clear them first so that restored workspace servers ask again before starting a program. The saved "always allow" approvals for workspace tools were already cleared. Nothing else in your current data was changed. You can try again.`,
     rtbRestoreLeftOut: (lines: string[]) => `The backup was restored, except for the following:\n\n${lines.join('\n')}`,
     rtbRestoreLineNewerParts: (names: string[]) => `- Parts made by a newer version of RisuTanium. They were not restored and stay only in the backup file: ${names.join(', ')}`,
     rtbRestoreLineOmittedUnits: (count: number) => `- ${count === 1 ? '1 damaged item (a task preset or chat alternative)' : `${count} damaged items (task presets or chat alternatives)`} that the backup was made without`,
@@ -5885,6 +5892,7 @@ export const languageEnglish = {
             appOnly: "Workspace servers work only in the app, not in a browser. Their tools are unavailable in this reply.",
             serverChanged: (server: string) => `${server} changed while this reply was starting. Its tools are unavailable in this reply.`,
             timedOut: (server: string) => `${server} did not respond within 20 seconds.`,
+            declinedOnPage: (server: string) => `${server} was not started because you declined it. Restart the app to be asked again.`,
             unavailableEntry: "A server enabled in this workspace is missing or needs a newer version of the app.",
             skippedTools: (server: string, count: number) => count === 1
                 ? `Skipped 1 tool from ${server}: invalid or duplicate name.`

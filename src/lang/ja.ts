@@ -1029,8 +1029,12 @@ export const languageJapanese = {
         mcpStdioConsentArgument: (index: number, argument: string) => `引数 ${index}：${argument}`,
         mcpStdioConsentEnvironment: (name: string, value: string) => `環境変数 ${name}：${value}`,
         mcpStdioConsentQuestion: "これらの引数でこのプログラムを開始しますか？このモジュールの提供元を信頼できる場合にのみ許可してください。開始されたプログラムはこのデバイス上のファイルを読み取り、変更することができます。",
+        mcpWorkspaceStdioConsent: (server: string, workspace: string) => `ワークスペース ${workspace} のサーバー ${server} が、MCP ツールを提供するためにこのデバイスでプログラムを開始しようとしています。`,
+        mcpStdioConsentSecretEnvironment: (name: string) => `環境変数 ${name}：（シークレット）`,
+        mcpWorkspaceStdioConsentQuestion: "これらの引数でこのプログラムを開始しますか？このサーバーを信頼できる場合にのみ許可してください。開始されたプログラムはこのデバイス上のファイルを読み取り、変更することができます。",
         mcpStdioApprovalsUnreadable: (location: string) =>
             `保存されたMCPプログラムの承認情報を読み取れなかったため、変更せずそのまま保持されました。アプリを再起動するまで承認は保存されません。プログラムごとに再度確認が行われます。場所：${location}`,
+        mcpStdioApprovalsNotCleared: (location: string) => `保存されたMCPプログラムの承認情報を読み取れなかったため、復元では変更せずそのまま保持されました。ワークスペースのサーバーは、プログラムを開始する前に再度確認します。場所：${location}`,
         workspaceToolGrantsUnreadable: (location: string) =>
             `ワークスペースツールの保存済みの「常に許可」の承認を読み取れなかったため、保存されたファイルは変更せずそのまま保持されました。今後行う承認はメモリ上にのみ保持され、アプリを再起動するまで有効ですが、保存はされません。場所：${location}`,
         workspaceToolGrantNotSaved: "この承認は保存されなかったため、次回も再度確認されます。",
@@ -5174,6 +5178,7 @@ export const languageJapanese = {
     rtbRestoreInstalling: "バックアップを読み込んでいます…",
     rtbRestoreCopiedKept: "バックアップ内の画像やチャットメディアの一部は、すでに追加または置き換えられている可能性があります。それらはこの端末に残り、同じバックアップをもう一度復元すると、すでにあるものはスキップされます。",
     toolGrantsClearFailed: (detail: string) => `バックアップは復元されませんでした。ワークスペースツールの保存済みの「常に許可」の承認を消去できず（${detail}）、復元済みのワークスペースで再び確認が行われるよう、復元の前に消去する必要があります。現在のデータは変更されていません。もう一度お試しください。`,
+    mcpStdioApprovalsClearFailed: (detail: string) => `バックアップは復元されませんでした。ワークスペースサーバーのプログラムを開始するための保存済みの承認を消去できず（${detail}）、復元済みのワークスペースサーバーがプログラムを開始する前に再び確認を行うよう、復元の前に消去する必要があります。ワークスペースツールの保存済みの「常に許可」の承認はすでに消去されています。その他の現在のデータは変更されていません。もう一度お試しください。`,
     rtbRestoreLeftOut: (lines: string[]) => `バックアップを復元しました。ただし、次のものは除きます。\n\n${lines.join('\n')}`,
     rtbRestoreLineNewerParts: (names: string[]) => `- 新しいバージョンのRisuTaniumで作成された部分。復元されず、バックアップファイルにのみ残ります：${names.join(', ')}`,
     rtbRestoreLineOmittedUnits: (count: number) => `- バックアップの作成時に除外された破損項目 ${count} 件（タスクプリセットまたはチャットの代替）`,
@@ -5873,6 +5878,7 @@ export const languageJapanese = {
             appOnly: "ワークスペースのサーバーは、ブラウザではなくアプリでのみ動作します。この返信ではそのツールを使用できません。",
             serverChanged: (server: string) => `この返信の開始中に ${server} が変更されました。この返信ではそのツールを使用できません。`,
             timedOut: (server: string) => `${server} が 20 秒以内に応答しませんでした。`,
+            declinedOnPage: (server: string) => `${server} は拒否されたため開始されませんでした。再度確認を受けるには、アプリを再起動してください。`,
             unavailableEntry: "このワークスペースで有効にしたサーバーが見つからないか、新しいバージョンのアプリが必要です。",
             skippedTools: (server: string, count: number) => count === 1
                 ? `${server} のツール 1 件をスキップしました：名前が無効か重複しています。`

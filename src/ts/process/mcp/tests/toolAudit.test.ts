@@ -187,7 +187,7 @@ describe('TS-7: nothing outside the whitelist reaches the file', () => {
     })
 
     test('the spawn decision names the server by its spec hash and carries no spec text', async () => {
-        auditSpawnDecision({ url: `stdio:{"command":"node","args":["${CANARY}"]}`, dec: 'always' })
+        auditSpawnDecision({ url: `stdio:{"command":"node","args":["${CANARY}"]}`, dec: 'always', ws: null })
         await flushAudit()
         const [entry] = fileEntries()
         expect(entry).toMatchObject({ dec: 'always', src: 'dialog', cap: 'stdio-call' })

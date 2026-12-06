@@ -1022,7 +1022,11 @@ export const languageVietnamese = {
         "mcpStdioConsentArgument": (index: number, argument: string) => `Đối số ${index}: ${argument}`,
         "mcpStdioConsentEnvironment": (name: string, value: string) => `Biến môi trường ${name}: ${value}`,
         "mcpStdioConsentQuestion": "Khởi chạy chương trình này với các đối số trên? Chỉ cho phép nếu bạn tin tưởng nguồn gốc của mô-đun này: chương trình bạn khởi chạy có thể đọc và thay đổi các tệp trên thiết bị này.",
+        "mcpWorkspaceStdioConsent": (server: string, workspace: string) => `Máy chủ ${server} trong không gian làm việc ${workspace} muốn khởi chạy một chương trình trên thiết bị này để cung cấp công cụ MCP.`,
+        "mcpStdioConsentSecretEnvironment": (name: string) => `Biến môi trường ${name}: (bí mật)`,
+        "mcpWorkspaceStdioConsentQuestion": "Khởi chạy chương trình này với các đối số trên? Chỉ cho phép nếu bạn tin tưởng máy chủ này: chương trình bạn khởi chạy có thể đọc và thay đổi các tệp trên thiết bị này.",
         "mcpStdioApprovalsUnreadable": (location: string) => `Không thể đọc các phê duyệt đã lưu cho chương trình MCP, nên chúng được giữ nguyên và sẽ không có phê duyệt nào được lưu cho đến khi khởi động lại ứng dụng. Bạn sẽ được hỏi lại cho từng chương trình. Vị trí: ${location}`,
+        "mcpStdioApprovalsNotCleared": (location: string) => `Không thể đọc các phê duyệt đã lưu cho chương trình MCP, nên khi khôi phục chúng được giữ nguyên. Các máy chủ của không gian làm việc sẽ hỏi lại trước khi khởi chạy chương trình. Vị trí: ${location}`,
         "workspaceToolGrantsUnreadable": (location: string) => `Không thể đọc các phê duyệt "luôn cho phép" đã lưu cho công cụ không gian làm việc, nên tệp đã lưu được giữ nguyên. Các phê duyệt bạn đưa ra bây giờ chỉ được giữ trong bộ nhớ: chúng có hiệu lực cho đến khi khởi động lại ứng dụng và không được lưu. Vị trí: ${location}`,
         "workspaceToolGrantNotSaved": "Phê duyệt này chưa được lưu, nên bạn sẽ được hỏi lại vào lần sau.",
         "toolAuditUnwritable": "Không thể lưu nhật ký phê duyệt",
@@ -5030,6 +5034,7 @@ export const languageVietnamese = {
     rtbRestoreInstalling: "Đang tải bản sao lưu...",
     rtbRestoreCopiedKept: "Một số hình ảnh hoặc phương tiện trò chuyện trong bản sao lưu có thể đã được thêm hoặc thay thế. Chúng vẫn nằm trên thiết bị này, và khi khôi phục lại cùng bản sao lưu, những mục đã có sẽ được bỏ qua.",
     toolGrantsClearFailed: (detail: string) => `Bản sao lưu chưa được khôi phục. Không thể xóa các phê duyệt "luôn cho phép" đã lưu cho công cụ không gian làm việc (${detail}), và việc khôi phục phải xóa chúng trước để các không gian làm việc được khôi phục hỏi lại. Dữ liệu hiện tại của bạn không bị thay đổi. Bạn có thể thử lại.`,
+    mcpStdioApprovalsClearFailed: (detail: string) => `Bản sao lưu chưa được khôi phục. Không thể xóa các phê duyệt đã lưu để khởi chạy chương trình máy chủ của không gian làm việc (${detail}), và việc khôi phục phải xóa chúng trước để các máy chủ của không gian làm việc được khôi phục hỏi lại trước khi khởi chạy chương trình. Các phê duyệt "luôn cho phép" đã lưu cho công cụ không gian làm việc đã được xóa. Dữ liệu hiện tại khác của bạn không bị thay đổi. Bạn có thể thử lại.`,
     rtbRestoreLeftOut: (lines: string[]) => `Bản sao lưu đã được khôi phục, trừ những mục sau:\n\n${lines.join('\n')}`,
     rtbRestoreLineNewerParts: (names: string[]) => `- Các phần do phiên bản RisuTanium mới hơn tạo ra. Chúng chưa được khôi phục và chỉ còn trong tệp sao lưu: ${names.join(', ')}`,
     rtbRestoreLineOmittedUnits: (count: number) => `- ${count} mục bị hỏng (cài đặt trước tác vụ hoặc lựa chọn thay thế trong cuộc trò chuyện) mà bản sao lưu đã được tạo mà không có`,
@@ -5719,6 +5724,7 @@ export const languageVietnamese = {
             appOnly: "Máy chủ không gian làm việc chỉ hoạt động trong ứng dụng, không hoạt động trong trình duyệt. Các công cụ của chúng không khả dụng trong câu trả lời này.",
             serverChanged: (server: string) => `${server} đã thay đổi trong lúc câu trả lời này đang bắt đầu. Các công cụ của máy chủ này không khả dụng trong câu trả lời này.`,
             timedOut: (server: string) => `${server} không phản hồi trong vòng 20 giây.`,
+            declinedOnPage: (server: string) => `${server} không được khởi chạy vì bạn đã từ chối. Hãy khởi động lại ứng dụng để được hỏi lại.`,
             unavailableEntry: "Một máy chủ được bật trong không gian làm việc này bị thiếu hoặc cần phiên bản ứng dụng mới hơn.",
             skippedTools: (server: string, count: number) => count === 1
                 ? `Đã bỏ qua 1 công cụ từ ${server}: tên không hợp lệ hoặc trùng lặp.`

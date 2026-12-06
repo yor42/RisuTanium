@@ -34,6 +34,12 @@ vi.mock('src/ts/storage/store2/codec/moduleIndexParams', () => ({ MODULE_INDEX_P
 
 const h = vi.hoisted(() => ({ allowPrivate: false, consentStore: null as ByteStore | null, db: { modules: [] } as Record<string, unknown> }))
 
+/** The fake program of a stdio server: its starts and kills in order, and the environment each start got. */
+const sh = vi.hoisted(() => ({
+    children: [] as Array<{ command: string, args: string[], env: Record<string, string> | undefined, killed: number, violations: string[] }>,
+    log: [] as string[],
+}))
+
 vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false, isIOS: () => false }))
 vi.mock('src/ts/globalApi.svelte', () => {
     class TauriWriter {
@@ -44,7 +50,7 @@ vi.mock('src/ts/globalApi.svelte', () => {
     }
     return { LocalWriter: class { }, TauriWriter, isSaveClean: () => true, moduleCommitVerdict: () => 'saved' as const, fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn() }
 })
-vi.mock('src/ts/alert', () => ({ alertError: vi.fn(), alertNormal: vi.fn(), alertNormalWait: vi.fn(), alertClear: vi.fn(), alertWait: vi.fn(), alertInput: vi.fn(), alertConfirm: vi.fn(async () => true) }))
+vi.mock('src/ts/alert', () => ({ alertError: vi.fn(), alertNormal: vi.fn(), alertNormalWait: vi.fn(), alertClear: vi.fn(), alertWait: vi.fn(), alertInput: vi.fn(), alertConfirm: vi.fn(async () => true), waitUnreadNotice: vi.fn(async () => { }) }))
 vi.mock('src/ts/stores.svelte', () => {
     const state = { db: {} as Record<string, unknown> }
     return { alertStore: writable({ type: 'none', msg: '' }), DBState: state, selectedCharID: writable(-1) }
@@ -78,7 +84,43 @@ vi.mock('src/ts/storage/store/appStore', () => ({
     getAppStoreKind: async () => 'tauri',
     pageStoreIsOpfsTransitional: async () => false,
 }))
+vi.mock('src/ts/util', () => ({ sleep: async () => { } }))
 vi.mock('src/ts/network/privateNetworkConsent', () => ({ getAllowPrivate: vi.fn(async () => h.allowPrivate) }))
+vi.mock('@tauri-apps/plugin-shell', async () => {
+    const { createSdkStdin, stdoutEvents } = await import('src/ts/process/mcp/tests/stdioFraming')
+    return {
+        Command: {
+            create: (command: string, args: string[], options?: { env?: Record<string, string> }) => {
+                const index = sh.children.length
+                const child = { command, args, env: options?.env, killed: 0, violations: [] as string[] }
+                sh.children.push(child)
+                sh.log.push(`create:${index}`)
+                let onLine: ((line: string) => void) | null = null
+                // The program reads its input like the SDK server (newline framed) and answers with one stdout line per message.
+                const stdin = createSdkStdin((message) => {
+                    const reply = (result: unknown) => { for (const event of stdoutEvents({ jsonrpc: '2.0', id: message.id, result }, '\n')) { onLine?.(event) } }
+                    if (message.method === 'ping') {
+                        reply({})
+                    }
+                    else if (message.method === 'initialize') {
+                        reply({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 's', version: '1' } })
+                    }
+                    else if (message.method === 'tools/list') {
+                        reply({ tools: [{ name: 'local_tool', description: 'does it', inputSchema: { type: 'object' } }] })
+                    }
+                }, (data) => { child.violations.push(data) })
+                return {
+                    stdout: { on: (_event: string, callback: (line: string) => void) => { onLine = callback } },
+                    on: () => { },
+                    spawn: async () => ({
+                        write: async (data: string) => { stdin.write(data) },
+                        kill: async () => { child.killed++; sh.log.push(`kill:${index}`) },
+                    }),
+                }
+            },
+        },
+    }
+})
 vi.mock('src/ts/process/memory/chroMemory/vectorPersist', async (importOriginal) => {
     const actual = await importOriginal<typeof import('src/ts/process/memory/chroMemory/vectorPersist')>()
     return { ...actual, holdVectorPersist: async () => () => { } }
@@ -238,6 +280,8 @@ beforeEach(() => {
     h.allowPrivate = false
     h.consentStore = null
     calls.length = 0
+    sh.children.length = 0
+    sh.log.length = 0
     controller = new AbortController()
     toolLoop = newToolLoop(controller.signal)
     vi.stubGlobal('document', new EventTarget())
@@ -248,6 +292,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    for (const child of sh.children) { expect(child.violations).toEqual([]) }
     endRunServerClients(toolLoop)
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -317,4 +362,61 @@ describe('a record set that came back from a real full .rtb restore', () => {
         expect(calls.filter((call) => call.origin === LAN_ORIGIN)).toEqual([])
         expect(targetStore.writes).toEqual([])
     })
+
+    test('T14b a stdio record restored from a real full .rtb that differs only in its secret value asks again, ends the old program first and starts the new one with the new value', async () => {
+        DBState.db = {
+            utilityWorkspaces: [{ id: 'w', name: 'W', createdAt: 1, files: [] }],
+        } as unknown as Database
+        const added = addServerRecord(
+            { kind: 'stdio', name: 'Local', command: 'cmd-local', args: ['-y', 'x'], env: [['MODE', 'fast']], slots: [{ slot: 'API_TOKEN', use: 'env' }] },
+            { newId: () => 'srv-local', newRev: () => '7'.repeat(32), now: () => 1 },
+        )
+        expect(added.ok).toBe(true)
+        enableMcpServer('w', 'srv-local', 1)
+        const source = JSON.parse(JSON.stringify({
+            utilityMcpServers: DBState.db.utilityMcpServers, utilityWorkspaces: DBState.db.utilityWorkspaces,
+        })) as Obj
+        const database = JSON.parse(JSON.stringify(buildSmall(2))) as Obj
+        database.utilityMcpServers = source.utilityMcpServers
+        database.utilityWorkspaces = source.utilityWorkspaces
+        const { restored } = await roundTrip(database)
+
+        // A page that has only just loaded: one module graph for the owner, the approvals and the listing.
+        h.consentStore = createMemoryByteStore()
+        vi.resetModules()
+        const stores = await import('src/ts/stores.svelte')
+        const alert = await import('src/ts/alert')
+        const loop = await import('../../request/toolLoop')
+        const tools = await import('../runServerTools')
+        const clients = await import('../../mcp/runServerClients')
+        let secret = 'value-one'
+        const seams = { isTauri: true, desktop: true, connectionKey: async () => secret }
+        const run = async () => {
+            const ctl = new AbortController()
+            const state = loop.newToolLoop(ctl.signal)
+            try {
+                return await tools.listWorkspaceServerTools({ mode: 'utility', workspaceId: 'w', toolLoop: state }, seams)
+            } finally {
+                clients.endRunServerClients(state)
+            }
+        }
+
+        stores.DBState.db = JSON.parse(JSON.stringify(source)) as unknown as Database
+        const first = await run()
+        expect(first.tools.map((offered) => offered.name)).toEqual(['local_tool'])
+        expect(vi.mocked(alert.alertConfirm)).toHaveBeenCalledTimes(1)
+        expect(sh.children[0].env).toMatchObject({ MODE: 'fast', API_TOKEN: 'value-one' })
+
+        stores.DBState.db = restored as unknown as Database
+        secret = 'value-two'
+        const second = await run()
+
+        expect(second.tools.map((offered) => offered.name)).toEqual(['local_tool'])
+        expect(vi.mocked(alert.alertConfirm)).toHaveBeenCalledTimes(2)
+        expect(sh.children).toHaveLength(2)
+        expect(sh.children[1].env).toMatchObject({ MODE: 'fast', API_TOKEN: 'value-two' })
+        expect(sh.log.indexOf('kill:0')).toBeGreaterThan(-1)
+        expect(sh.log.indexOf('kill:0')).toBeLessThan(sh.log.indexOf('create:1'))
+        expect(JSON.stringify(sh.log)).not.toContain('value-')
+    }, 30_000)
 })

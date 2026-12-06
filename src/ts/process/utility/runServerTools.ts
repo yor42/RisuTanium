@@ -18,6 +18,8 @@ import {
     type CreateResult, type ServerStamp,
 } from '../mcp/runServerClients'
 import { admitTools, SERVER_TOOL_LIMITS } from '../mcp/serverToolText'
+import { workspaceSpawnHash, type WorkspaceStdioSpec } from '../mcp/stdioSpec'
+import type { WorkspaceStdioListing } from '../mcp/workspaceStdio'
 import { READ_SKILL_TOOL, WORKSPACE_TOOLS } from '../mcp/workspaceclient'
 import { buildWorkspaceServerUrl } from '../mcp/workspaceServerUrl'
 import type { ToolLoopState } from '../request/toolLoop'
@@ -88,6 +90,92 @@ function liveRecord(id: string): McpServerRecord | null {
     return holders[0].read.record
 }
 
+/** The definition hash of the live record `entryId`, or null when it is gone, unreadable or held twice. Synchronous. */
+export function stdioDefHashNow(entryId: string): string | null {
+    const record = liveRecord(entryId)
+    return record === null ? null : defHash(record)
+}
+
+export type WorkspaceStdioResolution =
+    | { kind: 'ready', spec: WorkspaceStdioSpec, spawnHash: string, workspaceName: string, serverName: string, stamp: ServerStamp }
+    | { kind: 'needsSecret' | 'secretUnavailable' | 'changed' | 'stopped' }
+
+/**
+ * What one workspace stdio server starts with, from the live record in this workspace: the record must be enabled in the
+ * workspace and its definition hash must equal `hash` (the one the URL names). The stamp is taken before the first await
+ * (`stamp` when the caller took one at its own resolution), and every await is followed by the Stop and stamp checks. The
+ * secret values of the record's `env` slots are read through `readKey`; a missing one is `needsSecret`, one the vault can no
+ * longer decrypt `secretUnavailable`. The result is the only holder of the values, and the caller drops it after the spawn.
+ */
+export async function resolveWorkspaceStdio(input: {
+    workspaceId: string
+    entryId: string
+    hash: string
+    stamp?: ServerStamp
+    signal: AbortSignal | null
+    readKey?: (carrier: Parameters<typeof connectionKey>[0]) => Promise<string>
+}): Promise<WorkspaceStdioResolution> {
+    const { workspaceId, entryId, hash } = input
+    const readKey = input.readKey ?? connectionKey
+    const stamp = input.stamp ?? readServerStamp(entryId, workspaceId)
+    const gone = () => input.signal?.aborted === true
+    const moved = () => {
+        const now = readServerStamp(entryId, workspaceId)
+        return now.epoch !== stamp.epoch || now.wsEpoch !== stamp.wsEpoch
+    }
+    const ref = resolveMcpRefs(workspaceConfigOf(workspaceId), DBState.db.utilityMcpServers)
+        .find((resolved) => !resolved.shadowed && resolved.ref !== null && resolved.ref.id === entryId)
+    const record = liveRecord(entryId)
+    if (gone()) {
+        return { kind: 'stopped' }
+    }
+    if (ref === undefined || (ref.state !== 'ok' && ref.state !== 'changed') || record === null || record.kind !== 'stdio'
+        || record.stdio === undefined || defHash(record) !== hash || ref.current?.hash !== hash || moved()) {
+        return { kind: 'changed' }
+    }
+    const plainEnv = record.stdio.env.map(([name, value]): [string, string] => [name, value])
+    const secretEnv: [string, string][] = []
+    for (const slot of record.secrets ?? []) {
+        if (slot.use !== 'env') {
+            continue
+        }
+        const carrier = vaultCarriers(DBState.db).find((candidate) => candidate.id === slot.id)
+        let value = ''
+        if (carrier !== undefined) {
+            try {
+                value = await readKey(carrier)
+            } catch (error) {
+                if (gone()) {
+                    return { kind: 'stopped' }
+                }
+                return { kind: error instanceof VaultKeyUnavailableError ? 'secretUnavailable' : 'needsSecret' }
+            }
+        }
+        if (gone()) {
+            return { kind: 'stopped' }
+        }
+        if (moved()) {
+            return { kind: 'changed' }
+        }
+        if (value.trim() === '') {
+            return { kind: 'needsSecret' }
+        }
+        secretEnv.push([slot.slot, value])
+    }
+    if (stdioDefHashNow(entryId) !== hash) {
+        return { kind: 'changed' }
+    }
+    const workspace = (Array.isArray(DBState.db.utilityWorkspaces) ? DBState.db.utilityWorkspaces : []).find((item) => item.id === workspaceId)
+    return {
+        kind: 'ready',
+        spec: { command: record.stdio.command, args: [...record.stdio.args], plainEnv, secretEnv },
+        spawnHash: workspaceSpawnHash(hash, secretEnv),
+        workspaceName: typeof workspace?.name === 'string' ? workspace.name : workspaceId,
+        serverName: record.name,
+        stamp,
+    }
+}
+
 function notice(key: string, text: string): ServerNotice {
     return { key, text }
 }
@@ -113,6 +201,34 @@ function failureNotice(ref: OfferedRef, failure: TransportFailure | null): Serve
 
 function changedNotice(ref: OfferedRef): ServerNotice {
     return notice(`serverChanged:${ref.id}`, language.utility.servers.serverChanged(ref.name))
+}
+
+/**
+ * The notice a stdio server's listing outcome gives, or null for none. A refusal the user gave on this run and the restore
+ * seal say nothing; the decline is shown only on the later runs that skip the question.
+ */
+function stdioListingNotice(ref: OfferedRef, outcome: Exclude<WorkspaceStdioListing['kind'], 'tools'>): ServerNotice | null {
+    const servers = language.utility.servers
+    switch (outcome) {
+        case 'declined':
+        case 'sealed':
+        case 'stopped':
+            return null
+        case 'declinedEarlier':
+            return notice(`declinedOnPage:${ref.id}`, servers.declinedOnPage(ref.name))
+        case 'changed':
+            return changedNotice(ref)
+        case 'timedOut':
+            return notice(`timedOut:${ref.id}`, servers.timedOut(ref.name))
+        case 'needsSecret':
+            return notice(`needsSecret:${ref.id}`, servers.needsSecret(ref.name))
+        case 'secretUnavailable':
+            return notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name))
+        case 'desktop':
+            return notice(`desktopOnly:${ref.id}`, servers.desktopOnly(ref.name))
+        default:
+            return notice(`unreachable:${ref.id}`, servers.unreachable(ref.name))
+    }
 }
 
 export async function listWorkspaceServerTools(
@@ -166,6 +282,8 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
     }
 
     const prepared: Array<{ ref: OfferedRef, result: Prepared }> = []
+    // Every server that is listed, in reference order across both kinds; `prep` indexes `prepared`, -1 marks a stdio server.
+    const order: Array<{ ref: OfferedRef, prep: number }> = []
     let appOnly = false
     for (const ref of offered) {
         if (stopped()) {
@@ -174,6 +292,9 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
         if (ref.kind === 'stdio') {
             if (!desktop) {
                 notices.push(notice(`desktopOnly:${ref.id}`, servers.desktopOnly(ref.name)))
+            }
+            else {
+                order.push({ ref, prep: -1 })
             }
             continue
         }
@@ -185,6 +306,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
         if (stopped()) {
             return
         }
+        order.push({ ref, prep: prepared.length })
         prepared.push({ ref, result })
     }
     if (appOnly) {
@@ -242,18 +364,80 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
         return
     }
 
+    // The stdio phase runs after the HTTP phase, one server at a time. A server's consent has no budget; its own budget
+    // starts once the workspace admitted it, so a prompt left open never uses it up.
+    const stdioResults = new Map<string, WorkspaceStdioListing>()
+    if (order.some((item) => item.prep < 0)) {
+        const { listWorkspaceStdio } = await import('../mcp/workspaceStdio')
+        for (const { ref, prep } of order) {
+            if (prep >= 0) {
+                continue
+            }
+            if (stopped()) {
+                return
+            }
+            if (ref.wsUrl === null) {
+                stdioResults.set(ref.id, { kind: 'failed' })
+                continue
+            }
+            const result = await listWorkspaceStdio(
+                ref.wsUrl,
+                { toolLoop, workspaceId, stamp: ref.stamp, budgetMs: seams.budgetMs ?? SERVER_LISTING_BUDGET_MS },
+                { desktop, connectionKey: readKey },
+            )
+            if (stopped()) {
+                return
+            }
+            stdioResults.set(ref.id, result)
+        }
+    }
+
     // Results in reference order, so the caps and the name collisions never depend on which server answered first.
     const taken = new Set<string>(WORKSPACE_TOOL_NAMES)
     let overRunCap = 0
-    for (let index = 0; index < prepared.length; index++) {
-        const { ref, result } = prepared[index]
+    const offer = (ref: OfferedRef, value: unknown[]): void => {
+        const admitted = admitTools(value, taken, SERVER_TOOL_LIMITS.perRun - tools.length)
+        if (admitted.skipped > 0) {
+            notices.push(notice(`skippedTools:${ref.id}`, servers.skippedTools(ref.name, admitted.skipped)))
+        }
+        if (admitted.overServerCap > 0) {
+            notices.push(notice(`serverCap:${ref.id}`, servers.serverCap(ref.name, admitted.overServerCap)))
+        }
+        overRunCap += admitted.overRunCap
+        for (const tool of admitted.tools) {
+            tools.push({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, mcpURL: ref.wsUrl })
+        }
+    }
+    for (const { ref, prep } of order) {
+        if (prep < 0) {
+            const listed = stdioResults.get(ref.id)
+            if (listed === undefined) {
+                continue
+            }
+            if (listed.kind === 'tools') {
+                // A listing never offers a server whose stamp changed after it listed; one that idled out or closed still offers
+                // its tools, and its next call starts it again.
+                if (stampChanged(ref, workspaceId)) {
+                    notices.push(changedNotice(ref))
+                    continue
+                }
+                offer(ref, listed.tools)
+                continue
+            }
+            const stdioNotice = stdioListingNotice(ref, listed.kind)
+            if (stdioNotice !== null) {
+                notices.push(stdioNotice)
+            }
+            continue
+        }
+        const { result } = prepared[prep]
         if (result.ok === false) {
             if (result.notice !== null) {
                 notices.push(result.notice)
             }
             continue
         }
-        const outcome = created[index]
+        const outcome = created[prep]
         if (outcome === 'skipped') {
             continue
         }
@@ -277,17 +461,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
             notices.push(changedNotice(ref))
             continue
         }
-        const admitted = admitTools(outcome.value, taken, SERVER_TOOL_LIMITS.perRun - tools.length)
-        if (admitted.skipped > 0) {
-            notices.push(notice(`skippedTools:${ref.id}`, servers.skippedTools(ref.name, admitted.skipped)))
-        }
-        if (admitted.overServerCap > 0) {
-            notices.push(notice(`serverCap:${ref.id}`, servers.serverCap(ref.name, admitted.overServerCap)))
-        }
-        overRunCap += admitted.overRunCap
-        for (const tool of admitted.tools) {
-            tools.push({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, mcpURL: ref.wsUrl })
-        }
+        offer(ref, outcome.value)
     }
     if (overRunCap > 0) {
         notices.push(notice('runCap', servers.runCap(overRunCap)))

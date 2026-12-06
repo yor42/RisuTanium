@@ -6,7 +6,10 @@
  * escaped literal, so a crafted value cannot add, hide or reorder lines.
  */
 import { describe, expect, test } from 'vitest'
-import { formatStdioConsent, parseMcpUrl, stdioSpecHash, type StdioSpec } from '../stdioSpec'
+import {
+    commandEnvOf, consentViewOf, formatStdioConsent, formatWorkspaceStdioConsent, parseMcpUrl, stdioSpecHash, workspaceSpawnHash,
+    type StdioSpec, type WorkspaceStdioSpec,
+} from '../stdioSpec'
 
 /** Built from code points so the source holds no invisible character. */
 const RLO = String.fromCharCode(0x202e)
@@ -96,5 +99,75 @@ describe('formatStdioConsent', () => {
         expect(lines[0]).toContain('"A\\u000aCommand: \\"node\\"\\u202e"')
         expect(lines.filter((line) => line.startsWith('Command:'))).toEqual(['Command: "npx"'])
         expect(text).not.toContain(RLO)
+    })
+})
+describe('workspaceSpawnHash', () => {
+    const defHash = '0123456789abcdef'.repeat(4)
+
+    test('golden vector: two secrets of mixed case and a non-ASCII value, computed outside the module with node:crypto', () => {
+        expect(workspaceSpawnHash(defHash, [['zeta', 'v\u00e4lue-\u00fc'], ['Alpha', 'x']]))
+            .toBe('6bb544f8c12881bb1b0400669cfdef777f441a25dc84706a2ef46be8018a2fca')
+    })
+
+    test('slot name case and entry order do not change it; a changed value, name or definition does', () => {
+        const base = workspaceSpawnHash(defHash, [['A', '1'], ['B', '2']])
+        expect(workspaceSpawnHash(defHash, [['b', '2'], ['a', '1']])).toBe(base)
+        expect(workspaceSpawnHash(defHash, [['A', '1'], ['B', '3']])).not.toBe(base)
+        expect(workspaceSpawnHash(defHash, [['A', '1'], ['C', '2']])).not.toBe(base)
+        expect(workspaceSpawnHash('f'.repeat(64), [['A', '1'], ['B', '2']])).not.toBe(base)
+    })
+
+    test('it is not the module hash of the same program, so the two key spaces cannot meet', async () => {
+        const moduleHash = await stdioSpecHash({ command: 'node', args: [], env: {} })
+        expect(workspaceSpawnHash(moduleHash, [])).not.toBe(moduleHash)
+        expect(workspaceSpawnHash(defHash, [])).not.toBe(await stdioSpecHash({ command: 'node', args: [], env: {} }))
+    })
+})
+
+describe('commandEnvOf', () => {
+    test('plain entries and secret entries make one environment', () => {
+        const spec: WorkspaceStdioSpec = { command: 'node', args: [], plainEnv: [['P', '1']], secretEnv: [['S', '2']] }
+        expect(commandEnvOf(spec)).toEqual({ P: '1', S: '2' })
+    })
+})
+
+describe('formatWorkspaceStdioConsent', () => {
+    const CANARY = 'CANARY-SECRET-VALUE-9f3a'
+    const spec: WorkspaceStdioSpec = {
+        command: 'node',
+        args: ['server.js', 'say "hi"'],
+        plainEnv: [['NODE_OPTIONS', '--max-old-space-size=512']],
+        secretEnv: [['API_TOKEN', CANARY]],
+    }
+
+    test('names the workspace and the server, shows the program, every argument and a plain value, and masks a secret by name', () => {
+        const text = formatWorkspaceStdioConsent('Workspace A', 'My server', consentViewOf(spec))
+        const lines = text.split('\n')
+        expect(lines[0]).toContain('"My server"')
+        expect(lines[0]).toContain('"Workspace A"')
+        expect(lines).toContain('Command: "node"')
+        expect(lines).toContain('Argument 1: "server.js"')
+        expect(lines).toContain('Argument 2: "say \\"hi\\""')
+        expect(lines).toContain('Environment "NODE_OPTIONS": "--max-old-space-size=512"')
+        expect(lines).toContain('Environment "API_TOKEN": (secret)')
+    })
+
+    test('the view carries the secret names and no value field', () => {
+        const view = consentViewOf(spec)
+        expect(view.secretNames).toEqual(['API_TOKEN'])
+        expect(JSON.stringify(view)).not.toContain(CANARY)
+        expect(Object.keys(view).sort()).toEqual(['args', 'command', 'plainEnv', 'secretNames'])
+    })
+
+    test('the prompt never carries a secret value', () => {
+        expect(formatWorkspaceStdioConsent('Workspace A', 'My server', consentViewOf(spec))).not.toContain(CANARY)
+    })
+
+    test('a workspace or server name with a newline and a bidi mark stays on the title line, quoted and escaped', () => {
+        const text = formatWorkspaceStdioConsent('W\nCommand: "x"' + RLO, 'S' + ZWSP, consentViewOf(spec))
+        const lines = text.split('\n')
+        expect(lines.filter((line) => line.startsWith('Command:'))).toEqual(['Command: "node"'])
+        expect(text).not.toContain(RLO)
+        expect(text).not.toContain(ZWSP)
     })
 })

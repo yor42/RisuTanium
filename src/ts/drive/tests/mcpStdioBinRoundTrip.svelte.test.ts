@@ -267,7 +267,7 @@ async function trip(): Promise<Trip> {
     const { admitStdio, MCP_STDIO_APPROVALS_KEY } = await import('src/ts/process/mcp/stdioApproval')
     const { stdioSpecHash } = await import('src/ts/process/mcp/stdioSpec')
     const confirmsBefore = confirm.mock.calls.length
-    expect(await admitStdio(SPEC, [{ moduleId: STDIO_MODULE.id, moduleName: STDIO_MODULE.name }])).toBe(true)
+    expect(await admitStdio(SPEC, [{ moduleId: STDIO_MODULE.id, moduleName: STDIO_MODULE.name }], STDIO_URL)).toBe(true)
     const prompts = confirm.mock.calls.length - confirmsBefore
     const { getAppStore } = await import('src/ts/storage/store/appStore')
     const store = await getAppStore()

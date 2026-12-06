@@ -2,7 +2,10 @@ import { getAppStore } from "src/ts/storage/store/appStore";
 import { alertConfirm, alertError, waitUnreadNotice } from "src/ts/alert";
 import { language } from "src/lang";
 import { isTauri } from "src/ts/platform";
-import { formatStdioConsent, stdioSpecHash, type StdioSpec } from "./stdioSpec";
+import { detach, raceAbort } from "../abortRace";
+import type { ToolLoopState } from "../request/toolLoop";
+import { auditSpawnDecision } from "./toolAudit";
+import { formatStdioConsent, formatWorkspaceStdioConsent, stdioSpecHash, type StdioSpec, type WorkspaceStdioConsentView } from "./stdioSpec";
 
 /** The approvals live only in this byte-store key: never in the database, a module, `.bin` or `.risum`. */
 export const MCP_STDIO_APPROVALS_KEY = 'consent/mcp-stdio-approvals.json';
@@ -31,6 +34,11 @@ let statePromise: Promise<ApprovalState> | null = null;
 let writeChain: Promise<void> = Promise.resolve();
 const asks = new Map<string, Promise<boolean>>();
 const declined = new Set<string>();
+const workspaceAsks = new Map<string, Promise<AskOutcome>>();
+const declinedWs = new Map<string, { workspaceId: string, entryId: string }>();
+const sealListeners = new Set<() => void>();
+/** Set by the restore's clear; while set no workspace row matches and no workspace answer is stored. */
+let workspaceSealed = false;
 
 /** A map without a prototype, so a module id such as `__proto__` is an ordinary key. */
 function emptyMap<T>(): Record<string, T> {
@@ -113,31 +121,59 @@ export async function isStdioApproved(moduleId: string, hash: string): Promise<b
     return isApprovedIn(await loadState(), moduleId, hash);
 }
 
-async function ask(state: ApprovalState, owner: StdioOwner, spec: StdioSpec, hash: string): Promise<boolean> {
+/** The key of a workspace's rows in the approvals file; a module id that starts with `ws:` shares the prefix and is cleared with them. */
+const WORKSPACE_OWNER_PREFIX = 'ws:';
+
+function approvalsLocation(): string {
+    return isTauri ? `${MCP_STDIO_APPROVALS_KEY} (app data folder)` : MCP_STDIO_APPROVALS_KEY;
+}
+
+/** A consent question: who answers (the row's owner key), what is approved (the hash), what the user reads and what the log names. */
+type AskTarget = {
+    ownerKey: string;
+    hash: string;
+    prompt: string;
+    url: string;
+    /** The workspace that answers; null for a module. A workspace answer is never stored while the restore seal is set. */
+    ws: string | null;
+    toolLoop?: ToolLoopState;
+};
+
+type AskOutcome = 'accepted' | 'declined' | 'sealed';
+
+async function ask(state: ApprovalState, target: AskTarget): Promise<AskOutcome> {
     // A prompt shown while a notice is up would replace it unseen, including the unreadable-approvals notice of an earlier ask.
     await waitUnreadNotice();
-    const accepted = await alertConfirm(formatStdioConsent(owner.moduleName, spec));
+    const accepted = await alertConfirm(target.prompt);
+    let outcome: AskOutcome = accepted ? 'accepted' : 'declined';
     if (accepted) {
-        (state.approvals[owner.moduleId] ??= emptyMap<{ at: number }>())[hash] = { at: Date.now() };
-        persist(state);
+        if (target.ws !== null && workspaceSealed) {
+            // The restore cleared the workspace rows while this prompt was open: its answer must not bring one back.
+            outcome = 'sealed';
+        }
+        else {
+            (state.approvals[target.ownerKey] ??= emptyMap<{ at: number }>())[target.hash] = { at: Date.now() };
+            persist(state);
+        }
     }
+    auditSpawnDecision({ url: target.url, dec: accepted ? 'always' : 'deny', ws: target.ws, toolLoop: target.toolLoop });
     // The notice follows the answered prompt; an ask started after it waits for it to be read first. An ask
     // already waiting on this prompt's answer can still cover it: the notice is informational and is lost
     // for the page only in that case.
     if (state.mode === 'unwritable' && !state.noticeShown) {
         state.noticeShown = true;
-        const location = isTauri ? `${MCP_STDIO_APPROVALS_KEY} (app data folder)` : MCP_STDIO_APPROVALS_KEY;
-        alertError(language.alerts.mcpStdioApprovalsUnreadable(location));
+        alertError(language.alerts.mcpStdioApprovalsUnreadable(approvalsLocation()));
     }
-    return accepted;
+    return outcome;
 }
 
 /**
  * Whether a program named by a module may start. A spec approved for any owner module (by id and spec hash)
  * is admitted; otherwise the first owner is asked once, concurrent asks share one prompt, and a decline is
- * remembered for the page. A spec with no owner is never admitted.
+ * remembered for the page. A spec with no owner is never admitted. `url` is the module's MCP URL, named in
+ * the approval log by its spec hash.
  */
-export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[]): Promise<boolean> {
+export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[], url: string): Promise<boolean> {
     if (owners.length === 0) {
         return false;
     }
@@ -153,7 +189,10 @@ export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[])
     }
     let pending = asks.get(askKey);
     if (!pending) {
-        pending = ask(state, first, spec, hash).then((accepted) => {
+        pending = ask(state, {
+            ownerKey: first.moduleId, hash, prompt: formatStdioConsent(first.moduleName, spec), url, ws: null,
+        }).then((outcome) => {
+            const accepted = outcome === 'accepted';
             if (!accepted) {
                 declined.add(askKey);
             }
@@ -164,4 +203,142 @@ export async function admitStdio(spec: StdioSpec, owners: readonly StdioOwner[])
         asks.set(askKey, pending);
     }
     return await pending;
+}
+
+export type WorkspaceStdioAdmission = 'admitted' | 'declined' | 'declinedEarlier' | 'stopped' | 'sealed';
+
+export type WorkspaceStdioAdmitInput = {
+    workspaceId: string;
+    workspaceName: string;
+    /** The server record's id, kept with the decline so a later reset can name it. */
+    entryId: string;
+    serverName: string;
+    /** The `wsmcp:stdio/<id>/<hash>` URL, named in the approval log. */
+    url: string;
+    consent: WorkspaceStdioConsentView;
+    spawnHash: string;
+    signal: AbortSignal;
+    toolLoop?: ToolLoopState;
+};
+
+/**
+ * Whether the program of a workspace server may start for this workspace. The restore seal is checked before any row is
+ * looked at, so while it is set no workspace row matches and nothing is asked. Otherwise the row `ws:<id>` + spawn hash
+ * admits; an earlier decline on this page answers `declinedEarlier` with no prompt; else the workspace is asked, and
+ * concurrent asks for the same workspace and spawn share one prompt. A waiter whose own signal fires gets `stopped`
+ * while the prompt stays; its answer is still stored and logged.
+ */
+export async function admitWorkspaceStdio(input: WorkspaceStdioAdmitInput): Promise<WorkspaceStdioAdmission> {
+    const state = await loadState();
+    if (workspaceSealed) {
+        return 'sealed';
+    }
+    if (input.signal.aborted) {
+        return 'stopped';
+    }
+    const ownerKey = `${WORKSPACE_OWNER_PREFIX}${input.workspaceId}`;
+    if (isApprovedIn(state, ownerKey, input.spawnHash)) {
+        return 'admitted';
+    }
+    const askKey = `${ownerKey}\u0000${input.spawnHash}`;
+    if (declinedWs.has(askKey)) {
+        return 'declinedEarlier';
+    }
+    let pending = workspaceAsks.get(askKey);
+    if (!pending) {
+        pending = ask(state, {
+            ownerKey, hash: input.spawnHash, url: input.url, ws: input.workspaceId, toolLoop: input.toolLoop,
+            prompt: formatWorkspaceStdioConsent(input.workspaceName, input.serverName, input.consent),
+        }).then((outcome) => {
+            if (outcome === 'declined') {
+                declinedWs.set(askKey, { workspaceId: input.workspaceId, entryId: input.entryId });
+            }
+            return outcome;
+        }).finally(() => {
+            workspaceAsks.delete(askKey);
+        });
+        workspaceAsks.set(askKey, pending);
+    }
+    const raced = await raceAbort(input.signal, pending, { label: 'MCP: a workspace stdio consent was abandoned by Stop' });
+    if (!raced.settled) {
+        return 'stopped';
+    }
+    return raced.value === 'accepted' ? 'admitted' : raced.value;
+}
+
+/** Forgets the page's decline of a workspace server, so the next use asks again. */
+export function resetWorkspaceStdioDecline(target: { workspaceId: string, entryId: string }): void {
+    for (const [key, value] of [...declinedWs]) {
+        if (value.workspaceId === target.workspaceId && value.entryId === target.entryId) {
+            declinedWs.delete(key);
+        }
+    }
+}
+
+export function workspaceStdioSealed(): boolean {
+    return workspaceSealed;
+}
+
+/**
+ * Runs `listener` synchronously, right after the restore seal is set. The workspace stdio owner ends every program it holds
+ * from here, so the owner needs no import of this file's callers. The returned function removes the listener.
+ */
+export function onWorkspaceStdioSealed(listener: () => void): () => void {
+    sealListeners.add(listener);
+    return () => { sealListeners.delete(listener); };
+}
+
+export type WorkspaceStdioClear =
+    | { ok: true, release: () => void, kept?: string }
+    | { ok: false, detail: string };
+
+/**
+ * The restore's clear of the workspace rows. Seals first and synchronously, so nothing matches and no workspace answer is
+ * stored from that moment, and tells the seal listeners; then one step on the write chain:
+ * - no `ws:` row: no write (an absent file stays absent);
+ * - `ws:` rows: the file is rewritten as v1 without them, and only after the write returned are they dropped from memory;
+ * - a file this build cannot read: its bytes stay untouched, and the location is returned as `kept`;
+ * - a write that throws: nothing changes, the seal is lifted and the result is `ok:false`.
+ * `release()` lifts the seal after a stopped restore; a landed restore keeps it until the page reloads. Never rejects.
+ */
+export async function clearWorkspaceStdioApprovalsForRestore(): Promise<WorkspaceStdioClear> {
+    workspaceSealed = true;
+    for (const listener of [...sealListeners]) {
+        detach('MCP: a workspace stdio seal listener failed', listener);
+    }
+    const release = () => { workspaceSealed = false; };
+    const step = writeChain.then(async (): Promise<WorkspaceStdioClear> => {
+        try {
+            const state = await loadState();
+            if (state.mode === 'unwritable') {
+                return { ok: true, release, kept: approvalsLocation() };
+            }
+            const workspaceOwners = Object.keys(state.approvals).filter((owner) => owner.startsWith(WORKSPACE_OWNER_PREFIX));
+            if (workspaceOwners.length === 0) {
+                return { ok: true, release };
+            }
+            const kept = emptyMap<Approvals[string]>();
+            for (const [owner, hashes] of Object.entries(state.approvals)) {
+                if (!owner.startsWith(WORKSPACE_OWNER_PREFIX)) {
+                    kept[owner] = hashes;
+                }
+            }
+            const bytes = new TextEncoder().encode(JSON.stringify({ v: FORMAT_VERSION, approvals: kept }));
+            const store = await getAppStore();
+            await store.write(MCP_STDIO_APPROVALS_KEY, bytes, 'unconditional');
+            for (const owner of workspaceOwners) {
+                delete state.approvals[owner];
+            }
+            return { ok: true, release };
+        } catch (error) {
+            console.error('MCP: Failed to clear the workspace stdio approvals:', error);
+            return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+        }
+    });
+    writeChain = step.then(() => undefined);
+    const result = await step;
+    if (!result.ok) {
+        release();
+    }
+    return result;
 }

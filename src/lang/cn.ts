@@ -1022,7 +1022,11 @@ export const languageChinese = {
         "mcpStdioConsentArgument": (index: number, argument: string) => `参数 ${index}：${argument}`,
         "mcpStdioConsentEnvironment": (name: string, value: string) => `环境变量 ${name}：${value}`,
         "mcpStdioConsentQuestion": "是否使用这些参数启动此程序？仅当您信任此模块的来源时才允许：您启动的程序可以读取并更改此设备上的文件。",
+        "mcpWorkspaceStdioConsent": (server: string, workspace: string) => `工作区 ${workspace} 中的服务器 ${server} 想在此设备上启动程序以提供 MCP 工具。`,
+        "mcpStdioConsentSecretEnvironment": (name: string) => `环境变量 ${name}：（机密）`,
+        "mcpWorkspaceStdioConsentQuestion": "是否使用这些参数启动此程序？仅当您信任此服务器时才允许：您启动的程序可以读取并更改此设备上的文件。",
         "mcpStdioApprovalsUnreadable": (location: string) => `无法读取已保存的 MCP 程序批准记录，因此未做改动，且在应用重新启动之前不会保存任何批准。每个程序都会再次询问您。位置：${location}`,
+        "mcpStdioApprovalsNotCleared": (location: string) => `无法读取已保存的 MCP 程序批准记录，因此恢复时未做改动。工作区服务器在启动程序前会再次询问。位置：${location}`,
         "workspaceToolGrantsUnreadable": (location: string) => `无法读取工作区工具已保存的“始终允许”批准，因此未改动已保存的文件。您现在给出的批准只保留在内存中：在应用重新启动之前有效，且不会被保存。位置：${location}`,
         "workspaceToolGrantNotSaved": "此批准未保存，因此下次会再次询问您。",
         "toolAuditUnwritable": "无法保存批准记录",
@@ -5031,6 +5035,7 @@ export const languageChinese = {
     "rtbRestoreInstalling": "正在载入备份...",
     "rtbRestoreCopiedKept": "备份中的部分图片或聊天媒体可能已被添加或替换。它们会保留在此设备上，再次恢复同一备份时会跳过已存在的内容。",
     "toolGrantsClearFailed": (detail: string) => `备份未恢复。工作区工具已保存的“始终允许”批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区才会再次询问。您当前的数据未做任何更改。您可以重试。`,
+    "mcpStdioApprovalsClearFailed": (detail: string) => `备份未恢复。启动工作区服务器程序的已保存批准无法清除（${detail}），而恢复必须先清除它们，这样恢复后的工作区服务器才会在启动程序前再次询问。工作区工具已保存的“始终允许”批准已被清除。您当前的其他数据未做任何更改。您可以重试。`,
     "rtbRestoreLeftOut": (lines: string[]) => `备份已恢复，但以下内容除外：\n\n${lines.join('\n')}`,
     "rtbRestoreLineNewerParts": (names: string[]) => `- 由更新版本的 RisuTanium 创建的部分。这些部分未被恢复，仅保留在备份文件中：${names.join(', ')}`,
     "rtbRestoreLineOmittedUnits": (count: number) => `- ${count} 个已损坏的项目（任务预设或聊天备选），创建备份时已将其排除`,
@@ -5720,6 +5725,7 @@ export const languageChinese = {
             "appOnly": "工作区服务器仅在应用中可用，在浏览器中无法使用。其工具在本次回复中不可用。",
             "serverChanged": (server: string) => `${server} 在本次回复开始时发生了变化。其工具在本次回复中不可用。`,
             "timedOut": (server: string) => `${server} 在 20 秒内未响应。`,
+            "declinedOnPage": (server: string) => `${server} 已被您拒绝，因此未启动。重新启动应用后将再次询问。`,
             "unavailableEntry": "此工作区中启用的某个服务器缺失，或需要更新版本的应用。",
             "skippedTools": (server: string, count: number) => count === 1
                 ? `已跳过 ${server} 的 1 个工具：名称无效或重复。`

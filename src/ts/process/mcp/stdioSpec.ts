@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { sha256Hex } from "src/ts/assetHash";
 import { language } from "src/lang";
 
@@ -5,6 +6,17 @@ export type StdioSpec = {
     command: string;
     args: string[];
     env: Record<string, string>;
+};
+
+/**
+ * What a workspace server's program is started with. `secretEnv` holds the values of the record's `use:'env'` slots,
+ * keyed by slot name; they are never shown, logged or audited and live only as long as the spawn needs them.
+ */
+export type WorkspaceStdioSpec = {
+    command: string;
+    args: string[];
+    plainEnv: [string, string][];
+    secretEnv: [string, string][];
 };
 
 export type ParsedMcpUrl =
@@ -66,6 +78,26 @@ export async function stdioSpecHash(spec: StdioSpec): Promise<string> {
     return await sha256Hex(new TextEncoder().encode(text));
 }
 
+function byName(a: [string, string], b: [string, string]): number {
+    return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+}
+
+/**
+ * The identity of one workspace spawn: the definition hash (command, args, plain env, slot names, revision) plus the
+ * secret values, so a changed secret is a different spawn. Names are upper-cased because the program's environment
+ * sees one name per case-insensitive name. Synchronous, so a recheck before `Command.create` has no await.
+ */
+export function workspaceSpawnHash(defHash: string, secretEnv: readonly [string, string][]): string {
+    const entries = secretEnv.map(([name, value]): [string, string] => [name.toUpperCase(), value]).sort(byName);
+    const text = JSON.stringify(['risu-mcp-spawn/1', defHash, entries]);
+    return Array.from(sha256(new TextEncoder().encode(text)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The environment the program is started with: plain entries, then secret entries. */
+export function commandEnvOf(spec: WorkspaceStdioSpec): Record<string, string> {
+    return Object.fromEntries([...spec.plainEnv, ...spec.secretEnv]);
+}
+
 function isHiddenCode(code: number): boolean {
     return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || (code >= 0x200b && code <= 0x200f) || (code >= 0x2028 && code <= 0x202e)
         || code === 0x2060 || (code >= 0x2066 && code <= 0x2069) || code === 0xfeff
@@ -102,5 +134,41 @@ export function formatStdioConsent(moduleName: string, spec: StdioSpec): string 
         lines.push(language.alerts.mcpStdioConsentEnvironment(quoteForConsent(key), quoteForConsent(value)));
     }
     lines.push('', language.alerts.mcpStdioConsentQuestion);
+    return lines.join('\n');
+}
+
+/** What the consent prompt of a workspace server may show: secret entries are present by name only. */
+export type WorkspaceStdioConsentView = {
+    command: string;
+    args: string[];
+    plainEnv: [string, string][];
+    secretNames: string[];
+};
+
+/** The prompt's view of a spec: the secret values are dropped here, so nothing after it can print one. */
+export function consentViewOf(spec: WorkspaceStdioSpec): WorkspaceStdioConsentView {
+    return { command: spec.command, args: spec.args, plainEnv: spec.plainEnv, secretNames: spec.secretEnv.map(([name]) => name) };
+}
+
+/**
+ * The consent prompt of a workspace server: the workspace and the server, the program, every argument, each plain
+ * environment entry with its value and each secret entry by name only. It receives no secret value.
+ */
+export function formatWorkspaceStdioConsent(workspaceName: string, serverName: string, spec: WorkspaceStdioConsentView): string {
+    const lines = [
+        language.alerts.mcpWorkspaceStdioConsent(quoteForConsent(serverName), quoteForConsent(workspaceName)),
+        '',
+        language.alerts.mcpStdioConsentCommand(quoteForConsent(spec.command)),
+    ];
+    spec.args.forEach((arg, i) => {
+        lines.push(language.alerts.mcpStdioConsentArgument(i + 1, quoteForConsent(arg)));
+    });
+    for (const [key, value] of spec.plainEnv) {
+        lines.push(language.alerts.mcpStdioConsentEnvironment(quoteForConsent(key), quoteForConsent(value)));
+    }
+    for (const key of spec.secretNames) {
+        lines.push(language.alerts.mcpStdioConsentSecretEnvironment(quoteForConsent(key)));
+    }
+    lines.push('', language.alerts.mcpWorkspaceStdioConsentQuestion);
     return lines.join('\n');
 }

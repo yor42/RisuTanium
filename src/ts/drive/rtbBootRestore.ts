@@ -18,6 +18,7 @@ import { leftOutLines, realSideDeps, restoreSides, stageConnectionKeys } from '.
 import { acquireRestoreHold, type HoldAcquire, type HoldOptions, type RestoreHold } from './rtbRestoreHold'
 import { clearPluginGrants, rereadUnits } from './rtbRestoreInstall'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
+import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
 import { auditRestore } from '../process/mcp/toolAudit'
 import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, type RtbVerifyEnd, type VerifiedRtb } from './rtbRestorePlan'
 
@@ -72,6 +73,8 @@ export interface RtbBootDeps {
     planRestore(input: RestorePlanInput): RestoreRequest
     /** Clears the saved tool approvals and seals them (MC-3415); never rejects. */
     clearToolGrants(): Promise<ToolGrantsClear>
+    /** Clears the saved workspace stdio approvals and seals them, right after the grants clear; never rejects. */
+    clearStdioApprovals(): Promise<WorkspaceStdioClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     clearGrants(plan: RtbBootPlan): Promise<void>
@@ -139,6 +142,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         reread: (plan) => rereadUnits(plan),
         planRestore,
         clearToolGrants: clearToolGrantsForRestore,
+        clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         auditRestore,
         clearGrants: (plan) => clearPluginGrants(plan, defaultSideBackends),
         stageKeys: (plan) => stageConnectionKeys(plan, realSideDeps()),
@@ -211,6 +215,9 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
     // The seal of the tool-approvals clear, and the text of a clear that failed.
     let grantsSeal: (() => void) | null = null
     let grantsText: string | null = null
+    // The seal of the workspace stdio approvals clear, and the file it left untouched because it could not be read.
+    let stdioSeal: (() => void) | null = null
+    let stdioKept: string | null = null
     // The approval log's entry of this restore: set once the restore is known to have landed (or may have), and the label a
     // stop after the approvals clear gets when it is still unset. A failure of the entry is logged and never changes an end.
     let auditLabel: 'restore' | 'restore-stopped' | null = null
@@ -321,6 +328,14 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
                     return false
                 }
                 grantsSeal = toolGrants.release
+                const stdio = await deps.clearStdioApprovals()
+                if (stdio.ok === false) {
+                    console.error(stdio.detail)
+                    grantsText = language.mcpStdioApprovalsClearFailed(stdio.detail)
+                    return false
+                }
+                stdioSeal = stdio.release
+                stdioKept = stdio.kept ?? null
                 await deps.clearGrants(plan)
                 staged = await deps.stageKeys(plan)
                 gatePassed = true
@@ -359,6 +374,9 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             const lines = leftOutLines(plan, results)
             if (lines.length > 0) {
                 await deps.notice(language.rtbRestoreLeftOut(lines))
+            }
+            if (stdioKept !== null) {
+                await deps.notice(language.alerts.mcpStdioApprovalsNotCleared(stdioKept))
             }
         } catch (error) {
             console.error(error)
@@ -417,6 +435,11 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
         if (!handedOff) {
             try {
                 grantsSeal?.()
+            } catch (error) {
+                console.error(error)
+            }
+            try {
+                stdioSeal?.()
             } catch (error) {
                 console.error(error)
             }

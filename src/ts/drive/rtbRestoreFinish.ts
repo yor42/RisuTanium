@@ -38,8 +38,11 @@ import type { RestorePlan } from './rtbRestorePlan'
 /** The part of the plan this stage reads. */
 export type RtbFinishPlan = Pick<RestorePlan, 'source' | 'index' | 'side' | 'notice' | 'assets'>
 export type RtbFinishHold = Pick<RestoreHold, 'release'>
-/** `staged` is the result of the connection-keys staging the install ran before the commit; null when that action is not a `restore`. */
-export type RtbFinishLanded = { flushed: boolean | undefined, facts: RtbInstallFacts, staged: SideRestoreResult | null }
+/**
+ * `staged` is the result of the connection-keys staging the install ran before the commit; null when that action is not a `restore`.
+ * `stdioApprovalsKept` names the saved MCP program approvals that could not be read and were left untouched.
+ */
+export type RtbFinishLanded = { flushed: boolean | undefined, facts: RtbInstallFacts, staged: SideRestoreResult | null, stdioApprovalsKept?: string }
 
 /** The calls the finish makes outside the file; tests replace them to observe order and to keep the page out of it. */
 export interface RtbFinishDeps {
@@ -226,6 +229,9 @@ export async function finishRtbRestore(plan: RtbFinishPlan, hold: RtbFinishHold,
         const lines = leftOutLines(plan, results)
         if (lines.length > 0) {
             await deps.notice(language.rtbRestoreLeftOut(lines))
+        }
+        if (landed.stdioApprovalsKept !== undefined) {
+            await deps.notice(language.alerts.mcpStdioApprovalsNotCleared(landed.stdioApprovalsKept))
         }
         if (landed.flushed === false) {
             await deps.notice(language.store2ImportNotFlushed)

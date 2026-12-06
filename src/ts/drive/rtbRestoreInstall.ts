@@ -14,6 +14,7 @@ import { copyRtbEntries, landedFactsOf, withCopiedKept, type CopyEnd, type RtbCo
 import { checkAuthoritativeBase, isRtbBusyAbort, rtbGuardedCommitter, type RestoreHold } from './rtbRestoreHold'
 import { stageConnectionKeys } from './rtbRestoreFinish'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
+import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
 import { auditRestore } from '../process/mcp/toolAudit'
 import type { RestorePlan } from './rtbRestorePlan'
 import type { Store2ImportRefusal } from './storeImport'
@@ -54,10 +55,11 @@ export type RtbInstallCause =
     | 'damaged'
     | 'unconfirmed'
     | 'grants-unwritable'
+    | 'stdio-approvals-unwritable'
 
 export type RtbInstallEnd =
-    /** The commit landed; the hold is still held and the finish stage releases it. `staged` is the connection-keys staging done before the commit, null when that action is not a `restore`. */
-    | { kind: 'landed', flushed: boolean | undefined, facts: RtbInstallFacts, staged: SideRestoreResult | null }
+    /** The commit landed; the hold is still held and the finish stage releases it. `staged` is the connection-keys staging done before the commit, null when that action is not a `restore`. `stdioApprovalsKept` names the approvals file that could not be read and was left untouched. */
+    | { kind: 'landed', flushed: boolean | undefined, facts: RtbInstallFacts, staged: SideRestoreResult | null, stdioApprovalsKept?: string }
     /** The commit may or may not have landed; the hold is released with the write lock kept closed. */
     | { kind: 'unconfirmed', cause: RtbInstallCause, facts: RtbInstallFacts }
     /** Nothing was committed; the hold is released. */
@@ -80,6 +82,8 @@ export interface RtbInstallDeps {
     sideBackends: SideBackends
     /** Clears the saved tool approvals and seals them (MC-3415); never rejects. */
     clearToolGrants(): Promise<ToolGrantsClear>
+    /** Clears the saved workspace stdio approvals and seals them, right after the grants clear; never rejects. */
+    clearStdioApprovals(): Promise<WorkspaceStdioClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     error(text: string): void
@@ -93,6 +97,7 @@ function realInstallDeps(): Omit<RtbInstallDeps, 'copy'> {
         facts: landedFactsOf,
         sideBackends: defaultSideBackends,
         clearToolGrants: clearToolGrantsForRestore,
+        clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
         auditRestore,
         error: alertError,
         wait: alertWait,
@@ -185,6 +190,8 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
     let facts = emptyFacts()
     let staged: SideRestoreResult | null = null
     let grantsSeal: (() => void) | null = null
+    let stdioSeal: (() => void) | null = null
+    let stdioKept: string | null = null
     const decided: Decided = { end: null, message: null }
     const stop = (outcome: 'nothing-replaced' | 'failed', cause: RtbInstallCause, text: string | null): RtbInstallEnd => {
         decided.message = text
@@ -202,7 +209,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         switch (result.status) {
             case 'committed':
                 decided.message = null
-                decided.end = { kind: 'landed', flushed: result.flushed, facts: deps.facts(facts), staged }
+                decided.end = { kind: 'landed', flushed: result.flushed, facts: deps.facts(facts), staged, ...(stdioKept !== null ? { stdioApprovalsKept: stdioKept } : {}) }
                 return decided.end
             case 'conflict':
             case 'unknown':
@@ -295,6 +302,16 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         }
         grantsSeal = grants.release
 
+        // The workspace stdio approvals go right after the grants and before anything is staged, for the same reason. A write
+        // that fails stops the restore like the grants clear: landing would let the old approvals return after the reload.
+        const stdio = await deps.clearStdioApprovals()
+        if (stdio.ok === false) {
+            console.error(stdio.detail)
+            return keptStop('nothing-replaced', 'stdio-approvals-unwritable', language.mcpStdioApprovalsClearFailed(stdio.detail))
+        }
+        stdioSeal = stdio.release
+        stdioKept = stdio.kept ?? null
+
         // The installing wait shows first so the staging time reads as part of the load.
         if (deps.installing !== undefined) {
             deps.installing()
@@ -341,6 +358,7 @@ export async function installRtbRestore(plan: RtbInstallPlan, hold: RestoreHold,
         try {
             if (end.kind === 'stopped') {
                 grantsSeal?.()
+                stdioSeal?.()
                 await hold.release(false)
             } else if (end.kind === 'unconfirmed') {
                 await hold.release(true)
