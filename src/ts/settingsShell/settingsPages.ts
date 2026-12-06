@@ -7,7 +7,7 @@ export type SettingsPageId =
 
 export type SettingsViewId =
     | 'chatBot' | 'prompt' | 'modelsConnections' | 'connections' | 'features' | 'display' | 'input' | 'language'
-    | 'personas' | 'plugins' | 'modules' | 'data' | 'shortcuts' | 'statistics' | 'advanced'
+    | 'personas' | 'plugins' | 'modules' | 'data' | 'shortcuts' | 'slashCommands' | 'statistics' | 'advanced'
 
 export interface SettingsViewEntry {
     id: SettingsViewId
@@ -51,7 +51,13 @@ const PAGES: readonly SettingsPageEntry[] = [
         ],
     },
     { id: 'data', labelKey: 'settingsShellPageData', views: single('data', 0, 'settingsShellPageData') },
-    { id: 'shortcuts', labelKey: 'settingsShellPageShortcuts', views: single('shortcuts', 15, 'settingsShellPageShortcuts') },
+    {
+        id: 'shortcuts', labelKey: 'settingsShellPageShortcuts',
+        views: [
+            { id: 'shortcuts', legacyIndex: 15, labelKey: 'hotkey' },
+            { id: 'slashCommands', legacyIndex: 20, labelKey: 'settingsShellViewSlashCommands' },
+        ],
+    },
     { id: 'statistics', labelKey: 'settingsShellPageStatistics', views: single('statistics', 17, 'settingsShellPageStatistics') },
     { id: 'advanced', labelKey: 'settingsShellPageAdvanced', views: single('advanced', 6, 'settingsShellPageAdvanced') },
 ]

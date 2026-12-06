@@ -45,6 +45,7 @@
         suggest: typeof import('../../ts/process/slashSuggest').suggest
         acceptItem: typeof import('../../ts/process/slashSuggest').acceptItem
         manualTriggerNames: typeof import('../../ts/process/slashSuggest').manualTriggerNames
+        activeCustoms: typeof import('../../ts/process/customCommands').activeCustoms
         getModuleTriggers: typeof import('../../ts/process/modules').getModuleTriggers
         createRunSubject: typeof import('../../ts/process/chatOrigin').createRunSubject
         isBusyIn: typeof import('../../ts/process/chatOrigin').isBusyIn
@@ -63,11 +64,13 @@
             import('../../ts/process/chatOrigin'),
             import('../../ts/model/modellist'),
             import('../../ts/chatShell/chatListModel'),
-        ]).then(([suggestions, modules, chatOrigin, modelList, chatList]) => {
+            import('../../ts/process/customCommands'),
+        ]).then(([suggestions, modules, chatOrigin, modelList, chatList, customCommands]) => {
             engine = {
                 suggest: suggestions.suggest,
                 acceptItem: suggestions.acceptItem,
                 manualTriggerNames: suggestions.manualTriggerNames,
+                activeCustoms: customCommands.activeCustoms,
                 getModuleTriggers: modules.getModuleTriggers,
                 createRunSubject: chatOrigin.createRunSubject,
                 isBusyIn: (target: { chaId: string, chatId?: string }) => chatOrigin.isBusyIn(target),
@@ -90,6 +93,11 @@
         }
     }
 
+    // The active custom commands of this surface, read when the list is computed so an edit in Settings shows at once.
+    function customsOf(loaded: Engine): { name: string, description: string | null }[] {
+        return loaded.activeCustoms(DBState.db.slashCommands, surface).flatMap((view) => view.name === null ? [] : [{ name: view.name, description: view.description }])
+    }
+
     function optionId(index: number): string {
         return `${listId}-option-${index}`
     }
@@ -103,7 +111,7 @@
     const result: SlashSuggestResult | null = $derived.by(() => {
         void caretTick
         if (!engine || !focused || locked || !area) return null
-        return engine.suggest(text, area.selectionStart ?? text.length, surface, sourcesOf(engine), busyNow(engine))
+        return engine.suggest(text, area.selectionStart ?? text.length, surface, sourcesOf(engine), busyNow(engine), customsOf(engine))
     })
     // Esc closes the list until the token it was opened on changes.
     function keyOf(found: SlashSuggestResult, draft: string = text): string {
@@ -159,7 +167,7 @@
         onaccept(next.text, next.caret)
         // A chosen value ends the list: it stays closed until the token changes. A command opens on its values.
         if (item.kind !== 'command') {
-            const after = engine.suggest(next.text, next.caret, surface, sourcesOf(engine), busyNow(engine))
+            const after = engine.suggest(next.text, next.caret, surface, sourcesOf(engine), busyNow(engine), customsOf(engine))
             dismissedKey = after ? keyOf(after, next.text) : null
         }
         // The draft lands in the field on the next flush; the caret goes after it. The list then follows the new
@@ -221,7 +229,7 @@
     >
         <ul id={listId} role="listbox" aria-label={language.slashSuggestLabel}>
             {#each shown.items as item, at (item.key)}
-                {@const description = item.descKey ? language[item.descKey] : null}
+                {@const description = item.descKey ? language[item.descKey] : item.desc}
                 {@const reason = item.reason ? language[item.reason] : null}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <li

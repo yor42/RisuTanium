@@ -44,6 +44,10 @@ export interface RunShared {
     posted: Map<string, PostedFollowUp>
     /** The last chat a line of the run moved to; applied once, by `settleRun`. */
     switchTo: SwitchTarget | null
+    /** Custom command expansions started in this run, across every nested line and trigger run. */
+    expansions: number
+    /** Custom command expansions open right now: one inside another, however the inner one was reached. */
+    depth: number
     /** Removes the abort listener createRunShared registered; settleRun calls it. */
     detach?: () => void
 }
@@ -55,7 +59,7 @@ export type RunOutcome = 'ok' | 'failed' | 'aborted'
  * work causes can drain a slot before the creator reaches settleRun, so the withdrawal cannot wait for it.
  */
 export function createRunShared(origin: Origin, signal?: AbortSignal): RunShared {
-    const shared: RunShared = { origin, asks: new Set(), deniedRun: false, failed: false, posted: new Map(), switchTo: null }
+    const shared: RunShared = { origin, asks: new Set(), deniedRun: false, failed: false, posted: new Map(), switchTo: null, expansions: 0, depth: 0 }
     if (signal && !signal.aborted) {
         const onAbort = () => withdrawPosted(shared)
         signal.addEventListener('abort', onAbort, { once: true })

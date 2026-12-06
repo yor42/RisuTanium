@@ -32,7 +32,8 @@ const IRIS: BinLeaveOutEntry = { kind: 'irisHistory', count: 1 }
 const CONVERSATIONS: BinLeaveOutEntry = { kind: 'utilityConversations', count: 2, unreadable: 1, limits: true }
 const SKILL_LIBRARY: BinLeaveOutEntry = { kind: 'skillLibrary', count: 2, names: ['Writing helper', '#2'], limits: true }
 const MCP_SERVERS: BinLeaveOutEntry = { kind: 'mcpServers', count: 2, names: ['Docs server', '#2'] }
-const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS]
+const SLASH_COMMANDS: BinLeaveOutEntry = { kind: 'slashCommands', count: 2, unreadable: 1, names: ['greet', '#2'] }
+const ALL = [ALTERNATIVES, FORK_CHAT, PRESETS, WORKSPACES, PACKS, USAGE, CHRO, DRAFTS, LOCKS, TASK_PARAMETERS, IRIS, CONVERSATIONS, SKILL_LIBRARY, MCP_SERVERS, SLASH_COMMANDS]
 
 /** The count text each entry must put on a shown line. */
 function countText(entry: BinLeaveOutEntry): string {
@@ -51,6 +52,7 @@ function countText(entry: BinLeaveOutEntry): string {
         case 'utilityConversations': return language.settingsShellDataLeaveOutConversations(entry.count, entry.unreadable, entry.limits)
         case 'skillLibrary': return language.settingsShellDataLeaveOutSkillLibrary(entry.count, entry.limits)
         case 'mcpServers': return language.settingsShellDataLeaveOutMcpServers(entry.count)
+        case 'slashCommands': return language.settingsShellDataLeaveOutSlashCommands(entry.count, entry.unreadable)
     }
 }
 
@@ -63,8 +65,8 @@ function subsets(): BinLeaveOutEntry[][] {
 }
 
 describe('leaveOutSheetDef', () => {
-    test('there are 16383 non-empty combinations of the fourteen kinds', () => {
-        expect(subsets()).toHaveLength(16383)
+    test('there are 32767 non-empty combinations of the fifteen kinds', () => {
+        expect(subsets()).toHaveLength(32767)
     })
 
     test('T3b the MCP servers are one app item, name the servers in the detail and are labelled in the result line', () => {
@@ -73,6 +75,15 @@ describe('leaveOutSheetDef', () => {
         expect(leaveOutSheetDef([only(['A'])]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 MCP server and its secrets')])
         expect((leaveOutSheetDef([only(['A', '#2'])]).detail ?? []).some((line) => line.includes('A, #2'))).toBe(true)
         expect(leftOutKindLabels([only(['A'])])).toEqual([language.settingsShellDataKindMcpServers])
+    })
+
+    test('T5.9 the custom slash commands are one app item, name the commands in the detail and are labelled in the result line', () => {
+        const only = (names: string[], unreadable: number): BinLeaveOutEntry => ({ kind: 'slashCommands', count: names.length, unreadable, names })
+        expect(leaveOutSheetDef([only(['A', 'B'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('2 custom slash commands')])
+        expect(leaveOutSheetDef([only(['A'], 0)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData('1 custom slash command')])
+        expect(leaveOutSheetDef([only(['A', '#2'], 1)]).consequences).toEqual([language.settingsShellDataLeaveOutAppData("2 custom slash commands (1 this version can't read)")])
+        expect((leaveOutSheetDef([only(['A', '#2'], 1)]).detail ?? []).some((line) => line.includes('A, #2'))).toBe(true)
+        expect(leftOutKindLabels([only(['A'], 0)])).toEqual([language.settingsShellDataKindSlashCommands])
     })
 
     test('the skill library is one app item per variant, names its entries in the detail, and is labelled in the result line', () => {
@@ -228,6 +239,7 @@ describe('leftOutKindLabels', () => {
             language.settingsShellDataKindConversations,
             language.settingsShellDataKindSkillLibrary,
             language.settingsShellDataKindMcpServers,
+            language.settingsShellDataKindSlashCommands,
         ])
     })
 })

@@ -14,6 +14,7 @@ import sendSound from '../../etc/send.mp3'
 import { playUiSound } from '../uiSound/uiSound'
 import { sendCharacterMessage } from './sendCharacterMessage'
 import { processMultiCommand, splitCommandLine } from './command'
+import { composerTextExpansion } from './customCommands'
 import type { CommandLine } from './commandShortcuts'
 import { createRunShared, settleRun, type RunShared } from './runShared'
 import { ensureModulesOrAlert } from './moduleEnsure'
@@ -302,12 +303,18 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
 
     // The source may refuse before anything is taken: the draft, the window,
     // the lock and the draft registration stay as they were. A slash command
-    // is not a generation, so it is never asked. The work registration ends on
-    // every exit of the check, including a hook that throws.
-    if(!composerDrafts.peek(workHandle.origin).messageInput.startsWith('/')){
+    // is not a generation, so it is never asked, but a custom text command is
+    // sent as a message, so it is. The work registration ends on every exit
+    // of the check, including a hook that throws.
+    let textExpansion: string | null = null
+    {
         let refused = true
         try {
-            refused = source.refuseGeneration?.({ origin: workHandle.origin, action: 'send' }) === true
+            const draft = composerDrafts.peek(workHandle.origin).messageInput
+            textExpansion = draft.startsWith('/') ? composerTextExpansion(draft, DBState.db.slashCommands) : null
+            refused = (!draft.startsWith('/') || textExpansion !== null)
+                ? source.refuseGeneration?.({ origin: workHandle.origin, action: 'send' }) === true
+                : false
         }
         finally {
             if(refused){
@@ -366,7 +373,9 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
     try {
         registerDraft(record.draftKey, COMPOSER_DRAFT_KIND)
 
-        let workingText = takenMessageInput
+        // A custom text command is sent as the message it stands for, never read as a command again; a refusal
+        // later still puts back the text as typed.
+        let workingText = textExpansion ?? takenMessageInput
 
         // Above the command branch: a slash command, the input triggers and the regex scripts all read module
         // bodies. A failed load leaves the outcome 'refused', so the finally puts the draft back; the busy button
@@ -375,7 +384,7 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
             return
         }
 
-        if(workingText.startsWith('/')){
+        if(textExpansion === null && workingText.startsWith('/')){
             // The line acts on the chat the take started from, stops when the
             // take is cancelled, and owns the window the take opened.
             // The last `/setinput` of a line that ends well gives the draft that
@@ -406,12 +415,18 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
                 // keeps its value in the text, a deferred follow-up never ran and nothing posts it). It does not move
                 // past any other command that ran, because that command would repeat when the line is sent again;
                 // a /setinput or follow-up before such a command is lost. The commands before the start are named,
-                // not repeated. Nothing is sent.
+                // not repeated. Nothing is sent. A custom command that ran something and also deferred a follow-up
+                // or wrote the draft is such a command, so it is never walked back over; what it left undone is named.
                 const segments = splitCommandLine(takenMessageInput)
                 const putBackSegments = new Set<number>(failedLine.followUps.map((followUp) => followUp.segment))
                 failedLine.ran.forEach((name, at) => {
                     if(name === '/setinput'){
                         putBackSegments.add(failedLine.ranAt[at])
+                    }
+                })
+                failedLine.ran.forEach((name, at) => {
+                    if(name !== '/setinput'){
+                        putBackSegments.delete(failedLine.ranAt[at])
                     }
                 })
                 let startAt = failedLine.failedAt
@@ -423,9 +438,24 @@ export async function sendMain(source: ComposerActionsSource, continueResponse: 
                 // sending it never posts it as a chat message. An upstream command also matches with the slash.
                 const fromStart = segment ? takenMessageInput.slice(segment.start).trimStart() : takenMessageInput
                 const putBackText = fromStart.startsWith('/') ? fromStart : `/${fromStart}`
-                const ranBefore = failedLine.ran.filter((_, at) => failedLine.ranAt[at] < startAt)
-                if(ranBefore.length > 0){
+                // A custom that only wrote the draft is recorded as `/setinput` for the walk-back; it is named by its
+                // own notice below, not as a command that ran.
+                const pendingAt = new Set(failedLine.pending.map((pending) => pending.segment))
+                const ranBefore = failedLine.ran.filter((name, at) => failedLine.ranAt[at] < startAt && !(name === '/setinput' && pendingAt.has(failedLine.ranAt[at])))
+                const inside = failedLine.inside
+                const insidePart = inside.segment === failedLine.failedAt && inside.ran.length > 0
+                    ? `${inside.name} (${inside.ran.join(', ')})`
+                    : null
+                if(insidePart !== null){
+                    alertToast(language.slashNoticeRanInside([...ranBefore, insidePart].join(', '), inside.name))
+                }
+                else if(ranBefore.length > 0){
                     alertToast(language.slashNoticeRan(ranBefore.join(', ')))
+                }
+                for(const pending of failedLine.pending){
+                    if(pending.segment < startAt){
+                        alertToast(language.slashNoticeLostInside(pending.name))
+                    }
                 }
                 composerDrafts.putBack(workHandle.origin, {
                     messageInput: putBackText,

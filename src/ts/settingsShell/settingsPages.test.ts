@@ -25,6 +25,7 @@ const WRITER_INDEXES: Array<[number, string, string]> = [
     [14, 'extensions', 'modules'],
     [15, 'shortcuts', 'shortcuts'],
     [17, 'statistics', 'statistics'],
+    [20, 'shortcuts', 'slashCommands'],
     [18, 'connections', 'connections'],
     [19, 'models', 'modelsConnections'],
 ]
@@ -34,7 +35,7 @@ describe('Settings index to page mapping', () => {
         expect(pageForIndex(index)).toEqual({ page, view })
     })
 
-    test.each([-1, 5, 16, 20, 99, NaN, 1.5])('index %s hosts no page', (index) => {
+    test.each([-1, 5, 16, 21, 99, NaN, 1.5])('index %s hosts no page', (index) => {
         expect(pageForIndex(index)).toBeNull()
     })
 
@@ -50,7 +51,7 @@ describe('Settings index to page mapping', () => {
     test('every legacy index is hosted by exactly one view', () => {
         const indexes = orderedPages().flatMap((page) => page.views.map((view) => view.legacyIndex))
         expect(new Set(indexes).size).toBe(indexes.length)
-        expect([...indexes].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 6, 10, 11, 12, 13, 14, 15, 17, 18, 19])
+        expect([...indexes].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 6, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20])
     })
 })
 

@@ -31,11 +31,23 @@ export type SlashSuggestItem = {
     insert: string
     /** The key of the one-line description; a customs description may not be a string, so the row guards it. */
     descKey: CommandDescKey | null
+    /** The text of a custom command's description, read only when it is a string; a built-in row has none. */
+    desc: string | null
     /** The key of the reason this item cannot run now, or null when it can. */
     reason: CommandDescKey | null
     /** The source this command's argument reads: accepting such a command goes on to list its values. */
     argSource: ArgSourceKind | null
 }
+
+/** An active custom command as the list sees it; `description` is its stored description when that is a string. */
+export type SlashCustomRow = {
+    name: string
+    description: string | null
+}
+
+type SlashCandidate =
+    | { builtin: CommandEntry, custom?: undefined }
+    | { custom: SlashCustomRow, builtin?: undefined }
 
 export type SlashSuggestResult = {
     items: SlashSuggestItem[]
@@ -97,6 +109,15 @@ function nameRank(entry: CommandEntry, query: string): number | null {
     return null
 }
 
+function customRank(name: string, query: string): number | null {
+    const lowered = query.toLowerCase()
+    const own = name.toLowerCase()
+    if (own === lowered) return 0
+    if (own.startsWith(lowered)) return 1
+    if (own.includes(lowered)) return 3
+    return null
+}
+
 function valueRank(value: string, query: string): number | null {
     const lowered = query.toLowerCase()
     const name = value.toLowerCase()
@@ -123,18 +144,46 @@ function nameStage(
     to: number,
     sources: SlashSources,
     busy: boolean,
+    customs: readonly SlashCustomRow[],
 ): SlashSuggestResult | null {
     const query = text.slice(from + 1, to)
     const entries = BUILTIN_COMMANDS.filter((entry) => entry.surfaces.includes(surface))
-    const items: SlashSuggestItem[] = rankedBy(entries, (entry) => query === '' ? 1 : nameRank(entry, query)).map((entry) => ({
-        key: `command:${entry.id}`,
-        kind: 'command' as const,
-        label: `/${entry.names[0]}`,
-        insert: `/${entry.names[0]}`,
-        descKey: entry.descKey,
-        reason: reasonOf(entry, surface, busy),
-        argSource: argSourceOf(entry),
-    }))
+    // Customs are reserved on the utility surface, so only the chat surface lists them. Built-ins come first, so the
+    // stable order of `rankedBy` keeps a built-in ahead of a custom of equal rank.
+    const offeredCustoms = surface === 'chat' ? customs : []
+    const candidates: SlashCandidate[] = [
+        ...entries.map((entry): SlashCandidate => ({ builtin: entry })),
+        ...offeredCustoms.map((custom): SlashCandidate => ({ custom })),
+    ]
+    const items: SlashSuggestItem[] = rankedBy(candidates, (candidate) => {
+        if (query === '') return 1
+        return candidate.builtin ? nameRank(candidate.builtin, query) : customRank(candidate.custom.name, query)
+    }).map((candidate): SlashSuggestItem => {
+        if (candidate.builtin) {
+            const entry = candidate.builtin
+            return {
+                key: `command:${entry.id}`,
+                kind: 'command',
+                label: `/${entry.names[0]}`,
+                insert: `/${entry.names[0]}`,
+                descKey: entry.descKey,
+                desc: null,
+                reason: reasonOf(entry, surface, busy),
+                argSource: argSourceOf(entry),
+            }
+        }
+        const { name, description } = candidate.custom
+        return {
+            key: `custom:${name}`,
+            kind: 'command',
+            label: `/${name}`,
+            insert: `/${name}`,
+            descKey: null,
+            desc: description,
+            reason: null,
+            argSource: null,
+        }
+    })
     // Manual triggers follow every command that matches; a bare slash lists commands only.
     const triggerEntry = lookupCommand(BUILTIN_COMMANDS, 'trigger', surface, true)
     if (query !== '' && triggerEntry && argSourceOf(triggerEntry) === 'trigger') {
@@ -146,6 +195,7 @@ function nameStage(
                 label: `/trigger ${name}`,
                 insert: `/trigger ${name}`,
                 descKey: triggerEntry.descKey,
+                desc: null,
                 reason: reasonOf(triggerEntry, surface, busy),
                 argSource: null,
             })
@@ -154,7 +204,8 @@ function nameStage(
     const shown = items.slice(0, SLASH_SUGGEST_LIMIT)
     if (shown.length === 0) return null
     const token = text.slice(from + 1, to)
-    const fullName = lookupCommand(entries, token, surface, true) !== null
+    const loweredToken = token.toLowerCase()
+    const fullName = lookupCommand(entries, token, surface, true) !== null || offeredCustoms.some((custom) => custom.name.toLowerCase() === loweredToken)
     return { items: shown, from, to, stage: 'name', fullName }
 }
 
@@ -195,6 +246,7 @@ function argumentStage(
         label: value,
         insert: quoting ? quotedName(value) : value,
         descKey: null,
+        desc: null,
         reason,
         argSource: null,
     }))
@@ -213,7 +265,7 @@ function argumentStage(
  * followed by a space, the argument stage lists the values of that argument's source. `busy` is whether the chat
  * the draft belongs to is writing a reply, which `available` reads.
  */
-export function suggest(text: string, caret: number, surface: CommandSurface, sources: SlashSources, busy: boolean = false): SlashSuggestResult | null {
+export function suggest(text: string, caret: number, surface: CommandSurface, sources: SlashSources, busy: boolean = false, customs: readonly SlashCustomRow[] = []): SlashSuggestResult | null {
     if (caret < 0 || caret > text.length) return null
     if (insideQuotes(text, caret) || insidePipeRun(text, caret)) return null
     let start = 0
@@ -236,7 +288,7 @@ export function suggest(text: string, caret: number, surface: CommandSurface, so
     let nameEnd = nameFrom + 1
     while (nameEnd < segmentEnd && !isSpace(text[nameEnd])) nameEnd++
     if (caret <= nameFrom) return null
-    if (caret <= nameEnd) return nameStage(text, surface, nameFrom, nameEnd, sources, busy)
+    if (caret <= nameEnd) return nameStage(text, surface, nameFrom, nameEnd, sources, busy, customs)
     const token = text.slice(nameFrom + 1, nameEnd)
     const entry = lookupCommand(BUILTIN_COMMANDS, token, surface, true)
     if (!entry) return null

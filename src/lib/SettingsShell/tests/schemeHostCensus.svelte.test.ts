@@ -115,6 +115,7 @@ vi.mock('../../Setting/Pages/PromptSettings.svelte', () => ({ default: legacyStu
 vi.mock('../../Setting/Pages/Module/ModuleSettings.svelte', () => ({ default: legacyStub }))
 vi.mock('../../Setting/Pages/HotkeySettings.svelte', () => ({ default: legacyStub }))
 vi.mock('../../Setting/Pages/UsageStatisticsPage.svelte', () => ({ default: legacyStub }))
+vi.mock('../../Setting/Pages/SlashCommandsSettings.svelte', () => ({ default: legacyStub }))
 vi.mock('../../Setting/Pages/UserSettings.svelte', () => ({ default: () => {} }))
 vi.mock('../../Setting/Pages/PluginSettings.svelte', () => ({ default: () => {} }))
 vi.mock('../../Setting/Pages/PersonaSettings.svelte', () => ({ default: () => {} }))
@@ -142,7 +143,7 @@ const SCHEME_BG = /(?<![\w-])bg-(bgcolor|darkbg|textcolor2?|borderc|darkborderc|
 const HOST = '[data-settings-scheme-host],[data-part="theme-pack-row"]'
 
 const NATIVE = [0, 3, 4, 6, 10, 11, 12, 18, 19] as const
-const LEGACY = [1, 2, 13, 14, 15, 17] as const
+const LEGACY = [1, 2, 13, 14, 15, 17, 20] as const
 
 const mounted: Array<ReturnType<typeof mount>> = []
 

@@ -212,6 +212,8 @@ const EXCLUDED_BY_NAME = [
     'utilityLibrary', 'utilityLibraryLimits',
     // the MCP servers and their secret slots
     'utilityMcpServers',
+    // the custom slash commands
+    'slashCommands',
 ] as const satisfies readonly (keyof StoredDatabase)[]
 
 /** The credential fields of the database: every `SECRET_FIELDS` entry that is not a look-alike flagged `notCredential`. */

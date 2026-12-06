@@ -35,6 +35,8 @@ export type BinLeaveOutEntry =
     | { kind: 'skillLibrary', count: number, names: readonly string[], limits: boolean }
     /** The MCP servers (one name per record, unreadable ones labelled by their stored name or by position): a `.bin` has no place for them or their secrets, and they stay on this device. */
     | { kind: 'mcpServers', count: number, names: readonly string[] }
+    /** The custom slash commands (one name per record, records without a name labelled by position) and how many of them this version cannot read: a `.bin` has no place for them, and they stay on this device. */
+    | { kind: 'slashCommands', count: number, unreadable: number, names: readonly string[] }
 
 export interface BinLeaveOutInput {
     /** Every chat that loses fork-only data, as the export labelled them. */
@@ -60,6 +62,8 @@ export interface BinLeaveOutInput {
     skillLibrary: { names: readonly string[], limits: boolean }
     /** The MCP server records (or the position label of a non-array container); no names means the entry is absent. */
     mcpServers: readonly string[]
+    /** The custom slash command records (or the position label of a non-array container) and how many this version cannot read; no names means the entry is absent. */
+    slashCommands: { names: readonly string[], unreadable: number }
 }
 
 /** The kinds the chat table names, in table order. */
@@ -119,6 +123,9 @@ export function binLeaveOutSummary(input: BinLeaveOutInput): BinLeaveOutEntry[] 
     }
     if (input.mcpServers.length > 0) {
         summary.push({ kind: 'mcpServers', count: input.mcpServers.length, names: input.mcpServers })
+    }
+    if (input.slashCommands.names.length > 0) {
+        summary.push({ kind: 'slashCommands', count: input.slashCommands.names.length, unreadable: input.slashCommands.unreadable, names: input.slashCommands.names })
     }
     return summary
 }
