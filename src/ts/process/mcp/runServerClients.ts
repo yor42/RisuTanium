@@ -12,7 +12,7 @@
 import type { ToolLoopState } from "../request/toolLoop"
 import type { LibraryTransport, TransportFailure } from "./libraryTransport"
 import type { MCPClient } from "./mcplib"
-import { linkedAbort, raceAbort, type RaceOutcome } from "../abortRace"
+import { detach, linkedAbort, raceAbort, type RaceOutcome } from "../abortRace"
 
 export type ServerStamp = { epoch: number, wsEpoch: number }
 
@@ -261,4 +261,26 @@ export function invalidateServerClients(entryId: string, scope?: { workspaceId: 
             }
         }
     }
+    for (const listener of [...invalidationListeners]) {
+        detach('A workspace server invalidation listener failed', () => listener(entryId, scope))
+    }
+}
+
+type InvalidationListener = (entryId: string, scope?: { workspaceId: string }) => void
+
+const invalidationListeners = new Set<InvalidationListener>()
+
+/**
+ * Runs `listener` synchronously at the end of every `invalidateServerClients`, after the counters moved and the run's
+ * clients closed, with the same scope. The workspace stdio owner ends its programs from here. Returns the remover.
+ */
+export function onServerInvalidated(listener: InvalidationListener): () => void {
+    invalidationListeners.add(listener)
+    return () => { invalidationListeners.delete(listener) }
+}
+
+/** The workspace the run is bound to while its client set exists; null once the run ended or when it never began one. */
+export function runWorkspaceOf(state: ToolLoopState): string | null {
+    const run = runs.get(state)
+    return run === undefined || run.ended ? null : run.wsId
 }

@@ -1022,7 +1022,11 @@ export const languageChineseTraditional = {
         "mcpStdioConsentArgument": (index: number, argument: string) => `參數 ${index}：${argument}`,
         "mcpStdioConsentEnvironment": (name: string, value: string) => `環境變數 ${name}：${value}`,
         "mcpStdioConsentQuestion": "是否使用這些參數啟動此程式？僅當您信任此模組的來源時才允許：您啟動的程式可以讀取並變更此裝置上的檔案。",
+        "mcpWorkspaceStdioConsent": (server: string, workspace: string) => `工作區 ${workspace} 中的伺服器 ${server} 想在此裝置上啟動程式以提供 MCP 工具。`,
+        "mcpStdioConsentSecretEnvironment": (name: string) => `環境變數 ${name}：（機密）`,
+        "mcpWorkspaceStdioConsentQuestion": "是否使用這些參數啟動此程式？僅當您信任此伺服器時才允許：您啟動的程式可以讀取並變更此裝置上的檔案。",
         "mcpStdioApprovalsUnreadable": (location: string) => `無法讀取已儲存的 MCP 程式核准記錄，因此未做變動，且在應用程式重新啟動之前不會儲存任何核准。每個程式都會再次詢問您。位置：${location}`,
+        "mcpStdioApprovalsNotCleared": (location: string) => `無法讀取已儲存的 MCP 程式核准記錄，因此還原時未做變動。工作區伺服器在啟動程式前會再次詢問。位置：${location}`,
         "workspaceToolGrantsUnreadable": (location: string) => `無法讀取工作區工具已儲存的「一律允許」核准，因此未變動已儲存的檔案。您現在給出的核准只保留在記憶體中：在應用程式重新啟動之前有效，且不會被儲存。位置：${location}`,
         "workspaceToolGrantNotSaved": "此核准未儲存，因此下次會再次詢問您。",
         "toolAuditUnwritable": "無法儲存核准記錄",
@@ -5075,6 +5079,7 @@ export const languageChineseTraditional = {
     "rtbRestoreInstalling": "正在載入備份...",
     "rtbRestoreCopiedKept": "備份中的部分圖片或聊天媒體可能已被新增或取代。它們會保留在此裝置上，再次還原同一份備份時會略過已存在的內容。",
     "toolGrantsClearFailed": (detail: string) => `備份未還原。工作區工具已儲存的「一律允許」核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區才會再次詢問。您目前的資料未做任何變更。您可以重試。`,
+    "mcpStdioApprovalsClearFailed": (detail: string) => `備份未還原。啟動工作區伺服器程式的已儲存核准無法清除（${detail}），而還原必須先清除它們，這樣還原後的工作區伺服器才會在啟動程式前再次詢問。工作區工具已儲存的「一律允許」核准已被清除。您目前的其他資料未做任何變更。您可以重試。`,
     "rtbRestoreLeftOut": (lines: string[]) => `備份已還原，但以下內容除外：\n\n${lines.join('\n')}`,
     "rtbRestoreLineNewerParts": (names: string[]) => `- 由較新版本的 RisuTanium 建立的部分。這些部分未被還原，僅保留在備份檔案中：${names.join(', ')}`,
     "rtbRestoreLineOmittedUnits": (count: number) => `- ${count} 個已損毀的項目（任務預設集或對話備選），建立備份時已將其排除`,
@@ -5764,6 +5769,7 @@ export const languageChineseTraditional = {
             "appOnly": "工作區伺服器僅能在應用程式中使用，無法在瀏覽器中使用。其工具在本次回覆中無法使用。",
             "serverChanged": (server: string) => `${server} 在本次回覆開始時發生了變更。其工具在本次回覆中無法使用。`,
             "timedOut": (server: string) => `${server} 在 20 秒內未回應。`,
+            "declinedOnPage": (server: string) => `${server} 已被您拒絕，因此未啟動。重新啟動應用程式後將再次詢問。`,
             "unavailableEntry": "此工作區中啟用的某個伺服器不存在，或需要更新版本的應用程式。",
             "skippedTools": (server: string, count: number) => count === 1
                 ? `已略過 ${server} 的 1 個工具：名稱無效或重複。`

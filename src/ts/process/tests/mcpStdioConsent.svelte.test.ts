@@ -39,6 +39,11 @@ const h = vi.hoisted(() => ({
 
 const shell = vi.hoisted(() => ({
     created: [] as Array<{ command: string, args: string[], env: Record<string, string> | undefined }>,
+    /** Whether the child answers each ping. */
+    pong: true,
+    /** The events a `Command` was given listeners for, and how often a child was killed. */
+    listened: [] as string[],
+    kills: 0,
 }))
 
 vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.fn(async () => null), setItem: vi.fn(async () => {}), removeItem: vi.fn(async () => {}) }) } }))
@@ -64,14 +69,15 @@ vi.mock('@tauri-apps/plugin-shell', () => ({
             let onLine: ((line: string) => void) | null = null
             return {
                 stdout: { on: (_event: string, callback: (line: string) => void) => { onLine = callback } },
+                on: (event: string) => { shell.listened.push(event) },
                 spawn: async () => ({
                     write: async (data: string) => {
                         const message = JSON.parse(data) as { id: string, method?: string }
-                        if (message.method === 'ping') {
+                        if (message.method === 'ping' && shell.pong) {
                             onLine?.(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} }))
                         }
                     },
-                    kill: () => {},
+                    kill: () => { shell.kills++ },
                 }),
             }
         },
@@ -207,6 +213,9 @@ beforeEach(async () => {
     h.typedUrl = ''
     h.store = createMemoryByteStore()
     shell.created.length = 0
+    shell.pong = true
+    shell.listened.length = 0
+    shell.kills = 0
     f.created.length = 0
     await boot()
     selectedCharID.set(-1)
@@ -273,12 +282,35 @@ describe('a stdio program starts only with consent', () => {
         expect(names(tools)).toEqual(['tool'])
     })
 
+    test('T16m: an answered module prompt writes one approval-log entry naming the program by its hash, with no workspace; a stored approval writes none', async () => {
+        const modules = [mod('m1', 'Mod One', STDIO_URL)]
+        install([['m1']], modules)
+        await mcp.getMCPTools()
+        const specHash = await (await import('../mcp/stdioSpec')).stdioSpecHash({ command: 'npx', args: ['-y', '@x/server'], env: {} })
+        const audit = await import('../mcp/toolAudit')
+        await audit.flushAudit()
+        expect(await audit.listAudit()).toMatchObject([{ dec: 'always', src: 'dialog', cap: 'stdio-call', srv: `stdio:${specHash}`, ws: null, tool: null }])
+
+        await mcp.getMCPTools()
+        await audit.flushAudit()
+        expect(await audit.listAudit()).toHaveLength(1)
+    })
+
+    test('T16m: a declined module prompt writes a deny entry', async () => {
+        install([['m1']], [mod('m1', 'Mod One', STDIO_URL)])
+        h.answers = [false]
+        await mcp.getMCPTools()
+        const audit = await import('../mcp/toolAudit')
+        await audit.flushAudit()
+        expect(await audit.listAudit()).toMatchObject([{ dec: 'deny', cap: 'stdio-call', ws: null }])
+    })
+
     test('an approval survives a restart: the next page starts it with no prompt', async () => {
         const modules = [mod('m1', 'Mod One', STDIO_URL)]
         install([['m1']], modules)
         await mcp.getMCPTools()
         expect(h.prompts).toHaveLength(1)
-        await vi.waitFor(() => { expect((h.store as ReturnType<typeof createMemoryByteStore>).writes).toHaveLength(1) })
+        await vi.waitFor(() => { expect((h.store as ReturnType<typeof createMemoryByteStore>).writes.filter((key) => key === 'consent/mcp-stdio-approvals.json')).toHaveLength(1) })
 
         await newPage(modules)
         shell.created.length = 0
@@ -454,6 +486,38 @@ describe('a stdio program starts only with consent', () => {
 
         expect(JSON.stringify(DBState.db.modules)).toBe(before)
         expect(Object.keys(DBState.db)).toEqual(keys)
+    })
+})
+
+describe('the module spawn keeps its behaviour after the workspace spawn shares its body', () => {
+    test('T63s guard: same create arguments, ping and handshake, no close listener and no abort listener; passes before and after', async () => {
+        install([['m1']], [mod('m1', 'Mod One', 'stdio:{"command":"npx","args":["-y","@x/server"],"env":{"K":"v"}}')])
+        const added: string[] = []
+        const original = EventTarget.prototype.addEventListener
+        const spy = vi.spyOn(EventTarget.prototype, 'addEventListener').mockImplementation(function (this: EventTarget, type: string, ...rest: [EventListenerOrEventListenerObject | null, (boolean | AddEventListenerOptions)?]) {
+            added.push(type)
+            return original.call(this, type, ...rest)
+        })
+
+        const tools = await mcp.getMCPTools()
+        spy.mockRestore()
+
+        expect(shell.created).toEqual([{ command: 'npx', args: ['-y', '@x/server'], env: { K: 'v' } }])
+        expect(names(tools)).toEqual(['tool'])
+        expect(shell.listened).toEqual([])
+        expect(added).not.toContain('abort')
+        expect(shell.kills).toBe(0)
+    })
+
+    test('T63s guard: a failing ping keeps the module text and does not kill the child (today\'s behaviour); passes before and after', async () => {
+        install([['m1']], [mod('m1', 'Mod One', STDIO_URL)])
+        shell.pong = false
+
+        await expect(mcp.getMCPTools()).rejects.toThrow('Failed to parse MCP JSON: Error: MCP did not respond')
+
+        expect(shell.created).toHaveLength(1)
+        expect(shell.kills).toBe(0)
+        expect(shell.listened).toEqual([])
     })
 })
 

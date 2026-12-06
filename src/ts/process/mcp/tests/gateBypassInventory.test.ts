@@ -50,12 +50,29 @@ describe('routes to an MCP client', () => {
         expect(callersOf(/\bcallMCPToolByUser\(/)).toEqual(['lib/Playground/PlaygroundMCP.svelte', 'ts/process/mcp/mcp.ts'])
     })
 
-    test('a client method is called only by mcp.ts and the iris client delegating to the risuaccess client', () => {
+    test('a client method is called only by mcp.ts, the iris client delegating to the risuaccess client, and the workspace stdio owner', () => {
         const members = sources(join(ROOT, 'ts'))
             .filter((path) => /\.callTool\(/.test(readFileSync(path, 'utf8')))
             .map(rel)
             .sort()
-        expect(members).toEqual(['ts/process/mcp/irisclient.ts', 'ts/process/mcp/mcp.ts'])
+        expect(members).toEqual(['ts/process/mcp/irisclient.ts', 'ts/process/mcp/mcp.ts', 'ts/process/mcp/workspaceStdio.ts'])
+    })
+
+    test('the workspace stdio owner is called for a tool only from the wsmcp: branch that the gated dispatcher reaches', () => {
+        expect(callersOf(/\bcallWorkspaceStdio\b/)).toEqual(['ts/process/mcp/mcp.ts', 'ts/process/mcp/workspaceStdio.ts'])
+        const text = readFileSync(join(ROOT, 'ts/process/mcp/mcp.ts'), 'utf8')
+        const stdioBranch = text.slice(text.indexOf('async function callWorkspaceStdioServer('), text.indexOf('async function dispatchToClient('))
+        expect(stdioBranch).toMatch(/callWorkspaceStdio\(/)
+        expect(text.match(/\bcallWorkspaceStdio\(/g)?.length).toBe(1)
+        expect(text.match(/\bcallWorkspaceStdioServer\(/g)?.length).toBe(2)
+        const wsBranch = text.slice(text.indexOf('async function callWorkspaceServer('), text.indexOf('async function callWorkspaceStdioServer('))
+        expect(wsBranch).toMatch(/callWorkspaceStdioServer\(/)
+    })
+
+    test('the workspace stdio listing is called only by the listing in runServerTools.ts besides its own module', () => {
+        expect(callersOf(/\blistWorkspaceStdio\b/)).toEqual(['ts/process/mcp/workspaceStdio.ts', 'ts/process/utility/runServerTools.ts'])
+        const text = readFileSync(join(ROOT, 'ts/process/utility/runServerTools.ts'), 'utf8')
+        expect(text.match(/\blistWorkspaceStdio\(/g)?.length).toBe(1)
     })
 
     test('T33c the workspace-server listing and run clients never call a client method; the wsmcp: call is made inside mcp.ts', () => {

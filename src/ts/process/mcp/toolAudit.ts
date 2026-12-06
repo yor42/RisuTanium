@@ -651,9 +651,12 @@ export function auditClearAllowed(): Promise<boolean> {
     })
 }
 
-/** The decision of a stdio spawn consent (T5): `url` is the stdio URL, named in the log by its spec hash. Not wired yet. */
-export function auditSpawnDecision(input: { url: string, dec: 'once' | 'always' | 'deny', toolLoop?: ToolLoopState }): void {
-    appendAudit({ dec: input.dec, src: 'dialog', cap: 'stdio-call', url: input.url, toolLoop: input.toolLoop })
+/**
+ * The decision of a stdio spawn consent: `url` is the stdio or workspace server URL, named in the log by its hash, and `ws`
+ * is the workspace that answered (null for a module). Fire-and-forget, so the spawn never waits for the log.
+ */
+export function auditSpawnDecision(input: { url: string, dec: 'always' | 'deny', ws: string | null, toolLoop?: ToolLoopState }): void {
+    appendAudit({ dec: input.dec, src: 'dialog', cap: 'stdio-call', url: input.url, ws: input.ws, toolLoop: input.toolLoop })
 }
 
 /** How long a restore waits for its entry before it ends without it. */

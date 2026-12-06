@@ -1,5 +1,5 @@
 import { getDatabase } from "src/ts/storage/database.svelte";
-import { MCPClient, type JsonRPC, type MCPTool, type RPCToolCallContent } from "./mcplib";
+import { MCPClient, type MCPTool, type RPCToolCallContent } from "./mcplib";
 import { DBState } from "src/ts/stores.svelte";
 import { getModuleMcpEntries, getModuleMcps } from "../modules";
 import { parseMcpUrl } from "./stdioSpec";
@@ -12,9 +12,6 @@ import { v4 } from "uuid";
 import type { MCPClientLike } from "./internalmcp";
 import localforage from "localforage";
 import { MCP_TOOL_CALLS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
-import { isTauri } from "src/ts/platform"
-import { isAndroidTransport } from "src/ts/storage/tauriByteTransport";
-import { sleep } from "src/ts/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
 import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
@@ -26,6 +23,7 @@ import { linkedAbort, raceAbort } from "../abortRace";
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from "./workspaceServerUrl";
 import { getRunServerClient } from "./runServerClients";
 import { capResult } from "./serverToolText";
+import { spawnStdioClient, stdioSpawnRefusal } from "./stdioSpawn";
 
 export type MCPToolWithURL = MCPTool & {
     mcpURL: string;
@@ -108,17 +106,6 @@ function sweepMCPs(selectionUrls:string[], activityUrls:string[]) {
     }
 }
 
-/**
- * Why this build cannot start a program for a `stdio:` MCP, or null when it can. Only the desktop app starts
- * programs; the refusal comes before any consent prompt, so nothing is asked that could not be honoured.
- */
-function stdioSpawnRefusal():string|null {
-    if(!isTauri){
-        return 'stdio MCPs are only supported in Local Version';
-    }
-    return isAndroidTransport() ? 'stdio MCPs are only supported in the desktop app' : null;
-}
-
 async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined> {
     // A workspace server's client belongs to one run (`runServerClients`); this registry never builds, stores or
     // sweeps one, whatever the module or the caller names.
@@ -199,73 +186,7 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
                     throw new Error(refusal);
                 }
 
-                const { Command } = await import('@tauri-apps/plugin-shell');
-                const listeners = new Set<(message: JsonRPC) => void | Promise<void>>();
-                const cmd = Command.create(command, args, {
-                    env: env
-                })
-                let gotPong = false;
-                let pingIds: string[] = [];
-                cmd.stdout.on('data', ((line) => {
-                    console.log('MCP JSON:', line);
-                    try {
-                        const data = JSON.parse(line);
-                        if(pingIds.includes(data.id)){
-                            gotPong = true
-                            return
-                        }
-                        for(const listener of listeners) {
-                            listener(data);
-                        }
-                    } catch (error) {
-                        console.error('Failed to parse MCP JSON:', error);
-                    }
-                }))
-                const child = await cmd.spawn();
-
-                const client = new MCPClient(mcp);
-                client.customTransport = {
-                    send: async (data) => {
-                        console.log('Sending data to MCP:', data);
-                        await child.write(JSON.stringify(data))
-                    },
-                    addListener: (callback) => {
-                        listeners.add(callback);
-                    },
-                    removeListener: (callback) => {
-                        listeners.delete(callback);
-                    },
-                }
-
-                client.onDestroy = () => {
-                    child.kill();
-                    for(const listener of listeners) {
-                        client.customTransport?.removeListener(listener);
-                    }
-                }
-
-                //ping-pong before handshake, ensure MCP is ready
-                for(let i=0;i<10;i++){
-                    const pingId = v4();
-                    pingIds.push(pingId);
-                    console.log('Sending ping to MCP:', pingId);
-                    await child.write(JSON.stringify({
-                        jsonrpc: "2.0",
-                        id: pingId,
-                        method: "ping"
-                    }))
-                    await sleep(1000)
-                    if(gotPong){
-                        break;
-                    }
-                }
-
-                if(!gotPong){
-                    throw new Error('MCP did not respond');
-                }
-
-                await client.checkHandshake();
-                return client;
+                return await spawnStdioClient(mcp, command, args, env);
             }
             else {
                 throw new Error(parsed.kind === 'stdio-invalid' ? parsed.reason : 'MCP JSON does not contain a valid URL');
@@ -382,7 +303,7 @@ async function beginMCPActivity(urls:string[], selectionUrls:string[], owners:Ma
         if(stdioSpawnRefusal() === null) {
             const parsed = parseMcpUrl(url);
             if(parsed.kind === 'stdio-spawn') {
-                admitted = await admitStdio(parsed.spec, owners.get(url) ?? []);
+                admitted = await admitStdio(parsed.spec, owners.get(url) ?? [], url);
             }
         }
         const client = await ensureMCP(url, admitted);
@@ -558,6 +479,10 @@ function isErrorResult(methodName:string, result:RPCToolCallContent[]):boolean {
 }
 
 function dispatchOutcome(methodName:string, result:RPCToolCallContent[], toolLoop:ToolLoopState | undefined):ToolStepOutcome {
+    const marked = resultOutcome.get(result);
+    if(marked !== undefined) {
+        return marked;
+    }
     const first = result?.[0];
     if(toolLoop?.signal?.aborted === true || (first?.type === 'text' && first.text === stoppedBeforeText(methodName))) {
         return 'stopped';
@@ -576,13 +501,20 @@ export async function callMCPToolByUser(mcpURL:string, methodName:string, args:a
 }
 
 /**
- * A call to a tool a workspace server offered in this run. Only the run's own client answers it: this never creates one,
- * so a call with no run (the Playground), an unknown or stale URL, a closed client and a stdio URL find nothing.
+ * A call to a tool a workspace server offered in this run. An HTTP server's client belongs to the run: this never
+ * creates one, so a call with no run (the Playground), an unknown or stale URL and a closed client find nothing. A stdio
+ * server's program belongs to the run's workspace (`workspaceStdio`), never to this registry.
  */
 async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, toolLoop:ToolLoopState | undefined):Promise<RPCToolCallContent[]> {
     const notFound:RPCToolCallContent[] = [{ type: 'text', text: `Tool ${methodName} not found on any MCP` }];
     const parsed = parseWorkspaceServerUrl(mcpURL);
-    if(parsed === null || parsed.kind !== 'http' || toolLoop === undefined) {
+    if(parsed === null || toolLoop === undefined) {
+        return notFound;
+    }
+    if(parsed.kind === 'stdio') {
+        return await callWorkspaceStdioServer(mcpURL, methodName, args, toolLoop, notFound);
+    }
+    if(parsed.kind !== 'http') {
         return notFound;
     }
     const held = getRunServerClient(toolLoop, mcpURL);
@@ -609,6 +541,42 @@ async function callWorkspaceServer(mcpURL:string, methodName:string, args:any, t
         return [{ type: 'text', text: `Error calling ${methodName}: the server did not answer.` }];
     } finally {
         link.dispose();
+    }
+}
+
+/**
+ * The outcome a result must be reported with when its text alone would not say it: a declined or sealed start is no
+ * run, so it never resets the error counter, and a refused one is not an error. Read first by `dispatchOutcome`.
+ */
+const resultOutcome = new WeakMap<RPCToolCallContent[], ToolStepOutcome>();
+
+function tagged(result:RPCToolCallContent[], outcome:ToolStepOutcome):RPCToolCallContent[] {
+    resultOutcome.set(result, outcome);
+    return result;
+}
+
+async function callWorkspaceStdioServer(mcpURL:string, methodName:string, args:any, toolLoop:ToolLoopState, notFound:RPCToolCallContent[]):Promise<RPCToolCallContent[]> {
+    const { callWorkspaceStdio } = await import('./workspaceStdio');
+    const used = await callWorkspaceStdio(mcpURL, methodName, args, toolLoop);
+    if(used.ok === true) {
+        return capResult(used.value ?? []);
+    }
+    switch(used.why) {
+        case 'declined':
+        case 'declinedEarlier':
+            return tagged([{ type: 'text', text: `${methodName} was not run: the user declined to start this server's program. Do not retry it.` }], 'denied');
+        case 'sealed':
+            return tagged([{ type: 'text', text: `${methodName} was not run: this server's program can't be started because the saved approvals can't be read on this page. Do not retry it.` }], 'refused');
+        case 'stopped':
+            return [{ type: 'text', text: stoppedBeforeText(methodName) }];
+        case 'ended':
+            return [{ type: 'text', text: `Error calling ${methodName}: the server program stopped.` }];
+        case 'threw':
+            return [{ type: 'text', text: `Error calling ${methodName}: the server did not answer.` }];
+        case 'failed':
+            return [{ type: 'text', text: `Error calling ${methodName}: the server program did not start.` }];
+        default:
+            return notFound;
     }
 }
 

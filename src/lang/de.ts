@@ -1026,7 +1026,11 @@ export const languageGerman = {
         "mcpStdioConsentArgument": (index: number, argument: string) => `Argument ${index}: ${argument}`,
         "mcpStdioConsentEnvironment": (name: string, value: string) => `Umgebungsvariable ${name}: ${value}`,
         "mcpStdioConsentQuestion": "Dieses Programm mit diesen Argumenten starten? Erlauben Sie es nur, wenn Sie der Herkunft dieses Moduls vertrauen: Ein von Ihnen gestartetes Programm kann Dateien auf diesem Gerät lesen und ändern.",
+        "mcpWorkspaceStdioConsent": (server: string, workspace: string) => `Der Server ${server} im Arbeitsbereich ${workspace} möchte auf diesem Gerät ein Programm starten, um MCP-Tools bereitzustellen.`,
+        "mcpStdioConsentSecretEnvironment": (name: string) => `Umgebungsvariable ${name}: (geheim)`,
+        "mcpWorkspaceStdioConsentQuestion": "Dieses Programm mit diesen Argumenten starten? Erlauben Sie es nur, wenn Sie diesem Server vertrauen: Ein von Ihnen gestartetes Programm kann Dateien auf diesem Gerät lesen und ändern.",
         "mcpStdioApprovalsUnreadable": (location: string) => `Die gespeicherten Freigaben für MCP-Programme konnten nicht gelesen werden. Sie wurden daher unverändert belassen, und bis zum Neustart der App wird keine Freigabe gespeichert. Sie werden für jedes Programm erneut gefragt. Speicherort: ${location}`,
+        "mcpStdioApprovalsNotCleared": (location: string) => `Die gespeicherten Freigaben für MCP-Programme konnten nicht gelesen werden. Die Wiederherstellung hat sie daher unverändert belassen. Arbeitsbereich-Server fragen vor dem Start eines Programms erneut. Speicherort: ${location}`,
         "workspaceToolGrantsUnreadable": (location: string) => `Die gespeicherten Freigaben „Immer zulassen“ für Arbeitsbereich-Tools konnten nicht gelesen werden. Die gespeicherte Datei wurde daher unverändert belassen. Freigaben, die Sie jetzt erteilen, werden nur im Arbeitsspeicher gehalten: Sie gelten bis zum Neustart der App und werden nicht gespeichert. Speicherort: ${location}`,
         "workspaceToolGrantNotSaved": "Diese Freigabe wurde nicht gespeichert, daher werden Sie beim nächsten Mal erneut gefragt.",
         "toolAuditUnwritable": "Freigabeprotokoll kann nicht gespeichert werden",
@@ -5054,6 +5058,7 @@ export const languageGerman = {
     "rtbRestoreInstalling": "Backup wird geladen...",
     "rtbRestoreCopiedKept": "Einige Bilder oder Chat-Medien aus dem Backup wurden möglicherweise bereits hinzugefügt oder ersetzt. Sie bleiben auf diesem Gerät, und beim erneuten Wiederherstellen desselben Backups werden bereits vorhandene übersprungen.",
     "toolGrantsClearFailed": (detail: string) => `Das Backup wurde nicht wiederhergestellt. Die gespeicherten Freigaben „Immer zulassen“ für Arbeitsbereich-Tools konnten nicht gelöscht werden (${detail}), und eine Wiederherstellung muss sie zuerst löschen, damit wiederhergestellte Arbeitsbereiche erneut fragen. An Ihren aktuellen Daten wurde nichts geändert. Sie können es erneut versuchen.`,
+    "mcpStdioApprovalsClearFailed": (detail: string) => `Das Backup wurde nicht wiederhergestellt. Die gespeicherten Freigaben zum Starten von Programmen von Arbeitsbereich-Servern konnten nicht gelöscht werden (${detail}), und eine Wiederherstellung muss sie zuerst löschen, damit wiederhergestellte Arbeitsbereich-Server vor dem Start eines Programms erneut fragen. Die gespeicherten Freigaben „Immer zulassen“ für Arbeitsbereich-Tools wurden bereits gelöscht. An Ihren übrigen aktuellen Daten wurde nichts geändert. Sie können es erneut versuchen.`,
     "rtbRestoreLeftOut": (lines: string[]) => `Das Backup wurde wiederhergestellt, mit Ausnahme von Folgendem:\n\n${lines.join('\n')}`,
     "rtbRestoreLineNewerParts": (names: string[]) => `- Teile, die von einer neueren Version von RisuTanium erstellt wurden. Sie wurden nicht wiederhergestellt und bleiben nur in der Backup-Datei: ${names.join(', ')}`,
     "rtbRestoreLineOmittedUnits": (count: number) => `- ${count === 1 ? '1 beschädigtes Element (eine Aufgaben-Voreinstellung oder Chat-Alternative), ohne das' : `${count} beschädigte Elemente (Aufgaben-Voreinstellungen oder Chat-Alternativen), ohne die`} das Backup erstellt wurde`,
@@ -5749,6 +5754,7 @@ export const languageGerman = {
             "appOnly": "Arbeitsbereich-Server funktionieren nur in der App, nicht im Browser. Ihre Tools sind in dieser Antwort nicht verfügbar.",
             "serverChanged": (server: string) => `${server} hat sich geändert, während diese Antwort gestartet wurde. Die Tools dieses Servers sind in dieser Antwort nicht verfügbar.`,
             "timedOut": (server: string) => `${server} hat nicht innerhalb von 20 Sekunden geantwortet.`,
+            "declinedOnPage": (server: string) => `${server} wurde nicht gestartet, weil Sie es abgelehnt haben. Starten Sie die App neu, um erneut gefragt zu werden.`,
             "unavailableEntry": "Ein in diesem Arbeitsbereich aktivierter Server fehlt oder benötigt eine neuere Version der App.",
             "skippedTools": (server: string, count: number) => count === 1
                 ? `1 Tool von ${server} übersprungen: ungültiger oder doppelter Name.`

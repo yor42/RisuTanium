@@ -13,8 +13,10 @@
  * hand in the test, labelled "hand-edited", the way a restored record from another build arrives.
  */
 import { writable } from 'svelte/store'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from '../../../storage/database.svelte'
+import type { ByteStore } from '../../../storage/store/contract'
+import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
 
 vi.mock(import('../../../stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
@@ -31,14 +33,89 @@ const h = vi.hoisted(() => ({
     allowPrivateReads: 0,
     consentReads: 0,
     transports: [] as Array<{ close(): void, readonly closed: boolean }>,
+    /** Texts of the stdio consent prompts, in order. */
+    prompts: [] as string[],
+    /** The answer to a prompt by its text; `null` leaves it open until `open` is answered. */
+    policy: ((_message: string): boolean | null => true) as (message: string) => boolean | null,
+    open: [] as Array<(answer: boolean) => void>,
+    /** The approvals' byte store, shared by the whole file. */
+    store: null as ByteStore | null,
+}))
+
+/** The fake programs of the stdio servers: each answers like a real MCP server over stdio unless its command is listed silent. */
+const sh = vi.hoisted(() => ({
+    children: [] as Array<{ command: string, args: string[], env: Record<string, string> | undefined, writes: string[], violations: string[], killed: number, closeHandlers: Array<() => void> }>,
+    /** Commands whose program never answers a ping, an `initialize` or a `tools/list`. */
+    silentPing: new Set<string>(),
+    silentInit: new Set<string>(),
+    silentList: new Set<string>(),
+    /** The tools a program lists, by command. */
+    tools: new Map<string, unknown[]>(),
 }))
 
 vi.mock('../../../drive/restoreInProgress', () => ({ restoreInProgress: () => h.restoring }))
 vi.mock('../../../storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
+vi.mock('../../../storage/store/appStore', () => ({ getAppStore: async () => h.store }))
 vi.mock('../../../skills/registry', () => ({ bundledFor: () => [] }))
 vi.mock('../../../globalApi.svelte', () => ({ fetchNative: vi.fn(), globalFetch: vi.fn(), openURL: vi.fn() }))
-vi.mock('../../../alert', () => ({ alertInput: vi.fn(), alertConfirm: vi.fn(async () => true) }))
-vi.mock('../../../platform', () => ({ isTauri: true }))
+vi.mock('../../../alert', () => ({
+    alertInput: vi.fn(),
+    alertError: vi.fn(),
+    waitUnreadNotice: vi.fn(async () => {}),
+    alertConfirm: vi.fn(async (message: string) => {
+        h.prompts.push(message)
+        const answer = h.policy(message)
+        if (answer !== null) {
+            return answer
+        }
+        return await new Promise<boolean>((resolve) => { h.open.push(resolve) })
+    }),
+}))
+vi.mock('../../../util', () => ({ sleep: async () => {} }))
+vi.mock('@tauri-apps/plugin-shell', async () => {
+    const { createSdkStdin, stdoutEvents } = await import('../../mcp/tests/stdioFraming')
+    return {
+        Command: {
+            create: (command: string, args: string[], options?: { env?: Record<string, string> }) => {
+                const child = { command, args, env: options?.env, writes: [] as string[], violations: [] as string[], killed: 0, closeHandlers: [] as Array<() => void> }
+                sh.children.push(child)
+                let onLine: ((line: string) => void) | null = null
+                // The program reads its input like the SDK server (newline framed) and answers with one stdout line per message.
+                const stdin = createSdkStdin((message) => {
+                    const reply = (result: unknown) => { for (const event of stdoutEvents({ jsonrpc: '2.0', id: message.id, result }, '\n')) { onLine?.(event) } }
+                    if (message.method === 'ping') {
+                        if (!sh.silentPing.has(command)) { reply({}) }
+                    }
+                    else if (message.method === 'initialize') {
+                        if (!sh.silentInit.has(command)) {
+                            reply({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 's', version: '1' } })
+                        }
+                    }
+                    else if (message.method === 'tools/list') {
+                        if (!sh.silentList.has(command)) {
+                            reply({ tools: sh.tools.get(command) ?? [{ name: 's_tool', description: 'does s_tool', inputSchema: { type: 'object' } }] })
+                        }
+                    }
+                    else if (message.method === 'tools/call') {
+                        reply({ content: [{ type: 'text', text: 'ok' }] })
+                    }
+                }, (data) => { child.violations.push(data) })
+                return {
+                    stdout: { on: (_event: string, callback: (line: string) => void) => { onLine = callback } },
+                    on: (event: string, callback: () => void) => { if (event === 'close') { child.closeHandlers.push(callback) } },
+                    spawn: async () => ({
+                        write: async (data: string) => {
+                            child.writes.push(data)
+                            stdin.write(data)
+                        },
+                        kill: async () => { child.killed++ },
+                    }),
+                }
+            },
+        },
+    }
+})
+vi.mock('../../../platform', () => ({ isTauri: true, isNodeServer: false }))
 vi.mock('../../../storage/tauriByteTransport', () => ({ isAndroidTransport: () => false }))
 vi.mock('../../../network/privateNetworkConsent', () => ({
     getAllowPrivate: vi.fn(async () => { h.allowPrivateReads++; return h.allowPrivate }),
@@ -66,8 +143,10 @@ import {
     addServerRecord, removeServerRecord, writeServerRecord, type NewServerInput,
 } from '../../mcp/library/mcpServerModel.svelte'
 import type { McpServerRecord } from '../../mcp/library/mcpServerRecord'
-import { beginRunServerClients, endRunServerClients, getRunServerClient } from '../../mcp/runServerClients'
-import { newToolLoop, type ToolLoopState } from '../../request/toolLoop'
+import { beginRunServerClients, endRunServerClients, getRunServerClient, invalidateServerClients } from '../../mcp/runServerClients'
+import { clearWorkspaceStdioApprovalsForRestore, resetWorkspaceStdioDecline } from '../../mcp/stdioApproval'
+import { callWorkspaceStdio, resetWorkspaceStdioForTests, WORKSPACE_STDIO_IDLE_MS, WORKSPACE_STDIO_START_MS } from '../../mcp/workspaceStdio'
+import { advertisedToolKey, newToolLoop, type ToolLoopState } from '../../request/toolLoop'
 import { enableMcpServer, removeMcpServer } from '../workspace/workspaceConfig'
 import { listWorkspaceServerTools, SERVER_LISTING_BUDGET_MS, type ServerListing } from '../runServerTools'
 
@@ -201,7 +280,19 @@ const keys = (listing: ServerListing) => listing.notices.map((notice) => notice.
 const textOf = (listing: ServerListing, key: string) => listing.notices.find((notice) => notice.key === key)?.text
 const callsTo = (origin: string) => rig.calls.filter((call) => call.origin === origin)
 
+beforeAll(() => {
+    h.store = createMemoryByteStore()
+})
+
 beforeEach(() => {
+    h.prompts.length = 0
+    h.policy = () => true
+    h.open.length = 0
+    sh.children.length = 0
+    sh.silentPing.clear()
+    sh.silentInit.clear()
+    sh.silentList.clear()
+    sh.tools.clear()
     DBState.db = {
         utilityWorkspaces: [
             { id: 'w', name: 'W', createdAt: 1, files: [] },
@@ -231,7 +322,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    for (const child of sh.children) { expect(child.violations).toEqual([]) }
     endRunServerClients(toolLoop)
+    resetWorkspaceStdioForTests()
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -421,11 +514,14 @@ describe('T24c outside the app', () => {
         expect(h.transports).toEqual([])
     })
 
-    test('a workspace with only a stdio reference on the desktop lists nothing and says nothing', async () => {
+    test('a workspace with only a stdio reference on the desktop whose start the user declines lists nothing and says nothing', async () => {
         addServerRecord({ kind: 'stdio', name: 'Local', command: 'npx', args: ['-y', 'x'], env: [] }, { newId: () => 'srv-s', newRev: () => '5'.repeat(32), now: () => 1 })
         enable('w', 'srv-s')
+        h.policy = () => false
 
         expect(await list()).toEqual({ tools: [], notices: [] })
+        expect(h.prompts).toHaveLength(1)
+        expect(sh.children).toEqual([])
     })
 })
 
@@ -700,5 +796,329 @@ describe('the run state the listing needs', () => {
         const listing = await list()
 
         expect(listing.tools).toHaveLength(1)
+    })
+})
+
+describe('the stdio servers of the workspace', () => {
+    const extraRuns: Array<{ ctl: AbortController, loop: ToolLoopState }> = []
+
+    function addStdio(id: string, name: string, extra: { env?: [string, string][], secret?: boolean } = {}): McpServerRecord {
+        const result = addServerRecord(
+            {
+                kind: 'stdio', name, command: `cmd-${id}`, args: ['-y', 'x'], env: extra.env ?? [],
+                slots: extra.secret === true ? [{ slot: 'API_TOKEN', use: 'env' }] : [],
+            },
+            { newId: () => id, newRev: () => `${(++seq).toString(16).padStart(32, '0')}`, now: () => 1 },
+        )
+        if (result.ok === false) {
+            throw new Error(`fixture refused: ${result.reason}`)
+        }
+        if (extra.secret === true) {
+            rig.values.set(`mcp:${id}:API_TOKEN`, `tok-${id}`)
+        }
+        enable('w', id)
+        return recordOf(id)
+    }
+
+    const stdioUrlOf = (id: string) => `wsmcp:stdio/${id}/${defHash(recordOf(id))}`
+
+    function newRun(): ToolLoopState {
+        const ctl = new AbortController()
+        const loop = newToolLoop(ctl.signal)
+        extraRuns.push({ ctl, loop })
+        return loop
+    }
+
+    const listIn = (loop: ToolLoopState, over: Parameters<typeof listWorkspaceServerTools>[1] = {}) =>
+        listWorkspaceServerTools({ mode: 'utility', workspaceId: 'w', toolLoop: loop }, seams(over))
+
+    const names = (listing: ServerListing) => listing.tools.map((offered) => offered.name)
+
+    async function until(condition: () => boolean): Promise<void> {
+        for (let round = 0; round < 100 && !condition(); round++) {
+            await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(condition()).toBe(true)
+    }
+
+    afterEach(() => {
+        for (const answer of h.open) {
+            answer(false)
+        }
+        for (const run of extraRuns) {
+            run.ctl.abort()
+            endRunServerClients(run.loop)
+        }
+        extraRuns.length = 0
+    })
+
+    test('T13 a stdio reference on the desktop asks once, starts the exact record spec and offers the tools of the server under its wsmcp URL', async () => {
+        addStdio('s1', 'First', { env: [['MODE', 'fast']], secret: true })
+        sh.tools.set('cmd-s1', [tool('one')])
+
+        const listing = await list()
+
+        expect(h.prompts).toHaveLength(1)
+        expect(h.prompts[0]).toContain('First')
+        expect(sh.children).toHaveLength(1)
+        expect(sh.children[0]).toMatchObject({ command: 'cmd-s1', args: ['-y', 'x'], env: { MODE: 'fast', API_TOKEN: 'tok-s1' } })
+        expect(listing.tools.map((offered) => [offered.name, offered.mcpURL])).toEqual([['one', stdioUrlOf('s1')]])
+        expect(listing.notices).toEqual([])
+    })
+
+    test('T13n a listing with an SDK-framed child, which never answers a notification, lists its tools with no notice', async () => {
+        vi.useFakeTimers()
+        addStdio('s1', 'First')
+        const pending = list()
+
+        await vi.advanceTimersByTimeAsync(Math.max(SERVER_LISTING_BUDGET_MS, WORKSPACE_STDIO_START_MS))
+        const listing = await pending
+
+        expect(names(listing)).toEqual(['s_tool'])
+        expect(listing.notices).toEqual([])
+        expect(sh.children[0].killed).toBe(0)
+    })
+
+    test('T13h a bound call to an SDK-framed child starts it with the id-less notification written, and the use succeeds', async () => {
+        vi.useFakeTimers()
+        addStdio('s1', 'First')
+        toolLoop.workspace = { id: 'w' }
+        toolLoop.advertised = new Set([advertisedToolKey('s_tool', stdioUrlOf('s1'))])
+        const pending = callWorkspaceStdio(stdioUrlOf('s1'), 's_tool', {}, toolLoop, { desktop: true, connectionKey })
+
+        await vi.advanceTimersByTimeAsync(WORKSPACE_STDIO_START_MS)
+        const used = await pending
+
+        expect(used.ok).toBe(true)
+        expect(JSON.stringify(used)).toContain('ok')
+        expect(sh.children[0].killed).toBe(0)
+        const methods = sh.children[0].writes.map((write) => JSON.parse(write) as { id?: string, method?: string })
+        expect(methods.map((message) => message.method)).toEqual(['ping', 'initialize', 'notifications/initialized', 'tools/call'])
+        expect('id' in methods[2]).toBe(false)
+    })
+
+    test('T-A8 off the desktop the server is marked, nothing is asked, read or started', async () => {
+        addStdio('s1', 'First', { secret: true })
+
+        const listing = await list({ isTauri: false, desktop: false })
+
+        expect(keys(listing)).toEqual(['desktopOnly:s1'])
+        expect(listing.tools).toEqual([])
+        expect(h.prompts).toEqual([])
+        expect(rig.keyReads).toEqual([])
+        expect(sh.children).toEqual([])
+    })
+
+    test('T26s a stdio reference before an HTTP reference: tools and name collisions follow the reference order across both kinds', async () => {
+        addStdio('s1', 'First')
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        enable('w', 'srv-a')
+        sh.tools.set('cmd-s1', [tool('shared')])
+        rig.handlers.set(ORIGIN_A, server([tool('shared'), tool('own')]))
+
+        const listing = await list()
+
+        expect(listing.tools.map((offered) => [offered.name, offered.mcpURL])).toEqual([['shared', stdioUrlOf('s1')], ['own', wsUrlOf('srv-a')]])
+        expect(textOf(listing, 'skippedTools:srv-a')).toBe('Skipped 1 tool from Alpha: invalid or duplicate name.')
+    })
+
+    test('T27c a consent answered after the 20 s listing budget still lists, because the budget starts after the consent', async () => {
+        vi.useFakeTimers()
+        addStdio('s1', 'First')
+        h.policy = () => null
+        const pending = list()
+        await until(() => h.open.length === 1)
+
+        await vi.advanceTimersByTimeAsync(25_000)
+        h.open[0](true)
+        const listing = await pending
+
+        expect(names(listing)).toEqual(['s_tool'])
+        expect(listing.notices).toEqual([])
+    })
+
+    test('T27e a Stop during an open stdio consent, after an HTTP reference listed: no tools, no notice, the HTTP transport closed, nothing started', async () => {
+        add('srv-a', 'Alpha', `${ORIGIN_A}/mcp`)
+        enable('w', 'srv-a')
+        addStdio('s1', 'First')
+        h.policy = () => null
+        const pending = list()
+        await vi.waitFor(() => expect(h.open).toHaveLength(1))
+
+        controller.abort()
+        const listing = await pending
+
+        expect(listing).toEqual({ tools: [], notices: [] })
+        expect(h.transports.length).toBeGreaterThan(0)
+        expect(h.transports.every((transport) => transport.closed)).toBe(true)
+        expect(sh.children).toEqual([])
+    })
+
+    test('T27g (i) a server that answers the handshake but never `tools/list`: timedOut 20 s after the admission, the next server is still listed, the first stays running', async () => {
+        vi.useFakeTimers()
+        addStdio('s1', 'First')
+        addStdio('s2', 'Second')
+        sh.silentList.add('cmd-s1')
+        sh.tools.set('cmd-s2', [tool('two')])
+        const pending = list()
+        await until(() => sh.children.length === 1 && sh.children[0].writes.some((write) => write.includes('tools/list')))
+
+        await vi.advanceTimersByTimeAsync(SERVER_LISTING_BUDGET_MS)
+        const listing = await pending
+
+        expect(keys(listing)).toEqual(['timedOut:s1'])
+        expect(textOf(listing, 'timedOut:s1')).toBe(language.utility.servers.timedOut('First'))
+        expect(names(listing)).toEqual(['two'])
+        expect(sh.children).toHaveLength(2)
+        expect(sh.children[0].killed).toBe(0)
+    })
+
+    test('T27g (ii) a server that answers a ping but never `initialize`: timedOut, the child is killed at the start bound, and the next server is still listed', async () => {
+        vi.useFakeTimers()
+        addStdio('s1', 'First')
+        addStdio('s2', 'Second')
+        sh.silentInit.add('cmd-s1')
+        sh.tools.set('cmd-s2', [tool('two')])
+        const pending = list()
+        await until(() => sh.children.length === 1 && sh.children[0].writes.some((write) => write.includes('initialize')))
+
+        await vi.advanceTimersByTimeAsync(Math.max(SERVER_LISTING_BUDGET_MS, WORKSPACE_STDIO_START_MS))
+        const listing = await pending
+
+        expect(keys(listing)).toEqual(['timedOut:s1'])
+        expect(names(listing)).toEqual(['two'])
+        expect(sh.children[0].killed).toBe(1)
+    })
+
+    test('T27g (ii-j) a second listing that joins the hung start 5 s later also gets timedOut, not unreachable', async () => {
+        vi.useFakeTimers()
+        addStdio('s1', 'First')
+        sh.silentInit.add('cmd-s1')
+        const first = list()
+        await until(() => sh.children.length === 1 && sh.children[0].writes.some((write) => write.includes('initialize')))
+        await vi.advanceTimersByTimeAsync(5_000)
+        const second = listIn(newRun())
+        await vi.advanceTimersByTimeAsync(0)
+
+        await vi.advanceTimersByTimeAsync(WORKSPACE_STDIO_START_MS)
+        const [one, two] = await Promise.all([first, second])
+
+        expect(keys(one)).toEqual(['timedOut:s1'])
+        expect(keys(two)).toEqual(['timedOut:s1'])
+        expect(sh.children).toHaveLength(1)
+        expect(sh.children[0].killed).toBe(1)
+    })
+
+    test('T60s a stdio server invalidated while the next server\'s consent is open offers no tools and gives exactly one serverChanged', async () => {
+        addStdio('s1', 'First')
+        addStdio('s2', 'Second')
+        sh.tools.set('cmd-s1', [tool('one')])
+        sh.tools.set('cmd-s2', [tool('two')])
+        h.policy = (message) => message.includes('Second') ? null : true
+        const pending = list()
+        await vi.waitFor(() => expect(h.open).toHaveLength(1))
+
+        invalidateServerClients('s1')
+        h.open[0](true)
+        const listing = await pending
+
+        expect(names(listing)).toEqual(['two'])
+        expect(keys(listing)).toEqual(['serverChanged:s1'])
+        expect(sh.children[0].killed).toBe(1)
+    })
+
+    test('T60t a server that idled out while the next server\'s consent was open still offers its tools, and its next call starts it again without asking', async () => {
+        vi.useFakeTimers()
+        addStdio('s1', 'First')
+        addStdio('s2', 'Second')
+        sh.tools.set('cmd-s1', [tool('one')])
+        sh.tools.set('cmd-s2', [tool('two')])
+        h.policy = (message) => message.includes('Second') ? null : true
+        const pending = list()
+        await until(() => h.open.length === 1)
+
+        await vi.advanceTimersByTimeAsync(WORKSPACE_STDIO_IDLE_MS)
+        expect(sh.children[0].killed).toBe(1)
+        h.open[0](true)
+        const listing = await pending
+
+        expect(names(listing)).toEqual(['one', 'two'])
+        expect(keys(listing)).toEqual([])
+        toolLoop.workspace = { id: 'w' }
+        toolLoop.advertised = new Set([advertisedToolKey('one', stdioUrlOf('s1'))])
+        const used = await callWorkspaceStdio(stdioUrlOf('s1'), 'one', {}, toolLoop, { desktop: true, connectionKey })
+        expect(used.ok).toBe(true)
+        expect(sh.children.filter((child) => child.command === 'cmd-s1')).toHaveLength(2)
+        expect(h.prompts).toHaveLength(2)
+    })
+
+    test('T60t (close) a server whose program exited while the next server\'s consent was open still offers its tools', async () => {
+        addStdio('s1', 'First')
+        addStdio('s2', 'Second')
+        sh.tools.set('cmd-s1', [tool('one')])
+        sh.tools.set('cmd-s2', [tool('two')])
+        h.policy = (message) => message.includes('Second') ? null : true
+        const pending = list()
+        await vi.waitFor(() => expect(h.open).toHaveLength(1))
+
+        for (const handler of sh.children[0].closeHandlers) {
+            handler()
+        }
+        h.open[0](true)
+        const listing = await pending
+
+        expect(names(listing)).toEqual(['one', 'two'])
+        expect(keys(listing)).toEqual([])
+    })
+
+    test('T-DN a decline shows nothing on the run that asked, `declinedOnPage` on the later runs, and the question again after the reset', async () => {
+        addStdio('s1', 'First')
+        h.policy = () => false
+
+        const first = await listIn(newRun())
+        expect(first).toEqual({ tools: [], notices: [] })
+        expect(h.prompts).toHaveLength(1)
+
+        const second = await listIn(newRun())
+        expect(keys(second)).toEqual(['declinedOnPage:s1'])
+        expect(textOf(second, 'declinedOnPage:s1')).toBe(language.utility.servers.declinedOnPage('First'))
+        expect(h.prompts).toHaveLength(1)
+        expect(sh.children).toEqual([])
+
+        resetWorkspaceStdioDecline({ workspaceId: 'w', entryId: 's1' })
+        const third = await listIn(newRun())
+        expect(third).toEqual({ tools: [], notices: [] })
+        expect(h.prompts).toHaveLength(2)
+    })
+
+    test('T-DN a run that shared the prompt of the run that asked shows no notice either', async () => {
+        addStdio('s1', 'First')
+        h.policy = () => null
+        const one = listIn(newRun())
+        const two = listIn(newRun())
+        await vi.waitFor(() => expect(h.open).toHaveLength(1))
+
+        h.open[0](false)
+        const [a, b] = await Promise.all([one, two])
+
+        expect(a).toEqual({ tools: [], notices: [] })
+        expect(b).toEqual({ tools: [], notices: [] })
+        expect(h.prompts).toHaveLength(1)
+    })
+
+    test('T59b-l a listing that meets the restore seal offers no tools, shows no notice, asks nothing and starts nothing', async () => {
+        addStdio('s1', 'First')
+        const cleared = await clearWorkspaceStdioApprovalsForRestore()
+        try {
+            const listing = await list()
+
+            expect(listing).toEqual({ tools: [], notices: [] })
+            expect(h.prompts).toEqual([])
+            expect(sh.children).toEqual([])
+        } finally {
+            if (cleared.ok) {
+                cleared.release()
+            }
+        }
     })
 })

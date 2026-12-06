@@ -1026,7 +1026,11 @@ export const languageSpanish = {
         "mcpStdioConsentArgument": (index: number, argument: string) => `Argumento ${index}: ${argument}`,
         "mcpStdioConsentEnvironment": (name: string, value: string) => `Variable de entorno ${name}: ${value}`,
         "mcpStdioConsentQuestion": "¿Iniciar este programa con estos argumentos? Permítelo solo si confías en el origen de este módulo: un programa que inicies puede leer y modificar archivos de este dispositivo.",
+        "mcpWorkspaceStdioConsent": (server: string, workspace: string) => `El servidor ${server} del espacio de trabajo ${workspace} quiere iniciar un programa en este dispositivo para proporcionar herramientas MCP.`,
+        "mcpStdioConsentSecretEnvironment": (name: string) => `Variable de entorno ${name}: (secreto)`,
+        "mcpWorkspaceStdioConsentQuestion": "¿Iniciar este programa con estos argumentos? Permítelo solo si confías en este servidor: un programa que inicies puede leer y modificar archivos de este dispositivo.",
         "mcpStdioApprovalsUnreadable": (location: string) => `No se pudieron leer las aprobaciones guardadas de los programas MCP, así que se dejaron sin modificar y no se guardará ninguna aprobación hasta que se reinicie la aplicación. Se te preguntará de nuevo por cada programa. Ubicación: ${location}`,
+        "mcpStdioApprovalsNotCleared": (location: string) => `No se pudieron leer las aprobaciones guardadas de los programas MCP, así que la restauración las dejó sin modificar. Los servidores del espacio de trabajo preguntarán de nuevo antes de iniciar un programa. Ubicación: ${location}`,
         "workspaceToolGrantsUnreadable": (location: string) => `No se pudieron leer las aprobaciones guardadas de «permitir siempre» de las herramientas del espacio de trabajo, así que el archivo guardado se dejó sin modificar. Las aprobaciones que des ahora se conservan solo en la memoria: duran hasta que se reinicie la aplicación y no se guardan. Ubicación: ${location}`,
         "workspaceToolGrantNotSaved": "Esta aprobación no se guardó, así que se te preguntará de nuevo la próxima vez.",
         "toolAuditUnwritable": "No se puede guardar el registro de aprobaciones",
@@ -5037,6 +5041,7 @@ export const languageSpanish = {
     rtbRestoreInstalling: "Cargando el respaldo...",
     rtbRestoreCopiedKept: "Es posible que algunas imágenes o archivos multimedia de chat del respaldo ya se hayan agregado o reemplazado. Permanecen en este dispositivo, y al restaurar de nuevo el mismo respaldo se omiten los que ya están.",
     toolGrantsClearFailed: (detail: string) => `No se restauró el respaldo. No se pudieron borrar las aprobaciones guardadas de «permitir siempre» de las herramientas del espacio de trabajo (${detail}), y una restauración debe borrarlas primero para que los espacios de trabajo restaurados vuelvan a preguntar. No se cambió nada de tus datos actuales. Puedes intentarlo de nuevo.`,
+    mcpStdioApprovalsClearFailed: (detail: string) => `No se restauró el respaldo. No se pudieron borrar las aprobaciones guardadas para iniciar programas de servidores del espacio de trabajo (${detail}), y una restauración debe borrarlas primero para que los servidores de los espacios de trabajo restaurados vuelvan a preguntar antes de iniciar un programa. Las aprobaciones guardadas de «permitir siempre» de las herramientas del espacio de trabajo ya se borraron. No se cambió nada más de tus datos actuales. Puedes intentarlo de nuevo.`,
     rtbRestoreLeftOut: (lines: string[]) => `El respaldo se restauró, excepto lo siguiente:\n\n${lines.join('\n')}`,
     rtbRestoreLineNewerParts: (names: string[]) => `- Partes creadas por una versión más reciente de RisuTanium. No se restauraron y solo permanecen en el archivo de respaldo: ${names.join(', ')}`,
     rtbRestoreLineOmittedUnits: (count: number) => `- ${count === 1 ? '1 elemento dañado (un preset de tareas o una alternativa de chat) sin el que' : `${count} elementos dañados (presets de tareas o alternativas de chat) sin los que`} se creó el respaldo`,
@@ -5732,6 +5737,7 @@ export const languageSpanish = {
             appOnly: "Los servidores de espacio de trabajo solo funcionan en la aplicación, no en un navegador. Sus herramientas no están disponibles en esta respuesta.",
             serverChanged: (server: string) => `${server} cambió mientras esta respuesta se iniciaba. Sus herramientas no están disponibles en esta respuesta.`,
             timedOut: (server: string) => `${server} no respondió en 20 segundos.`,
+            declinedOnPage: (server: string) => `${server} no se inició porque lo rechazaste. Reinicia la aplicación para que se te pregunte de nuevo.`,
             unavailableEntry: "Un servidor activado en este espacio de trabajo no existe o necesita una versión más reciente de la aplicación.",
             skippedTools: (server: string, count: number) => count === 1
                 ? `Se omitió 1 herramienta de ${server}: nombre no válido o duplicado.`
