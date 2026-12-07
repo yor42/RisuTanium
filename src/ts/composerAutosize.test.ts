@@ -41,7 +41,7 @@ describe('fitHeight', () => {
         ['insert in the middle', 'ac', 'abc'],
     ])('re-measures on %s', (_n, prev, next) => {
         const { el, log } = makeEl(() => 30)
-        fitHeight(el, prev, next, 44)
+        fitHeight(el, at(prev), next, 44)
         expect(log).toEqual(['0', '30px'])
     })
     it('re-measures when the width changed since the last fit', () => {
