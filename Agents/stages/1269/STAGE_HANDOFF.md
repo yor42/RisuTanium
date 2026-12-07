@@ -40,3 +40,10 @@ Each stage session reads PLAN.md (Summary, Approach and stages, stage table, Exp
 - No open product questions.
 - The plan is about 130 KB, far above the usual by-reference size; it was kept whole because cutting dropped required test and mutant rows.
 - Follow-ups: retry cap for repeated changed-file refusals (MC-8009(4)); Android SAF (MC-8003); the 8.3 deny-rule follow-up if T6-1's probe shows it works.
+
+## Update 2026-12-07: T6-2/T6-3 re-plan (docs-only PR, branch claude/1269-t6-plan, Refs #1269)
+
+- Merged since this handoff: T6-G (#1384) and T6-1 (#1394); see STAGE_TG_HANDOFF.md and STAGE_T1_HANDOFF.md. T6-2 and T6-3 were never staged.
+- PLAN.md gains a "v10 addendum": T6-2 and T6-3 re-split into T6-1b, T6-2a, T6-2b, T6-3a, T6-3b with owned files, locales, probes and order. Contracts A1-A12 are unchanged. MC-8860..8863 in `Agents/mc/1269.md`.
+- Maintainer rulings: hard secret floor kept (MC-8861); #1395 gets its own stage (MC-8862); bind refusals stay hard (MC-8863). "Deletes are final" is already settled by MC-8000; Android SAF stays a later ticket (MC-8003).
+- Next: the maintainer picks which stage to start (T6-1b first, then T6-2a); each stage session reads PLAN.md plus its handoffs. No open product questions. Shared-file rule: #1490 (#1268 S4) is open on toolAuthorize.ts and toolCapability.ts; the later merge rebases.
