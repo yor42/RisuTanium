@@ -1,0 +1,9771 @@
+{
+ "T1/S-casc": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "pearl found",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "secret lava stash",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "coral reef",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "dragon note",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "amber text mentions coral",
+     "role": "system",
+     "order": 100,
+     "tokens": 25,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Ken the knight mentions amber",
+     "role": "system",
+     "order": 100,
+     "tokens": 29,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{user}}:a knight arrives at dawn\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "ken the knight mentions amber",
+     "source": "lorebook L1",
+     "activated": "amber"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "coral reef",
+     "source": "lorebook L4",
+     "activated": "reef"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:Ken the knight mentions amber",
+    "tokenize:Ken the knight mentions amber",
+    "parse:amber text mentions coral",
+    "tokenize:amber text mentions coral",
+    "parse:dragon note",
+    "tokenize:dragon note",
+    "parse:coral reef",
+    "tokenize:coral reef",
+    "parse:secret lava stash",
+    "tokenize:secret lava stash",
+    "parse:pearl found",
+    "tokenize:pearl found"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "pearl found",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "secret lava stash",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "coral reef",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "dragon note",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "amber text mentions coral",
+     "role": "system",
+     "order": 100,
+     "tokens": 25,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Ken the knight mentions amber",
+     "role": "system",
+     "order": 100,
+     "tokens": 29,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{user}}:a knight arrives at dawn\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "ken the knight mentions amber",
+     "source": "lorebook L1",
+     "activated": "amber"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "coral reef",
+     "source": "lorebook L4",
+     "activated": "reef"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    },
+    {
+     "prompt": "amber text mentions coral",
+     "source": "lorebook L2",
+     "activated": "coral"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 8,
+      "characterCount": 8,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 29
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "amber",
+          "at": {
+           "entry": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 25
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "coral",
+          "at": {
+           "entry": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 10
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "coral",
+          "at": {
+           "entry": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 17
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "reef",
+          "at": {
+           "entry": 4
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "coral",
+          "at": {
+           "entry": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "coral",
+          "at": {
+           "entry": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       0,
+       6,
+       4,
+       3,
+       2,
+       1
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "2d7a9ee62069c6b62b0f0338680f6735",
+  "subjectDigest": "bc34ce10e24585ac3ade6871b58ce5e5",
+  "viewDigest": "bc34ce10e24585ac3ade6871b58ce5e5"
+ },
+ "T1/S-casc-off": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "mentions jade",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain dragon mentions onyx",
+     "role": "system",
+     "order": 100,
+     "tokens": 26,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "amber via recursive",
+     "role": "system",
+     "order": 100,
+     "tokens": 19,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Ken mentions amber",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{user}}:a knight arrives at dawn\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "ken mentions amber",
+     "source": "lorebook L0",
+     "activated": "amber"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:Ken mentions amber",
+    "tokenize:Ken mentions amber",
+    "parse:amber via recursive",
+    "tokenize:amber via recursive",
+    "parse:plain dragon mentions onyx",
+    "tokenize:plain dragon mentions onyx",
+    "parse:mentions jade",
+    "tokenize:mentions jade"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "mentions jade",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain dragon mentions onyx",
+     "role": "system",
+     "order": 100,
+     "tokens": 26,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "amber via recursive",
+     "role": "system",
+     "order": 100,
+     "tokens": 19,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Ken mentions amber",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{user}}:a knight arrives at dawn\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "ken mentions amber",
+     "source": "lorebook L0",
+     "activated": "amber"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon sleeps beside the old gate\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 6,
+      "characterCount": 6,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 18
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "amber",
+          "at": {
+           "entry": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 19
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 26
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       4,
+       2,
+       1,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "dd61dc2a1c7d91cf3b9067def498ce2e",
+  "subjectDigest": "f8bfaf39ee03f5086cdcfe4ab6ed3a2a",
+  "viewDigest": "f8bfaf39ee03f5086cdcfe4ab6ed3a2a"
+ },
+ "T1/S-case": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 9",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L9",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 7",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 6",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 4",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 3",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 2",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Mixed CASE Token",
+     "role": "system",
+     "order": 100,
+     "tokens": 16,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:a dragon roars at dawn\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{Char}}:a DRAGON roars at dawn\u0001",
+     "source": "message 0 by char",
+     "activated": "DRAGON"
+    },
+    {
+     "prompt": "\u0001{{User}}:A Knight rides at noon\u0001",
+     "source": "message 1 by user",
+     "activated": "Knight"
+    },
+    {
+     "prompt": "\u0001{{user}}:a knight rides at noon\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "Mixed CASE Token",
+     "source": "lorebook L0",
+     "activated": "Token"
+    },
+    {
+     "prompt": "mixed case token",
+     "source": "lorebook L0",
+     "activated": "token"
+    },
+    {
+     "prompt": "Mixed CASE Token",
+     "source": "lorebook L0",
+     "activated": "CASE Token"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 9,
+     "name": "L9"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:Mixed CASE Token",
+    "tokenize:Mixed CASE Token",
+    "parse:case entry 2",
+    "tokenize:case entry 2",
+    "parse:case entry 3",
+    "tokenize:case entry 3",
+    "parse:case entry 4",
+    "tokenize:case entry 4",
+    "parse:case entry 6",
+    "tokenize:case entry 6",
+    "parse:case entry 7",
+    "tokenize:case entry 7",
+    "parse:case entry 9",
+    "tokenize:case entry 9"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 9",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L9",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 7",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 6",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 4",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 3",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "case entry 2",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Mixed CASE Token",
+     "role": "system",
+     "order": 100,
+     "tokens": 16,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:a dragon roars at dawn\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{Char}}:a DRAGON roars at dawn\u0001",
+     "source": "message 0 by char",
+     "activated": "DRAGON"
+    },
+    {
+     "prompt": "\u0001{{User}}:A Knight rides at noon\u0001",
+     "source": "message 1 by user",
+     "activated": "Knight"
+    },
+    {
+     "prompt": "\u0001{{user}}:a knight rides at noon\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "Mixed CASE Token",
+     "source": "lorebook L0",
+     "activated": "Token"
+    },
+    {
+     "prompt": "mixed case token",
+     "source": "lorebook L0",
+     "activated": "token"
+    },
+    {
+     "prompt": "Mixed CASE Token",
+     "source": "lorebook L0",
+     "activated": "CASE Token"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 9,
+     "name": "L9"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 10,
+      "characterCount": 10,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 16
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "DRAGON",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "Knight",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "Token",
+          "at": {
+           "entry": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "token",
+          "at": {
+           "entry": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 8,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 9,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "CASE Token",
+          "at": {
+           "entry": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 8,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       9,
+       7,
+       6,
+       4,
+       3,
+       2,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "0feec390165e1ab90fec31ae24a8e8d9",
+  "subjectDigest": "d6d299f7b34026281b165f4bf6702819",
+  "viewDigest": "d6d299f7b34026281b165f4bf6702819"
+ },
+ "T1/S-child": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "original late",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "fog mist",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L5",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "original two",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "original one",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the knight sleeps\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight sleeps\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "fog mist",
+     "source": "lorebook L5",
+     "activated": "mist"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6",
+     "entryId": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 5,
+     "name": "L5"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L2",
+     "entryId": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0",
+     "entryId": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:original one",
+    "tokenize:original one",
+    "parse:original two",
+    "tokenize:original two",
+    "parse:fog mist",
+    "tokenize:fog mist",
+    "parse:original late",
+    "tokenize:original late"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "original late",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "fog mist",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L5",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "original two",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "original one",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the knight sleeps\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight sleeps\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "fog mist",
+     "source": "lorebook L5",
+     "activated": "mist"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6",
+     "entryId": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 5,
+     "name": "L5"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L2",
+     "entryId": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0",
+     "entryId": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 8,
+      "characterCount": 8,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 1,
+      "child": "originalActive",
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": "linked",
+      "alwaysActive": true,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 4,
+      "child": "noOriginal",
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 8
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "mist",
+          "at": {
+           "entry": 5
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 7,
+      "child": "originalActive",
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": "originalActive",
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 4,
+      "child": "noOriginal",
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 7,
+      "child": "originalActive",
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       6,
+       5,
+       3,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "7976e4147f4ac06668607b6df3426b52",
+  "subjectDigest": "ae952f549d35f2fb0966f7c1f29d1f57",
+  "viewDigest": "ae952f549d35f2fb0966f7c1f29d1f57"
+ },
+ "T1/S-cjk": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex mode plain key",
+     "role": "system",
+     "order": 100,
+     "tokens": 20,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "latin key",
+     "role": "system",
+     "order": 100,
+     "tokens": 9,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "prefix of the first word",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "word start after a space",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:ab 한국어 학교 가나다\u0001",
+     "source": "message 0 by char",
+     "activated": "학교"
+    },
+    {
+     "prompt": "\u0001{{char}}:ab 한국어 학교 가나다\u0001",
+     "source": "message 0 by char",
+     "activated": "한국"
+    },
+    {
+     "prompt": "\u0001{{user}}:lorem 한글 ipsum\u0001",
+     "source": "message 1 by user",
+     "activated": "lorem"
+    },
+    {
+     "prompt": "\u0001{{char}}:ab 한국어 학교 가나다\u0001",
+     "source": "message 0 by char",
+     "activated": "학교"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:word start after a space",
+    "tokenize:word start after a space",
+    "parse:prefix of the first word",
+    "tokenize:prefix of the first word",
+    "parse:latin key",
+    "tokenize:latin key",
+    "parse:regex mode plain key",
+    "tokenize:regex mode plain key"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex mode plain key",
+     "role": "system",
+     "order": 100,
+     "tokens": 20,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "latin key",
+     "role": "system",
+     "order": 100,
+     "tokens": 9,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "prefix of the first word",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "word start after a space",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:ab 한국어 학교 가나다\u0001",
+     "source": "message 0 by char",
+     "activated": "학교"
+    },
+    {
+     "prompt": "\u0001{{char}}:ab 한국어 학교 가나다\u0001",
+     "source": "message 0 by char",
+     "activated": "한국"
+    },
+    {
+     "prompt": "\u0001{{user}}:lorem 한글 ipsum\u0001",
+     "source": "message 1 by user",
+     "activated": "lorem"
+    },
+    {
+     "prompt": "\u0001{{char}}:ab 한국어 학교 가나다\u0001",
+     "source": "message 0 by char",
+     "activated": "학교"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 8,
+      "characterCount": 8,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "학교",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 24
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "한국",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 24
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "lorem",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 9
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "학교",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 20
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       6,
+       4,
+       2,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "3464105c47cf2a54c04e80944dbfd707",
+  "subjectDigest": "78250542784e2264d89ef53b1383a5ad",
+  "viewDigest": "78250542784e2264d89ef53b1383a5ad"
+ },
+ "T1/S-cjk-strip": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex mode: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 42,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 37,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    },
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:plain: stripped lower-cased text only",
+    "tokenize:plain: stripped lower-cased text only",
+    "parse:regex mode: stripped lower-cased text only",
+    "tokenize:regex mode: stripped lower-cased text only"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex mode: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 42,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 37,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    },
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 4,
+      "characterCount": 4,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "lorem",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 37
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "lorem",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 42
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       2,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "c8030153c2286ff13d2981b1fd59e406",
+  "subjectDigest": "267abfac2f13f28e2dcc6958245cb05c",
+  "viewDigest": "267abfac2f13f28e2dcc6958245cb05c"
+ },
+ "T1/S-cmt": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "final sigma at the data edge of a recursed text",
+     "role": "system",
+     "order": 100,
+     "tokens": 47,
+     "priority": 100,
+     "source": "L8",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "amber seen through stripped content",
+     "role": "system",
+     "order": 100,
+     "tokens": 35,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Tale {{// x}} of amber {{comment:zorp}} Sigma ΑΣ",
+     "role": "system",
+     "order": 100,
+     "tokens": 48,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "final sigma in a message",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "phrase key, spaces dropped",
+     "role": "system",
+     "order": 100,
+     "tokens": 26,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "hit on the message of a // name",
+     "role": "system",
+     "order": 100,
+     "tokens": 31,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "hit on the message of a // username",
+     "role": "system",
+     "order": 100,
+     "tokens": 35,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001:the knight wields  a sword  end\u0001",
+     "source": "message 0 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001:dragon οδος αστηρ {{// multi\nline}} x\u0001",
+     "source": "message 1 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001:the knight wields  a sword  end\u0001",
+     "source": "message 0 by user",
+     "activated": "a sword"
+    },
+    {
+     "prompt": "\u0001:dragon οδος αστηρ {{// multi\nline}} x\u0001",
+     "source": "message 1 by char",
+     "activated": "οδος"
+    },
+    {
+     "prompt": "\u0001:the knight wields  a sword  end\u0001",
+     "source": "message 0 by user",
+     "activated": "sword"
+    },
+    {
+     "prompt": "tale  of amber  sigma ας",
+     "source": "lorebook L6",
+     "activated": "amber"
+    },
+    {
+     "prompt": "tale  of amber  sigma ας",
+     "source": "lorebook L6",
+     "activated": "ας"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 8,
+     "name": "L8"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:hit on the message of a // username",
+    "tokenize:hit on the message of a // username",
+    "parse:hit on the message of a // name",
+    "tokenize:hit on the message of a // name",
+    "parse:phrase key, spaces dropped",
+    "tokenize:phrase key, spaces dropped",
+    "parse:final sigma in a message",
+    "tokenize:final sigma in a message",
+    "parse:Tale {{// x}} of amber {{comment:zorp}} Sigma ΑΣ",
+    "tokenize:Tale {{// x}} of amber {{comment:zorp}} Sigma ΑΣ",
+    "parse:amber seen through stripped content",
+    "tokenize:amber seen through stripped content",
+    "parse:final sigma at the data edge of a recursed text",
+    "tokenize:final sigma at the data edge of a recursed text"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "final sigma at the data edge of a recursed text",
+     "role": "system",
+     "order": 100,
+     "tokens": 47,
+     "priority": 100,
+     "source": "L8",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "amber seen through stripped content",
+     "role": "system",
+     "order": 100,
+     "tokens": 35,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Tale {{// x}} of amber {{comment:zorp}} Sigma ΑΣ",
+     "role": "system",
+     "order": 100,
+     "tokens": 48,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "final sigma in a message",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "phrase key, spaces dropped",
+     "role": "system",
+     "order": 100,
+     "tokens": 26,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "hit on the message of a // name",
+     "role": "system",
+     "order": 100,
+     "tokens": 31,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "hit on the message of a // username",
+     "role": "system",
+     "order": 100,
+     "tokens": 35,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001:the knight wields  a sword  end\u0001",
+     "source": "message 0 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001:dragon οδος αστηρ {{// multi\nline}} x\u0001",
+     "source": "message 1 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001:the knight wields  a sword  end\u0001",
+     "source": "message 0 by user",
+     "activated": "a sword"
+    },
+    {
+     "prompt": "\u0001:dragon οδος αστηρ {{// multi\nline}} x\u0001",
+     "source": "message 1 by char",
+     "activated": "οδος"
+    },
+    {
+     "prompt": "\u0001:the knight wields  a sword  end\u0001",
+     "source": "message 0 by user",
+     "activated": "sword"
+    },
+    {
+     "prompt": "tale  of amber  sigma ας",
+     "source": "lorebook L6",
+     "activated": "amber"
+    },
+    {
+     "prompt": "tale  of amber  sigma ας",
+     "source": "lorebook L6",
+     "activated": "ας"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 8,
+     "name": "L8"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 11,
+      "characterCount": 11,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 35
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 31
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "a sword",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 26
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "οδος",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 24
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "sword",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 48
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "amber",
+          "at": {
+           "entry": 6
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 35
+     },
+     {
+      "index": 8,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "ας",
+          "at": {
+           "entry": 6
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 47
+     },
+     {
+      "index": 9,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 10,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 9,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 10,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       8,
+       7,
+       6,
+       4,
+       3,
+       1,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "01ed1a9cfca387c746d62c72269ac6e2",
+  "subjectDigest": "f9c4aa9e6da4cb05c4ad4d049da49c91",
+  "viewDigest": "f9c4aa9e6da4cb05c4ad4d049da49c91"
+ },
+ "T1/S-const": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "low",
+     "role": "system",
+     "order": 100,
+     "tokens": 3,
+     "priority": -1000,
+     "source": "L12",
+     "inject": null
+    },
+    {
+     "depth": 4,
+     "pos": "depth",
+     "prompt": "depth entry",
+     "role": "user",
+     "order": 100,
+     "tokens": 11,
+     "priority": 7,
+     "source": "L9",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "roll one",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L5",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "target body append me",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "target",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "ui off",
+     "role": "system",
+     "order": 100,
+     "tokens": 6,
+     "priority": 100,
+     "source": "L8",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "roll two",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "spent",
+     "role": "system",
+     "order": 100,
+     "tokens": 5,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "keeps",
+     "role": "system",
+     "order": 100,
+     "tokens": 5,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "forced",
+     "role": "system",
+     "order": 100,
+     "tokens": 6,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "always body",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 12,
+     "name": "L12"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 9,
+     "name": "L9"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 5,
+     "name": "L5"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 11,
+     "name": "target"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 8,
+     "name": "L8"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4",
+     "entryId": "id-dn"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 10,
+     "name": "injector"
+    }
+   ],
+   "disabledUIPrompts": [
+    "system_prompt"
+   ],
+   "recalled": null,
+   "scriptstate": {
+    "$__internal_ka_33": "true",
+    "$__internal_da_id-dn": "true"
+   },
+   "probe": null,
+   "log": [
+    "parse:always body",
+    "tokenize:always body",
+    "parse:forced",
+    "tokenize:forced",
+    "getChatVar:__internal_ka_33",
+    "parse:keeps",
+    "tokenize:keeps",
+    "setChatVar:__internal_ka_33=true",
+    "getChatVar:__internal_da_id-dn",
+    "parse:spent",
+    "tokenize:spent",
+    "setChatVar:__internal_da_id-dn=true",
+    "random",
+    "random",
+    "parse:roll two",
+    "tokenize:roll two",
+    "parse:ui off",
+    "tokenize:ui off",
+    "parse:depth entry",
+    "tokenize:depth entry",
+    "parse:append me",
+    "tokenize:append me",
+    "parse:target body",
+    "tokenize:target body",
+    "parse:low",
+    "tokenize:low",
+    "random",
+    "parse:roll one",
+    "tokenize:roll one"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "low",
+     "role": "system",
+     "order": 100,
+     "tokens": 3,
+     "priority": -1000,
+     "source": "L12",
+     "inject": null
+    },
+    {
+     "depth": 4,
+     "pos": "depth",
+     "prompt": "depth entry",
+     "role": "user",
+     "order": 100,
+     "tokens": 11,
+     "priority": 7,
+     "source": "L9",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "roll one",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L5",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "target body append me",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "target",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "ui off",
+     "role": "system",
+     "order": 100,
+     "tokens": 6,
+     "priority": 100,
+     "source": "L8",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "roll two",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "spent",
+     "role": "system",
+     "order": 100,
+     "tokens": 5,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "keeps",
+     "role": "system",
+     "order": 100,
+     "tokens": 5,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "forced",
+     "role": "system",
+     "order": 100,
+     "tokens": 6,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "always body",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 12,
+     "name": "L12"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 9,
+     "name": "L9"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 5,
+     "name": "L5"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 11,
+     "name": "target"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 8,
+     "name": "L8"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4",
+     "entryId": "id-dn"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 10,
+     "name": "injector"
+    }
+   ],
+   "disabledUIPrompts": [
+    "system_prompt"
+   ],
+   "recalled": null,
+   "scriptstate": {
+    "$__internal_ka_33": "true",
+    "$__internal_da_id-dn": "true"
+   },
+   "probe": {
+    "begin": [
+     {
+      "total": 13,
+      "characterCount": 13,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": true,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": "activate",
+      "probability": [],
+      "queries": [],
+      "activated": true,
+      "tokens": 6
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": "dont_activate",
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 5
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 5
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [
+       "probability"
+      ],
+      "forcedBy": null,
+      "probability": [
+       50
+      ],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [
+       "activate_only_after"
+      ],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [
+       50
+      ],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 8
+     },
+     {
+      "index": 8,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 6
+     },
+     {
+      "index": 9,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 10,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 9
+     },
+     {
+      "index": 11,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 12,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 3
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": "dont_activate",
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [
+       50
+      ],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 8
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [
+       "activate_only_after"
+      ],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": "dont_activate",
+      "probability": [],
+      "queries": [],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [
+       "activate_only_after"
+      ],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       12,
+       9,
+       5,
+       11,
+       8,
+       7,
+       4,
+       3,
+       1,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": [
+       {
+        "index": 10,
+        "into": 11
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "5f66e4546c18942cf87680c29637a889",
+  "subjectDigest": "ba18a76958778c0cfc167c8ac3098bec",
+  "viewDigest": "ba18a76958778c0cfc167c8ac3098bec"
+ },
+ "T1/S-depth": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "phrase in recursed text",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "messages only hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "zero depth, recursion only",
+     "role": "system",
+     "order": 100,
+     "tokens": 26,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "big depth hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "d1 hit quartz",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{user}}:m3 beta\u0001",
+     "source": "message 0 by user",
+     "activated": "beta"
+    },
+    {
+     "prompt": "\u0001{{char}}:m0 dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "d1 hit quartz",
+     "source": "lorebook L0",
+     "activated": "quartz"
+    },
+    {
+     "prompt": "\u0001{{user}}:m1 knight\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "d1 hit quartz",
+     "source": "lorebook L0",
+     "activated": "d1 hit"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:d1 hit quartz",
+    "tokenize:d1 hit quartz",
+    "parse:big depth hit",
+    "tokenize:big depth hit",
+    "parse:zero depth, recursion only",
+    "tokenize:zero depth, recursion only",
+    "parse:messages only hit",
+    "tokenize:messages only hit",
+    "parse:phrase in recursed text",
+    "tokenize:phrase in recursed text"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "phrase in recursed text",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "messages only hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "zero depth, recursion only",
+     "role": "system",
+     "order": 100,
+     "tokens": 26,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "big depth hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "d1 hit quartz",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{user}}:m3 beta\u0001",
+     "source": "message 0 by user",
+     "activated": "beta"
+    },
+    {
+     "prompt": "\u0001{{char}}:m0 dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "d1 hit quartz",
+     "source": "lorebook L0",
+     "activated": "quartz"
+    },
+    {
+     "prompt": "\u0001{{user}}:m1 knight\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "d1 hit quartz",
+     "source": "lorebook L0",
+     "activated": "d1 hit"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 8,
+      "characterCount": 8,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "beta",
+          "at": {
+           "message": 3
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "quartz",
+          "at": {
+           "entry": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 26
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 17
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "d1 hit",
+          "at": {
+           "entry": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 23
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       7,
+       6,
+       4,
+       2,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "6889069a7a5fa44e59a12851390b8f46",
+  "subjectDigest": "ab513bfd306dfad26901031bfe0dba97",
+  "viewDigest": "ab513bfd306dfad26901031bfe0dba97"
+ },
+ "T1/S-excl": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-hit suppressed",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "exclude miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "split across items kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the old castle stands\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:all-miss kept",
+    "tokenize:all-miss kept",
+    "parse:split across items kept",
+    "tokenize:split across items kept",
+    "parse:exclude miss kept",
+    "tokenize:exclude miss kept",
+    "parse:all-hit suppressed",
+    "tokenize:all-hit suppressed"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-hit suppressed",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "exclude miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "split across items kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the old castle stands\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 5,
+      "characterCount": 5,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         },
+         {
+          "key": "castle",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": false,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": false,
+        "hits": [
+         {
+          "key": "castle",
+          "at": {
+           "message": 0
+          }
+         },
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         },
+         {
+          "key": "castle",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 23
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": false,
+        "hits": []
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 17
+     },
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": false,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         },
+         {
+          "key": "castle",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 18
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       0,
+       4,
+       2,
+       1
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "cf6591ffd4c13a386f731b7d83342b83",
+  "subjectDigest": "e20b1dadc2213aab8ed91647a368ede5",
+  "viewDigest": "e20b1dadc2213aab8ed91647a368ede5"
+ },
+ "T1/S-excl-fw": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-hit suppressed",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "exclude miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "split across items kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the old castle stands\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:all-miss kept",
+    "tokenize:all-miss kept",
+    "parse:split across items kept",
+    "tokenize:split across items kept",
+    "parse:exclude miss kept",
+    "tokenize:exclude miss kept",
+    "parse:all-hit suppressed",
+    "tokenize:all-hit suppressed"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-hit suppressed",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "exclude miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "split across items kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "all-miss kept",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the old castle stands\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "castle"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the knight rides to the castle with dragon\u0001",
+     "source": "message 2 by char",
+     "activated": "knight"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 5,
+      "characterCount": 5,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         },
+         {
+          "key": "castle",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": false,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": false,
+        "hits": [
+         {
+          "key": "castle",
+          "at": {
+           "message": 0
+          }
+         },
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         },
+         {
+          "key": "castle",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 23
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": false,
+        "hits": []
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 17
+     },
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "excludeAll",
+        "result": false,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         },
+         {
+          "key": "castle",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 18
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "exclude",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       0,
+       4,
+       2,
+       1
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "cf6591ffd4c13a386f731b7d83342b83",
+  "subjectDigest": "e20b1dadc2213aab8ed91647a368ede5",
+  "viewDigest": "e20b1dadc2213aab8ed91647a368ede5"
+ },
+ "T1/S-group": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "user line",
+     "role": "system",
+     "order": 100,
+     "tokens": 9,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "explicit name",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "gone member",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "known member",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{ayla}}:dragon speaks\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{unknown character}}:knight speaks\u0001",
+     "source": "message 1 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{zed}}:named speaks\u0001",
+     "source": "message 3 by char",
+     "activated": "named"
+    },
+    {
+     "prompt": "\u0001{{user}}:hello\u0001",
+     "source": "message 2 by user",
+     "activated": "hello"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:known member",
+    "tokenize:known member",
+    "parse:gone member",
+    "tokenize:gone member",
+    "parse:explicit name",
+    "tokenize:explicit name",
+    "parse:user line",
+    "tokenize:user line"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "user line",
+     "role": "system",
+     "order": 100,
+     "tokens": 9,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "explicit name",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "gone member",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "known member",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{ayla}}:dragon speaks\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{unknown character}}:knight speaks\u0001",
+     "source": "message 1 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{zed}}:named speaks\u0001",
+     "source": "message 3 by char",
+     "activated": "named"
+    },
+    {
+     "prompt": "\u0001{{user}}:hello\u0001",
+     "source": "message 2 by user",
+     "activated": "hello"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 4,
+      "characterCount": 4,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "named",
+          "at": {
+           "message": 3
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "hello",
+          "at": {
+           "message": 2
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 9
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       3,
+       2,
+       1,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "a7c2b6cc26ccd6c55da35577a41969cb",
+  "subjectDigest": "36b8a9c7cf9e4bebe97e39135cf65042",
+  "viewDigest": "36b8a9c7cf9e4bebe97e39135cf65042"
+ },
+ "T1/S-recall": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "missed two",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "missed one",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "found one",
+     "role": "system",
+     "order": 100,
+     "tokens": 9,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:dragon here\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": [
+    {
+     "active": {
+      "depth": 0,
+      "pos": "",
+      "prompt": "missed one",
+      "role": "system",
+      "order": 100,
+      "tokens": 10,
+      "priority": 100,
+      "source": "L1",
+      "inject": null
+     },
+     "index": 1,
+     "used": {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 1,
+      "name": "L1"
+     }
+    },
+    {
+     "active": {
+      "depth": 0,
+      "pos": "",
+      "prompt": "missed two",
+      "role": "system",
+      "order": 100,
+      "tokens": 10,
+      "priority": 100,
+      "source": "L2",
+      "inject": null
+     },
+     "index": 2,
+     "used": {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 2,
+      "name": "L2"
+     }
+    }
+   ],
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:found one",
+    "tokenize:found one",
+    "parse:missed one",
+    "tokenize:missed one",
+    "parse:missed two",
+    "tokenize:missed two"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "found one",
+     "role": "system",
+     "order": 100,
+     "tokens": 9,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:dragon here\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 3,
+      "characterCount": 3,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 9
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "1b0f90e37920bd146f985e9d85769705",
+  "subjectDigest": "21d525e05aa99a56844193440ccc2ed9",
+  "viewDigest": "21d525e05aa99a56844193440ccc2ed9"
+ },
+ "T1/S-regex": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex on a recursed entry",
+     "role": "system",
+     "order": 100,
+     "tokens": 25,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain key hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "mixed list, regex second",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "sticky hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "g flag hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Regex Hit {{// c}} more",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{Char}}:A dragon and a draaagon roar. {{// hidden note}} Plain Text here\u0001",
+     "source": "message 0 by char",
+     "activated": "/dra+gon/i"
+    },
+    {
+     "prompt": "\u0001{{Char}}:A dragon and a draaagon roar. {{// hidden note}} Plain Text here\u0001",
+     "source": "message 0 by char",
+     "activated": "/dragon/g"
+    },
+    {
+     "prompt": "\u0001{{Char}}:A dragon and a draaagon roar. {{// hidden note}} Plain Text here\u0001",
+     "source": "message 0 by char",
+     "activated": "/^a dragon/iy"
+    },
+    {
+     "prompt": "\u0001{{User}}:The Knight said Hi there\u0001",
+     "source": "message 1 by user",
+     "activated": "/kni.ht/i"
+    },
+    {
+     "prompt": "\u0001{{char}}:a dragon and a draaagon roar.  plain text here\u0001",
+     "source": "message 0 by char",
+     "activated": "plain text"
+    },
+    {
+     "prompt": "Regex Hit {{// c}} more",
+     "source": "lorebook L0",
+     "activated": "/Regex Hit/"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:Regex Hit {{// c}} more",
+    "tokenize:Regex Hit {{// c}} more",
+    "parse:g flag hit",
+    "tokenize:g flag hit",
+    "parse:sticky hit",
+    "tokenize:sticky hit",
+    "parse:mixed list, regex second",
+    "tokenize:mixed list, regex second",
+    "parse:plain key hit",
+    "tokenize:plain key hit",
+    "parse:regex on a recursed entry",
+    "tokenize:regex on a recursed entry"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex on a recursed entry",
+     "role": "system",
+     "order": 100,
+     "tokens": 25,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain key hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 13,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "mixed list, regex second",
+     "role": "system",
+     "order": 100,
+     "tokens": 24,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "sticky hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "g flag hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "Regex Hit {{// c}} more",
+     "role": "system",
+     "order": 100,
+     "tokens": 23,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{Char}}:A dragon and a draaagon roar. {{// hidden note}} Plain Text here\u0001",
+     "source": "message 0 by char",
+     "activated": "/dra+gon/i"
+    },
+    {
+     "prompt": "\u0001{{Char}}:A dragon and a draaagon roar. {{// hidden note}} Plain Text here\u0001",
+     "source": "message 0 by char",
+     "activated": "/dragon/g"
+    },
+    {
+     "prompt": "\u0001{{Char}}:A dragon and a draaagon roar. {{// hidden note}} Plain Text here\u0001",
+     "source": "message 0 by char",
+     "activated": "/^a dragon/iy"
+    },
+    {
+     "prompt": "\u0001{{User}}:The Knight said Hi there\u0001",
+     "source": "message 1 by user",
+     "activated": "/kni.ht/i"
+    },
+    {
+     "prompt": "\u0001{{char}}:a dragon and a draaagon roar.  plain text here\u0001",
+     "source": "message 0 by char",
+     "activated": "plain text"
+    },
+    {
+     "prompt": "Regex Hit {{// c}} more",
+     "source": "lorebook L0",
+     "activated": "/Regex Hit/"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 9,
+      "characterCount": 9,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "/dra+gon/i",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 23
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "/dragon/g",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 10
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "/^a dragon/iy",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 10
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": [],
+        "invalidRegex": "/(/"
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "/kni.ht/i",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 24
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "plain text",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 13
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "/Regex Hit/",
+          "at": {
+           "entry": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 25
+     },
+     {
+      "index": 8,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": [],
+        "invalidRegex": "/(/"
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 8,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       7,
+       6,
+       4,
+       2,
+       1,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "3980acf9752ea1587fab8fe3562bc877",
+  "subjectDigest": "b9d94c97cb0497796dd70fd02c4717a3",
+  "viewDigest": "b9d94c97cb0497796dd70fd02c4717a3"
+ },
+ "T1/S-sel": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "additional two keys",
+     "role": "system",
+     "order": 100,
+     "tokens": 19,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "additional hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 14,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "list hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "second key ignored when not selective",
+     "role": "system",
+     "order": 100,
+     "tokens": 37,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "sel hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 7,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{user}}:hello world\u0001",
+     "source": "message 1 by user",
+     "activated": "hello"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:sel hit",
+    "tokenize:sel hit",
+    "parse:second key ignored when not selective",
+    "tokenize:second key ignored when not selective",
+    "parse:list hit",
+    "tokenize:list hit",
+    "parse:additional hit",
+    "tokenize:additional hit",
+    "parse:additional two keys",
+    "tokenize:additional two keys"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "additional two keys",
+     "role": "system",
+     "order": 100,
+     "tokens": 19,
+     "priority": 100,
+     "source": "L6",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "additional hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 14,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "list hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 8,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "second key ignored when not selective",
+     "role": "system",
+     "order": 100,
+     "tokens": 37,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "sel hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 7,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{user}}:hello world\u0001",
+     "source": "message 1 by user",
+     "activated": "hello"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon and the knight\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 6,
+     "name": "L6"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 7,
+      "characterCount": 7,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       },
+       {
+        "kind": "secondkey",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 7
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       },
+       {
+        "kind": "secondkey",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 37
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       },
+       {
+        "kind": "secondkey",
+        "result": true,
+        "hits": [
+         {
+          "key": "hello",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 8
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "additional",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 14
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "additional",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "additional",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       },
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 19
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       },
+       {
+        "kind": "secondkey",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "additional",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       6,
+       4,
+       3,
+       2,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "fca619af8ddd92861c71a49066ffeb2c",
+  "subjectDigest": "f9c94faae895cd01a45087becd82963e",
+  "viewDigest": "f9c94faae895cd01a45087becd82963e"
+ },
+ "T1/S-view": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "visible key three",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "visible key two",
+     "role": "system",
+     "order": 100,
+     "tokens": 15,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "visible key",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "hidden-only key",
+     "role": "system",
+     "order": 100,
+     "tokens": 15,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:alpha only in a hidden message\u0001",
+     "source": "message 0 by char",
+     "activated": "alpha"
+    },
+    {
+     "prompt": "\u0001{{char}}:beta visible dragon\u0001",
+     "source": "message 1 by char",
+     "activated": "beta"
+    },
+    {
+     "prompt": "\u0001{{char}}:beta visible dragon\u0001",
+     "source": "message 1 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{user}}:gamma\u0001",
+     "source": "message 2 by user",
+     "activated": "gamma"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:hidden-only key",
+    "tokenize:hidden-only key",
+    "parse:visible key",
+    "tokenize:visible key",
+    "parse:visible key two",
+    "tokenize:visible key two",
+    "parse:visible key three",
+    "tokenize:visible key three"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "visible key three",
+     "role": "system",
+     "order": 100,
+     "tokens": 17,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "visible key two",
+     "role": "system",
+     "order": 100,
+     "tokens": 15,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "visible key",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:beta visible dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "beta"
+    },
+    {
+     "prompt": "\u0001{{char}}:beta visible dragon\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{user}}:gamma\u0001",
+     "source": "message 1 by user",
+     "activated": "gamma"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 4,
+      "characterCount": 4,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "beta",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 15
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "gamma",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 17
+     },
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       3,
+       2,
+       1
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "9cd7068c726e564cc7bc93ee71fef5db",
+  "subjectDigest": "cf0999faf18b699b8604bd713a484c53",
+  "viewDigest": "fc1b72dde1dc38e5da9a7c9f6e82a42e"
+ },
+ "T1/S-word": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "spaces dropped in partial mode",
+     "role": "system",
+     "order": 100,
+     "tokens": 30,
+     "priority": 100,
+     "source": "L8",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "second key irrelevant",
+     "role": "system",
+     "order": 100,
+     "tokens": 21,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "after hyphen",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L5",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "hyphen boundary",
+     "role": "system",
+     "order": 100,
+     "tokens": 15,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "partial hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "phrase key",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "whole word",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon roars"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "drag"
+    },
+    {
+     "prompt": "\u0001{{user}}:a knight-errant at the castle\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{user}}:a knight-errant at the castle\u0001",
+     "source": "message 1 by user",
+     "activated": "errant"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "dragonfly"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "e dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 8,
+     "name": "L8"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 5,
+     "name": "L5"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:whole word",
+    "tokenize:whole word",
+    "parse:phrase key",
+    "tokenize:phrase key",
+    "parse:partial hit",
+    "tokenize:partial hit",
+    "parse:hyphen boundary",
+    "tokenize:hyphen boundary",
+    "parse:after hyphen",
+    "tokenize:after hyphen",
+    "parse:second key irrelevant",
+    "tokenize:second key irrelevant",
+    "parse:spaces dropped in partial mode",
+    "tokenize:spaces dropped in partial mode"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "spaces dropped in partial mode",
+     "role": "system",
+     "order": 100,
+     "tokens": 30,
+     "priority": 100,
+     "source": "L8",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "second key irrelevant",
+     "role": "system",
+     "order": 100,
+     "tokens": 21,
+     "priority": 100,
+     "source": "L7",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "after hyphen",
+     "role": "system",
+     "order": 100,
+     "tokens": 12,
+     "priority": 100,
+     "source": "L5",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "hyphen boundary",
+     "role": "system",
+     "order": 100,
+     "tokens": 15,
+     "priority": 100,
+     "source": "L4",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "partial hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 11,
+     "priority": 100,
+     "source": "L3",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "phrase key",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "whole word",
+     "role": "system",
+     "order": 100,
+     "tokens": 10,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon roars"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "drag"
+    },
+    {
+     "prompt": "\u0001{{user}}:a knight-errant at the castle\u0001",
+     "source": "message 1 by user",
+     "activated": "knight"
+    },
+    {
+     "prompt": "\u0001{{user}}:a knight-errant at the castle\u0001",
+     "source": "message 1 by user",
+     "activated": "errant"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "dragonfly"
+    },
+    {
+     "prompt": "\u0001{{char}}:the dragon roars, dragonfly flies, café menu\u0001",
+     "source": "message 0 by char",
+     "activated": "e dragon"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 8,
+     "name": "L8"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 7,
+     "name": "L7"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 5,
+     "name": "L5"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 4,
+     "name": "L4"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 3,
+     "name": "L3"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 11,
+      "characterCount": 11,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 10
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon roars",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 10
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "drag",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 11
+     },
+     {
+      "index": 4,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "knight",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 15
+     },
+     {
+      "index": 5,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "errant",
+          "at": {
+           "message": 1
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 12
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 7,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragonfly",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 21
+     },
+     {
+      "index": 8,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "e dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 30
+     },
+     {
+      "index": 9,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 10,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 6,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 9,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 10,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       8,
+       7,
+       5,
+       4,
+       3,
+       2,
+       1
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "381bc6508e3b9e84411150da22cb83db",
+  "subjectDigest": "848d2c6c2ced81da9f6d59904d16dc24",
+  "viewDigest": "848d2c6c2ced81da9f6d59904d16dc24"
+ },
+ "T1/S-word-ascii": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "ascii boundary hit two",
+     "role": "system",
+     "order": 100,
+     "tokens": 22,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain whole word",
+     "role": "system",
+     "order": 100,
+     "tokens": 16,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "ascii boundary hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:café dragon naïve\u0001",
+     "source": "message 0 by char",
+     "activated": "caf"
+    },
+    {
+     "prompt": "\u0001{{char}}:café dragon naïve\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:café dragon naïve\u0001",
+     "source": "message 0 by char",
+     "activated": "na"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:ascii boundary hit",
+    "tokenize:ascii boundary hit",
+    "parse:plain whole word",
+    "tokenize:plain whole word",
+    "parse:ascii boundary hit two",
+    "tokenize:ascii boundary hit two"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "ascii boundary hit two",
+     "role": "system",
+     "order": 100,
+     "tokens": 22,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain whole word",
+     "role": "system",
+     "order": 100,
+     "tokens": 16,
+     "priority": 100,
+     "source": "L1",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "ascii boundary hit",
+     "role": "system",
+     "order": 100,
+     "tokens": 18,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:café dragon naïve\u0001",
+     "source": "message 0 by char",
+     "activated": "caf"
+    },
+    {
+     "prompt": "\u0001{{char}}:café dragon naïve\u0001",
+     "source": "message 0 by char",
+     "activated": "dragon"
+    },
+    {
+     "prompt": "\u0001{{char}}:café dragon naïve\u0001",
+     "source": "message 0 by char",
+     "activated": "na"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 1,
+     "name": "L1"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 4,
+      "characterCount": 4,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "caf",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 18
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "dragon",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 16
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "na",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 22
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       2,
+       1,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "30297a31d37904b6fb572fc3c9c9d8ae",
+  "subjectDigest": "4a44debae032611c3b0ae8ebd7d60173",
+  "viewDigest": "4a44debae032611c3b0ae8ebd7d60173"
+ },
+ "T2": {
+  "unchanged": {
+   "none": {
+    "actives": [
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "hello matched",
+      "role": "system",
+      "order": 100,
+      "tokens": 13,
+      "priority": 100,
+      "source": "L3",
+      "inject": null
+     },
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "dragon wakes",
+      "role": "system",
+      "order": 100,
+      "tokens": 12,
+      "priority": 100,
+      "source": "L1",
+      "inject": null
+     }
+    ],
+    "matchLog": [
+     {
+      "prompt": "\u0001{{char}}:the dragon sleeps\u0001",
+      "source": "message 0 by char",
+      "activated": "dragon"
+     },
+     {
+      "prompt": "\u0001{{user}}:hello there\u0001",
+      "source": "message 1 by user",
+      "activated": "hello"
+     }
+    ],
+    "used": [
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 3,
+      "name": "L3"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 1,
+      "name": "L1"
+     }
+    ],
+    "disabledUIPrompts": [],
+    "recalled": null,
+    "scriptstate": null,
+    "probe": null,
+    "log": [
+     "parse:dragon wakes",
+     "tokenize:dragon wakes",
+     "parse:hello matched",
+     "tokenize:hello matched"
+    ]
+   },
+   "probe": {
+    "actives": [
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "hello matched",
+      "role": "system",
+      "order": 100,
+      "tokens": 13,
+      "priority": 100,
+      "source": "L3",
+      "inject": null
+     },
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "dragon wakes",
+      "role": "system",
+      "order": 100,
+      "tokens": 12,
+      "priority": 100,
+      "source": "L1",
+      "inject": null
+     }
+    ],
+    "matchLog": [
+     {
+      "prompt": "\u0001{{char}}:the dragon sleeps\u0001",
+      "source": "message 0 by char",
+      "activated": "dragon"
+     },
+     {
+      "prompt": "\u0001{{user}}:hello there\u0001",
+      "source": "message 1 by user",
+      "activated": "hello"
+     }
+    ],
+    "used": [
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 3,
+      "name": "L3"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 1,
+      "name": "L1"
+     }
+    ],
+    "disabledUIPrompts": [],
+    "recalled": null,
+    "scriptstate": null,
+    "probe": {
+     "begin": [
+      {
+       "total": 4,
+       "characterCount": 4,
+       "chatCount": 0,
+       "budget": 100000,
+       "scanDepth": 5
+      }
+     ],
+     "entries": [
+      {
+       "index": 0,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      },
+      {
+       "index": 1,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": true,
+         "hits": [
+          {
+           "key": "dragon",
+           "at": {
+            "message": 0
+           }
+          }
+         ]
+        }
+       ],
+       "activated": true,
+       "tokens": 12
+      },
+      {
+       "index": 2,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      },
+      {
+       "index": 3,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": true,
+         "hits": [
+          {
+           "key": "hello",
+           "at": {
+            "message": 1
+           }
+          }
+         ]
+        }
+       ],
+       "activated": true,
+       "tokens": 13
+      },
+      {
+       "index": 0,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      },
+      {
+       "index": 2,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      }
+     ],
+     "final": [
+      {
+       "kept": [
+        3,
+        1
+       ],
+       "cut": [],
+       "deadInjectors": [],
+       "merged": []
+      }
+     ]
+    },
+    "log": [
+     "parse:dragon wakes",
+     "tokenize:dragon wakes",
+     "parse:hello matched",
+     "tokenize:hello matched"
+    ]
+   }
+  },
+  "changed": {
+   "none": {
+    "actives": [
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "hello matched",
+      "role": "system",
+      "order": 100,
+      "tokens": 13,
+      "priority": 100,
+      "source": "L3",
+      "inject": null
+     },
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "amber found",
+      "role": "system",
+      "order": 100,
+      "tokens": 11,
+      "priority": 100,
+      "source": "L2",
+      "inject": null
+     },
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "dragon wakes",
+      "role": "system",
+      "order": 100,
+      "tokens": 12,
+      "priority": 100,
+      "source": "L1",
+      "inject": null
+     }
+    ],
+    "matchLog": [
+     {
+      "prompt": "\u0001{{char}}:the dragon sleeps\u0001",
+      "source": "message 0 by char",
+      "activated": "dragon"
+     },
+     {
+      "prompt": "\u0001{{mutant}}:hello amber\u0001",
+      "source": "message 1 by user",
+      "activated": "amber"
+     },
+     {
+      "prompt": "\u0001{{mutant}}:hello amber\u0001",
+      "source": "message 1 by user",
+      "activated": "hello"
+     }
+    ],
+    "used": [
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 3,
+      "name": "L3"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 2,
+      "name": "L2"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 1,
+      "name": "L1"
+     }
+    ],
+    "disabledUIPrompts": [],
+    "recalled": null,
+    "scriptstate": null,
+    "probe": null,
+    "log": [
+     "parse:dragon wakes",
+     "tokenize:dragon wakes",
+     "parse:amber found",
+     "tokenize:amber found",
+     "parse:hello matched",
+     "tokenize:hello matched"
+    ]
+   },
+   "probe": {
+    "actives": [
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "hello matched",
+      "role": "system",
+      "order": 100,
+      "tokens": 13,
+      "priority": 100,
+      "source": "L3",
+      "inject": null
+     },
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "amber found",
+      "role": "system",
+      "order": 100,
+      "tokens": 11,
+      "priority": 100,
+      "source": "L2",
+      "inject": null
+     },
+     {
+      "depth": 0,
+      "pos": "",
+      "prompt": "dragon wakes",
+      "role": "system",
+      "order": 100,
+      "tokens": 12,
+      "priority": 100,
+      "source": "L1",
+      "inject": null
+     }
+    ],
+    "matchLog": [
+     {
+      "prompt": "\u0001{{char}}:the dragon sleeps\u0001",
+      "source": "message 0 by char",
+      "activated": "dragon"
+     },
+     {
+      "prompt": "\u0001{{mutant}}:hello amber\u0001",
+      "source": "message 1 by user",
+      "activated": "amber"
+     },
+     {
+      "prompt": "\u0001{{mutant}}:hello amber\u0001",
+      "source": "message 1 by user",
+      "activated": "hello"
+     }
+    ],
+    "used": [
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 3,
+      "name": "L3"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 2,
+      "name": "L2"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
+      "index": 1,
+      "name": "L1"
+     }
+    ],
+    "disabledUIPrompts": [],
+    "recalled": null,
+    "scriptstate": null,
+    "probe": {
+     "begin": [
+      {
+       "total": 4,
+       "characterCount": 4,
+       "chatCount": 0,
+       "budget": 100000,
+       "scanDepth": 5
+      }
+     ],
+     "entries": [
+      {
+       "index": 0,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      },
+      {
+       "index": 1,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": true,
+         "hits": [
+          {
+           "key": "dragon",
+           "at": {
+            "message": 0
+           }
+          }
+         ]
+        }
+       ],
+       "activated": true,
+       "tokens": 12
+      },
+      {
+       "index": 2,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": true,
+         "hits": [
+          {
+           "key": "amber",
+           "at": {
+            "message": 1
+           }
+          }
+         ]
+        }
+       ],
+       "activated": true,
+       "tokens": 11
+      },
+      {
+       "index": 3,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": true,
+         "hits": [
+          {
+           "key": "hello",
+           "at": {
+            "message": 1
+           }
+          }
+         ]
+        }
+       ],
+       "activated": true,
+       "tokens": 13
+      },
+      {
+       "index": 0,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      }
+     ],
+     "final": [
+      {
+       "kept": [
+        3,
+        2,
+        1
+       ],
+       "cut": [],
+       "deadInjectors": [],
+       "merged": []
+      }
+     ]
+    },
+    "log": [
+     "parse:dragon wakes",
+     "tokenize:dragon wakes",
+     "parse:amber found",
+     "tokenize:amber found",
+     "parse:hello matched",
+     "tokenize:hello matched"
+    ]
+   }
+  }
+ },
+ "T3": {
+  "sequence": [
+   "S-casc",
+   "S-case",
+   "S-casc"
+  ]
+ },
+ "T4": {
+  "E150 A10": {
+   "digests": {
+    "none": "22520b8861da926c02d22d3732955789",
+    "probe": "c0d1985004435f8ae6d9a4a954fb07ed"
+   },
+   "counts": {
+    "actives": 150,
+    "matchLog": 150,
+    "recursedHits": 140,
+    "used": 150,
+    "probeEntries": 157,
+    "logLength": 300
+   }
+  },
+  "E150 A10 norec": {
+   "digests": {
+    "none": "27dd7e20574ee85ce9253f916a462590",
+    "probe": "cd6d80146acb697231c89fea370bf85f"
+   },
+   "counts": {
+    "actives": 10,
+    "matchLog": 10,
+    "recursedHits": 0,
+    "used": 10,
+    "probeEntries": 150,
+    "logLength": 20
+   }
+  },
+  "E150 A0 d20": {
+   "digests": {
+    "none": "0aa6bdb98900e5060b2b5db4aadb742c",
+    "probe": "9f209fcf4b29b18a0111f1c70a20c56d"
+   },
+   "counts": {
+    "actives": 0,
+    "matchLog": 0,
+    "recursedHits": 0,
+    "used": 0,
+    "probeEntries": 150,
+    "logLength": 0
+   }
+  }
+ }
+}
