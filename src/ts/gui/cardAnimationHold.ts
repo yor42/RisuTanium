@@ -133,13 +133,14 @@ function collectTargets(animations: Animation[], accept: (target: Element) => bo
 /**
  * Holds the infinite animations inside a chat row while the row is outside the far band, and releases them when it
  * comes back inside the near band or is destroyed. Finite animations, the row element itself and unsupported
- * pseudo-elements are never held. While held, a rescan follows each change of the row's content, so a re-rendered
+ * pseudo-elements are never held. While held, one rescan per animation frame follows changes of the row's content, so a re-rendered
  * body is held again. Without IntersectionObserver or getAnimations nothing is held.
  */
 export function cardAnimationHold(node: HTMLElement) {
     const held = new Set<Element>()
     let destroyed = false
     let observer: MutationObserver | null = null
+    let pendingFrame: number | null = null
 
     const scan = () => {
         if (typeof node.getAnimations !== 'function') {
@@ -147,16 +148,41 @@ export function cardAnimationHold(node: HTMLElement) {
         }
         sync(held, 'offscreen', collectTargets(node.getAnimations({ subtree: true }), (target) => target !== node))
     }
+    // A streaming reply mutates the row many times per frame; one rescan per frame sees the same final content.
+    const scheduleScan = () => {
+        if (pendingFrame !== null) {
+            return
+        }
+        const run = () => {
+            pendingFrame = null
+            scan()
+        }
+        pendingFrame = typeof requestAnimationFrame === 'function'
+            ? requestAnimationFrame(run)
+            : (setTimeout(run, 16) as unknown as number)
+    }
+    const cancelScan = () => {
+        if (pendingFrame === null) {
+            return
+        }
+        if (typeof cancelAnimationFrame === 'function' && typeof requestAnimationFrame === 'function') {
+            cancelAnimationFrame(pendingFrame)
+        } else {
+            clearTimeout(pendingFrame)
+        }
+        pendingFrame = null
+    }
     const hold = () => {
         scan()
         if (!observer && typeof MutationObserver !== 'undefined') {
-            observer = new MutationObserver(scan)
+            observer = new MutationObserver(scheduleScan)
             observer.observe(node, { childList: true, subtree: true })
         }
     }
     const release = () => {
         observer?.disconnect()
         observer = null
+        cancelScan()
         sync(held, 'offscreen', new Map())
     }
 
