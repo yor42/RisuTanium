@@ -20,12 +20,18 @@ vi.mock('../../ts/stores.svelte', () => ({
     ReloadChatPointer: writable({} as Record<number, number>),
 }))
 
+// No write hook is installed in this file, so the real collector would always be absent. The mock stands in for it:
+// absent by default, a controllable fake in the wiring tests.
+vi.mock('../../ts/storage/dbWriteVisit', () => ({ startDbWriteVisit: vi.fn(() => null) }))
+
 //#endregion
 
 import { ReloadChatPointer, ReloadGUIPointer, settingsOpen } from '../../ts/stores.svelte'
 import { noteTopLevelChange, resetTopLevelChangesForTests } from '../../ts/storage/topLevelChanges'
 import { changeLanguage } from '../../lang'
 import { studioOpen } from '../../ts/studio/studioOpen'
+import { startDbWriteVisit } from '../../ts/storage/dbWriteVisit'
+import type { DbWriteVisit } from '../../ts/storage/dbWriteVisit'
 import { chatSurface, installChatSurface, isChatSurfaceInstalled, onSurfaceHiding, resetChatSurfaceForTests } from './chatSurface.svelte'
 import { drainMicrotasks, installFrameQueue, readAtFirstFrame, runFrame, uninstallFrameQueue } from '../../ts/tests/firstFrame.test-helpers'
 
@@ -60,6 +66,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    vi.mocked(startDbWriteVisit).mockReset()
     stopTeardownStandIn?.()
     stopTeardownStandIn = null
     resetChatSurfaceForTests()
@@ -127,6 +134,17 @@ describe('release decision', () => {
 
         expect(chatSurface.rebuildEpoch).toBe(1)
         expect(chatSurface.hidden).toBe(false)
+    })
+
+    test('SEAM S1 this mock holds no write hook, so no collector runs and any count move rebuilds', async () => {
+        settingsOpen.set(true)
+        await settle()
+        noteTopLevelChange()
+        noteTopLevelChange()
+        settingsOpen.set(false)
+        await settle()
+
+        expect(chatSurface.rebuildEpoch).toBe(1)
     })
 
     test('SEAM a settings-level change before the visit does not rebuild', async () => {
@@ -391,5 +409,114 @@ describe('release timing', () => {
         await drainMicrotasks()
         runFrame()
         expect(await hiddenAtFirstFrame).toBe(false)
+    })
+})
+
+/** A visit collector standing in for the real one, handed out by the next first hide. */
+function fakeVisit(keys: string[], unclassified = false) {
+    const visit = { keys: new Set(keys), unclassified, end: vi.fn() }
+    vi.mocked(startDbWriteVisit).mockReturnValueOnce(visit as DbWriteVisit)
+    return visit
+}
+
+describe('visit collector wiring', () => {
+    test('SEAM W1 only inert keys collected: a count move does not rebuild, and the collector ends at the release', async () => {
+        const visit = fakeVisit(['ollamaModelName'])
+        settingsOpen.set(true)
+        await settle()
+        noteTopLevelChange()
+        expect(visit.end).not.toHaveBeenCalled()
+        settingsOpen.set(false)
+        await settle()
+
+        expect(chatSurface.rebuildEpoch).toBe(0)
+        expect(chatSurface.hidden).toBe(false)
+        expect(visit.end).toHaveBeenCalledTimes(1)
+    })
+
+    test('SEAM W2 a collected key that is not inert rebuilds, unknown keys included', async () => {
+        for (const key of ['zoomsize', 'aKeyNobodyListed']) {
+            resetChatSurfaceForTests()
+            installChatSurface()
+            fakeVisit([key])
+            settingsOpen.set(true)
+            await settle()
+            settingsOpen.set(false)
+            await settle()
+            expect(chatSurface.rebuildEpoch, key).toBe(1)
+        }
+    })
+
+    test('SEAM W3 an unclassified visit rebuilds with no key collected', async () => {
+        fakeVisit([], true)
+        settingsOpen.set(true)
+        await settle()
+        settingsOpen.set(false)
+        await settle()
+
+        expect(chatSurface.rebuildEpoch).toBe(1)
+    })
+
+    test('SEAM W4 the belt: a count move with no key rebuilds, no move does not', async () => {
+        fakeVisit([])
+        settingsOpen.set(true)
+        await settle()
+        noteTopLevelChange()
+        settingsOpen.set(false)
+        await settle()
+        expect(chatSurface.rebuildEpoch).toBe(1)
+
+        fakeVisit([])
+        settingsOpen.set(true)
+        await settle()
+        settingsOpen.set(false)
+        await settle()
+        expect(chatSurface.rebuildEpoch).toBe(1)
+    })
+
+    test('SEAM W5 a missed reload signal rebuilds even when the collector saw only inert keys', async () => {
+        fakeVisit(['ollamaModelName'])
+        settingsOpen.set(true)
+        await settle()
+        ReloadGUIPointer.update((value) => value + 1)
+        settingsOpen.set(false)
+        await settle()
+
+        expect(chatSurface.rebuildEpoch).toBe(1)
+    })
+
+    test('SEAM W6 a reopen before the release keeps the first collector and starts no second one', async () => {
+        const visit = fakeVisit(['ollamaModelName'])
+        settingsOpen.set(true)
+        await settle()
+        settingsOpen.set(false)
+        settingsOpen.set(true)
+        await settle()
+        expect(startDbWriteVisit).toHaveBeenCalledTimes(1)
+        expect(visit.end).not.toHaveBeenCalled()
+
+        settingsOpen.set(false)
+        await settle()
+        expect(visit.end).toHaveBeenCalledTimes(1)
+        expect(chatSurface.rebuildEpoch).toBe(0)
+    })
+
+    test('SEAM W7 the collector starts before the hiding callbacks run', async () => {
+        fakeVisit([])
+        let startedAtHiding = 0
+        onSurfaceHiding(() => { startedAtHiding = vi.mocked(startDbWriteVisit).mock.calls.length })
+        settingsOpen.set(true)
+        await settle()
+
+        expect(startedAtHiding).toBe(1)
+    })
+
+    test('SEAM W8 the test reset ends a collector that was never released', async () => {
+        const visit = fakeVisit([])
+        settingsOpen.set(true)
+        await settle()
+        resetChatSurfaceForTests()
+
+        expect(visit.end).toHaveBeenCalledTimes(1)
     })
 })
