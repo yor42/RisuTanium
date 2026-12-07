@@ -29,6 +29,7 @@
         AWAITING, lookup, pendingDisplay, record, runShowsSpinner, scopeOf, slotKeyOf,
         type CacheLookup, type PendingDisplay, type RenderFingerprint,
     } from "./chatBodyRenderCache";
+    import { createSanitizeCadence, throttlesDisplay } from "./streamingSanitizeCadence";
 
     interface Props {
         character?: simpleCharacterArgument|string|null
@@ -93,8 +94,14 @@
     // and destroys this instance before its waiting run resumes, so a destroyed run stops and only the new instance sends.
     let destroyed = false
     const loader = createDeferredImageLoader()
+    // The streaming sanitize cadence. `sanitizeTick` is bumped only by the cadence's timer, so a held string re-enters
+    // `sanitizeInput` when it is due; `released` is the last string `sanitizeInput` let through.
+    let sanitizeTick = $state(0)
+    let released = ''
+    const cadence = createSanitizeCadence({ onDue: () => { if(!destroyed){ sanitizeTick++ } } })
     onDestroy(() => {
         destroyed = true
+        cadence.dispose()
         loader.dispose()
     })
 
@@ -362,6 +369,10 @@
         runPending = gate
         runStreamingTail = streamingTail
         if(gate){
+            // A gated run shows the indicator, and `sanitizeInput` is not evaluated then, so it cannot see that a non-html
+            // display came between two html displays. The cadence is reset here: the next html shows at once, and a hold
+            // from before the wait cannot bring an earlier source back after the gate opens.
+            cadence.reset()
             // No parse and no translation start while the selected modules load. This instance has no correct render for
             // the fingerprint, so its own string must not come back after the gate opens.
             runSpinner = false
@@ -472,9 +483,38 @@
         return displayNow()
     })
 
-    // Two levels on purpose: the string is compared by value, so an equal result neither sanitizes again nor writes the
-    // DOM. The sanitize stays a tracked read of the hooks' DB flags (hideAllImages) through `sanitized`.
+    // Levels on purpose: each string is compared by value, so an equal string neither sanitizes again nor writes the DOM.
+    // `displayHtml` is what the display says; `sanitizeInput` is what is let through to the sanitizer. Every value of
+    // `sanitizeInput` is a former `displayHtml`, never raw text. On a streaming tail an html display waits for the cadence
+    // (one release per interval, the leading edge at once, a trailing refresh by timer); a held evaluation returns the
+    // previous string, so `sanitized` does not run and the DOM stays as it was. Every other display passes through in the
+    // same pull. A held `sanitizeInput` re-executes on every upstream invalidation, because its value, and so its write
+    // version, does not change while `displayHtml`'s does; that is why the gate branch of `startRun` may clear the hold's
+    // timer. The sanitize stays a tracked read of the hooks' DB flags (hideAllImages) through `sanitized`.
     let displayHtml = $derived(htmlOf(display))
+    // `displayHtml` is read first and tracked: it brings the run and the display up to date before the untracked reads.
+    // The tick read is conditional, so an instance that is not a streaming tail gains no dependency. The writes are to
+    // plain variables and a timer; the `$state` write happens in the timer's callback.
+    let sanitizeInput = $derived.by(() => {
+        const html = displayHtml
+        const throttled = untrack(() => throttlesDisplay(runStreamingTail, display.kind))
+        if(throttled){
+            sanitizeTick
+        }
+        if(html === released){
+            if(throttled){
+                cadence.settle()
+            }
+            else{
+                cadence.admit(false)
+            }
+            return released
+        }
+        if(cadence.admit(throttled)){
+            released = html
+        }
+        return released
+    })
     // Large asset images wait for the load queue only where a scan can promote them: a caller that supplies `bodyRoot`.
     // The read is untracked, so the wrapper binding later does not sanitize again.
     // Measurement only: the source is read untracked and only under MEASURE, so it adds no dependency to `sanitized`.
@@ -488,7 +528,7 @@
         const done = resolution
         return done && done.run === markParsingResult && typeof done.md === 'string' ? 'row-run' : 'row-pending'
     })
-    let sanitized = $derived(addMetadataToElement(trimMarkdown(displayHtml, { deferLargeAssetImages: untrack(() => bodyRoot !== undefined), measureSource: MEASURE ? measureSourceOf() : undefined }), modelShortName))
+    let sanitized = $derived(addMetadataToElement(trimMarkdown(sanitizeInput, { deferLargeAssetImages: untrack(() => bodyRoot !== undefined), measureSource: MEASURE ? measureSourceOf() : undefined }), modelShortName))
 
     $effect(() => {
         if(shouldRenderRawStreaming){
