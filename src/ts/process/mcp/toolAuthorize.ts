@@ -9,10 +9,12 @@ import { denyPathMatches, getWorkspacePolicyView, type WorkspacePolicyView } fro
 import { hookRefuses, hookToolAuditKey, hookWorkspaceIdOf, type HookToolRefusal } from '../utility/workspace/hookEngine'
 import { askToolApproval, TOOL_SUMMARY_LIMIT, type ToolApprovalRequest } from './toolApproval'
 import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
+import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
+import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
-import type { ToolApprovalActionPart } from 'src/ts/alert'
+import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
 import { recordApproval } from './risuaccess/approvalBinding'
 import { allowanceKey, grantAllowance, hasAllowance } from './toolAllowance.svelte'
 import { activeApprovalSlot, buildSlotDescriptor, consultApprovalSlot, NO_APPROVAL_SLOT, slotEligible, snapshotArgs } from './approvalSlot'
@@ -263,8 +265,37 @@ function stoppedBefore(name: string, cap: string | null): ToolDecision {
     return { content: refused(`Stopped before ${name} ran.`), outcome: 'stopped', audit: { dec: 'stopped', src: null, why: null, cap } }
 }
 
-function refusal(content: RPCToolCallContent[], reason: ToolRefusalReason, cap: string | null = null): ToolDecision {
+function refusal(content: RPCToolCallContent[], reason: Exclude<ToolRefusalReason, 'server-changed'>, cap: string | null = null): ToolDecision {
     return { content, outcome: 'refused', reason, audit: { dec: 'refused', src: null, why: reason, cap } }
+}
+
+/**
+ * The refusal of a workspace server call whose server was edited, removed, disabled or re-enabled, or whose workspace was
+ * deleted, during the reply. The step list gets its own reason; the approval log keeps `unadvertised`, the value an older
+ * build's log can show.
+ */
+function serverChangedRefusal(name: string, cap: string | null): ToolDecision {
+    return {
+        content: refused(`Tool ${name} was not run: its server was changed or removed during this reply. Start a new reply to use it.`),
+        outcome: 'refused',
+        reason: 'server-changed',
+        audit: { dec: 'refused', src: null, why: 'unadvertised', cap },
+    }
+}
+
+/** Whether the run's workspace still offers the `wsmcp:` server of `url`, unchanged since the run began. Synchronous. */
+function stillOffered(url: string, toolLoop: ToolLoopState | undefined, isOffered: (workspaceId: string, url: string) => boolean): boolean {
+    const workspace = toolLoop?.workspace
+    const ref = parseWorkspaceServerUrl(url)
+    if(toolLoop === undefined || workspace === undefined || ref === null) {
+        return false
+    }
+    return runWorkspaceOf(toolLoop) === workspace.id && isOffered(workspace.id, url) && !serverChangedInRun(toolLoop, ref.id)
+}
+
+/** The class a "this reply" answer is worded for, when it is one of the workspace server classes. */
+function serverRunClass(cap: CapabilityClass): ToolApprovalRunClass | undefined {
+    return cap === 'network-mcp' || cap === 'stdio-call' ? cap : undefined
 }
 
 /** The one builder that sets `hook` and `ws` on an audit; it refuses, never allows. */
@@ -347,11 +378,25 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(url === 'internal:folder' && !info.toolLoop?.folder) {
         return refusal(refusedToolContent(name), 'no-folder', cap)
     }
+    // A workspace server's tool exists only in a run that listed it: with no advertised set or no bound workspace it is refused cheaply.
+    const wsmcp = isWorkspaceServerUrl(url)
+    if(wsmcp && advertised === undefined) {
+        return refusal(refusedToolContent(name), 'unadvertised', cap)
+    }
+    if(wsmcp && !info.toolLoop?.workspace) {
+        return refusal(refusedToolContent(name), 'no-workspace', cap)
+    }
+    // The module that tells whether the server is still offered is loaded here, the only await before the view read below.
+    const isOffered = wsmcp ? (await import('../utility/runServerTools')).isServerOffered : null
     // One view read judges the deny list and the hook rules on the same snapshot; nothing awaits between it and `classifyTool` below.
     const policyWorkspaceId = hookWorkspaceIdOf(url, info.toolLoop)
     if(policyWorkspaceId !== undefined) {
         const view = getWorkspacePolicyView(policyWorkspaceId)
         if(denyListRefuses(view, url, name, args, cap, base)) {
+            // A workspace that no longer exists took its servers with it: that is a changed server, not a deny rule.
+            if(wsmcp && view.state === 'missing') {
+                return serverChangedRefusal(name, cap)
+            }
             return refusal(denyListedToolContent(name), 'deny-list', cap)
         }
         const hooked = hookRefuses(view, name, cap, base)
@@ -360,6 +405,11 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         }
     }
     const kind = classifyTool(url, name)
+    // Judged synchronously with the view read above, so no change can land between them; again after every later await.
+    const serverStale = (): boolean => isOffered !== null && !stillOffered(url, info.toolLoop, isOffered)
+    if(serverStale()) {
+        return serverChangedRefusal(name, cap)
+    }
     if(!capabilityFlags(cap).prompt) {
         return GO
     }
@@ -376,7 +426,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(risuPlan && 'error' in risuPlan) {
         return { content: refused(risuPlan.error), outcome: 'error' }
     }
-    const workspaceId = url === 'internal:workspace' ? info.toolLoop?.workspace?.id : undefined
+    // Bound for the built-in workspace client and for a well-formed workspace server URL (the URLs `mayHoldAlwaysGrant`
+    // admits that name a workspace); module and plugin servers stay unbound.
+    const workspaceId = url === 'internal:workspace' || parseWorkspaceServerUrl(url) !== null ? info.toolLoop?.workspace?.id : undefined
     // A grant covers one tool of this client in the bound workspace, and only a call of the tool's own class that allows
     // "always": an instruction file, an overwriting move and an unlisted tool are never covered (MC-3409, MC-3614).
     const grantable = workspaceId !== undefined && cap === base && capabilityFlags(cap).always
@@ -390,7 +442,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         if(auditBroken) {
             return null
         }
-        if(capabilityFlags(cap).auditRequired) {
+        // A workspace server call covered by a grant or an allowance is logged first, like a class that requires its record.
+        if(capabilityFlags(cap).auditRequired || (wsmcp && (src === 'grant' || src === 'run'))) {
             const written = await appendAuditAwaited({ dec: 'covered', src, cap, tool: name, url, args, toolLoop: info.toolLoop, target: planTarget }, signal)
             // A stop that arrived while the entry was being written ends the call before it runs.
             if(stopped()) {
@@ -399,6 +452,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
             if(!written) {
                 auditBroken = true
                 return null
+            }
+            // The `covered` entry stays; the refusal that follows is a second entry (the log is append-only).
+            if(serverStale()) {
+                return serverChangedRefusal(name, cap)
             }
             // The entry is already written: this decision carries none.
             return goVia(src)
@@ -424,8 +481,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     // "Allow for this reply" covers the elevating classes of the run's own workspace, for this run's state only; it is
     // offered and honoured only when the call is of the tool's own class, so an instruction file or an overwriting move is never covered.
     const toolLoop = info.toolLoop
-    const allowKey = workspaceId !== undefined && cap === base && toolLoop !== undefined && url === 'internal:workspace' && capabilityFlags(cap).elevate
-        ? allowanceKey(workspaceId, cap)
+    const allowKey = workspaceId !== undefined && cap === base && toolLoop !== undefined && (url === 'internal:workspace' || wsmcp) && capabilityFlags(cap).elevate
+        ? allowanceKey(workspaceId, cap, url)
         : null
     if(allowKey !== null && toolLoop !== undefined && hasAllowance(toolLoop, allowKey)) {
         const result = await covered('run')
@@ -434,9 +491,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         }
     }
     // A server grant covers a third-party server for the conversation of a Utility or Hybrid run (MC-7197) or, without
-    // one, for the chat on screen only (MC-3413); internal tools never get one.
+    // one, for the chat on screen only (MC-3413); internal tools and workspace servers (which have their own grant) never get one.
     const conversation = info.toolLoop?.conversation
-    const serverKey = kind === 'third-party' && !url.startsWith('internal:') ? (conversation ? conversation.key : chatKeyOf(info.subject)) : null
+    const serverKey = kind === 'third-party' && !url.startsWith('internal:') && !wsmcp ? (conversation ? conversation.key : chatKeyOf(info.subject)) : null
     if(serverKey !== null && (conversation ? hasServerConversationGrant(serverKey, url) : hasServerChatGrant(serverKey, url))) {
         const result = await covered('server')
         if(result !== null) {
@@ -482,7 +539,18 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
             offerServer: true,
         }
     }
-    if(workspaceId !== undefined) {
+    if(wsmcp) {
+        // A workspace server's dialog names no file and offers no server-wide grant: once, this reply, always for this exact
+        // server definition, or deny. Only an answer the dialog offered is honoured, so a 'server' answer is a denial.
+        const runClass = serverRunClass(cap)
+        request.view = {
+            action: [],
+            instructionTarget: false,
+            replacement: null,
+            offerAlways: grantable && toolGrantsOffered(),
+            ...(offerRun && runClass !== undefined ? { offerRun: true, runClass } : {}),
+        }
+    } else if(workspaceId !== undefined) {
         request.view = {
             action: workspaceActionParts(name, args) ?? [],
             instructionTarget: cap === 'instruction-write',
@@ -505,6 +573,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     // Only an answer the dialog offered is honoured: any other widening answer is a denial and creates nothing.
     if((decision === 'always' && request.view?.offerAlways !== true) || (decision === 'server' && !offerServer) || (decision === 'run' && request.view?.offerRun !== true)) {
         return { content: refused(`Denied by the user: ${name}`), outcome: 'denied', audit: dialogAudit('deny') }
+    }
+    // A server changed while the dialog was open gets no grant row and no allowance: the answer creates nothing.
+    if(serverStale()) {
+        return serverChangedRefusal(name, cap)
     }
     let answered: AuditDecision = decision
     if(decision === 'run' && allowKey !== null && toolLoop !== undefined) {
@@ -536,6 +608,11 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(risuPlan?.ok) {
         // Only the user's yes for this very arguments object lets the risuai client write.
         recordApproval(args, risuPlan.binding)
+    }
+    // The saving of an "always" awaited: a server changed meanwhile is refused, after the user's answer is logged as given.
+    if(serverStale()) {
+        recordDecision(dialogAudit(answered), name, args, info)
+        return serverChangedRefusal(name, cap)
     }
     return goVia('dialog', dialogAudit(answered))
 }

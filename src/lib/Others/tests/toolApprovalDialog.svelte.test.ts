@@ -137,6 +137,26 @@ describe('ToolApprovalPrompt.svelte', () => {
         expect(language.toolApprovalAllowRunWrites).toBe('Allow file writes for this reply')
     })
 
+    test('(T70) a server class offers "Allow this server for this reply" in place of the file wording, answers run, and keeps once, always, deny', () => {
+        for (const runClass of ['network-mcp', 'stdio-call'] as const) {
+            const answers: string[] = []
+            const target = mountPrompt({ ...VIEW, action: [], offerRun: true, runClass }, (message) => answers.push(message))
+            expect([...target.querySelectorAll('[data-tool-approval-actions] button')].map(b => b.textContent?.trim())).toEqual([
+                language.toolApprovalAllowOnce, language.toolApprovalAllowRunServer, language.toolApprovalAllowAlways, language.toolApprovalDeny,
+            ])
+            expect(button(target, language.toolApprovalAllowRunWrites)).toBeUndefined()
+            expect(button(target, language.toolApprovalAllowRunDeletes)).toBeUndefined()
+            target.querySelector<HTMLButtonElement>('[data-tool-approval-allow-run]')!.click()
+            expect(answers).toEqual(['run'])
+        }
+        expect(language.toolApprovalAllowRunServer).toBe('Allow this server for this reply')
+    })
+
+    test('(T70, G) write and delete classes keep their own wording beside the server class', () => {
+        expect(button(mountPrompt({ ...VIEW, offerRun: true, runClass: 'workspace-write' }), language.toolApprovalAllowRunWrites)).toBeDefined()
+        expect(button(mountPrompt({ ...VIEW, offerRun: true, runClass: 'workspace-delete' }), language.toolApprovalAllowRunDeletes)).toBeDefined()
+    })
+
     test('(TS-17, M31) never more than three action buttons and Deny, whichever offers are combined', () => {
         for (const offerAlways of [false, true]) {
             for (const offerRun of [false, true]) {

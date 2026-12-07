@@ -1,5 +1,6 @@
 import type { UtilityWorkspace, UtilityWorkspaceFile } from '../../../storage/database.svelte'
 import { DBState } from '../../../stores.svelte'
+import { invalidateServerClients } from '../../mcp/runServerClients'
 import { removeWorkspaceToolGrants } from '../../mcp/toolGrants'
 import { normalizeWorkspacePath, workspacePathKey, type WorkspacePathRefusal } from './paths'
 import { checkWorkspaceText, utf8ByteLength, type TextGuardRefusal } from './textGuard'
@@ -141,11 +142,42 @@ export function renameWorkspace(workspaceId: string, name: string): boolean {
     return true
 }
 
+/**
+ * The distinct non-empty ids of the `enabledMcp` entries of a workspace config, read leniently on purpose: whatever the
+ * entry's hash, repeats or the config's version, so a reference a run could hold is never missed. Anything else gives none.
+ */
+function enabledServerIds(config: unknown): string[] {
+    if (typeof config !== 'object' || config === null || Array.isArray(config)) {
+        return []
+    }
+    const refs: unknown = (config as { enabledMcp?: unknown }).enabledMcp
+    if (!Array.isArray(refs)) {
+        return []
+    }
+    const ids = new Set<string>()
+    for (const ref of refs as unknown[]) {
+        if (typeof ref !== 'object' || ref === null || Array.isArray(ref)) {
+            continue
+        }
+        const id = (ref as { id?: unknown }).id
+        if (typeof id === 'string' && id !== '') {
+            ids.add(id)
+        }
+    }
+    return [...ids]
+}
+
 /** Final: the files go with the record, and nothing keeps them (MC-3377). The caller has already confirmed. */
 export function deleteWorkspace(workspaceId: string): boolean {
     const list = allWorkspaces()
-    if (!list.some(candidate => candidate.id === workspaceId)) {
+    const target = list.find(candidate => candidate.id === workspaceId)
+    if (target === undefined) {
         return false
+    }
+    // Every server enabled in the workspace is invalidated for it before the list drops it: a run still holding the workspace
+    // loses those clients and programs, and its calls to them are refused. Other workspaces keep theirs.
+    for (const entryId of enabledServerIds(target.config)) {
+        invalidateServerClients(entryId, { workspaceId })
     }
     DBState.db.utilityWorkspaces = list.filter(candidate => candidate.id !== workspaceId)
     // The saved "always" approvals of that workspace go with it; the call never rejects.

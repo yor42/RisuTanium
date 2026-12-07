@@ -280,7 +280,7 @@ describe('TS-20 flags', () => {
     test('no other class is ever remembered, and only the two server classes elevate', () => {
         for(const cls of CAPABILITY_CLASSES) {
             const flags = capabilityFlags(cls)
-            if(cls !== 'workspace-write' && cls !== 'workspace-delete') {
+            if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'network-mcp' && cls !== 'stdio-call') {
                 expect(flags.always, cls).toBe(false)
             }
             if(cls !== 'workspace-write' && cls !== 'workspace-delete' && cls !== 'network-mcp' && cls !== 'stdio-call') {
@@ -292,6 +292,12 @@ describe('TS-20 flags', () => {
         }
         expect(capabilityFlags('network-mcp').elevate).toBe(true)
         expect(capabilityFlags('stdio-call').elevate).toBe(true)
+    })
+
+    test('T19 the two workspace server classes prompt, may be remembered and elevated, and are never auto-approved or audit-required', () => {
+        const expected = { prompt: true, always: true, elevate: true, autoApprove: false, auditRequired: false }
+        expect(capabilityFlags('network-mcp')).toEqual(expected)
+        expect(capabilityFlags('stdio-call')).toEqual(expected)
     })
 
     test('read, free and folder-read do not prompt; every other class does', () => {

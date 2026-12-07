@@ -7,6 +7,7 @@ import type { toSaveType } from '../../../../storage/risuSave'
 import { assembleDatabase, type EncodedTree } from '../../../../storage/store2/codec'
 import { asDatabase, buildSmall, encodeWith, type Obj } from '../../../../storage/tests/store2/codecFixtures'
 import { resetTopLevelChangesForTests, topLevelChangeCount } from '../../../../storage/topLevelChanges'
+import { onServerInvalidated } from '../../../mcp/runServerClients'
 
 vi.mock(import('../../../../stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
@@ -346,5 +347,79 @@ describe('the store2 save round trip uses the model state', () => {
         const back = assemble(tree)
         expect(back.utilityWorkspaces).toEqual(list)
         expect(back.utilityWorkspaces?.[0].files.map(file => file.path)).toEqual(['AGENTS.md', 'notes/한글.md', 'new.md'])
+    })
+})
+
+describe('deleting a workspace invalidates its enabled servers for it (T84, MC-8685)', () => {
+    const HASH = 'a'.repeat(64)
+    type Seen = { id: string, scope: { workspaceId: string } | undefined, present: boolean }
+
+    /** Every invalidation while `run` executes, with whether the workspace of its scope was still in the list. */
+    function watch(run: () => void): Seen[] {
+        const seen: Seen[] = []
+        const off = onServerInvalidated((id, scope) => { seen.push({ id, scope, present: scope === undefined ? false : hasWorkspace(scope.workspaceId) }) })
+        try {
+            run()
+        } finally {
+            off()
+        }
+        return seen
+    }
+
+    function workspace(id: string, config?: unknown): UtilityWorkspace {
+        return { id, name: id, createdAt: 1, files: [], ...(config === undefined ? {} : { config }) } as unknown as UtilityWorkspace
+    }
+
+    test('(R) each distinct enabled server id is invalidated once with the workspace scope, before the list drops it; entries with a bad hash, repeats and junk included', () => {
+        reset([
+            workspace('a', { v: 1, enabledMcp: [
+                { id: 's1', hash: HASH, at: 1 },
+                { id: 's2', hash: 'not-a-hash', at: 1 },
+                { id: 's1', hash: 'b'.repeat(64), at: 2 },
+                'junk',
+                { id: '' },
+                { id: 5 },
+                null,
+            ] }),
+            workspace('b', { v: 1, enabledMcp: [{ id: 's9', hash: HASH, at: 1 }] }),
+        ])
+
+        const seen = watch(() => { expect(deleteWorkspace('a')).toBe(true) })
+
+        expect(seen).toEqual([
+            { id: 's1', scope: { workspaceId: 'a' }, present: true },
+            { id: 's2', scope: { workspaceId: 'a' }, present: true },
+        ])
+        expect(hasWorkspace('a')).toBe(false)
+        expect(hasWorkspace('b')).toBe(true)
+    })
+
+    test('(R) a config of a newer version with an enabledMcp array is scanned the same way', () => {
+        // The shape a newer build could leave: `v` 2 with the same array; this build resolves no refs from it but still scans it.
+        reset([workspace('a', { v: 2, enabledMcp: [{ id: 's1', hash: HASH, at: 1 }] })])
+
+        const seen = watch(() => { deleteWorkspace('a') })
+
+        expect(seen).toEqual([{ id: 's1', scope: { workspaceId: 'a' }, present: true }])
+    })
+
+    test.each([
+        ['an absent config', undefined],
+        ['a config that is not an object', 'broken'],
+        ['an enabledMcp that is not an array', { v: 1, enabledMcp: { id: 's1' } }],
+        ['an empty list', { v: 1, enabledMcp: [] }],
+    ])('(G) %s invalidates nothing and the workspace still goes', (_label, config) => {
+        reset([workspace('a', config), workspace('b', { v: 1, enabledMcp: [{ id: 's9', hash: HASH, at: 1 }] })])
+
+        const seen = watch(() => { expect(deleteWorkspace('a')).toBe(true) })
+
+        expect(seen).toEqual([])
+        expect(hasWorkspace('a')).toBe(false)
+    })
+
+    test('(G) a workspace that does not exist invalidates nothing', () => {
+        reset([workspace('b', { v: 1, enabledMcp: [{ id: 's9', hash: HASH, at: 1 }] })])
+
+        expect(watch(() => { expect(deleteWorkspace('zz')).toBe(false) })).toEqual([])
     })
 })

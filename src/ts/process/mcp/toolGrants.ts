@@ -2,6 +2,7 @@ import type { ByteStore } from 'src/ts/storage/store/contract'
 import { baseCapability, capabilityFlags, classifiedInternalUrls, isCapabilityClass } from './toolCapability'
 import { bumpAllowanceEpoch } from './toolAllowance.svelte'
 import { clearServerConversationGrants } from './serverConversationGrants'
+import { parseWorkspaceServerUrl } from './workspaceServerUrl'
 
 /**
  * "Always for this workspace" grants (MC-3371, MC-3409, MC-7195): one mutating tool of one client in one workspace, keyed
@@ -138,6 +139,14 @@ function loadState(): Promise<GrantState> {
     return statePromise
 }
 
+/**
+ * Whether a client URL may hold an "always" grant: a built-in client with a class table, or a well-formed workspace server
+ * URL (its definition hash makes an edited server a different key). Module http, module stdio and plugin URLs never do.
+ */
+export function mayHoldAlwaysGrant(url: string): boolean {
+    return classifiedInternalUrls().includes(url) || parseWorkspaceServerUrl(url) !== null
+}
+
 function validKey(workspaceId: string, url: string, tool: string): boolean {
     return typeof workspaceId === 'string' && workspaceId !== ''
         && typeof url === 'string' && url !== ''
@@ -201,6 +210,7 @@ function viewEntry(url: string, tool: string, entry: unknown, now: number): Entr
         && cap !== null && isCapabilityClass(cap)
         && cap === baseCapability(url, tool)
         && capabilityFlags(cap).always
+        && mayHoldAlwaysGrant(url)
         && expValid
         && (exp === null || exp > now)
     return { at, cap, exp, status: active ? 'active' : 'stale' }
@@ -325,12 +335,12 @@ function applyDelta(delta: Delta): Promise<boolean> {
 }
 
 /**
- * Records "always" for one tool of one built-in client in one workspace, stamped with the tool's base class and no
- * expiry; a stale row of the same key is replaced. False, writing nothing, when the key is invalid, `url` is not a
- * built-in client with a class table, or the base class does not allow "always". Otherwise false when it was not recorded.
+ * Records "always" for one tool of one built-in client or workspace server in one workspace, stamped with the tool's base
+ * class and no expiry; a stale row of the same key is replaced. False, writing nothing, when the key is invalid, `url` may
+ * not hold a grant (`mayHoldAlwaysGrant`), or the base class does not allow "always". Otherwise false when it was not recorded.
  */
 export function addToolGrant(workspaceId: string, url: string, tool: string): Promise<boolean> {
-    if (!validKey(workspaceId, url, tool) || !classifiedInternalUrls().includes(url)) {
+    if (!validKey(workspaceId, url, tool) || !mayHoldAlwaysGrant(url)) {
         return Promise.resolve(false)
     }
     const cap = baseCapability(url, tool)

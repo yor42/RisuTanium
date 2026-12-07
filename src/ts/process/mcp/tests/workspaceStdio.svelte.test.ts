@@ -262,6 +262,7 @@ type Modules = {
     model: typeof import('../library/mcpServerModel.svelte')
     hash: typeof import('../library/mcpServerHash')
     config: typeof import('../../utility/workspace/workspaceConfig')
+    workspaceModel: typeof import('../../utility/workspace/workspaceModel.svelte')
     clients: typeof import('../runServerClients')
     loop: typeof import('../../request/toolLoop')
     owner: typeof import('../workspaceStdio')
@@ -283,6 +284,8 @@ async function boot() {
     const model = await import('../library/mcpServerModel.svelte')
     const hash = await import('../library/mcpServerHash')
     const config = await import('../../utility/workspace/workspaceConfig')
+    // Imported after the reset, in the generation of `runServerClients`, so its invalidations move the counters the owner reads.
+    const workspaceModel = await import('../../utility/workspace/workspaceModel.svelte')
     const clients = await import('../runServerClients')
     const loop = await import('../../request/toolLoop')
     const owner = await import('../workspaceStdio')
@@ -291,7 +294,7 @@ async function boot() {
     const approval = await import('../stdioApproval')
     const audit = await import('../toolAudit')
     const shell = await import('@tauri-apps/plugin-shell') as unknown as ShellModule
-    M = { stores, model, hash, config, clients, loop, owner, mcp, approval, audit, shell }
+    M = { stores, model, hash, config, workspaceModel, clients, loop, owner, mcp, approval, audit, shell }
     ;(stores.DBState as unknown as { db: Database }).db = {
         utilityWorkspaces: [
             { id: 'w', name: 'WS A', createdAt: 1, files: [] },
@@ -899,6 +902,53 @@ describe('every end', () => {
 
         expect(await pending).toMatchObject({ ok: true })
         expect(rig.children[0].killed).toBe(0)
+    })
+
+    test('T83a a workspace deleted while a call waits for a secret read: the live program is killed and no tools/call reaches it', async () => {
+        const run = startRun()
+        expect(await call(run)).toMatchObject({ ok: true })
+        const callsBefore = fc.calls.length
+        let reached = false
+        let release = () => { }
+        const gate = new Promise<void>((resolve) => { release = resolve })
+
+        const pending = call(run, { connectionKey: async (carrier) => { reached = true; await gate; return await keySeam(carrier) } })
+        // The deletion lands inside the window: a call that never reached it cannot pass by accident.
+        await vi.waitFor(() => { expect(reached).toBe(true) })
+        expect(M.workspaceModel.deleteWorkspace('w')).toBe(true)
+        release()
+
+        expect(await pending).toEqual({ ok: false, why: 'changed' })
+        expect(fc.calls).toHaveLength(callsBefore)
+        expect(rig.children[0].killed).toBe(1)
+        // No second program was started.
+        expect(rig.children).toHaveLength(1)
+    })
+
+    test('T83b a workspace deleted while the consent is open: the accepted consent starts nothing and sends no tools/call', async () => {
+        const run = startRun()
+        h.onPrompt = () => { M.workspaceModel.deleteWorkspace('w') }
+
+        const result = await call(run)
+
+        expect(h.prompts).toHaveLength(1)
+        expect(result).toEqual({ ok: false, why: 'changed' })
+        expect(rig.children).toHaveLength(0)
+        expect(fc.calls).toEqual([])
+    })
+
+    test('T54c a server disabled and enabled again within the reply is refused at the gate: no consent, no program', async () => {
+        const run = startRun()
+        const refs = (((db().utilityWorkspaces ?? []).find((item) => item.id === 'w')?.config) as unknown as { enabledMcp: unknown[] }).enabledMcp
+        expect(M.config.removeMcpServer('w', 0, refs[0]).ok).toBe(true)
+        expect(M.config.enableMcpServer('w', 'srv', 1).ok).toBe(true)
+
+        const answer = await M.mcp.callMCPTool('echo', {}, { mcpURL: urlOf(), toolLoop: run.toolLoop })
+
+        expect(textOf(answer)).toBe('Tool echo was not run: its server was changed or removed during this reply. Start a new reply to use it.')
+        expect(rig.created).toBe(0)
+        expect(h.prompts).toHaveLength(0)
+        expect(fc.calls).toEqual([])
     })
 
     test('T66b (i) an edit inside the shell loading, or inside the consent, starts nothing', async () => {

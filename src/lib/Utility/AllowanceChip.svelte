@@ -7,8 +7,16 @@
      * classes in words and ends the permission on press; it has no timer because the permission lasts one reply.
      */
     const classes = $derived(getUtilityAllowance())
+
+    // Both server classes read "server tools", listed once.
+    function classWord(cap: string): string {
+        if (cap === 'workspace-delete') return language.utility.allowance.deletes
+        if (cap === 'network-mcp' || cap === 'stdio-call') return language.utility.allowance.servers
+        return language.utility.allowance.writes
+    }
+
     const label = $derived(language.utility.allowance.chip(
-        classes.map((cap) => cap === 'workspace-delete' ? language.utility.allowance.deletes : language.utility.allowance.writes).join(', '),
+        [...new Set(classes.map(classWord))].join(', '),
     ))
 </script>
 

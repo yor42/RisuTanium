@@ -236,6 +236,100 @@ describe('what addToolGrant refuses (C4)', () => {
     })
 })
 
+const HASH_A = 'a'.repeat(64)
+const HASH_B = 'b'.repeat(64)
+const HTTP_A = `wsmcp:http/srv-1/${HASH_A}`
+const HTTP_B = `wsmcp:http/srv-1/${HASH_B}`
+const STDIO_A = `wsmcp:stdio/srv-2/${HASH_A}`
+
+describe('grants for workspace servers (T44, T45, T81)', () => {
+    test.each([
+        ['a module http url', 'https://mcp.example.invalid/x'],
+        ['a module stdio url', 'stdio:{"command":"x"}'],
+        ['a plugin url', 'plugin:thing'],
+        ['a wsmcp url with a short hash', 'wsmcp:http/srv-1/short'],
+        ['a wsmcp url of an unknown kind', `wsmcp:sse/srv-1/${HASH_A}`],
+        ['a wsmcp url with an extra segment', `wsmcp:http/srv-1/${HASH_A}/x`],
+    ])('(T44 G) addToolGrant refuses %s and writes nothing', async (_label, url) => {
+        const a = await page()
+
+        expect(await a.addToolGrant('ws1', url, 'echo')).toBe(false)
+
+        expect(store.writes).toEqual([])
+    })
+
+    test('(T44 RR) addToolGrant accepts a well-formed wsmcp url of each kind, stamped with the server class, and the built-in client still', async () => {
+        const a = await page()
+
+        expect(await a.addToolGrant('ws1', HTTP_A, 'echo')).toBe(true)
+        expect(await a.addToolGrant('ws1', STDIO_A, 'echo')).toBe(true)
+        expect(await a.addToolGrant('ws1', WS, 'write_file')).toBe(true)
+
+        const stored = storedFile().grants.ws1
+        expect(stored[HTTP_A].echo).toMatchObject({ cap: 'network-mcp', exp: null })
+        expect(stored[STDIO_A].echo).toMatchObject({ cap: 'stdio-call', exp: null })
+        expect(await a.hasToolGrant('ws1', HTTP_A, 'echo', 'network-mcp')).toBe(true)
+        expect(await a.hasToolGrant('ws1', STDIO_A, 'echo', 'stdio-call')).toBe(true)
+    })
+
+    test('(T44) mayHoldAlwaysGrant is true only for a built-in client with a table and a well-formed wsmcp url', async () => {
+        const a = await page()
+
+        expect(a.mayHoldAlwaysGrant(WS)).toBe(true)
+        expect(a.mayHoldAlwaysGrant(HTTP_A)).toBe(true)
+        expect(a.mayHoldAlwaysGrant(STDIO_A)).toBe(true)
+        for (const url of ['https://mcp.example.invalid/x', 'stdio:{"command":"x"}', 'plugin:thing', 'wsmcp:http/srv-1/short', '', 'internal:nonexistent']) {
+            expect(a.mayHoldAlwaysGrant(url), url).toBe(false)
+        }
+    })
+
+    test('(T45 G) rows hand-encoded in the stored v2 shape stay stale for a module http, a module stdio and a plugin url, even with a server class', async () => {
+        // The stored shape the v2 encoder writes; a build that allowed "always" for these classes could have left such rows.
+        putV2({ ws1: {
+            'https://mcp.example.invalid/x': { echo: { at: 1, cap: 'network-mcp', exp: null } },
+            'stdio:{"command":"x"}': { echo: { at: 1, cap: 'stdio-call', exp: null } },
+            'plugin:thing': { echo: { at: 1, cap: 'network-mcp', exp: null } },
+        } })
+        const a = await page()
+
+        const rows = await a.listToolGrants()
+
+        expect(rows.map(row => row.status)).toEqual(['stale', 'stale', 'stale'])
+        expect(await a.hasToolGrant('ws1', 'https://mcp.example.invalid/x', 'echo', 'network-mcp')).toBe(false)
+        expect(await a.lookupToolGrant('ws1', 'plugin:thing', 'echo', 'network-mcp')).toBe('stale')
+    })
+
+    test('(T45 N) a wsmcp row of the matching class is active; one stamped with the other server class is stale', async () => {
+        putV2({ ws1: {
+            [HTTP_A]: { echo: { at: 1, cap: 'network-mcp', exp: null } },
+            [STDIO_A]: { echo: { at: 1, cap: 'network-mcp', exp: null } },
+        } })
+        const a = await page()
+
+        const rows = await a.listToolGrants()
+
+        expect(rows.find(row => row.url === HTTP_A)?.status).toBe('active')
+        expect(rows.find(row => row.url === STDIO_A)?.status).toBe('stale')
+    })
+
+    test('(T81 G) a stale row of an old definition survives listing, a lookup, a grant under the new definition and a grant on another url; only revokeToolGrant removes it', async () => {
+        const a = await page()
+        expect(await a.addToolGrant('ws1', HTTP_A, 'echo')).toBe(true)
+        const before = JSON.stringify(storedFile().grants.ws1[HTTP_A])
+
+        await a.listToolGrants()
+        expect(await a.lookupToolGrant('ws1', HTTP_B, 'echo', 'network-mcp')).toBe('none')
+        expect(await a.addToolGrant('ws1', HTTP_B, 'echo')).toBe(true)
+
+        const stored = storedFile().grants.ws1
+        expect(JSON.stringify(stored[HTTP_A])).toBe(before)
+        expect(stored[HTTP_B].echo).toBeDefined()
+        expect(await a.revokeToolGrant('ws1', HTTP_A, 'echo')).toBe(true)
+        expect(storedFile().grants.ws1[HTTP_A]).toBeUndefined()
+        expect(storedFile().grants.ws1[HTTP_B].echo).toBeDefined()
+    })
+})
+
 describe('revoke all', () => {
     test('(N) loaded mode writes an empty v2 file and nothing matches or lists afterwards', async () => {
         putV2({ ws1: { [WS]: { write_file: ACTIVE, edit_file: { at: 1, cap: 'zzz', exp: null } } }, ws2: { [WS]: { write_file: ACTIVE } } })
