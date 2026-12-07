@@ -41,3 +41,21 @@ const inertKeySet: ReadonlySet<string> = new Set(INERT_SETTING_KEYS)
 export function isChatRowInertKey(key: string): boolean {
     return inertKeySet.has(key)
 }
+
+/**
+ * Display keys the rows read only inside reactive style bindings (Chat.svelte, ShellMessage.svelte and
+ * PartialEditController.svelte), so a write reaches the mounted rows at once and a rebuild adds nothing. No parser,
+ * script or other row-creation code mentions them; chatRowInertKeys.test.ts scans for that. Unlike the inert list, a
+ * missing entry costs a rebuild and a wrong entry leaves a row showing the old value.
+ */
+export const LIVE_DISPLAY_KEYS: readonly (keyof Database)[] = ['zoomsize', 'lineHeight']
+
+// lineHeight is one of the keys a plugin may read (allowedDbKeys), and a plugin's display handler runs at row creation, so
+// its output could depend on it; the key is live only while no plugin display handler is registered. zoomsize is not readable by plugins.
+const PLUGIN_READABLE_LIVE_KEYS: ReadonlySet<string> = new Set(['lineHeight'])
+const liveKeySet: ReadonlySet<string> = new Set(LIVE_DISPLAY_KEYS)
+
+/** Whether a write to this top-level db key already reached every mounted chat row without a rebuild. */
+export function isChatRowLiveKey(key: string, displayHandlersPresent: boolean): boolean {
+    return liveKeySet.has(key) && !(displayHandlersPresent && PLUGIN_READABLE_LIVE_KEYS.has(key))
+}
