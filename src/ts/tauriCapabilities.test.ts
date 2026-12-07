@@ -180,9 +180,12 @@ describe('capability files', () => {
         expect(effectiveScopeEntries(platform)).toHaveLength(1)
     })
 
-    test.each(['windows', 'linux', 'macOS'])('the %s fs scope denies exactly the two folder-roots entries', (platform) => {
+    test.each(['windows', 'linux', 'macOS'])('the %s fs scope denies exactly the four folder-roots entries', (platform) => {
         const scope = effectiveFsScope(platform)
-        expect(scope.deny).toEqual(['$APPLOCALDATA/.folder-roots*', '$APPLOCALDATA/.folder-roots*/**'])
+        expect(scope.deny).toEqual([
+            '$APPLOCALDATA/.folder-roots*', '$APPLOCALDATA/.folder-roots*/**',
+            '**/.folder-roots*', '**/.folder-roots*/**',
+        ])
         expect([...scope.allow].sort()).toEqual(['$APPDATA', '$APPDATA/*', '$APPDATA/**/*', '$DOWNLOAD/*'].sort())
     })
 
