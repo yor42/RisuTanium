@@ -32,7 +32,7 @@ use tauri::path::PathResolver;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::roots::{
-    check_pick, check_root, roots_file_path, with_roots, EnvInput, Policy, RawEnv, RootsLock,
+    check_pick, check_root, roots_file_path, with_roots_ops, EnvInput, Policy, RawEnv, RootsLock,
 };
 use super::walk::{self, HashReply, ListReply, ReadBudget, WalkCaps, WalkReply};
 use super::{platform_gate, Code, FResult, FolderFs, RealFs};
@@ -101,28 +101,28 @@ impl<F: FolderFs, O: FileOps> Ctx<'_, F, O> {
             return Ok(PickReply::Cancelled { cancelled: true });
         };
         let (canon, text) = check_pick(self.fs, self.env, &chosen, self.policy)?;
-        let kept = with_roots(self.lock, self.roots_path, |roots| roots.add(text.clone(), at, self.ops));
+        let kept = with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.add(text.clone(), at, self.ops));
         Ok(PickReply::Picked { canon: text, label: label_of(&canon), kept })
     }
 
     pub(crate) fn retain(&self, keep: &[String]) -> RootsReply {
-        let (roots, kept) = with_roots(self.lock, self.roots_path, |roots| roots.retain(keep, self.ops));
+        let (roots, kept) = with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.retain(keep, self.ops));
         RootsReply { roots, kept }
     }
 
     pub(crate) fn forget(&self, canon: &str) -> RootsReply {
-        let (roots, kept) = with_roots(self.lock, self.roots_path, |roots| roots.forget(canon, self.ops));
+        let (roots, kept) = with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.forget(canon, self.ops));
         RootsReply { roots, kept }
     }
 
     pub(crate) fn forget_all(&self) -> FResult<EmptyReply> {
-        with_roots(self.lock, self.roots_path, |roots| roots.forget_all(self.ops))?;
+        with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.forget_all(self.ops))?;
         Ok(EmptyReply {})
     }
 
     /// Steps two and three: the allow set, then the root check.
     fn allowed(&self, root: &str) -> FResult<PathBuf> {
-        let consented = with_roots(self.lock, self.roots_path, |roots| roots.contains(root));
+        let consented = with_roots_ops(self.lock, self.roots_path, self.ops, |roots| roots.contains(root));
         if !consented {
             return Err(Code::NotConsented);
         }

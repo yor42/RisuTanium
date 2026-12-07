@@ -731,6 +731,13 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_deep_link::init())
             .plugin(tauri_plugin_updater::Builder::new().build());
+        // After single-instance, so a second launch normally exits first, and not in
+        // `app_plugins`: plugin setups run inside `Builder::build`, before any webview exists, which is the
+        // point from which the roots file must already be held.
+        #[cfg(windows)]
+        {
+            builder = builder.plugin(folder_fs::roots::hold_plugin());
+        }
     }
 
     app_plugins(builder, std::env::consts::OS)
@@ -840,6 +847,15 @@ pub fn run() {
             #[cfg(desktop)]
             if let tauri::RunEvent::Exit = _event {
                 std::env::set_var(launch_inputs::LAUNCH_CONSUMED_ENV, "1");
+            }
+            // Before the restart spawn: the child's open of the roots file would otherwise overlap the
+            // parent's hold. The state stays `NotHeld`, so a command already dispatched cannot reopen
+            // and create the file.
+            #[cfg(windows)]
+            if let tauri::RunEvent::Exit = _event {
+                if let Some(state) = _app.try_state::<folder_fs::roots::RootsLock>() {
+                    folder_fs::roots::release_for_exit(&state);
+                }
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = _event {
