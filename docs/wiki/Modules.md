@@ -68,10 +68,10 @@ When several modules are active, the app combines their lorebooks, regex scripts
 
 ### Namespace
 
-A namespace is an optional identifier. It stays the same when you import a module again. The internal id of the module changes on every import. **Module Integration** uses the namespace. These CBS functions use it too:
+A namespace is an optional identifier. It stays the same when you import a module again. The internal id of an added module is new on every import; a module that you replace keeps its id (see [Import and export](#import-and-export)). **Module Integration** uses the namespace. These CBS functions use it too:
 
 - `{{moduleenabled::namespace}}` (alias `module_enabled`): Returns `1` if a module with that namespace is active, otherwise `0`.
-- `{{moduleassetlist::namespace}}` (alias `module_assetlist`): Returns the asset names of that module.
+- `{{moduleassetlist::namespace}}` (alias `module_assetlist`): Returns the asset names of the first active module with that namespace, as a JSON array. It returns empty text if no active module has that namespace.
 
 See [[CBS Functions]]. If you do not know what to enter, leave the field blank.
 
@@ -106,7 +106,7 @@ If any active module has this option checked, the app hides the chat icon of the
 
 ### Background Embedding
 
-The app joins the Background Embedding of every active module and adds the result to the chat background. It works the same way as the background embedding of a character.
+The app joins the Background Embedding of every active module and adds the result to the chat background. It works the same way as the background embedding of a character. If no active module has a Background Embedding, the app clears it, so the embedding of the previous chat does not stay.
 
 ### Low Level Access
 
@@ -123,7 +123,13 @@ Triggers that come from a module run with the **Low Level Access** setting of th
 - `.json`: A module exported as JSON, a RisuAI lorebook export, a lorebook in the `entries` format of another app, or a RisuAI regex export.
 - `.lorebook`.
 
-Every imported module gets a new internal id. If you import the same file twice, you get two separate modules.
+A module is a duplicate when an installed module has the same name. The app ignores spaces at the start and end of the name, treats upper and lower case as different, and never matches an MCP module. This applies to every import file type. If the name is not a duplicate, the app adds the module without asking, with a new internal id.
+
+For a duplicate, the app asks what to do with the file and names the file in the question. The choices are **Replace**, **Skip**, and **Add anyway**. If you picked several files and more files follow, the app also offers the same three choices as **... for all remaining files**; that answer then applies to every later duplicate in this import. If you close the question with Cancel, Back, or Escape, the app skips the file and writes nothing.
+
+- **Replace**: The imported module takes the place of the installed one. It keeps the position and the internal id of the installed module, so references that use the id stay. The module's own content (its lorebook, regex scripts, triggers and so on) comes from the file; asset paths and the folder text the installed module already had can stay. If the namespace changes, the app tells you after the import, because the namespace controls what **Module Integration** enables.
+- **Skip**: The app does not import the file.
+- **Add anyway**: The app adds a second module with the same name and a new internal id.
 
 **Export** offers these choices:
 
@@ -143,6 +149,7 @@ An MCP module holds only the address of an MCP (Model Context Protocol) server. 
 ## Notes
 
 - If an asset of a module has the same name as one of the own assets of the character, the app uses the asset of the character. See [[CBS Assets]].
+- The app compares asset names without regard to upper and lower case. The editor does not check names, so two assets can have the same name. If several assets with the same name have the same file type, the app uses one of them. If their file types differ, only the assets that have the file type of the first one are used. Assets of all active modules are put together in the order of the modules.
 - Large asset modules make saves and backups larger. While the module exists, the cleanup of unused assets never removes assets inside modules.
 - A persona that you make from a character or a module keeps an embedded module inside the persona. The app applies that embedded module to chats only if you also installed the same module in **Settings → Modules**.
 - Some edits, for example to the lorebook or the triggers of a module, can fail to show in an open chat until the chat view refreshes. If you switch chats or characters, the view refreshes.

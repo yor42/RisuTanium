@@ -12,11 +12,11 @@ These are the access levels, from the "permission tiers" section of [[Lua Script
 
 | Call it as | Args | Returns | Access |
 |---|---|---|---|
-| `getChatVar(id, key)` | key: string | The string value (or `"null"`) | None |
+| `getChatVar(id, key)` | key: string | The string value. A variable that was never set gives the string `"null"`, which is truthy in Lua, so `or "default"` never applies | None |
 | `setChatVar(id, key, value)` | key, value: string | none | Safe + EditDisplay |
 | `setChatVarChanged(id, key, value)` | key, value: string | `true` if the value actually changed, otherwise nothing | Safe + EditDisplay |
 | `getGlobalVar(id, key)` | key: string | The string value from the store of global variables, which does not depend on the chat | None |
-| `getState(id, name)` *(Lua shim)* | name: string | The decoded Lua value from a chat variable named `"__"+name` | None (delegates to `getChatVar`) |
+| `getState(id, name)` *(Lua shim)* | name: string | The decoded Lua value from a chat variable named `"__"+name`, or `nil` when it was never set | None (delegates to `getChatVar`) |
 | `setState(id, name, value)` *(Lua shim)* | name: string, value: any | none | Safe + EditDisplay (delegates to `setChatVar`) |
 | `setStateChanged(id, name, value)` *(Lua shim)* | name: string, value: any | `true` if changed | Safe + EditDisplay |
 <!-- src/ts/process/scriptings.ts:231-250, 1466-1479 -->
@@ -91,27 +91,27 @@ Edge cases:
 
 | Call it as | Args | Returns | Access |
 |---|---|---|---|
-| `getLoreBooks(id, search)` *(shim)* | search: string, matched against the comment or title of a lore entry | A table array of matching entries (local chat lore, global lore, and module lore), with the content parsed as CBS | None |
+| `getLoreBooks(id, search)` *(shim)* | search: string, which must equal the comment (the name) of a lore entry exactly. It is not a partial or case-insensitive match | A table array of matching entries (local chat lore, global lore, and module lore), with the content parsed as CBS | None |
 | `upsertLocalLoreBook(id, name, content, options)` | name, content: string. `options: {alwaysActive?, insertOrder?, key?, secondKey?, regex?}` | Inserts or replaces a **local (per-chat)** lore entry named `name` on the own chat of the call (the own chat of the group, in a group run). It does nothing in two cases: there is no chat to write to, or the runner is a group and the call is not part of the trigger run of a member. An example of the second case is a module script of a group for `editRequest`, `editDisplay`, or `editOutput`. | Safe |
-| `loadLoreBooks(id, reserve)` *(shim, awaits, low-level)* | reserve: the number of tokens to hold back from the max context length of the model | A table array of `{role, data}` for every lore entry that is active now and fits the remaining budget | Low-level |
+| `loadLoreBooks(id)` *(shim, awaits, low-level)* | none. The wrapper passes only `id`, so a second argument is dropped and no token budget is held back | A table array of `{role, data}` for every lore entry that is active now (the app skips entries that are empty after CBS). With no reserve given, the budget check never trims the list. Without low-level access it raises a Lua error | Low-level |
 <!-- src/ts/process/scriptings.ts:911-1037, 1413-1415 -->
 
 ## LLM requests
 
 | Call it as | Args | Returns | Access |
 |---|---|---|---|
-| `LLM(id, prompt, useMultimodal, options)` *(shim)* | `prompt`: an array of `{role, content}` (`system`/`sys`, `user`, `assistant`/`bot`/`char` all normalize). `useMultimodal`: a bool that expands `{{inlay\|inlayed\|inlayeddata::x}}` tags into image attachments. A video or audio file larger than 20 MiB is left out. `options: {streaming?}` | `{success, result}`, using the main model | Low-level |
-| `axLLM(id, prompt, useMultimodal, options)` *(shim)* | The same as `LLM` | `{success, result}`, using the slot of the auxiliary ("otherAx") model | Low-level |
-| `simpleLLM(id, prompt)` | prompt: string | A `{success, result}` object (no JSON round trip is needed), using the main model, with no multimodal support | Low-level |
+| `LLM(id, prompt, useMultimodal, options)` *(shim)* | `prompt`: an array of `{role, content}` (`system`/`sys`, `user`, `assistant`/`bot`/`char` all normalize). `useMultimodal`: a bool that expands `{{inlay\|inlayed\|inlayeddata::x}}` tags into image attachments. A video or audio file larger than 20 MiB is left out. `options: {streaming?}` | `{success, result}`, using the main model. Without low-level access it raises a Lua error | Low-level |
+| `axLLM(id, prompt, useMultimodal, options)` *(shim)* | The same as `LLM` | `{success, result}`, using the slot of the auxiliary ("otherAx") model. Without low-level access it raises a Lua error | Low-level |
+| `simpleLLM(id, prompt)` | prompt: string | A `{success, result}` object (no JSON round trip is needed), using the main model, with no multimodal support. Without low-level access it returns `nil` | Low-level |
 <!-- src/ts/process/scriptings.ts:656-766, 767-800, 1038-1148, 1417-1427 -->
 
 ## Media and other functions
 
 | Call it as | Args | Returns | Access |
 |---|---|---|---|
-| `generateImage(id, value, negValue)` | value: the prompt, negValue: the negative prompt (default `''`) | The `{{inlay::id}}` CBS tag, or an `'Error: ...'` string | Low-level |
-| `similarity(id, source, value)` | source: string, value: string[] | The array `value`, ranked by embedding similarity to `source` | Low-level |
-| `request(id, url)` | url: string (for the limits, see [[Lua Scripting]]) | A JSON string `{status, data}` | Low-level |
+| `generateImage(id, value, negValue, options)` | value: the prompt, negValue: the negative prompt (default `''`). `options` is an optional table: `orientation` (`'landscape'` or `'portrait'`, which puts the longer edge on the width or the height), `characters` (a list of `{prompt, negative?, x?, y?}` for NovelAI multi-character prompts, with `x` and `y` from 0 to 0.9), `use_coords` (a bool for coordinate placement), and `name` (a name for the saved image) | The `{{inlay::id}}` CBS tag, or an `'Error: ...'` string. An `orientation` other than the two values, or a `characters` table that is not a plain list, gives an `'Error: ...'` string. Without low-level access it returns `nil` | Low-level |
+| `similarity(id, source, value)` | source: string, value: string[] | The array `value`, ranked by embedding similarity to `source`. Without low-level access it returns `nil` | Low-level |
+| `request(id, url)` | url: string (for the limits, see [[Lua Scripting]]) | A JSON string `{status, data}`. After 6 requests in the current fixed 60-second window, the status is 429. A request that the app rejects still uses quota. Without low-level access it returns `nil` | Low-level |
 | `hash(id, value)` | value: string | The hex SHA-256 digest | None |
 | `getTokens(id, value)` | value: string | The token count | Safe |
 | `sleep(id, time)` | time: milliseconds | Resolves `true` after the delay | Safe |
@@ -128,8 +128,8 @@ Edge cases:
 |---|---|---|---|
 | `alertError(id, value)` | string | none | Safe |
 | `alertNormal(id, value)` | string | none | Safe |
-| `alertInput(id, value)` | A string prompt | The text that the user typed | Safe |
-| `alertSelect(id, value)` | `value: string[]` of options | The chosen option | Safe |
+| `alertInput(id, value, defaultValue)` | A string prompt, and an optional string that fills the input at first | The text that the user typed | Safe |
+| `alertSelect(id, value)` | `value: string[]` of options | The **0-based index** of the chosen option, as a string, for example `"0"` for the first option. It is not the option text | Safe |
 | `alertConfirm(id, value)` | A string prompt | `true` or `false` | Safe |
 <!-- src/ts/process/scriptings.ts:257-287 -->
 
