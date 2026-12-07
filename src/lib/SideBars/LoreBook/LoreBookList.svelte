@@ -10,6 +10,9 @@
     import { alertError } from "src/ts/alert";
     import { language } from "src/lang";
     import { getLoreBookSubtree } from "src/ts/process/lorebookFolders";
+    import WindowedSegment from "src/lib/UI/Windowed/WindowedSegment.svelte";
+    import { createWindowHost } from "src/ts/windowing/windowHost.svelte";
+    import { domOrderOf, orderAfterDrop } from "src/ts/windowing/rowReorder";
 
     let reinitializeSortable = false;
 
@@ -25,50 +28,14 @@
     let sorted = $state(0)
     let idgroup = 'a' + v4() //make should it starts with alphabetic character
     
-    // DOM stabilization waiting function
-    const waitForDOMReady = async () => {
-        // 1. Wait for Svelte tick - component state update completion
-        await tick();
-        
-        // 2. Wait for next frame - DOM rendering completion
-        await new Promise(resolve => requestAnimationFrame(resolve));
-        
-        // 3. Element validity verification
-        if (!ele || !ele.isConnected) {
-            await new Promise(resolve => setTimeout(resolve, 50));
-            if (!ele || !ele.isConnected) {
-                throw new Error('Container element is not ready');
-            }
-        }
-        
-        // 4. Calculate expected number of child elements
-        let expectedElements = 0;
-        if (externalLoreBooks) {
-            expectedElements = externalLoreBooks.filter(item => 
-                (!showFolder && !item.folder) || (showFolder === item.folder)
-            ).length;
-        } else if (submenu === 1) {
-            expectedElements = DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].localLore.filter(item => 
-                (!showFolder && !item.folder) || (showFolder === item.folder)
-            ).length;
-        } else {
-            expectedElements = DBState.db.characters[$selectedCharID].globalLore.filter(item => 
-                (!showFolder && !item.folder) || (showFolder === item.folder)
-            ).length;
-        }
-        
-        // 5. Wait until all child elements are rendered (max 200ms)
-        let attempts = 0;
-        const maxAttempts = 20;
-        while (ele.children.length < expectedElements && attempts < maxAttempts) {
-            await new Promise(resolve => setTimeout(resolve, 10));
-            attempts++;
-        }
-        
-        // 6. Final stabilization wait (short time)
-        await new Promise(resolve => setTimeout(resolve, 10));
-    }
-    
+    // Only the rows near the view are mounted once a list is long; row keys are data indexes
+    // into the whole lorebook array, so a drop is read as a data order from the DOM neighbours.
+    const windowHost = createWindowHost({ root: () => ele ?? null })
+    onDestroy(() => windowHost.dispose())
+    const LORE_ROW_FALLBACK_PX = 48
+    // Below this many rows every row is mounted, as the list did before it was windowed.
+    const WINDOW_FROM_ROWS = 60
+
     // SortableJS recreation function
     const recreateStb = async () => {
         try {
@@ -80,34 +47,33 @@
 
         // Svelte reactivity trigger - force re-render {#key} block by changing sorted value
         sorted += 1
+        await tick()
+        await sleep(1)
 
-        // Wait for DOM stabilization (dynamic measurement)
-        try {
-            await waitForDOMReady();
-        } catch (error) {
-            console.warn('DOM stabilization failed:', error);
-            // Fallback to short fixed wait
-            await sleep(100);
-        }
-        
         // syncDrag creates only when no instance is live and no detail is open, so an
         // open and close that happened during the wait cannot leave two instances
         try {
             syncDrag();
         } catch (error) {
             console.error('Failed to recreate sortable:', error);
-            // Retry
-            await sleep(50);
-            try {
-                syncDrag();
-            } catch (retryError) {
-                console.error('Retry failed:', retryError);
-            }
         }
     }
-    
+
+    const idxOf = (child: Element): number | null => {
+        const value = child.querySelector('[data-risu-idx]')?.getAttribute('data-risu-idx')
+        const parsed = value === undefined || value === null ? NaN : parseInt(value)
+        return Number.isNaN(parsed) ? null : parsed
+    }
+
+    // Where the dragged row stood before the drag; Svelte owns that position, not SortableJS.
+    let dragOrigin: { parent: Node, next: Node | null } | null = null
+
     const createStb = () => {
-        stb = Sortable.create(ele, {
+        const list = ele?.querySelector(':scope > [data-window-list]')
+        if(!list){
+            return
+        }
+        stb = Sortable.create(list as HTMLElement, {
             ...sortableOptions,
             group: 'lorebook',        // Enable cross-container drag
             swapThreshold: 0.9,      // More sensitive drag response
@@ -115,56 +81,41 @@
             animation: 150, // Animation
             chosenClass: "risu-chosen-item", // Class for the item being dragged
             ghostClass: "risu-ghost-item",  // Class for the drop placeholder
+            draggable: '[data-window-key]',
+            // The row's `no-sort` class sits on the element inside the draggable wrapper
+            onMove: (event) => !(event.related.firstElementChild?.classList.contains('no-sort')),
+            onStart: (evt) => {
+                dragOrigin = { parent: evt.item.parentNode, next: evt.item.nextSibling }
+            },
 
             onEnd: async (evt) => {
-                
+                const origin = dragOrigin
+                dragOrigin = null
+
                 // Basic condition check
                 if (!evt.from || !evt.to) {
                     alertError(language.errors.dragEndpointNull);
                     await recreateStb();
                     return;
                 }
-                
-                if (evt.oldIndex === undefined || evt.newIndex === undefined) {
-                    alertError(language.errors.dragIndexUndefined);
-                    await recreateStb();
-                    return;
-                }
-                
-                // Cancel movement
-                if (evt.oldIndex === evt.newIndex && evt.from === evt.to) {
-                    await recreateStb();
-                    return;
-                }
 
-                // ===== Stage 1: Revert SortableJS DOM manipulation =====
-                // SortableJS automatically manipulates DOM upon drag completion,
-                // but Svelte uses data-driven rendering, so DOM manipulation must be invalidated
-                const originalParent = evt.from;    // Drag start container
-                const originalIndex = evt.oldIndex; // Drag start position
-                
-                // Invalidate DOM manipulation: return item to original position
-                // (so Svelte can render correctly after data change)
-                if (originalParent && evt.item.parentNode !== originalParent) {
-                    const referenceNode = originalParent.children[originalIndex];
-                    if (referenceNode) {
-                        // Insert before if another element exists at original position
-                        originalParent.insertBefore(evt.item, referenceNode);
+                // ===== Stage 1: Read the drop from the DOM, then revert SortableJS's DOM move =====
+                // Svelte uses data-driven rendering, so the moved DOM must be put back before the data changes.
+                // Row positions are data indexes (data-risu-idx), not child positions: a windowed list has spacers.
+                const draggedIdx = idxOf(evt.item)
+                const domOrder = domOrderOf(evt.to, idxOf)
+                const sourceFolder = evt.from.getAttribute('data-show-folder') || '';
+                const targetFolder = evt.to.getAttribute('data-show-folder') || '';
+
+                if (origin && origin.parent && evt.item.parentNode !== origin.parent) {
+                    if (origin.next && origin.next.parentNode === origin.parent) {
+                        origin.parent.insertBefore(evt.item, origin.next);
                     } else {
-                        // Append to end if original position was last
-                        originalParent.appendChild(evt.item);
+                        origin.parent.appendChild(evt.item);
                     }
                 }
 
-                // ===== Stage 2: Collect drag event information =====
-                // Identify source and target folders (using data-show-folder attribute)
-                const sourceFolder = evt.from.getAttribute('data-show-folder') || '';
-                const targetFolder = evt.to.getAttribute('data-show-folder') || '';
-                const oldIndex = evt.oldIndex; // Drag start index provided by SortableJS
-                const newIndex = evt.newIndex; // Drag end index provided by SortableJS
-                
-                // ===== Stage 3: Identify current data array =====
-                // Select the correct data array based on component props and state
+                // ===== Stage 2: Identify current data array =====
                 let currentArray: loreBook[];
                 if (externalLoreBooks) {
                     // Use externally passed lorebook array
@@ -177,65 +128,39 @@
                     currentArray = DBState.db.characters[$selectedCharID].globalLore;
                 }
 
-                const sourceIdx = oldIndex; // Store SortableJS provided index
-                
-                let realSourceIdx = sourceIdx;
+                if (draggedIdx === null || draggedIdx >= currentArray.length) {
+                    await recreateStb();
+                    return;
+                }
+                const movedItem = currentArray[draggedIdx];
+                if (!movedItem) {
+                    await recreateStb();
+                    return;
+                }
 
-                // Abort if invalid index (0 is valid index, so check !== undefined)
-                if (realSourceIdx === undefined || realSourceIdx === null || realSourceIdx < 0) return;
-                const movedItem = currentArray[realSourceIdx]; // Actual item to move
-                if (!movedItem) return;
+                // ===== Stage 3: Data order after the drop =====
+                // An empty target list has no neighbour to place the row by: the order stays and only the folder changes.
+                const order = orderAfterDrop(currentArray.length, draggedIdx, domOrder)
+                    ?? currentArray.map((_, i) => i);
+                const moveFolder = sourceFolder !== targetFolder;
+                if (!moveFolder && order.every((v, i) => v === i)) {
+                    // Cancel movement
+                    await recreateStb();
+                    return;
+                }
 
-                // ===== Stage 4: Array reconstruction and data application (improved logic) =====
-
-                // 4-1. Create copies of item to move and array
-                const newArray = [...currentArray]; // Copy array
+                // ===== Stage 4: Array reconstruction and data application =====
                 const updatedMovedItem = { ...movedItem }; // Copy item to move
-                let moveFolder = false;
-
-                // 4-2. Change folder property of copied item
-                if (sourceFolder !== targetFolder) {
+                if (moveFolder) {
                     if (targetFolder) {
                         updatedMovedItem.folder = targetFolder;
-
                     } else {
                         delete updatedMovedItem.folder;
                     }
-                moveFolder = true;
                 }
+                const newArray = order.map((i) => i === draggedIdx ? updatedMovedItem : currentArray[i]);
 
-                // 4-3. Sort item to appropriate position
-                let finalNewIndex = newIndex; // Final insertion position
-                if (moveFolder && oldIndex < newIndex) {
-                    finalNewIndex -= 1; // Adjust index when moving folder
-                }
-
-                // 4-3-1. Move item in array using oldIndex and modified finalNewIndex
-                // First remove original item from array
-                
-                newArray.splice(realSourceIdx, 1);
-                
-                // SortableJS newIndex means final target position, so use without adjustment
-                let adjustedFinalIndex = finalNewIndex;
-                
-                // Only perform range check
-                if (adjustedFinalIndex > newArray.length) {
-                    adjustedFinalIndex = newArray.length;
-                }
-                
-                // For debugging: output drag and drop information
-                /*
-                alertError('=== Drag and Drop Debugging Info ===\n' +
-                          'finalNewIndex: ' + finalNewIndex + '\n' +
-                          'realSourceIdx: ' + realSourceIdx + '\n' +
-                          'newArray.length (제거 후): ' + newArray.length + '\n' +
-                          'adjustedFinalIndex: ' + adjustedFinalIndex + '\n' +
-                          'oldIndex < newIndex: ' + (moveFolder && oldIndex < newIndex));*/
-
-                // Insert updated item at new position
-                newArray.splice(adjustedFinalIndex, 0, updatedMovedItem);
-
-                // 4-3-2. Reorganize entire array according to folder structure
+                // Reorganize entire array according to folder structure
                 const sortedArray = [];
                 const processedItems = new Set();
                 
@@ -262,13 +187,7 @@
                 // Assign final sorted array to newArray
                 newArray.splice(0, newArray.length, ...sortedArray);
 
-                // For debugging: output current array and new array
-                /*alertErrorWait('=== Drag and Drop Debugging Info ===\n' +
-                      'oldIndex: ' + oldIndex + ', newIndex: ' + newIndex + '\n' +
-                      'Original Array:\n' + JSON.stringify(currentArray, null, 2) + '\n\n' +
-                      'Final Sorted Array:\n' + JSON.stringify(newArray, null, 2));*/
-
-                // 4-4. Apply final changed array to appropriate data store
+                // Apply final changed array to appropriate data store
                 if (externalLoreBooks) {
                     // Arrays passed as props must be modified internally to reflect in parent
                     externalLoreBooks.splice(0, externalLoreBooks.length, ...newArray);
@@ -279,7 +198,6 @@
                 }
                 
                 // ===== Stage 5: Force UI synchronization and SortableJS reinitialization =====
-                // Remove existing SortableJS instance (prevent DOM inconsistency due to data change)
                 await recreateStb()
 
             }
@@ -333,6 +251,36 @@
         syncDrag()
     }
 
+    // The array this list shows, whichever of the three owners it belongs to
+    const lore = $derived.by((): loreBook[] => {
+        if (externalLoreBooks) {
+            return externalLoreBooks
+        }
+        const owner = DBState.db.characters[$selectedCharID]
+        return (submenu === 1 ? owner?.chats[owner.chatPage]?.localLore : owner?.globalLore) ?? []
+    })
+    const isShown = (book: loreBook) => (!showFolder && !book.folder) || (showFolder === book.folder)
+    const rowKeys = $derived(lore.flatMap((book, i) => isShown(book) ? [String(i)] : []))
+    const lastVisibleItem = $derived(lore[Number(rowKeys[rowKeys.length - 1])])
+    // An open row stays mounted, so its open state survives scrolling.
+    const openRows = $derived(rowKeys.filter((key) => openedRefs.has(lore[Number(key)])))
+
+    const removeFromOwner = (target: loreBook) => {
+        if (externalLoreBooks) {
+            // The prop is not bindable, so the owner's array is changed in place
+            const list = externalLoreBooks
+            removeLore(target, list, (kept) => list.splice(0, list.length, ...kept))
+            return
+        }
+        const owner = DBState.db.characters[$selectedCharID]
+        if (submenu === 1) {
+            const chat = owner?.chats[owner.chatPage]
+            removeLore(target, chat?.localLore, (kept) => { chat.localLore = kept })
+        } else {
+            removeLore(target, owner?.globalLore, (kept) => { owner.globalLore = kept })
+        }
+    }
+
     // The one removal path for all three lists. `write` receives the kept entries; it is
     // never reached when the target is no longer in `lore`.
     const removeLore = (target: loreBook, lore: loreBook[] | undefined, write: (kept: loreBook[]) => void) => {
@@ -359,87 +307,38 @@
     })
 </script>
 
+{#snippet row(key: string)}
+    {@const i = Number(key)}
+    {@const book = lore[i]}
+    <LoreBookData idgroup={idgroup} bind:value={lore[i]} idx={i}
+    isOpen={openedRefs.has(book)}
+    openFolders={openFolders()}
+    isLastInContainer={book === lastVisibleItem}
+    onRemove={removeFromOwner}
+    onOpen={() => onOpen(book)}
+    onClose={() => onClose(book)}
+    externalLoreBooks={lore} />
+{/snippet}
+
 {#key sorted}
     <div class="border-solid border-selected p-2 flex flex-col border-1 rounded-md" 
-         bind:this={ele} 
-         data-show-folder={showFolder || ''}>
-        {#if externalLoreBooks}
-            {@const visibleItems = externalLoreBooks.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
-            {@const lastVisibleItem = visibleItems[visibleItems.length - 1]}
-            {#if externalLoreBooks.length === 0}
-                <span class="text-textcolor2">{language.sidebarUi.noLorebook}</span>
-            {:else}
-                {#each externalLoreBooks as book, i}
-                    {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
-                        <LoreBookData idgroup={idgroup} bind:value={externalLoreBooks[i]} idx={i} 
-                        isOpen={openedRefs.has(book)}
-                        openFolders={openFolders()}
-                        isLastInContainer={book === lastVisibleItem}
-                        onRemove={(target) => {
-                            // The prop is not bindable, so the owner's array is changed in place
-                            const lore = externalLoreBooks
-                            removeLore(target, lore, (kept) => lore.splice(0, lore.length, ...kept))
-                        }}
-                        onOpen={() => onOpen(book)}
-                        onClose={() => onClose(book)}
-                        bind:externalLoreBooks={externalLoreBooks} />
-                    {:else}
-                        <!-- Hidden marker for filtered items (for SortableJS) -->
-                        <div data-risu-idx={i} data-risu-idgroup={idgroup} style="display: none;"></div>
-                    {/if}
+         bind:this={ele}>
+        {#if lore.length === 0}
+            <span class="text-textcolor2">{language.sidebarUi.noLorebook}</span>
+        {:else if rowKeys.length > WINDOW_FROM_ROWS}
+            <WindowedSegment host={windowHost} keys={rowKeys} height={{ fallback: LORE_ROW_FALLBACK_PX }} pinned={openRows} class="flex flex-col" data-window-list data-show-folder={showFolder || ''}>
+                {#snippet item(key)}
+                    {@render row(key)}
+                {/snippet}
+            </WindowedSegment>
+        {:else}
+            <div class="flex flex-col" data-window-list data-show-folder={showFolder || ''}>
+                {#each rowKeys as key (key)}
+                    <div class="flow-root" data-window-key={key}>
+                        {@render row(key)}
+                    </div>
                 {/each}
-            {/if}
-        {:else if submenu === 0}
-            {@const visibleItems = DBState.db.characters[$selectedCharID].globalLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
-            {@const lastVisibleItem = visibleItems[visibleItems.length - 1]}
-            {#if DBState.db.characters[$selectedCharID].globalLore.length === 0}
-                <span class="text-textcolor2">{language.sidebarUi.noLorebook}</span>
-            {:else}
-                {#each DBState.db.characters[$selectedCharID].globalLore as book, i}
-                    {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
-                        <LoreBookData idgroup={idgroup} bind:value={DBState.db.characters[$selectedCharID].globalLore[i]} idx={i} 
-                        isOpen={openedRefs.has(book)}
-                        openFolders={openFolders()}
-                        isLastInContainer={book === lastVisibleItem}
-                        onRemove={(target) => {
-                            const owner = DBState.db.characters[$selectedCharID]
-                            removeLore(target, owner?.globalLore, (kept) => { owner.globalLore = kept })
-                        }}
-                        onOpen={() => onOpen(book)}
-                        onClose={() => onClose(book)}
-                        bind:externalLoreBooks={DBState.db.characters[$selectedCharID].globalLore}/>
-                    {:else}
-                        <!-- Hidden marker for filtered items (for SortableJS) -->
-                        <div data-risu-idx={i} data-risu-idgroup={idgroup} style="display: none;"></div>
-                    {/if}
-                {/each}
-            {/if}
-        {:else if submenu === 1}
-            {@const visibleItems = DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].localLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
-            {@const lastVisibleItem = visibleItems[visibleItems.length - 1]}
-            {#if DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].localLore.length === 0}
-                <span class="text-textcolor2">{language.sidebarUi.noLorebook}</span>
-            {:else}
-                {#each DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].localLore as book, i}
-                    {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
-                        <LoreBookData idgroup={idgroup} bind:value={DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].localLore[i]} idx={i} 
-                        isOpen={openedRefs.has(book)}
-                        openFolders={openFolders()}
-                        isLastInContainer={book === lastVisibleItem}
-                        onRemove={(target) => {
-                            const owner = DBState.db.characters[$selectedCharID]
-                            const chat = owner?.chats[owner.chatPage]
-                            removeLore(target, chat?.localLore, (kept) => { chat.localLore = kept })
-                        }}
-                        onOpen={() => onOpen(book)}
-                        onClose={() => onClose(book)}
-                        bind:externalLoreBooks={DBState.db.characters[$selectedCharID].chats[DBState.db.characters[$selectedCharID].chatPage].localLore}/>
-                    {:else}
-                        <!-- Hidden marker for filtered items (for SortableJS) -->
-                        <div data-risu-idx={i} data-risu-idgroup={idgroup} style="display: none;"></div>
-                    {/if}
-                {/each}
-            {/if}
+            </div>
         {/if}
     </div>
 {/key}
