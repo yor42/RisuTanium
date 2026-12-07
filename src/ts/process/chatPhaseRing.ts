@@ -9,7 +9,7 @@
  *
  * CBS parses are not ring entries: a send makes hundreds of them and would evict the select and script records. They are
  * summed per caller tag outside the ring; `snapshot()` appends one `cbs` record per tag with at least one parse and
- * `reset()` clears the sums with the ring.
+ * `reset()` clears the sums with the ring. Lua boundary calls are summed the same way per entry name, as `lua` records.
  *
  * Times are `performance.now()` values and deltas; no `performance.mark` is used. The ring holds the newest
  * `CHAT_PHASE_RING_LIMIT` entries. A note never throws into the caller: a failure inside the ring is swallowed.
@@ -69,6 +69,24 @@ export type ChatPhaseRecord =
         /** Parses that ran the full scan. */
         fullScans: number
     }
+    | {
+        kind: 'lua'
+        /**
+         * What was timed. `getFullChatMain`, `getRecentChatsMain`, `getChatMain`: the JS side of the API, building and
+         * `JSON.stringify`. `getFullChat`, `getRecentChats`, `getChat`: the whole Lua wrapper, which is the JS main call
+         * plus the json.lua decode; the decode alone is the wrapper entry minus the `...Main` entry (same count).
+         * `listen:stringify`, `listen:lua:<mode>`, `listen:parse`: the three steps of an edit-mode call through
+         * `callListenMain`. `mode:<mode>`: wall time of the Lua handler call of a run, awaits included, only for calls
+         * where a Lua function was found and called. `engine:create`: Lua engine creation plus loading the wrapped code.
+         */
+        entry: string
+        /** Calls since the last reset. */
+        count: number
+        /** Milliseconds summed over those calls. */
+        ms: number
+        /** UTF-16 code units of the JSON string that crossed the boundary; 0 where none does. */
+        chars: number
+    }
 
 export interface ChatPhaseRingHandle {
     snapshot(): ChatPhaseRecord[]
@@ -79,18 +97,23 @@ export const CHAT_PHASE_RING_LIMIT = 2000
 
 type CbsTotals = { count: number, ms: number, chars: number, earlyReturns: number, fullScans: number }
 
+type LuaTotals = { count: number, ms: number, chars: number }
+
 const records: ChatPhaseRecord[] = []
 const cbsTotals = new Map<CbsCaller, CbsTotals>()
+const luaTotals = new Map<string, LuaTotals>()
 let selectStartT = 0
 
 const handle: ChatPhaseRingHandle = {
     snapshot: () => [
         ...records.map(record => ({ ...record })),
         ...[...cbsTotals].map(([caller, totals]): ChatPhaseRecord => ({ kind: 'cbs', caller, ...totals })),
+        ...[...luaTotals].map(([entry, totals]): ChatPhaseRecord => ({ kind: 'lua', entry, ...totals })),
     ],
     reset: () => {
         records.length = 0
         cbsTotals.clear()
+        luaTotals.clear()
     },
 }
 
@@ -195,5 +218,25 @@ export function noteCbsParse(caller: CbsCaller, ms: number, chars: number, early
         }
     } catch {
         // A measurement failure never reaches the parse.
+    }
+}
+
+/** Notes one finished Lua boundary call of `entry` that took `ms` and moved `chars` code units of JSON. */
+export function noteLuaCall(entry: string, ms: number, chars: number, target: object = globalThis): void {
+    if (!MEASURE) {
+        return
+    }
+    try {
+        ;(target as { __risuChatPhases?: ChatPhaseRingHandle }).__risuChatPhases = handle
+        let totals = luaTotals.get(entry)
+        if (!totals) {
+            totals = { count: 0, ms: 0, chars: 0 }
+            luaTotals.set(entry, totals)
+        }
+        totals.count++
+        totals.ms += ms
+        totals.chars += chars
+    } catch {
+        // A measurement failure never reaches the Lua call.
     }
 }

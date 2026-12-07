@@ -14,7 +14,7 @@ vi.mock('../memory/measureFlag', () => ({
     },
 }))
 
-import { CHAT_PHASE_RING_LIMIT, cbsCallerOf, noteCbsParse, noteChatSelect, noteEditConfirm, noteScriptPass, type CbsCaller, type ChatPhaseRingHandle } from '../chatPhaseRing'
+import { CHAT_PHASE_RING_LIMIT, cbsCallerOf, noteCbsParse, noteChatSelect, noteEditConfirm, noteLuaCall, noteScriptPass, type CbsCaller, type ChatPhaseRingHandle } from '../chatPhaseRing'
 
 type RingGlobal = { __risuChatPhases?: ChatPhaseRingHandle }
 
@@ -128,6 +128,45 @@ describe('cbs parse totals', () => {
         }
         const again = ringOf()!.snapshot()[0]
         expect(again.kind === 'cbs' && again.count).toBe(1)
+    })
+})
+
+describe('lua call totals', () => {
+    test('sum per entry and append after the cbs records; a flood never evicts ring records', () => {
+        noteChatSelect('start')
+        noteCbsParse('display', 1, 1, true)
+        noteLuaCall('getFullChatMain', 2, 100)
+        noteLuaCall('getFullChatMain', 3, 50)
+        noteLuaCall('mode:start', 4, 0)
+        for (let index = 0; index < CHAT_PHASE_RING_LIMIT + 500; index++) {
+            noteLuaCall('getChat', 0, 1)
+        }
+        const snapshot = ringOf()!.snapshot()
+        expect(snapshot.map(record => record.kind)).toEqual(['select', 'cbs', 'lua', 'lua', 'lua'])
+        const lua = snapshot.flatMap(record => record.kind === 'lua' ? [record] : [])
+        expect(lua.find(record => record.entry === 'getFullChatMain')).toEqual({ kind: 'lua', entry: 'getFullChatMain', count: 2, ms: 5, chars: 150 })
+        expect(lua.find(record => record.entry === 'mode:start')).toEqual({ kind: 'lua', entry: 'mode:start', count: 1, ms: 4, chars: 0 })
+        expect(lua.find(record => record.entry === 'getChat')?.count).toBe(CHAT_PHASE_RING_LIMIT + 500)
+    })
+
+    test('reset clears the totals and a snapshot of them is a copy', () => {
+        noteLuaCall('engine:create', 1, 0)
+        const first = ringOf()!.snapshot()[0]
+        if (first.kind === 'lua') {
+            first.count = 99
+        }
+        const again = ringOf()!.snapshot()[0]
+        expect(again.kind === 'lua' && again.count).toBe(1)
+        ringOf()!.reset()
+        expect(ringOf()!.snapshot()).toEqual([])
+    })
+
+    test('a hostile target never reaches the caller and the flag off records nothing', () => {
+        const hostile = new Proxy({}, { set() { throw new Error('refused') } })
+        expect(() => noteLuaCall('getChat', 0, 0, hostile)).not.toThrow()
+        flag.measure = false
+        noteLuaCall('getChat', 1, 1)
+        expect(ringOf()).toBeUndefined()
     })
 })
 
