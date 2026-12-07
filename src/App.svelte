@@ -42,8 +42,7 @@
     import { isAndroidTransport } from './ts/storage/tauriByteTransport';
     import BootScreen from './lib/Others/BootScreen.svelte';
     import { getBootScreen } from './ts/storage/store2/ui/bootScreen.svelte';
-    import { chatSurface, installChatSurface, setDisplayHandlerProbe } from './lib/ChatScreens/chatSurface.svelte';
-    import { pluginV2 } from './ts/plugins/plugins.svelte';
+    import { chatSurface, installChatSurface } from './lib/ChatScreens/chatSurface.svelte';
     import { installThemePackGate, screenMasked } from './ts/themePack/surfaceGate.svelte';
     import { setSettingsOwnColours } from './ts/gui/colorschemeCore';
     import { installChatOnScreen } from './ts/process/chatOnScreen.svelte';
@@ -59,7 +58,6 @@
     import { createLegacyBootTracker } from './lib/Nexus/boot/bootProgress';
 
     installChatSurface()
-    setDisplayHandlerProbe(() => pluginV2.editdisplay.size > 0)
     installChatOnScreen()
     installSettingsOrigin()
     installReplyNotifications()

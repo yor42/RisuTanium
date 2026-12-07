@@ -7,6 +7,7 @@ import type { DbWriteVisit } from '../../ts/storage/dbWriteVisit'
 import { topLevelChangeCount } from '../../ts/storage/topLevelChanges'
 import { language } from '../../lang'
 import { studioOpen } from '../../ts/studio/studioOpen'
+import { displayHandlersPresent, resetDisplayHandlerProbe } from '../../ts/plugins/displayHandlerProbe'
 import { isChatRowInertKey, isChatRowLiveKey } from './chatRowInertKeys'
 
 /**
@@ -55,14 +56,6 @@ let visitMarks: DbWriteVisit | null = null
 let languageAtHide = language
 
 const hidingCallbacks = new Set<() => void>()
-
-// Whether a plugin display handler is registered. Until the app registers the probe the answer is yes, which only costs rebuilds.
-let displayHandlerProbe: () => boolean = () => true
-
-/** App registers how to ask whether any plugin display handler exists; read once per return, so a handler loaded mid-visit counts. */
-export function setDisplayHandlerProbe(probe: () => boolean){
-    displayHandlerProbe = probe
-}
 
 /**
  * Registers a callback that runs synchronously when Settings opens over a visible chat, while the surface is still laid out:
@@ -116,7 +109,8 @@ async function onSettingsClosed(){
         const moved = topLevelChangeCount() !== changesAtHide
         // Without a collector any count move rebuilds. With one, only an unclassified write, a key the chat rows may
         // show (unknown keys included) or a count move no key explains does. Live display keys reached the rows already.
-        const handlers = marks === null ? true : displayHandlerProbe()
+        // Read once per return, so a handler loaded mid-visit counts.
+        const handlers = marks === null ? true : displayHandlersPresent()
         const visitChanged = marks === null
             ? moved
             : marks.unclassified
@@ -219,7 +213,7 @@ export function resetChatSurfaceForTests(){
     visitMarks?.end()
     visitMarks = null
     languageAtHide = language
-    displayHandlerProbe = () => true
+    resetDisplayHandlerProbe()
     chatSurface.hidden = false
     chatSurface.closeEpoch = 0
     chatSurface.rebuildEpoch = 0

@@ -50,7 +50,8 @@ import { resetPresetSlotSyncForTests, syncActivePresetSlot, watchActivePreset } 
 import { noteTopLevelChange, resetTopLevelChangesForTests } from '../../ts/storage/topLevelChanges'
 import type { toSaveType } from '../../ts/storage/risuSave'
 import { studioOpen } from '../../ts/studio/studioOpen'
-import { chatSurface, installChatSurface, resetChatSurfaceForTests, setDisplayHandlerProbe } from './chatSurface.svelte'
+import { chatSurface, installChatSurface, resetChatSurfaceForTests } from './chatSurface.svelte'
+import { setDisplayHandlerProbe } from '../../ts/plugins/displayHandlerProbe'
 
 type Plain = Record<string, unknown>
 
