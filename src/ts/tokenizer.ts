@@ -11,6 +11,7 @@ import type { GemmaTokenizer } from "@huggingface/transformers";
 import { LRUMap } from 'mnemonist';
 import { resolveSecret } from "./secretRef";
 import { currentKey } from "./process/request/secretKey";
+import { createTokenCountCache, tokenCountConfigKey } from "./tokenCountCache";
 
 const MAX_CACHE_SIZE = 1500;
 
@@ -425,6 +426,40 @@ export async function tokenizeAccurate(data:string, consistantChar?:boolean) {
 }
 
 
+const countCache = createTokenCountCache()
+
+// A count equals encode(text).length. The configuration is read in the same
+// synchronous turn as the encode call, and encode reads all of its routing
+// configuration before its first await, so the key always describes the
+// tokenizer that produced the count. The bypass is a superset of encode's
+// routes that are not a pure function of (text, configuration): the Google
+// Cloud remote count and the plugin tokenizerFunc, including their fallbacks.
+async function countTokens(text:string):Promise<number>{
+    if(typeof text !== 'string'){
+        return (await encode(text)).length
+    }
+    const db = getDatabase()
+    const modelInfo = getModelInfo(db.aiModel)
+    const pluginTokenizer = pluginV2.providerOptions.get(db.currentPluginProvider)?.tokenizer ?? "none"
+    if(pluginTokenizer === 'custom' || (modelInfo?.tokenizer === LLMTokenizer.GoogleCloud && db.googleClaudeTokenizing)){
+        return (await encode(text)).length
+    }
+    const lookup = countCache.lookup(tokenCountConfigKey([
+        db.aiModel,
+        db.customTokenizer,
+        db.currentPluginProvider,
+        !!db.googleClaudeTokenizing,
+        modelInfo?.tokenizer,
+        pluginTokenizer,
+    ]), text)
+    if(lookup.hit){
+        return lookup.count
+    }
+    const count = (await encode(text)).length
+    lookup.put(count)
+    return count
+}
+
 export class ChatTokenizer {
 
     private chatAdditionalTokens:number
@@ -437,9 +472,9 @@ export class ChatTokenizer {
     async tokenizeChat(data:OpenAIChat, args:{
         countThoughts?:boolean,
     } = {}) {
-        let encoded = (await encode(data.content)).length + this.chatAdditionalTokens
+        let encoded = (await countTokens(data.content)) + this.chatAdditionalTokens
         if(data.name && this.useName ==='name'){
-            encoded += (await encode(data.name)).length + 1
+            encoded += (await countTokens(data.name)) + 1
         }
         if(data.multimodals && data.multimodals.length > 0){
             for(const multimodal of data.multimodals){
@@ -448,7 +483,7 @@ export class ChatTokenizer {
         }
         if(data.thoughts && data.thoughts.length > 0 && args.countThoughts){
             for(const thought of data.thoughts){
-                encoded += (await encode(thought)).length + 1
+                encoded += (await countTokens(thought)) + 1
             }
         }
         return encoded
