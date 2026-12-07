@@ -1378,6 +1378,11 @@ if (sub === 'locate-shot') {
   process.exit(0)
 }
 
+// locate-css accepts an element whose box leaves the viewport by at most this many CSS px per edge: layout rounds a width such as 411.4
+// against an integer innerWidth of 411, and one device pixel (0.38 CSS px at dpr 2.625) is smaller than that. The element's centre must still
+// lie inside the viewport and be on top, so a box that is genuinely outside or mostly clipped is still refused. file-chooser keeps its exact check.
+const LOCATE_VIEW_TOL = 1
+
 if (sub === 'locate-css') {
   needState()
   const port = opt('--port'), selector = opt('--selector'), text = opt('--text')
@@ -1401,7 +1406,8 @@ if (sub === 'locate-css') {
       + `.filter(e => ${text === null ? 'true' : `(e.innerText || e.getAttribute('aria-label') || '').trim() === ${JSON.stringify(text)}`});`
       + ` if (els.length !== 1) return { count: els.length }; const el = els[0]; const r = el.getBoundingClientRect();`
       + ` const cx = r.left + r.width / 2, cy = r.top + r.height / 2;`
-      + ` const inView = r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;`
+      + ` const t = ${LOCATE_VIEW_TOL}; const inView = r.width > 0 && r.height > 0 && r.left >= -t && r.top >= -t && r.right <= innerWidth + t && r.bottom <= innerHeight + t`
+      + ` && cx >= 0 && cx <= innerWidth && cy >= 0 && cy <= innerHeight;`
       + ` const hit = document.elementFromPoint(cx, cy); const onTop = hit !== null && (hit === el || el.contains(hit));`
       + ` return { count: 1, x: r.left, y: r.top, w: r.width, h: r.height, dpr: devicePixelRatio, inView, onTop } })()`
     const reply = await withTimeout(new Promise((res) => {
