@@ -298,6 +298,8 @@ describe('TA2-3: the shortcut configuration (static, over the repository files)'
         expect(shortcuts).not.toContain('MainActivity')
         expect(shortcuts).toContain('@string/shortcut_no_pack_short')
         expect(shortcuts).toContain('@string/shortcut_no_pack_long')
+        expect(shortcuts).toContain('android:icon="@drawable/ic_shortcut_no_pack"')
+        expect(read('res/drawable/ic_shortcut_no_pack.xml')).toContain('<vector')
     })
 
     test('the manifest declares the trampoline as a no-display, no-history activity of its own task, and the shortcuts meta-data on MainActivity', () => {

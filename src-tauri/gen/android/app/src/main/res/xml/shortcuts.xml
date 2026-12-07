@@ -3,6 +3,7 @@
     <shortcut
         android:shortcutId="start_without_theme_pack"
         android:enabled="true"
+        android:icon="@drawable/ic_shortcut_no_pack"
         android:shortcutShortLabel="@string/shortcut_no_pack_short"
         android:shortcutLongLabel="@string/shortcut_no_pack_long">
         <intent
