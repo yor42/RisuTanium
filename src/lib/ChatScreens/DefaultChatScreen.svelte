@@ -10,6 +10,7 @@
     import { selectedCharID, PlaygroundStore, createSimpleCharacter, hypaV3ModalOpen, ScrollToMessageStore, additionalChatMenu, additionalFloatingActionButtons, easyPanelStore, chatPanelStore } from "../../ts/stores.svelte";
     import { onDestroy, untrack, type Snippet } from 'svelte';
     import { afterFlush } from '../../ts/afterFlush';
+    import { fitHeight, sizedState, type SizedState } from "../../ts/composerAutosize";
     import Chat from "./Chat.svelte";
     import { DBState } from 'src/ts/stores.svelte';
     import { useCharImageLookups } from "../../ts/media/charImageLookups";
@@ -438,18 +439,37 @@
         updateInputTranslateSize()
     }
 
+    // Text and element each height was last fitted to: a new element (remount) or a text that
+    // is not a plain append of the last one takes the full reset-and-measure path.
+    let sizedInputEle: HTMLTextAreaElement | undefined
+    let sizedInput: SizedState | null = null
+    let sizedTranslateEle: HTMLTextAreaElement | undefined
+    let sizedTranslate: SizedState | null = null
+
     function updateInputTranslateSize() {
         if(inputTranslateEle) {
-            inputTranslateEle.style.height = "0";
-            inputTranslateHeight = (inputTranslateEle.scrollHeight) + "px";
-            inputTranslateEle.style.height = inputTranslateHeight
+            const text = untrack(() => shownDraft.messageInputTranslate)
+            const prev = sizedTranslateEle === inputTranslateEle ? sizedTranslate : null
+            const next = fitHeight(inputTranslateEle, prev, text, parseFloat(inputTranslateHeight))
+            sizedTranslateEle = inputTranslateEle
+            sizedTranslate = sizedState(inputTranslateEle, text)
+            if(next !== null){
+                inputTranslateHeight = next + "px"
+                inputTranslateEle.style.height = inputTranslateHeight
+            }
         }
     }
     function updateInputSize() {
         if(inputEle){
-            inputEle.style.height = "0";
-            inputHeight = (inputEle.scrollHeight) + "px";
-            inputEle.style.height = inputHeight
+            const text = untrack(() => shownDraft.messageInput)
+            const prev = sizedInputEle === inputEle ? sizedInput : null
+            const next = fitHeight(inputEle, prev, text, parseFloat(inputHeight))
+            sizedInputEle = inputEle
+            sizedInput = sizedState(inputEle, text)
+            if(next !== null){
+                inputHeight = next + "px"
+                inputEle.style.height = inputHeight
+            }
         }
     }
 

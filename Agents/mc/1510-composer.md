@@ -1,0 +1,5 @@
+### MC-9040 — #1510: composer autosize skips the zero-height reset on plain appends, 2026-12-07
+
+- Tag: implementation decision (Tier 1, no maintainer question needed). Date: 2026-12-07. Related: `Agents/Findings-2026-12-07-bottleneck-hunt.md` F8, MC-7895.
+
+**Ruling.** `fitHeight` (`src/ts/composerAutosize.ts`) reads `scrollHeight` as it stands when the new text only appends to the text the box was last sized for, and grows the box only if it needs more. Every other edit (deletion, replacement, insert in the middle, IME recomposition, equal text, remount, a hidden zero-height box) keeps the old reset-and-measure path, so shrinking and visible sizes are unchanged. The proposed rAF coalesce was not used: it would leave one stale-height frame after a paste or a newline. `contain: layout style` on the message list was not added: layout containment makes the list a containing block for fixed and absolute descendants, a visible change; it stays a possible follow-up if the real-app measurement still shows list relayout.
