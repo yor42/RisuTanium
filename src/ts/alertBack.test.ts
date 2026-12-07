@@ -121,7 +121,7 @@ describe('a prompt with a cancel button', () => {
         const out = track(alertAddCharacter())
         expect(dispatchBack()).toBe(true)
         await settle()
-        expect(out).toEqual({ settled: true, value: 'cancel' })
+        expect(out).toEqual({ settled: true, value: { choice: 'cancel', files: null } })
     })
 
     test('a parked reply is answered later by Back, never discard', async () => {

@@ -211,7 +211,7 @@ describe('addCharacter after an import that added nothing keeps the selection', 
         const trashed = fullCharacter('trashed', { trashTime: 5 })
         installDb([fullCharacter('live') as unknown as CharacterFixture, trashed as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('importCharacter')
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
         importMock.mockResolvedValue([])
         const reseter = vi.fn()
 
@@ -226,7 +226,7 @@ describe('addCharacter after an import that added nothing keeps the selection', 
     test('a cancelled import with a hidden system last slot leaves the selection on the live slot', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture, fullCharacter('§playground') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('importCharacter')
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
         importMock.mockResolvedValue([])
 
         await addCharacter()
@@ -241,7 +241,7 @@ describe('addCharacter after an import that added slots selects the last one add
     test('guard: a multi-file import selects the last slot added', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('importCharacter')
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
         importMock.mockImplementation(async () => [push(fullCharacter('x')), push(fullCharacter('y'))])
 
         await addCharacter()
@@ -253,7 +253,7 @@ describe('addCharacter after an import that added slots selects the last one add
     test('a slot pushed after the added one before the import returns is not selected', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('importCharacter')
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
         importMock.mockImplementation(async () => {
             const added = push(fullCharacter('x'))
             push(fullCharacter('later', { trashTime: 5 }))
@@ -269,7 +269,7 @@ describe('addCharacter after an import that added slots selects the last one add
     test('an added slot that is no longer in the list is not selected, and the tail is not guessed instead', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture, fullCharacter('other') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('importCharacter')
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
         importMock.mockResolvedValue([fullCharacter('gone')])
 
         await addCharacter()
@@ -280,11 +280,40 @@ describe('addCharacter after an import that added slots selects the last one add
     })
 })
 
+describe('addCharacter hands the files the dialog picked to the import', () => {
+    test('new rule: the picked files reach importCharacter as the same array', async () => {
+        installDb([fullCharacter('live') as unknown as CharacterFixture])
+        selectedCharID.set(0)
+        const picked = [new File([new Uint8Array([1])], 'card.png')]
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: picked })
+        importMock.mockResolvedValue([])
+
+        await addCharacter()
+        await settle()
+
+        expect(importMock).toHaveBeenCalledTimes(1)
+        expect(importMock).toHaveBeenCalledWith(expect.any(Object), picked)
+        expect(importMock.mock.calls[0][1]).toBe(picked)
+    })
+
+    test('guard: an import answered without files lets importCharacter pick its own', async () => {
+        installDb([fullCharacter('live') as unknown as CharacterFixture])
+        selectedCharID.set(0)
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
+        importMock.mockResolvedValue([])
+
+        await addCharacter()
+        await settle()
+
+        expect(importMock).toHaveBeenCalledWith(expect.any(Object), null)
+    })
+})
+
 describe('addCharacter after a create selects the slot it created (guard)', () => {
     test('createfromScratch selects the new character', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('createfromScratch')
+        askMock.mockResolvedValue({ choice: 'createfromScratch', files: null })
 
         await addCharacter()
         await settle()
@@ -296,7 +325,7 @@ describe('addCharacter after a create selects the slot it created (guard)', () =
     test('createGroup selects the new group', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('createGroup')
+        askMock.mockResolvedValue({ choice: 'createGroup', files: null })
 
         await addCharacter()
         await settle()
@@ -310,7 +339,7 @@ describe('addCharacter after an import that was sent to the background selects n
     test('R4-25 (RR): the picker reports a backgrounded import, so the added slot is not selected', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('importCharacter')
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
         importMock.mockImplementation(async (report?: { backgrounded?: boolean }) => {
             if (report) report.backgrounded = true
             return [push(fullCharacter('away'))]
@@ -326,7 +355,7 @@ describe('addCharacter after an import that was sent to the background selects n
     test('R4-25 (CG): an import that stays in front selects the added slot by its own index', async () => {
         installDb([fullCharacter('live') as unknown as CharacterFixture])
         selectedCharID.set(0)
-        askMock.mockResolvedValue('importCharacter')
+        askMock.mockResolvedValue({ choice: 'importCharacter', files: null })
         importMock.mockImplementation(async () => [push(fullCharacter('front'))])
 
         await addCharacter()

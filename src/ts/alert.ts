@@ -4,7 +4,7 @@ import { language } from "../lang"
 import { isTauri, isNodeServer } from "src/ts/platform"
 import { getDatabase, type MessageGenerationInfo } from "./storage/database.svelte"
 import { alertStore as alertStoreImported } from "./stores.svelte"
-import { askPrompt, noticeShowing, promptShowing, promptWaiting, queueErrorNotice } from "./alertPrompts"
+import { answerShownPrompt, askPrompt, noticeShowing, promptShowing, promptWaiting, queueErrorNotice } from "./alertPrompts"
 import type { PromptCancel } from "./alertCancel"
 import { taskActionSettled, taskResultRead, taskResultShowing, taskShown } from "./alertTask.svelte"
 import { postToast, toastHost } from "./toast/toastHost.svelte"
@@ -243,11 +243,42 @@ export async function alertNormalWait(msg:string){
     await waitAlert()
 }
 
-export async function alertAddCharacter() {
-    return await askPrompt({
+export interface AddCharacterAnswer {
+    choice: string
+    files: File[] | null
+}
+
+// The prompt protocol resolves the answer's message only, so files picked inside the dialog travel here, keyed by the
+// prompt object they were picked for. askPrompt gets no abort signal in alertAddCharacter, so the prompt is always
+// answered and the slot is always taken or emptied.
+let addCharacterFiles: { prompt: alertData, files: File[] } | null = null
+
+/**
+ * Answers the addchar prompt `prompt` with `importCharacter` and the picked `files`. Returns false, and keeps nothing,
+ * unless that prompt is the value on screen, so a covered, closed or replaced dialog never takes a stale pick.
+ */
+export function answerAddCharacterImport(prompt: alertData, files: File[]): boolean {
+    if (get(alertStoreImported) !== prompt) {
+        return false
+    }
+    addCharacterFiles = { prompt, files }
+    if (!answerShownPrompt('importCharacter')) {
+        addCharacterFiles = null
+        return false
+    }
+    return true
+}
+
+export async function alertAddCharacter(): Promise<AddCharacterAnswer> {
+    const data: alertData = {
         'type': 'addchar',
         'msg': language.addCharacter
-    })
+    }
+    const choice = await askPrompt(data)
+    const handed = addCharacterFiles
+    addCharacterFiles = null
+    const files = choice === 'importCharacter' && handed !== null && handed.prompt === data ? handed.files : null
+    return { choice, files }
 }
 
 export async function alertChatOptions() {

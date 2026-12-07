@@ -307,7 +307,7 @@ beforeEach(() => {
     DBState.db = { characters: [liveSlot()], statics: { imports: 0 }, modules: [], goCharacterOnImport: false } as unknown as Database
     selectedCharID.set(0)
     vi.mocked(alertAddCharacter).mockReset()
-    vi.mocked(alertAddCharacter).mockResolvedValue('importCharacter')
+    vi.mocked(alertAddCharacter).mockResolvedValue({ choice: 'importCharacter', files: null })
     installPresenter()
     vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
