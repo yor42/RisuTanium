@@ -654,3 +654,47 @@ Read only: `git diff edcd687e2 upstream/main` (9 files: `en.ts`, `ko.ts`, `globa
 
 - Candidate, maintainer's call: teach the fork's decoder and streaming reader to attach `CHAT` blocks of a split character (upstream's `attachSplitChats`, `getSplitChatIds`, placeholder and recovery rules), so a raw upstream save written with the option still imports with its chats. Reads only; no writer. Not filed.
 - **Next merge:** `git log --first-parent 7b2e80bdf..upstream/main`. Move the suffix in `appSubVer` and `version.json` only when upstream bumps.
+
+## 2026-12-07 — merge of upstream/main `7be086964`
+
+Merge commit: the commit that records upstream as merged, last on this branch. Parents: the record commit and `7be086964`. It is `git merge -s ours` (precedent `MC-2976`, `MC-2341`): its tree equals the tree of the commit before it. After this merge, `git rev-list --count HEAD..upstream/main` is 0. The three port commits before it carry a `Ported from upstream commit ...` trailer.
+
+**Upstream range:** `7b2e80bdf..7be086964`: 13 commits by `git log`. These are upstream's PR #1445 ("fix: harden desktop file picker flows"), merged as `7be086964`, and its 12 own commits from 2026-05-13 to 2026-12-06. Every commit is about one subject: the shared file pickers, the import flows, backup restore through the shared picker, desktop file dialog reads, Linux mounted reads, the `migrated.json` capability and a new macOS `Info.plist`. `git diff --stat 7b2e80bdf 7be086964` lists 17 files. Upstream did not bump its version in the range. **Last upstream commit merged: `7be086964`.**
+
+Toggle grammar check (#467): `parseToggleSyntax` in `upstream/main:src/ts/util.ts` still reads `const [key, value, type, option] = line.split('=')`. There is no 5th field and no change.
+
+### Disposition
+
+| Upstream commit | Disposition | Reason / where |
+|---|---|---|
+| `14ef805bb` harden shared file picker utilities: extension parse | PORTED | The fork's `selectFileByDom` took `split('.').pop()`. A dotless file named `json`, or a dotfile `.json`, therefore passed a `json` filter. It now takes the text after the last dot at an index above 0, against the fork's normalized extension list. |
+| `14ef805bb` rest: `selectSingleFile`/`selectMultipleFile` typed and `[]` on cancel, Tauri `open()` branch removed, leading-dot normalization, off-screen input, focus+300 ms cancel fallback | ALREADY COVERED / SKIPPED | The fork settles its picker on the DOM `cancel` event (CHORE-137). It returns null from `selectSingleFile`/`selectMultipleFile` on cancel, and its callers are written for null, so the fork keeps null rather than upstream's `[]`. It already normalizes a leading dot for both the accept string and the filter. The Tauri `open()` branch is dead behind `domSelect`. The focus fallback could race the Android chooser's hand-off; the fork relies on `cancel` (Chromium 113+). The off-screen input showed no defect. |
+| `f05c4cf80`, `a04636090` route import flows through shared pickers: Trigger V2 import | PORTED | `TriggerV2List.svelte` `importTriggers` built its own detached `<input accept=".json">`, so it missed the Android chooser mapping, `allowAllExtentionFiles`, cancel and focus return. It now goes through `selectSingleFile(['json'])`. The shape check is unchanged. |
+| `759675248`, `a04636090` the Add Character dialog's Import row opens the picker inside the press; the dialog stays open while picking | PORTED (`MC-8990`, `MC-8991`) | WebKit and iOS open a chooser only from the user's press. The fork's prompt protocol resolves only the answer's message, so the picked files travel through a hand-off in `alert.ts` (`answerAddCharacterImport`), keyed by the prompt object. `alertAddCharacter` resolves `{choice, files}`, and `importCharacter(report, files)` imports the picked `File` objects (streaming unchanged). A cancelled or empty pick leaves the dialog shown, with focus on the row. A pick made while the dialog is covered, closed or replaced is dropped. A press inside the 400 ms answer guard opens the chooser too (`MC-8991`). |
+| `dfe78cb10` stay on the current character when an import adds nothing | ALREADY COVERED | The fork's `addCharacter` selects only a slot the import added, by identity, and never after a backgrounded import. That rule is stronger than upstream's count check. |
+| `5c9f6c9e3` align character file drop import | NOT APPLICABLE | The fork's drop path streams the `File` (`dropImport.ts`). Upstream's change reads it whole. |
+| `bab560e5e`, `acfd850e4` guard cancelled imports at call sites (AllSeperateParameters, BotSettings bias and image, OtherBotSettings comfy, lorebook, regex, PlaygroundSubtitle, languageSettingsData) | ALREADY COVERED | Every fork caller already guards a cancelled pick. The BotSettings image import moved to `src/ts/presetIcon.ts`, which is guarded. `languageSettingsData` keeps its localized error messages, which upstream's version drops. |
+| `edc5100b8`, `ec326eef5`, `acfd850e4` backup restore through the shared picker and streaming (`backuplocal.ts`, `UserSettings.svelte`) | SKIPPED | Only the picker plumbing changes. The `.bin` container and entry parsing are unchanged. The fork replaced this path: its `LoadLocalBackup` overloads, `backupRouter.ts`, windowed `File.slice` reads, and its own cancel and lock handling. Taking upstream's version would regress the fork's restore. |
+| `bb0ff9f0b`, `89ac7cfef` fs scope for desktop and Linux mounted reads (`migrated.json`) | NOT APPLICABLE | `acfd850e4` reverted both additions upstream. The net change is a trailing newline. The fork keeps its own scoped capabilities. |
+| `bb0ff9f0b` new `src-tauri/Info.plist` (macOS `CFBundleLocalizations`) | SKIPPED | macOS bundle metadata. The fork does not ship macOS. Upstream's locale list would also not match the fork's. |
+| `7be086964` | NO CHANGE OF ITS OWN | Upstream's merge of PR #1445. |
+
+### Persistence
+
+No change to any stored shape, `.bin`, `.rtb` or migration (`MC-175`, `MC-223`). The ported items only touch how files are picked and handed to import.
+
+### Review
+
+Triage: two native investigators, one for the pickers and imports and one for restore and the Tauri files. A fresh investigator checked every consequential SKIP and ALREADY COVERED verdict independently against source: 7 of 7 confirmed. Plan: designer. Gate 1: native Sonnet, `[EDITORIAL]`. Its mutant additions were applied. Gate 2: a fresh native Sonnet reviewer, `[APPROVE]`, with no blocks-merge and no fix-in-this-PR findings. The controller refuses an Opus Gate 2 because no critical contract changed.
+
+### Checks
+
+Targeted tests: 32 files, 943 passed. Repo-wide source-scan tests (themePack areaParts, StudioPresetAdvancedForm.provider, localeParity, fieldRegistry and every `readFileSync` test): 185 files, 6188 passed, 3 skipped. `svelte-check`: 0 errors. Reproducers T1, T2, T4, T7 and T17 were red on `a32986c9e`. Mutants M1-M17 were run and reverted. M10a/M10b and M16a/M16b survive as redundant or equivalent guard layers: the identity check and the emptying of the hand-off each cover the other. M17-connOnly also survives.
+
+### Follow-ups
+
+- The Home screen's empty-library Import opens the picker after an awaited step, so on WebKit it probably loses the press the same way (`MC-8992`). This is a follow-up issue.
+- Device rows owed: the Android Add Character dialog's Import picks and imports a card, and a cancel returns to the dialog. Trigger V2 import of a `.json` through the Android chooser.
+- Known limitations (Gates 1 and 2): after a cover alert closes, a chooser cancelled earlier cannot put focus back on the re-rendered Import row. A second press while a chooser is pending leaves a second hidden input, whose later pick is dropped. A dropped pick leaves a pick opener until its TTL.
+- The fork treats a closed picker as cancelled only on the DOM `cancel` event. A WebView older than Chromium 113 would leave that picker pending. This was already the case before this merge.
+- **Next merge:** `git log --first-parent 7be086964..upstream/main`. Move the suffix in `appSubVer` and `version.json` only when upstream bumps.
