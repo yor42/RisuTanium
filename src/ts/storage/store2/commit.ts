@@ -4,6 +4,7 @@ import {
 import {
     BULK_UNIT_THRESHOLD, sameBytes, type Store2Backend, type Store2Read, type Store2WriteResult, type UnitWrite,
 } from './backend/types'
+import { measureNotesOn, noteMeasurePhase } from '../../drive/importPhaseRing'
 import { classifyCommitRead, nextCommitKey, RETAINED_MAX, withLine, withReplaced, type CommitKeyChange } from './commitKey'
 import {
     defaultKeyEnv, encodeUnit, newManifestKey, newShardKey, newStagedKey, newStagedManifestKey, newStagingId,
@@ -773,11 +774,20 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
      * `finishBulk` the whole path uses.
      */
     async function streamed(base: Base, request: StreamedCommitRequest): Promise<CommitResult> {
+        const meter = measureNotesOn()
+        if (meter) {
+            noteMeasurePhase('commit: streamed open marker start')
+        }
         const opened = await openMarker(base, request)
+        if (meter) {
+            noteMeasurePhase(`commit: streamed marker ${opened.status}`)
+        }
         if (opened.status !== 'opened') {
             return opened
         }
         const { mint, issued } = createMint(opened.stagingId)
+        const tally = { puts: 0, bytes: 0, ms: 0 }
+        const buildStart = meter ? performance.now() : 0
         const putKeys = new Set<string>()
         const upload: { stop: StreamedPutStop | null } = { stop: null }
         const put = async (unit: UnitWrite): Promise<void> => {
@@ -786,7 +796,13 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
             }
             guardStreamedPut(unit.key, issued, putKeys, request.newUnits)
             putKeys.add(unit.key)
+            const putStart = meter ? performance.now() : 0
             const failure = await putStreamedUnit(backend, unit)
+            if (meter) {
+                tally.puts++
+                tally.bytes += unit.bytes.byteLength
+                tally.ms += performance.now() - putStart
+            }
             if (failure !== null) {
                 upload.stop = failure
                 throw failure
@@ -800,6 +816,9 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
                 return { status: 'abandoned', reason: 'upload-failed', cleared: await clearOwnMarker(opened.prefix), cause: error.cause }
             }
             return abortBuild(opened.prefix, error)
+        }
+        if (meter) {
+            noteMeasurePhase(`commit: streamed build done, ${Math.round(performance.now() - buildStart)} ms total, ${tally.puts} puts, ${tally.bytes} B, ${Math.round(tally.ms)} ms inside putUnit`)
         }
         if (upload.stop !== null) {
             // A build that swallowed the stop still never lands: the upload it needs failed.
@@ -820,6 +839,10 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
         const { markerKey, held, prefix } = opened
         const carry = plannedCarry(request)
         const manifestUnit: UnitWrite = { key: built.manifest.key, bytes: encodeUnit(UNIT_TYPE.manifest, built.manifest.body) }
+        const meter = measureNotesOn()
+        if (meter) {
+            noteMeasurePhase(`commit: tail units start, ${built.units.length} units plus manifest ${manifestUnit.bytes.byteLength} B`)
+        }
         try {
             for (const unit of [...built.units, manifestUnit]) {
                 // A unit whose flush failed must not be named by the final write: it may not survive power loss.
@@ -836,6 +859,9 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
             throw new Store2BulkAbortError(error, await clearOwnMarker(prefix))
         }
 
+        if (meter) {
+            noteMeasurePhase('commit: tail units done, final write next')
+        }
         // The final write installs `current` and clears the marker in one step; every conflict is judged on a fresh read.
         // A `current` that changed while the marker stood belongs to a peer's ordinary commit; it is force-pushed into
         // `retained` so admission cannot drop a manifest that was installed and never judged by this bulk.
@@ -861,7 +887,13 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
                 withReplaced(next, 'import')
             }
             const nextBytes = encodeUnit(UNIT_TYPE.commit, next)
+            if (meter) {
+                noteMeasurePhase(`commit: final write start, round ${round}`)
+            }
             const outcome = await attempt(() => backend.casCommit(heldRead.token, nextBytes))
+            if (meter) {
+                noteMeasurePhase(`commit: final write end, ${outcome.kind}`)
+            }
             let reread: Store2Read
             if (outcome.kind === 'written') {
                 return { status: 'committed', value: next, bytes: nextBytes, flushed: outcome.flushed, manifestKey: built.manifest.key, mode: 'bulk' }
