@@ -29,7 +29,7 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
     getGlobalChatVar: () => '',
     calcString: () => 0,
     dateTimeFormat: (format: string, timestamp?: number) => {
-        const date = timestamp ? new Date(timestamp * 1000) : new Date();
+        const date = timestamp ? new Date(timestamp) : new Date();
         return date.toISOString();
     },
     getModules: () => [],
@@ -186,6 +186,7 @@ export type CBSRegisterArg = {
     setChatVar: (key: string, value: string, subject?: RunSubject) => void,
     getGlobalChatVar: (key: string, subject?: RunSubject) => string,
     calcString: (str: string, subject?: RunSubject) => number,
+    /** `timestamp` is in milliseconds; 0 or omitted means the current moment. */
     dateTimeFormat: (format: string, timestamp?: number) => string,
     getModules: (subject?: RunSubject) => RisuModule[],
     getModuleLorebooks: (subject?: RunSubject) => loreBook[],
@@ -214,6 +215,18 @@ function resolveTargetContext(matcherArg: matcherArg, getDatabase: () => Databas
     const db = getDatabase()
     const selchar = db.characters[getSelectedCharID()]
     return { char: selchar, chat: selchar?.chats?.[selchar.chatPage] }
+}
+
+/**
+ * The second argument of `date` and `time` is a unix timestamp in seconds, as `unixtime` returns it;
+ * `dateTimeFormat` takes milliseconds and reads 0 as the current moment, so the epoch itself cannot be asked for.
+ */
+function secondsArgToMillis(secondParam: string | undefined): number {
+    if(!secondParam){
+        return 0
+    }
+    const t = Number(secondParam) * 1000
+    return isNaN(t) ? 0 : t
 }
 
 export function registerCBS(arg:CBSRegisterArg) {
@@ -884,7 +897,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return getChatVar(args[0], matcherArg.subject)
         },
         alias: [],
-        description: 'Gets the value of a persistent chat variable by name. Chat variables are saved with the chat and persist between sessions. Returns empty string if variable doesn\'t exist.\n\nUsage:: {{getvar::variableName}}',
+        description: 'Gets the value of a persistent chat variable by name. Chat variables are saved with the chat and persist between sessions. Returns the text null (not an empty string) when the variable was never set and has no default value.\n\nUsage:: {{getvar::variableName}}',
     });
 
     registerFunction({
@@ -953,7 +966,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return getGlobalChatVar(args[0], matcherArg.subject)
         },
         alias: [],
-        description: 'Gets the value of a global chat variable by name. Global variables are shared across all chats and characters. Returns empty string if variable doesn\'t exist.\n\nUsage:: {{getglobalvar::variableName}}',
+        description: 'Gets the value of a global chat variable by name. Global variables are shared across all chats and characters. Returns the text null (not an empty string) when the variable was never set and has no default value.\n\nUsage:: {{getglobalvar::variableName}}',
     });
 
     registerFunction({
@@ -1485,7 +1498,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return '\\n'
         },
         alias: ['cnl', 'cnewline'],
-        description: 'Returns an escaped newline character (\\\\n). With optional numeric argument, repeats the character that many times (minimum 1).\n\nUsage:: {{cbr}} or {{cbr::3}}',
+        description: 'Returns a backslash followed by the letter n, not a line break; {{br}} gives a real line break. With an argument it does not repeat that pair: {{cbr::3}} prints the tag\'s own text, cbr::3, three times. A fraction is rounded down, 0 or less prints it once, and a value that is not a number prints nothing. Only {{cbr}} is useful.\n\nUsage:: {{cbr}}',
     });
 
     registerFunction({
@@ -1565,8 +1578,8 @@ export function registerCBS(arg:CBSRegisterArg) {
         callback: (str, matcherArg, args, vars) => {
             return '\uE9BE'
         },
-        alias: ['dec', ':'],
-        description: 'Returns a special Unicode character that displays as a colon : but won\'t be parsed as CBS argument separator. Used for literal colons in output.\n\nUsage:: {{displayescapedcolon}}',
+        alias: ['dec'],
+        description: 'Returns a special Unicode character that displays as a colon : but won\'t be parsed as CBS argument separator. Used for literal colons in output. {{:}} does not work, because a tag that starts with a colon is read as a block; use {{dec}}.\n\nUsage:: {{displayescapedcolon}}',
     });
 
     registerFunction({
@@ -1660,18 +1673,10 @@ export function registerCBS(arg:CBSRegisterArg) {
                 const now = new Date()
                 return `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`
             }
-            const secondParam = args[1]
-            let t = 0
-            if(secondParam){
-                t = (Number(secondParam) / 1000)
-                if(isNaN(t)){
-                    t = 0
-                }
-            }
-            return dateTimeFormat(args[0], t)
+            return dateTimeFormat(args[0], secondsArgToMillis(args[1]))
         },
         alias: ['datetimeformat'],
-        description: 'Formats date/time using custom format string. No arguments returns YYYY-M-D. First argument is format string, optional second argument is unix timestamp.\n\nUsage:: {{date::YYYY-MM-DD}} or {{date::HH:mm:ss::1640995200000}}',
+        description: 'Formats the date with a format string. With no arguments it returns the local date as YYYY-M-D. The optional second argument is a unix timestamp in seconds, as {{unixtime}} returns; 0 or a value that is not a number means now. Tokens: YYYY YY MMMM MMM MM DDDD DD dddd ddd HH hh mm ss X (unix seconds) x (unix milliseconds) A.\n\nUsage:: {{date::YYYY-MM-DD}} or {{date::YYYY-MM-DD::1640995200}}',
     });
 
     registerFunction({
@@ -1682,18 +1687,10 @@ export function registerCBS(arg:CBSRegisterArg) {
                 const now = new Date()
                 return `${now.getHours()}:${now.getMinutes()}:${now.getSeconds()}`
             }
-            const secondParam = args[1]
-            let t = 0
-            if(secondParam){
-                t = (Number(secondParam) / 1000)
-                if(isNaN(t)){
-                    t = 0
-                }
-            }
-            return dateTimeFormat(args[0], t)
+            return dateTimeFormat(args[0], secondsArgToMillis(args[1]))
         },
         alias: [],
-        description: 'Formats date/time using custom format string. No arguments returns the current local time as h:m:s. First argument is format string, optional second argument is unix timestamp.\n\nUsage:: {{time}} or {{time::HH:mm:ss::1640995200000}}',
+        description: 'Formats date/time using custom format string. With no arguments it returns the local time as H:M:S, not zero-padded. The optional second argument is a unix timestamp in seconds; 0 or a value that is not a number means now. Takes the same tokens as {{date}}.\n\nUsage:: {{time}} or {{time::HH:mm:ss::1640995200}}',
     });
 
     registerFunction({
@@ -2223,7 +2220,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return `<div class="risu-comment">${args[0]}</div>`
         },
         alias: [],
-        description: 'A comment CBS for commenting out code. unlike {{//}}, this one is displayed in the chat.\n\nUsage:: {{comment::this is a comment}}',
+        description: 'A comment CBS for commenting out code. It is shown in chat only; the text sent to the model has none of it.\n\nUsage:: {{comment::this is a comment}}',
     })
 
     registerFunction({
@@ -2346,7 +2343,7 @@ export function registerCBS(arg:CBSRegisterArg) {
         name: '//',
         callback: 'doc_only',
         alias: [],
-        description: 'A comment CBS for commenting out code.\n\nUsage:: {{// this is a comment}}',
+        description: 'Not a working comment. The engine does not register it, so {{// text}} stays in the output exactly as written, braces included. The Studio editor colours it as a comment and a lorebook key scan strips it before matching. For a note that is shown in chat but not sent to the model, use {{comment::text}}.\n\nUsage:: {{// this is a comment}}',
     })
 
     registerFunction({

@@ -280,6 +280,7 @@ Links to upstream appear only where the records name one. The fixes are on main.
 - Back closes dialogs, settings, and panels on mobile.
 - Runs of prompt templates now send the start text and the history-end text of triggers.
 - A video or audio file in a chat that is larger than 20 MiB is not sent to the model, and the app does not read it. When the file would otherwise be sent, a notice names it.
+- `{{date::format::N}}` and `{{time::format::N}}` read N as unix seconds, the unit of `{{unixtime}}`. Upstream divides N by 1000 and then reads it as milliseconds, so any value printed a 1970 date. A card that passed milliseconds now prints a far-future date; a value of 0 or text that is not a number still means the current moment. Tests check this.
 
 ### Lua, triggers, and lorebook
 

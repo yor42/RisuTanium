@@ -2,7 +2,7 @@
 /**
  * The CBS function reference skill is generated from the app's CBS function table. The checked-in file must equal what
  * the generator makes from the live table, so adding, renaming or rewording a CBS function without regenerating fails here.
- * Regenerate with `IRIS_WRITE_CBS_REFERENCE=1 node vitest.mjs run src/ts/iris/tests/irisCbsReference.test.ts`.
+ * Regenerate with `IRIS_WRITE_CBS_REFERENCE=1 node node_modules/vitest/vitest.mjs run src/ts/iris/tests/irisCbsReference.test.ts`.
  */
 import { describe, expect, test, vi } from 'vitest'
 import { writable } from 'svelte/store'

@@ -2,6 +2,8 @@
  * The `time` CBS function is registered once. The parser keeps the last registration of a name, so a second
  * registration silently replaces the first, and every documentation consumer lists the name twice. The kept
  * registration answers local h:m:s without arguments and formats with `dateTimeFormat` when given a format.
+ * `date` and `time` read the second argument as unix seconds and hand `dateTimeFormat` milliseconds, with 0
+ * meaning the current moment.
  *
  * Labels: R = regression reproducer (the base registers `time` twice), G = guard (passes before and after).
  */
@@ -36,6 +38,14 @@ function timeCallback(dateTimeFormat?: CBSRegisterArg['dateTimeFormat']): Regist
     return callback
 }
 
+function dateCallback(dateTimeFormat?: CBSRegisterArg['dateTimeFormat']): RegisterCallback {
+    const callback = registrations(dateTimeFormat).filter((entry) => entry.name === 'date').at(-1)?.callback
+    if (typeof callback !== 'function') {
+        throw new Error('The function date is not registered.')
+    }
+    return callback
+}
+
 const matcher = { subject: undefined } as unknown as matcherArg
 
 afterEach(() => {
@@ -57,6 +67,39 @@ describe('the time CBS function', () => {
     test('G time-with-a-format-uses-dateTimeFormat', () => {
         const format = vi.fn((_format: string, _time: number) => 'formatted')
         expect(timeCallback(format)('', matcher, ['HH:mm', '2000'], null)).toBe('formatted')
-        expect(format).toHaveBeenCalledWith('HH:mm', 2)
+        expect(format).toHaveBeenCalledWith('HH:mm', 2000000)
+    })
+
+    test.each([['time', timeCallback], ['date', dateCallback]])('R C1 %s hands the formatter milliseconds', (_name, make) => {
+        const format = vi.fn((_format: string, _time: number) => 'formatted')
+        make(format)('', matcher, ['HH:mm', '2000'], null)
+        expect(format).toHaveBeenCalledWith('HH:mm', 2000000)
+    })
+
+    test.each([['time', timeCallback], ['date', dateCallback]])('G C2 %s with 0, text or no second argument asks for the current moment', (_name, make) => {
+        for (const args of [['HH:mm', '0'], ['HH:mm', 'abc'], ['HH:mm', ''], ['HH:mm']]) {
+            const format = vi.fn((_format: string, _time: number) => 'formatted')
+            make(format)('', matcher, args, null)
+            expect(format).toHaveBeenCalledWith('HH:mm', 0)
+        }
+    })
+
+    test.each([['time', timeCallback], ['date', dateCallback]])('R C3 %s with the default stub reads the argument as unix seconds', (_name, make) => {
+        expect(make()('', matcher, ['x', '946728000'], null)).toBe('2000-01-01T12:00:00.000Z')
+    })
+
+    test.each([['date'], ['time']])('R C4 the usage example of %s passes a timestamp in seconds', (name) => {
+        const entry = registrations().filter((candidate) => candidate.name === name).at(-1)
+        const stamps = [...(entry?.description ?? '').matchAll(/::(\d+)\}\}/g)].map((match) => Number(match[1]))
+        expect(stamps.length).toBeGreaterThan(0)
+        for (const stamp of stamps) {
+            expect(stamp).toBeLessThan(1e11)
+        }
+    })
+
+    test('R C5 displayescapedcolon is reachable as dec and not as a colon alias', () => {
+        const entry = registrations().find((candidate) => candidate.name === 'displayescapedcolon')
+        expect(entry?.alias).toContain('dec')
+        expect(entry?.alias).not.toContain(':')
     })
 })

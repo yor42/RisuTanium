@@ -4,7 +4,7 @@ description: 'CBS template syntax: {{ }} calls, variables (setvar/getvar), #if/#
 ---
 # CBS basics
 
-CBS (Curly Braced Syntax) is the templating language of RisuTanium. It can be used in nearly every text field that reaches a chat: description, personality, scenario, example dialogue, first message, main prompt, jailbreak, global note, author's note, lorebook entries, regex script text and the chat messages themselves. The same parser runs when text is shown and when it is sent to the model.
+CBS (Curly Braced Syntax) is the templating language of RisuTanium. It works in character fields, prompts, notes, lorebook entries, regex script text and chat messages. Which tags act depends on where the text is (see When variable writes run).
 
 ## Calling a function
 
@@ -14,7 +14,6 @@ A call is the function name in double braces, such as `{{char}}`, followed by it
 {{char}} greets {{user}}.
 {{getvar::mood}}
 {{random::red::green::blue}}
-{{calc::2 + 3}}
 ```
 
 Rules:
@@ -23,19 +22,23 @@ Rules:
 - Calls nest: `{{calc::9 + {{getvar::a}} + 1}}`.
 - A tag that matches no function is left in the text as it was written, with no error. A misspelled name therefore shows up literally.
 - `{{? 1+1}}` is a short form of `calc` and needs a space after the question mark.
-- `<char>`, `<user>` and `<bot>` still work, but write `{{char}}`, `{{user}}` and `{{bot}}`.
 
 ## Common functions
 
 - `{{char}}`: the character's name (the group name in a group chat). `{{user}}`: the user's name.
-- `{{description}}`, `{{personality}}`, `{{scenario}}`, `{{exampledialogue}}`, `{{persona}}`, `{{mainprompt}}`, `{{jb}}`, `{{globalnote}}`, `{{authornote}}`: the text of that field.
+- `{{description}}`, `{{personality}}` and `{{scenario}}`: the text of that field; the other field names are in cbs-functions.
 - `{{lorebook}}`: the lorebook entries that are active now. `{{history}}`: the chat history.
-- `{{getvar::name}}` reads a chat variable and gives `null` when it was never set. `{{setvar::name::value}}`, `{{addvar::name::number}}` and `{{setdefaultvar::name::value}}` write one. Writes take effect only while the prompt for a reply is built; a screen redraw does not repeat them.
-- `{{getglobalvar::name}}` reads a variable shared by all chats.
+- `{{getvar::name}}` reads a chat variable. `{{setvar::name::value}}`, `{{addvar::name::number}}` and `{{setdefaultvar::name::value}}` write one.
+- `{{getglobalvar::name}}` reads a variable shared by all chats. An unset variable reads as the text `null`, not empty.
 - `{{tempvar::name}}` and `{{settempvar::name::value}}` hold a value for one parsing run only.
 - `{{random::a::b::c}}` picks one of its arguments. `{{calc::expression}}` evaluates arithmetic; inside it `$name` is a chat variable and `@name` a global one, read as numbers.
+- `{{date::FMT::N}}` and `time` take N in unix seconds (as `{{unixtime}}` gives); 0 or text means now.
 
 All variables are text. `{{addvar}}` on a non-numeric value gives `NaN`.
+
+## When variable writes run
+
+`setvar`, `addvar` and `setdefaultvar` write only in chat message text when the app expands the messages for a reply, in the Studio preview, and where a plugin passes `runVar`. The expansion replaces the stored message text with its result, so a write runs once and a `getvar` in a message is frozen then. In a description, prompt field or lorebook entry the write does nothing and the tag stays in the text. While a message is only displayed, the tag is removed and nothing is written.
 
 ## Blocks
 
@@ -53,18 +56,25 @@ A block wraps text and opens with `{{#name ...}}`. Close it with the matching `{
 
 Operators need `::` throughout: `not::A`, `A::and::B`, `A::or::B`, `A::is::B`, `A::isnot::B`, `A::>::B`, `A::<::B`, `var::name` (chat variable is true), `toggle::name`, `A::vis::B` (variable `A` equals `B`). Chains are read from right to left, so test long chains before relying on them.
 
-`{{#when::keep::...}}` keeps all whitespace exactly; by default the block trims the edges and the start of each line. `{{#if}}` is the older form: no operators and no `{{:else}}`.
+Whitespace: the default `{{#when}}` drops blank lines at the start and end of its body and keeps each line's indentation. `{{#when::keep::...}}` keeps everything. `{{#if}}` (the older form: no operators, no `{{:else}}`) and `{{#when::legacy::...}}` also trim the start of every line.
 
-`{{#each}}` repeats its body for each item of an array, which is given as JSON, and `{{slot::name}}` is the current item:
+`{{#when}}` evaluates its whole body whatever the condition, then drops the untaken part, so tags in the untaken branch still run: a `setvar` there writes wherever writes run (see above). A false `{{#if}}`, `{{#if_pure}}` or `{{#when::legacy::...}}` skips its inner tags.
 
-```
-{{#each [1, 2, 3] as n}}{{slot::n}} {{/each}}
-```
+`{{#each}}` repeats its body for each item of a JSON array, and `{{slot::name}}` is the current item: `{{#each [1, 2, 3] as n}}{{slot::n}} {{/each}}`.
 
-`{{#func name arg}}...{{/func}}` stores a snippet that `{{call::name::value}}` runs later, with `{{arg::0}}` replaced by the first value.
+`{{#func name a b}}...{{/func}}` stores a body and `{{call::name::x::y}}` runs it. Inside, `{{arg::0}}` is the function name, `{{arg::1}}` the first value and `{{arg::2}}` the second; the names after the function name are labels only. A call to an unknown name stays as text. `{{#code}}...{{/code}}` removes line breaks and tabs, then turns `\uXXXX` and `\n` escapes into characters.
 
 ## Writing the characters `{ } ( ) < > :`
 
-Use `{{decbo}}` for `{`, `{{decbc}}` for `}`, `{{bo}}` for two opening braces, `{{bc}}` for two closing braces, `{{debo}}` and `{{debc}}` for parentheses, `{{br}}` for a new line. To keep a whole stretch literal, put it inside `{{#escape}}...{{/escape}}`; `{{#puredisplay}}...{{/puredisplay}}` shows its content unparsed.
+Use `{{decbo}}` for `{`, `{{decbc}}` for `}`, `{{bo}}` for two opening braces, `{{bc}}` for two closing braces, `{{debo}}` and `{{debc}}` for parentheses, `{{dec}}` for `:`, `{{br}}` for a new line. To keep a whole stretch literal, put it inside `{{#escape}}...{{/escape}}`; `{{#puredisplay}}...{{/puredisplay}}` shows its content unparsed.
 
-Nesting is limited to 20 levels of calls; past that the result is the text `ERROR: Call stack limit reached`.
+## Call limit
+
+One counter per parse counts calls and is never lowered, it is not a depth. In one text, 19 calls run; the 20th and later give `ERROR: Call stack limit reached`. A history macro that reuses one parse reaches the limit sooner.
+
+## Mistakes that silently do nothing
+
+- A `setvar` outside message text (see When variable writes run).
+- `{{// note}}` is not a comment: it prints as written. `{{:}}` and a plain `func` tag do nothing; use `{{dec}}` and `{{#func}}`.
+- `{{cbr::3}}` prints `cbr::3` three times; `{{cbr}}` is a backslash and n, `{{br}}` the line break.
+- The untaken `#when` branch still runs.
