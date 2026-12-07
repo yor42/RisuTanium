@@ -2560,6 +2560,264 @@
   "subjectDigest": "78250542784e2264d89ef53b1383a5ad",
   "viewDigest": "78250542784e2264d89ef53b1383a5ad"
  },
+ "T1/S-cjk-strip": {
+  "none": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex mode: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 42,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 37,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    },
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": null,
+   "log": [
+    "parse:plain: stripped lower-cased text only",
+    "tokenize:plain: stripped lower-cased text only",
+    "parse:regex mode: stripped lower-cased text only",
+    "tokenize:regex mode: stripped lower-cased text only"
+   ]
+  },
+  "probe": {
+   "actives": [
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "regex mode: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 42,
+     "priority": 100,
+     "source": "L2",
+     "inject": null
+    },
+    {
+     "depth": 0,
+     "pos": "",
+     "prompt": "plain: stripped lower-cased text only",
+     "role": "system",
+     "order": 100,
+     "tokens": 37,
+     "priority": 100,
+     "source": "L0",
+     "inject": null
+    }
+   ],
+   "matchLog": [
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    },
+    {
+     "prompt": "\u0001{{char}}:lorem  가\u0001",
+     "source": "message 0 by char",
+     "activated": "lorem"
+    }
+   ],
+   "used": [
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 2,
+     "name": "L2"
+    },
+    {
+     "source": "character",
+     "ownerId": "cha-1",
+     "index": 0,
+     "name": "L0"
+    }
+   ],
+   "disabledUIPrompts": [],
+   "recalled": null,
+   "scriptstate": null,
+   "probe": {
+    "begin": [
+     {
+      "total": 4,
+      "characterCount": 4,
+      "chatCount": 0,
+      "budget": 100000,
+      "scanDepth": 5
+     }
+    ],
+    "entries": [
+     {
+      "index": 0,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "lorem",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 37
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 2,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": true,
+        "hits": [
+         {
+          "key": "lorem",
+          "at": {
+           "message": 0
+          }
+         }
+        ]
+       }
+      ],
+      "activated": true,
+      "tokens": 42
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 1,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     },
+     {
+      "index": 3,
+      "child": null,
+      "alwaysActive": false,
+      "blockedBy": [],
+      "forcedBy": null,
+      "probability": [],
+      "queries": [
+       {
+        "kind": "key",
+        "result": false,
+        "hits": []
+       }
+      ],
+      "activated": false
+     }
+    ],
+    "final": [
+     {
+      "kept": [
+       2,
+       0
+      ],
+      "cut": [],
+      "deadInjectors": [],
+      "merged": []
+     }
+    ]
+   }
+  },
+  "probeLogDigest": "c8030153c2286ff13d2981b1fd59e406",
+  "subjectDigest": "267abfac2f13f28e2dcc6958245cb05c",
+  "viewDigest": "267abfac2f13f28e2dcc6958245cb05c"
+ },
  "T1/S-cmt": {
   "none": {
    "actives": [
@@ -8906,7 +9164,7 @@
       "order": 100,
       "tokens": 13,
       "priority": 100,
-      "source": "L2",
+      "source": "L3",
       "inject": null
      },
      {
@@ -8917,7 +9175,7 @@
       "order": 100,
       "tokens": 12,
       "priority": 100,
-      "source": "L0",
+      "source": "L1",
       "inject": null
      }
     ],
@@ -8937,14 +9195,14 @@
      {
       "source": "character",
       "ownerId": "cha-1",
-      "index": 2,
-      "name": "L2"
+      "index": 3,
+      "name": "L3"
      },
      {
       "source": "character",
       "ownerId": "cha-1",
-      "index": 0,
-      "name": "L0"
+      "index": 1,
+      "name": "L1"
      }
     ],
     "disabledUIPrompts": [],
@@ -8968,7 +9226,7 @@
       "order": 100,
       "tokens": 13,
       "priority": 100,
-      "source": "L2",
+      "source": "L3",
       "inject": null
      },
      {
@@ -8979,7 +9237,7 @@
       "order": 100,
       "tokens": 12,
       "priority": 100,
-      "source": "L0",
+      "source": "L1",
       "inject": null
      }
     ],
@@ -8999,14 +9257,14 @@
      {
       "source": "character",
       "ownerId": "cha-1",
-      "index": 2,
-      "name": "L2"
+      "index": 3,
+      "name": "L3"
      },
      {
       "source": "character",
       "ownerId": "cha-1",
-      "index": 0,
-      "name": "L0"
+      "index": 1,
+      "name": "L1"
      }
     ],
     "disabledUIPrompts": [],
@@ -9015,8 +9273,8 @@
     "probe": {
      "begin": [
       {
-       "total": 3,
-       "characterCount": 3,
+       "total": 4,
+       "characterCount": 4,
        "chatCount": 0,
        "budget": 100000,
        "scanDepth": 5
@@ -9025,6 +9283,22 @@
      "entries": [
       {
        "index": 0,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      },
+      {
+       "index": 1,
        "child": null,
        "alwaysActive": false,
        "blockedBy": [],
@@ -9048,7 +9322,47 @@
        "tokens": 12
       },
       {
-       "index": 1,
+       "index": 2,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      },
+      {
+       "index": 3,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": true,
+         "hits": [
+          {
+           "key": "hello",
+           "at": {
+            "message": 1
+           }
+          }
+         ]
+        }
+       ],
+       "activated": true,
+       "tokens": 13
+      },
+      {
+       "index": 0,
        "child": null,
        "alwaysActive": false,
        "blockedBy": [],
@@ -9073,30 +9387,6 @@
        "queries": [
         {
          "kind": "key",
-         "result": true,
-         "hits": [
-          {
-           "key": "hello",
-           "at": {
-            "message": 1
-           }
-          }
-         ]
-        }
-       ],
-       "activated": true,
-       "tokens": 13
-      },
-      {
-       "index": 1,
-       "child": null,
-       "alwaysActive": false,
-       "blockedBy": [],
-       "forcedBy": null,
-       "probability": [],
-       "queries": [
-        {
-         "kind": "key",
          "result": false,
          "hits": []
         }
@@ -9107,8 +9397,8 @@
      "final": [
       {
        "kept": [
-        2,
-        0
+        3,
+        1
        ],
        "cut": [],
        "deadInjectors": [],
@@ -9135,7 +9425,7 @@
       "order": 100,
       "tokens": 13,
       "priority": 100,
-      "source": "L2",
+      "source": "L3",
       "inject": null
      },
      {
@@ -9146,7 +9436,7 @@
       "order": 100,
       "tokens": 11,
       "priority": 100,
-      "source": "L1",
+      "source": "L2",
       "inject": null
      },
      {
@@ -9157,7 +9447,7 @@
       "order": 100,
       "tokens": 12,
       "priority": 100,
-      "source": "L0",
+      "source": "L1",
       "inject": null
      }
     ],
@@ -9182,6 +9472,12 @@
      {
       "source": "character",
       "ownerId": "cha-1",
+      "index": 3,
+      "name": "L3"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
       "index": 2,
       "name": "L2"
      },
@@ -9190,12 +9486,6 @@
       "ownerId": "cha-1",
       "index": 1,
       "name": "L1"
-     },
-     {
-      "source": "character",
-      "ownerId": "cha-1",
-      "index": 0,
-      "name": "L0"
      }
     ],
     "disabledUIPrompts": [],
@@ -9221,7 +9511,7 @@
       "order": 100,
       "tokens": 13,
       "priority": 100,
-      "source": "L2",
+      "source": "L3",
       "inject": null
      },
      {
@@ -9232,7 +9522,7 @@
       "order": 100,
       "tokens": 11,
       "priority": 100,
-      "source": "L1",
+      "source": "L2",
       "inject": null
      },
      {
@@ -9243,7 +9533,7 @@
       "order": 100,
       "tokens": 12,
       "priority": 100,
-      "source": "L0",
+      "source": "L1",
       "inject": null
      }
     ],
@@ -9268,6 +9558,12 @@
      {
       "source": "character",
       "ownerId": "cha-1",
+      "index": 3,
+      "name": "L3"
+     },
+     {
+      "source": "character",
+      "ownerId": "cha-1",
       "index": 2,
       "name": "L2"
      },
@@ -9276,12 +9572,6 @@
       "ownerId": "cha-1",
       "index": 1,
       "name": "L1"
-     },
-     {
-      "source": "character",
-      "ownerId": "cha-1",
-      "index": 0,
-      "name": "L0"
      }
     ],
     "disabledUIPrompts": [],
@@ -9290,8 +9580,8 @@
     "probe": {
      "begin": [
       {
-       "total": 3,
-       "characterCount": 3,
+       "total": 4,
+       "characterCount": 4,
        "chatCount": 0,
        "budget": 100000,
        "scanDepth": 5
@@ -9300,6 +9590,22 @@
      "entries": [
       {
        "index": 0,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
+      },
+      {
+       "index": 1,
        "child": null,
        "alwaysActive": false,
        "blockedBy": [],
@@ -9323,7 +9629,7 @@
        "tokens": 12
       },
       {
-       "index": 1,
+       "index": 2,
        "child": null,
        "alwaysActive": false,
        "blockedBy": [],
@@ -9347,7 +9653,7 @@
        "tokens": 11
       },
       {
-       "index": 2,
+       "index": 3,
        "child": null,
        "alwaysActive": false,
        "blockedBy": [],
@@ -9369,14 +9675,30 @@
        ],
        "activated": true,
        "tokens": 13
+      },
+      {
+       "index": 0,
+       "child": null,
+       "alwaysActive": false,
+       "blockedBy": [],
+       "forcedBy": null,
+       "probability": [],
+       "queries": [
+        {
+         "kind": "key",
+         "result": false,
+         "hits": []
+        }
+       ],
+       "activated": false
       }
      ],
      "final": [
       {
        "kept": [
+        3,
         2,
-        1,
-        0
+        1
        ],
        "cut": [],
        "deadInjectors": [],

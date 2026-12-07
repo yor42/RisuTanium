@@ -24,6 +24,10 @@
  *   + logged hits (one lazily stripped prompt per hit);
  * - space removals <= (scanned messages + activated entries) + keys searched
  *   (one per distinct stripped text, one per key per search call).
+ *
+ * The space bound is tight by construction (it equals the design's exact count),
+ * so it can fail falsely when a harmless extra single-space replace is added to
+ * the scan, but it can never pass falsely.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Chat, character } from '../../storage/database.svelte'

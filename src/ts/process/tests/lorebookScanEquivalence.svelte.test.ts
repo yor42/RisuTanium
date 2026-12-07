@@ -551,6 +551,28 @@ sanity['S-cjk'] = (set) => {
     expect(activated).not.toContain(3)
 }
 
+// Raw and comment-stripped, lower-cased text differ here: `lorem` hits only on
+// the stripped text and `학교` only on the raw text (inside a comment), for the
+// plain path and for regex-mode entries with plain keys.
+SCENARIOS.push({
+    name: 'S-cjk-strip',
+    settings: { cjkWordStart: true },
+    messages: () => [C('Lorem {{// 학교}} 가')],
+    lore: () => lore([
+        entry('lorem', 'plain: stripped lower-cased text only'),
+        entry('학교', 'plain: raw-only text inside a comment'),
+        entry('lorem, /zzz/', 'regex mode: stripped lower-cased text only', RX),
+        entry('학교, /zzz/', 'regex mode: raw-only text inside a comment', RX),
+    ]),
+})
+sanity['S-cjk-strip'] = (set) => {
+    const activated = order(set.probe)
+    expect(activated).toContain(0)
+    expect(activated).toContain(2)
+    expect(activated).not.toContain(1)
+    expect(activated).not.toContain(3)
+}
+
 SCENARIOS.push({
     name: 'S-depth',
     messages: () => [C('m0 dragon'), U('m1 knight'), C('m2 alpha'), U('m3 beta')],
@@ -691,6 +713,8 @@ const MUTATION_SCENARIO: Scenario = {
     name: 'mutation',
     messages: () => [C('the dragon sleeps'), U('hello there')],
     lore: () => lore([
+        // Never matches, so every message is scanned (and memoized) before the first tokenize.
+        entry('qqqq', 'never matches; scans every message first'),
         entry('dragon', 'dragon wakes'),
         entry('amber', 'amber found'),
         entry('hello', 'hello matched'),
@@ -720,8 +744,8 @@ describe('T2 mid-scan mutation', () => {
         const unchanged = await runMutation(false)
         const changed = await runMutation(true)
         // The change flips a later entry, so the two runs must differ.
-        expect(order(unchanged.probe)).toEqual([0, 2])
-        expect(order(changed.probe)).toEqual([0, 1, 2])
+        expect(order(unchanged.probe)).toEqual([1, 3])
+        expect(order(changed.probe)).toEqual([1, 2, 3])
         expect(changed.none.actives.length).toBeGreaterThan(unchanged.none.actives.length)
         expect(changed.none.matchLog.find((m) => m.activated === 'hello')?.prompt).toBe('\x01{{mutant}}:hello amber\x01')
         expect(unchanged.none.matchLog.find((m) => m.activated === 'hello')?.prompt).toBe('\x01{{user}}:hello there\x01')
