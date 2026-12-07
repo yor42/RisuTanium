@@ -2,9 +2,13 @@ import { isMobile } from 'src/ts/platform'
 import { getDatabase } from 'src/ts/storage/database.svelte'
 import { HypaProcesser, localModels } from '../hypamemory'
 import { DEFAULT_HYPA_MODEL, recipeCacheTag, type HypaModel } from '../embeddingModels'
+import { currentServiceKey } from '../../request/secretKey'
 import type { DenseEmbedder, DenseEmbedderResult } from './dense'
+import { LORE_REMOTE_DENSE, LORE_REMOTE_DOC_CHARS, loreDenseFloor } from './loreDense'
+import { loreHasKey, loreKeySlot } from './loreSettingsGate'
 
 export { ENGLISH_ONLY_HYPA_MODELS, isEnglishOnlyHypaModel } from './dense'
+export { LORE_REMOTE_DENSE }
 
 /** The part of HypaProcesser the adapter uses: embedding only, never its vector list or forage cache. */
 export type DenseProcessor = Pick<HypaProcesser, 'getEmbeds' | 'embedDocuments'>
@@ -50,20 +54,59 @@ export function isLocalHypaModel(model: string): boolean {
     return Object.keys(localModels.models).includes(model)
 }
 
-/**
- * Whether lore recall may use a remote embedding provider. It ships false: with a remote model lore recall stays
- * lexical and makes no embedding or network call, so no lore text leaves the device.
- */
-export const LORE_REMOTE_DENSE = false
+/** Thrown by the lore embedder, before any request, when the key the request would use is empty. It never carries the key. */
+export class LoreKeyMissingError extends Error {
+    constructor() {
+        super('No API key is set for the embedding model')
+        this.name = 'LoreKeyMissingError'
+    }
+}
 
 /**
- * The embedder lore recall uses: the shared ChroMemory model, local models only while `remote` is false. A remote model
- * is refused before any processor is built, so no provider call can follow from lore.
+ * Reads the slot the request would use, through the same seam and with the same trim, for emptiness only: the value is
+ * not logged, stored, returned or put in an error. A model with no slot cannot be keyed, so it is refused too.
+ */
+async function requireLoreKey(slot: ReturnType<typeof loreKeySlot>): Promise<void> {
+    if (slot === null) throw new LoreKeyMissingError()
+    if ((await currentServiceKey(slot, getDatabase())).trim() === '') throw new LoreKeyMissingError()
+}
+
+/** `text` cut to `LORE_REMOTE_DOC_CHARS` whole code points, so an astral character is never split. */
+function cutLoreDocument(text: string): string {
+    if (text.length <= LORE_REMOTE_DOC_CHARS) return text
+    return Array.from(text).slice(0, LORE_REMOTE_DOC_CHARS).join('')
+}
+
+/**
+ * The embedder lore recall uses: the shared ChroMemory model, hosted models only while `remote` is true. Every refusal
+ * (switch off, local model on a phone, no floor row, no key) comes before any processor is built, so no provider call
+ * can follow from a refused lore. A hosted model is wrapped: each call first checks that its key is non-empty, and
+ * documents are cut to `LORE_REMOTE_DOC_CHARS` code points. A local model embeds the whole text.
  */
 export function loreEmbedder(remote: boolean = LORE_REMOTE_DENSE, make?: () => DenseProcessor): DenseEmbedderResult {
-    const model: HypaModel = getDatabase().hypaModel || DEFAULT_HYPA_MODEL
-    if (!remote && !isLocalHypaModel(model)) return { embedder: null, reason: 'remote-not-enabled' }
-    return chroMemoryEmbedder(make)
+    const db = getDatabase()
+    const model: HypaModel = db.hypaModel || DEFAULT_HYPA_MODEL
+    const local = isLocalHypaModel(model)
+    if (!remote && !local) return { embedder: null, reason: 'remote-not-enabled' }
+    if (isMobile && local) return { embedder: null, reason: 'local-model-on-phone' }
+    if (loreDenseFloor(model) === null) return { embedder: null, reason: 'no-floor' }
+    if (!loreHasKey(model, db)) return { embedder: null, reason: 'no-key' }
+    const result = chroMemoryEmbedder(make)
+    if (local || result.embedder === null) return result
+    const inner = result.embedder
+    const slot = loreKeySlot(model)
+    const embedder: DenseEmbedder = {
+        modelKey: inner.modelKey,
+        embedQuery: async (text) => {
+            await requireLoreKey(slot)
+            return inner.embedQuery(text)
+        },
+        embedDocuments: async (texts) => {
+            await requireLoreKey(slot)
+            return inner.embedDocuments(texts.map(cutLoreDocument))
+        },
+    }
+    return { embedder, reason: null }
 }
 export function resetDenseEmbedderForTests(): void {
     processors.clear()

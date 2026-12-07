@@ -14,11 +14,15 @@ const h = vi.hoisted(() => ({
     mobile: false,
 }))
 
-vi.mock('src/ts/platform', () => ({
-    get isMobile() { return h.mobile },
-}))
+vi.mock('src/ts/platform', async (importOriginal) => {
+    const original = await importOriginal<typeof import('src/ts/platform')>()
+    return Object.defineProperty({ ...original }, 'isMobile', { get: () => h.mobile, enumerable: true })
+})
 
-vi.mock('src/ts/globalApi.svelte', () => ({ getSaveMarkCount: () => h.marks }))
+vi.mock('src/ts/globalApi.svelte', async (importOriginal) => ({
+    ...await importOriginal<typeof import('src/ts/globalApi.svelte')>(),
+    getSaveMarkCount: () => h.marks,
+}))
 vi.mock('src/ts/alert', () => ({ alertMd: h.alertMd }))
 vi.mock('src/ts/stores.svelte', async () => {
     const { writable } = await import('svelte/store')
@@ -42,6 +46,7 @@ vi.mock('src/ts/studio/historyFocus', async (importOriginal) => {
 })
 
 import { language } from 'src/lang'
+import { setServiceKey } from 'src/ts/connections/serviceKeys'
 import { DBState, selIdState } from 'src/ts/stores.svelte'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from 'src/ts/storage/characterSaveMarks'
 import type { character } from 'src/ts/storage/database.svelte'
@@ -339,6 +344,7 @@ describe('T23j LorePlus', () => {
 describe('T23m Lore Plus entries per message and the status line', () => {
     const picks = (): number | undefined => (liveChar() as unknown as { loreMaxPicks?: number }).loreMaxPicks
     const lineOf = (view: View): string | undefined => view.part('studio-lore-plus-status')?.textContent ?? undefined
+    const privacyOf = (view: View): string | undefined => view.part('studio-lore-plus-privacy')?.textContent ?? undefined
 
     test('T12 regression reproducer: the input and the line exist only while Lore Plus is on inside the experimental block', async () => {
         await start({}, { useExperimental: true })
@@ -361,9 +367,48 @@ describe('T23m Lore Plus entries per message and the status line', () => {
         expect(lineOf(show())).toBe(language.loreStatusPhone)
     })
 
-    test('T12 regression reproducer: an online model says online models are not supported yet', async () => {
+    test('T15 regression reproducer: a hosted model with a key names its provider in the privacy line and reads as ready to check', async () => {
         await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'openai3small' })
-        expect(lineOf(show())).toBe(language.loreStatusRemoteOff)
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        const view = show()
+        expect(lineOf(view)).toBe('Checked on your next message.')
+        expect(privacyOf(view)).toBe('Lorebook entries and the latest chat message are sent to OpenAI for matching by meaning.')
+        await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'voyageContext3' })
+        await setServiceKey(DBState.db, 'voyageApiKey', 'SYN-voy')
+        expect(privacyOf(show())).toBe('Lorebook entries and the latest chat message are sent to Voyage AI for matching by meaning.')
+    })
+
+    test('T16 regression reproducer: a hosted model with no key says so, shows no privacy line, and typing a key turns both', async () => {
+        await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'openai3small' })
+        const view = show()
+        expect(lineOf(view)).toBe(language.loreStatusNoKey)
+        expect(view.part('studio-lore-plus-privacy')).toBeNull()
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        flushSync()
+        expect(lineOf(view)).toBe('Checked on your next message.')
+        expect(privacyOf(view)).toContain('OpenAI')
+        await setServiceKey(DBState.db, 'supaMemoryKey', '   ')
+        flushSync()
+        expect(lineOf(view)).toBe(language.loreStatusNoKey)
+        expect(view.part('studio-lore-plus-privacy')).toBeNull()
+    })
+
+    test('T17 regression reproducer: the custom model says it is unsupported and shows no privacy line', async () => {
+        await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'custom' })
+        const view = show()
+        expect(lineOf(view)).toBe(language.loreStatusCustomModel)
+        expect(view.part('studio-lore-plus-privacy')).toBeNull()
+    })
+
+    test('T17b guard: with Lore Plus or the experimental switch off, or a local model, there is no privacy line', async () => {
+        await start({ lorePlus: false }, { useExperimental: true, hypaModel: 'openai3small' })
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        expect(show().part('studio-lore-plus-privacy')).toBeNull()
+        await start({ lorePlus: true }, { useExperimental: false, hypaModel: 'openai3small' })
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        expect(show().part('studio-lore-plus-privacy')).toBeNull()
+        await start({ lorePlus: true }, { useExperimental: true, hypaModel: 'MiniLM' })
+        expect(show().part('studio-lore-plus-privacy')).toBeNull()
     })
 
     test('T6 regression reproducer: typing writes one coalesced step, undo makes the key absent and redo restores it', async () => {

@@ -1,8 +1,9 @@
 /**
- * The pure dense side of lore recall: the fixed floor table (MC-8128), the cosine order and the RRF fusion with the floor
- * gating membership only.
+ * The pure dense side of lore recall: the fixed floor table (MC-8128 local rows, hosted rows measured 2026-12-07), the
+ * cosine order and the RRF fusion with the floor gating membership only.
  *
- * Every test here is a guard for new behaviour: the module is new, so none can fail on the base for a defect.
+ * G14 (T5) is a regression reproducer for the four hosted rows and the remote switch: on the base the table has 13 rows
+ * and the switch is false. The rest are guards for new behaviour.
  * Rows: G14 (floor table, MC-8124 no-floor, GPU twins), RG1b (fusion unit rows, F11), E5c (dense-only members come from
  * the top K only), and the cosine-order rules (width, zero norm, ties, top K).
  *
@@ -25,22 +26,37 @@ vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.
 
 import { DENSE_TOP_K } from '../dense'
 import { isLocalHypaModel } from '../denseEmbedder'
-import { LORE_DENSE_FLOORS, fuseLore, loreCosineOrder, loreDenseFloor } from '../loreDense'
+import { FORK_ONLY_HYPA_MODELS, UPSTREAM_HYPA_MODELS } from '../../embeddingModels'
+import { LORE_DENSE_FLOORS, LORE_REMOTE_DENSE, LORE_REMOTE_DOC_CHARS, fuseLore, loreCosineOrder, loreDenseFloor } from '../loreDense'
 
 const MC_8128 = {
     MiniLM: 0.34, bgeSmallEn: 0.56, nomic: 0.64, multiMiniLM: 0.47, multiE5Small: 0.83, bgem3: 0.48, bgeM3Ko: 0.42,
     MiniLMGPU: 0.34, bgeSmallEnGPU: 0.56, nomicGPU: 0.64, multiMiniLMGPU: 0.47, bgem3GPU: 0.48, bgeM3KoGPU: 0.42,
 }
+const HOSTED = { ada: 0.87, openai3small: 0.40, openai3large: 0.38, voyageContext3: 0.39 }
 
-describe('G14 the floor table is exactly the MC-8128 table', () => {
-    test('guard (new behaviour): LORE_DENSE_FLOORS deep-equals the 13 rows', () => {
-        expect({ ...LORE_DENSE_FLOORS }).toEqual(MC_8128)
-        expect(Object.keys(LORE_DENSE_FLOORS)).toHaveLength(13)
+describe('G14 the floor table is the MC-8128 local rows plus the four measured hosted rows', () => {
+    test('regression reproducer (T5): LORE_DENSE_FLOORS deep-equals the 13 local rows and the four hosted rows', () => {
+        expect({ ...LORE_DENSE_FLOORS }).toEqual({ ...MC_8128, ...HOSTED })
+        expect(Object.keys(LORE_DENSE_FLOORS)).toHaveLength(17)
     })
 
-    test('guard (new behaviour): every key is a local model, every value finite in (-1, 1), each GPU twin equals its CPU row', () => {
+    test('regression reproducer (T5): every model but custom has a row, so only custom gets no dense recall', () => {
+        const all = [...UPSTREAM_HYPA_MODELS, ...FORK_ONLY_HYPA_MODELS]
+        for (const model of all) {
+            if (model === 'custom') expect(loreDenseFloor(model), model).toBeNull()
+            else expect(loreDenseFloor(model), model).not.toBeNull()
+        }
+    })
+
+    test('regression reproducer (T1): the remote switch ships true and a hosted document is cut to 2,000 code points', () => {
+        expect(LORE_REMOTE_DENSE).toBe(true)
+        expect(LORE_REMOTE_DOC_CHARS).toBe(2000)
+    })
+
+    test('guard: every key is a known model, every value finite in (-1, 1), each GPU twin equals its CPU row', () => {
         for (const [model, floor] of Object.entries(LORE_DENSE_FLOORS)) {
-            expect(isLocalHypaModel(model), model).toBe(true)
+            expect(isLocalHypaModel(model) || model in HOSTED, model).toBe(true)
             expect(Number.isFinite(floor), model).toBe(true)
             expect(floor!, model).toBeGreaterThan(-1)
             expect(floor!, model).toBeLessThan(1)
@@ -53,9 +69,11 @@ describe('G14 the floor table is exactly the MC-8128 table', () => {
         expect(loreDenseFloor('multiE5Small||||r1:d')).toBe(0.83)
         expect(loreDenseFloor('MiniLMGPU|||x')).toBe(0.34)
         expect(loreDenseFloor('bgeM3Ko|||')).toBe(0.42)
-        for (const key of ['openai3small|||', 'custom|http://x.invalid/v1|m|', 'voyageContext3|||', 'unknown-model|||', '']) {
+        for (const key of ['custom|http://x.invalid/v1|m|', 'unknown-model|||', '']) {
             expect(loreDenseFloor(key), key).toBeNull()
         }
+        expect(loreDenseFloor('openai3small|||')).toBe(0.40)
+        expect(loreDenseFloor('voyageContext3|||')).toBe(0.39)
     })
 })
 

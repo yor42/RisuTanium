@@ -23,6 +23,9 @@ export type LoreStatusKey =
     | 'loreStatusFull'
     | 'loreStatusKeywordsOnly'
     | 'loreStatusNoCandidates'
+    | 'loreStatusCustomModel'
+    | 'loreStatusNoKey'
+    | 'lorePrivacyProvider'
 
 export interface LoreStatusLine {
     key: LoreStatusKey
@@ -45,6 +48,7 @@ export const LORE_REASON_KEYS: Readonly<Record<string, LoreStatusKey>> = {
     cap: 'loreStatusFull',
     'local-model-on-phone': 'loreStatusPhone',
     'remote-not-enabled': 'loreStatusRemoteOff',
+    'no-key': 'loreStatusNoKey',
     'no-candidates': 'loreStatusNoCandidates',
     'no-floor': 'loreStatusKeywordsOnly',
     unavailable: 'loreStatusKeywordsOnly',
@@ -82,19 +86,37 @@ export function isLocalEmbeddingModel(model: string): boolean {
     return recipe !== undefined && recipe.pooling !== null
 }
 
-/**
- * What the settings page assumes `LORE_REMOTE_DENSE` is. The embedder module pulls in the embedding runtime, which a
- * settings component must not import, so the value is repeated here and a test pins that the two agree.
- */
-export const LORE_STATUS_REMOTE_DENSE = false
+/** The provider a hosted model's lore text goes to, as the settings page names it; a model not listed is never sent anywhere. */
+export const LORE_REMOTE_PROVIDERS: Readonly<Record<string, string>> = {
+    ada: 'OpenAI',
+    openai3small: 'OpenAI',
+    openai3large: 'OpenAI',
+    voyageContext3: 'Voyage AI',
+}
 
-/** The refusal the settings alone decide, before any send; null when the settings allow dense matching. Order follows the embedder gate. */
-export function loreStaticRefusal(input: { model: string, mobile: boolean, remoteEnabled: boolean }): LoreStatusKey | null {
+/**
+ * The refusal the settings alone decide, before any send; null when the settings allow dense matching. Order follows the
+ * embedder gate, with the custom model named on its own: it has no floor row, so it never gets dense matching.
+ */
+export function loreStaticRefusal(input: { model: string, mobile: boolean, remoteEnabled: boolean, hasKey: boolean }): LoreStatusKey | null {
     const local = isLocalEmbeddingModel(input.model)
     if (!local && !input.remoteEnabled) return 'loreStatusRemoteOff'
     if (local && input.mobile) return 'loreStatusPhone'
+    if (input.model === 'custom') return 'loreStatusCustomModel'
     if (loreDenseFloor(input.model) === null) return 'loreStatusKeywordsOnly'
+    if (!local && !input.hasKey) return 'loreStatusNoKey'
     return null
+}
+
+/**
+ * The disclosure line naming the provider that receives lore text, or null. It is non-null exactly when the settings allow
+ * dense matching with a hosted model that has a listed provider.
+ */
+export function loreProviderNotice(input: { model: string, mobile: boolean, remoteEnabled: boolean, hasKey: boolean }): LoreStatusLine | null {
+    if (loreStaticRefusal(input) !== null || isLocalEmbeddingModel(input.model)) return null
+    const provider = Object.prototype.hasOwnProperty.call(LORE_REMOTE_PROVIDERS, input.model) ? LORE_REMOTE_PROVIDERS[input.model] : undefined
+    if (provider === undefined) return null
+    return { key: 'lorePrivacyProvider', params: { provider } }
 }
 
 /** The newest lore trace when it belongs to this owner (a trace's chat key is `chaId:chatId`), else null. */
@@ -108,6 +130,8 @@ export interface LoreStatusInput {
     model: HypaModel | string
     mobile: boolean
     remoteEnabled: boolean
+    /** Whether the key slot of a hosted model holds a key; read from `loreHasKey`. */
+    hasKey: boolean
     /** The owner's last trace (`ownerLoreTrace`), or null. */
     trace: Readonly<ChroLoreTrace> | null
 }

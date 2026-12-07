@@ -69,7 +69,8 @@ export interface LoreVectorFill extends LoreVectorSource {
 }
 
 export interface LoreVectorFillDeps {
-    embedder: () => DenseEmbedderResult
+    /** The embedder for the owner of the job; a refusal ends the job, so a setting turned off mid-fill stops the next batch. */
+    embedder: (ownerKey: string) => DenseEmbedderResult
 }
 
 interface Job {
@@ -287,7 +288,7 @@ export function createLoreVectorFill(cache: LoreVectorCache, deps: LoreVectorFil
         }
 
         async function work(): Promise<Exit> {
-            const first = deps.embedder()
+            const first = deps.embedder(started.req.ownerKey)
             if (first.embedder === null || first.embedder.modelKey !== modelKey) return 'drop'
             noteModelRun(modelKey)
             const opened = await bounded(cache.open(modelKey), DENSE_READY_WAIT_MS)
@@ -325,7 +326,7 @@ export function createLoreVectorFill(cache: LoreVectorCache, deps: LoreVectorFil
                 if (!cache.isLoaded(modelKey)) return 'wait'
                 refreshQuiet()
                 if (currentDensePause() || quietSince === null || Date.now() - quietSince < DENSE_IDLE_MS) return 'rearm'
-                const resolved = deps.embedder()
+                const resolved = deps.embedder(started.req.ownerKey)
                 if (resolved.embedder === null || resolved.embedder.modelKey !== modelKey) return 'drop'
                 const capBytes = cache.info().capBytes
                 let size = Math.min(DENSE_BATCH, missing.length - at)

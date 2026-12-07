@@ -1157,13 +1157,76 @@ describe('lore recall on the send path', () => {
             expect(second.lore!.outcome).toBe('placed')
         })
 
-        test('G3 remote model: no document or query is embedded and the byte store is never written', async () => {
-            const remote = await recallSend({ ...onDb, hypaModel: 'openai3small' }, onChar, denseMessages(), denseLores())
-            expect(remote.ok).toBe(true)
+        const loreKeys = (): string[] => [...memStore.files.keys()].filter((k) => k.startsWith('derived/lore-vectors/'))
+        const openaiKey = { connections: [{ id: 'conn-oai', name: 'Memory (OpenAI)', provider: 'memory_openai', key: 'SYN-oai' }] }
+
+        test('T20a regression reproducer: a keyed hosted model embeds the entries at idle and the query on a later send', async () => {
+            const hosted = { ...onDb, hypaModel: 'openai3small', ...openaiKey }
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(hosted, onChar, denseMessages(), denseLores())
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            expect(h.embedCalls.length).toBeGreaterThan(0)
+            expect(loreKeys().length).toBeGreaterThan(0)
+            const second = await sendWith(hosted, onChar, denseMessages(), denseLores())
+            expect(second.ok).toBe(true)
+            expect(h.queryCalls.length).toBeGreaterThan(0)
+            expect(requestHas(DENSE_TARGET)).toBe(true)
+        })
+
+        test('T20b guard: the custom model embeds nothing, reads no query and writes no lore key, whatever the key', async () => {
+            const custom = { ...onDb, hypaModel: 'custom', hypaCustomSettings: { url: 'http://example.invalid/v1', model: 'm', key: 'SYN-custom' }, ...openaiKey }
+            h.loreFloor.mockImplementation((modelKey: string) => (modelKey.startsWith('custom') ? null : 0.5))
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(custom, onChar, denseMessages(), denseLores())
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            const r = await sendWith(custom, onChar, denseMessages(), denseLores())
+            expect(r.ok).toBe(true)
             expect(h.embedCalls).toHaveLength(0)
             expect(h.queryCalls).toHaveLength(0)
-            expect([...memStore.files.keys()].filter((k) => k.startsWith('derived/lore-vectors/'))).toEqual([])
+            expect(loreKeys()).toEqual([])
             expect(requestHas(DENSE_TARGET)).toBe(false)
+        })
+
+        test('T20c guard (on the base only the trace reason differs): a hosted model with no key embeds nothing, reads no query and writes no lore key', async () => {
+            const keyless = { ...onDb, hypaModel: 'openai3small', connections: [] }
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(keyless, onChar, denseMessages(), denseLores())
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            const r = await sendWith(keyless, onChar, denseMessages(), denseLores())
+            expect(r.ok).toBe(true)
+            expect(h.embedCalls).toHaveLength(0)
+            expect(h.queryCalls).toHaveLength(0)
+            expect(loreKeys()).toEqual([])
+            expect(r.lore!.dense).toMatchObject({ state: 'off', reason: 'no-key' })
+            expect(requestHas(DENSE_TARGET)).toBe(false)
+        })
+
+        test('T22b regression reproducer: turning Lore Plus off before the idle fill runs embeds nothing', async () => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(denseDb, onChar, denseMessages(), denseLores())
+            ;(DBState.db.characters[0] as character).lorePlus = false
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            expect(h.embedCalls).toHaveLength(0)
+            expect(loreKeys()).toEqual([])
+        })
+
+        test('T22b regression reproducer: turning the experimental switch off before the idle fill runs embeds nothing', async () => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+            await sendWith(denseDb, onChar, denseMessages(), denseLores())
+            DBState.db.useExperimental = false
+            await vi.advanceTimersByTimeAsync(dense.DENSE_IDLE_MS + 1000)
+            vi.useRealTimers()
+            await settled()
+            expect(h.embedCalls).toHaveLength(0)
+            expect(loreKeys()).toEqual([])
         })
 
         test('G4 phone: the dense leg is off and embeds nothing', async () => {

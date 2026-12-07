@@ -23,7 +23,8 @@ vi.mock('localforage', () => ({ default: { createInstance: () => h.forage } }))
 import { inFlightKinds, resetInFlightForTest } from '../../../inFlightWork'
 import { HypaProcesser } from '../../hypamemory'
 import { rawHash } from '../records'
-import { chroMemoryEmbedder, isEnglishOnlyHypaModel, isLocalHypaModel, LORE_REMOTE_DENSE, loreEmbedder, resetDenseEmbedderForTests, type DenseProcessor } from '../denseEmbedder'
+import { chroMemoryEmbedder, isEnglishOnlyHypaModel, isLocalHypaModel, LORE_REMOTE_DENSE, LoreKeyMissingError, loreEmbedder, resetDenseEmbedderForTests, type DenseProcessor } from '../denseEmbedder'
+import { LORE_DENSE_FLOORS, LORE_REMOTE_DOC_CHARS } from '../loreDense'
 
 beforeEach(() => {
     resetDenseEmbedderForTests()
@@ -31,6 +32,7 @@ beforeEach(() => {
     h.mobile = false
     h.db.hypaModel = 'openai3small'
     h.db.hypaCustomSettings = undefined
+    h.db.connections = [{ id: 'conn-1', name: 'Memory (OpenAI)', provider: 'memory_openai', key: 'SYN-oai' }, { id: 'conn-2', name: 'Voyage AI', provider: 'voyage', key: 'SYN-voy' }]
     h.fetch.mockReset()
     h.fetch.mockImplementation(async () => {
         throw new Error('no network in tests')
@@ -148,22 +150,80 @@ describe('G-adapter the production adapter', () => {
 
 // G2: guards for new behaviour (the exports are new, so these cannot pass on the base).
 describe('G2 loreEmbedder gate (guard, new behaviour)', () => {
-    test('LORE_REMOTE_DENSE ships false and isLocalHypaModel names the local ids only', () => {
-        expect(LORE_REMOTE_DENSE).toBe(false)
+    test('regression reproducer (T1): LORE_REMOTE_DENSE ships true and isLocalHypaModel names the local ids only', () => {
+        expect(LORE_REMOTE_DENSE).toBe(true)
         for (const m of ['MiniLM', 'MiniLMGPU', 'bgeSmallEn', 'nomic', 'multiMiniLM', 'multiE5Small', 'bgem3', 'bgeM3Ko', 'bgem3GPU']) expect(isLocalHypaModel(m), m).toBe(true)
         for (const m of ['openai3small', 'custom', 'voyageContext3', 'nonsense', '']) expect(isLocalHypaModel(m), m).toBe(false)
     })
 
-    test('a remote model gives remote-not-enabled and builds no processor and makes no call', () => {
+    test('guard (T4): with the switch off a remote model gives remote-not-enabled and builds no processor and makes no call', () => {
         const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
-        for (const model of ['openai3small', 'custom', 'voyageContext3']) {
+        for (const model of ['openai3small', 'custom', 'voyageContext3', 'ada']) {
             h.db.hypaModel = model
             h.db.hypaCustomSettings = model === 'custom' ? { url: 'http://x/v1', model: 'm' } : undefined
             expect(loreEmbedder(false, make)).toEqual({ embedder: null, reason: 'remote-not-enabled' })
-            expect(loreEmbedder(undefined, make)).toEqual({ embedder: null, reason: 'remote-not-enabled' })
         }
         expect(make).not.toHaveBeenCalled()
         expect(h.fetch).not.toHaveBeenCalled()
+    })
+
+    test('regression reproducer (T2): by default a keyed hosted model gets an embedder on a desktop and on a phone, with one processor', () => {
+        for (const mobile of [false, true]) {
+            for (const model of ['ada', 'openai3small', 'openai3large', 'voyageContext3']) {
+                resetDenseEmbedderForTests()
+                h.mobile = mobile
+                h.db.hypaModel = model
+                const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+                const r = loreEmbedder(undefined, make)
+                expect(r.reason, model).toBeNull()
+                expect(r.embedder?.modelKey, model).toBe(`${model}|||`)
+                expect(make, model).toHaveBeenCalledTimes(1)
+            }
+        }
+    })
+
+    test('guard (T3a): by default custom and an unknown model give no embedder, build no processor and make no call', () => {
+        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+        for (const model of ['custom', 'nonsense']) {
+            h.db.hypaModel = model
+            h.db.hypaCustomSettings = model === 'custom' ? { url: 'http://x/v1', model: 'm' } : undefined
+            expect(loreEmbedder(undefined, make).embedder, model).toBeNull()
+        }
+        expect(make).not.toHaveBeenCalled()
+        expect(h.fetch).not.toHaveBeenCalled()
+    })
+
+    test('regression reproducer (T3b): with the switch on, custom and an unknown model are refused at the floor layer before any processor is built', () => {
+        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+        for (const model of ['custom', 'nonsense']) {
+            h.db.hypaModel = model
+            h.db.hypaCustomSettings = model === 'custom' ? { url: 'http://x/v1', model: 'm' } : undefined
+            expect(loreEmbedder(true, make), model).toEqual({ embedder: null, reason: 'no-floor' })
+        }
+        expect(make).not.toHaveBeenCalled()
+        expect(h.fetch).not.toHaveBeenCalled()
+    })
+
+    test('regression reproducer: a hosted model with no key, a cleared key or a blank key is refused with no-key before any processor is built', () => {
+        const make = vi.fn(() => fakeProcessor() as unknown as DenseProcessor)
+        for (const model of ['ada', 'openai3small', 'openai3large', 'voyageContext3']) {
+            for (const connections of [[], [{ id: 'c', name: 'x', provider: 'memory_openai', key: '' }, { id: 'v', name: 'y', provider: 'voyage', key: '' }], [{ id: 'c', name: 'x', provider: 'memory_openai', key: '   ' }, { id: 'v', name: 'y', provider: 'voyage', key: '   ' }]]) {
+                h.db.hypaModel = model
+                h.db.connections = connections
+                expect(loreEmbedder(true, make), model).toEqual({ embedder: null, reason: 'no-key' })
+            }
+        }
+        expect(make).not.toHaveBeenCalled()
+        expect(h.fetch).not.toHaveBeenCalled()
+    })
+
+    test('guard: a key in the other slot does not count (OpenAI models read the memory key, Voyage reads the Voyage key)', () => {
+        h.db.hypaModel = 'openai3small'
+        h.db.connections = [{ id: 'v', name: 'y', provider: 'voyage', key: 'SYN-voy' }]
+        expect(loreEmbedder(true, () => fakeProcessor() as unknown as DenseProcessor).reason).toBe('no-key')
+        h.db.hypaModel = 'voyageContext3'
+        h.db.connections = [{ id: 'c', name: 'x', provider: 'memory_openai', key: 'SYN-oai' }]
+        expect(loreEmbedder(true, () => fakeProcessor() as unknown as DenseProcessor).reason).toBe('no-key')
     })
 
     test('loreEmbedder(true) delegates to chroMemoryEmbedder for a remote model', () => {
@@ -181,6 +241,79 @@ describe('G2 loreEmbedder gate (guard, new behaviour)', () => {
         expect(loreEmbedder(false, make).embedder?.modelKey.startsWith('MiniLM|')).toBe(true)
         h.mobile = true
         expect(loreEmbedder(false, make)).toEqual({ embedder: null, reason: 'local-model-on-phone' })
+    })
+})
+
+describe('T21 the hosted document cut and the request-side key check', () => {
+    const astral = '\u{1F600}'
+
+    test('new rule: a hosted lore document is cut to 2,000 whole code points, a 1,999-point text and the query are untouched', async () => {
+        h.db.hypaModel = 'openai3small'
+        const proc = fakeProcessor()
+        const { embedder } = loreEmbedder(true, () => proc as unknown as DenseProcessor)
+        const straddle = 'a'.repeat(LORE_REMOTE_DOC_CHARS - 1) + astral + 'b'
+        const short = 'c'.repeat(LORE_REMOTE_DOC_CHARS - 1)
+        const huge = 'd'.repeat(40_000)
+        await embedder!.embedDocuments([straddle, short, huge])
+        const sent = proc.embedDocuments.mock.calls[0][0]
+        expect(Array.from(sent[0])).toHaveLength(LORE_REMOTE_DOC_CHARS)
+        expect(sent[0].endsWith(astral)).toBe(true)
+        expect(sent[1]).toBe(short)
+        expect(Array.from(sent[2])).toHaveLength(LORE_REMOTE_DOC_CHARS)
+        const query = 'q'.repeat(5000)
+        await embedder!.embedQuery(query)
+        expect(proc.getEmbeds).toHaveBeenCalledWith(query, 'query')
+    })
+
+    test('new rule: a local lore model embeds the whole document', async () => {
+        h.db.hypaModel = 'MiniLM'
+        const proc = fakeProcessor()
+        const { embedder } = loreEmbedder(true, () => proc as unknown as DenseProcessor)
+        const huge = 'e'.repeat(40_000)
+        await embedder!.embedDocuments([huge])
+        expect(proc.embedDocuments).toHaveBeenCalledWith([huge])
+    })
+
+    test('new rule (r1 E4): the ChroMemory chat embedder with a hosted model passes the text through uncut and does not refuse an empty key', async () => {
+        h.db.hypaModel = 'openai3small'
+        h.db.connections = []
+        const proc = fakeProcessor()
+        const { embedder } = chroMemoryEmbedder(() => proc as unknown as DenseProcessor)
+        const huge = 'f'.repeat(40_000)
+        await embedder!.embedDocuments([huge])
+        expect(proc.embedDocuments).toHaveBeenCalledWith([huge])
+    })
+
+    test('new rule (r2 E4): a hosted model that has a floor row but no key slot is refused at the request, never sent unkeyed', async () => {
+        // Totality of floor rows and key slots is pinned elsewhere; this is the runtime backstop if a row were added alone.
+        const floors = LORE_DENSE_FLOORS as Record<string, number>
+        floors.custom = 0.5
+        try {
+            h.db.hypaModel = 'custom'
+            h.db.hypaCustomSettings = { url: 'http://example.invalid/v1', model: 'm' }
+            const proc = fakeProcessor()
+            const { embedder } = loreEmbedder(true, () => proc as unknown as DenseProcessor)
+            expect(embedder).not.toBeNull()
+            await expect(embedder!.embedQuery('q')).rejects.toBeInstanceOf(LoreKeyMissingError)
+            await expect(embedder!.embedDocuments(['d'])).rejects.toBeInstanceOf(LoreKeyMissingError)
+            expect(proc.getEmbeds).not.toHaveBeenCalled()
+            expect(proc.embedDocuments).not.toHaveBeenCalled()
+        } finally {
+            delete floors.custom
+        }
+    })
+
+    test('new rule: both lore entry points refuse before the processor when the key trims empty at call time, and the error carries no key', async () => {
+        h.db.hypaModel = 'openai3small'
+        const proc = fakeProcessor()
+        const { embedder } = loreEmbedder(true, () => proc as unknown as DenseProcessor)
+        h.db.connections = [{ id: 'conn-1', name: 'Memory (OpenAI)', provider: 'memory_openai', key: '   ' }]
+        await expect(embedder!.embedQuery('q')).rejects.toBeInstanceOf(LoreKeyMissingError)
+        await expect(embedder!.embedDocuments(['d'])).rejects.toThrow('No API key is set for the embedding model')
+        expect(proc.getEmbeds).not.toHaveBeenCalled()
+        expect(proc.embedDocuments).not.toHaveBeenCalled()
+        h.db.connections = [{ id: 'conn-1', name: 'Memory (OpenAI)', provider: 'memory_openai', key: 'SYN-oai' }]
+        await expect(embedder!.embedQuery('q')).resolves.toBeInstanceOf(Float32Array)
     })
 })
 

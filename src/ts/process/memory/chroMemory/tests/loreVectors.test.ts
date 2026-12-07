@@ -596,3 +596,36 @@ describe('G19 read-only page, cache part', () => {
         expect(mem.files.has(good)).toBe(true)
     })
 })
+
+describe('T19 a 3072-wide hosted model (openai3large) round-trips, chunks and evicts under the cap', () => {
+    const MODEL = 'openai3large|||'
+    const DIM = 3072
+    const FOUR_MIB = 4 * 1024 * 1024
+
+    test('guard: 316 rows split into chunks of at most 4 MiB and read back exactly', async () => {
+        expect(MAX_DIM).toBeGreaterThanOrEqual(DIM)
+        expect(unitsPerChunk(DIM)).toBeLessThan(316)
+        const texts = Array.from({ length: 316 }, (_, i) => `wide-${i}`)
+        const w = createLoreVectorCache(deps({ now: () => 5 }))
+        await w.open(MODEL)
+        w.add(MODEL, texts.map((t) => rowOf(t, DIM)))
+        await w.persist()
+        const keys = v1Keys()
+        expect(keys.length).toBeGreaterThanOrEqual(2)
+        for (const key of keys) expect(mem.files.get(key)!.length, key).toBeLessThanOrEqual(FOUR_MIB)
+        const r = createLoreVectorCache(deps())
+        await r.open(MODEL)
+        for (const t of texts) expect(Array.from(r.lookup(MODEL, rawHash(t))!), t).toEqual(Array.from(vecOf(t, DIM)))
+    })
+
+    test('guard: a cap of two rows evicts the oldest unprotected chunk and keeps the protected one', async () => {
+        const keys: string[] = []
+        for (const [text, at] of [['w-a', 10], ['w-b', 20], ['w-c', 30]] as const) keys.push(await seedChunk(MODEL, [text], at, DIM))
+        const c = createLoreVectorCache(deps({ capBytes: 2 * DIM * 4 }))
+        await c.open(MODEL)
+        await c.gc(c.protect(MODEL, hashes(['w-a'])))
+        expect(mem.deletes).toEqual([keys[1]])
+        expect(mem.files.has(keys[0])).toBe(true)
+        expect(mem.files.has(keys[2])).toBe(true)
+    })
+})

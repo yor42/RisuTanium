@@ -7,9 +7,23 @@ import type { HypaModel } from '../embeddingModels'
  */
 
 /**
- * The cosine a dense-only lore candidate must reach, per local model (MC-8128). Each value is the p99 of unrelated pairs on
- * a synthetic EN and KO set (the higher language for multilingual models), measured with @huggingface/transformers 3.8.1 on
- * Node CPU q8. A GPU twin carries its CPU twin's value and was not measured. A model with no row gets no dense recall.
+ * Whether lore recall may use a hosted embedding provider. With it false a hosted model keeps lore lexical and makes no
+ * embedding or network call, so no lore text leaves the device.
+ */
+export const LORE_REMOTE_DENSE = true
+
+/**
+ * The most code points of one lore entry a hosted model embeds; a local model embeds the whole text. Not part of the lore
+ * model key: changing it needs a new lore key tag, or rows embedded at the old cut are served for the new one.
+ */
+export const LORE_REMOTE_DOC_CHARS = 2000
+
+/**
+ * The cosine a dense-only lore candidate must reach, per model. The local rows are the p99 of unrelated pairs on a synthetic
+ * EN and KO set (the higher language for multilingual models), measured with @huggingface/transformers 3.8.1 on Node CPU
+ * q8 (MC-8128); a GPU twin carries its CPU twin's value and was not measured. The hosted rows (ada, openai3small,
+ * openai3large, voyageContext3) were measured through the provider APIs on the same synthetic set with the same rule
+ * (MC-8128 rule); ada's low Korean recall is accepted. A model with no row, custom included, gets no dense recall.
  */
 export const LORE_DENSE_FLOORS: Readonly<Partial<Record<HypaModel, number>>> = {
     MiniLM: 0.34,
@@ -25,6 +39,10 @@ export const LORE_DENSE_FLOORS: Readonly<Partial<Record<HypaModel, number>>> = {
     multiMiniLMGPU: 0.47,
     bgem3GPU: 0.48,
     bgeM3KoGPU: 0.42,
+    ada: 0.87,
+    openai3small: 0.40,
+    openai3large: 0.38,
+    voyageContext3: 0.39,
 }
 
 /** The floor of a model key (`<model>|...`), or null when the model has no row; never an infinite floor. */

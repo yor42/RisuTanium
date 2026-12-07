@@ -60,6 +60,7 @@ import { lorePicksOf } from "./memory/chroMemory/lorePicks";
 import { loreDenseFloor } from "./memory/chroMemory/loreDense";
 import { createLoreVectorCache } from "./memory/chroMemory/loreVectors";
 import { createLoreVectorFill } from "./memory/chroMemory/loreVectorFill";
+import { loreFillOwnerOn } from "./memory/chroMemory/loreSettingsGate";
 import { readLtmSettings } from "./memory/chroMemory/settings";
 import { createLoreIndexStore, defaultLoreIndexScheduler } from "./memory/chroMemory/loreIndex";
 import { clearLoreRecallTrace, createLoreRecallStep, loreQueryOf, markLoreRecallTrimmed, type LoreRecallTap } from "./memory/chroMemory/loreRecall";
@@ -175,7 +176,7 @@ const loreIndexStore = createLoreIndexStore({
     now: () => performance.now(),
 })
 // One lore vector cache and its background fill for the app; the fill embeds at idle and a send only reads what is stored.
-const loreVectors = createLoreVectorFill(createLoreVectorCache({}), { embedder: () => loreEmbedder() })
+const loreVectors = createLoreVectorFill(createLoreVectorCache({}), { embedder: (ownerKey) => loreFillOwnerOn(DBState.db, ownerKey) ? loreEmbedder() : { embedder: null, reason: 'unavailable' } })
 let messageMapRebuilds = 0
 
 export function resetLoreVectorsForTests(): void {
