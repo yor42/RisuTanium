@@ -1,6 +1,6 @@
 ---
 name: triggers-and-scripts
-description: 'Trigger scripts: styles, when they run, manual buttons, variables, Low Level Access.'
+description: 'Trigger scripts V1/V2/Lua: events, firing order, manual buttons, conditions, effects, Low Level Access, proposing edits. Not for regex scripts (regex-scripts) or Lua functions (lua-api).'
 ---
 # Triggers and scripts
 
@@ -31,13 +31,30 @@ A trigger can have conditions. V1 offers "If Value", "If variable", "If text exi
 
 A Lua script has no "Trigger on" choice: the functions it defines decide (`onStart`, `onInput`, `onOutput`, `onButtonClick`).
 
+## Firing order
+
+- Sending: the `input` triggers run when the message is sent. Each generation then runs the `start` triggers once, before the prompt is built, and a regenerate does too. A stop from `start` (`stop`, `v2StopPromptSending`, Lua `onStart` returning false) cancels the send; from `input` or `output` it does not.
+- Before the request goes out, Lua `editRequest` runs, then the `request` triggers. After the reply, the `output` triggers run.
+- When a message is drawn, Lua `editDisplay` runs, then the `display` triggers. Neither `request` nor `display` triggers run in a group chat.
+- In one run, the character's triggers go first in list order, then the modules'.
+- A manual trigger runs only rows whose `comment` matches its name. A Lua script ignores that match (all events but `display` and `request`); a manual name calls the Lua function of that name.
+
+## Display and request events
+
+Only these V2 effects run in a `display` or `request` event; others (V1 and Lua too) are skipped silently.
+
+- Display only: `v2GetDisplayState`, `v2SetDisplayState`.
+- Request only: `v2GetRequestState`, `v2SetRequestState`, `v2GetRequestStateRole`, `v2SetRequestStateRole`, `v2GetRequestStateLength`.
+- Both: variables and flow (`v2SetVar`, `v2DeclareLocalVar`, `v2If`, `v2IfAdvanced`, `v2Else`, `v2EndIndent`, `v2LoopNTimes`, `v2BreakLoop`, `v2StopTrigger`, `v2Random`, `v2Calculate`, `v2ConsoleLog`, `v2Comment`), text (`v2ExtractRegex`, `v2RegexTest`, `v2GetCharAt`, `v2SetCharAt`, `v2GetCharCount`, `v2ToLowerCase`, `v2ToUpperCase`, `v2SplitString`, `v2ConcatString`) and the array effects (the `...ArrayVar` ones, including `v2JoinArrayVar`). Not allowed: `v2Loop`, `v2ReplaceString`, dictionary effects.
+- Variable writes there are not saved.
+
 ## Variables
 
 A character's "Default Variables" box (in its Advanced Settings tab) takes one `name=value` per line. A trigger or CBS reads and writes them as chat variables, for example `{{getvar::A}}` and `{{setvar::A::B}}`. If a prompt template and the character define the same default variable, the character's value is used.
 
 ## Low Level Access
 
-Features that need heavy computing, such as running the AI model from a trigger, work only when "Low Level Access" is on for the character or module. In the V1 editor, an effect that needs it shows "This trigger requires Low Level Access. Enable it in the advanced settings of the character or module." while it is off. Leave it off unless a script needs it.
+Features that need heavy computing, such as running the AI model from a trigger, work only when "Low Level Access" is on for the character or module. In the V1 editor, an effect that needs it shows "This trigger requires Low Level Access. Enable it in the advanced settings of the character or module." while it is off. In V1 these need it and are skipped without it: `runLLM`, `runAxLLM` (runs against the "otherAx" auxiliary model; `runLLM` uses the main model), `checkSimilarity`, `showAlert`, `sendAIprompt`, `extractRegex`, `runImgGen`. V2 `v2ExtractRegex` needs none. Leave off unless a script needs it.
 
 ## Suggesting trigger changes
 

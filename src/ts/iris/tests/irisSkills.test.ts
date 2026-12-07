@@ -90,7 +90,7 @@ describe('the shipped skills', () => {
             expect(skill.name.length).toBeLessThanOrEqual(40)
             expect(skill.body.length).toBeLessThanOrEqual(skill.name === GENERATED ? GENERATED_BODY_MAX : BODY_MAX)
             expect(skill.body.length).toBeGreaterThan(200)
-            expect(skill.description.length).toBeLessThanOrEqual(100)
+            expect(skill.description.length).toBeLessThanOrEqual(200)
             expect(skill.body).not.toContain('<!--')
             expect(skill.body).not.toContain('[[')
         }
