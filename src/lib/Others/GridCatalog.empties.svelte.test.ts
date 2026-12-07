@@ -16,6 +16,11 @@ import { writable } from 'svelte/store'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from '../../ts/storage/database.svelte'
 import type { RisuEnvironmentLabel } from '../../ts/platform'
+import { installDomPicker, type DomPicker } from '../../ts/util.domPickerHarness'
+
+// The hero opens the chooser inside the press; the test plays the user's pick.
+let picker: DomPicker | undefined
+const pickCard = () => picker?.pick([new File(['x'], 'card.png')])
 
 //#region module mocks
 
@@ -283,6 +288,8 @@ beforeEach(() => {
     changeCharSpy.mockReset()
     createNewCharacterSpy.mockReset()
     importCharacterSpy.mockReset()
+    picker?.restore()
+    picker = installDomPicker()
 })
 
 //#endregion
@@ -479,6 +486,7 @@ describe('GridCatalog hero selection closes the screen', { timeout: 60_000 }, ()
             clickLayoutButton(target, SIMPLE)
             const lastSlot = DBState.db.characters.length
             importButton(target).click()
+            pickCard()
             await vi.waitFor(() => expect(endGrid).toHaveBeenCalledTimes(1))
             expect(importCharacterSpy).toHaveBeenCalledTimes(1)
             expect(changeCharSpy).toHaveBeenCalledWith(lastSlot)
@@ -493,8 +501,23 @@ describe('GridCatalog hero selection closes the screen', { timeout: 60_000 }, ()
         await withMounted(async (target, endGrid) => {
             clickLayoutButton(target, SIMPLE)
             importButton(target).click()
+            pickCard()
             await vi.waitFor(() => expect(importCharacterSpy).toHaveBeenCalledTimes(1))
             await settle()
+            expect(changeCharSpy).not.toHaveBeenCalled()
+            expect(endGrid).not.toHaveBeenCalled()
+        })
+    })
+
+    test('a closed chooser runs no import and leaves the screen open', async () => {
+        DBState.db = buildDb(emptyLibrary())
+
+        await withMounted(async (target, endGrid) => {
+            clickLayoutButton(target, SIMPLE)
+            importButton(target).click()
+            picker?.cancel()
+            await settle()
+            expect(importCharacterSpy).not.toHaveBeenCalled()
             expect(changeCharSpy).not.toHaveBeenCalled()
             expect(endGrid).not.toHaveBeenCalled()
         })
@@ -511,6 +534,7 @@ describe('GridCatalog hero selection closes the screen', { timeout: 60_000 }, ()
         await withMounted(async (target, endGrid) => {
             clickLayoutButton(target, SIMPLE)
             importButton(target).click()
+            pickCard()
             await vi.waitFor(() => expect(changeCharSpy).toHaveBeenCalledTimes(1))
             await settle()
             expect(endGrid).not.toHaveBeenCalled()

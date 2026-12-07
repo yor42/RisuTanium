@@ -65,7 +65,6 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
 }))
 vi.mock('src/lib/UI/PopupList.svelte', () => ({ default: {} }))
 
-import { selectFileByDom } from 'src/ts/util'
 import HomeEmptyHero from './HomeEmptyHero.svelte'
 
 let component: ReturnType<typeof mount> | null = null
@@ -74,10 +73,7 @@ let picker: DomPicker
 beforeEach(() => {
     resetPickOpenerForTest()
     picker = installDomPicker()
-    importCharacterSpy.mockImplementation(async () => {
-        await selectFileByDom(['*'], 'multiple')
-        return []
-    })
+    importCharacterSpy.mockImplementation(async () => [])
 })
 
 afterEach(() => {
@@ -115,5 +111,15 @@ describe('the hero Import button after a closed chooser', () => {
         await tick()
 
         expect(document.activeElement).toBe(button)
+    })
+
+    test('(RR) opens the chooser inside the press itself, before any await, as WebKit and iOS require', () => {
+        component = mount(HomeEmptyHero, { target: document.body })
+        flushSync()
+
+        importButton().click()
+
+        expect(picker.inputs.length).toBe(1)
+        expect(importCharacterSpy).not.toHaveBeenCalled()
     })
 })

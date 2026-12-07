@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import { DBState } from 'src/ts/stores.svelte'
+    import { selectFileByDom } from 'src/ts/util'
     import { hasLiveCharacter } from './homeEmpties'
     import { createCharacterFromHome, importCharacterFromHome } from './homeEmptyActions'
 
@@ -44,8 +45,10 @@
             return
         }
         importing = true
+        // The chooser opens here, inside the press: WebKit and iOS accept it only before the first await.
+        const picking = selectFileByDom(['*'], 'multiple')
         try {
-            if (await importCharacterFromHome()) {
+            if (await importCharacterFromHome(picking)) {
                 onselected?.()
             }
         } finally {

@@ -27,7 +27,7 @@ vi.mock(import('src/ts/settingsShell/settingsPages'), () => ({
 }) as unknown as typeof import('src/ts/settingsShell/settingsPages'))
 
 vi.mock(import('src/ts/characterCards'), () => ({
-    importCharacter: vi.fn(async (report?: { backgrounded?: boolean }) => h.pick?.(report ?? {}) ?? []),
+    importCharacter: vi.fn(async (report?: { backgrounded?: boolean }, _files?: File[] | null) => h.pick?.(report ?? {}) ?? []),
 }) as unknown as typeof import('src/ts/characterCards'))
 
 vi.mock(import('src/ts/characters'), () => ({
@@ -36,6 +36,7 @@ vi.mock(import('src/ts/characters'), () => ({
 
 import { importCharacterFromHome } from './homeEmptyActions'
 
+const picked = (): Promise<File[]> => Promise.resolve([new File(['x'], 'card.png')])
 const slot = (chaId: string): Slot => ({ chaId })
 const push = (chaId: string): Slot => {
     h.db.characters.push(slot(chaId))
@@ -51,7 +52,7 @@ beforeEach(() => {
 describe('Home import selection', () => {
     test('R4-26 (RR): an import sent to the background selects nothing and Home stays put', async () => {
         h.pick = (report) => { report.backgrounded = true; return [push('away')] }
-        expect(await importCharacterFromHome()).toBe(false)
+        expect(await importCharacterFromHome(picked())).toBe(false)
         expect(h.selected).toEqual([])
     })
 
@@ -61,7 +62,7 @@ describe('Home import selection', () => {
             push('other import')
             return [mine]
         }
-        expect(await importCharacterFromHome()).toBe(true)
+        expect(await importCharacterFromHome(picked())).toBe(true)
         expect(h.selected).toEqual([1])
     })
 
@@ -70,19 +71,19 @@ describe('Home import selection', () => {
             push('tail')
             return [slot('gone')]
         }
-        expect(await importCharacterFromHome()).toBe(false)
+        expect(await importCharacterFromHome(picked())).toBe(false)
         expect(h.selected).toEqual([])
     })
 
     test('R4-26 (CG): a foreground import selects the added slot', async () => {
         h.pick = () => [push('added')]
-        expect(await importCharacterFromHome()).toBe(true)
+        expect(await importCharacterFromHome(picked())).toBe(true)
         expect(h.selected).toEqual([1])
     })
 
     test('R4-26 (CG): a cancelled pick adds nothing and selects nothing', async () => {
         h.pick = () => []
-        expect(await importCharacterFromHome()).toBe(false)
+        expect(await importCharacterFromHome(picked())).toBe(false)
         expect(h.selected).toEqual([])
     })
 
@@ -91,7 +92,26 @@ describe('Home import selection', () => {
             push('first')
             return [h.db.characters[1], push('second')]
         }
-        expect(await importCharacterFromHome()).toBe(true)
+        expect(await importCharacterFromHome(picked())).toBe(true)
         expect(h.selected).toEqual([2])
+    })
+})
+
+describe('Home import pick hand-off (#1525)', () => {
+    test('(RR): the picked files reach importCharacter as given, so the chooser is not opened again after an await', async () => {
+        const { importCharacter } = await import('src/ts/characterCards')
+        const files = [new File(['x'], 'a.png'), new File(['y'], 'b.png')]
+        h.pick = () => [push('added')]
+        expect(await importCharacterFromHome(Promise.resolve(files))).toBe(true)
+        expect(vi.mocked(importCharacter).mock.calls.at(-1)?.[1]).toBe(files)
+    })
+
+    test('(RR): a cancelled or empty pick never runs the import', async () => {
+        const { importCharacter } = await import('src/ts/characterCards')
+        vi.mocked(importCharacter).mockClear()
+        expect(await importCharacterFromHome(Promise.resolve([]))).toBe(false)
+        expect(await importCharacterFromHome(Promise.resolve(null))).toBe(false)
+        expect(importCharacter).not.toHaveBeenCalled()
+        expect(h.selected).toEqual([])
     })
 })

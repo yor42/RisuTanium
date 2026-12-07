@@ -14,6 +14,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
 import { markPickReturned, rememberPickOpener, resetPickOpenerForTest, takePickOpener } from 'src/ts/pickOpener'
+import { installDomPicker, type DomPicker } from 'src/ts/util.domPickerHarness'
 
 const importCharacterSpy = vi.hoisted(() => vi.fn())
 
@@ -32,6 +33,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         DBState: state,
         SettingsMenuIndex: { set: vi.fn() },
         settingsOpen: { set: vi.fn() },
+        selIdState: { selId: -1 },
     } as unknown as typeof import('src/ts/stores.svelte')
 })
 
@@ -39,9 +41,11 @@ import HomeEmptyHero from './HomeEmptyHero.svelte'
 
 let component: ReturnType<typeof mount> | null = null
 let finishCard: (() => void) | null = null
+let picker: DomPicker
 
 beforeEach(() => {
     resetPickOpenerForTest()
+    picker = installDomPicker()
     // The import stays pending until the card closes, as in a Preflight sheet that waits for Cancel.
     importCharacterSpy.mockImplementation(async () => {
         const active = document.activeElement
@@ -59,6 +63,7 @@ afterEach(() => {
     }
     finishCard?.()
     finishCard = null
+    picker.restore()
     resetPickOpenerForTest()
     importCharacterSpy.mockReset()
     document.body.replaceChildren()
@@ -80,6 +85,7 @@ describe('the hero Import button around a pick', () => {
 
         button.click()
         await tick()
+        picker.pick([new File(['x'], 'card.png')])
         await vi.waitFor(() => expect(importCharacterSpy).toHaveBeenCalled())
         await tick()
 
@@ -103,6 +109,8 @@ describe('the hero Import button around a pick', () => {
         await tick()
         button.click()
         await tick()
+        expect(picker.inputs.length).toBe(1)
+        picker.pick([new File(['x'], 'card.png')])
         await vi.waitFor(() => expect(importCharacterSpy).toHaveBeenCalled())
         expect(importCharacterSpy).toHaveBeenCalledTimes(1)
         expect(button.getAttribute('aria-disabled')).toBe('true')
