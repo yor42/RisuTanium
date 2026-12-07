@@ -1,6 +1,6 @@
 # #1467 stage handoff: sanitize call measurement (measure-only)
 
-- **PR:** #TBD, branch `claude/1467-sanitize-once`. Measure-only: a measure-build counter of `trimMarkdown` calls per source, the findings and this file. No change to sanitizer behaviour in a normal build.
+- **PR:** #1470, branch `claude/1467-sanitize-once`. Measure-only: a measure-build counter of `trimMarkdown` calls per source, the findings and this file. No change to sanitizer behaviour in a normal build.
 - **Decisions (maintainer, 2026-12-07, asked in the session):** MC-8660 (`Agents/mc/1467.md`). The ticket's premise (a second sanitize per row) is wrong, so #1467 was re-scoped to measurement only, with a fix decided afterwards from the numbers. Chosen over closing #1467 as refuted and over adding a memo straight away.
 - **Results:** see the findings Verdict. In short: ordinary rows are sanitized once; a send's cost is the streaming row re-sanitized once per chunk (about 1,000 calls, 94-99.9 % of sanitize ms, 0 repeats; attribution INFERRED); a memo of identical inputs pays only on remounts (settings about 82 %, heavy charswitch about 25-30 %, send about 2 %; INFERRED lower bounds); the risu-style DOM path matters only on remounts; counter and CPU profile agree within 2 %. #1462's "DOMPurify twice per row" line is corrected in the findings.
 - **Changed files:**
