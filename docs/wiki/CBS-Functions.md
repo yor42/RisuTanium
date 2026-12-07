@@ -2,8 +2,7 @@
 
 This page belongs to [[Curly-Brased-Syntaxes]]. It lists every general-purpose CBS function that is not a [[block|CBS Blocks]] and not an [[asset/media|CBS Assets]] function. Unless noted otherwise, `::` separates arguments, and every function returns a plain string. Booleans are the strings `"1"` and `"0"`.
 
-The parser matches function names without regard to case. It strips spaces, underscores, and hyphens. So `{{not_equal}}`, `{{NotEqual}}`, and `{{not equal}}` all call the same function. <!-- src/ts/parser/parser.svelte.ts:1120 -->
-
+The parser matches function names without regard to case. It strips spaces, underscores, and hyphens. So `{{not_equal}}`, `{{NotEqual}}`, and `{{not equal}}` all call the same function.
 ## Comparison and logic
 
 | Syntax | Aliases | Result |
@@ -18,8 +17,6 @@ The parser matches function names without regard to case. It strips spaces, unde
 | `{{or::a::b}}` | none | `1` if either `a` or `b` is exactly `"1"` |
 | `{{not::a}}` | none | `0` if `a` is `"1"`, otherwise `1` |
 | `{{iserror::a}}` | none | `1` if `a` starts with `error:` (case-insensitive) |
-
-<!-- src/ts/cbs.ts:883-890,892-899,901-908,910-917,919-926,928-935,937-944,946-953,955-962,1922-1929 -->
 
 Here, `and`, `or`, and `not` are strict comparisons of two string values against `"1"`. The operator chain inside `{{#when}}` is different. See [[CBS-Blocks]]. It is more forgiving about truthy values (`"1"` or `"true"`).
 
@@ -46,8 +43,6 @@ Here, `and`, `or`, and `not` are strict comparisons of two string values against
 | `{{ue::hex}}` | `unicodeencodefromhex` | The same as `{{u}}`. The name is misleading, because it also decodes. |
 | `{{tonumber::str}}` | none | Strips everything except digits `0-9` and `.` |
 
-<!-- src/ts/cbs.ts:977-984,986-993,995-1002,1004-1011,1013-1020,1022-1029,1031-1038,1040-1047,1049-1056,1068-1075,1077-1084,1086-1093,2101-2108,1752-1759,1761-1768,1770-1777,1779-1786,1150-1159; src/ts/parser/tests/cbs/strings.test.ts:155-168 -->
-
 ## Math
 
 | Syntax | Aliases | Result |
@@ -68,8 +63,6 @@ Here, `and`, `or`, and `not` are strict comparisons of two string values against
 | `{{fromhex::hex}}` | none | Hex string to decimal number |
 | `{{tohex::n}}` | none | Decimal number to hex string |
 
-<!-- src/ts/cbs.ts:794-801,2245-2250,1095-1102,1104-1111,1113-1120,1122-1129,1131-1138,1161-1168,1743-1750,1678-1692,1694-1708,1710-1724,1726-1741,1830-1837,1839-1846; src/ts/parser/parser.svelte.ts:1107-1110 -->
-
 For `min`, `max`, `sum`, and `average`: If you give more than one argument, the function treats all arguments as the list of values. If you give exactly one argument, the function parses it as a JSON array instead.
 
 ### Calc expressions (`{{calc}}` / `{{? }}`)
@@ -81,8 +74,7 @@ For `min`, `max`, `sum`, and `average`: If you give more than one argument, the 
 4. `^` (power)
 5. The unary `!` (not)
 
-Parentheses `()` group sub-expressions, and the evaluator evaluates them first. It treats `null` (case-insensitive) as `0`. Comparison and boolean operators produce `1` or `0`. A bare `$name` reads the chat variable `name` as a number (`0` if it is not numeric). `@name` reads a global chat variable the same way. <!-- src/ts/process/infunctions.ts:1-160 -->
-
+Parentheses `()` group sub-expressions, and the evaluator evaluates them first. It treats `null` (case-insensitive) as `0`. Comparison and boolean operators produce `1` or `0`. A bare `$name` reads the chat variable `name` as a number (`0` if it is not numeric). `@name` reads a global chat variable the same way.
 ```
 {{calc::2+2*3}}        → 8
 {{calc::(2+2)*3}}      → 12
@@ -104,16 +96,14 @@ Parentheses `()` group sub-expressions, and the evaluator evaluates them first. 
 | `{{dice::XdY}}` | none | The same computation as `{{roll}}`. It is a separate, older function. |
 | `{{hash::str}}` | none | A deterministic 7-digit number that the function derives from the string |
 
-<!-- src/ts/cbs.ts:1988-2016,2018-2028,1797-1809,2030-2057,2059-2090,1811-1828,1788-1795 -->
-
 ## Time and date
 
 | Syntax | Aliases | Result |
 |---|---|---|
 | `{{time}}` | none | The current local time as `H:M:S` (not zero-padded) |
-| `{{time::format}}` / `{{time::format::unixtimeMs}}` | none | Formats a custom pattern (see below). With a second argument, it formats that Unix time in **milliseconds** instead of the current time. |
+| `{{time::format}}` / `{{time::format::unixSeconds}}` | none | Formats a custom pattern (see below). With a second argument, it formats that Unix time in **seconds** (the unit of `{{unixtime}}`) instead of the current time. `0` or text that is not a number means the current moment. |
 | `{{date}}` | none | The current local date as `YYYY-M-D` (not zero-padded) |
-| `{{date::format}}` / `{{date::format::unixtimeMs}}` | `datetimeformat` | The same custom formatting as `{{time::format}}` |
+| `{{date::format}}` / `{{date::format::unixSeconds}}` | `datetimeformat` | The same custom formatting as `{{time::format}}`, with the same second argument in seconds |
 | `{{isotime}}` | none | The current UTC time as `H:M:S` |
 | `{{isodate}}` | none | The current UTC date as `YYYY-M-D` |
 | `{{unixtime}}` | none | The current Unix time in **seconds** |
@@ -123,15 +113,13 @@ Parentheses `()` group sub-expressions, and the evaluator evaluates them first. 
 | `{{idleduration}}` | `idle_duration` | `H:MM:SS` since the last message of the chat |
 | `{{messageidleduration}}` | `message_idle_duration` | `H:MM:SS` between the current **user** message and the previous one |
 
-<!-- src/ts/cbs.ts:1570-1590,1548-1568,529-537,539-547,509-517,454-474,476-495,497-507,605-638,550-603 -->
-
 ### Custom format tokens (`{{date::...}}` / `{{time::...}}`)
 
-The tokens are: `YYYY` `YY` `MMMM` `MMM` `MM` `DDDD` (day of year) `DD` `dddd` `ddd` `HH` (24h) `hh` (12h) `mm` `ss` `X` (Unix seconds) `x` (Unix ms) `A` (AM/PM). The parser strips a leading `:` in the format string. A format string longer than 300 characters returns an empty string. <!-- src/ts/parser/parser.svelte.ts:1130-1159 -->
+The tokens are: `YYYY` `YY` `MMMM` `MMM` `MM` `DDDD` (day of year) `DD` `dddd` `ddd` `HH` (24h) `hh` (12h) `mm` `ss` `X` (Unix seconds) `x` (Unix ms) `A` (AM/PM). The parser strips a leading `:` in the format string. A format string longer than 300 characters returns an empty string.
 
 ## Arrays and dictionaries
 
-Arrays and dictionaries are plain JSON text (`["a","b"]`, `{"k":"v"}`). Invalid JSON parses to `[]` or `{}`. <!-- src/ts/cbs.ts:17-24 -->
+Arrays and dictionaries are plain JSON text (`["a","b"]`, `{"k":"v"}`). Invalid JSON parses to `[]` or `{}`.
 
 | Syntax | Aliases | Result |
 |---|---|---|
@@ -152,8 +140,6 @@ Arrays and dictionaries are plain JSON text (`["a","b"]`, `{"k":"v"}`). Invalid 
 | `{{all::a::b::...}}` or `{{all::jsonArray}}` | none | `1` if every value is `"1"` |
 | `{{any::a::b::...}}` or `{{any::jsonArray}}` | none | `1` if any value is `"1"` |
 
-<!-- src/ts/cbs.ts:1286-1293,1295-1313,1059-1066,1170-1178,1180-1188,1203-1226,1190-1201,1228-1237,1239-1248,1250-1259,1261-1270,1272-1284,1529-1546,1624-1650,1652-1663,1665-1676 -->
-
 ## Variables
 
 For the full explanation of chat, global, and temp variables, see the "Variables" section on [[Curly-Brased-Syntaxes]]. This is a quick reference:
@@ -161,15 +147,13 @@ For the full explanation of chat, global, and temp variables, see the "Variables
 | Syntax | Aliases | Notes |
 |---|---|---|
 | `{{getvar::name}}` | none | Reads a persistent chat variable (`"null"` if it is unset) |
-| `{{setvar::name::value}}` | none | Writes a persistent chat variable. It takes effect only while the app builds the outgoing prompt for a generation. In other places, it does nothing. |
+| `{{setvar::name::value}}` | none | Writes a persistent chat variable. It runs only in chat message text that the app expands for a reply, in the Studio preview, and where a plugin passes `runVar`. In a description, a prompt field or a lorebook entry it does nothing and the tag stays in the text. While a message is only displayed, the tag is removed and nothing is written. |
 | `{{addvar::name::amount}}` | none | Adds a number to a persistent chat variable. It has the same restriction as `setvar`. |
 | `{{setdefaultvar::name::value}}` | none | Like `setvar`, but only if the variable is unset, empty, or `"null"` now. It has the same restriction. |
-| `{{getglobalvar::name}}` | none | Reads a global chat variable (shared across characters and chats) |
+| `{{getglobalvar::name}}` | none | Reads a global chat variable (shared across characters and chats). It gives `"null"` if the variable is unset and has no default. |
 | `{{tempvar::name}}` | `gettempvar` | Reads a temp variable (limited to the script execution, not persisted) |
 | `{{settempvar::name::value}}` | none | Writes a temp variable |
 | `{{return::value}}` | none | Ends the current parser run at once and yields `value` as the final result |
-
-<!-- src/ts/cbs.ts:785-792,819-833,803-817,835-852,854-861,746-756,758-769,771-783 -->
 
 ## Formatting helpers
 
@@ -179,15 +163,13 @@ For the full explanation of chat, global, and temp variables, see the "Variables
 | `{{ruby::base::reading}}` (alias `furigana`) | `<ruby>` markup for furigana or ruby text |
 | `{{codeblock::code}}` / `{{codeblock::lang::code}}` | A `<pre><code>` block. When you give a language, a highlighted code block. |
 | `{{comment::text}}` | Shows `text` in a `.risu-comment` div **only while the app displays it**. It resolves to an empty string when the app parses the text for the model request. |
-| `{{//  anything}}` | A comment. The parser removes the whole `{{// ...}}` tag, including the leading `//`. Unlike `{{comment}}`, it never displays. |
+| `{{// anything}}` | Not a working comment. The engine does not register it, so the tag stays in the output exactly as written, braces included. The Studio editor colours it as a comment and a lorebook key scan strips it before matching, but neither changes the output. For a note that is shown in chat but not sent to the model, use `{{comment::text}}`. |
 | `{{button::label::triggerId}}` | An HTML button (`risu-trigger="triggerId"`) that fires a manual trigger when you click it |
 | `{{risu}}` / `{{risu::sizePx}}` | The Risu logo image, default 45px |
 | `{{file::name::base64}}` | While the app displays the text: a `.risu-file` div that shows `name`. Otherwise: decodes `base64` as UTF-8 text. |
 | `{{bkspc}}` | Deletes back to the previous whitespace in the text that this parser run generated so far (word-level backspace) |
 | `{{erase}}` | Deletes back to the previous sentence-ending punctuation (`.`, `!`, `?`, newline) in the text that this run generated so far |
 | `{{declare::name}}` | Marks a flag for `name`. Nothing reads it back now, so it has no visible effect. |
-
-<!-- src/ts/cbs.ts:2122-2129,2131-2138,2140-2157,2110-2119,2238-2243,863-870,872-880,964-974,2160-2190,2192-2226,2228-2236 -->
 
 `{{bkspc}}` and `{{erase}}` work only on text that an earlier step of the *same* CBS run produced. An example is the edit of the own message of the character during a display or output regex pass. They cannot reach outside the current parse.
 
@@ -198,8 +180,6 @@ For the full explanation of chat, global, and temp variables, see the "Variables
 | `{{xor::str}}` | `xorencrypt`, `xorencode`, `xore` | XORs each byte with `0xFF` and base64-encodes the result |
 | `{{xordecrypt::base64}}` | `xordecode`, `xord` | Reverses `{{xor}}` |
 | `{{crypt::str[::shift]}}` | `crypto`, `caesar`, `encrypt`, `decrypt` | Caesar-shifts UTF-16 code units by `shift` (default `32768`, which is its own inverse). So the default shift both encrypts and decrypts. |
-
-<!-- src/ts/cbs.ts:1932-1943,1945-1956,1958-1983 -->
 
 These functions are light obfuscation. They are not real security. Do not rely on them to hide anything from a user who is determined.
 
@@ -241,9 +221,7 @@ Anyone can paste the string back into the Playground and decode it. This keeps a
 | `{{moduleenabled::namespace}}` | `module_enabled` | `1` or `0`: whether a module with that namespace is active |
 | `{{metadata::key}}` | none | See the table below. |
 
-<!-- src/ts/cbs.ts:649-657,659-667,709-717,699-707,1346-1354,1356-1363,1365-1372,1592-1605,1848-1920 -->
-
-The keys of `{{metadata::key}}` (case-insensitive) are: `mobile`, `local` (desktop or Tauri build), `node` (self-hosted Node server), `version`, `majorversion`/`majorver`/`major`, `language`/`locale`/`lang` (language of the app), `browserlanguage`/`browserlocale`/`browserlang`, `modelshortname`, `modelname`, `modelinternalid`, `modelformat`, `modelprovider`, `modeltokenizer`, `risutype` (`local`, `node`, or `web`), `maxcontext`, and the joke key `imateapot` (🫖). An unrecognized key returns `Error: <key> is not a valid metadata key.`. <!-- src/ts/cbs.ts:1848-1920 -->
+The keys of `{{metadata::key}}` (case-insensitive) are: `mobile`, `local` (desktop or Tauri build), `node` (self-hosted Node server), `version`, `majorversion`/`majorver`/`major`, `language`/`locale`/`lang` (language of the app), `browserlanguage`/`browserlocale`/`browserlang`, `modelshortname`, `modelname`, `modelinternalid`, `modelformat`, `modelprovider`, `modeltokenizer`, `risutype` (`local`, `node`, or `web`), `maxcontext`, and the joke key `imateapot` (🫖). An unrecognized key returns `Error: <key> is not a valid metadata key.`.
 
 ## Chat/character context
 
@@ -258,7 +236,5 @@ The keys of `{{metadata::key}}` (case-insensitive) are: `mobile`, `local` (deskt
 | `{{previouschatlog::i}}` | `previous_chat_log` | The content of message `i`. `"Out of range"` if the index is invalid. |
 | `{{trigger_id}}` | `triggerid` | The value of the `risu-id` attribute on the element that triggered the click of a manual trigger. `"null"` if there is none. |
 | `{{hiddenkey::anything}}` | none | Always an empty string. A lorebook or keyword scanner sees the argument text as an activation key, but it does not appear in the model request. |
-
-<!-- src/ts/cbs.ts:426-433,435-443,669-685,687-697,719-730,732-743,1140-1148,210-218,2092-2099 -->
 
 For the accessors of character and prompt text (`{{char}}`, `{{description}}`, `{{lorebook}}`, `{{history}}`, and so on), see [[Curly-Brased-Syntaxes]]. For `#if`, `#when`, `#each`, and the other blocks, see [[CBS-Blocks]].

@@ -14,25 +14,24 @@ To try CBS while you read, use the **Syntax** tool in the [[Playground]]. The **
 
 ## How CBS is evaluated
 
-One scanner parses CBS. It walks the text and looks for `{{...}}` and for the block form `{{#...}}...{{/...}}`. The same parser runs when the app shows the text on screen and when the app sends the text to the model. A few functions behave differently in the two cases. For example, `{{comment}}` and `{{file}}` produce visible markup only when the app displays the text. <!-- src/ts/parser/parser.svelte.ts:1602-1692; src/ts/cbs.ts:2110-2119,964-974 -->
-
+One scanner parses CBS. It walks the text and looks for `{{...}}` and for the block form `{{#...}}...{{/...}}`. The same parser runs when the app shows the text on screen and when the app sends the text to the model. A few functions behave differently in the two cases. For example, `{{comment}}` and `{{file}}` produce visible markup only when the app displays the text.
 CBS runs in these places, among others:
 
-- **Prompt assembly**: While the app builds the request to the model, it parses the following as CBS: the main prompt, the jailbreak, the global note, the author's note, the persona, the description, personality, scenario, and example dialogue, lorebook entries, and the blocks of the prompt template. `{{setvar}}`, `{{addvar}}`, and `{{setdefaultvar}}` write only during this one pass. Suppose a variable write sits in a lorebook entry that the app evaluates several times for other reasons. The write does not fire again and again. <!-- src/ts/process/index.svelte.ts:147,446-1502 -->
-- **Chat display**: The app parses the messages of the character again for display. So the CBS output reflects the latest state of the variables, even for older messages. <!-- src/ts/parser/parser.svelte.ts:764-805; src/ts/process/scripts.ts:99-133 -->
-- **Regex scripts (lorebook and elsewhere)**: The app always parses the text that a regex script works on as CBS first. The app parses the own pattern of a script as CBS first only if the script has the `<cbs>` flag (or the `cbs` action). The app parses the text again after it replaces a match. See [[Regex-Script]] for details. <!-- src/ts/process/scripts.ts:71-79,133,176-179,248 -->
-- **Other places**: Triggers, the input of the translator, the estimate of the tokenizer for chat variables, exported example messages, and slash commands all run through CBS too. <!-- src/ts/process/triggers.ts; src/ts/translator/translator.ts:713; src/ts/tokenizer.ts:403; src/ts/process/exampleMessages.ts:61; src/ts/process/command.ts:52-58 -->
-
-Nested CBS calls share a call-stack counter. An example is `{{call::...}}` that invokes another parsing pass. Another example is a function like `{{personality}}` that parses character text again. At a depth of 20, the parser returns the literal string `ERROR: Call stack limit reached` and does not recurse further. <!-- src/ts/parser/parser.svelte.ts:1667-1671,1816-1834 -->
+- **Prompt assembly**: While the app builds the request to the model, it parses the following as CBS: the main prompt, the jailbreak, the global note, the author's note, the persona, the description, personality, scenario, and example dialogue, lorebook entries, and the blocks of the prompt template. `{{setvar}}`, `{{addvar}}`, and `{{setdefaultvar}}` do nothing in these fields or in lorebook text: the tag stays in the text and no variable changes. They run only in chat message text that the app expands for a reply, in the Studio preview, and where a plugin passes `runVar`.
+- **Chat display**: The app parses the messages of the character again for display. So the CBS output reflects the latest state of the variables, even for older messages. During display, a write tag (`{{setvar}}`, `{{addvar}}`, `{{setdefaultvar}}`) is removed from the output and nothing is written.
+- **Regex scripts (lorebook and elsewhere)**: The app always parses the text that a regex script works on as CBS first. The app parses the own pattern of a script as CBS first only if the script has the `<cbs>` flag (or the `cbs` action). The app parses the text again after it replaces a match. See [[Regex-Script]] for details.
+- **Other places**: Triggers, the input of the translator, the estimate of the tokenizer for chat variables, exported example messages, and slash commands all run through CBS too.
+Nested CBS calls share one call counter per parse. An example is `{{call::...}}` that invokes another parsing pass. Another example is a function like `{{personality}}` that parses character text again. The counter counts calls, not depth, and it is never lowered. In one text, 19 `{{call}}` tags run. The 20th and every later one return the literal string `ERROR: Call stack limit reached`. A history macro that reuses one parse reaches the limit sooner.
 
 ## Syntax rules
 
-- **The matching of function names is forgiving.** The parser strips whitespace, underscores, and hyphens and lowercases the name before the lookup. So `{{not_equal}}`, `{{NotEqual}}`, and `{{not-equal}}` all resolve to the same function. This is why many functions have aliases that differ only by punctuation. <!-- src/ts/parser/parser.svelte.ts:1120 -->
-- **The argument separator.** Arguments are normally separated by `::`. The parser looks at the first colon in the tag. If the character right after it is also a colon, the parser splits the whole tag on `::`. Otherwise it splits on single `:`. Use `::` consistently. If you mix `:` and `::` in the same tag, it does not work as you expect. <!-- src/ts/parser/parser.svelte.ts:1111-1120 -->
-- **`{{? expression}}`** is a special case. The parser recognizes it before the colon-splitting rule above. It needs a literal space after `?`. It evaluates the expression as math, with the same evaluator as `{{calc}}`. See [[CBS-Functions]]. <!-- src/ts/parser/parser.svelte.ts:1107-1110 -->
-- **The parser leaves unresolved tags alone.** If `{{something}}` does not match any registered function and is not a recognized block, the parser keeps the literal text `{{something}}` in the output. It does not delete the text, and it shows no error. <!-- src/ts/parser/parser.svelte.ts:1835-1838 -->
-- **`<char>`, `<user>`, `<bot>`**: The parser rewrites them to `{{char}}`, `{{user}}`, and `{{bot}}` before parsing. So the old angle-bracket syntax still works, but do not use it. See [[HTML-Syntaxes]] for the reason why bare angle brackets are otherwise risky in this context. <!-- src/ts/parser/parser.svelte.ts:1694 -->
-- **Nesting depth.** You can nest CBS freely, for example `{{calc::9 + {{getvar::a}} + 1}}`. The scanner supports up to 512 nesting levels. This is far more than any real template needs. Nesting far beyond normal use is not supported. The limit of 20 levels for the call stack, described above, is different. It produces a clear `ERROR:` string. <!-- src/ts/parser/parser.svelte.ts:1648,1667-1671 -->
+- **The matching of function names is forgiving.** The parser strips whitespace, underscores, and hyphens and lowercases the name before the lookup. So `{{not_equal}}`, `{{NotEqual}}`, and `{{not-equal}}` all resolve to the same function. This is why many functions have aliases that differ only by punctuation.
+- **The argument separator.** Arguments are normally separated by `::`. The parser looks at the first colon in the tag. If the character right after it is also a colon, the parser splits the whole tag on `::`. Otherwise it splits on single `:`. Use `::` consistently. If you mix `:` and `::` in the same tag, it does not work as you expect.
+- **`{{? expression}}`** is a special case. The parser recognizes it before the colon-splitting rule above. It needs a literal space after `?`. It evaluates the expression as math, with the same evaluator as `{{calc}}`. See [[CBS-Functions]].
+- **The parser leaves unresolved tags alone.** If `{{something}}` does not match any registered function and is not a recognized block, the parser keeps the literal text `{{something}}` in the output. It does not delete the text, and it shows no error.
+- **`{{// note}}` is not a comment.** The engine does not register `//`, so `{{// note}}` stays in the output exactly as written, braces included. The Studio editor colours it like a comment, and a lorebook key scan strips it before matching, but neither changes the output. For a note that is shown in chat but not sent to the model, use `{{comment::text}}`. Likewise `{{:}}` and `{{func::...}}` do nothing and stay as text. Use `{{dec}}` for a colon and `{{#func}}` for a function.
+- **`<char>`, `<user>`, `<bot>`**: The parser rewrites them to `{{char}}`, `{{user}}`, and `{{bot}}` before parsing. So the old angle-bracket syntax still works, but do not use it. See [[HTML-Syntaxes]] for the reason why bare angle brackets are otherwise risky in this context.
+- **Nesting depth.** You can nest CBS freely, for example `{{calc::9 + {{getvar::a}} + 1}}`. The scanner supports up to 512 nesting levels. This is far more than any real template needs. Nesting far beyond normal use is not supported. The limit of 19 calls per parse, described above, is different. It produces a clear `ERROR:` string.
 
 ## Escaping literal braces, parentheses, and colons
 
@@ -48,14 +47,12 @@ The characters `{`, `}`, `(`, `)`, `<`, `>`, `:`, and `;` all have a syntactic m
 | `)` | `{{displayescapedbracketclose}}` / `{{debc}}` / `{{)}}` |
 | `<` | `{{displayescapedanglebracketopen}}` / `{{deabo}}` / `{{<}}` (renders as `&lt;`) |
 | `>` | `{{displayescapedanglebracketclose}}` / `{{deabc}}` / `{{>}}` (renders as `&gt;`) |
-| `:` | `{{displayescapedcolon}}` / `{{dec}}` / `{{:}}` |
+| `:` | `{{displayescapedcolon}}` / `{{dec}}` |
 | `;` | `{{displayescapedsemicolon}}` / `{{;}}` |
 | a literal newline | `{{br}}` / `{{newline}}` |
-| a literal `\n` (backslash-n text, not an actual newline) | `{{cbr}}` / `{{cnl}}` / `{{cnewline}}` (`{{cbr::3}}` does not repeat. It behaves the same as `{{cbr}}` with no argument.) |
+| a literal `\n` (backslash-n text, not an actual newline) | `{{cbr}}` / `{{cnl}}` / `{{cnewline}}` (`{{cbr::3}}` prints the tag's own text, `cbr::3`, three times; 0 or less prints it once, and a value that is not a number prints nothing. Only `{{cbr}}` is useful.) |
 
-<!-- src/ts/cbs.ts:640-647,1374-1475; src/ts/parser/parser.svelte.ts:122-150; src/ts/parser/tests/cbs/escapes.test.ts:81-108 -->
-
-To escape a whole block of text at once, use the `{{#escape}}...{{/escape}}` block instead of individual escape functions. See [[CBS-Blocks]]. RisuAI converts the placeholders back to real characters in its final unescape pass. This pass runs when the app renders chat Markdown for display. It also runs when the app assembles the final message content for the model request. So escaped text is safe to nest inside further CBS. The parser does not interpret it again. <!-- src/ts/parser/parser.svelte.ts:133-150,179; src/ts/process/request/request.ts:218 -->
+To escape a whole block of text at once, use the `{{#escape}}...{{/escape}}` block instead of individual escape functions. See [[CBS-Blocks]]. RisuAI converts the placeholders back to real characters in its final unescape pass. This pass runs when the app renders chat Markdown for display. It also runs when the app assembles the final message content for the model request. So escaped text is safe to nest inside further CBS. The parser does not interpret it again.
 
 ## Basics
 
@@ -81,8 +78,6 @@ To escape a whole block of text at once, use the `{{#escape}}...{{/escape}}` blo
 | `{{previouscharchat}}` | `lastcharmessage` | The nearest earlier message of the character. If there is none, the first message or greeting. |
 | `{{previoususerchat}}` | `lastusermessage` | The nearest earlier message of the user. Outside a chat-message context, an empty string. |
 
-<!-- src/ts/cbs.ts:174-196,198-208,259-271,273-285,287-299,301-313,316-323,325-333,384-392,394-402,404-424,445-452,335-350,1500-1527,352-366,368-382,220-235,237-256 -->
-
 For the many other accessors for chats, messages, and the system, see [[CBS-Functions]]. Examples are `{{chatindex}}`, `{{role}}`, `{{model}}`, `{{maxcontext}}`, and the time and date functions. For anything that displays an image, video, or audio, see [[CBS-Assets]].
 
 ## Variables
@@ -91,17 +86,17 @@ CBS has three kinds of variables. The app reads and writes all of them as plain 
 
 ### Chat variables: `{{getvar}}` / `{{setvar}}` / `{{addvar}}` / `{{setdefaultvar}}`
 
-The app stores these variables for each chat. So they persist with that specific conversation across sessions. `{{getvar::name}}` returns `"null"` (the string) if nobody ever set the variable. The exception is a default value for that name that the character or a preset defines. Then the function returns the default. Chat variables do not re-render older messages automatically. So if you edit the value that a prompt reads from a variable, already generated text can stay the same until the next generation. <!-- src/ts/parser/chatVar.svelte.ts:17-59; src/ts/cbs.ts:785-852 -->
+The app stores these variables for each chat. So they persist with that specific conversation across sessions. `{{getvar::name}}` returns `"null"` (the string) if nobody ever set the variable. The exception is a default value for that name that the character or a preset defines. Then the function returns the default. Chat variables do not re-render older messages automatically. So if you edit the value that a prompt reads from a variable, already generated text can stay the same until the next generation.
 
-The writes (`{{setvar}}`, `{{addvar}}`, `{{setdefaultvar}}`) take effect only while the app builds the outgoing prompt for a generation. In all other cases, for example the re-render for display, these three do nothing and give no message. So a tag that writes a variable does not fire each time the app parses the surrounding text again. `{{addvar}}` converts both sides with `Number(...)`. So if you add to a non-numeric variable, the result is `NaN`. <!-- src/ts/cbs.ts:803-852; src/ts/process/index.svelte.ts:147 -->
+The writes (`{{setvar}}`, `{{addvar}}`, `{{setdefaultvar}}`) run only in chat message text, when the app expands the messages for a reply (before the prompt is built, and when a reply recovered in the background is applied), in the Studio preview, and wherever a plugin passes `runVar`. The expansion replaces the stored message text with its result. So a write runs once, and a `{{getvar}}` in a message body is frozen at that moment. In a description, the main prompt, another prompt field or a lorebook entry, the write does nothing and the tag stays in the text. While a message is only displayed, the tag is removed and nothing is written. `{{addvar}}` converts both sides with `Number(...)`. So if you add to a non-numeric variable, the result is `NaN`.
 
 ### Global chat variables: `{{getglobalvar}}` / used through the "set global var" effects of triggers
 
-By default, all characters and chats share these variables. RisuAI also supports **overrides for each chat** of a global variable name. The app uses them when a chat has the **Local Toggles** option on. In that mode, a read or write of a "global" variable reads or writes a copy that belongs to that one chat. It does not use the shared value. Plain `{{getglobalvar::name}}` prefers the override of the chat if one exists. Otherwise it uses the shared value. <!-- src/ts/parser/chatVar.svelte.ts:90-126; src/ts/cbs.ts:854-861 -->
+By default, all characters and chats share these variables. RisuAI also supports **overrides for each chat** of a global variable name. The app uses them when a chat has the **Local Toggles** option on. In that mode, a read or write of a "global" variable reads or writes a copy that belongs to that one chat. It does not use the shared value. Plain `{{getglobalvar::name}}` prefers the override of the chat if one exists. Otherwise it uses the shared value. If the variable was never set and has no default, `{{getglobalvar}}` returns the text `null`, like `{{getvar}}`.
 
 ### Temp variables: `{{tempvar}}` / `{{settempvar}}`
 
-These variables exist only during one CBS parsing run, and during the recursive calls that the run makes, for example through `{{call::}}`. The app never persists them. They are useful for intermediate values inside a `{{#func}}`. `{{return::value}}` ends the current parser run at once and yields `value` as the whole result of that run. The parser discards anything else that is queued in the same run. <!-- src/ts/cbs.ts:746-783; src/ts/parser/parser.svelte.ts:1661-1665,1835-1848 -->
+These variables exist only during one CBS parsing run, and during the recursive calls that the run makes, for example through `{{call::}}`. The app never persists them. They are useful for intermediate values inside a `{{#func}}`. `{{return::value}}` ends the current parser run at once and yields `value` as the whole result of that run. The parser discards anything else that is queued in the same run.
 
 ### Shortcuts for variables in math expressions
 
@@ -120,4 +115,4 @@ These forms still work, so older character cards keep working. New content must 
 | `<char>`, `<user>`, `<bot>` | `{{char}}`, `{{user}}`, `{{bot}}` |
 | `{{dice::XdY}}` | `{{roll::XdY}}`. The behavior is identical. `roll` is the name that the authors actively maintain. It also has a deterministic sibling, `{{rollp}}`. |
 
-<!-- src/ts/cbs.ts:2361-2381,2430-2439; src/ts/parser/parser.svelte.ts:1161-1183 -->
+Some of the pitfalls listed on these CBS pages were suggested by the community skill collection by 라샤라이트 (https://arca.live/b/characterai/191364821). Ideas only: every statement was checked against RisuTanium's source and no text was copied.
