@@ -1,6 +1,6 @@
 import type { ByteStore } from '../../store/contract'
 import type { Store2Session } from '../session'
-import { tauriAssetSize } from './assetSize'
+import { sizeAssets, tauriAssetSize } from './assetSize'
 import { runSweepDryRun, type SweepDryRunReport, type SweepDryRunSession } from './dryRun'
 import { measureAssetOrphans, type AssetOrphanOptions, type AssetOrphanReport } from './orphanMeasure'
 
@@ -35,6 +35,17 @@ export interface SweepDryRunHandle {
     run(): Promise<SweepDryRunReport>
     /** A call made while another is running joins it and gets its report, so its `options` are ignored. */
     orphans(options?: AssetOrphanOptions): Promise<AssetOrphanReport>
+    /** Times the size pass of the manual clean-up over every name under `assets/`; reads sizes only, writes nothing. */
+    sizeProbe(arm: SizeProbeReport['arm']): Promise<SizeProbeReport>
+}
+
+/** One timed size pass over every stored asset name: `sizeAssets` itself, or the one-probe-at-a-time loop it replaced. */
+export interface SizeProbeReport {
+    arm: 'sizeAssets' | 'sequential'
+    names: number
+    ms: number
+    /** The summed stored size, or null when the size source failed or the kind has none. */
+    bytes: number | null
 }
 
 export { tauriAssetSize } from './assetSize'
@@ -109,6 +120,26 @@ export function installSweepDryRunMeasure(deps: SweepDryRunMeasureDeps, target: 
         return report
     }
 
+    const executeSizeProbe = async (arm: SizeProbeReport['arm']): Promise<SizeProbeReport> => {
+        const store = await deps.store()
+        const names = (await store.list('assets/')).map(key => key.slice('assets/'.length))
+        const sizeOf = await sizeProbeFor(deps.session.kind)
+        const startT = performance.now()
+        let bytes: number | null = null
+        if (arm === 'sizeAssets') {
+            const sized = await sizeAssets({ kind: deps.session.kind === 'node' ? 'node' : 'tauri', store, names, shouldStop: () => false, sizeOf })
+            bytes = sized.status === 'sized' ? sized.bytes : null
+        } else if (sizeOf !== undefined) {
+            bytes = 0
+            for (const name of names) {
+                bytes += (await sizeOf(`assets/${name}`)) ?? 0
+            }
+        }
+        const report: SizeProbeReport = { arm, names: names.length, ms: performance.now() - startT, bytes }
+        console.log('Size probe (nothing was deleted or written):', report)
+        return report
+    }
+
     const handle: SweepDryRunHandle = {
         run: () => {
             running ??= execute().finally(() => {
@@ -122,6 +153,7 @@ export function installSweepDryRunMeasure(deps: SweepDryRunMeasureDeps, target: 
             })
             return runningOrphans
         },
+        sizeProbe: executeSizeProbe,
     }
     ;(target as { __risuSweepDryRun?: SweepDryRunHandle }).__risuSweepDryRun = handle
     return handle
