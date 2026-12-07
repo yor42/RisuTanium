@@ -26,6 +26,8 @@ export interface GeometryChain {
     parts: readonly string[]
     /** The horizontal padding the page itself gives a part (px, split evenly between its two sides): a floor under every pack rule on each side. */
     defaults?: Readonly<Record<string, number>>
+    /** A part whose page padding is a token (per side): the floor is the largest value the pack can give that token, the way a sheet term reads it; a token that does not resolve to a length adds no floor (the token's own rules refuse it). */
+    tokenDefaults?: Readonly<Record<string, string>>
     /** Default 120 px. */
     budget?: number
     /** Only quoted in the message; default 240 px. */
@@ -403,7 +405,8 @@ export function geometryPass(text: string, reg: GeometryRegistry): GeometryError
         // The page's own padding of a part (ch.defaults, measured in the DOM, split evenly between its sides) is a floor under every pack rule on each side; a conditional rule can state less, so a rule never lowers it.
         const per = new Map<string, number>()
         for (const p of ch.parts) {
-            const floor = ((ch.defaults || {})[p] || 0) / 2
+            const tok = (ch.tokenDefaults || {})[p], tokW = tok ? worst(tok) : 0
+            const floor = Math.max(((ch.defaults || {})[p] || 0) / 2, Number.isNaN(tokW) ? 0 : tokW)
             const kinds = measured.get(p)
             per.set(p, across(kinds?.padding ?? blankSides(), floor, floor) + across(kinds?.border ?? blankSides(), 0, 0) + across(kinds?.margin ?? blankSides(), 0, 0))
         }

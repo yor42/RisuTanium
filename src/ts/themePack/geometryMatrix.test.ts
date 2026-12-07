@@ -3,7 +3,7 @@
 // A box is built in px per side, so the real inset is known by construction, and is written the way a pack author writes it: every reader row at every arity, in every placement, with and without an importance suffix.
 // The expectation is computed here from the construction (never from geometry.ts) for every judged chain that contains the box's parts, floors included.
 import { describe, expect, it } from 'vitest'
-import { CHAT_CHAINS, CHAT_LIVE_CHAINS, COMPOUND } from './engine'
+import { CHAT_CHAINS, CHAT_LIVE_CHAINS, CHAT_REGISTRY, COMPOUND } from './engine'
 import { FAMILY_CLASSES, READER_ROWS, familyClass, type FamilyClass, type GeometryChain, type InsetGrammar, type InsetKind, type InsetSlot, type ReaderRow } from './geometry'
 import { lintAreaPack, type ThemeArea } from './index'
 import { HOME_CHAINS } from './registries/home'
@@ -165,9 +165,17 @@ const acrossOf = (pieces: readonly Piece[], floor: number): number => {
     const rtl = Math.max(most('L'), most('E'), floor) + Math.max(most('R'), most('S'), floor)
     return Math.max(ltr, rtl)
 }
+// The page's own padding of a part on each side: the measured default, or the app value of the token the part pads itself with; the matrix never states the token, so the app value is the one in force.
+const appPx = (token: string | undefined, depth = 0): number => {
+    const raw = token ? CHAT_REGISTRY.app?.get(token) : undefined
+    const ref = raw ? /^var\((--[\w-]+)\)$/.exec(raw.trim()) : null
+    if (ref) return depth > 8 ? 0 : appPx(ref[1], depth + 1)
+    return raw ? parseFloat(raw) || 0 : 0
+}
+const pageSide = (chain: GeometryChain, part: string): number => Math.max((chain.defaults?.[part] ?? 0) / 2, appPx(chain.tokenDefaults?.[part]))
 const chainSum = (chain: GeometryChain, boxes: ReadonlyMap<string, readonly Piece[]>): number => {
     let sum = 0
-    for (const part of chain.parts) for (const kind of KINDS) sum += acrossOf((boxes.get(part) ?? []).filter((p) => p.kind === kind), kind === 'padding' ? (chain.defaults?.[part] ?? 0) / 2 : 0)
+    for (const part of chain.parts) for (const kind of KINDS) sum += acrossOf((boxes.get(part) ?? []).filter((p) => p.kind === kind), kind === 'padding' ? pageSide(chain, part) : 0)
     return sum
 }
 const messageOf = (chain: GeometryChain, sum: number): string => `ancestor padding along ${chain.name} sums to ${Math.round(sum)} px of ${VIEW}`
@@ -205,11 +213,10 @@ const judge = (family: Family, css: string): Verdict => {
     // The chain sum is a layout note since #560 PR2, so a sheet is ok here only when it carries no finding at all, and whys lists its refusals and its notes together.
     return { ok: result.ok && (result.notes ?? []).length === 0, whys: [...result.errors, ...(result.notes ?? [])].map((e) => e.why) }
 }
-// what the construction says: the engine chains that are over budget; when none is, the live chains
+// what the construction says: the engine chains and the live chains that are over budget (both passes report a layout note, so a part in both kinds of chain is named by both)
 const expectedOver = (c: Case): { chain: GeometryChain; sum: number }[] => {
     const over = (chains: readonly GeometryChain[]): { chain: GeometryChain; sum: number }[] => chains.map((chain) => ({ chain, sum: chainSum(chain, c.boxes) })).filter((x) => x.sum > (x.chain.budget ?? BUDGET))
-    const engine = over(c.family.engine)
-    return engine.length ? engine : over(c.family.live)
+    return [...over(c.family.engine), ...over(c.family.live)]
 }
 const judgedChains = (family: Family): readonly GeometryChain[] => [...family.engine, ...family.live]
 
@@ -509,7 +516,7 @@ const sidePairs = (): SidePair[] => {
 // the logical border names are refused on a plain chain-part selector by the engine, so those pairs run in the safe context only
 const placementsOfPair = (pair: SidePair): Placement[] => (pair.kind === 'border' && pair.firstSide === 'S' ? ['safe context'] : ['one block', 'a block per declaration'])
 // the subject part's largest per-side padding floor over the judged chains that hold it
-const floorOfSubject = (family: Family): number => Math.max(0, ...judgedChains(family).filter((chain) => chain.parts.includes(family.a)).map((chain) => (chain.defaults?.[family.a] ?? 0) / 2))
+const floorOfSubject = (family: Family): number => Math.max(0, ...judgedChains(family).filter((chain) => chain.parts.includes(family.a)).map((chain) => pageSide(chain, family.a)))
 
 type PairCaseKind = 'over' | 'within' | 'within reversed'
 // a and b are the two values of a case: a is the larger. A length is written a = F + 9 and b = F + 4 px, so both sides stay above the floor F and each counts in full.
@@ -677,7 +684,7 @@ const subjectContext = (area: SubjectArea, part: string): SubjectContext | null 
     const held = [...engine, ...live].filter((chain) => chain.parts.includes(part))
     if (!held.length) return null
     const family: Family = { id: `${area} ${part}`, area, a: part, b: part, peer: OTHER_PART[area], engine, live }
-    return { family, held, floor: Math.max(0, ...held.map((chain) => (chain.defaults?.[part] ?? 0) / 2)) }
+    return { family, held, floor: Math.max(0, ...held.map((chain) => pageSide(chain, part))) }
 }
 const subjectCase = (context: SubjectContext, form: SubjectForm, spelling: SubjectSpelling, target: number): Case | { skipped: string } => {
     const { family, held, floor } = context
