@@ -816,7 +816,7 @@ describe('a workspace server URL never gets a client from the registry', () => {
 
         expect(tools).toEqual([])
         expect(meta).toEqual({})
-        expect(textOf(called)).toBe('Tool lookup not found on any MCP')
+        expect(textOf(called)).toBe('Tool lookup is not available.')
         expect(f.created).toEqual([])
         expect(f.calls).toEqual([])
         expect(h.fetches).toEqual([])
