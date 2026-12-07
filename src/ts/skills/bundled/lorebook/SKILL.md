@@ -1,6 +1,6 @@
 ---
 name: lorebook
-description: 'Lorebook entries: keys, fields, scan limits and @@ decorators.'
+description: 'Lorebook entries: activation keys, regex keys, recursion, budget, @@ decorators, always active. Not for regex scripts or trigger scripts.'
 ---
 # Lorebook
 
@@ -31,10 +31,28 @@ An entry's text may start with lines of the form `@@name argument`. They change 
 - `@@scan_depth N`: scan N recent messages for this entry (N of 0 or more).
 - `@@activate_only_after N`: the entry cannot activate while the chat length is below N. The chat length counts the first message too.
 - `@@activate_only_every N`: the entry can activate only when the chat length divides evenly by N.
-- `@@additional_keys a, b`: more keys that must also match. `@@exclude_keys a, b`: the entry does not activate when these match.
+- `@@end`: the same as `@@depth 0`, the very end of the prompt.
+- `@@is_greeting N`: the entry activates only when the chat's first message is greeting number N (0 is the character's First Message, 1 the first alternate greeting).
+- `@@additional_keys a, b`: more keys; the entry also needs ANY one of them to match. `@@exclude_keys a, b`: the entry does not activate when any of these matches.
+- `@@exclude_keys_all a, b`: without Use Regex, the entry is excluded only when every listed key is found in each scanned message. With Use Regex on, one match already excludes it.
 - `@@match_full_word` and `@@match_partial_word`: whole-word or partial matching for this entry.
 - `@@activate` and `@@dont_activate`: force the entry on or off.
+- `@@keep_activate_after_match`: once the entry has matched, it stays active on every later turn of that chat. `@@dont_activate_after_match`: once matched, it stays off for the rest of that chat.
 - `@@probability N`: the entry activates with a chance of N percent.
 - `@@priority N`: the entry's priority; `@@ignore_on_max_context` gives it the lowest.
+- `@@recursive` and `@@unrecursive`: let this entry's text be scanned by other entries, or not. `@@no_recursive_search`: this entry matches only chat messages, never other entries' text.
+- `@@inject_lore Name`: merge this entry's text into the entry named Name (appended). `@@inject_at Target`: merge it into a prompt template block instead. `@@inject_prepend` puts it before the target's text, and `@@inject_replace text` swaps that literal text in the target for this entry's. The target is looked up after the budget cut; with no target present the injector is dropped.
+- `@@disable_ui_prompt system_prompt` or `post_history_instructions`: while this entry is sent, that built-in prompt part is left out.
 
 Always give the argument. A missing or unusable number or value is skipped for the depth, role, scan_depth and activate_only decorators, but `@@position` without an argument raises an error, and `@@probability` or `@@priority` without a number gives an unusable value.
+
+## How activation runs
+
+- Recursion: after an entry activates, its text can activate other entries, and the scan repeats until nothing new activates. "Recursive Scanning" in the lorebook settings sets this for the character (on by default); `@@recursive` and `@@unrecursive` override it for one entry.
+- An entry with no key and Always Active off is skipped before its decorators run, so `@@activate` cannot save it. Give it a key or turn Always Active on.
+- `@@probability` is rolled again on every scan pass. Recursion adds passes, so a recursive chain raises the real chance above N percent.
+- Full-word matching treats a letter of any language as a word character. "SillyTavern-style Word Boundaries" limits words to English letters, digits and `_`. "Word-start Matching for Korean, Japanese and Chinese Keys" makes such a partial-word key match only at the start of a word.
+
+## Token budget
+
+The budget counts the text after CBS has been evaluated, which is what the model sees. Entries are taken in priority order. An entry that does not fit is skipped, and a later, smaller entry can still go in.

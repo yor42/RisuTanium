@@ -31,7 +31,7 @@ Changes that a running trigger makes are visible at once in the live chat, while
 
 | Mode | Fires |
 |---|---|
-| `start` | One time for each new generation round, before the app assembles the prompt |
+| `start` | One time for each new generation round, before the app assembles the prompt. A regenerate (reroll) is a new generation round, so it runs `start` triggers again. |
 | `input` | Right before the app adds the message of the user to the chat |
 | `output` | Right after the app generates or finalizes the reply of the character |
 | `manual` | When something invokes it by name: the chat command `/trigger <name>`, a click on an HTML attribute `risu-trigger="<name>"`, or the Run Trigger effect of another trigger |
@@ -47,6 +47,19 @@ For a given mode, the triggers run in this order. First, every trigger that you 
 
 Within one trigger, the app combines the `conditions` with AND. The first failure ends the check. Then the `effect` entries run in the order of the array. The `indent` field of V2 creates the block structure (if, else, loop). It does this only at runtime, by a scan forward or backward for matching `v2EndIndent` and `v2Loop` markers. There is no separate parse step. <!-- src/ts/process/triggers.ts:1337-1418 -->
 
+### Order inside one message cycle
+
+The modes fire in this order when you send a message: `input` when the message is sent, then `start` once for each generation round (a regenerate runs it too, with no new `input`), then the Lua `editRequest` hooks, then `request`, then the model answers and `output` runs. `display` runs each time a message is drawn: the Lua `editDisplay` hook first, then the `display` triggers. Only a stop from the `start` trigger cancels the send. A stop from `input` or `output`, and a Lua `onInput` or `onOutput` that returns false, have no effect. The `request` and `display` triggers do not run for a group chat. <!-- src/ts/process/sendCharacterMessage.ts; src/ts/process/index.svelte.ts; src/ts/process/request/request.ts; src/ts/process/scripts.ts -->
+
+### Effects allowed in `display` and `request`
+
+In a `display` or `request` run, the app skips every effect that is not on an allow-list. It skips them without a message. The V1 effects and Lua code are not on the list, so they never run in these two modes.
+
+- `display` only: `v2GetDisplayState`, `v2SetDisplayState`.
+- `request` only: `v2GetRequestState`, `v2SetRequestState`, `v2GetRequestStateRole`, `v2SetRequestStateRole`, `v2GetRequestStateLength`.
+- Both modes: `v2SetVar`, `v2DeclareLocalVar`, `v2If`, `v2IfAdvanced`, `v2Else`, `v2EndIndent`, `v2LoopNTimes`, `v2BreakLoop`, `v2StopTrigger`, `v2Random`, `v2Calculate`, `v2ConsoleLog`, `v2Comment`, `v2ExtractRegex`, `v2RegexTest`, `v2GetCharAt`, `v2SetCharAt`, `v2GetCharCount`, `v2ToLowerCase`, `v2ToUpperCase`, `v2SplitString`, `v2ConcatString`, and the array effects (`v2MakeArrayVar`, `v2GetArrayVarLength`, `v2GetArrayVar`, `v2SetArrayVar`, `v2PushArrayVar`, `v2PopArrayVar`, `v2ShiftArrayVar`, `v2UnshiftArrayVar`, `v2SpliceArrayVar`, `v2SliceArrayVar`, `v2GetIndexOfValueInArrayVar`, `v2RemoveIndexFromArrayVar`, `v2JoinArrayVar`).
+
+`v2Loop`, `v2ReplaceString` and the dictionary effects are not on the list. <!-- src/ts/process/triggers.ts displayAllowList and requestAllowList -->
 ### Recursion
 
 Run Trigger (`runtrigger` and `v2RunTrigger`) can call another trigger, which can call Run Trigger again. The depth of the recursion is capped at 10. The exception is a calling trigger that has low-level access. Then there is no cap on the depth. Note: A low-level trigger that calls itself without a stopping condition can freeze the tab. <!-- src/ts/process/triggers.ts:1501-1502, 1913-1914 -->
@@ -93,11 +106,11 @@ V1 is a flat list of `{comment, type, conditions, effect: [oneEffect]}` entries.
 | `sendAIprompt` | none | Flags that this trigger pass must trigger an AI response | **low-level** |
 | `runLLM` | `value` (prompt text in ChatML style, which falls back to a single user message), `inputVar` | Calls the main model synchronously (no streaming). Writes the result or error into `inputVar`. | **low-level** |
 | `checkSimilarity` | `source`, `value` (candidates joined by `§`), `inputVar` | Embeds `value` and ranks it against `source`. Writes the ranked list, joined by `§`. | **low-level** |
-| `extractRegex` | `value`, `regex`, `flags`, `result` (supports `$1`, `$&`, `$$`), `inputVar` | Extracts with the regex and writes into `inputVar` | any |
+| `extractRegex` | `value`, `regex`, `flags`, `result` (supports `$1`, `$&`, `$$`), `inputVar` | Extracts with the regex and writes into `inputVar`. It does nothing without low-level access. | **low-level** |
 | `runImgGen` | `value`, `negValue`, `inputVar` | Generates an image. Writes a `{{inlay::id}}` CBS tag (or an error string) into `inputVar`. | **low-level** |
 | `triggerlua` | `code` | Runs `code` as a Lua script. See [[Lua Scripting]]. | Depends on the mode. See the Lua page. |
 
-`runAxLLM` (`value`, `inputVar`) has the same shape as `runLLM`, but it runs against the auxiliary model. You can select it in the V1 editor, but it does nothing at runtime now. Treat it as non-functional and do not rely on it. <!-- src/ts/process/triggers.ts:166; src/lib/SideBars/Scripts/TriggerV1Data.svelte:307-329, 345, 472 -->
+`runAxLLM` (`value`, `inputVar`) has the same shape as `runLLM` and the same low-level access rule, but it calls the auxiliary model (the `otherAx` slot) instead of the main model. It works at runtime. Like `runLLM`, it writes the reply, or an error text that starts with `Error:`, into `inputVar`. <!-- src/ts/process/triggers.ts runLLM and runAxLLM case -->
 
 `v2StopPromptSending` behaves the same as the `stop` effect of V1, even though it is nominally an effect type for V2 only. <!-- src/ts/process/triggers.ts:1492-1493 -->
 

@@ -1,6 +1,6 @@
 ---
 name: cbs-basics
-description: 'CBS template syntax: calls, variables, conditions, loops, escaping.'
+description: 'CBS template syntax: {{ }} calls, variables (setvar/getvar), #if/#when/#each blocks, #func, escaping, when variable writes run. Not for the function list (cbs-functions), Lua or trigger scripts.'
 ---
 # CBS basics
 

@@ -1,6 +1,6 @@
 ---
 name: app-howto
-description: 'Where settings live and how backups work.'
+description: 'Where settings live and how backups work (.bin/.rtb, restore). Not for authoring characters, lorebooks, scripts or CBS.'
 ---
 # App how-to
 

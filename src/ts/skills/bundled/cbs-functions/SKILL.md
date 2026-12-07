@@ -1,6 +1,6 @@
 ---
 name: cbs-functions
-description: 'Every CBS function with its aliases and usage, generated from the app.'
+description: 'Every CBS function with aliases and usage, generated from the app. Load to look up an exact name or arguments. Not for syntax rules or blocks (cbs-basics).'
 ---
 # CBS function reference
 
