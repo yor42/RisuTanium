@@ -38,7 +38,7 @@
     let character = $derived(DBState.db.characters[selIdState.selId])
     let chat = $derived(character?.chats?.[character.chatPage])
     let personaName = $derived.by(() => {
-        const bound = DBState.db.personas?.find((persona) => persona?.id === chat?.bindedPersona)
+        const bound = chat?.bindedPersona ? DBState.db.personas?.find((persona) => persona?.id === chat.bindedPersona) : undefined
         return bound?.name ?? DBState.db.personas?.[DBState.db.selectedPersona]?.name ?? DBState.db.username
     })
     // A send while a stop-and-delete waits would build its prompt from the reply about to be removed.

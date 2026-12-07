@@ -157,4 +157,14 @@ describe('PersonaSettings accessible names and colours', () => {
         expect(paletteClasses(root, { allow: primitives })).toEqual([])
         expect(root.querySelector('.bg-textcolor2.hover\\:text-textcolor')).not.toBeNull()
     })
+    test('regression reproducer (#1518): a persona created from scratch carries an id', async () => {
+        const root = await mountPage()
+        const add = root.querySelector('div.flex.justify-center.items-center.ml-2.mr-2 button') as HTMLButtonElement
+        add.click()
+        await vi.waitFor(() => expect(DBState.db.personas).toHaveLength(3))
+        const created = (DBState.db.personas as Array<{ id?: string }>)[2]
+        expect(typeof created.id).toBe('string')
+        expect(created.id).not.toBe('')
+    })
+
 })
