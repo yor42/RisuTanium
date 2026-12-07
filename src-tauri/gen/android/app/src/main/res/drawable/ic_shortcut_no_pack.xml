@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcut icon for "Start without theme pack": the RisuTanium mark with a slash through it on the night disc. Launchers crop shortcut icons to a circle, so the disc is drawn here and the glyph stays inside the central 30 dp of the 48 dp canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FF1E2562"
+        android:pathData="M24,24 m-24,0 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12.5,14.3 L35.5,14.3 L24,34.2 Z M17.8,17.4 L30.2,17.4 L24,28.1 Z" />
+    <path
+        android:fillColor="#FF7C9BFF"
+        android:pathData="M24,23.4 L20.9,18.2 L27.1,18.2 Z" />
+    <path
+        android:pathData="M12,12 L36,36"
+        android:strokeColor="#FF1E2562"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M12,12 L36,36"
+        android:strokeColor="#FFFF6B6B"
+        android:strokeWidth="3"
+        android:strokeLineCap="round" />
+</vector>
