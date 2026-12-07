@@ -168,7 +168,7 @@ describe('bounded concurrency', () => {
         expect(sizeOf.mock.calls.length).toBeLessThanOrEqual(SIZE_PROBES_IN_FLIGHT + SIZE_PROBES_IN_FLIGHT)
     })
 
-    test('S5: a rejection with a stop pending still reports null, never a partial sum', async () => {
+    test('S5: a rejection among the probes reports null, never a partial sum', async () => {
         const names = ['a.png', 'b.png', 'c.png']
         const sized = await sizeAssets({ kind: 'tauri', store: createMemoryByteStore(), names, sizeOf: async key => { if (key === 'assets/b.png') { throw new Error('boom') } return 5 }, shouldStop: never })
         expect(sized).toEqual({ status: 'sized', bytes: null })
