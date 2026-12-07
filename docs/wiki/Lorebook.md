@@ -44,13 +44,15 @@ Suppose you toggle **Locally Active** on a Character Lore entry from within a ch
 Each time the app builds the prompt, the engine scans all entries that have not activated yet. It repeats the scan until no new entry activates. This repetition makes recursive scanning possible.
 <!-- src/ts/process/lorebook.svelte.ts:342-697 -->
 
+Before anything else, the engine skips an entry that has no Activation Keys and is not Always Active. This happens before the decorators run, so `@@activate` on such an entry does nothing. Folders are not affected, because they carry a placeholder key.
+
 The engine does these steps for each entry. It skips them for an entry that is Always Active or that a decorator force-activated:
 
 1. The engine checks the primary **Activation Keys** against the last *N* messages (Scan Depth, see below), plus any lore text that recursion already activated. One matching key is enough. The engine trims each key and drops empty keys before it matches.
    <!-- src/ts/process/lorebook.svelte.ts:166-183,612-615 -->
 2. If **Selective** is on and Secondary Keys are set, the engine checks the secondary key group too. Both groups must match for the entry to activate. The page hides the Selective checkbox while Use Regex is on. But the engine still enforces a saved Selective entry with Secondary Keys when it checks the keys.
    <!-- src/ts/process/lorebook.svelte.ts:617-622,624-646; src/lib/SideBars/LoreBook/LoreBookData.svelte:282 -->
-3. The engine matches a plain key against the message text after it removes `{{// ...}}` and `{{comment: ...}}`. If **Case Sensitive** is off, it first lowercases both the text and the key. If Full Word Matching is off, the engine ignores spaces in both the key and the searched text before it compares substrings. If Full Word Matching is on, the engine splits the text on spaces, and a key must equal one of the words.
+3. The engine matches a plain key against the message text after it removes `{{// ...}}` and `{{comment: ...}}`. If **Case Sensitive** is off, it first lowercases both the text and the key. If Full Word Matching is off, the engine ignores spaces in both the key and the searched text before it compares substrings. If Full Word Matching is on, the engine does not split the text into words. It looks for the key as written, spaces included, and accepts a hit only when the character before it and the character after it are each the edge of the text or not a word character. By default a word character is any letter of any script, any number, a combining mark, or `_`. So a Korean, Chinese, or Japanese key does not match inside a longer run of letters of those scripts. A key with spaces in it is a literal phrase and is never split. The engine tries every occurrence of the key. See Word matching options below.
    <!-- src/ts/process/lorebook.svelte.ts:212-223,270-313 -->
 4. If **Use Regex** is on, the engine first splits the key list. A comma inside a `/pattern/flags` key stays in the key. So `/a,b/i`, `/dragon{1,2}/`, `/a\/,b/`, and `/[/],x/` are each one key. A backslash escapes the next character. A `[...]` class can contain slashes. Two kinds of keys end at the next comma: a key that starts with `/` but has no closing `/flags` followed by a comma or the end of the list, and any key that does not start with `/`. The recognized flags are `d g i m s u v y`. Edge cases: `/x/, /y/` is two keys. `/a/i/` is one key. `http://a.b/c,d` splits at the comma. `/` and `//` are single keys. `and/or,x` splits.
    <!-- src/ts/process/loreKeys.ts:1-74; src/ts/process/lorebook.svelte.ts:613,619 -->
@@ -63,17 +65,25 @@ The engine does these steps for each entry. It skips them for an entry that is A
    <!-- src/ts/characterCards.ts:1568-1582,1612-1613,2044-2045 -->
    **Fork difference:** The upstream export uses a plain `,` split.
 
-**Scan Depth** and **Token Budget**: Each character (or group) can override the defaults of the whole app. If it does not override them, the default Scan Depth is 5 and the default Token Budget is 800.
+**Scan Depth** and **Token Budget**: Each character (or group) can override the defaults of the whole app. Open the **Settings** tab of the Lorebook panel and turn off **Use Global Settings**. The override then holds Recursive Scanning, Full Word Matching, the two word options (see Word matching options below), Lorebook Search Depth, and Lorebook Max Tokens. Any value the character does not set falls back to the app-wide default. The app-wide Scan Depth (5) and Token Budget (800) are set in Advanced Settings. Where nothing sets them, recursive scanning is on and full word matching is off. A new override starts with Recursive Scanning off and Full Word Matching off, and with the current app-wide depth and budget copied in.
 <!-- src/ts/storage/database.svelte.ts:90-94,870-871,1559-1562; src/ts/process/lorebook.svelte.ts:150-154 -->
 
 **Recursive scanning**: After an entry activates, its content joins the pool of text that later entries can match against. So lore can chain. You can toggle this globally for each character (default: on). Or you can toggle it for each entry with the decorators `@@recursive` and `@@unrecursive`. `@@no_recursive_search` excludes only the own text of that entry from the recursive matches of other entries.
 <!-- src/ts/process/lorebook.svelte.ts:154,204,589-600,682-694 -->
 
+## Word matching options
+
+These options are in the **Settings** tab of the Lorebook panel, after you turn off **Use Global Settings**. They are stored for each character and are off by default. Module and chat entries follow the option of the character.
+
+- **Full Word Matching**: See Activation step 3. The decorators `@@match_full_word` and `@@match_partial_word` override it for one entry.
+- **SillyTavern-style Word Boundaries**: Used with Full Word Matching. Only English letters, digits, and `_` count as word characters, and any other character ends a word, including every Korean, Japanese, and Chinese letter. So the key `앨리스` matches inside `앨리스는`. A key with spaces still matches only as a whole phrase.
+- **Word-start Matching for Korean, Japanese and Chinese Keys**: This applies to normal matching (Full Word Matching off) and to the plain keys of a Use Regex entry. A key that begins with a Korean, Chinese, or Japanese letter then matches only where one of its occurrences begins a word. A word begins at the start of the text, after a space or punctuation, and, for Japanese and Chinese, where the word dictionary of the browser says a word begins. Anything may follow the key, so `앨리스` matches in `앨리스는`, but `리스` does not match in `앨리스`. Keys that begin with other characters are not changed. If Full Word Matching is on, its rule applies instead. If the browser has no word dictionary, a Japanese or Chinese key also needs a space, punctuation, or the start of the text before it. Spaces are still ignored in the key and the text.
+
 ## Ordering and token budget
 
 1. The engine sorts all activated entries by **priority**, descending. Priority defaults to Insertion Order. You can override it for each entry with the `@@priority` decorator.
    <!-- src/ts/process/lorebook.svelte.ts:361-362,584-587,699-701 -->
-2. The engine adds entries in that priority order until the next entry exceeds the Token Budget. It drops everything past the budget entirely.
+2. The engine walks the entries in that priority order and adds each one that still fits in the Token Budget. An entry that does not fit is skipped, and later, smaller entries can still be added. The budget counts the tokens of the text after Curly Braced Syntax tags are evaluated (for example `{{#if}}` and `{{getglobalvar}}`), not of the raw text. This evaluation has no side effects, so `{{setvar}}` does not run.
    <!-- src/ts/process/lorebook.svelte.ts:703-724 -->
 3. Then the engine sorts the surviving entries again by **Insertion Order** (descending) and reverses them. So an entry with a higher Insertion Order ends up later in the prompt. It is closer to the next reply of the model and generally has more influence. Priority only controls which entries survive the cut by the budget.
    <!-- src/ts/process/lorebook.svelte.ts:741-743,780-783 -->
@@ -82,6 +92,22 @@ The engine does these steps for each entry. It skips them for an entry that is A
 5. The engine applies `@@inject_lore` merges after the cut by the budget. It matches them against the names of the surviving entries. Suppose the budget dropped the target entry. Then the engine drops the injecting entry too. It gives the tokens of the injecting entry back to the entries after it in priority order, and it repeats the cut until no injector is left without its target. A target that the latest run cut stays cut, even if the refunded tokens now fit it. Note: The engine appends the injected text after the cut. So the actual token count can still exceed the configured budget.
    <!-- src/ts/process/lorebook.svelte.ts:703-778 -->
    **Fork difference:** Upstream filters one time. So a lost target silently loses the injection, but the injector still used up its share of the budget. The authors compared this with local `upstream/main` 61d0eb79a, 2026-10-20.
+
+## Lore Plus (experimental)
+
+**Experimental.** Lore Plus can change or go away. It is off by default, and the app hides it until you turn on **Enable Experimental Features** in Advanced Settings. Then each character gets a **LoreBook+** checkbox in the **Settings** tab of the Lorebook panel. Both switches must be on.
+
+Lore Plus adds lore that the keys did not activate. For each message you send, it works like this:
+
+- It takes the last 500 characters of your newest message as the query.
+- It ranks the entries whose keys did not match in the final scan, by how closely they fit the query. Ranking uses rare words that the query and the entry share. It also uses meaning, when the app can use an embedding model. The status line under the setting says which one is in use.
+- It adds at most **Entries per message** entries (default 3, from 1 to 8).
+- It uses only the part of the lore Token Budget that is still unused. **Recalled lorebook limit (tokens)** caps that further (default 5000).
+- It does nothing if the normal scan already dropped any entry for the budget, or if no budget is left, or if your message gives no query.
+- It never adds entries that use Use Regex or Selective, folders, linked copies, or entries with condition, position, or injection decorators (for example `@@probability`, `@@additional_keys`, `@@depth`, or `@@inject_lore`).
+- It places the entries it adds in the normal lorebook block, like ordinary entries. If the step fails, it adds nothing and the send goes on.
+
+It works with any memory engine.
 
 ## Positions
 
@@ -135,16 +161,16 @@ Arguments follow the decorator name, separated by commas. For example, `@@depth 
 | `@@ignore_on_max_context` | none | See Ordering above (forces priority `-1000`). |
 | `@@additional_keys k1, k2` | list | Adds a required key group. The engine combines it with the primary key group by AND. Keys inside the group are combined by OR. |
 | `@@exclude_keys k1, k2` | list | Deactivates the entry if any of these keys is present. |
-| `@@exclude_keys_all k1, k2` | list | Deactivates the entry only if all of these keys are present. |
+| `@@exclude_keys_all k1, k2` | list | Deactivates the entry only if every one of these keys is found in every scanned item. A scanned item is each message inside the scan depth, plus each recursion text when recursion applies. One missing key in any one item means the entry is not excluded. With Use Regex on, one matching key is enough (see Activation step 6). |
 | `@@match_full_word` | none | Forces whole-word matching for this entry. It overrides the setting of the whole app or of the character. |
 | `@@match_partial_word` | none | Forces substring matching for this entry. |
 | `@@is_user_icon` | none | Recognized but not implemented. It has no effect. |
-| `@@activate` | none | Force-activates the entry, regardless of key matching. |
+| `@@activate` | none | Force-activates the entry, regardless of key matching. It also overrides the blocks of `@@probability`, `@@activate_only_after`, `@@activate_only_every`, and `@@is_greeting`. It does not rescue an entry that has no keys and is not Always Active (see Activation). |
 | `@@dont_activate` | none | Force-deactivates the entry, regardless of key matching. |
 | `@@keep_activate_after_match` | none | After this entry matches one time, it force-activates on every future turn of that chat. |
 | `@@dont_activate_after_match` | none | After this entry matches one time, it force-deactivates on every future turn of that chat. |
 | `@@disable_ui_prompt <target>` | `post_history_instructions` or `system_prompt` | Suppresses that built-in UI prompt block when this entry is active. The engine rejects any other value. |
-| `@@probability N` | int (0–100) | The engine rolls again on every scan pass. The entry has roughly an `N`% chance to activate even if keys match. |
+| `@@probability N` | int (0–100) | The engine rolls when it parses the decorators, and it rolls again on every scan pass for as long as the entry is not active. The entry has roughly an `N`% chance to activate on each roll, even if keys match. Recursion causes extra passes, so it raises the real chance above `N`%. |
 | `@@priority N` | int | See Ordering above. It is independent of Insertion Order. |
 | `@@recursive` | none | Forces the activated text of this entry to be scannable by the recursive matching of other entries. It overrides the setting of the whole app or of the character. |
 | `@@unrecursive` | none | Forces the opposite. |

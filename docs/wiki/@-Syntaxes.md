@@ -49,7 +49,7 @@ If you leave out `<pos>`, the app adds the text at the end.
 <!-- src/ts/process/scripts.ts:252-287 -->
 
 ### `@@move_top <replacement>` / `@@move_bottom <replacement>`
-The app removes the matched text from its original position. It inserts `<replacement>` at the very top or the very bottom of the message. `<replacement>` can use the capture-group references `$&`, `$1`, `$2`, and so on, and `$<name>`. These work the same way as in normal regex replacement text. The app drops the `g` flag for these directives. If Global is checked, only the first match still moves. See [[Regex Script]] for details.
+The app removes the matched text from its original position. It inserts `<replacement>` at the very top or the very bottom of the message. `<replacement>` can use the capture-group references `$&`, `$1`, `$2`, and so on, and `$<name>`. These work the same way as in normal regex replacement text. Without the `g` flag only the first match moves. With `g`, every match moves, and each one fills the replacement. See [[Regex Script]] for details.
 <!-- src/ts/process/scripts.ts:160-162,216-246 -->
 
 ### `@@inject`
@@ -64,7 +64,7 @@ A line that starts with `@@` at the top of the content of a lorebook entry is a 
 ## Other notes
 
 - The app recognizes these decorators only in the places that this page describes: the splitting of prompt roles, the output field of a Regex Script, and the top of a lorebook entry. If you write `@@system` or `@@emo` in ordinary chat text, nothing happens.
-- Only `@@move_top` and `@@move_bottom` substitute capture-group references (`$1`, `$&`, and so on) in their replacement text. Named `$<name>` references do not work now. See [[Regex Script]]. `@@emo`, `@@repeat_back`, and `@@inject` do not use the output text for substitution.
+- Only `@@move_top` and `@@move_bottom` substitute capture-group references (`$1`, `$&`, and so on) in their replacement text. Named `$<name>` references work when the pattern has named groups. See [[Regex Script]]. `@@emo`, `@@repeat_back`, and `@@inject` do not use the output text for substitution.
   <!-- src/ts/process/scripts.ts:184-289 -->
 
 ## See also

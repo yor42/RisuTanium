@@ -55,7 +55,8 @@ The Flag field is a normal JS regex flag string. It allows only `d g i m s u v y
 <!-- src/ts/process/scripts.ts:166-174 -->
 
 - If **Custom Flag** is off, the effective flags are always `g`.
-- If it is on, but the flag field is empty after the app removes all directive tokens, the flags fall back to `u`, not `g`.
+- If it is on, but the flag field is empty after the app removes all directive tokens, the flags fall back to `g`. For example, the flag field `<cbs>` alone gives `g`.
+- If it is on, and the field still has text, but that text holds no supported flag letter (for example only a space, or only the letter `x`), the flags fall back to `u`. In that case the regex has no `g`, so a normal replacement changes only the first match.
   <!-- src/ts/process/scripts.ts:172-174 -->
 
 The Flags editor also has toggle buttons for `g i m u s`, and custom bracket directives (below).
@@ -92,7 +93,8 @@ First, the engine substitutes `$n` in OUT with a literal newline. Then it uses t
   <!-- src/ts/process/scripts.ts:248,291 -->
 - After a normal replacement, CBS parses the entire result again. So OUT can safely contain `{{...}}` macros.
   <!-- src/ts/process/scripts.ts:248,291 -->
-- Inside the output of `@@move_top` and `@@move_bottom` (see below), the engine implements group substitution separately. It supports only `$0` to `$9` and `$&`. `$<name>` for named groups does not work now. It does not match the actual named group. So the engine leaves references to named groups as literal text in move directives. This is true for both the main script engine and the edittrans engine.
+- Inside the output of `@@move_top` and `@@move_bottom` (see below), the engine implements group substitution separately. It supports `$` followed by digits (`$0`, `$1`, and so on, where `$0` is the whole match), `$&` (whole match), and `` $<name> `` (named group). A number that is higher than the number of groups stays as literal text. If the regex has no named groups, `` $<name> `` stays as literal text. If it has named groups, a name that the match did not fill gives an empty string. This is true for both the main script engine and the edittrans engine.
+- `{{data}}` in OUT is not an alias of the match. The engine leaves it as it is. Use `$&` for the whole match.
   <!-- src/ts/process/scripts.ts:231-237; src/ts/translator/translator.ts:736-742 -->
 
 ## `@@` output directives
@@ -104,17 +106,17 @@ If OUT starts with `@@`, or if the script has any bracket action (above), the sc
 |---|---|---|
 | `@@emo <name>` | OUT starts with `@@emo ` (no flag equivalent) | If IN matches, it adds `<name>` to the recent emotion images of that character. The name must exist among the emotion images that you configured for the character. The app keeps them as a stack of up to 5. The emotion or sprite view uses them. It does nothing for preview characters. <!-- src/ts/process/scripts.ts:184-206 --> |
 | `@@inject` | OUT starts with `@@inject`, or the flag `<inject>` | If IN matches and the script runs on an actual chat message, it saves the current text (before the strip) back into the chat log at the position of that message. Then it removes the matched text from what the engine returns or displays. It always targets the selected character. So it has no effect for group members or preview characters. <!-- src/ts/process/scripts.ts:207-211 --> |
-| `@@move_top <text>` | OUT starts with `@@move_top`, or the flag `<move_top>` | Removes the matched text from its original position. Then it re-inserts the replacement text at the very top. Only the first match moves. See the callout below. |
-| `@@move_bottom <text>` | OUT starts with `@@move_bottom`, or the flag `<move_bottom>` | The same as above, but it appends at the bottom. |
+| `@@move_top <text>` | OUT starts with `@@move_top`, or the flag `<move_top>` | Removes the matched text from its original position. Then it re-inserts the replacement text at the very top, each on its own line. Without the `g` flag only the first match moves. With `g`, every match moves, and the last match ends up at the top. See the callout below. |
+| `@@move_bottom <text>` | OUT starts with `@@move_bottom`, or the flag `<move_bottom>` | The same as above, but it appends at the bottom, each on its own line. With `g`, the matches keep their original order. |
 | `@@repeat_back[ end\|start\|end_nl\|start_nl]` | OUT starts with `@@repeat_back`, or the flag `<repeat_back>` | Runs only when IN does not match the current text. It walks backward through the chat history to the nearest earlier message with the same role. If it finds none, it uses the text of the active greeting. It matches IN against that text and copies the match into the current text. The copy is appended (default, or `end`), prepended (`start`), or joined with a newline separator (`end_nl` or `start_nl`). The script must run on an actual chat message. If that earlier text does not match IN, the script throws a TypeError. It does not skip cleanly. The script runner catches the error and logs it to the console. The chat text stays unchanged. <!-- src/ts/process/scripts.ts:266-286,335-341 --> |
 | any other `@@...` text | none | This is not a recognized prefix and reaches no directive branch. So the engine uses it as a literal replacement, the same as a normal, non-`@@` OUT. This includes the CBS parsing pass again. |
 
-**The engine ignores the Global flag for move directives.** Suppose the Global (`g`) flag is checked. `@@move_top` and `@@move_bottom` still drop the `g` flag before they match. So only the first match moves, never all matches. This is true in both the main script engine and the edittrans engine.
+**Move directives follow the Global flag.** If the Global (`g`) flag is on, `@@move_top` and `@@move_bottom` find every match, remove all of them, and move all of them. Without `g`, only the first match moves. The OUT text is built once for each match, so `$1`, `$&`, and `` $<name> `` refer to that match. This is true in both the main script engine and the edittrans engine. In the edittrans engine, use the flag form (`<move_top>`, `<move_bottom>`). That engine does not read a `@@` prefix in OUT.
 <!-- src/ts/process/scripts.ts:160-162,216-217; src/ts/translator/translator.ts:686-688,719-720 -->
 
 ## Caching
 
-The engine caches results for each combination of the active scripts, the input text, the modification type, the chat, and the current CBS state. The cache holds up to 1000 entries. The engine evicts the oldest entry first. So repeated renders of the same text skip the rerun of every script.
+The engine caches results for each combination of the active scripts, the input text, the modification type, the chat, and the current CBS state. Most calls share one cache. It holds up to 200 entries and evicts the oldest entry first. The pass that builds the prompt for a send has its own cache, so display and streaming work cannot evict it. That cache is limited by size, not by count: about 8 MiB. When it is full, the engine drops the entries of other chats or script sets first. If the new entry still does not fit, the engine does not store it. The engine does not cache a partial streamed reply. So repeated renders of the same text skip the rerun of every script.
 <!-- src/ts/process/scripts.ts:68-97 -->
 
 ## Related feature: Dynamic Assets

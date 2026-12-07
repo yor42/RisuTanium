@@ -2,6 +2,8 @@
 
 This wiki is for this fork of RisuAI. The authors rewrote the pages against the current source code. They started from the upstream RisuAI wiki (kwaroran/RisuAI). Where the fork behaves differently from upstream, the page says so.
 
+Some of the authoring pitfalls in the Lua, regex, lorebook, HTML and module pages were found by comparing against risuai-bot-maker, a community skill collection by 라샤라이트 ([original post](https://arca.live/b/characterai/191364821)). Only ideas were taken; every statement was checked against this fork's source and written fresh.
+
 New to RisuAI? Start here:
   - [[RisuAI Basics]]
   - [[Creating a Basic Bot]]

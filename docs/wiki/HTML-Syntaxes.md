@@ -45,6 +45,8 @@ The result is roughly this:
 The app puts the prefix `.chattext` before every selector. Every class inside the selector gets the same `x-risu-` prefix as the `class` attribute of your element. Your CSS still targets your own elements, and you do not write the prefix yourself.
 <!-- src/ts/parser/parser.svelte.ts:960-999; src/ts/parser/tests/trimMarkdownStyle.test.ts:71-75 -->
 
+- The app runs CBS (`{{...}}`) on the text inside `<style>` before it parses the CSS.
+- Because every selector gets the `.chattext` prefix, `:root`, `html`, and `body` never match the page. They would only match elements inside the chat text. Style your own elements with a class instead.
 - The app scopes `@media`, `@supports`, `@document`, `@host`, and `@container` blocks the same way, recursively.
   <!-- src/ts/parser/parser.svelte.ts:989-993 -->
 - The app neutralizes `@import url("data:...")`. It rewrites the import to an empty data URI. A style block cannot smuggle in a data-URI import.
@@ -63,6 +65,8 @@ These attributes are not standard HTML. The sanitizer explicitly allows them, be
   <!-- src/ts/observer.svelte.ts:26,76-102 -->
 - **`risu-trigger="<name>"`** (optionally with `risu-id="<id>"`) and **`risu-btn="<event>"`**: These turn any clickable element into a button. A click runs a manual [[Regex Script]] or trigger, or a Lua button handler. The trigger and event names come from the trigger or Lua setup of your character. To learn how to define them, see [[Regex Script]].
   <!-- src/lib/ChatScreens/Chat.svelte:332-372 -->
+- **`risu-form="<event>"`**: On a `<form>`. When the form is submitted, the app stops the normal page submit, collects the fields, and runs the Lua form handler named `<event>` with the field values (a field name that repeats gives a list). Nothing runs if the attribute is missing or the current character is a group. Group-chat behaviour of `risu-btn` and `risu-form` beyond this is not documented here.
+- **`x-hl-text`**: The sanitizer allows it next to `x-hl-lang`. Its use is not documented here. Do not write it by hand.
 - **`x-hl-lang`**: This marks a rendered code block with its language. It turns on the right-click copy and download menu that [[Markdown Syntaxes]] describes. You normally get it from a fenced code block. Do not write it by hand.
   <!-- src/ts/observer.svelte.ts:26-73 -->
 - **`risu-mark="quote1"/"quote2"/"blockquote1"/"blockquote2"`**: The smart-quote renderer adds this automatically to color dialogue text. See [[Markdown Syntaxes]]. Do not write it by hand.
