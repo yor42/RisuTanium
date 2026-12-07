@@ -5,6 +5,8 @@ import {
     BULK_UNIT_THRESHOLD, sameBytes, type Store2Backend, type Store2Read, type Store2WriteResult, type UnitWrite,
 } from './backend/types'
 import { measureNotesOn, noteMeasurePhase } from '../../drive/importPhaseRing'
+import { MEASURE } from '../../process/memory/measureFlag'
+import { putSplitNote, resetPutMeasure } from './putMeasure'
 import { classifyCommitRead, nextCommitKey, RETAINED_MAX, withLine, withReplaced, type CommitKeyChange } from './commitKey'
 import {
     defaultKeyEnv, encodeUnit, newManifestKey, newShardKey, newStagedKey, newStagedManifestKey, newStagingId,
@@ -777,6 +779,9 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
         const meter = measureNotesOn()
         if (meter) {
             noteMeasurePhase('commit: streamed open marker start')
+            if (MEASURE) {
+                await resetPutMeasure()
+            }
         }
         const opened = await openMarker(base, request)
         if (meter) {
@@ -819,6 +824,9 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
         }
         if (meter) {
             noteMeasurePhase(`commit: streamed build done, ${Math.round(performance.now() - buildStart)} ms total, ${tally.puts} puts, ${tally.bytes} B, ${Math.round(tally.ms)} ms inside putUnit`)
+            if (MEASURE) {
+                noteMeasurePhase(await putSplitNote())
+            }
         }
         if (upload.stop !== null) {
             // A build that swallowed the stop still never lands: the upload it needs failed.
@@ -828,20 +836,24 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
         if (refused !== null) {
             return { ...refused, cleared: await clearOwnMarker(opened.prefix) }
         }
-        return finishBulk(opened, built, request)
+        return finishBulk(opened, built, request, true)
     }
 
     /**
      * The upload and final-write half of a bulk commit: the built units and the manifest (the manifest last), then the
-     * re-judge loop whose compare-and-write is the last write.
+     * re-judge loop whose compare-and-write is the last write. `afterStreamedBuild` is true when the put tally already
+     * holds this commit's streamed build puts, so the tail note continues it; otherwise the tally starts here.
      */
-    async function finishBulk(opened: OpenedMarker, built: BuiltCommit, request: Pick<CommitRequest, 'carry' | 'label' | 'force' | 'keepPrevious'>): Promise<CommitResult> {
+    async function finishBulk(opened: OpenedMarker, built: BuiltCommit, request: Pick<CommitRequest, 'carry' | 'label' | 'force' | 'keepPrevious'>, afterStreamedBuild = false): Promise<CommitResult> {
         const { markerKey, held, prefix } = opened
         const carry = plannedCarry(request)
         const manifestUnit: UnitWrite = { key: built.manifest.key, bytes: encodeUnit(UNIT_TYPE.manifest, built.manifest.body) }
         const meter = measureNotesOn()
         if (meter) {
             noteMeasurePhase(`commit: tail units start, ${built.units.length} units plus manifest ${manifestUnit.bytes.byteLength} B`)
+            if (MEASURE && !afterStreamedBuild) {
+                await resetPutMeasure()
+            }
         }
         try {
             for (const unit of [...built.units, manifestUnit]) {
@@ -861,6 +873,9 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
 
         if (meter) {
             noteMeasurePhase('commit: tail units done, final write next')
+            if (MEASURE) {
+                noteMeasurePhase(await putSplitNote(afterStreamedBuild))
+            }
         }
         // The final write installs `current` and clears the marker in one step; every conflict is judged on a fresh read.
         // A `current` that changed while the marker stood belongs to a peer's ordinary commit; it is force-pushed into

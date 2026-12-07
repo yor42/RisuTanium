@@ -357,6 +357,7 @@ pub fn decode_body(body: &tauri::ipc::InvokeBody) -> Result<Vec<u8>, String> {
     }
 }
 
+#[allow(dead_code)]
 pub fn write_durable(target: &Path, bytes: &[u8]) -> Result<bool, String> {
     write_durable_with(&RealOps, target, bytes)
 }
@@ -364,12 +365,19 @@ pub fn write_durable(target: &Path, bytes: &[u8]) -> Result<bool, String> {
 /// The command's whole job apart from reading the request: resolve the key
 /// under `base` and write durably. The `bool` is the flush status of
 /// `write_durable_with`.
+#[cfg_attr(feature = "measure", allow(dead_code))]
 pub fn write_key_durable(base: &Path, key: &str, bytes: &[u8]) -> Result<bool, String> {
+    write_key_durable_with(&RealOps, base, key, bytes)
+}
+
+/// `write_key_durable` on the given operations, so a measurement build times the
+/// same key checks and the same write.
+pub fn write_key_durable_with<O: FileOps>(ops: &O, base: &Path, key: &str, bytes: &[u8]) -> Result<bool, String> {
     if let Some(reason) = crate::store2_gate::ungated_write_refusal(key) {
         return Err(reason.to_string());
     }
     let target = resolve_key(base, key)?;
-    write_durable(&target, bytes)
+    write_durable_with(ops, &target, bytes)
 }
 
 #[cfg(test)]

@@ -214,7 +214,26 @@ pub fn abort_chunk_with<O: FileOps>(ops: &O, target: &Path, temp_name: &str) -> 
 /// reaches the disk. `final_key` (last chunk only) is validated like `key` and
 /// names the file the temp becomes; a refused one removes the temp of a write
 /// that has begun, then fails.
+#[cfg_attr(feature = "measure", allow(dead_code))]
 pub fn write_chunk_key(
+    base: &Path,
+    key: &str,
+    id: &str,
+    offset: u64,
+    data: &str,
+    last: bool,
+    durable: bool,
+    final_key: Option<&str>,
+) -> Result<bool, String> {
+    write_chunk_key_with(&RealOps, decode_chunk, base, key, id, offset, data, last, durable, final_key)
+}
+
+/// `write_chunk_key` on the given operations and chunk decoder, so a measurement
+/// build runs the same key rules and the same write on timed operations.
+/// `write_chunk_key` passes `RealOps` and `decode_chunk`.
+pub fn write_chunk_key_with<O: FileOps>(
+    ops: &O,
+    decode: impl FnOnce(&str) -> Result<Vec<u8>, String>,
     base: &Path,
     key: &str,
     id: &str,
@@ -230,20 +249,20 @@ pub fn write_chunk_key(
     }
     let target = resolve_key(base, key)?;
     let temp_name = temp_name_for(id)?;
-    let bytes = decode_chunk(data)?;
+    let bytes = decode(data)?;
     let final_target = match final_key {
         None => None,
         Some(name) => match resolve_key(base, name) {
             Ok(path) => Some(path),
             Err(reason) => {
                 if offset > 0 {
-                    abort_chunk_with(&RealOps, &target, &temp_name)?;
+                    abort_chunk_with(ops, &target, &temp_name)?;
                 }
                 return Err(reason);
             }
         },
     };
-    write_chunk_final_with(&RealOps, &target, &temp_name, offset, &bytes, last, durable, final_target.as_deref())
+    write_chunk_final_with(ops, &target, &temp_name, offset, &bytes, last, durable, final_target.as_deref())
 }
 
 pub fn abort_chunk_key(base: &Path, key: &str, id: &str) -> Result<(), String> {
