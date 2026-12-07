@@ -234,6 +234,8 @@ interface Walked {
     tagEnds: number[]
 }
 
+const MACRO_EDGE = /[{#}]/g
+
 function walk(text: string, keys: ReadonlySet<string>): Walked {
     const tagEnds: number[] = []
     let tagCount = 0
@@ -311,6 +313,14 @@ function walk(text: string, keys: ReadonlySet<string>): Walked {
 
     let i = 0
     while (i < w.length) {
+        // Only `{`, `#` and `}` can open or close a macro; every other character advances by one, so the scan jumps
+        // straight to the next of them instead of testing each character of a long text.
+        MACRO_EDGE.lastIndex = i
+        const edge = MACRO_EDGE.exec(w)
+        if (edge === null) {
+            break
+        }
+        i = edge.index
         const here = w[i]
         const next = w[i + 1]
         // The stack top is read only where a closer is examined: reading past an empty stack on every character is a
