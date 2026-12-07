@@ -174,6 +174,15 @@ pub trait FileOps {
     fn sync_fs(&self, _fd: &FsCommitFd) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "no file system commit"))
     }
+    /// Renames the file `file` is open on, which was created at `from`, to `to`,
+    /// replacing an existing `to`. On Windows `file` must carry DELETE access: the
+    /// rename moves the file this handle refers to, whatever name `from` names now.
+    /// Elsewhere it is a rename by name. A substitute may override it to inject a
+    /// fault and then call `RealOps.rename_open`; the default is the production
+    /// rename.
+    fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+        rename_open_file(file, from, to)
+    }
 }
 
 /// A descriptor on a directory of the file system that `FileOps::sync_fs`
@@ -276,6 +285,93 @@ pub(crate) fn rename_with_retry<O: FileOps>(ops: &O, from: &Path, to: &Path) -> 
     let mut attempt = 0;
     loop {
         match ops.rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                if attempt >= RENAME_RETRY_DELAYS_MS.len() || !is_retryable_rename_error(&error) {
+                    return Err(error);
+                }
+            }
+        }
+        ops.sleep_ms(RENAME_RETRY_DELAYS_MS[attempt]);
+        attempt += 1;
+    }
+}
+
+#[cfg(not(windows))]
+fn rename_open_file(_file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
+}
+
+/// Renames through the handle (`FileRenameInfo`, replace if exists), so the file
+/// that moves is the one the handle holds, never whatever `from` names now.
+#[cfg(windows)]
+fn rename_open_file(file: &fs::File, _from: &Path, to: &Path) -> io::Result<()> {
+    use std::ffi::c_void;
+    use std::mem::{offset_of, size_of};
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::AsRawHandle;
+
+    /// Mirrors `FILE_RENAME_INFO`: the union of BOOLEAN `ReplaceIfExists` and
+    /// DWORD `Flags`, the root directory handle, the name length in bytes and the
+    /// name, which runs past the declared single unit.
+    #[repr(C)]
+    struct FileRenameInfo {
+        replace_if_exists: u32,
+        root_directory: *mut c_void,
+        file_name_length: u32,
+        file_name: [u16; 1],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetFileInformationByHandle(file: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
+    }
+
+    const FILE_RENAME_INFO_CLASS: i32 = 3;
+
+    // A relative name resolves against the process working directory and would
+    // move the file there.
+    if !to.is_absolute() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "a handle rename needs an absolute target"));
+    }
+    let name: Vec<u16> = to.as_os_str().encode_wide().collect();
+    let name_bytes = name.len() * 2;
+    let name_offset = offset_of!(FileRenameInfo, file_name);
+    let size = name_offset + name_bytes + 2;
+    let too_long = || io::Error::new(io::ErrorKind::InvalidInput, "the rename target is too long");
+    let size_u32 = u32::try_from(size).map_err(|_| too_long())?;
+    let name_bytes_u32 = u32::try_from(name_bytes).map_err(|_| too_long())?;
+    // Zeroed, 8-byte aligned and never shorter than the struct: the terminating
+    // NUL and any padding stay zero.
+    let mut buffer = vec![0u64; size.max(size_of::<FileRenameInfo>()).div_ceil(8)];
+    let base = buffer.as_mut_ptr().cast::<u8>();
+    // SAFETY: `buffer` holds at least `size` bytes, aligned for `FileRenameInfo`
+    // (align 8). Every field is written through a pointer derived from `base`,
+    // never through a reference to the struct, and the name is copied to
+    // `name_offset` where `name_bytes + 2` bytes remain inside the buffer. The
+    // call only reads `size` bytes of it, and `file` stays borrowed, so the handle
+    // is open for the whole call.
+    let renamed = unsafe {
+        let info = base.cast::<FileRenameInfo>();
+        (&raw mut (*info).replace_if_exists).write(1);
+        (&raw mut (*info).root_directory).write(std::ptr::null_mut());
+        (&raw mut (*info).file_name_length).write(name_bytes_u32);
+        base.add(name_offset).cast::<u16>().copy_from_nonoverlapping(name.as_ptr(), name.len());
+        SetFileInformationByHandle(file.as_raw_handle().cast::<c_void>(), FILE_RENAME_INFO_CLASS, base.cast::<c_void>(), size_u32)
+    };
+    if renamed == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// `rename_with_retry` for `FileOps::rename_open`: the same waits and the same
+/// retryable errors.
+pub(crate) fn rename_open_with_retry<O: FileOps>(ops: &O, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+    let mut attempt = 0;
+    loop {
+        match ops.rename_open(file, from, to) {
             Ok(()) => return Ok(()),
             Err(error) => {
                 if attempt >= RENAME_RETRY_DELAYS_MS.len() || !is_retryable_rename_error(&error) {
@@ -465,6 +561,13 @@ mod tests {
         fn temp_name(&self) -> String {
             RealOps.temp_name()
         }
+        fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+            if self.fail_rename.get() > 0 {
+                self.fail_rename.set(self.fail_rename.get() - 1);
+                return Err(io::Error::from_raw_os_error(self.rename_error_code));
+            }
+            RealOps.rename_open(file, from, to)
+        }
     }
 
     fn names_in(dir: &Path) -> Vec<String> {
@@ -616,6 +719,113 @@ mod tests {
         assert_eq!(*ops.sleeps.borrow(), vec![50, 100, 200, 400]);
         assert_eq!(fs::read(&target).unwrap(), b"old bytes");
         assert_eq!(names_in(&dir), vec!["a.bin"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A temp opened as the roots writer opens it: with DELETE access and no
+    /// sharing on Windows, so a handle rename is permitted.
+    fn open_renamable(temp: &Path, bytes: &[u8]) -> fs::File {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // GENERIC_WRITE | DELETE
+            options.access_mode(0x4000_0000 | 0x0001_0000).share_mode(0);
+        }
+        let mut file = options.open(temp).unwrap();
+        file.write_all(bytes).unwrap();
+        file.sync_all().unwrap();
+        file
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_blocked_handle_rename_is_retried_with_the_waits_and_then_succeeds() {
+        let dir = scratch("retry-open");
+        let temp = dir.join("t.tmp");
+        let target = dir.join("a.bin");
+        let file = open_renamable(&temp, b"new bytes");
+        let mut ops = Faulty::new();
+        ops.rename_error_code = 32;
+        ops.fail_rename.set(3);
+
+        rename_open_with_retry(&ops, &file, &temp, &target).unwrap();
+
+        assert_eq!(*ops.sleeps.borrow(), vec![50, 100, 200]);
+        drop(file);
+        assert_eq!(fs::read(&target).unwrap(), b"new bytes");
+        assert_eq!(names_in(&dir), vec!["a.bin"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_handle_rename_blocked_past_every_retry_fails_and_leaves_the_temp() {
+        let dir = scratch("retry-open-exhausted");
+        let temp = dir.join("t.tmp");
+        let target = dir.join("a.bin");
+        let file = open_renamable(&temp, b"new bytes");
+        let mut ops = Faulty::new();
+        ops.rename_error_code = 5;
+        ops.fail_rename.set(100);
+
+        assert!(rename_open_with_retry(&ops, &file, &temp, &target).is_err());
+
+        assert_eq!(*ops.sleeps.borrow(), vec![50, 100, 200, 400]);
+        drop(file);
+        assert_eq!(names_in(&dir), vec!["t.tmp"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_handle_rename_error_that_is_not_a_sharing_error_is_not_retried() {
+        let dir = scratch("retry-open-other");
+        let temp = dir.join("t.tmp");
+        let target = dir.join("a.bin");
+        let file = open_renamable(&temp, b"new bytes");
+        let mut ops = Faulty::new();
+        // ERROR_FILE_EXISTS on Windows; on other platforms 32 is not retryable.
+        ops.rename_error_code = if cfg!(windows) { 183 } else { 32 };
+        ops.fail_rename.set(100);
+
+        assert!(rename_open_with_retry(&ops, &file, &temp, &target).is_err());
+
+        assert!(ops.sleeps.borrow().is_empty());
+        drop(file);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_handle_rename_creates_an_absent_target_replaces_an_existing_one_and_refuses_a_directory() {
+        let dir = scratch("rename-open");
+        let target = dir.join("a.bin");
+
+        let first = dir.join("first.tmp");
+        let file = open_renamable(&first, b"first");
+        RealOps.rename_open(&file, &first, &target).unwrap();
+        drop(file);
+        assert_eq!(fs::read(&target).unwrap(), b"first");
+        assert_eq!(names_in(&dir), vec!["a.bin"]);
+
+        let second = dir.join("second.tmp");
+        let file = open_renamable(&second, b"second");
+        RealOps.rename_open(&file, &second, &target).unwrap();
+        drop(file);
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+        assert_eq!(names_in(&dir), vec!["a.bin"]);
+
+        let folder = dir.join("folder");
+        fs::create_dir(&folder).unwrap();
+        let third = dir.join("third.tmp");
+        let file = open_renamable(&third, b"third");
+        let error = RealOps.rename_open(&file, &third, &folder).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(5));
+        assert!(third.exists(), "the temp stays until the writer removes it");
+        drop(file);
+        RealOps.remove(&third).unwrap();
+        assert!(folder.is_dir());
         fs::remove_dir_all(&dir).unwrap();
     }
 

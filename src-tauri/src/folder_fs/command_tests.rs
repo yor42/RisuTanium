@@ -128,11 +128,51 @@ struct Recorder<'a> {
     lock: Option<&'a RootsLock>,
     held_at_rename: RefCell<Vec<bool>>,
     fail_rename: Cell<bool>,
+    /// The temp of each write, pushed on the first rename of that write only.
+    renamed_from: RefCell<Vec<PathBuf>>,
+    /// Windows: at the first rename of each write, try to open the temp.
+    #[cfg(windows)]
+    probe_at_rename: Cell<bool>,
+    #[cfg(windows)]
+    probe_results: RefCell<Vec<Probe>>,
+    /// Windows: at the first rename of each write, rename another file onto the
+    /// temp's 8.3 name (its long name when the volume has none).
+    #[cfg(windows)]
+    attack_at_rename: Cell<bool>,
+    /// One entry per write: `None` when the attack succeeded, else the OS error.
+    #[cfg(windows)]
+    attack_results: RefCell<Vec<Option<i32>>>,
+}
+
+/// What the opens of the temp returned during the rename: `None` is success, else
+/// the raw OS error.
+#[cfg(windows)]
+#[derive(Debug)]
+struct Probe {
+    long_write: Option<i32>,
+    long_read: Option<i32>,
+    short_write: Option<i32>,
+    /// The 8.3 name differs from the long name.
+    has_short_name: bool,
 }
 
 impl<'a> Recorder<'a> {
     fn new(lock: Option<&'a RootsLock>) -> Recorder<'a> {
-        Recorder { steps: RefCell::new(Vec::new()), lock, held_at_rename: RefCell::new(Vec::new()), fail_rename: Cell::new(false) }
+        Recorder {
+            steps: RefCell::new(Vec::new()),
+            lock,
+            held_at_rename: RefCell::new(Vec::new()),
+            fail_rename: Cell::new(false),
+            renamed_from: RefCell::new(Vec::new()),
+            #[cfg(windows)]
+            probe_at_rename: Cell::new(false),
+            #[cfg(windows)]
+            probe_results: RefCell::new(Vec::new()),
+            #[cfg(windows)]
+            attack_at_rename: Cell::new(false),
+            #[cfg(windows)]
+            attack_results: RefCell::new(Vec::new()),
+        }
     }
 
     fn steps(&self) -> Vec<String> {
@@ -142,6 +182,104 @@ impl<'a> Recorder<'a> {
     fn note(&self, step: &str) {
         self.steps.borrow_mut().push(step.to_owned());
     }
+
+    /// Everything a rename of a roots temp records, and the refusal. A write whose
+    /// rename is retried calls this again with the same `from`; only the first
+    /// call of each write records, probes and attacks.
+    fn at_rename(&self, from: &Path) -> io::Result<()> {
+        self.note("rename");
+        let first = !self.renamed_from.borrow().iter().any(|seen| seen == from);
+        if first {
+            if let Some(lock) = self.lock {
+                let blocked = matches!(lock.try_lock(), Err(TryLockError::WouldBlock));
+                self.held_at_rename.borrow_mut().push(blocked);
+            }
+            self.renamed_from.borrow_mut().push(from.to_path_buf());
+            #[cfg(windows)]
+            {
+                if self.probe_at_rename.get() {
+                    self.probe_results.borrow_mut().push(probe_temp(from));
+                }
+                if self.attack_at_rename.get() {
+                    let attempt = self.attack_results.borrow().len();
+                    self.attack_results.borrow_mut().push(attack_temp(from, attempt));
+                }
+            }
+        } else {
+            println!("NOTE rename retried for {}", from.display());
+        }
+        if self.fail_rename.get() {
+            return Err(io::Error::new(io::ErrorKind::Other, "rename refused"));
+        }
+        Ok(())
+    }
+}
+
+/// The 8.3 name of an existing path, or `None` when the call fails.
+#[cfg(windows)]
+fn short_name(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+    }
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut buffer = vec![0u16; 1024];
+    // SAFETY: `wide` is NUL terminated and `buffer` holds `len` units.
+    let written = unsafe { GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+    if written == 0 || written as usize >= buffer.len() {
+        return None;
+    }
+    buffer.truncate(written as usize);
+    Some(PathBuf::from(OsString::from_wide(&buffer)))
+}
+
+#[cfg(windows)]
+fn os_code(result: io::Result<()>) -> Option<i32> {
+    result.err().map(|error| error.raw_os_error().unwrap_or(-1))
+}
+
+/// Opens of the temp that change no byte when they succeed: write without create
+/// or truncate on the long name, read on the long name, write on the 8.3 name.
+#[cfg(windows)]
+fn probe_temp(long: &Path) -> Probe {
+    let long_write = os_code(fs::OpenOptions::new().write(true).open(long).map(|_| ()));
+    let long_read = os_code(fs::File::open(long).map(|_| ()));
+    let short = short_name(long).filter(|short| short != long);
+    let short_write = short.as_ref().and_then(|short| os_code(fs::OpenOptions::new().write(true).open(short).map(|_| ())));
+    Probe { long_write, long_read, short_write, has_short_name: short.is_some() }
+}
+
+/// The planted root the attacker file names; a write that takes the attacker file
+/// loads this root.
+#[cfg(windows)]
+fn planted_root() -> String {
+    logical("/planted/elsewhere").to_string_lossy().into_owned()
+}
+
+/// The bytes of the attacker file, in the producer's key order.
+#[cfg(windows)]
+fn attacker_bytes() -> Vec<u8> {
+    format!(r#"{{"v":1,"roots":[{{"canon":{},"at":{}}}]}}"#, serde_json::to_string(&planted_root()).unwrap(), AT).into_bytes()
+}
+
+/// Case A: another file renamed onto the temp's 8.3 name, or onto its long name
+/// when the volume has no 8.3 name. Share mode applies to the file, not to a
+/// name, so the long name is an attack too and this case never skips.
+#[cfg(windows)]
+fn attack_temp(temp: &Path, attempt: usize) -> Option<i32> {
+    let attacker = temp.parent().unwrap().join(format!("attacker-{attempt}.json"));
+    fs::write(&attacker, attacker_bytes()).expect("write the attacker file");
+    let destination = match short_name(temp).filter(|short| short != temp) {
+        Some(short) => short,
+        None => {
+            println!("NOTE folder_r39 case A by long name: no 8.3 name");
+            temp.to_path_buf()
+        }
+    };
+    os_code(fs::rename(&attacker, &destination))
 }
 
 impl FileOps for Recorder<'_> {
@@ -162,15 +300,12 @@ impl FileOps for Recorder<'_> {
         RealOps.sync_file(path)
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.note("rename");
-        if let Some(lock) = self.lock {
-            let blocked = matches!(lock.try_lock(), Err(TryLockError::WouldBlock));
-            self.held_at_rename.borrow_mut().push(blocked);
-        }
-        if self.fail_rename.get() {
-            return Err(io::Error::new(io::ErrorKind::Other, "rename refused"));
-        }
+        self.at_rename(from)?;
         RealOps.rename(from, to)
+    }
+    fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+        self.at_rename(from)?;
+        RealOps.rename_open(file, from, to)
     }
     fn sync_dir(&self, dir: &Path) -> io::Result<()> {
         self.note("sync_dir");
@@ -688,25 +823,126 @@ fn folder_r17_only_a_missing_file_is_missing_any_other_read_error_is_unreadable(
     assert!(rig.roots_path.is_dir());
 }
 
+/// The roots temp name as the name grammar defines it, written out here so a
+/// wrong production matcher cannot also satisfy the test: `.folder-roots-`, 16
+/// characters of `0-9a-f`, `.tmp`.
+fn is_hand_written_roots_temp(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(".folder-roots-") else {
+        return false;
+    };
+    let Some(hex) = rest.strip_suffix(".tmp") else {
+        return false;
+    };
+    hex.len() == 16 && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+}
+
 #[test]
-fn folder_r17_the_write_goes_temp_sync_rename_flush_and_removes_leftovers_without_a_prior_mkdir() {
+fn folder_r36_the_write_sweeps_only_roots_temps_and_renames_one_in_the_files_directory() {
     let rig = Rig::new(FinalMode::Some);
     let dir = rig.roots_path.parent().unwrap().to_path_buf();
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("risu-write-0123456789abcdef.tmp"), b"left over").unwrap();
+    let stale = ".folder-roots-0123456789abcdef.tmp";
+    let foreign = "risu-write-0123456789abcdef.tmp";
+    let look_alikes = [
+        // Upper-case hex with other digits than the stale name: an insensitive file
+        // system would fold the same digits onto the stale file.
+        ".folder-roots-FEDCBA9876543210.tmp",
+        ".folder-roots-0123456789abcde.tmp",
+        ".folder-roots-0123456789abcdef.tmp.bak",
+        "x.folder-roots-0123456789abcdef.tmp",
+    ];
+    fs::write(dir.join(stale), b"stale").unwrap();
+    fs::write(dir.join(foreign), b"foreign").unwrap();
+    for name in look_alikes {
+        fs::write(dir.join(name), b"look-alike").unwrap();
+    }
     fs::write(dir.join("keep.txt"), b"other").unwrap();
 
     let recorder = Recorder::new(None);
     rig.ctx(&recorder).pick(Some(logical("/work/proj")), AT).unwrap();
     let steps = recorder.steps();
+    assert_eq!(fs::read(dir.join(foreign)).unwrap(), b"foreign", "a store temp is not a roots temp: {steps:?}");
+    let renamed_from = recorder.renamed_from.borrow().clone();
+    assert_eq!(renamed_from.len(), 1, "{renamed_from:?}");
+    let temp_name = renamed_from[0].file_name().unwrap().to_string_lossy().into_owned();
+    assert!(is_hand_written_roots_temp(&temp_name), "{temp_name}");
+    assert_ne!(temp_name, stale, "the write names its own temp");
+    assert_eq!(renamed_from[0].parent(), rig.roots_path.parent(), "the temp sits beside the file");
+    assert!(!dir.join(stale).exists(), "the stale roots temp is swept");
     let position = |step: &str| steps.iter().position(|s| s == step).unwrap_or_else(|| panic!("{step} missing in {steps:?}"));
-    assert!(position("remove") < position("create_synced"), "leftovers go first: {steps:?}");
-    assert!(position("create_synced") < position("rename"), "{steps:?}");
+    assert!(position("remove") < position("rename"), "leftovers go first: {steps:?}");
     assert!(position("rename") < position("sync_dir"), "{steps:?}");
     assert!(!steps.contains(&"create_dir_all".to_owned()), "no mkdir of the roots directory: {steps:?}");
-    assert!(!dir.join("risu-write-0123456789abcdef.tmp").exists());
-    assert!(dir.join("keep.txt").exists(), "only write temps are swept");
+    for name in look_alikes {
+        assert_eq!(fs::read(dir.join(name)).unwrap(), b"look-alike", "{name} is not a roots temp");
+    }
+    assert!(dir.join("keep.txt").exists(), "only roots temps are swept");
     assert!(rig.roots_path.exists());
+    let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(!names.iter().any(|name| is_hand_written_roots_temp(name)), "no roots temp is left: {names:?}");
+}
+
+#[test]
+fn folder_r40_a_write_that_creates_directories_flushes_them_into_their_parents_after_the_rename() {
+    let rig = Rig::new(FinalMode::Some);
+    let parent = rig.roots_path.parent().unwrap();
+    // Directories the write creates: the missing ones from the file's directory up.
+    let missing = parent.ancestors().take_while(|ancestor| !ancestor.exists()).count();
+    assert!(missing >= 1, "the roots directory does not exist yet");
+
+    let recorder = Recorder::new(None);
+    rig.ctx(&recorder).pick(Some(logical("/work/proj")), AT).unwrap();
+    let steps = recorder.steps();
+    let rename = steps.iter().position(|s| s == "rename").unwrap_or_else(|| panic!("rename missing in {steps:?}"));
+    let flushes: Vec<usize> = steps.iter().enumerate().filter(|(_, s)| *s == "sync_dir").map(|(i, _)| i).collect();
+    assert_eq!(flushes.len(), 1 + missing, "{steps:?}");
+    assert!(flushes.iter().all(|at| *at > rename), "every flush follows the rename: {steps:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r39_during_a_roots_write_no_other_handle_opens_the_temp_or_renames_over_it() {
+    let rig = Rig::new(FinalMode::Some);
+    let dir = rig.roots_path.parent().unwrap().to_path_buf();
+    let recorder = Recorder::new(None);
+    recorder.probe_at_rename.set(true);
+    recorder.attack_at_rename.set(true);
+    let ctx = rig.ctx(&recorder);
+    let root = root_text();
+    let producer = [
+        format!(r#"{{"v":1,"roots":[{{"canon":{},"at":{}}}]}}"#, serde_json::to_string(&root).unwrap(), AT).into_bytes(),
+        br#"{"v":1,"roots":[]}"#.to_vec(),
+    ];
+    let check = |write: usize, kept: bool| {
+        let attack = recorder.attack_results.borrow()[write];
+        assert!(attack.is_some(), "write {write}: another file was renamed onto the temp's name: {attack:?}");
+        let probe = &recorder.probe_results.borrow()[write];
+        assert_eq!(probe.long_write, Some(32), "write {write}: {probe:?}");
+        assert_eq!(probe.long_read, Some(32), "write {write}: {probe:?}");
+        if probe.has_short_name {
+            assert_eq!(probe.short_write, Some(32), "write {write}: {probe:?}");
+        } else {
+            skipped("folder_r39 short name", "no 8.3 name on this volume");
+        }
+        assert!(kept, "write {write}: the roots write reported not kept");
+        assert_eq!(fs::read(&rig.roots_path).unwrap(), producer[write], "write {write}: the file holds the writer's bytes");
+        assert!(
+            !FolderRoots::load(&rig.roots_path).contains(&planted_root()),
+            "write {write}: the planted root was loaded"
+        );
+        let attacker = dir.join(format!("attacker-{write}.json"));
+        assert_eq!(fs::read(&attacker).unwrap(), attacker_bytes(), "write {write}: the attacker file changed");
+        fs::remove_file(&attacker).unwrap();
+        let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(!names.iter().any(|name| is_hand_written_roots_temp(name)), "write {write}: a roots temp is left: {names:?}");
+    };
+
+    // First creation of the file, then a replace.
+    let picked = ctx.pick(Some(logical("/work/proj")), AT).unwrap();
+    check(0, matches!(picked, PickReply::Picked { kept: true, .. }));
+    let forgotten = ctx.forget(&root);
+    check(1, forgotten.kept);
+    assert_eq!(recorder.attack_results.borrow().len(), 2, "one record for each write");
 }
 
 #[test]
@@ -760,7 +996,7 @@ fn folder_r17_failure_replies_pick_forget_retain_and_forget_all() {
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, vec!["roots.json".to_owned()]);
+    assert_eq!(names, vec![".folder-roots.json".to_owned()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -846,28 +1082,40 @@ fn folder_list_flags_names_the_grammar_refuses_and_walk_skips_them() {
 
 #[test]
 fn folder_r30_the_key_commands_refuse_the_roots_file() {
-    use crate::app_fs::remove_key_guarded;
+    use crate::app_fs::{exists_key, remove_key_guarded};
     use crate::chunked_io::{read_key_range, write_chunk_key};
     use crate::durable_write::write_key_durable;
     use base64::{engine::general_purpose, Engine};
 
     let scratch = Scratch::new();
     let base = scratch.path().join("base");
-    let planted = base.join(".folder-roots").join("roots.json");
-    fs::create_dir_all(planted.parent().unwrap()).unwrap();
     let original = br#"{"v":1,"roots":[]}"#;
-    fs::write(&planted, original).unwrap();
-    let key = ".folder-roots/roots.json";
+    let keys = [".folder-roots.json", ".folder-roots-0123456789abcdef.tmp", ".folder-roots/roots.json"];
+    for key in keys {
+        let planted = base.join(key);
+        fs::create_dir_all(planted.parent().unwrap()).unwrap();
+        fs::write(&planted, original).unwrap();
+    }
+    let listing = |dir: &Path| -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    let top = listing(&base);
+    assert_eq!(top, vec![".folder-roots", ".folder-roots-0123456789abcdef.tmp", ".folder-roots.json"]);
     let chunk = general_purpose::STANDARD.encode(b"OVERWRITTEN");
 
-    assert!(write_key_durable(&base, key, b"OVERWRITTEN").is_err(), "write_durable");
-    assert!(write_chunk_key(&base, key, "0123456789abcdef", 0, &chunk, true, false, None).is_err(), "write_chunk");
-    assert!(remove_key_guarded(&base, key).is_err(), "remove");
-    assert!(read_key_range(&base, key, 0, 64).is_err(), "read_range");
-    assert_eq!(fs::read(&planted).unwrap(), original);
-    let names: Vec<String> =
-        fs::read_dir(planted.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, vec!["roots.json".to_owned()]);
+    for key in keys {
+        assert!(write_key_durable(&base, key, b"OVERWRITTEN").is_err(), "write_durable {key}");
+        assert!(write_chunk_key(&base, key, "0123456789abcdef", 0, &chunk, true, false, None).is_err(), "write_chunk {key}");
+        assert!(remove_key_guarded(&base, key).is_err(), "remove {key}");
+        assert!(read_key_range(&base, key, 0, 64).is_err(), "read_range {key}");
+        assert!(exists_key(&base, key).is_err(), "exists {key}");
+        assert_eq!(fs::read(base.join(key)).unwrap(), original, "{key}");
+    }
+    assert_eq!(listing(&base), top);
+    assert_eq!(listing(&base.join(".folder-roots")), vec!["roots.json".to_owned()]);
 }
 
 fn mock_app(directories: Option<AppDirectoriesOverride>) -> tauri::App<MockRuntime> {
@@ -884,18 +1132,16 @@ fn folder_r32_the_roots_directory_is_outside_what_the_page_can_reach_on_the_real
     let local = app.path().app_local_data_dir().expect("an app local data directory");
     // The production resolution itself, not a path the test picks.
     let file = super::commands::roots_path(app.path()).expect("the roots path resolves");
+    assert_eq!(file, local.join(".folder-roots.json"));
     assert_eq!(file, roots_file_path(&local));
     let env = super::commands::raw_env(app.path()).expect("the environment resolves");
     assert_eq!((&env.app_data, &env.app_local_data), (&data, &local));
-    let roots_dir = file.parent().unwrap().to_path_buf();
-    assert_eq!(roots_dir, local.join(".folder-roots"));
-    assert_eq!(file.file_name().unwrap(), "roots.json");
+    assert_eq!(file.parent().unwrap(), local);
+    assert_eq!(file.file_name().unwrap(), ".folder-roots.json");
     if cfg!(windows) {
-        assert!(!roots_dir.starts_with(&data), "{} is under {}", roots_dir.display(), data.display());
+        assert!(!local.starts_with(&data), "{} is under {}", local.display(), data.display());
     } else {
-        // One directory: the first component below the data directory is a dot name.
-        let first = roots_dir.strip_prefix(&local).unwrap().components().next().unwrap();
-        assert!(first.as_os_str().to_string_lossy().starts_with('.'));
+        // One directory: the file's name is a dot name, which the key rules refuse.
         assert_eq!(data, local);
     }
 }
@@ -944,11 +1190,24 @@ fn folder_r33_the_fs_scope_never_reaches_the_roots_file_in_any_spelling() {
     let scope = tauri::scope::fs::Scope::new(&app, &FsScope::Scope { allow, deny, require_literal_leading_dot: None })
         .expect("the desktop scope resolves");
 
-    let spellings = [".folder-roots", ".folder-roots.", ".folder-roots ", ".FOLDER-ROOTS"];
+    // The file, its temp and the old directory, each in the spellings the deny must catch.
+    let spellings = [
+        ".folder-roots.json",
+        ".folder-roots.json.",
+        ".folder-roots.json ",
+        ".FOLDER-ROOTS.JSON",
+        ".folder-roots-0123456789abcdef.tmp",
+        ".folder-roots",
+        ".folder-roots.",
+        ".folder-roots ",
+        ".FOLDER-ROOTS",
+    ];
     let targets = |local: &Path| -> Vec<PathBuf> {
         let mut out = Vec::new();
         for spelling in spellings {
             out.push(local.join(spelling));
+        }
+        for spelling in [".folder-roots", ".folder-roots.", ".folder-roots ", ".FOLDER-ROOTS"] {
             out.push(local.join(spelling).join("roots.json"));
         }
         out
@@ -962,13 +1221,21 @@ fn folder_r33_the_fs_scope_never_reaches_the_roots_file_in_any_spelling() {
         }
         failures
     };
-    let mut failures = check("before the directory exists");
+    let mut failures = check("absent");
+    fs::write(local.join(".folder-roots.json"), br#"{"v":1,"roots":[]}"#).unwrap();
+    fs::write(local.join(".folder-roots-0123456789abcdef.tmp"), b"temp").unwrap();
     fs::create_dir_all(local.join(".folder-roots")).unwrap();
     fs::write(local.join(".folder-roots").join("roots.json"), br#"{"v":1,"roots":[]}"#).unwrap();
-    failures.extend(check("after"));
-    // A dialog grant on the local data directory adds an allow entry; the deny still wins.
+    failures.extend(check("present"));
+    // A dialog grant adds an allow entry; the deny still wins.
     scope.allow_directory(&local, true).expect("allow the local data directory");
-    failures.extend(check("after a dialog grant"));
+    failures.extend(check("after a grant on the directory"));
+    scope.allow_directory(local.parent().unwrap(), true).expect("allow the parent of the local data directory");
+    failures.extend(check("after a grant on its parent"));
+    // Positive control: the grants do reach an ordinary file, so a clean result is not vacuous.
+    let control = local.join("control.json");
+    fs::write(&control, b"{}").unwrap();
+    assert!(reachable(&scope, &control), "the grants should reach {}", control.display());
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
@@ -1004,6 +1271,17 @@ fn folder_r34_planted_files_at_the_old_spellings_are_never_loaded() {
             let _ = fs::write(dir.join("roots.json"), &planted);
         }
     }
+    // File spellings next to the real name. A case variant of the real name is
+    // planted only where roaming and local data differ (Windows) and the file
+    // system does not fold it onto the real file (macOS).
+    let mut file_spellings = vec!["folder-roots.json", "roots.json", ".folder-roots-old.json"];
+    if cfg!(windows) {
+        file_spellings.push(".FOLDER-ROOTS.JSON");
+    }
+    fs::create_dir_all(&app_data).unwrap();
+    for spelling in &file_spellings {
+        fs::write(app_data.join(spelling), &planted).unwrap();
+    }
     // The real roots file does not exist: only the planted spellings do.
     let roots_path = roots_file_path(&app_local);
     assert!(!roots_path.exists());
@@ -1019,4 +1297,180 @@ fn folder_r34_planted_files_at_the_old_spellings_are_never_loaded() {
     assert!(matches!(reply, PickReply::Picked { kept: true, .. }), "{reply:?}");
     assert!(roots_path.exists());
     assert!(ctx.list(&text, "", 10).is_ok());
+    // The planted spellings are untouched: the write went to the real name only.
+    for spelling in &file_spellings {
+        assert_eq!(fs::read(data.join(spelling)).unwrap(), planted.as_bytes(), "{spelling}");
+    }
+}
+
+/// Data directories for a mock app under `root`, spelled with the real identifier:
+/// roaming and local data apart on Windows, one directory elsewhere.
+fn app_dirs(root: &Path) -> (PathBuf, PathBuf, AppDirectoriesOverride) {
+    if cfg!(windows) {
+        let data = root.join("roaming").join(OWN);
+        let local = root.join("local").join(OWN);
+        let directories = AppDirectoriesOverride::Directories(AppDirectoryOverrides {
+            data: Some(data.clone()),
+            local_data: Some(local.clone()),
+            ..Default::default()
+        });
+        (data, local, directories)
+    } else {
+        let data = root.join("home").join(OWN);
+        (data.clone(), data.clone(), AppDirectoriesOverride::Root(data))
+    }
+}
+
+/// Every entry directly in `dir` with its bytes (a directory has none), sorted.
+fn entries_with_bytes(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (e.file_name().to_string_lossy().into_owned(), fs::read(e.path()).unwrap_or_default())
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn folder_r35_an_old_roots_file_is_never_read_and_never_touched() {
+    let dirs = Scratch::new();
+    let (_, local, directories) = app_dirs(dirs.path());
+    let app = mock_app(Some(directories));
+    let app_data = app.path().app_data_dir().unwrap();
+    let app_local = app.path().app_local_data_dir().unwrap();
+    assert_eq!(app_local, local);
+
+    let folder = Scratch::new();
+    fs::write(folder.path().join("a.txt"), b"a").unwrap();
+    let canon = fs::canonicalize(folder.path()).unwrap();
+    let text = canon.to_string_lossy().into_owned();
+    // The old producer's bytes: compact, `v` then `roots`, a row's `canon` then `at`.
+    let old = format!(r#"{{"v":1,"roots":[{{"canon":{},"at":1}}]}}"#, serde_json::to_string(&text).unwrap());
+    let old_dir = app_local.join(".folder-roots");
+    fs::create_dir_all(&old_dir).unwrap();
+    fs::write(old_dir.join("roots.json"), &old).unwrap();
+    fs::write(old_dir.join("risu-write-0123456789abcdef.tmp"), b"old temp").unwrap();
+    let before = entries_with_bytes(&old_dir);
+    assert_eq!(before.len(), 2);
+
+    let roots_path = super::commands::roots_path(app.path()).unwrap();
+    let lock = new_state();
+    let env: EnvInput = Ok(RawEnv { app_data, app_local_data: app_local, home: dirs.path().join("no-home") });
+    let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, roots_path: &roots_path, env: &env, policy: Policy::host() };
+    assert_eq!(ctx.list(&text, "", 10).err(), Some(Code::NotConsented));
+    assert_eq!(with_roots(&lock, &roots_path, |r| r.file_state()), FileState::Missing);
+    assert_eq!(entries_with_bytes(&old_dir), before, "a read left the old file alone");
+
+    let reply = ctx.pick(Some(canon), AT).unwrap();
+    assert!(matches!(reply, PickReply::Picked { kept: true, .. }), "{reply:?}");
+    assert!(roots_path.exists());
+    assert_eq!(entries_with_bytes(&old_dir), before, "a pick left the old file alone");
+
+    ctx.forget_all().unwrap();
+    assert_eq!(entries_with_bytes(&old_dir), before, "forget_all left the old file alone");
+}
+
+#[test]
+fn folder_r37_the_store_boot_sweep_removes_only_store_temps() {
+    use crate::app_fs::sweep_write_temps;
+
+    let scratch = Scratch::new();
+    let base = scratch.path().join("base");
+    fs::create_dir_all(base.join(".folder-roots")).unwrap();
+    fs::write(base.join("risu-write-0123456789abcdef.tmp"), b"store temp").unwrap();
+    fs::write(base.join(".folder-roots.json"), br#"{"v":1,"roots":[]}"#).unwrap();
+    fs::write(base.join(".folder-roots-0123456789abcdef.tmp"), b"roots temp").unwrap();
+    fs::write(base.join(".folder-roots").join("roots.json"), br#"{"v":1,"roots":[]}"#).unwrap();
+
+    let report = sweep_write_temps(&base, &[]);
+
+    assert_eq!(report.removed, 1, "the store temp is the one removal: {:?}", report.failures);
+    assert!(!base.join("risu-write-0123456789abcdef.tmp").exists());
+    assert_eq!(fs::read(base.join(".folder-roots.json")).unwrap(), br#"{"v":1,"roots":[]}"#);
+    assert_eq!(fs::read(base.join(".folder-roots-0123456789abcdef.tmp")).unwrap(), b"roots temp");
+    assert!(base.join(".folder-roots").join("roots.json").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r33a_the_scope_refuses_the_roots_file_through_the_short_name_of_every_directory_on_its_path() {
+    let dirs = Scratch::new();
+    let (_, local, directories) = app_dirs(dirs.path());
+    let app = mock_app(Some(directories));
+    let (allow, deny) = desktop_scope_lists();
+    let scope = tauri::scope::fs::Scope::new(&app, &FsScope::Scope { allow, deny, require_literal_leading_dot: None })
+        .expect("the desktop scope resolves");
+    let roots_file = super::commands::roots_path(app.path()).expect("the roots path resolves");
+    // The directories from the identifier directory down to the roots file's own, none holding the file yet.
+    let roots_dir = roots_file.parent().unwrap().to_path_buf();
+    fs::create_dir_all(&roots_dir).unwrap();
+    // A dialog grant over the parent of the identifier directory.
+    scope.allow_directory(local.parent().unwrap(), true).expect("allow the parent");
+
+    let alias = short_name(&local).expect("a short name for the identifier directory");
+    // Controls: the grant reaches an existing ordinary file through both spellings.
+    fs::write(local.join("control.json"), b"{}").unwrap();
+    for control in [local.join("control.json"), alias.join("control.json")] {
+        assert!(reachable(&scope, &control), "control {} should be reachable", control.display());
+    }
+    // Every directory on the chain with a short name that differs from its long name.
+    let chain: Vec<PathBuf> =
+        roots_dir.ancestors().take_while(|dir| *dir != local.parent().unwrap()).map(Path::to_path_buf).collect();
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    for dir in &chain {
+        let Some(short) = short_name(dir).and_then(|short| short.file_name().map(|n| n.to_owned())) else {
+            continue;
+        };
+        if Some(short.as_os_str()) == dir.file_name() {
+            continue;
+        }
+        let rest = roots_file.strip_prefix(dir).unwrap();
+        let through = dir.parent().unwrap().join(&short).join(rest);
+        checked += 1;
+        if reachable(&scope, &through) {
+            failures.push(format!("absent: reachable {}", through.display()));
+        }
+    }
+    if checked == 0 {
+        skipped("folder_r33a", "no short names on this volume");
+    }
+    // With the file present: its own short name and the temp's name, under both spellings of the directory.
+    fs::write(&roots_file, br#"{"v":1,"roots":[]}"#).unwrap();
+    let mut names = vec![roots_file.file_name().unwrap().to_owned(), OsString::from(".folder-roots-0123456789abcdef.tmp")];
+    if let Some(short) = short_name(&roots_file).and_then(|short| short.file_name().map(|n| n.to_owned())) {
+        names.push(short);
+    }
+    for name in names {
+        for parent in [&roots_dir, &alias] {
+            let path = parent.join(&name);
+            if reachable(&scope, &path) {
+                failures.push(format!("present: reachable {}", path.display()));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r33b_planted_short_spellings_do_not_block_a_pick_and_are_left_alone() {
+    let rig = Rig::new(FinalMode::Some);
+    let dir = rig.roots_path.parent().unwrap().to_path_buf();
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir(dir.join("FOLDER~1.JSO")).unwrap();
+    fs::write(dir.join("FOLDER~1.TMP"), b"planted").unwrap();
+
+    let reply = rig.pick("/work/proj");
+
+    assert_eq!(reply, PickReply::Picked { canon: root_text(), label: "proj".to_owned(), kept: true });
+    assert!(FolderRoots::load(&rig.roots_path).contains(&root_text()));
+    assert!(dir.join("FOLDER~1.JSO").is_dir());
+    assert_eq!(fs::read(dir.join("FOLDER~1.TMP")).unwrap(), b"planted");
+    if short_name(&rig.roots_path).as_deref() == Some(rig.roots_path.as_path()) {
+        skipped("folder_r33b", "no short name for the roots file on this volume");
+    }
 }
