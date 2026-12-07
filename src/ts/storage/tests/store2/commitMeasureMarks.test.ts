@@ -68,9 +68,30 @@ describe('streamed commit measurement marks', () => {
         expect(phases.find(phase => phase.includes('build done'))).toMatch(/4 puts/)
     })
 
+    test('a measured commit adds a put split note after the build and after the tail, native part n/a here', async () => {
+        expect(await run()).toBe('committed')
+        const phases = ring()!.snapshot().map(record => record.phase)
+        const split = phases.map((phase, index) => ({ phase, index })).filter(entry => entry.phase.includes('commit: put split'))
+        expect(split).toHaveLength(2)
+        expect(split[0].index).toBe(phases.findIndex(phase => phase.includes('streamed build done')) + 1)
+        expect(split[1].index).toBe(phases.findIndex(phase => phase.includes('tail units done')) + 1)
+        expect(split[0].phase).toMatch(/^commit: put split, \d+ puts, .*native n\/a$/)
+        expect(split[1].phase).toMatch(/^commit: put split \(cumulative\), .*native n\/a$/)
+    })
+
     test('with the switch off the commit records nothing and still commits', async () => {
         vi.stubGlobal('localStorage', { getItem: () => null })
         expect(await run()).toBe('committed')
         expect(ring()?.snapshot() ?? []).toEqual([])
+    })
+
+    test('with the flag off the commit adds no put split note even with the switch on', async () => {
+        flag.measure = false
+        try {
+            expect(await run()).toBe('committed')
+            expect((ring()?.snapshot() ?? []).filter(record => record.phase.includes('put split'))).toEqual([])
+        } finally {
+            flag.measure = true
+        }
     })
 })

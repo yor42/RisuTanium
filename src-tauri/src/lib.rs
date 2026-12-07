@@ -80,6 +80,8 @@ fn read_env_secret(name: String) -> Result<String, String> {
 /// rename failed (the write still succeeded).
 #[tauri::command]
 async fn write_durable(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    #[cfg(feature = "measure")]
+    let entered = std::time::Instant::now();
     let raw_key = request
         .headers()
         .get(durable_write::KEY_HEADER)
@@ -88,9 +90,20 @@ async fn write_durable(app: AppHandle, request: tauri::ipc::Request<'_>) -> Resu
     let key = durable_write::decode_key_header(raw_key)?;
     let bytes = durable_write::decode_body(request.body())?;
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let flushed = tauri::async_runtime::spawn_blocking(move || durable_write::write_key_durable(&base, &key, &bytes))
+    let flushed = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(feature = "measure")]
+        {
+            native_measure::put_write(&base, &key, &bytes)
+        }
+        #[cfg(not(feature = "measure"))]
+        {
+            durable_write::write_key_durable(&base, &key, &bytes)
+        }
+    })
         .await
         .map_err(|e| format!("the write task failed: {}", e))??;
+    #[cfg(feature = "measure")]
+    native_measure::put_command_done(entered.elapsed().as_nanos() as u64);
     Ok(json!({ "flushed": flushed }))
 }
 
@@ -113,12 +126,23 @@ async fn write_chunk(
     durable: bool,
     final_key: Option<String>,
 ) -> Result<Value, String> {
+    #[cfg(feature = "measure")]
+    let entered = std::time::Instant::now();
     let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let flushed = tauri::async_runtime::spawn_blocking(move || {
-        chunked_io::write_chunk_key(&base, &key, &id, offset, &data, last, durable, final_key.as_deref())
+        #[cfg(feature = "measure")]
+        {
+            native_measure::put_chunk(&base, &key, &id, offset, &data, last, durable, final_key.as_deref())
+        }
+        #[cfg(not(feature = "measure"))]
+        {
+            chunked_io::write_chunk_key(&base, &key, &id, offset, &data, last, durable, final_key.as_deref())
+        }
     })
         .await
         .map_err(|e| format!("the write task failed: {}", e))??;
+    #[cfg(feature = "measure")]
+    native_measure::put_command_done(entered.elapsed().as_nanos() as u64);
     Ok(json!({ "flushed": flushed }))
 }
 
@@ -738,6 +762,10 @@ pub fn run() {
             take_launch_inputs,
             read_env_secret,
             write_durable,
+            #[cfg(feature = "measure")]
+            native_measure::measure_put_status,
+            #[cfg(feature = "measure")]
+            native_measure::measure_put_reset,
             put_assets_batch,
             put_assets_batch_b64,
             write_chunk_raw,

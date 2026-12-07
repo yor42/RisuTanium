@@ -25,6 +25,8 @@ pub(crate) enum Stage {
     DirSync,
     Other,
     Wall,
+    /// Base64 decode of one chunk (the put timing of `write_chunk`; the import copy records none).
+    Decode,
 }
 
 #[cfg(feature = "measure")]
@@ -77,8 +79,8 @@ mod on {
     pub(crate) const WINDOW: u64 = 1000;
     /// Window rows the status carries; the page keeps the ones it has not seen.
     const ROWS_IN_STATUS: usize = 8;
-    const STAGES: usize = 8;
-    const NAMES: [&str; STAGES] = ["sourceRead", "create", "write", "sync", "rename", "dirSync", "other", "wall"];
+    const STAGES: usize = 9;
+    const NAMES: [&str; STAGES] = ["sourceRead", "create", "write", "sync", "rename", "dirSync", "other", "wall", "decode"];
 
     fn index(stage: Stage) -> usize {
         match stage {
@@ -90,6 +92,7 @@ mod on {
             Stage::DirSync => 5,
             Stage::Other => 6,
             Stage::Wall => 7,
+            Stage::Decode => 8,
         }
     }
 
@@ -278,6 +281,159 @@ mod on {
         let out = run();
         record(stage, started.elapsed().as_nanos() as u64);
         out
+    }
+
+    /// Timing of the durable writes of `write_durable` and `write_chunk`, apart from
+    /// the import copy's `TIMING` so the copy's counters stay untouched. One
+    /// `write_durable` call or one `write_chunk` call counts as one file.
+    /// `write_chunk_raw` (a desktop body above the chunk limit) is not timed.
+    static PUT_TIMING: Timing = Timing::new(WINDOW);
+    /// Wall time of a `write_durable` or `write_chunk` command, from the first
+    /// statement of the command body to the reply value: for `write_durable` the key
+    /// header and body decode, then in both the app data directory lookup, the
+    /// hand-off to the blocking worker, the write and the wake-up. It excludes what
+    /// runs before the body: Tauri's request routing and the deserialization of the
+    /// arguments (the base64 `data` string of `write_chunk`).
+    static PUT_COMMAND: Cell3 = Cell3::new();
+
+    /// `RealOps` with the steps of one durable write timed into `timing`: the open
+    /// (`create_synced` or `create_empty`), the write (`create_synced` or `append`),
+    /// the flush (`create_synced` or `sync_file`), the rename and the directory
+    /// flush. `create_synced` repeats the three calls of `RealOps::create_synced`
+    /// one by one so they are timed apart; every other step delegates to `RealOps`
+    /// unchanged, so a put behaves exactly as it does without timing. A test
+    /// cannot observe a timed step that skips its real call (a directory flush
+    /// leaves no trace in the files), so the delegation is kept to one line a step.
+    pub(crate) struct PutOps<'a> {
+        timing: &'a Timing,
+        /// Nanoseconds the timed steps of this put added up to.
+        staged: Cell<u64>,
+    }
+
+    impl<'a> PutOps<'a> {
+        pub(crate) fn new(timing: &'a Timing) -> PutOps<'a> {
+            PutOps { timing, staged: Cell::new(0) }
+        }
+
+        fn timed<T>(&self, stage: Stage, run: impl FnOnce() -> T) -> T {
+            let started = Instant::now();
+            let out = run();
+            let ns = started.elapsed().as_nanos() as u64;
+            self.timing.record(stage, ns);
+            self.staged.set(self.staged.get().saturating_add(ns));
+            out
+        }
+    }
+
+    impl FileOps for PutOps<'_> {
+        fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+            let mut file = self.timed(Stage::Create, || OpenOptions::new().write(true).create_new(true).open(temp))?;
+            self.timed(Stage::Write, || file.write_all(bytes))?;
+            self.timed(Stage::Sync, || file.sync_all())
+        }
+        fn create_empty(&self, temp: &Path) -> io::Result<()> {
+            self.timed(Stage::Create, || RealOps.create_empty(temp))
+        }
+        fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+            self.timed(Stage::Write, || RealOps.append(temp, offset, bytes))
+        }
+        fn sync_file(&self, path: &Path) -> io::Result<()> {
+            self.timed(Stage::Sync, || RealOps.sync_file(path))
+        }
+        fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+            self.timed(Stage::Rename, || RealOps.rename(from, to))
+        }
+        fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+            self.timed(Stage::DirSync, || RealOps.sync_dir(dir))
+        }
+        fn remove(&self, path: &Path) -> io::Result<()> {
+            RealOps.remove(path)
+        }
+        fn sleep_ms(&self, ms: u64) {
+            RealOps.sleep_ms(ms)
+        }
+        fn temp_name(&self) -> String {
+            RealOps.temp_name()
+        }
+    }
+
+    /// One `write_durable` put on timed operations: the same key checks and the
+    /// same write as `write_key_durable`, with the closure's wall and its stages
+    /// recorded.
+    pub(crate) fn put_write_into(timing: &Timing, base: &Path, key: &str, bytes: &[u8]) -> Result<bool, String> {
+        let ops = PutOps::new(timing);
+        let started = Instant::now();
+        let result = crate::durable_write::write_key_durable_with(&ops, base, key, bytes);
+        timing.file_done(started.elapsed().as_nanos() as u64, ops.staged.get());
+        result
+    }
+
+    pub(crate) fn put_write(base: &Path, key: &str, bytes: &[u8]) -> Result<bool, String> {
+        put_write_into(&PUT_TIMING, base, key, bytes)
+    }
+
+    /// One `write_chunk` call on timed operations: the same key rules, decode and
+    /// write as `write_chunk_key` (shared through `write_chunk_key_with`), with the
+    /// base64 decode timed as its own stage and the closure's wall recorded.
+    pub(crate) fn put_chunk_into(
+        timing: &Timing,
+        base: &Path,
+        key: &str,
+        id: &str,
+        offset: u64,
+        data: &str,
+        last: bool,
+        durable: bool,
+        final_key: Option<&str>,
+    ) -> Result<bool, String> {
+        let ops = PutOps::new(timing);
+        let started = Instant::now();
+        let result = crate::chunked_io::write_chunk_key_with(
+            &ops,
+            |text| ops.timed(Stage::Decode, || crate::chunked_io::decode_chunk(text)),
+            base,
+            key,
+            id,
+            offset,
+            data,
+            last,
+            durable,
+            final_key,
+        );
+        timing.file_done(started.elapsed().as_nanos() as u64, ops.staged.get());
+        result
+    }
+
+    pub(crate) fn put_chunk(
+        base: &Path,
+        key: &str,
+        id: &str,
+        offset: u64,
+        data: &str,
+        last: bool,
+        durable: bool,
+        final_key: Option<&str>,
+    ) -> Result<bool, String> {
+        put_chunk_into(&PUT_TIMING, base, key, id, offset, data, last, durable, final_key)
+    }
+
+    pub(crate) fn put_command_done(ns: u64) {
+        PUT_COMMAND.add(ns);
+    }
+
+    pub(crate) fn put_reset() {
+        PUT_TIMING.reset();
+        PUT_COMMAND.clear();
+    }
+
+    pub(crate) fn put_status() -> Value {
+        let mut status = PUT_TIMING.status();
+        status["command"] = json!({
+            "n": PUT_COMMAND.count.load(Ordering::Relaxed),
+            "us": micros(PUT_COMMAND.ns.load(Ordering::Relaxed)),
+            "maxUs": micros(PUT_COMMAND.max.load(Ordering::Relaxed)),
+        });
+        status
     }
 
     /// Name of the directory, beside the target, that holds temp files while the
@@ -652,6 +808,111 @@ mod on {
         }
 
         #[test]
+        fn a_timed_put_writes_the_same_bytes_and_flush_status_as_the_plain_write() {
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let timing = Timing::new(WINDOW);
+            timing.reset();
+            let plain = crate::durable_write::write_key_durable(&dir, "blocks/gen/plain", PAYLOAD).unwrap();
+            let timed = put_write_into(&timing, &dir, "blocks/gen/timed", PAYLOAD).unwrap();
+            assert_eq!(plain, timed);
+            assert_eq!(std::fs::read(dir.join("blocks").join("gen").join("timed")).unwrap(), PAYLOAD);
+            assert_eq!(std::fs::read(dir.join("blocks").join("gen").join("plain")).unwrap(), PAYLOAD);
+            let leftovers: Vec<String> = temp_names_in(&dir.join("blocks").join("gen"));
+            assert!(leftovers.is_empty());
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
+        fn a_timed_put_records_one_count_per_stage_and_a_reset_clears_them() {
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let timing = Timing::new(WINDOW);
+            timing.reset();
+            put_write_into(&timing, &dir, "blocks/gen/one", PAYLOAD).unwrap();
+            put_write_into(&timing, &dir, "blocks/gen/two", PAYLOAD).unwrap();
+            let status = timing.status();
+            assert_eq!(status["files"], 2);
+            for stage in ["create", "write", "sync", "rename", "other", "wall"] {
+                assert_eq!(status["totals"][stage]["n"], 2, "stage {}", stage);
+            }
+            // The first put also flushes the two directories it created.
+            assert_eq!(status["totals"]["dirSync"]["n"], 4);
+            assert_eq!(status["totals"]["sourceRead"]["n"], 0);
+            timing.reset();
+            let cleared = timing.status();
+            assert_eq!(cleared["files"], 0);
+            assert_eq!(cleared["totals"]["sync"]["n"], 0);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
+        fn a_timed_single_chunk_put_writes_the_same_bytes_and_flush_status_and_times_the_decode() {
+            use base64::{engine::general_purpose, Engine as _};
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let timing = Timing::new(WINDOW);
+            timing.reset();
+            let data = general_purpose::STANDARD.encode(PAYLOAD);
+            let id = "0123456789abcdef";
+            let plain = crate::chunked_io::write_chunk_key(&dir, "store2/plain", id, 0, &data, true, true, None).unwrap();
+            let timed = put_chunk_into(&timing, &dir, "store2/timed", id, 0, &data, true, true, None).unwrap();
+            assert_eq!(plain, timed);
+            assert_eq!(std::fs::read(dir.join("store2").join("timed")).unwrap(), PAYLOAD);
+            assert_eq!(std::fs::read(dir.join("store2").join("plain")).unwrap(), PAYLOAD);
+            assert!(temp_names_in(&dir.join("store2")).is_empty());
+            let status = timing.status();
+            assert_eq!(status["files"], 1);
+            for stage in ["create", "write", "sync", "rename", "decode", "other", "wall"] {
+                assert_eq!(status["totals"][stage]["n"], 1, "stage {}", stage);
+            }
+            assert!(status["totals"]["dirSync"]["n"].as_u64().unwrap() >= 1);
+            assert_eq!(status["totals"]["sourceRead"]["n"], 0);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
+        fn a_refused_timed_chunk_keeps_its_error_and_writes_nothing() {
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let timing = Timing::new(WINDOW);
+            let id = "0123456789abcdef";
+            let refused = put_chunk_into(&timing, &dir, "a/../b", id, 0, "AAAA", true, true, None);
+            assert_eq!(refused, crate::chunked_io::write_chunk_key(&dir, "a/../b", id, 0, "AAAA", true, true, None));
+            assert!(refused.is_err());
+            let bad = put_chunk_into(&timing, &dir, "store2/x", id, 0, "!!not base64!!", true, true, None);
+            assert_eq!(bad, crate::chunked_io::write_chunk_key(&dir, "store2/x", id, 0, "!!not base64!!", true, true, None));
+            assert!(bad.is_err());
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
+        fn a_refused_put_keeps_its_error_and_writes_nothing() {
+            let dir = std::env::temp_dir().join(format!("risu-measure-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let timing = Timing::new(WINDOW);
+            let refused = put_write_into(&timing, &dir, "a/../b", PAYLOAD);
+            assert_eq!(refused, crate::durable_write::write_key_durable(&dir, "a/../b", PAYLOAD));
+            assert!(refused.is_err());
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
+        fn the_put_status_carries_the_command_wall_and_a_reset_clears_it() {
+            put_reset();
+            put_command_done(5_000);
+            put_command_done(9_000);
+            let status = put_status();
+            assert_eq!(status["command"]["n"], 2);
+            assert_eq!(status["command"]["us"], 14);
+            assert_eq!(status["command"]["maxUs"], 9);
+            put_reset();
+            assert_eq!(put_status()["command"]["n"], 0);
+        }
+
+        #[test]
         fn a_file_system_commit_is_counted_and_follows_the_release_operations() {
             let ops = MeasuredOps::new(Knobs::default());
             let result = ops.sync_fs(&FsCommitFd::detached());
@@ -661,6 +922,21 @@ mod on {
             assert!(result.is_err());
         }
     }
+}
+
+/// The durable-write put timing since the last reset. Registered only in a
+/// measurement build.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_put_status() -> Value {
+    put_status()
+}
+
+/// Clears the durable-write put timing.
+#[cfg(feature = "measure")]
+#[tauri::command]
+pub async fn measure_put_reset() {
+    put_reset()
 }
 
 #[cfg(all(test, not(feature = "measure")))]

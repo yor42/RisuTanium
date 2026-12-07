@@ -1,6 +1,9 @@
 import type { ByteStore, PageGateOperations } from '../../store/contract'
 import { StoreDeleteManyError, StoreInvalidKeyError, StoreRegistrationTimeoutError, StoreStaleGenerationError } from '../../store/errors'
 import { isStore2Key } from '../../store/keyRules'
+import { measureNotesOn } from '../../../drive/importPhaseRing'
+import { MEASURE } from '../../../process/memory/measureFlag'
+import { notePutTiming } from '../putMeasure'
 import { COMMIT_KEY, FENCE_KEY } from '../format/keys'
 import { Store2BackendError, Store2BackendFailureError, Store2CommitConflictError, Store2FenceConflictError, Store2OverwriteRefusedError, Store2StalePageError, Store2UnknownOutcomeError } from './errors'
 import { bytesTokenOf, checkRemoveBatch, checkUnitKey, checkUnitKeys, tokenMatches, type CompareToken, type Store2Backend, type Store2Read, type Store2WriteResult, type UnitWrite } from './types'
@@ -334,11 +337,19 @@ export async function createTauriBackend(store: ByteStore): Promise<Store2Backen
         async putUnit(key, bytes) {
             checkUnitKey(key)
             const owned = copyOf(bytes)
+            const meter = MEASURE && measureNotesOn()
             return underMutex(store, async () => {
-                if (await hasKey(key)) {
+                const hasStart = meter ? performance.now() : 0
+                const exists = await hasKey(key)
+                const hasMs = meter ? performance.now() - hasStart : 0
+                if (exists) {
                     throw new Store2OverwriteRefusedError(key)
                 }
+                const writeStart = meter ? performance.now() : 0
                 const written = await writeKey(key, owned, writeFailureOf)
+                if (meter) {
+                    notePutTiming(hasMs, performance.now() - writeStart)
+                }
                 return { flushed: written.flushed === true }
             })
         },
