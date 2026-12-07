@@ -330,8 +330,19 @@ export async function runScripted(code:string, arg:{
                 return alertConfirm(value).then(res => res ? true : false)
             })
 
+            // The selection of the three chat readers. The JSON mains and the rows APIs both go through these, so
+            // a Lua argument selects the same messages on either path.
+            const chatAt = (index:number) => currentChatFor(ScriptingEngineState)?.message.at(index)
+            const recentChats = (count:number) => {
+                const chats = currentChatFor(ScriptingEngineState)?.message ?? []
+                const safeCount = Math.max(0, Math.floor(count || 0))
+                const start = Math.max(0, chats.length - safeCount)
+                return chats.slice(start)
+            }
+            const fullChats = () => currentChatFor(ScriptingEngineState)?.message ?? []
+
             const getChatMain = (id:string, index:number) => {
-                const chat = currentChatFor(ScriptingEngineState)?.message.at(index)
+                const chat = chatAt(index)
                 if(!chat){
                     return JSON.stringify(null)
                 }
@@ -356,10 +367,7 @@ export async function runScripted(code:string, arg:{
             })
 
             const getRecentChatsMain = (id:string, count:number) => {
-                const chats = currentChatFor(ScriptingEngineState)?.message ?? []
-                const safeCount = Math.max(0, Math.floor(count || 0))
-                const start = Math.max(0, chats.length - safeCount)
-                return JSON.stringify(chats.slice(start).map((v) => ({
+                return JSON.stringify(recentChats(count).map((v) => ({
                     role: v.role,
                     data: v.data,
                     time: v.time ?? 0,
@@ -447,7 +455,7 @@ export async function runScripted(code:string, arg:{
             })
 
             const getFullChatMain = (id:string) => {
-                const data = JSON.stringify((currentChatFor(ScriptingEngineState)?.message ?? []).map((v) => {
+                const data = JSON.stringify(fullChats().map((v) => {
                     return {
                         role: v.role,
                         data: v.data,
@@ -1307,6 +1315,18 @@ export async function runScripted(code:string, arg:{
                         noteLuaCall(entry, performance.now() - startT, 0)
                     })
                 }
+                // Lua-only fast path of the chat readers: flat rows `[role, data, time, chatId | false, ...]`, or `false`
+                // when the reader must use the JSON mains. Not declared for Python; `luaChatReaders` removes the
+                // globals before user code runs.
+                const rowsAt = (id:string, index:number): ChatRows => {
+                    const chat = chatAt(index)
+                    return chat ? chatRowsOf([chat]) : []
+                }
+                const rowsRecent = (id:string, count:number): ChatRows => chatRowsOf(recentChats(count))
+                const rowsFull = (id:string): ChatRows => chatRowsOf(fullChats())
+                declareAPI('__risuChatRowsAt', MEASURE ? luaRowsTimed('getChatRows', rowsAt) : rowsAt)
+                declareAPI('__risuChatRowsRecent', MEASURE ? luaRowsTimed('getRecentChatsRows', rowsRecent) : rowsRecent)
+                declareAPI('__risuChatRowsFull', MEASURE ? luaRowsTimed('getFullChatRows', rowsFull) : rowsFull)
                 await ScriptingEngineState.engine?.doString(luaCodeWrapper(code))
             }
             if(ScriptingEngineState.type === 'py'){
@@ -1609,41 +1629,130 @@ function luaMainTimed<A extends unknown[]>(entry: string, main: (...args: A) => 
     return (...args: A) => timedLuaSync(entry, () => main(...args), (result) => result.length)
 }
 
-// The Lua readers of the chat. The measured text reports the whole Lua function through the two measurement APIs
-// declared in `runScripted`; it defines the same functions and returns the same values as the plain text.
-function luaChatReaders(): string {
-    if(MEASURE){
-        return `function getChat(id, index)
-    local startT = __risuMeasureNow()
-    local result = json.decode(getChatMain(id, index))
-    __risuMeasureNote('getChat', startT)
-    return result
-end
+// The rows of a chat selection: `[role, data, time, chatId | false, ...]` per message, or `false` when some message
+// cannot reach Lua exactly as `json.decode` would build it.
+type ChatRows = (string | number | false)[] | false
 
-function getFullChat(id)
-    local startT = __risuMeasureNow()
-    local result = json.decode(getFullChatMain(id))
-    __risuMeasureNote('getFullChat', startT)
-    return result
-end
+// A string that wasmoon cannot push byte-identically to what json.lua decodes: a NUL ends the C string early, and a
+// lone surrogate is encoded as a different byte sequence than the JSON text decodes to.
+const unpushableString = /\0|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
-function getRecentChats(id, count)
-    local startT = __risuMeasureNow()
-    local result = json.decode(getRecentChatsMain(id, count))
-    __risuMeasureNote('getRecentChats', startT)
-    return result
-end`
+/**
+ * Encodes messages as rows for the Lua readers. Returns `false` when any entry would not decode identically from the
+ * JSON mains: a hole, a non-object, a non-string role, data or truthy chatId, an unpushable string, or a time that
+ * is not a finite number (an integer must be a safe integer, because larger ones decode as floats in json.lua).
+ * A falsy chatId is encoded as `false`, never nil, so the Lua array stays a sequence.
+ */
+export function chatRowsOf(messages: readonly unknown[]): ChatRows {
+    const rows: (string | number | false)[] = []
+    for(let i = 0; i < messages.length; i++){
+        if(!(i in messages)){
+            return false
+        }
+        const message = messages[i]
+        if(typeof message !== 'object' || message === null){
+            return false
+        }
+        const { role, data, time: rawTime, chatId } = message as { role?: unknown, data?: unknown, time?: unknown, chatId?: unknown }
+        const time = rawTime ?? 0
+        if(typeof role !== 'string' || typeof data !== 'string' || typeof time !== 'number'){
+            return false
+        }
+        if(unpushableString.test(role) || unpushableString.test(data)){
+            return false
+        }
+        if(Number.isInteger(time) ? Math.abs(time) > Number.MAX_SAFE_INTEGER : !Number.isFinite(time)){
+            return false
+        }
+        if(chatId){
+            if(typeof chatId !== 'string' || unpushableString.test(chatId)){
+                return false
+            }
+            rows.push(role, data, time, chatId)
+        }
+        else{
+            rows.push(role, data, time, false)
+        }
     }
-    return `function getChat(id, index)
-    return json.decode(getChatMain(id, index))
-end
+    return rows
+}
 
-function getFullChat(id)
-    return json.decode(getFullChatMain(id))
-end
+// The chars of a rows call are the summed UTF-16 length of its strings; a `false` result moved none.
+function luaRowsChars(rows: ChatRows): number {
+    if(!rows){
+        return 0
+    }
+    let chars = 0
+    for(const value of rows){
+        if(typeof value === 'string'){
+            chars += value.length
+        }
+    }
+    return chars
+}
 
-function getRecentChats(id, count)
-    return json.decode(getRecentChatsMain(id, count))
+function luaRowsTimed<A extends unknown[]>(entry: string, rows: (...args: A) => ChatRows): (...args: A) => ChatRows {
+    return (...args: A) => timedLuaSync(entry, () => rows(...args), luaRowsChars)
+}
+
+// One Lua reader. It takes the rows path only while `json`, `json.decode` and its own `...Main` global are the values
+// captured at load and the rows call returns a table; otherwise it evaluates the JSON expression against the current
+// globals. The measured text reports the whole function through the two measurement APIs declared in `runScripted`
+// and is otherwise the same code.
+function luaReader(name: string, params: string, rows: string, main: string, origMain: string, fromRows: string): string {
+    return `    function ${name}(${params})
+${MEASURE ? '        local startT = __risuMeasureNow()\n' : ''}        local r = json == origJson and json.decode == origDecode and ${main} == ${origMain} and ${rows}(${params})
+        local result
+        if r then
+${fromRows}
+        else
+            result = json.decode(${main}(${params}))
+        end
+${MEASURE ? `        __risuMeasureNote('${name}', startT)\n` : ''}        return result
+    end`
+}
+
+// The Lua readers of the chat. The block's locals end with it, so user code keeps its whole local budget, and the
+// hidden rows globals are nil before user code runs. `build` repeats the operations of json.lua's `parse_object` on a
+// fresh table (role, data, time, then chatId only when present), so the `pairs()` order of a row equals the decoded
+// one for the same Lua hash seed. A value wasmoon cannot push identically never reaches `build`: the rows call
+// returns `false` and the reader falls back to the JSON mains.
+function luaChatReaders(): string {
+    return `do
+    local rowsAt, rowsRecent, rowsFull = __risuChatRowsAt, __risuChatRowsRecent, __risuChatRowsFull
+    local origJson, origDecode = json, json.decode
+    local origChatMain, origRecentMain, origFullMain = getChatMain, getRecentChatsMain, getFullChatMain
+    __risuChatRowsAt, __risuChatRowsRecent, __risuChatRowsFull = nil, nil, nil
+
+    local function build(r, s)
+        local t = {}
+        t.role = r[s]
+        t.data = r[s + 1]
+        t.time = r[s + 2]
+        local chatId = r[s + 3]
+        if chatId then
+            t.chatId = chatId
+        end
+        return t
+    end
+
+    local function list(r)
+        local res = {}
+        local n = 1
+        for s = 1, #r, 4 do
+            res[n] = build(r, s)
+            n = n + 1
+        end
+        return res
+    end
+
+${luaReader('getChat', 'id, index', 'rowsAt', 'getChatMain', 'origChatMain', `            if r[1] ~= nil then
+                result = build(r, 1)
+            end`)}
+
+${luaReader('getFullChat', 'id', 'rowsFull', 'getFullChatMain', 'origFullMain', '            result = list(r)')}
+
+${luaReader('getRecentChats', 'id, count', 'rowsRecent', 'getRecentChatsMain', 'origRecentMain', '            result = list(r)')}
 end`
 }
 

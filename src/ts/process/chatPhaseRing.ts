@@ -72,9 +72,11 @@ export type ChatPhaseRecord =
     | {
         kind: 'lua'
         /**
-         * What was timed. `getFullChatMain`, `getRecentChatsMain`, `getChatMain`: the JS side of the API, building and
-         * `JSON.stringify`. `getFullChat`, `getRecentChats`, `getChat`: the whole Lua wrapper, which is the JS main call
-         * plus the json.lua decode; the decode alone is the wrapper entry minus the `...Main` entry (same count).
+         * What was timed. `getFullChatMain`, `getRecentChatsMain`, `getChatMain`: the JS side of the JSON API, building
+         * and `JSON.stringify`; the readers call it only when the rows path cannot reproduce the result, and cards may
+         * call it directly. `getFullChatRows`, `getRecentChatsRows`, `getChatRows`: the JS rows call of the reader's
+         * fast path. `getFullChat`, `getRecentChats`, `getChat`: the whole Lua reader, whichever path it takes; the
+         * Lua-side build is the wrapper entry minus the `...Main` and `...Rows` entries.
          * `listen:stringify`, `listen:lua:<mode>`, `listen:parse`: the three steps of an edit-mode call through
          * `callListenMain`. `mode:<mode>`: wall time of the Lua handler call of a run, awaits included, only for calls
          * where a Lua function was found and called. `engine:create`: Lua engine creation plus loading the wrapped code.
