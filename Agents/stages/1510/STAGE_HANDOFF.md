@@ -9,3 +9,6 @@ Branch `claude/1510-composer`: `src/ts/composerAutosize.ts` (+ test), `DefaultCh
 
 ## Owed
 - pcA R2 4x rows on the app with the Heavy Bench fixture, and the Note 9 typing row (both Note 9s leased elsewhere). If 4x p95 stays above the soft 50 ms target, the next candidate is containment on the message list (see MC-9040).
+
+## Gate 2
+r1 REJECT (width change with no text change left a stale tall box): fixed by recording `clientWidth` with the sized text (MC-9040 behaviour unchanged otherwise). r2 APPROVE. Reports in the maintainer scratch folder `%TEMP%\risu-b715\1510\` (gate2.md, gate2-r2.md). The test count is 8.
