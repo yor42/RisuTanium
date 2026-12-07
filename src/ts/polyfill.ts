@@ -12,9 +12,17 @@ import { isIOS } from "./platform";
 const rfdcClone = rfdc({
   circles:false,
 })
+
+/**
+ * The engine's own `structuredClone`, read when this module first runs. `main.ts` imports this module before
+ * `core-js/actual`, which replaces the global with its JS implementation even where the engine has a working one, so the
+ * global read later is the slower copy. Where the engine has none, the global stays the fallback.
+ */
+const engineStructuredClone: typeof structuredClone | undefined = typeof globalThis.structuredClone === 'function' ? globalThis.structuredClone : undefined
+
 export function safeStructuredClone<T>(data:T):T{
   try {
-      return structuredClone(data)
+      return (engineStructuredClone ?? structuredClone)(data)
   } catch (error) {
       return rfdcClone(data)
   }
