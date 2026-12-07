@@ -62,7 +62,7 @@ The chat Modules window greys out globally enabled modules, because they are alr
 
 ### Apply Module
 
-In the character settings panel, **Apply Module** opens the module list in a selection mode. Click the check button of a module to choose it. The app then copies the lorebook entries, regex scripts, and triggers of that module into the current character, after the ones the character already has. The copy is a separate set of data: later changes to the module do not reach the character, and the module is not enabled by this. Assets, Custom Toggles, Background Embedding, **Hide Icon UI**, and **Low Level Access** are not copied. In a group chat the button does nothing.
+In the character settings panel, **Apply Module** opens the module list in a selection mode. Click the check button of a module to choose it. The app then copies the lorebook entries, regex scripts, and triggers of that module into the current character, after the ones the character already has. The copy is a separate set of data: later changes to the module do not reach the character, and the module is not enabled by this. Assets, Custom Toggles, Background Embedding, **Hide Icon UI**, and **Low Level Access** are not copied. In a group chat, choosing a module copies nothing.
 
 <!-- src/ts/process/modules.ts (applyModule); src/lib/SideBars/CharConfigPanel.svelte -->
 
