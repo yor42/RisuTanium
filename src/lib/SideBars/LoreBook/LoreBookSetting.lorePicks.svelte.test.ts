@@ -23,9 +23,10 @@ vi.mock(import('src/ts/stores.svelte'), () => {
         selIdState: { selId: 0 },
     } as unknown as typeof import('src/ts/stores.svelte')
 })
-vi.mock('src/ts/platform', () => ({
-    get isMobile() { return h.mobile },
-}))
+vi.mock('src/ts/platform', async (importOriginal) => {
+    const original = await importOriginal<typeof import('src/ts/platform')>()
+    return Object.defineProperty({ ...original }, 'isMobile', { get: () => h.mobile, enumerable: true })
+})
 vi.mock('src/ts/process/lorebook.svelte', () => ({
     addLorebook: vi.fn(),
     addLorebookFolder: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('./LoreBookList.svelte', () => ({ default: () => {} }))
 vi.mock('src/ts/alert', () => ({ alertMd: vi.fn() }))
 
 import { language } from 'src/lang'
+import { setServiceKey } from 'src/ts/connections/serviceKeys'
 import { LORE_PICKS_RANGE } from 'src/ts/process/memory/chroMemory/lorePicks'
 import { chroLoreTrace } from 'src/ts/process/memory/chroMemory/traceStore'
 import type { ChroLoreTrace } from 'src/ts/process/memory/chroMemory/loreRecall'
@@ -75,6 +77,7 @@ async function show(): Promise<HTMLElement> {
 }
 
 const picksInput = (target: HTMLElement): HTMLInputElement | null => target.querySelector<HTMLInputElement>('input[type="number"][placeholder="3"]')
+const providerOf = (target: HTMLElement): string | null => Array.from(target.querySelectorAll('span')).map((s) => s.textContent ?? '').find((t) => /are sent to/.test(t)) ?? null
 const lineOf = (target: HTMLElement): string => Array.from(target.querySelectorAll('span')).map((s) => s.textContent ?? '').find((t) => /Keywords only|Checked on your next|As of your last/.test(t)) ?? ''
 
 function type(input: HTMLInputElement, value: string): void {
@@ -87,7 +90,7 @@ function leave(input: HTMLInputElement): void {
     flushSync()
 }
 
-function traceFor(chatKey: string, state: 'ready' | 'building', reason: string | null): Readonly<ChroLoreTrace> {
+function traceFor(chatKey: string, state: 'ready' | 'building' | 'off', reason: string | null): Readonly<ChroLoreTrace> {
     return {
         v: 1, chatKey, at: 0, ms: 0, mode: 'inject', outcome: 'placed',
         query: { chars: 0, terms: 0 },
@@ -145,10 +148,59 @@ describe('T12 classic Lore Plus picks input and status line', () => {
         expect(lineOf(await show())).toBe(language.loreStatusPhone)
     })
 
-    test('regression reproducer: an online embedding model says online models are not supported yet, trace or none', async () => {
+    test('regression reproducer (T12): a hosted model with a key names its provider and reads as ready to check; Voyage names Voyage AI', async () => {
         install(owner(), { hypaModel: 'openai3small' })
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        const target = await show()
+        expect(lineOf(target)).toBe('Checked on your next message.')
+        expect(providerOf(target)).toBe('Lorebook entries and the latest chat message are sent to OpenAI for matching by meaning.')
+        install(owner(), { hypaModel: 'voyageContext3' })
+        await setServiceKey(DBState.db, 'voyageApiKey', 'SYN-voy')
+        expect(providerOf(await show())).toBe('Lorebook entries and the latest chat message are sent to Voyage AI for matching by meaning.')
+    })
+
+    test('regression reproducer (T12b): a hosted model with no key says so and names no provider; typing a key turns the line to the next-message form', async () => {
+        install(owner(), { hypaModel: 'openai3small' })
+        const target = await show()
+        expect(lineOf(target)).toBe(language.loreStatusNoKey)
+        expect(providerOf(target)).toBeNull()
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        flushSync()
+        expect(lineOf(target)).toBe('Checked on your next message.')
+        expect(providerOf(target)).not.toBeNull()
+        await setServiceKey(DBState.db, 'supaMemoryKey', '   ')
+        flushSync()
+        expect(lineOf(target)).toBe(language.loreStatusNoKey)
+        expect(providerOf(target)).toBeNull()
+    })
+
+    test('regression reproducer (T12b): a key typed after a no-key send shows the old trace framed as of the last message until the next send', async () => {
+        install(owner(), { hypaModel: 'openai3small' })
+        chroLoreTrace.set(traceFor('c0:c0-chat-0', 'off', 'no-key'))
+        const target = await show()
+        expect(lineOf(target)).toBe(language.loreStatusNoKey)
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        flushSync()
+        expect(lineOf(target)).toBe(`As of your last message: ${language.loreStatusNoKey}`)
+    })
+
+    test('regression reproducer (T13): the custom model says it is unsupported, names no provider and ignores a trace', async () => {
+        install(owner(), { hypaModel: 'custom' })
         chroLoreTrace.set(traceFor('c0:c0-chat-0', 'ready', null))
-        expect(lineOf(await show())).toBe(language.loreStatusRemoteOff)
+        const target = await show()
+        expect(lineOf(target)).toBe(language.loreStatusCustomModel)
+        expect(providerOf(target)).toBeNull()
+    })
+
+    test('guard (T14): with Lore Plus or the experimental switch off, or a local model, no provider line is shown', async () => {
+        install(owner({ lorePlus: false }), { hypaModel: 'openai3small' })
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        expect(providerOf(await show())).toBeNull()
+        install(owner(), { hypaModel: 'openai3small', useExperimental: false })
+        await setServiceKey(DBState.db, 'supaMemoryKey', 'SYN-oai')
+        expect(providerOf(await show())).toBeNull()
+        install(owner(), { hypaModel: 'MiniLM' })
+        expect(providerOf(await show())).toBeNull()
     })
 
     test('regression reproducer: the owner trace is framed as of the last message and another owner trace is ignored', async () => {

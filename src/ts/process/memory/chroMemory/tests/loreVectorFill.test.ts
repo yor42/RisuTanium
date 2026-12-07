@@ -848,3 +848,35 @@ describe('E3 exits that do not change the work do not loop', () => {
         expect(readOnly.runs()).toBe(1)
     })
 })
+
+describe('T22 the embedder is resolved per owner and per batch', () => {
+    test('new rule: the resolver gets the owner key of the request, and an owner turned off after the first batch stops the job', async () => {
+        const owners: string[] = []
+        const source = conceptEmbedder(M)
+        let ownerOn = true
+        const cache = createLoreVectorCache({ hidden: () => false })
+        const fill = createLoreVectorFill(cache, {
+            embedder: (ownerKey: string): DenseEmbedderResult => {
+                owners.push(ownerKey)
+                return ownerOn ? { embedder: source, reason: null } : { embedder: null, reason: 'unavailable' }
+            },
+        })
+        live = fill
+        const es = entriesOf(40)
+        fill.prepare(M)
+        fill.request(reqOf(es, M, 'owner-x'))
+        // Turn the owner off once the first batch has landed; a later batch must not run.
+        const original = source.embedDocuments
+        source.embedDocuments = async (texts) => {
+            const out = await original(texts)
+            ownerOn = false
+            return out
+        }
+        await idle()
+        expect(owners.length).toBeGreaterThanOrEqual(2)
+        expect(new Set(owners)).toEqual(new Set(['owner-x']))
+        expect(countRows(source)).toBe(16)
+        await vi.advanceTimersByTimeAsync(10 * DENSE_IDLE_MS)
+        expect(countRows(source)).toBe(16)
+    })
+})

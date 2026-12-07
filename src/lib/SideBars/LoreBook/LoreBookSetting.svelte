@@ -10,7 +10,9 @@
     import Help from "src/lib/Others/Help.svelte";
     import { selectedCharID } from "src/ts/stores.svelte";
     import { clampLorePicks, LORE_PICKS_DEFAULT, LORE_PICKS_RANGE } from "src/ts/process/memory/chroMemory/lorePicks";
-    import { LORE_STATUS_REMOTE_DENSE, loreStatusOf, loreStatusText, ownerLoreTrace } from "src/ts/process/memory/chroMemory/loreStatus";
+    import { loreProviderNotice, loreStatusOf, loreStatusText, ownerLoreTrace } from "src/ts/process/memory/chroMemory/loreStatus";
+    import { LORE_REMOTE_DENSE } from "src/ts/process/memory/chroMemory/loreDense";
+    import { loreHasKey } from "src/ts/process/memory/chroMemory/loreSettingsGate";
     import { chroLoreTrace } from "src/ts/process/memory/chroMemory/traceStore";
     import { DEFAULT_HYPA_MODEL } from "src/ts/process/memory/embeddingModels";
     import { isMobile } from "src/ts/platform";
@@ -32,12 +34,20 @@
         event.currentTarget.value = value === null ? '' : String(value)
     }
 
-    const loreStatus = $derived(loreStatusText(loreStatusOf({
+    const loreDenseSettings = $derived({
         model: DBState.db.hypaModel || DEFAULT_HYPA_MODEL,
         mobile: isMobile,
-        remoteEnabled: LORE_STATUS_REMOTE_DENSE,
+        remoteEnabled: LORE_REMOTE_DENSE,
+        hasKey: loreHasKey(DBState.db.hypaModel || DEFAULT_HYPA_MODEL, DBState.db),
+    })
+    const loreStatus = $derived(loreStatusText(loreStatusOf({
+        ...loreDenseSettings,
         trace: ownerLoreTrace($chroLoreTrace, DBState.db.characters[$selectedCharID]?.chaId),
     })))
+    const providerLine = $derived.by(() => {
+        const notice = loreProviderNotice(loreDenseSettings)
+        return notice === null ? null : loreStatusText(notice)
+    })
 
     // An upstream card export writes `loreExt` as the card extensions, so the stored copy follows the option.
     function syncLoreExtFlag(name: 'risu_fullWordAsciiBoundary' | 'risu_cjkWordStart', on: boolean) {
@@ -162,6 +172,9 @@
         <span id="{uid}-lore-picks" class="text-textcolor mt-4 mb-2">{language.lorePlusMaxPicks}</span>
         <NumberInput size="sm" min={LORE_PICKS_RANGE.min} max={LORE_PICKS_RANGE.max} placeholder={String(LORE_PICKS_DEFAULT)} labelId="{uid}-lore-picks" bind:value={DBState.db.characters[$selectedCharID].loreMaxPicks} onChange={settlePicks} />
         <span class="text-textcolor2 text-sm">{loreStatus}</span>
+        {#if providerLine !== null}
+            <span class="text-textcolor2 text-sm">{providerLine}</span>
+        {/if}
     {/if}
 {/if}
 {#if submenu !== 2}

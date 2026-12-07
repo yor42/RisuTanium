@@ -5,7 +5,9 @@
     import { language } from '../../lang'
     import { buildLoreFlag, buildLoreNumber, buildUseGlobal, LORE_NUMBER_RANGE, type LoreFlag, type LoreNumber } from '../../ts/studio/edit/loreSettingsOps'
     import { clampLorePicks, LORE_PICKS_DEFAULT, LORE_PICKS_RANGE } from '../../ts/process/memory/chroMemory/lorePicks'
-    import { LORE_STATUS_REMOTE_DENSE, loreStatusOf, loreStatusText, ownerLoreTrace } from '../../ts/process/memory/chroMemory/loreStatus'
+    import { loreProviderNotice, loreStatusOf, loreStatusText, ownerLoreTrace } from '../../ts/process/memory/chroMemory/loreStatus'
+    import { LORE_REMOTE_DENSE } from '../../ts/process/memory/chroMemory/loreDense'
+    import { loreHasKey } from '../../ts/process/memory/chroMemory/loreSettingsGate'
     import { chroLoreTrace } from '../../ts/process/memory/chroMemory/traceStore'
     import { DEFAULT_HYPA_MODEL } from '../../ts/process/memory/embeddingModels'
     import { isMobile } from '../../ts/platform'
@@ -41,12 +43,20 @@
     const showLorePlus = $derived(DBState.db.useExperimental === true)
     // The picks input and the status line exist only while Lore Plus is on, inside the experimental block.
     const lorePlusOn = $derived(showLorePlus && live?.lorePlus === true)
-    const statusText = $derived(loreStatusText(loreStatusOf({
+    const loreDenseSettings = $derived({
         model: DBState.db.hypaModel || DEFAULT_HYPA_MODEL,
         mobile: isMobile,
-        remoteEnabled: LORE_STATUS_REMOTE_DENSE,
+        remoteEnabled: LORE_REMOTE_DENSE,
+        hasKey: loreHasKey(DBState.db.hypaModel || DEFAULT_HYPA_MODEL, DBState.db),
+    })
+    const statusText = $derived(loreStatusText(loreStatusOf({
+        ...loreDenseSettings,
         trace: ownerLoreTrace($chroLoreTrace, live?.chaId),
     })))
+    const providerLine = $derived.by(() => {
+        const notice = loreProviderNotice(loreDenseSettings)
+        return notice === null ? null : loreStatusText(notice)
+    })
 
     // The section is collapsed until opened. A history focus on LorePlus opens it for that placement only: the next tap on
     // the header decides from what is shown.
@@ -236,6 +246,9 @@
                             </div>
                         </div>
                         <p data-part="studio-lore-plus-status" class="text-sm text-textcolor2">{statusText}</p>
+                        {#if providerLine !== null}
+                            <p data-part="studio-lore-plus-privacy" class="text-sm text-textcolor2">{providerLine}</p>
+                        {/if}
                     {/if}
                 {/if}
             </div>

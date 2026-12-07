@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
     mobile: false,
-    db: { hypaModel: 'MiniLM' as string },
+    db: { hypaModel: 'MiniLM' as string, connections: [] as Array<Record<string, unknown>> },
 }))
 
 vi.mock('src/ts/platform', () => ({
@@ -20,9 +20,13 @@ vi.mock('localforage', () => ({ default: { createInstance: () => ({ getItem: vi.
 
 import { language } from 'src/lang'
 import { FORK_ONLY_HYPA_MODELS, UPSTREAM_HYPA_MODELS, type HypaModel } from '../../embeddingModels'
-import { isLocalHypaModel, LORE_REMOTE_DENSE, loreEmbedder, resetDenseEmbedderForTests, type DenseProcessor } from '../denseEmbedder'
+import { setServiceKey } from 'src/ts/connections/serviceKeys'
+import type { Database } from 'src/ts/storage/database.svelte'
+import { isLocalHypaModel, loreEmbedder, resetDenseEmbedderForTests, type DenseProcessor } from '../denseEmbedder'
+import { loreDenseFloor } from '../loreDense'
+import { loreKeySlot } from '../loreSettingsGate'
 import type { ChroLoreTrace, LoreDenseStatus } from '../loreRecall'
-import { denseReasonText, loreDenseLine, loreStaticRefusal, loreStatusOf, loreStatusText, LORE_STATUS_REMOTE_DENSE, ownerLoreTrace, type LoreStatusKey } from '../loreStatus'
+import { denseReasonText, loreDenseLine, loreProviderNotice, loreStaticRefusal, loreStatusOf, loreStatusText, LORE_REASON_KEYS, LORE_REMOTE_PROVIDERS, ownerLoreTrace, type LoreStatusKey } from '../loreStatus'
 
 const ALL_MODELS: HypaModel[] = [...UPSTREAM_HYPA_MODELS, ...FORK_ONLY_HYPA_MODELS]
 
@@ -44,13 +48,14 @@ function traceOf(chatKey: string, status: LoreDenseStatus | undefined): Readonly
     }
 }
 
-const ok = { model: 'MiniLM', mobile: false, remoteEnabled: false }
+const ok = { model: 'MiniLM', mobile: false, remoteEnabled: false, hasKey: true }
 const text = (key: LoreStatusKey, params: Record<string, string> = {}) => loreStatusText({ key, params })
 
 beforeEach(() => {
     resetDenseEmbedderForTests()
     h.mobile = false
     h.db.hypaModel = 'MiniLM'
+    h.db.connections = []
 })
 
 describe('T10 the dense status line (new-behaviour guard)', () => {
@@ -72,6 +77,7 @@ describe('T10 the dense status line (new-behaviour guard)', () => {
             ['off', 'no-candidates', 'loreStatusNoCandidates'],
             ['off', 'local-model-on-phone', 'loreStatusPhone'],
             ['off', 'remote-not-enabled', 'loreStatusRemoteOff'],
+            ['off', 'no-key', 'loreStatusNoKey'],
             ['off', 'no-floor', 'loreStatusKeywordsOnly'],
             ['off', 'unavailable', 'loreStatusKeywordsOnly'],
             ['off', 'internal', 'loreStatusKeywordsOnly'],
@@ -112,14 +118,60 @@ describe('T10 the dense status line (new-behaviour guard)', () => {
         expect(loreStatusText(line)).toBe('As of your last message: Matching by keywords and meaning.')
     })
 
-    test('a static refusal wins over a stale ready trace: phone, online model, and a model with no floor', () => {
+    test('regression reproducer (T6): a hosted model with the switch on and a key reads as of the last message, not as keywords only', () => {
         const ready = traceOf('c1:chat', dense('ready', null))
-        expect(loreStatusOf({ model: 'MiniLM', mobile: true, remoteEnabled: false, trace: ready }).key).toBe('loreStatusPhone')
-        expect(loreStatusOf({ model: 'openai3small', mobile: false, remoteEnabled: false, trace: ready }).key).toBe('loreStatusRemoteOff')
-        expect(loreStatusOf({ model: 'openai3small', mobile: true, remoteEnabled: false, trace: ready }).key).toBe('loreStatusRemoteOff')
-        expect(loreStatusOf({ model: 'openai3small', mobile: false, remoteEnabled: true, trace: ready }).key).toBe('loreStatusKeywordsOnly')
-        expect(loreStatusOf({ model: 'MiniLM', mobile: false, remoteEnabled: false, trace: ready }).key).toBe('loreStatusAsOf')
-        expect(loreStaticRefusal({ model: 'MiniLM', mobile: false, remoteEnabled: false })).toBeNull()
+        const line = loreStatusOf({ model: 'openai3small', mobile: false, remoteEnabled: true, hasKey: true, trace: ready })
+        expect(line.key).toBe('loreStatusAsOf')
+        expect(loreStatusText(line)).toBe('As of your last message: Matching by keywords and meaning.')
+    })
+
+    test('regression reproducer (T7): custom reads as unsupported with the switch on and as switched off with it off; a trace never overrides either', () => {
+        const ready = traceOf('c1:chat', dense('ready', null))
+        expect(loreStatusOf({ model: 'custom', mobile: false, remoteEnabled: true, hasKey: true, trace: ready }).key).toBe('loreStatusCustomModel')
+        expect(loreStatusOf({ model: 'custom', mobile: true, remoteEnabled: true, hasKey: false, trace: null }).key).toBe('loreStatusCustomModel')
+        expect(loreStatusOf({ model: 'custom', mobile: false, remoteEnabled: false, hasKey: true, trace: ready }).key).toBe('loreStatusRemoteOff')
+        expect(loreStaticRefusal({ model: 'custom', mobile: false, remoteEnabled: true, hasKey: true })).toBe('loreStatusCustomModel')
+    })
+
+    test('new rule (T7b): a missing key reads as no key for a hosted model; remote off, phone and custom win; a local model ignores the key', () => {
+        const ready = traceOf('c1:chat', dense('ready', null))
+        expect(loreStatusOf({ model: 'openai3small', mobile: false, remoteEnabled: true, hasKey: false, trace: ready }).key).toBe('loreStatusNoKey')
+        expect(loreStatusOf({ model: 'voyageContext3', mobile: true, remoteEnabled: true, hasKey: false, trace: null }).key).toBe('loreStatusNoKey')
+        expect(loreStatusOf({ model: 'openai3small', mobile: false, remoteEnabled: false, hasKey: false, trace: ready }).key).toBe('loreStatusRemoteOff')
+        expect(loreStatusOf({ model: 'MiniLM', mobile: true, remoteEnabled: false, hasKey: false, trace: ready }).key).toBe('loreStatusPhone')
+        expect(loreStatusOf({ model: 'MiniLM', mobile: false, remoteEnabled: false, hasKey: false, trace: ready }).key).toBe('loreStatusAsOf')
+        expect(loreStatusOf({ model: 'nonsense', mobile: false, remoteEnabled: true, hasKey: true, trace: ready }).key).toBe('loreStatusKeywordsOnly')
+        expect(loreStaticRefusal({ model: 'MiniLM', mobile: false, remoteEnabled: false, hasKey: true })).toBeNull()
+    })
+
+    test('new rule (T8): the provider notice names OpenAI for three models and Voyage AI for one, and is null whenever the refusal is not', () => {
+        const on = { mobile: false, remoteEnabled: true, hasKey: true }
+        for (const model of ['ada', 'openai3small', 'openai3large']) {
+            expect(loreProviderNotice({ model, ...on }), model).toEqual({ key: 'lorePrivacyProvider', params: { provider: 'OpenAI' } })
+        }
+        expect(loreProviderNotice({ model: 'voyageContext3', ...on })).toEqual({ key: 'lorePrivacyProvider', params: { provider: 'Voyage AI' } })
+        for (const model of ['custom', 'nonsense', ...ALL_MODELS.filter(isLocalHypaModel)]) {
+            expect(loreProviderNotice({ model, ...on }), model).toBeNull()
+        }
+        expect(loreProviderNotice({ model: 'openai3small', ...on, remoteEnabled: false })).toBeNull()
+        expect(loreProviderNotice({ model: 'openai3small', ...on, hasKey: false })).toBeNull()
+        expect(loreProviderNotice({ model: 'ada', ...on, mobile: true })).not.toBeNull()
+        expect(loreStatusText({ key: 'lorePrivacyProvider', params: { provider: 'OpenAI' } })).toBe('Lorebook entries and the latest chat message are sent to OpenAI for matching by meaning.')
+    })
+
+    test('new rule (T9): every model that is not local and has a floor row has a provider and a key slot', () => {
+        for (const model of ALL_MODELS) {
+            if (isLocalHypaModel(model) || loreDenseFloor(model) === null) continue
+            expect(Object.prototype.hasOwnProperty.call(LORE_REMOTE_PROVIDERS, model), model).toBe(true)
+            expect(loreKeySlot(model), model).not.toBeNull()
+        }
+    })
+
+    test('a static refusal wins over a stale ready trace: phone and a model with no floor', () => {
+        const ready = traceOf('c1:chat', dense('ready', null))
+        expect(loreStatusOf({ model: 'MiniLM', mobile: true, remoteEnabled: false, hasKey: true, trace: ready }).key).toBe('loreStatusPhone')
+        expect(loreStatusOf({ model: 'openai3small', mobile: false, remoteEnabled: false, hasKey: true, trace: ready }).key).toBe('loreStatusRemoteOff')
+        expect(loreStatusOf({ model: 'MiniLM', mobile: false, remoteEnabled: false, hasKey: true, trace: ready }).key).toBe('loreStatusAsOf')
     })
 
     test('only the owner prefix of the chat key selects the trace', () => {
@@ -131,21 +183,32 @@ describe('T10 the dense status line (new-behaviour guard)', () => {
         expect(ownerLoreTrace(null, 'c1')).toBeNull()
     })
 
-    test('the settings pages assume the same remote switch the embedder gate ships with', () => {
-        expect(LORE_STATUS_REMOTE_DENSE).toBe(LORE_REMOTE_DENSE)
-    })
-
-    test('the static refusal agrees with the embedder gate for every model, on a phone and off it', () => {
+    test('regression reproducer (T10): the static refusal agrees with the real embedder gate for every model, switch, platform and key state', async () => {
         const processor = { getEmbeds: async () => [[1]], embedDocuments: async () => [] } as unknown as DenseProcessor
-        for (const model of ALL_MODELS) {
-            for (const mobile of [false, true]) {
-                h.mobile = mobile
-                h.db.hypaModel = model
-                const gate = loreEmbedder(false, () => processor)
-                const refusal = loreStaticRefusal({ model, mobile, remoteEnabled: false })
-                expect(refusal === 'loreStatusRemoteOff', `${model} mobile=${mobile} remote`).toBe(gate.reason === 'remote-not-enabled')
-                expect(refusal === 'loreStatusPhone', `${model} mobile=${mobile} phone`).toBe(gate.reason === 'local-model-on-phone')
-                expect(isLocalHypaModel(model), model).toBe(!(refusal === 'loreStatusRemoteOff'))
+        const asKey = (reason: string | null, model: string): LoreStatusKey | null => {
+            if (reason === null) return null
+            // custom has no floor row, so the gate says no-floor while the settings name the custom model on its own.
+            if (reason === 'no-floor' && model === 'custom') return 'loreStatusCustomModel'
+            return LORE_REASON_KEYS[reason] ?? null
+        }
+        for (const remote of [true, false]) {
+            for (const model of ALL_MODELS) {
+                for (const mobile of [false, true]) {
+                    for (const keyed of [true, false]) {
+                        h.mobile = mobile
+                        h.db.hypaModel = model
+                        h.db.connections = []
+                        if (keyed) {
+                            await setServiceKey(h.db as unknown as Database, 'supaMemoryKey', 'SYN-openai')
+                            await setServiceKey(h.db as unknown as Database, 'voyageApiKey', 'SYN-voyage')
+                        }
+                        const label = `${model} remote=${remote} mobile=${mobile} keyed=${keyed}`
+                        const gate = loreEmbedder(remote, () => processor)
+                        const refusal = loreStaticRefusal({ model, mobile, remoteEnabled: remote, hasKey: keyed || loreKeySlot(model) === null })
+                        expect(refusal === null, label).toBe(gate.embedder !== null)
+                        expect(refusal, label).toBe(asKey(gate.reason, model))
+                    }
+                }
             }
         }
     })
