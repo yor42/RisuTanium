@@ -40,8 +40,6 @@ build
 # Only the two named evidence directories are gitignored; the rest remains tracked.
 Agents
 docs
-# Kept from when tokens.ts imported docs/design; the files it bundles now live in src/ts/themePack/reference, and no file the build imports reads docs/design.
-!docs/design
 src-tauri
 util
 # vite.config.ts imports the dev:server plugin, so every build needs it.
