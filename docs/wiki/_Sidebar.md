@@ -20,6 +20,7 @@
   - [[Lua API Reference]]
 - [[Trigger Script]]
 - [[Regex Script]]
+- [[Bot Patterns]]
 - [[Chat Commands]]
 - [[Lorebook]]
 

@@ -1,7 +1,7 @@
 import type { MacroEntry } from '../studio/longText/macroIndex'
 
 /**
- * Renders the CBS function reference skill from the app's CBS function table. The text is a pure function of the
+ * Renders the CBS function reference skills (all functions, and the everyday subset) from the app's CBS function table. The text is a pure function of the
  * entries: sorted by name, no dates, no counts that a reader must keep in step, so the checked-in skill file stays
  * byte-equal to what this makes from the live table (the test fails otherwise).
  */
@@ -37,10 +37,42 @@ function renderEntry(entry: MacroEntry): string {
     return parts.join('')
 }
 
-export function renderCbsReference(entries: readonly MacroEntry[]): string {
+const COMMON_HEADER = `# Common CBS functions
+
+The everyday subset of the app's CBS function table. Write a call as \`{{name::argument::argument}}\`; names ignore case, spaces, underscores and hyphens, and an alias works like the name. Blocks such as #when and #each are in the cbs-basics skill. For any function not listed here, load the cbs-functions skill.
+
+`
+
+/**
+ * The functions the common skill lists: the ones the CBS guidance and the other skills use in their examples. Each name
+ * must be a public function of the live table; the test names any entry that is not.
+ */
+export const COMMON_CBS_FUNCTIONS: readonly string[] = [
+    'char', 'user', 'lastmessage', 'lastmessageid', 'chatindex',
+    'getvar', 'setvar', 'addvar', 'setdefaultvar', 'getglobalvar',
+    '?', 'calc', 'equal', 'contains', 'random', 'roll',
+    'replace', 'trim', 'length', 'date', 'unixtime',
+    'button', 'asset', 'moduleenabled', 'trigger_id',
+]
+
+function renderListed(header: string, entries: readonly MacroEntry[]): string {
     const listed = entries
         .filter((entry) => !entry.internalOnly)
         .slice()
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    return `${HEADER}${listed.map(renderEntry).join('\n')}\n`
+    return `${header}${listed.map(renderEntry).join('\n')}\n`
+}
+
+export function renderCbsReference(entries: readonly MacroEntry[]): string {
+    return renderListed(HEADER, entries)
+}
+
+export function renderCommonCbsReference(entries: readonly MacroEntry[]): string {
+    return renderListed(COMMON_HEADER, entries.filter((entry) => COMMON_CBS_FUNCTIONS.includes(entry.name)))
+}
+
+/** The names of the common list that have no public entry in the table. */
+export function missingCommonCbsFunctions(entries: readonly MacroEntry[]): string[] {
+    const live = new Set(entries.filter((entry) => !entry.internalOnly).map((entry) => entry.name))
+    return COMMON_CBS_FUNCTIONS.filter((name) => !live.has(name))
 }

@@ -4,11 +4,14 @@ import { describe, expect, test } from 'vitest'
 import { composeSkillFile, splitSkillText, type SkillFrontmatterResult } from '../frontmatter'
 import { bundledFor } from '../registry'
 import cbsBasics from '../bundled/cbs-basics/SKILL.md?raw'
+import cbsCommon from '../bundled/cbs-common/SKILL.md?raw'
 import cbsFunctions from '../bundled/cbs-functions/SKILL.md?raw'
 import triggersAndScripts from '../bundled/triggers-and-scripts/SKILL.md?raw'
 import regexScripts from '../bundled/regex-scripts/SKILL.md?raw'
 import lorebook from '../bundled/lorebook/SKILL.md?raw'
 import luaApi from '../bundled/lua-api/SKILL.md?raw'
+import botPatterns from '../bundled/bot-patterns/SKILL.md?raw'
+import modules from '../bundled/modules/SKILL.md?raw'
 import appHowto from '../bundled/app-howto/SKILL.md?raw'
 
 const file = (header: string, body = 'Body.\n'): string => `---\n${header}\n---\n${body}`
@@ -121,11 +124,14 @@ describe('splitSkillText', () => {
     test('T27 diagnostic: the registry fields equal what the yaml package reads from every bundled header', () => {
         const sources: Record<string, string> = {
             'cbs-basics': cbsBasics,
+            'cbs-common': cbsCommon,
             'cbs-functions': cbsFunctions,
             'triggers-and-scripts': triggersAndScripts,
             'regex-scripts': regexScripts,
             lorebook,
             'lua-api': luaApi,
+            'bot-patterns': botPatterns,
+            modules,
             'app-howto': appHowto,
         }
         const skills = bundledFor('iris')

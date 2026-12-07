@@ -119,6 +119,8 @@ If OUT starts with `@@`, or if the script has any bracket action (above), the sc
 The engine caches results for each combination of the active scripts, the input text, the modification type, the chat, and the current CBS state. Most calls share one cache. It holds up to 200 entries and evicts the oldest entry first. The pass that builds the prompt for a send has its own cache, so display and streaming work cannot evict it. That cache is limited by size, not by count: about 8 MiB. When it is full, the engine drops the entries of other chats or script sets first. If the new entry still does not fit, the engine does not store it. The engine does not cache a partial streamed reply. So repeated renders of the same text skip the rerun of every script.
 <!-- src/ts/process/scripts.ts:68-97 -->
 
+A Modify Display result is reused for a message that is already on screen, and a variable inside OUT is not part of what the engine checks, so the shown text can lag behind a changed variable (see the recipe section below).
+
 ## Related feature: Dynamic Assets
 
 The same pipeline also runs a fuzzy-match pass. The pass compares `{{asset-type::name}}`-style tags in the text with the asset names of the character or module (Dynamic Assets). The pass always runs for `editoutput`. It runs for `editdisplay` only if the "Dynamic Assets on Display" setting is on. It never runs for `editinput` or `editprocess`. This is a separate feature inside the same pipeline. It is not a Regex Script directive. For the syntax of the asset tag itself, see [[HTML Syntaxes]] and [[@ Syntaxes]].
@@ -128,6 +130,35 @@ The same pipeline also runs a fuzzy-match pass. The pass compares `{{asset-type:
 
 - The Import and Export of a script list produce JSON in the form `{"type":"regex","data":[...]}`. An import merges into the target list. It does not replace the list.
   <!-- src/ts/process/scripts.ts:30-66 -->
+
+## Recipe: keep a status block only in recent messages
+
+A status block in every old message costs tokens on every send. This script keeps the block in the newest messages and removes it from older ones, in the request only. The chat itself is not changed.
+
+- Type: Modify Request Data.
+- IN (adjust the tags to the ones your bot uses):
+
+```
+<status>[\s\S]*?</status>
+```
+
+- OUT:
+
+```
+{{#when::{{chatindex}}::>=::{{? {{lastmessageid}}-1}}}}$&{{/when}}
+```
+
+- Flag: the default (`g`).
+
+How it works: the script runs once for each message of the request, and `{{chatindex}}` is the place of that message in the chat. `{{lastmessageid}}` is the place of the newest message. `$&` puts the matched block back. The `#when` block keeps it only when the message is one of the last two, and removes it otherwise.
+
+- A normal send adds your message first. So the block stays in your newest message and in the message before it. Every older block is removed. A send from an empty box adds no message, so the window shifts back by one: the last two are then the last reply and the one before it.
+- The greeting counts as place -1. It loses its block, except on the first send of a chat. Then your message is place 0, and the greeting is one of the last two places.
+- After the replacement, the app reads the matched text as CBS again. Double braces inside a block are evaluated.
+- Regenerate and swipe were not checked. Test them before you rely on this.
+- It saves tokens only on the request side.
+
+Pitfall: do not try the same trick in Modify Display with `{{lastmessageid}}`. The app reuses a display result for a message that is on screen. The reuse does not look at `{{lastmessageid}}`, so an old block can stay visible until the display is reloaded. Hiding blocks on screen also saves no tokens. For how to reload the display from Lua, see [[Bot Patterns]].
 
 ## Worked examples
 
