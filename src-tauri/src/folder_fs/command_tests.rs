@@ -17,8 +17,8 @@ use tauri::Manager;
 use super::commands::{Ctx, PickReply, ReadOptions, RootsReply, WalkCapsArg};
 use super::fake::{logical, Fake, FinalMode};
 use super::roots::{
-    check_pick, check_root, new_state, roots_file_path, with_roots, EnvInput, FileState, FolderRoots, Policy, RawEnv,
-    RootsLock,
+    check_pick, check_root, is_roots_temp_name, new_state, roots_file_path, with_roots, EnvInput, FileState, FolderRoots,
+    Policy, RawEnv, RootsLock,
 };
 use super::walk::{self, WalkCaps, PER_FILE_MAX, TOTAL_MAX, WALK_MAX_BYTES, WALK_MAX_MS};
 use super::{Code, FolderFs, Kind, Meta, RealFs};
@@ -66,11 +66,12 @@ impl Drop for Scratch {
 /// scratch directory for the roots file.
 struct Rig {
     fake: Fake,
-    /// Owns the directory the roots file lives in.
-    _scratch: Scratch,
     lock: RootsLock,
     roots_path: PathBuf,
     env: EnvInput,
+    /// Owns the directory the roots file lives in. It is the last field so the
+    /// hold on the roots file drops before the directory is removed.
+    _scratch: Scratch,
 }
 
 impl Rig {
@@ -80,7 +81,6 @@ impl Rig {
         let roots_path = roots_file_path(&scratch.path().join("local"));
         Rig {
             fake,
-            _scratch: scratch,
             lock: new_state(),
             roots_path,
             env: Ok(RawEnv {
@@ -88,6 +88,7 @@ impl Rig {
                 app_local_data: logical("/appdata/risu"),
                 home: logical("/home/u"),
             }),
+            _scratch: scratch,
         }
     }
 
@@ -107,8 +108,24 @@ impl Rig {
         with_roots(&self.lock, &self.roots_path, |r| r.contains(root))
     }
 
+    /// The roots file's bytes: through the hold when there is one (a by-name read
+    /// of a held file is a sharing violation), by name otherwise. It never opens
+    /// the file, so it cannot start the hold. A read error on a hold fails the row.
     fn file_bytes(&self) -> Option<Vec<u8>> {
+        let guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(held) = guard.as_ref().and_then(|roots| roots.held_bytes()) {
+            return Some(held.expect("the hold reads back"));
+        }
         fs::read(&self.roots_path).ok()
+    }
+
+    /// The roots the file names, read as `file_bytes` reads it. A by-name
+    /// `FolderRoots::load` of a held file is `Unreadable`, which would make a
+    /// `!contains` assertion vacuous.
+    fn file_roots(&self) -> Vec<String> {
+        let bytes = self.file_bytes().expect("the roots file exists");
+        let json: Value = serde_json::from_slice(&bytes).expect("the roots file is JSON");
+        json["roots"].as_array().expect("a roots array").iter().map(|row| row["canon"].as_str().unwrap().to_owned()).collect()
     }
 
     fn plant(&self, bytes: &[u8]) {
@@ -127,8 +144,16 @@ struct Recorder<'a> {
     steps: RefCell<Vec<String>>,
     lock: Option<&'a RootsLock>,
     held_at_rename: RefCell<Vec<bool>>,
+    /// Fails every kind of rename.
     fail_rename: Cell<bool>,
-    /// The temp of each write, pushed on the first rename of that write only.
+    /// Fails only the old file's rename aside (kind A), the temp's rename onto
+    /// the target (kind B) or the side file's rename back (kind rollback).
+    fail_away: Cell<bool>,
+    fail_temp: Cell<bool>,
+    fail_back: Cell<bool>,
+    /// The side name of the write in progress, set by its rename aside.
+    side: RefCell<Option<PathBuf>>,
+    /// The temp of each write, pushed on the first temp rename of that write only.
     renamed_from: RefCell<Vec<PathBuf>>,
     /// Windows: at the first rename of each write, try to open the temp.
     #[cfg(windows)]
@@ -163,6 +188,10 @@ impl<'a> Recorder<'a> {
             lock,
             held_at_rename: RefCell::new(Vec::new()),
             fail_rename: Cell::new(false),
+            fail_away: Cell::new(false),
+            fail_temp: Cell::new(false),
+            fail_back: Cell::new(false),
+            side: RefCell::new(None),
             renamed_from: RefCell::new(Vec::new()),
             #[cfg(windows)]
             probe_at_rename: Cell::new(false),
@@ -183,10 +212,31 @@ impl<'a> Recorder<'a> {
         self.steps.borrow_mut().push(step.to_owned());
     }
 
-    /// Everything a rename of a roots temp records, and the refusal. A write whose
-    /// rename is retried calls this again with the same `from`; only the first
-    /// call of each write records, probes and attacks.
-    fn at_rename(&self, from: &Path) -> io::Result<()> {
+    /// Everything a rename of a roots write records, and the refusal. The kind
+    /// follows from the names: a `to` that is a roots temp name is the old file
+    /// renamed aside (`rename_away`), a `from` that is this write's side name is
+    /// the rollback (`rename_back`), anything else is the write's own temp renamed
+    /// onto the target (`rename`). A temp rename that is retried calls this again
+    /// with the same `from`; only the first call of each write records, probes and
+    /// attacks.
+    fn at_rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        let away = to.file_name().and_then(|name| name.to_str()).map_or(false, is_roots_temp_name);
+        let back = self.side.borrow().as_deref() == Some(from);
+        if away {
+            self.note("rename_away");
+            *self.side.borrow_mut() = Some(to.to_path_buf());
+            if self.fail_rename.get() || self.fail_away.get() {
+                return Err(io::Error::new(io::ErrorKind::Other, "rename refused"));
+            }
+            return Ok(());
+        }
+        if back {
+            self.note("rename_back");
+            if self.fail_rename.get() || self.fail_back.get() {
+                return Err(io::Error::new(io::ErrorKind::Other, "rename refused"));
+            }
+            return Ok(());
+        }
         self.note("rename");
         let first = !self.renamed_from.borrow().iter().any(|seen| seen == from);
         if first {
@@ -208,7 +258,7 @@ impl<'a> Recorder<'a> {
         } else {
             println!("NOTE rename retried for {}", from.display());
         }
-        if self.fail_rename.get() {
+        if self.fail_rename.get() || self.fail_temp.get() {
             return Err(io::Error::new(io::ErrorKind::Other, "rename refused"));
         }
         Ok(())
@@ -300,11 +350,11 @@ impl FileOps for Recorder<'_> {
         RealOps.sync_file(path)
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.at_rename(from)?;
+        self.at_rename(from, to)?;
         RealOps.rename(from, to)
     }
     fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
-        self.at_rename(from)?;
+        self.at_rename(from, to)?;
         RealOps.rename_open(file, from, to)
     }
     fn sync_dir(&self, dir: &Path) -> io::Result<()> {
@@ -718,9 +768,8 @@ fn folder_r17_pick_adds_and_persists_and_a_cancel_changes_nothing() {
     let reply = rig.pick("/work/proj");
     assert_eq!(reply, PickReply::Picked { canon: root_text(), label: "proj".to_owned(), kept: true });
     assert!(rig.consented(&root_text()));
-    let on_disk = FolderRoots::load(&rig.roots_path);
-    assert!(on_disk.contains(&root_text()));
-    assert_eq!(on_disk.file_state(), FileState::Loaded);
+    assert!(rig.file_roots().contains(&root_text()));
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::Loaded);
     let text = String::from_utf8(rig.file_bytes().unwrap()).unwrap();
     let json: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(json["v"], 1);
@@ -749,7 +798,7 @@ fn folder_r17_retain_narrows_and_never_adds_and_forget_removes_exactly_one() {
     assert!(rig.consented(&a) && rig.consented(&b) && !rig.consented(&c) && !rig.consented(&never));
     assert_eq!(ctx.forget(&a), RootsReply { roots: 1, kept: true });
     assert!(!rig.consented(&a) && rig.consented(&b));
-    let on_disk = FolderRoots::load(&rig.roots_path);
+    let on_disk = rig.file_roots();
     assert!(on_disk.contains(&b) && !on_disk.contains(&a) && !on_disk.contains(&c) && on_disk.len() == 1);
     // Forgetting an unknown root removes nothing.
     assert_eq!(ctx.forget(&never), RootsReply { roots: 1, kept: true });
@@ -762,7 +811,7 @@ fn folder_r17_forget_all_empties_memory_and_file() {
     let ctx = rig.ctx(&RealOps);
     assert_eq!(ctx.forget_all().unwrap(), super::commands::EmptyReply {});
     assert!(!rig.consented(&root_text()));
-    assert_eq!(FolderRoots::load(&rig.roots_path).len(), 0);
+    assert_eq!(rig.file_roots().len(), 0);
     assert_eq!(ctx.list(&root_text(), "", 10).err(), Some(Code::NotConsented));
 }
 
@@ -863,11 +912,14 @@ fn folder_r36_the_write_sweeps_only_roots_temps_and_renames_one_in_the_files_dir
     let steps = recorder.steps();
     assert_eq!(fs::read(dir.join(foreign)).unwrap(), b"foreign", "a store temp is not a roots temp: {steps:?}");
     let renamed_from = recorder.renamed_from.borrow().clone();
-    assert_eq!(renamed_from.len(), 1, "{renamed_from:?}");
-    let temp_name = renamed_from[0].file_name().unwrap().to_string_lossy().into_owned();
-    assert!(is_hand_written_roots_temp(&temp_name), "{temp_name}");
-    assert_ne!(temp_name, stale, "the write names its own temp");
-    assert_eq!(renamed_from[0].parent(), rig.roots_path.parent(), "the temp sits beside the file");
+    // Windows: the creation of the missing file at the first use, then the pick.
+    assert_eq!(renamed_from.len(), if cfg!(windows) { 2 } else { 1 }, "{renamed_from:?}");
+    for temp in &renamed_from {
+        let temp_name = temp.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(is_hand_written_roots_temp(&temp_name), "{temp_name}");
+        assert_ne!(temp_name, stale, "the write names its own temp");
+        assert_eq!(temp.parent(), rig.roots_path.parent(), "the temp sits beside the file");
+    }
     assert!(!dir.join(stale).exists(), "the stale roots temp is swept");
     let position = |step: &str| steps.iter().position(|s| s == step).unwrap_or_else(|| panic!("{step} missing in {steps:?}"));
     assert!(position("remove") < position("rename"), "leftovers go first: {steps:?}");
@@ -895,8 +947,17 @@ fn folder_r40_a_write_that_creates_directories_flushes_them_into_their_parents_a
     let steps = recorder.steps();
     let rename = steps.iter().position(|s| s == "rename").unwrap_or_else(|| panic!("rename missing in {steps:?}"));
     let flushes: Vec<usize> = steps.iter().enumerate().filter(|(_, s)| *s == "sync_dir").map(|(i, _)| i).collect();
-    assert_eq!(flushes.len(), 1 + missing, "{steps:?}");
+    // Windows: the first use creates the file (the write that makes the directories),
+    // then the pick replaces it with one more flush.
+    assert_eq!(flushes.len(), if cfg!(windows) { 2 + missing } else { 1 + missing }, "{steps:?}");
     assert!(flushes.iter().all(|at| *at > rename), "every flush follows the rename: {steps:?}");
+    if cfg!(windows) {
+        let away = steps.iter().position(|s| s == "rename_away").unwrap_or_else(|| panic!("rename_away missing in {steps:?}"));
+        assert!(
+            flushes[..1 + missing].iter().all(|at| *at < away),
+            "the creation's flushes precede the pick's rename aside: {steps:?}"
+        );
+    }
 }
 
 #[cfg(windows)]
@@ -909,10 +970,9 @@ fn folder_r39_during_a_roots_write_no_other_handle_opens_the_temp_or_renames_ove
     recorder.attack_at_rename.set(true);
     let ctx = rig.ctx(&recorder);
     let root = root_text();
-    let producer = [
-        format!(r#"{{"v":1,"roots":[{{"canon":{},"at":{}}}]}}"#, serde_json::to_string(&root).unwrap(), AT).into_bytes(),
-        br#"{"v":1,"roots":[]}"#.to_vec(),
-    ];
+    let with_root =
+        format!(r#"{{"v":1,"roots":[{{"canon":{},"at":{}}}]}}"#, serde_json::to_string(&root).unwrap(), AT).into_bytes();
+    let empty = br#"{"v":1,"roots":[]}"#.to_vec();
     let check = |write: usize, kept: bool| {
         let attack = recorder.attack_results.borrow()[write];
         assert!(attack.is_some(), "write {write}: another file was renamed onto the temp's name: {attack:?}");
@@ -925,11 +985,7 @@ fn folder_r39_during_a_roots_write_no_other_handle_opens_the_temp_or_renames_ove
             skipped("folder_r39 short name", "no 8.3 name on this volume");
         }
         assert!(kept, "write {write}: the roots write reported not kept");
-        assert_eq!(fs::read(&rig.roots_path).unwrap(), producer[write], "write {write}: the file holds the writer's bytes");
-        assert!(
-            !FolderRoots::load(&rig.roots_path).contains(&planted_root()),
-            "write {write}: the planted root was loaded"
-        );
+        assert!(!rig.file_roots().contains(&planted_root()), "write {write}: the planted root was loaded");
         let attacker = dir.join(format!("attacker-{write}.json"));
         assert_eq!(fs::read(&attacker).unwrap(), attacker_bytes(), "write {write}: the attacker file changed");
         fs::remove_file(&attacker).unwrap();
@@ -937,12 +993,16 @@ fn folder_r39_during_a_roots_write_no_other_handle_opens_the_temp_or_renames_ove
         assert!(!names.iter().any(|name| is_hand_written_roots_temp(name)), "write {write}: a roots temp is left: {names:?}");
     };
 
-    // First creation of the file, then a replace.
+    // The first use creates the file (write 0), then a replace by the pick (write 1)
+    // and another by the forget (write 2).
     let picked = ctx.pick(Some(logical("/work/proj")), AT).unwrap();
-    check(0, matches!(picked, PickReply::Picked { kept: true, .. }));
+    check(0, true);
+    check(1, matches!(picked, PickReply::Picked { kept: true, .. }));
+    assert_eq!(rig.file_bytes().unwrap(), with_root, "the pick's bytes");
     let forgotten = ctx.forget(&root);
-    check(1, forgotten.kept);
-    assert_eq!(recorder.attack_results.borrow().len(), 2, "one record for each write");
+    check(2, forgotten.kept);
+    assert_eq!(rig.file_bytes().unwrap(), empty, "the forget's bytes");
+    assert_eq!(recorder.attack_results.borrow().len(), 3, "one record for each write");
 }
 
 #[test]
@@ -957,7 +1017,8 @@ fn folder_r17_every_mutation_writes_while_the_allow_set_lock_is_held() {
     ctx.forget(&root_text());
     ctx.forget_all().unwrap();
     let held = recorder.held_at_rename.borrow().clone();
-    assert_eq!(held.len(), 5, "one write for each mutation");
+    // Windows: the first use also creates the file, under the same lock.
+    assert_eq!(held.len(), if cfg!(windows) { 6 } else { 5 }, "one write for each mutation");
     assert!(held.iter().all(|h| *h), "the lock was free during a rename: {held:?}");
     // The lock is released afterwards.
     assert!(rig.lock.try_lock().is_ok());
@@ -984,7 +1045,11 @@ fn folder_r17_failure_replies_pick_forget_retain_and_forget_all() {
     assert_eq!(ctx.retain(&[]), RootsReply { roots: 0, kept: false });
     assert!(!rig.consented(&root_text()));
     // The file still names the first root: the failed writes changed nothing.
-    assert!(FolderRoots::load(&rig.roots_path).contains(&root_text()));
+    assert!(rig.file_roots().contains(&root_text()));
+    // A failed write keeps the file's state, and on Windows the hold.
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::Loaded);
+    #[cfg(windows)]
+    assert_eq!(open_code(&read_options(), &rig.roots_path), Some(32), "the file is still held");
     // forget_all answers io and still empties memory
     rig.pick("/work/proj");
     assert!(rig.consented(&root_text()));
@@ -1361,7 +1426,13 @@ fn folder_r35_an_old_roots_file_is_never_read_and_never_touched() {
     let env: EnvInput = Ok(RawEnv { app_data, app_local_data: app_local, home: dirs.path().join("no-home") });
     let ctx = Ctx { fs: &RealFs, ops: &RealOps, lock: &lock, roots_path: &roots_path, env: &env, policy: Policy::host() };
     assert_eq!(ctx.list(&text, "", 10).err(), Some(Code::NotConsented));
-    assert_eq!(with_roots(&lock, &roots_path, |r| r.file_state()), FileState::Missing);
+    if cfg!(windows) {
+        // The start creates the empty v1 file and holds it; the old file is not read.
+        assert_eq!(with_roots(&lock, &roots_path, |r| r.file_state()), FileState::Loaded);
+        assert!(roots_path.exists());
+    } else {
+        assert_eq!(with_roots(&lock, &roots_path, |r| r.file_state()), FileState::Missing);
+    }
     assert_eq!(entries_with_bytes(&old_dir), before, "a read left the old file alone");
 
     let reply = ctx.pick(Some(canon), AT).unwrap();
@@ -1467,10 +1538,648 @@ fn folder_r33b_planted_short_spellings_do_not_block_a_pick_and_are_left_alone() 
     let reply = rig.pick("/work/proj");
 
     assert_eq!(reply, PickReply::Picked { canon: root_text(), label: "proj".to_owned(), kept: true });
-    assert!(FolderRoots::load(&rig.roots_path).contains(&root_text()));
+    assert!(rig.file_roots().contains(&root_text()));
     assert!(dir.join("FOLDER~1.JSO").is_dir());
     assert_eq!(fs::read(dir.join("FOLDER~1.TMP")).unwrap(), b"planted");
     if short_name(&rig.roots_path).as_deref() == Some(rig.roots_path.as_path()) {
         skipped("folder_r33b", "no short name for the roots file on this volume");
     }
+}
+
+// ---------------------------------------------------------------------------
+// R43 to R47: the roots file lifetime hold (#1532). The hold exists only on Windows.
+// ---------------------------------------------------------------------------
+
+/// The producer's bytes naming one root: compact, `v` then `roots`, a row's
+/// `canon` then `at`.
+#[cfg(windows)]
+fn producer_bytes(root: &str) -> Vec<u8> {
+    format!(r#"{{"v":1,"roots":[{{"canon":{},"at":{}}}]}}"#, serde_json::to_string(root).unwrap(), AT).into_bytes()
+}
+
+/// The raw OS error of an open with `options`, or `None` when it succeeds.
+#[cfg(windows)]
+fn open_code(options: &fs::OpenOptions, path: &Path) -> Option<i32> {
+    os_code(options.open(path).map(|_| ()))
+}
+
+#[cfg(windows)]
+fn read_options() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    options
+}
+
+#[cfg(windows)]
+fn write_options() -> fs::OpenOptions {
+    let mut options = fs::OpenOptions::new();
+    options.write(true);
+    options
+}
+
+/// The 8.3 spelling of an existing path, `None` when the volume has none.
+#[cfg(windows)]
+fn alias_of(path: &Path) -> Option<PathBuf> {
+    short_name(path).filter(|alias| alias != path)
+}
+
+/// The final path the system reports for an open handle.
+#[cfg(windows)]
+fn final_path_of(file: &fs::File) -> Option<PathBuf> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFinalPathNameByHandleW(file: *mut c_void, path: *mut u16, len: u32, flags: u32) -> u32;
+    }
+
+    let mut buffer = vec![0u16; 1024];
+    // SAFETY: `buffer` holds `len` units and the handle is open for the call.
+    let written = unsafe {
+        GetFinalPathNameByHandleW(file.as_raw_handle().cast::<c_void>(), buffer.as_mut_ptr(), buffer.len() as u32, 0)
+    };
+    if written == 0 || written as usize >= buffer.len() {
+        return None;
+    }
+    buffer.truncate(written as usize);
+    Some(PathBuf::from(OsString::from_wide(&buffer)))
+}
+
+/// The real file system with a hook at each handle rename of a roots write. The
+/// kind of a rename follows from its names: away (the target is renamed to a
+/// side name), the temp onto the target, or back (the side onto the target).
+#[cfg(windows)]
+struct Hooks {
+    target: PathBuf,
+    steps: RefCell<Vec<String>>,
+    side: RefCell<Option<PathBuf>>,
+    alias: RefCell<Option<PathBuf>>,
+    /// The raw error of a by-name open of the target at the temp rename, per write.
+    target_open_at_temp_rename: RefCell<Vec<Option<i32>>>,
+    /// The final path of the file a page-like create through the target's 8.3 name made.
+    alias_created: RefCell<Vec<PathBuf>>,
+    alias_create_errors: RefCell<Vec<String>>,
+    /// Keep a duplicate of the temp's handle at the temp rename.
+    duplicate_at_temp_rename: Cell<bool>,
+    duplicate: Cell<usize>,
+}
+
+#[cfg(windows)]
+impl Hooks {
+    fn new(target: PathBuf) -> Hooks {
+        Hooks {
+            target,
+            steps: RefCell::new(Vec::new()),
+            side: RefCell::new(None),
+            alias: RefCell::new(None),
+            target_open_at_temp_rename: RefCell::new(Vec::new()),
+            alias_created: RefCell::new(Vec::new()),
+            alias_create_errors: RefCell::new(Vec::new()),
+            duplicate_at_temp_rename: Cell::new(false),
+            duplicate: Cell::new(0),
+        }
+    }
+
+    fn note(&self, step: &str) {
+        self.steps.borrow_mut().push(step.to_owned());
+    }
+
+    /// Deletes what the alias creates made, after the write.
+    fn cleanup(&self) {
+        for path in self.alias_created.borrow().iter() {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+#[cfg(windows)]
+impl FileOps for Hooks {
+    fn create_synced(&self, temp: &Path, bytes: &[u8]) -> io::Result<()> {
+        RealOps.create_synced(temp, bytes)
+    }
+    fn create_empty(&self, temp: &Path) -> io::Result<()> {
+        RealOps.create_empty(temp)
+    }
+    fn append(&self, temp: &Path, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        RealOps.append(temp, offset, bytes)
+    }
+    fn sync_file(&self, path: &Path) -> io::Result<()> {
+        RealOps.sync_file(path)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealOps.rename(from, to)
+    }
+    fn rename_open(&self, file: &fs::File, from: &Path, to: &Path) -> io::Result<()> {
+        if to != self.target {
+            self.note("rename_away");
+            *self.alias.borrow_mut() = alias_of(&self.target);
+            *self.side.borrow_mut() = Some(to.to_path_buf());
+        } else if self.side.borrow().as_deref() == Some(from) {
+            self.note("rename_back");
+        } else {
+            self.note("rename");
+            self.target_open_at_temp_rename.borrow_mut().push(open_code(&read_options(), &self.target));
+            let alias = self.alias.borrow_mut().take();
+            if let Some(alias) = alias {
+                match fs::OpenOptions::new().write(true).create_new(true).open(&alias) {
+                    Ok(made) => match final_path_of(&made) {
+                        Some(path) => self.alias_created.borrow_mut().push(path),
+                        None => self.alias_create_errors.borrow_mut().push("no final path".to_owned()),
+                    },
+                    Err(error) => self.alias_create_errors.borrow_mut().push(error.to_string()),
+                }
+            }
+            if self.duplicate_at_temp_rename.get() {
+                self.duplicate.set(duplicate_handle(file));
+            }
+        }
+        RealOps.rename_open(file, from, to)
+    }
+    fn sync_dir(&self, dir: &Path) -> io::Result<()> {
+        self.note("sync_dir");
+        RealOps.sync_dir(dir)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        self.note("remove");
+        RealOps.remove(path)
+    }
+    fn sleep_ms(&self, ms: u64) {
+        RealOps.sleep_ms(ms)
+    }
+    fn temp_name(&self) -> String {
+        RealOps.temp_name()
+    }
+}
+
+/// A duplicate of `file`'s handle, as a raw value (0 when the call fails).
+#[cfg(windows)]
+fn duplicate_handle(file: &fs::File) -> usize {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn DuplicateHandle(
+            source_process: *mut c_void,
+            source: *mut c_void,
+            target_process: *mut c_void,
+            target: *mut *mut c_void,
+            access: u32,
+            inherit: i32,
+            options: u32,
+        ) -> i32;
+    }
+
+    const DUPLICATE_SAME_ACCESS: u32 = 2;
+    let mut duplicate: *mut c_void = std::ptr::null_mut();
+    // SAFETY: both process arguments are the current process pseudo handle, the source
+    // handle is open for the call and `duplicate` is a valid out pointer.
+    let done = unsafe {
+        let process = GetCurrentProcess();
+        DuplicateHandle(process, file.as_raw_handle().cast::<c_void>(), process, &mut duplicate, 0, 0, DUPLICATE_SAME_ACCESS)
+    };
+    if done == 0 {
+        0
+    } else {
+        duplicate as usize
+    }
+}
+
+#[cfg(windows)]
+fn assert_still_held(rig: &Rig, label: &str) {
+    let file = &rig.roots_path;
+    let parent = file.parent().unwrap();
+    assert_eq!(open_code(&read_options(), file), Some(32), "{label}: a by-name open of the file");
+    match alias_of(file) {
+        Some(alias) => assert_eq!(open_code(&read_options(), &alias), Some(32), "{label}: an open through the 8.3 name"),
+        None => skipped("folder_r45 alias", "no 8.3 name on this volume"),
+    }
+    assert!(fs::remove_dir_all(parent).is_err(), "{label}: a recursive remove of the directory");
+    assert!(file.exists(), "{label}: the file survives");
+}
+
+#[cfg(windows)]
+fn assert_write_hooks(hooks: &Hooks, dir: &Path, label: &str) {
+    let steps = hooks.steps.borrow().clone();
+    let at_temp = hooks.target_open_at_temp_rename.borrow().clone();
+    assert_eq!(at_temp, vec![Some(2)], "{label}: the target is absent, never open, when the temp is renamed in: {steps:?}");
+    if hooks.alias_created.borrow().is_empty() && hooks.alias_create_errors.borrow().is_empty() {
+        skipped("folder_r45 alias create", "no 8.3 name on this volume");
+    } else {
+        assert!(hooks.alias_create_errors.borrow().is_empty(), "{label}: {:?}", hooks.alias_create_errors.borrow());
+        for made in hooks.alias_created.borrow().iter() {
+            assert_ne!(made.file_name().unwrap(), ".folder-roots.json", "{label}: a page create took the live name");
+        }
+    }
+    hooks.cleanup();
+    let rename = steps.iter().position(|s| s == "rename").unwrap_or_else(|| panic!("{label}: no rename in {steps:?}"));
+    assert!(!steps[rename..].contains(&"remove".to_owned()), "{label}: a by-name removal follows the rename: {steps:?}");
+    let names: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(!names.iter().any(|name| is_hand_written_roots_temp(name)), "{label}: a roots temp is left: {names:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r43_a_started_session_holds_the_roots_file_against_every_other_handle() {
+    let rig = Rig::new(FinalMode::Some);
+    let root = root_text();
+    let plant = producer_bytes(&root);
+    rig.plant(&plant);
+    let ctx = rig.ctx(&RealOps);
+    assert!(ctx.check_root(&root).is_ok(), "the planted root is consented");
+
+    let file = rig.roots_path.clone();
+    let parent = file.parent().unwrap().to_path_buf();
+    match alias_of(&file) {
+        Some(alias) => {
+            assert_eq!(open_code(&read_options(), &alias), Some(32), "an open for reading through the 8.3 name");
+            assert_eq!(open_code(&write_options(), &alias), Some(32), "an open for writing through the 8.3 name");
+            assert_eq!(os_code(fs::remove_file(&alias)), Some(32), "a delete through the 8.3 name");
+        }
+        None => skipped("folder_r43 alias", "no 8.3 name on this volume"),
+    }
+    assert_eq!(open_code(&read_options(), &file), Some(32), "an open for reading by the long name");
+    assert_eq!(os_code(fs::remove_file(&file)), Some(32), "a delete by the long name");
+    assert_eq!(os_code(fs::rename(&file, parent.join("renamed.json"))), Some(32), "a rename of the file");
+    assert_eq!(os_code(fs::rename(&parent, parent.with_file_name("moved-local"))), Some(5), "a rename of the directory");
+    assert!(fs::remove_dir_all(&parent).is_err(), "a recursive remove of the directory");
+    assert!(rig.consented(&root));
+    assert_eq!(rig.file_bytes().unwrap(), plant, "the file survives");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r44_a_missing_file_is_created_empty_and_held_at_start() {
+    let rig = Rig::new(FinalMode::Some);
+    assert!(!with_roots(&rig.lock, &rig.roots_path, |r| r.contains(&root_text())));
+    assert!(rig.roots_path.exists(), "the file is created");
+    assert_eq!(open_code(&read_options(), &rig.roots_path), Some(32), "and held");
+    *rig.lock.lock().unwrap() = None;
+    assert_eq!(fs::read(&rig.roots_path).unwrap(), br#"{"v":1,"roots":[]}"#.to_vec());
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r45_the_file_stays_held_through_every_replacing_write() {
+    let rig = Rig::new(FinalMode::Some);
+    let dir = rig.roots_path.parent().unwrap().to_path_buf();
+    // The first hold comes from the start, not from a write.
+    rig.plant(&producer_bytes(&root_text()));
+    rig.fake.dir("/work/b");
+
+    let hooks = Hooks::new(rig.roots_path.clone());
+    rig.ctx(&hooks).pick(Some(logical("/work/b")), AT).unwrap();
+    assert_write_hooks(&hooks, &dir, "pick");
+    assert_still_held(&rig, "pick");
+
+    let hooks = Hooks::new(rig.roots_path.clone());
+    rig.ctx(&hooks).forget(&root_text());
+    assert_write_hooks(&hooks, &dir, "forget");
+    assert_still_held(&rig, "forget");
+
+    let hooks = Hooks::new(rig.roots_path.clone());
+    rig.ctx(&hooks).retain(&[]);
+    assert_write_hooks(&hooks, &dir, "retain");
+    assert_still_held(&rig, "retain");
+
+    let hooks = Hooks::new(rig.roots_path.clone());
+    rig.ctx(&hooks).forget_all().unwrap();
+    assert_write_hooks(&hooks, &dir, "forget_all");
+    assert_still_held(&rig, "forget_all");
+}
+
+/// Clears the read-only attribute when dropped, so the scratch directory can go.
+#[cfg(windows)]
+struct Unlock(PathBuf);
+
+#[cfg(windows)]
+impl Drop for Unlock {
+    fn drop(&mut self) {
+        if let Ok(meta) = fs::metadata(&self.0) {
+            let mut permissions = meta.permissions();
+            permissions.set_readonly(false);
+            let _ = fs::set_permissions(&self.0, permissions);
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r46_a_read_only_roots_file_is_not_honoured_and_not_replaced() {
+    let rig = Rig::new(FinalMode::Some);
+    let root = root_text();
+    let plant = producer_bytes(&root);
+    rig.plant(&plant);
+    let mut permissions = fs::metadata(&rig.roots_path).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&rig.roots_path, permissions).unwrap();
+    let _unlock = Unlock(rig.roots_path.clone());
+
+    let ctx = rig.ctx(&RealOps);
+    assert_eq!(ctx.check_root(&root).err(), Some(Code::NotConsented));
+    assert!(matches!(rig.pick("/work/proj"), PickReply::Picked { kept: false, .. }));
+    assert_eq!(ctx.forget_all().err(), Some(Code::Io));
+    drop(_unlock);
+    assert_eq!(rig.file_bytes().unwrap(), plant, "the saved bytes are untouched");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r47_a_file_another_process_holds_is_not_honoured_and_not_replaced() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let rig = Rig::new(FinalMode::Some);
+    let root = root_text();
+    let plant = producer_bytes(&root);
+    rig.plant(&plant);
+    let holder = fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&rig.roots_path).unwrap();
+    let ctx = rig.ctx(&RealOps);
+    assert!(!rig.consented(&root), "a file held past the retries is not honoured");
+    drop(holder);
+    assert_eq!(ctx.forget_all().err(), Some(Code::Io));
+    assert_eq!(rig.file_bytes().unwrap(), plant, "the saved bytes are untouched");
+    assert!(!rig.consented(&root));
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r48_a_directory_at_the_path_or_another_holder_leaves_the_file_alone() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // A directory where the file belongs: not held, the directory is untouched.
+    let rig = Rig::new(FinalMode::Some);
+    fs::create_dir_all(&rig.roots_path).unwrap();
+    assert!(matches!(rig.pick("/work/proj"), PickReply::Picked { kept: false, .. }));
+    assert!(rig.roots_path.is_dir());
+    assert_eq!(rig.ctx(&RealOps).forget_all().err(), Some(Code::Io));
+    assert!(rig.roots_path.is_dir());
+
+    // Another holder past the retries: nothing is written.
+    let rig = Rig::new(FinalMode::Some);
+    let plant = producer_bytes(&root_text());
+    rig.plant(&plant);
+    let holder = fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&rig.roots_path).unwrap();
+    assert!(matches!(rig.pick("/work/proj"), PickReply::Picked { kept: false, .. }));
+    drop(holder);
+    assert_eq!(rig.ctx(&RealOps).forget_all().err(), Some(Code::Io));
+    assert_eq!(rig.file_bytes().unwrap(), plant, "the saved bytes are untouched");
+}
+
+/// Whether two handles refer to the same kernel object. `CompareObjectHandles` is
+/// not in kernel32's import library, so it is bound from kernelbase directly.
+#[cfg(windows)]
+fn same_object(a: usize, b: usize) -> bool {
+    use std::ffi::c_void;
+
+    #[link(name = "kernelbase", kind = "raw-dylib")]
+    extern "system" {
+        fn CompareObjectHandles(first: *mut c_void, second: *mut c_void) -> i32;
+    }
+
+    // SAFETY: both values are open handles of this process for the call.
+    unsafe { CompareObjectHandles(a as *mut c_void, b as *mut c_void) != 0 }
+}
+
+#[cfg(windows)]
+fn close_handle(handle: usize) {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    // SAFETY: `handle` is a duplicate this test owns and closes once.
+    unsafe { CloseHandle(handle as *mut c_void) };
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r49_the_temp_handle_of_a_write_becomes_the_hold() {
+    let rig = Rig::new(FinalMode::Some);
+    rig.plant(&producer_bytes(&root_text()));
+    rig.fake.dir("/work/b");
+    let hooks = Hooks::new(rig.roots_path.clone());
+    hooks.duplicate_at_temp_rename.set(true);
+    rig.ctx(&hooks).pick(Some(logical("/work/b")), AT).unwrap();
+    let duplicate = hooks.duplicate.get();
+    assert_ne!(duplicate, 0, "the temp's handle was duplicated at its rename");
+    let held = with_roots(&rig.lock, &rig.roots_path, |r| r.held_raw()).expect("a hold");
+    let same = same_object(duplicate, held);
+    close_handle(duplicate);
+    assert!(same, "the hold is the temp's own handle, not a reopen by name");
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::Loaded);
+}
+
+#[cfg(windows)]
+fn dir_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> =
+        fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r50_a_failed_temp_rename_rolls_back_and_a_failed_rollback_leaves_the_file_not_held() {
+    // Case 0: the old file's rename aside fails; the old file stays at the target, still held.
+    let rig = Rig::new(FinalMode::Some);
+    rig.fake.dir("/work/b");
+    rig.pick("/work/proj");
+    let before = rig.file_bytes().unwrap();
+    let recorder = Recorder::new(None);
+    recorder.fail_away.set(true);
+    let reply = rig.ctx(&recorder).pick(Some(logical("/work/b")), AT).unwrap();
+    assert!(matches!(reply, PickReply::Picked { kept: false, .. }), "{reply:?}");
+    assert_eq!(rig.file_bytes().unwrap(), before, "the old bytes are untouched");
+    assert_eq!(open_code(&read_options(), &rig.roots_path), Some(32), "and held");
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::Loaded);
+    let dir = rig.roots_path.parent().unwrap();
+    assert_eq!(dir_names(dir), vec![".folder-roots.json".to_owned()], "no temp or side file is left");
+
+    // Case 1: only the temp's rename fails; the old file goes back, still held.
+    let rig = Rig::new(FinalMode::Some);
+    rig.fake.dir("/work/b");
+    rig.pick("/work/proj");
+    let before = rig.file_bytes().unwrap();
+    let recorder = Recorder::new(None);
+    recorder.fail_temp.set(true);
+    let reply = rig.ctx(&recorder).pick(Some(logical("/work/b")), AT).unwrap();
+    assert!(matches!(reply, PickReply::Picked { kept: false, .. }), "{reply:?}");
+    assert_eq!(recorder.steps().iter().filter(|s| *s == "rename_back").count(), 1, "{:?}", recorder.steps());
+    assert_eq!(rig.file_bytes().unwrap(), before, "the old bytes are back");
+    assert_eq!(open_code(&read_options(), &rig.roots_path), Some(32), "and held");
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::Loaded);
+    let dir = rig.roots_path.parent().unwrap();
+    assert_eq!(dir_names(dir), vec![".folder-roots.json".to_owned()], "no temp or side file is left");
+
+    // Case 2: the rollback fails too; nothing is held and nothing is written.
+    let rig = Rig::new(FinalMode::Some);
+    rig.fake.dir("/work/b");
+    rig.pick("/work/proj");
+    let recorder = Recorder::new(None);
+    recorder.fail_temp.set(true);
+    recorder.fail_back.set(true);
+    let reply = rig.ctx(&recorder).pick(Some(logical("/work/b")), AT).unwrap();
+    assert!(matches!(reply, PickReply::Picked { kept: false, .. }), "{reply:?}");
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::NotHeld);
+    assert_eq!(rig.ctx(&RealOps).forget_all().err(), Some(Code::Io));
+    let dir = rig.roots_path.parent().unwrap();
+    assert!(!rig.roots_path.exists(), "the target is absent");
+    let names = dir_names(dir);
+    assert_eq!(names.len(), 1, "one side file: {names:?}");
+    assert!(is_hand_written_roots_temp(&names[0]), "{names:?}");
+    // The next start sweeps the side file and creates an empty v1.
+    *rig.lock.lock().unwrap() = None;
+    assert!(!rig.consented(&root_text()));
+    assert_eq!(rig.file_bytes().unwrap(), br#"{"v":1,"roots":[]}"#.to_vec());
+    assert_eq!(dir_names(dir), vec![".folder-roots.json".to_owned()]);
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r51_the_hold_is_taken_while_the_app_builds_before_any_webview() {
+    let make_context = |directories: AppDirectoriesOverride| {
+        let mut context = mock_context(noop_assets());
+        context.config_mut().identifier = OWN.into();
+        context.config_mut().app.app_directories_override = Some(directories);
+        context
+    };
+
+    // The override resolves under the scratch directory without the plugin.
+    let dirs = Scratch::new();
+    let (_, local, directories) = app_dirs(dirs.path());
+    {
+        let app = mock_builder().build(make_context(directories)).expect("the plain mock app builds");
+        let resolved = super::commands::roots_path(app.path()).expect("the roots path resolves");
+        assert!(resolved.starts_with(dirs.path()), "{}", resolved.display());
+    }
+
+    // With the plugin, the state is filled and the file held by the end of the build.
+    let (_, _, directories) = app_dirs(dirs.path());
+    let app = mock_builder()
+        .manage(new_state())
+        .plugin(super::roots::hold_plugin::<MockRuntime>())
+        .build(make_context(directories))
+        .expect("the mock app with the hold builds");
+    let file = roots_file_path(&local);
+    assert!(app.state::<RootsLock>().lock().unwrap().is_some(), "the state is filled at build");
+    assert!(file.exists(), "the file is created at build");
+    assert_eq!(open_code(&read_options(), &file), Some(32), "and held");
+    assert_eq!(fs::read_dir(&local).unwrap().count(), 1, "nothing else is left in the directory");
+
+    // The hold goes before the scratch directory does.
+    *app.state::<RootsLock>().lock().unwrap() = None;
+    drop(app);
+
+    // A start-up open that fails is stored as `NotHeld`, so no folder command reopens
+    // the file inside the session.
+    let blocked = Scratch::new();
+    let (_, local, directories) = app_dirs(blocked.path());
+    fs::create_dir_all(roots_file_path(&local)).unwrap();
+    let app = mock_builder()
+        .manage(new_state())
+        .plugin(super::roots::hold_plugin::<MockRuntime>())
+        .build(make_context(directories))
+        .expect("the mock app builds when the hold fails");
+    let stored = app.state::<RootsLock>().lock().unwrap().as_ref().map(|r| r.file_state());
+    assert_eq!(stored, Some(FileState::NotHeld), "the state is stored at build, not left empty");
+    drop(app);
+}
+
+#[test]
+fn folder_r52_the_hold_plugin_is_registered_after_single_instance_and_outside_app_plugins() {
+    let text = include_str!("../lib.rs").replace("\r\n", "\n");
+    let app_plugins = text.find("pub fn app_plugins").expect("app_plugins");
+    let run = text.find("pub fn run()").expect("run");
+    let end = text.find("mod dependency_guard_tests").expect("the test module follows run");
+    assert!(app_plugins < run && run < end);
+    let plugins_body = &text[app_plugins..run];
+    let run_body = &text[run..end];
+    assert!(!plugins_body.contains("hold_plugin"), "the hold is not in app_plugins, which mock_app builds");
+    let single = run_body.find("tauri_plugin_single_instance::init").expect("single instance");
+    let hold = run_body.find("hold_plugin").expect("the hold plugin is registered in run");
+    let setup = run_body.find(".setup(").expect("setup");
+    assert!(single < hold && hold < setup, "single instance, then the hold, then setup: {single} {hold} {setup}");
+    assert!(run_body.contains("release_for_exit"), "the exit arm releases the hold");
+    let exit = run_body.find("RunEvent::Exit").expect("the exit arm");
+    let release = run_body.find("release_for_exit").unwrap();
+    assert!(exit < release);
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r53_a_holder_that_lets_go_during_the_start_ladder_does_not_cost_the_hold() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let rig = Rig::new(FinalMode::Some);
+    rig.plant(&producer_bytes(&root_text()));
+    let holder = fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&rig.roots_path).unwrap();
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        drop(holder);
+    });
+    let state = FolderRoots::open(&rig.roots_path, &RealOps);
+    releaser.join().unwrap();
+    assert_eq!(state.file_state(), FileState::Loaded);
+    assert!(state.contains(&root_text()));
+    assert!(state.held_raw().is_some(), "the hold was taken after the other holder let go");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r55_a_creation_that_fails_at_any_step_leaves_the_file_not_held_and_never_retries() {
+    // Case 1: the creation's rename fails, then would succeed.
+    let rig = Rig::new(FinalMode::Some);
+    rig.fake.dir("/work/b");
+    let recorder = Recorder::new(None);
+    recorder.fail_rename.set(true);
+    let reply = rig.ctx(&recorder).pick(Some(logical("/work/proj")), AT).unwrap();
+    assert!(matches!(reply, PickReply::Picked { kept: false, .. }), "{reply:?}");
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::NotHeld);
+    recorder.fail_rename.set(false);
+    let reply = rig.ctx(&recorder).pick(Some(logical("/work/b")), AT).unwrap();
+    assert!(matches!(reply, PickReply::Picked { kept: false, .. }), "a later pick does not create the file: {reply:?}");
+    assert_eq!(rig.ctx(&recorder).forget_all().err(), Some(Code::Io));
+    let dir = rig.roots_path.parent().unwrap();
+    assert_eq!(dir_names(dir), Vec::<String>::new(), "neither the file nor a temp");
+
+    // Case 2: a file where the roots directory belongs.
+    let rig = Rig::new(FinalMode::Some);
+    let local = rig.roots_path.parent().unwrap().to_path_buf();
+    fs::write(&local, b"not a directory").unwrap();
+    assert!(matches!(rig.pick("/work/proj"), PickReply::Picked { kept: false, .. }));
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::NotHeld);
+    fs::remove_file(&local).unwrap();
+    assert!(matches!(rig.pick("/work/proj"), PickReply::Picked { kept: false, .. }));
+    assert!(!rig.roots_path.exists(), "no roots file");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r56_a_write_with_no_hold_refuses_before_it_touches_the_disk() {
+    let rig = Rig::new(FinalMode::Some);
+    let mut roots = FolderRoots::load(&rig.roots_path);
+    assert_eq!(roots.file_state(), FileState::Missing);
+    assert!(!roots.add(root_text(), AT, &RealOps), "an unheld Missing state does not write");
+    let parent = rig.roots_path.parent().unwrap();
+    assert!(!parent.exists() || dir_names(parent).is_empty(), "no roots file or temp exists");
+}
+
+#[cfg(windows)]
+#[test]
+fn folder_r57_the_exit_release_frees_the_file_and_keeps_the_state_not_held() {
+    let rig = Rig::new(FinalMode::Some);
+    rig.fake.dir("/work/b");
+    rig.pick("/work/proj");
+    let before = rig.file_bytes().unwrap();
+    super::roots::release_for_exit(&rig.lock);
+    assert_eq!(with_roots(&rig.lock, &rig.roots_path, |r| r.file_state()), FileState::NotHeld);
+    assert_eq!(open_code(&read_options(), &rig.roots_path), None, "the file is free for a restart child");
+    let reply = rig.ctx(&RealOps).pick(Some(logical("/work/b")), AT).unwrap();
+    assert!(matches!(reply, PickReply::Picked { kept: false, .. }), "a late command does not reopen: {reply:?}");
+    assert_eq!(rig.file_bytes().unwrap(), before);
 }
