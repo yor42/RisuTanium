@@ -90,6 +90,27 @@ function liveRecord(id: string): McpServerRecord | null {
     return holders[0].read.record
 }
 
+/**
+ * Whether the workspace's enabled references offer `url` right now: the same test the listing applies (a first, resolvable
+ * reference whose live record builds exactly this URL from its current definition hash). Synchronous, so a gate can judge it
+ * with no await between the read and its decision.
+ */
+export function isServerOffered(workspaceId: string, url: string): boolean {
+    for (const resolved of resolveMcpRefs(workspaceConfigOf(workspaceId), DBState.db.utilityMcpServers)) {
+        if (resolved.shadowed || resolved.ref === null || resolved.current === undefined) {
+            continue
+        }
+        if (resolved.state !== 'ok' && resolved.state !== 'changed') {
+            continue
+        }
+        const record = liveRecord(resolved.ref.id)
+        if (record !== null && buildWorkspaceServerUrl({ kind: record.kind, id: record.id, hash: resolved.current.hash }) === url) {
+            return true
+        }
+    }
+    return false
+}
+
 /** The definition hash of the live record `entryId`, or null when it is gone, unreadable or held twice. Synchronous. */
 export function stdioDefHashNow(entryId: string): string | null {
     const record = liveRecord(entryId)

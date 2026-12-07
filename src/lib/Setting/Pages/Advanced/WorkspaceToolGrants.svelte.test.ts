@@ -49,6 +49,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 })
 
 import { language } from 'src/lang'
+import { defHash } from 'src/ts/process/mcp/library/mcpServerHash'
+import { readServerRecord } from 'src/ts/process/mcp/library/mcpServerRecord'
 import { revokeAllToolGrants, revokeToolGrant } from 'src/ts/process/mcp/toolGrants'
 import { DBState } from 'src/ts/stores.svelte'
 import WorkspaceToolGrants from './WorkspaceToolGrants.svelte'
@@ -201,6 +203,93 @@ describe('WorkspaceToolGrants', () => {
 
         expect(revokeToolGrant).toHaveBeenCalledWith('ws1', 'internal:other', 'write_file')
         expect(all(root, 'tool-grants-row')).toHaveLength(1)
+    })
+
+    describe('workspace-server rows', () => {
+        const CANARY = 'SECRET-CANARY-7f3a'
+        const server = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+            v: 1, id, kind: 'http', name, http: { url: `https://mcp.example.invalid/${id}` }, rev: '0'.repeat(32), createdAt: 1, updatedAt: 1, ...extra,
+        })
+        const urlFor = (raw: Record<string, unknown>, kind = 'http'): string => {
+            const read = readServerRecord(raw)
+            if (read.ok === false) throw new Error('fixture record unreadable')
+            return `wsmcp:${kind}/${String(raw.id)}/${defHash(read.record)}`
+        }
+        const STALE_HASH = 'f'.repeat(64)
+
+        test('(N) a current server row shows the record name as isolated text, its class label and no staleness; the raw class id never shows', async () => {
+            const live = server('srv', '<img src=x onerror=alert(1)>Docs')
+            DBState.db = { utilityWorkspaces: [{ id: 'ws1', name: 'Notes', createdAt: 0, files: [] }], utilityMcpServers: [live] } as unknown as Database
+            h.grants = [
+                { workspaceId: 'ws1', url: urlFor(live), tool: 'lookup', at: DAY, cap: 'network-mcp' },
+                { workspaceId: 'ws1', url: `wsmcp:stdio/srv/${STALE_HASH}`, tool: 'run_it', at: DAY, cap: 'stdio-call' },
+            ]
+            const root = await open()
+            const rows = all(root, 'tool-grants-row')
+
+            const name = all(rows[0], 'tool-grants-server')[0]
+            expect(name.tagName).toBe('BDI')
+            expect(name.textContent).toBe('<img src=x onerror=alert(1)>Docs')
+            expect(rows[0].querySelector('img')).toBeNull()
+            expect(all(rows[0], 'tool-grants-no-longer')).toHaveLength(0)
+            expect(all(rows[0], 'tool-grants-class')[0].textContent?.trim()).toBe(language.utility.toolGrants.classNetworkServer)
+            expect(all(rows[1], 'tool-grants-class')[0].textContent?.trim()).toBe(language.utility.toolGrants.classServerProgram)
+            expect(root.textContent).not.toContain('network-mcp')
+            expect(root.textContent).not.toContain('stdio-call')
+        })
+
+        test('(N) an edited definition, a missing record, an unreadable record and a shared id read "No longer applies"; a missing record is named "Removed server"; Revoke stays', async () => {
+            const edited = server('edited', 'Edited')
+            const broken = server('broken', 'Broken', { v: 9 })
+            DBState.db = {
+                utilityWorkspaces: [{ id: 'ws1', name: 'Notes', createdAt: 0, files: [] }],
+                utilityMcpServers: [edited, broken, server('twin', 'Twin A'), server('twin', 'Twin B')],
+            } as unknown as Database
+            h.grants = [
+                { workspaceId: 'ws1', url: `wsmcp:http/edited/${STALE_HASH}`, tool: 't1', at: DAY, cap: 'network-mcp' },
+                { workspaceId: 'ws1', url: `wsmcp:http/gone/${STALE_HASH}`, tool: 't2', at: DAY, cap: 'network-mcp' },
+                { workspaceId: 'ws1', url: `wsmcp:http/broken/${STALE_HASH}`, tool: 't3', at: DAY, cap: 'network-mcp' },
+                { workspaceId: 'ws1', url: `wsmcp:http/twin/${STALE_HASH}`, tool: 't4', at: DAY, cap: 'network-mcp' },
+            ]
+            const root = await open()
+            const rows = all(root, 'tool-grants-row')
+
+            for (const row of rows) {
+                expect(all(row, 'tool-grants-no-longer')[0].textContent).toBe(language.utility.toolGrants.noLongerApplies)
+                expect(row.querySelector('button')).not.toBeNull()
+            }
+            expect(all(rows[0], 'tool-grants-server')[0].textContent).toBe('Edited')
+            expect(all(rows[1], 'tool-grants-server')[0].textContent).toBe(language.utility.toolGrants.removedServer)
+            expect(all(rows[2], 'tool-grants-server')).toHaveLength(0)
+            expect(all(rows[3], 'tool-grants-server')).toHaveLength(0)
+        })
+
+        test('(N) revoking a stale server row calls the store with its URL and drops only that row; the list never prunes by itself', async () => {
+            DBState.db = { utilityWorkspaces: [{ id: 'ws1', name: 'Notes', createdAt: 0, files: [] }], utilityMcpServers: [] } as unknown as Database
+            const url = `wsmcp:http/gone/${STALE_HASH}`
+            h.grants = [
+                { workspaceId: 'ws1', url, tool: 'old', at: DAY, cap: 'network-mcp' },
+                { workspaceId: 'ws1', tool: 'write_file', at: DAY },
+            ]
+            const root = await open()
+            expect(all(root, 'tool-grants-row')).toHaveLength(2)
+
+            root.querySelectorAll('button')[0].click()
+            await settle()
+
+            expect(revokeToolGrant).toHaveBeenCalledWith('ws1', url, 'old')
+            expect(all(root, 'tool-grants-tool').map((node) => node.textContent)).toEqual(['write_file'])
+        })
+
+        test('(N) a canary in a record secret slot value never reaches the list', async () => {
+            const live = server('srv', 'Docs', { secrets: [{ id: 'mcp:srv:key', name: 'Key', key: CANARY, slot: 'key', use: 'bearer' }] })
+            DBState.db = { utilityWorkspaces: [{ id: 'ws1', name: 'Notes', createdAt: 0, files: [] }], utilityMcpServers: [live] } as unknown as Database
+            h.grants = [{ workspaceId: 'ws1', url: urlFor(live), tool: 'lookup', at: DAY, cap: 'network-mcp' }]
+            const root = await open()
+
+            expect(all(root, 'tool-grants-row')).toHaveLength(1)
+            expect(root.innerHTML).not.toContain(CANARY)
+        })
     })
 
     test('(N) Revoke all appears only with rows, is 44px by class, asks once, and a yes empties the list', async () => {

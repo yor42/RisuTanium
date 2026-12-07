@@ -4,6 +4,9 @@
     import { listToolGrants, revokeAllToolGrants, revokeToolGrant, type ToolGrantRow } from "src/ts/process/mcp/toolGrants";
     import { alertConfirm } from "src/ts/alert";
     import { DBState } from "src/ts/stores.svelte";
+    import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from "src/ts/process/mcp/workspaceServerUrl";
+    import { readServerList } from "src/ts/process/mcp/library/mcpServerRecord";
+    import { defHash } from "src/ts/process/mcp/library/mcpServerHash";
     import Button from "src/lib/UI/GUI/Button.svelte";
 
     const text = $derived(language.utility.toolGrants);
@@ -42,10 +45,39 @@
         await refresh();
     }
 
+    type ServerRowInfo = { name: string | null, removed: boolean, noLongerApplies: boolean };
+
+    /**
+     * What a workspace-server row says about its server: the record's name (a record text, rendered as text only), "Removed
+     * server" when the record is gone, and "No longer applies" when the grant's definition hash is no longer the record's
+     * (edited), the record is gone, unreadable or shared. Rendering only: a stale row is kept until the user revokes it.
+     */
+    function serverInfo(url: string): ServerRowInfo | null {
+        if (!isWorkspaceServerUrl(url)) {
+            return null;
+        }
+        const ref = parseWorkspaceServerUrl(url);
+        const list = readServerList(DBState.db.utilityMcpServers);
+        if (ref === null || list.ok === false) {
+            return { name: null, removed: false, noLongerApplies: true };
+        }
+        const holders = list.entries.filter((entry) => typeof entry.raw === "object" && entry.raw !== null && (entry.raw as { id?: unknown }).id === ref.id);
+        if (holders.length === 0) {
+            return { name: null, removed: true, noLongerApplies: true };
+        }
+        const holder = holders[0];
+        if (holders.length !== 1 || holder.shared || holder.read.ok === false) {
+            return { name: null, removed: false, noLongerApplies: true };
+        }
+        return { name: holder.read.record.name, removed: false, noLongerApplies: defHash(holder.read.record) !== ref.hash };
+    }
+
     function classText(cap: string | null): string | null {
         switch (cap) {
             case "workspace-write": return text.classWorkspaceWrite;
             case "workspace-delete": return text.classWorkspaceDelete;
+            case "network-mcp": return text.classNetworkServer;
+            case "stdio-call": return text.classServerProgram;
             default: return null;
         }
     }
@@ -76,6 +108,7 @@
                 </div>
                 <ul class="flex flex-col gap-2">
                     {#each group.tools as row (`${row.url}|${row.tool}`)}
+                        {@const info = serverInfo(row.url)}
                         <li class="flex flex-wrap items-center gap-2" data-testid="tool-grants-row">
                             <div class="flex min-w-0 flex-1 flex-col">
                                 <bdi class="break-all" data-testid="tool-grants-tool">{row.tool}</bdi>
@@ -84,7 +117,17 @@
                                         {#if classText(row.cap) !== null}{classText(row.cap)}{:else}<bdi class="break-all">{row.cap}</bdi>{/if}
                                     </span>
                                 {/if}
-                                {#if row.status === "stale"}
+                                {#if info !== null}
+                                    {#if info.removed}
+                                        <span class="text-sm text-textcolor2" data-testid="tool-grants-server">{text.removedServer}</span>
+                                    {:else if info.name !== null}
+                                        <bdi class="break-all text-sm text-textcolor2" data-testid="tool-grants-server">{info.name}</bdi>
+                                    {/if}
+                                    {#if info.noLongerApplies}
+                                        <span class="text-sm text-draculared" data-testid="tool-grants-no-longer">{text.noLongerApplies}</span>
+                                    {/if}
+                                {/if}
+                                {#if row.status === "stale" && !(info?.noLongerApplies ?? false)}
                                     <span class="text-sm text-draculared" data-testid="tool-grants-stale">{text.stale}</span>
                                 {/if}
                                 {#if row.exp !== null}

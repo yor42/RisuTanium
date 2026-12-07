@@ -19,6 +19,9 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: vi.fn
 vi.mock('src/lib/UI/PopupList.svelte', () => ({ default: class {} }))
 vi.mock('dompurify', () => ({ default: { addHook: vi.fn(), sanitize: (html: string) => html } }))
 vi.mock('../../../platform', () => ({ isTauri: false, isNodeServer: false }))
+vi.mock('../../../drive/restoreInProgress', () => ({ restoreInProgress: () => false }))
+vi.mock('../../../storage/pageStorageMode', () => ({ getPageStorageMode: () => ({ kind: 'store2' }) }))
+vi.mock('../../../skills/registry', () => ({ bundledFor: () => [] }))
 vi.mock('../../../storage/database.svelte', () => ({ getDatabase: () => ({}) }))
 vi.mock('../../../stores.svelte', async () => {
     const { writable } = await import('svelte/store')
@@ -44,13 +47,17 @@ import type { MCPClient as MCPClientType } from '../mcplib'
 
 const ORIGIN = 'https://mcp.example.invalid'
 const ENTRY = 'srv-1'
-const WS_URL = `wsmcp:http/${ENTRY}/${'a'.repeat(64)}`
+const WS = 'w'
+const WS2 = 'w2'
+/** The URL of the live record's current definition; set by the fixture once the record exists. */
+let WS_URL = ''
 
 type Call = { url: string, method: string, body: string | undefined }
 type Reply = (call: Call) => Response | Promise<Response>
 
 let mcp: typeof import('../mcp')
 let runClients: typeof import('../runServerClients')
+let deleteWorkspace: typeof import('../../utility/workspace/workspaceModel.svelte').deleteWorkspace
 let MCPClient: typeof MCPClientType
 let toolLoop: ToolLoopState
 let controller: AbortController
@@ -107,18 +114,19 @@ function silentSse(): Reply {
     }
 }
 
-async function store(reply: Reply) {
+/** Builds the run's client; `allowPrivate` is the transport's private-network read, which a test may defer, and `run` another run of the same server. */
+async function store(reply: Reply, allowPrivate: () => Promise<boolean> = async () => false, run: { loop: ToolLoopState, ws: string } = { loop: toolLoop, ws: WS }) {
     const seam = (async (url: string, arg: Parameters<typeof libraryNativeFetch>[1]) => {
         const call: Call = { url, method: arg.method, body: arg.body }
         calls.push(call)
         return reply(call)
     }) as typeof libraryNativeFetch
-    const created = await runClients.createRunServerClient(toolLoop, {
+    const created = await runClients.createRunServerClient(run.loop, {
         url: WS_URL,
         entryId: ENTRY,
-        stamp: runClients.readServerStamp(ENTRY, 'w'),
+        stamp: runClients.readServerStamp(ENTRY, run.ws),
         build: () => {
-            const transport = createLibraryTransport({ origin: ORIGIN, slots: [], allowPrivate: async () => false }, { fetch: seam, isTauri: true })
+            const transport = createLibraryTransport({ origin: ORIGIN, slots: [], allowPrivate }, { fetch: seam, isTauri: true })
             return { transport, client: new MCPClient(`${ORIGIN}/mcp`, { send: transport.send, oauth: 'off' }) }
         },
         connect: async ({ client }) => {
@@ -137,9 +145,29 @@ beforeEach(async () => {
     mcp = await import('../mcp')
     runClients = await import('../runServerClients')
     MCPClient = (await import('../mcplib')).MCPClient
+    // The records and refs are written by the real writers, in this module generation, so the gate's "still offered" test sees them.
+    const stores = await import('../../../stores.svelte')
+    const model = await import('../library/mcpServerModel.svelte')
+    const config = await import('../../utility/workspace/workspaceConfig')
+    const hash = await import('../library/mcpServerHash')
+    const toolLoopModule = await import('../../request/toolLoop')
+    // Imported after the reset, in the generation of `runServerClients`, so its invalidations move the counters the transport reads.
+    deleteWorkspace = (await import('../../utility/workspace/workspaceModel.svelte')).deleteWorkspace
+    ;(stores.DBState as unknown as { db: unknown }).db = { utilityWorkspaces: [{ id: WS, name: 'WS', createdAt: 1, files: [] }, { id: WS2, name: 'WS2', createdAt: 1, files: [] }] }
+    const added = model.addServerRecord({ kind: 'http', name: 'Docs', url: `${ORIGIN}/mcp` }, { newId: () => ENTRY, newRev: () => 'b'.repeat(32), now: () => 1 })
+    expect(added.ok).toBe(true)
+    expect(config.enableMcpServer(WS, ENTRY, 1).ok).toBe(true)
+    expect(config.enableMcpServer(WS2, ENTRY, 1).ok).toBe(true)
+    const record = (stores.DBState.db as unknown as { utilityMcpServers: Array<import('../library/mcpServerRecord').McpServerRecord> }).utilityMcpServers[0]
+    WS_URL = `wsmcp:http/${ENTRY}/${hash.defHash(record)}`
     controller = new AbortController()
     toolLoop = newToolLoop(controller.signal)
-    runClients.beginRunServerClients(toolLoop, 'w')
+    toolLoop.workspace = { id: WS }
+    toolLoop.advertised = new Set([
+        toolLoopModule.advertisedToolKey('echo', WS_URL),
+        toolLoopModule.advertisedToolKey('big', 'plugin:big'),
+    ])
+    runClients.beginRunServerClients(toolLoop, WS)
     calls = []
     vi.stubGlobal('document', new EventTarget())
     vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -182,7 +210,7 @@ describe('a call to a workspace server tool', () => {
 
         const answer = await mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
 
-        expect(textOf(answer)).toBe('Tool echo not found on any MCP')
+        expect(textOf(answer)).toBe('Tool echo was not run: its server was changed or removed during this reply. Start a new reply to use it.')
         expect(calls).toHaveLength(before)
         expect(Object.keys(mcp.MCPs)).toEqual([])
     })
@@ -204,8 +232,9 @@ describe('a call to a workspace server tool', () => {
         const stdio = await mcp.callMCPTool('echo', {}, { mcpURL: `wsmcp:stdio/${ENTRY}/${'a'.repeat(64)}`, toolLoop })
         const bad = await mcp.callMCPTool('echo', {}, { mcpURL: 'wsmcp:http/srv-1/short', toolLoop })
 
-        expect(textOf(stdio)).toBe('Tool echo not found on any MCP')
-        expect(textOf(bad)).toBe('Tool echo not found on any MCP')
+        // Neither URL is in the run's advertised set, so the gate refuses both before any dispatch.
+        expect(textOf(stdio)).toBe('Tool echo is not available.')
+        expect(textOf(bad)).toBe('Tool echo is not available.')
         expect(calls).toHaveLength(before)
     })
 
@@ -220,6 +249,42 @@ describe('a call to a workspace server tool', () => {
 
         expect(textOf(answer)).toBe('Error calling echo: the server connection was closed.')
         expect(calls).toHaveLength(sent)
+    })
+
+    test('T82 a workspace deleted while the call waits for the private-network read: nothing is sent and the call ends as closed; another workspace\'s run still sends', async () => {
+        const other = newToolLoop(new AbortController().signal)
+        other.workspace = { id: WS2 }
+        other.advertised = toolLoop.advertised
+        runClients.beginRunServerClients(other, WS2)
+        let held = false
+        let reached = false
+        let release = () => { }
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        await store(streamable([{ type: 'text', text: 'pong' }]), async () => {
+            if (held) {
+                reached = true
+                await gate
+            }
+            return false
+        })
+        await store(streamable([{ type: 'text', text: 'pong' }]), async () => false, { loop: other, ws: WS2 })
+        const toolCalls = () => calls.filter((call) => call.body?.includes('tools/call')).length
+        held = true
+
+        const pending = mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop })
+        // The window is reached before the deletion: a call that never got here cannot pass this test by accident.
+        await vi.waitFor(() => expect(reached).toBe(true))
+        expect(toolCalls()).toBe(0)
+        expect(deleteWorkspace(WS)).toBe(true)
+        release()
+        const answer = await pending
+
+        expect(textOf(answer)).toBe('Error calling echo: the server connection was closed.')
+        expect(toolCalls()).toBe(0)
+        const survivor = await mcp.callMCPTool('echo', {}, { mcpURL: WS_URL, toolLoop: other })
+        expect(textOf(survivor)).toBe('pong')
+        expect(toolCalls()).toBe(1)
+        runClients.endRunServerClients(other)
     })
 
     test('a Stop while the call waits ends it as stopped', async () => {

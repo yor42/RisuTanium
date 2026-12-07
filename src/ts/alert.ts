@@ -25,8 +25,8 @@ export interface ToolApprovalActionPart {
     path?: boolean
 }
 
-/** The classes "allow for this reply" can cover; the dialog words the button for the class. */
-export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete'
+/** The classes "allow for this reply" can cover, the two workspace file classes and the two workspace server classes; the dialog words the button for the class. */
+export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete' | 'network-mcp' | 'stdio-call'
 
 /**
  * What a tool approval shows. Everything comes from a model's tool call and renders as text only. Its answer is

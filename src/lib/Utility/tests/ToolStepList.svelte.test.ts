@@ -84,6 +84,26 @@ describe('ToolStepList', () => {
         expect(language.utility.steps.blockedByHook).toBe('blocked by hook')
     })
 
+    test('(R) a server-changed refusal says "server changed"; the other refusals keep their own words', () => {
+        const root = open([
+            { name: 'lookup', summary: '', redacted: '', outcome: 'refused', reason: 'server-changed' },
+            { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'deny-list' },
+            { name: 'write_file', summary: 'b.md', redacted: '', outcome: 'refused', reason: 'hook' },
+            { name: 'write_file', summary: 'c.md', redacted: '', outcome: 'refused' },
+            { name: 'lookup', summary: '', redacted: '', outcome: 'refused', reason: 'unadvertised' },
+        ])
+
+        expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([
+            language.utility.steps.serverChanged,
+            language.utility.steps.blockedByRule,
+            language.utility.steps.blockedByHook,
+            language.utility.steps.outcome.refused,
+            language.utility.steps.outcome.refused,
+        ])
+        expect(language.utility.steps.serverChanged).toBe('server changed')
+        expect(all(root, 'tool-step-outcome')[0].className).toContain('text-draculared')
+    })
+
     test('(R) a saved approval, this reply and a server allowance show one short label; a dialog answer and no via show none', () => {
         const root = open([
             { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'ran', via: 'grant' },

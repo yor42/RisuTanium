@@ -8,30 +8,42 @@ import type { CapabilityClass } from './toolCapability'
  * so shares the allowance. The epoch makes "revoke all" and a restore end every live allowance at once.
  */
 
-const allowances = new WeakMap<ToolLoopState, Map<string, number>>()
+/** The client URL a workspace file class is held for. */
+const WORKSPACE_URL = 'internal:workspace'
+
+/** One allowance as held: the epoch it was granted at and the parts of its key, so ending it can log what it covered. */
+type HeldAllowance = { readonly at: number, readonly ws: string, readonly url: string, readonly cap: CapabilityClass }
+
+/** What an allowance covers: one class of one workspace, and for a workspace server also that one server URL. */
+export type AllowanceKey = { readonly key: string, readonly ws: string, readonly url: string, readonly cap: CapabilityClass }
+
+const allowances = new WeakMap<ToolLoopState, Map<string, HeldAllowance>>()
 let epoch = 0
 // Read by the chip so it re-runs on every grant, end and bump.
 let version = $state(0)
 
-/** The key of one class of one workspace: an allowance never covers another workspace or another class. */
-export function allowanceKey(workspaceId: string, cap: CapabilityClass): string {
-    return `${workspaceId}|${cap}`
+/**
+ * The key of one class of one workspace, and for a `wsmcp:` server also of that server: an allowance never covers another
+ * workspace, another class or another server. A workspace id may contain `|`, so the parts travel with the key.
+ */
+export function allowanceKey(workspaceId: string, cap: CapabilityClass, url: string = WORKSPACE_URL): AllowanceKey {
+    return { key: url === WORKSPACE_URL ? `${workspaceId}|${cap}` : `${workspaceId}|${url}|${cap}`, ws: workspaceId, url, cap }
 }
 
 /** Records the allowance of `key` for the run `state`, valid until the epoch moves or the run ends it. */
-export function grantAllowance(state: ToolLoopState, key: string): void {
+export function grantAllowance(state: ToolLoopState, key: AllowanceKey): void {
     let held = allowances.get(state)
     if (held === undefined) {
-        held = new Map<string, number>()
+        held = new Map<string, HeldAllowance>()
         allowances.set(state, held)
     }
-    held.set(key, epoch)
+    held.set(key.key, { at: epoch, ws: key.ws, url: key.url, cap: key.cap })
     version++
 }
 
 /** Whether the run `state` holds an allowance for `key` that was granted at the current epoch. */
-export function hasAllowance(state: ToolLoopState, key: string): boolean {
-    return allowances.get(state)?.get(key) === epoch
+export function hasAllowance(state: ToolLoopState, key: AllowanceKey): boolean {
+    return allowances.get(state)?.get(key.key)?.at === epoch
 }
 
 /** Drops every allowance of the run `state`. */
@@ -44,15 +56,12 @@ export function endAllowance(state: ToolLoopState): void {
         return
     }
     // One `revoked` entry per allowance that was still live; the log module loads on demand and never delays or fails the end.
-    for (const [key, at] of held) {
+    for (const { at, ws, url, cap } of held.values()) {
         if (at !== epoch) {
             continue
         }
-        const cut = key.lastIndexOf('|')
-        const workspaceId = key.slice(0, cut)
-        const cap = key.slice(cut + 1)
         void import('./toolAudit').then(({ appendAudit }) => appendAudit({
-            dec: 'revoked', src: 'run', cap, ws: workspaceId, tool: null, url: 'internal:workspace', toolLoop: state,
+            dec: 'revoked', src: 'run', cap, ws, tool: null, url, toolLoop: state,
         })).catch(() => { })
     }
 }
@@ -71,9 +80,8 @@ export function allowanceClasses(state: ToolLoopState | null): CapabilityClass[]
         return []
     }
     const classes: CapabilityClass[] = []
-    for (const [key, at] of held) {
-        const cap = key.slice(key.lastIndexOf('|') + 1)
-        if (at === epoch && (cap === 'workspace-write' || cap === 'workspace-delete') && !classes.includes(cap)) {
+    for (const { at, cap } of held.values()) {
+        if (at === epoch && !classes.includes(cap)) {
             classes.push(cap)
         }
     }

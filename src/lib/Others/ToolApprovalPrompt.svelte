@@ -35,6 +35,13 @@
             : { text, clipped: false }
     }
 
+    // The this-reply button names what it allows: file deletes, a workspace server's tools, or (otherwise) file writes.
+    const runLabel = $derived(
+        view.runClass === 'workspace-delete' ? language.toolApprovalAllowRunDeletes
+            : view.runClass === 'network-mcp' || view.runClass === 'stdio-call' ? language.toolApprovalAllowRunServer
+                : language.toolApprovalAllowRunWrites,
+    )
+
     const summary = $derived(preview(view.summary, expanded))
     const replacement = $derived(view.replacement === null ? null : preview(view.replacement, expanded))
     const collapsible = $derived(summary.clipped || (replacement?.clipped ?? false) || expanded)
@@ -69,7 +76,7 @@
     <div class="flex flex-col gap-2" data-tool-approval-actions>
         <button type="button" class="pattern-button w-full min-h-[44px]" data-variant="confirm" data-tool-approval-once onclick={() => onanswer('once')}>{language.toolApprovalAllowOnce}</button>
         {#if view.offerRun}
-            <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-run onclick={() => onanswer('run')}>{view.runClass === 'workspace-delete' ? language.toolApprovalAllowRunDeletes : language.toolApprovalAllowRunWrites}</button>
+            <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-run onclick={() => onanswer('run')}>{runLabel}</button>
         {:else if view.offerServer}
             <button type="button" class="pattern-button w-full min-h-[44px]" data-tool-approval-allow-server onclick={() => onanswer('server')}>{language.toolApprovalAllowServer}</button>
         {/if}

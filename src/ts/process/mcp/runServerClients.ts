@@ -32,6 +32,8 @@ type RunRecord = {
     readonly clients: Map<string, RunEntry>
     /** Clients built and not yet stored: connecting. */
     readonly live: Set<RunEntry>
+    /** Entry ids invalidated while the run was active, whether or not it held a client for them. */
+    readonly changed: Set<string>
     stopListener: (() => void) | null
 }
 
@@ -76,6 +78,7 @@ export function beginRunServerClients(state: ToolLoopState, wsId: string): void 
         ended: false,
         clients: new Map(),
         live: new Set(),
+        changed: new Set(),
         stopListener: null,
     }
     runs.set(state, run)
@@ -255,6 +258,7 @@ export function invalidateServerClients(entryId: string, scope?: { workspaceId: 
         if (scope !== undefined && run.wsId !== scope.workspaceId) {
             continue
         }
+        run.changed.add(entryId)
         for (const entry of [...run.live, ...run.clients.values()]) {
             if (entry.entryId === entryId) {
                 closeEntry(entry)
@@ -277,6 +281,15 @@ const invalidationListeners = new Set<InvalidationListener>()
 export function onServerInvalidated(listener: InvalidationListener): () => void {
     invalidationListeners.add(listener)
     return () => { invalidationListeners.delete(listener) }
+}
+
+/**
+ * Whether the server `entryId` was invalidated (edited, removed, disabled in the run's workspace, or its workspace deleted)
+ * at any point while the run's client set existed, even if it was re-enabled or restored since. False once the run ended.
+ */
+export function serverChangedInRun(state: ToolLoopState, entryId: string): boolean {
+    const run = runs.get(state)
+    return run !== undefined && !run.ended && run.changed.has(entryId)
 }
 
 /** The workspace the run is bound to while its client set exists; null once the run ended or when it never began one. */

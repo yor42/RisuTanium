@@ -38,7 +38,7 @@ import { setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 import { DBState } from 'src/ts/stores.svelte'
 import { createMemoryByteStore } from 'src/ts/process/files/tests/memoryByteStore'
 import { authorizeToolCall } from 'src/ts/process/mcp/toolAuthorize'
-import { allowanceKey, hasAllowance } from 'src/ts/process/mcp/toolAllowance.svelte'
+import { allowanceKey, grantAllowance, hasAllowance } from 'src/ts/process/mcp/toolAllowance.svelte'
 import { resetToolGrantsForTests } from 'src/ts/process/mcp/toolGrants'
 import type { ToolLoopState } from 'src/ts/process/request/toolLoop'
 import { resetConversationWriter, setConversationHooks } from 'src/ts/process/utility/conversations/conversationStore'
@@ -125,6 +125,37 @@ describe('AllowanceChip', () => {
         await sending
         flushSync()
         expect(root.querySelector('[data-testid="utility-allowance"]')).toBeNull()
+    })
+
+    test('(T71) both server classes read "server tools" once, beside the file wording; End ends them', async () => {
+        const root = open()
+        let loop: ToolLoopState | undefined
+        let release: () => void = () => { }
+        const held = new Promise<void>((done) => { release = done })
+        const hash = 'a'.repeat(64)
+        h.request.mockImplementation(async (arg: { toolLoop: ToolLoopState }) => {
+            loop = arg.toolLoop
+            grantAllowance(loop, allowanceKey('w1', 'network-mcp', `wsmcp:http/s1/${hash}`))
+            grantAllowance(loop, allowanceKey('w1', 'stdio-call', `wsmcp:stdio/s2/${hash}`))
+            grantAllowance(loop, allowanceKey('w1', 'workspace-write'))
+            await held
+            return { type: 'success', result: 'done' }
+        })
+        const sending = sendUtility('p1', 'go')
+        await tick()
+        flushSync()
+
+        const text = root.querySelector('[data-testid="utility-allowance-text"]')?.textContent
+        expect(text).toBe(language.utility.allowance.chip([language.utility.allowance.servers, language.utility.allowance.writes].join(', ')))
+        expect(language.utility.allowance.servers).toBe('server tools')
+        expect(text!.split(language.utility.allowance.servers)).toHaveLength(2)
+
+        root.querySelector<HTMLButtonElement>('[data-testid="utility-allowance-end"]')!.click()
+        flushSync()
+        expect(root.querySelector('[data-testid="utility-allowance"]')).toBeNull()
+        expect(hasAllowance(loop!, allowanceKey('w1', 'network-mcp', `wsmcp:http/s1/${hash}`))).toBe(false)
+        release()
+        await sending
     })
 
     test('the chip goes when the run ends', async () => {

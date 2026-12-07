@@ -389,6 +389,16 @@ describe('stored steps (redacted step summary)', () => {
         expect(Object.hasOwn(storedStep({ name: 'a', redacted: '', outcome: 'ran' }), 'via')).toBe(false)
     })
 
+    test('(T80 G) a refused step of a changed server keeps its outcome and no reason, so the stored shape is unchanged', () => {
+        const live = { name: 'echo', redacted: '', summary: canary, outcome: 'refused', reason: 'server-changed' }
+
+        const stored = storedStep(live)
+
+        expect(stored).toEqual({ name: 'echo', summary: '', outcome: 'refused' })
+        expect(Object.hasOwn(stored, 'reason')).toBe(false)
+        expect(JSON.stringify(stored)).not.toContain('server-changed')
+    })
+
     test('a turn keeps at most STEPS_MAX steps and counts the rest', () => {
         const steps = Array.from({ length: STEPS_MAX + 40 }, (_, index) => storedStep({ name: `read_file`, redacted: `f${index}.md`, outcome: 'ran' }))
         const stored = storedAssistantTurn(turn('a', 'assistant', 'done', { steps }), 0)

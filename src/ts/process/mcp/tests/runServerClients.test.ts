@@ -42,6 +42,7 @@ import {
     getRunServerClient,
     invalidateServerClients,
     readServerStamp,
+    serverChangedInRun,
     type BuiltServerClient,
 } from '../runServerClients'
 
@@ -476,5 +477,40 @@ describe('T64e a call that waits for an event ends on invalidation', () => {
         expect(calls.length).toBe(sendsBefore + 1)
         link.dispose()
         endRunServerClients(state)
+    })
+})
+
+describe('serverChangedInRun (MC-8684)', () => {
+    test('an unscoped and a scoped invalidation each mark that entry for every active run in scope, held client or not', () => {
+        const id = nextId()
+        const inWs1 = stateFor()
+        const inWs2 = stateFor()
+        beginRunServerClients(inWs1, 'ws1')
+        beginRunServerClients(inWs2, 'ws2')
+
+        expect(serverChangedInRun(inWs1, id)).toBe(false)
+        invalidateServerClients(id, { workspaceId: 'ws1' })
+        expect(serverChangedInRun(inWs1, id)).toBe(true)
+        expect(serverChangedInRun(inWs2, id)).toBe(false)
+        expect(serverChangedInRun(inWs1, nextId())).toBe(false)
+
+        invalidateServerClients(id)
+        expect(serverChangedInRun(inWs2, id)).toBe(true)
+        endRunServerClients(inWs1)
+        endRunServerClients(inWs2)
+    })
+
+    test('a run that begins after the invalidation is not marked, and an ended run reports nothing', () => {
+        const id = nextId()
+        invalidateServerClients(id)
+        const later = stateFor()
+        beginRunServerClients(later, 'ws1')
+        expect(serverChangedInRun(later, id)).toBe(false)
+
+        invalidateServerClients(id)
+        expect(serverChangedInRun(later, id)).toBe(true)
+        endRunServerClients(later)
+        expect(serverChangedInRun(later, id)).toBe(false)
+        expect(serverChangedInRun(stateFor(), id)).toBe(false)
     })
 })
