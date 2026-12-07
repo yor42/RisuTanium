@@ -92,6 +92,9 @@ function fixtureDb(count = 8): Obj {
     return db
 }
 
+/** Enough junk nodes for one character's shadow charge to pass `SHADOW_TOTAL_BUDGET` on its own. */
+const OVERSIZE_NODES = 330_000
+
 const TARGETS = [0, 1, 2, 3, 6]
 const SHARED = [4, 5]
 
@@ -144,6 +147,29 @@ async function commitPass(f: Fixture, characters: Obj[], chaId: string): Promise
     const context: BuildContext = { mint, seq: 2, now: NOW }
     await plan.commitRequest().build(context)
     plan.acknowledge()
+}
+
+let commitSeq = 2
+
+/** `commitPass` against any encoder and database, with a fresh key seed and sequence per pass so passes can chain. */
+async function commitWith(encoder: SaveEncoder, db: Obj, characters: Obj[], chaId: string): Promise<void> {
+    const plan = await encoder.plan(withCharacters(db, characters), { marked: new Set([chaId]), modules: false, whole: false })
+    const { mint } = createKeyMint(seededEnv(900 + commitSeq), null)
+    await plan.commitRequest().build({ mint, seq: commitSeq++, now: NOW })
+    plan.acknowledge()
+}
+
+/** What a shadow-free encoder says about the slot against the encoder's current acknowledged encoding. */
+function postCommitVerdict(encoder: SaveEncoder, slot: Obj): ReturnType<SaveEncoder['verdictOf']> {
+    return createSaveEncoder({ previous: encoder.acknowledged(), lists: fakeLists, env: seededEnv(5), now: () => NOW }).verdictOf(asCharacter(slot))
+}
+
+function entryOf(previous: PreviousEncoding, chaId: unknown): ShardEntry {
+    const entry = (previous.objects?.shards ?? []).flatMap(shard => shard.entries).find(candidate => candidate.chaId === chaId)
+    if (entry === undefined) {
+        throw new Error(`No entry for ${String(chaId)}.`)
+    }
+    return entry
 }
 
 describe('an unchanged resident is not derived again', () => {
@@ -441,20 +467,19 @@ describe('D2: the pre-read entry point answers what the wrapper answers', () => 
 })
 
 describe('T1: the shadows belong to one acknowledged encoding', () => {
-    test('a committed pass makes the next visit full and the one after it a hit, whichever character the pass named', async () => {
+    test('reproducer: a committed pass that leaves a resident\'s verdict basis alone keeps its shadow, whichever character the pass named', async () => {
         for (const named of [0, 6]) {
             const f = fixture()
             const characters = f.live()
             expect(f.encoder.verdictOf(asCharacter(characters[0]))).toBe('clean')
             expect(f.encoder.shadowStats().entries).toBe(1)
+            const charged = f.encoder.shadowStats().charged
             await commitPass(f, characters, String(characters[named].chaId))
-            expect(f.encoder.shadowStats().entries, `pass naming ${named}`).toBe(0)
+            expect(f.encoder.shadowStats(), `pass naming ${named}`).toEqual({ entries: 1, charged })
             const derived = f.counting.calls.characters
-            expect(f.encoder.verdictOf(asCharacter(characters[0]))).toBe('clean')
-            expect(f.counting.calls.characters, `pass naming ${named}: the next visit is full`).toBeGreaterThan(derived)
-            const full = f.counting.calls.characters
-            expect(f.encoder.verdictOf(asCharacter(characters[0]))).toBe('clean')
-            expect(f.counting.calls.characters, `pass naming ${named}: the one after is a hit`).toBe(full)
+            expect(f.encoder.verdictOf(asCharacter(characters[0])), `pass naming ${named}`).toBe('clean')
+            expect(f.counting.calls.characters, `pass naming ${named}: the next visit is a hit`).toBe(derived)
+            expect(postCommitVerdict(f.encoder, characters[0])).toBe('clean')
         }
     })
 
@@ -509,6 +534,120 @@ describe('T1: the shadows belong to one acknowledged encoding', () => {
             expect(f.encoder.verdictOf(asCharacter(slot))).toBe('unknown')
             expect(reads).toBe(0)
         })()
+    })
+})
+
+describe('A: an acknowledgement keeps a shadow whose character\'s verdict basis is unchanged', () => {
+    test('reproducer: a pass that edits another resident drops only that resident\'s shadow and keeps the charge of the rest', async () => {
+        const f = fixture()
+        const characters = f.live()
+        expect(f.encoder.verdictOf(asCharacter(characters[0]))).toBe('clean')
+        const chargedOfZero = f.encoder.shadowStats().charged
+        expect(f.encoder.verdictOf(asCharacter(characters[1]))).toBe('clean')
+        expect(f.encoder.shadowStats().entries).toBe(2)
+        const edited = f.live()
+        edited[1].personality = 'edited before the pass'
+        await commitPass(f, edited, String(edited[1].chaId))
+        expect(f.encoder.shadowStats()).toEqual({ entries: 1, charged: chargedOfZero })
+    })
+
+    for (const mode of ['plain object', 'Svelte proxy'] as const) {
+        test(`guard: a resident edited in place after another character's pass is dirty, not answered from the kept shadow (${mode})`, async () => {
+            const edits: Array<[string, (slot: Obj) => void]> = [
+                ['a field', (slot) => { slot.personality = 'edited in place' }],
+                ['a deep chat message', (slot) => { (((slot.chats as Obj[])[0].message as Obj[])[0]).data = 'edited in place' }],
+                ['a lore entry', (slot) => { ((slot.globalLore as Obj[])[0]).content = 'edited lore in place' }],
+            ]
+            for (const [label, edit] of edits) {
+                const f = fixture()
+                const characters = f.live()
+                const subject = mode === 'Svelte proxy' ? proxy(characters[0]) : characters[0]
+                expect(f.encoder.verdictOf(asCharacter(subject))).toBe('clean')
+                expect(f.encoder.verdictOf(asCharacter(subject))).toBe('clean')
+                await commitPass(f, characters, String(characters[6].chaId))
+                edit(subject)
+                const verdict = f.encoder.verdictOf(asCharacter(subject))
+                expect(verdict, label).toBe('dirty')
+                expect(verdict, label).toBe(postCommitVerdict(f.encoder, subject))
+            }
+        })
+    }
+
+    test('guard: a live value restored to what the old shadow held is dirty once a pass has changed the acknowledged value', async () => {
+        for (const index of [0, 1]) {
+            const f = fixture()
+            const original = f.live()[index]
+            expect(f.encoder.verdictOf(asCharacter(original))).toBe('clean')
+            const edited = f.live()
+            edited[index].personality = 'the acknowledged value after the pass'
+            await commitPass(f, edited, String(edited[index].chaId))
+            expect(f.encoder.verdictOf(asCharacter(original)), `character ${index}`).toBe('dirty')
+            expect(postCommitVerdict(f.encoder, original), `character ${index}`).toBe('dirty')
+            expect(f.encoder.verdictOf(asCharacter(edited[index]))).toBe('clean')
+        }
+    })
+
+    test('guard: a pass that changes only the entry (chatPage, then firstMsgIndex) also ends the shadow', async () => {
+        for (const [field, value] of [['chatPage', 2], ['firstMsgIndex', 3]] as const) {
+            const f = fixture()
+            const original = f.live()[0]
+            expect(f.encoder.verdictOf(asCharacter(original))).toBe('clean')
+            const before = entryOf(f.encoder.acknowledged(), original.chaId)
+            const edited = f.live()
+            edited[0][field] = value
+            await commitPass(f, edited, String(edited[0].chaId))
+            const after = entryOf(f.encoder.acknowledged(), original.chaId)
+            // Only the entry differs: the core unit is the same unit in both encodings.
+            expect(after[field], field).toBe(value)
+            expect(after.core?.[0], field).toBe(before.core?.[0])
+            expect(f.encoder.verdictOf(asCharacter(original)), field).toBe('dirty')
+            expect(postCommitVerdict(f.encoder, original), field).toBe('dirty')
+        }
+    })
+
+    test('a character removed by an acknowledged pass loses its shadow and its charge at that acknowledgement', async () => {
+        const f = fixture()
+        const characters = f.live()
+        expect(f.encoder.verdictOf(asCharacter(characters[0]))).toBe('clean')
+        const chargedOfZero = f.encoder.shadowStats().charged
+        expect(f.encoder.verdictOf(asCharacter(characters[6]))).toBe('clean')
+        expect(f.encoder.shadowStats().entries).toBe(2)
+        const removed = String(characters[6].chaId)
+        const remaining = characters.filter(slot => slot.chaId !== removed)
+        const db = { ...f.db, characterOrder: remaining.map(slot => slot.chaId) }
+        await commitWith(f.encoder, db, remaining, removed)
+        expect(f.encoder.shadowStats()).toEqual({ entries: 1, charged: chargedOfZero })
+    })
+
+    test('after a pass of another character, every mutation of each target gives the verdict of a shadow-free encoder over the new acknowledged encoding', async () => {
+        for (const mode of ['plain object', 'Svelte proxy'] as const) {
+            const f = fixture()
+            let applied = 0
+            let hitsAfterCommit = 0
+            for (const index of TARGETS) {
+                const encoder = createSaveEncoder({ previous: f.previous, lists: f.counting.lists, env: seededEnv(5), now: () => NOW })
+                for (const mutation of MUTATIONS) {
+                    const characters = f.live()
+                    const subject = mode === 'Svelte proxy' ? proxy(characters[index]) : characters[index]
+                    // Another resident's pass is acknowledged between the shadow and the mutation.
+                    expect(encoder.verdictOf(asCharacter(subject)), `character ${index} before ${mutation.label}`).toBe('clean')
+                    await commitWith(encoder, f.db, characters, String(characters[7].chaId))
+                    const derivedBefore = f.counting.calls.characters
+                    if (encoder.verdictOf(asCharacter(subject)) === 'clean' && f.counting.calls.characters === derivedBefore) {
+                        hitsAfterCommit++
+                    }
+                    if (!mutation.apply(subject)) {
+                        continue
+                    }
+                    applied++
+                    const verdict = encoder.verdictOf(asCharacter(subject))
+                    expect(verdict, `${mode}, character ${index}: ${mutation.label}`).toBe(postCommitVerdict(encoder, subject))
+                }
+            }
+            expect(applied, mode).toBeGreaterThan(TARGETS.length * (MUTATIONS.length - 12))
+            // The shadows that survived are the ones answering: the guard does not hide a rebase that never keeps one.
+            expect(hitsAfterCommit, mode).toBeGreaterThan(TARGETS.length)
+        }
     })
 })
 
@@ -690,18 +829,35 @@ describe('B1: the budget', () => {
         return fixtureFrom(db)
     }
 
-    test('a character over the per-character cap is never stored and is derived on every visit', () => {
+    test('reproducer: a character charged between 16 MiB and the total budget is stored and its second visit derives nothing', () => {
         const f = nodeHeavy(2, 90_000)
         const slot = f.live()[0]
         const entry = f.entries.find(candidate => candidate.chaId === slot.chaId) as ShardEntry
         // Costed by its containers: its framed bytes alone are a small part of the charge.
-        expect(shadowChargeOf(framedBytesOf(entry), weigh(slot).strings, weigh(slot).containers)).toBeGreaterThan(SHADOW_CHARACTER_CAP)
-        expect(framedBytesOf(entry) * 2.2).toBeLessThan(SHADOW_CHARACTER_CAP / 2)
+        const charge = shadowChargeOf(framedBytesOf(entry), weigh(slot).strings, weigh(slot).containers)
+        expect(charge).toBeGreaterThan(16 * 1024 * 1024)
+        expect(charge).toBeLessThanOrEqual(SHADOW_TOTAL_BUDGET)
         expect(f.encoder.verdictOf(asCharacter(slot))).toBe('clean')
-        expect(f.encoder.shadowStats().entries).toBe(0)
+        expect(f.encoder.shadowStats()).toEqual({ entries: 1, charged: charge })
+        const derived = f.counting.calls.characters
+        expect(f.encoder.verdictOf(asCharacter(slot))).toBe('clean')
+        expect(f.counting.calls.characters).toBe(derived)
+    })
+
+    test('guard: a character charged over the total budget is never stored and is derived on every visit', () => {
+        const f = nodeHeavy(1, OVERSIZE_NODES)
+        const slot = f.live()[0]
+        const entry = f.entries.find(candidate => candidate.chaId === slot.chaId) as ShardEntry
+        expect(shadowChargeOf(framedBytesOf(entry), weigh(slot).strings, weigh(slot).containers)).toBeGreaterThan(SHADOW_TOTAL_BUDGET)
+        expect(f.encoder.verdictOf(asCharacter(slot))).toBe('clean')
+        expect(f.encoder.shadowStats()).toEqual({ entries: 0, charged: 0 })
         const derived = f.counting.calls.characters
         expect(f.encoder.verdictOf(asCharacter(slot))).toBe('clean')
         expect(f.counting.calls.characters).toBeGreaterThan(derived)
+    })
+
+    test('the per-character cap is the total budget', () => {
+        expect(SHADOW_CHARACTER_CAP).toBe(SHADOW_TOTAL_BUDGET)
     })
 
     test('the total held never exceeds the budget, across admission and prune, and a refused character is derived each visit', () => {
@@ -780,6 +936,13 @@ interface World {
     crashed: unknown[]
     stop(): void
     slotAt(offset: number): Promise<void>
+    /** Marks a character as the editor does and asks for a pass, so the loop's next iteration saves it. */
+    markPass(chaId: string): void
+}
+
+/** Waits until the encoder's acknowledged encoding is a different object than `before`: a pass committed. */
+async function committedSince(world: World, before: PreviousEncoding): Promise<void> {
+    await until(() => world.encoder.acknowledged() !== before, 'a pass to commit', 4000)
 }
 
 const worlds: World[] = []
@@ -814,6 +977,11 @@ async function startWorld(db: Database, lists?: ListDerivation): Promise<World> 
         kit, db, encoder, clock, start: clock.now, crashed: [],
         stop() {
             stopped = true
+        },
+        markPass(chaId) {
+            tracker.character.push(chaId)
+            state.dirty = true
+            state.due = true
         },
         async slotAt(offset) {
             const reads = counted.reads
@@ -942,6 +1110,56 @@ describe('the idle net releases a shadow whose character was put back', () => {
     })
 })
 
+describe('the idle net across another resident\'s committed pass', () => {
+    beforeEach(() => {
+        vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'risu-measure-savepass' ? 'on' : null })
+        vi.spyOn(console, 'log').mockImplementation(() => {})
+        startSavePass()
+        meterOf().reset()
+    })
+
+    async function twoShadowed(): Promise<{ world: World, residents: Entry[] }> {
+        const db = clone(buildSmall(2))
+        const world = await startWorld(db)
+        await world.slotAt(2_000)
+        await world.slotAt(4_000)
+        expect(world.encoder.shadowStats().entries).toBe(2)
+        return { world, residents: db.characters as unknown as Entry[] }
+    }
+
+    test('reproducer: after a marked pass of one resident, the net\'s next visit of the other is a shadow hit', async () => {
+        const { world, residents } = await twoShadowed()
+        const before = world.encoder.acknowledged()
+        residents[1].personality = 'edited and marked'
+        world.markPass(String(residents[1].chaId))
+        await committedSince(world, before)
+        expect(world.encoder.shadowStats().entries).toBe(1)
+        const first = meterOf().shadowSlots().length
+        await world.slotAt(6_000)
+        await world.slotAt(8_000)
+        // One visit is the untouched resident (a hit), the other the edited one (a full verdict against the new encoding).
+        const tags = meterOf().shadowSlots().slice(first).map(slot => slot.verdictShadow).sort()
+        expect(tags).toEqual(['hit', 'miss'])
+        expect(world.crashed).toEqual([])
+    })
+
+    test('guard: an unmarked in-place edit after that pass ends the slot dirty and the net saves it', async () => {
+        const { world, residents } = await twoShadowed()
+        const afterPeer = world.encoder.acknowledged()
+        residents[1].personality = 'edited and marked'
+        world.markPass(String(residents[1].chaId))
+        await committedSince(world, afterPeer)
+        const committed = world.encoder.acknowledged()
+        residents[0].personality = 'edited with no mark'
+        await world.slotAt(6_000)
+        await world.slotAt(8_000)
+        expect(meterOf().verdicts().slotEnds.verdictDirty).toBeGreaterThanOrEqual(1)
+        await committedSince(world, committed)
+        expect(createSaveEncoder({ previous: world.encoder.acknowledged(), lists: fakeLists, env: seededEnv(5), now: () => NOW }).verdictOf(residents[0] as unknown as character)).toBe('clean')
+        expect(world.crashed).toEqual([])
+    })
+})
+
 describe('M1: the measurement of the shadow', () => {
     beforeEach(() => {
         vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'risu-measure-savepass' ? 'on' : null })
@@ -988,13 +1206,18 @@ describe('M1: the measurement of the shadow', () => {
         expect(meterOf().shadowTally().shadowClears).toBe(1)
         slotAround(() => g.encoder.verdictOf(asCharacter(g.live()[1])))
         const characters = g.live()
+        // A pass that leaves the held character's basis alone clears nothing; one that edits it clears its shadow.
         await commitPass(g, characters, String(characters[6].chaId))
+        expect(meterOf().shadowTally().shadowClears).toBe(1)
+        const edited = g.live()
+        edited[1].personality = 'edited before the pass'
+        await commitPass(g, edited, String(edited[1].chaId))
         expect(meterOf().shadowTally().shadowClears).toBe(2)
     })
 
     function nodeHeavyOnce(): Fixture {
         const db = fixtureDb(2)
-        ;(db.characters as Obj[])[0].junk = Array.from({ length: 90_000 }, (_, i) => ({ i }))
+        ;(db.characters as Obj[])[0].junk = Array.from({ length: OVERSIZE_NODES }, (_, i) => ({ i }))
         return fixtureFrom(db)
     }
 

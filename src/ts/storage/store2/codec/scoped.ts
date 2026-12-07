@@ -8,7 +8,7 @@ import {
 import type { BuildContext, BuiltCommit, KeyMint } from '../commit'
 import { ENTRY_MOVED_FIELDS } from './bodies'
 import { manifestStateEquals } from './manifest'
-import { defineOwn } from './normalize'
+import { defineOwn, sameJsonValue } from './normalize'
 import { isUnchanged, unitDigest, UnitNotReusedError, UnitSink, type UnitKeyKind } from './reuse'
 import {
     characterSteps, checkDatabase, emitCharacter, emitCharacterYielding, encodeCharacter, encodeFront, encodeModuleSetYielding, Encoder, entryLiveFieldsOf, finishTree, IDENTITY,
@@ -1164,6 +1164,43 @@ export function verdictBaseOf(slot: Slot, previous: PreviousEncoding): VerdictBa
         }
     }
     return { chaId, acknowledged }
+}
+
+/**
+ * Whether a clean verdict for the character `chaId` against `before` is still a clean verdict against `after` for the
+ * same live value: the entity id, the acknowledged entry and every unit the entry names are value-equal in both
+ * encodings, and the character has a single owner (no `#1`) in both. Units are compared by key, type, digest and
+ * `ref`; bytes are held by neither.
+ *
+ * This is valid only while the clean verdict reads nothing from the encoding beyond the entity `chaId#0`, the entry and
+ * the units that entry names: the prologue of `verdictBaseOf` is re-run by the caller against the current encoding, and
+ * a unit the encode did not reuse at its own identity makes the verdict `dirty`. A change that makes the verdict read
+ * another part of the encoding must widen this predicate. It never throws for a `chaId` that passed `verdictBaseOf`
+ * against `before`.
+ */
+export function sameVerdictBasis(before: PreviousEncoding, after: PreviousEncoding, chaId: string): boolean {
+    const u = before.entities.get(`${chaId}#0`)
+    if (u === undefined || u !== after.entities.get(`${chaId}#0`)) {
+        return false
+    }
+    if (before.entities.has(`${chaId}#1`) || after.entities.has(`${chaId}#1`)) {
+        return false
+    }
+    const entryBefore = previousEntryOf(before, u)
+    const entryAfter = previousEntryOf(after, u)
+    if (entryBefore === undefined || entryAfter === undefined || !sameJsonValue(entryBefore, entryAfter)) {
+        return false
+    }
+    for (const identity of identitiesOf(entryBefore)) {
+        const unitBefore = before.units.get(identity)
+        const unitAfter = after.units.get(identity)
+        if (unitBefore === undefined || unitAfter === undefined || unitBefore.key !== unitAfter.key || unitBefore.type !== unitAfter.type
+            || unitBefore.digest === undefined || unitBefore.digest !== unitAfter.digest || !sameJsonValue(unitBefore.ref, unitAfter.ref)
+            || unitBefore.bytes !== undefined || unitAfter.bytes !== undefined) {
+            return false
+        }
+    }
+    return true
 }
 
 /** The framed bytes of every unit the entry names, as the acknowledged encoding holds them. */
