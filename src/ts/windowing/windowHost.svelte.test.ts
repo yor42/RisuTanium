@@ -11,6 +11,7 @@
 import { flushSync, mount, tick, unmount, type ComponentProps } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import Harness from '../../lib/UI/Windowed/WindowedSegment.harness.test.svelte'
+import RekeyHarness from '../../lib/UI/Windowed/WindowedSegment.rekey.harness.test.svelte'
 import { REVEAL_PIN_TIMEOUT_MS } from '../../lib/SideBars/railConstants'
 import { WIDEN_DELAY_MS } from './listWindow'
 import { createWindowHost, setWindowGeometryForTests, type WindowHost } from './windowHost.svelte'
@@ -603,5 +604,144 @@ describe('a segment whose top is not read mounts no rows', () => {
         await settle()
         expect(element?.getAttribute('data-window-key')).toBe('k60')
         view.stop()
+    })
+})
+
+describe('a segment re-created under a host that outlives it', () => {
+    const ROW = 48
+    let segmentTop = 0
+
+    /** The segment element is the 300-row layout at `segmentTop`; every other element has no rect. */
+    function rekeyGeometry(): void {
+        setWindowGeometryForTests({
+            rectOf: (element) => element.matches('[data-testid=segment]')
+                ? { top: segmentTop, height: 300 * ROW }
+                : { top: 0, height: 0 },
+            viewport: () => 600,
+            scrollBy: () => {},
+            schedule: (callback) => {
+                frames.push(callback)
+                return () => {
+                    frames = frames.filter((frame) => frame !== callback)
+                }
+            },
+        })
+    }
+
+    async function afterRekey(rekey: { n: number }): Promise<void> {
+        rekey.n++
+        await settle()
+        runFrames()
+        await settle()
+        vi.advanceTimersByTime(WIDEN_DELAY_MS)
+        runFrames()
+        await settle()
+    }
+
+    test('regression reproducer: the new segment keeps reading the host after each re-key, and follows a band move', async () => {
+        segmentTop = 0
+        rekeyGeometry()
+        const rekey = $state({ n: 0 })
+        let host!: WindowHost
+        const target = document.body.appendChild(document.createElement('div'))
+        mounted.push(mount(RekeyHarness, {
+            target,
+            props: { rekey, keys: keys(300), fallback: ROW, onHost: (h: WindowHost) => { host = h } },
+        }))
+        await settle()
+        runFrames()
+        await settle()
+        const rows = () => Array.from(target.querySelectorAll('[data-window-key]')).map((row) => row.getAttribute('data-window-key'))
+        expect(rows().length).toBeGreaterThan(0)
+        expect(rows().length).toBeLessThan(60)
+
+        await afterRekey(rekey)
+        expect(rows().length).toBeGreaterThan(0)
+        expect(rows().length).toBeLessThan(60)
+        expect(host.mountedKeys.size).toBeGreaterThan(0)
+        expect(host.isMounted('k0')).toBe(true)
+
+        // The band moves to row 200 of the new segment: its rows mount and the old band's rows leave.
+        segmentTop = -200 * ROW
+        window.dispatchEvent(new Event('scroll'))
+        runFrames()
+        await settle()
+        expect(rows()).toContain('k200')
+        expect(rows()).not.toContain('k0')
+        expect(host.isMounted('k200')).toBe(true)
+        expect(host.isMounted('k0')).toBe(false)
+
+        await afterRekey(rekey)
+        expect(rows()).toContain('k200')
+        expect(host.mountedKeys.size).toBeGreaterThan(0)
+    })
+})
+
+describe('segment registry of the host', () => {
+    function plainHost(): { host: WindowHost; root: HTMLElement } {
+        const root = document.body.appendChild(document.createElement('div'))
+        return { host: createWindowHost({ root }), root }
+    }
+
+    function segmentElement(root: HTMLElement, rect: Rect): HTMLElement {
+        const element = root.appendChild(document.createElement('div'))
+        rects.set(element, rect)
+        return element
+    }
+
+    test('guard: disposing one segment leaves the other read by the host (passes before and after)', () => {
+        const { host, root } = plainHost()
+        const first = host.createSegment()
+        const second = host.createSegment()
+        const secondElement = segmentElement(root, { top: 200, height: 100 })
+        first.bind(segmentElement(root, { top: 100, height: 100 }))
+        second.bind(secondElement)
+        host.refresh()
+        expect(second.top).toBe(200)
+
+        first.dispose()
+        rects.set(secondElement, { top: 300, height: 100 })
+        host.refresh()
+        expect(second.top).toBe(300)
+        second.setMounted(new Set(['b']))
+        expect(host.isMounted('b')).toBe(true)
+        host.dispose()
+    })
+
+    test('guard: mountedKeys and isMounted re-run an effect when a segment is added, mounts or is disposed (passes before and after)', () => {
+        const { host } = plainHost()
+        const seen: Array<{ mounted: boolean; size: number }> = []
+        const stop = $effect.root(() => {
+            $effect(() => {
+                seen.push({ mounted: host.isMounted('a'), size: host.mountedKeys.size })
+            })
+        })
+        flushSync()
+        expect(seen[seen.length - 1]).toEqual({ mounted: false, size: 0 })
+
+        const slot = host.createSegment()
+        slot.setMounted(new Set(['a']))
+        flushSync()
+        expect(seen[seen.length - 1]).toEqual({ mounted: true, size: 1 })
+
+        slot.dispose()
+        flushSync()
+        expect(seen[seen.length - 1]).toEqual({ mounted: false, size: 0 })
+        stop()
+        host.dispose()
+    })
+
+    test('guard: a disposed segment is forgotten by mountedKeys and isMounted (passes before and after)', () => {
+        const { host } = plainHost()
+        const kept = host.createSegment()
+        const dropped = host.createSegment()
+        kept.setMounted(new Set(['kept']))
+        dropped.setMounted(new Set(['dropped']))
+        expect(host.isMounted('dropped')).toBe(true)
+
+        dropped.dispose()
+        expect(host.isMounted('dropped')).toBe(false)
+        expect(Array.from(host.mountedKeys)).toEqual(['kept'])
+        host.dispose()
     })
 })

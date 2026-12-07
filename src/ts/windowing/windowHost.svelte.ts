@@ -263,7 +263,17 @@ export function createWindowHost(options: WindowHostOptions): WindowHost {
     let bandHeight = $state(viewportHeight())
     let focusedKey = $state<string | null>(null)
     let revealKey = $state<string | null>(null)
-    let slots = $state.raw<readonly InternalSlot[]>([])
+    // The segment registry is plain and is the only value read to compute a registry write: a
+    // reactive read can be stale while another batch is live (a `{#key}` creates the new segment
+    // before the old one is destroyed) and the write would drop a segment. Reactivity is the
+    // write-only `registryVersion`, which `mountedKeys` and `isMounted` read before the registry.
+    let registry: readonly InternalSlot[] = []
+    let registryVersion = $state(0)
+    let registryRevision = 0
+    function publishRegistry(next: readonly InternalSlot[]): void {
+        registry = next
+        registryVersion = ++registryRevision
+    }
 
     let disposed = false
     let started = false
@@ -314,7 +324,7 @@ export function createWindowHost(options: WindowHostOptions): WindowHost {
         }
         start()
         readBand()
-        for (const slot of slots) {
+        for (const slot of registry) {
             slot.readGeometry()
         }
     }
@@ -530,7 +540,7 @@ export function createWindowHost(options: WindowHostOptions): WindowHost {
     }
 
     function hasKey(key: string): boolean {
-        return slots.some((slot) => slot.hasKey(key))
+        return registry.some((slot) => slot.hasKey(key))
     }
 
     function elementOf(key: string): HTMLElement | null {
@@ -653,7 +663,7 @@ export function createWindowHost(options: WindowHostOptions): WindowHost {
                 }
             },
             dispose() {
-                slots = slots.filter((candidate) => candidate !== slot)
+                publishRegistry(registry.filter((candidate) => candidate !== slot))
                 element = null
                 keys = null
                 keySet = EMPTY_KEYS
@@ -693,7 +703,7 @@ export function createWindowHost(options: WindowHostOptions): WindowHost {
                 requestRead()
             },
         }
-        slots = [...slots, slot]
+        publishRegistry([...registry, slot])
         return slot
     }
 
@@ -717,8 +727,9 @@ export function createWindowHost(options: WindowHostOptions): WindowHost {
             return scrollerElement
         },
         get mountedKeys() {
+            void registryVersion
             const all = new Set<string>()
-            for (const slot of slots) {
+            for (const slot of registry) {
                 for (const key of slot.mounted) {
                     all.add(key)
                 }
@@ -727,7 +738,8 @@ export function createWindowHost(options: WindowHostOptions): WindowHost {
         },
         createSegment,
         isMounted(key) {
-            return slots.some((slot) => slot.mounted.has(key))
+            void registryVersion
+            return registry.some((slot) => slot.mounted.has(key))
         },
         elementOf,
         reveal,

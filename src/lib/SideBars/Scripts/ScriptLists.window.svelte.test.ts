@@ -144,4 +144,35 @@ describe.each(cases)('the windowed %s', (_name, component, make, attr) => {
         expect(comments.slice(0, 4)).toEqual(['x1', 'x2', 'x0', 'x3'])
         expect(new Set(comments).size).toBe(ROWS)
     })
+
+    test('regression reproducer: after a drop the re-created list still mounts rows and follows a band move', async () => {
+        const { target } = await mountList(component, make())
+        const sortable = lastSortable()
+        const wrappers = Array.from(sortable.el.children).filter((c) => c.hasAttribute('data-window-key'))
+        wrappers[2].after(wrappers[0])
+        await sortable.options.onEnd({ item: wrappers[0] })
+        flushSync()
+        await Promise.resolve()
+        runFrames()
+        runFrames()
+        await new Promise((r) => setTimeout(r, 20))
+        runFrames()
+
+        const count = target.querySelectorAll(`[${attr}]`).length
+        expect(count).toBeGreaterThan(0)
+        expect(count).toBeLessThan(60)
+
+        // The band moves to row 200 of the re-created list.
+        setWindowGeometryForTests({
+            rectOf: () => ({ top: -9600, height: 600 }),
+            viewport: () => 600,
+            scrollBy: () => {},
+            schedule: (callback) => { frames.push(callback); return () => {} },
+        })
+        window.dispatchEvent(new Event('scroll'))
+        runFrames()
+        runFrames()
+        expect(target.querySelector(`[${attr}="200"]`)).not.toBeNull()
+        expect(target.querySelector(`[${attr}="0"]`)).toBeNull()
+    })
 })
