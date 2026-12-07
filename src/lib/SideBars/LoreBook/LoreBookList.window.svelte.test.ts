@@ -244,6 +244,43 @@ describe('the windowed lorebook list', () => {
         expect(new Set(after).size).toBe(ROWS)
     })
 
+    test('regression reproducer: after a drop the re-created list still mounts rows, binds the drag and follows a band move', async () => {
+        installDb(many())
+        const target = await mountList()
+        const sortable = lastSortable()
+        const wrappers = wrappersOf(sortable.el)
+        sortable.options.onStart({ item: wrappers[0] })
+        wrappers[2].after(wrappers[0])
+        await sortable.options.onEnd({ from: sortable.el, to: sortable.el, item: wrappers[0] })
+        flushSync()
+        await Promise.resolve()
+        runFrames()
+        runFrames()
+        await new Promise((r) => setTimeout(r, 20))
+        runFrames()
+
+        expect(names().slice(0, 4)).toEqual(['x1', 'x2', 'x0', 'x3'])
+        const count = target.querySelectorAll('[data-risu-idx]').length
+        expect(count).toBeGreaterThan(0)
+        expect(count).toBeLessThan(60)
+        const lists = Array.from(target.querySelectorAll('[data-window-list]'))
+        expect(lists.length).toBe(1)
+        expect(lastSortable().el).toBe(lists[0])
+
+        // The band moves to row 200 of the re-created list.
+        setWindowGeometryForTests({
+            rectOf: () => ({ top: -9600, height: 600 }),
+            viewport: () => 600,
+            scrollBy: () => {},
+            schedule: (callback) => { frames.push(callback); return () => {} },
+        })
+        window.dispatchEvent(new Event('scroll'))
+        runFrames()
+        runFrames()
+        expect(target.querySelector('[data-risu-idx="200"]')).not.toBeNull()
+        expect(target.querySelector('[data-risu-idx="0"]')).toBeNull()
+    })
+
     test('guard: a drop into an empty folder list gives the entry that folder and keeps the order otherwise', async () => {
         const list = [entry('F', { mode: 'folder', key: 'folder:a' }), entry('b'), entry('c')]
         installDb(list)
