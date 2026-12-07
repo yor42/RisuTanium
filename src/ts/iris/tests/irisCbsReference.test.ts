@@ -13,25 +13,30 @@ vi.mock(import('src/ts/stores.svelte'), () => ({
     CurrentTriggerIdStore: writable(null),
 }) as unknown as typeof import('src/ts/stores.svelte'))
 
-import { renderCbsReference } from '../cbsReference'
+import { COMMON_CBS_FUNCTIONS, missingCommonCbsFunctions, renderCbsReference, renderCommonCbsReference } from '../cbsReference'
 import { composeSkillFile, splitSkillText } from '../../skills/frontmatter'
 import { bundledFor } from '../../skills/registry'
 import { collectMacroEntries } from '../../studio/longText/macroRegistry'
 import type { MacroEntry } from '../../studio/longText/macroIndex'
 
-const FILE = path.join(process.cwd(), 'src/ts/skills/bundled/cbs-functions/SKILL.md')
-const NAME = 'cbs-functions'
+const GENERATED_SKILLS: { name: string, render: (entries: readonly MacroEntry[]) => string }[] = [
+    { name: 'cbs-functions', render: renderCbsReference },
+    { name: 'cbs-common', render: renderCommonCbsReference },
+]
+const fileOf = (name: string): string => path.join(process.cwd(), `src/ts/skills/bundled/${name}/SKILL.md`)
 
-describe('cbs-functions skill', () => {
+const entryOf = (name: string): MacroEntry => ({ name, aliases: [], summary: 'Synthetic.', usage: `{{${name}}}`, docOnly: false, internalOnly: false, blockSyntax: false, deprecated: null })
+
+describe('generated CBS skills', () => {
     const entries = collectMacroEntries()
 
-    test('T-G1 the checked-in file equals the generator output for the live table', () => {
-        const generated = renderCbsReference(entries)
+    test.each(GENERATED_SKILLS)('T-G1 the checked-in $name file equals the generator output for the live table', ({ name, render }) => {
+        const generated = render(entries)
         if (process.env.IRIS_WRITE_CBS_REFERENCE === '1') {
-            const description = bundledFor('iris').find((skill) => skill.name === NAME)?.description ?? ''
-            writeFileSync(FILE, composeSkillFile(NAME, description, generated))
+            const description = bundledFor('iris').find((skill) => skill.name === name)?.description ?? ''
+            writeFileSync(fileOf(name), composeSkillFile(name, description, generated))
         }
-        const split = splitSkillText(readFileSync(FILE, 'utf-8'))
+        const split = splitSkillText(readFileSync(fileOf(name), 'utf-8'))
         expect(split.ok).toBe(true)
         expect(split.ok ? split.body : null).toBe(generated)
     })
@@ -59,5 +64,45 @@ describe('cbs-functions skill', () => {
         expect(renderCbsReference([...entries, extra])).not.toBe(base)
         expect(renderCbsReference(entries.slice(1))).not.toBe(base)
         expect(renderCbsReference([...entries, extra])).toContain('`{{zzextra}}` (also `zz2`): Added. Usage: `{{zzextra}}`')
+    })
+
+    test('T-G5 every name of the common list is one public function of the live table, and none repeats', () => {
+        expect(new Set(COMMON_CBS_FUNCTIONS).size).toBe(COMMON_CBS_FUNCTIONS.length)
+        expect(missingCommonCbsFunctions(entries)).toEqual([])
+        for (const name of COMMON_CBS_FUNCTIONS) {
+            const live = entries.filter((entry) => entry.name === name && !entry.internalOnly)
+            expect(live.length, name).toBe(1)
+        }
+    })
+
+    test('T-G5 the common text holds exactly the listed functions', () => {
+        const text = renderCommonCbsReference(entries)
+        for (const name of COMMON_CBS_FUNCTIONS) {
+            expect(text, name).toContain(`{{${name}}}`)
+        }
+        const listed = text.split('\n').filter((line) => line.startsWith('- '))
+        expect(listed).toHaveLength(COMMON_CBS_FUNCTIONS.length)
+    })
+
+    test('T-G3b the common output is deterministic, independent of registration order and carries no date', () => {
+        expect(renderCommonCbsReference(entries)).toBe(renderCommonCbsReference(entries.slice().reverse()))
+        expect(renderCommonCbsReference(entries)).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    })
+
+    test('T-G6 a table that loses or gains a function changes the common output and is reported by name (the guard bites)', () => {
+        const base = renderCommonCbsReference(entries)
+        expect(renderCommonCbsReference(entries.filter((entry) => entry.name !== 'char'))).not.toBe(base)
+        expect(missingCommonCbsFunctions(entries.filter((entry) => entry.name !== 'char'))).toEqual(['char'])
+        const changed = entries.map((entry) => entry.name === 'char' ? { ...entry, summary: `${entry.summary} Changed.` } : entry)
+        expect(renderCommonCbsReference(changed)).not.toBe(base)
+        expect(renderCommonCbsReference([...entries, entryOf('zzextra')])).toBe(base)
+    })
+
+    test('T-G6 an internal entry named like a listed function is neither listed nor counted as live', () => {
+        const withoutChar = entries.filter((entry) => entry.name !== 'char')
+        const internal: MacroEntry = { ...entryOf('char'), internalOnly: true }
+        const text = renderCommonCbsReference([...withoutChar, internal])
+        expect(text).not.toContain('{{char}}')
+        expect(missingCommonCbsFunctions([...withoutChar, internal])).toEqual(['char'])
     })
 })

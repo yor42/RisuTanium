@@ -45,3 +45,32 @@ Extra actions go in angle brackets after the native flags, for example `gi<cbs><
 Use "Modify Display" for decoration only: it changes what is shown and leaves the chat data as it is.
 
 In an exported script JSON the flag text is the field `flag` (singular), and "Modify Request Data" is the type `editprocess`; the others are `editinput`, `editoutput` and `editdisplay`.
+
+## Recipe: drop old status blocks from the request
+
+Use the type "Modify Request Data". With the custom flag off, the script uses `g`. Adjust the tag names to your own blocks.
+
+IN:
+
+```
+<status>[\s\S]*?</status>
+```
+
+OUT:
+
+```
+{{#when::{{chatindex}}::>=::{{? {{lastmessageid}}-1}}}}$&{{/when}}
+```
+
+How it works:
+
+- The script runs once for each message of the request, with that message's own index. The first message (greeting) runs with index -1.
+- OUT replaces the match first. Then the whole text is parsed as CBS with that index, so `{{chatindex}}` is the index of the message being sent.
+- `{{lastmessageid}}` is the newest index, hidden messages included. A normal send adds your message first, and the reply is not in the chat yet. A send from an empty box adds no message (unless the "says nothing" setting is on), so the window shifts back by one.
+- So after a normal send the block stays in the last two messages (your message and the one before it) and is removed from every older one. The greeting loses its block too, except on the first send of a chat, when it is one of the last two places.
+- The text matched by IN is parsed as CBS again after the replace, so double braces inside a block are evaluated.
+- It saves tokens on the request side only. Regenerate and swipe were not checked; test them before relying on it.
+
+## Display pitfall
+
+Do not hide old blocks in "Modify Display" with `{{lastmessageid}}`. The display result of a shown message is reused while its text, the script text and its index are unchanged. The newest index is not part of that check, so a block can stay visible until the display results are cleared. Hiding in the display also saves no tokens. For a variable that changes what a display script shows, see the bot-patterns skill (`reloadDisplay`).

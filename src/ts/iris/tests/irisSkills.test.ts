@@ -30,12 +30,12 @@ function bodyOf(text: string): string {
 
 const loadedFiles = import.meta.glob('../../skills/bundled/*/SKILL.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
-/** The generated reference is checked against the live table by irisCbsReference.test.ts; its entries are registry text, not authored examples. */
-const GENERATED = 'cbs-functions'
+/** The generated references are checked against the live table by irisCbsReference.test.ts; their entries are registry text, not authored examples. */
+const GENERATED = ['cbs-functions', 'cbs-common']
 const BODY_MAX = 6000
 const GENERATED_BODY_MAX = 45000
 const INDEX_MAX_SKILLS = 12
-const INDEX_MAX_CHARS = 1500
+const INDEX_MAX_CHARS = 1900
 
 const four: IrisSkill[] = ['one', 'two', 'three', 'four'].map((name) => ({ name, description: `d ${name}`, body: `body ${name}` }))
 
@@ -88,7 +88,7 @@ describe('the shipped skills', () => {
         for (const skill of IRIS_SKILLS) {
             expect(skill.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
             expect(skill.name.length).toBeLessThanOrEqual(40)
-            expect(skill.body.length).toBeLessThanOrEqual(skill.name === GENERATED ? GENERATED_BODY_MAX : BODY_MAX)
+            expect(skill.body.length).toBeLessThanOrEqual(skill.name === 'cbs-functions' ? GENERATED_BODY_MAX : BODY_MAX)
             expect(skill.body.length).toBeGreaterThan(200)
             expect(skill.description.length).toBeLessThanOrEqual(200)
             expect(skill.body).not.toContain('<!--')
@@ -103,9 +103,15 @@ describe('the shipped skills', () => {
         expect(irisSkillIndex().map((entry) => entry.name)).toEqual(IRIS_SKILLS.map((skill) => skill.name))
     })
 
+    test('T-K7 the generated cbs-common skill stays under the ordinary body budget', () => {
+        const common = IRIS_SKILLS.find((skill) => skill.name === 'cbs-common')
+        expect(common, 'cbs-common').toBeDefined()
+        expect(common!.body.length).toBeLessThanOrEqual(BODY_MAX)
+    })
+
     test('T-K6 every CBS example in a body is valid against the real registry and checker', () => {
         let examples = 0
-        for (const skill of IRIS_SKILLS.filter((candidate) => candidate.name !== GENERATED)) {
+        for (const skill of IRIS_SKILLS.filter((candidate) => !GENERATED.includes(candidate.name))) {
             const fenced = [...skill.body.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((match) => match[1])
             const inline = [...skill.body.matchAll(/`([^`\n]*\{\{[^`\n]*)`/g)].map((match) => match[1])
             for (const example of [...fenced, ...inline]) {
@@ -137,7 +143,7 @@ describe('the shipped skills', () => {
             expect(path, entry.name).toBeDefined()
             expect(readIrisSkill({ name: entry.name }), entry.name).toBe(bodyOf(loadedFiles[path as string]))
         }
-        expect(listed.map((entry) => entry.name)).toEqual(expect.arrayContaining(['cbs-basics', 'cbs-functions', 'triggers-and-scripts', 'regex-scripts', 'lorebook', 'lua-api', 'app-howto']))
+        expect(listed.map((entry) => entry.name)).toEqual(expect.arrayContaining(['cbs-basics', 'cbs-common', 'cbs-functions', 'triggers-and-scripts', 'regex-scripts', 'lorebook', 'lua-api', 'bot-patterns', 'modules', 'app-howto']))
     })
 
     test('T-K6 the checker does fail on a function the registry does not know (the guard bites)', () => {
