@@ -13,6 +13,9 @@
 import { flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+// The hero opens the chooser through selectFileByDom; the real module pulls in the parser, which these stores mocks do not cover.
+vi.mock('src/ts/util', () => ({ selectFileByDom: vi.fn(async () => null) }))
 import { UPSTREAM_AGREEMENT_KEY, resetUpstreamAgreementForTests } from 'src/ts/upstreamAgreement'
 import { resetBackHandlersForTests } from 'src/ts/backHandlers'
 import type { NetworkField, NetworkFieldOptions } from 'src/lib/Nexus/network/nexusNetwork'

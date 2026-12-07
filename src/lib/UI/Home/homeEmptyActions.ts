@@ -16,15 +16,20 @@ export async function createCharacterFromHome(): Promise<boolean> {
 }
 
 /**
- * Runs the import picker and selects the slot it added, found again by identity because the list can change
- * during an import (another import may push after it). A cancelled picker or a preset or module file adds none,
- * and selecting then would open a trashed or hidden slot. An import that was sent to the background selects
- * nothing when it ends.
+ * Imports the files `picking` resolves to and selects the slot it added, found again by identity because the list can
+ * change during an import (another import may push after it). The caller opens the chooser inside the user's press and
+ * hands the pending pick here: WebKit and iOS refuse a chooser opened after an await. A cancelled pick, or a preset or
+ * module file, adds none, and selecting then would open a trashed or hidden slot. An import that was sent to the
+ * background selects nothing when it ends.
  */
-export async function importCharacterFromHome(): Promise<boolean> {
+export async function importCharacterFromHome(picking: Promise<File[] | null>): Promise<boolean> {
+    const files = await picking
+    if (!files || files.length === 0) {
+        return false
+    }
     const { importCharacter } = await import('src/ts/characterCards')
     const report: { backgrounded?: boolean } = {}
-    const added = (await importCharacter(report)).at(-1)
+    const added = (await importCharacter(report, files)).at(-1)
     if (!added || report.backgrounded) {
         return false
     }
