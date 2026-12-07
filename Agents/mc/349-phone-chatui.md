@@ -10,7 +10,7 @@ The task named phone 1; phone 1 was leased to #1463 and phone 2 was released by 
 
 ### MC-8972 — #349: a native save picker chose the file name and replaced an existing synthetic backup, 2026-12-07
 
-The #158 M2 row exports a `.bin` through the Samsung save picker. The guard cannot type into the picker, so the default `local-20261207.bin` was used; it already existed (340 MB) and the picker replaced it without a prompt. The runner then deleted the new file by exact name. Synthetic playground data only; no other file was touched. Later briefs must not let the picker pick the name. Confidence: high (runner report and picker screenshots).
+The #158 M2 row exports a `.bin` through the Samsung save picker. The guard cannot type into the picker, so the default `local-20261207.bin` was used; it already existed (340 MB) and the picker replaced it without a prompt. The runner then deleted the new file by exact name. Playground phone; the origin of the replaced file is unknown (same-day siblings suggest other sessions); no other file was touched. Lane A should ask the owning sessions. Later briefs must not let the picker pick the name. Confidence: high for the facts (runner log, picker screenshot), none for the file's provenance.
 
 ### MC-8973 — #349: message-list gestures ran through CDP, not the guard, 2026-12-07
 
@@ -18,4 +18,4 @@ The guard `swipe` and `hold` verbs failed `locate-css` on the message list and h
 
 ### MC-8974 — #349: one criterion read as not met on this build (in-chat search landing), 2026-12-07
 
-In-chat search landed the matched row at 285 px from the list top in 9 of 10 steps against a one-third bound of 229 px (host height 687). The bound comes from the inventory's reading of the A3 visual row ("lands in the upper third"), which was a maintainer-visual row, so the finding is an observation for lane A, not a verdict. Confidence: medium.
+In-chat search landed the matched row at 285 px from the list top in 10 of 10 steps against a one-third bound of 229 px (host height 687). The bound comes from the inventory's reading of the A3 visual row ("lands in the upper third"), which was a maintainer-visual row, so the finding is an observation for lane A, not a verdict. Confidence: medium.
