@@ -7,7 +7,7 @@ import type { DbWriteVisit } from '../../ts/storage/dbWriteVisit'
 import { topLevelChangeCount } from '../../ts/storage/topLevelChanges'
 import { language } from '../../lang'
 import { studioOpen } from '../../ts/studio/studioOpen'
-import { isChatRowInertKey } from './chatRowInertKeys'
+import { isChatRowInertKey, isChatRowLiveKey } from './chatRowInertKeys'
 
 /**
  * Shared state of the chat surface that App keeps mounted while Settings is open.
@@ -55,6 +55,14 @@ let visitMarks: DbWriteVisit | null = null
 let languageAtHide = language
 
 const hidingCallbacks = new Set<() => void>()
+
+// Whether a plugin display handler is registered. Until the app registers the probe the answer is yes, which only costs rebuilds.
+let displayHandlerProbe: () => boolean = () => true
+
+/** App registers how to ask whether any plugin display handler exists; read once per return, so a handler loaded mid-visit counts. */
+export function setDisplayHandlerProbe(probe: () => boolean){
+    displayHandlerProbe = probe
+}
 
 /**
  * Registers a callback that runs synchronously when Settings opens over a visible chat, while the surface is still laid out:
@@ -107,10 +115,13 @@ async function onSettingsClosed(){
     try{
         const moved = topLevelChangeCount() !== changesAtHide
         // Without a collector any count move rebuilds. With one, only an unclassified write, a key the chat rows may
-        // show (unknown keys included) or a count move no key explains does.
+        // show (unknown keys included) or a count move no key explains does. Live display keys reached the rows already.
+        const handlers = marks === null ? true : displayHandlerProbe()
         const visitChanged = marks === null
             ? moved
-            : marks.unclassified || [...marks.keys].some((key) => !isChatRowInertKey(key)) || (moved && marks.keys.size === 0)
+            : marks.unclassified
+                || [...marks.keys].some((key) => !isChatRowInertKey(key) && !isChatRowLiveKey(key, handlers))
+                || (moved && marks.keys.size === 0)
         rebuild = missedSignal || visitChanged
     }
     finally{
@@ -208,6 +219,7 @@ export function resetChatSurfaceForTests(){
     visitMarks?.end()
     visitMarks = null
     languageAtHide = language
+    displayHandlerProbe = () => true
     chatSurface.hidden = false
     chatSurface.closeEpoch = 0
     chatSurface.rebuildEpoch = 0

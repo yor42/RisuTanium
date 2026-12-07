@@ -50,7 +50,7 @@ import { resetPresetSlotSyncForTests, syncActivePresetSlot, watchActivePreset } 
 import { noteTopLevelChange, resetTopLevelChangesForTests } from '../../ts/storage/topLevelChanges'
 import type { toSaveType } from '../../ts/storage/risuSave'
 import { studioOpen } from '../../ts/studio/studioOpen'
-import { chatSurface, installChatSurface, resetChatSurfaceForTests } from './chatSurface.svelte'
+import { chatSurface, installChatSurface, resetChatSurfaceForTests, setDisplayHandlerProbe } from './chatSurface.svelte'
 
 type Plain = Record<string, unknown>
 
@@ -247,7 +247,7 @@ describe('a display or unknown change rebuilds once', () => {
 
         test(`V3 ${label} ${flavor} a display primitive rebuilds`, async () => {
             start(options)
-            await visit(() => { db().zoomsize = 120 })
+            await visit(() => { db().customCSS = "z120" })
             expect(chatSurface.rebuildEpoch).toBe(1)
         })
 
@@ -259,7 +259,7 @@ describe('a display or unknown change rebuilds once', () => {
 
         test(`V3 ${label} ${flavor} deleting a display key rebuilds`, async () => {
             start(options)
-            await visit(() => { delete db().zoomsize })
+            await visit(() => { delete db().customCSS })
             expect(chatSurface.rebuildEpoch).toBe(1)
         })
     }
@@ -318,7 +318,7 @@ describe('a display or unknown change rebuilds once', () => {
         start({ effects: true })
         await visit(() => {
             db().clickToEdit = true
-            db().zoomsize = 120
+            db().customCSS = "z120"
         })
         expect(chatSurface.rebuildEpoch).toBe(1)
     })
@@ -328,7 +328,7 @@ describe('a display or unknown change rebuilds once', () => {
         await open()
         db().clickToEdit = true
         flushSync()
-        db().zoomsize = 120
+        db().customCSS = "z120"
         flushSync()
         await close()
         expect(chatSurface.rebuildEpoch).toBe(1)
@@ -346,7 +346,7 @@ describe('a display or unknown change rebuilds once', () => {
     test('V10 CG a display write between the hide and a reopen counts', async () => {
         start({ effects: true })
         await open()
-        db().zoomsize = 120
+        db().customCSS = "z120"
         flushSync()
         settingsOpen.set(false)
         settingsOpen.set(true)
@@ -363,7 +363,7 @@ describe('a display or unknown change rebuilds once', () => {
         settingsOpen.set(false)
         settingsOpen.set(true)
         await settle()
-        db().zoomsize = 120
+        db().customCSS = "z120"
         flushSync()
         await close()
         expect(chatSurface.rebuildEpoch).toBe(1)
@@ -372,7 +372,7 @@ describe('a display or unknown change rebuilds once', () => {
     test('V11 CG a display write right after the open, before any tick, rebuilds', async () => {
         start({ effects: true })
         settingsOpen.set(true)
-        db().zoomsize = 120
+        db().customCSS = "z120"
         flushSync()
         await settle()
         await close()
@@ -421,7 +421,7 @@ describe('a display or unknown change rebuilds once', () => {
             start({ effects: true })
             await open()
             if (where === 'settings') {
-                db().zoomsize = 120
+                db().customCSS = "z120"
             }
             else {
                 db().clickToEdit = true
@@ -432,7 +432,7 @@ describe('a display or unknown change rebuilds once', () => {
             await settle()
             expect(chatSurface.hidden).toBe(true)
             if (where === 'studio') {
-                db().zoomsize = 120
+                db().customCSS = "z120"
                 flushSync()
             }
             studioOpen.set(false)
@@ -455,7 +455,7 @@ describe('what must not rebuild or leak between visits', () => {
         start({ effects: true })
         await visit(() => {})
         expect(chatSurface.rebuildEpoch).toBe(0)
-        await visit(() => { db().zoomsize = 120 })
+        await visit(() => { db().customCSS = "z120" })
         expect(chatSurface.rebuildEpoch).toBe(1)
         await visit(() => {})
         expect(chatSurface.rebuildEpoch).toBe(1)
@@ -481,7 +481,7 @@ describe('what must not rebuild or leak between visits', () => {
         start({ effects: true })
         await visit(() => { db().clickToEdit = true })
         expect(chatSurface.rebuildEpoch).toBe(0)
-        db().zoomsize = 130
+        db().customCSS = "z130"
         flushSync()
         await visit(() => { db().ollamaModelName = 'x' })
         expect(chatSurface.rebuildEpoch).toBe(0)
@@ -503,12 +503,48 @@ describe('what must not rebuild or leak between visits', () => {
         // The collector starts when the surface hides, after the write; its save effect flushes after the hide. With an
         // inert key collected the count move is explained away, so this visit does not rebuild. A known limitation.
         start({ effects: true })
-        db().zoomsize = 120
+        db().customCSS = "z120"
         settingsOpen.set(true)
         await settle()
         db().clickToEdit = true
         flushSync()
         await close()
         expect(chatSurface.rebuildEpoch).toBe(0)
+    })
+})
+
+describe('live display keys', () => {
+    test('D1 RR changing zoomsize and closing rebuilds nothing', async () => {
+        start({ effects: true })
+        await visit(() => { db().zoomsize = 120 })
+        expect(chatSurface.hidden).toBe(false)
+        expect(chatSurface.rebuildEpoch).toBe(0)
+    })
+
+    test('D2 RR changing lineHeight with no plugin display handler rebuilds nothing', async () => {
+        start({ effects: true })
+        setDisplayHandlerProbe(() => false)
+        await visit(() => { db().lineHeight = 1.6 })
+        expect(chatSurface.rebuildEpoch).toBe(0)
+    })
+
+    test('D3 CG changing lineHeight while a plugin display handler exists still rebuilds', async () => {
+        start({ effects: true })
+        setDisplayHandlerProbe(() => true)
+        await visit(() => { db().lineHeight = 1.6 })
+        expect(chatSurface.rebuildEpoch).toBe(1)
+    })
+
+    test('D4 CG a live key together with a display key that is not live still rebuilds', async () => {
+        start({ effects: true })
+        setDisplayHandlerProbe(() => false)
+        await visit(() => { db().zoomsize = 120; db().customCSS = 'a{}' })
+        expect(chatSurface.rebuildEpoch).toBe(1)
+    })
+
+    test('D5 CG a probe that was never registered is the safe answer for lineHeight', async () => {
+        start({ effects: true })
+        await visit(() => { db().lineHeight = 1.6 })
+        expect(chatSurface.rebuildEpoch).toBe(1)
     })
 })
