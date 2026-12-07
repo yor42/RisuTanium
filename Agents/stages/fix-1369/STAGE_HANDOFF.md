@@ -14,8 +14,8 @@ Branch `claude/fix-1369`, worktree `.claude/worktrees/fix-1369`. Tier 1.
 - src/ts/process/mcp/tests/toolAuditStore.test.ts (two tests)
 - Agents/mc/fix-1369.md, this file
 
-## Device rows owed (not run)
-- Tool approvals log and saved approvals panels in Settings at 360 px width: no horizontal overflow, buttons reachable, rows wrap.
+## Device rows
+- DV-1369-1, the Tool approvals log and saved approvals panels in Settings at 360 px: PASS on 2026-12-07 in two legs, Note 9 empty and PC filled (MC-8750, Agents/mc/1369.md). Two cosmetic findings went to #1476 (MC-8751).
 
 ## Next stage
 None.
