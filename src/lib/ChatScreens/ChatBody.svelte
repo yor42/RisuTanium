@@ -23,6 +23,8 @@
     import { UNRESOLVED_IMAGE_SELECTOR } from "./imageRepairSelector";
     import { createDeferredImageLoader } from "./deferredAssetImages";
     import { noteRowBodyRendered } from "src/ts/gui/rowBodySettle";
+    import { MEASURE } from "src/ts/process/memory/measureFlag";
+    import type { SanitizeSource } from "src/ts/parser/sanitizeMeasure";
     import {
         AWAITING, lookup, pendingDisplay, record, runShowsSpinner, scopeOf, slotKeyOf,
         type CacheLookup, type PendingDisplay, type RenderFingerprint,
@@ -475,7 +477,18 @@
     let displayHtml = $derived(htmlOf(display))
     // Large asset images wait for the load queue only where a scan can promote them: a caller that supplies `bodyRoot`.
     // The read is untracked, so the wrapper binding later does not sanitize again.
-    let sanitized = $derived(addMetadataToElement(trimMarkdown(displayHtml, { deferLargeAssetImages: untrack(() => bodyRoot !== undefined) }), modelShortName))
+    // Measurement only: the source is read untracked and only under MEASURE, so it adds no dependency to `sanitized`.
+    const measureSourceOf = (): SanitizeSource => untrack(() => {
+        if(displayHtml === ''){
+            return 'row-empty'
+        }
+        if(display.kind === 'spinner'){
+            return 'row-spinner'
+        }
+        const done = resolution
+        return done && done.run === markParsingResult && typeof done.md === 'string' ? 'row-run' : 'row-pending'
+    })
+    let sanitized = $derived(addMetadataToElement(trimMarkdown(displayHtml, { deferLargeAssetImages: untrack(() => bodyRoot !== undefined), measureSource: MEASURE ? measureSourceOf() : undefined }), modelShortName))
 
     $effect(() => {
         if(shouldRenderRawStreaming){

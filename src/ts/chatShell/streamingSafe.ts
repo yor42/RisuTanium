@@ -310,7 +310,7 @@ export async function createToSafeHtml(modelShortName: string, charArg: Paramete
         const displayed = await parser.ParseMarkdown(parsed, charArg, 'notrim', chatID, cbsConditions, 'bypass')
         return toSafeHtml(source, {
             display: () => displayed,
-            sanitize: parser.trimMarkdown,
+            sanitize: (html: string) => parser.trimMarkdown(html, { measureSource: 'stream' }),
             watermark: (html) => parser.addMetadataToElement(html, modelShortName),
         })
     }

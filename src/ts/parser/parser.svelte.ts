@@ -36,6 +36,7 @@ import { registerGuiReloadHook } from '../guiReloadHooks'
 import { untrack } from 'svelte'
 import { sha256Hex } from '../assetHash'
 import { MEASURE } from '../process/memory/measureFlag'
+import { noteSanitize, type SanitizeSource } from './sanitizeMeasure'
 import { cbsCallerOf, noteCbsParse } from '../process/chatPhaseRing'
 
 const markdownItOptions = {
@@ -1039,7 +1040,7 @@ export async function ParseMarkdown(
             return data
         }
     }
-    return trimMarkdown(data)
+    return trimMarkdown(data, { measureSource: 'parse' })
 }
 
 const trimPurifyConfig = {
@@ -1079,7 +1080,12 @@ export function trimPurifiersForTests(){
  * a whole-read asset URL (or an Android Blob inlay image URL registered with its size) of 8 MiB or more keeps that URL in `data-risu-deferred-src` and shows a placeholder source,
  * and an author's own `data-risu-deferred-src` is dropped. Without it the output is the same for every caller.
  */
-export function trimMarkdown(data:string, opts?: { deferLargeAssetImages?: boolean }){
+export function trimMarkdown(data:string, opts?: {
+    deferLargeAssetImages?: boolean
+    /** Measurement only: names the caller in the sanitize counter. It never affects the output. */
+    measureSource?: SanitizeSource
+}){
+    const measureStart = MEASURE ? performance.now() : 0
     const previous = deferLargeAssetImagesActive
     deferLargeAssetImagesActive = opts?.deferLargeAssetImages === true
     try{
@@ -1087,6 +1093,9 @@ export function trimMarkdown(data:string, opts?: { deferLargeAssetImages?: boole
     }
     finally{
         deferLargeAssetImagesActive = previous
+        if(MEASURE){
+            noteSanitize(opts?.measureSource ?? 'other', data ?? '', performance.now() - measureStart, typeof data === 'string' && data.includes('<risu-style'), opts?.deferLargeAssetImages === true)
+        }
     }
 }
 

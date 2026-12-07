@@ -1,0 +1,23 @@
+# #1467 stage handoff: sanitize call measurement (measure-only)
+
+- **PR:** #TBD, branch `claude/1467-sanitize-once`. Measure-only: a measure-build counter of `trimMarkdown` calls per source, the findings and this file. No change to sanitizer behaviour in a normal build.
+- **Decisions (maintainer, 2026-12-07, asked in the session):** MC-8660 (`Agents/mc/1467.md`). The ticket's premise (a second sanitize per row) is wrong, so #1467 was re-scoped to measurement only, with a fix decided afterwards from the numbers. Chosen over closing #1467 as refuted and over adding a memo straight away.
+- **Results:** see the findings Verdict. In short: ordinary rows are sanitized once; a send's cost is the streaming row re-sanitized once per chunk (about 1,000 calls, 94-99.9 % of sanitize ms, 0 repeats; attribution INFERRED); a memo of identical inputs pays only on remounts (settings about 82 %, heavy charswitch about 25-30 %, send about 2 %; INFERRED lower bounds); the risu-style DOM path matters only on remounts; counter and CPU profile agree within 2 %. #1462's "DOMPurify twice per row" line is corrected in the findings.
+- **Changed files:**
+  - `src/ts/parser/sanitizeMeasure.ts` (new), `src/ts/parser/tests/sanitizeMeasure.test.ts` (new, jsdom)
+  - `src/ts/parser/parser.svelte.ts`, `src/lib/ChatScreens/ChatBody.svelte`, `src/ts/chatShell/streamingSafe.ts` (the `measureSource` labels and the measure hooks)
+  - `Agents/mc/1467.md`, `Agents/Findings-2026-12-07-sanitize-measurement.md`, `Agents/stages/1467/STAGE_HANDOFF.md`
+- **Tests:**
+  - New test run with 10 related files: 11 files, 99 tests passed (coder). After the Gate 2 fix (test rename, 4,000,000-character cap on the repeat detector with three added tests): sanitizeMeasure, trimPurifyInstance and ChatBody.noRebuild gave 3 files, 46 tests passed.
+  - Identity-sanitizer mutant (`sanitizeTrimmed` returns its input) failed 2 of 10 tests (MC-239).
+  - Pre-push run after the fix (session): the repo-wide source-scan set (areaParts, StudioPresetAdvancedForm.provider, localeParity, fieldRegistry, every test file that calls `readFileSync`, plus sanitizeMeasure): 184 files, 6,183 tests passed, 3 skipped. `svelte-check` (8 GB heap, `--threshold error`): 10,830 files, 0 errors, 5 warnings.
+  - Normal build: a production build without `VITE_RISU_MEASURE` compiles `trimMarkdown` identically to before; the only residue is the inert `measureSource` key in three option-object literals.
+  - Gate 2: [EDITORIAL] (F1-F3, addressed or kept as known limitations), then [APPROVE] on the re-check.
+  - CI covers the source files; it skips `Agents/**`.
+- **Unresolved:**
+  - Chat shell streaming view is unmeasured (the `stream` source never fired on the legacy screen).
+  - No Note 9 rows; heavy send timing ran 20-35 % above #1462 (cause NOT investigated).
+  - Repeat counts are lower bounds. Repeat ms is INFERRED.
+  - Network: the proxy refused one app-originated request each to `openrouter.ai` and `raw.githubusercontent.com` (cause NOT investigated; no RisuAI, Realm or Discord host appeared).
+- **Next stage:** the fix ticket, not started; the maintainer chooses among options (a) lower-cadence streaming sanitize, (b) a bounded memo keyed by input plus hook flags, (c) leave as is (ceilings in the findings). The next stage's orchestrator reads the findings and the repository, not this session's transcript, and starts only after the maintainer is asked (MC-3621, MC-3622). Any fix changes the sanitizer enforcement point: Tier 2, `opus-reviewer` Gate 2 (MC-912), jsdom identity-sanitizer proof (MC-239), byte-identical output (MC-2335). Option (a) or (b) should keep a measure-build row to show the effect; a Note 9 row is optional.
+- **Device rows owed:** none.
