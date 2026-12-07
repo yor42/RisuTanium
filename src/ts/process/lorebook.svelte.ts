@@ -24,6 +24,7 @@ import { externalEntryDecorators, externalInsertOrder, placeDisabledMarker } fro
 import { NoLorebookInPng, lorebookExportBytes, readLorebookFileJson } from "./lorebookFile";
 import { firstMessageIndexOf } from "./firstMessage";
 import { ASCII_WORD, createWordStartIncludes, defaultWordBoundaries, fullWordIncludes, UNICODE_WORD } from "./lorebookWordMatch";
+import { createLoreScanText, stripLoreComments } from "./loreScanText";
 import { loreEntryName, type LoreUsedEntry } from "./loreUse";
 import type { LoreScanDecoratorName } from "./loreScanDecorators";
 import type { LoreRecallTap, LoreRecallView, LoreRender } from "./memory/chroMemory/loreRecall";
@@ -252,6 +253,8 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
     const fullWordWordChar = char?.loreSettings?.fullWordAsciiBoundary ? ASCII_WORD : UNICODE_WORD
     //partial-word matching only; module and chat entries follow the character's option, and the matcher's text cache lives for this call
     const wordStartIncludes = char?.loreSettings?.cjkWordStart === true ? createWordStartIncludes(defaultWordBoundaries) : null
+    //normalized scan text is memoized for this call only
+    const scan = createLoreScanText()
     const chatLength = currentChat.length + 1 //includes first message
     const recursiveScanning = char?.loreSettings?.recursiveScanning ?? true
     // `index` is the `fullLore` index the text came from; it is read only to name a hit's entry and is never copied into the scanned texts.
@@ -259,6 +262,8 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
         prompt: string,
         source: string,
         data: string,
+        // 'lorebook ' + source, built once when the item is pushed
+        scanSource: string,
         index: number
     }[] = []
     let matchLog:{
@@ -286,7 +291,7 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
             }
         }
         arg.keys = newKeys
-        let mList:{
+        const messageItems:{
             source:string
             prompt:string
             data:string
@@ -305,28 +310,31 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                     data: msg.data
                 }
             }
-        }).concat(
-            arg.dontSearchWhenRecursive ? [] : recursivePrompt.map((msg) => {
-                return {
-                    source: 'lorebook ' + msg.source,
-                    prompt: msg.prompt,
-                    data: msg.data
-                }
-            }))    
+        })
+        // The scanned items are the sliced messages first, then the recursed entries; nothing is pushed during this synchronous call.
+        const itemCount = sliced.length + (arg.dontSearchWhenRecursive ? 0 : recursivePrompt.length)
+        const itemAt = (k:number) => k < sliced.length ? messageItems[k] : recursivePrompt[k - sliced.length]
+        const sourceAt = (k:number) => k < sliced.length ? messageItems[k].source : recursivePrompt[k - sliced.length].scanSource
 
         // Plain keys (every key outside regex mode, a non-/pattern/ key inside it) match
         // against comment-stripped text, in lower case unless the entry is case-sensitive.
-        const buildPlainMList = () => mList.map((m) => {
-            const strip = (text:string) => (arg.caseSensitive ? text : text.toLocaleLowerCase())
-                .replace(/\{\{\/\/(.+?)\}\}/gi,'').replace(/\{\{comment:(.+?)\}\}/gi,'')
-            return {
-                source: m.source,
-                prompt: strip(m.prompt),
-                data: strip(m.data)
+        // A logged plain hit carries the item's own stripped prompt: a recursed item's prompt is its data,
+        // a message item's prompt is stripped whole because a comment can span its speaker prefix.
+        const strippedPrompts = new Map<number, string>()
+        const plainPromptAt = (k:number) => {
+            if(k >= sliced.length){
+                return scan.plain(recursivePrompt[k - sliced.length].prompt, arg.caseSensitive)
             }
-        })
+            let stripped = strippedPrompts.get(k)
+            if(stripped === undefined){
+                stripped = stripLoreComments(messageItems[k].prompt, arg.caseSensitive)
+                strippedPrompts.set(k, stripped)
+            }
+            return stripped
+        }
         const plainKey = (key:string) => arg.caseSensitive ? key : key.toLocaleLowerCase()
-        // Only a probe's capture calls this. `k` indexes `mList`: the sliced messages first, then the recursed entries.
+        const plainKeys = arg.keys.map(plainKey)
+        // Only a probe's capture calls this. `k` indexes the scanned items: the sliced messages first, then the recursed entries.
         const hitAt = (k:number): LoreHitAt => k < sliced.length
             ? { message: Math.max(0, messages.length - arg.searchDepth) + k }
             : { entry: recursivePrompt[k - sliced.length].index }
@@ -350,27 +358,30 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                     return false
                 }
             }
-            const plainMList = regexKeys.some((k) => !k.regex) ? buildPlainMList() : []
-            for(let i = 0; i < mList.length; i++){
-                const mText = mList[i]
-                const plainText = plainMList[i]?.data.replace(/ /g,'') ?? ''
-                for(const {key, regex} of regexKeys){
+            const hasPlainKey = regexKeys.some((k) => !k.regex)
+            const spacelessKeys = hasPlainKey && !wordStartIncludes ? plainKeys.map((key) => key.replace(/ /g,'')) : []
+            for(let i = 0; i < itemCount; i++){
+                const item = itemAt(i)
+                const plainData = hasPlainKey ? scan.plain(item.data, arg.caseSensitive) : ''
+                const plainText = hasPlainKey && !wordStartIncludes ? scan.spaceless(plainData) : ''
+                for(let j = 0; j < regexKeys.length; j++){
+                    const {key, regex} = regexKeys[j]
                     if(regex){
                         regex.lastIndex = 0
-                        if(regex.test(mText.data)){
+                        if(regex.test(item.data)){
                             matchLog.push({
-                                prompt: mText.prompt,
-                                source: mText.source,
+                                prompt: item.prompt,
+                                source: sourceAt(i),
                                 activated: key
                             })
                             capture?.hits.push({ key, at: hitAt(i) })
                             return true
                         }
                     }
-                    else if(wordStartIncludes ? wordStartIncludes(plainMList[i].data, plainKey(key)) : plainText.includes(plainKey(key).replace(/ /g,''))){
+                    else if(wordStartIncludes ? wordStartIncludes(plainData, plainKeys[j]) : plainText.includes(spacelessKeys[j])){
                         matchLog.push({
-                            prompt: plainMList[i].prompt,
-                            source: mText.source,
+                            prompt: plainPromptAt(i),
+                            source: sourceAt(i),
                             activated: key
                         })
                         capture?.hits.push({ key, at: hitAt(i) })
@@ -381,21 +392,20 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
             return false
         }
 
-        mList = buildPlainMList()
-
         let allMode = arg.all ?? false
         let allModeMatched = true
+        const spacelessKeys = arg.fullWordMatching || wordStartIncludes ? [] : plainKeys.map((key) => key.replace(/ /g,''))
 
-        let mIndex = -1
-        for(const m of mList){
-            mIndex++
-            let mText = m.data
+        for(let mIndex = 0; mIndex < itemCount; mIndex++){
+            const item = itemAt(mIndex)
+            const mText = scan.plain(item.data, arg.caseSensitive)
             if(arg.fullWordMatching){
-                for(const key of arg.keys){
-                    if(fullWordIncludes(mText, plainKey(key), fullWordWordChar)){
+                for(let j = 0; j < arg.keys.length; j++){
+                    const key = arg.keys[j]
+                    if(fullWordIncludes(mText, plainKeys[j], fullWordWordChar)){
                         matchLog.push({
-                            prompt: m.prompt,
-                            source: m.source,
+                            prompt: plainPromptAt(mIndex),
+                            source: sourceAt(mIndex),
                             activated: key
                         })
                         capture?.hits.push({ key, at: hitAt(mIndex) })
@@ -409,13 +419,13 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                 }
             }
             else{
-                mText = mText.replace(/ /g,'')
-                for(const key of arg.keys){
-                    const realKey = plainKey(key).replace(/ /g,'')
-                    if(wordStartIncludes ? wordStartIncludes(m.data, plainKey(key)) : mText.includes(realKey)){
+                const spaceless = wordStartIncludes ? '' : scan.spaceless(mText)
+                for(let j = 0; j < arg.keys.length; j++){
+                    const key = arg.keys[j]
+                    if(wordStartIncludes ? wordStartIncludes(mText, plainKeys[j]) : spaceless.includes(spacelessKeys[j])){
                         matchLog.push({
-                            prompt: m.prompt,
-                            source: m.source,
+                            prompt: plainPromptAt(mIndex),
+                            source: sourceAt(mIndex),
                             activated: key
                         })
                         capture?.hits.push({ key, at: hitAt(mIndex) })
@@ -457,14 +467,14 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
     const tap = probe ? undefined : recallTap
     // Final-pass keyword misses by `fullLore` index: the entry's key was evaluated and returned false.
     const missed = tap ? new Map<number, { body: string, decorators: string[] }>() : null
-    let activatedIndexes:number[] = []
+    const activatedIndexes = new Set<number>()
     // By `fullLore` index, for activated entries only: an entry that never reaches the prompt disables nothing.
     const disabledUIPromptsByIndex = new Map<number, string[]>()
     let matchTimes = 0
     while(matching){
         matching = false
         for(let i=0;i<fullLore.length;i++){
-            if(activatedIndexes.includes(i)){
+            if(activatedIndexes.has(i)){
                 continue
             }
             if(!fullLore[i].alwaysActive && !fullLore[i].key){
@@ -524,7 +534,7 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                 }
                 for(let j=0;j<i;j++){
                     if(fullLore[j].id === fullLore[i].id){
-                        if(!activatedIndexes.includes(j)){
+                        if(!activatedIndexes.has(j)){
                             fullLore[i].comment = fullLore[j].comment
                             fullLore[i].content = fullLore[j].content
                             fullLore[i].alwaysActive = true
@@ -878,7 +888,7 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
                 }
                 actives.push(active)
                 activeIndexOf.set(active, i)
-                activatedIndexes.push(i)
+                activatedIndexes.add(i)
                 if(entryDisabledPrompts.length > 0){
                     disabledUIPromptsByIndex.set(i, entryDisabledPrompts)
                 }
@@ -898,10 +908,12 @@ export async function loadLoreBookV3Prompt(subject?: RunSubject, promptView?: Pr
 
                 if(recursive){
                     matching = true
+                    const recursiveSource = fullLore[i].comment || `lorebook ${i}`
                     recursivePrompt.push({
                         prompt: content,
                         data: content,
-                        source: fullLore[i].comment || `lorebook ${i}`,
+                        source: recursiveSource,
+                        scanSource: 'lorebook ' + recursiveSource,
                         index: i,
                     })
                 }
