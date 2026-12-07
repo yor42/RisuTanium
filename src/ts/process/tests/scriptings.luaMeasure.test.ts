@@ -60,17 +60,81 @@ type RingGlobal = { __risuChatPhases?: ChatPhaseRingHandle }
 type LuaRecord = Extract<ChatPhaseRecord, { kind: 'lua' }>
 
 // The plain readers text, copied literally: a normal build must keep shipping exactly this.
-const PLAIN_READERS = `function getChat(id, index)
-    return json.decode(getChatMain(id, index))
-end
+const PLAIN_READERS = `do
+    local rowsAt, rowsRecent, rowsFull = __risuChatRowsAt, __risuChatRowsRecent, __risuChatRowsFull
+    local origJson, origDecode = json, json.decode
+    local origChatMain, origRecentMain, origFullMain = getChatMain, getRecentChatsMain, getFullChatMain
+    __risuChatRowsAt, __risuChatRowsRecent, __risuChatRowsFull = nil, nil, nil
 
-function getFullChat(id)
-    return json.decode(getFullChatMain(id))
-end
+    local function build(r, s)
+        local t = {}
+        t.role = r[s]
+        t.data = r[s + 1]
+        t.time = r[s + 2]
+        local chatId = r[s + 3]
+        if chatId then
+            t.chatId = chatId
+        end
+        return t
+    end
 
-function getRecentChats(id, count)
-    return json.decode(getRecentChatsMain(id, count))
+    local function list(r)
+        local res = {}
+        local n = 1
+        for s = 1, #r, 4 do
+            res[n] = build(r, s)
+            n = n + 1
+        end
+        return res
+    end
+
+    function getChat(id, index)
+        local r = json == origJson and json.decode == origDecode and getChatMain == origChatMain and rowsAt(id, index)
+        local result
+        if r then
+            if r[1] ~= nil then
+                result = build(r, 1)
+            end
+        else
+            result = json.decode(getChatMain(id, index))
+        end
+        return result
+    end
+
+    function getFullChat(id)
+        local r = json == origJson and json.decode == origDecode and getFullChatMain == origFullMain and rowsFull(id)
+        local result
+        if r then
+            result = list(r)
+        else
+            result = json.decode(getFullChatMain(id))
+        end
+        return result
+    end
+
+    function getRecentChats(id, count)
+        local r = json == origJson and json.decode == origDecode and getRecentChatsMain == origRecentMain and rowsRecent(id, count)
+        local result
+        if r then
+            result = list(r)
+        else
+            result = json.decode(getRecentChatsMain(id, count))
+        end
+        return result
+    end
 end`
+
+const READERS_START = "json = require 'json'\n\n"
+const READERS_END = '\n\nfunction setFullChat('
+
+// The text of the three readers inside a wrapper, cut at the fixed markers around them.
+function readersOf(wrapper: string): { before: string; readers: string; after: string } {
+  const start = wrapper.indexOf(READERS_START) + READERS_START.length
+  const end = wrapper.indexOf(READERS_END)
+  expect(start, 'start marker').toBeGreaterThan(READERS_START.length - 1)
+  expect(end, 'end marker').toBeGreaterThan(start)
+  return { before: wrapper.slice(0, start), readers: wrapper.slice(start, end), after: wrapper.slice(end) }
+}
 
 let runScripted: typeof import('../scriptings').runScripted
 let luaCodeWrapper: typeof import('../scriptings').luaCodeWrapper
@@ -131,19 +195,29 @@ describe('wrapper text', () => {
     const text = luaCodeWrapper('-- user code')
     expect(text).toContain(`json = require 'json'\n\n${PLAIN_READERS}\n\nfunction setFullChat(id, value)`)
     expect(text).not.toContain('__risuMeasure')
+    for (const name of ['getChatRows', 'getRecentChatsRows', 'getFullChatRows']) {
+      expect(text, name).not.toContain(name)
+    }
   })
 
   test('the measured wrapper differs only in the three readers', () => {
     flag.measure = false
-    const plain = luaCodeWrapper('-- user code')
+    const plain = readersOf(luaCodeWrapper('-- user code'))
     flag.measure = true
-    const measured = luaCodeWrapper('-- user code')
-    expect(measured).toContain('__risuMeasureNow')
-    expect(measured.replace(/function getChat[\s\S]*?end\n\nfunction setFullChat/, '')).toBe(
-      plain.replace(PLAIN_READERS + '\n\nfunction setFullChat', '').replace(/function getChat[\s\S]*?end\n\nfunction setFullChat/, ''),
-    )
-    const names = (text: string) => [...text.matchAll(/^function (\w+)\(/gm)].map((match) => match[1])
-    expect(names(measured)).toEqual(names(plain))
+    const measured = readersOf(luaCodeWrapper('-- user code'))
+    expect(measured.readers).toContain('__risuMeasureNow')
+    expect(measured.before).toBe(plain.before)
+    expect(measured.after).toBe(plain.after)
+    expect(plain.readers).toBe(PLAIN_READERS)
+    const names = (text: string) => [...text.matchAll(/function (\w+)\(/g)].map((match) => match[1])
+    expect(names(measured.readers)).toEqual(names(plain.readers))
+    expect(names(plain.readers)).toEqual(['build', 'list', 'getChat', 'getFullChat', 'getRecentChats'])
+    // Removing the two measurement lines of each reader gives the plain text.
+    expect(
+      measured.readers
+        .replace(/ {8}local startT = __risuMeasureNow\(\)\n/g, '')
+        .replace(/ {8}__risuMeasureNote\('\w+', startT\)\n/g, ''),
+    ).toBe(plain.readers)
   })
 })
 
@@ -157,17 +231,43 @@ describe('real engine', () => {
     expect(measured.res).toBe(plain.res)
   })
 
-  test('a measured run records the Lua wrapper totals, the JS main totals and the mode', async () => {
+  test('a measured run records the Lua wrapper totals, the rows totals and the mode, and no main call', async () => {
     await runReaders(READERS_SCRIPT('records'))
     for (const name of ['getFullChat', 'getRecentChats', 'getChat']) {
       expect(entryOf(name)?.count, name).toBe(1)
-      expect(entryOf(`${name}Main`)?.count, `${name}Main`).toBe(1)
+      expect(entryOf(`${name}Rows`)?.count, `${name}Rows`).toBe(1)
+      expect(entryOf(`${name}Main`), `${name}Main`).toBeUndefined()
     }
-    const fullMain = entryOf('getFullChatMain')!
-    expect(fullMain.chars).toBe(JSON.stringify(MESSAGES.map((m) => ({ role: m.role, data: m.data, time: m.time, ...('chatId' in m ? { chatId: m.chatId } : {}) }))).length)
-    expect(entryOf('getFullChat')!.ms).toBeGreaterThanOrEqual(fullMain.ms)
+    const rowChars = (messages: typeof MESSAGES) => messages.reduce((sum, m) => sum + m.role.length + m.data.length + ('chatId' in m ? (m as { chatId: string }).chatId.length : 0), 0)
+    expect(entryOf('getFullChatRows')!.chars).toBe(rowChars(MESSAGES))
+    expect(entryOf('getRecentChatsRows')!.chars).toBe(rowChars(MESSAGES.slice(1)))
+    expect(entryOf('getChatRows')!.chars).toBe(rowChars(MESSAGES.slice(1, 2)))
+    expect(entryOf('getFullChat')!.ms).toBeGreaterThanOrEqual(entryOf('getFullChatRows')!.ms)
     expect(entryOf('mode:start')?.count).toBe(1)
     expect(entryOf('engine:create')?.count).toBe(1)
+  })
+
+  test('a direct call of a main records the main entry with the JSON length', async () => {
+    await runReaders(`
+      -- direct main
+      function onStart(id)
+        return getFullChatMain(id)
+      end
+    `)
+    const fullMain = entryOf('getFullChatMain')!
+    expect(fullMain.count).toBe(1)
+    expect(fullMain.chars).toBe(JSON.stringify(MESSAGES.map((m) => ({ role: m.role, data: m.data, time: m.time, ...('chatId' in m ? { chatId: m.chatId } : {}) }))).length)
+  })
+
+  test('a call that throws is not counted: a null entry makes the main throw and neither the reader nor the main is recorded', async () => {
+    // runScripted reports a failing Lua handler as an absent result, not as a rejection.
+    const result = await runScripted(
+      `-- null entry\nfunction onStart(id) return tostring(#getFullChat(id)) end`,
+      { char: {} as never, chat: { message: [MESSAGES[0], null] } as never, mode: 'start' },
+    )
+    expect(result.res).toBeUndefined()
+    expect(entryOf('getFullChat')).toBeUndefined()
+    expect(entryOf('getFullChatMain')).toBeUndefined()
   })
 
   test('a mode whose Lua function is absent records no mode entry', async () => {
