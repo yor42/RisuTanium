@@ -762,10 +762,6 @@ pub fn run() {
             take_launch_inputs,
             read_env_secret,
             write_durable,
-            #[cfg(feature = "measure")]
-            native_measure::measure_put_status,
-            #[cfg(feature = "measure")]
-            native_measure::measure_put_reset,
             put_assets_batch,
             put_assets_batch_b64,
             write_chunk_raw,
@@ -827,7 +823,12 @@ pub fn run() {
             folder_fs::commands::folder_list,
             folder_fs::commands::folder_walk,
             folder_fs::commands::folder_read_many,
-            folder_fs::commands::folder_hash
+            folder_fs::commands::folder_hash,
+            // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
+            #[cfg(feature = "measure")]
+            native_measure::measure_put_status,
+            #[cfg(feature = "measure")]
+            native_measure::measure_put_reset
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
