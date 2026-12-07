@@ -1,8 +1,10 @@
 //! The root allow set and the root check.
 //!
-//! The allow set lives in `<app_local_data_dir>/.folder-roots/roots.json`,
+//! The allow set lives in `<app_local_data_dir>/.folder-roots.json`,
 //! `{"v":1,"roots":[{"canon":"...","at":<unix ms>}]}`, a place the page's fs scope
 //! never reaches. Only `folder_pick` adds a root; every other mutation narrows.
+//! On Windows the write's temp is held open with no sharing from its creation until
+//! after the rename, and it reaches the file only through that handle.
 //! A file that cannot be read, or that a newer build wrote, is never honoured and
 //! never rewritten except by `forget_all`: its bytes stay, and roots picked in the
 //! meantime are held in memory only.
@@ -12,7 +14,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -21,10 +23,11 @@ use serde::{Deserialize, Serialize};
 use super::floor;
 use super::walk::{starts_with_components, Session};
 use super::{Code, FResult, FolderFs, Kind};
-use crate::durable_write::{is_temp_name, write_durable_with, FileOps};
+use crate::durable_write::{rename_open_with_retry, FileOps};
 
-pub(crate) const ROOTS_DIR: &str = ".folder-roots";
-pub(crate) const ROOTS_FILE: &str = "roots.json";
+pub(crate) const ROOTS_FILE_NAME: &str = ".folder-roots.json";
+pub(crate) const ROOTS_TEMP_PREFIX: &str = ".folder-roots-";
+const ROOTS_TEMP_SUFFIX: &str = ".tmp";
 
 /// The managed state: `None` until the first folder command loads the file.
 pub(crate) type RootsLock = Mutex<Option<FolderRoots>>;
@@ -34,7 +37,25 @@ pub(crate) fn new_state() -> RootsLock {
 }
 
 pub(crate) fn roots_file_path(app_local_data_dir: &Path) -> PathBuf {
-    app_local_data_dir.join(ROOTS_DIR).join(ROOTS_FILE)
+    app_local_data_dir.join(ROOTS_FILE_NAME)
+}
+
+/// `.folder-roots-` plus 16 lowercase hex digits plus `.tmp`, as `RealOps::temp_name`
+/// builds its name. The store's sweeps never match it.
+pub(crate) fn roots_temp_name() -> String {
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    format!("{}{}{}", ROOTS_TEMP_PREFIX, &id[..16], ROOTS_TEMP_SUFFIX)
+}
+
+/// Exactly the names `roots_temp_name` builds, mirroring `is_temp_name`.
+pub(crate) fn is_roots_temp_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(ROOTS_TEMP_PREFIX) else {
+        return false;
+    };
+    let Some(hex) = rest.strip_suffix(ROOTS_TEMP_SUFFIX) else {
+        return false;
+    };
+    hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +126,7 @@ impl FolderRoots {
         self.file != FileState::Unreadable
     }
 
-    /// Writes the whole set. The helper creates the directories and flushes them;
+    /// Writes the whole set. The writer creates the directories and flushes them;
     /// leftovers of an earlier crashed write are removed first.
     fn write<O: FileOps>(&mut self, ops: &O) -> bool {
         if let Some(dir) = self.path.parent() {
@@ -115,7 +136,7 @@ impl FolderRoots {
         let Ok(bytes) = serde_json::to_vec(&RootsOut { v: 1, roots: &rows }) else {
             return false;
         };
-        match write_durable_with(ops, &self.path, &bytes) {
+        match write_roots_durable(ops, &self.path, &bytes) {
             Ok(_) => {
                 self.file = FileState::Loaded;
                 true
@@ -174,10 +195,88 @@ fn sweep_temps<O: FileOps>(dir: &Path, ops: &O) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if name.to_str().map_or(false, is_temp_name) {
+        if name.to_str().map_or(false, is_roots_temp_name) {
             let _ = ops.remove(&entry.path());
         }
     }
+}
+
+/// Creates the roots temp. On Windows it opens with write and DELETE access and
+/// no sharing, so while it exists under this handle no other handle can open it
+/// by any name for any access (read, write or DELETE).
+fn open_roots_temp(temp: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const GENERIC_WRITE: u32 = 0x4000_0000;
+        const DELETE: u32 = 0x0001_0000;
+        options.access_mode(GENERIC_WRITE | DELETE).share_mode(0);
+    }
+    options.open(temp)
+}
+
+/// Replaces the file at `target`, or creates it, in the order of
+/// `write_durable_with`: parents, temp beside the target, bytes and `sync_all`
+/// on the temp's handle, rename through that handle, close, then the directory
+/// flushes. On Windows the temp reaches the target only through the writer's own
+/// handle, so no page-made file can take its place; elsewhere the rename is by
+/// name. A temp left by name (a crash, a failed remove) is never renamed, only
+/// swept. The handle is closed before the temp is
+/// removed by name, because a share-0 handle blocks the removal on Windows.
+/// The `bool` is whether every directory flush succeeded.
+fn write_roots_durable<O: FileOps>(ops: &O, target: &Path, bytes: &[u8]) -> io::Result<bool> {
+    let directory = target
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the roots file has no parent directory"))?;
+    // Directories this call creates, outermost first.
+    let mut created: Vec<&Path> = Vec::new();
+    for ancestor in directory.ancestors() {
+        if ancestor.as_os_str().is_empty() || ancestor.exists() {
+            break;
+        }
+        created.push(ancestor);
+    }
+    created.reverse();
+    fs::create_dir_all(directory)?;
+    let temp = directory.join(roots_temp_name());
+    let mut file = match open_roots_temp(&temp) {
+        Ok(file) => file,
+        Err(error) => {
+            // An existing temp is not this call's file and is left alone.
+            if error.kind() != io::ErrorKind::AlreadyExists {
+                let _ = ops.remove(&temp);
+            }
+            return Err(error);
+        }
+    };
+    if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = ops.remove(&temp);
+        return Err(error);
+    }
+    if let Err(error) = rename_open_with_retry(ops, &file, &temp, target) {
+        drop(file);
+        let _ = ops.remove(&temp);
+        return Err(error);
+    }
+    drop(file);
+    let mut flushed = true;
+    if let Err(error) = ops.sync_dir(directory) {
+        eprintln!("directory flush after rename failed for {}: {}", directory.display(), error);
+        flushed = false;
+    }
+    // A directory created by this call has its own entry in its parent.
+    for dir in created {
+        if let Some(parent) = dir.parent() {
+            if let Err(error) = ops.sync_dir(parent) {
+                eprintln!("directory flush for a new directory failed for {}: {}", parent.display(), error);
+                flushed = false;
+            }
+        }
+    }
+    Ok(flushed)
 }
 
 /// Runs `f` on the loaded set while the guard is held; loads on first use.
@@ -294,4 +393,39 @@ pub(crate) fn check_pick<F: FolderFs>(fs: &F, env: &EnvInput, chosen: &Path, pol
     let canon = check_root(fs, env, &text, policy)?;
     Session::new(fs, &canon, policy.fold, Code::Unusable).root()?;
     Ok((canon, text))
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::{is_roots_temp_name, roots_temp_name};
+    use crate::durable_write::is_temp_name;
+
+    #[test]
+    fn roots_temp_names_match_the_roots_rule_and_never_the_store_rule() {
+        for _ in 0..50 {
+            let name = roots_temp_name();
+            assert!(is_roots_temp_name(&name), "{name}");
+            assert!(!is_temp_name(&name), "{name}");
+            assert!(name.starts_with(".folder-roots-") && name.ends_with(".tmp"), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_roots_rule_is_exact() {
+        assert!(is_roots_temp_name(".folder-roots-0123456789abcdef.tmp"));
+        for name in [
+            ".folder-roots-0123456789ABCDEF.tmp",
+            ".folder-roots-0123456789abcde.tmp",
+            ".folder-roots-0123456789abcdef0.tmp",
+            ".folder-roots-0123456789abcdef.tmp.bak",
+            "x.folder-roots-0123456789abcdef.tmp",
+            ".folder-roots-0123456789abcdeg.tmp",
+            "risu-write-0123456789abcdef.tmp",
+            ".folder-roots.json",
+            ".folder-roots",
+            "",
+        ] {
+            assert!(!is_roots_temp_name(name), "{name:?}");
+        }
+    }
 }
