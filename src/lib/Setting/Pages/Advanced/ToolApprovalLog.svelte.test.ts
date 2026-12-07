@@ -137,12 +137,28 @@ describe('ToolApprovalLog', () => {
         const root = await open()
         const select = all(root, 'tool-audit-filter')[0] as HTMLSelectElement
         expect([...select.options].map((option) => option.textContent)).toEqual([
-            language.utility.toolAudit.filterAll, 'Alpha', language.utility.toolAudit.deletedWorkspace,
+            language.utility.toolAudit.filterAll, 'Alpha', `${language.utility.toolAudit.deletedWorkspace} (ws-gone)`,
         ])
         select.value = 'ws-a'
         select.dispatchEvent(new Event('change', { bubbles: true }))
         await settle()
         expect(all(root, 'tool-audit-tool').map((node) => node.textContent)).toEqual(['in-a'])
+    })
+
+    test('two deleted workspaces get distinct filter options, and a spaced target keeps words whole', async () => {
+        h.entries = [
+            entry(2, { ws: 'gone-1111-aaaa', tgt: 'some long folder name/file.md' }),
+            entry(1, { ws: 'gone-2222-bbbb' }),
+        ]
+        const root = await open()
+        const select = all(root, 'tool-audit-filter')[0] as HTMLSelectElement
+        const labels = [...select.options].map((option) => option.textContent)
+        expect(new Set(labels).size).toBe(labels.length)
+        expect(labels[1]).toContain('gone-111')
+        const target = all(root, 'tool-audit-target')[0]
+        expect(target.className).not.toContain('break-all')
+        expect(target.className).toContain('break-words')
+        expect(target.className).toContain('[overflow-wrap:anywhere]')
     })
 
     test('Clear log asks first; a refusal clears nothing and a confirm empties the list', async () => {

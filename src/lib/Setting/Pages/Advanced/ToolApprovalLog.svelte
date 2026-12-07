@@ -16,7 +16,7 @@
     let failed = $state(false);
 
     function workspaceName(id: string): string {
-        return DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === id)?.name ?? text.deletedWorkspace;
+        return DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === id)?.name ?? `${text.deletedWorkspace} (${id.slice(0, 8)})`;
     }
 
     const workspaceIds = $derived([...new Set(entries.flatMap((entry) => typeof entry.ws === "string" ? [entry.ws] : []))]);
@@ -127,7 +127,7 @@
                         <span data-testid="tool-audit-decision">{words(entry)}</span>
                     </span>
                     {#if entry.tgt}
-                        <bdi class="break-all text-textcolor2" data-testid="tool-audit-target">{entry.tgt}</bdi>
+                        <bdi class="break-words [overflow-wrap:anywhere] text-textcolor2" data-testid="tool-audit-target">{entry.tgt}</bdi>
                     {/if}
                 </li>
             {/each}
