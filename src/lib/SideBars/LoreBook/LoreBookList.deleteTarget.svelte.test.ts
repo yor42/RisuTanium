@@ -730,26 +730,20 @@ describe('the drag is re-created after a delete, however the removed row was ope
 
     test('an open and close inside the re-create wait after a drag leaves exactly one new Sortable', async () => {
         installDb([character('c0', [entry('e0'), entry('e1'), entry('e2')])])
-        const held: FrameRequestCallback[] = []
-        vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { held.push(callback); return held.length })
-        try {
-            const target = mountList({ submenu: 0 })
-            const options = create.mock.calls[create.mock.calls.length - 1][1] as { onEnd: (evt: unknown) => Promise<void> }
-            const before = create.mock.calls.length
-            const container = target.querySelector('[data-show-folder]') as HTMLElement
-            // A drag that ends where it started takes the cancel branch, which re-creates the Sortable.
-            const ended = options.onEnd({ from: container, to: container, oldIndex: 0, newIndex: 0 })
-            await sleep(5)
-            expect(held.length).toBeGreaterThan(0)
-            await toggleRow(target, 'e0')
-            await toggleRow(target, 'e0')
-            for (const callback of held.splice(0)) callback(0)
-            await ended
-            await sleep(100)
-            expect(create.mock.calls.length - before).toBe(1)
-        } finally {
-            vi.unstubAllGlobals()
-        }
+        const target = mountList({ submenu: 0 })
+        const options = create.mock.calls[create.mock.calls.length - 1][1] as { onEnd: (evt: unknown) => Promise<void> }
+        const before = create.mock.calls.length
+        const container = target.querySelector('[data-show-folder]') as HTMLElement
+        // A drag that ends where it started takes the cancel branch, which re-creates the Sortable.
+        const ended = options.onEnd({ from: container, to: container, item: container.querySelector('[data-window-key]'), oldIndex: 0, newIndex: 0 })
+        // Open and close the entry before the re-create wait ends, with no await in between.
+        headerButtons(target, 'e0')[0].click()
+        flushSync()
+        headerButtons(target, 'e0')[0].click()
+        flushSync()
+        await ended
+        await sleep(100)
+        expect(create.mock.calls.length - before).toBe(1)
     })
 })
 
