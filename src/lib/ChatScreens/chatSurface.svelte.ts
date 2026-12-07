@@ -2,9 +2,12 @@ import { get } from 'svelte/store'
 import { afterFlush } from '../../ts/afterFlush'
 import { ReloadChatPointer, ReloadGUIPointer, settingsOpen } from '../../ts/stores.svelte'
 import { SoftRedrawCount } from '../../ts/process/softRedraw'
+import { startDbWriteVisit } from '../../ts/storage/dbWriteVisit'
+import type { DbWriteVisit } from '../../ts/storage/dbWriteVisit'
 import { topLevelChangeCount } from '../../ts/storage/topLevelChanges'
 import { language } from '../../lang'
 import { studioOpen } from '../../ts/studio/studioOpen'
+import { isChatRowInertKey } from './chatRowInertKeys'
 
 /**
  * Shared state of the chat surface that App keeps mounted while Settings is open.
@@ -44,6 +47,9 @@ let missedSignal = false
 // The settings-level change count when the surface was hidden; a different count at the
 // release means a setting changed during the visit.
 let changesAtHide = 0
+// The write hook's marks since the surface was hidden; null when the hook is not live, which leaves the total count as
+// the only evidence. A reopen before the release keeps the first collector.
+let visitMarks: DbWriteVisit | null = null
 // The live `language` object when the surface was hidden. `changeLanguage` replaces the object, so a
 // different one at the release means the UI language changed during the visit.
 let languageAtHide = language
@@ -74,6 +80,7 @@ function onSettingsOpened(){
         missedSignal = false
         changesAtHide = topLevelChangeCount()
         languageAtHide = language
+        visitMarks = startDbWriteVisit()
         // A failing capture only loses its own baseline; the hide and the other callbacks still happen.
         for(const callback of hidingCallbacks){
             try{
@@ -95,7 +102,21 @@ async function onSettingsClosed(){
         return
     }
     // One decision per return, after every event the Settings teardown raised.
-    const rebuild = missedSignal || topLevelChangeCount() !== changesAtHide
+    const marks = visitMarks
+    let rebuild: boolean
+    try{
+        const moved = topLevelChangeCount() !== changesAtHide
+        // Without a collector any count move rebuilds. With one, only an unclassified write, a key the chat rows may
+        // show (unknown keys included) or a count move no key explains does.
+        const visitChanged = marks === null
+            ? moved
+            : marks.unclassified || [...marks.keys].some((key) => !isChatRowInertKey(key)) || (moved && marks.keys.size === 0)
+        rebuild = missedSignal || visitChanged
+    }
+    finally{
+        marks?.end()
+        visitMarks = null
+    }
     if(language !== languageAtHide){
         chatSurface.remountEpoch += 1
     }
@@ -184,6 +205,8 @@ export function resetChatSurfaceForTests(){
     visit = 0
     missedSignal = false
     changesAtHide = 0
+    visitMarks?.end()
+    visitMarks = null
     languageAtHide = language
     chatSurface.hidden = false
     chatSurface.closeEpoch = 0

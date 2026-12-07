@@ -5,6 +5,7 @@ import type { Message } from '../../ts/storage/database.svelte'
 
 const bodyCalls = vi.fn()
 const streamCalls = vi.fn()
+const startEditCalls = vi.fn()
 vi.mock('../ChatScreens/ChatBody.svelte', () => ({ default: (anchor: Comment) => {
     bodyCalls()
     const node = document.createElement('div')
@@ -45,6 +46,7 @@ vi.mock('../../ts/process/messageActions.svelte', () => ({ handleButtonTriggerWi
 vi.mock('../../ts/process/messageEditorController.svelte', () => ({ createMessageEditorController: () => ({
     editMode: false, editTranslationMode: false, translationViewControlsDisabled: false,
     translationEditControlDisabled: false, originalEditControlDisabled: false,
+    startOriginalEdit: startEditCalls,
     dispose: () => {},
 }) }))
 vi.mock('../ChatScreens/PartialEditController.svelte', () => ({ default: () => ({}) }))
@@ -55,12 +57,14 @@ vi.mock('../../ts/model/modellist', () => ({ getModelInfo: () => ({ shortName: '
 vi.mock('../../lang', () => ({ language: { messageInterrupted: 'Interrupted', messageReplyRunning: 'Still replying' } }))
 
 import ShellMessage from './ShellMessage.svelte'
+import { DBState } from '../../ts/stores.svelte'
 
 const mounted: Array<{ target: HTMLElement, app: ReturnType<typeof ShellMessage> }> = []
 afterEach(async () => {
     for (const { target, app } of mounted.splice(0)) { await unmount(app); target.remove() }
     bodyCalls.mockClear()
     streamCalls.mockClear()
+    startEditCalls.mockClear()
 })
 
 function show(message: Message, streaming: boolean, extra: { replyRunning?: boolean, interrupted?: boolean } = {}) {
@@ -102,5 +106,25 @@ describe('ShellMessage minimal prose row', () => {
     test('T24: the running note is absent while the row streams', () => {
         const target = show({ role: 'char', data: 'Partial', chatId: 'm', interrupted: true }, true, { replyRunning: true, interrupted: false })
         expect(target.querySelector('[data-kind="running"]')).toBeNull()
+    })
+})
+
+describe('ShellMessage click to edit', () => {
+    // The row reads the setting inside its click handler, so a flip after the row was built takes effect at the next
+    // click. A Settings visit that changes only this setting relies on it: the rows are not rebuilt.
+    test('C2 the setting is read at click time: a flip after mount changes the next click', () => {
+        DBState.db.clickToEdit = false
+        const target = show({ role: 'char', data: 'Hello', chatId: 'm' }, false)
+        const body = target.querySelector<HTMLElement>('[data-part="chat-message-body"]')!
+        body.click()
+        expect(startEditCalls).not.toHaveBeenCalled()
+
+        DBState.db.clickToEdit = true
+        body.click()
+        expect(startEditCalls).toHaveBeenCalledTimes(1)
+
+        DBState.db.clickToEdit = false
+        body.click()
+        expect(startEditCalls).toHaveBeenCalledTimes(1)
     })
 })

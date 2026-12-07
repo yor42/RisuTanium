@@ -489,3 +489,18 @@ describe('mobilechat editor: guards', () => {
         expect(draftContentOrphanGate.get(identity, 'original')).toEqual({ text: 'keep me', baseData: 'original', updatedAt: expect.any(Number) })
     })
 })
+
+describe('click to edit is read at click time', () => {
+    // A Settings visit that flips only this setting does not rebuild the rows, so the built row must follow the
+    // setting at the next click.
+    test('C1 a flip after mount changes whether the next click opens the editor', () => {
+        const { target } = setup()
+        DBState.db.clickToEdit = false
+        openEditor(target)
+        expect(editorOpen(target)).toBe(false)
+
+        DBState.db.clickToEdit = true
+        openEditor(target)
+        expect(editorOpen(target)).toBe(true)
+    })
+})

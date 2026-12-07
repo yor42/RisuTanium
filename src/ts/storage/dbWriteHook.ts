@@ -3,6 +3,7 @@ import { recordCaughtError } from '../caughtErrors'
 import { markDbWrite } from './characterSaveMarks'
 import type { DbWriteMark } from './characterSaveMarks'
 import { checkWriteHookLive } from './dbWriteHookSelfCheck.svelte'
+import { setDbWriteTapLive, tapDbWriteMark } from './dbWriteVisit'
 import { STATE_PATCH_ID, linkStateChild, recordOf, setStateWriteHook, stateRecords } from './svelteStatePatch'
 import type { StateRecord, StateRecordLink, StateWriteKind } from './svelteStatePatch'
 
@@ -309,7 +310,12 @@ function onWrite(kind: StateWriteKind, owner: object, prop: PropertyKey, value: 
  * Installing again replaces the previous registration.
  */
 export function installDbWriteHook<T extends object>(dbRoot: T, options: DbWriteHookOptions): T {
-    sink = options.sink ?? defaultSink
+    // The visit tap sees every mark first and the unchanged sink second; the tap never throws and writes no state.
+    const target = options.sink ?? defaultSink
+    sink = (mark) => {
+        tapDbWriteMark(mark)
+        target(mark)
+    }
     onError = options.onError ?? defaultOnError
     selectedChaId = options.selectedChaId
     reportedLinkGrowth = false
@@ -317,7 +323,7 @@ export function installDbWriteHook<T extends object>(dbRoot: T, options: DbWrite
     rootRec = recordOf(dbRoot)
     setStateWriteHook(onWrite, (error) => onError(error), onLink)
     tagElements(untrack(() => (dbRoot as { db?: { characters?: unknown } }).db?.characters))
-    selfCheckDbWriteHook()
+    setDbWriteTapLive(selfCheckDbWriteHook())
     return dbRoot
 }
 
@@ -368,6 +374,7 @@ export function withQuietPresetSlotWrite<T>(fn: () => T): T {
 /** Unregisters the hook. Writes are no longer reported; links the patch recorded stay. */
 export function uninstallDbWriteHook(): void {
     setStateWriteHook(null)
+    setDbWriteTapLive(false)
     rootRec = null
 }
 

@@ -483,6 +483,8 @@ describe('P-a6: the API type row is always shown, says it is not used, and has n
     // looked at: the row is only honest while nothing consumes the value.
     test('the value is read only by storage, copy and key-list code, never by a component or the request path', () => {
         const allowed = [
+            // Names keys that never affect a rendered chat row; it never reads the value.
+            'lib/ChatScreens/chatRowInertKeys.ts',
             'ts/drive/rtb/settingsFields.ts',
             'ts/drive/rtb/settingsPayload.ts',
             'ts/process/stPresetFormats.ts',
