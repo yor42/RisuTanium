@@ -28,6 +28,8 @@ import { clearSupaMemoryIfEmpty, withSupaRepoint } from "./memory/supaResume";
 import { clearAltOnFullClear, reattachOrphans } from "./chatTree";
 import { countLuaScripts } from "./luaScriptCount";
 import { detach } from "./abortRace";
+import { MEASURE } from "./memory/measureFlag";
+import { noteLuaCall } from "./chatPhaseRing";
 let luaFactory:LuaFactory
 let ScriptingSafeIds = new Set<string>()
 let ScriptingEditDisplayIds = new Set<string>()
@@ -245,6 +247,7 @@ export async function runScripted(code:string, arg:{
         ScriptingEngineState.setVar = setVar
         ScriptingEngineState.getVar = getVar
         if (code !== ScriptingEngineState.code) {
+            const engineStartT = MEASURE ? performance.now() : 0
             let declareAPI:(name: string, func:Function) => void
 
             if(ScriptingEngineState.type === 'lua'){
@@ -327,7 +330,7 @@ export async function runScripted(code:string, arg:{
                 return alertConfirm(value).then(res => res ? true : false)
             })
 
-            declareAPI('getChatMain', (id:string, index:number) => {
+            const getChatMain = (id:string, index:number) => {
                 const chat = currentChatFor(ScriptingEngineState)?.message.at(index)
                 if(!chat){
                     return JSON.stringify(null)
@@ -339,7 +342,8 @@ export async function runScripted(code:string, arg:{
                     ...(chat.chatId ? {chatId: chat.chatId} : {})
                 }
                 return JSON.stringify(data)
-            })
+            }
+            declareAPI('getChatMain', MEASURE ? luaMainTimed('getChatMain', getChatMain) : getChatMain)
 
             declareAPI('getChatData', (id:string, index:number) => {
                 const chat = currentChatFor(ScriptingEngineState)?.message.at(index)
@@ -351,7 +355,7 @@ export async function runScripted(code:string, arg:{
                 return chat?.role ?? ''
             })
 
-            declareAPI('getRecentChatsMain', (id:string, count:number) => {
+            const getRecentChatsMain = (id:string, count:number) => {
                 const chats = currentChatFor(ScriptingEngineState)?.message ?? []
                 const safeCount = Math.max(0, Math.floor(count || 0))
                 const start = Math.max(0, chats.length - safeCount)
@@ -361,7 +365,8 @@ export async function runScripted(code:string, arg:{
                     time: v.time ?? 0,
                     ...(v.chatId ? {chatId: v.chatId} : {}),
                 })))
-            })
+            }
+            declareAPI('getRecentChatsMain', MEASURE ? luaMainTimed('getRecentChatsMain', getRecentChatsMain) : getRecentChatsMain)
 
             declareAPI('setChat', (id:string, index:number, value:string) => {
                 if(!ScriptingSafeIds.has(id)){
@@ -441,7 +446,7 @@ export async function runScripted(code:string, arg:{
                 return currentChatFor(ScriptingEngineState)?.message.length ?? 0
             })
 
-            declareAPI('getFullChatMain', (id:string) => {
+            const getFullChatMain = (id:string) => {
                 const data = JSON.stringify((currentChatFor(ScriptingEngineState)?.message ?? []).map((v) => {
                     return {
                         role: v.role,
@@ -451,7 +456,8 @@ export async function runScripted(code:string, arg:{
                     }
                 }))
                 return data
-            })
+            }
+            declareAPI('getFullChatMain', MEASURE ? luaMainTimed('getFullChatMain', getFullChatMain) : getFullChatMain)
 
             declareAPI('sleep', (id:string, time:number) => {
                 if(!ScriptingSafeIds.has(id)){
@@ -1294,12 +1300,22 @@ export async function runScripted(code:string, arg:{
 
             console.log('Running Lua code:', code)
             if(ScriptingEngineState.type === 'lua'){
+                if(MEASURE){
+                    // The measured wrapper text calls these two; a normal build never declares them.
+                    declareAPI('__risuMeasureNow', () => performance.now())
+                    declareAPI('__risuMeasureNote', (entry:string, startT:number) => {
+                        noteLuaCall(entry, performance.now() - startT, 0)
+                    })
+                }
                 await ScriptingEngineState.engine?.doString(luaCodeWrapper(code))
             }
             if(ScriptingEngineState.type === 'py'){
                 await ScriptingEngineState.pyodide?.init(code)
             }
             ScriptingEngineState.code = code
+            if(MEASURE && ScriptingEngineState.type === 'lua'){
+                noteLuaCall('engine:create', performance.now() - engineStartT, 0)
+            }
         }
         // An abort that landed while the engine was created or the module code loaded stops the run
         // here. No await may lie between this check and the abort listener below: the id must never
@@ -1333,35 +1349,35 @@ export async function runScripted(code:string, arg:{
                         case 'input':{
                             const func = luaEngine.global.get('onInput')
                             if(func){
-                                res = await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
                             }
                             break
                         }
                         case 'output':{
                             const func = luaEngine.global.get('onOutput')
                             if(func){
-                                res = await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
                             }
                             break
                         }
                         case 'start':{
                             const func = luaEngine.global.get('onStart')
                             if(func){
-                                res = await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
                             }
                             break
                         }
                         case 'onButtonClick':{
                             const func = luaEngine.global.get('onButtonClick')
                             if(func){
-                                res = await func(accessKey, data)
+                                res = MEASURE ? await timedLuaCall(() => func(accessKey, data), `mode:${mode}`) : await func(accessKey, data)
                             }
                             break
                         }
                         case 'onFormSubmit':{
                             const func = luaEngine.global.get('onFormSubmit')
                             if(func){
-                                res = await func(accessKey, data, JSON.stringify(meta))
+                                res = MEASURE ? await timedLuaCall(() => func(accessKey, data, JSON.stringify(meta)), `mode:${mode}`) : await func(accessKey, data, JSON.stringify(meta))
                             }
                             break
                         }
@@ -1379,12 +1395,21 @@ export async function runScripted(code:string, arg:{
                             if(func){
                                 // editDisplay takes a raw string, and must output a raw string
                                 const directString = mode === 'editDisplay'
-                                const value = directString ? data : JSON.stringify(data)
-                                const serializedMeta = JSON.stringify(meta)
+                                const stringifyListenArgs = () => ({
+                                    value: directString ? data : JSON.stringify(data),
+                                    serializedMeta: JSON.stringify(meta),
+                                })
+                                const { value, serializedMeta } = MEASURE
+                                    ? timedLuaSync('listen:stringify', stringifyListenArgs, (args) => (typeof args.value === 'string' ? args.value.length : 0) + (args.serializedMeta ?? '').length)
+                                    : stringifyListenArgs()
 
-                                res = await func(mode, accessKey, value, serializedMeta)
+                                res = MEASURE
+                                    ? await timedLuaCall(() => func(mode, accessKey, value, serializedMeta), `listen:lua:${mode}`, `mode:${mode}`)
+                                    : await func(mode, accessKey, value, serializedMeta)
                                 if (!directString) {
-                                    res = JSON.parse(res)
+                                    res = MEASURE
+                                        ? timedLuaSync('listen:parse', () => JSON.parse(res), () => (typeof res === 'string' ? res.length : 0))
+                                        : JSON.parse(res)
                                 }
                             }
                             break
@@ -1392,7 +1417,7 @@ export async function runScripted(code:string, arg:{
                         default:{
                             const func = luaEngine.global.get(mode)
                             if(func){
-                                res = await func(accessKey)
+                                res = MEASURE ? await timedLuaCall(() => func(accessKey), `mode:${mode}`) : await func(accessKey)
                             }
                             break
                         }
@@ -1554,11 +1579,62 @@ function resolveEngineState(
     return state
 }
 
-function luaCodeWrapper(code:string){
-    return `
-json = require 'json'
+// The helpers below run only in a measurement build; a call that throws is not counted and its exception passes through.
+function luaChars<T>(charsOf: (result: T) => number, result: T): number {
+    try {
+        return charsOf(result)
+    } catch {
+        return 0
+    }
+}
 
-function getChat(id, index)
+function timedLuaSync<T>(entry: string, call: () => T, charsOf: (result: T) => number): T {
+    const startT = performance.now()
+    const result = call()
+    noteLuaCall(entry, performance.now() - startT, luaChars(charsOf, result))
+    return result
+}
+
+async function timedLuaCall<T>(call: () => Promise<T> | T, ...entries: string[]): Promise<T> {
+    const startT = performance.now()
+    const result = await call()
+    const ms = performance.now() - startT
+    for (const entry of entries) {
+        noteLuaCall(entry, ms, 0)
+    }
+    return result
+}
+
+function luaMainTimed<A extends unknown[]>(entry: string, main: (...args: A) => string): (...args: A) => string {
+    return (...args: A) => timedLuaSync(entry, () => main(...args), (result) => result.length)
+}
+
+// The Lua readers of the chat. The measured text reports the whole Lua function through the two measurement APIs
+// declared in `runScripted`; it defines the same functions and returns the same values as the plain text.
+function luaChatReaders(): string {
+    if(MEASURE){
+        return `function getChat(id, index)
+    local startT = __risuMeasureNow()
+    local result = json.decode(getChatMain(id, index))
+    __risuMeasureNote('getChat', startT)
+    return result
+end
+
+function getFullChat(id)
+    local startT = __risuMeasureNow()
+    local result = json.decode(getFullChatMain(id))
+    __risuMeasureNote('getFullChat', startT)
+    return result
+end
+
+function getRecentChats(id, count)
+    local startT = __risuMeasureNow()
+    local result = json.decode(getRecentChatsMain(id, count))
+    __risuMeasureNote('getRecentChats', startT)
+    return result
+end`
+    }
+    return `function getChat(id, index)
     return json.decode(getChatMain(id, index))
 end
 
@@ -1568,7 +1644,14 @@ end
 
 function getRecentChats(id, count)
     return json.decode(getRecentChatsMain(id, count))
-end
+end`
+}
+
+export function luaCodeWrapper(code:string){
+    return `
+json = require 'json'
+
+${luaChatReaders()}
 
 function setFullChat(id, value)
     setFullChatMain(id, json.encode(value))
