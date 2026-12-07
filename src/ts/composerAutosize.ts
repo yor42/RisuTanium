@@ -1,5 +1,6 @@
 export interface AutosizeTarget {
     scrollHeight: number
+    clientWidth: number
     style: { height: string }
 }
 
@@ -8,10 +9,21 @@ export interface AutosizeTarget {
  * current height. Plain appends cannot shrink the content, so they read `scrollHeight` as it
  * stands and skip the zero-height reset that forces a second layout per keystroke; every other
  * edit (deletion, replacement, IME recomposition, a different record) resets and re-measures so
- * the box can shrink. `shown` is the height last applied, `prevText` the text it was sized for.
+ * the box can shrink. A width change (rotation, panel, zoom) also takes the full path, since it can
+ * shrink the text's height with no edit. `shown` is the height last applied, `prev` the text and
+ * width it was sized for; the caller records `sizedState(el, nextText)` after each call.
  */
-export function fitHeight(el: AutosizeTarget, prevText: string | null, nextText: string, shown: number): number | null {
-    if (prevText !== null && shown > 0 && nextText.length > prevText.length && nextText.startsWith(prevText)) {
+export interface SizedState {
+    text: string
+    width: number
+}
+
+export function sizedState(el: AutosizeTarget, text: string): SizedState {
+    return { text, width: el.clientWidth }
+}
+
+export function fitHeight(el: AutosizeTarget, prev: SizedState | null, nextText: string, shown: number): number | null {
+    if (prev !== null && shown > 0 && el.clientWidth === prev.width && nextText.length > prev.text.length && nextText.startsWith(prev.text)) {
         const needed = el.scrollHeight
         return needed > shown ? needed : null
     }
