@@ -205,6 +205,37 @@ describe('selectFileByDom accept token and extension filter', () => {
     })
 })
 
+describe('selectFileByDom extension is the text after the last dot', () => {
+    beforeEach(() => {
+        h.isTauri = false
+    })
+
+    test('regression: a dotless name equal to the extension is dropped', async () => {
+        const pending = selectFileByDom(['json'], 'single')
+
+        picker.pick([file('json', [1])])
+
+        expect(await settledWithin(pending)).toEqual({ pending: false, value: [] })
+    })
+
+    test('regression: a leading-dot name with no other dot is dropped', async () => {
+        const pending = selectFileByDom(['json'], 'single')
+
+        picker.pick([file('.json', [1])])
+
+        expect(await settledWithin(pending)).toEqual({ pending: false, value: [] })
+    })
+
+    test('guard: a name with several dots uses the last one, compared in lower case', async () => {
+        const pending = selectFileByDom(['json'], 'single')
+
+        picker.pick([file('a.b.JSON', [1])])
+
+        const result = await settledWithin(pending)
+        expect(result.value?.map((item) => item.name)).toEqual(['a.b.JSON'])
+    })
+})
+
 describe('selectFileByDom pick-return mark', () => {
     beforeEach(() => resetPickOpenerForTest())
     afterEach(() => resetPickOpenerForTest())

@@ -328,7 +328,9 @@ export function selectFileByDom(allowedExtensions:string[], multiple:'multiple'|
                 registerPickedFiles(pickToken, Array.from(fileInput.files))
             }
             const files = acceptAll ? Array.from(fileInput.files) :(Array.from(fileInput.files).filter(file => {
-                const fileExtension = file.name.split('.').pop().toLowerCase();
+                // The extension is the text after the last dot; a dotless name or a leading-dot name has none.
+                const dot = file.name.lastIndexOf('.')
+                const fileExtension = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : ''
                 return extensions.includes(fileExtension);
             }))
 
