@@ -15,6 +15,18 @@ const FAR = '100% 0px'
 const HOLD = 'data-risu-anim-hold'
 
 let world: AnimationWorld
+let frames: Array<(() => void) | null> = []
+
+/** Runs the callbacks queued for the next animation frame, then lets the MutationObserver microtasks settle first. */
+async function nextFrame() {
+    await Promise.resolve()
+    await Promise.resolve()
+    const due = frames
+    frames = []
+    for (const callback of due) {
+        callback?.()
+    }
+}
 
 function markup(html: string) {
     const row = document.createElement('div')
@@ -33,6 +45,14 @@ beforeEach(() => {
     FakeIntersectionObserver.instances.length = 0
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
     world = installAnimationWorld()
+    frames = []
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => {
+        frames.push(callback)
+        return frames.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+        frames[id - 1] = null
+    })
 })
 
 afterEach(() => {
@@ -158,16 +178,14 @@ describe('what a far-exit holds', () => {
         const added = document.createElement('div')
         added.className = 'plain'
         row.append(added)
-        await Promise.resolve()
-        await Promise.resolve()
+        await nextFrame()
         expect(added.getAttribute(HOLD)).toBe('self')
 
         FakeIntersectionObserver.send(NEAR, row, true)
         const late = document.createElement('div')
         late.className = 'plain'
         row.append(late)
-        await Promise.resolve()
-        await Promise.resolve()
+        await nextFrame()
         expect(late.hasAttribute(HOLD)).toBe(false)
         expect(added.hasAttribute(HOLD)).toBe(false)
         action.destroy()
@@ -185,9 +203,55 @@ describe('what a far-exit holds', () => {
         const late = document.createElement('div')
         late.className = 'plain'
         row.append(late)
-        await Promise.resolve()
-        await Promise.resolve()
+        await nextFrame()
         expect(late.hasAttribute(HOLD)).toBe(false)
+    })
+
+    test('G #1465: N mutations inside one frame cost one getAnimations call, a later mutation a second', async () => {
+        const row = markup('<div class="plain">p</div>')
+        world.rule('.plain', 'selfLoopInfinite')
+        const action = cardAnimationHold(row)
+        FakeIntersectionObserver.send(FAR, row, false)
+        const spy = vi.spyOn(row, 'getAnimations')
+        for (let i = 0; i < 25; i++) {
+            const child = document.createElement('div')
+            child.className = 'plain'
+            row.append(child)
+            await Promise.resolve()
+        }
+        expect(spy).not.toHaveBeenCalled()
+        await nextFrame()
+        expect(spy).toHaveBeenCalledTimes(1)
+        expect(row.lastElementChild!.getAttribute(HOLD)).toBe('self')
+
+        row.append(document.createElement('div'))
+        await nextFrame()
+        expect(spy).toHaveBeenCalledTimes(2)
+        action.destroy()
+    })
+
+    test('G #1465: release and destroy drop a rescan that is still waiting for its frame', async () => {
+        const row = markup('<div class="plain">p</div>')
+        world.rule('.plain', 'selfLoopInfinite')
+        const action = cardAnimationHold(row)
+        FakeIntersectionObserver.send(FAR, row, false)
+        const spy = vi.spyOn(row, 'getAnimations')
+        row.append(document.createElement('div'))
+        await Promise.resolve()
+        await Promise.resolve()
+        FakeIntersectionObserver.send(NEAR, row, true)
+        await nextFrame()
+        expect(spy).not.toHaveBeenCalled()
+        expect(row.querySelector('.plain')!.hasAttribute(HOLD)).toBe(false)
+
+        FakeIntersectionObserver.send(FAR, row, false)
+        spy.mockClear()
+        row.append(document.createElement('div'))
+        await Promise.resolve()
+        await Promise.resolve()
+        action.destroy()
+        await nextFrame()
+        expect(spy).not.toHaveBeenCalled()
     })
 
     test('G: no animation is ever paused, played or finished through script', () => {
