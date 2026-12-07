@@ -1003,8 +1003,60 @@ export function getModuleAssets(subject?: RunSubject) {
 
 
 /**
+ * The labelled copies built for one module, kept while that module still holds the same trigger list and every
+ * trigger still has the same top-level fields. `sources` are the triggers the copies were made from, in order.
+ */
+interface LabelledTriggerCopies {
+    id: string
+    name: string
+    lowLevelAccess: boolean | undefined
+    list: triggerscript[]
+    sources: triggerscript[]
+    entries: { trigger: triggerscript, source: TriggerSource }[]
+}
+
+const labelledCopies = new WeakMap<object, LabelledTriggerCopies>()
+
+function sameTopLevel(definition: triggerscript, copy: triggerscript): boolean {
+    const keys = Object.keys(definition) as (keyof triggerscript)[]
+    let count = 0
+    for (const key of keys) {
+        if (key === 'lowLevelAccess') {
+            continue
+        }
+        count++
+        if (definition[key] !== copy[key]) {
+            return false
+        }
+    }
+    let held = 0
+    for (const key in copy) {
+        if (key !== 'lowLevelAccess') {
+            held++
+        }
+    }
+    return held === count
+}
+
+function labelledCopiesAreCurrent(module: RisuModule, held: LabelledTriggerCopies): boolean {
+    const list = module.trigger
+    if (!list || held.list !== list || held.id !== module.id || held.name !== module.name || held.lowLevelAccess !== module.lowLevelAccess || held.sources.length !== list.length) {
+        return false
+    }
+    for (let i = 0; i < list.length; i++) {
+        if (held.sources[i] !== list[i] || !sameTopLevel(list[i], held.entries[i].trigger)) {
+            return false
+        }
+    }
+    return true
+}
+
+/**
  * The triggers of the loaded modules, each as a copy with its module's `lowLevelAccess`, and the module each came from.
  * The copy is also labelled (`triggerSourceOf`), so the run that holds it can say where it came from.
+ * A module's copies are built once and handed to every later call until the module's trigger list, its name, id,
+ * `lowLevelAccess` or a trigger's own top-level field changes, so a send does not rebuild them for every pass. Runs
+ * never write a copy, so sharing it between runs is the same as handing each its own.
  */
 export function getLabelledModuleTriggers(subject?: RunSubject): { trigger: triggerscript, source: TriggerSource }[] {
     const modules = getModules(subject)
@@ -1014,11 +1066,20 @@ export function getLabelledModuleTriggers(subject?: RunSubject): { trigger: trig
             continue
         }
         if (module.trigger) {
-            const source: TriggerSource = { key: `module:${module.id}`, kind: 'module', name: module.name }
-            for (const t of module.trigger) {
-                const trigger: triggerscript = { ...t, lowLevelAccess: module.lowLevelAccess }
-                noteTriggerSource(trigger, source)
-                found.push({ trigger, source })
+            let held = labelledCopies.get(module)
+            if (!held || !labelledCopiesAreCurrent(module, held)) {
+                const source: TriggerSource = { key: `module:${module.id}`, kind: 'module', name: module.name }
+                const entries: { trigger: triggerscript, source: TriggerSource }[] = []
+                for (const t of module.trigger) {
+                    const trigger: triggerscript = { ...t, lowLevelAccess: module.lowLevelAccess }
+                    noteTriggerSource(trigger, source)
+                    entries.push({ trigger, source })
+                }
+                held = { id: module.id, name: module.name, lowLevelAccess: module.lowLevelAccess, list: module.trigger, sources: module.trigger.slice(), entries }
+                labelledCopies.set(module, held)
+            }
+            for (const entry of held.entries) {
+                found.push(entry)
             }
         }
     }
