@@ -1,5 +1,7 @@
 import type { ByteStore } from '../../store/contract'
 import type { Store2Session } from '../session'
+import { MEASURE } from '../../../process/memory/measureFlag'
+import { noteSweepSize } from '../../../process/chatPhaseRing'
 
 /**
  * The total stored size of a set of assets, for the confirm of the manual clean-up. It is a hint, never a gate: any failure
@@ -11,6 +13,9 @@ const ASSETS_PREFIX = 'assets/'
 
 /** Names sized between two yields of the event loop. */
 export const SIZE_PACE_EVERY = 200
+
+/** Probes of a per-name source pending at once; each is one bridge round trip, so sequential probing is bridge-latency bound. */
+export const SIZE_PROBES_IN_FLIGHT = 8
 
 export type AssetSizeKind = Extract<Store2Session['kind'], 'tauri' | 'node'>
 
@@ -61,19 +66,43 @@ async function tauriProbe(sizeOf: AssetSizeInput['sizeOf']): Promise<((key: stri
     return transport.transportKind() === 'other' ? null : tauriAssetSize
 }
 
-/** Sums the per-name sizes; a name whose size is null (vanished) counts 0. */
+/**
+ * Sums the per-name sizes with up to `SIZE_PROBES_IN_FLIGHT` probes pending; a name whose size is null (vanished) counts 0.
+ * The sum does not depend on the order the probes finish. A stop ends the launching of names; probes already pending are
+ * awaited so none is left unhandled. A rejection of any probe rejects the whole measurement after the pending ones settle.
+ */
 async function sumPerName(input: AssetSizeInput, sizeOf: (name: string) => Promise<number | null>): Promise<AssetSizeResult> {
     let total = 0
-    for (let i = 0; i < input.names.length; i++) {
-        if (input.shouldStop()) {
-            return { status: 'stopped' }
+    let next = 0
+    let stopped = false
+    let failed = false
+    let failure: unknown
+    const worker = async (): Promise<void> => {
+        while (!stopped && !failed && next < input.names.length) {
+            if (input.shouldStop()) {
+                stopped = true
+                return
+            }
+            const i = next++
+            try {
+                if (i > 0 && i % SIZE_PACE_EVERY === 0) {
+                    await input.pace?.()
+                }
+                const size = (await sizeOf(input.names[i])) ?? 0
+                total += size
+            } catch (error) {
+                if (!failed) {
+                    failed = true
+                    failure = error
+                }
+            }
         }
-        if (i > 0 && i % SIZE_PACE_EVERY === 0) {
-            await input.pace?.()
-        }
-        total += (await sizeOf(input.names[i])) ?? 0
     }
-    return { status: 'sized', bytes: total }
+    await Promise.all(Array.from({ length: Math.min(SIZE_PROBES_IN_FLIGHT, input.names.length) }, worker))
+    if (failed) {
+        throw failure
+    }
+    return stopped ? { status: 'stopped' } : { status: 'sized', bytes: total }
 }
 
 async function measure(input: AssetSizeInput): Promise<AssetSizeResult> {
@@ -102,9 +131,14 @@ async function measure(input: AssetSizeInput): Promise<AssetSizeResult> {
 
 /** Sizes `names`; a rejection of the source gives `bytes: null`, only a stop gives `stopped`. */
 export async function sizeAssets(input: AssetSizeInput): Promise<AssetSizeResult> {
+    const startT = MEASURE ? performance.now() : 0
     try {
         return await measure(input)
     } catch {
         return { status: 'sized', bytes: null }
+    } finally {
+        if (MEASURE) {
+            noteSweepSize(input.names.length, performance.now() - startT)
+        }
     }
 }

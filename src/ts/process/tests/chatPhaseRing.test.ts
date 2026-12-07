@@ -14,7 +14,7 @@ vi.mock('../memory/measureFlag', () => ({
     },
 }))
 
-import { CHAT_PHASE_RING_LIMIT, cbsCallerOf, noteCbsParse, noteChatSelect, noteEditConfirm, noteLuaCall, noteScriptPass, type CbsCaller, type ChatPhaseRingHandle } from '../chatPhaseRing'
+import { CHAT_PHASE_RING_LIMIT, cbsCallerOf, noteCbsParse, noteChatSelect, noteEditConfirm, noteLuaCall, noteScriptPass, noteSweepSize, type CbsCaller, type ChatPhaseRingHandle } from '../chatPhaseRing'
 
 type RingGlobal = { __risuChatPhases?: ChatPhaseRingHandle }
 
@@ -167,6 +167,22 @@ describe('lua call totals', () => {
         flag.measure = false
         noteLuaCall('getChat', 1, 1)
         expect(ringOf()).toBeUndefined()
+    })
+})
+
+describe('sweep size totals', () => {
+    test('sum over calls, appear only after one, copy on snapshot and clear on reset; the flag off records nothing', () => {
+        flag.measure = false
+        noteSweepSize(5, 5)
+        expect(ringOf()).toBeUndefined()
+        flag.measure = true
+        noteSweepSize(1000, 12)
+        noteSweepSize(500, 8)
+        expect(ringOf()!.snapshot()).toEqual([{ kind: 'sweepSize', count: 2, names: 1500, ms: 20 }])
+        ringOf()!.reset()
+        expect(ringOf()!.snapshot()).toEqual([])
+        const hostile = new Proxy({}, { set() { throw new Error('refused') } })
+        expect(() => noteSweepSize(1, 1, hostile)).not.toThrow()
     })
 })
 
