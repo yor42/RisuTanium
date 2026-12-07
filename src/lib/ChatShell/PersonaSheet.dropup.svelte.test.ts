@@ -201,6 +201,32 @@ describe('PersonaSheet dropup variant', () => {
         expect(document.activeElement).toBe(tab)
     })
 
+    // #1518 (regression reproducer): a persona without an id matched a chat that was never bound, so the tab read as that persona.
+    test('#1518: an unbound chat reads as the selected persona even while a later persona has no id', async () => {
+        const personas = DBState.db.personas
+        const shown = DBState.db.characters[0].chats[0] as { bindedPersona?: string }
+        DBState.db.personas = [personas[0], { name: 'Bea' } as never]
+        delete shown.bindedPersona
+        try {
+            const { default: ShellComposer } = await import('./ShellComposer.svelte')
+            const target = document.createElement('div')
+            document.body.appendChild(target)
+            mounted.push({ app: mount(ShellComposer, { target, props: { onplus: vi.fn(), onpersona: vi.fn() } }), target })
+            flushSync()
+            expect(target.querySelector('[data-part="chat-composer-persona"]')!.textContent).toContain('as Ann')
+            for (const variant of ['dropup', 'sheet'] as const) {
+                view.variant = variant
+                const node = await showSheet()
+                const rows = Array.from(node.querySelectorAll<HTMLElement>(variant === 'dropup' ? '[role="menuitemradio"]' : '[data-part="chat-sheet-item"]'))
+                const attr = variant === 'dropup' ? 'aria-checked' : 'aria-pressed'
+                expect(rows.filter((row) => row.getAttribute(attr) === 'true').map((row) => nameOf(row))).toEqual(['User'])
+            }
+        } finally {
+            DBState.db.personas = personas
+            shown.bindedPersona = ''
+        }
+    })
+
     test('T5: exactly one entry is checked and it takes the initial focus', async () => {
         const node = await showSheet()
         expect(checked(node)).toEqual(['User'])

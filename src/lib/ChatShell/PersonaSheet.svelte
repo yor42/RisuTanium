@@ -23,7 +23,7 @@
     let character = $derived(DBState.db.characters[selIdState.selId])
     let chat = $derived(character?.chats?.[character.chatPage])
     // Exactly one menu entry is checked: the bound persona while it still exists, otherwise the default entry.
-    let boundPersonaId = $derived(DBState.db.personas?.find((persona) => persona.id === chat?.bindedPersona)?.id ?? null)
+    let boundPersonaId = $derived((chat?.bindedPersona ? DBState.db.personas?.find((persona) => persona.id === chat.bindedPersona)?.id : undefined) ?? null)
 
     // Rows read their images only while the sheet is open (the sheet renders nothing otherwise), and the image module loads on the first row that has one.
     // The holds end with the component (ChatShell unmount), not when the sheet closes.
@@ -108,7 +108,7 @@
         <h2 data-part="chat-sheet-title">{language.chatShellChoosePersona}</h2>
         <button data-part="chat-sheet-item" data-kind="button" data-sheet-initial aria-pressed={!chat?.bindedPersona} onclick={() => choose(null)}>{@render row(DBState.db.username, 'user', DBState.db.userIcon ?? '', !chat?.bindedPersona, true)}</button>
         {#each DBState.db.personas ?? [] as persona, index (persona.id)}
-            {@const pressed = chat?.bindedPersona === persona.id}
+            {@const pressed = !!chat?.bindedPersona && chat.bindedPersona === persona.id}
             <button data-part="chat-sheet-item" data-kind="button" aria-pressed={pressed} onclick={() => choose(persona.id)}>{@render row(persona.name, 'persona:' + index, persona.icon ?? '', pressed, false)}</button>
         {/each}
     </ShellSheet>

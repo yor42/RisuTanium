@@ -102,7 +102,8 @@
                         name: 'New Persona',
                         icon: '',
                         personaPrompt: '',
-                        note: ''
+                        note: '',
+                        id: v4()
                     })
                     changeUserPersona(DBState.db.personas.length - 1)
                 } else if(sel === 1){
