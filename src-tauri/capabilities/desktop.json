@@ -68,7 +68,9 @@
       ],
       "deny": [
         "$APPLOCALDATA/.folder-roots*",
-        "$APPLOCALDATA/.folder-roots*/**"
+        "$APPLOCALDATA/.folder-roots*/**",
+        "**/.folder-roots*",
+        "**/.folder-roots*/**"
       ]
     }
   ]
