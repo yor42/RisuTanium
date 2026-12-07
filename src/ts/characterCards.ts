@@ -231,15 +231,15 @@ async function importClassified(file:ClassifiedImport, data:File|ImportSource, p
 }
 
 /**
- * Picks files and imports them. Resolves to the slots it added, in file order, each read when its file was added.
+ * Imports `pickedFiles` when given (the files stay the picked `File` objects), otherwise picks files first. Resolves to the slots it added, in file order, each read when its file was added.
  * A cancelled or empty pick, and files that were all refused,
  * declined or failed, yield an empty list. A throw after some files were added yields the slots collected so far.
  * The card offers "Keep going in the background"; `report.backgrounded` tells the caller that the import was sent there.
  */
-export async function importCharacter(report?:ImportReport):Promise<(character|groupChat)[]> {
+export async function importCharacter(report?:ImportReport, pickedFiles:File[]|null = null):Promise<(character|groupChat)[]> {
     const added:(character|groupChat)[] = []
     try {
-        const files = await selectFileByDom(["*"], 'multiple')
+        const files = pickedFiles ?? await selectFileByDom(["*"], 'multiple')
         if(!files || files.length === 0){
             return added
         }

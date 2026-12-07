@@ -345,7 +345,6 @@ afterAll(() => {
 describe('guard: addchar answers', () => {
     const OPTIONS: Array<[string, string]> = [
         [language.importFromRealm, 'importFromRealm'],
-        [language.importCharacter, 'importCharacter'],
         [language.createfromScratch, 'createfromScratch'],
         [language.createGroup, 'createGroup'],
         [language.cancel, 'cancel'],
@@ -360,7 +359,7 @@ describe('guard: addchar answers', () => {
         buttonByText(target, label).click()
         await afterAnswer()
 
-        expect(result.value).toBe(answer)
+        expect(result.value).toEqual({ choice: answer, files: null })
     })
 
     test('guard: Back resolves cancel', async () => {
@@ -372,7 +371,7 @@ describe('guard: addchar answers', () => {
         closeDialogForBack()
         await afterAnswer()
 
-        expect(result.value).toBe('cancel')
+        expect(result.value).toEqual({ choice: 'cancel', files: null })
     })
 })
 

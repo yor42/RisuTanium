@@ -1838,7 +1838,7 @@ export async function addCharacter(arg:{
     reseter?:()=>any,
 } = {}){
     const reseter = arg.reseter ?? (() => {})
-    const r = await alertAddCharacter()
+    const { choice: r, files } = await alertAddCharacter()
     if(r === 'importFromRealm'){
         selectedCharID.set(-1)
         OpenRealmStore.set(true)
@@ -1855,7 +1855,7 @@ export async function addCharacter(arg:{
             added = DBState.db.characters[createNewGroup()]
             break
         case 'importCharacter':
-            added = (await importCharacter(report)).at(-1)
+            added = (await importCharacter(report, files)).at(-1)
             break
         default:
             return

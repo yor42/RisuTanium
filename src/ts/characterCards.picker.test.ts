@@ -236,6 +236,7 @@ vi.mock('@tauri-apps/plugin-deep-link', () => ({
 
 import { importCharacter, importCharacterProcess, importOpenedFiles, importOpenedSources, isOpenedSourceImportable, OPENED_JSON_LIMIT_BYTES } from 'src/ts/characterCards'
 import { importPreset } from 'src/ts/storage/database.svelte'
+import { selectFileByDom } from 'src/ts/util'
 import { open } from '@tauri-apps/plugin-fs'
 import { charxLimits } from 'src/ts/process/processzip'
 import { language } from 'src/lang'
@@ -464,6 +465,25 @@ describe('importCharacter result', () => {
         expect(result.length).toBe(2)
         expect(result[0]).toBe(h.characters[0])
         expect(result[1]).toBe(h.characters[1])
+    })
+
+    test('regression: files handed in are imported and the picker is not opened', async () => {
+        vi.mocked(selectFileByDom).mockClear()
+        h.picked = [charx('Other')]
+        let slots: Awaited<ReturnType<typeof importCharacter>> = []
+        await answerImportCard(async () => { slots = await importCharacter({}, [charx('Handed')]) })
+        expect(selectFileByDom).not.toHaveBeenCalled()
+        expect(names()).toEqual(['Handed'])
+        expect(slots.length).toBe(1)
+        expect(slots[0]).toBe(h.characters[0])
+    })
+
+    test('guard: without files handed in the picker is opened once', async () => {
+        vi.mocked(selectFileByDom).mockClear()
+        await pickWithSlots([charx('Picked')])
+        expect(selectFileByDom).toHaveBeenCalledTimes(1)
+        expect(selectFileByDom).toHaveBeenCalledWith(['*'], 'multiple')
+        expect(names()).toEqual(['Picked'])
     })
 
     test('a good file followed by a refused file returns the good slot only', async () => {

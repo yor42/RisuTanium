@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
-    import { alertGenerationInfoStore, displayAlertText, STALE_ACCOUNT_NOTICE_ACK, type alertData } from "../../ts/alert";
+    import { alertGenerationInfoStore, answerAddCharacterImport, displayAlertText, STALE_ACCOUNT_NOTICE_ACK, type alertData } from "../../ts/alert";
     import { busyRefusalLine } from "../../ts/process/memory/busyActions";
     import { alertIdle, ANSWER_GUARD_MS, isConsentType, isPromptType } from "../../ts/alertPrompts";
     import { coversPage } from "../../ts/alertEscape";
@@ -12,6 +12,7 @@
     import { ParseMarkdown } from '../../ts/parser/parser.svelte';
     import { ChevronRightIcon } from '@lucide/svelte';
     import { isCharacterHasAssets } from 'src/ts/characterCards';
+    import { selectFileByDom } from 'src/ts/util';
     import TextInput from '../UI/GUI/TextInput.svelte';
     import { aiLawApplies, openURL, getFetchLogs } from 'src/ts/globalApi.svelte';
     import Button from '../UI/GUI/Button.svelte';
@@ -307,6 +308,26 @@
     // and are shown like any other alert.
     let held: alertData | null = $state.raw(null)
     const promptCovered = $derived(held !== null && $alertStore !== held)
+
+    // The chooser opens inside the press itself, because a browser accepts a file chooser only from a user gesture and
+    // the dialog stays up while it is open. A pick answers this same prompt; nothing picked leaves it unanswered.
+    function importCharacterFromDialog(prompt: alertData, row: HTMLElement) {
+        const picking = selectFileByDom(['*'], 'multiple')
+        void picking.then((files) => {
+            if (files && files.length > 0) {
+                answerAddCharacterImport(prompt, files)
+                return
+            }
+            // The covered page is inert, so the picker's own focus return cannot land; keep focus in the dialog.
+            if ($alertStore !== prompt || !row.isConnected) {
+                return
+            }
+            const active = document.activeElement
+            if (!active || active === document.body || !active.closest('[data-alert-root]')) {
+                row.focus()
+            }
+        })
+    }
 
     function resetPromptState() {
         input = ''
@@ -1077,10 +1098,7 @@
                     <button type="button" data-part="pattern-alert-row" onclick={(e) => {
                         e.stopPropagation()
                         e.preventDefault()
-                        alertStore.set({
-                            type: 'none',
-                            msg: 'importCharacter'
-                        })
+                        importCharacterFromDialog(a, e.currentTarget)
                     }}>
                         <span data-part="pattern-alert-row-title">{language.importCharacter}</span>
                         <span aria-hidden="true"><ChevronRightIcon /></span>
