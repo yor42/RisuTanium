@@ -13,7 +13,7 @@ Branch `claude/1389-lore-s2-remote` (PR closes #1389, refs #1383). S2 itself mer
 
 ## Gates
 
-Plan by `designer` (plan, r1 with rulings, r2 after Gate 1). Gate 1 by `opus-reviewer`: round 1 [REJECT] (a whitespace-only key wrapped by the Android vault read as present to the settings check while the request trimmed it to empty and still called OpenAI), round 2 [EDITORIAL] with binding amendments E1..E7, applied. Gate 2 by a fresh `opus-reviewer`: [EDITORIAL], four findings: F1/F2 test names fixed, F4 record fixed (MC-8773 narrows MC-8072), F3 accepted as a known limitation below.
+Plan by `designer` (plan, r1 with rulings, r2 after Gate 1). Gate 1 by `opus-reviewer`: round 1 [REJECT] (a whitespace-only key wrapped by the Android vault read as present to the settings check while the request trimmed it to empty and still called OpenAI), round 2 [EDITORIAL] with binding amendments E1..E7, applied. Gate 2 by a fresh `opus-reviewer`: [EDITORIAL], four findings: F1/F2 test names fixed, F4 record fixed (MC-8773 narrows MC-8072), F3 accepted as a known limitation below. After the rebase, the pre-push sweep found an unhandled error in `LoreBookSetting.test.ts`: the settings gate imported `slotHasKey` from the request module, which pulled the database and parser chain into the settings components. The gate now reads `slotConnection` and `connectionHasKey` directly; a fresh `opus-reviewer` re-check gave [APPROVE].
 
 ## Tests
 
@@ -31,6 +31,8 @@ Plan by `designer` (plan, r1 with rulings, r2 after Gate 1). Gate 1 by `opus-rev
 ## Leftovers
 
 - Follow-up candidate (not filed): one shared empty-key guard at the request seam of both embedding classes, closing empty-bearer requests for every caller; needs its own ruling because it changes upstream features' error text and an existing compatibility guard.
+- Follow-up (Gate 2 re-check, editorial): no test pins that `loreSettingsGate.ts` stays off the request/database import chain; a settings component pulling it in again would surface only as an unhandled error in `LoreBookSetting.test.ts`.
+- Follow-up (Gate 2 re-check, editorial): a mutant that makes the settings predicate ignore vault-wrapped keys survives; it fails closed (shows the no-key line), so it is a coverage gap, not a leak.
 - L-S1-1 still open: `docs/design/chromemory-spec.md` describes the old `searchLore` gate.
 
 ## Device rows owed

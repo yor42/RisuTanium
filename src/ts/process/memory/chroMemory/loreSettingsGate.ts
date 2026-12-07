@@ -1,5 +1,5 @@
-import { slotHasKey } from '../../request/secretKey'
-import type { ConnectionHolder, ServiceSlot } from 'src/ts/connections/connections'
+import { slotConnection, type ConnectionHolder, type ServiceSlot } from 'src/ts/connections/connections'
+import { connectionHasKey } from 'src/ts/connections/keyAccess'
 
 /**
  * The settings-only side of the lore embedder gate: synchronous and value-free, so a settings component can import it
@@ -26,7 +26,9 @@ export function loreKeySlot(model: string): ServiceSlot | null {
  */
 export function loreHasKey(model: string, db: ConnectionHolder): boolean {
     const slot = loreKeySlot(model)
-    return slot === null || slotHasKey(db, slot)
+    if (slot === null) return true
+    const conn = slotConnection(db, slot)
+    return conn !== undefined && connectionHasKey(conn)
 }
 
 /** The part of the database the owner check reads: a character or a group, each with its own Lore Plus switch. */
