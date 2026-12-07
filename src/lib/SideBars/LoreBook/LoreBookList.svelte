@@ -4,7 +4,7 @@
     import LoreBookData from "./LoreBookData.svelte";
     import { selectedCharID } from "src/ts/stores.svelte";
     import Sortable from 'sortablejs/modular/sortable.core.esm.js';
-    import { onDestroy, onMount, tick } from "svelte";
+    import { onDestroy, onMount, tick, untrack } from "svelte";
     import { sleep, sortableOptions } from "src/ts/util";
     import { v4 } from "uuid";
     import { alertError } from "src/ts/alert";
@@ -298,6 +298,28 @@
         write(kept)
     }
 
+    // The list element differs between an empty list, a plain list and a windowed one, so the drag
+    // is bound again when the kind changes; the live instance would sit on a removed element.
+    const listKind = $derived(lore.length === 0 ? 'empty' : rowKeys.length > WINDOW_FROM_ROWS ? 'window' : 'plain')
+    let boundKind = untrack(() => listKind)
+    $effect(() => {
+        const kind = listKind
+        if (kind === boundKind) {
+            return
+        }
+        boundKind = kind
+        untrack(async () => {
+            if (stb) {
+                try {
+                    stb.destroy()
+                } catch (error) {}
+                stb = null
+            }
+            await tick()
+            syncDrag()
+        })
+    })
+
     onDestroy(() => {
         if(stb){
             try {
@@ -325,7 +347,7 @@
          bind:this={ele}>
         {#if lore.length === 0}
             <span class="text-textcolor2">{language.sidebarUi.noLorebook}</span>
-        {:else if rowKeys.length > WINDOW_FROM_ROWS}
+        {:else if listKind === 'window'}
             <WindowedSegment host={windowHost} keys={rowKeys} height={{ fallback: LORE_ROW_FALLBACK_PX }} pinned={openRows} class="flex flex-col" data-window-list data-show-folder={showFolder || ''}>
                 {#snippet item(key)}
                     {@render row(key)}

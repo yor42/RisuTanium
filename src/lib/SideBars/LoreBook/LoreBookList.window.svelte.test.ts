@@ -261,4 +261,31 @@ describe('the windowed lorebook list', () => {
         expect(DBState.db.characters[0].globalLore[1].folder).toBe('folder:a')
         expect(target.querySelectorAll('[data-risu-idx="1"]').length).toBe(0)
     })
+
+    test('regression reproducer: a list that starts empty gets its drag once entries are added', async () => {
+        installDb([])
+        await mountList()
+        const before = sortables.created.length
+        DBState.db.characters[0].globalLore.push(entry('a'), entry('b'))
+        flushSync()
+        await new Promise((r) => setTimeout(r, 20))
+        expect(sortables.created.length).toBeGreaterThan(before)
+        expect(sortables.created[sortables.created.length - 1].el.isConnected).toBe(true)
+    })
+
+    test('regression reproducer: crossing 60 rows in either direction binds the drag to the new list element', async () => {
+        installDb(many().slice(0, 60))
+        const target = await mountList()
+        const lists = () => Array.from(target.querySelectorAll('[data-window-list]'))
+        expect(lastSortable().el.isConnected).toBe(true)
+        DBState.db.characters[0].globalLore.push(entry('extra'))
+        flushSync()
+        await new Promise((r) => setTimeout(r, 20))
+        expect(lists().length).toBe(1)
+        expect(lastSortable().el).toBe(lists()[0])
+        DBState.db.characters[0].globalLore.pop()
+        flushSync()
+        await new Promise((r) => setTimeout(r, 20))
+        expect(lastSortable().el).toBe(lists()[0])
+    })
 })
