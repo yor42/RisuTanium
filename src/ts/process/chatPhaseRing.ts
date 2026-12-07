@@ -88,6 +88,16 @@ export type ChatPhaseRecord =
         chars: number
     }
 
+    | {
+        kind: 'sweepSize'
+        /** Calls of `sizeAssets` since the last reset (one per manual clean-up plan). */
+        count: number
+        /** Names handed to those calls. */
+        names: number
+        /** Wall milliseconds of those calls, awaits included. */
+        ms: number
+    }
+
 export interface ChatPhaseRingHandle {
     snapshot(): ChatPhaseRecord[]
     reset(): void
@@ -99,6 +109,8 @@ type CbsTotals = { count: number, ms: number, chars: number, earlyReturns: numbe
 
 type LuaTotals = { count: number, ms: number, chars: number }
 
+const sweepSizeTotals = { count: 0, names: 0, ms: 0 }
+
 const records: ChatPhaseRecord[] = []
 const cbsTotals = new Map<CbsCaller, CbsTotals>()
 const luaTotals = new Map<string, LuaTotals>()
@@ -109,11 +121,15 @@ const handle: ChatPhaseRingHandle = {
         ...records.map(record => ({ ...record })),
         ...[...cbsTotals].map(([caller, totals]): ChatPhaseRecord => ({ kind: 'cbs', caller, ...totals })),
         ...[...luaTotals].map(([entry, totals]): ChatPhaseRecord => ({ kind: 'lua', entry, ...totals })),
+        ...(sweepSizeTotals.count > 0 ? [{ kind: 'sweepSize', ...sweepSizeTotals } as ChatPhaseRecord] : []),
     ],
     reset: () => {
         records.length = 0
         cbsTotals.clear()
         luaTotals.clear()
+        sweepSizeTotals.count = 0
+        sweepSizeTotals.names = 0
+        sweepSizeTotals.ms = 0
     },
 }
 
@@ -238,5 +254,20 @@ export function noteLuaCall(entry: string, ms: number, chars: number, target: ob
         totals.chars += chars
     } catch {
         // A measurement failure never reaches the Lua call.
+    }
+}
+
+/** Notes one finished `sizeAssets` call over `names` names that took `ms`. */
+export function noteSweepSize(names: number, ms: number, target: object = globalThis): void {
+    if (!MEASURE) {
+        return
+    }
+    try {
+        ;(target as { __risuChatPhases?: ChatPhaseRingHandle }).__risuChatPhases = handle
+        sweepSizeTotals.count++
+        sweepSizeTotals.names += names
+        sweepSizeTotals.ms += ms
+    } catch {
+        // A measurement failure never reaches the sizing.
     }
 }

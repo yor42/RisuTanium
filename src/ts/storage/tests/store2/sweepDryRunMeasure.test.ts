@@ -109,6 +109,28 @@ describe('the action', () => {
     })
 })
 
+describe('the size probe action', () => {
+    test('reproducer: both arms time one pass over every asset name, log once each and write nothing; with no ranged transport the size is unknown', async () => {
+        const { session, store } = await openReadySession()
+        const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+        store.files.set('assets/a.png', new Uint8Array(3))
+        store.files.set('assets/b.png', new Uint8Array(4))
+        store.files.set('modeldata/other', new Uint8Array(9))
+        const handle = installSweepDryRunMeasure({ session, store: async () => store, loadResident: async () => resident }, {})
+        const writesBefore = store.writes.length
+
+        const viaSizeAssets = await handle.sizeProbe('sizeAssets')
+        const sequential = await handle.sizeProbe('sequential')
+
+        expect(viaSizeAssets).toMatchObject({ arm: 'sizeAssets', names: 2, bytes: null })
+        expect(sequential).toMatchObject({ arm: 'sequential', names: 2, bytes: null })
+        expect(viaSizeAssets.ms).toBeGreaterThanOrEqual(0)
+        expect(log).toHaveBeenCalledTimes(2)
+        expect(store.writes.length).toBe(writesBefore)
+        expect(store.deletes).toEqual([])
+    })
+})
+
 describe('the orphan measurement action', () => {
     test('reproducer: orphans measures on the session, logs the report once, returns it, and writes nothing', async () => {
         const { session, store } = await openReadySession()
