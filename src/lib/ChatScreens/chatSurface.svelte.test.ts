@@ -435,7 +435,7 @@ describe('visit collector wiring', () => {
     })
 
     test('SEAM W2 a collected key that is not inert rebuilds, unknown keys included', async () => {
-        for (const key of ['zoomsize', 'aKeyNobodyListed']) {
+        for (const key of ['theme', 'aKeyNobodyListed']) {
             resetChatSurfaceForTests()
             installChatSurface()
             fakeVisit([key])

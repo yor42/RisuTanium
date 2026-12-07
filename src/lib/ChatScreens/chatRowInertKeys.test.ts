@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { INERT_SETTING_KEYS, isChatRowInertKey } from './chatRowInertKeys'
+import { INERT_SETTING_KEYS, LIVE_DISPLAY_KEYS, isChatRowInertKey, isChatRowLiveKey } from './chatRowInertKeys'
 
 // Guards for the inert list: a key may sit in it only while nothing that runs when a chat row is created mentions
 // it. The scan is a word-boundary text match over file text, comments and strings included, so an alias or a
@@ -252,5 +252,69 @@ describe('the inert key list', () => {
             }
         }
         expect(found).toEqual([])
+    })
+})
+
+describe('the live display keys', () => {
+    const LIVE_READERS = ['lib/ChatScreens/Chat.svelte', 'lib/ChatScreens/PartialEditController.svelte', 'lib/ChatShell/ShellMessage.svelte']
+
+    // A db read of the key (theme packs name CSS line-height values after the word, which is not the setting).
+    const readsKey = (key: string, line: string) => new RegExp(String.raw`\bdb\??\.${key}\b|['"]${key}['"]`).test(line)
+
+    /** Render-path lines that read a live key outside a reactive font-size or line-height style binding. */
+    function liveViolations(keys: readonly string[], texts: Texts, files: readonly string[]): string[] {
+        const found: string[] = []
+        for (const key of keys) {
+            for (const file of files) {
+                const lines = (texts.get(file) ?? '').split('\n').filter((line) => readsKey(key, line))
+                for (const line of lines) {
+                    if (!LIVE_READERS.includes(file) || !/style:(font-size|line-height)=/.test(line)) {
+                        found.push(key + '@' + file)
+                    }
+                }
+            }
+        }
+        return found
+    }
+
+    test('L0 the live keys answer by name and stay out of the inert list', () => {
+        expect(isChatRowLiveKey('zoomsize', false)).toBe(true)
+        expect(isChatRowLiveKey('zoomsize', true)).toBe(true)
+        expect(isChatRowLiveKey('lineHeight', false)).toBe(true)
+        expect(isChatRowLiveKey('lineHeight', true)).toBe(false)
+        expect(isChatRowLiveKey('theme', false)).toBe(false)
+        for (const key of LIVE_DISPLAY_KEYS) {
+            expect(isChatRowInertKey(key), key).toBe(false)
+        }
+    })
+
+    test('L1 the render path reads each live key only in a reactive style binding of the three row files', () => {
+        expect(liveViolations(LIVE_DISPLAY_KEYS, sourceTexts, render)).toEqual([])
+        for (const file of LIVE_READERS) {
+            expect(render, file).toContain(file)
+            expect(wordIn('zoomsize', sourceTexts.get(file) ?? ''), file).toBe(true)
+        }
+    })
+
+    test('L2 the scan fails on a parser read and on a non-style read of a row file', () => {
+        const base = new Map<string, string>([
+            ['lib/ChatScreens/Chat.svelte', 'style:font-size="{DBState.db.zoomsize}rem"'],
+            ['ts/parser/parser.svelte.ts', 'const a = 1'],
+        ])
+        const files = ['lib/ChatScreens/Chat.svelte', 'ts/parser/parser.svelte.ts']
+        expect(liveViolations(['zoomsize'], base, files)).toEqual([])
+        expect(liveViolations(['zoomsize'], new Map(base).set('ts/parser/parser.svelte.ts', 'db.zoomsize'), files))
+            .toEqual(['zoomsize@ts/parser/parser.svelte.ts'])
+        expect(liveViolations(['zoomsize'], new Map(base).set('lib/ChatScreens/Chat.svelte', 'const z = db.zoomsize'), files))
+            .toEqual(['zoomsize@lib/ChatScreens/Chat.svelte'])
+    })
+
+    test('L3 only the registered plugin display handlers hold a plugin-readable live key back', () => {
+        const plugins = sourceTexts.get('ts/plugins/plugins.svelte.ts') ?? ''
+        const allowed = plugins.slice(plugins.indexOf('export const allowedDbKeys'), plugins.indexOf(']', plugins.indexOf('export const allowedDbKeys')))
+        for (const key of LIVE_DISPLAY_KEYS) {
+            const readable = new RegExp("'" + key + "'").test(allowed)
+            expect(isChatRowLiveKey(key, true), key).toBe(!readable)
+        }
     })
 })

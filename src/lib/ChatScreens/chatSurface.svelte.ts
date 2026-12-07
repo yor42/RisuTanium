@@ -7,7 +7,8 @@ import type { DbWriteVisit } from '../../ts/storage/dbWriteVisit'
 import { topLevelChangeCount } from '../../ts/storage/topLevelChanges'
 import { language } from '../../lang'
 import { studioOpen } from '../../ts/studio/studioOpen'
-import { isChatRowInertKey } from './chatRowInertKeys'
+import { displayHandlersPresent, resetDisplayHandlerProbe } from '../../ts/plugins/displayHandlerProbe'
+import { isChatRowInertKey, isChatRowLiveKey } from './chatRowInertKeys'
 
 /**
  * Shared state of the chat surface that App keeps mounted while Settings is open.
@@ -107,10 +108,14 @@ async function onSettingsClosed(){
     try{
         const moved = topLevelChangeCount() !== changesAtHide
         // Without a collector any count move rebuilds. With one, only an unclassified write, a key the chat rows may
-        // show (unknown keys included) or a count move no key explains does.
+        // show (unknown keys included) or a count move no key explains does. Live display keys reached the rows already.
+        // Read once per return, so a handler loaded mid-visit counts.
+        const handlers = marks === null ? true : displayHandlersPresent()
         const visitChanged = marks === null
             ? moved
-            : marks.unclassified || [...marks.keys].some((key) => !isChatRowInertKey(key)) || (moved && marks.keys.size === 0)
+            : marks.unclassified
+                || [...marks.keys].some((key) => !isChatRowInertKey(key) && !isChatRowLiveKey(key, handlers))
+                || (moved && marks.keys.size === 0)
         rebuild = missedSignal || visitChanged
     }
     finally{
@@ -208,6 +213,7 @@ export function resetChatSurfaceForTests(){
     visitMarks?.end()
     visitMarks = null
     languageAtHide = language
+    resetDisplayHandlerProbe()
     chatSurface.hidden = false
     chatSurface.closeEpoch = 0
     chatSurface.rebuildEpoch = 0

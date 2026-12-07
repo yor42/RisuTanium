@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { setDisplayHandlerProbe } from "./displayHandlerProbe";
 import { get, writable } from "svelte/store";
 import { language } from "../../lang";
 import { fillLang } from "../../lang/fill";
@@ -417,6 +418,8 @@ export const pluginV2 = {
     unload: new Set<() => void | Promise<void>>(),
     loaded: false
 }
+
+setDisplayHandlerProbe(() => pluginV2.editdisplay.size > 0)
 
 export const allowedDbKeys = [
     'characters',
