@@ -411,3 +411,34 @@ describe('applyUpdate, checkUndo and restoreUpdate over a port', () => {
         expect(state.log.filter((line) => line === 'settle')).toHaveLength(1)
     })
 })
+
+describe('scanReach reuses the hits of an unchanged text (compatibility guard: passes before and after the memo)', () => {
+    const READ = '{{getglobalvar::toggle_a}}'
+    const keys = (...names: string[]) => new Set(names)
+
+    test('a second scan of the same texts returns the same hits as a fresh scan', () => {
+        const reach = reachOf(owner('c', [target('desc', `x ${READ} y ${READ}`)]))
+        const first = scanReach(reach, keys('a'))
+        const second = scanReach(reach, keys('a'))
+        expect(second).toEqual(first)
+        expect(second.hits).toHaveLength(2)
+    })
+
+    test('a changed text is scanned again, and the hits follow the new text', () => {
+        scanReach(reachOf(owner('c', [target('desc', READ)])), keys('a'))
+        const after = scanReach(reachOf(owner('c', [target('desc', `pad ${READ}`)])), keys('a'))
+        expect(after.hits.map((hit) => hit.offset)).toEqual([`pad {{getglobalvar::toggle_`.length])
+    })
+
+    test('a different key set never reuses hits found for another key', () => {
+        const reach = reachOf(owner('c', [target('desc', `${READ}{{getglobalvar::toggle_b}}`)]))
+        expect(scanReach(reach, keys('a')).hits.map((hit) => hit.key)).toEqual(['a'])
+        expect(scanReach(reach, keys('b')).hits.map((hit) => hit.key)).toEqual(['b'])
+    })
+
+    test('the same text and path under another owner or class is scanned on its own terms', () => {
+        scanReach(reachOf(owner('c', [target('desc', READ)])), keys('a'))
+        const flagged = scanReach(reachOf(owner('c', [target('desc', READ, 'flagOnly')])), keys('a'))
+        expect(flagged.hits.every((hit) => hit.flag !== undefined)).toBe(true)
+    })
+})

@@ -12,7 +12,7 @@
 
 import { recordCaughtError } from '../caughtErrors'
 import { spliceTextEdits, type TextEdit } from './assets/referenceRewrite'
-import type { ClassifiedTarget } from './assets/referenceTargets'
+import type { ClassifiedTarget, TargetClass } from './assets/referenceTargets'
 import { textWriteFor, type WriteOp } from './history/historyModel'
 import type { OwnerKey } from './history/ownerPhase'
 import { keysOfText } from './toggleKeys'
@@ -71,18 +71,42 @@ export function isUpdatableToggleKey(key: string): boolean {
     return UPDATABLE_KEY.test(key)
 }
 
+type MemoEntry = { readonly text: string, readonly cls: TargetClass, readonly hits: readonly UseHit[] }
+
+// The hits of the last scan, per owner and path. `scanTextUses` is a pure function of text, class, path and keys, so a
+// later scan of an unchanged text (the click's rescan after the display scan) reuses them; a changed text is scanned
+// again. Only the latest scan's entries stay, so the memo never holds more than one reach's texts.
+let memoKeys = ''
+let memo = new Map<string, MemoEntry>()
+
+function scanTarget(memoNext: Map<string, MemoEntry>, ownerKey: OwnerKey, target: { path: string, text: string, cls: TargetClass }, oldKeys: ReadonlySet<string>): readonly UseHit[] {
+    const id = `${ownerKey}\u0000${target.path}`
+    const known = memo.get(id)
+    const hits = known !== undefined && known.text === target.text && known.cls === target.cls
+        ? known.hits
+        : scanTextUses(target.text, target.path, target.cls, oldKeys)
+    memoNext.set(id, { text: target.text, cls: target.cls, hits })
+    return hits
+}
+
 /** Scans every target of every owner of the reach for the uses of `oldKeys`. */
 export function scanReach(reach: UpdateReach, oldKeys: ReadonlySet<string>): UseScan {
     const hits: ScanHit[] = []
     const literalFallback = new Set<string>()
     const seen = new Set<OwnerKey>()
+    const keysId = [...oldKeys].sort().join('\u0001')
+    if (keysId !== memoKeys) {
+        memo = new Map()
+        memoKeys = keysId
+    }
+    const memoNext = new Map<string, MemoEntry>()
     for (const owner of reach.owners) {
         if (seen.has(owner.key)) {
             continue
         }
         seen.add(owner.key)
         for (const target of owner.targets) {
-            for (const hit of scanTextUses(target.text, target.path, target.cls, oldKeys)) {
+            for (const hit of scanTarget(memoNext, owner.key, target, oldKeys)) {
                 hits.push({ ...hit, owner: owner.key })
                 if (hit.flag === 'literalBlock') {
                     literalFallback.add(`${owner.key}\u0000${target.path}`)
@@ -90,6 +114,7 @@ export function scanReach(reach: UpdateReach, oldKeys: ReadonlySet<string>): Use
             }
         }
     }
+    memo = memoNext
     return { hits, literalFallback }
 }
 
