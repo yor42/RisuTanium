@@ -66,6 +66,18 @@ describe('generated CBS skills', () => {
         expect(renderCbsReference([...entries, extra])).toContain('`{{zzextra}}` (also `zz2`): Added. Usage: `{{zzextra}}`')
     })
 
+    test('T-G6 the parser-handled call, arg, #func and #code are listed as documentation-only entries with a usage', () => {
+        const text = renderCbsReference(entries)
+        for (const name of ['call', 'arg', '#func', '#code']) {
+            const live = entries.filter((entry) => entry.name === name && !entry.internalOnly)
+            expect(live.length, name).toBe(1)
+            expect(live[0].docOnly, name).toBe(true)
+            expect(live[0].usage, name).toBeTruthy()
+            expect(text, name).toContain('`{{' + name + '}}`: ')
+        }
+        expect(text).not.toContain('not listed here')
+    })
+
     test('T-G5 every name of the common list is one public function of the live table, and none repeats', () => {
         expect(new Set(COMMON_CBS_FUNCTIONS).size).toBe(COMMON_CBS_FUNCTIONS.length)
         expect(missingCommonCbsFunctions(entries)).toEqual([])
