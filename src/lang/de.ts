@@ -5770,6 +5770,21 @@ export const languageGerman = {
                 ? "In eine Antwort passen nur 128 Server-Tools; 1 wurde weggelassen."
                 : `In eine Antwort passen nur 128 Server-Tools; ${count} wurden weggelassen.`,
             "lanWarning": (server: string, host: string) => `Soll ${server} sich in Ihrem lokalen Netzwerk mit ${host} verbinden dürfen? Seine Anfragen und alle für ihn gespeicherten geheimen Werte werden an ${host} gesendet.`,
+            "signIn": {
+                "otherHosts": (server: string, hosts: string) => `Die Anmeldung bei ${server} verbindet sich auch mit ${hosts}. Fortfahren?`,
+                "clearText": (server: string) => `${server} verwendet eine unverschlüsselte Verbindung, daher werden Anmelde-Token unverschlüsselt gesendet. Fortfahren?`,
+                "pastePrompt": "Melden Sie sich im Browser an. Wenn die Seite nicht geladen werden kann, kopieren Sie ihre vollständige Adresse und fügen Sie sie hier ein.",
+                "wrongAddress": "Das ist nicht die Rücksprungadresse der Anmeldung. Melden Sie sich erneut an und fügen Sie die vollständige Adresse der Seite ein, die nicht geladen werden konnte.",
+                "stateMismatch": "Diese Adresse gehört zu einem anderen Anmeldeversuch. Starten Sie die Anmeldung erneut.",
+                "denied": (server: string) => `Die Anmeldung bei ${server} wurde abgelehnt.`,
+                "noRegistration": (server: string) => `${server} bietet keine Registrierung an, die diese App nutzen kann, daher ist die Anmeldung nicht verfügbar.`,
+                "endpointRefused": (server: string, host: string) => `${server} hat eine Adresse genannt, die die App nicht verwendet (${host}). Anmeldung abgebrochen.`,
+                "notNeeded": (server: string) => `${server} erfordert keine Anmeldung.`,
+                "failed": (server: string) => `Die Anmeldung bei ${server} wurde nicht abgeschlossen. Versuchen Sie es erneut.`,
+                "done": (server: string) => `Bei ${server} angemeldet.`,
+                "ownKey": (server: string) => `${server} sendet bereits einen eigenen Schlüssel, daher wird die Anmeldung nicht verwendet.`,
+                "appOnly": "Die Anmeldung funktioniert nur in der App, nicht im Browser.",
+            },
         },
         "workspaces": {
             "pickerLabel": "Arbeitsbereich",

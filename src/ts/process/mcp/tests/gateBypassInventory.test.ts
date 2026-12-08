@@ -90,6 +90,7 @@ describe('routes to an MCP client', () => {
         expect(callersOf(/\blibraryNativeFetch\b/)).toEqual(['ts/network/untrustedFetch.ts', 'ts/process/mcp/libraryTransport.ts'])
         const importers = callersOf(/from\s+["'][^"']*\blibraryTransport["']/)
         expect(importers).toEqual([
+            'ts/process/mcp/library/mcpOAuthSignIn.ts',
             'ts/process/mcp/library/mcpOAuthStore.ts',
             'ts/process/mcp/mcplib.ts',
             'ts/process/mcp/runServerClients.ts',
@@ -100,8 +101,9 @@ describe('routes to an MCP client', () => {
         }
     })
 
-    // The OAuth modules; the sign-in flow module is added here when it exists.
+    // The OAuth modules.
     test.each([
+        'ts/process/mcp/library/mcpOAuthSignIn.ts',
         'ts/process/mcp/library/mcpOAuthStore.ts',
         'ts/process/mcp/library/mcpOAuthFlow.ts',
     ])('DX1 %s reaches the network only through the OAuth egress and writes slot values only through the model', (path) => {

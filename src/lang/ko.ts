@@ -5741,6 +5741,21 @@ export const languageKorean = {
                 ? "한 답변에는 서버 도구를 128개까지만 넣을 수 있어 1개를 제외했습니다."
                 : `한 답변에는 서버 도구를 128개까지만 넣을 수 있어 ${count}개를 제외했습니다.`,
             lanWarning: (server: string, host: string) => `${server}이(가) 로컬 네트워크의 ${host}에 연결하도록 허용하시겠습니까? 이 서버의 요청과 저장된 비밀 값이 ${host}(으)로 전송됩니다.`,
+            signIn: {
+                otherHosts: (server: string, hosts: string) => `${server}에 로그인하면 ${hosts}에도 연결됩니다. 계속하시겠습니까?`,
+                clearText: (server: string) => `${server}은(는) 암호화되지 않은 연결을 사용하므로 로그인 토큰이 암호화 없이 전송됩니다. 계속하시겠습니까?`,
+                pastePrompt: "브라우저에서 로그인하세요. 페이지가 로드되지 않으면 전체 주소를 복사해 여기에 붙여넣으세요.",
+                wrongAddress: "로그인 반환 주소가 아닙니다. 로그인을 다시 시작하고 로드되지 않은 페이지의 전체 주소를 붙여넣으세요.",
+                stateMismatch: "다른 로그인 시도의 주소입니다. 로그인을 처음부터 다시 시작하세요.",
+                denied: (server: string) => `${server} 로그인이 거부되었습니다.`,
+                noRegistration: (server: string) => `${server}이(가) 이 앱에서 사용할 수 있는 등록을 제공하지 않아 로그인할 수 없습니다.`,
+                endpointRefused: (server: string, host: string) => `${server}이(가) 앱에서 사용하지 않는 주소(${host})를 지정했습니다. 로그인이 취소되었습니다.`,
+                notNeeded: (server: string) => `${server}에는 로그인이 필요하지 않습니다.`,
+                failed: (server: string) => `${server} 로그인을 완료하지 못했습니다. 다시 시도하세요.`,
+                done: (server: string) => `${server}에 로그인했습니다.`,
+                ownKey: (server: string) => `${server}이(가) 이미 자체 키를 보내므로 로그인을 사용하지 않습니다.`,
+                appOnly: "로그인은 브라우저가 아닌 앱에서만 작동합니다.",
+            },
         },
         workspaces: {
             pickerLabel: "워크스페이스",
