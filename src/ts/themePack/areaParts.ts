@@ -102,7 +102,7 @@ const SETTINGS_PART_NAMES: readonly string[] = [
     'settings-reply-notifications-status', 'settings-row-dot', 'settings-row-ends', 'settings-row-hint', 'settings-row-jump', 'settings-row-note', 'settings-row-reason', 'settings-search-browse',
     'settings-search-clear', 'settings-search-close', 'settings-search-group', 'settings-search-input', 'settings-search-more', 'settings-search-none', 'settings-search-open', 'settings-search-partial',
     'settings-search-result', 'settings-search-results', 'settings-search-status', 'settings-seasonal-logo', 'settings-seasonal-logo-help', 'settings-section', 'settings-section-heading', 'settings-service-connection', 'settings-service-connection-alert', 'settings-service-connection-chip', 'settings-service-connection-none', 'settings-service-connection-uses', 'settings-shell',
-    'settings-theme-cards', 'settings-title', 'settings-ui-sounds', 'settings-ui-sounds-help', 'settings-ui-sounds-talkback', 'settings-usage-clear', 'settings-usage-cleared', 'settings-usage-empty',
+    'settings-theme-cards', 'settings-title', 'settings-ui-sounds', 'settings-ui-sounds-help', 'settings-ui-sounds-talkback', 'settings-usage-activity', 'settings-usage-clear', 'settings-usage-cleared', 'settings-usage-empty',
     'settings-usage-manage', 'settings-usage-models', 'settings-usage-months', 'settings-usage-note', 'settings-usage-overflow', 'settings-usage-price-editor', 'settings-usage-price-invalid', 'settings-usage-price-source',
     'settings-usage-purposes', 'settings-view', 'settings-view-chip',
 ]
@@ -116,7 +116,7 @@ const HOME_PART = /^(home|library)(-[a-z0-9-]+)?$/
 export const isHomePart = (name: string): boolean => HOME_PART.test(name)
 
 const HOME_PART_NAMES: readonly string[] = [
-    'home-badge', 'home-body', 'home-brand', 'home-columns', 'home-community', 'home-community-title', 'home-dialog', 'home-dialog-action', 'home-dialog-actions',
+    'home-activity', 'home-badge', 'home-body', 'home-brand', 'home-columns', 'home-community', 'home-community-title', 'home-dialog', 'home-dialog-action', 'home-dialog-actions',
     'home-dialog-body', 'home-dialog-title', 'home-drawer', 'home-drawer-close', 'home-drawer-item', 'home-drawer-layer', 'home-drawer-scrim', 'home-drawer-settings',
     'home-empty-hero', 'home-eyebrow', 'home-greeting', 'home-greeting-title', 'home-head', 'home-heading', 'home-jump', 'home-jump-link', 'home-landing', 'home-library', 'home-library-placeholder',
     'home-menu-button', 'home-mode-option', 'home-mode-switch', 'home-mode-thumb', 'home-network', 'home-persona-chip', 'home-persona-chip-label', 'home-realm', 'home-realm-announcement', 'home-realm-body', 'home-row-icon',

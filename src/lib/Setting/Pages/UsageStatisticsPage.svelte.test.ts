@@ -694,3 +694,13 @@ describe('clear and retention controls with daily keys', () => {
         expect(Object.keys(statics()).some((key) => key.startsWith('u1|2026-07|'))).toBe(true)
     })
 })
+
+describe('activity grid', () => {
+    test('the page opens with the full-year grid under its own part, empty history included', async () => {
+        DBState.db = { statics: {}, customModels: [] } as unknown as Database
+        const target = await render()
+        const section = rowOf(target, '[data-part="settings-usage-activity"]')
+        expect(section.querySelectorAll('.cells > .cell').length).toBe(53 * 7)
+        expect(section.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe(text.activityEmpty)
+    })
+})
