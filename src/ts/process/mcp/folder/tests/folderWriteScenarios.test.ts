@@ -17,7 +17,7 @@ vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selI
 const ROOT = '/work/proj'
 
 type CallRow = {
-    cmd: 'write' | 'move' | 'delete' | 'removeTemp' | 'forget'
+    cmd: 'write' | 'move' | 'delete' | 'removeTemp' | 'forget' | 'hash'
     rel?: string
     from?: string
     to?: string
@@ -120,6 +120,8 @@ describe('the shared write scenarios through createFolderBackend', () => {
                         return await backend.delete(ROOT, row.rel ?? '', row.expect ?? '', row.token ?? '')
                     case 'removeTemp':
                         return await backend.removeTemp(ROOT, row.dir ?? '', row.tmp ?? '', row.token ?? '')
+                    case 'hash':
+                        return await backend.hash(ROOT, row.rel ?? '')
                     case 'forget':
                         // The Rust runner's `forget` row answers the literal `{flushed:true}` too.
                         fake.forget(ROOT)

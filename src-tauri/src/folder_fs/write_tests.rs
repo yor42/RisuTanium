@@ -1409,10 +1409,37 @@ fn check_dump(name: &str, dump: &Dump, end: &End, perms: bool) {
     assert_eq!(dump.dirs, want_dirs, "{name}: directories");
 }
 
-fn run_calls<F: FolderWriteFs>(rig: &Rig<F>, sc: &Scenario, label: &str) {
+/// The `folder_hash` reply as the wire carries it: the three fields, or the refusal code.
+fn hash_json(reply: &Result<walk::HashReply, super::Code>) -> Value {
+    match reply {
+        Ok(found) => json!({ "hash": found.hash, "size": found.size, "mode": found.mode }),
+        Err(code) => json!({ "code": code.as_str() }),
+    }
+}
+
+/// A `hash` row. `mode` is the permission bits where the file system has them and `null` where it has none (a Windows host),
+/// so a run on the host file system compares `hash` and `size` only.
+fn run_hash_row<F: FolderWriteFs>(rig: &Rig<F>, sc: &Scenario, row: &CallRow, i: usize, label: &str, compare_mode: bool) {
+    let mut got = hash_json(&rig.ctx().hash(&rig.root, &row.rel));
+    let mut want = row.reply.clone();
+    if !compare_mode {
+        for value in [&mut got, &mut want] {
+            if let Some(fields) = value.as_object_mut() {
+                fields.remove("mode");
+            }
+        }
+    }
+    assert_eq!(got, want, "{label} {}: call {i}", sc.name);
+}
+
+fn run_calls<F: FolderWriteFs>(rig: &Rig<F>, sc: &Scenario, label: &str, compare_mode: bool) {
     for (i, row) in sc.calls.iter().enumerate() {
         if let Some(text) = &row.expect_text {
             assert_eq!(&sha(text), &row.expect, "{}: call {i} hash literal", sc.name);
+        }
+        if row.cmd == "hash" {
+            run_hash_row(rig, sc, row, i, label, compare_mode);
+            continue;
         }
         let call = to_call(row);
         let first = rig.go(&call);
@@ -1459,7 +1486,7 @@ fn run_fake_scenario(sc: &Scenario, mode: FinalMode) {
     if !sc.consented {
         rig.ctx().forget(&rig.root);
     }
-    run_calls(&rig, sc, &format!("{mode:?}"));
+    run_calls(&rig, sc, &format!("{mode:?}"), true);
     check_dump(&sc.name, &dump_fake(&rig.fs), &sc.end, true);
 }
 
@@ -1478,7 +1505,7 @@ fn run_real_scenario(sc: &Scenario) {
             fs::set_permissions(&path, permissions).unwrap();
         }
     }
-    run_calls(&rig, sc, "real");
+    run_calls(&rig, sc, "real", false);
     let dump = dump_real(&rig.dir);
     // A read-only file must be writable again for the scratch directory to go.
     for rel in dump.files.keys() {

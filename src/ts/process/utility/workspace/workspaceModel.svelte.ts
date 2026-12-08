@@ -176,6 +176,12 @@ async function removeFolderConsentOnDelete(workspaceId: string): Promise<void> {
         const consent = await import('../../mcp/folder/folderConsent')
         if (consent.folderAvailable()) {
             await consent.removeWorkspaceFolderConsent(workspaceId)
+            // After the consent: a held undo ticket of the workspace then refuses as not consented before it reads a blob.
+            try {
+                await (await import('../../mcp/folder/folderUndo')).removeWorkspaceFolderUndo(workspaceId)
+            } catch (error) {
+                console.error(error)
+            }
         }
     } catch (error) {
         console.error(error)
