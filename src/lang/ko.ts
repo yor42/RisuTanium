@@ -2212,6 +2212,7 @@ export const languageKorean = {
         "settingsUndoFailed": "이전 값을 복원하지 못했어요.",
         "numberInvalid": "숫자를 입력하세요.",
         "starterFailed": "스타터 템플릿을 내려받지 못했어요.",
+        "slowWarning": "플러그인 \"{name}\"이(가) 느리거나 응답하지 않아 앱이 버벅일 수 있어요. 플러그인에서 끌 수 있어요.",
     },
     "createGroupImg": "그룹 아이콘 자동생성",
     "waifuWidth": "Waifu 채팅창 넓이",

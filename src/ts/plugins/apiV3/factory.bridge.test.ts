@@ -1541,3 +1541,47 @@ describe('guest chunked write', () => {
 })
 
 //#endregion
+
+describe('guest heartbeat and payload cap', () => {
+    test('R-hb1: the guest announces itself, and answers a ping with the same sequence number, outside the outbox', async () => {
+        const guest = await startGuest()
+        expect(guest.posted.some((m) => m.type === 'HEARTBEAT_READY')).toBe(true)
+        await guest.deliver({ type: 'HEARTBEAT_PING', seq: 7 })
+        expect(guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')).toEqual([{ type: 'HEARTBEAT_PONG', seq: 7, stallMs: 0 }])
+    })
+
+    test('R-hb2: a call over the payload limit is rejected in the guest and never posted', async () => {
+        const guest = await startGuest()
+        const before = guest.posted.length
+        await expect(guest.risuai.setArgument('k', 'x'.repeat(64 * 1024 * 1024 + 1))).rejects.toThrow(/larger than a plugin may send/)
+        expect(guest.posted.slice(before).some((m) => m.type === 'CALL_ROOT' && m.method === 'setArgument')).toBe(false)
+    })
+
+    test('R-hb4: a pong reports how late the page timer ran since the last answer, and resets it', async () => {
+        vi.useFakeTimers()
+        let clock = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => clock)
+        try {
+            const guest = await startGuest()
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 1 })
+            clock = 7000
+            vi.advanceTimersByTime(1000)
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 2 })
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 3 })
+            const pongs = guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')
+            expect(pongs.map((m) => m.seq)).toEqual([1, 2, 3])
+            expect(pongs[0].stallMs).toBe(0)
+            expect(pongs[1].stallMs).toBe(6000)
+            expect(pongs[2].stallMs).toBe(0)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('G-hb3: a call under the limit is posted as before', async () => {
+        const guest = await startGuest()
+        void guest.risuai.setArgument('k', 'x'.repeat(1024 * 1024)).catch(() => {})
+        await guest.settle()
+        expect(guest.posted.some((m) => m.type === 'CALL_ROOT' && m.method === 'setArgument')).toBe(true)
+    })
+})
