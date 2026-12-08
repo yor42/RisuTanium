@@ -1884,7 +1884,7 @@
                 </div>
                 <div class="grow"></div>
                 <span class="text-textcolor2 text-sm">
-                    {selected === 2 ? found.trash.length : found.live.length} {language.character}
+                    {language.libraryCharacterCount(selected === 2 ? found.trash.length : found.live.length)}
                 </span>
             </div>
             {#if selected === 0}
