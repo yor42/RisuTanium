@@ -4,6 +4,7 @@ import { markDbWrite, taintViewEvidence } from './characterSaveMarks'
 import type { DbWriteMark } from './characterSaveMarks'
 import { checkWriteHookLive } from './dbWriteHookSelfCheck.svelte'
 import { setDbWriteTapLive, tapDbWriteMark } from './dbWriteVisit'
+import { noteStaticsWriteMark, setStaticsSignalLive } from './staticsWriteSignal'
 import { STATE_PATCH_ID, linkStateChild, recordOf, setStateWriteHook, stateRecords } from './svelteStatePatch'
 import type { StateRecord, StateRecordLink, StateWriteKind } from './svelteStatePatch'
 
@@ -52,6 +53,19 @@ import type { StateRecord, StateRecordLink, StateWriteKind } from './svelteState
  * resolves to its former owners until a read through the new path links it (the placement of its character is still
  * marked); writes that bypass the proxy (descriptors read by `Object.getOwnPropertyDescriptor`, values stored by
  * `defineProperty` as raw objects) are not seen. Over-marking from never-removed links costs a save, never data.
+ *
+ * Statics write generation (staticsWriteSignal.ts). The sink wrapper moves a counter on every mark except those
+ * positively unrelated to statics (fail-safe: a new mark kind bumps until classified), so the store2 encoder may take
+ * the acknowledged statics unit while the counter is unchanged. No quiet scope may suppress a mark the generation
+ * reads: the generation and the visit tap sit after the quiet filters, and the filters drop only list-index installs and
+ * `top:botPresets` marks. Install and uninstall move the counter, and it reads `null` while the hook is not live.
+ * `hookLive` proves only that the patched runtime calls the callback for a throwaway `$state`, not that writes under
+ * `DBState.db` classify; the writer rows in CI, the encoder's attestation (`isStaticsNodeTracked`) and its timed verify
+ * guard that, and nothing in production re-registers `setStateWriteHook`.
+ * Known limits as they apply to statics, bounded by that verify and with no production writer: a raw object stored under
+ * statics and then mutated through its raw reference (a key the proxy never read), a proxy placed two or more levels
+ * inside a raw container and written through its old reference, an object stored by `defineProperty`, and a property
+ * computed by a getter on a plain object stored under statics. None of these is a proxy write, so none moves the counter.
  */
 
 export interface DbWriteHookOptions {
@@ -323,6 +337,7 @@ export function installDbWriteHook<T extends object>(dbRoot: T, options: DbWrite
     // The visit tap sees every mark first and the unchanged sink second; the tap never throws and writes no state.
     const target = options.sink ?? defaultSink
     sink = (mark) => {
+        noteStaticsWriteMark(mark)
         tapDbWriteMark(mark)
         target(mark)
     }
@@ -335,6 +350,7 @@ export function installDbWriteHook<T extends object>(dbRoot: T, options: DbWrite
     tagElements(untrack(() => (dbRoot as { db?: { characters?: unknown } }).db?.characters))
     hookLive = selfCheckDbWriteHook()
     setDbWriteTapLive(hookLive)
+    setStaticsSignalLive(hookLive)
     // Marks made before this install, or while it was off, are unaccounted for: no view evidence is trusted for them.
     taintViewEvidence()
     return dbRoot
@@ -388,6 +404,7 @@ export function withQuietPresetSlotWrite<T>(fn: () => T): T {
 export function uninstallDbWriteHook(): void {
     setStateWriteHook(null)
     setDbWriteTapLive(false)
+    setStaticsSignalLive(false)
     hookLive = false
     rootRec = null
 }
@@ -395,6 +412,22 @@ export function uninstallDbWriteHook(): void {
 /** True while a hook whose install-time self-check passed is registered. */
 export function isDbWriteHookLive(): boolean {
     return hookLive
+}
+
+/**
+ * Whether a write through `node` would be seen by the hook, for the memo of an unchanged statics value: `node` has a
+ * state record, and for the `top` node (the object held under `db.statics`) that record is also linked under the db-role
+ * record's `statics` key. A pure read of links; it allocates nothing and marks nothing.
+ */
+export function isStaticsNodeTracked(node: object, top: boolean): boolean {
+    const rec = recOf(node)
+    if (rec === undefined) return false
+    if (!top) return true
+    if (rootRec === null) return false
+    if (rec.r !== null && rec.k === 'statics' && isDb(rec.r)) return true
+    const more = rec.more
+    if (more !== null) for (let i = 0; i < more.length; i++) if (more[i].k === 'statics' && isDb(more[i].r)) return true
+    return false
 }
 
 /** A stable text label of a mark (`char:<id>`, `newChar:<id>`, `top:<key>`, ...), for tests and diagnostics. */

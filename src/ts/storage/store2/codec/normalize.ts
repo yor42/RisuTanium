@@ -33,10 +33,18 @@ export function defineOwn(target: JsonObject, key: string, value: JsonValue): vo
  * `bigint` and a cycle are refused, as `JSON.stringify` refuses them.
  */
 export function toPlainJson(value: unknown): JsonValue | undefined {
-    return plainValue(value, [], false)
+    return plainValue(value, [], false, undefined)
 }
 
-function plainValue(value: unknown, ancestors: object[], skipToJson: boolean): JsonValue | undefined {
+/**
+ * `toPlainJson` that also calls `visit` once for each object it reaches, before that object's `toJSON` is consulted, so
+ * an object whose `toJSON` replaces it (a `Date`) is visited as itself. The result is the one `toPlainJson` gives.
+ */
+export function toPlainJsonVisiting(value: unknown, visit: (source: object) => void): JsonValue | undefined {
+    return plainValue(value, [], false, visit)
+}
+
+function plainValue(value: unknown, ancestors: object[], skipToJson: boolean, visit: ((source: object) => void) | undefined): JsonValue | undefined {
     if (value === null) {
         return null
     }
@@ -56,14 +64,15 @@ function plainValue(value: unknown, ancestors: object[], skipToJson: boolean): J
             break
     }
     const source = value as object
+    visit?.(source)
     if (!skipToJson) {
         const toJson = (source as { toJSON?: unknown }).toJSON
         if (typeof toJson === 'function') {
-            return plainValue(toJson.call(source), ancestors, true)
+            return plainValue(toJson.call(source), ancestors, true, visit)
         }
     }
     if (source instanceof Number || source instanceof String || source instanceof Boolean) {
-        return plainValue(source.valueOf(), ancestors, true)
+        return plainValue(source.valueOf(), ancestors, true, visit)
     }
     if (ancestors.includes(source)) {
         throw new CodecInputError('A cyclic value cannot be stored as JSON.')
@@ -73,7 +82,7 @@ function plainValue(value: unknown, ancestors: object[], skipToJson: boolean): J
     if (Array.isArray(source)) {
         const list: JsonValue[] = []
         for (let i = 0; i < source.length; i++) {
-            const item = plainValue(source[i], ancestors, false)
+            const item = plainValue(source[i], ancestors, false, visit)
             list.push(item === undefined ? null : item)
         }
         out = list
@@ -81,7 +90,7 @@ function plainValue(value: unknown, ancestors: object[], skipToJson: boolean): J
         const bag: JsonObject = {}
         const record = source as Record<string, unknown>
         for (const key of Object.keys(record)) {
-            const item = plainValue(record[key], ancestors, false)
+            const item = plainValue(record[key], ancestors, false, visit)
             if (item !== undefined) {
                 defineOwn(bag, key, item)
             }

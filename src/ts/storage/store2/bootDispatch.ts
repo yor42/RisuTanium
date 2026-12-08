@@ -7,7 +7,9 @@ import { reflushTopLevel, Store2Session, takeBootTreeUnits } from './session'
 import { activateStore2Save, setModuleLoader, type ModuleStubLoad, type Store2Lineage, type Store2SaveContext } from './saveActive'
 import type { RisuModule } from '../../process/modules'
 import type { Store2PeerHandler } from './saveLoop'
-import { createSaveEncoder, type SaveEncoder } from './saveEncoder'
+import { createSaveEncoder, type SaveEncoder, type SaveEncoderOptions } from './saveEncoder'
+import { isStaticsNodeTracked } from '../dbWriteHook'
+import { staticsWriteGeneration } from '../staticsWriteSignal'
 import { createResidency } from './residency'
 import { createFastForward } from './fastForward'
 import { registerResidency } from './residencyActive'
@@ -134,6 +136,8 @@ export interface Store2DispatchDeps {
     importBackup?: (target: BootImportTarget) => Promise<BootImportEnd>
     /** The probe of a foreign bulk marker's owner for the session's kind; absent or null gives the loop none. */
     markerOwnerProbe?: (kind: AppStoreKind) => MarkerOwnerProbe | null
+    /** The statics write generation and tracking predicate of the page's encoder; the write hook's own by default (the tests' seam). */
+    staticsWatch?: SaveEncoderOptions['staticsWatch']
 }
 
 /** The state a round hands the next: open a new session and classify again. */
@@ -371,7 +375,10 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
         const context: Store2SaveContext & { encoder: SaveEncoder } = {
             session,
             previous,
-            encoder: createSaveEncoder({ previous, lists, env: keyEnv }),
+            encoder: createSaveEncoder({
+                previous, lists, env: keyEnv,
+                staticsWatch: deps.staticsWatch ?? { signal: staticsWriteGeneration, tracked: isStaticsNodeTracked },
+            }),
             lists,
             env: keyEnv,
             peer: ui.peer,

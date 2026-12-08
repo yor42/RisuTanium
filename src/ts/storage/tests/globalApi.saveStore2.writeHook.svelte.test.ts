@@ -21,6 +21,7 @@ import { createWorldKit, nextCommit, settled, sleepReal, until, type World } fro
 import { startStore2, store2Boot, type Store2Kit, type Store2StartOptions } from 'src/ts/storage/tests/store2SaveKit'
 import { buildSmall } from 'src/ts/storage/tests/store2/codecFixtures'
 import { stubFromEntry } from 'src/ts/storage/store2/codec'
+import type { Store2BootUi } from 'src/ts/storage/store2/bootDispatch'
 import { buildColdStub } from 'src/ts/process/tests/coldStubFixture'
 import type { Database } from 'src/ts/storage/database.svelte'
 import type { toSaveType } from 'src/ts/storage/risuSave'
@@ -431,5 +432,117 @@ describe('SC1: the install-time self-check records a write callback that nothing
         const k = await startStore2({ db })
         await worlds.startWorld({ kind: 'tauri', startLoop: false, boot: store2Boot(k) })
         expect(selfCheckRecords()).toHaveLength(1)
+    })
+})
+
+// #1589. E-R is a regression reproducer: on the base the second and third marked character-edit passes each frame the
+// 30,000-key statics once; with the change they frame it zero times. The page boots through the real `dispatchStore2Boot`
+// (the production `staticsWatch` wiring of `bootDispatch.ts`), not through `store2Boot`, whose encoder has no watch.
+// The counter is the global `TextEncoder.encode` of an input the size of the statics frame: the world has its own copy of
+// the hashing module, so a spy on the test file's copy would see nothing.
+describe('E-R: marked character-edit passes over a 30,000-key statics', () => {
+    const FRAME_FLOOR = 200_000
+
+    function bigStatics(): Entry {
+        const statics: Entry = { messages: 12, imports: 3 }
+        for (let i = 2; i < 30_000; i++) {
+            statics[`d|2026-01-${String(i % 28 + 1).padStart(2, '0')}|k${i}`] = i
+        }
+        return statics
+    }
+
+    /** The page boots through the real dispatch over the seeded store; the loop then runs over the database the boot returned. */
+    async function startDispatchedPage(db: Database): Promise<Page> {
+        h.db = db as unknown as Entry
+        const k = await startStore2({ db, kind: 'tauri' })
+        let booted: Database | null = null
+        const w = await worlds.startWorld({
+            kind: 'tauri',
+            startLoop: false,
+            boot: async () => {
+                const { dispatchStore2Boot } = await import('src/ts/storage/store2/bootDispatch')
+                const { createMemoryByteStore } = await import('src/ts/process/files/tests/memoryByteStore')
+                const { fakeLists } = await import('src/ts/storage/tests/store2/codecFixtures')
+                const ui: Store2BootUi = {
+                    notice: () => { },
+                    blocked: async () => { },
+                    offerRestoreOrImport: async () => 'import',
+                    confirmConvert: async () => false,
+                    declined: async () => 'import',
+                    confirmConvertWithout: async () => 'decline',
+                    confirmFromBackup: async () => 'decline',
+                    confirmIncomplete: async () => false,
+                    confirmFlaggedOpen: async () => 'decline',
+                    foreignMarker: async () => 'wait',
+                    recovery: async () => { },
+                    peer: k.peer,
+                }
+                const result = await dispatchStore2Boot({
+                    store: createMemoryByteStore(),
+                    upstreamMainFile: async () => false,
+                    readColdStorageItem: async () => ({ status: 'missing' }),
+                    listBackupTimes: async () => [],
+                }, { ui, kind: 'tauri', backend: async () => k.counted.backend, lists: fakeLists })
+                if (result.kind !== 'store2') {
+                    throw new Error(`The boot answered ${result.kind}.`)
+                }
+                booted = result.database
+            },
+        })
+        if (booted === null) {
+            throw new Error('The dispatch handed back no database.')
+        }
+        const stores = await import('src/ts/stores.svelte')
+        const { flushSync } = await import('svelte')
+        ;(stores.DBState as { db: unknown }).db = booted
+        h.db = (stores.DBState as { db: unknown }).db as Entry
+        const page: Page = { w, k, db: h.db, stores, flush: flushSync }
+        w.start()
+        await sleepReal(150)
+        hookMarks.length = 0
+        return page
+    }
+
+    test('E-R the second and third pass take the statics from the memo: no statics-sized UTF-8 conversion', async () => {
+        const seeded = small() as unknown as Entry
+        seeded.statics = bigStatics()
+        // With archiving on, the boot installs cold stubs and a field edit would not be a resident character's edit.
+        seeded.archiveCharacters = false
+        const page = await startDispatchedPage(seeded as unknown as Database)
+        const hook = await import('src/ts/storage/dbWriteHook')
+        expect(hook.isDbWriteHookLive()).toBe(true)
+        await settled(page.w)
+
+        let framed = 0
+        const encode = globalThis.TextEncoder.prototype.encode
+        vi.spyOn(globalThis.TextEncoder.prototype, 'encode').mockImplementation(function (this: TextEncoder, input?: string) {
+            if (input !== undefined && input.length >= FRAME_FLOOR) framed++
+            return encode.call(this, input)
+        })
+        let commits = 0
+        const countCommits = (): void => { page.w.api.afterNextSaveCommit(() => { commits += 1; countCommits() }) }
+        countCommits()
+
+        const perPass: number[] = []
+        for (const [index, text] of [[1, 'edit one'], [2, 'edit two'], [3, 'edit three']] as const) {
+            framed = 0
+            const before = commits
+            characters(page.db)[index].personality = text
+            await until(() => commits > before, 'the pass the character edit asks for', 8000)
+            await settled(page.w)
+            perPass.push(framed)
+        }
+        // The first pass after boot may take the statics either way; once a pass has read them, the next two must not.
+        expect(perPass.slice(1)).toEqual([0, 0])
+        const saved = (await page.k.saved()).characters as unknown as Entry[]
+        expect(saved.find((c) => c.chaId === characters(page.db)[3].chaId)?.personality).toBe('edit three')
+
+        // A statics write after the memo formed is still written by the next pass.
+        ;(page.db.statics as Entry).messages = 13
+        const before = commits
+        characters(page.db)[1].personality = 'edit four'
+        await until(() => commits > before, 'the pass after the statics write', 8000)
+        await settled(page.w)
+        expect(((await page.k.saved()).statics as unknown as Entry).messages).toBe(13)
     })
 })
