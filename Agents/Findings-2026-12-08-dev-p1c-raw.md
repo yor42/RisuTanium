@@ -8,7 +8,7 @@ Raw per-run result files written by the device runners (verbatim, indented; path
     
     # a1 result (batch P1c, Note 9 phone 1, serial 29f3cde9193f7ece, model SM-N960N)
     
-    Run folder: C:\Users\yor42\AppData\Local\Temp\risu-b715\p1c\run\a1\
+    Run folder: %TEMP%\risu-b715\p1c\run\a1\
     Guard log: adb-commands.log (110 intent lines). helpers: h.ps1 (guard wrappers), cdp.mjs, targets.mjs, ctx.mjs, row2.mjs, row4.mjs (node CDP over own port 6272 only).
     Date 2026-12-08, about 17:35 to 17:50 local. Lease renewed by me before most steps (renew exit=0 every time); an orchestrator renew loop (renew.ps1) was also running. I never released it.
     Installed build: APK hash not pinned by me; `apk-readback` (guard verb, read-only) printed `package=io.github.yor42.risutanium base_apk_sha256=d44e5bb686f0050680ddedc7d768b0ef3504752f4ef5de8b7062aa82680eb918` (exit 0). That is the signed install; the brief's hash is the unsigned input, so no comparison made. cold-start result reports build kind `release`, versionName `0.1.0`.
@@ -96,7 +96,7 @@ Raw per-run result files written by the device runners (verbatim, indented; path
     
     # a1b result (batch P1c, Note 9 phone 1, serial 29f3cde9193f7ece), 2026-12-08 about 17:49 to 18:15 local
     
-    Run folder: C:\Users\yor42\AppData\Local\Temp\risu-b715\p1c\run\a1b\ . Guard log: adb-commands.log. Helpers: h.ps1, poll.mjs (read-only CDP poller), summ.mjs, row2b.mjs, cdp.mjs. Own ports 6271, 6272 (6271 used by cold-start.ps1's own forward, 6272 mine). Lease renewed before each step (renew exit 0 every time); never released or stop-renewed.
+    Run folder: %TEMP%\risu-b715\p1c\run\a1b\ . Guard log: adb-commands.log. Helpers: h.ps1, poll.mjs (read-only CDP poller), summ.mjs, row2b.mjs, cdp.mjs. Own ports 6271, 6272 (6271 used by cold-start.ps1's own forward, 6272 mine). Lease renewed before each step (renew exit 0 every time); never released or stop-renewed.
     
     ## Start / end state
     - Start: `net-status` -> `wifi_enabled=off associated=no validated=no`. `reverse --list` empty. `forward --list` empty at start (later the foreign `2ac80128013f7ece tcp:6311` of phone 2 appeared; never touched). `pm list packages -3`: only standing/vendor packages plus io.github.yor42.risutanium and io.github.yor42.tbdriver; nothing removed.
@@ -194,7 +194,7 @@ Raw per-run result files written by the device runners (verbatim, indented; path
     STATUS: COMPLETE (row A2 ran; steps 1-4 done; plugin-list DOM read via UI not done, see Open items)
     
     # Row A2 - V3 plugin allocation until failure (Note 9 phone 1, serial 29f3cde9193f7ece)
-    Run folder: C:\Users\yor42\AppData\Local\Temp\risu-b715\p1c\run\a2\  Own ports 6271,6272. All adb through adbg (log: adb-commands.log). Lease renewed before each step (all exit 0); never released.
+    Run folder: %TEMP%\risu-b715\p1c\run\a2\  Own ports 6271,6272. All adb through adbg (log: adb-commands.log). Lease renewed before each step (all exit 0); never released.
     Clock note: host UTC vs device logcat local differ by about +9 h and ~10 s skew; host times below are UTC, logcat times device-local.
     
     ## Summary
@@ -248,7 +248,7 @@ Raw per-run result files written by the device runners (verbatim, indented; path
     # Batch P1c b5 result (Note 9 phone 1, serial 29f3cde9193f7ece, release APK bbe09474b)
     
     ## Summary
-    - Run folder: C:\Users\yor42\AppData\Local\Temp\risu-b715\p1c\run\b5\ ; guard log adb-commands.log; mock log mock.jsonl (38 lines); helpers h.ps1 / h2.ps1 / cdp.mjs / type.mjs; screenshots s01..s39 (viewed where cited).
+    - Run folder: %TEMP%\risu-b715\p1c\run\b5\ ; guard log adb-commands.log; mock log mock.jsonl (38 lines); helpers h.ps1 / h2.ps1 / cdp.mjs / type.mjs; screenshots s01..s39 (viewed where cited).
     - Wi-Fi: net-status start `wifi_enabled=off associated=no validated=no` (exit 0); end identical. No guard exit 89/92/93/95/97/98/99 anywhere (grep of log for exit=8x/9x: 0). One locate exit=6 ("another element covers its centre", Signed-in notice on top): stopped, screenshot s31 viewed, dismissed the notice by a fresh locate+tap, then continued.
     - Setup: `reverse --list` empty at start; `pm clear` (allowed, Success); launched via `am start -n .../.MainActivity`; `forward --no-rebind tcp:6271 localabstract:webview_devtools_remote_25830`; `reverse tcp:6281 tcp:6281` and `tcp:6283 tcp:6283` (6282 not used). Mock started with spawn: `node mcp-as.mjs --mcp-port 6281 --as-port 6281 --other-port 6283 --log <run>\mock.jsonl` (pid 58072, in pids.txt, killed at end). Offset recorded `offset x=0 y=63` (checked: tap on the first dialog's OK worked). Taps always via locate-css + tap; text via CDP Input.insertText (type.mjs).
     - End: `reverse --remove tcp:6281`, `tcp:6283`, `forward --remove tcp:6271` (all exit 0); `reverse --list` empty; `forward --list` empty; ports 6271/6281/6283 not listening; mock pid gone.
@@ -331,7 +331,7 @@ Raw per-run result files written by the device runners (verbatim, indented; path
     
     # Batch P1c b5b try2 result (Note 9 phone 1, serial 29f3cde9193f7ece, release APK of bbe09474b)
     
-    Run folder C:\Users\yor42\AppData\Local\Temp\risu-b715\p1c\run\b5b\try2\ . Guard log adb-commands.log; mock logs mock.jsonl (MCP+AS same origin 6281), mock2.jsonl (AS 6282), openai.jsonl (mock OpenAI 6284); screenshots s01..s37 (those cited were viewed; others read through CDP text); helpers h.ps1 h2.ps1 h3.ps1 (derived from b5's, with scrollIntoView before every locate-css), cdp.mjs, type.mjs. First attempt files in the parent folder b5b are kept.
+    Run folder %TEMP%\risu-b715\p1c\run\b5b\try2\ . Guard log adb-commands.log; mock logs mock.jsonl (MCP+AS same origin 6281), mock2.jsonl (AS 6282), openai.jsonl (mock OpenAI 6284); screenshots s01..s37 (those cited were viewed; others read through CDP text); helpers h.ps1 h2.ps1 h3.ps1 (derived from b5's, with scrollIntoView before every locate-css), cdp.mjs, type.mjs. First attempt files in the parent folder b5b are kept.
     
     ## Summary
     - net-status start and end: `wifi_enabled=off associated=no validated=no` (exit 0 both). `reverse --list` at start: empty. At end: reverse --remove for 6281, 6282, 6283, 6284 and forward --remove 6271 all exit 0; `reverse --list` empty. Mock pids stopped (3 pids recorded; one already stopped when I restarted the mock with --as-port 6282). Ports not listening.
@@ -376,7 +376,7 @@ Raw per-run result files written by the device runners (verbatim, indented; path
 
     STATUS: PARTIAL. D3 observation recorded (diagnostic, see caveat), D5 INCONCLUSIVE, D7 NOT RUN. KEY CAVEAT: the chat on screen is the classic chat screen, not the new chat shell.
     
-    # c205 result (#205 D3, D5, D7), Note 9 phone 1, run folder C:\Users\yor42\AppData\Local\Temp\risu-b715\p1c\run\c205\
+    # c205 result (#205 D3, D5, D7), Note 9 phone 1, run folder %TEMP%\risu-b715\p1c\run\c205\
     
     ## Summary
     - Rows run: D3 (route a: CDP touch fling + screencast frame differencing), D5 (CDP touch flings), D7 attempted (no route). Not run: nothing else.
