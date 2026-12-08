@@ -1585,3 +1585,93 @@ describe('guest heartbeat and payload cap', () => {
         expect(guest.posted.some((m) => m.type === 'CALL_ROOT' && m.method === 'setArgument')).toBe(true)
     })
 })
+
+describe('startup settle signal', () => {
+    type Rig = { posted: Msg[], settleSignals: () => number }
+
+    /**
+     * Runs the whole `<script>` of a real `SandboxHost.run` srcdoc (bridge and user code) against a fake window
+     * whose parent answers the bridge's initialization calls.
+     */
+    async function runSrcdoc(userCode: string, gate: Promise<void> = Promise.resolve()): Promise<Rig> {
+        const host = new SandboxHost({})
+        const container = document.createElement('div')
+        document.body.appendChild(container)
+        host.run(container, userCode)
+        const srcdoc = (container.querySelector('iframe') as HTMLIFrameElement).srcdoc
+        host.terminate()
+        const match = /<script nonce="[^"]*">([\s\S]*)<\/script>/.exec(srcdoc)
+        expect(match).not.toBeNull()
+        const handlers: ((event: Msg) => Promise<void>)[] = []
+        const posted: Msg[] = []
+        const parent = {
+            postMessage: (message: Msg) => {
+                posted.push(message)
+                const reply = (result: unknown) => queueMicrotask(() => {
+                    for (const handler of handlers) void handler({ source: parent, data: { type: 'RESPONSE', reqId: message.reqId, result }, ports: [] })
+                })
+                if (message.type === 'CALL_ROOT' && message.method === '_getPropertiesForInitialization') reply({ list: [] })
+                if (message.type === 'CALL_ROOT' && message.method === '_getAliases') reply({})
+            },
+        }
+        const fakeWindow: Record<string, unknown> = {
+            parent,
+            gate,
+            postMessage: () => {},
+            addEventListener: (type: string, handler: (event: Msg) => Promise<void>) => {
+                if (type === 'message') handlers.push(handler)
+            },
+        }
+        class FakeFinalizationRegistry {
+            register() {}
+        }
+        const run = new Function('window', 'FinalizationRegistry', 'ImageBitmap', match![1])
+        run(fakeWindow, FakeFinalizationRegistry, class {})
+        return { posted, settleSignals: () => posted.filter((m) => m.type === 'PLUGIN_SETTLED').length }
+    }
+
+    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 30))
+
+    test('R-settle1: the guest posts PLUGIN_SETTLED once its startup function resolves, and not before', async () => {
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        const rig = await runSrcdoc('await window.gate', gate)
+        await tick()
+        expect(rig.settleSignals()).toBe(0)
+
+        release()
+        await tick()
+
+        expect(rig.settleSignals()).toBe(1)
+    })
+
+    test('R-settle2: a startup function that never settles posts nothing', async () => {
+        const rig = await runSrcdoc('await new Promise(() => {})')
+        await tick()
+        expect(rig.settleSignals()).toBe(0)
+    })
+
+    test('R-settle3: a startup function that throws still posts PLUGIN_SETTLED, and its rejection stays unhandled', async () => {
+        const unhandled: unknown[] = []
+        const saved = process.listeners('unhandledRejection')
+        process.removeAllListeners('unhandledRejection')
+        const record = (reason: unknown) => { unhandled.push(reason) }
+        process.on('unhandledRejection', record)
+        try {
+            const rig = await runSrcdoc("throw new Error('boom')")
+            await tick()
+            expect(rig.settleSignals()).toBe(1)
+        } finally {
+            process.removeListener('unhandledRejection', record)
+            for (const listener of saved) process.on('unhandledRejection', listener)
+        }
+        expect(unhandled.map((reason) => (reason as Error).message)).toEqual(['boom'])
+    })
+
+    test('G-settle4: the signal is a type the host handler leaves alone', async () => {
+        const rig = await runSrcdoc('')
+        await tick()
+        const signal = rig.posted.find((m) => m.type === 'PLUGIN_SETTLED')
+        expect(signal).toEqual({ type: 'PLUGIN_SETTLED' })
+    })
+})

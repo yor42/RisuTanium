@@ -18,6 +18,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { checkRisuUpdate } from "./update";
 import { botMakerMode, selectedCharID, loadedStore, DBState, LoadingStatusState } from "./stores.svelte";
 import { loadPlugins } from "./plugins/plugins.svelte";
+import { askAboutPluginsFromLastStart } from "./plugins/pluginBootAsk";
 import { alertError, alertMd, alertStaleAccountNotice, waitAlert, alertInput, alertToast } from "./alert";
 import { queueNotice, noticesSettled, askPrompt } from "./alertPrompts";
 import { handleWindowError } from "./windowErrorGuard";
@@ -381,6 +382,11 @@ export async function loadData() {
             LoadingStatusState.text = "Listing Stored Files..."
 
             LoadingStatusState.text = "Loading Plugins..."
+            try {
+                await askAboutPluginsFromLastStart()
+            } catch (error) {
+                console.error(error)
+            }
             try {
                 await loadPlugins()
             } catch (error) { }

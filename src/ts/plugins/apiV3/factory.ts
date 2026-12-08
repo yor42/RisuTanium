@@ -1614,10 +1614,13 @@ export class SandboxHost {
             document.querySelector('meta#csp-meta')?.remove();
             (async () => {
                 ${GUEST_BRIDGE_SCRIPT}
-                    
+
+                const __risuSettleParent = window.parent;
                 (async () => {
                     ${userCode}
-                })()
+                })().finally(() => {
+                    try { __risuSettleParent.postMessage({ type: 'PLUGIN_SETTLED' }, '*') } catch {}
+                })
             })();
         </script>
       </body>

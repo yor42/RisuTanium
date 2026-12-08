@@ -1019,4 +1019,30 @@ describe('same-plugin call gate wiring', () => {
     })
 })
 
+describe('overlapping loads', () => {
+    test('S10b: a plugin switched off while an older load is still unloading is not running once both loads settle', async () => {
+        const plugin = makePlugin()
+        const window = await openUnloadWindow(plugin, [plugin])
+
+        await loadV3Plugins([])
+        await window.finish()
+
+        expect(getV3PluginInstance(plugin.name)).toBeUndefined()
+    })
+
+    test('S10a: two overlapping loads of the same plugin leave one instance of it (compatibility guard, holds before and after)', async () => {
+        const plugin = makePlugin()
+        const hostCountBefore = hostedApis.length
+        const window = await openUnloadWindow(plugin, [plugin])
+        const hostCountAfterFirst = hostedApis.length
+
+        await loadV3Plugins([plugin])
+        await window.finish()
+
+        expect(hostedApis.length - hostCountAfterFirst).toBe(1)
+        expect(hostCountAfterFirst - hostCountBefore).toBe(1)
+        expect(getV3PluginInstance(plugin.name)).toBeDefined()
+    })
+})
+
 //#endregion
