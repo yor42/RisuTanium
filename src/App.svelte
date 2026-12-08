@@ -6,11 +6,8 @@
     import AlertComp from './lib/Others/AlertComp.svelte';
     import AlertInertScope from './lib/UI/GUI/AlertInertScope.svelte';
     import BootPackEscape from './lib/Others/BootPackEscape.svelte';
-    import RealmPopUp from './lib/UI/Realm/RealmPopUp.svelte';
     import GridChars from './lib/Others/GridCatalog.svelte';
     import WelcomeRisu from './lib/Others/WelcomeRisu.svelte';
-    import BookmarkList from './lib/Others/BookmarkList.svelte';
-    import SettingsSurface from './lib/SettingsShell/SettingsSurface.svelte';
     import { installSettingsOrigin } from './ts/settingsShell/settingsOrigin';
     import { releaseSystemBarsAfterPaint } from './ts/gui/systemBars';
     import { studioOpen } from './ts/studio/studioOpen';
@@ -21,23 +18,11 @@
     import { showRealmInfoStore } from './ts/characterCards';
     import { getDatabase, setDatabase } from './ts/storage/database.svelte';
     import { importDroppedFile } from './ts/dropImport';
-    import RealmFrame from './lib/UI/Realm/RealmFrame.svelte';
     import SavePopupIconComp from './lib/Others/SavePopupIcon.svelte';
-    import Botpreset from './lib/Setting/botpreset.svelte';
-    import ListedPersona from './lib/Setting/listedPersona.svelte';
-    import CustomGUISettingMenu from './lib/Setting/Pages/CustomGUISettingMenu.svelte';
     import { ArrowUpIcon, GlobeIcon, PlusIcon } from '@lucide/svelte';
     import { hypaV3ModalOpen, hypaV3ProgressStore } from "./ts/stores.svelte";
-    import MemoryModalHost from './lib/Others/MemoryModalHost.svelte';
-    import HypaV3Progress from './lib/Others/HypaV3Progress.svelte';
     import PopupList from './lib/UI/PopupList.svelte';
-    import EasyPanel from './lib/Others/ProTools/EasyPanel.svelte';
     import { createKeepAliveAudio } from './ts/keepAliveAudio';
-    import PopupEditor from './lib/Others/PopupEditor.svelte';
-    import LoadoutModal from './lib/Others/LoadoutModal.svelte';
-    import IrisModal from './lib/Others/IrisModal.svelte';
-    import Legal from './lib/Others/Legal.svelte';
-    import CustomSidebarConfig from './lib/Others/CustomSidebarConfig.svelte';
     import { RISU_APP_INTERNAL_DRAG_TYPE } from './ts/dragTypes';
     import { isAndroidTransport } from './ts/storage/tauriByteTransport';
     import BootScreen from './lib/Others/BootScreen.svelte';
@@ -120,6 +105,36 @@
         }
     }
 
+    // Surfaces Home does not need load on first open. A chunk that cannot load (offline, rotated after a deploy)
+    // must not leave the surface open over a blank screen: `close` shuts it, the failure is reported, and the
+    // chat or Home underneath stays usable. The one-time first-open chunk load is accepted (MC-9726).
+    const lazySurface = <M,>(load: () => Promise<M>, close: () => void) => async (): Promise<M> => {
+        try {
+            return await load()
+        } catch (error) {
+            close()
+            const { alertError } = await import('./ts/alert')
+            alertError(error instanceof Error ? error : String(error))
+            throw error
+        }
+    }
+    const loadSettings = lazySurface(() => import('./lib/SettingsShell/SettingsSurface.svelte'), () => settingsOpen.set(false))
+    const loadCustomGUISettingMenu = lazySurface(() => import('./lib/Setting/Pages/CustomGUISettingMenu.svelte'), () => CustomGUISettingMenuStore.set(false))
+    const loadRealmPopUp = lazySurface(() => import('./lib/UI/Realm/RealmPopUp.svelte'), () => showRealmInfoStore.set(null))
+    const loadRealmFrame = lazySurface(() => import('./lib/UI/Realm/RealmFrame.svelte'), () => ShowRealmFrameStore.set(''))
+    const loadBotpreset = lazySurface(() => import('./lib/Setting/botpreset.svelte'), () => openPresetList.set(false))
+    const loadListedPersona = lazySurface(() => import('./lib/Setting/listedPersona.svelte'), () => openPersonaList.set(false))
+    const loadBookmarkList = lazySurface(() => import('./lib/Others/BookmarkList.svelte'), () => bookmarkListOpen.set(false))
+    const loadMemoryModalHost = lazySurface(() => import('./lib/Others/MemoryModalHost.svelte'), () => hypaV3ModalOpen.set(false))
+    const loadHypaV3Progress = lazySurface(() => import('./lib/Others/HypaV3Progress.svelte'), () => hypaV3ProgressStore.update((v) => ({ ...v, open: false })))
+    const loadEasyPanel = lazySurface(() => import('./lib/Others/ProTools/EasyPanel.svelte'), () => { easyPanelStore.open = false })
+    const loadPopupEditor = lazySurface(() => import('./lib/Others/PopupEditor.svelte'), () => { popUpEditorStore.open = false })
+    const loadLoadoutModal = lazySurface(() => import('./lib/Others/LoadoutModal.svelte'), () => { loadoutModalStore.open = false })
+    const loadIrisModal = lazySurface(() => import('./lib/Others/IrisModal.svelte'), () => { irisStore.open = false })
+    const loadCustomSidebarConfig = lazySurface(() => import('./lib/Others/CustomSidebarConfig.svelte'), () => { customSideBarConfigDialogStore.open = false })
+    // The legal notice has no surface to fall back to; the report is the usable result, and a reload retries.
+    const loadLegal = lazySurface(() => import('./lib/Others/Legal.svelte'), () => {})
+
     // While the flag is set the visit can be left with Back before the lazy chunk has mounted and registered
     // Studio's own layers. The bridge ends the visit as Studio's top layer does. It registers when the flag
     // rises, so it sits above every handler registered before the open and below Studio's layers, which register
@@ -200,7 +215,9 @@
 }}>
     <AlertInertScope>
     {#if !import.meta.env.VITE_RISU_LEGAL_CONFIGURED}
-        <Legal />
+        {#await loadLegal() then m}
+            <m.default />
+        {:catch}{/await}
     {:else if getBootScreen() !== null && !$loadedStore}
         <BootScreen />
     {:else if aprilFools}
@@ -275,12 +292,16 @@
     {:else if !$loadedStore}
         <NexusBootScreen progress={bootProgress} lowPower={bootLowPower} />
     {:else if $CustomGUISettingMenuStore}
-        <CustomGUISettingMenu />
+        {#await loadCustomGUISettingMenu() then m}
+            <m.default />
+        {:catch}{/await}
     {:else if !didFirstSetup}
         <WelcomeRisu />
     {:else}
         {#if $settingsOpen}
-            <SettingsSurface />
+            {#await loadSettings() then m}
+                <m.default />
+            {:catch}{/await}
         {:else if $studioOpen}
             {#await loadStudioScreen() then studioModule}
                 <studioModule.default />
@@ -325,44 +346,68 @@
     <TaskHost yielded={coversPage($alertStore.type)} />
     <AlertInertScope>
     {#if $showRealmInfoStore}
-        <RealmPopUp bind:openedData={$showRealmInfoStore} />
+        {#await loadRealmPopUp() then m}
+            <m.default bind:openedData={$showRealmInfoStore} />
+        {:catch}{/await}
     {/if}
     {#if $ShowRealmFrameStore}
-        <RealmFrame />
+        {#await loadRealmFrame() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     {#if $openPresetList}
-        <Botpreset close={() => {$openPresetList = false}} />
+        {#await loadBotpreset() then m}
+            <m.default close={() => {$openPresetList = false}} />
+        {:catch}{/await}
     {/if}
     {#if $openPersonaList}
-        <ListedPersona close={() => {$openPersonaList = false}} />
+        {#await loadListedPersona() then m}
+            <m.default close={() => {$openPersonaList = false}} />
+        {:catch}{/await}
     {/if}
     {#if $bookmarkListOpen}
-        <BookmarkList />
+        {#await loadBookmarkList() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     {#if $hypaV3ModalOpen}
-        <MemoryModalHost />
+        {#await loadMemoryModalHost() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     <SavePopupIconComp />
     {#if $hypaV3ProgressStore.open}
-        <HypaV3Progress />
+        {#await loadHypaV3Progress() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     {#if popupStore.children}
         <PopupList />
     {/if}
     {#if easyPanelStore.open}
-        <EasyPanel />
+        {#await loadEasyPanel() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     {#if popUpEditorStore.open}
-        <PopupEditor />
+        {#await loadPopupEditor() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     {#if loadoutModalStore.open}
-        <LoadoutModal />
+        {#await loadLoadoutModal() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     {#if irisStore.open}
-        <IrisModal />
+        {#await loadIrisModal() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     {#if customSideBarConfigDialogStore.open}
-        <CustomSidebarConfig />
+        {#await loadCustomSidebarConfig() then m}
+            <m.default />
+        {:catch}{/await}
     {/if}
     </AlertInertScope>
     <ToastHost covered={coversPage($alertStore.type)} />

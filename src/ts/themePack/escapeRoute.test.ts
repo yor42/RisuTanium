@@ -182,6 +182,8 @@ const EXPECTED_PROBLEMS: Readonly<Record<string, readonly string[]>> = {
     "src/App.svelte: a root or render site inside component AlertInertScope's children; AlertInertScope's own wrapper parts are not followed": ['guard:AlertInertScope'],
     "src/lib/ChatShell/ThisChatSheet.svelte: a root or render site inside component ShellSheet's children; ShellSheet's own wrapper parts are not followed": ['F2'],
     'src/lib/ChatShell/ThisChatSheet.svelte: rendered by no scanned file; the parts above it are not followed': ['F2'],
+    // App imports SettingsSurface dynamically, so the census cannot lift it; App and AlertInertScope carry no data-part (guard below).
+    'src/lib/SettingsShell/SettingsSurface.svelte: rendered by no scanned file; the parts above it are not followed': ['guard:AlertInertScope'],
     [`${ROW}: rendered by no scanned file; the parts above it are not followed`]: ['F5', 'F6'],
     [`${ROW_LOADER}: rendered by no scanned file; the parts above it are not followed`]: ['F5', 'F6'],
 }

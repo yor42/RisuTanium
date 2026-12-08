@@ -152,6 +152,9 @@ async function setSettingsOpen(open: boolean) {
     flushSync()
     await tick()
     flushSync()
+    await vi.dynamicImportSettled()
+    await tick()
+    flushSync()
 }
 
 describe('App renders one layout whatever the saved Beta Mobile GUI value and the width', () => {

@@ -135,8 +135,11 @@ function isInert(element: HTMLElement): boolean {
     return (element as HTMLElement & { inert?: boolean }).inert === true
 }
 
-function setSettingsOpen(open: boolean) {
+async function setSettingsOpen(open: boolean): Promise<void> {
     ;(settingsOpen as unknown as { set(value: boolean): void }).set(open)
+    flushSync()
+    await vi.dynamicImportSettled()
+    await tick()
     flushSync()
 }
 
@@ -146,13 +149,13 @@ describe('App keeps the chat screen mounted while Settings is open', () => {
         expect(stubCount('chat')).toEqual({ mounts: 1, destroys: 0 })
         expect(stubCount('sidebar')).toEqual({ mounts: 1, destroys: 0 })
 
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         expect(stubCount('chat')).toEqual({ mounts: 1, destroys: 0 })
         expect(stubCount('sidebar').destroys).toBe(1)
         expect(stubCount('settings').mounts).toBe(1)
         expect(chatSurface.hidden).toBe(true)
 
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         await tick()
         flushSync()
         expect(stubCount('chat')).toEqual({ mounts: 1, destroys: 0 })
@@ -168,12 +171,12 @@ describe('App keeps the chat screen mounted while Settings is open', () => {
         expect(wrapper!.style.display).toBe('contents')
         expect(isInert(wrapper!)).toBe(false)
 
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         expect(root.querySelector('[data-chat-surface]')).toBe(wrapper)
         expect(wrapper!.style.display).toBe('none')
         expect(isInert(wrapper!)).toBe(true)
 
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         expect(wrapper!.style.display).toBe('contents')
         expect(isInert(wrapper!)).toBe(false)
     })
@@ -182,29 +185,29 @@ describe('App keeps the chat screen mounted while Settings is open', () => {
         await showApp()
         expect(stubCount('chat')).toEqual({ mounts: 1, destroys: 0 })
 
-        setSettingsOpen(true)
-        setSettingsOpen(false)
+        await setSettingsOpen(true)
+        await setSettingsOpen(false)
         await tick()
         flushSync()
         expect(stubCount('chat')).toEqual({ mounts: 1, destroys: 0 })
 
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         noteTopLevelChange()
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         await tick()
         flushSync()
         expect(stubCount('chat')).toEqual({ mounts: 1, destroys: 0 })
 
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         changeLanguage('ko')
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         await tick()
         flushSync()
         expect(stubCount('chat')).toEqual({ mounts: 2, destroys: 1 })
         expect(chatSurface.hidden).toBe(false)
 
-        setSettingsOpen(true)
-        setSettingsOpen(false)
+        await setSettingsOpen(true)
+        await setSettingsOpen(false)
         await tick()
         flushSync()
         expect(stubCount('chat')).toEqual({ mounts: 2, destroys: 1 })

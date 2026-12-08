@@ -101,7 +101,7 @@ vi.mock('./ts/dropImport', () => ({ importDroppedFile: async () => { } }))
 vi.mock('./ts/keepAliveAudio', () => ({ createKeepAliveAudio: () => ({}) }))
 vi.mock('./ts/storage/tauriByteTransport', () => ({ isAndroidTransport: () => false }))
 
-import { settingsOpen } from './ts/stores.svelte'
+import { openPresetList, settingsOpen } from './ts/stores.svelte'
 import { studioOpen } from './ts/studio/studioOpen'
 import { resetBootScreenForTests } from './ts/storage/store2/ui/bootScreen.svelte'
 import { chatSurface, resetChatSurfaceForTests } from './lib/ChatScreens/chatSurface.svelte'
@@ -115,6 +115,9 @@ let target: HTMLElement | null = null
 // registers the chunk mock exactly once per test: vitest resolves the mocks queued for one module in parallel,
 // so two registrations queued in succession can take effect in either order.
 let studioChunkFails = false
+// Likewise for the SettingsSurface and Botpreset chunks, the page surface and an overlay of the lazy App surfaces.
+let settingsChunkFails = false
+let presetChunkFails = false
 
 beforeEach(() => {
     vi.stubEnv('VITE_RISU_LEGAL_CONFIGURED', 'TRUE')
@@ -123,6 +126,8 @@ beforeEach(() => {
     resetStubCounts()
     sidebarProps.openGrid = null
     studioChunkFails = false
+    settingsChunkFails = false
+    presetChunkFails = false
     alertErrorSpy.mockClear()
 })
 
@@ -147,6 +152,9 @@ async function showApp() {
     vi.doMock('./lib/Studio/StudioScreen.svelte', studioChunkFails
         ? () => { throw new Error('chunk failed to load') }
         : () => countingStub('studio')())
+    if (settingsChunkFails) vi.doMock('./lib/SettingsShell/SettingsSurface.svelte', () => { throw new Error('chunk failed to load') })
+    else vi.doUnmock('./lib/SettingsShell/SettingsSurface.svelte')
+    if (presetChunkFails) vi.doMock('./lib/Setting/botpreset.svelte', () => { throw new Error('chunk failed to load') })
     const { default: App } = await import('./App.svelte')
     target = document.createElement('div')
     document.body.appendChild(target)
@@ -291,4 +299,36 @@ describe('App mounts Studio over the kept-mounted chat screen', () => {
         expect(root.querySelector('[data-stub="sidebar"]')).not.toBeNull()
         expect(root.querySelector<HTMLElement>('[data-chat-surface]')!.style.display).toBe('contents')
     })
+})
+
+// Last in the file: a chunk mock that throws stays in the module cache for the tests after it.
+describe('lazy App surfaces that fail to load leave a usable screen', () => {
+    // Reproducer for A4: on main Settings is a static import and has no failure path; the lazy import needs one.
+    test('a Settings chunk that fails closes Settings, shows the chat and sidebar again and reports once', async () => {
+        settingsChunkFails = true
+        const root = await showApp()
+        const wrapper = root.querySelector<HTMLElement>('[data-chat-surface]')
+
+        setSettingsOpen(true)
+        await settleLazyImports()
+
+        expect(get(settingsOpen)).toBe(false)
+        expect(alertErrorSpy).toHaveBeenCalledTimes(1)
+        expect(alertErrorSpy.mock.calls[0][0]).toBeInstanceOf(Error)
+        expect(wrapper!.style.display).toBe('contents')
+        expect(isInert(wrapper!)).toBe(false)
+        expect(root.querySelector('[data-stub="sidebar"]')).not.toBeNull()
+    }, 15000)
+
+    test('an overlay chunk that fails closes its flag and reports once', async () => {
+        presetChunkFails = true
+        await showApp()
+
+        openPresetList.set(true)
+        flushSync()
+        await settleLazyImports()
+
+        expect(get(openPresetList)).toBe(false)
+        expect(alertErrorSpy).toHaveBeenCalledTimes(1)
+    }, 15000)
 })

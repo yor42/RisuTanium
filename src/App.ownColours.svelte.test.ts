@@ -9,7 +9,7 @@
  * flush that mounts Settings on the base, and paints the own scheme there after. TB-13a and TB-13b are compatibility guards
  * for the new switch: it follows only the open/close edge, and a throw in its repaint is contained.
  */
-import { flushSync, mount, unmount } from 'svelte'
+import { flushSync, mount, tick, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 const stub = vi.hoisted(() => () => ({ default: () => { } }))
@@ -181,8 +181,11 @@ async function showApp(): Promise<void> {
     flushSync()
 }
 
-function setSettingsOpen(open: boolean): void {
+async function setSettingsOpen(open: boolean): Promise<void> {
     flag<boolean>(settingsOpen).set(open)
+    flushSync()
+    await vi.dynamicImportSettled()
+    await tick()
     flushSync()
 }
 
@@ -192,11 +195,11 @@ describe('TB-8 the root paints the own scheme in the flush that mounts Settings'
         await showApp()
         expect(ownColours.on).toBe(true)
         expect(prop('--risu-theme-textcolor2')).toBe(F1.textcolor2)
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         expect(stubCount('settings').mounts).toBe(1)
         expect(prop('--risu-theme-textcolor2')).toBe(OWN.textcolor2)
         expect(prop('--risu-theme-bgcolor')).toBe(OWN.bgcolor)
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         expect(prop('--risu-theme-textcolor2')).toBe(F1.textcolor2)
     })
 
@@ -206,8 +209,8 @@ describe('TB-8 the root paints the own scheme in the flush that mounts Settings'
         await showApp()
         expect(ownColours.on).toBe(false)
         const spy = vi.spyOn(document.documentElement.style, 'setProperty')
-        setSettingsOpen(true)
-        setSettingsOpen(false)
+        await setSettingsOpen(true)
+        await setSettingsOpen(false)
         expect(spy).not.toHaveBeenCalled()
     })
 
@@ -215,8 +218,8 @@ describe('TB-8 the root paints the own scheme in the flush that mounts Settings'
         updateColorScheme()
         await showApp()
         const spy = vi.spyOn(document.documentElement.style, 'setProperty')
-        setSettingsOpen(true)
-        setSettingsOpen(false)
+        await setSettingsOpen(true)
+        await setSettingsOpen(false)
         expect(spy).not.toHaveBeenCalled()
     })
 })
@@ -225,7 +228,7 @@ describe('TB-13a the switch follows only the open and close edge', () => {
     test('database edits repaint nothing at the root, with Settings open or closed', async () => {
         enterF1()
         await showApp()
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         const spy = vi.spyOn(document.documentElement.style, 'setProperty')
         const themeWrites = () => spy.mock.calls.filter(([name]) => String(name).startsWith('--risu-theme-'))
         DBState.db.customCSS = 'x'
@@ -235,7 +238,7 @@ describe('TB-13a the switch follows only the open and close edge', () => {
         DBState.db.textTheme = 'highcontrast'
         flushSync()
         expect(themeWrites()).toHaveLength(0)
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         expect(themeWrites().length).toBeGreaterThan(0)
         spy.mockClear()
         DBState.db.customCSS = 'y'
@@ -248,14 +251,14 @@ describe('TB-13a the switch follows only the open and close edge', () => {
         await showApp()
         const calls = vi.mocked(setSettingsOwnColours)
         calls.mockClear()
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         expect(calls).toHaveBeenCalledTimes(1)
         DBState.db.customCSS = 'x'
         flushSync()
         DBState.db.font = 'timesnewroman'
         flushSync()
         expect(calls).toHaveBeenCalledTimes(1)
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         expect(calls).toHaveBeenCalledTimes(2)
         DBState.db.customCSS = 'y'
         flushSync()
@@ -276,7 +279,7 @@ describe('TB-13b a throw in the switch repaint is contained', () => {
         await showApp()
         const error = new Error('css store failed')
         vi.spyOn(CustomCSSStore, 'set').mockImplementation(() => { throw error })
-        expect(() => setSettingsOpen(true)).not.toThrow()
+        await setSettingsOpen(true)
         expect(console.error).toHaveBeenCalledWith(error)
         expect(stubCount('settings').mounts).toBe(1)
         expect(prop('--risu-theme-textcolor2')).toBe(OWN.textcolor2)

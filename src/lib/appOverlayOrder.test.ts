@@ -26,7 +26,7 @@ describe('App overlay order', () => {
     test('IrisModal comes after AlertComp inside the overlay host', () => {
         const host = indexOfOnce(/class="overlay-host"/)
         const alert = indexOfOnce(/<AlertComp\s*\/>/)
-        const iris = indexOfOnce(/<IrisModal\s*\/>/)
+        const iris = indexOfOnce(/loadIrisModal\(\)\s*then/)
         expect(alert).toBeGreaterThan(host)
         expect(iris).toBeGreaterThan(alert)
     })
