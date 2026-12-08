@@ -1,7 +1,8 @@
 import { untrack } from "svelte"
 import { DBState, selectedCharID } from "../stores.svelte"
 import type { toSaveType } from "./risuSave"
-import { appendIfAbsent } from "./characterSaveMarks"
+import { appendIfAbsent, noteEvidence } from "./characterSaveMarks"
+import type { SaveEvidence } from "./characterSaveMarks"
 import { MEASURE } from "../process/memory/measureFlag"
 import { classifyChange, ensureInstalled, noteIdentity, notePartitionTag, noteSignal } from "./netSignalMeter"
 import { startPluginRecord } from "../plugins/pluginCostMeter"
@@ -375,12 +376,21 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // same object reference for the outer effect's whole lifetime, reading
     // `char.chaId` fresh at each call, still through `untrack` so it adds no
     // dependency, always fronts the CURRENT id instead.
-    function frontUnshiftSelected(char: { chaId?: string } | undefined): void {
+    //
+    // `evidence` says what the re-run that fronts the id knows about the change. `none`: the first run of a piece, which
+    // marks nothing about the character (the parent's own re-run carries a shape change). `view`: the selection moved to
+    // this character, or only the active chat changed. `content`: any other re-run, which no verdict is known to see.
+    // The list behaviour is the same for all three.
+    function frontUnshiftSelected(char: { chaId?: string } | undefined, evidence: SaveEvidence | 'none'): void {
         const chaId = untrack(() => char?.chaId)
         if (opts.tracker.character[0] !== chaId) {
             opts.tracker.character.unshift(chaId)
         }
+        if (evidence !== 'none') {
+            noteEvidence(opts.tracker, chaId, evidence)
+        }
     }
+    const rerunEvidence = (ranOnce: boolean): SaveEvidence | 'none' => ranOnce ? 'content' : 'none'
 
     // 6b-front: the only piece that reads `chatPage` as a tracked dependency,
     // and the only piece that writes `tracker.chat`. It also reads `chaId`
@@ -391,14 +401,24 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // part of its own `Object.keys(chat)` snapshot. Kept separate so a `chatPage` change
     // (switching the active chat) never rebuilds any message child.
     let frontRanOnce = false
+    // The previous run's tuple: a run that differs from it only in `chatPage`, or that follows a selection change, is a
+    // view change; an identical tuple or any other difference is content.
+    let frontPrevious: { sel: number, char: unknown, chaId: unknown, chats: unknown, chatPage: unknown } | null = null
     $effect(() => {
         opts.onPartitionRun?.('front')
         const char = DBState?.db?.characters?.[selIdState]
         if (char) {
             const chaId = char.chaId
-            frontUnshiftSelected(char)
             const chats = char.chats
             const chatPage = char.chatPage
+            let evidence: SaveEvidence | 'none' = 'none'
+            if (frontPrevious !== null) {
+                const previous = frontPrevious
+                const sameExceptPage = previous.sel === selIdState && previous.char === char && previous.chaId === chaId && previous.chats === chats
+                evidence = previous.sel !== selIdState || (sameExceptPage && previous.chatPage !== chatPage) ? 'view' : 'content'
+            }
+            frontPrevious = { sel: selIdState, char, chaId, chats, chatPage }
+            frontUnshiftSelected(char, evidence)
             const activeChat = chats?.[chatPage]
             if (activeChat) {
                 const chatId = activeChat.id
@@ -456,6 +476,9 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
     // own enumerable keys -- so this reads the identical key set `for...in`
     // did, just without the extra per-value reads.
     let charRanOnce = false
+    // The selection the previous run saw: a run after a selection change is a view change, any other re-run (a key set
+    // change, a replaced character) is content.
+    let charPreviousSel: number | null = null
     $effect(() => {
         opts.onPartitionRun?.('char')
         const char = DBState?.db?.characters?.[selIdState]
@@ -466,7 +489,7 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                     $effect(() => {
                         opts.onPartitionRun?.('field')
                         $state.snapshot(char[key])
-                        frontUnshiftSelected(char)
+                        frontUnshiftSelected(char, rerunEvidence(fieldRanOnce))
                         opts.markChanged(fieldRanOnce)
                         fieldRanOnce = true
                     })
@@ -512,7 +535,7 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                         $state.snapshot(chat[key])
                                     }
                                 }
-                                frontUnshiftSelected(char)
+                                frontUnshiftSelected(char, rerunEvidence(fieldsRanOnce))
                                 opts.markChanged(fieldsRanOnce)
                                 fieldsRanOnce = true
                             })
@@ -536,7 +559,7 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                         $effect(() => {
                                             opts.onPartitionRun?.('alt', k)
                                             $state.snapshot(alt[k])
-                                            frontUnshiftSelected(char)
+                                            frontUnshiftSelected(char, rerunEvidence(altRanOnce))
                                             opts.markChanged(altRanOnce)
                                             altRanOnce = true
                                         })
@@ -544,7 +567,7 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                 } else {
                                     $state.snapshot(alt)
                                 }
-                                frontUnshiftSelected(char)
+                                frontUnshiftSelected(char, rerunEvidence(altsRanOnce))
                                 opts.markChanged(altsRanOnce)
                                 altsRanOnce = true
                             })
@@ -585,17 +608,17 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                                 $effect(() => {
                                                     opts.onPartitionRun?.('message', j)
                                                     $state.snapshot(message[j])
-                                                    frontUnshiftSelected(char)
+                                                    frontUnshiftSelected(char, rerunEvidence(msgRanOnce))
                                                     opts.markChanged(msgRanOnce)
                                                     msgRanOnce = true
                                                 })
                                             }
-                                            frontUnshiftSelected(char)
+                                            frontUnshiftSelected(char, rerunEvidence(chunkRanOnce))
                                             opts.markChanged(chunkRanOnce)
                                             chunkRanOnce = true
                                         })
                                     }
-                                    frontUnshiftSelected(char)
+                                    frontUnshiftSelected(char, rerunEvidence(spawnRanOnce))
                                     opts.markChanged(spawnRanOnce)
                                     spawnRanOnce = true
                                 })
@@ -615,17 +638,18 @@ export function registerDbChangeEffects(opts: DbChangeEffectOptions): void {
                                 $state.snapshot(message)
                             }
                         }
-                        frontUnshiftSelected(char)
+                        frontUnshiftSelected(char, rerunEvidence(chatRanOnce))
                         opts.markChanged(chatRanOnce)
                         chatRanOnce = true
                     })
                 }
-                frontUnshiftSelected(char)
+                frontUnshiftSelected(char, rerunEvidence(chatsShapeRanOnce))
                 opts.markChanged(chatsShapeRanOnce)
                 chatsShapeRanOnce = true
             })
-            frontUnshiftSelected(char)
+            frontUnshiftSelected(char, charRanOnce ? (selIdState !== charPreviousSel ? 'view' : 'content') : 'none')
         }
+        charPreviousSel = selIdState
         opts.markChanged(charRanOnce)
         charRanOnce = true
     })

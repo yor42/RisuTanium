@@ -12,7 +12,7 @@ import { defineOwn, sameJsonValue } from './normalize'
 import { isUnchanged, unitDigest, UnitNotReusedError, UnitSink, type UnitKeyKind } from './reuse'
 import {
     characterSteps, checkDatabase, emitCharacter, emitCharacterYielding, encodeCharacter, encodeFront, encodeModuleSetYielding, Encoder, entryLiveFieldsOf, finishTree, IDENTITY,
-    isSkippableFault, normalizeCharacter, normalizeCharacterFromPlain, type EntryLiveFields, type ModuleSet, type NormalizedCharacter,
+    isSkippableFault, movable, normalizeCharacter, normalizeCharacterFromPlain, type EntryLiveFields, type ModuleSet, type NormalizedCharacter,
 } from './split'
 import { runSteps, type Steps, type StepWaits } from './steps'
 import { noteShardDigest } from './shard'
@@ -61,6 +61,13 @@ export interface EncodeScope {
      * nothing in `previous` to carry from fails the pass. Only the save encoder sets it.
      */
     skipUnsavableItems?: boolean
+    /**
+     * The `chaId`s of resident characters whose only change is the view state (`chatPage`, `lastInteraction`), with
+     * `hasBasis` answering whether the acknowledged entry of an entity id is one this page's own encode wrote with an
+     * unsplit core. A named id the entry rule accepts is written from its acknowledged entry plus the two live view
+     * fields and its body is not read; any other id is encoded in full, as a named character. Never read for `'all'`.
+     */
+    viewOnly?: { chaIds: ReadonlySet<string>, hasBasis(u: string): boolean }
     /** Measurement builds only: the recorder the pass's hooks write into. Set by the save encoder under `MEASURE`, never read back. */
     split?: SplitRecorder
 }
@@ -286,6 +293,77 @@ function carriedEntry(slot: Slot, chaId: string, encoder: Encoder, previousEntri
     return stub ? overlayStub(before, slot) : before
 }
 
+/** Whether a character core body names an absent field or holds a moved field in `f`: the entry cannot describe the character alone. */
+export function coreBodyIsSplit(body: { f?: object, a?: readonly unknown[] }): boolean {
+    return (body.a?.length ?? 0) > 0 || Object.keys(body.f ?? {}).some(name => (ENTRY_MOVED_FIELDS as readonly string[]).includes(name))
+}
+
+/** The slot fields `viewEntryOf` reads: those `overlayLeavesEntry` reads, the view state and `firstMsgIndex`, and `toJSON`. */
+interface ViewFields extends OverlaidFields {
+    toJSON?: unknown
+    chatPage?: unknown
+    firstMsgIndex?: unknown
+}
+
+/**
+ * The shard entry a full encode of `slot` would write when the slot differs from the acknowledged entry `before` (an
+ * entry this page's own encode wrote with an unsplit core) only in `chatPage` and `lastInteraction`; null when it may
+ * differ in anything else. It reads the slot's top-level fields and what `overlayLeavesEntry` reads, never the chats,
+ * lorebook or scripts, and never throws: a fault of a read is a miss, and the full encode then reads and reports it.
+ *
+ * The result has the own keys of `characterSteps`' entry: `before`'s, plus `lastInteraction` when `before` lacks it and
+ * the live value is a finite number; `chatPage` and `lastInteraction` are never -0 and no key holds `undefined`. `before`
+ * itself is returned when nothing differs, so the shard keeps its entry object.
+ */
+export function viewEntryOf(slot: Slot, before: ShardEntry): ShardEntry | null {
+    try {
+        const live = slot as ViewFields
+        if (typeof live.toJSON === 'function') {
+            return null
+        }
+        const liveInteraction = live.lastInteraction
+        let interaction: number | undefined
+        if (typeof liveInteraction === 'number') {
+            if (!Number.isFinite(liveInteraction)) {
+                return null
+            }
+            interaction = liveInteraction === 0 ? 0 : liveInteraction
+        } else if (liveInteraction !== undefined || Object.hasOwn(before, 'lastInteraction')) {
+            return null
+        }
+        const notes = live.creatorNotes
+        const trashTime = live.trashTime
+        if ((notes !== undefined && typeof notes !== 'string') || (trashTime !== undefined && typeof trashTime !== 'number')) {
+            return null
+        }
+        const fields: OverlaidFields = {
+            name: live.name, creatorNotes: notes, image: live.image, lastInteraction: before.lastInteraction, trashTime,
+            type: live.type, characters: live.characters, tags: live.tags, creator: live.creator, additionalData: live.additionalData,
+        }
+        if (!overlayLeavesEntry(fields, before)) {
+            return null
+        }
+        const chatPage = live.chatPage
+        const firstMsgIndex = live.firstMsgIndex
+        if (typeof chatPage !== 'number' || !movable('chatPage', chatPage) || typeof firstMsgIndex !== 'number' || !movable('firstMsgIndex', firstMsgIndex)
+            || !Object.is(firstMsgIndex === 0 ? 0 : firstMsgIndex, before.firstMsgIndex)) {
+            return null
+        }
+        const page = chatPage === 0 ? 0 : chatPage
+        if (Object.is(page, before.chatPage) && (interaction === undefined || Object.is(interaction, before.lastInteraction))) {
+            return before
+        }
+        const entry: ShardEntry = { ...before }
+        entry.chatPage = page
+        if (interaction !== undefined) {
+            entry.lastInteraction = interaction
+        }
+        return entry
+    } catch {
+        return null
+    }
+}
+
 type Owner = { kind: 'character', u: string } | { kind: 'modules' } | null
 
 /** The entity id of an identity, `u` being 26 digits. */
@@ -368,6 +446,32 @@ interface ScopedParts {
     modules: readonly string[]
     /** The modules, preset lists, plugin lists, workspaces, loadouts, statics, character order, settings fields and plugin-data keys the pass went on without. */
     skippedItems: readonly SkippedItem[]
+    /** The `chaId` of every character written from its acknowledged entry plus the live view fields (`viewEntryOf`); never in `encoded`. */
+    viewed: string[]
+    /** The entity ids of the characters this pass wrote whose core body is unsplit, plus those it wrote from the view entry: what a later view pass may rebuild from. */
+    basis: Set<string>
+    /** The entity ids of the non-stub characters this pass carried unchanged: a basis they held stays valid. */
+    kept: string[]
+}
+
+/** An encoder that notes, per identity, whether a character core body it was given is split (`coreBodyIsSplit`). */
+class BasisEncoder extends Encoder {
+    private readonly cores = new Map<string, boolean>()
+
+    override put(identity: string, type: UnitType, body: object, kind: UnitKeyKind = 'unit'): EncodedUnit {
+        if (type === UNIT_TYPE.characterCore) {
+            this.cores.set(identity, coreBodyIsSplit(body as { f?: object, a?: readonly unknown[] }))
+        }
+        return super.put(identity, type, body, kind)
+    }
+
+    /** Whether the core unit of the entity `u` was put with an unsplit body; the note is consumed. */
+    takeUnsplitCore(u: string): boolean {
+        const identity = `${IDENTITY.char}${u}:core`
+        const split = this.cores.get(identity)
+        this.cores.delete(identity)
+        return split === false
+    }
 }
 
 /** A carried entry's display name, captured at the carry site so naming it later never reads the previous encoding. */
@@ -375,12 +479,32 @@ function nameOfEntry(entry: ShardEntry): string {
     return entry.name !== '' ? entry.name : entry.u
 }
 
+/**
+ * The view entry of a non-stub slot whose id is unshared, or null for any doubt: the previous encoding holds no
+ * entity for it or no basis, the acknowledged entry is another character's or missing, or `viewEntryOf` declines. It
+ * claims nothing in the encoder and never throws.
+ */
+function viewEntryFor(
+    slot: Slot, chaId: string, previous: PreviousEncoding | null, viewOnly: NonNullable<EncodeScope['viewOnly']>, entriesOfPrevious: () => Map<string, ShardEntry>,
+): ShardEntry | null {
+    try {
+        const u = previous?.entities.get(`${chaId}#0`)
+        if (u === undefined || !viewOnly.hasBasis(u)) {
+            return null
+        }
+        const before = entriesOfPrevious().get(u)
+        return before === undefined || before.chaId !== chaId ? null : viewEntryOf(slot, before)
+    } catch {
+        return null
+    }
+}
+
 async function encodeScopedParts(db: Database, options: EncodeOptions, scope: EncodeScope): Promise<ScopedParts> {
     checkDatabase(db, options)
     const previous = options.previous ?? null
     const split = MEASURE ? scope.split : undefined
     const sinkStarted = readClock(split)
-    const encoder = new Encoder(options, previous, split, scope.skipUnsavableItems === true)
+    const encoder = new BasisEncoder(options, previous, split, scope.skipUnsavableItems === true)
     if (MEASURE && split !== undefined) {
         split.addMs('splitSinkMs', split.now() - sinkStarted)
     }
@@ -435,6 +559,10 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
     const skipped: SkippedCharacter[] = []
     const encoded: string[] = []
     const listed: string[] = []
+    const viewOnly = scope.viewOnly
+    const viewed: string[] = []
+    const basis = new Set<string>()
+    const kept: string[] = []
     for (let position = 0; position < characters.length; position++) {
         const slot = characters[position]
         if (typeof slot !== 'object' || slot === null) {
@@ -446,8 +574,24 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
         if (stub && ambiguous.has(chaId)) {
             throw new SharedChaIdStubError(chaId)
         }
+        const viewing = !stub && viewOnly !== undefined && viewOnly.chaIds.has(chaId)
+        if (viewOnly !== undefined && viewing && !ambiguous.has(chaId)) {
+            // A view hit claims nothing until it is accepted, and no await separates the read of the slot from the push.
+            const viewEntry = viewEntryFor(slot, chaId, previous, viewOnly, entriesOfPrevious)
+            if (viewEntry !== null) {
+                const u = encoder.carriedU(chaId)
+                if (u !== viewEntry.u) {
+                    throw new CodecInputError(`The character ${chaId} is carried from the previous encoding under another entity id.`)
+                }
+                carriedOwners.set(u, nameOfEntry(viewEntry))
+                entries.push(viewEntry)
+                viewed.push(chaId)
+                basis.add(u)
+                continue
+            }
+        }
         // A shared id is never carried: which previous entry belongs to which holder cannot be told from the id.
-        const named = !stub && (scope.characters === 'all' || scope.characters.has(chaId) || ambiguous.has(chaId))
+        const named = !stub && (scope.characters === 'all' || scope.characters.has(chaId) || ambiguous.has(chaId) || viewing)
         if (named) {
             const normalizeStarted = readClock(split)
             let normalized: NormalizedCharacter | null = null
@@ -494,7 +638,11 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
             } else {
                 await scope.yield?.()
             }
-            entries.push(await emitCharacterYielding(normalized, encoder, live, scope.yield, waits))
+            const emitted = await emitCharacterYielding(normalized, encoder, live, scope.yield, waits)
+            entries.push(emitted)
+            if (encoder.takeUnsplitCore(emitted.u)) {
+                basis.add(emitted.u)
+            }
             encoded.push(chaId)
             if (MEASURE && split !== undefined) {
                 // Emit CPU: the waits in the yields are left out.
@@ -506,6 +654,9 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
             const entry = carriedEntry(slot, chaId, encoder, entriesOfPrevious)
             carriedOwners.set(entry.u, nameOfEntry(entry))
             entries.push(entry)
+            if (!stub) {
+                kept.push(entry.u)
+            }
             if (MEASURE && split !== undefined) {
                 split.addMs('splitCarriedMs', split.now() - carriedStarted)
             }
@@ -521,7 +672,10 @@ async function encodeScopedParts(db: Database, options: EncodeOptions, scope: En
     if (MEASURE && split !== undefined) {
         split.addMs('splitFinishTreeMs', split.now() - finishStarted)
     }
-    return { tree, parents: encoder.parents, skipped, encoded, listed, owners: carriedOwners, modules: encoder.carriedModuleNames, skippedItems: encoder.skippedItems }
+    return {
+        tree, parents: encoder.parents, skipped, encoded, listed, owners: carriedOwners, modules: encoder.carriedModuleNames, skippedItems: encoder.skippedItems,
+        viewed, basis, kept,
+    }
 }
 
 /**
@@ -717,6 +871,15 @@ export interface ScopedPlan {
     }
     /** The modules, preset lists, plugin lists, workspaces, loadouts, statics, character order, settings fields and plugin-data keys the pass could not read and went on without (only under `skipUnsavableItems`). */
     skippedItems: readonly SkippedItem[]
+    /** The `chaId` of every character written from its acknowledged entry plus the live view fields (`scope.viewOnly`); disjoint from `encoded`. */
+    viewed: readonly string[]
+    /**
+     * The entity ids a later view pass may rebuild from once this plan is acknowledged: the characters this pass encoded
+     * with an unsplit core or wrote from the view entry.
+     */
+    basis: ReadonlySet<string>
+    /** The entity ids of the non-stub characters this pass carried unchanged: a basis they held stays valid. */
+    kept: readonly string[]
     /** The pass encoded the modules (`scope.modules`); false means it carried them whole, so it said nothing about any module. */
     modulesEncoded: boolean
     /**
@@ -743,7 +906,7 @@ export interface ScopedPlan {
  * is ignored: the plan owns the keys.
  */
 export async function planScopedEncode(db: Database, options: EncodeOptions, scope: EncodeScope): Promise<ScopedPlan> {
-    const { tree, parents, skipped, encoded, listed, owners, modules, skippedItems } = await encodeScopedParts(db, { ...options, keys: placeholderMint() }, scope)
+    const { tree, parents, skipped, encoded, listed, owners, modules, skippedItems, viewed, basis, kept } = await encodeScopedParts(db, { ...options, keys: placeholderMint() }, scope)
     const split = MEASURE ? scope.split : undefined
     const tailStarted = readClock(split)
     const newUnits = tree.units.filter(unit => !unit.reused).length
@@ -765,6 +928,9 @@ export async function planScopedEncode(db: Database, options: EncodeOptions, sco
         listed,
         carried: { units: tree.index.units.size - newUnits, owners, modules, items: skippedItems.filter(item => item.saved).map(item => item.label) },
         skippedItems,
+        viewed,
+        basis,
+        kept,
         modulesEncoded: scope.modules,
         written,
         finalize: context => rekey(tree, parents, context),
@@ -937,7 +1103,7 @@ class CollectingEncoder extends Encoder {
     override put(identity: string, type: UnitType, body: object, kind: UnitKeyKind = 'unit'): EncodedUnit {
         if (type === UNIT_TYPE.characterCore) {
             const core = body as { f?: object, a?: readonly unknown[] }
-            this.splitCore = (core.a?.length ?? 0) > 0 || Object.keys(core.f ?? {}).some(name => (ENTRY_MOVED_FIELDS as readonly string[]).includes(name))
+            this.splitCore = coreBodyIsSplit(core)
         }
         return this.collecting.put(identity, type, body, kind)
     }

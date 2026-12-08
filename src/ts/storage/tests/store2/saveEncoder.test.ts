@@ -1,13 +1,13 @@
 // @vitest-environment node
 import os from 'node:os'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import {
-    assembleDatabase, bucketOfKey, CodecInputError, encodeScoped, IDENTITY, previousFrom, shardOfU, SharedChaIdStubError, StubRefusedError, unitsToWrite,
+    assembleDatabase, bucketOfKey, CodecInputError, encodeScoped, IDENTITY, previousFrom, shardOfU, SharedChaIdStubError, StubRefusedError, unitsToWrite, viewEntryOf,
     type EncodedTree, type ListDerivation, type PreviousEncoding,
 } from '../../store2/codec'
 import { buildColdStub } from '../../../process/tests/coldStubFixture'
 import { checkBuiltUnits, createKeyMint, type BuildContext } from '../../store2/commit'
-import { encodeUnit, UNIT_TYPE } from '../../store2/format'
+import { encodeUnit, UNIT_TYPE, type ShardEntry } from '../../store2/format'
 import { MODULE_STUB_KEY, MODULE_STUB_VALUE } from '../../moduleStub'
 import { createSaveEncoder, SavePlanError, type SaveEncoder, type SavePassRequest, type SavePlan } from '../../store2/saveEncoder'
 import type { character, Database } from '../../database.svelte'
@@ -17,6 +17,22 @@ import {
 import { moduleBucketIdentity } from './descentTable'
 
 const NOW = 1_700_000_000_000
+
+// How many times each character's live data was read for a full encode, by chaId: scoped.ts takes normalizeCharacter from this module.
+const normalizeCounts = vi.hoisted(() => new Map<string, number>())
+
+vi.mock(import('../../store2/codec/split'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+        ...actual,
+        normalizeCharacter: (...args: Parameters<typeof actual.normalizeCharacter>) => {
+            const chaId = String((args[0] as { chaId?: unknown }).chaId ?? '')
+            normalizeCounts.set(chaId, (normalizeCounts.get(chaId) ?? 0) + 1)
+            return actual.normalizeCharacter(...args)
+        },
+    }
+})
+
 
 function clone(db: Database): Obj {
     return JSON.parse(JSON.stringify(db)) as Obj
@@ -971,5 +987,512 @@ describe('what a plan carries from the acknowledged encoding is counted and name
         const plan = await encoderOf(previous).plan(live, request({ rewriteAll: true }))
         ;(live.characters as unknown as Obj[])[1].name = 'Renamed after the plan'
         expect([...plan.carried.owners.values()]).toEqual(['Small 1'])
+    })
+})
+
+// ---- view-only passes (the view path of the marked pass) ----
+
+type Twin = Awaited<ReturnType<typeof twin>>
+
+interface TwinOptions {
+    /** Applied to the first database, which the previous encoding and the warm-up pass hold. */
+    seed?: (db: Obj) => void
+    /** Applied to the live database both plans read. */
+    mutate: (db: Obj) => void
+    /** The index of the character the view names; the others stay as they are. */
+    target?: number
+    /** Whether the two encoders ran a marked pass over the first database, which is what records the view basis. */
+    warm?: boolean
+    /** Runs between the full plan and the view plan. */
+    between?: () => void
+    /** Characters marked next to the target in both plans without a view claim. */
+    alsoMarked?: number[]
+}
+
+/**
+ * The same live database planned twice from the same previous encoding: once as a plain marked pass naming the target
+ * (the full path) and once with the target also named as view-only. A view plan that wrote anything else is a defect.
+ */
+async function twin(options: TwinOptions) {
+    const first = clone(buildSmall(4))
+    options.seed?.(first)
+    const db0 = asDatabase(first)
+    const previous = previousFrom(encodeWith(db0))
+    const target = options.target ?? 1
+    const chaId = chaIdOf(db0, target)
+    const marked = new Set([chaId, ...(options.alsoMarked ?? []).map(index => chaIdOf(db0, index))])
+    const fullEncoder = encoderOf(previous)
+    const viewEncoder = encoderOf(previous)
+    if (options.warm !== false) {
+        await commitPass(fullEncoder, db0, { marked })
+        await commitPass(viewEncoder, db0, { marked })
+    }
+    const next = clone(db0)
+    options.mutate(next)
+    const live = asDatabase(next)
+    normalizeCounts.clear()
+    const full = await fullEncoder.plan(live, request({ marked }))
+    const fullReads = normalizeCounts.get(chaId) ?? 0
+    options.between?.()
+    normalizeCounts.clear()
+    const view = await viewEncoder.plan(live, request({ marked: new Set([...marked].filter(id => id !== chaId)), viewOnly: new Set([chaId]) }))
+    const viewReads = normalizeCounts.get(chaId) ?? 0
+    const fullBuilt = await full.commitRequest().build(attemptOf(2).context)
+    const viewBuilt = await view.commitRequest().build(attemptOf(2).context)
+    return { chaId, live, fullEncoder, viewEncoder, full, view, fullBuilt, viewBuilt, fullReads, viewReads, previous }
+}
+
+/** Everything a commit would write and everything the next pass would be planned over, equal between the two plans. */
+function expectSameSave(t: Twin): void {
+    expect(t.viewBuilt.units).toEqual(t.fullBuilt.units)
+    expect(t.viewBuilt.manifest).toEqual(t.fullBuilt.manifest)
+    expect(t.view.newUnits).toBe(t.full.newUnits)
+    expect(t.view.unchanged).toBe(t.full.unchanged)
+    expect([...t.view.written]).toEqual([...t.full.written])
+    expect(t.view.skipped.map(item => item.chaId)).toEqual(t.full.skipped.map(item => item.chaId))
+    t.full.acknowledge()
+    t.view.acknowledge()
+    const full = t.fullEncoder.acknowledged()
+    const view = t.viewEncoder.acknowledged()
+    expect([...view.entities]).toEqual([...full.entities])
+    expect([...view.units.keys()].filter(identity => !full.units.has(identity))).toEqual([])
+    expect([...full.units.keys()].filter(identity => !view.units.has(identity))).toEqual([])
+    // The index is a map: the order a carried unit is listed in is not part of the saved state.
+    expect(new Map([...view.units].sort(([a], [b]) => a < b ? -1 : 1))).toEqual(new Map([...full.units].sort(([a], [b]) => a < b ? -1 : 1)))
+    expect(view.objects?.shards).toEqual(full.objects?.shards)
+}
+
+function entryOf(encoder: SaveEncoder, chaId: string): ShardEntry {
+    const entry = encoder.acknowledged().objects?.shards?.flatMap(shard => shard.entries).find(one => one.chaId === chaId)
+    if (entry === undefined) {
+        throw new Error(`no entry for ${chaId}`)
+    }
+    return entry
+}
+
+const slotAt = (db: Obj, index = 1): Obj => (db.characters as Obj[])[index]
+
+describe('view-only passes: the entry is written from the acknowledged one and the saved bytes are the full path\'s (MC-9261)', () => {
+    const rows: Array<[string, (db: Obj) => void, (db: Obj) => void]> = [
+        ['chatPage only, lastInteraction held by both', (db) => { slotAt(db).lastInteraction = 1000 }, (db) => { slotAt(db).chatPage = 1 }],
+        ['chatPage only, lastInteraction absent on both', () => {}, (db) => { slotAt(db).chatPage = 1 }],
+        ['lastInteraction absent then a number', () => {}, (db) => { slotAt(db).lastInteraction = 5 }],
+        ['lastInteraction changed', (db) => { slotAt(db).lastInteraction = 1000 }, (db) => { slotAt(db).lastInteraction = 2000 }],
+        ['chatPage and lastInteraction changed', (db) => { slotAt(db).lastInteraction = 1000 }, (db) => { slotAt(db).chatPage = 1; slotAt(db).lastInteraction = 2000 }],
+        ['a group', (db) => { slotAt(db).type = 'group'; slotAt(db).characters = [String(slotAt(db, 0).chaId)] }, (db) => { slotAt(db).chatPage = 1 }],
+        ['an unstable chat id', (db) => { ((slotAt(db).chats as Obj[])[0]).id = '' }, (db) => { slotAt(db).chatPage = 1 }],
+        [
+            'chats with equal message text',
+            (db) => { (slotAt(db).chats as Obj[])[1] = JSON.parse(JSON.stringify((slotAt(db).chats as Obj[])[0])) as Obj },
+            (db) => { slotAt(db).chatPage = 1 },
+        ],
+    ]
+
+    test.each(rows)('T7 %s: viewed, never encoded, byte-equal to the full path', async (_label, seed, mutate) => {
+        const t = await twin({ seed, mutate })
+        expect(t.view.viewed).toEqual([t.chaId])
+        expect(t.view.encoded).not.toContain(t.chaId)
+        expect(t.viewReads).toBe(0)
+        expect(t.full.viewed).toEqual([])
+        expect(t.fullReads).toBe(1)
+        expectSameSave(t)
+    })
+
+    test('T7 (b): a character without lastInteraction gets no own lastInteraction key', async () => {
+        const t = await twin({ mutate: (db) => { slotAt(db).chatPage = 1 } })
+        expect(t.view.viewed).toEqual([t.chaId])
+        t.view.acknowledge()
+        const entry = entryOf(t.viewEncoder, t.chaId)
+        expect(Object.hasOwn(entry, 'lastInteraction')).toBe(false)
+        expect(entry.chatPage).toBe(1)
+    })
+
+    test('T7 (g): an unknown entry field the previous encoding holds is kept', async () => {
+        const first = clone(buildSmall(4))
+        const db0 = asDatabase(first)
+        const previous = previousFrom(encodeWith(db0))
+        const chaId = chaIdOf(db0, 1)
+        const held = previous.objects?.shards?.flatMap(shard => shard.entries).find(one => one.chaId === chaId) as unknown as Obj
+        held.futureEntryField = { level: 'entry' }
+        const encoders = [encoderOf(previous), encoderOf(previous)]
+        for (const encoder of encoders) {
+            await commitPass(encoder, db0, { marked: new Set([chaId]) })
+        }
+        const next = clone(db0)
+        slotAt(next).chatPage = 1
+        const full = await encoders[0].plan(asDatabase(next), request({ marked: new Set([chaId]) }))
+        const view = await encoders[1].plan(asDatabase(next), request({ viewOnly: new Set([chaId]) }))
+        expect(view.viewed).toEqual([chaId])
+        const fullBuilt = await full.commitRequest().build(attemptOf(2).context)
+        const viewBuilt = await view.commitRequest().build(attemptOf(2).context)
+        expect(viewBuilt.units).toEqual(fullBuilt.units)
+        full.acknowledge()
+        view.acknowledge()
+        expect((entryOf(encoders[1], chaId) as unknown as Obj).futureEntryField).toEqual({ level: 'entry' })
+        expect(entryOf(encoders[1], chaId)).toEqual(entryOf(encoders[0], chaId))
+    })
+
+    test('T7m: a viewed character with alternatives and an encoded one leave the manifest\'s chat-alt token as the full path has it', async () => {
+        const t = await twin({
+            seed: (db) => { ((slotAt(db).chats as Obj[])[0]).alt = [{ m: { role: 'user', data: 'alternative' }, p: null, a: 0 }] },
+            mutate: (db) => { slotAt(db).chatPage = 1; slotAt(db, 0).personality = 'edited A' },
+            alsoMarked: [0],
+        })
+        expect(t.view.viewed).toEqual([t.chaId])
+        expect(t.view.encoded).toEqual([chaIdOf(t.live, 0)])
+        expect((t.viewBuilt.manifest.body as { req: string[] }).req).toContain('chat-alt')
+        expectSameSave(t)
+    })
+
+    test('T10: a plan whose view entry is the acknowledged one is unchanged, like the full path\'s', async () => {
+        const t = await twin({ mutate: () => {} })
+        expect(t.view.viewed).toEqual([t.chaId])
+        expect(t.view.unchanged).toBe(true)
+        expect(t.full.unchanged).toBe(true)
+    })
+
+    test('T11: the basis a view pass records lets the next view pass be a view pass', async () => {
+        const first = clone(buildSmall(4))
+        const db0 = asDatabase(first)
+        const encoder = encoderOf(previousFrom(encodeWith(db0)))
+        const chaId = chaIdOf(db0, 1)
+        const named = new Set([chaId])
+        await commitPass(encoder, db0, { marked: named })
+        const one = clone(db0)
+        slotAt(one).chatPage = 1
+        const firstView = await commitPass(encoder, asDatabase(one), { viewOnly: named }, 2)
+        expect(firstView.plan.viewed).toEqual([chaId])
+        const two = clone(db0)
+        slotAt(two).chatPage = 0
+        const secondView = await commitPass(encoder, asDatabase(two), { viewOnly: named }, 3)
+        expect(secondView.plan.viewed).toEqual([chaId])
+        expect(entryOf(encoder, chaId).chatPage).toBe(0)
+    })
+
+    describe('T8: anything but the two view fields is a full read, as the full path would do it', () => {
+        const misses: Array<[string, (db: Obj) => void, ((db: Obj) => void)?]> = [
+            ['chatPage -1', (db) => { slotAt(db).chatPage = -1 }],
+            ['chatPage 1.5', (db) => { slotAt(db).chatPage = 1.5 }],
+            ['chatPage as a string', (db) => { slotAt(db).chatPage = '1' }],
+            ['chatPage removed', (db) => { delete slotAt(db).chatPage }],
+            ['firstMsgIndex -2', (db) => { slotAt(db).firstMsgIndex = -2 }],
+            ['firstMsgIndex 1.5', (db) => { slotAt(db).firstMsgIndex = 1.5 }],
+            ['firstMsgIndex changed', (db) => { slotAt(db).firstMsgIndex = 2 }],
+            ['lastInteraction NaN', (db) => { slotAt(db).lastInteraction = Number.NaN }],
+            ['lastInteraction Infinity', (db) => { slotAt(db).lastInteraction = Number.POSITIVE_INFINITY }],
+            ['lastInteraction null', (db) => { slotAt(db).lastInteraction = null }],
+            ['lastInteraction a string', (db) => { slotAt(db).lastInteraction = '5' }],
+            ['lastInteraction removed', (db) => { delete slotAt(db).lastInteraction }, (db) => { slotAt(db).lastInteraction = 1000 }],
+            ['trashTime changed', (db) => { slotAt(db).trashTime = 99 }],
+            ['trashTime null', (db) => { slotAt(db).trashTime = null }],
+            ['name changed', (db) => { slotAt(db).name = 'Renamed' }],
+            ['notes changed', (db) => { slotAt(db).creatorNotes = 'other notes' }],
+            ['image changed', (db) => { slotAt(db).image = 'other.png' }],
+            ['tags changed', (db) => { slotAt(db).tags = ['other'] }],
+            ['creator changed', (db) => { slotAt(db).creator = 'someone else' }],
+            ['type flipped to group', (db) => { slotAt(db).type = 'group'; slotAt(db).characters = [] }],
+            ['an own toJSON', (db) => { Object.defineProperty(slotAt(db), 'toJSON', { value: () => ({}), enumerable: false, configurable: true }) }],
+        ]
+
+        test.each(misses)('%s', async (_label, mutate, seed) => {
+            const t = await twin({ seed, mutate })
+            expect(t.view.viewed).toEqual([])
+            expect(t.viewReads).toBe(1)
+            expectSameSave(t)
+        })
+
+        test('a split core at the emit has no basis', async () => {
+            const t = await twin({
+                seed: (db) => { slotAt(db).chatPage = '0' },
+                mutate: (db) => { slotAt(db).chatPage = 1 },
+            })
+            expect(t.view.viewed).toEqual([])
+            expect(t.viewReads).toBe(1)
+            expectSameSave(t)
+        })
+
+        test('a core that holds lastInteraction as a string at the emit has no basis', async () => {
+            const t = await twin({
+                seed: (db) => { slotAt(db).lastInteraction = '5' },
+                mutate: (db) => { slotAt(db).chatPage = 1 },
+            })
+            expect(t.view.viewed).toEqual([])
+            expectSameSave(t)
+        })
+
+        test('an absent chatPage at the emit has no basis', async () => {
+            const t = await twin({
+                seed: (db) => { delete slotAt(db).chatPage },
+                mutate: (db) => { slotAt(db).chatPage = 1 },
+            })
+            expect(t.view.viewed).toEqual([])
+            expectSameSave(t)
+        })
+
+        test('an ambiguous chaId is encoded in full', async () => {
+            const t = await twin({
+                seed: (db) => { slotAt(db, 2).chaId = slotAt(db, 1).chaId },
+                mutate: (db) => { slotAt(db).chatPage = 1 },
+            })
+            expect(t.view.viewed).toEqual([])
+            expectSameSave(t)
+        })
+
+        test('F4: a chatPage whose read throws is a miss; the pass skips the character as the full path does', async () => {
+            const stacks: string[] = []
+            const t = await twin({
+                mutate: (db) => {
+                    Object.defineProperty(slotAt(db), 'chatPage', {
+                        get: () => { stacks.push(new Error('read').stack ?? ''); throw new Error('unreadable chatPage') },
+                        enumerable: true,
+                        configurable: true,
+                    })
+                },
+                between: () => { stacks.length = 0 },
+            })
+            expect(stacks.length).toBeGreaterThan(0)
+            expect(stacks[0]).toContain('viewEntryOf')
+            expect(t.view.viewed).toEqual([])
+            expect(t.view.skipped.map(item => [item.chaId, item.saved])).toEqual([[t.chaId, true]])
+            expect(t.full.skipped.map(item => [item.chaId, item.saved])).toEqual([[t.chaId, true]])
+            expectSameSave(t)
+        })
+
+        test('F4: a lastInteraction whose read throws is a miss as well', async () => {
+            const stacks: string[] = []
+            const t = await twin({
+                mutate: (db) => {
+                    Object.defineProperty(slotAt(db), 'lastInteraction', {
+                        get: () => { stacks.push(new Error('read').stack ?? ''); throw new Error('unreadable lastInteraction') },
+                        enumerable: true,
+                        configurable: true,
+                    })
+                },
+                between: () => { stacks.length = 0 },
+            })
+            expect(stacks[0]).toContain('viewEntryOf')
+            expect(t.view.viewed).toEqual([])
+            expect(t.view.skipped.map(item => item.chaId)).toEqual([t.chaId])
+            expectSameSave(t)
+        })
+    })
+
+    describe('T9: no basis means a full read', () => {
+        const live = (index = 1) => (db: Obj) => { slotAt(db, index).chatPage = 1 }
+
+        test('a first pass over a previous encoding the page did not write', async () => {
+            const t = await twin({ mutate: live(), warm: false })
+            expect(t.view.viewed).toEqual([])
+            expect(t.viewReads).toBe(1)
+            expectSameSave(t)
+        })
+
+        test('after a fast-forward', async () => {
+            const first = clone(buildSmall(4))
+            const db0 = asDatabase(first)
+            const encoder = encoderOf(previousFrom(encodeWith(db0)))
+            const chaId = chaIdOf(db0, 1)
+            const named = new Set([chaId])
+            await commitPass(encoder, db0, { marked: named })
+            encoder.fastForward(previousFrom(encodeWith(db0)))
+            const next = clone(db0)
+            slotAt(next).chatPage = 1
+            const plan = await encoder.plan(asDatabase(next), request({ viewOnly: named }))
+            expect(plan.viewed).toEqual([])
+            expect(plan.encoded).toEqual([chaId])
+        })
+
+        test('after an attempt kept as pending and adopted', async () => {
+            const first = clone(buildSmall(4))
+            const db0 = asDatabase(first)
+            const encoder = encoderOf(previousFrom(encodeWith(db0)))
+            const chaId = chaIdOf(db0, 1)
+            const named = new Set([chaId])
+            await commitPass(encoder, db0, { marked: named })
+            const edited = clone(db0)
+            slotAt(edited, 2).personality = 'edited'
+            const pendingPlan = await encoder.plan(asDatabase(edited), request({ marked: new Set([chaIdOf(db0, 2)]) }))
+            await pendingPlan.commitRequest().build(attemptOf(2).context)
+            pendingPlan.keepAsPending()
+            expect(encoder.adoptIfCurrent(encoder.pendingKey)).toBe(true)
+            const next = clone(asDatabase(edited))
+            slotAt(next).chatPage = 1
+            const plan = await encoder.plan(asDatabase(next), request({ viewOnly: named }))
+            expect(plan.viewed).toEqual([])
+            expect(plan.encoded).toEqual([chaId])
+        })
+
+        test('after a stub carry and its restore', async () => {
+            const first = clone(buildSmall(4))
+            const db0 = asDatabase(first)
+            const encoder = encoderOf(previousFrom(encodeWith(db0)))
+            const chaId = chaIdOf(db0, 1)
+            const named = new Set([chaId])
+            await commitPass(encoder, db0, { marked: named })
+            await commitPass(encoder, withStub(db0, chaId, undefined), { marked: named }, 2)
+            const next = clone(db0)
+            slotAt(next).chatPage = 1
+            const plan = await encoder.plan(asDatabase(next), request({ viewOnly: named }))
+            expect(plan.viewed).toEqual([])
+            expect(plan.encoded).toEqual([chaId])
+        })
+
+        test('after a skipped-saved carry', async () => {
+            const first = clone(buildSmall(4))
+            const db0 = asDatabase(first)
+            const encoder = encoderOf(previousFrom(encodeWith(db0)))
+            const chaId = chaIdOf(db0, 1)
+            const named = new Set([chaId])
+            await commitPass(encoder, db0, { marked: named })
+            const broken = clone(db0)
+            const cyclic: Obj = {}
+            cyclic.self = cyclic
+            slotAt(broken).personality = cyclic
+            const skipped = await commitPass(encoder, asDatabase(broken), { marked: named }, 2)
+            expect(skipped.plan.skipped.map(item => item.chaId)).toEqual([chaId])
+            const next = clone(db0)
+            slotAt(next).chatPage = 1
+            const plan = await encoder.plan(asDatabase(next), request({ viewOnly: named }))
+            expect(plan.viewed).toEqual([])
+            expect(plan.encoded).toEqual([chaId])
+        })
+
+        test('a plan that was never acknowledged records nothing', async () => {
+            const first = clone(buildSmall(4))
+            const db0 = asDatabase(first)
+            const encoder = encoderOf(previousFrom(encodeWith(db0)))
+            const chaId = chaIdOf(db0, 1)
+            const named = new Set([chaId])
+            const abandoned = await encoder.plan(db0, request({ marked: named }))
+            await abandoned.commitRequest().build(attemptOf(1).context)
+            const next = clone(db0)
+            slotAt(next).chatPage = 1
+            const plan = await encoder.plan(asDatabase(next), request({ viewOnly: named }))
+            expect(plan.viewed).toEqual([])
+        })
+
+        test('a character this pass carried keeps its basis, one it encoded without view evidence gets a fresh one', async () => {
+            const first = clone(buildSmall(4))
+            const db0 = asDatabase(first)
+            const encoder = encoderOf(previousFrom(encodeWith(db0)))
+            const chaId = chaIdOf(db0, 1)
+            const named = new Set([chaId])
+            await commitPass(encoder, db0, { marked: named })
+            const edited = clone(db0)
+            slotAt(edited, 2).personality = 'edited'
+            await commitPass(encoder, asDatabase(edited), { marked: new Set([chaIdOf(db0, 2)]) }, 2)
+            const next = clone(asDatabase(edited))
+            slotAt(next).chatPage = 1
+            const plan = await encoder.plan(asDatabase(next), request({ viewOnly: named }))
+            expect(plan.viewed).toEqual([chaId])
+        })
+    })
+
+    test('T19: a pass made with viewBasisReset drops every earlier basis and records its own', async () => {
+        const first = clone(buildSmall(4))
+        const db0 = asDatabase(first)
+        const encoder = encoderOf(previousFrom(encodeWith(db0)))
+        const b = chaIdOf(db0, 1)
+        const a = chaIdOf(db0, 0)
+        await commitPass(encoder, db0, { marked: new Set([a, b]) })
+        // The reset pass carries B: B's earlier basis is gone.
+        const edited = clone(db0)
+        slotAt(edited, 0).personality = 'edited A'
+        await commitPass(encoder, asDatabase(edited), { marked: new Set([a]), viewBasisReset: true }, 2)
+        const next = clone(asDatabase(edited))
+        slotAt(next).chatPage = 1
+        normalizeCounts.clear()
+        const afterReset = await encoder.plan(asDatabase(next), request({ viewOnly: new Set([b]) }))
+        expect(afterReset.viewed).toEqual([])
+        expect(normalizeCounts.get(b)).toBe(1)
+        // A character the reset pass itself encoded has a fresh basis.
+        const again = clone(asDatabase(edited))
+        slotAt(again, 0).personality = 'edited A again'
+        await commitPass(encoder, asDatabase(again), { marked: new Set([a, b]), viewBasisReset: true }, 3)
+        const last = clone(asDatabase(again))
+        slotAt(last).chatPage = 1
+        const plan = await encoder.plan(asDatabase(last), request({ viewOnly: new Set([b]) }))
+        expect(plan.viewed).toEqual([b])
+    })
+
+    test('a whole or rewrite-all pass ignores viewOnly', async () => {
+        const first = clone(buildSmall(4))
+        const db0 = asDatabase(first)
+        const encoder = encoderOf(previousFrom(encodeWith(db0)))
+        const chaId = chaIdOf(db0, 1)
+        const named = new Set([chaId])
+        await commitPass(encoder, db0, { marked: named })
+        const whole = await encoder.plan(db0, request({ marked: named, whole: true, viewOnly: named }))
+        expect(whole.viewed).toEqual([])
+        expect(whole.encoded).toContain(chaId)
+        const rewritten = await encoder.plan(db0, request({ marked: named, rewriteAll: true, viewOnly: named }))
+        expect(rewritten.viewed).toEqual([])
+    })
+})
+
+describe('T22: viewEntryOf gives the entry a full encode gives, key for key', () => {
+    interface Row {
+        label: string
+        seed?: (db: Obj) => void
+        mutate: (db: Obj) => void
+    }
+    const rows: Row[] = [
+        { label: 'lastInteraction absent on both, chatPage 0 to 1', mutate: (db) => { slotAt(db).chatPage = 1 } },
+        { label: 'lastInteraction absent then 5', mutate: (db) => { slotAt(db).lastInteraction = 5 } },
+        { label: 'lastInteraction 5 to 6', seed: (db) => { slotAt(db).lastInteraction = 5 }, mutate: (db) => { slotAt(db).lastInteraction = 6 } },
+        { label: 'chatPage 1 to -0', seed: (db) => { slotAt(db).chatPage = 1 }, mutate: (db) => { slotAt(db).chatPage = -0 } },
+        { label: 'lastInteraction 5 to -0', seed: (db) => { slotAt(db).lastInteraction = 5 }, mutate: (db) => { slotAt(db).lastInteraction = -0 } },
+        { label: 'lastInteraction absent then -0', mutate: (db) => { slotAt(db).lastInteraction = -0 } },
+        {
+            label: 'trashTime held and unchanged',
+            seed: (db) => { slotAt(db).trashTime = 7 },
+            mutate: (db) => { slotAt(db).chatPage = 2 },
+        },
+        {
+            label: 'a group',
+            seed: (db) => { slotAt(db).type = 'group'; slotAt(db).characters = [String(slotAt(db, 0).chaId)] },
+            mutate: (db) => { slotAt(db).chatPage = 1; slotAt(db).lastInteraction = 3 },
+        },
+    ]
+
+    test.each(rows.map(row => [row.label, row] as const))('%s', async (_label, row) => {
+        const t = await twin({ seed: row.seed, mutate: row.mutate })
+        const before = entryOf(t.viewEncoder, t.chaId)
+        const slot = (t.live.characters as unknown as Parameters<typeof viewEntryOf>[0][])[1]
+        const direct = viewEntryOf(slot, before)
+        expect(direct).not.toBeNull()
+        t.full.acknowledge()
+        const full = entryOf(t.fullEncoder, t.chaId) as unknown as Obj
+        const view = direct as unknown as Obj
+        expect(Object.keys(view).sort()).toEqual(Object.keys(full).sort())
+        for (const key of Object.keys(full)) {
+            expect(view[key], key).not.toBeUndefined()
+            if (typeof full[key] === 'number') {
+                expect(Object.is(view[key], full[key]), key).toBe(true)
+            } else {
+                expect(view[key], key).toEqual(full[key])
+            }
+        }
+    })
+
+    test('T10: the acknowledged entry itself comes back when nothing differs, also for -0', async () => {
+        const first = clone(buildSmall(4))
+        first.characters = (first.characters as Obj[]).map((slot, index) => index === 1 ? { ...slot, lastInteraction: 0 } : slot)
+        const db0 = asDatabase(first)
+        const encoder = encoderOf(previousFrom(encodeWith(db0)))
+        const chaId = chaIdOf(db0, 1)
+        await commitPass(encoder, db0, { marked: new Set([chaId]) })
+        const before = entryOf(encoder, chaId)
+        const live = clone(db0)
+        slotAt(live).chatPage = -0
+        slotAt(live).lastInteraction = -0
+        const slot = (live.characters as unknown as Parameters<typeof viewEntryOf>[0][])[1]
+        expect(viewEntryOf(slot, before)).toBe(before)
+    })
+
+    test('a slot whose read throws is a miss, never an error', () => {
+        const entry = { u: 'u', chaId: 'c', type: 'character', name: 'n', chatPage: 0, firstMsgIndex: -1 } as unknown as ShardEntry
+        const slot = new Proxy({}, { get: () => { throw new Error('unreadable') } }) as unknown as Parameters<typeof viewEntryOf>[0]
+        expect(viewEntryOf(slot, entry)).toBeNull()
     })
 })

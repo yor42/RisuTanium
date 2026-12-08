@@ -19,6 +19,15 @@ import { isUsableCharacterId } from "./characterIds"
  */
 export type SaveMarkKind = 'judged' | 'content'
 
+/**
+ * What the writes behind a character's mark in one snapshot were. `view`: only the selection-view fields (`chatPage`,
+ * `lastInteraction`) of that character changed, or the selected character was re-fronted by a selection change.
+ * `content`: anything else. A character's evidence is `content` as soon as one `content` write is noted, so a mark with
+ * no evidence at all is treated as `content` by every consumer. Not a `SaveMarkKind`: that one tells the scheduler what a
+ * verdict sees.
+ */
+export type SaveEvidence = 'view' | 'content'
+
 /** Requests a save; the concrete meaning depends on what saveDb() has installed. */
 export type CharacterSaveMarkScheduler = (kind?: SaveMarkKind) => void
 
@@ -28,6 +37,9 @@ export interface CharacterSaveMarksTarget {
 }
 
 let installed: CharacterSaveMarksTarget | null = null
+
+// A taint requested while nothing is installed; the next install hands it to its tracker.
+let pendingTaint = false
 
 // Marks requested before saveDb() has installed anything are queued here
 // instead of being silently dropped. In production this window should never
@@ -57,7 +69,8 @@ const ALL_SETTINGS_FLAGS: readonly SettingsFlag[] = ['botPreset', 'modules', 'lo
 
 /**
  * What the explicit write hook (dbWriteHook.ts) reports for one `DBState` write.
- * - `owner`: a write under this character's unit.
+ * - `owner`: a write under this character's unit; `view` when the write is a number into `chatPage` or `lastInteraction`
+ *   of that one character record and nothing else owns it.
  * - `placed`: a value was just put into the list as a new character; `id` is its `chaId`, which may be unusable.
  * - `setting`: a write under this top-level `db` key.
  * - `listShape`: the character list changed shape at key `prop` (a move, a truncation, a placement with no usable id).
@@ -66,7 +79,7 @@ const ALL_SETTINGS_FLAGS: readonly SettingsFlag[] = ['botPreset', 'modules', 'lo
  * - `fallback`: a write the hook could not pin to a character (`cause`); `id` is the selected character's id, when known.
  */
 export type DbWriteMark =
-    | { kind: 'owner', id: string | number }
+    | { kind: 'owner', id: string | number, view?: true }
     | { kind: 'placed', id: unknown }
     | { kind: 'setting', key: string }
     | { kind: 'listShape', prop: string }
@@ -80,12 +93,41 @@ function noteApiSignal(id: string): void {
 }
 
 /**
+ * Records what kind of write names character `id` in this snapshot. The key is the id as a string; `content`
+ * overwrites `view` and is never overwritten by it.
+ */
+export function noteEvidence(tracker: toSaveType, id: string | number | undefined, evidence: SaveEvidence): void {
+    if (id === undefined) {
+        return
+    }
+    const ledger = (tracker.evidence ??= new Map<string, SaveEvidence>())
+    const key = String(id)
+    if (evidence === 'content' || !ledger.has(key)) {
+        ledger.set(key, evidence)
+    }
+}
+
+/**
+ * Says that this snapshot's character marks no longer tell what changed (a list or root write, a refused id, a hook
+ * install): its view evidence must not be trusted. Taints the installed tracker, or the next one installed.
+ */
+export function taintViewEvidence(): void {
+    if (installed) {
+        installed.tracker.evidenceTainted = true
+    } else {
+        pendingTaint = true
+    }
+}
+
+/**
  * Appends `id` to `tracker.character` at the end, only if it is not already
  * present. Shared by `markCharacterForSave` and the identity tracker effect
  * (dbChangeEffects.svelte.ts) -- both need the exact same "append once, at
- * the end, never displace the sticky front" rule.
+ * the end, never displace the sticky front" rule. Records `evidence` for the id first; a caller that names none is
+ * `content`, so a writer that never learned about evidence fails safe.
  */
-export function appendIfAbsent(tracker: toSaveType, id: string): void {
+export function appendIfAbsent(tracker: toSaveType, id: string, evidence: SaveEvidence = 'content'): void {
+    noteEvidence(tracker, id, evidence)
     if (!tracker.character.includes(id)) {
         tracker.character.push(id)
     }
@@ -149,12 +191,20 @@ export function markDbWrite(mark: DbWriteMark): void {
     // `modules` (modules stay on the content flag) and the list's shape. `root` and `fallback` name nothing a verdict
     // can pin, and an owner or placed mark whose id the tracker refused names no judged slot.
     let kind: SaveMarkKind = 'content'
+    // Only an owner mark of a view write carries view evidence. Every mark that says something other than "a character's
+    // own fields changed" (a placement, the list's shape, the root, the fallback, a refused id) taints the snapshot.
+    let evidence: SaveEvidence = 'content'
+    let taint = false
     switch (mark.kind) {
         case 'owner':
         case 'placed':
             if (isMarkableId(mark.id)) {
                 id = mark.id
                 kind = 'judged'
+                if (mark.kind === 'owner' && mark.view === true) evidence = 'view'
+                else taint = mark.kind === 'placed'
+            } else {
+                taint = true
             }
             break
         case 'setting': {
@@ -165,15 +215,19 @@ export function markDbWrite(mark: DbWriteMark): void {
         }
         case 'root':
             if (mark.prop === 'db') flags = ALL_SETTINGS_FLAGS
+            taint = true
             break
         case 'fallback':
             if (isMarkableId(mark.id)) id = mark.id
+            taint = true
             break
         case 'listShape':
         case 'listWhole':
             kind = 'judged'
+            taint = true
             break
     }
+    if (taint) taintViewEvidence()
     if (MEASURE && id !== undefined) {
         noteApiSignal(String(id))
     }
@@ -185,7 +239,7 @@ export function markDbWrite(mark: DbWriteMark): void {
         return
     }
     if (rawId !== undefined) {
-        appendIfAbsent(installed.tracker, rawId)
+        appendIfAbsent(installed.tracker, rawId, evidence)
     }
     for (const flag of flags) {
         installed.tracker[flag] = true
@@ -202,6 +256,10 @@ export function markDbWrite(mark: DbWriteMark): void {
 export function installCharacterSaveMarks(opts: CharacterSaveMarksTarget): void {
     installed = opts
     everInstalled = true
+    if (pendingTaint) {
+        opts.tracker.evidenceTainted = true
+        pendingTaint = false
+    }
     if (pendingQueue.size > 0 || pendingFlags.size > 0) {
         for (const id of pendingQueue) {
             appendIfAbsent(opts.tracker, id)
@@ -228,5 +286,6 @@ export function resetCharacterSaveMarksForTest(): void {
     installed = null
     pendingQueue.clear()
     pendingFlags.clear()
+    pendingTaint = false
     everInstalled = false
 }

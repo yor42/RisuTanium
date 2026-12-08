@@ -280,6 +280,35 @@ describe('mergeUnsavedChanges — S14', () => {
 
         expect(live.chat).toEqual([['char-a', 'chat-0'], ['char-b', 'chat-2']])
     })
+
+    test('save evidence: content wins over view in either direction, and a view is copied when the live ledger has none', () => {
+        const live = makeTracker()
+        live.evidence = new Map([['a', 'view'], ['b', 'content']])
+        const toSave = makeTracker()
+        toSave.evidence = new Map([['a', 'content'], ['b', 'view'], ['c', 'view']])
+
+        mergeUnsavedChanges(live, toSave)
+
+        expect(Object.fromEntries(live.evidence)).toEqual({ a: 'content', b: 'content', c: 'view' })
+    })
+
+    test('save evidence: one taint taints the merged tracker, and an untainted merge leaves no taint property', () => {
+        const tainted = makeTracker()
+        const taintedSnapshot = makeTracker()
+        taintedSnapshot.evidenceTainted = true
+        mergeUnsavedChanges(tainted, taintedSnapshot)
+        expect(tainted.evidenceTainted).toBe(true)
+
+        const liveTainted = makeTracker()
+        liveTainted.evidenceTainted = true
+        mergeUnsavedChanges(liveTainted, makeTracker())
+        expect(liveTainted.evidenceTainted).toBe(true)
+
+        const clean = makeTracker()
+        mergeUnsavedChanges(clean, makeTracker())
+        expect(clean.evidenceTainted).toBeUndefined()
+        expect(clean.evidence).toBeUndefined()
+    })
 })
 
 describe('sweepDraftRegistrations', () => {

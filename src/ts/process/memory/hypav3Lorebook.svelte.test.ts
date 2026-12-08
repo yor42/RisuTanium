@@ -23,10 +23,11 @@ vi.mock(import('src/ts/alert'), () => ({
     alertNormal: vi.fn(),
 }) as unknown as typeof import('src/ts/alert'))
 
-vi.mock(import('src/ts/storage/characterSaveMarks'), () => ({
+vi.mock(import('src/ts/storage/characterSaveMarks'), async (importOriginal) => ({
+    ...(await importOriginal()),
     markCharacterForSave: vi.fn(),
     markDbWrite: vi.fn(),
-}) as unknown as typeof import('src/ts/storage/characterSaveMarks'))
+}))
 
 import { DBState } from 'src/ts/stores.svelte'
 import { alertConfirm, alertNormal } from 'src/ts/alert'

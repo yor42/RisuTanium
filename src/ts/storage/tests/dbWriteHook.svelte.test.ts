@@ -9,8 +9,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushSync } from 'svelte'
 import { DBState, selectedCharID, selIdState } from '../../stores.svelte'
-import { describeDbWriteMark, installDbWriteHook, ownersOf, uninstallDbWriteHook } from '../dbWriteHook'
-import { markDbWrite } from '../characterSaveMarks'
+import { describeDbWriteMark, installDbWriteHook, isDbWriteHookLive, ownersOf, uninstallDbWriteHook } from '../dbWriteHook'
+import { installCharacterSaveMarks, markDbWrite, resetCharacterSaveMarksForTest } from '../characterSaveMarks'
 import type { DbWriteMark } from '../characterSaveMarks'
 import { makeDb, startMiniPage } from './dbWriteMarksMiniPage.svelte'
 
@@ -509,5 +509,97 @@ describe('DBState changes through the real effects and scheduler', () => {
             expect(same).toBe(true)
             expect(ids).toContain('cB')
         } finally { page.stop() }
+    })
+})
+
+describe('view writes: a number into chatPage or lastInteraction of one character', () => {
+    type ViewChar = { chaId: string, chatPage: number | string, lastInteraction?: number, chats: Record<string, unknown>[] }
+    const marks: DbWriteMark[] = []
+    function hooked() {
+        marks.length = 0
+        const raw = $state({ db: { characters: [{ chaId: 'cA', chatPage: 0, lastInteraction: 1, chats: [{ id: 'A0', chatPage: 0 }] } as ViewChar] } as { characters: ViewChar[], alias?: ViewChar } })
+        const root = installDbWriteHook(raw, {
+            sink: (mark) => { marks.push(mark) },
+            onError: (error) => { marks.push({ kind: 'fallback', cause: 'error', id: String(error) }) },
+            selectedChaId: () => undefined,
+        })
+        void root.db.characters[0]
+        marks.length = 0
+        return root
+    }
+    const owners = () => marks.filter((mark) => mark.kind === 'owner')
+
+    it('T12 a number into chatPage or lastInteraction is one owner mark with view', () => {
+        const root = hooked()
+        root.db.characters[0].chatPage = 3
+        root.db.characters[0].lastInteraction = 99
+        expect(owners()).toEqual([{ kind: 'owner', id: 'cA', view: true }, { kind: 'owner', id: 'cA', view: true }])
+    })
+
+    it('T12 a string value, a delete and a defineProperty carry no view', () => {
+        const root = hooked()
+        root.db.characters[0].chatPage = '2'
+        delete root.db.characters[0].lastInteraction
+        Object.defineProperty(root.db.characters[0], 'chatPage', { value: 4, writable: true, enumerable: true, configurable: true })
+        expect(owners().length).toBeGreaterThan(0)
+        expect(owners().every((mark) => !('view' in mark))).toBe(true)
+    })
+
+    it('T12 other character fields and a nested chat key carry no view', () => {
+        const root = hooked()
+        ;(root.db.characters[0] as Record<string, unknown>).name = 'n'
+        ;(root.db.characters[0] as Record<string, unknown>).firstMsgIndex = 3
+        root.db.characters[0].chats[0].chatPage = 2
+        expect(owners().length).toBeGreaterThan(0)
+        expect(owners().every((mark) => !('view' in mark))).toBe(true)
+    })
+
+    it('T12 a character also linked under a top key has two owners, so its chatPage write carries no view', () => {
+        const root = hooked()
+        root.db.alias = root.db.characters[0]
+        marks.length = 0
+        root.db.characters[0].chatPage = 5
+        expect(marks.some((mark) => mark.kind === 'setting' && mark.key === 'alias')).toBe(true)
+        expect(owners().every((mark) => !('view' in mark))).toBe(true)
+    })
+
+    it('T21 a passing install is live and taints the installed tracker; an uninstall is not live', () => {
+        const tracker = { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false } as import('../risuSave').toSaveType
+        installCharacterSaveMarks({ tracker, schedule: () => {} })
+        try {
+            hooked()
+            expect(isDbWriteHookLive()).toBe(true)
+            expect(tracker.evidenceTainted).toBe(true)
+            tracker.evidenceTainted = false
+            uninstallDbWriteHook()
+            expect(isDbWriteHookLive()).toBe(false)
+            hooked()
+            expect(isDbWriteHookLive()).toBe(true)
+            expect(tracker.evidenceTainted).toBe(true)
+        } finally {
+            uninstallDbWriteHook()
+            resetCharacterSaveMarksForTest()
+        }
+    })
+
+    it('T21 an install whose self-check fails is not live, and still taints', async () => {
+        vi.resetModules()
+        vi.doMock('../svelteStatePatch', async (importOriginal) => ({
+            ...(await importOriginal<typeof import('../svelteStatePatch')>()),
+            setStateWriteHook: () => { },
+        }))
+        try {
+            const hookModule = await import('../dbWriteHook')
+            const marksModule = await import('../characterSaveMarks')
+            const tracker = { character: [], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false, pluginCustomStorage: false } as import('../risuSave').toSaveType
+            marksModule.installCharacterSaveMarks({ tracker, schedule: () => {} })
+            const root = $state({ db: { characters: [] } })
+            hookModule.installDbWriteHook(root, { selectedChaId: () => undefined })
+            expect(hookModule.isDbWriteHookLive()).toBe(false)
+            expect(tracker.evidenceTainted).toBe(true)
+        } finally {
+            vi.doUnmock('../svelteStatePatch')
+            vi.resetModules()
+        }
     })
 })

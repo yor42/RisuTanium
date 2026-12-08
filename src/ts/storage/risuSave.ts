@@ -3,6 +3,7 @@ import * as fflate from "fflate";
 import { presetTemplate, type Database } from "./database.svelte";
 import localforage from "localforage";
 import { getAppStore } from "./store/appStore"
+import type { SaveEvidence } from "./characterSaveMarks"
 import { assertNoModuleStubs } from "./moduleStub"
 
 const packr = new Packr({
@@ -352,6 +353,10 @@ export type toSaveType = {
     loadouts: boolean;
     plugins: boolean;
     pluginCustomStorage: boolean;
+    /** What the writes behind each marked character were, by `String(chaId)`; absent means every mark is `content`. */
+    evidence?: Map<string, SaveEvidence>;
+    /** True when this snapshot's marks cannot vouch for what did not change, so no view evidence is trusted. */
+    evidenceTainted?: boolean;
 }
 
 export enum RisuSaveType {

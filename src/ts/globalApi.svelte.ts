@@ -26,12 +26,13 @@ import { characterURLImport } from "./characterCards";
 import { defaultJailbreak, defaultMainPrompt, oldJailbreak, oldMainPrompt } from "./storage/defaultPrompts";
 import { encodeRisuSaveLegacy, type toSaveType } from "./storage/risuSave";
 import { registerDbChangeEffects } from "./storage/dbChangeEffects.svelte";
+import { isDbWriteHookLive } from "./storage/dbWriteHook";
 import { slotRefused, syncActivePresetSlot, watchActivePreset } from "./storage/presetSlotSync.svelte";
 import { registerPresetKeepHooks } from "./storage/presetKeep/overwriteHook";
 import { isModuleStub } from "./storage/moduleStub";
 import { retainedNamesOf } from "./storage/store2/lists/assetList";
 import { ASSET_RETAINED_KEY } from "./studio/assets/assetOwnerKeys";
-import { appendIfAbsent, installCharacterSaveMarks, type SaveMarkKind } from "./storage/characterSaveMarks";
+import { appendIfAbsent, installCharacterSaveMarks, noteEvidence, type SaveMarkKind } from "./storage/characterSaveMarks";
 import { createSaveScheduler } from "./storage/saveScheduler";
 import { getActiveStore2Save, parseStore2Broadcast, type Store2SaveContext } from "./storage/store2/saveActive";
 import type { CharacterCommit, ModuleHold, Store2LoopPort } from "./storage/store2/saveLoop";
@@ -1135,6 +1136,13 @@ export function mergeUnsavedChanges(liveTracker: toSaveType, toSave: toSaveType)
     liveTracker.loadouts ||= toSave.loadouts
     liveTracker.plugins ||= toSave.plugins
     liveTracker.pluginCustomStorage ||= toSave.pluginCustomStorage
+    // Content wins over view for the same id, and one taint taints the merged ledger.
+    for (const [chaId, evidence] of toSave.evidence ?? []) {
+        noteEvidence(liveTracker, chaId, evidence)
+    }
+    if (toSave.evidenceTainted === true) {
+        liveTracker.evidenceTainted = true
+    }
 }
 
 /**
@@ -1601,6 +1609,7 @@ async function saveDbStore2(active: Store2SaveContext): Promise<never> {
         yieldImmediately: shouldBypassFrozenPagePaths,
         peerFeedLive: peerFeed === null ? undefined : () => peerFeed.isPeerFeedLive(),
         replyOwners: activeStreamOwners,
+        viewMarksTrusted: isDbWriteHookLive,
     }
     if (MEASURE) {
         // A measurement build can hold the idle net while an export runs; dirty passes are not affected.

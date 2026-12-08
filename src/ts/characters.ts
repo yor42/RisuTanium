@@ -1060,7 +1060,9 @@ export function characterFormatUpdate(indexOrCharacter:number|character, arg:{
         cha.backgroundHTML ??= ''
         cha.backgroundCSS ??= ''
         cha.creation_date ??= Date.now()
-        cha.globalLore = updateLorebooks(cha.globalLore)
+        // In place: reassigning the migrated copy would mark the character as content on every selection.
+        // forEach, not for...of, so a hole is skipped as the map it replaces skipped it.
+        cha.globalLore.forEach((entry) => { migrateLoreEntryToV2(entry) })
         if(!cha.newGenData){
             cha = updateInlayScreen(cha)
         }
