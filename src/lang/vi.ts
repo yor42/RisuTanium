@@ -1569,7 +1569,7 @@ export const languageVietnamese = {
         "hideUnused": "Ẩn các chế độ không dùng?",
         "hideUnusedHintStories": "Ẩn Kết hợp và Tiện ích trên Trang chủ. Bạn có thể hiện lại trong Cài đặt.",
         "hideUnusedHintTools": "Ẩn Nhập vai và Kết hợp trên Trang chủ. Bạn có thể hiện lại trong Cài đặt.",
-        "hideUnusedToolsLater": "Trang chủ Tiện ích sẽ ra mắt trong bản cập nhật sau. Cho đến lúc đó, Trang chủ vẫn hiển thị Nhập vai.",
+        "hideUnusedToolsLater": "Trang chủ vẫn hiển thị Nhập vai. Mở Tiện ích từ mục Tiện ích trên Trang chủ.",
         "hideUnusedReview": "Đã ẩn các chế độ không dùng",
         "personaTitle": "Persona của bạn",
         "personaLead": "Nhân vật sẽ thấy tên và mô tả này. Mọi mục ở đây đều không bắt buộc.",

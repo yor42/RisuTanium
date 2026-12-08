@@ -1706,7 +1706,7 @@ export const languageEnglish = {
         hideUnused: "Hide unused modes?",
         hideUnusedHintStories: "Hides Hybrid and Utility on Home. You can show them again in Settings.",
         hideUnusedHintTools: "Hides Roleplay and Hybrid on Home. You can show them again in Settings.",
-        hideUnusedToolsLater: "The Utility Home arrives in a later update. Until then, Home keeps showing Roleplay.",
+        hideUnusedToolsLater: "Home keeps showing Roleplay. Open Utility from its row on Home.",
         hideUnusedReview: "Unused modes hidden",
         personaTitle: "Your persona",
         personaLead: "Characters see this name and description. Everything here is optional.",

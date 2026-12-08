@@ -1614,7 +1614,7 @@ export const languageChineseTraditional = {
         "hideUnused": "隱藏未使用的模式？",
         "hideUnusedHintStories": "在首頁隱藏混合與工具模式。你可以隨時在設定中重新顯示。",
         "hideUnusedHintTools": "在首頁隱藏角色扮演與混合模式。你可以隨時在設定中重新顯示。",
-        "hideUnusedToolsLater": "工具首頁將在後續更新中推出。在此之前，首頁仍會顯示角色扮演。",
+        "hideUnusedToolsLater": "首頁仍會顯示角色扮演。可從首頁上的工具項目開啟工具。",
         "hideUnusedReview": "已隱藏未使用的模式",
         "personaTitle": "你的人設",
         "personaLead": "角色會看到這個名稱和描述。以下內容皆為選填。",
