@@ -1,6 +1,5 @@
-import { language } from '../../lang'
+import { language, loadLocale, loadedKoreanTable } from '../../lang'
 import { languageEnglish } from '../../lang/en'
-import { languageKorean } from '../../lang/ko'
 import { textMatches } from '../chatShell/toggleSearch'
 import { markedSegmentsOf, type MarkedSegment } from '../studio/studioSearch'
 
@@ -135,7 +134,7 @@ export function buildSearchEntries(sources: readonly SearchSource[], tables: Lan
     return entries
 }
 
-let memo: { token: number, table: object, entries: SearchEntry[] } | null = null
+let memo: { token: number, table: object, korean: LanguageTable | null, entries: SearchEntry[] } | null = null
 
 /**
  * The index for the current open of the search and the current UI language. It is built on first use, and the
@@ -143,9 +142,13 @@ let memo: { token: number, table: object, entries: SearchEntry[] } | null = null
  * drops it.
  */
 export function getSettingsIndex(token: number, makeSources: () => readonly SearchSource[]): readonly SearchEntry[] {
-    if (memo !== null && memo.token === token && memo.table === language) return memo.entries
-    const entries = buildSearchEntries(makeSources(), { current: language, english: languageEnglish, korean: languageKorean })
-    memo = { token, table: language, entries }
+    const korean = loadedKoreanTable()
+    if (memo !== null && memo.token === token && memo.table === language && memo.korean === korean) return memo.entries
+    // The Korean table is a chunk of its own: it is indexed once it has loaded, and the next call rebuilds the index.
+    // Until then a Korean query matches only what the current language shares with it.
+    if (korean === null) void loadLocale('ko')
+    const entries = buildSearchEntries(makeSources(), { current: language, english: languageEnglish, korean: korean ?? {} })
+    memo = { token, table: language, korean, entries }
     return entries
 }
 

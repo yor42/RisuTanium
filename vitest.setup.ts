@@ -60,3 +60,8 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
 }
 
 vi.stubGlobal('safeStructuredClone', (v: unknown) => JSON.parse(JSON.stringify(v)))
+
+// Locale tables are lazy chunks in the app; tests call the synchronous `changeLanguage`, so every table is loaded
+// up front. Tests of the loader itself reset modules and import `src/lang` fresh.
+const { loadLocale } = await import('./src/lang')
+await Promise.all(['cn', 'de', 'ko', 'vi', 'zh-Hant', 'es', 'ja'].map((code) => loadLocale(code)))

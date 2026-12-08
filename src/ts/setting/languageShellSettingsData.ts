@@ -9,7 +9,7 @@
  * by string.
  */
 
-import { changeLanguage } from 'src/lang';
+import { switchLanguage } from 'src/lang';
 import { DBState } from '../stores.svelte';
 import { downloadTranslationFile, languageSettingsItems } from './languageSettingsData.svelte';
 import { legacyLookup, sectionOfRow, sectionRowIds, settingItemsOf, unplacedIds } from './shellSections';
@@ -55,7 +55,7 @@ const translangButton: SettingItem = {
             try {
                 await downloadTranslationFile();
             } finally {
-                changeLanguage(DBState.db.language);
+                await switchLanguage(DBState.db.language);
             }
         },
     },

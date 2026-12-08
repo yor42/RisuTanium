@@ -237,7 +237,7 @@ describe('terminal results', () => {
         expect(getBootScreen()!.model.paragraphs).toEqual([text().blockedInstall])
     })
 
-    test('only the notice that ends the boot is a screen: too-new shows, the others change nothing', () => {
+    test('only the notice that ends the boot is a screen: too-new shows, the others change nothing', async () => {
         const ui = createProductionBootUi({ reload: vi.fn(), browserLanguage: 'en-US' })
         for (const notice of [
             { name: 'seeded' }, { name: 'cleanup-blocked' }, { name: 'flush-unconfirmed' },
@@ -248,7 +248,7 @@ describe('terminal results', () => {
             expect(getBootScreen(), notice.name).toBeNull()
         }
         ui.notice({ name: 'too-new', source: 'tree', detail: 'd' })
-        expect(getBootScreen()?.model.title).toBe(text().tooNewTitle)
+        await vi.waitFor(() => expect(getBootScreen()?.model.title).toBe(text().tooNewTitle))
     })
 })
 
