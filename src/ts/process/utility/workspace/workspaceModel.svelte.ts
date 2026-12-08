@@ -167,12 +167,38 @@ function enabledServerIds(config: unknown): string[] {
     return [...ids]
 }
 
+/**
+ * Drops the workspace's folder binding and its native root in every consent mode. A desktop-only step: another page makes
+ * no consent read and no native call. Never rejects.
+ */
+async function removeFolderConsentOnDelete(workspaceId: string): Promise<void> {
+    try {
+        const consent = await import('../../mcp/folder/folderConsent')
+        if (consent.folderAvailable()) {
+            await consent.removeWorkspaceFolderConsent(workspaceId)
+        }
+    } catch (error) {
+        console.error(error)
+    }
+}
+
 /** Final: the files go with the record, and nothing keeps them (MC-3377). The caller has already confirmed. */
 export function deleteWorkspace(workspaceId: string): boolean {
+    return deleteWorkspaceNow(workspaceId).deleted
+}
+
+/** The same delete, answered once the folder binding removal has finished too, so a caller can hold a busy flag across it. */
+export async function deleteWorkspaceSettled(workspaceId: string): Promise<boolean> {
+    const { deleted, settled } = deleteWorkspaceNow(workspaceId)
+    await settled
+    return deleted
+}
+
+function deleteWorkspaceNow(workspaceId: string): { deleted: boolean, settled: Promise<void> } {
     const list = allWorkspaces()
     const target = list.find(candidate => candidate.id === workspaceId)
     if (target === undefined) {
-        return false
+        return { deleted: false, settled: Promise.resolve() }
     }
     // Every server enabled in the workspace is invalidated for it before the list drops it: a run still holding the workspace
     // loses those clients and programs, and its calls to them are refused. Other workspaces keep theirs.
@@ -182,7 +208,7 @@ export function deleteWorkspace(workspaceId: string): boolean {
     DBState.db.utilityWorkspaces = list.filter(candidate => candidate.id !== workspaceId)
     // The saved "always" approvals of that workspace go with it; the call never rejects.
     void removeWorkspaceToolGrants(workspaceId)
-    return true
+    return { deleted: true, settled: removeFolderConsentOnDelete(workspaceId) }
 }
 
 function fail(error: WorkspaceChangeError): WorkspaceChangeResult {

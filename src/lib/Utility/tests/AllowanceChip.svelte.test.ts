@@ -102,6 +102,7 @@ describe('AllowanceChip', () => {
             return { type: 'success', result: 'done' }
         })
         const sending = sendUtility('p1', 'go')
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalled())
         await tick()
         flushSync()
 
@@ -142,6 +143,7 @@ describe('AllowanceChip', () => {
             return { type: 'success', result: 'done' }
         })
         const sending = sendUtility('p1', 'go')
+        await vi.waitFor(() => expect(h.request).toHaveBeenCalled())
         await tick()
         flushSync()
 

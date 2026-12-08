@@ -104,6 +104,22 @@ describe('ToolStepList', () => {
         expect(all(root, 'tool-step-outcome')[0].className).toContain('text-draculared')
     })
 
+    test('(R) F11b a floor refusal says "blocked by safety rule", a missing folder says "folder not found", no-folder stays generic', () => {
+        const root = open([
+            { name: 'folder_read', summary: '.env', redacted: '', outcome: 'refused', reason: 'floor' },
+            { name: 'folder_read', summary: 'a.md', redacted: '', outcome: 'refused', reason: 'folder-missing' },
+            { name: 'folder_read', summary: 'b.md', redacted: '', outcome: 'refused', reason: 'no-folder' },
+        ])
+
+        expect(all(root, 'tool-step-outcome').map(node => node.textContent)).toEqual([
+            language.utility.steps.blockedBySafetyRule,
+            language.utility.steps.folderMissing,
+            language.utility.steps.outcome.refused,
+        ])
+        expect(language.utility.steps.blockedBySafetyRule).toBe('blocked by safety rule')
+        expect(language.utility.steps.folderMissing).toBe('folder not found')
+    })
+
     test('(R) a saved approval, this reply and a server allowance show one short label; a dialog answer and no via show none', () => {
         const root = open([
             { name: 'write_file', summary: 'a.md', redacted: '', outcome: 'ran', via: 'grant' },

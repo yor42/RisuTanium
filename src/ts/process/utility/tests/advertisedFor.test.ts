@@ -8,6 +8,7 @@ import { describe, expect, test, vi } from 'vitest'
 vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
 
 import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
+import { FOLDER_READ_TOOLS } from '../../mcp/folderclient'
 import { advertisedToolKey } from '../../request/toolLoop'
 import { advertisedFor, WORKSPACE_URL } from '../advertisedFor'
 
@@ -70,9 +71,39 @@ describe('advertisedFor', () => {
         expect(advertised.size).toBe(0)
     })
 
-    test('no tool of another file client is ever offered', () => {
-        const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: { workspaceId: 'w1', canon: 'C:\\work\\root' } })
+    const FOLDER = { workspaceId: 'w1', canon: 'C:\\work\\root' }
+    const FOLDER_KEYS = FOLDER_READ_TOOLS.map(tool => advertisedToolKey(tool.name, 'internal:folder'))
+
+    test('F31 a utility run with its own folder is offered exactly the read tools under the folder client, before the server tools', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: FOLDER, servers: [SERVER_TOOL] })
+
+        expect(tools.map(tool => tool.name)).toEqual([...WORKSPACE_TOOLS.map(tool => tool.name), ...FOLDER_READ_TOOLS.map(tool => tool.name), 'lookup'])
+        expect(tools.filter(tool => tool.mcpURL === 'internal:folder').map(tool => tool.name)).toEqual(['folder_list', 'folder_read', 'folder_search'])
+        for (const key of FOLDER_KEYS) {
+            expect(advertised.has(key)).toBe(true)
+        }
+        expect(advertised.size).toBe(WORKSPACE_TOOLS.length + FOLDER_READ_TOOLS.length + 1)
+    })
+
+    test('F31 a hybrid run is never offered a folder tool, even with a folder', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'hybrid', workspace: { id: 'w1' }, folder: FOLDER })
 
         expect(tools.filter(tool => tool.mcpURL !== 'internal:workspace')).toEqual([])
+        expect(FOLDER_KEYS.some(key => advertised.has(key))).toBe(false)
+    })
+
+    test('F31 a folder of another workspace, no folder and a null folder offer none', () => {
+        for (const folder of [{ workspaceId: 'w2', canon: 'C:\\x' }, null, undefined]) {
+            const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder })
+
+            expect(tools.filter(tool => tool.mcpURL !== 'internal:workspace')).toEqual([])
+        }
+    })
+
+    test('no workspace offers no folder tool even with a folder', () => {
+        const { tools, advertised } = advertisedFor({ mode: 'utility', workspace: null, folder: FOLDER })
+
+        expect(tools).toEqual([])
+        expect(advertised.size).toBe(0)
     })
 })
