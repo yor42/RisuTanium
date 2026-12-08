@@ -24,6 +24,7 @@
     import { effectiveMemory } from "../../ts/parser/chatToggleScope";
     import { chroMemoryEmbedder } from "../../ts/process/memory/chroMemory/denseEmbedder";
     import { prefetchChroMemoryVectors, releaseChroMemoryPrefetch } from "../../ts/process/memory/chroMemory/shadow";
+    import { startChatTokenPrewarm } from "../../ts/tokenizerPrewarm";
     import { runChatScreenshot } from "src/ts/chatScreenshot";
     import { alertError, showHypaV2Alert } from "../../ts/alert";
     import CreatorQuote from "./CreatorQuote.svelte";
@@ -150,6 +151,21 @@
         if (chroMemoryModeOf(DBState.db, effectiveMemory(owner, chat), settings) !== 'inject') return
         prefetchChroMemoryVectors({ ownerId, chatId, ltmSettings: settings, embedder: chroMemoryEmbedder })
         return () => releaseChroMemoryPrefetch(ownerId, chatId)
+    })
+
+    // Opening a chat warms its token counts in idle slices, so the first send after a cold start finds them cached.
+    // Only the chat's identity is tracked; leaving the chat or editing it does not restart the run.
+    $effect(() => {
+        const chat = currentChatObj
+        if (!chat) return
+        const texts = untrack(() => {
+            const out: string[] = []
+            const messages = chat.message ?? []
+            for (let i = messages.length - 1; i >= 0; i--) out.push(messages[i].data)
+            return out
+        })
+        const run = startChatTokenPrewarm(texts)
+        return () => run.cancel()
     })
 
     const composerSurface = createComposerSurface({ character: () => currentCharacter, chat: () => currentChatObj })
