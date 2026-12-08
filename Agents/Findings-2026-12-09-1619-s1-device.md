@@ -96,3 +96,9 @@ No regression was found in a phase the tickets touch. The one worse number (warm
 - The chat is the manifest's 5000-message chat by order, not verified in the app. The Home character count (51 against 53) was not investigated.
 - No forced-English-fallback row, no Settings first-open row, no home-bench run value (not asked).
 
+
+## Device rows owed (not run here)
+
+The APK of this run was built from `eaa0d42a1` before lane A's note arrived, so these two rows are owed to their own sessions or a later batch:
+- T7 #1631 (tokenizer worker, merged as PR #1647, after the measured build): on a real WebView, the worker and the tiktoken wasm start, a send gives the same token counts, heap after a send and after 5 minutes idle.
+- T4 #1628 (Argon2id worker, PR #1649, not merged): Note 9 gap probe, 128 MiB t=3 password export and restore n=3, wall time, PSS before, peak and 5 s after, with the real Worker and with the fallback; needs a separate build of branch `claude/1628-t4`.
