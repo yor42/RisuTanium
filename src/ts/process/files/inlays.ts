@@ -107,7 +107,7 @@ export async function postInlayAsset(img:{
         }
     }
 
-    const extention = img.name.split('.').at(-1)
+    const extention = img.name.split('.').at(-1)?.toLowerCase() ?? ''
     const imgObj = new Image()
     // A Blob (a picked File) is wrapped, not copied, so an attachment never exists twice in memory.
     const partOf = (): BlobPart => img.data instanceof Blob ? img.data : asBuffer(img.data)

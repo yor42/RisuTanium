@@ -68,6 +68,28 @@ describe('an audio or video file over the attachment limit', () => {
     })
 })
 
+describe('a dropped or pasted file', () => {
+    test('with onRefused, an over-limit file is handed to the caller and no dialog opens', async () => {
+        vi.mocked(postInlayAsset).mockResolvedValue({ refused: 'too-large', name: 'clip.mp4', limit: 200 * 1024 * 1024 })
+        const onRefused = vi.fn()
+        const results = await postChatFile({ name: 'clip.mp4', data: new Blob(['x']) }, null, null, null, { onRefused })
+        expect(results).toEqual([])
+        expect(onRefused).toHaveBeenCalledWith('clip.mp4', 200 * 1024 * 1024)
+        expect(alertError).not.toHaveBeenCalled()
+    })
+
+    test('an upper-case extension is dispatched like its lower-case form', async () => {
+        vi.mocked(postInlayAsset).mockResolvedValue('inlay-id')
+        expect(await postChatFile({ name: 'PHOTO.PNG', data: new Uint8Array(1) })).toEqual([{ data: 'inlay-id', type: 'asset' }])
+    })
+
+    test('an extension the inlay store cannot write is not dispatched as media', async () => {
+        vi.mocked(postInlayAsset).mockResolvedValue('inlay-id')
+        expect(await postChatFile({ name: 'clip.avi', data: new Uint8Array(1) })).toEqual([])
+        expect(postInlayAsset).not.toHaveBeenCalled()
+    })
+})
+
 describe('a .po job and the per-chat send gate', () => {
     const PO = 'msgid "hello"\nmsgstr ""\n\n'
     const own = { chaId: 'char-a', chatId: 'chat-a' }

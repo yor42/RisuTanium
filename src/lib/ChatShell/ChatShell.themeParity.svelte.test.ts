@@ -333,16 +333,6 @@ function waitingStream(chunk: string): ReadableStream<{ data: string }> {
     })
 }
 
-class FakeReader {
-    static instances: FakeReader[] = []
-    result: ArrayBuffer | null = null
-    onload: (() => void) | null = null
-    onerror: (() => void) | null = null
-    onabort: (() => void) | null = null
-    constructor() { FakeReader.instances.push(this) }
-    readAsArrayBuffer(): void {}
-}
-
 function pasteImage(field: HTMLTextAreaElement): void {
     const event = new Event('paste', { bubbles: true, cancelable: true })
     Object.defineProperty(event, 'clipboardData', { value: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => new File(['a'], 'a.png', { type: 'image/png' }) }] } })
@@ -359,8 +349,6 @@ beforeEach(() => {
     processScriptFullMock.mockImplementation(async (_char: unknown, text: string) => ({ data: text, emoChanged: false }))
     preLoadChatMock.mockReset()
     preLoadChatMock.mockResolvedValue('ok')
-    FakeReader.instances = []
-    vi.stubGlobal('FileReader', FakeReader)
     composerDrafts.resetComposerDraftsForTests()
     resetComposerActionsForTests()
     resetLocalDraftsForTest()
@@ -402,7 +390,7 @@ describe('guard: setting the theme to waifu hands a busy chat from the new shell
         const upload = deferred<Array<{ type: 'asset', data: string }>>()
         postChatFileMock.mockImplementation(() => upload.promise)
         pasteImage(newInput()!)
-        expect(FakeReader.instances).toHaveLength(1)
+        expect(postChatFileMock).toHaveBeenCalledTimes(1)
         expect(pendingChatFileUploads()).toBe(1)
         expect(requestStopDelete(liveOwner(), liveChat(), reply, 'one')).toBe(true)
         expect(isStopDeletePending({ chaId: CHA_ID, chatId: CHAT_ID })).toBe(true)
@@ -416,8 +404,6 @@ describe('guard: setting the theme to waifu hands a busy chat from the new shell
         expect(datas()).toEqual(['Welcome', 'prompt', ''])
 
         // The upload that began in the new shell lands in the draft the old shell shows.
-        FakeReader.instances[0].result = new ArrayBuffer(1)
-        FakeReader.instances[0].onload?.()
         upload.resolve([{ type: 'asset', data: 'asset-uploaded' }])
         await until(() => pendingChatFileUploads() === 0, 'the upload to finish')
         await until(() => composerDrafts.peek(KEY).fileInput.includes('asset-uploaded'), 'the upload to land in the draft')

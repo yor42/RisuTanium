@@ -35,6 +35,8 @@ vi.mock('../../ts/process/chatOrigin', () => ({ beginWork: vi.fn(), originOf: (o
 vi.mock('../../ts/chatShell/stopDelete.svelte', () => ({
     isStopDeletePending: (origin?: { chaId: string, chatId: string } | null) => origin ? origin.chatId === pendingDelete.chatId : pendingDelete.chatId !== null,
 }))
+const toasts: Array<{ kind?: string, text: string }> = []
+vi.mock('../../ts/toast/toastHost.svelte', () => ({ postToast: (init: { kind?: string, text: string }) => { toasts.push(init) } }))
 vi.mock('../../ts/process/files/multisend', () => ({ postChatFile }))
 vi.mock('../../ts/parser/parser.svelte', () => ({ hasher: (value: string) => value, risuChatParser: (value: string) => value, assetRegex: /{{asset:[^}]+}}/g }))
 vi.mock('../../ts/parser/chatML', () => ({ parseChatML: () => [] }))
@@ -47,6 +49,8 @@ vi.mock('../../lang', () => ({ language: {
     chatShellRemoveAttachment: 'Remove attachment', enterKey: 'Enter key',
     chatShellStickers: 'Stickers', chatShellOnThisDevice: 'On this device', chatShellOnThisDeviceHelp: 'Other devices keep their own setting.',
     chatShellAttachingFile: (name: string, written: string, total: string) => `Attaching ${name}: ${written} / ${total} MiB`,
+    chatShellAttachReasonType: 'unsupported type', chatShellAttachReasonSize: (size: string) => `over ${size} MB`, chatShellAttachReasonFailed: 'could not be attached',
+    chatShellAttachSkipped: (files: string) => `Not attached: ${files}.`, chatShellAttachSupported: (types: string) => `Supported types: ${types}.`,
     chatShellEnterAutomatic: 'Automatic', chatShellEnterSend: 'Send', chatShellEnterNewline: 'New line', postFile: 'Post File',
 } }))
 
@@ -59,6 +63,7 @@ afterEach(async () => {
     resetLocalDraftsForTest()
     drafts.resetComposerDraftsForTests()
     pendingDelete.chatId = null
+    toasts.length = 0
     sendMain.mockClear(); abortChat.mockClear(); stopComposerWorkIn.mockClear(); postChatFile.mockClear()
     work.shown = false
     work.window = false
@@ -428,38 +433,148 @@ describe('ShellComposer draft and actions', () => {
         flushSync()
         expect(input().readOnly).toBe(false)
     })
-    test('paste counts the FileReader until load, error, or abort settles', async () => {
-        const readers: FakeReader[] = []
-        class FakeReader {
-            result: ArrayBuffer | null = null
-            onload: (() => void) | null = null
-            onerror: (() => void) | null = null
-            onabort: (() => void) | null = null
-            constructor() { readers.push(this) }
-            readAsArrayBuffer(): void {}
-        }
-        vi.stubGlobal('FileReader', FakeReader)
+    test('paste counts the upload until the attach settles, whether it resolves or throws', async () => {
         const node = await show()
         const input = node.querySelector<HTMLTextAreaElement>('[data-part="chat-composer-input"]')
         expect(input).not.toBeNull()
         if (!input) return
         const paste = () => {
             const event = new Event('paste', { bubbles: true, cancelable: true })
-            Object.defineProperty(event, 'clipboardData', { value: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => new File(['a'], 'a.png', { type: 'image/png' }) }] } })
+            Object.defineProperty(event, 'clipboardData', { value: { types: ['Files'], items: [{ kind: 'file', type: 'image/png', getAsFile: () => new File(['a'], 'a.png', { type: 'image/png' }) }] } })
             input.dispatchEvent(event)
         }
+        let finish!: () => void
+        postChatFile.mockImplementationOnce(async () => {
+            await new Promise<void>((resolve) => { finish = resolve })
+            return [{ type: 'asset' as const, data: 'asset-id' }]
+        })
         paste()
         expect(pendingChatFileUploads()).toBe(1)
-        readers[0].result = new ArrayBuffer(1)
-        readers[0].onload?.()
-        await Promise.resolve(); await Promise.resolve()
+        finish()
+        await new Promise((resolve) => setTimeout(resolve, 0))
         expect(pendingChatFileUploads()).toBe(0)
         expect(drafts.peek({ chaId: 'c', chatId: 'chat' }).fileInput).toContain('asset-id')
-        paste(); expect(pendingChatFileUploads()).toBe(1)
-        readers[1].onerror?.(); expect(pendingChatFileUploads()).toBe(0)
-        paste(); expect(pendingChatFileUploads()).toBe(1)
-        readers[2].onabort?.(); expect(pendingChatFileUploads()).toBe(0)
+        postChatFile.mockImplementationOnce(async () => { throw new Error('write failed') })
+        paste()
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(pendingChatFileUploads()).toBe(0)
         expect(typeof postChatFile.mock.calls[0][3]).toBe('function')
+    })
+
+    describe('drop over the composer', () => {
+        function dropEvent(type: 'dragover' | 'drop', files: File[], types: string[] = ['Files']) {
+            const event = new Event(type, { bubbles: true, cancelable: true })
+            Object.defineProperty(event, 'dataTransfer', { value: { types, files, dropEffect: 'none' } })
+            return event
+        }
+        async function withWindowListener() {
+            const reached = vi.fn()
+            document.addEventListener('drop', reached)
+            document.addEventListener('dragover', reached)
+            const node = await show()
+            return { node, reached, done: () => { document.removeEventListener('drop', reached); document.removeEventListener('dragover', reached) } }
+        }
+        const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+        test('attaches every dropped file with the picker semantics and never lets the window import it', async () => {
+            const { node, reached, done } = await withWindowListener()
+            const input = node.querySelector<HTMLTextAreaElement>('[data-part="chat-composer-input"]')!
+            input.value = 'find this'
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+            const over = dropEvent('dragover', [])
+            input.dispatchEvent(over)
+            expect(over.defaultPrevented).toBe(true)
+            expect((over as unknown as { dataTransfer: { dropEffect: string } }).dataTransfer.dropEffect).toBe('copy')
+            const drop = dropEvent('drop', [new File(['a'], 'a.PNG'), new File(['b'], 'b.txt'), new File(['c'], 'c.mp3')])
+            input.dispatchEvent(drop)
+            await settled()
+            done()
+            expect(drop.defaultPrevented).toBe(true)
+            expect(reached).not.toHaveBeenCalled()
+            expect(postChatFile.mock.calls.map((call) => (call[0] as { name: string }).name)).toEqual(['a.PNG', 'b.txt', 'c.mp3'])
+            expect((postChatFile.mock.calls[0][0] as { data: unknown }).data).toBeInstanceOf(File)
+            expect(postChatFile.mock.calls.every((call) => (call[4] as { queryText: string }).queryText === 'find this')).toBe(true)
+            expect(drafts.peek({ chaId: 'c', chatId: 'chat' }).fileInput).toEqual(['asset-id', 'asset-id', 'asset-id'])
+            expect(toasts).toHaveLength(0)
+        })
+
+        test('an unsupported file attaches nothing and is named with the supported types; the rest of the drop still attaches', async () => {
+            const { node, done } = await withWindowListener()
+            node.querySelector('[data-part="chat-composer-input"]')!.dispatchEvent(dropEvent('drop', [new File(['a'], 'doc.pdf'), new File(['b'], 'ok.png')]))
+            await settled()
+            done()
+            expect(postChatFile).toHaveBeenCalledTimes(1)
+            expect(toasts).toHaveLength(1)
+            expect(toasts[0].text).toContain('doc.pdf (unsupported type)')
+            expect(toasts[0].text).toContain('Supported types: JPG')
+        })
+
+        test('an over-limit file is reported in the one summary, not as a dialog, and the next file still attaches', async () => {
+            postChatFile.mockImplementationOnce(async (...args: unknown[]) => {
+                (args[4] as { onRefused: (name: string, limit: number) => void }).onRefused('big.mp4', 1024 * 1024 * 1024)
+                return []
+            })
+            const { node, done } = await withWindowListener()
+            node.querySelector('[data-part="chat-composer-input"]')!.dispatchEvent(dropEvent('drop', [new File(['a'], 'big.mp4'), new File(['b'], 'ok.png')]))
+            await settled()
+            done()
+            expect(drafts.peek({ chaId: 'c', chatId: 'chat' }).fileInput).toEqual(['asset-id'])
+            expect(toasts.map((toast) => toast.text)).toEqual(['Not attached: big.mp4 (over 1024 MB).'])
+        })
+
+        test('a locked composer ignores the drop but still keeps the window from importing it', async () => {
+            work.lockedChats = ['chat']
+            const { node, reached, done } = await withWindowListener()
+            const input = node.querySelector('[data-part="chat-composer-input"]')!
+            const over = dropEvent('dragover', [])
+            input.dispatchEvent(over)
+            expect((over as unknown as { dataTransfer: { dropEffect: string } }).dataTransfer.dropEffect).toBe('none')
+            input.dispatchEvent(dropEvent('drop', [new File(['a'], 'a.png')]))
+            await settled()
+            done()
+            expect(reached).not.toHaveBeenCalled()
+            expect(postChatFile).not.toHaveBeenCalled()
+            expect(toasts).toHaveLength(0)
+        })
+
+        test('an in-app drag and a non-file drag are left to their own handlers', async () => {
+            const { node, reached, done } = await withWindowListener()
+            const input = node.querySelector('[data-part="chat-composer-input"]')!
+            const internal = dropEvent('drop', [new File(['a'], 'a.png')], ['Files', 'application/x-risu-app-internal-drag'])
+            const text = dropEvent('drop', [], ['text/plain'])
+            input.dispatchEvent(internal)
+            input.dispatchEvent(text)
+            await settled()
+            done()
+            expect(internal.defaultPrevented).toBe(false)
+            expect(text.defaultPrevented).toBe(false)
+            expect(reached).toHaveBeenCalledTimes(2)
+            expect(postChatFile).not.toHaveBeenCalled()
+        })
+
+        test('paste takes supported files of any kind and leaves text pastes alone', async () => {
+            const node = await show()
+            const input = node.querySelector('[data-part="chat-composer-input"]')!
+            const paste = (items: unknown[], types: string[]) => {
+                const event = new Event('paste', { bubbles: true, cancelable: true })
+                Object.defineProperty(event, 'clipboardData', { value: { types, items } })
+                input.dispatchEvent(event)
+                return event
+            }
+            const fileItem = (name: string, type = '') => ({ kind: 'file', type, getAsFile: () => new File(['a'], name, { type }) })
+            const textOnly = paste([{ kind: 'string', type: 'text/plain', getAsFile: () => null }], ['text/plain'])
+            expect(textOnly.defaultPrevented).toBe(false)
+            const mixed = paste([fileItem('a.wav'), fileItem('b.txt')], ['Files'])
+            expect(mixed.defaultPrevented).toBe(true)
+            await settled()
+            expect(postChatFile.mock.calls.map((call) => (call[0] as { name: string }).name)).toEqual(['a.wav', 'b.txt'])
+            const unsupportedWithText = paste([fileItem('a.zip'), { kind: 'string', type: 'text/plain', getAsFile: () => null }], ['Files', 'text/plain'])
+            expect(unsupportedWithText.defaultPrevented).toBe(false)
+            expect(toasts).toHaveLength(0)
+            const unsupportedAlone = paste([fileItem('a.zip')], ['Files'])
+            expect(unsupportedAlone.defaultPrevented).toBe(true)
+            expect(toasts[0].text).toContain('a.zip (unsupported type)')
+        })
     })
 
     describe('the attach chip', () => {

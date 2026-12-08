@@ -14,6 +14,7 @@
     import * as composerDrafts from '../../ts/process/composerDrafts.svelte'
     import { COMPOSER_DRAFT_KIND, registerDraft, unregisterDraft } from '../../ts/localDrafts'
     import { postChatFile } from '../../ts/process/files/multisend'
+    import { attachPlanned, filesOfClipboard, filesOfTransfer, isFileDrag, planFiles, reportSkipped, type AttachableFile, type SkippedFile } from '../../ts/process/files/attachFiles'
     import { originOf, type OriginHint } from '../../ts/process/chatOrigin'
     import { isStopDeletePending } from '../../ts/chatShell/stopDelete.svelte'
     import { shellGenerationSource } from '../../ts/chatShell/sendFailure.svelte'
@@ -139,34 +140,53 @@
         })
     }
 
-    function paste(event: ClipboardEvent): void {
-        if (shownLocked) return
-        const items = event.clipboardData?.items
-        if (!items) return
-        for (const item of items) {
-            if (item.kind !== 'file' || !item.type.startsWith('image')) continue
-            const file = item.getAsFile()
-            if (!file) continue
-            event.preventDefault()
+    // The key, hint and search text are read once, when the drop or paste lands, so every file of the batch goes to the chat it began in.
+    async function attachBatch(accepted: AttachableFile[], skipped: SkippedFile[]): Promise<void> {
+        let all = skipped
+        if (accepted.length > 0) {
             const key = surface.resolveDraftKeyForWrite()
             const hint = originHint()
-            const reader = new FileReader()
+            const queryText = composerDrafts.peek(key).messageInput
             const settle = beginChatFileUpload()
-            reader.onload = async () => {
-                try {
-                    if (reader.result instanceof ArrayBuffer) {
-                        const data = new Uint8Array(reader.result)
-                        appendResults(await trackChatFileAttachment(key, (report) => postChatFile({ name: file.name, data }, key, hint, report)), key)
-                    }
-                } finally {
-                    settle()
-                }
+            try {
+                all = await attachPlanned(accepted, skipped, async (item, onRefused) => {
+                    appendResults(await trackChatFileAttachment(key, (report) => postChatFile({ name: item.name, data: item.file }, key, hint, report, { queryText, onRefused })), key)
+                })
+            } finally {
+                settle()
             }
-            reader.onerror = settle
-            reader.onabort = settle
-            try { reader.readAsArrayBuffer(file) }
-            catch (error) { settle(); throw error }
         }
+        reportSkipped(all)
+    }
+
+    function paste(event: ClipboardEvent): void {
+        if (shownLocked) return
+        const clipboard = event.clipboardData
+        const files = filesOfClipboard(clipboard)
+        if (files.length === 0) return
+        const { accepted, skipped } = planFiles(files)
+        // A clipboard that also carries text keeps pasting it unless a file was taken.
+        if (accepted.length === 0 && Array.from(clipboard?.types ?? []).includes('text/plain')) return
+        event.preventDefault()
+        void attachBatch(accepted, skipped)
+    }
+
+    function dragover(event: DragEvent): void {
+        if (!isFileDrag(event.dataTransfer)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = shownLocked ? 'none' : 'copy'
+    }
+
+    // A drop over the composer is always an attach: stopping it here keeps the window's import handler from seeing it.
+    function drop(event: DragEvent): void {
+        if (!isFileDrag(event.dataTransfer)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (shownLocked) return
+        const { accepted, skipped } = planFiles(filesOfTransfer(event.dataTransfer))
+        if (accepted.length === 0 && skipped.length === 0) return
+        void attachBatch(accepted, skipped)
     }
 
     async function postFile(): Promise<void> {
@@ -220,7 +240,8 @@
     }
 </script>
 
-<div data-part="chat-composer">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div data-part="chat-composer" ondragover={dragover} ondrop={drop}>
     <!-- The tab is the root's first child and is positioned against the root, so it stays above the extras strip and the translate box. -->
     <button type="button" data-part="chat-composer-persona" data-kind="tab" aria-haspopup="menu" aria-expanded={personaexpanded} aria-describedby={personaHintId} onclick={(event) => onpersona(event.currentTarget)}><span>{language.asPersona(personaName)}</span><ChevronUpIcon aria-hidden="true" /></button>
     <span id={personaHintId} hidden>{language.chatShellChoosePersona}</span>
