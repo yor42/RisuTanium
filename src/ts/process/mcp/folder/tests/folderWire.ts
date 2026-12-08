@@ -28,7 +28,7 @@ export interface FolderWire {
     /** The command names only, in order. */
     names(): string[]
     /** The answer to a folder command; replace it per test (the default is `defaultFolderReply`). */
-    reply: (cmd: string, args: unknown) => FolderAnswer
+    reply: (cmd: string, args: unknown, options?: unknown) => FolderAnswer
     uninstall(): void
 }
 
@@ -70,7 +70,7 @@ export function installFolderWire(os: WireOs = 'windows'): FolderWire {
             return await original(cmd, args, options)
         }
         calls.push({ cmd, args })
-        const answer = await folderWire.reply(cmd, args)
+        const answer = await folderWire.reply(cmd, args, options)
         if (answer instanceof RejectWith) {
             throw answer.value
         }

@@ -24,8 +24,9 @@ import {
  * whole. Additive fields never bump `v`. A config this build cannot read is kept as it is: every mutator refuses it, a run
  * enables nothing from it and its deny rules deny everything. Enabled MCP servers are references too (`enabledMcp`). The
  * `hooks` block is typed in `hookRules.ts`, read through `readHooks` and written only by the hook mutators below, which
- * keep unknown, newer and blocking data verbatim. The reserved key `folder` is neither typed nor read. It and any unknown
- * key survive every write because each mutator spreads the old object.
+ * keep unknown, newer and blocking data verbatim. The reserved key `folder` holds only a display label of the folder used on
+ * some device (`{v:1,label}`), read by `readWorkspaceFolderLabel` and written by `setWorkspaceFolderLabel`; it is never a
+ * path and never grants anything. It and any unknown key survive every write because each mutator spreads the old object.
  */
 
 export interface SkillRef {
@@ -579,6 +580,85 @@ export function setWorkspacePresetId(workspaceId: string, presetId: string | nul
         next.presetId = presetId
     }
     return commitConfig(target, next)
+}
+
+// ---- folder label ----
+
+/** The most code points a folder label is stored and shown with. */
+export const FOLDER_LABEL_MAX = 80
+
+/** What the record says about the folder of a workspace; the path itself is never in the record. */
+export type FolderLabelRead =
+    | { kind: 'none' }
+    | { kind: 'label', label: string }
+    | { kind: 'other' }
+
+export type FolderLabelResult = ConfigMutationResult | { ok: false, reason: 'folder-kept' }
+
+/** A label is a display name: non-empty, no path separator, no colon, no control character. */
+function validFolderLabel(label: unknown): label is string {
+    return typeof label === 'string' && label !== '' && !/[/\\:]/.test(label) && !/[\u0000-\u001f\u007f-\u009f]/.test(label)
+}
+
+function clipFolderLabel(label: string): string {
+    const points = Array.from(label)
+    return points.length > FOLDER_LABEL_MAX ? points.slice(0, FOLDER_LABEL_MAX).join('') : label
+}
+
+function isV1Folder(value: unknown): value is Record<string, unknown> {
+    return isPlainObject(value) && value.v === 1
+}
+
+/**
+ * The record's note of which folder this workspace used on another device: only a v1 object with a valid label reads as a
+ * label. A missing key reads as none; any other value (a newer version, another shape, an invalid label, an unreadable
+ * config) reads as other and is shown as not bound. The path, the run owner and the gate never depend on it. Never throws.
+ */
+export function readWorkspaceFolderLabel(config: unknown): FolderLabelRead {
+    try {
+        const gate = classifyConfig(config)
+        if (gate.kind === 'unreadable') {
+            return { kind: 'other' }
+        }
+        if (gate.kind !== 'readable' || !Object.hasOwn(gate.config, 'folder')) {
+            return { kind: 'none' }
+        }
+        const folder = gate.config.folder
+        return isV1Folder(folder) && validFolderLabel(folder.label) ? { kind: 'label', label: clipFolderLabel(folder.label) } : { kind: 'other' }
+    } catch {
+        return { kind: 'other' }
+    }
+}
+
+/**
+ * Writes the folder label of a workspace (`{v:1,label}` plus any extra keys a v1 value already holds), or removes the v1
+ * value with null. A `folder` value that is not v1-shaped (newer, another shape) is kept as it is and the write answers
+ * `folder-kept`. A label that is not a plain display name is `bad-entry`. Other config keys survive.
+ */
+export function setWorkspaceFolderLabel(workspaceId: string, label: string | null): FolderLabelResult {
+    const target = liveTarget(workspaceId)
+    if (isRefusal(target)) {
+        return target
+    }
+    const stored = target.stored
+    const existing: unknown = stored !== undefined && Object.hasOwn(stored, 'folder') ? stored.folder : undefined
+    const has = stored !== undefined && Object.hasOwn(stored, 'folder')
+    if (has && !isV1Folder(existing)) {
+        return { ok: false, reason: 'folder-kept' }
+    }
+    if (label === null) {
+        if (!has) {
+            return { ok: true }
+        }
+        const next = baseOf(target)
+        delete next.folder
+        return commitConfig(target, next)
+    }
+    if (!validFolderLabel(label)) {
+        return refuse('bad-entry')
+    }
+    const extras = isV1Folder(existing) ? existing : {}
+    return commitConfig(target, { ...baseOf(target), folder: { ...extras, v: 1, label: clipFolderLabel(label) } })
 }
 
 function denyField(list: DenyListName): 'denyTools' | 'denyPaths' {

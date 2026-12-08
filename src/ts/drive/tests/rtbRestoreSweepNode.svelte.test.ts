@@ -248,6 +248,7 @@ async function install(ready: ReturnType<typeof readyOf>, page: Page): Promise<R
         copy: async () => ({ kind: 'copied', facts: { assetsWritten: 0, assetsPresent: 0, skippedAssets: [], inlays: { written: 0, skipped: [], changed: false } } }),
         sideBackends: loggingSideBackends([]),
         clearToolGrants: async () => ({ ok: true, release: () => { } }),
+        clearFolderConsent: async () => ({ ok: true, release: () => { } }),
         error: (text) => { page.errors.push(text) },
         wait: () => { },
     })
@@ -434,6 +435,7 @@ describe('another operation\'s marker met while the restore opens its own (Wait 
             },
             sideBackends: loggingSideBackends([]),
             clearToolGrants: async () => ({ ok: true, release: () => { } }),
+            clearFolderConsent: async () => ({ ok: true, release: () => { } }),
             error: (text) => { page.errors.push(text) },
             wait: () => { },
         })

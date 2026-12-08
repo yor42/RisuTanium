@@ -69,6 +69,7 @@
             case "deny-list": return text.why.denyList;
             case "hook": return text.why.hook;
             case "floor": return text.why.floor;
+            case "folder-missing": return text.why.folderMissing;
             case "audit-unwritable": return text.why.auditUnwritable;
             default: return "";
         }

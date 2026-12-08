@@ -1,0 +1,328 @@
+// @vitest-environment happy-dom
+/**
+ * The real folder in a Utility send (`runSend`, #1269 T6-2b): the run owner resolves the folder from device consent and
+ * the native root check, offers the folder read tools only to a Utility run whose workspace has a usable folder, and shows one
+ * toast when a bound folder cannot be found.
+ *
+ * Real: the conversation engine, `runSend`, `advertisedFor`, the folder consent over an in-memory byte store, the folder
+ * backend and the gate, with the folder commands answered at the invoke wire (native reply shapes and codes).
+ * MOCKED: the model request, the workspace-server listing, the toast, the byte store.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { ByteStore } from 'src/ts/storage/store/contract'
+
+const h = vi.hoisted(() => ({
+    request: vi.fn(),
+    toast: vi.fn(),
+    store: null as ByteStore | null,
+}))
+
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('src/ts/alertPrompts', () => ({ queueNotice: () => { } }))
+vi.mock('src/ts/platform', () => ({ isTauri: false, isNodeServer: false }))
+vi.mock('../../request/request', () => ({ requestChatDataMain: h.request }))
+vi.mock('../../../alert', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../alert')>()), alertToast: h.toast }))
+vi.mock('../../../stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: -1 } }))
+vi.mock('../runServerTools', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../runServerTools')>()),
+    listWorkspaceServerTools: async () => ({ tools: [], notices: [] }),
+}))
+
+import { language } from 'src/lang'
+import { LLMFormat } from '../../../model/types'
+import { setPageStorageMode } from '../../../storage/pageStorageMode'
+import type { WireOs } from '../../../storage/tests/tauriWireFake'
+import { DBState } from '../../../stores.svelte'
+import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
+import { bindFolder, FOLDER_CONSENT_KEY, resetFolderConsentForTests, unbindFolder } from '../../mcp/folder/folderConsent'
+import { installFolderWire, RejectWith, type FolderWire } from '../../mcp/folder/tests/folderWire'
+import { FOLDER_READ_TOOLS } from '../../mcp/folderclient'
+import { authorizeToolCall } from '../../mcp/toolAuthorize'
+import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
+import { advertisedToolKey, refusedToolContent, type ToolLoopState } from '../../request/toolLoop'
+import { setWorkspaceFolderLabel } from '../workspace/workspaceConfig'
+import { newUtilityConversation, resolveRunFolder, sendUtility, setUtilityWorkspace, stopUtility, utilityConversation } from '../utilityConversation.svelte'
+
+type Sent = {
+    formated: Array<{ role: string, content: string }>
+    tools: Array<{ name: string, mcpURL?: string }>
+    toolLoop?: ToolLoopState
+}
+
+const CANARY = 'CANARY-ROOT-9d3f2a'
+const CANON = `C:\\work\\${CANARY}`
+const FOLDER_NAMES = FOLDER_READ_TOOLS.map((tool) => tool.name)
+
+let store: MemoryByteStore
+let fw: FolderWire
+/** What a run saw at request time: the loop's folder and advertised set together. */
+let atRequest: Array<{ folder: unknown, advertised: ReadonlySet<string> | undefined }> = []
+
+function seedDb(): void {
+    ;(DBState as unknown as { db: unknown }).db = {
+        customAPIFormat: LLMFormat.OpenAICompatible,
+        useInstructPrompt: false,
+        taskPresets: [{ id: 'p1', name: 'Fixer', instructions: 'Fix it.', model: 'gpt4o', persona: 'A persona.' }],
+        utilityWorkspaces: [{ id: 'w1', name: 'W', createdAt: 1, files: [{ id: 'f0', path: 'AGENTS.md', text: 'Be brief.', size: 9, mtime: 1 }] }],
+    }
+}
+
+const sent = (call = 0) => h.request.mock.calls[call][0] as Sent
+const toolNames = (call = 0) => sent(call).tools.map((tool) => tool.name)
+const checkRoots = () => fw.callsOf('folder_check_root')
+const folderTools = (call = 0) => sent(call).tools.filter((tool) => tool.mcpURL === 'internal:folder').map((tool) => tool.name)
+
+function useOs(os: WireOs): void {
+    fw.uninstall()
+    fw = installFolderWire(os)
+}
+
+/** What `check_root` answers: the reply of the native command, or a `RejectWith` of its code string. */
+function answerCheckRoot(answer: unknown): void {
+    fw.reply = (cmd) => cmd === 'folder_check_root' ? answer : { roots: 0, kept: true }
+}
+
+beforeEach(async () => {
+    store = createMemoryByteStore()
+    h.store = store
+    h.request.mockReset()
+    h.toast.mockReset()
+    atRequest = []
+    h.request.mockImplementation(async (request: Sent) => {
+        atRequest.push({ folder: request.toolLoop?.folder, advertised: request.toolLoop?.advertised })
+        return { type: 'success', result: 'done' }
+    })
+    resetFolderConsentForTests()
+    fw = installFolderWire('windows')
+    seedDb()
+    setPageStorageMode({ kind: 'store2' })
+    vi.spyOn(console, 'error').mockImplementation(() => { })
+    vi.spyOn(console, 'warn').mockImplementation(() => { })
+    utilityConversation.mode = 'utility'
+    await newUtilityConversation(async () => true)
+})
+
+afterEach(() => {
+    fw.uninstall()
+    utilityConversation.mode = 'utility'
+    vi.restoreAllMocks()
+})
+
+describe('F12b the folder tools need device consent and a present root', () => {
+    test('no binding: no folder tool, no folder on the loop, no native command, no toast; a model call to folder_read is refused no-folder', async () => {
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(toolNames()).toEqual(WORKSPACE_TOOLS.map((tool) => tool.name))
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(fw.calls).toEqual([])
+        expect(h.toast).not.toHaveBeenCalled()
+        expect(await authorizeToolCall('folder_read', { path: 'a.txt' }, { mcpURL: 'internal:folder', toolLoop: sent().toolLoop })).toEqual(refusedToolContent('folder_read'))
+    })
+
+    test('M19 a label from another device without consent gives no folder, no tool and no native command', async () => {
+        expect(setWorkspaceFolderLabel('w1', 'notes')).toEqual({ ok: true })
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(folderTools()).toEqual([])
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(fw.calls).toEqual([])
+        expect(h.toast).not.toHaveBeenCalled()
+    })
+
+    test('M54 consent that the native side does not honour (not-consented) gives no tool, no folder text and no toast', async () => {
+        await bindFolder('w1', CANON)
+        answerCheckRoot(new RejectWith('not-consented'))
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(checkRoots()).toHaveLength(1)
+        expect(folderTools()).toEqual([])
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(sent().formated.map((message) => message.content).join('\n').toLowerCase()).not.toContain('folder')
+        expect(h.toast).not.toHaveBeenCalled()
+    })
+
+    test('with consent and an ok check_root the read tools are offered after the workspace tools and the loop holds {workspace, canon}', async () => {
+        await bindFolder('w1', CANON)
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(toolNames()).toEqual([...WORKSPACE_TOOLS.map((tool) => tool.name), ...FOLDER_NAMES])
+        expect(folderTools()).toEqual(['folder_list', 'folder_read', 'folder_search'])
+        expect(sent().toolLoop?.folder).toEqual({ workspaceId: 'w1', canon: CANON })
+        expect(checkRoots()).toHaveLength(1)
+        expect(h.toast).not.toHaveBeenCalled()
+    })
+
+    test('an unbind after the run makes the next call no-folder', async () => {
+        await bindFolder('w1', CANON)
+        setUtilityWorkspace('w1')
+        await sendUtility('p1', 'go')
+        const loop = sent().toolLoop
+
+        expect(await unbindFolder('w1')).toMatchObject({ ok: true })
+
+        expect(await authorizeToolCall('folder_read', { path: 'a.txt' }, { mcpURL: 'internal:folder', toolLoop: loop })).toEqual(refusedToolContent('folder_read'))
+    })
+})
+
+describe('E4 the folder and the advertised set are set together', () => {
+    test('M-E4 at request time a run with a folder holds every read-tool key, and a run without one holds none', async () => {
+        await bindFolder('w1', CANON)
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(atRequest[0].folder).toEqual({ workspaceId: 'w1', canon: CANON })
+        for (const name of FOLDER_NAMES) {
+            expect(atRequest[0].advertised?.has(advertisedToolKey(name, 'internal:folder')), name).toBe(true)
+        }
+
+        await unbindFolder('w1')
+        await sendUtility('p1', 'again')
+
+        expect(atRequest[1].folder).toBeUndefined()
+        expect([...(atRequest[1].advertised ?? [])].some((key) => key.includes('folder_'))).toBe(false)
+    })
+
+    test('M-E4h a Hybrid run never resolves a folder: no check_root, no folder, no folder tool', async () => {
+        await bindFolder('w1', CANON)
+        utilityConversation.mode = 'hybrid'
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(checkRoots()).toEqual([])
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(folderTools()).toEqual([])
+        expect(h.toast).not.toHaveBeenCalled()
+    })
+})
+
+describe('F26/F27 a bound folder that cannot be found', () => {
+    test.each([
+        ['root-missing', new RejectWith('root-missing')],
+        ['io', new RejectWith('io')],
+        ['a malformed reply', 'nonsense'],
+    ])('M53 check_root %s: the run goes on with no folder tool and settles done, with one toast', async (_name, answer) => {
+        await bindFolder('w1', CANON)
+        answerCheckRoot(answer)
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(h.toast).toHaveBeenCalledTimes(1)
+        expect(h.toast).toHaveBeenCalledWith(language.utility.folderNotFoundNotice)
+        expect(folderTools()).toEqual([])
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(utilityConversation.turns.at(-1)?.state).toBe('done')
+    })
+
+    test('M-once each send that finds the folder missing toasts once', async () => {
+        await bindFolder('w1', CANON)
+        answerCheckRoot(new RejectWith('root-missing'))
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'one')
+        await sendUtility('p1', 'two')
+
+        expect(h.toast).toHaveBeenCalledTimes(2)
+    })
+
+    test('a Stop while the root is being checked ends the send with no request and no toast', async () => {
+        await bindFolder('w1', CANON)
+        let release: (value: unknown) => void = () => { }
+        const held = new Promise<unknown>((resolve) => { release = resolve })
+        fw.reply = (cmd) => cmd === 'folder_check_root' ? held : { roots: 0, kept: true }
+        setUtilityWorkspace('w1')
+
+        const pending = sendUtility('p1', 'go')
+        await vi.waitFor(() => expect(checkRoots()).toHaveLength(1))
+        stopUtility()
+        release(new RejectWith('root-missing'))
+        await pending
+
+        expect(h.request).not.toHaveBeenCalled()
+        expect(h.toast).not.toHaveBeenCalled()
+    })
+})
+
+describe('F19 / F28 where no folder is used', () => {
+    test('F19 android: a run reads no consent, sends no folder command, offers no folder tool and shows no toast', async () => {
+        await bindFolder('w1', CANON)
+        useOs('android')
+        const reads = vi.spyOn(store, 'read')
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(await resolveRunFolder('w1')).toEqual({ kind: 'unavailable' })
+        expect(fw.calls).toEqual([])
+        expect(reads).not.toHaveBeenCalled()
+        expect(folderTools()).toEqual([])
+        expect(h.toast).not.toHaveBeenCalled()
+    })
+
+    test('a read-only storage mode is unavailable and reads no consent', async () => {
+        await bindFolder('w1', CANON)
+        setPageStorageMode({ kind: 'read-only' } as never)
+        const reads = vi.spyOn(store, 'read')
+
+        expect(await resolveRunFolder('w1')).toEqual({ kind: 'unavailable' })
+
+        expect(reads).not.toHaveBeenCalled()
+        expect(fw.calls).toEqual([])
+    })
+
+    test('F18 a record whose folder value holds a path gives no folder and no tool', async () => {
+        ;(DBState.db.utilityWorkspaces as unknown as Array<{ config?: unknown }>)[0].config = { v: 1, folder: { path: CANON } }
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(folderTools()).toEqual([])
+        expect(sent().toolLoop?.folder).toBeUndefined()
+        expect(fw.calls).toEqual([])
+    })
+})
+
+describe('resolveRunFolder', () => {
+    test('maps consent plus the native check: bound, not-bound, missing', async () => {
+        expect(await resolveRunFolder('w1')).toEqual({ kind: 'not-bound' })
+
+        await bindFolder('w1', CANON)
+        expect(await resolveRunFolder('w1')).toEqual({ kind: 'bound', folder: { workspaceId: 'w1', canon: CANON } })
+
+        answerCheckRoot(new RejectWith('not-consented'))
+        expect(await resolveRunFolder('w1')).toEqual({ kind: 'not-bound' })
+
+        answerCheckRoot(new RejectWith('root-missing'))
+        expect(await resolveRunFolder('w1')).toEqual({ kind: 'missing' })
+    })
+
+    test('a consent file this build cannot read is not-bound and never throws', async () => {
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+
+        expect(await resolveRunFolder('w1')).toEqual({ kind: 'not-bound' })
+    })
+})
+
+describe('F20 the canon stays out of steps, records and the request text', () => {
+    test('a bound run leaves no canary or leaf in the request messages, the shown turns, the steps or the stored records', async () => {
+        await bindFolder('w1', CANON)
+        setUtilityWorkspace('w1')
+
+        await sendUtility('p1', 'go')
+
+        expect(sent().toolLoop?.folder?.canon).toBe(CANON)
+        const visible = JSON.stringify([sent().formated, sent().tools, utilityConversation.turns, utilityConversation.steps, DBState.db])
+        expect(visible).not.toContain(CANARY)
+        expect(visible).not.toContain('C:\\\\work')
+    })
+})

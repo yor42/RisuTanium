@@ -2,7 +2,6 @@ import { appFsMkdirAll } from "./storage/appFs"
 import { changeFullscreen, checkNullish, sleepForever } from "./util"
 import { markAppInitiatedReload } from "./reloadGuard"
 import localforage from "localforage"
-import { v4 as uuidv4 } from 'uuid';
 import { get } from "svelte/store";
 import { setDatabase, defaultSdDataFunc, getDatabase, type Database } from "./storage/database.svelte";
 import { applyUsageRetention } from "./usage/usageRetention";
@@ -43,6 +42,7 @@ import { startCharacterPutBack } from "./process/memory/characterPutBack";
 import { moduleUpdate } from "./process/modules";
 import { repairDatabaseIds } from "./process/chatIds";
 import { repairCharacterTree, repairPersonas } from "./storage/characterTreeRepair";
+import { stampPersonaIds } from "./personaList";
 import { sweepAllWriteTemps } from "./storage/tauriAtomicWrite";
 import { startInlayCopy } from "./process/files/inlayCopy";
 import { queueInlayCleanupForCharacters } from "./process/files/inlayCleanup";
@@ -737,10 +737,9 @@ async function checkNewFormat(): Promise<void> {
     // database; the mark makes the boot's normal save write it, and a read-only
     // page keeps it in memory.
     const personaRepair = repairPersonas(db);
-    db.personas = (db.personas ?? []).map((v) => {
-        v.id ??= uuidv4()
-        return v
-    });
+    // Ids are stamped here (missing, empty or repeated), not when the Personas page opens: the
+    // loadout save and the chat bindings resolve a persona by id.
+    const stampedPersonaIds = stampPersonaIds(db);
     const personaNotices: string[] = []
     if (personaRepair.dropped > 0) {
         personaNotices.push(language.personasRepairedNotice(personaRepair.dropped))
@@ -750,8 +749,10 @@ async function checkNewFormat(): Promise<void> {
     } else if (personaRepair.added === 'buffer') {
         personaNotices.push(language.personaSelectionMissingNotice)
     }
-    if (personaNotices.length > 0) {
+    if (stampedPersonaIds || personaNotices.length > 0) {
         markBootWrite()
+    }
+    if (personaNotices.length > 0) {
         alertToast(personaNotices.join(' '))
     }
 

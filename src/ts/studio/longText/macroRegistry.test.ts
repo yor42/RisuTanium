@@ -55,10 +55,10 @@ describe('real registry', () => {
 
     test('A3a-r1: usage is non-null wherever the description carries Usage::', () => {
         const withUsage = all.filter((e) => e.usage !== null)
-        // Pinned (update if the registry changes): 175 entries, 174 with a usage. The marker
+        // Pinned (update if the registry changes): 179 entries, 178 with a usage. The marker
         // is split off, so no summary keeps it and no entry is left with an empty usage.
-        expect(all).toHaveLength(175)
-        expect(withUsage).toHaveLength(174)
+        expect(all).toHaveLength(179)
+        expect(withUsage).toHaveLength(178)
         expect(all.filter((e) => e.summary.includes('Usage::'))).toHaveLength(0)
         for (const e of withUsage) {
             expect(e.usage, e.name).not.toBe('')

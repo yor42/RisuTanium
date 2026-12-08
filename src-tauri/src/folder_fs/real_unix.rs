@@ -6,16 +6,20 @@
 
 use std::ffi::{CStr, CString, OsStr, OsString};
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
-use super::{link_refused, FolderFs, Kind, Meta};
+use super::{link_refused, marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark};
 
 pub(crate) struct UnixDir {
     fd: OwnedFd,
+}
+
+pub(crate) struct UnixTemp {
+    file: File,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -46,7 +50,14 @@ fn meta_from_stat(st: &libc::stat) -> Meta {
     } else {
         Kind::Other
     };
-    Meta { kind, dev: st.st_dev as u64, ino: st.st_ino as u64, len: st.st_size as u64, attrs: 0 }
+    Meta {
+        kind,
+        dev: st.st_dev as u64,
+        ino: st.st_ino as u64,
+        len: st.st_size as u64,
+        attrs: 0,
+        perm: Some((st.st_mode as u32) & 0o7777),
+    }
 }
 
 fn fstat(fd: libc::c_int) -> io::Result<Meta> {
@@ -179,5 +190,162 @@ impl FolderFs for RealFs {
 
     fn read_into(&self, file: &mut File, buf: &mut [u8]) -> io::Result<usize> {
         file.read(buf)
+    }
+}
+
+/// `RENAME_NOREPLACE` of `renameat2` (the kernel's ABI value).
+#[cfg(target_os = "linux")]
+const RENAME_NOREPLACE: libc::c_uint = 1;
+
+fn errno() -> i32 {
+    io::Error::last_os_error().raw_os_error().unwrap_or(0)
+}
+
+impl FolderWriteFs for RealFs {
+    type Temp = UnixTemp;
+
+    fn create_temp(&self, dir: &UnixDir, name: &OsStr, mode: u32) -> io::Result<UnixTemp> {
+        let name = cstring(name.as_bytes())?;
+        let flags = libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: NUL-terminated name and an open directory descriptor; the variadic mode is a
+        // `c_uint` as `openat` reads it. The umask can only narrow these bits.
+        let fd = unsafe { libc::openat(dir.fd.as_raw_fd(), name.as_ptr(), flags, (mode & 0o777) as libc::c_uint) };
+        if fd < 0 {
+            return Err(open_error());
+        }
+        // SAFETY: `fd` was just returned by openat and is owned by nobody else.
+        Ok(UnixTemp { file: File::from(unsafe { OwnedFd::from_raw_fd(fd) }) })
+    }
+
+    fn write_temp(&self, temp: &mut UnixTemp, bytes: &[u8]) -> io::Result<()> {
+        temp.file.write_all(bytes)
+    }
+
+    fn sync_temp(&self, temp: &mut UnixTemp) -> io::Result<()> {
+        temp.file.sync_all()
+    }
+
+    fn set_mode(&self, temp: &mut UnixTemp, bits: u32) -> io::Result<()> {
+        // SAFETY: the descriptor is open and owned by `temp`.
+        if unsafe { libc::fchmod(temp.file.as_raw_fd(), (bits & 0o777) as libc::mode_t) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn final_path_temp(&self, _temp: &UnixTemp) -> Option<io::Result<PathBuf>> {
+        None
+    }
+
+    fn open_for_delete(&self, _dir: &UnixDir, _name: &OsStr) -> Option<io::Result<File>> {
+        None
+    }
+
+    fn rename_replace(&self, dir: &UnixDir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (cstring(from.as_bytes())?, cstring(to.as_bytes())?);
+        let fd = dir.fd.as_raw_fd();
+        // SAFETY: NUL-terminated names and an open directory descriptor.
+        if unsafe { libc::renameat(fd, from.as_ptr(), fd, to.as_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn rename_noreplace(&self, from_dir: &UnixDir, from: &OsStr, to_dir: &UnixDir, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (cstring(from.as_bytes())?, cstring(to.as_bytes())?);
+        // SAFETY: NUL-terminated names and open directory descriptors; `renameat2` takes exactly
+        // these five arguments.
+        let done = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                from_dir.fd.as_raw_fd(),
+                from.as_ptr(),
+                to_dir.fd.as_raw_fd(),
+                to.as_ptr(),
+                RENAME_NOREPLACE,
+            )
+        };
+        if done == 0 {
+            return Ok(());
+        }
+        let code = errno();
+        Err(if code == libc::EEXIST {
+            marked(OsMark::Exists)
+        } else if code == libc::EINVAL || code == libc::ENOSYS {
+            marked(OsMark::NoReplaceUnsupported)
+        } else {
+            io::Error::from_raw_os_error(code)
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn rename_noreplace(&self, from_dir: &UnixDir, from: &OsStr, to_dir: &UnixDir, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (cstring(from.as_bytes())?, cstring(to.as_bytes())?);
+        // SAFETY: NUL-terminated names and open directory descriptors.
+        let done = unsafe {
+            libc::renameatx_np(from_dir.fd.as_raw_fd(), from.as_ptr(), to_dir.fd.as_raw_fd(), to.as_ptr(), libc::RENAME_EXCL)
+        };
+        if done == 0 {
+            return Ok(());
+        }
+        let code = errno();
+        Err(if code == libc::EEXIST {
+            marked(OsMark::Exists)
+        } else if code == libc::ENOTSUP || code == libc::EINVAL {
+            marked(OsMark::NoReplaceUnsupported)
+        } else {
+            io::Error::from_raw_os_error(code)
+        })
+    }
+
+    /// Android and other Unix: no no-replace rename is compiled in, so a create falls
+    /// back to a link and a move is `unsupported-fs`.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn rename_noreplace(&self, _from_dir: &UnixDir, _from: &OsStr, _to_dir: &UnixDir, _to: &OsStr) -> io::Result<()> {
+        Err(marked(OsMark::NoReplaceUnsupported))
+    }
+
+    fn link_at(&self, dir: &UnixDir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        let (from, to) = (cstring(from.as_bytes())?, cstring(to.as_bytes())?);
+        let fd = dir.fd.as_raw_fd();
+        // SAFETY: NUL-terminated names and an open directory descriptor; flags 0 never follows a link.
+        if unsafe { libc::linkat(fd, from.as_ptr(), fd, to.as_ptr(), 0) } == 0 {
+            return Ok(());
+        }
+        let code = errno();
+        Err(if code == libc::EEXIST {
+            marked(OsMark::Exists)
+        } else if code == libc::EPERM || code == libc::EOPNOTSUPP || code == libc::ENOTSUP {
+            marked(OsMark::LinkUnsupported)
+        } else {
+            io::Error::from_raw_os_error(code)
+        })
+    }
+
+    fn unlink_at(&self, dir: &UnixDir, name: &OsStr) -> io::Result<()> {
+        let name = cstring(name.as_bytes())?;
+        // SAFETY: NUL-terminated name and an open directory descriptor; flags 0 refuses a directory.
+        if unsafe { libc::unlinkat(dir.fd.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn mkdir_at(&self, dir: &UnixDir, name: &OsStr) -> io::Result<()> {
+        let name = cstring(name.as_bytes())?;
+        // SAFETY: NUL-terminated name and an open directory descriptor.
+        if unsafe { libc::mkdirat(dir.fd.as_raw_fd(), name.as_ptr(), 0o777) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn sync_dir(&self, dir: &UnixDir) -> io::Result<()> {
+        // SAFETY: the descriptor is open and owned by `dir`.
+        if unsafe { libc::fsync(dir.fd.as_raw_fd()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 }

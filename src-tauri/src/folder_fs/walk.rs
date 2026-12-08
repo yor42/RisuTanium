@@ -76,11 +76,10 @@ pub(crate) fn is_write_temp(name: &str) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Want {
+pub(super) enum Want {
     Dir,
     File,
     /// Ancestor mode, used by the write stage.
-    #[allow(dead_code)]
     Any,
 }
 
@@ -93,7 +92,6 @@ pub(crate) struct DirNode<D> {
 /// Result of the ancestor mode (a create's path): the deepest existing directory
 /// reached and how many segments exist. `resolved == segments.len()` means the
 /// whole path exists (a final file leaves `dir` at its parent).
-#[allow(dead_code)] // the write stage
 pub(crate) struct Ancestor<D> {
     pub(crate) dir: D,
     pub(crate) disk: PathBuf,
@@ -148,7 +146,7 @@ impl<'a, F: FolderFs> Session<'a, F> {
         Ok(DirNode { dir, disk: canon.to_path_buf() })
     }
 
-    fn probe(&self, parent: &F::Dir, name: &OsStr, want: Want) -> FResult<Meta> {
+    pub(super) fn probe(&self, parent: &F::Dir, name: &OsStr, want: Want) -> FResult<Meta> {
         let meta = self.fs.lstat_at(parent, name).map_err(|e| stat_code(&e))?;
         match meta.kind {
             Kind::Link => Err(Code::Link),
@@ -169,7 +167,14 @@ impl<'a, F: FolderFs> Session<'a, F> {
         Ok(self.names[&key].iter().any(|n| n.as_os_str() == name))
     }
 
-    fn verify(
+    /// A directory this session changed is listed again on the next proof.
+    pub(super) fn forget_listing(&mut self, dir: &F::Dir) {
+        if let Ok(meta) = self.fs.dir_meta(dir) {
+            self.names.remove(&(meta.dev, meta.ino));
+        }
+    }
+
+    pub(super) fn verify(
         &mut self,
         parent: &F::Dir,
         expected: &Path,
@@ -201,7 +206,7 @@ impl<'a, F: FolderFs> Session<'a, F> {
         }
     }
 
-    fn step_dir(&mut self, parent: &DirNode<F::Dir>, name: &OsStr) -> FResult<DirNode<F::Dir>> {
+    pub(super) fn step_dir(&mut self, parent: &DirNode<F::Dir>, name: &OsStr) -> FResult<DirNode<F::Dir>> {
         let probed = self.probe(&parent.dir, name, Want::Dir)?;
         let dir = self.fs.open_dir_at(&parent.dir, name).map_err(|e| open_code(&e))?;
         let opened = self.fs.dir_meta(&dir).map_err(|_| Code::Io)?;
@@ -214,7 +219,7 @@ impl<'a, F: FolderFs> Session<'a, F> {
         Ok(DirNode { dir, disk })
     }
 
-    fn step_file(&mut self, parent: &DirNode<F::Dir>, name: &OsStr) -> FResult<(F::File, Meta)> {
+    pub(super) fn step_file(&mut self, parent: &DirNode<F::Dir>, name: &OsStr) -> FResult<(F::File, Meta)> {
         let probed = self.probe(&parent.dir, name, Want::File)?;
         let file = self.fs.open_file_at(&parent.dir, name).map_err(|e| open_code(&e))?;
         let opened = self.fs.file_meta(&file).map_err(|_| Code::Io)?;
@@ -245,7 +250,6 @@ impl<'a, F: FolderFs> Session<'a, F> {
     /// segment exists (each proved like any other), and stops at the first one
     /// that does not. A segment that exists under another spelling is
     /// `not-exact`; an existing file in the middle of the path is `invalid`.
-    #[allow(dead_code)] // the write stage
     pub(crate) fn resolve_ancestor(&mut self, segments: &[&str]) -> FResult<Ancestor<F::Dir>> {
         let mut cur = self.root()?;
         for (i, segment) in segments.iter().enumerate() {
@@ -712,6 +716,20 @@ pub(crate) fn encode_frame(reply: &ReadMany) -> Vec<u8> {
 pub(crate) struct HashReply {
     pub(crate) hash: String,
     pub(crate) size: u64,
+    /// The Unix permission bits (`perm & 0o777`); `None` where the OS has none.
+    pub(crate) mode: Option<u32>,
+}
+
+/// Streams an open file in 64 KiB chunks to its sha256 hex and its length.
+pub(crate) fn hash_stream<F: FolderFs>(fs: &F, file: &mut F::File) -> FResult<(String, u64)> {
+    let mut hasher = Sha256::new();
+    let mut size = 0u64;
+    read_chunks(fs, file, |chunk| {
+        hasher.update(chunk);
+        size += chunk.len() as u64;
+        Ok(())
+    })?;
+    Ok((hex(hasher.finalize().as_slice()), size))
 }
 
 /// Streams the file in 64 KiB chunks; there is no size bound.
@@ -721,13 +739,7 @@ pub(crate) fn hash<F: FolderFs>(fs: &F, canon: &Path, rel: &str, fold: bool) -> 
         return Err(Code::Floor);
     }
     let mut session = Session::new(fs, canon, fold, Code::Unverifiable);
-    let (mut file, _) = session.resolve_file(&segments)?;
-    let mut hasher = Sha256::new();
-    let mut size = 0u64;
-    read_chunks(fs, &mut file, |chunk| {
-        hasher.update(chunk);
-        size += chunk.len() as u64;
-        Ok(())
-    })?;
-    Ok(HashReply { hash: hex(hasher.finalize().as_slice()), size })
+    let (mut file, meta) = session.resolve_file(&segments)?;
+    let (hash, size) = hash_stream(fs, &mut file)?;
+    Ok(HashReply { hash, size, mode: meta.perm.map(|perm| perm & 0o777) })
 }

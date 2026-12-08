@@ -1,11 +1,19 @@
+<script module lang="ts">
+    // Page-wide, so every mounted copy of the section agrees: one folder pick or removal runs at a time (it also holds
+    // "Delete workspace"), and a saved-links file this page cannot read stays reported for the rest of the session.
+    let folderBusy = $state(false)
+    let folderUnwritable = $state(false)
+</script>
+
 <script lang="ts">
     import { language } from 'src/lang'
     import { alertConfirm, alertSelect } from 'src/ts/alert'
     import { downloadFile } from 'src/ts/globalApi.svelte'
+    import { type as osType } from '@tauri-apps/plugin-os'
     import {
         commitWorkspaceChange,
         createWorkspace,
-        deleteWorkspace,
+        deleteWorkspaceSettled,
         listFiles,
         listWorkspaces,
         renameWorkspace,
@@ -25,10 +33,13 @@
     import {
         acceptSkillUpdate,
         addDenyEntry,
+        FOLDER_LABEL_MAX,
         readWorkspaceConfig,
+        readWorkspaceFolderLabel,
         removeDenyEntry,
         removeSkill,
         resolveSkillRefs,
+        setWorkspaceFolderLabel,
         setWorkspacePresetId,
         type ConfigMutationResult,
         type ConfigRefusal,
@@ -284,11 +295,180 @@
         renameWorkspace(id, value.trim() || text.defaultName)
     }
 
-    async function removeWorkspace(id: string, name: string, fileCount: number) {
-        if (!await alertConfirm(text.deleteWorkspaceConfirm(name, fileCount))) {
+    // ---- the real folder of the selected workspace (desktop app only) ----
+
+    type FolderView =
+        | { kind: 'loading' }
+        | { kind: 'not-bound', held: boolean }
+        | { kind: 'missing', leaf: string }
+        | { kind: 'bound', leaf: string }
+
+    let folderOn = $state(false)
+    let folderView = $state<FolderView>({ kind: 'loading' })
+    let folderRefresh = $state(0)
+    let folderMessage = $state<{ id: string, text: string } | null>(null)
+    let folderToken = 0
+
+    const folderLabel = $derived(readWorkspaceFolderLabel(storedWorkspace?.config))
+    const folderNoticeText = $derived(folderMessage !== null && folderMessage.id === selectedId ? folderMessage.text : '')
+
+    // Label, leaf and workspace name are hostile text: clipped by code points, then bidi-escaped, and only interpolated.
+    function folderShown(value: string): string {
+        return escapeBidiControls(Array.from(value).slice(0, FOLDER_LABEL_MAX).join(''))
+    }
+
+    // The last non-empty component of a canonical root, split the way the consent compares folders: `\` on Windows, `/` on
+    // macOS and Linux, both when the system is unknown.
+    function canonLeaf(canon: string): string {
+        let os: string | null = null
+        try {
+            os = osType()
+        } catch {
+            os = null
+        }
+        const parts = os === 'windows' ? canon.split('\\') : os === null ? canon.split(/[\\/]/) : canon.split('/')
+        return parts.filter((part) => part !== '').pop() ?? ''
+    }
+
+    $effect(() => {
+        void import('src/ts/process/mcp/folder/folderConsent').then((consent) => {
+            folderOn = consent.folderAvailable()
+        }).catch(() => {
+            folderOn = false
+        })
+    })
+
+    async function loadFolder(workspaceId: string, token: number) {
+        try {
+            const consent = await import('src/ts/process/mcp/folder/folderConsent')
+            const { resolveRunFolder } = await import('src/ts/process/utility/utilityConversation.svelte')
+            const resolved = await resolveRunFolder(workspaceId)
+            const canon = resolved.kind === 'bound' ? resolved.folder.canon : await consent.getFolderConsent(workspaceId)
+            if (consent.takeFolderConsentNotice()) {
+                folderUnwritable = true
+            }
+            if (token !== folderToken) {
+                return
+            }
+            if (resolved.kind === 'bound') {
+                folderView = { kind: 'bound', leaf: canonLeaf(resolved.folder.canon) }
+            } else if (resolved.kind === 'missing') {
+                folderView = { kind: 'missing', leaf: canon === null ? '' : canonLeaf(canon) }
+            } else {
+                folderView = { kind: 'not-bound', held: canon !== null }
+            }
+        } catch (error) {
+            console.error(error)
+            if (token === folderToken) {
+                folderView = { kind: 'not-bound', held: false }
+            }
+        }
+    }
+
+    $effect(() => {
+        const id = selectedId
+        void folderRefresh
+        if (!folderOn || id === null) {
             return
         }
-        deleteWorkspace(id)
+        const token = ++folderToken
+        folderView = { kind: 'loading' }
+        void loadFolder(id, token)
+    })
+
+    function pickRefusal(code: string): string {
+        switch (code) {
+            case 'drive-root': return text.folderRefusedDriveRoot
+            case 'profile-root': return text.folderRefusedProfileRoot
+            case 'app-data': return text.folderRefusedAppData
+            case 'floor-dir': return text.folderRefusedFloorDir
+            default: return text.folderRefusedUnusable
+        }
+    }
+
+    // The pick belongs to the workspace that was selected when "Choose folder" was clicked; a later selection change never
+    // drops its answer, and every successful pick goes through `bindFolder`, whose refusal path forgets the picked root.
+    async function chooseFolder(workspaceId: string) {
+        if (folderBusy) {
+            return
+        }
+        folderBusy = true
+        let message = ''
+        try {
+            const consent = await import('src/ts/process/mcp/folder/folderConsent')
+            const { createFolderBackend } = await import('src/ts/process/mcp/folder/folderBackend')
+            const picked = await createFolderBackend().pick()
+            if (picked.ok === false) {
+                message = pickRefusal(picked.code)
+            } else if (picked.cancelled === false) {
+                if (picked.canon === '') {
+                    message = text.folderRefusedUnusable
+                } else {
+                    const bound = await consent.bindFolder(workspaceId, picked.canon)
+                    if (bound.ok === false) {
+                        if (bound.reason === 'in-use') {
+                            const other = listWorkspaces().find((summary) => summary.id === bound.workspaceId)
+                            message = text.folderInUseElsewhere(other === undefined ? text.pickerGone : folderShown(other.name))
+                        } else {
+                            message = bound.reason === 'sealed' ? text.folderBindRestoring : text.folderNotSaved
+                        }
+                    } else {
+                        if (!bound.persisted) {
+                            folderUnwritable = true
+                        }
+                        // A refused label keeps the binding; the section then shows the folder's own name.
+                        setWorkspaceFolderLabel(workspaceId, picked.label)
+                        if (!picked.kept) {
+                            message = text.folderPickNotKept
+                        }
+                    }
+                }
+            }
+        } catch (error) {
+            console.error(error)
+            message = text.folderRefusedUnusable
+        } finally {
+            folderBusy = false
+        }
+        folderMessage = message === '' ? null : { id: workspaceId, text: message }
+        folderRefresh++
+    }
+
+    async function removeFolder(workspaceId: string) {
+        if (folderBusy || !await alertConfirm(text.folderRemoveConfirm) || folderBusy) {
+            return
+        }
+        folderBusy = true
+        let message = ''
+        try {
+            const consent = await import('src/ts/process/mcp/folder/folderConsent')
+            const result = await consent.unbindFolder(workspaceId)
+            if (result.ok === false) {
+                message = result.reason === 'sealed' ? text.folderBindRestoring : text.folderNotSaved
+            } else {
+                setWorkspaceFolderLabel(workspaceId, null)
+            }
+        } catch (error) {
+            console.error(error)
+            message = text.folderNotSaved
+        } finally {
+            folderBusy = false
+        }
+        folderMessage = message === '' ? null : { id: workspaceId, text: message }
+        folderRefresh++
+    }
+
+    async function removeWorkspace(id: string, name: string, fileCount: number) {
+        if (folderBusy || !await alertConfirm(text.deleteWorkspaceConfirm(name, fileCount)) || folderBusy) {
+            return
+        }
+        // The folder binding goes with the workspace; the busy flag stays up until that removal has finished.
+        folderBusy = true
+        try {
+            await deleteWorkspaceSettled(id)
+        } finally {
+            folderBusy = false
+        }
         if (selectedId === id) {
             selectedId = null
             notice = ''
@@ -500,6 +680,37 @@
                 </div>
             {/if}
 
+            {#if folderOn}
+                <h3 class="font-bold">{text.folderHeading}</h3>
+                <p class="text-sm text-textcolor2" data-testid="workspace-folder-secret">{text.folderSecretNote}</p>
+                <p class="text-sm text-textcolor2" data-testid="workspace-folder-disclaimer">{text.folderDisclaimer}</p>
+                {#if folderUnwritable}
+                    <p class="text-sm text-draculared" role="status" data-testid="workspace-folder-unwritable">{text.folderConsentUnwritable}</p>
+                {/if}
+                {#if folderView.kind === 'bound'}
+                    <p class="text-sm" data-testid="workspace-folder-bound"><bdi data-testid="workspace-folder-leaf">{folderShown(folderView.leaf)}</bdi></p>
+                {:else if folderView.kind === 'missing'}
+                    {#if folderLabel.kind === 'label' || folderView.leaf !== ''}
+                        <p class="text-sm"><bdi data-testid="workspace-folder-name">{folderShown(folderLabel.kind === 'label' ? folderLabel.label : folderView.leaf)}</bdi></p>
+                    {/if}
+                    <p class="text-sm text-draculared" data-testid="workspace-folder-missing">{text.folderNotFound}</p>
+                {:else if folderView.kind === 'not-bound' && (folderLabel.kind !== 'none' || folderView.held)}
+                    {#if folderLabel.kind === 'label'}
+                        <p class="text-sm"><bdi data-testid="workspace-folder-name">{folderShown(folderLabel.label)}</bdi></p>
+                    {/if}
+                    <p class="text-sm text-textcolor2" data-testid="workspace-folder-not-bound">{text.folderNotBound}</p>
+                {/if}
+                {#if folderNoticeText !== ''}
+                    <p class="text-sm text-draculared" role="status" data-testid="workspace-folder-notice">{folderNoticeText}</p>
+                {/if}
+                <div class="flex flex-wrap gap-2">
+                    <Button className="min-h-11" styled="outlined" disabled={folderBusy} onclick={() => chooseFolder(selected.id)}>{text.folderPick}</Button>
+                    {#if folderView.kind === 'bound' || folderView.kind === 'missing' || (folderView.kind === 'not-bound' && folderView.held)}
+                        <Button className="min-h-11" styled="outlined" disabled={folderBusy} onclick={() => removeFolder(selected.id)}>{text.folderRemove}</Button>
+                    {/if}
+                </div>
+            {/if}
+
             <h3 class="font-bold">{lib.skills.heading}</h3>
             <p class="text-sm text-textcolor2">{lib.skills.intro}</p>
             {#if !configRead.ok}
@@ -632,7 +843,7 @@
             {/if}
 
             <div>
-                <Button className="min-h-11" styled="danger" onclick={() => removeWorkspace(selected.id, selected.name, selected.fileCount)}>{text.deleteWorkspace}</Button>
+                <Button className="min-h-11" styled="danger" disabled={folderBusy} onclick={() => removeWorkspace(selected.id, selected.name, selected.fileCount)}>{text.deleteWorkspace}</Button>
             </div>
         </div>
     {:else if summaries.length > 0}

@@ -9,11 +9,13 @@
         return outcome === 'denied' || outcome === 'refused' || outcome === 'error'
     }
 
-    // A refusal by a deny rule, by a hook or because the server changed says which; every other step keeps its generic outcome word.
+    // A refusal by a deny rule, a hook, the folder safety floor, a missing folder or because the server changed says which; every other step keeps its generic outcome word.
     function outcomeText(step: ToolStep): string {
         if (step.outcome === 'refused' && step.reason === 'server-changed') return language.utility.steps.serverChanged
         if (step.outcome === 'refused' && step.reason === 'hook') return language.utility.steps.blockedByHook
         if (step.outcome === 'refused' && step.reason === 'deny-list') return language.utility.steps.blockedByRule
+        if (step.outcome === 'refused' && step.reason === 'floor') return language.utility.steps.blockedBySafetyRule
+        if (step.outcome === 'refused' && step.reason === 'folder-missing') return language.utility.steps.folderMissing
         return language.utility.steps.outcome[step.outcome]
     }
 </script>

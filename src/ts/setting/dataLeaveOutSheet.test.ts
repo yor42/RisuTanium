@@ -109,6 +109,13 @@ describe('leaveOutSheetDef', () => {
         expect(line).toContain('Notes')
     })
 
+    test('F21 the configured-workspaces line names the linked folder among what goes with the workspace', () => {
+        const line = language.settingsShellDataLeaveOutWorkspacesConfigured(2, ['Notes', 'Drafts'], 0)
+        expect(line).toContain('a linked folder')
+        expect(line).toContain('Notes, Drafts')
+        expect(language.settingsShellDataLeaveOutWorkspacesConfigured(1, ['Notes'], 3)).toContain('and 3 more')
+    })
+
     test('T-X2 the Iris conversations are named on the app-data line and labelled in the result line', () => {
         expect(leaveOutSheetDef([IRIS]).consequences ?? []).toEqual([`This app's own data: ${language.settingsShellDataKindIrisHistory}`])
         expect(leftOutKindLabels([IRIS])).toEqual([language.settingsShellDataKindIrisHistory])

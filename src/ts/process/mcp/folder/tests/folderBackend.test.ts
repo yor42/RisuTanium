@@ -7,27 +7,30 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { installTauriWire, type TauriWire } from '../../../../storage/tests/tauriWireFake'
-import { createFolderBackend, type FolderBackend } from '../folderBackend'
+import { createFolderBackend, FOLDER_WRITE_ARGS_HEADER, mintWriteTemp, mintWriteToken, type FolderBackend } from '../folderBackend'
 
 type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknown>
 type Internals = { invoke: Invoke }
 
 let wire: TauriWire
 let recorded: { cmd: string, args: unknown }[]
+let options: unknown[]
 let reply: (cmd: string) => unknown
 let backend: FolderBackend
 
 beforeEach(() => {
     wire = installTauriWire({ os: 'windows' })
     recorded = []
+    options = []
     reply = () => ({})
     const internals = (window as unknown as { __TAURI_INTERNALS__: Internals }).__TAURI_INTERNALS__
     const original = internals.invoke
-    internals.invoke = async (cmd, args, options) => {
+    internals.invoke = async (cmd, args, invokeOptions) => {
         if (!cmd.startsWith('folder_')) {
-            return await original(cmd, args, options)
+            return await original(cmd, args, invokeOptions)
         }
         recorded.push({ cmd, args })
+        options.push(invokeOptions)
         const answer = reply(cmd)
         if (answer instanceof RejectWith) {
             throw answer.value
@@ -83,7 +86,7 @@ describe('argument names', () => {
             'walk', () => backend.walk('/r', 'd', { maxFiles: 1, maxBytes: 2, ms: 3 }), 'folder_walk',
             { root: '/r', prefix: 'd', caps: { maxFiles: 1, maxBytes: 2, ms: 3 } }, { files: [], truncated: false },
         ],
-        ['hash', () => backend.hash('/r', 'a.txt'), 'folder_hash', { root: '/r', rel: 'a.txt' }, { hash: 'x', size: 1 }],
+        ['hash', () => backend.hash('/r', 'a.txt'), 'folder_hash', { root: '/r', rel: 'a.txt' }, { hash: 'x', size: 1, mode: null }],
     ] as const)('%s sends exactly its command and argument object', async (_name, run, cmd, args, answer) => {
         reply = () => answer
         const result = await run()
@@ -116,8 +119,10 @@ describe('reply mapping', () => {
         reply = () => ({ roots: 2, kept: false })
         expect(await backend.retain([])).toEqual({ ok: true, roots: 2, kept: false })
         expect(await backend.forget('x')).toEqual({ ok: true, roots: 2, kept: false })
-        reply = () => ({ hash: 'abc', size: 7 })
-        expect(await backend.hash('/r', 'a')).toEqual({ ok: true, hash: 'abc', size: 7 })
+        reply = () => ({ hash: 'abc', size: 7, mode: 0o644 })
+        expect(await backend.hash('/r', 'a')).toEqual({ ok: true, hash: 'abc', size: 7, mode: 0o644 })
+        reply = () => ({ hash: 'abc', size: 7, mode: null })
+        expect(await backend.hash('/r', 'a')).toEqual({ ok: true, hash: 'abc', size: 7, mode: null })
         reply = () => ({ entries: [{ name: 'a', kind: 'file', size: 3, large: true }, { name: 'd', kind: 'dir', size: 0, link: true }], truncated: true })
         expect(await backend.list('/r', '', 10)).toEqual({
             ok: true,
@@ -134,6 +139,13 @@ describe('reply mapping', () => {
         reply = () => ({ ok: true })
         expect(await backend.checkRoot('/r')).toEqual({ ok: true })
     })
+    test('a malformed hash reply is io (WB3)', async () => {
+        for (const malformed of [{ hash: 'a', size: 1 }, { hash: 'a', size: 1, mode: '644' }, { hash: 'a', size: 1, mode: -1 }, { hash: 1, size: 1, mode: null }, { hash: 'a', size: 1.5, mode: null }]) {
+            reply = () => malformed
+            expect(await backend.hash('/r', 'a'), JSON.stringify(malformed)).toEqual({ ok: false, code: 'io' })
+        }
+    })
+
     test('a malformed reply is io', async () => {
         reply = () => ({ roots: 'x' })
         expect(await backend.retain([])).toEqual({ ok: false, code: 'io' })
@@ -255,6 +267,96 @@ describe('read_many frame', () => {
     ] as const)('%s fails the whole call with io', async (_name, make) => {
         reply = make
         expect(await backend.readMany('/r', ['a'], { perFile: 10, total: 10 })).toEqual({ ok: false, code: 'io' })
+    })
+})
+
+describe('write-side commands', () => {
+    const TOKEN = /^[0-9a-f]{16}$/
+    const TMP = /^\.rt-[0-9a-f]{16}\.tmp$/
+    const HASH = 'a'.repeat(64)
+    const headerOf = (opts: unknown): unknown => {
+        // The header must survive a structured-clone-like JSON round trip: it is a plain object.
+        const carried = JSON.parse(JSON.stringify(opts)) as { headers: Record<string, string> }
+        return JSON.parse(decodeURIComponent(carried.headers[FOLDER_WRITE_ARGS_HEADER]))
+    }
+
+    test('WB1 write sends the raw bytes and the exact header JSON with size and tmp', async () => {
+        reply = () => ({ flushed: true })
+        const bytes = new Uint8Array([104, 105, 0, 255])
+        expect(await backend.write('/r', 'd/é.txt', bytes, HASH, '.rt-0123456789abcdef.tmp')).toEqual({ ok: true, flushed: true })
+        expect(recorded).toHaveLength(1)
+        expect(recorded[0].cmd).toBe('folder_write')
+        expect(recorded[0].args).toBe(bytes)
+        expect(Object.keys((options[0] as { headers: object }).headers)).toEqual(['x-risu-folder-args'])
+        expect(headerOf(options[0])).toEqual({ root: '/r', rel: 'd/é.txt', expectPreHash: HASH, tmp: '.rt-0123456789abcdef.tmp', size: 4 })
+        await backend.write('/r', 'n.txt', new Uint8Array(0), 'absent', '.rt-0123456789abcdef.tmp', 0o600)
+        expect(headerOf(options[1])).toEqual({ root: '/r', rel: 'n.txt', expectPreHash: 'absent', tmp: '.rt-0123456789abcdef.tmp', size: 0, mode: 0o600 })
+    })
+
+    test('WB1 move, delete and removeTemp send their token and decode their replies', async () => {
+        reply = () => ({ flushed: false })
+        expect(await backend.move('/r', 'a', 'b', HASH, '0123456789abcdef')).toEqual({ ok: true, flushed: false })
+        expect(await backend.delete('/r', 'a', HASH, 'fedcba9876543210')).toEqual({ ok: true, flushed: false })
+        reply = () => ({ removed: true, flushed: true })
+        expect(await backend.removeTemp('/r', 'd', '.rt-0123456789abcdef.tmp', '1111111111111111')).toEqual({ ok: true, removed: true, flushed: true })
+        expect(recorded).toEqual([
+            { cmd: 'folder_move', args: { root: '/r', from: 'a', to: 'b', expectPreHash: HASH, token: '0123456789abcdef' } },
+            { cmd: 'folder_delete', args: { root: '/r', rel: 'a', expectPreHash: HASH, token: 'fedcba9876543210' } },
+            { cmd: 'folder_remove_temp', args: { root: '/r', dir: 'd', tmp: '.rt-0123456789abcdef.tmp', token: '1111111111111111' } },
+        ])
+    })
+
+    test('WB1 a code rejection is that definite code on every write method', async () => {
+        reply = () => new RejectWith('changed')
+        const bytes = new Uint8Array(1)
+        expect(await backend.write('/r', 'a', bytes, 'absent', '.rt-0123456789abcdef.tmp')).toEqual({ ok: false, code: 'changed' })
+        expect(await backend.move('/r', 'a', 'b', HASH, '0123456789abcdef')).toEqual({ ok: false, code: 'changed' })
+        expect(await backend.delete('/r', 'a', HASH, '0123456789abcdef')).toEqual({ ok: false, code: 'changed' })
+        expect(await backend.removeTemp('/r', '', '.rt-0123456789abcdef.tmp', '0123456789abcdef')).toEqual({ ok: false, code: 'changed' })
+    })
+
+    test('WB1 minted tokens and temp names match the native grammar and differ per call', () => {
+        const tokens = new Set(Array.from({ length: 50 }, () => mintWriteToken()))
+        expect(tokens.size).toBe(50)
+        for (const token of tokens) {
+            expect(token).toMatch(TOKEN)
+        }
+        const first = mintWriteTemp()
+        expect(first).toMatch(TMP)
+        expect(mintWriteTemp()).not.toBe(first)
+    })
+
+    test('WB2 a rejection that is not a native code is unknown, and the code io stays io', async () => {
+        const bytes = new Uint8Array(1)
+        const runs: (() => Promise<unknown>)[] = [
+            () => backend.write('/r', 'a', bytes, 'absent', '.rt-0123456789abcdef.tmp'),
+            () => backend.move('/r', 'a', 'b', HASH, '0123456789abcdef'),
+            () => backend.delete('/r', 'a', HASH, '0123456789abcdef'),
+            () => backend.removeTemp('/r', '', '.rt-0123456789abcdef.tmp', '0123456789abcdef'),
+        ]
+        for (const run of runs) {
+            for (const value of ['outcome-unknown', new Error('x'), 7, undefined, { code: 'floor' }, 'nonsense']) {
+                reply = () => new RejectWith(value)
+                expect(await run(), String(value)).toEqual({ ok: false, unknown: true })
+            }
+            reply = () => new RejectWith('io')
+            expect(await run()).toEqual({ ok: false, code: 'io' })
+        }
+    })
+
+    test('WB3 a write success reply without its boolean fields is unknown', async () => {
+        const bytes = new Uint8Array(1)
+        for (const malformed of [null, {}, { flushed: 'true' }, { flushed: 1 }, [], 'ok', { removed: true }]) {
+            reply = () => malformed
+            const expected = { ok: false, unknown: true }
+            expect(await backend.write('/r', 'a', bytes, 'absent', '.rt-0123456789abcdef.tmp'), JSON.stringify(malformed)).toEqual(expected)
+            expect(await backend.move('/r', 'a', 'b', HASH, '0123456789abcdef')).toEqual(expected)
+            expect(await backend.delete('/r', 'a', HASH, '0123456789abcdef')).toEqual(expected)
+        }
+        for (const malformed of [null, {}, { removed: true }, { flushed: true }, { removed: 1, flushed: true }, { removed: true, flushed: 'x' }]) {
+            reply = () => malformed
+            expect(await backend.removeTemp('/r', '', '.rt-0123456789abcdef.tmp', '0123456789abcdef'), JSON.stringify(malformed)).toEqual({ ok: false, unknown: true })
+        }
     })
 })
 

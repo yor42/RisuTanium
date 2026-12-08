@@ -132,6 +132,19 @@ describe('ToolApprovalLog', () => {
         expect(lines[1]).not.toContain(language.utility.toolAudit.why.hook)
     })
 
+    test('a refusal for a missing folder shows its own reason, apart from the floor reason', async () => {
+        h.entries = [
+            entry(2, { dec: 'deny', src: 'dialog', why: 'folder-missing' }),
+            entry(1, { dec: 'deny', src: 'dialog', why: 'floor' }),
+        ]
+        const root = await open()
+        const lines = all(root, 'tool-audit-decision').map((node) => node.textContent ?? '')
+        expect(language.utility.toolAudit.why.folderMissing).toBe('folder not found')
+        expect(lines[0]).toContain(language.utility.toolAudit.why.folderMissing)
+        expect(lines[1]).toContain(language.utility.toolAudit.why.floor)
+        expect(lines[1]).not.toContain(language.utility.toolAudit.why.folderMissing)
+    })
+
     test('the workspace filter narrows the rows, and a deleted workspace is named as such', async () => {
         h.entries = [entry(2, { ws: 'ws-a', tool: 'in-a' }), entry(1, { ws: 'ws-gone', tool: 'in-gone' })]
         const root = await open()
