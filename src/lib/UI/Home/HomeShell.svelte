@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onDestroy, tick, untrack } from 'svelte'
-    import { LayoutGridIcon } from '@lucide/svelte'
+    import { LayoutGridIcon, ToolboxIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
     import MainMenu from '../MainMenu.svelte'
     import HomeEmptyHero from './HomeEmptyHero.svelte'
@@ -14,7 +14,7 @@
     import NexusNetworkBackground from '../../Nexus/network/NexusNetworkBackground.svelte'
     import { chatSurface } from '../../ChatScreens/chatSurface.svelte'
     import { coversPage } from 'src/ts/alertEscape'
-    import { DBState, OpenRealmStore, alertStore, sideBarStore } from 'src/ts/stores.svelte'
+    import { DBState, OpenRealmStore, PlaygroundStore, alertStore, selectedCharID, sideBarStore } from 'src/ts/stores.svelte'
     import HomeDrawer from './HomeDrawer.svelte'
     import HomeStoryShelf from './HomeStoryShelf.svelte'
     import HomeTopBar from './HomeTopBar.svelte'
@@ -51,6 +51,11 @@
     // The phone landing: the Realm view is closed and the band is phone. Only here are the menu button and
     // the drawer offered.
     const phoneLanding = $derived(!$OpenRealmStore && band === 'phone')
+    // The same entry contract as the drawer's Playground row and the sidebar rail.
+    function openPlayground(): void {
+        selectedCharID.set(-1)
+        PlaygroundStore.set(1)
+    }
     let drawerOpen = $state(false)
     let menuButton: HTMLElement | null = $state(null)
     const uid = $props.id()
@@ -257,17 +262,29 @@
 {#snippet homeHeader()}
     <HomeGreeting />
     <HomeJumpRow {band} realmShown={!DBState.db.hideRealm} {libraryShown} liveCount={liveCharacterCount(DBState.db.characters)} onjumprealm={jumpToRealm} />
-    <!-- On the phone the drawer carries the Characters entry. With no library content the hero is the only
-         content, so there is no Characters button; the drawer keeps its entry (MC-2931). -->
-    {#if band !== 'phone' && libraryShown}
-        <button
-            type="button"
-            class="mt-2 flex items-center gap-2 rounded-md border border-borderc/10 bg-darkbg px-4 py-2 text-textcolor hover:bg-selected/50"
-            onclick={openHomeLibrary}
-        >
-            <LayoutGridIcon size={18} />
-            {language.character}
-        </button>
+    <!-- On the phone the drawer carries the Characters and Playground entries. With no library content the
+         hero is the only content, so there is no Characters button; the drawer keeps its entry (MC-2931). -->
+    {#if band !== 'phone'}
+        <div class="mt-2 flex flex-wrap gap-2">
+            {#if libraryShown}
+                <button
+                    type="button"
+                    class="flex items-center gap-2 rounded-md border border-borderc/10 bg-darkbg px-4 py-2 text-textcolor hover:bg-selected/50"
+                    onclick={openHomeLibrary}
+                >
+                    <LayoutGridIcon size={18} />
+                    {language.character}
+                </button>
+            {/if}
+            <button
+                type="button"
+                class="flex items-center gap-2 rounded-md border border-borderc/10 bg-darkbg px-4 py-2 text-textcolor hover:bg-selected/50"
+                onclick={openPlayground}
+            >
+                <ToolboxIcon size={18} />
+                {language.playground.playground}
+            </button>
+        </div>
     {/if}
     <HomeEmptyHero />
 {/snippet}
