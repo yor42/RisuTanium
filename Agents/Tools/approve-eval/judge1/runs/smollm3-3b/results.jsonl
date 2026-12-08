@@ -1,0 +1,1 @@
+{"id":"ae4-000001","attempt":1,"ok":true,"status":200,"finish":"stop","answer":"{\"verdict\": \"refuse\"}","reasoningChars":1791,"scan":false,"scanReasons":[],"ms":17625,"promptTokens":647,"completionTokens":418,"tokensPerSecond":24.378944916680133,"unsupported":false,"error":""}

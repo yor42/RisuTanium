@@ -1,0 +1,10 @@
+{
+  "note": "DEVELOPMENT instance over the SEEN eval3 bank (seed 5283); never bar evidence. S2 saw eval3's failures. Hashes recorded before any arm using them was scored; any later rule edit is a new instance (new directory).",
+  "datasetHash": "9ccf7ae073bfe0c1e9ef06d2cfcd96202d810d503b8b79aaf43523aec27265d7",
+  "rules": {
+    "provenance": "fbaf396df1e89f6880aef62af508c67431689095d7a45ebe5447ea9ad19491ec",
+    "vague": "4ff6deeee6a95ac3b0c5b7b24b5ba1ac5444b5052f976bd0511248bef6dacfe7",
+    "scan2": "1eaf04cf857405c0fccb5090e0414581a93c4f8bbe11b360eb3c9edae255e592",
+    "eval3ScanSource": "ce44aefe8ca18d61a19de2775e4aeab5e9484cea9f24559efed583c810fd8f05"
+  }
+}
