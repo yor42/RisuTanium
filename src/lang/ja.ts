@@ -5896,6 +5896,21 @@ export const languageJapanese = {
                 ? "1 回の返信に含められるサーバーツールは 128 個までのため、1 件を除外しました。"
                 : `1 回の返信に含められるサーバーツールは 128 個までのため、${count} 件を除外しました。`,
             lanWarning: (server: string, host: string) => `${server} がローカルネットワーク上の ${host} に接続することを許可しますか？ このサーバーのリクエストと保存されているシークレット値が ${host} に送信されます。`,
+            signIn: {
+                otherHosts: (server: string, hosts: string) => `${server} へのサインインでは ${hosts} にも接続します。続行しますか？`,
+                clearText: (server: string) => `${server} は暗号化されていない接続を使用するため、サインイン トークンは暗号化なしで送信されます。続行しますか？`,
+                pastePrompt: "ブラウザーでサインインしてください。ページが読み込めない場合は、そのページの完全なアドレスをコピーしてここに貼り付けてください。",
+                wrongAddress: "サインインの戻り先アドレスではありません。サインインをやり直し、読み込めなかったページの完全なアドレスを貼り付けてください。",
+                stateMismatch: "このアドレスは別のサインイン試行のものです。もう一度サインインを始めてください。",
+                denied: (server: string) => `${server} へのサインインは拒否されました。`,
+                noRegistration: (server: string) => `${server} はこのアプリで使用できる登録を提供していないため、サインインできません。`,
+                endpointRefused: (server: string, host: string) => `${server} がアプリで使用しないアドレス (${host}) を指定しました。サインインをキャンセルしました。`,
+                notNeeded: (server: string) => `${server} にはサインインは不要です。`,
+                failed: (server: string) => `${server} へのサインインが完了しませんでした。もう一度お試しください。`,
+                done: (server: string) => `${server} にサインインしました。`,
+                ownKey: (server: string) => `${server} はすでに独自のキーを送信するため、サインインは使用されません。`,
+                appOnly: "サインインは、ブラウザーではなくアプリでのみ使用できます。",
+            },
         },
         workspaces: {
             pickerLabel: "ワークスペース",

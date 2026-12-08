@@ -5911,6 +5911,21 @@ export const languageEnglish = {
                 ? "Only 128 server tools fit in one reply; 1 was left out."
                 : `Only 128 server tools fit in one reply; ${count} were left out.`,
             lanWarning: (server: string, host: string) => `Let ${server} connect to ${host} on your local network? Its requests, and any secrets saved for it, are sent to ${host}.`,
+            signIn: {
+                otherHosts: (server: string, hosts: string) => `Signing in to ${server} also contacts ${hosts}. Continue?`,
+                clearText: (server: string) => `${server} uses an unencrypted connection, so sign-in tokens are sent without encryption. Continue?`,
+                pastePrompt: "Sign in through your browser. When the page then fails to load, copy its full address and paste it here.",
+                wrongAddress: "That is not the sign-in return address. Start the sign-in again and paste the full address of the page that fails to load.",
+                stateMismatch: "That address belongs to another sign-in attempt. Start the sign-in again.",
+                denied: (server: string) => `Sign-in to ${server} was denied.`,
+                noRegistration: (server: string) => `${server} offers no registration this app can use, so sign-in is unavailable.`,
+                endpointRefused: (server: string, host: string) => `${server} named an address the app will not use (${host}). Sign-in canceled.`,
+                notNeeded: (server: string) => `${server} does not require sign-in.`,
+                failed: (server: string) => `Sign-in to ${server} did not finish. Try again.`,
+                done: (server: string) => `Signed in to ${server}.`,
+                ownKey: (server: string) => `${server} already sends its own key, so sign-in is not used.`,
+                appOnly: "Sign-in works only in the app, not in a browser.",
+            },
         },
         workspaces: {
             pickerLabel: "Workspace",

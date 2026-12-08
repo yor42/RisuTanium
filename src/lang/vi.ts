@@ -5742,6 +5742,21 @@ export const languageVietnamese = {
                 ? "Một câu trả lời chỉ chứa được 128 công cụ máy chủ; 1 công cụ đã bị loại."
                 : `Một câu trả lời chỉ chứa được 128 công cụ máy chủ; ${count} công cụ đã bị loại.`,
             lanWarning: (server: string, host: string) => `Cho phép ${server} kết nối với ${host} trong mạng cục bộ của bạn? Các yêu cầu của máy chủ này và mọi giá trị bí mật đã lưu cho nó sẽ được gửi đến ${host}.`,
+            signIn: {
+                otherHosts: (server: string, hosts: string) => `Đăng nhập vào ${server} cũng sẽ kết nối đến ${hosts}. Tiếp tục?`,
+                clearText: (server: string) => `${server} dùng kết nối không mã hóa nên mã thông báo đăng nhập được gửi đi mà không mã hóa. Tiếp tục?`,
+                pastePrompt: "Hãy đăng nhập trong trình duyệt. Khi trang không tải được, hãy sao chép địa chỉ đầy đủ của trang đó và dán vào đây.",
+                wrongAddress: "Đây không phải địa chỉ quay lại của phiên đăng nhập. Hãy đăng nhập lại và dán địa chỉ đầy đủ của trang không tải được.",
+                stateMismatch: "Địa chỉ đó thuộc về một lần đăng nhập khác. Hãy bắt đầu đăng nhập lại.",
+                denied: (server: string) => `Đăng nhập vào ${server} đã bị từ chối.`,
+                noRegistration: (server: string) => `${server} không cung cấp hình thức đăng ký mà ứng dụng này dùng được nên không thể đăng nhập.`,
+                endpointRefused: (server: string, host: string) => `${server} nêu một địa chỉ mà ứng dụng sẽ không dùng (${host}). Đã hủy đăng nhập.`,
+                notNeeded: (server: string) => `${server} không yêu cầu đăng nhập.`,
+                failed: (server: string) => `Đăng nhập vào ${server} chưa hoàn tất. Hãy thử lại.`,
+                done: (server: string) => `Đã đăng nhập vào ${server}.`,
+                ownKey: (server: string) => `${server} đã tự gửi khóa của riêng nó nên không dùng đăng nhập.`,
+                appOnly: "Đăng nhập chỉ hoạt động trong ứng dụng, không hoạt động trong trình duyệt.",
+            },
         },
         workspaces: {
             pickerLabel: "Không gian làm việc",

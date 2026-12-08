@@ -5755,6 +5755,21 @@ export const languageSpanish = {
                 ? "En una respuesta solo caben 128 herramientas de servidor; se excluyó 1."
                 : `En una respuesta solo caben 128 herramientas de servidor; se excluyeron ${count}.`,
             lanWarning: (server: string, host: string) => `¿Permitir que ${server} se conecte a ${host} en tu red local? Sus solicitudes y los valores secretos guardados para él se envían a ${host}.`,
+            signIn: {
+                otherHosts: (server: string, hosts: string) => `Iniciar sesión en ${server} también se conecta a ${hosts}. ¿Continuar?`,
+                clearText: (server: string) => `${server} usa una conexión sin cifrar, por lo que los tokens de inicio de sesión se envían sin cifrado. ¿Continuar?`,
+                pastePrompt: "Inicia sesión en el navegador. Cuando la página no cargue, copia su dirección completa y pégala aquí.",
+                wrongAddress: "Esa no es la dirección de retorno del inicio de sesión. Inicia sesión de nuevo y pega la dirección completa de la página que no cargó.",
+                stateMismatch: "Esa dirección pertenece a otro intento de inicio de sesión. Vuelve a iniciar sesión desde el principio.",
+                denied: (server: string) => `Se denegó el inicio de sesión en ${server}.`,
+                noRegistration: (server: string) => `${server} no ofrece un registro que esta aplicación pueda usar, por lo que el inicio de sesión no está disponible.`,
+                endpointRefused: (server: string, host: string) => `${server} indicó una dirección que la aplicación no usará (${host}). Se canceló el inicio de sesión.`,
+                notNeeded: (server: string) => `${server} no requiere iniciar sesión.`,
+                failed: (server: string) => `El inicio de sesión en ${server} no se completó. Inténtalo de nuevo.`,
+                done: (server: string) => `Sesión iniciada en ${server}.`,
+                ownKey: (server: string) => `${server} ya envía su propia clave, por lo que no se usa el inicio de sesión.`,
+                appOnly: "El inicio de sesión solo funciona en la aplicación, no en un navegador.",
+            },
         },
         workspaces: {
             pickerLabel: "Espacio de trabajo",

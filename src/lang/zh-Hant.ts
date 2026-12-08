@@ -5787,6 +5787,21 @@ export const languageChineseTraditional = {
                 ? "一次回覆最多容納 128 個伺服器工具；已排除 1 個。"
                 : `一次回覆最多容納 128 個伺服器工具；已排除 ${count} 個。`,
             "lanWarning": (server: string, host: string) => `允許 ${server} 連線到您區域網路內的 ${host} 嗎？它的請求以及為它儲存的所有金鑰值都會傳送到 ${host}。`,
+            "signIn": {
+                "otherHosts": (server: string, hosts: string) => `登入 ${server} 時也會連線至 ${hosts}。要繼續嗎？`,
+                "clearText": (server: string) => `${server} 使用未加密的連線，因此登入權杖將以未加密方式傳送。要繼續嗎？`,
+                "pastePrompt": "請在瀏覽器中登入。頁面載入失敗時，複製其完整網址並貼到此處。",
+                "wrongAddress": "這不是登入返回網址。請重新登入，並貼上載入失敗頁面的完整網址。",
+                "stateMismatch": "該網址屬於另一次登入嘗試。請重新開始登入。",
+                "denied": (server: string) => `已拒絕登入 ${server}。`,
+                "noRegistration": (server: string) => `${server} 未提供此應用程式可用的註冊方式，因此無法登入。`,
+                "endpointRefused": (server: string, host: string) => `${server} 指定了應用程式不會使用的網址（${host}）。登入已取消。`,
+                "notNeeded": (server: string) => `${server} 不需要登入。`,
+                "failed": (server: string) => `登入 ${server} 未完成。請重試。`,
+                "done": (server: string) => `已登入 ${server}。`,
+                "ownKey": (server: string) => `${server} 已自行傳送金鑰，因此不使用登入。`,
+                "appOnly": "登入僅能在應用程式中使用，無法在瀏覽器中使用。",
+            },
         },
         "workspaces": {
             "pickerLabel": "工作區",
