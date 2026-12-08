@@ -520,7 +520,7 @@ async function renderHighlightableMarkdown(data:string, forTranslation = false) 
 
 export const assetRegex = /{{(raw|path|img|image|video|audio|bgm|bg|emotion|asset|video-img|source)::(.+?)}}/gms
 
-function getAssetSrc(assetArr: string[][], assetPaths: AssetPaths) {
+function getAssetSrc(assetArr: readonly string[][], assetPaths: AssetPaths) {
     for (const asset of assetArr) {
         const key = asset[0].toLocaleLowerCase()
         assetPaths[key] ??= {
@@ -598,33 +598,34 @@ type AssetPaths = {[key:string]:{
     ext?:string
 }}
 
+// The character layer and the emotion map are rebuilt on every reset. The module layer is built from the module asset
+// array and kept while the next reset gets the same array object with the same length; it is never mutated after it is
+// built. The three layers and the key are assigned together, so a reset that throws changes none of them.
 let assetsCache: AssetPaths | null = null
 let emoAssetsCache: AssetPaths | null = null
+let moduleAssetsCache: AssetPaths = {}
+let moduleAssetsSource: readonly string[][] | null = null
+let moduleAssetsSourceLength = -1
 
-export function resetAssetsCache(charAssets: string[][], emoAssets: string[][], moduleAssets: string[][]) {
+export function resetAssetsCache(charAssets: string[][], emoAssets: string[][], moduleAssets: readonly string[][]) {
     const assetPaths: AssetPaths = {}
     const charEmoPaths: AssetPaths = {}
 
     getAssetSrc(charAssets, assetPaths)
 
-    // Module assets are a separate namespace from the character's own assets: a
-    // module (which may be installed independently, unrelated to the character
-    // author) must never silently blend into or override a character asset that
-    // happens to share the same name and extension. Character assets always win
-    // on collision; only names the character hasn't already claimed are added.
-    const charKeys = new Set(Object.keys(assetPaths))
-    const modulePaths: AssetPaths = {}
-    getAssetSrc(moduleAssets, modulePaths)
-    for (const key in modulePaths) {
-        if (!charKeys.has(key)) {
-            assetPaths[key] = modulePaths[key]
-        }
+    let modulePaths = moduleAssetsCache
+    if (moduleAssets !== moduleAssetsSource || moduleAssets.length !== moduleAssetsSourceLength) {
+        modulePaths = {}
+        getAssetSrc(moduleAssets, modulePaths)
     }
 
     getEmoSrc(emoAssets, charEmoPaths)
 
     assetsCache = assetPaths
     emoAssetsCache = charEmoPaths
+    moduleAssetsCache = modulePaths
+    moduleAssetsSource = moduleAssets
+    moduleAssetsSourceLength = moduleAssets.length
 }
 
 // Rebuilds the caches from the selected character. It never nulls them: a null cache is refilled lazily from the
@@ -666,6 +667,7 @@ $effect.root(() => {
 // A module install replaces a list slot in place. That write bumps no list version, and the effect reads the module rows through the `getModules()` memo, so it holds no dependency on the slot and does not see the install. The
 // pointer bump that follows an install runs this hook. It runs untracked because the pointer is set from inside
 // effects (the module effect in the stores module); a tracked rebuild would subscribe those effects to every asset edit.
+// The rebuild is cheap while the module asset lists are unchanged: only the character layer is rebuilt.
 registerGuiReloadHook(() => untrack(rebuildSelectedAssetsCache))
 
 const imageCBS = ['img', 'image', 'emotion', 'asset', 'bg', 'raw', 'path']
@@ -679,6 +681,7 @@ async function parseAdditionalAssets(data:string, char:simpleCharacterArgument|c
     }
 
     const assetPaths = assetsCache ?? {}
+    const modulePaths = moduleAssetsCache
     const emoPaths = emoAssetsCache ?? {}
 
     let needsSourceAccess = false
@@ -714,7 +717,9 @@ async function parseAdditionalAssets(data:string, char:simpleCharacterArgument|c
             }
         }
 
-        let match = assetPaths?.[name]
+        // A name the character holds always wins; a module asset never blends into a character asset of the same name
+        // and extension.
+        let match = assetPaths[name] ?? modulePaths[name]
 
         if(!match){
             if(DBState.db.legacyMediaFindings){

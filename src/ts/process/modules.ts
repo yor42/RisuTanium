@@ -34,6 +34,7 @@ import { IMPORT_STEPS, ImportCancelled, NO_IMPORT_PROGRESS, sourceWithProgress, 
 import { markBootWrite } from "../bootWindow"
 import { useModuleById } from "./moduleUse"
 import { hasModuleStubKey, isModuleStub } from "../storage/moduleStub"
+import { AssetList } from "../storage/assetList"
 import { DuplicateSession, applyModulePlacement, describeReplace, type DuplicateDecision } from "./moduleDuplicates"
 import { withBusy, type BusyHandle } from "./memory/busyActions"
 import { openOutsideBusy } from "../drive/exportDialogBusy"
@@ -987,16 +988,60 @@ export function getModuleLorebooks(subject?: RunSubject, owners?: string[], star
     return lorebooks
 }
 
-export function getModuleAssets(subject?: RunSubject) {
+// The memo of getModuleAssets: the included asset lists, their lengths and the array built from them. It is kept only
+// while every included list is an AssetList.
+let lastAssetLists: AssetList[] = []
+let lastAssetLengths: number[] = []
+let lastAssetResult: [string,string,string][] | undefined = undefined
+
+/**
+ * The asset tuples of the modules a run references, in module order. The returned array is shared: it is the same
+ * object for as long as the ordered included lists are the same AssetList objects with the same lengths, so a caller
+ * must never mutate it. A hit relies on the AssetList rule that every change replaces the whole list; a list that is not
+ * an AssetList (a plain, proxied list) switches the memo off, so its element edits stay visible to a tracking reader.
+ */
+export function getModuleAssets(subject?: RunSubject): readonly [string,string,string][] {
     const modules = getModules(subject)
-    let assets: [string,string,string][] = []
+    const included: [string,string,string][][] = []
+    const installedLists: AssetList[] = []
     for (const module of modules) {
         if(!module || isModuleStub(module)){
             continue
         }
-        if (module.assets) {
-            assets = assets.concat(module.assets)
+        const list = module.assets
+        if (list) {
+            included.push(list)
+            if(list instanceof AssetList){
+                installedLists.push(list)
+            }
         }
+    }
+    const allInstalled = installedLists.length === included.length
+    if(allInstalled && lastAssetResult && lastAssetLists.length === installedLists.length){
+        let same = true
+        for(let i = 0; i < installedLists.length; i++){
+            if(installedLists[i] !== lastAssetLists[i] || installedLists[i].length !== lastAssetLengths[i]){
+                same = false
+                break
+            }
+        }
+        if(same){
+            return lastAssetResult
+        }
+    }
+
+    let assets: [string,string,string][] = []
+    for (const list of included) {
+        assets = assets.concat(list)
+    }
+    if(allInstalled){
+        lastAssetLists = installedLists
+        lastAssetLengths = installedLists.map((list) => list.length)
+        lastAssetResult = assets
+    } else {
+        lastAssetLists = []
+        lastAssetLengths = []
+        lastAssetResult = undefined
     }
     return assets
 }
