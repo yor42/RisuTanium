@@ -17,7 +17,8 @@ import { allowanceClasses, endAllowance } from '../mcp/toolAllowance.svelte'
 import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
-import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopState, type ToolStep } from '../request/toolLoop'
+import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopState, type ToolStep } from '../request/toolLoop'
+import { alertToast } from '../../alert'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
@@ -46,6 +47,41 @@ import {
     beforeSendAuditKey, evaluateBeforeSend, fitHookContextItems, hookContextAt, hookSystemBlock, type BeforeSendDecision, type HookContextItem,
 } from './workspace/hookEngine'
 import { appendAudit } from '../mcp/toolAudit'
+
+/**
+ * What a workspace's real folder is on this device right now. `unavailable`: this page cannot use a folder (no consent read,
+ * no native call). `not-bound`: no consent, or the native side does not honour it. `missing`: consent exists but the root is
+ * gone or cannot be checked. `bound`: consent and a present root.
+ */
+export type RunFolder =
+    | { kind: 'unavailable' }
+    | { kind: 'not-bound' }
+    | { kind: 'missing' }
+    | { kind: 'bound', folder: ToolLoopFolder }
+
+/**
+ * The one mapping from consent plus the native root check to a folder state, shared by the run owner and the folder UI. It
+ * judges consent and `folderRootCheck` (the gate's own check) only, never the workspace's label or record. Never throws.
+ */
+export async function resolveRunFolder(workspaceId: string): Promise<RunFolder> {
+    try {
+        const { folderAvailable, getFolderConsent } = await import('../mcp/folder/folderConsent')
+        if (!folderAvailable()) {
+            return { kind: 'unavailable' }
+        }
+        const canon = await getFolderConsent(workspaceId)
+        if (canon === null) {
+            return { kind: 'not-bound' }
+        }
+        const { folderRootCheck } = await import('../mcp/folder/folderGate')
+        const folder: ToolLoopFolder = { workspaceId, canon }
+        const checked = await folderRootCheck(folder)
+        return checked === 'ok' ? { kind: 'bound', folder } : checked === 'no-folder' ? { kind: 'not-bound' } : { kind: 'missing' }
+    } catch (error) {
+        console.error(error)
+        return { kind: 'missing' }
+    }
+}
 
 /**
  * The open Utility conversation. Its turns are shown from this in-memory state; a conversation that is saved is also kept
@@ -1271,8 +1307,28 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                     return { status: 'sent', saved: persisted, notice }
                 }
             }
-            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, skills, servers: serverTools })
+            // The real folder is resolved for a Utility run only (a Hybrid run never has one), from device consent and the
+            // native root check, before any workspace text is read. A folder that is gone or unreadable gives one toast and
+            // the run goes on without folder tools.
+            let runFolder: ToolLoopFolder | null = null
+            if (mode === 'utility' && workspaceId !== null) {
+                const resolved = await resolveRunFolder(workspaceId)
+                if (run.signal.aborted) {
+                    turn.state = 'stopped'
+                    return { status: 'sent', saved: persisted, notice }
+                }
+                if (resolved.kind === 'bound') {
+                    runFolder = resolved.folder
+                } else if (resolved.kind === 'missing' && utilityConversation.runId === run.id) {
+                    alertToast(language.utility.folderNotFoundNotice)
+                }
+            }
+            // The folder and the advertised set that holds its tools are set together, so no call sees one without the other.
+            const { tools, advertised } = advertisedFor({ mode, workspace: workspaceId === null ? null : { id: workspaceId }, folder: runFolder, skills, servers: serverTools })
             toolLoop.advertised = advertised
+            if (runFolder !== null) {
+                toolLoop.folder = runFolder
+            }
             // Reported tokens of the attempt in flight that the conversation's usage does not hold yet; the sink moves them there.
             let runReported = 0
             // The first round's prompt size of the main request (input and cache), and the compaction point it was sent with.

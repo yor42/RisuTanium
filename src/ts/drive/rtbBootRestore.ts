@@ -19,6 +19,7 @@ import { acquireRestoreHold, type HoldAcquire, type HoldOptions, type RestoreHol
 import { clearPluginGrants, rereadUnits } from './rtbRestoreInstall'
 import { clearToolGrantsForRestore, type ToolGrantsClear } from '../process/mcp/toolGrants'
 import { clearWorkspaceStdioApprovalsForRestore, type WorkspaceStdioClear } from '../process/mcp/stdioApproval'
+import { clearFolderConsentForRestore } from '../process/mcp/folder/folderConsent'
 import { auditRestore } from '../process/mcp/toolAudit'
 import { realVerifyDeps, verifyAndConfirm, type PickedRtb, type RtbVerifyDeps, type RtbVerifyEnd, type VerifiedRtb } from './rtbRestorePlan'
 
@@ -75,6 +76,8 @@ export interface RtbBootDeps {
     clearToolGrants(): Promise<ToolGrantsClear>
     /** Clears the saved workspace stdio approvals and seals them, right after the grants clear; never rejects. */
     clearStdioApprovals(): Promise<WorkspaceStdioClear>
+    /** Clears the folder links of every workspace and seals them, right after the stdio clear; never rejects. Native calls only on the desktop. */
+    clearFolderConsent(): Promise<ToolGrantsClear>
     /** Appends the restore's entry to the tool approval log, awaited; a failure is logged and never changes the end. */
     auditRestore(kind: 'restore' | 'restore-stopped'): Promise<boolean>
     clearGrants(plan: RtbBootPlan): Promise<void>
@@ -143,6 +146,7 @@ function realBootDeps(box: CardBox): RtbBootDeps {
         planRestore,
         clearToolGrants: clearToolGrantsForRestore,
         clearStdioApprovals: clearWorkspaceStdioApprovalsForRestore,
+        clearFolderConsent: clearFolderConsentForRestore,
         auditRestore,
         clearGrants: (plan) => clearPluginGrants(plan, defaultSideBackends),
         stageKeys: (plan) => stageConnectionKeys(plan, realSideDeps()),
@@ -218,6 +222,8 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
     // The seal of the workspace stdio approvals clear, and the file it left untouched because it could not be read.
     let stdioSeal: (() => void) | null = null
     let stdioKept: string | null = null
+    // The seal of the folder links clear.
+    let folderSeal: (() => void) | null = null
     // The approval log's entry of this restore: set once the restore is known to have landed (or may have), and the label a
     // stop after the approvals clear gets when it is still unset. A failure of the entry is logged and never changes an end.
     let auditLabel: 'restore' | 'restore-stopped' | null = null
@@ -336,6 +342,13 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
                 }
                 stdioSeal = stdio.release
                 stdioKept = stdio.kept ?? null
+                const folder = await deps.clearFolderConsent()
+                if (folder.ok === false) {
+                    console.error(folder.detail)
+                    grantsText = language.restoreFolderClearFailed(folder.detail)
+                    return false
+                }
+                folderSeal = folder.release
                 await deps.clearGrants(plan)
                 staged = await deps.stageKeys(plan)
                 gatePassed = true
@@ -440,6 +453,11 @@ export async function runRtbBootRestore(picked: PickedRtb, target: BootImportTar
             }
             try {
                 stdioSeal?.()
+            } catch (error) {
+                console.error(error)
+            }
+            try {
+                folderSeal?.()
             } catch (error) {
                 console.error(error)
             }

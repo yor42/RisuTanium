@@ -164,6 +164,7 @@ const AUDIT_TOOL = 'audit-canary-tool-4c1d'
 const FOLDER_WORKSPACE_ID = 'ws-folder-marker-5b2e08'
 const FOLDER_CANON = 'C:\\canary-folder-root-8e41c7'
 const FOLDER_CONSENT_FILE = 'consent/folder-bindings.json'
+const FOLDER_LABEL = 'label-canary-2d9f40'
 
 async function exportsWithAGrant(options: { folder?: boolean } = {}) {
     const locks = new FakeLockManagerCore()
@@ -192,6 +193,12 @@ async function exportsWithAGrant(options: { folder?: boolean } = {}) {
         const { bindFolder } = await import('src/ts/process/mcp/folder/folderConsent')
         expect(await bindFolder(FOLDER_WORKSPACE_ID, FOLDER_CANON)).toEqual({ ok: true, persisted: true })
         expect(await store.has(FOLDER_CONSENT_FILE)).toBe(true)
+        const stored = (stores.DBState as { db: Database }).db
+        stored.utilityWorkspaces = [{ id: FOLDER_WORKSPACE_ID, name: 'Folder canary', createdAt: 1, files: [] }]
+        const { setWorkspaceFolderLabel } = await import('src/ts/process/utility/workspace/workspaceConfig')
+        expect(setWorkspaceFolderLabel(FOLDER_WORKSPACE_ID, FOLDER_LABEL)).toEqual({ ok: true })
+        // The record the writer produced carries the label only, in the v1 shape.
+        expect(JSON.parse(JSON.stringify(stored.utilityWorkspaces?.[0].config))).toEqual({ v: 1, folder: { v: 1, label: FOLDER_LABEL } })
     }
 
     const { appendAudit, flushAudit, resetToolAuditForTests } = await import('src/ts/process/mcp/toolAudit')
@@ -273,5 +280,10 @@ describe('the saved tool grants are in neither export format', () => {
             expect(latin1.decode(result.rtb), marker).not.toContain(marker)
         }
         expect(result.sideIds.join(',')).not.toContain('folder')
+        // The .bin carries no workspace, so not even the label travels in it.
+        for (const entry of result.bin) {
+            expect(latin1.decode(entry.data), entry.name).not.toContain(FOLDER_LABEL)
+        }
+        expect(result.databaseText).not.toContain(FOLDER_LABEL)
     })
 })
