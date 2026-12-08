@@ -111,12 +111,12 @@ async function startPage(db: Database, beforeStart: (k: Store2Kit) => Promise<vo
     const { repairPersonas } = await import('src/ts/storage/characterTreeRepair')
     const { markBootWrite } = await import('src/ts/bootWindow')
     const loaded = h.db as unknown as Database
-    repairPersonas(loaded)
-    loaded.personas = loaded.personas.map((persona) => {
-        persona.id ??= 'repaired-persona'
-        return persona
-    })
-    markBootWrite()
+    const { stampPersonaIds } = await import('src/ts/personaList')
+    const repair = repairPersonas(loaded)
+    const stamped = stampPersonaIds(loaded)
+    if (stamped || repair.added !== 'none' || repair.dropped > 0) {
+        markBootWrite()
+    }
     const stores = await import('src/ts/stores.svelte')
     ;(stores.DBState as { db: unknown }).db = h.db
     h.db = (stores.DBState as { db: unknown }).db as Entry
@@ -139,6 +139,49 @@ describe('the boot persona repair, over the real save loop on a store2 session',
         await sleepReal(300)
         await settled(page.w)
         expect(page.k.writtenSince(mark)).toEqual([])
+    })
+
+    test('(R) id-less, empty and repeated persona ids are stamped and saved, the first holder and the selection kept', async () => {
+        const db = buildSmall(2)
+        db.personas = [
+            { name: 'A', personaPrompt: 'a', icon: '', note: '', largePortrait: false, id: 'keep' },
+            { name: 'B', personaPrompt: 'b', icon: '', note: '', largePortrait: false },
+            { name: 'C', personaPrompt: 'c', icon: '', note: '', largePortrait: false, id: 'keep' },
+            { name: 'D', personaPrompt: 'd', icon: '', note: '', largePortrait: false, id: '' },
+        ]
+        db.selectedPersona = 2
+        db.username = 'C'
+        db.userIcon = ''
+        db.personaPrompt = 'c'
+        db.userNote = ''
+        const page = await startPage(db)
+        await settled(page.w)
+
+        const saved = await page.k.saved()
+        const ids = saved.personas.map((persona) => persona.id)
+        expect(saved.personas.map((persona) => persona.name)).toEqual(['A', 'B', 'C', 'D'])
+        expect(ids[0]).toBe('keep')
+        expect(ids.every((id) => typeof id === 'string' && id !== '')).toBe(true)
+        expect(new Set(ids).size).toBe(4)
+        expect(saved.selectedPersona).toBe(2)
+        expect(saved.username).toBe('C')
+    })
+
+    test('(G) a boot with every persona id valid writes nothing extra', async () => {
+        const db = buildSmall(2)
+        db.personas = [
+            { name: 'A', personaPrompt: '', icon: '', note: '', largePortrait: false, id: 'one' },
+            { name: 'B', personaPrompt: '', icon: '', note: '', largePortrait: false, id: 'two' },
+        ]
+        db.selectedPersona = 1
+        const page = await startPage(db)
+        await settled(page.w)
+        const mark = page.k.memory.snapshot()
+        await sleepReal(300)
+        await settled(page.w)
+        expect(page.k.writtenSince(mark)).toEqual([])
+        const saved = await page.k.saved()
+        expect(saved.personas.map((persona) => persona.id)).toEqual(['one', 'two'])
     })
 
     test('(G) a tab whose head was moved by a peer writes nothing and is asked instead', async () => {
