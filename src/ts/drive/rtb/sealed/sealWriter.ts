@@ -13,7 +13,8 @@ import { selectAead, type AeadBackend } from './aead'
 import { SealedPasswordError } from './errors'
 import { EncryptingSink, type SealContext } from './encryptingSink'
 import { chunkCount, encodeFixedPart, encodeHeader, encodeSlotPrefix, MASTER_KEY_LEN, sealedFileSize, V1_HEADER_LEN } from './format'
-import { deriveKek, type Kdf } from './kdf'
+import type { Kdf } from './kdf'
+import { workerKdf } from './kdfClient'
 import { keyCommit, payloadKey } from './keys'
 import { passwordBytes } from './password'
 import { DEFAULT_CAPS, DEFAULT_P, MAX_CHUNK, MIN_CHUNK, type SealParams } from './policy'
@@ -65,7 +66,7 @@ export async function prepareSeal(passwordText: string, params: SealParams, deps
         throw new SealedPasswordError(bytes)
     }
     const random = deps.random ?? systemRandom
-    const kdf = deps.kdf ?? deriveKek
+    const kdf = deps.kdf ?? workerKdf
     const aead = deps.aead ?? selectAead()
     // Copies: the writer zeroes its key material, and an injected source may hand out shared arrays.
     const master = new Uint8Array(random(MASTER_KEY_LEN))
