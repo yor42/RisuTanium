@@ -1573,7 +1573,7 @@ export const languageSpanish = {
         "hideUnused": "¿Ocultar los modos sin usar?",
         "hideUnusedHintStories": "Oculta Híbrido y Utilidad en Inicio. Puedes volver a mostrarlos en Ajustes.",
         "hideUnusedHintTools": "Oculta Rol e Híbrido en Inicio. Puedes volver a mostrarlos en Ajustes.",
-        "hideUnusedToolsLater": "El Inicio de Utilidad llegará en una actualización posterior. Hasta entonces, Inicio seguirá mostrando Rol.",
+        "hideUnusedToolsLater": "Inicio sigue mostrando Rol. Abre Utilidad desde su fila en Inicio.",
         "hideUnusedReview": "Modos sin usar ocultos",
         "personaTitle": "Tu persona",
         "personaLead": "Los personajes ven este nombre y esta descripción. Todo lo de aquí es opcional.",

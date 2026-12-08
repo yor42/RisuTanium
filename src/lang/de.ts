@@ -1573,7 +1573,7 @@ export const languageGerman = {
         "hideUnused": "Ungenutzte Modi ausblenden?",
         "hideUnusedHintStories": "Blendet Hybrid und Werkzeug auf der Startseite aus. Du kannst sie in den Einstellungen wieder einblenden.",
         "hideUnusedHintTools": "Blendet Rollenspiel und Hybrid auf der Startseite aus. Du kannst sie in den Einstellungen wieder einblenden.",
-        "hideUnusedToolsLater": "Die Werkzeug-Startseite kommt in einem späteren Update. Bis dahin zeigt die Startseite weiterhin Rollenspiel.",
+        "hideUnusedToolsLater": "Die Startseite zeigt weiterhin Rollenspiel. Werkzeuge öffnest du über die Werkzeug-Zeile auf der Startseite.",
         "hideUnusedReview": "Ungenutzte Modi ausgeblendet",
         "personaTitle": "Ihr Profil",
         "personaLead": "Charaktere sehen diesen Namen und diese Beschreibung. Alle Angaben hier sind optional.",

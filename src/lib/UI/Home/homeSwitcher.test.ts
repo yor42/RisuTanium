@@ -86,6 +86,16 @@ describe('a navigable mode (U12)', () => {
         ])
     })
 
+    test('NEW-API: #1579: Hybrid and Utility are both navigate entries when named navigable', () => {
+        expect(switcherEntries(all, undefined, ['hybrid', 'utility'])).toEqual([
+            { mode: 'rp', held: false, current: true },
+            { mode: 'hybrid', held: false, current: false, navigable: true },
+            { mode: 'utility', held: false, current: false, navigable: true },
+        ])
+        const hidden: ModeState = { visibleModes: ['rp', 'hybrid'], hideUnusedModes: true }
+        expect(modes(switcherEntries(hidden, undefined, ['hybrid', 'utility']))).toEqual(['rp', 'hybrid'])
+    })
+
     test('CG: U12: no navigable list, or one that does not name the mode, leaves the entries as before', () => {
         const held = [
             { mode: 'rp', held: false, current: true },

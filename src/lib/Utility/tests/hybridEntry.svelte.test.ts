@@ -42,7 +42,7 @@ import {
     getUtilityMode, newUtilityConversation, sendUtility, setUtilityMode, setUtilityWorkspace, utilityConversation, utilitySelection,
 } from 'src/ts/process/utility/utilityConversation.svelte'
 import { DBState } from 'src/ts/stores.svelte'
-import { hybridEntryVisible, openHybridEntry } from '../hybridEntry'
+import { hybridEntryVisible, openHybridEntry, openUtilityEntry } from '../hybridEntry'
 import { utilityOpen } from '../utilityGate'
 
 const ALL: ModeState = { visibleModes: ['rp', 'hybrid', 'utility'], hideUnusedModes: false }
@@ -198,5 +198,47 @@ describe('U11 (RR): openHybridEntry', () => {
         expect(utilityConversation.conversationId).toBe(before)
         expect(getUtilityMode()).toBe('utility')
         expect(get(utilityOpen)).toBe(false)
+    })
+})
+
+describe('#1579 (RR): openUtilityEntry("utility")', () => {
+    test('RR: an empty Hybrid conversation becomes Utility with no ask and the screen opens', async () => {
+        expect(setUtilityMode('hybrid')).toBe(true)
+
+        expect(await openUtilityEntry('utility')).toBe(true)
+
+        expect(h.confirm).not.toHaveBeenCalled()
+        expect(getUtilityMode()).toBe('utility')
+        expect(get(utilityOpen)).toBe(true)
+    })
+
+    test('RR: an unsaved Hybrid conversation with turns asks; No changes nothing, Yes opens Utility', async () => {
+        expect(setUtilityMode('hybrid')).toBe(true)
+        utilityConversation.turns.push({ role: 'user', content: 'typed here' })
+        h.confirm.mockResolvedValueOnce(false)
+
+        expect(await openUtilityEntry('utility')).toBe(false)
+
+        expect(h.confirm).toHaveBeenCalledTimes(1)
+        expect(h.confirm.mock.calls[0][0]).toBe(language.utility.newConversationConfirm)
+        expect(getUtilityMode()).toBe('hybrid')
+        expect(utilityConversation.turns).toHaveLength(1)
+        expect(get(utilityOpen)).toBe(false)
+
+        expect(await openUtilityEntry('utility')).toBe(true)
+
+        expect(getUtilityMode()).toBe('utility')
+        expect(utilityConversation.turns).toHaveLength(0)
+        expect(get(utilityOpen)).toBe(true)
+    })
+
+    test('CG: an open Utility conversation is unchanged: no ask, and the screen opens', async () => {
+        utilityConversation.turns.push({ role: 'user', content: 'kept' })
+
+        expect(await openUtilityEntry('utility')).toBe(true)
+
+        expect(h.confirm).not.toHaveBeenCalled()
+        expect(utilityConversation.turns).toHaveLength(1)
+        expect(get(utilityOpen)).toBe(true)
     })
 })
