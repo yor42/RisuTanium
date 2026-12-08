@@ -17,7 +17,7 @@ Ticket session `dev-p2c-1208`, branch `claude/dev-p2c-1208`, MC block 9550..9559
 |---|---|---|---|
 | 1 | #1543 mid-list shift: cause | **EXPLAINED, a real viewport jump from the list re-key** (not scroll anchoring, not expected) | d2 rows C, E, F; `inv-lore.md` |
 | 2 | #1543 mid-list shift: would the user see it | **YES at depth**: at scrollTop 20,000 the top row goes LB-495 to LB-417 (78 rows) and the dragged entry leaves the viewport; at 5,000 it is 19 rows; none at the top or the bottom | d2 B, C, D |
-| 3 | Cold first-send cost: what the extra seconds are | **EXPLAINED to two components, with inference stated below**: about 2.1 to 2.6 s of in-process token counting (tiktoken wasm) over the whole chat with an empty count cache, plus about 0.5 s of one-time tokenizer chunk load and init; the persisted-store reads are not the cost | d3, d4, `inv-cold.md` |
+| 3 | Cold first-send cost: what the extra seconds are | **EXPLAINED to two components, with inference stated below**: about 2.1 to 2.6 s of in-process token counting (tiktoken wasm) over the whole chat with an empty count cache, plus about 0.5 s of one-time tokenizer chunk load and init; no extra persisted-store wait shows up (supported, not proven) | d3, d4, `inv-cold.md` |
 
 ### 1. #1543 mid-list shift (d2, `inv-lore.md`)
 
