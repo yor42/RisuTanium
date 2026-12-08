@@ -283,6 +283,29 @@ describe('T29: MCP server secret slots travel in the same section and the same c
         expect(decoder.decode(files.get('manifest.json'))).not.toContain('SYNTH-KEY')
     })
 
+    // compatibility guard (X1): the carrier union already lists every readable MCP slot, so the two OAuth slots need no new code
+    test('X1 a signed-in record carries an envelope line for both OAuth slots (labelled hand edit: slots shaped as the oauth-write branch builds them, envelopes added from the fake vault)', async () => {
+        const record = cloned(WRITER_SHAPED)
+        record.oauth = { url: record.http!.url, clientId: 'client-1', tokenUrl: 'https://auth.invalid/token', at: 5 }
+        record.secrets = [
+            { id: `mcp:${WRITER_SHAPED_ID}:oauth-refresh`, name: 'Docs server (oauth-refresh)', key: '', keyWrapped: ENV_B, slot: 'oauth-refresh', use: 'oauth-refresh' },
+            { id: `mcp:${WRITER_SHAPED_ID}:oauth-client-secret`, name: 'Docs server (oauth-client-secret)', key: '', keyWrapped: ENV_C, slot: 'oauth-client-secret', use: 'oauth-client-secret' },
+        ]
+        box.servers = [record]
+        install('vault')
+
+        const { result, bytes } = await exportKeys()
+
+        expect(result.status === 'ended' && result.outcome.status).toBe('saved')
+        expect(box.log.some((entry) => entry.startsWith('confirm:'))).toBe(false)
+        const files = await readRtbFile(bytes)
+        expect(lines(files)).toEqual([
+            { key: `mcp:${WRITER_SHAPED_ID}:oauth-client-secret`, value: { e: ENV_C, p: 'SYNTH-KEY-C' } },
+            { key: `mcp:${WRITER_SHAPED_ID}:oauth-refresh`, value: { e: ENV_B, p: 'SYNTH-KEY-B' } },
+        ])
+        expect(decoder.decode(files.get('manifest.json'))).not.toContain('SYNTH-KEY')
+    })
+
     // regression reproducer: T29b, no confirm named the slot and the writer opened
     test('T29b an unreadable slot has no line and is named in the one joint confirm before the writer opens', async () => {
         live.push(wrapped('conn-2', 'Flagged', ENV_A))

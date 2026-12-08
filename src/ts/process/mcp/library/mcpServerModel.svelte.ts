@@ -26,7 +26,7 @@ import { FILESYSTEM_STARTER_VERSION, MCP_STARTERS } from './mcpStarters'
 
 export type ModelRefusal =
     | 'restoring' | 'read-only' | 'list-unreadable' | 'not-found' | 'unreadable-entry' | 'too-many' | 'unpinned'
-    | 'unknown-slot' | 'invalid' | 'changed' | 'declined' | 'reference-only'
+    | 'unknown-slot' | 'invalid' | 'changed' | 'declined' | 'reference-only' | 'oauth'
 
 export type ModelRefusalReason = ModelRefusal | ServerDefinitionRefusal
 
@@ -74,10 +74,20 @@ export interface KeyMaterialChange {
     keyWrapped?: string
 }
 
+export type OAuthBinding = NonNullable<McpServerRecord['oauth']>
+
+/** The two OAuth secret values an `oauth-write` stores after the commit; `''` clears. */
+export interface OAuthValues {
+    refresh: string
+    clientSecret: string
+}
+
+export type OAuthSlotUse = 'oauth-refresh' | 'oauth-client-secret'
+
 export interface ChangeByReason {
     'user-edit': UserEdit
     'rename': { name: string }
-    'oauth-write': { oauth: NonNullable<McpServerRecord['oauth']> }
+    'oauth-write': { oauth: OAuthBinding, values: OAuthValues }
     'sign-out': Record<string, never>
     'wrap-swap': KeyMaterialChange
     'restore-apply': KeyMaterialChange
@@ -150,6 +160,53 @@ function applySlotValues(recordId: string, values: Record<string, string> | unde
             void setConnectionKey(slot, value)
         }
     }
+}
+
+const OAUTH_CLIENT_ID_MAX = 1024
+
+/**
+ * Whether `binding` may be stored on a record whose server URL is `serverUrl`: it names that very URL, its token address
+ * has no userinfo or fragment and is `https:` (or `http:` on the server's own origin when the server is `http:`), the
+ * client id is 1..1024 characters and the time is finite.
+ */
+function bindingAdmissible(binding: OAuthBinding, serverUrl: string): boolean {
+    if (binding.url !== serverUrl || typeof binding.clientId !== 'string' || typeof binding.tokenUrl !== 'string') {
+        return false
+    }
+    if (binding.clientId.length < 1 || binding.clientId.length > OAUTH_CLIENT_ID_MAX || !Number.isFinite(binding.at)) {
+        return false
+    }
+    if (binding.tokenUrl.length > SERVER_LIMITS.url || binding.tokenUrl.includes('#')) {
+        return false
+    }
+    let token: URL
+    let server: URL
+    try {
+        token = new URL(binding.tokenUrl)
+        server = new URL(serverUrl)
+    } catch {
+        return false
+    }
+    if (token.username !== '' || token.password !== '') {
+        return false
+    }
+    if (token.protocol === 'https:') {
+        return true
+    }
+    return token.protocol === 'http:' && server.protocol === 'http:' && token.origin === server.origin
+}
+
+function sameBinding(a: OAuthBinding, b: OAuthBinding): boolean {
+    return a.url === b.url && a.clientId === b.clientId && a.tokenUrl === b.tokenUrl && a.at === b.at
+}
+
+/** A stored connection holding the carrier id would take the value instead of the slot: the parity check of `valueRefusal`. */
+function connectionHoldsId(carrierId: string): boolean {
+    return storedConnections(DBState.db).some(connection => connection.id === carrierId)
+}
+
+function oauthCarrierId(recordId: string, use: OAuthSlotUse): string {
+    return `mcp:${recordId}:${use}`
 }
 
 function builtSlots(recordId: string, serverName: string, inputs: readonly SlotInput[], kept: readonly Slot[], relabel: boolean): Slot[] {
@@ -326,6 +383,7 @@ export function writeServerRecord<R extends WriteReason>(id: string, change: Cha
     let rev = stored.rev
     let values: Record<string, string> | undefined
     let dropOauth = false
+    let removedOauthSlots: Slot[] = []
 
     if (reason === 'user-edit') {
         const edit = change as UserEdit
@@ -400,10 +458,29 @@ export function writeServerRecord<R extends WriteReason>(id: string, change: Cha
         if (stored.kind !== 'http') {
             return refuse('other-kind')
         }
-        const oauth = (change as ChangeByReason['oauth-write']).oauth
+        const write = change as ChangeByReason['oauth-write']
+        const oauth = write.oauth
+        if (stored.http === undefined || !bindingAdmissible(oauth, stored.http.url)) {
+            return refuse('oauth')
+        }
+        const refresh = write.values.refresh
+        const clientSecret = write.values.clientSecret
+        if (typeof refresh !== 'string' || typeof clientSecret !== 'string' || refresh.length > SERVER_LIMITS.slotValue || clientSecret.length > SERVER_LIMITS.slotValue) {
+            return refuse('slot-value')
+        }
+        if (connectionHoldsId(oauthCarrierId(id, 'oauth-refresh')) || connectionHoldsId(oauthCarrierId(id, 'oauth-client-secret'))) {
+            return refuse('invalid')
+        }
         changed.oauth = { url: oauth.url, clientId: oauth.clientId, tokenUrl: oauth.tokenUrl, at: oauth.at }
+        const appSlots: OAuthSlotUse[] = ['oauth-refresh', 'oauth-client-secret']
+        changed.secrets = [
+            ...(stored.secrets ?? []).filter(slot => !isOauthUse(slot.use)).map((slot): Slot => ({ ...slot })),
+            ...appSlots.map((use): Slot => ({ id: oauthCarrierId(id, use), name: slotLabel(stored.name, use), key: '', slot: use, use })),
+        ]
+        values = { 'oauth-refresh': refresh, 'oauth-client-secret': clientSecret }
     } else if (reason === 'sign-out') {
         dropOauth = true
+        removedOauthSlots = (stored.secrets ?? []).filter(slot => isOauthUse(slot.use))
         if (stored.secrets !== undefined) {
             changed.secrets = stored.secrets.filter(slot => !isOauthUse(slot.use)).map((slot): Slot => ({ ...slot }))
         }
@@ -436,12 +513,74 @@ export function writeServerRecord<R extends WriteReason>(id: string, change: Cha
     }
     DBState.db.utilityMcpServers = live.entries.map(item => (item === entry ? next : item.raw) as McpServerRecord)
     applySlotValues(id, values)
-    // A new `rev` is a changed definition or a typed secret: every client built for the old one closes at once.
-    if (rev !== stored.rev) {
+    // The removed slots are detached from the record now; clearing them drops any pending wrap of their ids, so a late
+    // wrap cannot put a signed-out token back on a slot a later sign-in creates.
+    for (const slot of removedOauthSlots) {
+        void setConnectionKey(slot, '')
+    }
+    // A new `rev` is a changed definition or a typed secret: every client built for the old one closes at once. A sign-out
+    // keeps `rev` and still ends the server for a running reply.
+    if (rev !== stored.rev || reason === 'sign-out') {
         invalidateServerClients(id)
     }
     const committed = findLiveRecord(id)
     return committed === undefined ? refuse('invalid') : { ok: true, record: committed }
+}
+
+/**
+ * The refusal an OAuth write of `binding` onto server `id` would meet right now, or null. Synchronous and free of side
+ * effects: the restore and read-only guard first, then a readable, unshared http record whose `oauth` equals `binding` field
+ * by field (`at` included) and names the record's own URL.
+ */
+export function oauthWriteRefusal(id: string, binding: OAuthBinding): ModelRefusalReason | null {
+    const early = guardRefusal()
+    if (early !== null) {
+        return early
+    }
+    const live = liveEntries()
+    if (live.ok === false) {
+        return live.reason
+    }
+    const entry = live.entries.find(item => isPlainObject(item.raw) && item.raw.id === id)
+    if (entry === undefined) {
+        return 'not-found'
+    }
+    if (entry.read.ok === false || entry.shared) {
+        return 'unreadable-entry'
+    }
+    const record = entry.read.record
+    if (record.kind !== 'http' || record.http === undefined || record.oauth === undefined) {
+        return 'oauth'
+    }
+    if (!sameBinding(record.oauth, binding) || record.oauth.url !== record.http.url) {
+        return 'oauth'
+    }
+    return null
+}
+
+/**
+ * The only writer of an OAuth slot value after sign-in (a rotated refresh token, a cleared one). In one synchronous
+ * step: `oauthWriteRefusal`, the carrier-id parity check, the live slot found again by id, then the vault write. A refusal
+ * writes nothing and is returned; null means the value was handed to the vault.
+ */
+export function writeOAuthSlotValue(id: string, binding: OAuthBinding, use: OAuthSlotUse, value: string): ModelRefusalReason | null {
+    const refused = oauthWriteRefusal(id, binding)
+    if (refused !== null) {
+        return refused
+    }
+    if (typeof value !== 'string' || value.length > SERVER_LIMITS.slotValue) {
+        return 'slot-value'
+    }
+    const carrierId = oauthCarrierId(id, use)
+    if (connectionHoldsId(carrierId)) {
+        return 'invalid'
+    }
+    const slot = vaultCarriers(DBState.db).find(carrier => carrier.id === carrierId)
+    if (slot === undefined) {
+        return 'unknown-slot'
+    }
+    void setConnectionKey(slot, value)
+    return null
 }
 
 /** The workspaces whose config holds a reference to server `id`. */

@@ -520,7 +520,7 @@ export type ServerDefinitionDraft =Pick<McpServerRecord, 'kind' | 'name'> & {
 }
 
 export type ServerDefinitionRefusal =
-    | 'kind' | 'name' | 'url' | 'not-admitted' | 'command' | 'args' | 'env' | 'slots' | 'slot-use' | 'slot-value' | 'header' | 'code-env' | 'other-kind'
+    | 'kind' | 'name' | 'url' | 'not-admitted' | 'command' | 'args' | 'env' | 'slots' | 'slot-use' | 'slot-name' | 'slot-value' | 'header' | 'code-env' | 'other-kind'
 
 /**
  * The validation set every writer applies to a definition before it commits (add, copy a starter, user edit): the kind,
@@ -567,6 +567,10 @@ export function validateServerDefinition(draft: ServerDefinitionDraft): { ok: tr
     for (const slot of secrets) {
         if (slot.use === 'oauth-refresh' || slot.use === 'oauth-client-secret') {
             return { ok: false, reason: 'slot-use' }
+        }
+        // The names the OAuth writer gives its own slots: a user slot of that name would make a later record unreadable.
+        if (slot.slot === 'oauth-refresh' || slot.slot === 'oauth-client-secret') {
+            return { ok: false, reason: 'slot-name' }
         }
         if (slot.use === 'env' && isCodeEnvName(slot.slot)) {
             return { ok: false, reason: 'code-env' }
