@@ -1,11 +1,11 @@
 // @vitest-environment node
 /**
  * Compatibility guard (passes before and after the persona change): the Iris system prompt, built with no persona,
- * stays byte for byte what it was. The bound, afterCap and skills hashes were re-pinned from computed values on
- * purpose, three times: once when the bound situation gained the script tools, once when it gained the list-editing
+ * stays byte for byte what it was except for deliberate re-pins. All six hashes were re-pinned from computed values on
+ * purpose, four times: once when the bound situation gained the script tools, once when it gained the list-editing
  * sentence (lorebook, regex scripts, alternate greetings), which the composed rules block now carries together with
  * the script clause, and once when that sentence said the lorebook tool can also create, rename, move and delete empty
- * folders. The group, none and groupSkillsAfterCap hashes are unchanged from before the persona split.
+ * folders, and once when both persona blocks gained the scope statement.
  */
 import { createHash } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
@@ -25,12 +25,12 @@ const MATRIX: Record<string, IrisPromptContext> = {
 }
 
 const GOLDEN: Record<string, string> = {
-    bound: '4e48e6ffe801336f6d46bee0ba9baaabedead4b660865576059e94e4567c92bf',
-    group: 'f25bdb53a9811e02ccedaad84a5d63b983c2b873a3c92cec454df10c06508bf8',
-    none: '0ac85bec9ba4587714c5847df41181b78cb372c37b3c1604c1ff010adcd03f64',
-    afterCap: '07071d5e2f5076c3595c40a31ad737daeabdc9a38ec2d405e85552d981cd6a6a',
-    skills: '016a3d43742c193ff5e93aac3a181d7750c42f071245a262c988f2949768386d',
-    groupSkillsAfterCap: '57df7c0d995ed034c4cc224c888ed533c6de102943a4d8bb1e26c7bb69ce5c7a',
+    bound: 'fbd27fc9bf299250829ebff1e38866ba9e8649a712a72a470ab4c53ab7fee961',
+    group: '9d6c45d1214d2c57bfb950ca71eed2b77016dc759e58a1b56a15d9b64c460c06',
+    none: '7af3e60f7bda7fe2fc7e7c177a2b6117835ac42aa44545db7e08e39ecf543bbf',
+    afterCap: 'f31060d38753a641773a632025d3ccca1b7da5bfcb722d9a5f4b87bad7885659',
+    skills: '3b40882deb4260ea71e3a31b43c4a181f2082a6860aa969179645202184568c2',
+    groupSkillsAfterCap: '2feb1f597f0d3a28cc95a1a81f99d90f6c3daae33ecab3f008c2dcbeb449add9',
 }
 
 describe('getIrisSystemPrompt golden bytes without a persona', () => {
