@@ -439,7 +439,7 @@ impl FolderFs for Identity {
         Ok(path.to_path_buf())
     }
     fn lstat(&self, _: &Path) -> io::Result<Meta> {
-        Ok(Meta { kind: Kind::Dir, dev: 1, ino: 1, len: 0, attrs: 0 })
+        Ok(Meta { kind: Kind::Dir, dev: 1, ino: 1, len: 0, attrs: 0, perm: None })
     }
     fn open_root(&self, _: &Path) -> io::Result<()> {
         unreachable!()

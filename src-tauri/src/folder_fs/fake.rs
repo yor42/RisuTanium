@@ -9,9 +9,14 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use super::{link_refused, FolderFs, Kind, Meta, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS};
+use super::{
+    link_refused, marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS,
+};
+
+/// The umask the fake models for a temp's birth bits.
+const UMASK: u32 = 0o022;
 
 /// `Some` answers a normalized final path and follows a link on open (Windows
 /// like); `None` answers no final path and refuses a link on open (Unix like).
@@ -35,6 +40,58 @@ pub(crate) struct Entry {
     pub(crate) ino: u64,
     pub(crate) dev: u64,
     pub(crate) attrs: u32,
+    pub(crate) perm: Option<u32>,
+}
+
+impl Entry {
+    fn new(kind: NodeKind, ino: u64, dev: u64) -> Entry {
+        let perm = Some(if matches!(kind, NodeKind::Dir) { 0o755 } else { 0o644 });
+        Entry { kind, ino, dev, attrs: 0, perm }
+    }
+}
+
+/// One write-side call or handle close, in the order the shared rules made it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Op {
+    CreateTemp { mode: u32 },
+    WriteTemp,
+    SetMode(u32),
+    SyncTemp,
+    CloseTemp,
+    OpenFile,
+    OpenDelete,
+    CloseFile,
+    RenameReplace,
+    RenameNoReplace,
+    LinkAt,
+    UnlinkAt,
+    MkdirAt,
+    SyncDir,
+}
+
+/// What a held file refuses: `Read` is a writer sharing read only (the probe, the
+/// rename and the unlink all refuse); `All` is a writer sharing everything (only
+/// the probe refuses).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Hold {
+    Read,
+    All,
+}
+
+/// How a one-shot injected failure answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fail {
+    Io,
+    Mark(OsMark),
+}
+
+impl Fail {
+    fn error(self) -> io::Error {
+        match self {
+            Fail::Io => io::Error::from(io::ErrorKind::Other),
+            Fail::Mark(mark) => marked(mark),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +111,8 @@ pub(crate) struct Calls {
     pub(crate) final_path: usize,
     pub(crate) list: usize,
     pub(crate) read: usize,
+    /// Every `FolderWriteFs` call.
+    pub(crate) write: usize,
 }
 
 type Hook = Box<dyn FnOnce(&mut State) + Send>;
@@ -69,6 +128,16 @@ pub(crate) struct State {
     pub(crate) opens: Vec<OpenRecord>,
     pub(crate) max_read_buf: usize,
     next_ino: u64,
+    log: Vec<Op>,
+    /// Open file and temp handles by on-disk path.
+    open_counts: BTreeMap<PathBuf, usize>,
+    held: Vec<(PathBuf, Hold)>,
+    fail_next: Vec<(&'static str, Fail)>,
+    after_sync_temp: Option<Hook>,
+    before_rename: Option<Hook>,
+    temp_final: Option<PathBuf>,
+    no_replace: bool,
+    no_link: bool,
 }
 
 impl State {
@@ -86,12 +155,12 @@ impl State {
         while let Some(p) = parent {
             if !self.entries.contains_key(&p) {
                 let ino = self.fresh_ino();
-                self.entries.insert(p.clone(), Entry { kind: NodeKind::Dir, ino, dev: 1, attrs: 0 });
+                self.entries.insert(p.clone(), Entry::new(NodeKind::Dir, ino, 1));
             }
             parent = p.parent().map(Path::to_path_buf);
         }
         let ino = self.fresh_ino();
-        self.entries.insert(path, Entry { kind, ino, dev: 1, attrs: 0 });
+        self.entries.insert(path, Entry::new(kind, ino, 1));
     }
 
     /// Replace the entry at `path` by a new identity (a swap).
@@ -99,7 +168,27 @@ impl State {
         let path = logical(path);
         let ino = self.fresh_ino();
         let dev = self.entries.get(&path).map_or(1, |e| e.dev);
-        self.entries.insert(path, Entry { kind, ino, dev, attrs: 0 });
+        self.entries.insert(path, Entry::new(kind, ino, dev));
+    }
+
+    /// Rewrites the bytes of a file in place (the identity stays).
+    pub(crate) fn set_bytes(&mut self, path: &str, bytes: &[u8]) {
+        if let Some(entry) = self.entries.get_mut(&logical(path)) {
+            entry.kind = NodeKind::File(bytes.to_vec());
+        }
+    }
+
+    fn take_fail(&mut self, op: &'static str) -> Option<io::Error> {
+        let at = self.fail_next.iter().position(|(name, _)| *name == op)?;
+        Some(self.fail_next.remove(at).1.error())
+    }
+
+    fn open_count(&self, path: &Path) -> usize {
+        self.open_counts.get(path).copied().unwrap_or(0)
+    }
+
+    fn held_at(&self, path: &Path) -> Option<Hold> {
+        self.held.iter().find(|(p, _)| p == path).map(|(_, hold)| *hold)
     }
 
     pub(crate) fn move_final(&mut self, from: &str, to: &str) {
@@ -122,28 +211,56 @@ fn fold_name(name: &OsStr) -> String {
 pub(crate) struct Fake {
     insensitive: bool,
     pub(crate) mode: FinalMode,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
 }
 
 pub(crate) struct FakeDir {
     path: PathBuf,
 }
 
+/// A handle counts as open on its on-disk path until it drops; the drop is logged.
+/// A handle is never dropped while the state lock is held.
 pub(crate) struct FakeFile {
     path: PathBuf,
     data: Vec<u8>,
     pos: usize,
     meta: Meta,
+    state: Arc<Mutex<State>>,
+}
+
+pub(crate) struct FakeTemp {
+    path: PathBuf,
+    state: Arc<Mutex<State>>,
+}
+
+fn close_handle(state: &Mutex<State>, path: &Path, op: Op) {
+    let mut s = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(count) = s.open_counts.get_mut(path) {
+        *count = count.saturating_sub(1);
+    }
+    s.log.push(op);
+}
+
+impl Drop for FakeFile {
+    fn drop(&mut self) {
+        close_handle(&self.state, &self.path, Op::CloseFile);
+    }
+}
+
+impl Drop for FakeTemp {
+    fn drop(&mut self) {
+        close_handle(&self.state, &self.path, Op::CloseTemp);
+    }
 }
 
 impl Fake {
     pub(crate) fn new(mode: FinalMode) -> Fake {
         let mut entries = BTreeMap::new();
-        entries.insert(PathBuf::from("/"), Entry { kind: NodeKind::Dir, ino: 1, dev: 1, attrs: 0 });
+        entries.insert(PathBuf::from("/"), Entry::new(NodeKind::Dir, 1, 1));
         Fake {
             insensitive: false,
             mode,
-            state: Mutex::new(State {
+            state: Arc::new(Mutex::new(State {
                 entries,
                 aliases: Vec::new(),
                 before_open: Vec::new(),
@@ -154,7 +271,16 @@ impl Fake {
                 opens: Vec::new(),
                 max_read_buf: 0,
                 next_ino: 1,
-            }),
+                log: Vec::new(),
+                open_counts: BTreeMap::new(),
+                held: Vec::new(),
+                fail_next: Vec::new(),
+                after_sync_temp: None,
+                before_rename: None,
+                temp_final: None,
+                no_replace: false,
+                no_link: false,
+            })),
         }
     }
 
@@ -263,7 +389,91 @@ impl Fake {
 
     pub(crate) fn total_calls(&self) -> usize {
         let c = self.calls();
-        c.canonicalize + c.lstat + c.lstat_at + c.open + c.meta + c.final_path + c.list + c.read
+        c.canonicalize + c.lstat + c.lstat_at + c.open + c.meta + c.final_path + c.list + c.read + c.write
+    }
+
+    /// Every write-side call and handle close so far, in order.
+    pub(crate) fn ops(&self) -> Vec<Op> {
+        self.with(|s| s.log.clone())
+    }
+
+    pub(crate) fn clear_ops(&self) {
+        self.with(|s| s.log.clear());
+    }
+
+    /// Handles (files and temps) open right now.
+    pub(crate) fn open_handles(&self) -> usize {
+        self.with(|s| s.open_counts.values().sum())
+    }
+
+    pub(crate) fn bytes_of(&self, path: &str) -> Option<Vec<u8>> {
+        self.with(|s| match s.entries.get(&logical(path)).map(|e| &e.kind) {
+            Some(NodeKind::File(data)) => Some(data.clone()),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn perm_of(&self, path: &str) -> Option<u32> {
+        self.with(|s| s.entries.get(&logical(path)).and_then(|e| e.perm))
+    }
+
+    pub(crate) fn set_perm(&self, path: &str, perm: Option<u32>) -> &Fake {
+        self.with(|s| {
+            if let Some(e) = s.entries.get_mut(&logical(path)) {
+                e.perm = perm;
+            }
+        });
+        self
+    }
+
+    pub(crate) fn exists(&self, path: &str) -> bool {
+        self.with(|s| s.entries.contains_key(&logical(path)))
+    }
+
+    /// Every `.rt-*.tmp` name left under `dir` (an on-disk spelling).
+    pub(crate) fn temps_in(&self, dir: &str) -> Vec<String> {
+        self.with(|s| {
+            let at = logical(dir);
+            s.entries
+                .keys()
+                .filter(|p| p.parent() == Some(at.as_path()))
+                .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_owned))
+                .filter(|n| super::walk::is_write_temp(n))
+                .collect()
+        })
+    }
+
+    /// The next call of write-side op `op` (its trait method name) fails once.
+    pub(crate) fn fail_next(&self, op: &'static str, fail: Fail) {
+        self.with(|s| s.fail_next.push((op, fail)));
+    }
+
+    pub(crate) fn hold(&self, path: &str, hold: Hold) {
+        self.with(|s| s.held.push((logical(path), hold)));
+    }
+
+    pub(crate) fn no_replace(&self, on: bool) {
+        self.with(|s| s.no_replace = on);
+    }
+
+    pub(crate) fn no_link(&self, on: bool) {
+        self.with(|s| s.no_link = on);
+    }
+
+    /// Runs once, right after the temp's `sync_temp` returns.
+    pub(crate) fn after_sync_temp(&self, hook: impl FnOnce(&mut State) + Send + 'static) {
+        self.with(|s| s.after_sync_temp = Some(Box::new(hook)));
+    }
+
+    /// Runs once inside the next rename call, after its lookups and immediately
+    /// before the atomic check and commit.
+    pub(crate) fn before_rename(&self, hook: impl FnOnce(&mut State) + Send + 'static) {
+        self.with(|s| s.before_rename = Some(Box::new(hook)));
+    }
+
+    /// The temp's final path answers `path` instead of its own.
+    pub(crate) fn redirect_temp_final(&self, path: &str) {
+        self.with(|s| s.temp_final = Some(logical(path)));
     }
 
     pub(crate) fn opens(&self) -> Vec<OpenRecord> {
@@ -308,7 +518,7 @@ impl Fake {
             NodeKind::Link(_) => (Kind::Link, 0),
             NodeKind::Fifo => (Kind::Other, 0),
         };
-        Meta { kind, dev: entry.dev, ino: entry.ino, len, attrs: entry.attrs }
+        Meta { kind, dev: entry.dev, ino: entry.ino, len, attrs: entry.attrs, perm: entry.perm }
     }
 
     /// Resolve a whole path to its on-disk spelling, following links in the
@@ -342,6 +552,53 @@ impl Fake {
 
     fn not_found() -> io::Error {
         io::Error::from(io::ErrorKind::NotFound)
+    }
+
+    /// The open of a file, shared by the read open and the delete probe. The handle
+    /// counts as open from here and is logged as `op`.
+    fn open_file_inner(&self, s: &mut State, dir: &FakeDir, name: &OsStr, op: Op) -> io::Result<FakeFile> {
+        s.calls.open += 1;
+        let (child_path, _) = self.child(s, &dir.path, name).ok_or_else(Fake::not_found)?;
+        if let Some(at) = s.before_open.iter().position(|(p, _)| *p == child_path) {
+            let (_, hook) = s.before_open.remove(at);
+            hook(s);
+        }
+        let (path, entry) = self.child(s, &dir.path, name).ok_or_else(Fake::not_found)?;
+        let (path, entry) = match &entry.kind {
+            NodeKind::Link(target) => {
+                if !self.follows() {
+                    return Err(link_refused());
+                }
+                self.locate(s, &target.clone(), true).ok_or_else(Fake::not_found)?
+            }
+            _ => (path, entry),
+        };
+        s.opens.push(OpenRecord { path: path.clone(), dir: false, flags: WINDOWS_FILE_OPEN_FLAGS });
+        s.log.push(op);
+        *s.open_counts.entry(path.clone()).or_insert(0) += 1;
+        let data = match &entry.kind {
+            NodeKind::File(d) => d.clone(),
+            _ => Vec::new(),
+        };
+        Ok(FakeFile { path, data, pos: 0, meta: Fake::meta_of(&entry), state: Arc::clone(&self.state) })
+    }
+
+    /// On-disk path of `name` under `dir`, or `NotFound`.
+    fn on_disk(&self, s: &State, dir: &FakeDir, name: &OsStr) -> io::Result<(PathBuf, Entry)> {
+        self.child(s, &dir.path, name).ok_or_else(Fake::not_found)
+    }
+
+    /// A commit call refuses with `InUse` while a handle is open on either path or
+    /// a writer holds one of them with read sharing only.
+    fn in_use(s: &State, paths: &[&Path]) -> Option<io::Error> {
+        let busy = paths.iter().any(|p| s.open_count(p) > 0 || s.held_at(p) == Some(Hold::Read));
+        busy.then(|| marked(OsMark::InUse))
+    }
+
+    fn move_entry(s: &mut State, from: &Path, to: PathBuf) {
+        if let Some(entry) = s.entries.remove(from) {
+            s.entries.insert(to, entry);
+        }
     }
 }
 
@@ -414,30 +671,7 @@ impl FolderFs for Fake {
     }
 
     fn open_file_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<FakeFile> {
-        self.with(|s| {
-            s.calls.open += 1;
-            let (child_path, _) = self.child(s, &dir.path, name).ok_or_else(Fake::not_found)?;
-            if let Some(at) = s.before_open.iter().position(|(p, _)| *p == child_path) {
-                let (_, hook) = s.before_open.remove(at);
-                hook(s);
-            }
-            let (path, entry) = self.child(s, &dir.path, name).ok_or_else(Fake::not_found)?;
-            let (path, entry) = match &entry.kind {
-                NodeKind::Link(target) => {
-                    if !self.follows() {
-                        return Err(link_refused());
-                    }
-                    self.locate(s, &target.clone(), true).ok_or_else(Fake::not_found)?
-                }
-                _ => (path, entry),
-            };
-            s.opens.push(OpenRecord { path: path.clone(), dir: false, flags: WINDOWS_FILE_OPEN_FLAGS });
-            let data = match &entry.kind {
-                NodeKind::File(d) => d.clone(),
-                _ => Vec::new(),
-            };
-            Ok(FakeFile { path, data, pos: 0, meta: Fake::meta_of(&entry) })
-        })
+        self.with(|s| self.open_file_inner(s, dir, name, Op::OpenFile))
     }
 
     fn dir_meta(&self, dir: &FakeDir) -> io::Result<Meta> {
@@ -503,6 +737,224 @@ impl Fake {
             }
             let reported = s.moved.iter().find(|(from, _)| from == path).map_or_else(|| path.to_path_buf(), |(_, to)| to.clone());
             Some(Ok(reported))
+        })
+    }
+}
+
+impl FolderWriteFs for Fake {
+    type Temp = FakeTemp;
+
+    fn create_temp(&self, dir: &FakeDir, name: &OsStr, mode: u32) -> io::Result<FakeTemp> {
+        let path = self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::CreateTemp { mode });
+            if let Some(error) = s.take_fail("create_temp") {
+                return Err(error);
+            }
+            if self.child(s, &dir.path, name).is_some() {
+                return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            }
+            let path = dir.path.join(name);
+            let ino = s.fresh_ino();
+            let mut entry = Entry::new(NodeKind::File(Vec::new()), ino, 1);
+            entry.perm = Some(mode & 0o777 & !UMASK);
+            s.entries.insert(path.clone(), entry);
+            *s.open_counts.entry(path.clone()).or_insert(0) += 1;
+            Ok(path)
+        })?;
+        Ok(FakeTemp { path, state: Arc::clone(&self.state) })
+    }
+
+    fn write_temp(&self, temp: &mut FakeTemp, bytes: &[u8]) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::WriteTemp);
+            if let Some(error) = s.take_fail("write_temp") {
+                return Err(error);
+            }
+            if let Some(Entry { kind: NodeKind::File(data), .. }) = s.entries.get_mut(&temp.path) {
+                data.extend_from_slice(bytes);
+            }
+            Ok(())
+        })
+    }
+
+    fn sync_temp(&self, temp: &mut FakeTemp) -> io::Result<()> {
+        let _ = &temp;
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::SyncTemp);
+            if let Some(error) = s.take_fail("sync_temp") {
+                return Err(error);
+            }
+            if let Some(hook) = s.after_sync_temp.take() {
+                hook(s);
+            }
+            Ok(())
+        })
+    }
+
+    fn set_mode(&self, temp: &mut FakeTemp, bits: u32) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::SetMode(bits & 0o777));
+            if let Some(error) = s.take_fail("set_mode") {
+                return Err(error);
+            }
+            if let Some(entry) = s.entries.get_mut(&temp.path) {
+                entry.perm = Some(bits & 0o777);
+            }
+            Ok(())
+        })
+    }
+
+    fn final_path_temp(&self, temp: &FakeTemp) -> Option<io::Result<PathBuf>> {
+        self.with(|s| {
+            s.calls.write += 1;
+            if self.mode == FinalMode::None {
+                return None;
+            }
+            Some(Ok(s.temp_final.clone().unwrap_or_else(|| temp.path.clone())))
+        })
+    }
+
+    fn open_for_delete(&self, dir: &FakeDir, name: &OsStr) -> Option<io::Result<FakeFile>> {
+        if self.mode == FinalMode::None {
+            return None;
+        }
+        Some(self.with(|s| {
+            s.calls.write += 1;
+            if let Some(error) = s.take_fail("open_for_delete") {
+                return Err(error);
+            }
+            let (path, _) = self.on_disk(s, dir, name)?;
+            if s.held_at(&path).is_some() {
+                s.log.push(Op::OpenDelete);
+                return Err(marked(OsMark::InUse));
+            }
+            self.open_file_inner(s, dir, name, Op::OpenDelete)
+        }))
+    }
+
+    fn rename_replace(&self, dir: &FakeDir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::RenameReplace);
+            if let Some(error) = s.take_fail("rename_replace") {
+                return Err(error);
+            }
+            let (src, _) = self.on_disk(s, dir, from)?;
+            if let Some(hook) = s.before_rename.take() {
+                hook(s);
+            }
+            let dst = self.child(s, &dir.path, to).map(|(p, _)| p);
+            let mut paths: Vec<&Path> = vec![src.as_path()];
+            if let Some(dst) = &dst {
+                paths.push(dst.as_path());
+            }
+            if let Some(error) = Fake::in_use(s, &paths) {
+                return Err(error);
+            }
+            if let Some(dst) = dst {
+                s.entries.remove(&dst);
+            }
+            Fake::move_entry(s, &src, dir.path.join(to));
+            Ok(())
+        })
+    }
+
+    fn rename_noreplace(&self, from_dir: &FakeDir, from: &OsStr, to_dir: &FakeDir, to: &OsStr) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::RenameNoReplace);
+            if let Some(error) = s.take_fail("rename_noreplace") {
+                return Err(error);
+            }
+            if s.no_replace {
+                return Err(marked(OsMark::NoReplaceUnsupported));
+            }
+            let (src, _) = self.on_disk(s, from_dir, from)?;
+            if let Some(hook) = s.before_rename.take() {
+                hook(s);
+            }
+            let dst = self.child(s, &to_dir.path, to).map(|(p, _)| p);
+            let mut paths: Vec<&Path> = vec![src.as_path()];
+            if let Some(dst) = &dst {
+                paths.push(dst.as_path());
+            }
+            if let Some(error) = Fake::in_use(s, &paths) {
+                return Err(error);
+            }
+            if dst.is_some() {
+                return Err(marked(OsMark::Exists));
+            }
+            Fake::move_entry(s, &src, to_dir.path.join(to));
+            Ok(())
+        })
+    }
+
+    fn link_at(&self, dir: &FakeDir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::LinkAt);
+            if let Some(error) = s.take_fail("link_at") {
+                return Err(error);
+            }
+            if s.no_link {
+                return Err(marked(OsMark::LinkUnsupported));
+            }
+            let (_, entry) = self.on_disk(s, dir, from)?;
+            if self.child(s, &dir.path, to).is_some() {
+                return Err(marked(OsMark::Exists));
+            }
+            s.entries.insert(dir.path.join(to), entry);
+            Ok(())
+        })
+    }
+
+    fn unlink_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::UnlinkAt);
+            if let Some(error) = s.take_fail("unlink_at") {
+                return Err(error);
+            }
+            let (path, entry) = self.on_disk(s, dir, name)?;
+            if matches!(entry.kind, NodeKind::Dir) {
+                return Err(io::Error::from(io::ErrorKind::Other));
+            }
+            if let Some(error) = Fake::in_use(s, &[path.as_path()]) {
+                return Err(error);
+            }
+            s.entries.remove(&path);
+            Ok(())
+        })
+    }
+
+    fn mkdir_at(&self, dir: &FakeDir, name: &OsStr) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::MkdirAt);
+            if let Some(error) = s.take_fail("mkdir_at") {
+                return Err(error);
+            }
+            if self.child(s, &dir.path, name).is_some() {
+                return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+            }
+            let ino = s.fresh_ino();
+            s.entries.insert(dir.path.join(name), Entry::new(NodeKind::Dir, ino, 1));
+            Ok(())
+        })
+    }
+
+    fn sync_dir(&self, _dir: &FakeDir) -> io::Result<()> {
+        self.with(|s| {
+            s.calls.write += 1;
+            s.log.push(Op::SyncDir);
+            match s.take_fail("sync_dir") {
+                Some(error) => Err(error),
+                None => Ok(()),
+            }
         })
     }
 }

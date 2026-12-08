@@ -17,6 +17,8 @@ pub(crate) mod floor;
 pub(crate) mod grammar;
 pub(crate) mod roots;
 pub(crate) mod walk;
+pub(crate) mod write;
+pub(crate) mod write_record;
 
 #[cfg(unix)]
 pub(crate) mod real_unix;
@@ -29,6 +31,8 @@ mod command_tests;
 mod fake;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_tests;
 
 #[cfg(unix)]
 pub(crate) use real_unix::RealFs;
@@ -136,7 +140,8 @@ pub(crate) enum Kind {
 
 /// Metadata the shared rules read. `dev` and `ino` identify an entry on Unix
 /// (zero on Windows, where the final path is the proof); `attrs` carries the
-/// Windows file attributes (zero on Unix).
+/// Windows file attributes (zero on Unix); `perm` is `st_mode & 0o7777` on Unix
+/// and `None` on Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Meta {
     pub(crate) kind: Kind,
@@ -144,6 +149,7 @@ pub(crate) struct Meta {
     pub(crate) ino: u64,
     pub(crate) len: u64,
     pub(crate) attrs: u32,
+    pub(crate) perm: Option<u32>,
 }
 
 /// `open_dir_at` and `open_file_at` answer this as the error's payload when the
@@ -168,6 +174,38 @@ pub(crate) fn link_refused() -> io::Error {
 
 pub(crate) fn is_link_refused(e: &io::Error) -> bool {
     e.get_ref().map_or(false, |inner| inner.is::<LinkRefused>())
+}
+
+/// What a write-side OS call refused with, named by the real implementations and
+/// the fake so the shared rules never read a raw OS number. Carried as the
+/// payload of an `io::Error`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OsMark {
+    /// A sharing violation or an access refusal on a file another handle holds.
+    InUse,
+    /// The target name exists (a no-replace commit or a link refused it).
+    Exists,
+    /// The volume or the OS has no no-replace rename (answered by Unix only).
+    #[cfg_attr(not(unix), allow(dead_code))]
+    NoReplaceUnsupported,
+    /// The volume or the OS has no hard link.
+    LinkUnsupported,
+}
+
+impl fmt::Display for OsMark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "refused: {:?}", self)
+    }
+}
+
+impl std::error::Error for OsMark {}
+
+pub(crate) fn marked(mark: OsMark) -> io::Error {
+    io::Error::new(io::ErrorKind::Other, mark)
+}
+
+pub(crate) fn mark_of(e: &io::Error) -> Option<OsMark> {
+    e.get_ref().and_then(|inner| inner.downcast_ref::<OsMark>()).copied()
 }
 
 /// Windows open flags, as plain numbers so a host test can assert on them. A data
@@ -208,4 +246,34 @@ pub(crate) trait FolderFs {
     fn list(&self, dir: &Self::Dir) -> io::Result<Vec<(OsString, Meta)>>;
     /// One chunk; zero means end of file.
     fn read_into(&self, file: &mut Self::File, buf: &mut [u8]) -> io::Result<usize>;
+}
+
+/// The write half: OS primitives only, like `FolderFs`; every rule lives in
+/// `write`. Every handle type closes on drop, and a name is always one component
+/// inside an open directory.
+pub(crate) trait FolderWriteFs: FolderFs {
+    type Temp;
+
+    /// Creates `name` (it must not exist) writable. On Unix the file is born with
+    /// `mode & 0o777` narrowed by the umask; Windows ignores `mode`.
+    fn create_temp(&self, dir: &Self::Dir, name: &OsStr, mode: u32) -> io::Result<Self::Temp>;
+    fn write_temp(&self, temp: &mut Self::Temp, bytes: &[u8]) -> io::Result<()>;
+    fn sync_temp(&self, temp: &mut Self::Temp) -> io::Result<()>;
+    /// Sets the exact permission bits (`bits & 0o777`); a no-op on Windows.
+    fn set_mode(&self, temp: &mut Self::Temp, bits: u32) -> io::Result<()>;
+    /// `Some` where the OS names the place a handle really points to (Windows).
+    fn final_path_temp(&self, temp: &Self::Temp) -> Option<io::Result<PathBuf>>;
+    /// `Some` on Windows: opens the name with delete access and a share mode that
+    /// denies write, so a writer that holds the file shows as `InUse`.
+    fn open_for_delete(&self, dir: &Self::Dir, name: &OsStr) -> Option<io::Result<Self::File>>;
+    /// Replaces `to` with `from`, both inside `dir`.
+    fn rename_replace(&self, dir: &Self::Dir, from: &OsStr, to: &OsStr) -> io::Result<()>;
+    /// Renames without replacing: an existing target is `OsMark::Exists`, a missing
+    /// OS or volume feature `OsMark::NoReplaceUnsupported`.
+    fn rename_noreplace(&self, from_dir: &Self::Dir, from: &OsStr, to_dir: &Self::Dir, to: &OsStr) -> io::Result<()>;
+    /// A hard link of `from` named `to`; never replaces.
+    fn link_at(&self, dir: &Self::Dir, from: &OsStr, to: &OsStr) -> io::Result<()>;
+    fn unlink_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<()>;
+    fn mkdir_at(&self, dir: &Self::Dir, name: &OsStr) -> io::Result<()>;
+    fn sync_dir(&self, dir: &Self::Dir) -> io::Result<()>;
 }
