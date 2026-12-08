@@ -1,9 +1,10 @@
+// @vitest-environment happy-dom
 /**
- * A real-folder write is asked every time and never remembered (#1265 S2a, TS-20). The capability table has no folder
- * client yet, so the class of the synthetic `internal:folder` tool is supplied by a stand-in for `toolCapability`'s two
- * class functions; the gate, the flags table and the grants store are the real ones.
+ * A real-folder write is asked every time and never remembered (#1265 S2a, TS-20). The capability table, the gate, the
+ * flags table, the grants store and the folder consent are the real ones; the folder commands are answered at the invoke
+ * wire.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
@@ -27,39 +28,42 @@ vi.mock('../toolApproval', () => ({
         return h.answer
     }),
 }))
-vi.mock('../toolCapability', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../toolCapability')>()
-    const folderClass = (url: string, name: string) => url === 'internal:folder' && name === 'folder_write'
-    return {
-        ...actual,
-        baseCapability: (url: string, name: string) => folderClass(url, name) ? 'folder-write' : actual.baseCapability(url, name),
-        classifyCapability: (url: string, name: string, args: unknown) => folderClass(url, name) ? 'folder-write' : actual.classifyCapability(url, name, args),
-    }
-})
 
 import { DBState } from 'src/ts/stores.svelte'
 import { authorizeToolCall } from '../toolAuthorize'
 import { hasToolGrant as hasGrant, resetToolGrantsForTests } from '../toolGrants'
 import { capabilityFlags } from '../toolCapability'
+import { bindFolder, resetFolderConsentForTests } from '../folder/folderConsent'
+import { installFolderWire, type FolderWire } from '../folder/tests/folderWire'
 
+const CANON = 'C:\\work\\canon-root'
 let store: MemoryByteStore
+let fw: FolderWire
 
 function folderLoop() {
     const loop = newToolLoop(null)
     loop.workspace = { id: 'ws1' }
-    loop.folder = { workspaceId: 'ws1' }
+    loop.folder = { workspaceId: 'ws1', canon: CANON }
     loop.advertised = new Set([advertisedToolKey('folder_write', 'internal:folder')])
     return loop
 }
 
-beforeEach(() => {
+beforeEach(async () => {
     store = createMemoryByteStore()
     h.store = store
     h.asked.length = 0
     h.answer = 'once'
     resetToolGrantsForTests()
+    resetFolderConsentForTests()
+    fw = installFolderWire('windows')
     DBState.db = { utilityWorkspaces: [{ id: 'ws1' }] } as unknown as Database
     vi.spyOn(console, 'error').mockImplementation(() => { })
+    await bindFolder('ws1', CANON)
+    store.writes.length = 0
+})
+
+afterEach(() => {
+    fw.uninstall()
 })
 
 describe('folder-write', () => {
@@ -77,6 +81,25 @@ describe('folder-write', () => {
         for (const request of h.asked) {
             expect(request.view?.offerAlways ?? false).toBe(false)
         }
+    })
+
+    test.each([
+        ['folder_write', { path: 'a.txt', text: 'x' }],
+        ['folder_edit', { path: 'a.txt', old_text: 'x', new_text: 'y' }],
+        ['folder_move', { from: 'a.txt', to: 'b.txt' }],
+        ['folder_delete', { path: 'a.txt' }],
+    ])('(CG) %s asks every time, offers no always and answers always as a denial with no grant', async (name, args) => {
+        const loop = folderLoop()
+        loop.advertised = new Set([advertisedToolKey(name, 'internal:folder')])
+        expect(await authorizeToolCall(name, args, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
+        expect(await authorizeToolCall(name, args, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
+        expect(h.asked).toHaveLength(2)
+        expect(h.asked.every(request => !(request.view?.offerAlways ?? false))).toBe(true)
+
+        h.answer = 'always'
+        const result = await authorizeToolCall(name, args, { mcpURL: 'internal:folder', toolLoop: loop })
+        expect(result?.[0]).toMatchObject({ text: `Denied by the user: ${name}` })
+        expect(store.writes).toEqual([])
     })
 
     test('an always answer is a denial and writes no grant', async () => {

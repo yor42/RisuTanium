@@ -49,7 +49,7 @@ function loopOf(workspaceId?: string, folderWorkspaceId?: string): ToolLoopState
         loop.workspace = { id: workspaceId }
     }
     if (folderWorkspaceId !== undefined) {
-        loop.folder = { workspaceId: folderWorkspaceId }
+        loop.folder = { workspaceId: folderWorkspaceId, canon: 'C:\\work\\root' }
     }
     return loop
 }

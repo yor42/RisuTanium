@@ -19,6 +19,7 @@
     { "op": "read", "path": "a.KEY", "verdict": "floor" },
     { "op": "read", "path": "app/Keystore.properties", "verdict": "floor" },
     { "op": "read", "path": "server.Key", "verdict": "floor" },
+    { "op": "read", "path": "a.\u212aEY", "verdict": "floor" },
     { "op": "read", "path": "cert.p12", "verdict": "floor" },
     { "op": "read", "path": "cert.pfx", "verdict": "floor" },
     { "op": "read", "path": "release.jks", "verdict": "floor" },

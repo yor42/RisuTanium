@@ -1,0 +1,439 @@
+import { type as osType } from '@tauri-apps/plugin-os'
+import type { ByteStore } from 'src/ts/storage/store/contract'
+import { getPageStorageMode } from '../../../storage/pageStorageMode'
+import { isDesktopTransport } from '../../../storage/tauriByteTransport'
+import type { ToolGrantsClear } from '../toolGrants'
+import { createFolderBackend, type FolderResult } from './folderBackend'
+
+/**
+ * Which workspace may use which external folder (#1269): `(workspaceId -> canon)`, device-local, never in the database, a
+ * `.bin` or a `.rtb`. The canon is the native side's canonical root string; it is kept in memory and in this one key only,
+ * and no refusal text, audit entry or step carries it.
+ *
+ * File v1: `{v:1, bindings:{workspaceId:{canon, at}}}`. A file this build cannot read (it threw, did not parse, is another
+ * shape or a newer `v`) is kept byte for byte and honoured for nothing; it is written again only by the restore clear
+ * (MC-350, MC-3415). A folder op needs this consent and the native allow set; every call here that changes a binding also
+ * narrows the native set to match, and no call here ever widens it (only a pick adds a root).
+ *
+ * On the success path of each native call the allow set holds no root without an honoured binding. A native call that
+ * fails or is rejected never changes the consent result: the result stands, the failure is logged without any path, and
+ * the root stays until a later narrowing call removes it.
+ */
+export const FOLDER_CONSENT_KEY = 'consent/folder-bindings.json'
+
+const FORMAT_VERSION = 1
+
+/** The page's byte store, loaded on demand like the grants file does. */
+async function getAppStore(): Promise<ByteStore> {
+    return (await import('src/ts/storage/store/appStore')).getAppStore()
+}
+
+type Binding = { canon: string, at: number }
+type Bindings = Record<string, Binding>
+
+/**
+ * `loaded`: the stored value was absent or readable; bindings are persisted.
+ * `unwritable`: it could not be read. The stored bytes are kept and not written again (except by a restore clear);
+ * bindings hold in memory only.
+ */
+type ConsentState = {
+    mode: 'loaded' | 'unwritable'
+    bindings: Bindings
+    noticeRaised: boolean
+}
+
+let statePromise: Promise<ConsentState> | null = null
+/** Every write is a step of this one chain, so a bind, an unbind and a clear never interleave their read and write. */
+let chain: Promise<void> = Promise.resolve()
+/** While a restore holds the clear, nothing is honoured and no change is accepted. */
+let sealed = false
+/** True from the first time the store enters `unwritable` until `takeFolderConsentNotice` reads it. */
+let noticePending = false
+
+/** A map without a prototype, so a workspace id such as `__proto__` is an ordinary key. */
+function emptyMap(): Bindings {
+    return Object.create(null) as Bindings
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The bindings of a v1 file, or `null` when the bytes are not such a file of the expected shape. */
+function decodeBindings(bytes: Uint8Array): Bindings | null {
+    let data: unknown
+    try {
+        data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    } catch {
+        return null
+    }
+    if (!isRecord(data) || data.v !== FORMAT_VERSION || !isRecord(data.bindings)) {
+        return null
+    }
+    const bindings = emptyMap()
+    for (const [workspaceId, entry] of Object.entries(data.bindings)) {
+        if (!isRecord(entry) || typeof entry.canon !== 'string' || entry.canon === '' || typeof entry.at !== 'number') {
+            return null
+        }
+        bindings[workspaceId] = { canon: entry.canon, at: entry.at }
+    }
+    return bindings
+}
+
+function encodeBindings(bindings: Bindings): Uint8Array {
+    return new TextEncoder().encode(JSON.stringify({ v: FORMAT_VERSION, bindings }))
+}
+
+function cloneBindings(bindings: Bindings): Bindings {
+    const copy = emptyMap()
+    for (const [workspaceId, binding] of Object.entries(bindings)) {
+        copy[workspaceId] = { canon: binding.canon, at: binding.at }
+    }
+    return copy
+}
+
+/** The store cannot be read: nothing stored is honoured, the bytes stay, and one notice flag is raised. */
+function enterUnwritable(state: ConsentState): void {
+    state.mode = 'unwritable'
+    state.bindings = emptyMap()
+    if (!state.noticeRaised) {
+        state.noticeRaised = true
+        noticePending = true
+    }
+}
+
+function loadState(): Promise<ConsentState> {
+    statePromise ??= (async (): Promise<ConsentState> => {
+        const state: ConsentState = { mode: 'loaded', bindings: emptyMap(), noticeRaised: false }
+        try {
+            const store = await getAppStore()
+            const { bytes } = await store.read(FOLDER_CONSENT_KEY)
+            if (bytes !== null) {
+                const bindings = decodeBindings(bytes)
+                if (bindings === null) {
+                    enterUnwritable(state)
+                } else {
+                    state.bindings = bindings
+                }
+            }
+        } catch (error) {
+            console.error('Folder: Failed to read the folder bindings:', error)
+            enterUnwritable(state)
+        }
+        return state
+    })()
+    return statePromise
+}
+
+/**
+ * The bindings as the byte store holds them now, so a change made by another page is honoured here; `null` when the stored
+ * bytes cannot be read. In `unwritable` mode the in-memory binds.
+ */
+async function readFresh(state: ConsentState): Promise<Bindings | null> {
+    if (state.mode !== 'loaded') {
+        return state.bindings
+    }
+    try {
+        const store = await getAppStore()
+        const { bytes } = await store.read(FOLDER_CONSENT_KEY)
+        return bytes === null ? emptyMap() : decodeBindings(bytes)
+    } catch (error) {
+        console.error('Folder: Failed to read the folder bindings:', error)
+        return null
+    }
+}
+
+/** The honoured bindings inside a chain step: a stored value that became unreadable moves the store to `unwritable`. */
+async function honouredInStep(state: ConsentState): Promise<Bindings> {
+    const fresh = await readFresh(state)
+    if (fresh === null) {
+        enterUnwritable(state)
+        return state.bindings
+    }
+    return fresh
+}
+
+export type FolderOs = string | null
+
+/**
+ * The comparison identity of a canonical root as its components: empty components dropped, and on Windows, macOS or an
+ * unknown platform (`os` null) NFC and lower case, so a spelling variant of one folder is the same folder. Linux and the
+ * other platforms stay byte-exact. A Windows canon splits on `\`; an unknown platform splits on both separators.
+ */
+export function folderIdentityFold(canon: string, os: FolderOs): string[] {
+    const folds = os === null || os === 'windows' || os === 'macos'
+    const parts = os === 'windows' ? canon.split('\\') : os === null ? canon.split(/[\\/]/) : canon.split('/')
+    return parts.filter((part) => part !== '').map((part) => folds ? part.normalize('NFC').toLowerCase() : part)
+}
+
+function platformOs(): FolderOs {
+    try {
+        return osType()
+    } catch {
+        return null
+    }
+}
+
+/** Whether two folds name the same folder or one lies inside the other. */
+function nested(a: readonly string[], b: readonly string[]): boolean {
+    const shared = Math.min(a.length, b.length)
+    for (let index = 0; index < shared; index++) {
+        if (a[index] !== b[index]) {
+            return false
+        }
+    }
+    return true
+}
+
+/** The id of another workspace whose honoured binding is equal to, inside or around `canon`, or `null`. */
+function conflictingWorkspace(bindings: Bindings, workspaceId: string, canon: string): string | null {
+    const os = platformOs()
+    const fold = folderIdentityFold(canon, os)
+    for (const [id, binding] of Object.entries(bindings)) {
+        if (id !== workspaceId && nested(folderIdentityFold(binding.canon, os), fold)) {
+            return id
+        }
+    }
+    return null
+}
+
+/** Whether a binding other than `except` (or any, when `except` is null) holds exactly `canon`. */
+function holdsCanon(bindings: Bindings, canon: string, except: string | null): boolean {
+    return Object.entries(bindings).some(([id, binding]) => id !== except && binding.canon === canon)
+}
+
+function canonsOf(bindings: Bindings): string[] {
+    return Object.values(bindings).map((binding) => binding.canon)
+}
+
+/**
+ * One native call that only narrows the allow set. A rejected or failed call never reaches the consent result; the log
+ * line names the call and the code, never a path.
+ */
+async function narrowNative(label: string, run: (backend: ReturnType<typeof createFolderBackend>) => Promise<FolderResult<{ roots: number, kept: boolean }>>): Promise<void> {
+    try {
+        const result = await run(createFolderBackend())
+        if (result.ok === false) {
+            console.warn(`Folder: ${label} was refused (${result.code})`)
+        } else if (!result.kept) {
+            console.warn(`Folder: ${label} was not saved`)
+        }
+    } catch {
+        console.warn(`Folder: ${label} failed`)
+    }
+}
+
+/**
+ * Narrows the native set after a consent change: forgets `drop` unless another honoured binding holds exactly that canon,
+ * then, only when the consent file is `loaded`, keeps exactly the canons of `kept`.
+ */
+async function narrowSet(state: ConsentState, drop: string | null, kept: Bindings): Promise<void> {
+    if (drop !== null && !holdsCanon(kept, drop, null)) {
+        await narrowNative('forget', (backend) => backend.forget(drop))
+    }
+    if (state.mode === 'loaded') {
+        await narrowNative('retain', (backend) => backend.retain(canonsOf(kept)))
+    }
+}
+
+/** Runs `run` as the next step of the chain; the result of a throwing step is `onThrow`. */
+function inChain<T>(run: () => Promise<T>, onThrow: T): Promise<T> {
+    const step = chain.then(async (): Promise<T> => {
+        try {
+            return await run()
+        } catch (error) {
+            console.error('Folder: Failed to save the folder bindings:', error)
+            return onThrow
+        }
+    })
+    chain = step.then(() => undefined)
+    return step
+}
+
+export type FolderBindResult =
+    | { ok: true, persisted: boolean }
+    | { ok: false, reason: 'sealed' }
+    | { ok: false, reason: 'in-use', workspaceId: string }
+    | { ok: false, reason: 'not-saved' }
+
+export type FolderUnbindResult =
+    | { ok: true, persisted: boolean }
+    | { ok: false, reason: 'sealed' }
+    | { ok: false, reason: 'not-saved' }
+
+/** A refused bind: the picked canon leaves the native set unless another binding holds it; the old binding stays. */
+async function refuseBind(state: ConsentState, fresh: Bindings, canon: string, result: FolderBindResult): Promise<FolderBindResult> {
+    await narrowSet(state, canon, fresh)
+    return result
+}
+
+/**
+ * Binds `canon` (the native pick's canonical root) to the workspace. A canon equal to, inside or around another
+ * workspace's honoured binding is refused `in-use`; the workspace's own old canon is not compared, it is replaced. The
+ * seal is checked on entry and again as the first act of the step; a refusal narrows the native set on the chain.
+ */
+export async function bindFolder(workspaceId: string, canon: string): Promise<FolderBindResult> {
+    const sealedRefusal = async (): Promise<FolderBindResult> => {
+        const state = await loadState()
+        const fresh = await honouredInStep(state)
+        return await refuseBind(state, fresh, canon, { ok: false, reason: 'sealed' })
+    }
+    if (sealed) {
+        return await inChain(sealedRefusal, { ok: false, reason: 'sealed' })
+    }
+    return await inChain(async (): Promise<FolderBindResult> => {
+        if (sealed) {
+            return await sealedRefusal()
+        }
+        const state = await loadState()
+        const fresh = await honouredInStep(state)
+        const own = Object.hasOwn(fresh, workspaceId) ? fresh[workspaceId].canon : undefined
+        if (own === canon) {
+            return { ok: true, persisted: state.mode === 'loaded' }
+        }
+        const other = conflictingWorkspace(fresh, workspaceId, canon)
+        if (other !== null) {
+            return await refuseBind(state, fresh, canon, { ok: false, reason: 'in-use', workspaceId: other })
+        }
+        const next = cloneBindings(fresh)
+        next[workspaceId] = { canon, at: Date.now() }
+        if (state.mode === 'loaded') {
+            try {
+                const store = await getAppStore()
+                await store.write(FOLDER_CONSENT_KEY, encodeBindings(next), 'unconditional')
+            } catch (error) {
+                console.error('Folder: Failed to save the folder bindings:', error)
+                return await refuseBind(state, fresh, canon, { ok: false, reason: 'not-saved' })
+            }
+        }
+        state.bindings = next
+        if (own !== undefined) {
+            await narrowSet(state, own, next)
+        }
+        return { ok: true, persisted: state.mode === 'loaded' }
+    }, { ok: false, reason: 'not-saved' })
+}
+
+/** The one path of an unbind and of a workspace delete: drops the binding and forgets the canon the step read. */
+function dropBinding(workspaceId: string): Promise<FolderUnbindResult> {
+    if (sealed) {
+        return Promise.resolve({ ok: false, reason: 'sealed' })
+    }
+    return inChain(async (): Promise<FolderUnbindResult> => {
+        if (sealed) {
+            return { ok: false, reason: 'sealed' }
+        }
+        const state = await loadState()
+        const fresh = await honouredInStep(state)
+        if (!Object.hasOwn(fresh, workspaceId)) {
+            return { ok: true, persisted: state.mode === 'loaded' }
+        }
+        const old = fresh[workspaceId].canon
+        const next = cloneBindings(fresh)
+        delete next[workspaceId]
+        if (state.mode === 'loaded') {
+            try {
+                const store = await getAppStore()
+                await store.write(FOLDER_CONSENT_KEY, encodeBindings(next), 'unconditional')
+            } catch (error) {
+                console.error('Folder: Failed to save the folder bindings:', error)
+                return { ok: false, reason: 'not-saved' }
+            }
+        }
+        state.bindings = next
+        await narrowSet(state, old, next)
+        return { ok: true, persisted: state.mode === 'loaded' }
+    }, { ok: false, reason: 'not-saved' })
+}
+
+/** Takes back the workspace's binding and removes its root from the native set. */
+export function unbindFolder(workspaceId: string): Promise<FolderUnbindResult> {
+    return dropBinding(workspaceId)
+}
+
+/** Drops the binding of a deleted workspace: the same path as an unbind. */
+export function removeWorkspaceFolderConsent(workspaceId: string): Promise<FolderUnbindResult> {
+    return dropBinding(workspaceId)
+}
+
+/** The canon the workspace is bound to now, or null. Null while sealed or when the stored bytes cannot be read. Never throws. */
+export async function getFolderConsent(workspaceId: string): Promise<string | null> {
+    try {
+        if (sealed) {
+            return null
+        }
+        const state = await loadState()
+        const bindings = await readFresh(state)
+        if (sealed || bindings === null || !Object.hasOwn(bindings, workspaceId)) {
+            return null
+        }
+        return bindings[workspaceId].canon
+    } catch (error) {
+        console.error(error)
+        return null
+    }
+}
+
+/** Whether the workspace holds an honoured binding byte-equal to `canon`. Never throws. */
+export async function hasFolderConsent(workspaceId: string, canon: string): Promise<boolean> {
+    return (await getFolderConsent(workspaceId)) === canon
+}
+
+/**
+ * True exactly once after the store first enters `unwritable` (at load or on a later unreadable re-read), false
+ * otherwise. The store loads on the first consent call; no string and no notice queue is involved.
+ */
+export function takeFolderConsentNotice(): boolean {
+    const raised = noticePending
+    noticePending = false
+    return raised
+}
+
+/**
+ * The restore's clear (MC-3415). Seals the consent first, so nothing is honoured and no change is accepted from this
+ * moment; on the chain, on a desktop empties the native allow set and only then writes an empty v1 file, overwriting an
+ * unreadable or newer file too. A failed native clear writes nothing. `ok:true` keeps the seal until `release()`; `ok:false`
+ * releases the seal itself and names the cause. Never rejects.
+ */
+export async function clearFolderConsentForRestore(): Promise<ToolGrantsClear> {
+    sealed = true
+    const release = () => { sealed = false }
+    const step = chain.then(async (): Promise<ToolGrantsClear> => {
+        try {
+            const state = await loadState()
+            if (isDesktopTransport()) {
+                const cleared = await createFolderBackend().forgetAll()
+                if (cleared.ok === false) {
+                    return { ok: false, detail: `folder_forget_all: ${cleared.code}` }
+                }
+            }
+            const store = await getAppStore()
+            await store.write(FOLDER_CONSENT_KEY, encodeBindings(emptyMap()), 'unconditional')
+            state.bindings = emptyMap()
+            state.mode = 'loaded'
+            return { ok: true, release }
+        } catch (error) {
+            console.error('Folder: Failed to clear the folder bindings:', error)
+            return { ok: false, detail: error instanceof Error ? error.message : String(error) }
+        }
+    })
+    chain = step.then(() => undefined)
+    const result = await step
+    if (!result.ok) {
+        release()
+    }
+    return result
+}
+
+/** Whether this page can use an external folder: the desktop app on a writable store2 profile. */
+export function folderAvailable(): boolean {
+    return isDesktopTransport() && getPageStorageMode().kind === 'store2'
+}
+
+/** Forgets the loaded state, the chain, the seal and the notice flag between tests. */
+export function resetFolderConsentForTests(): void {
+    statePromise = null
+    chain = Promise.resolve()
+    sealed = false
+    noticePending = false
+}

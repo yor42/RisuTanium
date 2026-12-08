@@ -32,7 +32,7 @@ const DEBOUNCE_MS = 1000
 
 export type AuditDecision = 'once' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped'
 export type AuditSource = 'dialog' | 'grant' | 'run' | 'server' | 'restore' | 'settings' | 'slot'
-export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'audit-unwritable' | 'hook'
+export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'folder-missing' | 'audit-unwritable' | 'hook'
 export type AuditMode = 'utility' | 'hybrid' | 'rp'
 
 /** One stored entry. `n` is the byte size of written content when known and null otherwise (the key is always present). */
