@@ -72,7 +72,9 @@ export default defineConfig(({command, mode}) => {
       }
     },
     worker: {
-      format: 'es'
+      format: 'es',
+      // The tokenizer worker loads @dqbd/tiktoken, whose bundler build imports its wasm.
+      plugins: () => [wasm()]
     }
 }
 });
