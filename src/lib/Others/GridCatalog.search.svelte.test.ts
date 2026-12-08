@@ -294,7 +294,7 @@ function reachableIndices(root: HTMLElement): number[] {
 
 /** The number the header shows next to the "characters" label. */
 function headerCount(root: HTMLElement): number {
-    const span = Array.from(root.querySelectorAll('span')).find((s) => s.textContent?.includes(language.character))
+    const span = Array.from(root.querySelectorAll('span')).find((s) => /^\d+ characters?$/.test(s.textContent?.trim() ?? ''))
     if (!span) {
         throw new Error('header count not found')
     }

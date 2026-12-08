@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { AccessibilityIcon, ActivityIcon, PackageIcon, BotIcon, CodeIcon, ContactIcon, LanguagesIcon, MonitorIcon, Sailboat, UserIcon, CircleXIcon, KeyboardIcon, SquareSlashIcon, SparkleIcon, ChartColumnIcon, KeyRoundIcon } from "@lucide/svelte";
+    import { AccessibilityIcon, ActivityIcon, PackageIcon, BotIcon, CodeIcon, ContactIcon, LanguagesIcon, MonitorIcon, Sailboat, CircleXIcon, KeyboardIcon, SquareSlashIcon, SparkleIcon, ChartColumnIcon, KeyRoundIcon, SaveIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import DisplaySettings from "./Pages/DisplaySettings.svelte";
     import UserSettings from "./Pages/UserSettings.svelte";
@@ -161,7 +161,7 @@
                     onclick={() => {
                         $SettingsMenuIndex = 0
                 }}>
-                    <UserIcon aria-hidden="true" />
+                    <SaveIcon aria-hidden="true" />
                     <span>{language.backupAndFiles}</span>
                 </button>
                 <button class="flex gap-2 items-center hover:text-textcolor"
