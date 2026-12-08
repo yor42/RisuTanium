@@ -13,6 +13,13 @@ export const WORKSPACE_DENY_PATH_ARGS: Readonly<Record<string, { keys: readonly 
     move_file: { keys: ['from', 'to'], optional: false },
     list_files: { keys: ['dir'], optional: true },
     search_files: { keys: ['path_prefix'], optional: true },
+    folder_read: { keys: ['path'], optional: false },
+    folder_write: { keys: ['path'], optional: false },
+    folder_edit: { keys: ['path'], optional: false },
+    folder_delete: { keys: ['path'], optional: false },
+    folder_move: { keys: ['from', 'to'], optional: false },
+    folder_list: { keys: ['dir'], optional: true },
+    folder_search: { keys: ['path_prefix'], optional: true },
 }
 
 /** What a log or a stored step shows for a path the normalizer refuses; never the model's own text. */

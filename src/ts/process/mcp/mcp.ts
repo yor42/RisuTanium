@@ -152,6 +152,11 @@ async function createMCPClient(mcp:string):Promise<MCPClientInstance | undefined
                 client = new WorkspaceClient();
                 break;
             }
+            case 'internal:folder':{
+                const { FolderClient } = await import('./folderclient');
+                client = new FolderClient();
+                break;
+            }
             case 'internal:iris':{
                 const { IrisClient } = await import('./irisclient');
                 client = new IrisClient();

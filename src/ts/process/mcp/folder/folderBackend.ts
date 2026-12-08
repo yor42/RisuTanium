@@ -240,7 +240,7 @@ export function createFolderBackend(): FolderBackend {
         retain: (keep) => call('folder_retain', { keep }, parseRoots),
         forget: (canon) => call('folder_forget', { canon }, parseRoots),
         forgetAll: () => call('folder_forget_all', undefined, () => ({ ok: true })),
-        checkRoot: (root) => call('folder_check_root', { root }, () => ({ ok: true })),
+        checkRoot: (root) => call('folder_check_root', { root }, (raw) => asFields(raw)?.ok === true ? { ok: true } : IO),
         list: (root, dir, cap) => call('folder_list', { root, dir, cap }, parseList),
         walk: (root, prefix, caps) => call('folder_walk', { root, prefix, caps }, parseWalk),
         readMany: (root, rels, options) => call('folder_read_many', { root, rels, options }, (raw) => parseReadMany(raw, rels)),

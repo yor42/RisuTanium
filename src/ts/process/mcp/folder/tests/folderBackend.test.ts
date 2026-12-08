@@ -126,6 +126,14 @@ describe('reply mapping', () => {
         })
     })
 
+    test('checkRoot answers ok only for an explicit ok reply (F-BE)', async () => {
+        for (const malformed of [null, {}, { ok: false }, { ok: 'true' }, [], 'ok']) {
+            reply = () => malformed
+            expect(await backend.checkRoot('/r'), JSON.stringify(malformed)).toEqual({ ok: false, code: 'io' })
+        }
+        reply = () => ({ ok: true })
+        expect(await backend.checkRoot('/r')).toEqual({ ok: true })
+    })
     test('a malformed reply is io', async () => {
         reply = () => ({ roots: 'x' })
         expect(await backend.retain([])).toEqual({ ok: false, code: 'io' })

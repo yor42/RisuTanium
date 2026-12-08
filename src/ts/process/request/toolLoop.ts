@@ -72,10 +72,12 @@ export type ToolLoopConversation = {
 
 export type ToolLoopFolder = {
     readonly workspaceId: string
+    /** The consented canonical root of the folder. Held in memory only; never stored, audited or shown. */
+    readonly canon: string
 }
 
 /** Why the gate refused a call, as the step list can tell the user; the model is never told more than the matching refusal text. */
-export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'hook' | 'server-changed'
+export type ToolRefusalReason = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'folder-missing' | 'floor' | 'deny-list' | 'hook' | 'server-changed'
 
 /** How a tool call ended: it `ran` (was let through to run), the user `denied` it, the loop `refused` it, it failed with an `error`, or the run was `stopped`. */
 export type ToolStepOutcome = 'ran' | 'denied' | 'refused' | 'error' | 'stopped'
@@ -314,6 +316,23 @@ export function denyListedToolContent(name: string): RPCToolCallContent[] {
         text: `Tool ${name} is not allowed in this workspace.`
     }]
 }
+
+/**
+ * What the gate and the folder client answer a call whose workspace folder cannot be found on this computer. The text names
+ * no path.
+ */
+export function folderMissingToolContent(name: string): RPCToolCallContent[] {
+    return [{
+        type: 'text',
+        text: `Tool ${name} was not run: this workspace's folder can't be found on this computer.`
+    }]
+}
+
+/**
+ * What the folder client answers a read of a name that does not exist exactly as written; the same text for a missing file
+ * and for a name that differs only in case or form, so the answer never tells the two apart.
+ */
+export const FOLDER_NO_EXACT_FILE_TEXT = 'No file with exactly that name. Names are exact; list the folder to see them.'
 
 /**
  * What the gate answers a call that a workspace hook rule refuses. The text names only the rule's own note (already

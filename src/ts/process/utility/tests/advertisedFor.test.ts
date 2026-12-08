@@ -71,7 +71,7 @@ describe('advertisedFor', () => {
     })
 
     test('no tool of another file client is ever offered', () => {
-        const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: { workspaceId: 'w1' } })
+        const { tools } = advertisedFor({ mode: 'utility', workspace: { id: 'w1' }, folder: { workspaceId: 'w1', canon: 'C:\\work\\root' } })
 
         expect(tools.filter(tool => tool.mcpURL !== 'internal:workspace')).toEqual([])
     })

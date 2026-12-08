@@ -161,7 +161,11 @@ const GRANTS_KEY = 'consent/workspace-tool-grants.json'
 const AUDIT_KEY = 'consent/tool-audit.json'
 const AUDIT_TOOL = 'audit-canary-tool-4c1d'
 
-async function exportsWithAGrant() {
+const FOLDER_WORKSPACE_ID = 'ws-folder-marker-5b2e08'
+const FOLDER_CANON = 'C:\\canary-folder-root-8e41c7'
+const FOLDER_CONSENT_FILE = 'consent/folder-bindings.json'
+
+async function exportsWithAGrant(options: { folder?: boolean } = {}) {
     const locks = new FakeLockManagerCore()
     Object.defineProperty(window.navigator, 'locks', { value: new FakeTabLockManagerView(locks, 'this'), configurable: true })
     h.db = makeDb('base', ['alpha'])
@@ -184,6 +188,11 @@ async function exportsWithAGrant() {
     const { getAppStore } = await import('src/ts/storage/store/appStore')
     const store = await getAppStore()
     expect(await store.has(GRANTS_KEY)).toBe(true)
+    if (options.folder === true) {
+        const { bindFolder } = await import('src/ts/process/mcp/folder/folderConsent')
+        expect(await bindFolder(FOLDER_WORKSPACE_ID, FOLDER_CANON)).toEqual({ ok: true, persisted: true })
+        expect(await store.has(FOLDER_CONSENT_FILE)).toBe(true)
+    }
 
     const { appendAudit, flushAudit, resetToolAuditForTests } = await import('src/ts/process/mcp/toolAudit')
     resetToolAuditForTests()
@@ -243,5 +252,26 @@ describe('the saved tool grants are in neither export format', () => {
         expect(rtbText).not.toContain(AUDIT_TOOL)
         expect(result.databaseText).not.toContain(AUDIT_TOOL)
         expect(result.sideIds.join(',')).not.toContain('audit')
+    })
+
+    test('(F16c) a bound folder is in neither export: no entry names the folder consent key, holds the canon or the workspace id', async () => {
+        const result = await exportsWithAGrant({ folder: true })
+        const latin1 = new TextDecoder('latin1')
+        const utf8 = new TextDecoder()
+        const absent = [FOLDER_CANON, 'canary-folder-root-8e41c7', FOLDER_WORKSPACE_ID, 'folder-bindings']
+
+        expect(result.bin.length).toBeGreaterThan(0)
+        for (const entry of result.bin) {
+            for (const marker of absent) {
+                expect(latin1.decode(entry.data), `${entry.name} ${marker}`).not.toContain(marker)
+                expect(utf8.decode(entry.data), `${entry.name} ${marker}`).not.toContain(marker)
+            }
+            expect(entry.name).not.toContain('folder-bindings')
+        }
+        for (const marker of absent) {
+            expect(result.databaseText, marker).not.toContain(marker)
+            expect(latin1.decode(result.rtb), marker).not.toContain(marker)
+        }
+        expect(result.sideIds.join(',')).not.toContain('folder')
     })
 })

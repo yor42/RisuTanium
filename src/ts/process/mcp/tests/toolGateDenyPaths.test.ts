@@ -1,11 +1,13 @@
+// @vitest-environment happy-dom
 /**
  * The deny-path rules of an `internal:workspace` call (#1269 T6-G): the real `authorizeToolCall` and the real
- * `WorkspaceClient` over the real workspace model on a plain in-memory database.
+ * `WorkspaceClient` over the real workspace model on a plain in-memory database. The folder rows run the real folder
+ * consent with the folder commands answered at the invoke wire.
  *
  * Labels: RR is a regression reproducer (fails on the pre-change gate or client), NR a new-rule test (fails until the
  * new export exists), CG a compatibility guard (passes before and after the change).
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { ByteStore } from 'src/ts/storage/store/contract'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { createMemoryByteStore } from '../../files/tests/memoryByteStore'
@@ -53,9 +55,12 @@ import { authorizeToolCall } from '../toolAuthorize'
 import { WorkspaceClient } from '../workspaceclient'
 import { consultApprovalSlot, createApprovalSlot, slotEligible } from '../approvalSlot'
 import { readText } from '../../utility/workspace/workspaceModel.svelte'
+import { capabilityFlags } from '../toolCapability'
 import { flushAudit, listAudit, resetToolAuditForTests } from '../toolAudit'
 import { resetToolGrantsForTests } from '../toolGrants'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
+import { bindFolder, resetFolderConsentForTests } from '../folder/folderConsent'
+import { installFolderWire, type FolderWire } from '../folder/tests/folderWire'
 
 const WS = 'internal:workspace'
 const FOLDER = 'internal:folder'
@@ -187,26 +192,82 @@ describe('V4 the path-rule urls', () => {
         await flushAudit()
     })
 
-    test('(NR) PATH_RULE_URLS is exactly internal:workspace', () => {
-        expect(authorize.PATH_RULE_URLS).toEqual(new Set([WS]))
+    test('(NR) PATH_RULE_URLS is exactly internal:workspace and internal:folder', () => {
+        expect(authorize.PATH_RULE_URLS).toEqual(new Set([WS, FOLDER]))
     })
 })
 
 describe('V5 a folder call never reaches the approval slot', () => {
     const vias: ToolStepVia[] = []
-    const FOLDER_WRITE = { path: 'a.txt', content: 'x' }
+    const FOLDER_WRITE = { path: 'a.txt', text: 'x' }
+    const CANON = 'C:\\work\\canon-root'
+    const FOLDER_TOOLS: Array<[string, string]> = [
+        ['folder_write', FOLDER], ['folder_edit', FOLDER], ['folder_move', FOLDER], ['folder_delete', FOLDER], ['folder_read', FOLDER], ['write_file', WS],
+    ]
+    let fw: FolderWire
 
     function folderLoop(): ToolLoopState {
-        const loop = loopFor([], [['folder_write', FOLDER], ['write_file', WS]])
-        loop.folder = { workspaceId: 'ws1' }
+        const loop = loopFor([], FOLDER_TOOLS)
+        loop.folder = { workspaceId: 'ws1', canon: CANON }
         return loop
     }
     const call = (loop: ToolLoopState, name: string, args: unknown, url: string) => authorizeToolCall(name, args, { mcpURL: url, toolLoop: loop, onVia: (via) => { vias.push(via) } })
     const slotEntries = async () => { await flushAudit(); return (await listAudit()).filter(entry => entry.src === 'slot') }
 
-    beforeEach(() => {
+    beforeEach(async () => {
         vias.length = 0
         seed(undefined)
+        resetFolderConsentForTests()
+        fw = installFolderWire('windows')
+        await bindFolder('ws1', CANON)
+    })
+
+    afterEach(() => {
+        fw.uninstall()
+    })
+
+    // The real folder rows, so a slot approval cannot cover any of them under either eligibility.
+    const FOLDER_ROWS: Array<[string, unknown]> = [
+        ['folder_write', FOLDER_WRITE],
+        ['folder_edit', { path: 'a.txt', old_text: 'x', new_text: 'y' }],
+        ['folder_move', { from: 'a.txt', to: 'b.txt' }],
+        ['folder_delete', { path: 'a.txt' }],
+        ['folder_write', { path: 'AGENTS.md', text: 'x' }],
+    ]
+
+    test.each(FOLDER_ROWS)('(CG) %s %j with an armed slot and the real eligibility asks once and consults nothing', async (name, args) => {
+        const advisor = vi.fn(() => 'approve')
+        h.slot = createApprovalSlot({ armed: true, advisors: [advisor] })
+        expect(await call(folderLoop(), name, args, FOLDER)).toBeNull()
+        expect(h.asked).toHaveLength(1)
+        expect(advisor).not.toHaveBeenCalled()
+        expect(consultApprovalSlot).not.toHaveBeenCalled()
+        expect(vias).toEqual(['dialog'])
+        expect(await slotEntries()).toEqual([])
+    })
+
+    test.each(FOLDER_ROWS)('(CG) %s %j with eligibility forced true and a raw slot is kept out by the url and workspace layers (kills M146)', async (name, args) => {
+        vi.mocked(slotEligible).mockImplementation(() => true)
+        const consult = vi.fn(() => 'approve' as const)
+        h.slot = { consult }
+        expect(await call(folderLoop(), name, args, FOLDER)).toBeNull()
+        expect(h.asked).toHaveLength(1)
+        expect(consult).not.toHaveBeenCalled()
+        expect(consultApprovalSlot).not.toHaveBeenCalled()
+        expect(vias).toEqual(['dialog'])
+        expect(await slotEntries()).toEqual([])
+    })
+
+    test('(CG) a folder read goes without a dialog and without the slot, and no folder class is auto-approvable', async () => {
+        vi.mocked(slotEligible).mockImplementation(() => true)
+        const consult = vi.fn(() => 'approve' as const)
+        h.slot = { consult }
+        expect(await call(folderLoop(), 'folder_read', { path: 'a.txt' }, FOLDER)).toBeNull()
+        expect(h.asked).toHaveLength(0)
+        expect(consult).not.toHaveBeenCalled()
+        for (const cls of ['folder-read', 'folder-write', 'folder-delete'] as const) {
+            expect(capabilityFlags(cls).autoApprove, cls).toBe(false)
+        }
     })
 
     test('(CG) (a) an armed slot with the real eligibility is not consulted and the dialog asks once', async () => {

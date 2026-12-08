@@ -1,0 +1,477 @@
+// @vitest-environment happy-dom
+/**
+ * The folder consent store over the real byte-store contract (an in-memory store) and the real folder backend, with the
+ * folder commands answered at the invoke wire. Proves which binding is honoured and which native calls narrow the allow
+ * set; the native side itself is proved by its own tests.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { ByteStore } from 'src/ts/storage/store/contract'
+import { setPageStorageMode } from '../../../../storage/pageStorageMode'
+import type { WireOs } from '../../../../storage/tests/tauriWireFake'
+import { createMemoryByteStore, type MemoryByteStore } from '../../../files/tests/memoryByteStore'
+import {
+    bindFolder,
+    clearFolderConsentForRestore,
+    FOLDER_CONSENT_KEY,
+    folderAvailable,
+    folderIdentityFold,
+    getFolderConsent,
+    hasFolderConsent,
+    removeWorkspaceFolderConsent,
+    resetFolderConsentForTests,
+    takeFolderConsentNotice,
+    unbindFolder,
+} from '../folderConsent'
+import { installFolderWire, RejectWith, type FolderWire } from './folderWire'
+
+const h = vi.hoisted(() => ({ store: null as ByteStore | null }))
+
+vi.mock('src/ts/storage/store/appStore', () => ({ getAppStore: async () => h.store }))
+vi.mock('src/ts/stores.svelte', () => ({ DBState: { db: {} }, selIdState: { selId: 0 } }))
+
+const X = 'C:\\work\\x'
+const Y = 'C:\\work\\y'
+const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
+const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+
+let store: MemoryByteStore
+let fw: FolderWire
+
+function useOs(os: WireOs): void {
+    fw.uninstall()
+    fw = installFolderWire(os)
+}
+
+/** The stored file as the real encoder writes it. */
+function putFile(bindings: Record<string, string>): void {
+    const entries: Record<string, { canon: string, at: number }> = {}
+    for (const [id, canon] of Object.entries(bindings)) {
+        entries[id] = { canon, at: 5 }
+    }
+    store.files.set(FOLDER_CONSENT_KEY, encode({ v: 1, bindings: entries }))
+}
+
+function stored(): Record<string, string> {
+    const file = JSON.parse(text(store.files.get(FOLDER_CONSENT_KEY)!)) as { v: number, bindings: Record<string, { canon: string }> }
+    expect(file.v).toBe(1)
+    return Object.fromEntries(Object.entries(file.bindings).map(([id, entry]) => [id, entry.canon]))
+}
+
+/** The folder commands in order with the argument that names a canon. */
+function narrowing(): unknown[] {
+    return fw.calls.map((call) => {
+        const args = call.args as { canon?: string, keep?: string[] } | undefined
+        if (call.cmd === 'folder_forget') {
+            return ['forget', args?.canon]
+        }
+        if (call.cmd === 'folder_retain') {
+            return ['retain', args?.keep]
+        }
+        return [call.cmd]
+    })
+}
+
+beforeEach(() => {
+    store = createMemoryByteStore()
+    h.store = store
+    resetFolderConsentForTests()
+    fw = installFolderWire('windows')
+    vi.spyOn(console, 'error').mockImplementation(() => { })
+    vi.spyOn(console, 'warn').mockImplementation(() => { })
+})
+
+afterEach(() => {
+    fw.uninstall()
+    vi.restoreAllMocks()
+})
+
+describe('consent file v1 (F13a)', () => {
+    test('a bind is persisted, honoured for its own canon only, and read back after a reload', async () => {
+        expect(await bindFolder('wsA', X)).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsA: X })
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+        expect(await hasFolderConsent('wsA', Y)).toBe(false)
+        expect(await hasFolderConsent('wsB', X)).toBe(false)
+        expect(await getFolderConsent('wsA')).toBe(X)
+        // A first bind makes no native call: the pick already added the root.
+        expect(fw.calls).toEqual([])
+
+        resetFolderConsentForTests()
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+    })
+
+    test.each([
+        ['not json', new TextEncoder().encode('{nope')],
+        ['a newer version', encode({ v: 2, bindings: { wsA: { canon: X, at: 1 } } })],
+        ['an entry without a canon', encode({ v: 1, bindings: { wsA: { at: 1 } } })],
+        ['an empty canon', encode({ v: 1, bindings: { wsA: { canon: '', at: 1 } } })],
+        ['an entry without a time', encode({ v: 1, bindings: { wsA: { canon: X } } })],
+    ])('%s is kept byte for byte, honoured for nothing, and an in-memory bind is honoured', async (_name, bytes) => {
+        store.files.set(FOLDER_CONSENT_KEY, bytes)
+        expect(await hasFolderConsent('wsA', X)).toBe(false)
+        expect(await bindFolder('wsB', Y)).toEqual({ ok: true, persisted: false })
+        expect(await hasFolderConsent('wsB', Y)).toBe(true)
+        expect(store.writes).toEqual([])
+        expect([...store.files.get(FOLDER_CONSENT_KEY)!]).toEqual([...bytes])
+    })
+
+    test('a fold variant of another workspace canon is refused in-use with that id', async () => {
+        await bindFolder('wsA', 'C:\\Work\\Proj')
+        expect(await bindFolder('wsB', 'c:\\WORK\\proj')).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsA' })
+        expect(stored()).toEqual({ wsA: 'C:\\Work\\Proj' })
+    })
+
+    test('a workspace id that is an object property name is an ordinary key', async () => {
+        await bindFolder('__proto__', X)
+        expect(await hasFolderConsent('__proto__', X)).toBe(true)
+        expect(await hasFolderConsent('constructor', X)).toBe(false)
+    })
+})
+
+describe('the one-shot notice flag (C-S3)', () => {
+    test('true once after an unreadable file is first read, false after', async () => {
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        expect(takeFolderConsentNotice()).toBe(false)
+        await hasFolderConsent('wsA', X)
+        expect(takeFolderConsentNotice()).toBe(true)
+        expect(takeFolderConsentNotice()).toBe(false)
+        await bindFolder('wsA', X)
+        await hasFolderConsent('wsA', X)
+        expect(takeFolderConsentNotice()).toBe(false)
+    })
+
+    test('false for a readable file and for an absent file', async () => {
+        await hasFolderConsent('wsA', X)
+        expect(takeFolderConsentNotice()).toBe(false)
+        resetFolderConsentForTests()
+        putFile({ wsA: X })
+        await hasFolderConsent('wsA', X)
+        await bindFolder('wsB', Y)
+        expect(takeFolderConsentNotice()).toBe(false)
+    })
+
+    test('true once when a stored value turns unreadable under a loaded page', async () => {
+        putFile({ wsA: X })
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+        const garbage = new TextEncoder().encode('{nope')
+        store.files.set(FOLDER_CONSENT_KEY, garbage)
+        expect(await bindFolder('wsB', Y)).toEqual({ ok: true, persisted: false })
+        expect(takeFolderConsentNotice()).toBe(true)
+        expect(takeFolderConsentNotice()).toBe(false)
+        expect([...store.files.get(FOLDER_CONSENT_KEY)!]).toEqual([...garbage])
+    })
+
+    test('a page that loaded readable never reports unreadable before its first call', () => {
+        expect(takeFolderConsentNotice()).toBe(false)
+    })
+})
+
+describe('nesting and equality (F25)', () => {
+    test('inner, outer and equal canons of another workspace are refused with its id', async () => {
+        await bindFolder('wsA', 'C:\\work\\proj')
+        expect(await bindFolder('wsB', 'C:\\work\\proj\\sub')).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsA' })
+        expect(await bindFolder('wsB', 'C:\\work')).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsA' })
+        expect(await bindFolder('wsB', 'C:\\work\\proj')).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsA' })
+    })
+
+    test('a sibling that only shares a name prefix is allowed, also under a verbatim prefix', async () => {
+        await bindFolder('wsA', 'C:\\a')
+        expect(await bindFolder('wsB', 'C:\\ab')).toEqual({ ok: true, persisted: true })
+        await bindFolder('wsC', '\\\\?\\D:\\a')
+        expect(await bindFolder('wsD', '\\\\?\\D:\\ab')).toEqual({ ok: true, persisted: true })
+    })
+
+    test('a macOS spelling variant is refused, a Linux byte variant is allowed', async () => {
+        useOs('macos')
+        await bindFolder('wsA', '/Users/u/Proj')
+        expect(await bindFolder('wsB', '/users/u/proj')).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsA' })
+        expect(await bindFolder('wsB', '/Users/u/Pro\u0301j')).toEqual({ ok: true, persisted: true })
+
+        resetFolderConsentForTests()
+        store.files.clear()
+        useOs('linux')
+        await bindFolder('wsA', '/home/u/Proj')
+        expect(await bindFolder('wsB', '/home/u/proj')).toEqual({ ok: true, persisted: true })
+        expect(await bindFolder('wsC', '/home/u/Proj/sub')).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsA' })
+    })
+
+    test('a workspace may rebind to an inner folder of its own old canon', async () => {
+        await bindFolder('wsA', 'C:\\work\\proj')
+        expect(await bindFolder('wsA', 'C:\\work\\proj\\sub')).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsA: 'C:\\work\\proj\\sub' })
+    })
+
+    test('the identity fold keeps components, drops empty ones and folds only where the volume does', () => {
+        expect(folderIdentityFold('C:\\Work\\A', 'windows')).toEqual(['c:', 'work', 'a'])
+        expect(folderIdentityFold('\\\\?\\C:\\a', 'windows')).toEqual(['?', 'c:', 'a'])
+        expect(folderIdentityFold('/Users/A/', 'macos')).toEqual(['users', 'a'])
+        expect(folderIdentityFold('/Users/A', 'linux')).toEqual(['Users', 'A'])
+        expect(folderIdentityFold('/Users\\A', null)).toEqual(['users', 'a'])
+        expect(folderIdentityFold('/', 'linux')).toEqual([])
+    })
+})
+
+describe('the restore seal (F32a, C-S2, C-S2b)', () => {
+    test('under the seal bind and unbind answer sealed without throwing, nothing is honoured, and a release reopens', async () => {
+        await bindFolder('wsA', X)
+        const clear = await clearFolderConsentForRestore()
+        expect(clear.ok).toBe(true)
+        expect(await hasFolderConsent('wsA', X)).toBe(false)
+        expect(await getFolderConsent('wsA')).toBeNull()
+        expect(await bindFolder('wsB', Y)).toEqual({ ok: false, reason: 'sealed' })
+        expect(await unbindFolder('wsA')).toEqual({ ok: false, reason: 'sealed' })
+        expect(await removeWorkspaceFolderConsent('wsA')).toEqual({ ok: false, reason: 'sealed' })
+        if (clear.ok) {
+            clear.release()
+        }
+        expect(await bindFolder('wsB', Y)).toEqual({ ok: true, persisted: true })
+        expect(await hasFolderConsent('wsB', Y)).toBe(true)
+    })
+
+    test('a bind queued behind a running step when the seal is set resolves sealed, forgets its pick, and the file ends empty', async () => {
+        await hasFolderConsent('wsA', X)
+        let release!: () => void
+        const hold = new Promise<void>((resolve) => { release = resolve })
+        const original = store.read.bind(store)
+        let held = true
+        store.read = async (key: string) => {
+            if (held) {
+                held = false
+                await hold
+            }
+            return await original(key)
+        }
+        const first = bindFolder('wsA', X)
+        // The first step is past its seal check and waits on the held read.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        const queued = bindFolder('wsB', Y)
+        const clearing = clearFolderConsentForRestore()
+        release()
+        expect(await first).toEqual({ ok: true, persisted: true })
+        expect(await queued).toEqual({ ok: false, reason: 'sealed' })
+        expect((await clearing).ok).toBe(true)
+        expect(narrowing()).toContainEqual(['forget', Y])
+        expect(stored()).toEqual({})
+    })
+
+    test('a bind refused on entry by the seal still narrows the native set on the chain', async () => {
+        const clear = await clearFolderConsentForRestore()
+        fw.calls.length = 0
+        expect(await bindFolder('wsB', Y)).toEqual({ ok: false, reason: 'sealed' })
+        expect(narrowing()).toEqual([['forget', Y], ['retain', []]])
+        if (clear.ok) {
+            clear.release()
+        }
+    })
+})
+
+describe('the native set follows every refusal and unbind (F39, F39b)', () => {
+    test('an in-use refusal forgets the picked canon and retains the loaded canons', async () => {
+        await bindFolder('wsA', 'C:\\work\\proj')
+        expect(await bindFolder('wsB', 'C:\\work\\proj\\sub')).toMatchObject({ ok: false, reason: 'in-use' })
+        expect(narrowing()).toEqual([['forget', 'C:\\work\\proj\\sub'], ['retain', ['C:\\work\\proj']]])
+    })
+
+    test('in unwritable mode the refusal forgets but does not retain', async () => {
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        await bindFolder('wsA', 'C:\\work\\proj')
+        expect(await bindFolder('wsB', 'C:\\work\\proj\\sub')).toMatchObject({ ok: false, reason: 'in-use' })
+        expect(narrowing()).toEqual([['forget', 'C:\\work\\proj\\sub']])
+    })
+
+    test('not-saved refuses, binds nothing, and forgets the pick', async () => {
+        store.failWrite = (key) => key === FOLDER_CONSENT_KEY ? new Error('disk full') : null
+        expect(await bindFolder('wsA', X)).toEqual({ ok: false, reason: 'not-saved' })
+        expect(await hasFolderConsent('wsA', X)).toBe(false)
+        expect(narrowing()).toEqual([['forget', X], ['retain', []]])
+    })
+
+    test('an equal-canon refusal does not forget the canon the other workspace holds (F39b)', async () => {
+        await bindFolder('wsA', X)
+        expect(await bindFolder('wsB', X)).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsA' })
+        expect(narrowing()).toEqual([['retain', [X]]])
+    })
+
+    test('unbind forgets the canon and retains the rest; a second unbind makes no native call', async () => {
+        await bindFolder('wsA', X)
+        await bindFolder('wsB', Y)
+        expect(await unbindFolder('wsA')).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsB: Y })
+        expect(narrowing()).toEqual([['forget', X], ['retain', [Y]]])
+        fw.calls.length = 0
+        expect(await unbindFolder('wsA')).toEqual({ ok: true, persisted: true })
+        expect(fw.calls).toEqual([])
+    })
+
+    test('in unwritable mode unbind drops the in-memory bind, keeps the bytes, and only forgets', async () => {
+        const garbage = new TextEncoder().encode('{nope')
+        store.files.set(FOLDER_CONSENT_KEY, garbage)
+        await bindFolder('wsA', X)
+        expect(await unbindFolder('wsA')).toEqual({ ok: true, persisted: false })
+        expect(await hasFolderConsent('wsA', X)).toBe(false)
+        expect(narrowing()).toEqual([['forget', X]])
+        expect([...store.files.get(FOLDER_CONSENT_KEY)!]).toEqual([...garbage])
+    })
+
+    test('unbind with a failing write keeps the binding and makes no native call', async () => {
+        await bindFolder('wsA', X)
+        store.failWrite = () => new Error('disk full')
+        expect(await unbindFolder('wsA')).toEqual({ ok: false, reason: 'not-saved' })
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+        expect(fw.calls).toEqual([])
+    })
+
+    test('removeWorkspaceFolderConsent is the unbind path', async () => {
+        await bindFolder('wsA', X)
+        expect(await removeWorkspaceFolderConsent('wsA')).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({})
+        expect(narrowing()).toEqual([['forget', X], ['retain', []]])
+    })
+
+    test('unbind forgets the canon the step read, not the one the caller saw when it asked', async () => {
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        await bindFolder('wsA', X)
+        fw.calls.length = 0
+        const rebinding = bindFolder('wsA', Y)
+        const unbinding = unbindFolder('wsA')
+        await rebinding
+        await unbinding
+        expect(narrowing()).toEqual([['forget', X], ['forget', Y]])
+    })
+
+    test('a failed or rejected native call never changes the consent result', async () => {
+        await bindFolder('wsA', X)
+        fw.reply = () => new RejectWith('io')
+        expect(await unbindFolder('wsA')).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({})
+        const warnings = vi.mocked(console.warn).mock.calls.flat().join(' ')
+        expect(warnings).not.toContain(X)
+        fw.reply = () => { throw new Error('boom') }
+        await bindFolder('wsA', X)
+        expect(await bindFolder('wsA', Y)).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsA: Y })
+    })
+})
+
+describe('rebind replaces (F39c)', () => {
+    test('in loaded mode the file holds the new canon, the old canon is forgotten, then the loaded canons retained', async () => {
+        await bindFolder('wsA', X)
+        await bindFolder('wsB', 'C:\\other')
+        fw.calls.length = 0
+        expect(await bindFolder('wsA', Y)).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsA: Y, wsB: 'C:\\other' })
+        expect(narrowing()).toEqual([['forget', X], ['retain', [Y, 'C:\\other']]])
+    })
+
+    test('in unwritable mode the old canon is forgotten and nothing is retained', async () => {
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        await bindFolder('wsA', X)
+        expect(await bindFolder('wsA', Y)).toEqual({ ok: true, persisted: false })
+        expect(await hasFolderConsent('wsA', Y)).toBe(true)
+        expect(narrowing()).toEqual([['forget', X]])
+    })
+
+    test('the same canon is a no-op: ok, no native call, no write', async () => {
+        await bindFolder('wsA', X)
+        const writes = store.writes.length
+        expect(await bindFolder('wsA', X)).toEqual({ ok: true, persisted: true })
+        expect(fw.calls).toEqual([])
+        expect(store.writes.length).toBe(writes)
+    })
+
+    test('a replace whose write fails keeps the old binding and forgets only the new pick', async () => {
+        await bindFolder('wsA', X)
+        store.failWrite = (key) => key === FOLDER_CONSENT_KEY ? new Error('disk full') : null
+        expect(await bindFolder('wsA', Y)).toEqual({ ok: false, reason: 'not-saved' })
+        expect(stored()).toEqual({ wsA: X })
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+        expect(narrowing()).toEqual([['forget', Y], ['retain', [X]]])
+    })
+
+    test('loaded mode, a seeded file naming X for A and B: replacing A does not forget X', async () => {
+        putFile({ wsA: X, wsB: X })
+        expect(await bindFolder('wsA', Y)).toEqual({ ok: true, persisted: true })
+        expect(stored()).toEqual({ wsA: Y, wsB: X })
+        expect(narrowing()).toEqual([['retain', [Y, X]]])
+    })
+
+    test('a replace refused in-use keeps the old binding, skips forgetting the held pick and never forgets the old canon', async () => {
+        await bindFolder('wsA', X)
+        await bindFolder('wsB', Y)
+        fw.calls.length = 0
+        expect(await bindFolder('wsA', Y)).toEqual({ ok: false, reason: 'in-use', workspaceId: 'wsB' })
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+        expect(stored()).toEqual({ wsA: X, wsB: Y })
+        expect(narrowing()).toEqual([['retain', [X, Y]]])
+    })
+})
+
+describe('the restore clear (C-CLR)', () => {
+    test('on a desktop: seal, forget_all, then an empty v1 write, also over an unreadable file', async () => {
+        const events: string[] = []
+        store.files.set(FOLDER_CONSENT_KEY, new TextEncoder().encode('{nope'))
+        store.failWrite = (key) => { events.push(`write ${key}`); return null }
+        fw.reply = (cmd) => { events.push(cmd); return {} }
+        const clearing = clearFolderConsentForRestore()
+        expect(await bindFolder('wsA', X)).toEqual({ ok: false, reason: 'sealed' })
+        const result = await clearing
+        expect(result.ok).toBe(true)
+        expect(events.indexOf('folder_forget_all')).toBeGreaterThanOrEqual(0)
+        expect(events.indexOf(`write ${FOLDER_CONSENT_KEY}`)).toBeGreaterThan(events.indexOf('folder_forget_all'))
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+        if (result.ok) {
+            result.release()
+        }
+        expect(await bindFolder('wsA', X)).toEqual({ ok: true, persisted: true })
+    })
+
+    test('a newer file is overwritten by the clear', async () => {
+        store.files.set(FOLDER_CONSENT_KEY, encode({ v: 2, bindings: {} }))
+        const result = await clearFolderConsentForRestore()
+        expect(result.ok).toBe(true)
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+    })
+
+    test('a failed forget_all writes nothing and releases the seal', async () => {
+        await bindFolder('wsA', X)
+        store.writes.length = 0
+        fw.reply = () => new RejectWith('io')
+        const result = await clearFolderConsentForRestore()
+        expect(result).toEqual({ ok: false, detail: 'folder_forget_all: io' })
+        expect(store.writes).toEqual([])
+        expect(stored()).toEqual({ wsA: X })
+        expect(await hasFolderConsent('wsA', X)).toBe(true)
+    })
+
+    test('a store write that throws is a failed clear and releases the seal', async () => {
+        store.failWrite = () => new Error('disk full')
+        const result = await clearFolderConsentForRestore()
+        expect(result).toEqual({ ok: false, detail: 'disk full' })
+        store.failWrite = null
+        expect(await bindFolder('wsA', X)).toEqual({ ok: true, persisted: true })
+    })
+
+    test('on a non-desktop wire no folder command is sent and the file is still emptied', async () => {
+        useOs('android')
+        putFile({ wsA: X })
+        const result = await clearFolderConsentForRestore()
+        expect(result.ok).toBe(true)
+        expect(fw.calls).toEqual([])
+        expect(text(store.files.get(FOLDER_CONSENT_KEY)!)).toBe('{"v":1,"bindings":{}}')
+    })
+})
+
+describe('availability (C-AV)', () => {
+    test.each([
+        ['windows', true],
+        ['linux', true],
+        ['macos', true],
+        ['android', false],
+    ] as const)('%s with a store2 page is %s, and never with another storage mode', (os, expected) => {
+        useOs(os)
+        setPageStorageMode({ kind: 'store2' })
+        expect(folderAvailable()).toBe(expected)
+        setPageStorageMode({ kind: 'unset' })
+        expect(folderAvailable()).toBe(false)
+    })
+})

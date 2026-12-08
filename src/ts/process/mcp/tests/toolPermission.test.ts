@@ -35,7 +35,10 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { DiceClient } = await import('../dice')
     const { WORKSPACE_TOOLS } = await import('../workspaceclient')
     const { irisToolList } = await import('../irisclient')
+    const { FOLDER_READ_TOOLS } = await import('../folderclient')
     return {
+        // The folder client lists no tools itself; a run advertises these constants.
+        'internal:folder': { getToolList: async () => [...FOLDER_READ_TOOLS] },
         // The Iris client lists no tools itself; the run advertises `irisToolList`.
         'internal:iris': { getToolList: async () => irisToolList(true) },
         // The workspace client lists no tools itself; the run advertises this constant.
@@ -94,6 +97,16 @@ describe('the tool classification table', () => {
         }
         expect(classifyTool('internal:graphmem', 'writeMemory')).toBe('mutating')
         expect(classifyTool('internal:graphmem', 'readMemory')).toBe('read')
+    })
+
+    test('the folder reads are read and every folder writer is mutating', () => {
+        for(const name of ['folder_list', 'folder_read', 'folder_search']) {
+            expect(classifyTool('internal:folder', name)).toBe('read')
+        }
+        for(const name of ['folder_write', 'folder_edit', 'folder_move', 'folder_delete']) {
+            expect(classifyTool('internal:folder', name)).toBe('mutating')
+        }
+        expect(classifyTool('internal:folder', 'anything')).toBe('mutating')
     })
 
     test('the workspace reads are read and every workspace writer is mutating', () => {

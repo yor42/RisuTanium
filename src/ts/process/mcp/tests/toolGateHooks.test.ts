@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 /**
  * Workspace hook rules at the tool gate (#1270 H2a): the real `authorizeToolCall`, grants, allowance and approval log over
  * an in-memory byte store with a stub approver that answers `once`. Every `config.hooks` is written by the real H1 mutators
@@ -51,6 +52,8 @@ import { DBState } from 'src/ts/stores.svelte'
 import { authorizeToolCall } from '../toolAuthorize'
 import { resetToolGrantsForTests } from '../toolGrants'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
+import { bindFolder, resetFolderConsentForTests } from '../folder/folderConsent'
+import { installFolderWire } from '../folder/tests/folderWire'
 import { flushAudit, listAudit, resetToolAuditForTests, type AuditEntry } from '../toolAudit'
 import { addDenyEntry, addHookRule, setHookRuleOff, type ConfigMutationResult, type HookRuleInput } from '../../utility/workspace/workspaceConfig'
 
@@ -204,14 +207,21 @@ describe('a hook deny at the gate', () => {
     test('(R) W8 a folder tool takes its hooks from the folder workspace, not from the run workspace', async () => {
         addRule('ws2', denyTool('folder_read'))
         const loop = loopFor('ws1', [['folder_read', 'internal:folder']])
-        loop.folder = { workspaceId: 'ws2' }
+        loop.folder = { workspaceId: 'ws2', canon: 'C:\\work\\hook-root' }
+        resetFolderConsentForTests()
+        const fw = installFolderWire('windows')
+        try {
+            await bindFolder('ws2', 'C:\\work\\hook-root')
 
-        const result = await call(loop, 'folder_read', { path: 'a.txt' }, 'internal:folder')
+            const result = await call(loop, 'folder_read', { path: 'a.txt' }, 'internal:folder')
 
-        expect(textOf(result)).toBe('Tool folder_read is not allowed by a workspace rule.')
-        expect(h.asked).toHaveLength(0)
-        const [entry] = await logged()
-        expect(entry).toMatchObject({ why: 'hook', ws: 'ws2' })
+            expect(textOf(result)).toBe('Tool folder_read is not allowed by a workspace rule.')
+            expect(h.asked).toHaveLength(0)
+            const [entry] = await logged()
+            expect(entry).toMatchObject({ why: 'hook', ws: 'ws2' })
+        } finally {
+            fw.uninstall()
+        }
     })
 
     test('(R) W12 leg 2: a third-party tool with a hook deny and no deny entry is refused and logged with the rule and workspace', async () => {

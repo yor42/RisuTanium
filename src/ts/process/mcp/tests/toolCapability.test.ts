@@ -41,8 +41,10 @@ async function realClients(): Promise<Record<string, ToolSource>> {
     const { DiceClient } = await import('../dice')
     const { READ_SKILL_TOOL, WORKSPACE_TOOLS } = await import('../workspaceclient')
     const { irisToolList } = await import('../irisclient')
+    const { FOLDER_READ_TOOLS } = await import('../folderclient')
     return {
         'internal:iris': { getToolList: async () => irisToolList(true) },
+        'internal:folder': { getToolList: async () => [...FOLDER_READ_TOOLS] },
         'internal:workspace': { getToolList: async () => [...WORKSPACE_TOOLS, READ_SKILL_TOOL] },
         'internal:risuai': new RisuAccessClient(),
         'internal:fs': new FileSystemClient(),
@@ -72,6 +74,26 @@ describe('TS-5 every listed tool has a class', () => {
         expect(unknown).toEqual([])
     }, 60_000)
 
+    test('(NR) F1 the folder client tools: reads are folder-read, writes folder-write, delete folder-delete, all classified', () => {
+        const expected: Record<string, CapabilityClass> = {
+            folder_list: 'folder-read', folder_read: 'folder-read', folder_search: 'folder-read',
+            folder_write: 'folder-write', folder_edit: 'folder-write', folder_move: 'folder-write',
+            folder_delete: 'folder-delete',
+        }
+        for(const [name, cls] of Object.entries(expected)) {
+            expect(isToolClassified('internal:folder', name), name).toBe(true)
+            expect(baseCapability('internal:folder', name), name).toBe(cls)
+        }
+        expect(classifiedInternalUrls()).toContain('internal:folder')
+        expect(baseCapability('internal:folder', 'folder_other')).toBe('unknown')
+        for(const name of ['folder_list', 'folder_read', 'folder_search']) {
+            expect(classifyTool('internal:folder', name), name).toBe('read')
+        }
+        for(const name of ['folder_write', 'folder_edit', 'folder_move', 'folder_delete']) {
+            expect(classifyTool('internal:folder', name), name).toBe('mutating')
+        }
+    })
+
     test('read_skill is a read of the workspace client', () => {
         expect(baseCapability('internal:workspace', 'read_skill')).toBe('read')
         expect(isToolClassified('internal:workspace', 'read_skill')).toBe(true)
@@ -91,7 +113,7 @@ describe('TS-5 every listed tool has a class', () => {
             ...paths.flatMap(from => paths.map(to => ({ from, to, overwrite: true }))),
             ...paths.flatMap(from => paths.map(to => ({ from, to })))]
         const urls = [...classifiedInternalUrls(), 'https://x.test/mcp', 'stdio:{"command":"x"}', 'internal:nope']
-        const names = ['write_file', 'edit_file', 'delete_file', 'move_file', 'read_file', 'runLLM', 'fs_write_file', 'new_tool']
+        const names = ['write_file', 'edit_file', 'delete_file', 'move_file', 'read_file', 'runLLM', 'fs_write_file', 'new_tool', 'folder_write', 'folder_edit', 'folder_delete', 'folder_move', 'folder_read']
         let checked = 0
         for(const url of urls) {
             for(const name of names) {
@@ -130,6 +152,7 @@ describe('legacy classifyTool equivalence', () => {
         'internal:googlesearch': { free: ['google_search', 'google_search_images'] },
         'internal:dice': { free: ['rollDice'] },
         'internal:workspace': { read: ['list_files', 'read_file', 'search_files'], mutating: ['write_file', 'edit_file', 'delete_file', 'move_file'] },
+        'internal:folder': { read: ['folder_list', 'folder_read', 'folder_search'], mutating: ['folder_write', 'folder_edit', 'folder_move', 'folder_delete'] },
         'internal:iris': {
             read: ['risu-get-chat-history', 'risu-get-character-info', 'risu-list-character-lorebooks', 'risu-get-character-lorebook', 'risu-get-character-regex-scripts', 'risu-get-character-additional-assets', 'risu-get-character-lua-script', 'iris-read-skill', 'iris-read-creator-notes', 'iris-read-triggers', 'iris-read-lorebook-entries'],
             free: ['iris-propose-character-edit', 'iris-propose-script-edit', 'iris-propose-lorebook-edit', 'iris-propose-regex-edit', 'iris-propose-greeting-edit'],
@@ -229,6 +252,38 @@ describe('escalation of workspace writes', () => {
         expect(isInstructionPath('notes.md')).toBe(false)
         expect(classifyCapability(WS, 'write_file', { path: '.claude' })).toBe('workspace-write')
         expect(classifyCapability(WS, 'write_file', { path: 'claude/notes.md' })).toBe('workspace-write')
+    })
+})
+
+describe('escalation of folder writes', () => {
+    const FOLDER = 'internal:folder'
+    const instructionPaths = ['AGENTS.md', 'agents.MD', '.claude/x', '.cursor/r', 'sub/skill.md', './AGENTS.md', '../x', '', 'a//b', 'a\\b']
+
+    test.each(['folder_write', 'folder_edit', 'folder_delete'])('(NR) F3 %s on an instruction or unparsable path is instruction-write, an ordinary one keeps its base', name => {
+        for(const path of instructionPaths) {
+            expect(classifyCapability(FOLDER, name, { path }), path).toBe('instruction-write')
+        }
+        expect(classifyCapability(FOLDER, name, {})).toBe('instruction-write')
+        expect(classifyCapability(FOLDER, name, { path: 5 })).toBe('instruction-write')
+        expect(classifyCapability(FOLDER, name, { path: 'notes.md' })).toBe(baseCapability(FOLDER, name))
+    })
+
+    test('(NR) F3 folder_move from or to an instruction path is instruction-write; an overwrite flag changes nothing', () => {
+        for(const path of instructionPaths) {
+            expect(classifyCapability(FOLDER, 'folder_move', { from: path, to: 'notes.md' }), path).toBe('instruction-write')
+            expect(classifyCapability(FOLDER, 'folder_move', { from: 'notes.md', to: path }), path).toBe('instruction-write')
+        }
+        expect(classifyCapability(FOLDER, 'folder_move', { from: 'a.md' })).toBe('instruction-write')
+        expect(classifyCapability(FOLDER, 'folder_move', { from: 'a.md', to: 'b.md' })).toBe('folder-write')
+        expect(classifyCapability(FOLDER, 'folder_move', { from: 'a.md', to: 'b.md', overwrite: true })).toBe('folder-write')
+    })
+
+    test('(NR) F3 a throwing argument object is instruction-write and folder reads stay folder-read', () => {
+        const hostile = { get path(): string { throw new Error('boom') } }
+        expect(classifyCapability(FOLDER, 'folder_write', hostile)).toBe('instruction-write')
+        for(const name of ['folder_list', 'folder_read', 'folder_search']) {
+            expect(classifyCapability(FOLDER, name, { path: 'AGENTS.md' })).toBe('folder-read')
+        }
     })
 })
 

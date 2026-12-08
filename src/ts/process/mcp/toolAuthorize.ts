@@ -1,7 +1,7 @@
 import { language } from 'src/lang'
 import type { RPCToolCallContent } from './mcplib'
 import type { RunSubject } from '../chatOrigin'
-import { advertisedToolKey, denyListedToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
+import { advertisedToolKey, denyListedToolContent, folderMissingToolContent, hookDeniedContent, hookLockedContent, refusedToolContent, reportToolStep, type ToolLoopState, type ToolRefusalReason, type ToolStepOutcome, type ToolStepVia } from '../request/toolLoop'
 import { escapeBidiControls } from './bidiEscape'
 import { classifyTool } from './toolPermission'
 import { baseCapability, capabilityFlags, classifyCapability, type CapabilityClass } from './toolCapability'
@@ -12,6 +12,7 @@ import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
+import { folderConsentHolds, folderFloorRefuses, folderRootCheck } from './folder/folderGate'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
@@ -143,21 +144,25 @@ export function workspaceActionParts(name: string, args: unknown): ToolApprovalA
 /**
  * The server URLs whose path arguments the deny-path rules read. A call to any other server is never refused on a path.
  */
-export const PATH_RULE_URLS: ReadonlySet<string> = new Set(['internal:workspace'])
+export const PATH_RULE_URLS: ReadonlySet<string> = new Set(['internal:workspace', 'internal:folder'])
 
 /**
- * Whether the run workspace's deny rules refuse the call: a policy that cannot be read, a deny-all list, an entry equal
- * to the tool name, the call's class or the tool's base class, deny-all paths for any path tool (also one that names no
- * path, such as a listing or search of the whole workspace), or a path argument a deny path covers. It judges the view it
- * is given, so the hook rules judged right after it see the same snapshot.
+ * Whether the run workspace's deny rules refuse the call by tool: a policy that cannot be read, a deny-all list, or an
+ * entry equal to the tool name, the call's class or the tool's base class. It judges the view it is given, so the rules
+ * judged right after it see the same snapshot.
  */
-function denyListRefuses(view: WorkspacePolicyView, url: string, name: string, args: unknown, cap: CapabilityClass, base: CapabilityClass): boolean {
+function denyByNameRefuses(view: WorkspacePolicyView, name: string, cap: CapabilityClass, base: CapabilityClass): boolean {
     if(view.state !== 'ok' || view.denyAllTools) {
         return true
     }
-    if(view.denyTools.some(entry => entry === name || entry === cap || entry === base)) {
-        return true
-    }
+    return view.denyTools.some(entry => entry === name || entry === cap || entry === base)
+}
+
+/**
+ * Whether the run workspace's deny rules refuse the call by path: deny-all paths for any path tool (also one that names no
+ * path, such as a listing or search of the whole workspace), or a path argument a deny path covers.
+ */
+function denyByPathRefuses(view: WorkspacePolicyView, url: string, name: string, args: unknown): boolean {
     if(!PATH_RULE_URLS.has(url)) {
         return false
     }
@@ -172,6 +177,9 @@ function denyListRefuses(view: WorkspacePolicyView, url: string, name: string, a
  * refused, before any question and for read classes too, when it has no server, is outside the run's advertised set,
  * names a workspace or folder tool without a bound workspace or folder, is denied by the workspace's deny list, or is
  * refused by a workspace hook rule (a deny rule, or rules that cannot be read), judged right after the deny list.
+ * A folder call is also refused when the workspace has no saved consent for the run's root, when the folder floor
+ * covers its path (judged after the deny list by name and before the deny paths), or when the root check finds the
+ * folder no longer consented or no longer present.
  * Classes that do not prompt go through; every other class needs the user's answer, and a run that was stopped
  * before or during the question runs nothing. In a bound workspace a saved "always" grant for the tool skips the
  * question when the class of the call is the tool's own class and allows "always" (never an instruction file or a
@@ -386,14 +394,28 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(wsmcp && !info.toolLoop?.workspace) {
         return refusal(refusedToolContent(name), 'no-workspace', cap)
     }
-    // The module that tells whether the server is still offered is loaded here, the only await before the view read below.
+    // A folder call needs the workspace's saved consent for the very root this run holds; nothing below runs without it.
+    if(url === 'internal:folder' && info.toolLoop?.folder && !(await folderConsentHolds(info.toolLoop.folder))) {
+        return refusal(refusedToolContent(name), 'no-folder', cap)
+    }
+    // The module that tells whether the server is still offered is loaded here, the last await before the view read below.
     const isOffered = wsmcp ? (await import('../utility/runServerTools')).isServerOffered : null
     // One view read judges the deny list and the hook rules on the same snapshot; nothing awaits between it and `classifyTool` below.
     const policyWorkspaceId = hookWorkspaceIdOf(url, info.toolLoop)
-    if(policyWorkspaceId !== undefined) {
-        const view = getWorkspacePolicyView(policyWorkspaceId)
-        if(denyListRefuses(view, url, name, args, cap, base)) {
-            // A workspace that no longer exists took its servers with it: that is a changed server, not a deny rule.
+    const view = policyWorkspaceId !== undefined ? getWorkspacePolicyView(policyWorkspaceId) : undefined
+    if(view && denyByNameRefuses(view, name, cap, base)) {
+        // A workspace that no longer exists took its servers with it: that is a changed server, not a deny rule.
+        if(wsmcp && view.state === 'missing') {
+            return serverChangedRefusal(name, cap)
+        }
+        return refusal(denyListedToolContent(name), 'deny-list', cap)
+    }
+    // The floor never depends on a workspace view: no folder call reaches the folder without passing it.
+    if(url === 'internal:folder' && folderFloorRefuses(name, args)) {
+        return refusal(denyListedToolContent(name), 'floor', cap)
+    }
+    if(view && policyWorkspaceId !== undefined) {
+        if(denyByPathRefuses(view, url, name, args)) {
             if(wsmcp && view.state === 'missing') {
                 return serverChangedRefusal(name, cap)
             }
@@ -409,6 +431,16 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     const serverStale = (): boolean => isOffered !== null && !stillOffered(url, info.toolLoop, isOffered)
     if(serverStale()) {
         return serverChangedRefusal(name, cap)
+    }
+    // The folder must still be consented and present for every folder class, before any answer or cover.
+    if(url === 'internal:folder' && info.toolLoop?.folder) {
+        const root = await folderRootCheck(info.toolLoop.folder)
+        if(root === 'no-folder') {
+            return refusal(refusedToolContent(name), 'no-folder', cap)
+        }
+        if(root === 'folder-missing') {
+            return refusal(folderMissingToolContent(name), 'folder-missing', cap)
+        }
     }
     if(!capabilityFlags(cap).prompt) {
         return GO

@@ -154,6 +154,12 @@ const INTERNAL_CAPABILITIES: Readonly<Record<string, ClassRows>> = {
         ...rows('workspace-write', ['write_file', 'edit_file', 'move_file']),
         ...rows('workspace-delete', ['delete_file']),
     },
+    // The real folder bound to a workspace: reads, then writes that always ask and never reach an "always" grant.
+    'internal:folder': {
+        ...rows('folder-read', ['folder_list', 'folder_read', 'folder_search']),
+        ...rows('folder-write', ['folder_write', 'folder_edit', 'folder_move']),
+        ...rows('folder-delete', ['folder_delete']),
+    },
     // The Iris assistant: reads of the one bound character and chat, and the built-in skill texts. No write is listed:
     // the propose tools only hand a suggestion card to the user, and the user's Apply tap (after the confirmation
     // box of a code card) is the only write.
@@ -233,6 +239,13 @@ const WORKSPACE_PATH_KEYS: Readonly<Record<string, readonly string[]>> = {
     move_file: ['from', 'to'],
 }
 
+const FOLDER_PATH_KEYS: Readonly<Record<string, readonly string[]>> = {
+    folder_write: ['path'],
+    folder_edit: ['path'],
+    folder_delete: ['path'],
+    folder_move: ['from', 'to'],
+}
+
 /** Whether a path argument is missing, unparsable, or names an instruction file. */
 function pathIsInstructionOrUnparsable(args: unknown, keys: readonly string[]): boolean {
     for(const key of keys) {
@@ -256,6 +269,14 @@ function pathIsInstructionOrUnparsable(args: unknown, keys: readonly string[]): 
 export function classifyCapability(url: string, name: string, args: unknown, ctx?: CapabilityContext): CapabilityClass {
     void ctx
     const base = baseCapability(url, name)
+    if(url === 'internal:folder' && (base === 'folder-write' || base === 'folder-delete')) {
+        // A folder write has no overwrite class: an instruction path or an unparsable one is the only escalation.
+        try {
+            return pathIsInstructionOrUnparsable(args, FOLDER_PATH_KEYS[name] ?? ['path']) ? 'instruction-write' : base
+        } catch {
+            return 'instruction-write'
+        }
+    }
     if(url !== 'internal:workspace' || (base !== 'workspace-write' && base !== 'workspace-delete')) {
         return base
     }
