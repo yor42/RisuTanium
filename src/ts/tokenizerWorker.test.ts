@@ -12,7 +12,7 @@ import {
 import { createTokenizerWorkerHandler } from './tokenizer.worker'
 import { startTokenPrewarm } from './tokenizerPrewarm'
 
-// A port whose worker side is the real handler over the given engines, answering after a microtask.
+// A port whose worker side is the real handler over the given engines; both directions go through structuredClone like a real worker.
 // `hold` keeps replies back so a test can keep a request in flight.
 function loopbackPort(engines: TokenizerEngines, log?: { terminated: number }) {
     let onReply: (reply: TokenizerWorkerReply) => void = () => { }
@@ -20,12 +20,12 @@ function loopbackPort(engines: TokenizerEngines, log?: { terminated: number }) {
     const held: Array<() => void> = []
     const state = { hold: false }
     const handler = createTokenizerWorkerHandler(engines, reply => {
-        const send = () => onReply(reply)
+        const send = () => onReply(structuredClone(reply))
         if (state.hold) held.push(send)
         else send()
     })
     const port: TokenizerWorkerPort = {
-        post: (message: TokenizerWorkerRequest) => { void handler(message) },
+        post: (message: TokenizerWorkerRequest) => { void handler(structuredClone(message)) },
         listen(reply, failure) { onReply = reply; onFailure = failure },
         terminate() { if (log) log.terminated++ },
     }
