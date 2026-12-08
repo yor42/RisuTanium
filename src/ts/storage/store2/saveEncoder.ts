@@ -5,12 +5,13 @@ import {
     acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
     movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
     type AcknowledgedVerdict, type ChatDraftsMemo, type EncodedTree, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
-    type ScopedPlan, type SkippedCharacter, type Steps, type StepWaits, type VerdictBase,
+    type ScopedPlan, type SkippedCharacter, type StaticsMemo, type StaticsOptions, type Steps, type StepWaits, type VerdictBase,
 } from './codec'
 import { ChunkMemo, WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET } from './codec/chunkMemo'
 import { isModuleStub } from '../moduleStub'
 import { defaultKeyEnv, type KeyEnv, type ShardEntry } from './format'
 import { MEASURE } from '../../process/memory/measureFlag'
+import { recordCaughtError } from '../../caughtErrors'
 import {
     finishSavePass, noteNetShadow, noteNetShadowEvent, noteNetShadowTripwire, noteNetSlotPart, noteSavePassCommit, startSavePass,
     startSplit, type NetShadowTag, type SaveMarkPeek, type SavePassSplitRecorder,
@@ -21,7 +22,11 @@ import {
  * acknowledged and builds each pass over it with `planScopedEncode`.
  *
  * Every pass encodes the fixed group (config, order, statics, loadouts, presets, plugins, plugin storage, the lists,
- * the shards and the manifest) and compares it by digest, so a mutation of any of those needs no mark. Characters and
+ * the shards and the manifest) and compares it by digest, so a mutation of any of those needs no mark, except statics:
+ * while the statics write generation is unchanged (and the container, the memo and the timed verify allow it) that one
+ * unit is taken from the acknowledged encoding, so a statics write must pass through the state proxy. Its known limits
+ * are the dbWriteHook header's, as they apply to statics: a raw-target write, a proxy under a raw container, an object
+ * stored by `defineProperty` and a getter-computed property are not seen, and the verify bounds them. Characters and
  * modules are the carried part: a resident character that is not named and the modules when they are not flagged are
  * kept from the acknowledged encoding. Only a character, or the modules, that a mark, a whole-resident pass, the idle
  * net or the new-character rule names is encoded.
@@ -259,7 +264,15 @@ export interface SaveEncoderOptions {
     lists: ListDerivation
     env?: KeyEnv
     now?: () => number
+    /**
+     * What lets an unchanged statics unit be taken from the acknowledged encoding instead of read (see `StaticsOptions`):
+     * the write generation and the hook's tracking predicate. Absent, statics is read on every pass.
+     */
+    staticsWatch?: { signal: () => number | null, tracked: (node: object, top: boolean) => boolean }
 }
+
+/** The longest an encoder goes without a full read of statics while its writes are unseen by the write generation. */
+export const STATICS_VERIFY_MS = 60_000
 
 /** A plan used out of its protocol: acknowledged without a build, or after the acknowledged encoding moved. */
 export class SavePlanError extends Error {
@@ -534,6 +547,32 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     const workspaceMemo = new ChunkMemo(WORKSPACE_MEMO_BUCKET_CAP, WORKSPACE_MEMO_TOTAL_BUDGET)
     // The last draft list framed, kept for the encoder's life whether or not the plan that framed it commits.
     const chatDraftsMemo: ChatDraftsMemo = {}
+    // The last statics value read and the clock of the last full read of it, for the encoder's life (see `StaticsMemo`).
+    const staticsMemo: StaticsMemo = { distrusted: false }
+    let staticsReadAt = now()
+    let staticsDisagreementReported = false
+
+    /** The `statics` encode option of one pass, or none when the encoder has no watch. */
+    function staticsOptionOf(verify: boolean): StaticsOptions | undefined {
+        const watch = options.staticsWatch
+        if (watch === undefined) {
+            return undefined
+        }
+        return {
+            memo: staticsMemo,
+            signal: watch.signal,
+            tracked: watch.tracked,
+            verify,
+            onFullRead: () => { staticsReadAt = now() },
+            onDisagree: () => {
+                if (staticsDisagreementReported) {
+                    return
+                }
+                staticsDisagreementReported = true
+                recordCaughtError('saveEncoder.staticsSignal', new Error('A full read of statics differed from the unit the write generation vouched for.'))
+            },
+        }
+    }
 
     /** Makes `next` the acknowledged encoding and drops the workspace memo entries it does not hold. */
     function adopt(next: PreviousEncoding): void {
@@ -717,9 +756,15 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             if (MEASURE && split !== null) {
                 split.addMs('splitScopeMs', split.now() - scopeStarted)
             }
+            // A verify is due once a full read is `STATICS_VERIFY_MS` old; a clock that went backwards counts as due.
+            const staticsElapsed = now() - staticsReadAt
+            const statics = staticsOptionOf(staticsElapsed >= STATICS_VERIFY_MS || staticsElapsed < 0)
             const scoped = await planScopedEncode(
                 db,
-                { env, lists: options.lists, seq: 0, createdAt: now(), previous: request.rewriteAll === true ? withoutDigests(base) : base, chunkMemo, workspaceMemo, chatDraftsMemo },
+                {
+                    env, lists: options.lists, seq: 0, createdAt: now(), previous: request.rewriteAll === true ? withoutDigests(base) : base,
+                    chunkMemo, workspaceMemo, chatDraftsMemo, ...(statics === undefined ? {} : { statics }),
+                },
                 MEASURE && split !== null ? { ...scope, split } : scope,
             )
             if (MEASURE) {
@@ -860,9 +905,11 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                 return 'unknown'
             }
             try {
+                // A front verdict always reads statics in full, so a parked judgement sees every live change.
+                const statics = staticsOptionOf(true)
                 const scoped = await planScopedEncode(
                     db,
-                    { env, lists: options.lists, seq: 0, createdAt: now(), previous, chunkMemo, workspaceMemo, chatDraftsMemo },
+                    { env, lists: options.lists, seq: 0, createdAt: now(), previous, chunkMemo, workspaceMemo, chatDraftsMemo, ...(statics === undefined ? {} : { statics }) },
                     { modules: false, characters: new Set<string>(), skipUnsavableCharacters: true, skipUnsavableItems: true },
                 )
                 return scoped.unchanged && scoped.skipped.length === 0 && scoped.skippedItems.length === 0 ? 'clean' : 'dirty'

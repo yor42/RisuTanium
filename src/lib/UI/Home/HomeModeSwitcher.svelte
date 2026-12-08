@@ -4,16 +4,16 @@
     import type { HomeMode } from 'src/ts/storage/homeModes'
     import { pageStorageModeStore } from 'src/ts/storage/pageStorageMode'
     import { utilityVisible } from '../../Utility/utilityGate'
-    import { openHybridEntry } from '../../Utility/hybridEntry'
+    import { openUtilityEntry } from '../../Utility/hybridEntry'
     import { switcherEntries } from './homeSwitcher'
 
     // Read-only: the entries follow the stored mode fields through `shownModes` and nothing here
-    // writes them. A held mode is an inert, disabled radio carrying its "coming later" tag; Hybrid is a
-    // button that opens the Utility screen in Hybrid while Utility is available, and held otherwise.
+    // writes them. A held mode is an inert, disabled radio carrying its "coming later" tag; Hybrid and Utility are
+    // buttons that open the Utility screen in that mode while Utility is available, and held otherwise.
     const entries = $derived(switcherEntries({
         visibleModes: DBState.db.visibleModes,
         hideUnusedModes: DBState.db.hideUnusedModes,
-    }, undefined, utilityVisible($pageStorageModeStore) ? ['hybrid'] : []))
+    }, undefined, utilityVisible($pageStorageModeStore) ? ['hybrid', 'utility'] : []))
 
     // Two switchers can be mounted together, so the description ids carry the instance id.
     const uid = $props.id()
@@ -36,7 +36,7 @@
                     class="risu-focus-ring flex min-h-11 items-center gap-2 max-[767.98px]:gap-1.5 rounded-md border border-borderc/10 bg-darkbg px-4 max-[767.98px]:px-2.5 py-2 text-textcolor2 cursor-pointer hover:bg-selected/50"
                     data-testid="home-mode-{entry.mode}"
                     onclick={() => {
-                        void openHybridEntry()
+                        void openUtilityEntry(entry.mode === 'utility' ? 'utility' : 'hybrid')
                     }}
                 >{modeNames[entry.mode]()}</button>
             {:else}

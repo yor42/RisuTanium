@@ -42,8 +42,8 @@ vi.mock('src/ts/util', () => ({
 }))
 vi.mock('src/ts/platform', () => ({ isMobile: false }))
 vi.mock('src/ts/hotkey', () => ({ hotkeyMatches: vi.fn(() => false) }))
-vi.mock('src/ts/globalApi.svelte', () => ({ getRequestLog: vi.fn(() => '') }))
-vi.mock('src/ts/alert', () => ({ alertMd: vi.fn() }))
+vi.mock('src/ts/globalApi.svelte', () => ({ getRequestLogText: vi.fn(() => '') }))
+vi.mock('src/ts/alert', () => ({ alertMd: vi.fn(), alertPlain: vi.fn() }))
 vi.mock('src/ts/tokenizer', () => ({
     getCharToken: vi.fn(async () => ({ persistant: 1, dynamic: 2 })),
     getChatToken: vi.fn(async () => 3),

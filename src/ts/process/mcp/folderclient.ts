@@ -1,12 +1,18 @@
+import { language } from "src/lang";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import type { RunSubject } from "../chatOrigin";
-import { denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type ToolLoopFolder, type ToolLoopState } from "../request/toolLoop";
+import { denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, tagStepResult, type ToolLoopFolder, type ToolLoopState } from "../request/toolLoop";
 import { normalizeWorkspacePath } from "../utility/workspace/paths";
 import { decodeWorkspaceBytes } from "../utility/workspace/textGuard";
 import { filterDeniedPaths, getWorkspacePolicyView, type WorkspacePolicyView } from "../utility/workspace/workspacePolicy";
 import { createFolderBackend, type FolderCode, type FolderListEntry, type FolderWalkEntry } from "./folder/folderBackend";
 import { floorRefuses } from "./folder/folderFloor";
+import {
+    FOLDER_COPY_FAILED_TEXT, FOLDER_UNKNOWN_TEXT, FOLDER_WRITE_NAMES, folderArgsJson, folderCodeTag, folderWriteCodeContent, takeFolderAuthority,
+    type FolderBinding,
+} from "./folder/folderApproval";
+import { NOT_APPROVED } from "./risuaccess/approvalBinding";
 import { SEARCH_LINE_MAX, SEARCH_MATCH_MAX } from "./workspaceclient";
 
 /** At most this many UTF-8 bytes of file text come back from one `folder_read` call. */
@@ -64,6 +70,46 @@ export const FOLDER_READ_TOOLS: readonly MCPTool[] = [
     },
 ];
 
+/**
+ * The write tools of the folder client. A run advertises them with the read tools, and each one acts only through the
+ * approval the gate recorded for the very arguments it was called with. "Real folder on this computer": names are exact.
+ */
+export const FOLDER_WRITE_TOOLS: readonly MCPTool[] = [
+    {
+        name: 'folder_write',
+        description: 'Create a file in the real folder on this computer, or replace the whole text of an existing one. Names are exact: list first.',
+        inputSchema: { type: 'object', properties: { path: stringProp('Path of the file.'), text: stringProp('The new text of the file.') }, required: ['path', 'text'] },
+    },
+    {
+        name: 'folder_edit',
+        description: 'Replace text in an existing text file of the real folder on this computer. old_text must match exactly once unless replace_all is true. Names are exact: list first.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                path: stringProp('Path of the file, exactly as listed.'),
+                old_text: stringProp('The text to replace.'),
+                new_text: stringProp('The replacement text.'),
+                replace_all: { type: 'boolean', description: 'Replace every match. Default false.' },
+            },
+            required: ['path', 'old_text', 'new_text'],
+        },
+    },
+    {
+        name: 'folder_move',
+        description: 'Move or rename a file of the real folder on this computer. It keeps its content and never replaces an existing file. Names are exact: list first.',
+        inputSchema: {
+            type: 'object',
+            properties: { from: stringProp('Current path, exactly as listed.'), to: stringProp('New path.') },
+            required: ['from', 'to'],
+        },
+    },
+    {
+        name: 'folder_delete',
+        description: 'Delete a file of the real folder on this computer. A copy is kept for Undo when the file is 5 MiB or smaller. Names are exact: list first.',
+        inputSchema: { type: 'object', properties: { path: stringProp('Path of the file, exactly as listed.') }, required: ['path'] },
+    },
+];
+
 type ToolResult = Record<string, unknown>;
 
 function argString(args: unknown, key: string): string | undefined {
@@ -97,6 +143,15 @@ function plainText(text: string): RPCToolCallContent[] {
  * read alike, a link, floor or invalid name reads like a deny rule, and no text names a path.
  */
 function codedReply(name: string, code: FolderCode): RPCToolCallContent[] {
+    return tagStepResult(codedContent(name, code), folderCodeTag(code));
+}
+
+/** A refusal of a path the floor or the deny rules cover, before any native call: the step list shows the floor. */
+function floorRefusal(name: string): RPCToolCallContent[] {
+    return tagStepResult(denyListedToolContent(name), { outcome: 'refused', reason: 'floor' });
+}
+
+function codedContent(name: string, code: FolderCode): RPCToolCallContent[] {
     switch (code) {
         case 'not-found':
         case 'not-exact':
@@ -185,7 +240,7 @@ function pathRulesExist(view: WorkspacePolicyView): boolean {
 async function listTool(folder: ToolLoopFolder, name: string, args: unknown): Promise<RPCToolCallContent[]> {
     const dir = optionalDir(args, 'dir');
     if (dir === null || floorRefuses('list', dir)) {
-        return denyListedToolContent(name);
+        return floorRefusal(name);
     }
     const result = await createFolderBackend().list(folder.canon, dir, FOLDER_LIST_CAP);
     if (result.ok === false) {
@@ -215,7 +270,7 @@ async function listTool(folder: ToolLoopFolder, name: string, args: unknown): Pr
 async function readTool(folder: ToolLoopFolder, name: string, args: unknown): Promise<RPCToolCallContent[]> {
     const rel = requiredPath(args, 'path');
     if (rel === null || floorRefuses('read', rel)) {
-        return denyListedToolContent(name);
+        return floorRefusal(name);
     }
     const offset = argInteger(args, 'offset');
     const limit = argInteger(args, 'limit');
@@ -228,7 +283,7 @@ async function readTool(folder: ToolLoopFolder, name: string, args: unknown): Pr
     }
     const file = result.files[0];
     if (file === undefined || file.rel !== rel) {
-        return plainText(FOLDER_UNVERIFIABLE_TEXT);
+        return codedReply(name, 'unverifiable');
     }
     if (file.ok === false) {
         return codedReply(name, file.code);
@@ -274,7 +329,7 @@ async function searchTool(folder: ToolLoopFolder, name: string, args: unknown): 
     }
     const prefix = optionalDir(args, 'path_prefix');
     if (prefix === null || floorRefuses('walk', prefix)) {
-        return denyListedToolContent(name);
+        return floorRefusal(name);
     }
     const caseSensitive = argFlag(args, 'case_sensitive');
     const needle = caseSensitive ? query : query.toLowerCase();
@@ -337,8 +392,87 @@ const HANDLERS: Readonly<Record<string, (folder: ToolLoopFolder, name: string, a
     folder_search: searchTool,
 };
 
+/** What a write that happened tells the model: the path and size, never the content. */
+function writeSuccess(binding: FolderBinding): ToolResult {
+    const [path, to] = binding.rels;
+    switch (binding.tool) {
+        case 'folder_write':
+            return { path, size: binding.afterBytes?.length ?? 0, created: binding.op === 'create' };
+        case 'folder_edit':
+            return { path, size: binding.afterBytes?.length ?? 0, replacements: binding.replacements ?? 0 };
+        case 'folder_move':
+            return { from: path, to };
+        default:
+            return { path, deleted: true };
+    }
+}
+
+/** A failed call of the write path whose outcome is not known to the page. */
+function unknownOutcome(): RPCToolCallContent[] {
+    return tagStepResult(plainText(FOLDER_UNKNOWN_TEXT), { outcome: 'error' });
+}
+
 /**
- * The read tools a Utility run uses on its consented folder. The folder is the one the run is bound to
+ * Runs one approved folder write. It writes only what the gate's binding holds, through the journal, and only when the
+ * binding is the one recorded for this very arguments object, for this tool and this root, and the arguments still read the
+ * same. The live arguments are never read for content. Nothing here throws.
+ */
+async function writeTool(folder: ToolLoopFolder, name: string, args: unknown, toolLoop: ToolLoopState): Promise<RPCToolCallContent[]> {
+    const binding = takeFolderAuthority(args);
+    const refused = () => tagStepResult(plainText(NOT_APPROVED), { outcome: 'error' });
+    if (binding === null || binding.tool !== name || folderArgsJson(args) !== binding.argsJson) {
+        return refused();
+    }
+    try {
+        const { folderRootKey, journaledWrite } = await import("./folder/folderUndo");
+        if (binding.rootKey !== await folderRootKey(folder.canon)) {
+            return refused();
+        }
+        const { auditRunId } = await import("./toolAudit");
+        const run = auditRunId(toolLoop);
+        const [rel, to] = binding.rels;
+        const op = binding.op === 'create'
+            ? { op: 'create' as const, rel, bytes: binding.afterBytes as Uint8Array }
+            : binding.op === 'replace'
+                ? { op: 'replace' as const, rel, bytes: binding.afterBytes as Uint8Array, preHash: binding.preHash, preImage: binding.preImage ?? undefined }
+                : binding.op === 'delete'
+                    ? { op: 'delete' as const, rel, preHash: binding.preHash, preImage: binding.preImage ?? undefined }
+                    : { op: 'move' as const, rel, to, preHash: binding.preHash, preImage: binding.preImage ?? undefined };
+        const result = await journaledWrite({
+            ws: folder.workspaceId,
+            conv: toolLoop.conversation?.key ?? null,
+            run,
+            canon: folder.canon,
+            op,
+            undo: binding.undo,
+            signal: toolLoop.signal ?? new AbortController().signal,
+        });
+        if (result.ok === true) {
+            const undo = result.entryId !== null && result.settled && run !== null
+                ? { id: result.entryId, ws: folder.workspaceId, run }
+                : undefined;
+            return tagStepResult(asContent(writeSuccess(binding)), undo === undefined ? { outcome: 'ran' } : { outcome: 'ran', undo });
+        }
+        switch (result.kind) {
+            case 'code':
+                return tagStepResult(folderWriteCodeContent(name, result.code), folderCodeTag(result.code));
+            case 'copy-failed': {
+                const { queueNotice } = await import("src/ts/alertPrompts");
+                queueNotice(language.utility.workspaces.folderUndoCopyFailed);
+                return tagStepResult(plainText(FOLDER_COPY_FAILED_TEXT), { outcome: 'error' });
+            }
+            case 'stopped':
+                return tagStepResult(plainText(`Stopped before ${name} ran.`), { outcome: 'stopped' });
+            default:
+                return unknownOutcome();
+        }
+    } catch {
+        return unknownOutcome();
+    }
+}
+
+/**
+ * The read and write tools a Utility run uses on its consented folder. The folder is the one the run is bound to
  * (`toolLoop.folder`), never one named in the arguments or read from a store, and every access goes through the native
  * backend. The client lists no tool: a module that merely names this URL gains none. A call without a bound folder, and a
  * tool this client does not run, is refused with no native call. Nothing here throws.
@@ -359,6 +493,9 @@ export class FolderClient extends MCPClientLike {
         const folder = ctx?.toolLoop?.folder;
         if (!folder) {
             return refusedToolContent(toolName);
+        }
+        if (FOLDER_WRITE_NAMES.has(toolName) && ctx?.toolLoop) {
+            return await writeTool(folder, toolName, args, ctx.toolLoop);
         }
         const handler = Object.hasOwn(HANDLERS, toolName) ? HANDLERS[toolName] : undefined;
         if (!handler) {

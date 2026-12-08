@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+    import { onDestroy, untrack } from 'svelte'
     import { language } from 'src/lang'
     import { alertConfirm, alertSelect } from 'src/ts/alert'
     import { downloadFile } from 'src/ts/globalApi.svelte'
@@ -29,6 +30,8 @@
         type ZipRefusedEntry,
     } from 'src/ts/process/utility/workspace/workspaceZip'
     import { escapeBidiControls } from 'src/ts/process/mcp/bidiEscape'
+    import type { FolderUndoItem } from 'src/ts/process/mcp/folder/folderUndo'
+    import { itemParts } from 'src/ts/process/mcp/folder/folderUndoUi'
     import { readLibraryList } from 'src/ts/process/utility/library/libraryRecord'
     import {
         acceptSkillUpdate,
@@ -55,6 +58,8 @@
     import McpServerSheet from './McpServerSheet.svelte'
     import WorkspaceHooks from './WorkspaceHooks.svelte'
     import WorkspaceServers from './WorkspaceServers.svelte'
+    import FolderUndoPanel from './FolderUndoPanel.svelte'
+    import { createFolderUndoController, folderUndoBlocked, folderUndoBusy, loadFolderUndoModules } from './folderUndoRun.svelte'
     import { formatBytes, importPickedFiles, type PickedFile } from './workspaceFiles'
 
     const text = $derived(language.utility.workspaces)
@@ -303,7 +308,7 @@
         | { kind: 'loading' }
         | { kind: 'not-bound', held: boolean }
         | { kind: 'missing', leaf: string }
-        | { kind: 'bound', leaf: string }
+        | { kind: 'bound', leaf: string, canon: string }
 
     let folderOn = $state(false)
     let folderView = $state<FolderView>({ kind: 'loading' })
@@ -353,7 +358,7 @@
                 return
             }
             if (resolved.kind === 'bound') {
-                folderView = { kind: 'bound', leaf: canonLeaf(resolved.folder.canon) }
+                folderView = { kind: 'bound', leaf: canonLeaf(resolved.folder.canon), canon: resolved.folder.canon }
             } else if (resolved.kind === 'missing') {
                 folderView = { kind: 'missing', leaf: canon === null ? '' : canonLeaf(canon) }
             } else {
@@ -377,6 +382,64 @@
         folderView = { kind: 'loading' }
         void loadFolder(id, token)
     })
+
+    // ---- Recent folder changes (a bound folder only) ----
+
+    let recent = $state.raw<{ items: FolderUndoItem[], hidden: number } | null>(null)
+    let recentEpoch = $state(0)
+    let recentToken = 0
+    const recentUndo = createFolderUndoController(() => { recentEpoch++ })
+
+    async function loadRecent(workspaceId: string, canon: string, token: number) {
+        try {
+            const loaded = await loadFolderUndoModules()
+            if (loaded === null || token !== recentToken) {
+                return
+            }
+            const listing = await loaded.undo.listFolderUndo(workspaceId, canon)
+            if (token === recentToken) {
+                recent = listing.status === 'ok' ? { items: listing.items, hidden: listing.hiddenOtherFolder } : null
+            }
+        } catch (error) {
+            console.error(error)
+            if (token === recentToken) {
+                recent = null
+            }
+        }
+    }
+
+    // The listing is taken again after any undo and whenever a reply in this workspace starts or ends; the latest listing wins.
+    $effect(() => {
+        const id = selectedId
+        const view = folderView
+        void folderRefresh
+        void recentEpoch
+        const token = ++recentToken
+        if (!folderOn || id === null || view.kind !== 'bound') {
+            recent = null
+            return
+        }
+        void folderUndoBlocked(id)
+        void loadRecent(id, view.canon, token)
+    })
+
+    // The open panel and the shown result belong to the bound folder of one workspace.
+    $effect(() => {
+        const origins = new Set<string>()
+        if (selectedId !== null && folderView.kind === 'bound') {
+            origins.add(`recent:${selectedId}`)
+        }
+        untrack(() => recentUndo.keepOnly(origins))
+    })
+
+    onDestroy(() => recentUndo.destroy())
+
+    function undoRecent(workspaceId: string, item: FolderUndoItem) {
+        if (folderUndoBlocked(workspaceId) || folderUndoBusy()) {
+            return
+        }
+        void recentUndo.start(workspaceId, { kind: 'step', id: item.id }, `recent:${workspaceId}`)
+    }
 
     function pickRefusal(code: string): string {
         switch (code) {
@@ -711,6 +774,30 @@
                         <Button className="min-h-11" styled="outlined" disabled={folderBusy} onclick={() => removeFolder(selected.id)}>{text.folderRemove}</Button>
                     {/if}
                 </div>
+                {#if folderView.kind === 'bound' && recent !== null && (recent.items.length > 0 || recent.hidden > 0)}
+                    <h4 class="font-bold" data-testid="workspace-folder-recent-heading">{text.folderRecentChanges}</h4>
+                    {#if recent.hidden > 0}
+                        <p class="text-sm text-textcolor2" data-testid="workspace-folder-recent-hidden">{text.folderHiddenChanges(recent.hidden)}</p>
+                    {/if}
+                    {#if recent.items.length > 0}
+                        <ul class="flex flex-col gap-2" data-testid="workspace-folder-recent">
+                            {#each recent.items as item (item.id)}
+                                <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="workspace-folder-recent-item">
+                                    <div class="flex min-w-0 flex-1 flex-col">
+                                        <span class="break-words">{#each itemParts(item) as part}{#if part.path}<bdi class="font-mono break-all">{part.text}</bdi>{:else}{part.text}{/if}{/each}</span>
+                                        {#if item.undoable === 'copy-unreadable'}
+                                            <span class="text-sm text-draculared" data-testid="workspace-folder-recent-unreadable">{text.folderUndoCopyUnreadable}</span>
+                                        {/if}
+                                    </div>
+                                    {#if item.undoable === 'yes'}
+                                        <Button className="min-h-11" styled="outlined" disabled={folderUndoBlocked(selected.id) || folderUndoBusy()} onclick={() => undoRecent(selected.id, item)}>{text.folderUndo}</Button>
+                                    {/if}
+                                </li>
+                            {/each}
+                        </ul>
+                    {/if}
+                {/if}
+                <FolderUndoPanel controller={recentUndo} />
             {/if}
 
             <h3 class="font-bold">{lib.skills.heading}</h3>

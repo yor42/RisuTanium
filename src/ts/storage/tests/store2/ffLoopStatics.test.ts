@@ -42,7 +42,7 @@ import { Store2UnknownOutcomeError } from 'src/ts/storage/store2/backend/errors'
 import { chaIdOf, chars, parsedKey, until } from './lineFixtures'
 import { hooked } from './commitFixtures'
 import {
-    bootB, ffSetup, ffTeardown, ffWorld, runLoopWorld, runSpyOf, signal, takenBy, type PageB,
+    bootB, ffSetup, ffTeardown, ffWorld, ownEdit, runLoopWorld, runSpyOf, signal, takenBy, type PageB,
 } from './ffFixtures'
 
 /**
@@ -190,5 +190,28 @@ describe('limitation L2: an own write that landed unnoticed is counted twice', (
         expect(result.peerManifest).toBe(result.landedManifest)
         expect(result.b).toBe(result.start + 2)
         expect(result.store).toBe(result.start + 2)
+    })
+})
+
+// #1589. A guard (passes with and without the statics memo, whether or not the hook is live in this `node` world): own
+// commits that leave the statics alone never lose a statics change made before or after them.
+describe('statics over consecutive own commits of the real loop', () => {
+    test('E3 an increment, three commits that do not touch the statics, then a second increment: both are saved', async () => {
+        const { memory, page } = await ffWorld()
+        const b = await bootB(memory)
+        const world = runLoopWorld(b.context, b.db)
+        const start = messagesOf(b.db)
+        b.db.statics.messages += 1
+        await ownEdit(world, b, 0, 'edit zero')
+        expect(messagesOf((await page.freeze()).db)).toBe(start + 1)
+        for (let index = 1; index <= 3; index++) {
+            await ownEdit(world, b, index, 'edit ' + index)
+        }
+        expect(messagesOf((await page.freeze()).db)).toBe(start + 1)
+        b.db.statics.messages += 1
+        await ownEdit(world, b, 0, 'edit zero again')
+        expect(messagesOf((await page.freeze()).db)).toBe(start + 2)
+        expect(messagesOf(b.db)).toBe(start + 2)
+        expect(world.crashed).toEqual([])
     })
 })

@@ -1878,13 +1878,17 @@
                     <Button styled={selected === 1  ? 'primary' : 'outlined'} size="sm" ariaPressed={selected === 1} onclick={() => selectTab(1)}>
                         {language.list}
                     </Button>
+                </div>
+                <!-- The Trash is a place, not a way of viewing the library, so it stands beside the view segment with its own count. -->
+                <div class="library-trash-entry flex items-center gap-1">
                     <Button styled={selected === 2  ? 'primary' : 'outlined'} size="sm" ariaPressed={selected === 2} onclick={() => selectTab(2)}>
                         {language.trash}
                     </Button>
+                    <span class="text-textcolor2 text-sm">{found.trash.length}</span>
                 </div>
                 <div class="grow"></div>
                 <span class="text-textcolor2 text-sm">
-                    {selected === 2 ? found.trash.length : found.live.length} {language.character}
+                    {language.libraryCharacterCount(selected === 2 ? found.trash.length : found.live.length)}
                 </span>
             </div>
             {#if selected === 0}

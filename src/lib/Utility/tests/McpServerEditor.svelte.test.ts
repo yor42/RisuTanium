@@ -223,6 +223,21 @@ describe('U9 secrets (NM)', () => {
         expect(root.querySelector('[data-testid="server-editor-notice"]')?.textContent).not.toContain('typed-secret-9')
     })
 
+    test('a typed or cleared secret shows the Changed label, an untouched one does not, and the label goes after the save', () => {
+        seedWithSecret()
+        const root = open(ID)
+        const row = root.querySelectorAll<HTMLElement>('[data-testid="server-editor-secret"]')[0]
+        expect(maybe(row, 'server-editor-secret-changed')).toBeNull()
+        type(inputNamed(row, `${text.secretValue} 1`), 'typed-secret-9')
+        expect(maybe(row, 'server-editor-secret-changed')?.textContent).toBe(text.secretChanged)
+        buttonIn(root, text.save).click()
+        flushSync()
+        expect(maybe(row, 'server-editor-secret-changed')).toBeNull()
+        buttonIn(row, text.clearSecret).click()
+        flushSync()
+        expect(maybe(row, 'server-editor-secret-changed')?.textContent).toBe(text.secretChanged)
+    })
+
     test('Clear removes the stored key and mints a revision; an untouched secret is left as it is', () => {
         seedWithSecret()
         const before = liveRecord()

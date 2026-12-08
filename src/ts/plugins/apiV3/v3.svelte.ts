@@ -1,5 +1,6 @@
 import { allowedDbKeys, customProviderStore, getV2PluginAPIs, handlePluginInstallViaPlugin, pluginV2, type PluginV2ProviderArgument, type PluginV2ProviderOptions, type RisuPlugin } from "../plugins.svelte";
 import { SandboxHost } from "./factory";
+import { recordPluginsStarting, watchPluginFrame } from "../pluginBootGuard";
 import { copyCharactersWithoutAlt, markPlainResult } from "./pluginCopy.svelte";
 import { modulesCopyAt, readStubBodies } from "./moduleStubCopy.svelte";
 import { ensureCurrentModules } from "src/ts/process/moduleEnsure";
@@ -2110,7 +2111,11 @@ type V3PluginInstance = {
 
 const v3PluginInstances: V3PluginInstance[] = [];
 
+/** Only the newest overlapping `loadV3Plugins` executes its batch; an older one returns after its unload. */
+let v3LoadGeneration = 0;
+
 export async function loadV3Plugins(plugins:RisuPlugin[]){
+    const generation = ++v3LoadGeneration;
     // iterate over a copy: unloadV3Plugin removes the instance from v3PluginInstances
     await Promise.all([...v3PluginInstances].map(async (instance) => {
         await unloadV3Plugin(instance.name);
@@ -2120,6 +2125,15 @@ export async function loadV3Plugins(plugins:RisuPlugin[]){
         entry.eventTarget.removeEventListener(entry.type, entry.listener, entry.options);
     }
     pluginEventListeners.length = 0;
+
+    if(generation !== v3LoadGeneration){
+        return;
+    }
+    // The batch is on disk before any of its iframes exists, so a crash while they load is remembered.
+    await recordPluginsStarting(plugins.map(plugin => plugin.name));
+    if(generation !== v3LoadGeneration){
+        return;
+    }
 
     const loadPromises = plugins.map(plugin => executePluginV3(plugin));
     await Promise.all(loadPromises);
@@ -2136,6 +2150,7 @@ export async function executePluginV3(plugin:RisuPlugin){
     const iframe = document.createElement('iframe');
     iframe.style.display = "none";
     document.body.appendChild(iframe);
+    watchPluginFrame(plugin.name, iframe);
     const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin), pluginCallGate(plugin.name), pluginHealthNotifier(plugin.name));
     v3PluginInstances.push({
         name: plugin.name,

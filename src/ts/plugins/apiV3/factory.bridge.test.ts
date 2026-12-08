@@ -1557,7 +1557,7 @@ describe('guest heartbeat and payload cap', () => {
         expect(guest.posted.slice(before).some((m) => m.type === 'CALL_ROOT' && m.method === 'setArgument')).toBe(false)
     })
 
-    test('R-hb4: a pong reports how late the page timer ran since the last answer, and resets it', async () => {
+    test('R-hb4: a pong reports the longest gap of the page timer since the last answer, and resets it', async () => {
         vi.useFakeTimers()
         let clock = 0
         vi.spyOn(performance, 'now').mockImplementation(() => clock)
@@ -1571,8 +1571,48 @@ describe('guest heartbeat and payload cap', () => {
             const pongs = guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')
             expect(pongs.map((m) => m.seq)).toEqual([1, 2, 3])
             expect(pongs[0].stallMs).toBe(0)
-            expect(pongs[1].stallMs).toBe(6000)
+            expect(pongs[1].stallMs).toBe(7000)
             expect(pongs[2].stallMs).toBe(0)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('R-hb5: a 3.0 to 3.5 s block reaches the slow limit at every phase of the 1 s page timer', async () => {
+        const { HEARTBEAT_SLOW_MS } = await import('./pluginWatchdog')
+        vi.useFakeTimers()
+        let clock = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => clock)
+        try {
+            for (const blockMs of [3000, 3250, 3500]) {
+                for (const phaseMs of [0, 250, 500, 750, 999]) {
+                    clock = 0
+                    const guest = await startGuest()
+                    await guest.deliver({ type: 'HEARTBEAT_PING', seq: 1 })
+                    // The previous timer run was at 0; the block starts `phaseMs` later and delays the next run.
+                    clock = phaseMs + blockMs
+                    vi.advanceTimersByTime(1000)
+                    await guest.deliver({ type: 'HEARTBEAT_PING', seq: 2 })
+                    const pong = guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')[1]
+                    expect(pong.stallMs as number, `block ${blockMs} phase ${phaseMs}`).toBeGreaterThanOrEqual(HEARTBEAT_SLOW_MS)
+                }
+            }
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('G-hb5: a timer run that is on time or a little late reports no stall', async () => {
+        vi.useFakeTimers()
+        let clock = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => clock)
+        try {
+            const guest = await startGuest()
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 1 })
+            clock = 1000
+            vi.advanceTimersByTime(1000)
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 2 })
+            expect(guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')[1].stallMs).toBe(0)
         } finally {
             vi.useRealTimers()
         }
@@ -1583,5 +1623,95 @@ describe('guest heartbeat and payload cap', () => {
         void guest.risuai.setArgument('k', 'x'.repeat(1024 * 1024)).catch(() => {})
         await guest.settle()
         expect(guest.posted.some((m) => m.type === 'CALL_ROOT' && m.method === 'setArgument')).toBe(true)
+    })
+})
+
+describe('startup settle signal', () => {
+    type Rig = { posted: Msg[], settleSignals: () => number }
+
+    /**
+     * Runs the whole `<script>` of a real `SandboxHost.run` srcdoc (bridge and user code) against a fake window
+     * whose parent answers the bridge's initialization calls.
+     */
+    async function runSrcdoc(userCode: string, gate: Promise<void> = Promise.resolve()): Promise<Rig> {
+        const host = new SandboxHost({})
+        const container = document.createElement('div')
+        document.body.appendChild(container)
+        host.run(container, userCode)
+        const srcdoc = (container.querySelector('iframe') as HTMLIFrameElement).srcdoc
+        host.terminate()
+        const match = /<script nonce="[^"]*">([\s\S]*)<\/script>/.exec(srcdoc)
+        expect(match).not.toBeNull()
+        const handlers: ((event: Msg) => Promise<void>)[] = []
+        const posted: Msg[] = []
+        const parent = {
+            postMessage: (message: Msg) => {
+                posted.push(message)
+                const reply = (result: unknown) => queueMicrotask(() => {
+                    for (const handler of handlers) void handler({ source: parent, data: { type: 'RESPONSE', reqId: message.reqId, result }, ports: [] })
+                })
+                if (message.type === 'CALL_ROOT' && message.method === '_getPropertiesForInitialization') reply({ list: [] })
+                if (message.type === 'CALL_ROOT' && message.method === '_getAliases') reply({})
+            },
+        }
+        const fakeWindow: Record<string, unknown> = {
+            parent,
+            gate,
+            postMessage: () => {},
+            addEventListener: (type: string, handler: (event: Msg) => Promise<void>) => {
+                if (type === 'message') handlers.push(handler)
+            },
+        }
+        class FakeFinalizationRegistry {
+            register() {}
+        }
+        const run = new Function('window', 'FinalizationRegistry', 'ImageBitmap', match![1])
+        run(fakeWindow, FakeFinalizationRegistry, class {})
+        return { posted, settleSignals: () => posted.filter((m) => m.type === 'PLUGIN_SETTLED').length }
+    }
+
+    const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 30))
+
+    test('R-settle1: the guest posts PLUGIN_SETTLED once its startup function resolves, and not before', async () => {
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => { release = resolve })
+        const rig = await runSrcdoc('await window.gate', gate)
+        await tick()
+        expect(rig.settleSignals()).toBe(0)
+
+        release()
+        await tick()
+
+        expect(rig.settleSignals()).toBe(1)
+    })
+
+    test('R-settle2: a startup function that never settles posts nothing', async () => {
+        const rig = await runSrcdoc('await new Promise(() => {})')
+        await tick()
+        expect(rig.settleSignals()).toBe(0)
+    })
+
+    test('R-settle3: a startup function that throws still posts PLUGIN_SETTLED, and its rejection stays unhandled', async () => {
+        const unhandled: unknown[] = []
+        const saved = process.listeners('unhandledRejection')
+        process.removeAllListeners('unhandledRejection')
+        const record = (reason: unknown) => { unhandled.push(reason) }
+        process.on('unhandledRejection', record)
+        try {
+            const rig = await runSrcdoc("throw new Error('boom')")
+            await tick()
+            expect(rig.settleSignals()).toBe(1)
+        } finally {
+            process.removeListener('unhandledRejection', record)
+            for (const listener of saved) process.on('unhandledRejection', listener)
+        }
+        expect(unhandled.map((reason) => (reason as Error).message)).toEqual(['boom'])
+    })
+
+    test('G-settle4: the signal is a type the host handler leaves alone', async () => {
+        const rig = await runSrcdoc('')
+        await tick()
+        const signal = rig.posted.find((m) => m.type === 'PLUGIN_SETTLED')
+        expect(signal).toEqual({ type: 'PLUGIN_SETTLED' })
     })
 })

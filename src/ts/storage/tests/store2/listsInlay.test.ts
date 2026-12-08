@@ -118,3 +118,73 @@ describe('config-level inlay scan', () => {
         expect(list?.u).toEqual(ids)
     })
 })
+
+// The statics term of `configInlays` (#1589). Labels: G compatibility guards (they pass on the base, where the statics are
+// walked with the other parts, and with the per-statics term cache): the list is the one `deriveInlayList` gives over the
+// seven parts, whatever the statics hold and however often the same statics object is passed.
+describe('config-level inlay scan: the statics term', () => {
+    type Owner = Parameters<ReturnType<typeof createListDerivation>['configInlays']>[0]
+
+    function ownerOf(statics: unknown, overrides: Partial<Record<keyof Owner, unknown>> = {}): Owner {
+        return {
+            config: { note: inlayToken(UUID_A) },
+            presets: [{ prompt: 'p' }],
+            plugins: [],
+            pluginStorage: {},
+            loadouts: [],
+            statics,
+            characterOrder: undefined,
+            ...overrides,
+        } as unknown as Owner
+    }
+
+    function partsOf(owner: Owner): unknown[] {
+        return [owner.config, owner.presets, owner.plugins, owner.pluginStorage, owner.loadouts, owner.statics, owner.characterOrder]
+    }
+
+    const CASES: Array<[string, unknown]> = [
+        ['a uuid in a key', { [UUID_B]: 1 }],
+        ['a uuid in a value', { note: UUID_B }],
+        ['an upper-case uuid', { note: inlayToken(UUID_B.toUpperCase()) }],
+        ['an asset path', { path: `assets/${HEX_A}.png` }],
+        ['a custom inlay id', { note: inlayToken('x') }],
+        ['an id shared with the config', { note: inlayToken(UUID_A) }],
+        ['statics undefined', undefined],
+        ['a string', inlayToken(UUID_B)],
+        ['an array', [inlayToken(UUID_B), { [UUID_A]: 1 }]],
+        ['nested objects', { a: { b: [{ c: inlayToken(UUID_B) }] }, [`k-${UUID_A}`]: 0 }],
+    ]
+
+    it.each(CASES)('G-IL1 %s: the list equals the derivation over the seven parts, on the first and the repeated call', (_label, statics) => {
+        const derivation = createListDerivation()
+        const owner = ownerOf(statics)
+        const expected = deriveInlayList(partsOf(owner))
+        expect(derivation.configInlays(owner)).toEqual(expected)
+        expect(derivation.configInlays(owner)).toEqual(expected)
+    })
+
+    it('G-IL1 the overflow decision is the same with a small cap', () => {
+        const derivation = createListDerivation({ maxInlayBodyBytes: 40 })
+        const owner = ownerOf({ a: inlayToken(UUID_B), b: inlayToken('other-id'), [UUID_A]: 1 })
+        expect(derivation.configInlays(owner)).toEqual(deriveInlayList(partsOf(owner), { maxInlayBodyBytes: 40 }))
+        expect(derivation.configInlays(owner)).toEqual(overflowInlayList())
+    })
+
+    it('G-IL1 a statics object that changes identity is walked again: every other part is read as before', () => {
+        const derivation = createListDerivation()
+        const first = ownerOf({ [UUID_B]: 1 }, { config: { note: 'none' } })
+        const second = ownerOf({ [UUID_B]: 1 }, { config: { note: inlayToken(UUID_A) } })
+        expect(derivation.configInlays(first)?.u).toEqual([UUID_B])
+        expect(derivation.configInlays(second)?.u).toEqual([UUID_A, UUID_B])
+    })
+
+    it('G-IL2 two distinct statics objects on one derivation: each list holds only its own uuid', () => {
+        const derivation = createListDerivation()
+        const one = ownerOf({ [UUID_A]: 1 }, { config: {} })
+        const two = ownerOf({ [UUID_B]: 1 }, { config: {} })
+        expect(derivation.configInlays(one)?.u).toEqual([UUID_A])
+        expect(derivation.configInlays(two)?.u).toEqual([UUID_B])
+        expect(derivation.configInlays(one)?.u).toEqual([UUID_A])
+        expect(derivation.configInlays(two)?.u).toEqual([UUID_B])
+    })
+})

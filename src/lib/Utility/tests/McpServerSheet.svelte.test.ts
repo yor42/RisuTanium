@@ -16,7 +16,8 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     const state = $state({ db: {} as unknown as Database })
     return { DBState: state, selectedCharID: writable(-1), selIdState: { selId: -1 } } as unknown as typeof import('src/ts/stores.svelte')
 })
-vi.mock('src/ts/process/mcp/stdioSpawn', () => ({ stdioSpawnRefusal: () => null }))
+const h = vi.hoisted(() => ({ refusal: null as string | null }))
+vi.mock('src/ts/process/mcp/stdioSpawn', () => ({ stdioSpawnRefusal: () => h.refusal }))
 
 import { language } from 'src/lang'
 import { addServerRecord, type ModelSeams } from 'src/ts/process/mcp/library/mcpServerModel.svelte'
@@ -88,6 +89,23 @@ afterEach(async () => {
         target.remove()
     }
     resetPageStorageModeForTests()
+})
+
+describe('the sheet marks program servers off the desktop (NM)', () => {
+    afterEach(() => { h.refusal = null })
+
+    test('a program server shows Desktop app only off the desktop and not on it; an HTTP server never does', () => {
+        addHttp(ID_A, 'Docs')
+        expect(addServerRecord({ kind: 'stdio', name: 'Prog', command: 'node', args: ['x.js'] }, seams(ID_B)).ok).toBe(true)
+        const workspaceId = createWorkspace('Notes')
+        h.refusal = 'stdio MCPs are only supported in the desktop app'
+        const off = all(open(workspaceId), 'server-sheet-row')
+        expect(off[0].textContent).not.toContain(page.desktopOnly)
+        expect(off[1].querySelector('[data-testid="server-sheet-desktop-only"]')?.textContent).toBe(page.desktopOnly)
+        h.refusal = null
+        const on = all(open(workspaceId), 'server-sheet-row')
+        expect(on[1].querySelector('[data-testid="server-sheet-desktop-only"]')).toBeNull()
+    })
 })
 
 describe('U14 the server sheet (NM)', () => {

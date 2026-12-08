@@ -35,12 +35,13 @@ vi.mock(import('src/ts/platform'), () => ({
 
 vi.mock(import('src/ts/alert'), () => ({
     alertMd: mocks.alertMd,
+    alertPlain: vi.fn(),
     alertNormal: mocks.alertNormal,
 }) as unknown as typeof import('src/ts/alert'))
 
 vi.mock(import('src/ts/globalApi.svelte'), () => ({
     downloadFile: mocks.downloadFile,
-    getRequestLog: vi.fn(() => ''),
+    getRequestLogText: vi.fn(() => ''),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
 vi.mock(import('src/ts/storage/database.svelte'), () => ({

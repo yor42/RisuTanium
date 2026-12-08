@@ -507,6 +507,9 @@
                                 oninput={() => { row.cleared = false }}
                             />
                         </div>
+                        {#if row.value !== '' || row.cleared}
+                            <span class="text-sm font-bold text-textcolor2" data-testid="server-editor-secret-changed">{text.secretChanged}</span>
+                        {/if}
                         {#if row.carrierId !== null}
                             <Button className="min-h-11" styled="outlined" onclick={() => clearSecret(row)}>{text.clearSecret}</Button>
                         {/if}

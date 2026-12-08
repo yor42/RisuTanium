@@ -313,6 +313,36 @@ export interface ChatDraftsMemo {
     last?: { items: readonly JsonValue[], digest: string }
 }
 
+/**
+ * The last plain statics value an encoder read, with the write generation sampled before that read, the object that held
+ * it under the db and the digest of its unit. `distrusted` turns the memo off for the encoder's life after a verify read
+ * disagreed with it. INVARIANTS: the value is the read's own plain copy and is never mutated at any depth, and never
+ * assigned into live state (the same rule as `ChatDraftsMemo`; a changed value would compare equal). A memo forms only
+ * from a read that was not a fault fallback and in which every object under statics was tracked by the write hook.
+ * Sample, read, put and record happen in one synchronous stretch of `finishTree`; an `await` there is a defect, because
+ * a front verdict can interleave with a plan on one encoder. A front verdict always reads statics in full, so a parked
+ * judgement sees every live change; it may refresh the memo.
+ */
+export interface StaticsMemo {
+    last?: { signal: number, container: unknown, digest: string, value: JsonValue | undefined }
+    distrusted: boolean
+}
+
+/**
+ * How the statics unit may be taken from the acknowledged encoding. `signal` is the write generation (`null` when
+ * unknown, which forces a read) and `tracked` says whether a write through a node is seen by the hook (`top` marks the
+ * object held under `db.statics`). `verify` forces a read that is compared with the memo; `onFullRead` runs after a read
+ * actually happened, and `onDisagree` after a verify read found a value the memo did not hold.
+ */
+export interface StaticsOptions {
+    memo: StaticsMemo
+    signal: () => number | null
+    tracked: (node: object, top: boolean) => boolean
+    verify: boolean
+    onFullRead?: () => void
+    onDisagree: () => void
+}
+
 export interface EncodeOptions {
     /** Randomness and clock for keys and entity ids; a CSPRNG in production. */
     env: KeyEnv
@@ -340,6 +370,8 @@ export interface EncodeOptions {
     workspaceMemo?: ChunkMemo
     /** The draft unit's memo (see `ChatDraftsMemo`). Absent, the draft list is framed on every pass. */
     chatDraftsMemo?: ChatDraftsMemo
+    /** The statics unit's reuse (see `StaticsOptions`). Absent, statics is read and framed on every pass. */
+    statics?: StaticsOptions
     /** Writer parameters of the saved conversations (chunk cap, page entries, page cap); absent keys take the defaults. The tests inject small values. */
     conversationParams?: Partial<ConversationParams>
     /**

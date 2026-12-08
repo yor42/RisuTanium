@@ -36,7 +36,7 @@ import { DBState } from '../../../stores.svelte'
 import { createMemoryByteStore, type MemoryByteStore } from '../../files/tests/memoryByteStore'
 import { bindFolder, FOLDER_CONSENT_KEY, resetFolderConsentForTests, unbindFolder } from '../../mcp/folder/folderConsent'
 import { installFolderWire, RejectWith, type FolderWire } from '../../mcp/folder/tests/folderWire'
-import { FOLDER_READ_TOOLS } from '../../mcp/folderclient'
+import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS } from '../../mcp/folderclient'
 import { authorizeToolCall } from '../../mcp/toolAuthorize'
 import { WORKSPACE_TOOLS } from '../../mcp/workspaceclient'
 import { advertisedToolKey, refusedToolContent, type ToolLoopState } from '../../request/toolLoop'
@@ -51,7 +51,7 @@ type Sent = {
 
 const CANARY = 'CANARY-ROOT-9d3f2a'
 const CANON = `C:\\work\\${CANARY}`
-const FOLDER_NAMES = FOLDER_READ_TOOLS.map((tool) => tool.name)
+const FOLDER_NAMES = [...FOLDER_READ_TOOLS, ...FOLDER_WRITE_TOOLS].map((tool) => tool.name)
 
 let store: MemoryByteStore
 let fw: FolderWire
@@ -147,14 +147,14 @@ describe('F12b the folder tools need device consent and a present root', () => {
         expect(h.toast).not.toHaveBeenCalled()
     })
 
-    test('with consent and an ok check_root the read tools are offered after the workspace tools and the loop holds {workspace, canon}', async () => {
+    test('with consent and an ok check_root the read and write tools are offered after the workspace tools and the loop holds {workspace, canon}', async () => {
         await bindFolder('w1', CANON)
         setUtilityWorkspace('w1')
 
         await sendUtility('p1', 'go')
 
         expect(toolNames()).toEqual([...WORKSPACE_TOOLS.map((tool) => tool.name), ...FOLDER_NAMES])
-        expect(folderTools()).toEqual(['folder_list', 'folder_read', 'folder_search'])
+        expect(folderTools()).toEqual(['folder_list', 'folder_read', 'folder_search', 'folder_write', 'folder_edit', 'folder_move', 'folder_delete'])
         expect(sent().toolLoop?.folder).toEqual({ workspaceId: 'w1', canon: CANON })
         expect(checkRoots()).toHaveLength(1)
         expect(h.toast).not.toHaveBeenCalled()

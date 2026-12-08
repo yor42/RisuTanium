@@ -324,12 +324,18 @@ describe('T23: the view buttons expose which view is open', () => {
 })
 
 describe('T24: the view group wrapper is in both hosts of the library', () => {
-    test('GridCatalog (the App host) holds the four view buttons in the wrapper', () => {
-        DBState.db = buildDb([makeCharacter('a', 'Ann')])
+    test('GridCatalog (the App host) holds the three view buttons in the wrapper and the Trash button beside it', () => {
+        DBState.db = buildDb([makeCharacter('a', 'Ann'), makeCharacter('b', 'Bob', T0)])
         const root = mountComponent(GridCatalog)
         const group = root.querySelector('[data-part="library-views"]')
         expect(group).not.toBeNull()
-        expect(group?.querySelectorAll('button').length).toBe(4)
+        const views = Array.from(group!.querySelectorAll('button')).map((b) => b.textContent?.trim())
+        expect(views).toEqual([language.simple, language.grid, language.list])
+        const entry = root.querySelector('.library-trash-entry')
+        expect(entry).not.toBeNull()
+        expect(group!.contains(entry)).toBe(false)
+        expect(entry!.querySelector('button')?.textContent?.trim()).toBe(language.trash)
+        expect(entry!.textContent).toContain('1')
     })
 
     test('HomeLibrary renders the same wrapper', () => {

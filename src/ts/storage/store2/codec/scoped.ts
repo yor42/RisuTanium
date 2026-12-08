@@ -31,7 +31,10 @@ import { MEASURE } from '../../../process/memory/measureFlag'
  * can carry or reuse it. Everything outside the carried set is encoded every
  * pass (config, order, statics, loadouts, presets, plugins, plugin storage and
  * its buckets, the shards, the manifest); a unit whose bytes did not change is
- * still reused by `UnitSink`, so it writes nothing.
+ * still reused by `UnitSink`, so it writes nothing. Statics is the one fixed-group
+ * unit that may be taken from the acknowledged encoding without being read, under
+ * the `EncodeOptions.statics` conditions (a known write generation, the same
+ * container, a memo formed from a fully tracked read, a timed verify).
  */
 
 type Slot = character | groupChat

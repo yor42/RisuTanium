@@ -44,10 +44,17 @@
     // full-width list, and `col-start-2` in a one-track grid would create an implicit second column. Container
     // variants resolve against home-body, the nearest container above the aside. `@max-[1000px]` is exclusive,
     // so the 768 and 1000 ranges are exactly complementary to `@min-[1000px]`.
-    const twoUp = $derived(preview.hidden ? "" : "@min-[1000px]:grid-cols-[minmax(0,1fr)_var(--home-side-width)]");
-    const sideColumn = $derived(preview.hidden ? "" : "@min-[1000px]:col-start-2");
+    // With no stage (the empty library) the side block is the only column: a two-up grid would leave its first
+    // track blank, so the block takes the full width and lays its own children two across from 768 up.
+    const sideAlone = $derived(!preview.hidden && !stage);
+    const twoUp = $derived(preview.hidden || sideAlone ? "" : "@min-[1000px]:grid-cols-[minmax(0,1fr)_var(--home-side-width)]");
+    const sideColumn = $derived(preview.hidden || sideAlone ? "" : "@min-[1000px]:col-start-2");
     const sideTwoUp = $derived(
-      preview.hidden ? "" : "@min-[768px]:@max-[1000px]:grid @min-[768px]:@max-[1000px]:grid-cols-2 @min-[768px]:@max-[1000px]:items-start",
+      preview.hidden
+        ? ""
+        : sideAlone
+          ? "@min-[768px]:grid @min-[768px]:grid-cols-2 @min-[768px]:items-start"
+          : "@min-[768px]:@max-[1000px]:grid @min-[768px]:@max-[1000px]:grid-cols-2 @min-[768px]:@max-[1000px]:items-start",
     );
 </script>
 <!--

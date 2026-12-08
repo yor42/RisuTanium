@@ -109,7 +109,10 @@ describe('TS-7: nothing outside the whitelist reaches the file', () => {
         expect(size('write_file', WS, { path: 'a.md', text: 5 })).toBeNull()
         expect(size('fs_write_file', FS, { path: 'a.md', content: 'abcd' })).toBe(4)
         expect(size('fs_write_file', FS, { path: 'a.md', text: 'abcd' })).toBeNull()
-        expect(size('write_file', FOLDER, { path: 'a.md', text: 'abc' })).toBe(3)
+        expect(size('folder_write', FOLDER, { path: 'a.md', text: 'abc' })).toBe(3)
+        expect(size('folder_write', FOLDER, { path: 'a.md', content: 'abc' })).toBeNull()
+        expect(size('write_file', FOLDER, { path: 'a.md', text: 'abc' })).toBeNull()
+        expect(size('folder_edit', FOLDER, { path: 'a.md', old_text: 'a', new_text: 'bcd' })).toBeNull()
         expect(size('edit_file', WS, { path: 'a.md', old_text: 'a', new_text: 'bcd' })).toBeNull()
         expect(size('write_file', 'https://srv.example/mcp', { path: 'a.md', text: 'abc' })).toBeNull()
     })
@@ -158,6 +161,13 @@ describe('TS-7: nothing outside the whitelist reaches the file', () => {
         expect(buildAuditEntry({ dec: 'once', src: 'dialog', tool: 'move_file', url: WS, args: { from: 'a.md', to: './b.md' } }, WS).tgt).toBe('a.md -> b.md')
         expect(buildAuditEntry({ dec: 'refused', src: null, tool: 'list_files', url: WS, args: {} }, WS).tgt).toBeNull()
         expect(buildAuditEntry({ dec: 'refused', src: null, tool: 'delete_file', url: WS, args: {} }, WS).tgt).toBe('<invalid path>')
+    })
+
+    test('a folder_write entry carries only whitelisted keys and never the written text', () => {
+        const entry = buildAuditEntry({ dec: 'once', src: 'dialog', tool: 'folder_write', url: 'internal:folder', args: { path: 'a.txt', text: CANARY } }, 'internal:folder')
+        expect(Object.keys(entry).every((key) => AUDIT_ENTRY_KEYS.includes(key))).toBe(true)
+        expect(JSON.stringify(entry)).not.toContain(CANARY)
+        expect(entry.tgt).toBe('a.txt')
     })
 
     test('a bidi control in a tool name is escaped and counted before the cut', () => {
