@@ -11,7 +11,8 @@ import {
     admitServerUrl, readServerList, vaultCarriers,
     type McpServerRecord,
 } from '../mcp/library/mcpServerRecord'
-import { createLibraryTransport, type TransportFailure, type TransportSeams, type TransportSlot } from '../mcp/libraryTransport'
+import { bearerFor } from '../mcp/library/mcpOAuthStore'
+import { createLibraryTransport, type BearerSource, type TransportFailure, type TransportSeams, type TransportSlot } from '../mcp/libraryTransport'
 import { MCPClient } from '../mcp/mcplib'
 import {
     armServerBudget, beginRunServerClients, createRunServerClient, getRunServerClient, readServerStamp,
@@ -62,6 +63,8 @@ type PreparedRef = OfferedRef & {
     url: string
     origin: string
     slots: TransportSlot[]
+    /** The OAuth access-token source, set only when the live record may use OAuth; it never carries a refresh token. */
+    bearer: BearerSource | null
 }
 
 type Prepared = { ok: true, ref: PreparedRef } | { ok: false, notice: ServerNotice | null }
@@ -217,6 +220,9 @@ function failureNotice(ref: OfferedRef, failure: TransportFailure | null): Serve
     if (failure === 'auth-required') {
         return notice(`needsSignIn:${ref.id}`, servers.needsSignIn(ref.name))
     }
+    if (failure === 'secret-unavailable') {
+        return notice(`secretUnavailable:${ref.id}`, servers.secretUnavailable(ref.name))
+    }
     return notice(`unreachable:${ref.id}`, servers.unreachable(ref.name))
 }
 
@@ -357,6 +363,7 @@ async function listInto(workspaceId: string, toolLoop: ToolLoopState, seams: Ser
                     const transport = createLibraryTransport({
                         origin: target.origin,
                         slots: target.slots,
+                        bearer: target.bearer ?? undefined,
                         allowPrivate: async () => (await getAllowPrivate()) || await hasServerLanConsent(target.id, target.url),
                     }, { fetch: seams.fetch, isTauri: tauri })
                     return { transport, client: new MCPClient(target.url, { send: transport.send, oauth: 'off' }) }
@@ -576,5 +583,8 @@ async function prepareHttpRef(
     } catch {
         return skip(notice(`invalidAddress:${ref.id}`, servers.invalidAddress(ref.name)))
     }
-    return { ok: true, ref: { ...ref, url: admission.url, origin, slots } }
+    // The bearer source is built only after the definition recheck, from the live stored address it must still equal at
+    // every `current` and `renew`.
+    const bearer = bearerFor(ref.id, rawUrl)
+    return { ok: true, ref: { ...ref, url: admission.url, origin, slots, bearer } }
 }

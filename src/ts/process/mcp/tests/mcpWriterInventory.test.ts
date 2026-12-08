@@ -34,11 +34,11 @@ function filesMatching(pattern: RegExp): string[] {
 
 const MODEL = 'ts/process/mcp/library/mcpServerModel.svelte.ts'
 const CONFIG = 'ts/process/utility/workspace/workspaceConfig.ts'
+const OWNER = 'ts/process/mcp/library/mcpOAuthStore.ts'
 
 describe('T51 the MCP record writers have no caller', () => {
     test.each([
         ['addServerRecord', MODEL],
-        ['writeServerRecord', MODEL],
         ['removeServerRecord', MODEL],
         ['copyStarter', MODEL],
         ['enableMcpServer', CONFIG],
@@ -46,6 +46,12 @@ describe('T51 the MCP record writers have no caller', () => {
         ['acceptMcpChange', CONFIG],
     ])('%s is named only in the file that defines it', (name, definingFile) => {
         expect(filesMatching(new RegExp(`\\b${name}\\b`))).toEqual([definingFile])
+    })
+
+    test('the OAuth token owner is the only caller of the record writer, the checked slot-value writer and the write refusal', () => {
+        expect(filesMatching(/\bwriteServerRecord\b/)).toEqual([OWNER, MODEL])
+        expect(filesMatching(/\bwriteOAuthSlotValue\b/)).toEqual([OWNER, MODEL])
+        expect(filesMatching(/\boauthWriteRefusal\b/)).toEqual([OWNER, MODEL])
     })
 
     test('only the model assigns the record list; the import overlay replaces it with the page value and the copy for a .bin drops it', () => {

@@ -89,10 +89,36 @@ describe('routes to an MCP client', () => {
     test('T33b only the library transport reaches the library native fetch, and no plugin or module surface imports the transport', () => {
         expect(callersOf(/\blibraryNativeFetch\b/)).toEqual(['ts/network/untrustedFetch.ts', 'ts/process/mcp/libraryTransport.ts'])
         const importers = callersOf(/from\s+["'][^"']*\blibraryTransport["']/)
-        expect(importers).toEqual(['ts/process/mcp/mcplib.ts', 'ts/process/mcp/runServerClients.ts', 'ts/process/utility/runServerTools.ts'])
+        expect(importers).toEqual([
+            'ts/process/mcp/library/mcpOAuthStore.ts',
+            'ts/process/mcp/mcplib.ts',
+            'ts/process/mcp/runServerClients.ts',
+            'ts/process/utility/runServerTools.ts',
+        ])
         for (const path of importers) {
             expect(path.startsWith('ts/plugins/'), path).toBe(false)
         }
+    })
+
+    // The OAuth modules; the sign-in flow module is added here when it exists.
+    test.each([
+        'ts/process/mcp/library/mcpOAuthStore.ts',
+        'ts/process/mcp/library/mcpOAuthFlow.ts',
+    ])('DX1 %s reaches the network only through the OAuth egress and writes slot values only through the model', (path) => {
+        const text = readFileSync(join(ROOT, path), 'utf8')
+        const named: string[] = []
+        for (const match of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'][^"']*\blibraryTransport["']/g)) {
+            for (const part of match[1].split(',')) {
+                const name = part.trim()
+                if (name !== '' && !name.startsWith('type ')) {
+                    named.push(name)
+                }
+            }
+        }
+        expect(named.filter((name) => name !== 'createOAuthEgress'), path).toEqual([])
+        expect(text, path).not.toMatch(/\b(fetchNative|globalFetch|untrustedNativeFetch|untrustedGlobalFetch|libraryNativeFetch|createLibraryTransport|setConnectionKey|writeConnectionKey)\b/)
+        expect(text, path).not.toMatch(/(?<![\w.])fetch\(/)
+        expect(text, path).not.toMatch(/XMLHttpRequest|WebSocket/)
     })
 
     test('the model-driven request paths reach tools through callTool, which is callMCPTool', () => {

@@ -84,7 +84,7 @@ export type LibraryNativeFetchArgs = {
 export async function libraryNativeFetch(
     url: string,
     arg: LibraryNativeFetchArgs,
-    policy: { allowPrivate: boolean, redactHeaders?: readonly string[] },
+    policy: { allowPrivate: boolean, redactHeaders?: readonly string[], log?: false },
 ): Promise<Response> {
     const internal: NativeInternal = {
         nativePolicy: { allowPrivate: policy.allowPrivate, sameOriginRedirects: true },
@@ -99,6 +99,10 @@ export async function libraryNativeFetch(
     };
     if (arg.method === 'POST') {
         nativeArg.body = arg.body ?? '';
+    }
+    if (policy.log === false) {
+        // OAuth bodies and token responses carry credentials the log redactor cannot name; keep them out of it.
+        nativeArg.logFetch = false;
     }
     try {
         return await fetchNative(url, nativeArg, internal);
