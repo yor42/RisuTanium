@@ -31,6 +31,8 @@ const SAFE_READERS: readonly RegExp[] = [
     /^ts\/connections\//, /^ts\/process\/request\//, /^ts\/process\/templates\//, /^ts\/process\/stPresetFormats\.ts$/,
     /^ts\/process\/models\//, /^ts\/model\//, /^ts\/usage\//, /^ts\/tokenizer\.ts$/, /^ts\/shareStrip\.ts$/,
     /^ts\/studio\/(edit|history)\//,
+    // The approval judge route resolver reads connection and model keys when a judge call is made; it never runs in row creation (the render-path import check still guards it).
+    /^ts\/process\/mcp\/approvalJudgeRoute\.ts$/,
 ]
 // Declarations, defaults, migrations and serialisation; the save-effect file is not exempt.
 const DECLARATION_ONLY: readonly RegExp[] = [/^ts\/storage\/(?!.*dbChangeEffects)/]
