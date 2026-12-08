@@ -309,7 +309,33 @@ export interface ByteStore {
      * rejects. `null` means the batch was not taken (a transport, a hidden page or a setting that does not batch).
      */
     readUnitBatch?(keys: readonly string[]): Promise<Map<string, Uint8Array> | null>
+
+    /**
+     * Writes several new store2 unit files in one native call, in order, never overwriting. Optional and Tauri only, like
+     * `readUnitBatch`. It rejects before anything is sent when a key is refused (`StoreInvalidKeyError`), when the call is
+     * over the transport's caps (`RangeError`); a repeated key is refused by the native side for the whole call before any
+     * disk access. Any other rejection means the outcome of every unit is
+     * unknown, since the native side may have written a prefix. It is never retried per key. The outcomes are in unit order;
+     * after the first one that is not `ok` with `flushed: true` every later one is `skipped`.
+     */
+    writeUnitBatch?(units: readonly UnitBatchEntry[]): Promise<UnitBatchOutcome[]>
 }
+
+/** A store2 unit key and its framed bytes, as `writeUnitBatch` takes them. */
+export interface UnitBatchEntry {
+    key: string
+    bytes: Uint8Array
+}
+
+/**
+ * What the native side did with one unit of a `writeUnitBatch`: written (`flushed` is whether every directory flush after
+ * the rename succeeded), refused because a file already stands at the key, failed, or never started.
+ */
+export type UnitBatchOutcome =
+    | { k: 'ok', flushed: boolean }
+    | { k: 'exists' }
+    | { k: 'error', message: string }
+    | { k: 'skipped' }
 
 /**
  * What the Tauri shell's process-wide generation gate offers. A page registers once

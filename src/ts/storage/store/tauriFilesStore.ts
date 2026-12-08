@@ -5,10 +5,10 @@ import { appDataDirectory, appFsExists, appFsMkdirAll, appFsRemove } from '../ap
 import { ATOMIC_TEMP_NAME_PATTERN, writeFileAtomic } from '../tauriAtomicWrite'
 import { CHUNK_MAX, createChunkedWriter, MISSING_FILE_ERROR, readRanged, transportKind } from '../tauriByteTransport'
 import { COMMIT_KEY, FENCE_KEY } from '../store2/format/keys'
-import { isDurableKey, writeFileDurable } from '../tauriDurableWrite'
+import { durableKeyRefusal, isDurableKey, writeFileDurable } from '../tauriDurableWrite'
 import { registerPageGeneration, removeTopKeys, writeTopKey } from '../tauriGateTransport'
-import { readStore2UnitBatch } from '../tauriStore2Batch'
-import type { ByteStore, DeleteEntry, PieceWriter, ReadResult, StoreCondition, WriteResult } from './contract'
+import { readStore2UnitBatch, writeStore2UnitBatch } from '../tauriStore2Batch'
+import type { ByteStore, DeleteEntry, PieceWriter, ReadResult, StoreCondition, UnitBatchEntry, UnitBatchOutcome, WriteResult } from './contract'
 import { StoreDeleteManyError, StoreInvalidKeyError, type DeleteReportEntry } from './errors'
 import { checkBytes, checkCondition, checkNoDuplicateKeys, ownBytes } from './guards'
 import { inlayBodyKeyViolation, tauriAddressableViolation, tauriCreatableViolation, type FilePlatform } from './keyRules'
@@ -290,6 +290,17 @@ export function createTauriFilesStore(options: TauriFilesStoreOptions): ByteStor
                 // Whatever went wrong, no key is answered: every key is read per key.
                 return new Map<string, Uint8Array>()
             }
+        },
+
+        async writeUnitBatch(units: readonly UnitBatchEntry[]): Promise<UnitBatchOutcome[]> {
+            // No catch: unlike the read batch, a failed call may have written a prefix, so the caller must see the rejection.
+            return await writeStore2UnitBatch(units, (key) => {
+                checkCreatable(key)
+                const reason = durableKeyRefusal(key)
+                if (reason !== null) {
+                    throw new StoreInvalidKeyError(key, reason)
+                }
+            })
         },
 
         pageGate: {

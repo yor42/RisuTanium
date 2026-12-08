@@ -32,7 +32,7 @@ import type { AppStoreKind } from 'src/ts/storage/store/appStore'
 import type { GuardedOperations } from 'src/ts/storage/store/contract'
 import {
     createMemoryBackend, Store2BackendFailureError, Store2UnknownOutcomeError,
-    type MemoryBackend, type Store2Backend, type Store2WriteResult,
+    type MemoryBackend, type Store2Backend, type Store2WriteResult, type UnitPutOutcome,
 } from 'src/ts/storage/store2/backend'
 import { getStore2BootSession, resetStore2BootForTest, type BlockedReason, type Store2BootEnv, type Store2BootNotice, type Store2BootResult } from 'src/ts/storage/store2/bootActive'
 import { dispatchStore2Boot, recordingBackend, type Store2BootUi } from 'src/ts/storage/store2/bootDispatch'
@@ -1920,6 +1920,27 @@ describe('new behaviour: row 9, a seed or convert marker that was left standing'
             await write().catch(() => undefined)
             expect(writes, name).toBe(1)
         }
+    })
+
+    test('W2 the recording wrapper forwards putUnits only when the backend has it, marking the write first', async () => {
+        const order: string[] = []
+        const units = [{ key: 'store2/00000000-0000-4000-8000-0000000000b1', bytes: new Uint8Array([1]) }]
+        const answered: UnitPutOutcome[] = [{ status: 'written', flushed: true }]
+        const batching: Store2Backend = {
+            ...createMemoryBackend(),
+            putUnits: async () => {
+                order.push('putUnits')
+                return answered
+            },
+        }
+        const wrapped = recordingBackend(batching, () => { order.push('onWrite') })
+
+        expect(await wrapped.putUnits?.(units)).toBe(answered)
+        expect(order).toEqual(['onWrite', 'putUnits'])
+
+        const plain = recordingBackend(createMemoryBackend(), () => { order.push('plain') })
+        expect('putUnits' in plain).toBe(false)
+        expect(plain.putUnits).toBeUndefined()
     })
 
     test('a page whose reload gave it a fresh owner id meets its own earlier marker as a foreign one', async () => {

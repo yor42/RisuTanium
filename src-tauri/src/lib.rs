@@ -27,6 +27,7 @@ mod reply_notice;
 mod reply_store;
 mod store2_batch;
 mod store2_gate;
+mod store2_put_batch;
 mod store_keys;
 mod streamed_fetch;
 use launch_inputs::LaunchInputs;
@@ -229,6 +230,30 @@ async fn put_assets_batch_b64(app: AppHandle, body: String) -> Result<Value, Str
     tauri::async_runtime::spawn_blocking(move || asset_batch::put_assets_batch_b64(&base, &body))
         .await
         .map_err(|e| format!("the write task failed: {}", e))?
+}
+
+/// Writes up to 256 framed store2 units, one after the other, each through the
+/// single-file durable write: the temp file is flushed, renamed into place and
+/// the directory is flushed, before the next unit starts and before the reply. A
+/// unit whose key already holds a file is kept and reported `exists`; the batch
+/// stops at the first unit that is not written and flushed, and every later unit
+/// is `skipped`. `body` is the standard base64 of the `put_assets_batch` frames.
+/// A refused key, a repeated key, a malformed body or more than 256 units is a
+/// whole-call error before any disk access (see `store2_put_batch`). The reply is
+/// one object per unit and stays under Tauri's 8192-byte JSON eval threshold,
+/// which keeps it deliverable to a hidden Android page: about 2 KB at the page's
+/// cap of 64 units. The base directory is the app data directory.
+#[tauri::command]
+async fn put_store2_units_b64(app: AppHandle, body: String) -> Result<Value, String> {
+    #[cfg(feature = "measure")]
+    let entered = std::time::Instant::now();
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let reply = tauri::async_runtime::spawn_blocking(move || store2_put_batch::run_put_batch(&base, &body))
+        .await
+        .map_err(|e| format!("the write task failed: {}", e))??;
+    #[cfg(feature = "measure")]
+    native_measure::put_command_done(entered.elapsed().as_nanos() as u64);
+    Ok(reply)
 }
 
 /// One chunk of a file written under the app data directory, as a raw body: the
@@ -771,6 +796,7 @@ pub fn run() {
             write_durable,
             put_assets_batch,
             put_assets_batch_b64,
+            put_store2_units_b64,
             write_chunk_raw,
             store2_register_page,
             store2_write_top_raw,

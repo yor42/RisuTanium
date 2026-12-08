@@ -171,10 +171,10 @@ pub(crate) fn prepare_put(base: &Path, key: &str) -> Result<PathBuf, String> {
 // Write
 // ---------------------------------------------------------------------------
 
-struct Frame {
-    key: String,
-    start: usize,
-    end: usize,
+pub(crate) struct Frame {
+    pub(crate) key: String,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 fn malformed(why: &str) -> String {
@@ -188,7 +188,7 @@ fn read_u32(body: &[u8], at: usize) -> Option<u32> {
 
 /// Parses the whole body with exact consumption: a truncated frame, a key that
 /// is not UTF-8 or bytes left over after the last frame make the call fail.
-fn parse_frames(body: &[u8]) -> Result<Vec<Frame>, String> {
+pub(crate) fn parse_frames(body: &[u8]) -> Result<Vec<Frame>, String> {
     let mut frames = Vec::new();
     let mut at = 0usize;
     while at < body.len() {

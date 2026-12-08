@@ -1,4 +1,4 @@
-import { Store2UnknownOutcomeError, type Store2Backend, type Store2WriteResult } from './backend'
+import { Store2UnknownOutcomeError, type Store2Backend, type Store2WriteResult, type UnitWrite } from './backend'
 
 /**
  * Flush tracking of the two Tauri top-level keys after boot. A write of
@@ -40,7 +40,10 @@ export function trackFlushes(inner: Store2Backend, seed: FlushSeed): FlushTracke
         return result
     }
 
+    // Forwarded only when the inner backend batches, so a wrapped backend without it has no `putUnits` property at all.
+    const innerPutUnits = inner.putUnits
     const backend: Store2Backend = {
+        ...(innerPutUnits === undefined ? {} : { putUnits: (units: readonly UnitWrite[]) => innerPutUnits.call(inner, units) }),
         readCommit: () => inner.readCommit(),
         readFence: () => inner.readFence(),
         casCommit: (expected, next) => tracked('commit', () => inner.casCommit(expected, next)),

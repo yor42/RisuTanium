@@ -1,12 +1,13 @@
-import type { ByteStore, PageGateOperations } from '../../store/contract'
+import type { ByteStore, PageGateOperations, UnitBatchOutcome } from '../../store/contract'
 import { StoreDeleteManyError, StoreInvalidKeyError, StoreRegistrationTimeoutError, StoreStaleGenerationError } from '../../store/errors'
 import { isStore2Key } from '../../store/keyRules'
 import { measureNotesOn } from '../../../drive/importPhaseRing'
 import { MEASURE } from '../../../process/memory/measureFlag'
+import { store2PutBatchAvailable } from '../../tauriStore2Batch'
 import { notePutTiming } from '../putMeasure'
 import { COMMIT_KEY, FENCE_KEY } from '../format/keys'
 import { Store2BackendError, Store2BackendFailureError, Store2CommitConflictError, Store2FenceConflictError, Store2OverwriteRefusedError, Store2StalePageError, Store2UnknownOutcomeError } from './errors'
-import { bytesTokenOf, checkRemoveBatch, checkUnitKey, checkUnitKeys, tokenMatches, type CompareToken, type Store2Backend, type Store2Read, type Store2WriteResult, type UnitWrite } from './types'
+import { bytesTokenOf, checkPutUnits, checkRemoveBatch, checkUnitKey, checkUnitKeys, tokenMatches, type CompareToken, type Store2Backend, type Store2Read, type Store2WriteResult, type UnitPutOutcome, type UnitWrite } from './types'
 
 /**
  * The store2 backend on the Tauri byte store (desktop and Android): one file per
@@ -59,6 +60,14 @@ import { bytesTokenOf, checkRemoveBatch, checkUnitKey, checkUnitKeys, tokenMatch
  * the stop remain on disk, named by no commit,
  * so this backend is not atomic across units. The re-flush of an unflushed unit
  * and of the commit key belongs to the protocol layer.
+ *
+ * Batched puts. `putUnits` exists only when the store offers `writeUnitBatch` and the page's transport batches
+ * (`store2PutBatchAvailable`), decided once when the backend is created; a backend without it is exactly the per-unit
+ * path above, and `putUnits` never falls back to `putUnit` per key. One call is one hold of the mutex and one native
+ * write of up to `PUT_UNITS_MAX` units, which the native side writes in order, never overwriting, and stops at the first
+ * unit that is not written and flushed. An existing file is `Store2OverwriteRefusedError`, as from `putUnit`; a unit the
+ * native side failed to check or write, and a rejected call, are `Store2UnknownOutcomeError` (a refused key stays a
+ * definite failure). Every one of them stops the batch.
  */
 
 const READ_PARALLELISM = 8
@@ -240,7 +249,51 @@ export async function createTauriBackend(store: ByteStore): Promise<Store2Backen
         })
     }
 
+    /** Whether this backend batches unit puts; read once, so a later change of a knob cannot take `putUnits` away from a caller. */
+    const offeredBatch = store.writeUnitBatch
+    const batchPuts = offeredBatch !== undefined && store2PutBatchAvailable()
+
+    /** The outcome of one unit from the native answer, with `putUnit`'s error classes. */
+    function putOutcomeOf(key: string, reply: UnitBatchOutcome): UnitPutOutcome {
+        switch (reply.k) {
+            case 'ok':
+                return { status: 'written', flushed: reply.flushed === true }
+            case 'exists':
+                return { status: 'failed', error: new Store2OverwriteRefusedError(key) }
+            case 'error':
+                return { status: 'failed', error: new Store2UnknownOutcomeError(`Writing ${key} may or may not have been applied.`, { cause: new Error(reply.message) }) }
+            case 'skipped':
+                return { status: 'skipped' }
+        }
+    }
+
+    /** One hold of the mutex and one native call for the whole batch; a rejection leaves the outcome of every unit unknown. */
+    async function putUnits(units: readonly UnitWrite[]): Promise<UnitPutOutcome[]> {
+        checkPutUnits(units)
+        const owned = units.map((unit) => ({ key: unit.key, bytes: copyOf(unit.bytes) }))
+        if (owned.length === 0) {
+            return []
+        }
+        if (offeredBatch === undefined) {
+            throw new Store2BackendFailureError('The byte store does not write units in batches.')
+        }
+        return underMutex(store, async () => {
+            let replies: UnitBatchOutcome[]
+            try {
+                replies = await offeredBatch.call(store, owned)
+            } catch (error) {
+                throw writeFailureOf(error, `Writing ${owned.length} units`)
+            }
+            if (replies.length !== owned.length) {
+                throw new Store2UnknownOutcomeError(`Writing ${owned.length} units may or may not have been applied.`)
+            }
+            return owned.map((unit, index) => putOutcomeOf(unit.key, replies[index]))
+        })
+    }
+
     return {
+        ...(batchPuts ? { putUnits } : {}),
+
         async readCommit() {
             return readOf(await readKey(COMMIT_KEY))
         },

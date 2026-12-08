@@ -283,12 +283,15 @@ mod on {
         out
     }
 
-    /// Timing of the durable writes of `write_durable` and `write_chunk`, apart from
+    /// Timing of the durable writes of `write_durable`, `write_chunk` and
+    /// `put_store2_units_b64`, apart from
     /// the import copy's `TIMING` so the copy's counters stay untouched. One
-    /// `write_durable` call or one `write_chunk` call counts as one file.
+    /// `write_durable` call or one `write_chunk` call counts as one file; a
+    /// `put_store2_units_b64` call counts one file per unit it writes.
     /// `write_chunk_raw` (a desktop body above the chunk limit) is not timed.
     static PUT_TIMING: Timing = Timing::new(WINDOW);
-    /// Wall time of a `write_durable` or `write_chunk` command, from the first
+    /// Wall time of a `write_durable`, `write_chunk` or `put_store2_units_b64`
+    /// command (one entry per call), from the first
     /// statement of the command body to the reply value: for `write_durable` the key
     /// header and body decode, then in both the app data directory lookup, the
     /// hand-off to the blocking worker, the write and the wake-up. It excludes what
@@ -370,6 +373,22 @@ mod on {
 
     pub(crate) fn put_write(base: &Path, key: &str, bytes: &[u8]) -> Result<bool, String> {
         put_write_into(&PUT_TIMING, base, key, bytes)
+    }
+
+    /// One unit of a store2 batch put on timed operations: the same write as
+    /// `write_durable_with` on an already resolved `target`, with the closure's
+    /// wall and its stages recorded. The batch core has already applied the key
+    /// rules and the present check.
+    pub(crate) fn put_target_into(timing: &Timing, target: &Path, bytes: &[u8]) -> Result<bool, String> {
+        let ops = PutOps::new(timing);
+        let started = Instant::now();
+        let result = crate::durable_write::write_durable_with(&ops, target, bytes);
+        timing.file_done(started.elapsed().as_nanos() as u64, ops.staged.get());
+        result
+    }
+
+    pub(crate) fn put_target(target: &Path, bytes: &[u8]) -> Result<bool, String> {
+        put_target_into(&PUT_TIMING, target, bytes)
     }
 
     /// One `write_chunk` call on timed operations: the same key rules, decode and

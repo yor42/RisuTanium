@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest'
 import { COMMIT_KEY, FENCE_KEY, SWEEP_KEY } from 'src/ts/storage/store2/format/keys'
 import {
     BULK_UNIT_THRESHOLD,
+    PUT_UNITS_MAX,
+    PUT_UNITS_MAX_BYTES,
     REMOVE_BATCH_MAX,
     Store2CommitConflictError,
     Store2FenceConflictError,
@@ -33,6 +35,8 @@ export interface BackendConformanceOptions {
      * way, and what it leaves is only units the step itself tried to write.
      */
     atomicUnits: boolean
+    /** Set for a backend that batches unit puts: the `putUnits` cases run against it. Left out for a backend that does not. */
+    putUnits?: boolean
 }
 
 /** The token of an absent commit key, as the backend reads it now; a token is never built by hand. */
@@ -481,6 +485,70 @@ export function runBackendConformance(name: string, makeFixture: BackendFixtureF
                 expect(await backend.countPrefix('store2/g-')).toBe(1)
                 expect(await backend.countPrefix('store2/zz')).toBe(0)
                 expect(await backend.countPrefix('store2-')).toBe(3)
+            })
+        })
+
+        describe.runIf(options.putUnits === true)('batched unit puts', () => {
+            async function batching(): Promise<{ backend: Store2Backend, putUnits: NonNullable<Store2Backend['putUnits']> }> {
+                const { backend } = await makeFixture()
+                const offered = backend.putUnits
+                if (offered === undefined) {
+                    throw new Error('the backend under test does not batch unit puts')
+                }
+                return { backend, putUnits: (units) => offered.call(backend, units) }
+            }
+
+            test('units are written in order, with their bytes, and reported written and flushed', async () => {
+                const { backend, putUnits } = await batching()
+                const units = [unit(1, 1, 1), unit(2, 2, 2, 2), unit(3)]
+                const outcomes = await putUnits(units)
+                expect(outcomes).toEqual(units.map(() => ({ status: 'written', flushed: true })))
+                expect(await contents(backend, units.map((u) => u.key))).toEqual(units.map((u) => [...u.bytes]))
+            })
+
+            test('an empty batch writes nothing and answers nothing', async () => {
+                const { backend, putUnits } = await batching()
+                expect(await putUnits([])).toEqual([])
+                expect(await backend.listStore2()).toEqual([])
+            })
+
+            test('an existing unit is never overwritten: it fails, and every later unit is skipped and not written', async () => {
+                const { backend, putUnits } = await batching()
+                await backend.putUnit(unitKey(2), bytesOf(9, 9))
+                const outcomes = await putUnits([unit(1), unit(2), unit(3)])
+                expect(outcomes.map((outcome) => outcome.status)).toEqual(['written', 'failed', 'skipped'])
+                const failed = outcomes[1]
+                expect(failed.status === 'failed' && failed.error).toBeInstanceOf(Store2OverwriteRefusedError)
+                expect(await contents(backend, [unitKey(1), unitKey(2), unitKey(3)])).toEqual([[1, 7], [9, 9], null])
+            })
+
+            test('a bad key, a repeated key and a call over either cap are a RangeError before anything is written', async () => {
+                const { backend, putUnits } = await batching()
+                await expect(putUnits([unit(1), { key: 'assets/x', bytes: bytesOf(1) }])).rejects.toBeInstanceOf(RangeError)
+                await expect(putUnits([unit(1), unit(2), unit(1)])).rejects.toBeInstanceOf(RangeError)
+                const many = Array.from({ length: PUT_UNITS_MAX + 1 }, (_, i) => unit(i + 1))
+                await expect(putUnits(many)).rejects.toBeInstanceOf(RangeError)
+                const heavy = [{ key: unitKey(1), bytes: new Uint8Array(PUT_UNITS_MAX_BYTES) }, unit(2)]
+                await expect(putUnits(heavy)).rejects.toBeInstanceOf(RangeError)
+                expect(await backend.listStore2()).toEqual([])
+            })
+
+            test('a batch at both caps is accepted', async () => {
+                const { backend, putUnits } = await batching()
+                const full = Array.from({ length: PUT_UNITS_MAX }, (_, i) => unit(i + 1))
+                expect((await putUnits(full)).every((outcome) => outcome.status === 'written')).toBe(true)
+                const one = [{ key: unitKey(PUT_UNITS_MAX + 1), bytes: new Uint8Array(PUT_UNITS_MAX_BYTES) }]
+                expect((await putUnits(one))[0].status).toBe('written')
+                expect((await backend.listStore2()).length).toBe(PUT_UNITS_MAX + 1)
+            })
+
+            test('the caller changing its buffer after the call started does not change what was stored', async () => {
+                const { backend, putUnits } = await batching()
+                const mine = bytesOf(5, 5, 5)
+                const pending = putUnits([{ key: unitKey(1), bytes: mine }])
+                mine[0] = 9
+                await pending
+                expect(await contents(backend, [unitKey(1)])).toEqual([[5, 5, 5]])
             })
         })
     })

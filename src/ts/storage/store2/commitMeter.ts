@@ -114,6 +114,15 @@ function meterBackend(backend: Store2Backend): Store2Backend {
                         countUnit({ key, bytes })
                         return method.call(target, key, bytes)
                     }
+                case 'putUnits':
+                    return (units: readonly UnitWrite[]) => {
+                        try {
+                            units.forEach(countUnit)
+                        } catch {
+                            // A measurement failure never reaches the commit.
+                        }
+                        return method.call(target, units)
+                    }
                 case 'commitOrdinary':
                     return (expected: unknown, units: readonly UnitWrite[], next: Uint8Array) => {
                         try {

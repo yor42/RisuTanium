@@ -66,9 +66,13 @@ function requestPayload(args: unknown): number {
         return args.length
     }
     if (typeof args === 'object' && args !== null) {
-        const data = (args as { data?: unknown }).data
+        const { data, body } = args as { data?: unknown, body?: unknown }
         if (typeof data === 'string') {
             return decodedLength(data)
+        }
+        // The base64 body of `put_store2_units_b64` counts as its decoded frames.
+        if (typeof body === 'string') {
+            return decodedLength(body)
         }
     }
     return 0

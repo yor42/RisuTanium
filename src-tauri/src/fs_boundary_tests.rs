@@ -12,6 +12,7 @@ use crate::export_append::{check_target, export_append_b64};
 use crate::fs_guard::{android_command_kind, android_verdict, foreign_content_uri, for_os, Guarded};
 use crate::store_keys::{inside_store_set, ROOT_FILES, STORE_DIRECTORIES};
 use crate::store2_gate::{remove_with, ungated_remove_refusal, ungated_write_refusal, write_top, Store2Gate};
+use crate::store2_put_batch::run_put_batch;
 use base64::{engine::general_purpose, Engine};
 use serde_json::{json, Value};
 use std::fs;
@@ -548,6 +549,16 @@ fn first_segment_exists(base: &Path, key: &str) -> bool {
     base.join(key.split('/').next().unwrap()).exists()
 }
 
+/// The body of a `put_store2_units_b64` call that carries one unit under `key`.
+fn batch_body(key: &str) -> String {
+    let mut frames = Vec::new();
+    frames.extend_from_slice(&(key.len() as u32).to_le_bytes());
+    frames.extend_from_slice(key.as_bytes());
+    frames.extend_from_slice(&(MARKER.len() as u32).to_le_bytes());
+    frames.extend_from_slice(MARKER);
+    b64(&frames)
+}
+
 fn raw_headers(key: &str, offset: u64, last: bool, final_key: Option<&str>) -> RawChunkHeaders {
     RawChunkHeaders {
         key: key.to_string(),
@@ -683,6 +694,10 @@ fn t6_native_reply_writes_and_remove_are_refused() {
         if !matches!(&outcome, Outcome::Invalid(message) if message.starts_with("refused key:")) {
             why.push(format!("write_chunk_raw {outcome:?}"));
         }
+        let batch = run_put_batch(base, &batch_body(key));
+        if !is_refusal(&batch) || base.join(key).exists() {
+            why.push(format!("put_store2_units_b64 {batch:?}"));
+        }
         let path = base.join(key);
         plant(&path, MARKER);
         let removed = remove_key_guarded(base, key);
@@ -768,6 +783,10 @@ fn t6_a_backslash_key_is_refused_by_every_command() {
     let raw = write_chunk_raw_with(&RealOps, &base, &raw_headers(key, 0, true, None), MARKER);
     if !matches!(&raw, Outcome::Invalid(message) if message.starts_with("refused key:")) {
         why.push(format!("write_chunk_raw {raw:?}"));
+    }
+    let batch = run_put_batch(&base, &batch_body(key));
+    if !is_refusal(&batch) {
+        why.push(format!("put_store2_units_b64 {batch:?}"));
     }
     let removed = remove_key_guarded(&base, key);
     if !is_refusal(&removed) {
