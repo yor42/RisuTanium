@@ -1,0 +1,184 @@
+{
+ "file": "n-send-1x-r2.heapprofile",
+ "totalMB": 325.2,
+ "samples": 18170,
+ "topSelf": [
+  {
+   "fn": "get @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:289",
+   "MB": 64.37,
+   "pct": 19.8
+  },
+  {
+   "fn": "join @ (native)",
+   "MB": 41.58,
+   "pct": 12.8
+  },
+  {
+   "fn": "writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41",
+   "MB": 30.13,
+   "pct": 9.3
+  },
+  {
+   "fn": "replaceThoughtsBlocks @ src/ts/parser/thoughts.ts:11",
+   "MB": 18.59,
+   "pct": 5.7
+  },
+  {
+   "fn": "ownKeys @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:481",
+   "MB": 18.39,
+   "pct": 5.7
+  },
+  {
+   "fn": "keys @ (native)",
+   "MB": 14.19,
+   "pct": 4.4
+  },
+  {
+   "fn": "getOwnPropertyDescriptor @ (native)",
+   "MB": 13.39,
+   "pct": 4.1
+  },
+  {
+   "fn": "writeContainer @ src/ts/storage/store2/format/canonicalJson.ts:73",
+   "MB": 10.43,
+   "pct": 3.2
+  },
+  {
+   "fn": "plainValue @ src/ts/storage/store2/codec/normalize.ts:39",
+   "MB": 9.89,
+   "pct": 3
+  },
+  {
+   "fn": "getOwnPropertyDescriptor @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:329",
+   "MB": 8.69,
+   "pct": 2.7
+  },
+  {
+   "fn": "next @ (native)",
+   "MB": 7.98,
+   "pct": 2.5
+  },
+  {
+   "fn": "clone @ node_modules/.pnpm/dompurify@3.4.17/node_modules/dompurify/dist/purify.es.mjs:212",
+   "MB": 7.57,
+   "pct": 2.3
+  },
+  {
+   "fn": "(anon) @ src/ts/process/lorebook.svelte.ts:298",
+   "MB": 3.85,
+   "pct": 1.2
+  },
+  {
+   "fn": "updateChatBody @ src/lib/ChatScreens/Chats.svelte:154",
+   "MB": 2.82,
+   "pct": 0.9
+  },
+  {
+   "fn": "#h @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/reactivity/batch.js:465",
+   "MB": 2.57,
+   "pct": 0.8
+  },
+  {
+   "fn": "runScriptPass @ src/ts/process/scripts.ts:437",
+   "MB": 2.3,
+   "pct": 0.7
+  },
+  {
+   "fn": "entries @ (native)",
+   "MB": 2.27,
+   "pct": 0.7
+  },
+  {
+   "fn": "Map @ (native)",
+   "MB": 2,
+   "pct": 0.6
+  },
+  {
+   "fn": "has @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:357",
+   "MB": 1.95,
+   "pct": 0.6
+  },
+  {
+   "fn": "set @ (native)",
+   "MB": 1.84,
+   "pct": 0.6
+  }
+ ],
+ "topTotalApp": [
+  {
+   "fn": "encodeModuleSetYielding @ src/ts/storage/store2/codec/split.ts:1538",
+   "MB": 65.42,
+   "pct": 20.1
+  },
+  {
+   "fn": "encodeModuleAt @ src/ts/storage/store2/codec/split.ts:1250",
+   "MB": 64.42,
+   "pct": 19.8
+  },
+  {
+   "fn": "runScriptPass @ src/ts/process/scripts.ts:437",
+   "MB": 55.47,
+   "pct": 17.1
+  },
+  {
+   "fn": "put @ src/ts/storage/store2/codec/reuse.ts:178",
+   "MB": 54.34,
+   "pct": 16.7
+  },
+  {
+   "fn": "put @ src/ts/storage/store2/codec/split.ts:233",
+   "MB": 53.6,
+   "pct": 16.5
+  },
+  {
+   "fn": "encodeUnit @ src/ts/storage/store2/format/schema.ts:953",
+   "MB": 53.48,
+   "pct": 16.4
+  },
+  {
+   "fn": "sendChatBody @ src/ts/process/index.svelte.ts:945",
+   "MB": 50.25,
+   "pct": 15.5
+  },
+  {
+   "fn": "writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41",
+   "MB": 42.74,
+   "pct": 13.1
+  },
+  {
+   "fn": "encodeScopedParts @ src/ts/storage/store2/codec/scoped.ts:378",
+   "MB": 39.68,
+   "pct": 12.2
+  },
+  {
+   "fn": "plainValue @ src/ts/storage/store2/codec/normalize.ts:39",
+   "MB": 36.72,
+   "pct": 11.3
+  },
+  {
+   "fn": "plainObject @ src/ts/storage/store2/codec/normalize.ts:113",
+   "MB": 36.42,
+   "pct": 11.2
+  },
+  {
+   "fn": "ParseMarkdown @ src/ts/parser/parser.svelte.ts:1003",
+   "MB": 35.86,
+   "pct": 11
+  },
+  {
+   "fn": "loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182",
+   "MB": 35.24,
+   "pct": 10.8
+  },
+  {
+   "fn": "normalizeCharacter @ src/ts/storage/store2/codec/split.ts:332",
+   "MB": 34.4,
+   "pct": 10.6
+  },
+  {
+   "fn": "writeContainer @ src/ts/storage/store2/format/canonicalJson.ts:73",
+   "MB": 33.99,
+   "pct": 10.5
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+== n-send-1x-r2.heapprofile total 325.2 MB
+  64.37 MB 19.8%  get @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:289
+  41.58 MB 12.8%  join @ (native)
+  30.13 MB 9.3%  writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41
+  18.59 MB 5.7%  replaceThoughtsBlocks @ src/ts/parser/thoughts.ts:11
+  18.39 MB 5.7%  ownKeys @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:481
+  14.19 MB 4.4%  keys @ (native)
+  13.39 MB 4.1%  getOwnPropertyDescriptor @ (native)
+  10.43 MB 3.2%  writeContainer @ src/ts/storage/store2/format/canonicalJson.ts:73
+  9.89 MB 3%  plainValue @ src/ts/storage/store2/codec/normalize.ts:39
+  8.69 MB 2.7%  getOwnPropertyDescriptor @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:329
+  7.98 MB 2.5%  next @ (native)
+  7.57 MB 2.3%  clone @ node_modules/.pnpm/dompurify@3.4.17/node_modules/dompurify/dist/purify.es.mjs:212
+  3.85 MB 1.2%  (anon) @ src/ts/process/lorebook.svelte.ts:298
+  2.82 MB 0.9%  updateChatBody @ src/lib/ChatScreens/Chats.svelte:154
+  2.57 MB 0.8%  #h @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/reactivity/batch.js:465
+  2.3 MB 0.7%  runScriptPass @ src/ts/process/scripts.ts:437
+  2.27 MB 0.7%  entries @ (native)
+  2 MB 0.6%  Map @ (native)
+  1.95 MB 0.6%  has @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:357
+  1.84 MB 0.6%  set @ (native)
+  -- total (app)
+  65.42 MB 20.1%  encodeModuleSetYielding @ src/ts/storage/store2/codec/split.ts:1538
+  64.42 MB 19.8%  encodeModuleAt @ src/ts/storage/store2/codec/split.ts:1250
+  55.47 MB 17.1%  runScriptPass @ src/ts/process/scripts.ts:437
+  54.34 MB 16.7%  put @ src/ts/storage/store2/codec/reuse.ts:178
+  53.6 MB 16.5%  put @ src/ts/storage/store2/codec/split.ts:233
+  53.48 MB 16.4%  encodeUnit @ src/ts/storage/store2/format/schema.ts:953
+  50.25 MB 15.5%  sendChatBody @ src/ts/process/index.svelte.ts:945
+  42.74 MB 13.1%  writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41
+  39.68 MB 12.2%  encodeScopedParts @ src/ts/storage/store2/codec/scoped.ts:378
+  36.72 MB 11.3%  plainValue @ src/ts/storage/store2/codec/normalize.ts:39
+  36.42 MB 11.2%  plainObject @ src/ts/storage/store2/codec/normalize.ts:113
+  35.86 MB 11%  ParseMarkdown @ src/ts/parser/parser.svelte.ts:1003
+  35.24 MB 10.8%  loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182
+  34.4 MB 10.6%  normalizeCharacter @ src/ts/storage/store2/codec/split.ts:332
+  33.99 MB 10.5%  writeContainer @ src/ts/storage/store2/format/canonicalJson.ts:73

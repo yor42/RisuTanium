@@ -1,0 +1,184 @@
+{
+ "file": "n-send-1x-r4.heapprofile",
+ "totalMB": 2885.37,
+ "samples": 179211,
+ "topSelf": [
+  {
+   "fn": "get @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:289",
+   "MB": 2051.58,
+   "pct": 71.1
+  },
+  {
+   "fn": "next @ (native)",
+   "MB": 357.94,
+   "pct": 12.4
+  },
+  {
+   "fn": "join @ (native)",
+   "MB": 64.7,
+   "pct": 2.2
+  },
+  {
+   "fn": "#h @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/reactivity/batch.js:465",
+   "MB": 58.15,
+   "pct": 2
+  },
+  {
+   "fn": "writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41",
+   "MB": 40.8,
+   "pct": 1.4
+  },
+  {
+   "fn": "ownKeys @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:481",
+   "MB": 26.69,
+   "pct": 0.9
+  },
+  {
+   "fn": "keys @ (native)",
+   "MB": 22.03,
+   "pct": 0.8
+  },
+  {
+   "fn": "replaceThoughtsBlocks @ src/ts/parser/thoughts.ts:11",
+   "MB": 20.73,
+   "pct": 0.7
+  },
+  {
+   "fn": "searchMatch @ src/ts/process/lorebook.svelte.ts:275",
+   "MB": 19.41,
+   "pct": 0.7
+  },
+  {
+   "fn": "getOwnPropertyDescriptor @ (native)",
+   "MB": 18.47,
+   "pct": 0.6
+  },
+  {
+   "fn": "generateScriptCacheKey @ src/ts/process/scripts.ts:193",
+   "MB": 14.2,
+   "pct": 0.5
+  },
+  {
+   "fn": "writeContainer @ src/ts/storage/store2/format/canonicalJson.ts:73",
+   "MB": 11.65,
+   "pct": 0.4
+  },
+  {
+   "fn": "getOwnPropertyDescriptor @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:329",
+   "MB": 11.38,
+   "pct": 0.4
+  },
+  {
+   "fn": "plainValue @ src/ts/storage/store2/codec/normalize.ts:39",
+   "MB": 11.09,
+   "pct": 0.4
+  },
+  {
+   "fn": "getModelInfo @ src/ts/model/modellist.ts:829",
+   "MB": 8.37,
+   "pct": 0.3
+  },
+  {
+   "fn": "replace @ (native)",
+   "MB": 7.35,
+   "pct": 0.3
+  },
+  {
+   "fn": "clone @ node_modules/.pnpm/dompurify@3.4.17/node_modules/dompurify/dist/purify.es.mjs:212",
+   "MB": 7.08,
+   "pct": 0.2
+  },
+  {
+   "fn": "loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182",
+   "MB": 6.65,
+   "pct": 0.2
+  },
+  {
+   "fn": "runScriptPass @ src/ts/process/scripts.ts:437",
+   "MB": 5.8,
+   "pct": 0.2
+  },
+  {
+   "fn": "promptPassDigest @ src/ts/process/scripts.ts:259",
+   "MB": 5.75,
+   "pct": 0.2
+  }
+ ],
+ "topTotalApp": [
+  {
+   "fn": "loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182",
+   "MB": 2368.39,
+   "pct": 82.1
+  },
+  {
+   "fn": "searchMatch @ src/ts/process/lorebook.svelte.ts:275",
+   "MB": 2336.26,
+   "pct": 81
+  },
+  {
+   "fn": "(anon) @ src/ts/process/lorebook.svelte.ts:298",
+   "MB": 133,
+   "pct": 4.6
+  },
+  {
+   "fn": "memberName @ src/ts/process/groupMembers.ts:71",
+   "MB": 131.51,
+   "pct": 4.6
+  },
+  {
+   "fn": "liveMember @ src/ts/process/groupMembers.ts:57",
+   "MB": 131.45,
+   "pct": 4.6
+  },
+  {
+   "fn": "runScriptPass @ src/ts/process/scripts.ts:437",
+   "MB": 102.69,
+   "pct": 3.6
+  },
+  {
+   "fn": "encodeScopedParts @ src/ts/storage/store2/codec/scoped.ts:378",
+   "MB": 73.81,
+   "pct": 2.6
+  },
+  {
+   "fn": "sendChatBody @ src/ts/process/index.svelte.ts:945",
+   "MB": 73.02,
+   "pct": 2.5
+  },
+  {
+   "fn": "normalizeCharacter @ src/ts/storage/store2/codec/split.ts:332",
+   "MB": 67.03,
+   "pct": 2.3
+  },
+  {
+   "fn": "encodeModuleSetYielding @ src/ts/storage/store2/codec/split.ts:1538",
+   "MB": 64.76,
+   "pct": 2.2
+  },
+  {
+   "fn": "encodeModuleAt @ src/ts/storage/store2/codec/split.ts:1250",
+   "MB": 63.64,
+   "pct": 2.2
+  },
+  {
+   "fn": "encodeUnit @ src/ts/storage/store2/format/schema.ts:953",
+   "MB": 61.94,
+   "pct": 2.1
+  },
+  {
+   "fn": "put @ src/ts/storage/store2/codec/reuse.ts:178",
+   "MB": 61.7,
+   "pct": 2.1
+  },
+  {
+   "fn": "put @ src/ts/storage/store2/codec/split.ts:233",
+   "MB": 60.79,
+   "pct": 2.1
+  },
+  {
+   "fn": "writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41",
+   "MB": 56.01,
+   "pct": 1.9
+  }
+ ]
+}

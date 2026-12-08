@@ -1,0 +1,18 @@
+pre stat ENOENT
+[A] spawned pid 70756
+version {"Browser":"Edg/158.0.4370.61","UA":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"}
+paint t+1098ms "RisuTanium|interactive|4"
+D1-a size=18 mtime=2026-12-08T02:59:31.780Z
+[D1-b] 8.3 alias printed: C:\"C:\Users\yor42\AppData\Local\io.github.yor42.risutanium\.folder-roots.json\"
+[D1-b] long read: EBUSY errno=-4082 open
+[D1-b] long append: EBUSY errno=-4082 open
+[D1-b] long rename: EBUSY errno=-4082 rename
+[D1-b] long delete: EBUSY errno=-4082 unlink
+[D1-b] short read: ENOENT errno=-4058 open
+[D1-b] short append: ENOENT errno=-4058 open
+[D1-b] short rename: ENOENT errno=-4058 rename
+[D1-b] short delete: ENOENT errno=-4058 unlink
+after D1-b size=18 mtime=2026-12-08T02:59:31.780Z
+pid 70756 still alive after 20s
+post-exit size=18 mtime=2026-12-08T02:59:31.780Z
+D1-c read after exit FAILED EBUSY

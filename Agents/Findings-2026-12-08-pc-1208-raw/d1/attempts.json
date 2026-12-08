@@ -1,0 +1,32 @@
+{
+ "A": {
+  "long-read": "EBUSY errno=-4082 open",
+  "long-append": "EBUSY errno=-4082 open",
+  "long-rename": "EBUSY errno=-4082 rename",
+  "long-delete": "EBUSY errno=-4082 unlink",
+  "short-read": "EBUSY errno=-4082 open",
+  "short-append": "EBUSY errno=-4082 open",
+  "short-rename": "EBUSY errno=-4082 rename",
+  "short-delete": "EBUSY errno=-4082 unlink"
+ },
+ "C": {
+  "long-read": "EBUSY errno=-4082 open",
+  "long-append": "EBUSY errno=-4082 open",
+  "long-rename": "EBUSY errno=-4082 rename",
+  "long-delete": "EBUSY errno=-4082 unlink",
+  "short-read": "EBUSY errno=-4082 open",
+  "short-append": "EBUSY errno=-4082 open",
+  "short-rename": "EBUSY errno=-4082 rename",
+  "short-delete": "EBUSY errno=-4082 unlink"
+ },
+ "Dd": {
+  "long-read": "EBUSY errno=-4082 open",
+  "long-append": "EBUSY errno=-4082 open",
+  "long-rename": "EBUSY errno=-4082 rename",
+  "long-delete": "EBUSY errno=-4082 unlink",
+  "short-read": "EBUSY errno=-4082 open",
+  "short-append": "EBUSY errno=-4082 open",
+  "short-rename": "EBUSY errno=-4082 rename",
+  "short-delete": "EBUSY errno=-4082 unlink"
+ }
+}

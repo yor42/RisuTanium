@@ -1,0 +1,47 @@
+pre stat ENOENT
+[A] spawned pid 5312
+version {"Browser":"Edg/158.0.4370.61","UA":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"}
+paint t+655ms "RisuTanium|interactive|4"
+D1-a size=18 mtime=2026-12-08T03:00:35.598Z
+[D1-b] 8.3 alias printed: C:\Users\yor42\AppData\Local\IOGITH~1.RIS\FOLDER~1.JSO
+[D1-b] long read: EBUSY errno=-4082 open
+[D1-b] long append: EBUSY errno=-4082 open
+[D1-b] long rename: EBUSY errno=-4082 rename
+[D1-b] long delete: EBUSY errno=-4082 unlink
+[D1-b] short read: EBUSY errno=-4082 open
+[D1-b] short append: EBUSY errno=-4082 open
+[D1-b] short rename: EBUSY errno=-4082 rename
+[D1-b] short delete: EBUSY errno=-4082 unlink
+after D1-b size=18 mtime=2026-12-08T03:00:35.598Z
+CloseMainWindow sent
+pid 5312 exited after ~500ms
+post-exit size=18 mtime=2026-12-08T03:00:35.598Z
+D1-c read after exit: 18 bytes: {"v":1,"roots":[]}
+[C] spawned pid 53660
+version2 Edg/158.0.4370.61
+paintC t+596ms "RisuTanium|complete"
+C start size=18 mtime=2026-12-08T03:00:35.598Z
+[D1-c] 8.3 alias printed: C:\Users\yor42\AppData\Local\IOGITH~1.RIS\FOLDER~1.JSO
+[D1-c] long read: EBUSY errno=-4082 open
+[D1-c] long append: EBUSY errno=-4082 open
+[D1-c] long rename: EBUSY errno=-4082 rename
+[D1-c] long delete: EBUSY errno=-4082 unlink
+[D1-c] short read: EBUSY errno=-4082 open
+[D1-c] short append: EBUSY errno=-4082 open
+[D1-c] short rename: EBUSY errno=-4082 rename
+[D1-c] short delete: EBUSY errno=-4082 unlink
+D1-d invoke reply "ok:{}"
+after invoke size=18 mtime=2026-12-08T03:00:40.616Z
+[D1-d] 8.3 alias printed: C:\Users\yor42\AppData\Local\IOGITH~1.RIS\FOLDER~1.JSO
+[D1-d] long read: EBUSY errno=-4082 open
+[D1-d] long append: EBUSY errno=-4082 open
+[D1-d] long rename: EBUSY errno=-4082 rename
+[D1-d] long delete: EBUSY errno=-4082 unlink
+[D1-d] short read: EBUSY errno=-4082 open
+[D1-d] short append: EBUSY errno=-4082 open
+[D1-d] short rename: EBUSY errno=-4082 rename
+[D1-d] short delete: EBUSY errno=-4082 unlink
+siblings .folder-roots 1 | .folder-roots.json 18 | .folder-roots.json.aside-dev-pc-1208 18
+CloseMainWindow sent
+pid 53660 exited after ~500ms
+end size=18 mtime=2026-12-08T03:00:40.616Z siblings .folder-roots 1 | .folder-roots.json 18 | .folder-roots.json.aside-dev-pc-1208 18

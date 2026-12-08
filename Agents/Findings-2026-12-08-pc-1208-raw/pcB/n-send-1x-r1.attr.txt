@@ -1,0 +1,37 @@
+== n-send-1x-r1.heapprofile total 210.28 MB
+  61.94 MB 29.5%  get @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:289
+  20.69 MB 9.8%  replaceThoughtsBlocks @ src/ts/parser/thoughts.ts:11
+  13.41 MB 6.4%  ownKeys @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:481
+  9.4 MB 4.5%  getOwnPropertyDescriptor @ (native)
+  7.21 MB 3.4%  clone @ node_modules/.pnpm/dompurify@3.4.17/node_modules/dompurify/dist/purify.es.mjs:212
+  6.27 MB 3%  keys @ (native)
+  5.29 MB 2.5%  next @ (native)
+  4.96 MB 2.4%  getOwnPropertyDescriptor @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:329
+  3.66 MB 1.7%  (anon) @ src/ts/process/lorebook.svelte.ts:298
+  3.17 MB 1.5%  #h @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/reactivity/batch.js:465
+  2.8 MB 1.3%  updateChatBody @ src/lib/ChatScreens/Chats.svelte:154
+  2.71 MB 1.3%  has @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:357
+  2.65 MB 1.3%  runScriptPass @ src/ts/process/scripts.ts:437
+  2.25 MB 1.1%  cloneArray @ node_modules/.pnpm/rfdc@1.4.1/node_modules/rfdc/index.js:30
+  2.22 MB 1.1%  entries @ (native)
+  2.2 MB 1%  values @ (native)
+  2.16 MB 1%  referencedModuleIds @ src/ts/process/moduleRefs.ts:23
+  2.11 MB 1%  Map @ (native)
+  2.1 MB 1%  searchMatch @ src/ts/process/lorebook.svelte.ts:275
+  1.95 MB 0.9%  join @ (native)
+  -- total (app)
+  61.47 MB 29.2%  runScriptPass @ src/ts/process/scripts.ts:437
+  55.04 MB 26.2%  sendChatBody @ src/ts/process/index.svelte.ts:945
+  39.63 MB 18.8%  ParseMarkdown @ src/ts/parser/parser.svelte.ts:1003
+  38.37 MB 18.2%  loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182
+  33.92 MB 16.1%  getModuleTriggers @ src/ts/process/modules.ts:1134
+  33.86 MB 16.1%  getLabelledModuleTriggers @ src/ts/process/modules.ts:1106
+  28.63 MB 13.6%  processScriptFull @ src/ts/process/scripts.ts:411
+  28.09 MB 13.4%  runLuaEditTrigger @ src/ts/process/scriptings.ts:1935
+  23.85 MB 11.3%  (anon) @ src/ts/process/scriptings.ts:224
+  22.46 MB 10.7%  runExclusive @ src/ts/mutex.ts:37
+  22.19 MB 10.6%  resolveOriginFull @ src/ts/process/chatOrigin.ts:175
+  22.18 MB 10.5%  ensure @ src/ts/process/chatOrigin.ts:375
+  21.99 MB 10.5%  resolveCharacterByChaId @ src/ts/process/chatOrigin.ts:99
+  21.85 MB 10.4%  currentChatFor @ src/ts/process/scriptings.ts:62
+  21.06 MB 10%  parseThoughtsAndTools @ src/ts/parser/parser.svelte.ts:996

@@ -1,0 +1,2 @@
+sample-send-1x.heapprofile           total 540.9 resetAssetsCache=0 getAssetSrc=0 getModuleAssets=0 encodeScopedParts=0 changeChatTo=0 dompurifyClone=106 getLabelledModuleTriggers=35.8 runScriptPass=60.5 loadLoreBook=272.9 structuredClonePoly=16
+sample-switch-1x.heapprofile         total 1137.9 resetAssetsCache=151.9 getAssetSrc=0 getModuleAssets=10 encodeScopedParts=273.4 changeChatTo=0 dompurifyClone=64.5 getLabelledModuleTriggers=14 runScriptPass=21.3 loadLoreBook=0 structuredClonePoly=12.2
