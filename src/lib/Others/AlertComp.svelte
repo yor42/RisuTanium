@@ -539,7 +539,7 @@
             <div id={bodyId} data-part="pattern-alert-body">
             {#if a.type === 'markdown' && a.plain}
                 <div id={messageId} class="overflow-y-auto">
-                    <pre data-part="alert-plain" class="text-textcolor whitespace-pre-wrap break-words text-sm">{a.msg}</pre>
+                    <pre class="text-textcolor whitespace-pre-wrap break-words text-sm">{a.msg}</pre>
                 </div>
             {:else if a.type === 'markdown'}
                 <div id={messageId} class="overflow-y-auto">

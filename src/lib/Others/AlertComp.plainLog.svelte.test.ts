@@ -184,7 +184,7 @@ afterEach(async () => {
 describe('a plain markdown alert', () => {
     test('P3 reproducer: hostile log text shows literally and the parser never runs', async () => {
         const target = await show({ type: 'markdown', msg: HOSTILE, plain: true })
-        const pre = target.querySelector<HTMLElement>('pre[data-part="alert-plain"]')
+        const pre = target.querySelector<HTMLElement>('pre')
         expect(pre, 'the literal block').not.toBeNull()
         expect(pre!.textContent).toBe(HOSTILE)
         expect(pre!.children.length).toBe(0)
@@ -195,6 +195,6 @@ describe('a plain markdown alert', () => {
     test('P4 guard (passes before and after): a markdown alert without the flag still goes through the parser', async () => {
         const target = await show({ type: 'markdown', msg: 'hello' })
         expect(parseSpy).toHaveBeenCalledWith('hello')
-        expect(target.querySelector('pre[data-part="alert-plain"]')).toBeNull()
+        expect(target.querySelector('pre')).toBeNull()
     })
 })
