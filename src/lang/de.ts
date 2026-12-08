@@ -5844,6 +5844,7 @@ export const languageGerman = {
                 "secretSaved": "Gespeichert",
                 "secretNotSet": "Nicht festgelegt",
                 "secretReenter": "Erneut eingeben",
+                "secretChanged": "Geändert",
                 "clearSecret": "Löschen",
                 "addSecret": "Geheimen Wert hinzufügen",
                 "removeRow": "Entfernen",

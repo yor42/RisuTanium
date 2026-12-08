@@ -8,6 +8,7 @@
         resolveMcpRefs,
         type ConfigRefusal,
     } from 'src/ts/process/utility/workspace/workspaceConfig'
+    import { stdioSpawnRefusal } from 'src/ts/process/mcp/stdioSpawn'
     import { DBState } from 'src/ts/stores.svelte'
     import Button from '../UI/GUI/Button.svelte'
 
@@ -23,6 +24,7 @@
     const workspaceText = $derived(language.utility.servers.workspace)
     const lib = $derived(language.utility.library)
     let notice = $state('')
+    const desktop = $derived(stdioSpawnRefusal() === null)
 
     const stored = $derived(DBState.db.utilityWorkspaces?.find((workspace) => workspace.id === workspaceId))
     const config = $derived(readWorkspaceConfig(stored?.config))
@@ -76,7 +78,12 @@
                         <li class="flex flex-wrap items-center gap-2 rounded-md border border-darkborderc px-3 py-2" data-testid="server-sheet-row">
                             <div class="flex min-w-0 flex-1 basis-40 flex-col">
                                 <span class="min-w-0 break-words font-bold" data-testid="server-sheet-name">{escapeBidiControls(record.name)}</span>
-                                <span class="text-sm text-textcolor2">{record.kind === 'http' ? page.kindHttp : page.kindStdio}</span>
+                                <span class="flex flex-wrap gap-2 text-sm text-textcolor2">
+                                    <span>{record.kind === 'http' ? page.kindHttp : page.kindStdio}</span>
+                                    {#if record.kind === 'stdio' && !desktop}
+                                        <span data-testid="server-sheet-desktop-only">{page.desktopOnly}</span>
+                                    {/if}
+                                </span>
                                 <span class="min-w-0 break-all text-sm text-textcolor2" data-testid="server-sheet-target">{targetOf(record)}</span>
                             </div>
                             {#if enabledIds.has(record.id)}

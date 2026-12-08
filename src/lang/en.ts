@@ -5983,6 +5983,7 @@ export const languageEnglish = {
                 secretSaved: "Saved",
                 secretNotSet: "Not set",
                 secretReenter: "Enter again",
+                secretChanged: "Changed",
                 clearSecret: "Clear",
                 addSecret: "Add secret",
                 removeRow: "Remove",
