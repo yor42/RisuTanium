@@ -1,3 +1,5 @@
+import { MEASURE } from "./ts/process/memory/measureFlag";
+import { bootMark } from "./ts/bootMarks";
 import "./ts/polyfill";
 import "core-js/actual"
 import "./ts/storage/database.svelte"
@@ -30,6 +32,7 @@ installCardAnimationVisibilityHold()
 // On Tauri, external links open through the app's scoped opener; the shell plugin's own click listener is neutralised.
 installTauriLinkRouter()
 
+if (MEASURE) bootMark('main-body-start')
 preLoadCheck()
 let app = mount(App, {
     target: document.getElementById("app"),
@@ -47,10 +50,12 @@ registerStore2Boot((env) => dispatchStore2Boot(env, {
     markerOwnerProbe: (kind) => markerOwnerProbeFor(kind),
     importBackup: async (target) => (await import("./ts/drive/backuplocal")).loadBackupAtBoot(target),
 }))
+if (MEASURE) bootMark('app-mounted')
 loadData()
 initHotkey()
 startKeepAliveService()
 startSaveOnHide()
 document.getElementById('preloading').remove()
+if (MEASURE) bootMark('main-body-end')
 
 export default app;
