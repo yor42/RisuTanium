@@ -49,6 +49,33 @@ export function orderAfterDrop(count: number, dragged: number, domOrder: readonl
     return rest
 }
 
+/**
+ * Moves each stored height with its entry after a reorder. `heights` is keyed by data index
+ * (`String(index)`); `before` and `after` hold the same entry objects in the old and the new
+ * order. `originOf` names the entry an `after` item stands for when it is a copy of one in
+ * `before`. An entry without a stored height, or one absent from `before`, gets none (the
+ * caller's fallback applies until it is measured); an entry absent from `after` loses its
+ * height. The map object is kept, since a segment holds it by reference.
+ */
+export function remapHeights<T extends object>(
+    heights: Map<string, number>,
+    before: readonly T[],
+    after: readonly T[],
+    originOf?: (item: T) => T,
+): void {
+    const oldIndex = new Map<T, number>()
+    before.forEach((item, i) => oldIndex.set(item, i))
+    const stored = new Map(heights)
+    heights.clear()
+    after.forEach((item, j) => {
+        const from = oldIndex.get(originOf ? originOf(item) : item)
+        const height = from === undefined ? undefined : stored.get(String(from))
+        if (height !== undefined) {
+            heights.set(String(j), height)
+        }
+    })
+}
+
 /** The list element's children as `domOrder`: `idxOf` reads a row's data index, a child without one is a spacer. */
 export function domOrderOf(list: Element, idxOf: (child: Element) => number | null): (number | null)[] {
     return Array.from(list.children).map((child) => (child.hasAttribute('data-window-spacer') ? null : idxOf(child)))
