@@ -91,13 +91,11 @@ export function syncMirror(db: PersonaStore): boolean {
 }
 
 /**
- * Establishes INV-M for a list that boot or the legacy page left uneven. It adopts the mirror, then
- * stamps a fresh id on every entry whose id is not a non-empty string or repeats an earlier entry's
- * id. The first holder of an id keeps it, so every resolver (all take the first match) resolves
- * exactly as before. Returns whether it wrote anything.
+ * Stamps a fresh id on every entry whose id is not a non-empty string or repeats an earlier entry's id,
+ * and writes nothing else. The first holder of an id keeps it. Returns whether it wrote anything.
  */
-export function normalizePersonas(db: PersonaStore): boolean {
-    let changed = adoptMirror(db)
+export function stampPersonaIds(db: Pick<PersonaStore, 'personas'>): boolean {
+    let changed = false
     const seen = new Set<string>()
     for (const entry of db.personas) {
         if (!hasId(entry.id) || seen.has(entry.id)) {
@@ -105,6 +103,20 @@ export function normalizePersonas(db: PersonaStore): boolean {
             changed = true
         }
         seen.add(entry.id)
+    }
+    return changed
+}
+
+/**
+ * Establishes INV-M for a list that boot or the legacy page left uneven. It adopts the mirror, then
+ * stamps a fresh id on every entry whose id is not a non-empty string or repeats an earlier entry's
+ * id. The first holder of an id keeps it, so every resolver (all take the first match) resolves
+ * exactly as before. Returns whether it wrote anything.
+ */
+export function normalizePersonas(db: PersonaStore): boolean {
+    let changed = adoptMirror(db)
+    if (stampPersonaIds(db)) {
+        changed = true
     }
     if (syncMirror(db)) {
         changed = true

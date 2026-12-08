@@ -520,6 +520,30 @@ describe('loadData() repairs the persona list before the boot pass reads it (S13
         expect(markBootWriteMock).toHaveBeenCalledTimes(1)
     })
 
+    test('(R) id-less, empty and repeated persona ids are stamped at boot and the boot write is marked once; valid ids mark nothing', async () => {
+        armLegacy(baseDb({
+            personas: [
+                { name: 'a', id: 'keep' },
+                { name: 'b' },
+                { name: 'c', id: 'keep' },
+                { name: 'd', id: '' },
+            ],
+            selectedPersona: 2,
+        }))
+        const { loadData } = await freshLoadData()
+
+        await loadData()
+
+        const tree = lastInstalled()
+        const personas = tree.personas as Array<{ id: string, name: string }>
+        expect(personas.map((p) => p.name)).toEqual(['a', 'b', 'c', 'd'])
+        expect(personas[0].id).toBe('keep')
+        expect(new Set(personas.map((p) => p.id)).size).toBe(4)
+        expect(personas.every((p) => typeof p.id === 'string' && p.id !== '')).toBe(true)
+        expect(tree.selectedPersona).toBe(2)
+        expect(markBootWriteMock).toHaveBeenCalledTimes(1)
+    })
+
     test('(R) a repair marks the boot write once, and a clean boot does not', async () => {
         armLegacy(baseDb({ personas: [] }))
         const repaired = await freshLoadData()
