@@ -399,6 +399,16 @@ describe('stored steps (redacted step summary)', () => {
         expect(JSON.stringify(stored)).not.toContain('server-changed')
     })
 
+    test('(NR) W6 a step with an undo reference is stored without it', () => {
+        const live = { name: 'write_file', redacted: 'a.md', outcome: 'ran', undo: { id: 'entry-1', ws: 'ws1', run: 'run-1' } }
+
+        const stored = storedStep(live)
+
+        expect(stored).toEqual({ name: 'write_file', summary: 'a.md', outcome: 'ran' })
+        expect(Object.hasOwn(stored, 'undo')).toBe(false)
+        expect(JSON.stringify(stored)).not.toContain('entry-1')
+    })
+
     test('a turn keeps at most STEPS_MAX steps and counts the rest', () => {
         const steps = Array.from({ length: STEPS_MAX + 40 }, (_, index) => storedStep({ name: `read_file`, redacted: `f${index}.md`, outcome: 'ran' }))
         const stored = storedAssistantTurn(turn('a', 'assistant', 'done', { steps }), 0)

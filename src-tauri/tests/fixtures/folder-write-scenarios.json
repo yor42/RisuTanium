@@ -255,6 +255,24 @@
       "end": { "files": { "t.txt": { "text": "old" } } } },
     { "name": "hash-case-variant", "insensitive": true, "files": { "a.txt": { "text": "old", "perm": 420 } },
       "calls": [ { "cmd": "hash", "rel": "A.txt", "reply": { "code": "not-exact" } } ],
-      "end": { "files": { "a.txt": { "text": "old" } } } }
+      "end": { "files": { "a.txt": { "text": "old" } } } },
+    { "name": "replace-missing-parent", "real": true,
+      "calls": [ { "cmd": "write", "rel": "x/a.txt", "expect": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", "expectText": "old", "tmp": ".rt-0000000000000001.tmp", "text": "new", "reply": { "code": "changed" } } ],
+      "end": { } },
+    { "name": "replace-beneath-a-file", "real": true, "files": { "a.txt": { "text": "old" } },
+      "calls": [ { "cmd": "write", "rel": "a.txt/y.md", "expect": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", "expectText": "old", "tmp": ".rt-0000000000000001.tmp", "text": "new", "reply": { "code": "changed" } } ],
+      "end": { "files": { "a.txt": { "text": "old" } } } },
+    { "name": "delete-missing-parent", "real": true,
+      "calls": [ { "cmd": "delete", "rel": "x/a.txt", "expect": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", "expectText": "old", "token": "0000000000000001", "reply": { "code": "changed" } } ],
+      "end": { } },
+    { "name": "delete-beneath-a-file", "real": true, "files": { "a.txt": { "text": "old" } },
+      "calls": [ { "cmd": "delete", "rel": "a.txt/y.md", "expect": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", "expectText": "old", "token": "0000000000000001", "reply": { "code": "changed" } } ],
+      "end": { "files": { "a.txt": { "text": "old" } } } },
+    { "name": "move-source-missing-parent", "real": true,
+      "calls": [ { "cmd": "move", "from": "x/a.txt", "to": "b.txt", "expect": "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4", "expectText": "old", "token": "0000000000000001", "reply": { "code": "changed" } } ],
+      "end": { } },
+    { "name": "create-with-mode-under-missing-parent", "real": true,
+      "calls": [ { "cmd": "write", "rel": "p/n.txt", "expect": "absent", "tmp": ".rt-0000000000000001.tmp", "text": "mine", "mode": 420, "reply": { "flushed": true } } ],
+      "end": { "files": { "p/n.txt": { "text": "mine" } }, "dirs": [ "p" ] } }
   ]
 }

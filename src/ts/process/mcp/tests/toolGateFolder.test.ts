@@ -40,6 +40,7 @@ import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { flushAudit, listAudit, resetToolAuditForTests } from '../toolAudit'
 import { bindFolder, FOLDER_CONSENT_KEY, resetFolderConsentForTests, unbindFolder } from '../folder/folderConsent'
 import { installFolderWire, RejectWith, type FolderWire } from '../folder/tests/folderWire'
+import { FolderWriteFake } from '../folder/tests/folderWriteFake'
 
 const FOLDER = 'internal:folder'
 const CANARY = 'CANARY-ROOT-9d3f2a'
@@ -95,6 +96,8 @@ beforeEach(async () => {
     resetServerChatGrantsForTests()
     resetFolderConsentForTests()
     fw = installFolderWire('windows')
+    // A folder write is previewed before its dialog, so the rows that reach it find these files in the folder.
+    new FolderWriteFake(CANON).file('src/main.rs', 'fn main() {}\n').file('a.txt', 'x\n').attach(fw)
     seed()
     vi.spyOn(console, 'error').mockImplementation(() => { })
     vi.spyOn(console, 'warn').mockImplementation(() => { })
@@ -351,7 +354,7 @@ describe('F36 and F20a what a refusal records', () => {
         seed()
         fw.reply = (cmd) => cmd === 'folder_check_root' ? new RejectWith('root-missing') : { ok: true }
         await call('folder_read', { path: 'a.txt' })
-        fw.reply = () => ({ ok: true })
+        new FolderWriteFake(CANON).file('a.txt', 'x\n').attach(fw)
         await call('folder_read', { path: 'a.txt' })
         await call('folder_write', { path: 'a.txt', text: 'x' })
         await call('folder_read', { path: 'a.txt' }, loopFor([], 'C:\\work\\other'))

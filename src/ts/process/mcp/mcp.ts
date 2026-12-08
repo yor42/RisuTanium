@@ -14,7 +14,7 @@ import localforage from "localforage";
 import { MCP_TOOL_CALLS_STORE } from "src/ts/drive/rtb/sideStoreConfig";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import type { RunSubject } from "../chatOrigin";
-import { budgetGate, reportToolStep, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
+import { budgetGate, reportToolStep, stepResultTag, type ToolLoopState, type ToolStepOutcome, type ToolStepVia } from "../request/toolLoop";
 import { withAfterToolContext } from "../utility/workspace/hookEngine";
 import { authorizeToolCall, type SlotApproval } from "./toolAuthorize";
 import { snapshotArgs } from "./approvalSlot";
@@ -428,7 +428,9 @@ export async function callMCPTool(methodName:string, args:any, ctx?:MCPCallConte
     // `reportToolStep` keeps the via of a `ran` step only: an `error` or `stopped` dispatch carries none.
     // The outcome is judged on the unmodified result; after-tool context is added afterwards and never changes it.
     const outcome = dispatchOutcome(methodName, result, toolLoop);
-    reportToolStep(toolLoop, methodName, args, outcome, undefined, via, mcpURL);
+    // A client's tag carries the reason of a refusal and the undo of a write; each is passed only with the outcome that owns it.
+    const tag = stepResultTag(result);
+    reportToolStep(toolLoop, methodName, args, outcome, outcome === 'refused' ? tag?.reason : undefined, via, mcpURL, outcome === 'ran' && tag?.undo !== undefined ? { undo: tag.undo } : undefined);
     return withAfterToolContext(result, methodName, args, mcpURL, toolLoop, outcome);
 }
 
@@ -491,6 +493,11 @@ function dispatchOutcome(methodName:string, result:RPCToolCallContent[], toolLoo
     const first = result?.[0];
     if(toolLoop?.signal?.aborted === true || (first?.type === 'text' && first.text === stoppedBeforeText(methodName))) {
         return 'stopped';
+    }
+    // A client's own word on how the call ended, ahead of reading the text; a stop already won above and drops its undo.
+    const tag = stepResultTag(result);
+    if(tag !== undefined) {
+        return tag.outcome;
     }
     return isErrorResult(methodName, result) ? 'error' : 'ran';
 }

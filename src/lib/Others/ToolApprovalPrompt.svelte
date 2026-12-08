@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang'
     import type { ToolApprovalView } from 'src/ts/alert'
+    import { folderActionParts } from 'src/ts/process/mcp/folder/folderUndoUi'
 
     /**
      * The dialog of a model-driven tool call. Every string comes from a model's tool arguments and renders as text only,
@@ -58,8 +59,29 @@
         {#if view.action.length > 0}
             <div class="min-w-0 text-base text-textcolor whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-tool-approval-action>{#each view.action as part}{#if part.path}<bdi class="font-mono">{part.text}</bdi>{:else}{part.text}{/if}{/each}</div>
         {/if}
+        {#if view.folder}
+            {@const card = view.folder}
+            <div class="min-w-0 text-base text-textcolor whitespace-pre-wrap break-words [overflow-wrap:anywhere]" data-tool-approval-action data-tool-approval-folder-action>{#each folderActionParts(card.action, card.size) as part}{#if part.path}<bdi class="font-mono">{part.text}</bdi>{:else}{part.text}{/if}{/each}</div>
+        {/if}
         {#if view.instructionTarget}
             <div class="text-sm text-textcolor border border-draculared rounded-md p-2" role="note" data-tool-approval-instructions>{language.toolApprovalInstructionsWarning}</div>
+        {/if}
+        {#if view.folder}
+            {@const card = view.folder}
+            {#if card.diff !== null}
+                <div class="text-sm text-textcolor2" data-tool-approval-folder-counts>{language.toolApprovalDiffCounts(card.diff.added, card.diff.removed)}</div>
+                {#if card.diff.lines.length > 0}
+                    <div class="flex min-w-0 flex-col border border-darkborderc rounded-md bg-darkbg font-mono text-sm leading-relaxed" data-tool-approval-folder-diff>
+                        {#each card.diff.lines as line}
+                            <div class="min-w-0 whitespace-pre-wrap break-all px-2 [unicode-bidi:isolate] {line.kind === 'add' ? 'bg-selected/30 text-textcolor' : line.kind === 'del' ? 'bg-draculared/20 text-textcolor' : 'text-textcolor2'}" data-diff-kind={line.kind}>{line.kind === 'add' ? '+ ' : line.kind === 'del' ? '- ' : '  '}{line.text}</div>
+                        {/each}
+                    </div>
+                {/if}
+                {#if card.diff.hidden > 0}
+                    <div class="text-sm text-textcolor2" data-tool-approval-folder-more>{language.toolApprovalDiffMoreLines(card.diff.hidden)}</div>
+                {/if}
+            {/if}
+            <div class="text-sm text-textcolor2" data-tool-approval-folder-undo>{card.undo === 'available' ? language.toolApprovalUndoAvailable : language.toolApprovalNoUndo}</div>
         {/if}
         <div class="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] border border-darkborderc rounded-md bg-darkbg text-textcolor text-sm leading-relaxed p-2 [unicode-bidi:isolate]" data-tool-approval-summary>{summary.text}</div>
         {#if replacement !== null}

@@ -102,6 +102,14 @@ describe('ToolApprovalLog', () => {
         expect(all(root, 'tool-audit-target').map((node) => node.textContent)).toEqual(['a.md -> b.md'])
     })
 
+    test('(NR) W24 an undo is shown as Undone, and its own source is not repeated', async () => {
+        h.entries = [entry(1, { tool: 'write_file', dec: 'undone', src: 'undo' })]
+        const root = await open()
+        const t = language.utility.toolAudit
+        expect(all(root, 'tool-audit-decision').map((node) => node.textContent)).toEqual([t.decision.undone])
+        expect(t.decision.undone).toBe('Undone')
+    })
+
     test('a cover names its own source, and a source that repeats the decision is left out', async () => {
         h.entries = [
             entry(3, { dec: 'expired', src: 'grant' }),

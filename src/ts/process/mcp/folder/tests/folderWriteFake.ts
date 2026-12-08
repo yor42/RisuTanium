@@ -1,6 +1,7 @@
 /**
  * A stateful in-memory fake of the native write commands (`folder_write`, `folder_move`, `folder_delete`,
- * `folder_remove_temp`) and `folder_hash`, for suites that run the real backend over the invoke wire. It follows the
+ * `folder_remove_temp`), `folder_hash` and a byte-exact `folder_read_many` (an emulation of the native read order and limits,
+ * not fixture-tied), for suites that run the real backend over the invoke wire. The write side follows the
  * native order: token grammar, write record, consent, argument checks, floor, budget, existing-target precheck, then
  * the command's steps. Synthetic data only. The in-flight wait of the native record is not modelled: the fake is
  * synchronous, so two calls never overlap.
@@ -8,7 +9,7 @@
 import { createHash } from 'node:crypto'
 import { FOLDER_WRITE_ARGS_HEADER, type FolderCode } from '../folderBackend'
 import { readFloor, writeFloor } from '../folderFloor'
-import { RejectWith, defaultFolderReply, type FolderAnswer, type FolderWire } from './folderWire'
+import { RejectWith, defaultFolderReply, readManyFrame, type FolderAnswer, type FolderWire, type FrameFile } from './folderWire'
 
 const WRITE_MAX = 5 * 1024 * 1024
 const UMASK = 0o022
@@ -178,6 +179,8 @@ export class FolderWriteFake {
                 return this.writeSide(cmd, args, options)
             case 'folder_hash':
                 return this.hashReply(args)
+            case 'folder_read_many':
+                return this.readManyReply(args)
             default:
                 return defaultFolderReply(cmd)
         }
@@ -544,33 +547,41 @@ export class FolderWriteFake {
         return { removed: true, flushed: true }
     }
 
+    /**
+     * The existing file a read or hash names: the grammar, the read floor, then the walk. The native walk answers a missing or
+     * non-directory parent as a missing leaf, and a link anywhere as `link`.
+     */
+    private readable(rel: string): Extract<Node, { kind: 'file' }> {
+        const segments = parts(rel, false)
+        if (readFloor(segments)) {
+            throw new Refusal('floor')
+        }
+        for (let i = 1; i < segments.length; i++) {
+            const parent = this.at(segments.slice(0, i).join('/'))
+            if (!parent || parent.kind === 'file') {
+                throw new Refusal('not-found')
+            }
+            if (parent.kind === 'link') {
+                throw new Refusal('link')
+            }
+        }
+        const node = this.at(rel)
+        if (!node || node.kind === 'dir') {
+            throw new Refusal('not-found')
+        }
+        if (node.kind === 'link') {
+            throw new Refusal('link')
+        }
+        return node
+    }
+
     private hashReply(args: unknown): FolderAnswer {
         const fields = asRecord(args)
         if (!fields || typeof fields.root !== 'string' || typeof fields.rel !== 'string' || !this.consented.has(fields.root)) {
             return new RejectWith('not-consented')
         }
         try {
-            const segments = parts(fields.rel, false)
-            if (readFloor(segments)) {
-                return new RejectWith('floor')
-            }
-            // The native walk answers a missing or non-directory parent as a missing leaf, and a link anywhere as `link`.
-            for (let i = 1; i < segments.length; i++) {
-                const parent = this.at(segments.slice(0, i).join('/'))
-                if (!parent || parent.kind === 'file') {
-                    return new RejectWith('not-found')
-                }
-                if (parent.kind === 'link') {
-                    return new RejectWith('link')
-                }
-            }
-            const node = this.at(fields.rel)
-            if (!node || node.kind === 'dir') {
-                return new RejectWith('not-found')
-            }
-            if (node.kind === 'link') {
-                return new RejectWith('link')
-            }
+            const node = this.readable(fields.rel)
             return { hash: sha256(node.bytes), size: node.bytes.byteLength, mode: this.nullMode ? null : node.perm & 0o777 }
         } catch (error) {
             if (error instanceof Refusal) {
@@ -579,7 +590,59 @@ export class FolderWriteFake {
             throw error
         }
     }
+
+    /**
+     * `folder_read_many` in the native order (walk.rs `read_many`): a request over the limits is `invalid` as a whole; each
+     * rel is judged in turn, a file over `perFile` is `too-large`, a file over what remains of `total` is `too-large` and ends
+     * the reads, and every later rel is `too-large` too. The bytes are the node's own, never a text round trip.
+     */
+    private readManyReply(args: unknown): FolderAnswer {
+        const fields = asRecord(args)
+        const limits = asRecord(fields?.options)
+        if (!fields || typeof fields.root !== 'string' || !this.consented.has(fields.root)) {
+            return new RejectWith('not-consented')
+        }
+        if (!Array.isArray(fields.rels) || !fields.rels.every((rel) => typeof rel === 'string') || !limits
+            || typeof limits.perFile !== 'number' || typeof limits.total !== 'number') {
+            return new RejectWith('invalid')
+        }
+        const rels = fields.rels as string[]
+        if (rels.length > READ_MANY_RELS || limits.perFile > READ_MANY_PER_FILE || limits.total > READ_MANY_TOTAL) {
+            return new RejectWith('invalid')
+        }
+        const files: FrameFile[] = []
+        let truncated = false
+        let used = 0
+        for (const rel of rels) {
+            if (truncated) {
+                files.push({ rel, code: 'too-large' })
+                continue
+            }
+            try {
+                const node = this.readable(rel)
+                if (node.bytes.byteLength > limits.perFile) {
+                    files.push({ rel, code: 'too-large' })
+                } else if (node.bytes.byteLength > limits.total - used) {
+                    truncated = true
+                    files.push({ rel, code: 'too-large' })
+                } else {
+                    used += node.bytes.byteLength
+                    files.push({ rel, bytes: node.bytes.slice() })
+                }
+            } catch (error) {
+                if (!(error instanceof Refusal)) {
+                    throw error
+                }
+                files.push({ rel, code: error.code })
+            }
+        }
+        return readManyFrame(files, truncated)
+    }
 }
+
+const READ_MANY_RELS = 256
+const READ_MANY_PER_FILE = 5 * 1024 * 1024
+const READ_MANY_TOTAL = 32 * 1024 * 1024
 
 /** The argument order of the fingerprint, as the native structs serialize them. */
 const FIELD_ORDER: Record<string, string[]> = {

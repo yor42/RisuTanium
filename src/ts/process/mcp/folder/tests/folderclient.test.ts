@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Database } from 'src/ts/storage/database.svelte'
 import { newToolLoop, denyListedToolContent, FOLDER_NO_EXACT_FILE_TEXT, folderMissingToolContent, refusedToolContent, type ToolLoopState } from '../../../request/toolLoop'
 import type { RPCToolCallContent } from '../../mcplib'
+import { NOT_APPROVED } from '../../risuaccess/approvalBinding'
 import { FolderClient, FOLDER_READ_TOOLS } from '../../folderclient'
 import { installFolderWire, readManyFrame, RejectWith, type FolderWire } from './folderWire'
 
@@ -82,9 +83,16 @@ describe('the client lists nothing and acts only on the run folder', () => {
         expect(fw.calls).toEqual([])
     })
 
-    test('(NR) a tool this client does not run, a write among them, is refused with no folder command', async () => {
-        for (const name of ['folder_write', 'folder_edit', 'folder_move', 'folder_delete', 'nothing', '__proto__', 'constructor']) {
+    test('(NR) a tool this client does not run is refused with no folder command', async () => {
+        for (const name of ['nothing', '__proto__', 'constructor']) {
             expect(await call(name, { path: 'a.txt', text: 'x' }), name).toEqual(refusedToolContent(name))
+        }
+        expect(fw.calls).toEqual([])
+    })
+
+    test('(NR) a write tool with no approval binding is not approved and sends no folder command', async () => {
+        for (const name of ['folder_write', 'folder_edit', 'folder_move', 'folder_delete']) {
+            expect(await call(name, { path: 'a.txt', text: 'x' }), name).toEqual([{ type: 'text', text: NOT_APPROVED }])
         }
         expect(fw.calls).toEqual([])
     })

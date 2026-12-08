@@ -61,6 +61,7 @@ import { resetToolGrantsForTests } from '../toolGrants'
 import { resetServerChatGrantsForTests } from '../serverChatGrants.svelte'
 import { bindFolder, resetFolderConsentForTests } from '../folder/folderConsent'
 import { installFolderWire, type FolderWire } from '../folder/tests/folderWire'
+import { FolderWriteFake } from '../folder/tests/folderWriteFake'
 
 const WS = 'internal:workspace'
 const FOLDER = 'internal:folder'
@@ -219,6 +220,8 @@ describe('V5 a folder call never reaches the approval slot', () => {
         seed(undefined)
         resetFolderConsentForTests()
         fw = installFolderWire('windows')
+        // The preview of a folder write reads the target, so every row reaches the dialog over a seeded folder.
+        new FolderWriteFake(CANON).file('a.txt', 'x\n').attach(fw)
         await bindFolder('ws1', CANON)
     })
 
@@ -240,6 +243,7 @@ describe('V5 a folder call never reaches the approval slot', () => {
         h.slot = createApprovalSlot({ armed: true, advisors: [advisor] })
         expect(await call(folderLoop(), name, args, FOLDER)).toBeNull()
         expect(h.asked).toHaveLength(1)
+        expect(h.asked[0].view?.folder).toBeDefined()
         expect(advisor).not.toHaveBeenCalled()
         expect(consultApprovalSlot).not.toHaveBeenCalled()
         expect(vias).toEqual(['dialog'])
@@ -252,6 +256,7 @@ describe('V5 a folder call never reaches the approval slot', () => {
         h.slot = { consult }
         expect(await call(folderLoop(), name, args, FOLDER)).toBeNull()
         expect(h.asked).toHaveLength(1)
+        expect(h.asked[0].view?.folder).toBeDefined()
         expect(consult).not.toHaveBeenCalled()
         expect(consultApprovalSlot).not.toHaveBeenCalled()
         expect(vias).toEqual(['dialog'])
@@ -275,6 +280,7 @@ describe('V5 a folder call never reaches the approval slot', () => {
         h.slot = createApprovalSlot({ armed: true, advisors: [advisor] })
         expect(await call(folderLoop(), 'folder_write', FOLDER_WRITE, FOLDER)).toBeNull()
         expect(h.asked).toHaveLength(1)
+        expect(h.asked[0].view?.folder).toBeDefined()
         expect(advisor).not.toHaveBeenCalled()
         expect(consultApprovalSlot).not.toHaveBeenCalled()
         expect(vias).toEqual(['dialog'])
@@ -287,6 +293,7 @@ describe('V5 a folder call never reaches the approval slot', () => {
         h.slot = { consult }
         expect(await call(folderLoop(), 'folder_write', FOLDER_WRITE, FOLDER)).toBeNull()
         expect(h.asked).toHaveLength(1)
+        expect(h.asked[0].view?.folder).toBeDefined()
         expect(consult).not.toHaveBeenCalled()
         expect(consultApprovalSlot).not.toHaveBeenCalled()
         expect(vias).toEqual(['dialog'])
