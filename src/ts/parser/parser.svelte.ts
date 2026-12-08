@@ -49,15 +49,7 @@ const markdownItOptions = {
 }
 
 const md = markdownit(markdownItOptions)
-const mdHighlight = markdownit({
-    highlight: function (str, lang) {
-        if(lang){
-            return `<pre-hljs-placeholder lang="${lang}">`+ str +'</pre-hljs-placeholder>';
-        }
-        return ''
-    },
-    ...markdownItOptions
-})
+const mdHighlight = markdownit(markdownItOptions)
 
 // Renders text that is not markup: html:false makes markdown-it escape `<`, and
 // the entity rule is off so `&name;` stays text.
@@ -80,6 +72,22 @@ for (const renderer of [md.renderer, mdHighlight.renderer]) {
             return env.omitMarkdownBreakNewline ? html.replace(/\n$/, '') : html
         }
     }
+}
+
+// A fenced block with a language becomes a marker-delimited span when the render carries
+// a capture; renderHighlightableMarkdown turns each span into its final block. The language
+// is read the way markdown-it reads it and is kept in the capture, never in the markup.
+const defaultFence = mdHighlight.renderer.rules.fence!
+mdHighlight.renderer.rules.fence = (tokens, index, options, env, self) => {
+    const token = tokens[index]
+    const info = token.info ? mdHighlight.utils.unescapeAll(token.info).trim() : ''
+    const lang = info ? info.split(/(\s+)/g)[0] : ''
+    const capture: FenceCapture | undefined = env?.fenceCapture
+    if(!capture || !lang){
+        return defaultFence(tokens, index, options, env, self)
+    }
+    const captured = capture.langs.push(lang) - 1
+    return fenceStartMarker(capture.nonce, captured) + token.content + fenceEndMarker(capture.nonce, captured) + '\n'
 }
 
 type Purifier = typeof DOMPurify
@@ -229,7 +237,7 @@ export function risuEscape(text:string){
     })
 }
 
-function renderMarkdown(md:markdownit, data:string, { literalText = false, forTranslation = false } = {}){
+function renderMarkdown(md:markdownit, data:string, { literalText = false, forTranslation = false, fenceCapture = undefined as FenceCapture | undefined } = {}){
     let quotes = ['“', '”', '‘', '’']
     if(DBState.db?.customQuotes){
         quotes = DBState.db.customQuotesData ?? quotes
@@ -273,7 +281,7 @@ function renderMarkdown(md:markdownit, data:string, { literalText = false, forTr
     const db = DBState.db
     const omitMarkdownBreakNewline = forTranslation && db.combineTranslation &&
         db.translatorType !== 'llm' && !(db.translatorType === 'bergamot' && db.htmlTranslation)
-    let text = risuUnescape(md.render(data.replace(/“|”/g, '"').replace(/‘|’/g, "'"), { omitMarkdownBreakNewline }))
+    let text = risuUnescape(md.render(data.replace(/“|”/g, '"').replace(/‘|’/g, "'"), { omitMarkdownBreakNewline, fenceCapture }))
 
     if(literalText){
         // Inside a tag (attribute values) the raw match is always escaped text.
@@ -317,202 +325,255 @@ function renderMarkdown(md:markdownit, data:string, { literalText = false, forTr
     return text
 }
 
+/**
+ * Fence bodies are rendered by the markdown-it fence rule as marker-delimited spans
+ * carrying a per-render nonce; the language of each span lives only in `langs`.
+ */
+interface FenceCapture {
+    nonce: string
+    langs: string[]
+}
+
+function fenceStartMarker(nonce:string, index:number){
+    return `<risu-fence-start:${nonce}:${index}>`
+}
+
+function fenceEndMarker(nonce:string, index:number){
+    return `</risu-fence-end:${nonce}:${index}>`
+}
+
+// Returns the final markup for one code block. Every path escapes `code`: a
+// language that cannot be used, a module that fails to load and a highlight
+// error all give the plain escaped block, never the raw body.
+async function highlightBlock(rawLang:string, code:string):Promise<string>{
+    const plainBlock = () => `<pre><code>${md.utils.escapeHtml(code)}</code></pre>`
+    try {
+        if(!/^[A-Za-z0-9_+#.-]+$/.test(rawLang)){
+            return plainBlock()
+        }
+        let lang = rawLang
+        //import language if not already loaded
+        //we do not refactor this to a function because we want to keep vite to only import the languages that are needed
+        let languageModule: typeof import('highlight.js/lib/languages/*')|null = null
+        let fileExt = ''
+
+        switch(lang){
+            case 'bash':{
+                fileExt = 'sh'
+                lang = 'bash'
+                if(!hljs.getLanguage('bash')){
+                    languageModule = await import('highlight.js/lib/languages/bash')
+                }
+                break
+            }
+            case 'c':
+            case 'cpp':{
+                fileExt = lang
+                lang = 'cpp'
+                if(!hljs.getLanguage('cpp')){
+                    languageModule = await import('highlight.js/lib/languages/cpp')
+                }
+                break
+            }
+            case 'cs':
+            case 'csharp':{
+                fileExt = 'cs'
+                lang = 'csharp'
+                if(!hljs.getLanguage('csharp')){
+                    languageModule = await import('highlight.js/lib/languages/csharp')
+                }
+                break
+            }
+            case 'css':{
+                fileExt = 'css'
+                lang = 'css'
+                if(!hljs.getLanguage('css')){
+                    languageModule = await import('highlight.js/lib/languages/css')
+                }
+                break
+            }
+            case 'dart':{
+                fileExt = 'dart'
+                lang = 'dart'
+                if(!hljs.getLanguage('dart')){
+                    languageModule = await import('highlight.js/lib/languages/dart')
+                }
+                break
+            }
+            case 'html':
+            case 'svg':
+            case 'xml':{
+                fileExt = lang
+                lang = 'xml'
+                if(!hljs.getLanguage('xml')){
+                    languageModule = await import('highlight.js/lib/languages/xml')
+                }
+                break
+            }
+            case 'java':{
+                fileExt = 'java'
+                lang = 'java'
+                if(!hljs.getLanguage('java')){
+                    languageModule = await import('highlight.js/lib/languages/java')
+                }
+                break
+            }
+            case 'js':
+            case 'jsx':
+            case 'javascript':{
+                fileExt = 'js'
+                lang = 'javascript'
+                if(!hljs.getLanguage('javascript')){
+                    languageModule = await import('highlight.js/lib/languages/javascript')
+                }
+                break
+            }
+            case 'json':{
+                fileExt = 'json'
+                lang = 'json'
+                if(!hljs.getLanguage('json')){
+                    languageModule = await import('highlight.js/lib/languages/json')
+                }
+                break
+            }
+            case 'lua':{
+                fileExt = 'lua'
+                lang = 'lua'
+                if(!hljs.getLanguage('lua')){
+                    languageModule = await import('highlight.js/lib/languages/lua')
+                }
+                break
+            }
+            case 'markdown':
+            case 'md':{
+                fileExt = 'md'
+                lang = 'markdown'
+                if(!hljs.getLanguage('markdown')){
+                    languageModule = await import('highlight.js/lib/languages/markdown')
+                }
+                break
+            }
+            case 'py':
+            case 'python':{
+                fileExt = 'py'
+                lang = 'python'
+                if(!hljs.getLanguage('python')){
+                    languageModule = await import('highlight.js/lib/languages/python')
+                }
+                break
+            }
+            case 'rust':{
+                fileExt = 'rs'
+                lang = 'rust'
+                if(!hljs.getLanguage('rust')){
+                    languageModule = await import('highlight.js/lib/languages/rust')
+                }
+                break
+            }
+            case 'shell':{
+                fileExt = 'sh'
+                lang = 'shell'
+                if(!hljs.getLanguage('shell')){
+                    languageModule = await import('highlight.js/lib/languages/shell')
+                }
+                break
+            }
+            case 'ts':
+            case 'tsx':
+            case 'typescript':{
+                fileExt = 'ts'
+                lang = 'typescript'
+                if(!hljs.getLanguage('typescript')){
+                    languageModule = await import('highlight.js/lib/languages/typescript')
+                }
+                break
+            }
+            case 'txt':
+            case 'vtt':{
+                fileExt = lang
+                lang = 'plaintext'
+                if(!hljs.getLanguage('plaintext')){
+                    languageModule = await import('highlight.js/lib/languages/plaintext')
+                }
+                break
+            }
+            case 'yaml':{
+                fileExt = 'yml'
+                lang = 'yaml'
+                if(!hljs.getLanguage('yaml')){
+                    languageModule = await import('highlight.js/lib/languages/yaml')
+                }
+                break
+            }
+            case 'risuerror':{
+                lang = 'error'
+                fileExt = 'error'
+                break
+            }
+            default:{
+                lang = 'none'
+                fileExt = 'none'
+            }
+        }
+        if(languageModule){
+            hljs.registerLanguage(lang, languageModule.default)
+        }
+        if(lang === 'none'){
+            return plainBlock()
+        }
+        if(lang === 'error'){
+            return `<div class="risu-error"><h1>${language.error}</h1>${md.utils.escapeHtml(code)}</div>`
+        }
+        const highlighted = hljs.highlight(code, {
+            language: lang,
+            ignoreIllegals: true
+        }).value
+        return `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`
+    } catch (error) {
+        return plainBlock()
+    }
+}
+
 async function renderHighlightableMarkdown(data:string, forTranslation = false) {
-    let rendered = renderMarkdown(mdHighlight, data, { forTranslation })
-    const highlightPlaceholders = rendered.match(/<pre-hljs-placeholder lang="(.+?)">(.+?)<\/pre-hljs-placeholder>/gms)
-    if (!highlightPlaceholders){
-        return rendered
+    const nonceBytes = new Uint8Array(16)
+    crypto.getRandomValues(nonceBytes)
+    const capture: FenceCapture = {
+        nonce: Array.from(nonceBytes, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+        langs: [],
+    }
+    let rendered = renderMarkdown(mdHighlight, data, { forTranslation, fenceCapture: capture })
+
+    if(capture.langs.length > 0){
+        // The spans are cut out by position and the pieces joined, never substituted
+        // through String.replace, so no code text can be read as a replacement pattern.
+        // A missing marker or a leftover nonce shows the whole render as escaped text.
+        let assembled = ''
+        let cursor = 0
+        for(let index = 0; index < capture.langs.length; index++){
+            const startMarker = fenceStartMarker(capture.nonce, index)
+            const endMarker = fenceEndMarker(capture.nonce, index)
+            const start = rendered.indexOf(startMarker, cursor)
+            const end = start < 0 ? -1 : rendered.indexOf(endMarker, start + startMarker.length)
+            if(start < 0 || end < 0){
+                return md.utils.escapeHtml(rendered)
+            }
+            assembled += rendered.slice(cursor, start)
+                + await highlightBlock(capture.langs[index], rendered.slice(start + startMarker.length, end))
+            cursor = end + endMarker.length
+        }
+        assembled += rendered.slice(cursor)
+        if(assembled.includes(capture.nonce)){
+            return md.utils.escapeHtml(rendered)
+        }
+        rendered = assembled
     }
 
-    for (const placeholder of highlightPlaceholders){
-        try {
-            let lang = placeholder.match(/lang="(.+?)"/)?.[1]
-            const code = placeholder.match(/<pre-hljs-placeholder lang=".+?">(.+?)<\/pre-hljs-placeholder>/ms)?.[1]
-            if (!lang || !code){
-                continue
-            }
-            //import language if not already loaded
-            //we do not refactor this to a function because we want to keep vite to only import the languages that are needed
-            let languageModule: typeof import('highlight.js/lib/languages/*')|null = null
-            let fileExt = ''
-
-            switch(lang){
-                case 'bash':{
-                    fileExt = 'sh'
-                    lang = 'bash'
-                    if(!hljs.getLanguage('bash')){
-                        languageModule = await import('highlight.js/lib/languages/bash')
-                    }
-                    break
-                }
-                case 'c':
-                case 'cpp':{
-                    fileExt = lang
-                    lang = 'cpp'
-                    if(!hljs.getLanguage('cpp')){
-                        languageModule = await import('highlight.js/lib/languages/cpp')
-                    }
-                    break
-                }
-                case 'cs':
-                case 'csharp':{
-                    fileExt = 'cs'
-                    lang = 'csharp'
-                    if(!hljs.getLanguage('csharp')){
-                        languageModule = await import('highlight.js/lib/languages/csharp')
-                    }
-                    break
-                }
-                case 'css':{
-                    fileExt = 'css'
-                    lang = 'css'
-                    if(!hljs.getLanguage('css')){
-                        languageModule = await import('highlight.js/lib/languages/css')
-                    }
-                    break
-                }
-                case 'dart':{
-                    fileExt = 'dart'
-                    lang = 'dart'
-                    if(!hljs.getLanguage('dart')){
-                        languageModule = await import('highlight.js/lib/languages/dart')
-                    }
-                    break
-                }
-                case 'html':
-                case 'svg':
-                case 'xml':{
-                    fileExt = lang
-                    lang = 'xml'
-                    if(!hljs.getLanguage('xml')){
-                        languageModule = await import('highlight.js/lib/languages/xml')
-                    }
-                    break
-                }
-                case 'java':{
-                    fileExt = 'java'
-                    lang = 'java'
-                    if(!hljs.getLanguage('java')){
-                        languageModule = await import('highlight.js/lib/languages/java')
-                    }
-                    break
-                }
-                case 'js':
-                case 'jsx':
-                case 'javascript':{
-                    fileExt = 'js'
-                    lang = 'javascript'
-                    if(!hljs.getLanguage('javascript')){
-                        languageModule = await import('highlight.js/lib/languages/javascript')
-                    }
-                    break
-                }
-                case 'json':{
-                    fileExt = 'json'
-                    lang = 'json'
-                    if(!hljs.getLanguage('json')){
-                        languageModule = await import('highlight.js/lib/languages/json')
-                    }
-                    break
-                }
-                case 'lua':{
-                    fileExt = 'lua'
-                    lang = 'lua'
-                    if(!hljs.getLanguage('lua')){
-                        languageModule = await import('highlight.js/lib/languages/lua')
-                    }
-                    break
-                }
-                case 'markdown':
-                case 'md':{
-                    fileExt = 'md'
-                    lang = 'markdown'
-                    if(!hljs.getLanguage('markdown')){
-                        languageModule = await import('highlight.js/lib/languages/markdown')
-                    }
-                    break
-                }
-                case 'py':
-                case 'python':{
-                    fileExt = 'py'
-                    lang = 'python'
-                    if(!hljs.getLanguage('python')){
-                        languageModule = await import('highlight.js/lib/languages/python')
-                    }
-                    break
-                }
-                case 'rust':{
-                    fileExt = 'rs'
-                    lang = 'rust'
-                    if(!hljs.getLanguage('rust')){
-                        languageModule = await import('highlight.js/lib/languages/rust')
-                    }
-                    break
-                }
-                case 'shell':{
-                    fileExt = 'sh'
-                    lang = 'shell'
-                    if(!hljs.getLanguage('shell')){
-                        languageModule = await import('highlight.js/lib/languages/shell')
-                    }
-                    break
-                }
-                case 'ts':
-                case 'tsx':
-                case 'typescript':{
-                    fileExt = 'ts'
-                    lang = 'typescript'
-                    if(!hljs.getLanguage('typescript')){
-                        languageModule = await import('highlight.js/lib/languages/typescript')
-                    }
-                    break
-                }
-                case 'txt':
-                case 'vtt':{
-                    fileExt = lang
-                    lang = 'plaintext'
-                    if(!hljs.getLanguage('plaintext')){
-                        languageModule = await import('highlight.js/lib/languages/plaintext')
-                    }
-                    break
-                }
-                case 'yaml':{
-                    fileExt = 'yml'
-                    lang = 'yaml'
-                    if(!hljs.getLanguage('yaml')){
-                        languageModule = await import('highlight.js/lib/languages/yaml')
-                    }
-                    break
-                }
-                case 'risuerror':{
-                    lang = 'error'
-                    fileExt = 'error'
-                    break
-                }
-                default:{
-                    lang = 'none'
-                    fileExt = 'none'
-                }
-            }
-            if(languageModule){
-                hljs.registerLanguage(lang, languageModule.default)
-            }
-            if(lang === 'none'){
-                rendered = rendered.replace(placeholder, `<pre><code>${md.utils.escapeHtml(code)}</code></pre>`)
-            }
-            else if(lang === 'error'){
-                rendered = rendered.replace(placeholder, `<div class="risu-error"><h1>${language.error}</h1>${md.utils.escapeHtml(code)}</div>`)
-            }
-            else{
-                const highlighted = hljs.highlight(code, {
-                    language: lang,
-                    ignoreIllegals: true
-                }).value
-                rendered = rendered.replace(placeholder, `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`)   
-            }
-        } catch (error) {
-            
-        }
+    // Placeholder tags that are literal text (typed, or `{{codeblock}}` output) still use the tag form.
+    const placeholders = Array.from(rendered.matchAll(/<pre-hljs-placeholder lang="(.+?)">(.+?)<\/pre-hljs-placeholder>/gms))
+    for (const placeholder of placeholders){
+        const html = await highlightBlock(placeholder[1], placeholder[2])
+        // A function replacer keeps `$` sequences in the code literal.
+        rendered = rendered.replace(placeholder[0], () => html)
     }
 
     return rendered
