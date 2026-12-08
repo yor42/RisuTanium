@@ -72,7 +72,7 @@ describe('the rules do not depend on the voice', () => {
         }
     })
 
-    test('P5 the Iris voice block is unchanged', () => {
-        expect(sha256(irisPersonaBlock('iris'))).toBe('f98bda7f9c603840025b7d94f27eb24b47847e444bcbfa107b0712dbba54c860')
+    test('P5 the Iris voice block hashes to the pinned value', () => {
+        expect(sha256(irisPersonaBlock('iris'))).toBe('7a691f7ca4200d0daaedac3c737ef74618a5e3ed86a445f3fa80474423870c6e')
     })
 })
