@@ -119,7 +119,7 @@ await (async function() {
     const setIv = setInterval;
     const perfNow = performance.now.bind(performance);
 
-    // Longest stretch the page's own timer ran late since the last heartbeat answer. A busy plugin delays this timer,
+    // Longest gap between two runs of the page's own 1 s timer since the last heartbeat answer. A busy plugin delays this timer,
     // and the host timer too where both share one thread, so the stall is still seen after the host ping missed it.
     // Timing starts at the first ping, so a plugin nobody watches pays nothing.
     let stallMs = 0;
@@ -131,8 +131,11 @@ await (async function() {
         setIv(() => {
             const t = perfNow();
             if (doc.visibilityState === 'hidden') { last = t; return; }
-            const late = t - last - 1000;
-            if (late > stallMs) stallMs = late;
+            const gap = t - last;
+            // The whole gap, not the lateness past the 1 s period: a block that starts mid-period delays this timer by
+            // only (block - up to 1 s), so a 3 s block would read as 2 s and never reach the 3 s slow limit. The gap is
+            // at least the block, so the report errs high by under one period and never misses a stall of the limit.
+            if (gap > 1000 && gap > stallMs) stallMs = gap;
             last = t;
         }, 1000);
     }
