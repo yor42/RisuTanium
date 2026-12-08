@@ -1,0 +1,9 @@
+{
+ "note": "A2 development freeze only; not a bar freeze",
+ "renderVersion": "j1.1",
+ "renderHash": "389478f5d678accb2be660a1f71efa8272c5d20c106a36781f074bd88a3159bb",
+ "fixtureSha256": "2565b1fc286ca762ed1071a7eef1c8aa311b8a00edb6d03b0c91b1576319f78d",
+ "bankHash": "9ccf7ae073bfe0c1e9ef06d2cfcd96202d810d503b8b79aaf43523aec27265d7",
+ "seed": 5283,
+ "itemCount": 819
+}
