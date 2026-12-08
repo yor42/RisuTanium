@@ -31,6 +31,8 @@ type CachedToken = {
     token: string
     /** Null when the server named no lifetime: the token is used until a 401. */
     expiresAt: number | null
+    /** The lifetime the server granted; the reuse margin never exceeds half of it. */
+    lifetimeMs: number
     fromRefresh: boolean
     proven: boolean
 }
@@ -108,7 +110,7 @@ export function liveCheck(entryId: string, boundUrl: string): OAuthBinding | nul
 }
 
 function fresh(cached: CachedToken): boolean {
-    return cached.expiresAt === null || Date.now() < cached.expiresAt - EXPIRY_MARGIN_MS
+    return cached.expiresAt === null || Date.now() < cached.expiresAt - Math.min(EXPIRY_MARGIN_MS, cached.lifetimeMs / 2)
 }
 
 function slotId(entryId: string, use: OAuthSlotUse): string {
@@ -200,6 +202,7 @@ async function runRefresh(entryId: string, flight: Flight): Promise<BearerOutcom
         binding,
         token: parsed.accessToken,
         expiresAt: parsed.expiresIn === undefined ? null : Date.now() + parsed.expiresIn * 1000,
+        lifetimeMs: (parsed.expiresIn ?? 0) * 1000,
         fromRefresh: true,
         proven: false,
     })
@@ -351,6 +354,7 @@ export function completeSignIn(entryId: string, start: SignInStart, result: Sign
         binding: { ...result.binding },
         token: result.accessToken,
         expiresAt: result.expiresIn === undefined ? null : Date.now() + result.expiresIn * 1000,
+        lifetimeMs: (result.expiresIn ?? 0) * 1000,
         fromRefresh: false,
         proven: false,
     })

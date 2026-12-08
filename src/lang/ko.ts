@@ -5815,6 +5815,7 @@ export const languageKorean = {
                 secretSaved: "저장됨",
                 secretNotSet: "설정 안 됨",
                 secretReenter: "다시 입력",
+                secretChanged: "변경됨",
                 clearSecret: "지우기",
                 addSecret: "비밀 값 추가",
                 removeRow: "제거",

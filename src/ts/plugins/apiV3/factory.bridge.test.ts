@@ -1557,7 +1557,7 @@ describe('guest heartbeat and payload cap', () => {
         expect(guest.posted.slice(before).some((m) => m.type === 'CALL_ROOT' && m.method === 'setArgument')).toBe(false)
     })
 
-    test('R-hb4: a pong reports how late the page timer ran since the last answer, and resets it', async () => {
+    test('R-hb4: a pong reports the longest gap of the page timer since the last answer, and resets it', async () => {
         vi.useFakeTimers()
         let clock = 0
         vi.spyOn(performance, 'now').mockImplementation(() => clock)
@@ -1571,8 +1571,48 @@ describe('guest heartbeat and payload cap', () => {
             const pongs = guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')
             expect(pongs.map((m) => m.seq)).toEqual([1, 2, 3])
             expect(pongs[0].stallMs).toBe(0)
-            expect(pongs[1].stallMs).toBe(6000)
+            expect(pongs[1].stallMs).toBe(7000)
             expect(pongs[2].stallMs).toBe(0)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('R-hb5: a 3.0 to 3.5 s block reaches the slow limit at every phase of the 1 s page timer', async () => {
+        const { HEARTBEAT_SLOW_MS } = await import('./pluginWatchdog')
+        vi.useFakeTimers()
+        let clock = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => clock)
+        try {
+            for (const blockMs of [3000, 3250, 3500]) {
+                for (const phaseMs of [0, 250, 500, 750, 999]) {
+                    clock = 0
+                    const guest = await startGuest()
+                    await guest.deliver({ type: 'HEARTBEAT_PING', seq: 1 })
+                    // The previous timer run was at 0; the block starts `phaseMs` later and delays the next run.
+                    clock = phaseMs + blockMs
+                    vi.advanceTimersByTime(1000)
+                    await guest.deliver({ type: 'HEARTBEAT_PING', seq: 2 })
+                    const pong = guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')[1]
+                    expect(pong.stallMs as number, `block ${blockMs} phase ${phaseMs}`).toBeGreaterThanOrEqual(HEARTBEAT_SLOW_MS)
+                }
+            }
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    test('G-hb5: a timer run that is on time or a little late reports no stall', async () => {
+        vi.useFakeTimers()
+        let clock = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => clock)
+        try {
+            const guest = await startGuest()
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 1 })
+            clock = 1000
+            vi.advanceTimersByTime(1000)
+            await guest.deliver({ type: 'HEARTBEAT_PING', seq: 2 })
+            expect(guest.posted.filter((m) => m.type === 'HEARTBEAT_PONG')[1].stallMs).toBe(0)
         } finally {
             vi.useRealTimers()
         }

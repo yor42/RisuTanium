@@ -388,3 +388,26 @@ describe('U15 (CG, post-flip guard): the History render of a Hybrid record with 
         expect(JSON.stringify(getSavedConversation('r1'))).toBe(before)
     })
 })
+
+describe('server notices are rendered (NM, #1602)', () => {
+    test('every notice of the last listing shows its text, needsSignIn and desktopOnly included, and a new conversation clears them', async () => {
+        const servers = language.utility.servers
+        utilityConversation.serverNotices = [
+            { key: 'needsSignIn:a', text: servers.needsSignIn('Docs') },
+            { key: 'desktopOnly:b', text: servers.desktopOnly('Filesystem') },
+            { key: 'redirectRefused:c', text: servers.redirectRefused('Moved') },
+        ]
+        const root = open()
+        const items = Array.from(root.querySelectorAll('[data-testid="utility-server-notice"]')).map((item) => item.textContent)
+        expect(items).toEqual([servers.needsSignIn('Docs'), servers.desktopOnly('Filesystem'), servers.redirectRefused('Moved')])
+        utilityConversation.serverNotices = []
+        flushSync()
+        expect(root.querySelector('[data-testid="utility-server-notices"]')).toBeNull()
+    })
+
+    test('two notices with the same key both render', () => {
+        utilityConversation.serverNotices = [{ key: 'k', text: 'one' }, { key: 'k', text: 'two' }]
+        const root = open()
+        expect(root.querySelectorAll('[data-testid="utility-server-notice"]')).toHaveLength(2)
+    })
+})

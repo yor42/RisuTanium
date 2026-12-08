@@ -5827,6 +5827,7 @@ export const languageSpanish = {
                 secretSaved: "Guardado",
                 secretNotSet: "Sin definir",
                 secretReenter: "Volver a introducir",
+                secretChanged: "Cambiado",
                 clearSecret: "Borrar",
                 addSecret: "Añadir secreto",
                 removeRow: "Quitar",

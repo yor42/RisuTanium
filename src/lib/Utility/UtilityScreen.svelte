@@ -438,6 +438,14 @@
             </div>
         {/if}
 
+        {#if utilityConversation.serverNotices.length > 0}
+            <ul class="flex flex-col gap-1 text-sm text-textcolor2" data-testid="utility-server-notices">
+                {#each utilityConversation.serverNotices as serverNotice, index (index)}
+                    <li class="min-w-0 break-words" data-testid="utility-server-notice">{serverNotice.text}</li>
+                {/each}
+            </ul>
+        {/if}
+
         {#if workspaceGone}
             <div class="rounded-md border border-draculared p-2 text-draculared" role="alert" data-testid="utility-readonly-workspace">{language.utility.readOnlyWorkspaceGone}</div>
         {:else if utilityConversation.readOnly !== null}

@@ -5814,6 +5814,7 @@ export const languageVietnamese = {
                 secretSaved: "Đã lưu",
                 secretNotSet: "Chưa đặt",
                 secretReenter: "Nhập lại",
+                secretChanged: "Đã thay đổi",
                 clearSecret: "Xóa trắng",
                 addSecret: "Thêm bí mật",
                 removeRow: "Xóa",
