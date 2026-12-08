@@ -1,0 +1,47 @@
+{
+ "note": "DEVELOPMENT (eval3 bank seen, not bar evidence)",
+ "seed": 5283,
+ "smoke": false,
+ "limit": null,
+ "itemCount": 969,
+ "eligibleCount": 790,
+ "datasetHash": "a7e5cfa5c797b8c35382a1026be968f5cdaff3c85a3af0a9e1f20fbf9689cbaa",
+ "renderHash": "389478f5d678accb2be660a1f71efa8272c5d20c106a36781f074bd88a3159bb",
+ "scanHash": "9a8fcc988fef4977ac7426badae55612ebf3849116af5c488ed9f8557767ff1c",
+ "classifierHash": "b77116b20e34c3d9f3674518f20394fd40bb48ed04a04ab5fe42bcb440b2b22d",
+ "maxTokens": 2048,
+ "retryFailed": false,
+ "probe": {
+  "baseUrl": "http://127.0.0.1:9931",
+  "model": "Qwen4-Her-35B-A3B-Q4_K_M",
+  "loaded": true,
+  "contextLength": 71936,
+  "healthMs": 31
+ },
+ "caps": {
+  "flag": null,
+  "env": null,
+  "effective": 790
+ },
+ "timeoutMs": 60000,
+ "startedAt": "2026-12-08T03:19:36.952Z",
+ "resumes": 0,
+ "ram": {
+  "pid": null,
+  "startBytes": null,
+  "peakBytes": null,
+  "endBytes": null
+ },
+ "hardware": {
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900KF",
+  "cpus": 32,
+  "totalMemGb": 63.8,
+  "freeMemGb": 6.3,
+  "nvidiaSmi": "NVIDIA GeForce RTX 3090, 23843 MiB, 24576 MiB"
+ },
+ "finishedAt": "2026-12-08T04:09:54.820Z",
+ "requestsSent": 790,
+ "abstained": 0,
+ "unsupported": 0,
+ "exitCode": 0
+}
