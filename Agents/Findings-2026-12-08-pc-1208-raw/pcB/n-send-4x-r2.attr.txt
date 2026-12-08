@@ -1,0 +1,37 @@
+== n-send-4x-r2.heapprofile total 194.81 MB
+  54.55 MB 28%  get @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:289
+  19.26 MB 9.9%  replaceThoughtsBlocks @ src/ts/parser/thoughts.ts:11
+  14.97 MB 7.7%  ownKeys @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:481
+  10.84 MB 5.6%  getOwnPropertyDescriptor @ (native)
+  10.13 MB 5.2%  keys @ (native)
+  6.94 MB 3.6%  getOwnPropertyDescriptor @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:329
+  6.72 MB 3.4%  clone @ node_modules/.pnpm/dompurify@3.4.17/node_modules/dompurify/dist/purify.es.mjs:212
+  4.3 MB 2.2%  next @ (native)
+  3.55 MB 1.8%  (anon) @ src/ts/process/lorebook.svelte.ts:298
+  3.37 MB 1.7%  #h @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/reactivity/batch.js:465
+  2.73 MB 1.4%  clone @ node_modules/.pnpm/rfdc@1.4.1/node_modules/rfdc/index.js:49
+  2.5 MB 1.3%  plainValue @ src/ts/storage/store2/codec/normalize.ts:39
+  2.4 MB 1.2%  entries @ (native)
+  2.02 MB 1%  searchMatch @ src/ts/process/lorebook.svelte.ts:275
+  2 MB 1%  updateChatBody @ src/lib/ChatScreens/Chats.svelte:154
+  1.96 MB 1%  runScriptPass @ src/ts/process/scripts.ts:437
+  1.96 MB 1%  Map @ (native)
+  1.72 MB 0.9%  values @ (native)
+  1.72 MB 0.9%  join @ (native)
+  1.7 MB 0.9%  (anon) @ src/ts/storage/store2/codec/normalize.ts:109
+  -- total (app)
+  47.92 MB 24.6%  sendChatBody @ src/ts/process/index.svelte.ts:945
+  47.31 MB 24.3%  runScriptPass @ src/ts/process/scripts.ts:437
+  34.56 MB 17.7%  loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182
+  34.52 MB 17.7%  ParseMarkdown @ src/ts/parser/parser.svelte.ts:1003
+  26.61 MB 13.7%  getLabelledModuleTriggers @ src/ts/process/modules.ts:1106
+  23.1 MB 11.9%  processScriptFull @ src/ts/process/scripts.ts:411
+  22.47 MB 11.5%  runLuaEditTrigger @ src/ts/process/scriptings.ts:1935
+  22.45 MB 11.5%  netDecision @ src/ts/storage/store2/saveLoop.ts:2344
+  20.41 MB 10.5%  verdictOfYielding @ src/ts/storage/store2/saveEncoder.ts:763
+  20.41 MB 10.5%  runStepsYielding @ src/ts/storage/store2/codec/steps.ts:32
+  20.4 MB 10.5%  verdictSteps @ src/ts/storage/store2/saveEncoder.ts:584
+  19.57 MB 10%  parseThoughtsAndTools @ src/ts/parser/parser.svelte.ts:996
+  19.26 MB 9.9%  replaceThoughtsBlocks @ src/ts/parser/thoughts.ts:11
+  18.16 MB 9.3%  runExclusive @ src/ts/mutex.ts:37
+  17.88 MB 9.2%  (anon) @ src/ts/process/scriptings.ts:224

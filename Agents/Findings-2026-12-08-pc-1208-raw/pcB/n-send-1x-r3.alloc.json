@@ -1,0 +1,184 @@
+{
+ "file": "n-send-1x-r3.heapprofile",
+ "totalMB": 2780.24,
+ "samples": 174977,
+ "topSelf": [
+  {
+   "fn": "get @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:289",
+   "MB": 2047.8,
+   "pct": 73.7
+  },
+  {
+   "fn": "next @ (native)",
+   "MB": 355.92,
+   "pct": 12.8
+  },
+  {
+   "fn": "join @ (native)",
+   "MB": 41.01,
+   "pct": 1.5
+  },
+  {
+   "fn": "writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41",
+   "MB": 31.24,
+   "pct": 1.1
+  },
+  {
+   "fn": "searchMatch @ src/ts/process/lorebook.svelte.ts:275",
+   "MB": 19.85,
+   "pct": 0.7
+  },
+  {
+   "fn": "ownKeys @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:481",
+   "MB": 17.74,
+   "pct": 0.6
+  },
+  {
+   "fn": "promptPassFingerprint @ src/ts/process/scripts.ts:293",
+   "MB": 16.25,
+   "pct": 0.6
+  },
+  {
+   "fn": "generateScriptCacheKey @ src/ts/process/scripts.ts:193",
+   "MB": 15.32,
+   "pct": 0.6
+  },
+  {
+   "fn": "keys @ (native)",
+   "MB": 14.04,
+   "pct": 0.5
+  },
+  {
+   "fn": "getOwnPropertyDescriptor @ (native)",
+   "MB": 13.79,
+   "pct": 0.5
+  },
+  {
+   "fn": "replace @ (native)",
+   "MB": 13.73,
+   "pct": 0.5
+  },
+  {
+   "fn": "writeContainer @ src/ts/storage/store2/format/canonicalJson.ts:73",
+   "MB": 10.53,
+   "pct": 0.4
+  },
+  {
+   "fn": "getModelInfo @ src/ts/model/modellist.ts:829",
+   "MB": 10.43,
+   "pct": 0.4
+  },
+  {
+   "fn": "runScriptPass @ src/ts/process/scripts.ts:437",
+   "MB": 10.17,
+   "pct": 0.4
+  },
+  {
+   "fn": "plainValue @ src/ts/storage/store2/codec/normalize.ts:39",
+   "MB": 9.35,
+   "pct": 0.3
+  },
+  {
+   "fn": "update_reaction @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/runtime.js:220",
+   "MB": 9.17,
+   "pct": 0.3
+  },
+  {
+   "fn": "getOwnPropertyDescriptor @ node_modules/.pnpm/svelte@5.57.3_@typescript-eslint+types@8.58.0/node_modules/svelte/src/internal/client/proxy.js:329",
+   "MB": 8.24,
+   "pct": 0.3
+  },
+  {
+   "fn": "promptPassDigest @ src/ts/process/scripts.ts:259",
+   "MB": 7.23,
+   "pct": 0.3
+  },
+  {
+   "fn": "risuChatParser @ src/ts/parser/parser.svelte.ts:1953",
+   "MB": 6.65,
+   "pct": 0.2
+  },
+  {
+   "fn": "loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182",
+   "MB": 6.64,
+   "pct": 0.2
+  }
+ ],
+ "topTotalApp": [
+  {
+   "fn": "loadLoreBookV3Prompt @ src/ts/process/lorebook.svelte.ts:182",
+   "MB": 2376.45,
+   "pct": 85.5
+  },
+  {
+   "fn": "searchMatch @ src/ts/process/lorebook.svelte.ts:275",
+   "MB": 2346.26,
+   "pct": 84.4
+  },
+  {
+   "fn": "(anon) @ src/ts/process/lorebook.svelte.ts:298",
+   "MB": 197.99,
+   "pct": 7.1
+  },
+  {
+   "fn": "runScriptPass @ src/ts/process/scripts.ts:437",
+   "MB": 140.13,
+   "pct": 5
+  },
+  {
+   "fn": "encodeModuleSetYielding @ src/ts/storage/store2/codec/split.ts:1538",
+   "MB": 64.73,
+   "pct": 2.3
+  },
+  {
+   "fn": "sendChatBody @ src/ts/process/index.svelte.ts:945",
+   "MB": 64.52,
+   "pct": 2.3
+  },
+  {
+   "fn": "encodeModuleAt @ src/ts/storage/store2/codec/split.ts:1250",
+   "MB": 63.88,
+   "pct": 2.3
+  },
+  {
+   "fn": "encodeUnit @ src/ts/storage/store2/format/schema.ts:953",
+   "MB": 55.02,
+   "pct": 2
+  },
+  {
+   "fn": "put @ src/ts/storage/store2/codec/reuse.ts:178",
+   "MB": 54.94,
+   "pct": 2
+  },
+  {
+   "fn": "put @ src/ts/storage/store2/codec/split.ts:233",
+   "MB": 54.14,
+   "pct": 1.9
+  },
+  {
+   "fn": "writeValue @ src/ts/storage/store2/format/canonicalJson.ts:41",
+   "MB": 44.04,
+   "pct": 1.6
+  },
+  {
+   "fn": "encodeScopedParts @ src/ts/storage/store2/codec/scoped.ts:378",
+   "MB": 42.83,
+   "pct": 1.5
+  },
+  {
+   "fn": "attemptRun @ src/ts/storage/store2/saveLoop.ts:1817",
+   "MB": 39.62,
+   "pct": 1.4
+  },
+  {
+   "fn": "plainValue @ src/ts/storage/store2/codec/normalize.ts:39",
+   "MB": 36.73,
+   "pct": 1.3
+  },
+  {
+   "fn": "planOf @ src/ts/storage/store2/saveLoop.ts:1530",
+   "MB": 36.53,
+   "pct": 1.3
+  }
+ ]
+}
