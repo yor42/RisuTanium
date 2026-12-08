@@ -2,7 +2,7 @@ import { v4 } from 'uuid'
 import type { JsonObject, JsonValue } from '../../blockFrame'
 import type { Database, character, groupChat } from '../../database.svelte'
 import {
-    assembleChatEntry, assembleCharacter, characterBodyMatches, chatDraftsBody, configFields, DERIVED_COLD_FIELDS, ENTRY_MOVED_FIELDS, freshEntry, isColdStub, isJsonObject,
+    assembleChatEntry, assembleCharacter, characterBodyMatches, chatDraftsBody, configFields, coreBodyIsSplit, DERIVED_COLD_FIELDS, freshEntry, isColdStub, isJsonObject,
     LORE_FIELDS, overlayStub, pickFields, plainObject, readCheckedUnit, readObjectField, sameJsonValue, SCRIPT_FIELDS, stubFromEntry, toPlainJson,
     unitDigest, VOLATILE_CHARACTER_FIELDS, VOLATILE_CHAT_FIELDS,
     type FreshEntry, type ListDerivation, type PreviousEncoding, type VerdictOptions,
@@ -578,7 +578,7 @@ function coreSplit(source: { get(key: string): Uint8Array | undefined }, ref: Re
         return false
     }
     const body = parsed.value.body as { f?: object, a?: readonly unknown[] }
-    return (body.a?.length ?? 0) > 0 || Object.keys(body.f ?? {}).some(name => (ENTRY_MOVED_FIELDS as readonly string[]).includes(name))
+    return coreBodyIsSplit(body)
 }
 
 function digestsOf(units: ReadonlyMap<string, { key: string, digest?: string }>): Map<string, string> {

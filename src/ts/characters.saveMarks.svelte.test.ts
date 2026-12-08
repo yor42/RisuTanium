@@ -22,7 +22,7 @@
 import { flushSync } from 'svelte'
 import { writable } from 'svelte/store'
 import { describe, test, expect, vi } from 'vitest'
-import type { Database } from './storage/database.svelte'
+import type { Database, character } from './storage/database.svelte'
 import type { toSaveType } from './storage/risuSave'
 
 //#region module mocks
@@ -177,7 +177,7 @@ import { requiresFullEncoderReload } from 'src/ts/globalApi.svelte'
 import { registerDbChangeEffects } from './storage/dbChangeEffects.svelte'
 import { decodeRisuSave } from './storage/risuSave'
 import { RisuSaveEncoder } from './storage/tests/risuSaveEncoder'
-import { restoreCharacterFromTrash, removeChar, addCharEmotion } from './characters'
+import { restoreCharacterFromTrash, removeChar, addCharEmotion, characterFormatUpdate } from './characters'
 import { selectMultipleFileObjects } from 'src/ts/util'
 import { saveImage } from 'src/ts/storage/database.svelte'
 import { installCharacterSaveMarks, resetCharacterSaveMarksForTest } from './storage/characterSaveMarks'
@@ -400,5 +400,40 @@ describe('removeChar (guard): still sets requiresFullEncoderReload', () => {
 
         expect(decoded.characters?.find((c: CharacterFixture) => c.chaId === 'char-B')).toBeUndefined()
         expect(decoded.characters?.find((c: CharacterFixture) => c.chaId === 'char-A')).toBeTruthy()
+    })
+})
+
+describe('characterFormatUpdate keeps the lorebook array it migrates', () => {
+    function lorebookCharacter(globalLore: unknown[]): CharacterFixture {
+        const cha = makeCharacter('char-A', 'Character A') as unknown as Record<string, unknown>
+        // A stored character with the defaults in place: only the lorebook migration is under test.
+        cha.newGenData = {}
+        cha.globalLore = globalLore
+        return cha as unknown as CharacterFixture
+    }
+
+    test('the globalLore array and its entries keep their identity', () => {
+        installDb()
+        const entry = { key: 'k', comment: 'c', content: 'x', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false, secondkey: '' }
+        DBState.db.characters[0] = lorebookCharacter([entry])
+        const cha = DBState.db.characters[0] as character
+        const before = cha.globalLore
+        const firstEntry = before[0]
+
+        characterFormatUpdate(cha, { updateInteraction: true })
+
+        expect(cha.globalLore).toBe(before)
+        expect(cha.globalLore[0]).toBe(firstEntry)
+    })
+
+    test('guard: a hole in globalLore does not throw and stays a hole', () => {
+        installDb()
+        // eslint-disable-next-line no-sparse-arrays
+        DBState.db.characters[0] = lorebookCharacter([, { key: 'k', comment: 'c', content: 'x', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false, secondkey: '' }])
+        const cha = DBState.db.characters[0] as character
+
+        expect(() => characterFormatUpdate(cha)).not.toThrow()
+        expect(0 in cha.globalLore).toBe(false)
+        expect(cha.globalLore.length).toBe(2)
     })
 })

@@ -68,6 +68,19 @@ export interface SavePassRequest {
      * authority. Only the meters read it.
      */
     pageSkip?: boolean
+    /**
+     * The marked characters whose only change is the view state (`chatPage`, `lastInteraction`), by `chaId`. A view-only
+     * id is not in `marked`; an id that `marked`, the net or the unheld set names is encoded in full even when it is listed
+     * here. One the entry rule accepts and this encoder holds a basis for is written from its
+     * acknowledged entry without reading its body (`SavePlan.viewed`); any other is encoded in full. Absent means none;
+     * ignored for a whole or rewrite-all pass.
+     */
+    viewOnly?: ReadonlySet<string>
+    /**
+     * The marks were taken with a view-evidence taint (a write the hook could not classify): every earlier basis is
+     * dropped when the plan is made, before it encodes anything.
+     */
+    viewBasisReset?: boolean
 }
 
 export interface SavePlan {
@@ -95,6 +108,8 @@ export interface SavePlan {
     readonly modulesEncoded: boolean
     /** The `chaId` of every character this pass encoded. */
     readonly encoded: readonly string[]
+    /** The `chaId` of every character this pass wrote from its acknowledged entry plus the live view fields; never in `encoded`. */
+    readonly viewed: readonly string[]
     /** The `String(chaId)` of every slot of the pass's copy of the character list (`ScopedPlan.listed`). */
     readonly listed: readonly string[]
     /** Existing units the new manifest names without writing them, and the names (taken at plan time) of the characters and modules carried by key. */
@@ -462,7 +477,9 @@ function withoutDigests(encoding: PreviousEncoding): PreviousEncoding {
     return { ...encoding, units }
 }
 
-function scopeOf(db: Database, previous: PreviousEncoding, request: SavePassRequest, split: SavePassSplitRecorder | null): EncodeScope {
+function scopeOf(
+    db: Database, previous: PreviousEncoding, request: SavePassRequest, split: SavePassSplitRecorder | null, hasBasis: (u: string) => boolean,
+): EncodeScope {
     const everything = request.whole || request.rewriteAll === true
     const modules = request.carryModules !== true && (everything || request.modules || request.net?.modules === true)
     if (everything) {
@@ -480,7 +497,20 @@ function scopeOf(db: Database, previous: PreviousEncoding, request: SavePassRequ
     for (const chaId of unheld) {
         characters.add(chaId)
     }
-    return { modules, characters, yield: request.yield, skipUnsavableCharacters: true, skipUnsavableItems: true }
+    const scope: EncodeScope = { modules, characters, yield: request.yield, skipUnsavableCharacters: true, skipUnsavableItems: true }
+    if (request.viewOnly !== undefined) {
+        // A character the pass names for any other reason is encoded in full.
+        const chaIds = new Set<string>()
+        for (const chaId of request.viewOnly) {
+            if (!characters.has(chaId)) {
+                chaIds.add(chaId)
+            }
+        }
+        if (chaIds.size > 0) {
+            scope.viewOnly = { chaIds, hasBasis }
+        }
+    }
+    return scope
 }
 
 export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
@@ -520,6 +550,21 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                 noteNetShadowEvent('cleared')
             }
         }
+    }
+
+    // The view basis: the entity ids whose acknowledged entry is one this page's own encode wrote with an unsplit core,
+    // taken against `basisOf`. It answers only while `basisOf` is the acknowledged encoding, so every replacement of that
+    // encoding the page did not make through an acknowledgement empties it (`resetBasis`).
+    let viewBasis = new Set<string>()
+    let basisOf: PreviousEncoding = previous
+
+    function hasBasis(u: string): boolean {
+        return basisOf === previous && viewBasis.has(u)
+    }
+
+    function resetBasis(): void {
+        viewBasis = new Set<string>()
+        basisOf = previous
     }
 
     function resetShadows(): void {
@@ -665,7 +710,10 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             const measuredAt = MEASURE ? startSavePass() : null
             const split = MEASURE ? startSplit(request) : null
             const scopeStarted = MEASURE && split !== null ? split.now() : 0
-            const scope = scopeOf(db, base, request, split)
+            if (request.viewBasisReset === true) {
+                resetBasis()
+            }
+            const scope = scopeOf(db, base, request, split, hasBasis)
             if (MEASURE && split !== null) {
                 split.addMs('splitScopeMs', split.now() - scopeStarted)
             }
@@ -685,6 +733,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                 skippedItems: scoped.skippedItems,
                 modulesEncoded: scoped.modulesEncoded,
                 encoded: scoped.encoded,
+                viewed: scoped.viewed,
                 listed: scoped.listed,
                 carried: scoped.carried,
                 written: scoped.written,
@@ -708,7 +757,19 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                         throw new SavePlanError('The acknowledged encoding moved since this plan was made.')
                     }
                     const acknowledgeStarted = MEASURE && split !== null ? split.now() : 0
+                    const basisHeld = basisOf === base
                     adopt(previousFrom(built))
+                    // What this plan wrote with an unsplit core, plus what it carried unchanged from a basis held against its base.
+                    const nextBasis = new Set<string>(scoped.basis)
+                    if (basisHeld) {
+                        for (const u of scoped.kept) {
+                            if (viewBasis.has(u)) {
+                                nextBasis.add(u)
+                            }
+                        }
+                    }
+                    viewBasis = nextBasis
+                    basisOf = previous
                     const acknowledgeMs = MEASURE && split !== null ? split.now() - acknowledgeStarted : 0
                     pending = null
                     rebaseShadows(base)
@@ -722,6 +783,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                     }
                     pending = built
                     resetShadows()
+                    resetBasis()
                 },
                 get built() {
                     return built !== null
@@ -735,6 +797,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             adopt(previousFrom(pending))
             pending = null
             resetShadows()
+            resetBasis()
             return true
         },
         fastForward(next) {
@@ -745,6 +808,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
             adopt(next)
             fastForwarded = true
             resetShadows()
+            resetBasis()
         },
         get fastForwarded() {
             return fastForwarded

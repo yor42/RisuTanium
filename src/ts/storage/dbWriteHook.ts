@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
 import { recordCaughtError } from '../caughtErrors'
-import { markDbWrite } from './characterSaveMarks'
+import { markDbWrite, taintViewEvidence } from './characterSaveMarks'
 import type { DbWriteMark } from './characterSaveMarks'
 import { checkWriteHookLive } from './dbWriteHookSelfCheck.svelte'
 import { setDbWriteTapLive, tapDbWriteMark } from './dbWriteVisit'
@@ -85,6 +85,8 @@ let quietPresetSlotDepth = 0
 // The throwaway state proxy of the install-time self-check, set only while that check runs.
 let selfCheckProbe: object | null = null
 let selfCheckSeen = false
+// True from an install whose self-check passed until the next uninstall; the view evidence of the save passes needs it.
+let hookLive = false
 const reportedCauses = new Set<string>()
 let writeDepth = 0
 // One owner list and one visited set serve the outermost write; a write nested inside a mark allocates its own.
@@ -178,7 +180,7 @@ function fallbackMark(cause: 'noCharId' | 'error'): void {
     try { id = selectedChaId() } catch { id = undefined }
     sink({ kind: 'fallback', cause, id })
 }
-function markOwner(owner: Owner): void {
+function markOwner(owner: Owner, view = false): void {
     if (owner.kind === 'top') {
         sink({ kind: 'setting', key: owner.key })
         return
@@ -189,7 +191,14 @@ function markOwner(owner: Owner): void {
         fallbackMark('noCharId')
         return
     }
-    sink({ kind: 'owner', id })
+    sink(view ? { kind: 'owner', id, view: true } : { kind: 'owner', id })
+}
+// A write of a number into `chatPage` or `lastInteraction` of a character record, through a plain proxy, is a view
+// write when exactly that one character owns the record. Anything else (a delete, a define, a nested key, an array, a
+// non-number, a record shared with another owner) is content.
+function isViewWrite(kind: StateWriteKind, owner: object, rec: StateRecord, prop: PropertyKey, value: unknown): boolean {
+    return kind === 0 && (prop === 'chatPage' || prop === 'lastInteraction') && typeof value === 'number' &&
+        !Array.isArray(owner) && isCharRec(rec)
 }
 
 // Link callback: a child was newly stored under a list-role record, so its record gets the character's id.
@@ -288,9 +297,10 @@ function onWrite(kind: StateWriteKind, owner: object, prop: PropertyKey, value: 
             owners.length = 0
             visited.clear()
             collect(rec, owners, visited)
+            const view = isViewWrite(kind, owner, rec, prop, value) && owners.length === 1 && owners[0].kind === 'char' && owners[0].c === rec
             for (const o of owners) {
                 if (quietPresetSlotDepth > 0 && o.kind === 'top' && o.key === 'botPresets') continue
-                markOwner(o)
+                markOwner(o, view)
             }
         } finally {
             writeDepth--
@@ -323,7 +333,10 @@ export function installDbWriteHook<T extends object>(dbRoot: T, options: DbWrite
     rootRec = recordOf(dbRoot)
     setStateWriteHook(onWrite, (error) => onError(error), onLink)
     tagElements(untrack(() => (dbRoot as { db?: { characters?: unknown } }).db?.characters))
-    setDbWriteTapLive(selfCheckDbWriteHook())
+    hookLive = selfCheckDbWriteHook()
+    setDbWriteTapLive(hookLive)
+    // Marks made before this install, or while it was off, are unaccounted for: no view evidence is trusted for them.
+    taintViewEvidence()
     return dbRoot
 }
 
@@ -375,7 +388,13 @@ export function withQuietPresetSlotWrite<T>(fn: () => T): T {
 export function uninstallDbWriteHook(): void {
     setStateWriteHook(null)
     setDbWriteTapLive(false)
+    hookLive = false
     rootRec = null
+}
+
+/** True while a hook whose install-time self-check passed is registered. */
+export function isDbWriteHookLive(): boolean {
+    return hookLive
 }
 
 /** A stable text label of a mark (`char:<id>`, `newChar:<id>`, `top:<key>`, ...), for tests and diagnostics. */

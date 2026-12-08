@@ -390,6 +390,12 @@ export interface Store2LoopPort {
      */
     replyOwners?(): ReadonlySet<string>
     /**
+     * Whether the page's write hook is installed and passed its self-check, so a view mark (a `chatPage` or
+     * `lastInteraction` write the hook saw) says the character changed in nothing else. Absent or false means no
+     * character is written as view-only.
+     */
+    viewMarksTrusted?(): boolean
+    /**
      * A back-off that a save request ends early and whose request is kept for the wait after the pass, so a frozen page's
      * page timer is not awaited between the request and the commit. Present only where the page can freeze; absent means
      * the back-offs are the plain timed `sleep`.
@@ -435,6 +441,8 @@ export function takeStore2Snapshot(port: Pick<Store2LoopPort, 'tracker' | 'reloa
         loadouts: tracker.loadouts,
         plugins: tracker.plugins,
         pluginCustomStorage: tracker.pluginCustomStorage,
+        evidence: new Map(tracker.evidence),
+        evidenceTainted: tracker.evidenceTainted === true,
     }
     port.snapshotTaken()
     tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
@@ -444,6 +452,8 @@ export function takeStore2Snapshot(port: Pick<Store2LoopPort, 'tracker' | 'reloa
     tracker.loadouts = false
     tracker.plugins = false
     tracker.pluginCustomStorage = false
+    tracker.evidence = new Map()
+    tracker.evidenceTainted = false
     // Cleared before the awaits that follow: a request that arrives during the pass wins.
     const whole = reloadFlag.state
     reloadFlag.state = false
@@ -1370,21 +1380,32 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
         return typeof mark === 'string' ? mark : typeof mark === 'number' && isUsableCharacterId(mark) ? String(mark) : null
     }
 
-    function marksOf(snapshot: Store2Snapshot, db: Database): Set<string> {
+    /**
+     * The marked characters, and apart from them those that only the view evidence names: a present id counts as view-only
+     * only when the hook is trusted, the snapshot carries no taint, the character's evidence is `view` alone, it is not
+     * unsavable and the pass is neither whole nor a rewrite. Anything else is a plain mark.
+     */
+    function marksOf(snapshot: Store2Snapshot, db: Database, rewriteAll: boolean): { marked: Set<string>, viewOnly: Set<string> } {
         const startedAt = MEASURE ? performance.now() : 0
         const present = presentChaIds(db)
         const marked = new Set<string>()
+        const viewOnly = new Set<string>()
+        const viewTrusted = port.viewMarksTrusted?.() === true && snapshot.toSave.evidenceTainted !== true && !snapshot.whole && !rewriteAll
         // toSave.character is declared string[] but holds raw chaIds: a mark names the block of its text form.
         for (const mark of snapshot.toSave.character) {
             const chaId = trackedChaIdOf(mark)
             if (chaId !== null && present.has(chaId)) {
-                marked.add(chaId)
+                if (viewTrusted && snapshot.toSave.evidence?.get(chaId) === 'view' && !unsavable.has(chaId)) {
+                    viewOnly.add(chaId)
+                } else {
+                    marked.add(chaId)
+                }
             }
         }
         if (MEASURE) {
             noteSavePre('marksMs', performance.now() - startedAt)
         }
-        return marked
+        return { marked, viewOnly }
     }
 
     function requestOf(snapshot: Store2Snapshot | null, db: Database, rewriteAll: boolean, netChaId: string | null): SavePassRequest {
@@ -1476,7 +1497,12 @@ export function runStore2SaveLoop(context: Store2SaveContext, port: Store2LoopPo
      */
     function shapeOf(snapshot: Store2Snapshot | null, db: Database, rewriteAll: boolean, netChaId: string | null, yielding: { yield: () => Promise<void> }): SavePassRequest {
         if (snapshot !== null) {
-            return { marked: marksOf(snapshot, db), modules: snapshot.toSave.modules, whole: snapshot.whole, rewriteAll, ...yielding }
+            const { marked, viewOnly } = marksOf(snapshot, db, rewriteAll)
+            return {
+                marked, modules: snapshot.toSave.modules, whole: snapshot.whole, rewriteAll, ...yielding,
+                ...(viewOnly.size > 0 ? { viewOnly } : {}),
+                ...(snapshot.toSave.evidenceTainted === true ? { viewBasisReset: true } : {}),
+            }
         }
         if (netChaId !== null) {
             return { marked: new Set(), modules: false, whole: false, net: { chaId: netChaId, modules: false }, ...yielding }

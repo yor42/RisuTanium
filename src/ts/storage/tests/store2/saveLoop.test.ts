@@ -14,8 +14,10 @@ import { createListDerivation } from '../../store2/lists'
 import { moduleStubOf } from '../../store2/moduleStubMatch'
 import { buildColdStub } from '../../../process/tests/coldStubFixture'
 import { MODULE_STUB_KEY, MODULE_STUB_VALUE } from '../../moduleStub'
-import { createSaveEncoder } from '../../store2/saveEncoder'
-import { backedOffWait, blockedOf, isSaveLoopStopped, runStore2SaveLoop, Store2CommitRefusedError, stubNamesOf, type Store2LoopPort, type UnsavableCharacter } from '../../store2/saveLoop'
+import { createSaveEncoder, type SavePassRequest, type SavePlan } from '../../store2/saveEncoder'
+import {
+    backedOffWait, blockedOf, isSaveLoopStopped, runStore2SaveLoop, Store2CommitRefusedError, stubNamesOf, takeStore2Snapshot, type CharacterCommit, type Store2LoopPort, type UnsavableCharacter,
+} from '../../store2/saveLoop'
 import type { Database, character } from '../../database.svelte'
 import type { toSaveType } from '../../risuSave'
 import { until } from '../saveLoopWorld'
@@ -76,6 +78,10 @@ interface Loop {
     stopCalls: Array<{ reason: string, detail: string | undefined }>
     /** Every too-large notice the loop asked the port to show, in order. */
     tooLargeNotices: string[]
+    /** What each landed pass told the port about its characters, in order. */
+    commits: CharacterCommit[]
+    /** What the port answers to `viewMarksTrusted`. */
+    viewTrusted: boolean
     mark(chaId: string): void
     /** Asks for a pass the way a debounce that elapsed does. */
     due(): void
@@ -143,6 +149,8 @@ function runLoop(kit: Store2Kit, db: Database): Loop {
         crashed: [],
         stopCalls: [],
         tooLargeNotices: [],
+        commits: [],
+        viewTrusted: true,
         mark(chaId) {
             tracker.character.push(chaId)
             loop.state.marks += 1
@@ -198,7 +206,8 @@ function runLoop(kit: Store2Kit, db: Database): Loop {
                 throw loop.unsavableThrows
             }
         },
-        saved() {
+        saved(_hold, characters) {
+            loop.commits.push(characters)
             loop.order.push('saved')
             if (loop.savedThrows !== null) {
                 const error = loop.savedThrows
@@ -241,6 +250,7 @@ function runLoop(kit: Store2Kit, db: Database): Loop {
                 release()
             }
         },
+        viewMarksTrusted: () => loop.viewTrusted,
         wait: idle,
         sleep: (ms) => {
             loop.sleeps.push(ms)
@@ -2984,5 +2994,211 @@ describe('blockedOf and stubNamesOf: the items a prompt names', () => {
     test('stubNamesOf counts a stub with no usable name and does not throw on odd slots', () => {
         const db = { characters: [null, 3, { coldstorage: 'u' }], modules: 'none' } as unknown as Database
         expect(stubNamesOf(db)).toEqual({ names: [''], count: 1 })
+    })
+})
+
+describe('takeStore2Snapshot: the save evidence travels with the marks of a pass', () => {
+    function snapshotOf(tracker: toSaveType) {
+        return takeStore2Snapshot({ tracker, reloadFlag: { state: false }, snapshotTaken: () => {} })
+    }
+    function trackerWith(evidence?: Map<string, 'view' | 'content'>, evidenceTainted?: boolean): toSaveType {
+        return {
+            character: ['front', 'other'], chat: [], botPreset: false, modules: false, loadouts: false, plugins: false,
+            pluginCustomStorage: false, evidence, evidenceTainted,
+        }
+    }
+
+    test('the snapshot holds a copy of the evidence and the taint, and the live tracker restarts empty and untainted', () => {
+        const live = trackerWith(new Map([['front', 'view'], ['other', 'content']]), true)
+        const liveLedger = live.evidence
+
+        const { toSave } = snapshotOf(live)
+
+        expect([...toSave.evidence!]).toEqual([['front', 'view'], ['other', 'content']])
+        expect(toSave.evidence).not.toBe(liveLedger)
+        expect(toSave.evidenceTainted).toBe(true)
+        expect(live.evidence?.size).toBe(0)
+        expect(live.evidence).not.toBe(liveLedger)
+        expect(live.evidenceTainted).toBe(false)
+        expect(live.character).toEqual(['front'])
+    })
+
+    test('a tracker that never had evidence yields an empty ledger and no taint', () => {
+        const { toSave } = snapshotOf(trackerWith())
+        expect(toSave.evidence?.size).toBe(0)
+        expect(toSave.evidenceTainted).toBe(false)
+    })
+
+    test('marks made after the snapshot land in the fresh ledger, not the snapshot', () => {
+        const live = trackerWith(new Map([['front', 'view']]))
+        const { toSave } = snapshotOf(live)
+        live.evidence!.set('late', 'content')
+        expect(toSave.evidence?.has('late')).toBe(false)
+    })
+})
+
+describe('the view path at the loop: which marks reach the encoder as view-only (MC-9261)', () => {
+    interface Watched {
+        loop: Loop
+        requests: SavePassRequest[]
+        plans: SavePlan[]
+        live: Database
+        /** The next plan throws once. */
+        failNext: boolean
+    }
+
+    /** A loop over the carried encoder, which records every request it plans and every plan it makes. */
+    async function watched(): Promise<Watched> {
+        const db = clone(buildSmall(4))
+        const kit = await startStore2({ db })
+        const real = createSaveEncoder({ previous: kit.context.previous, lists: kit.context.lists, env: kit.context.env })
+        const requests: SavePassRequest[] = []
+        const plans: SavePlan[] = []
+        const spy = Object.create(real) as typeof real
+        const w = { requests, plans, failNext: false } as Pick<Watched, 'requests' | 'plans' | 'failNext'>
+        spy.plan = async (planned, request) => {
+            if (w.failNext) {
+                w.failNext = false
+                throw new Error('plan refused')
+            }
+            requests.push(request)
+            const plan = await real.plan(planned, request)
+            plans.push(plan)
+            return plan
+        }
+        kit.context.encoder = spy
+        const live = clone(db)
+        return Object.assign(w, { loop: runLoop(kit, live), live })
+    }
+
+    /** A content pass that changes the character, so that it lands and records the character's basis. */
+    async function warm(w: Watched, chaId: string): Promise<void> {
+        const slot = chars(w.live).find(one => one.chaId === chaId)
+        if (slot === undefined) {
+            throw new Error('no such character')
+        }
+        slot.personality = 'warm edit'
+        w.loop.tracker.evidence = new Map([[chaId, 'content']])
+        w.loop.mark(chaId)
+        await savedBy(w.loop, w.loop.state.saved + 1)
+    }
+
+    async function nextPass(w: Watched, chaId: string, evidence: 'view' | 'content', tainted = false): Promise<SavePassRequest> {
+        const before = w.requests.length
+        w.loop.tracker.evidence = new Map([[chaId, evidence]])
+        w.loop.tracker.evidenceTainted = tainted
+        w.loop.mark(chaId)
+        await savedBy(w.loop, w.loop.state.saved + 1)
+        return w.requests[before]
+    }
+
+    test('T16: a view mark of a trusted hook reaches the encoder as view-only and not as marked, and the pass writes it from its entry', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        chars(w.live)[1].chatPage = 1
+        const request = await nextPass(w, chaId, 'view')
+        expect([...request.viewOnly ?? []]).toEqual([chaId])
+        expect(request.marked.has(chaId)).toBe(false)
+        expect(request.viewBasisReset).toBeUndefined()
+        expect(w.plans[w.plans.length - 1].viewed).toEqual([chaId])
+        expect((await w.loop.kit.saved()).characters[1]).toMatchObject({ chatPage: 1 })
+        healthy(w.loop)
+    })
+
+    test('T20: a viewed character is listed but never reported as encoded', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        chars(w.live)[1].chatPage = 1
+        await nextPass(w, chaId, 'view')
+        const commit = w.loop.commits[w.loop.commits.length - 1]
+        expect(commit.listed?.has(chaId)).toBe(true)
+        expect(commit.encoded.has(chaId)).toBe(false)
+        expect(commit.skipped.has(chaId)).toBe(false)
+    })
+
+    test('a content mark is a plain mark', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        chars(w.live)[1].chatPage = 1
+        const request = await nextPass(w, chaId, 'content')
+        expect(request.viewOnly).toBeUndefined()
+        expect(request.marked.has(chaId)).toBe(true)
+    })
+
+    test('a mark with no evidence at all is a plain mark', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        w.loop.tracker.evidence = new Map()
+        w.loop.mark(chaId)
+        const before = w.requests.length
+        await savedBy(w.loop, w.loop.state.saved + 1)
+        expect(w.requests[before].viewOnly).toBeUndefined()
+        expect(w.requests[before].marked.has(chaId)).toBe(true)
+    })
+
+    test('a hook that is not trusted gives no view-only mark', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        w.loop.viewTrusted = false
+        chars(w.live)[1].chatPage = 1
+        const request = await nextPass(w, chaId, 'view')
+        expect(request.viewOnly).toBeUndefined()
+        expect(request.marked.has(chaId)).toBe(true)
+    })
+
+    test('a tainted snapshot gives no view-only mark and asks the encoder to drop its basis', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        chars(w.live)[1].chatPage = 1
+        const request = await nextPass(w, chaId, 'view', true)
+        expect(request.viewOnly).toBeUndefined()
+        expect(request.marked.has(chaId)).toBe(true)
+        expect(request.viewBasisReset).toBe(true)
+        expect(w.plans[w.plans.length - 1].viewed).toEqual([])
+    })
+
+    test('a full-reload pass gives no view-only mark', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        w.loop.reloadFlag.state = true
+        const request = await nextPass(w, chaId, 'view')
+        expect(request.whole).toBe(true)
+        expect(request.viewOnly).toBeUndefined()
+        expect(request.marked.has(chaId)).toBe(true)
+    })
+
+    test('a character that cannot be saved now is marked, never view-only', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        const cyclic: Entry = {}
+        cyclic.self = cyclic
+        chars(w.live)[1].personality = cyclic
+        await nextPass(w, chaId, 'content')
+        expect(w.loop.unsavableCalls.length).toBeGreaterThan(0)
+        const request = await nextPass(w, chaId, 'view')
+        expect(request.viewOnly).toBeUndefined()
+        expect(request.marked.has(chaId)).toBe(true)
+    })
+
+    test('a pass whose plan failed is retried, and the retry writes the view change', async () => {
+        const w = await watched()
+        const chaId = chaIdOf(w.live, 1)
+        await warm(w, chaId)
+        chars(w.live)[1].chatPage = 1
+        w.failNext = true
+        w.loop.tracker.evidence = new Map([[chaId, 'view']])
+        w.loop.tracker.evidenceTainted = true
+        w.loop.mark(chaId)
+        await savedBy(w.loop, w.loop.state.saved + 1)
+        expect(w.loop.failures.length).toBeGreaterThan(0)
+        expect((await w.loop.kit.saved()).characters[1]).toMatchObject({ chatPage: 1 })
     })
 })

@@ -12,7 +12,9 @@ import {
     installCharacterSaveMarks,
     markCharacterForSave,
     markDbWrite,
+    noteEvidence,
     resetCharacterSaveMarksForTest,
+    taintViewEvidence,
     uninstallCharacterSaveMarks,
 } from '../characterSaveMarks'
 import { ensureInstalled, resetNetSignalsForTest, type NetSignalHandle } from '../netSignalMeter'
@@ -451,5 +453,107 @@ describe('mark kinds (MC-2293)', () => {
 
         expect(tracker.character).toEqual(['front'])
         expect(schedule).toHaveBeenCalledWith('content')
+    })
+})
+
+describe('save evidence ledger', () => {
+    test('a view note records view, and a content note overwrites it in either order', () => {
+        const tracker = makeTracker()
+        noteEvidence(tracker, 'a', 'view')
+        expect(tracker.evidence?.get('a')).toBe('view')
+        noteEvidence(tracker, 'a', 'content')
+        expect(tracker.evidence?.get('a')).toBe('content')
+        noteEvidence(tracker, 'a', 'view')
+        expect(tracker.evidence?.get('a')).toBe('content')
+        noteEvidence(tracker, 'b', 'content')
+        noteEvidence(tracker, 'b', 'view')
+        expect(tracker.evidence?.get('b')).toBe('content')
+    })
+
+    test('the key is the id as a string, so a numeric id and its text share one entry', () => {
+        const tracker = makeTracker()
+        noteEvidence(tracker, 7, 'view')
+        noteEvidence(tracker, '7', 'content')
+        expect([...tracker.evidence!]).toEqual([['7', 'content']])
+    })
+
+    test('appendIfAbsent records content by default and the given evidence when named, an id already present included', () => {
+        const tracker = makeTracker(['front'])
+        appendIfAbsent(tracker, 'front')
+        appendIfAbsent(tracker, 'b', 'view')
+        expect(tracker.character).toEqual(['front', 'b'])
+        expect(tracker.evidence?.get('front')).toBe('content')
+        expect(tracker.evidence?.get('b')).toBe('view')
+    })
+
+    test('markCharacterForSave, the install drain and an owner mark without view are content', () => {
+        markCharacterForSave('early')
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: vi.fn() })
+        expect(tracker.evidence?.get('early')).toBe('content')
+        markCharacterForSave('direct')
+        markDbWrite({ kind: 'owner', id: 'owned' })
+        expect(tracker.evidence?.get('direct')).toBe('content')
+        expect(tracker.evidence?.get('owned')).toBe('content')
+        expect(tracker.evidenceTainted).toBeUndefined()
+    })
+
+    test('an owner mark with view records view without tainting, and a later content mark wins', () => {
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: vi.fn() })
+        markDbWrite({ kind: 'owner', id: 'a', view: true })
+        expect(tracker.evidence?.get('a')).toBe('view')
+        expect(tracker.evidenceTainted).toBeUndefined()
+        markDbWrite({ kind: 'owner', id: 'a' })
+        expect(tracker.evidence?.get('a')).toBe('content')
+        markDbWrite({ kind: 'owner', id: 'a', view: true })
+        expect(tracker.evidence?.get('a')).toBe('content')
+    })
+
+    test.each([
+        ['a placed mark', { kind: 'placed', id: 'p' }],
+        ['a list shape mark', { kind: 'listShape', prop: '0' }],
+        ['a whole list mark', { kind: 'listWhole' }],
+        ['a root mark', { kind: 'root', prop: 'db' }],
+        ['a fallback mark', { kind: 'fallback', cause: 'error' }],
+        ['an owner mark with a refused id', { kind: 'owner', id: 0, view: true }],
+        ['a placed mark with a refused id', { kind: 'placed', id: '' }],
+    ] as const)('%s taints the snapshot', (_label, mark) => {
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: vi.fn() })
+        markDbWrite(mark)
+        expect(tracker.evidenceTainted).toBe(true)
+    })
+
+    test('a settings mark does not taint', () => {
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: vi.fn() })
+        markDbWrite({ kind: 'setting', key: 'modules' })
+        expect(tracker.evidenceTainted).toBeUndefined()
+    })
+
+    test('a taint requested before an install is handed to the tracker the install receives, once', () => {
+        taintViewEvidence()
+        const first = makeTracker()
+        installCharacterSaveMarks({ tracker: first, schedule: vi.fn() })
+        expect(first.evidenceTainted).toBe(true)
+        const second = makeTracker()
+        installCharacterSaveMarks({ tracker: second, schedule: vi.fn() })
+        expect(second.evidenceTainted).toBeUndefined()
+    })
+
+    test('a taint with a tracker installed lands on that tracker', () => {
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: vi.fn() })
+        taintViewEvidence()
+        expect(tracker.evidenceTainted).toBe(true)
+    })
+
+    test('a taint queued before an install is dropped by the test reset', () => {
+        taintViewEvidence()
+        resetCharacterSaveMarksForTest()
+        const tracker = makeTracker()
+        installCharacterSaveMarks({ tracker, schedule: vi.fn() })
+        expect(tracker.evidenceTainted).toBeUndefined()
     })
 })

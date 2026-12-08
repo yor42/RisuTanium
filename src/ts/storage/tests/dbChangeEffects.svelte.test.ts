@@ -3547,3 +3547,111 @@ describe('registerDbChangeEffects — modules slot write in the net-signal count
         expect(on.marks).toEqual(off.marks); expect(on.runs).toEqual(off.runs); expect(on.tracker).toEqual(off.tracker)
     })
 })
+
+describe('registerDbChangeEffects -- save evidence of the selected character', () => {
+    type EvidenceChar = {
+        chaId: string
+        name: string
+        chatPage: number
+        chats: { id: string, name: string, message: { role: string, data: string }[], alt?: { data: string }[] }[]
+    }
+
+    function makeEvidenceChar(chaId: string): EvidenceChar {
+        const chat = (id: string) => ({ id: chaId + id, name: id, message: [{ role: 'user', data: 'hi' }], alt: [{ data: 'alt' }] })
+        return { chaId, name: chaId, chatPage: 0, chats: [chat('c0'), chat('c1')] }
+    }
+
+    function mount() {
+        installDb()
+        DBState.db.characters = [makeEvidenceChar('char-A'), makeEvidenceChar('char-B')] as unknown as Database['characters']
+        selectedCharID.set(0)
+        const tracker = makeTracker()
+        cleanup = $effect.root(() => {
+            registerDbChangeEffects({ tracker, markChanged: vi.fn() })
+        })
+        flushSync()
+        // The registration's own first runs are the baseline; every case below measures one edit.
+        tracker.evidence = new Map()
+        tracker.character = tracker.character.length === 0 ? [] : [tracker.character[0]]
+        return {
+            tracker,
+            selected: () => DBState.db.characters[0] as unknown as EvidenceChar,
+            ledger: () => Object.fromEntries(tracker.evidence ?? []),
+        }
+    }
+
+    test('T13 the first runs of every piece record no evidence', () => {
+        installDb()
+        DBState.db.characters = [makeEvidenceChar('char-A')] as unknown as Database['characters']
+        selectedCharID.set(0)
+        const tracker = makeTracker()
+        cleanup = $effect.root(() => {
+            registerDbChangeEffects({ tracker, markChanged: vi.fn() })
+        })
+        flushSync()
+        expect(tracker.character).toEqual(['char-A'])
+        expect(tracker.evidence?.size ?? 0).toBe(0)
+    })
+
+    test('T13 a selection change records view for the new character only', () => {
+        const page = mount()
+        selectedCharID.set(1)
+        flushSync()
+        expect(page.ledger()).toEqual({ 'char-B': 'view' })
+    })
+
+    test('T13 a chatPage change records view', () => {
+        const page = mount()
+        page.selected().chatPage = 1
+        flushSync()
+        expect(page.ledger()).toEqual({ 'char-A': 'view' })
+    })
+
+    test.each([
+        ['a message edit', (c: EvidenceChar) => { c.chats[0].message[0].data = 'edited' }],
+        ['a chat field edit', (c: EvidenceChar) => { c.chats[0].name = 'renamed' }],
+        ['an alternative edit', (c: EvidenceChar) => { c.chats[0].alt![0].data = 'edited' }],
+        ['a character field edit', (c: EvidenceChar) => { c.name = 'renamed' }],
+        ['a key added to the character', (c: EvidenceChar) => { (c as unknown as Record<string, unknown>).extra = 1 }],
+        ['a pushed message', (c: EvidenceChar) => { c.chats[0].message.push({ role: 'char', data: 'new' }) }],
+        ['a replaced chat', (c: EvidenceChar) => { c.chats[0] = { id: 'new', name: 'new', message: [] } }],
+    ])('T13 %s records content', (_label, edit) => {
+        const page = mount()
+        edit(page.selected())
+        flushSync()
+        expect(page.ledger()).toEqual({ 'char-A': 'content' })
+    })
+
+    test('T13 a character replaced at the same index records content', () => {
+        const page = mount()
+        DBState.db.characters[0] = makeEvidenceChar('char-A') as unknown as Database['characters'][number]
+        flushSync()
+        expect(page.ledger()).toEqual({ 'char-A': 'content' })
+    })
+
+    test('T13 a chatPage change and a message edit in one flush record content', () => {
+        const page = mount()
+        page.selected().chatPage = 1
+        page.selected().chats[0].message[0].data = 'edited'
+        flushSync()
+        expect(page.ledger()).toEqual({ 'char-A': 'content' })
+    })
+
+    test('T13 content stays content when a later view change follows in the same snapshot', () => {
+        const page = mount()
+        page.selected().chats[0].message[0].data = 'edited'
+        flushSync()
+        page.selected().chatPage = 1
+        flushSync()
+        expect(page.ledger()).toEqual({ 'char-A': 'content' })
+    })
+
+    test('T13 list behaviour is unchanged: the selected id is fronted once however often it is re-marked', () => {
+        const page = mount()
+        page.selected().chatPage = 1
+        flushSync()
+        page.selected().chats[0].message[0].data = 'edited'
+        flushSync()
+        expect(page.tracker.character).toEqual(['char-A'])
+    })
+})
