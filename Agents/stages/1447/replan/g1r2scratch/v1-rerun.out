@@ -1,0 +1,27 @@
+rep 40 MiB uncaught                | status 4 msg=not enough memory | used0=17854 usedEnd=20420
+rep 40 MiB pcall survived          | ok tag=s len=32 text=survived:false:not enough memory | used0=17854 usedEnd=20949
+table growth uncaught              | status 4 msg=not enough memory | used0=17854 usedEnd=16796194
+table growth pcall then continue   | ok tag=s len=29 text=after:false:not enough memory | used0=17854 usedEnd=16796642
+concat growth uncaught             | status 4 msg=not enough memory | used0=17854 usedEnd=16796045
+rep 12 MiB                         | ok tag=s len=8 text=12582912 | used0=17854 usedEnd=12602133
+rep 15 MiB                         | ok tag=s len=8 text=15728640 | used0=17854 usedEnd=15747861
+rep 16 MiB                         | status 4 msg=not enough memory | used0=17854 usedEnd=19107
+rep 24 MiB                         | status 4 msg=not enough memory | used0=17854 usedEnd=19107
+churn 8 MiB x60                    | ok tag=s len=16 text=finished:8388608 | used0=17854 usedEnd=16798759
+churn 10 MiB x40                   | ok tag=s len=17 text=finished:10485760 | used0=17854 usedEnd=20992585
+concat 12 MiB by ..                | ok tag=s len=12 text=len:12582912 | used0=17854 usedEnd=25185259
+result 70000                       | ok tag=s len=70000 text=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | used0=17854 usedEnd=89148
+result 20 MiB                      | ok tag=s len=12582912 text=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | used0=17854 usedEnd=12602060
+num 10/2                           | ok tag=s len=3 text=5.0 | used0=17854 usedEnd=19990
+num 0.1+0.2                        | ok tag=s len=3 text=0.3 | used0=17854 usedEnd=20030
+num maxinteger                     | ok tag=s len=19 text=9223372036854775807 | used0=17854 usedEnd=20115
+num 2^53+1                         | ok tag=s len=16 text=9007199254740993 | used0=17854 usedEnd=20043
+num nan                            | ok tag=b len=6 text=number | used0=17854 usedEnd=20020
+num inf                            | ok tag=b len=6 text=number | used0=17854 usedEnd=20079
+table                              | ok tag=b len=5 text=table | used0=17854 usedEnd=20007
+nil                                | ok tag=b len=3 text=nil | used0=17854 usedEnd=19994
+error long                         | status 2 msg=script:1: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee | used0=17854 usedEnd=31476431
+error table                        | status 2 msg=(non-string 5) | used0=17854 usedEnd=20028
+fake mem error                     | status 4 msg=not enough memory | used0=17854 usedEnd=20036
+binary header text                 | load-status 3 attempt to load a binary chunk (mode is 't')
+dumped bytes mode t                | status 3 attempt to load a binary chunk (mode is 't')

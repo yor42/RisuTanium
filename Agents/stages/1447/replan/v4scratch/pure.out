@@ -1,0 +1,25 @@
+class 1 -> 1 ok=true
+class 4095 -> 4095 ok=true
+class 4096 -> 4096 ok=true
+class 4097 -> 8192 ok=true
+class 5000 -> 8192 ok=true
+class 8192 -> 8192 ok=true
+class 8193 -> 16384 ok=true
+class 16777216 -> 16777216 ok=true
+class 16777217 -> 33554432 ok=true
+class 33554431 -> 33554432 ok=true
+class 33554432 -> 33554432 ok=true
+growthRefusal(used=0, delta=33554432, size=33554432, linear=95 MiB) -> null
+growthRefusal(used=0, delta=33554432, size=33554432, linear=95.0625 MiB) -> linear
+growthRefusal(used=0, delta=16777217, size=33554432, linear=96 MiB) -> linear
+growthRefusal(used=0, delta=16777217, size=16777217, linear=96 MiB) -> null
+growthRefusal(used=0, delta=64, size=64, linear=106 MiB) -> null
+growthRefusal(used=0, delta=64, size=64, linear=107 MiB) -> linear
+growthRefusal(used=0, delta=1048576, size=1048576, linear=120 MiB) -> linear
+growthRefusal(used=0, delta=33554432, size=33554432, linear=16 MiB) -> null
+growthRefusal(used=33554430, delta=3, size=3, linear=16 MiB) -> heap
+growthRefusal(used=0, delta=33554433, size=67108864, linear=16 MiB) -> heap
+16 MiB + 1: first refused linear size with class = 95.0625 MiB, with nsize = 106.6875 MiB
+stub v4: fresh 16MiB+1 at 96 MiB -> 0 (refL=1); fresh 3 B at used=heap-2 -> 0 (refH=1); shrink at 127 MiB -> 4096, free -> 0; calls=[["realloc",8192,8192],["free",8192]]
+stub m66: fresh 16MiB+1 at 96 MiB -> 4096 (refL=0); fresh 3 B at used=heap-2 -> 0 (refH=1); shrink at 127 MiB -> 4096, free -> 0; calls=[["realloc",0,33554432],["realloc",8192,8192],["free",8192]]
+stub m58: fresh 16MiB+1 at 96 MiB -> 0 (refL=1); fresh 3 B at used=heap-2 -> 4096 (refH=0); shrink at 127 MiB -> 4096, free -> 0; calls=[["realloc",0,3],["realloc",8192,8192],["free",8192]]

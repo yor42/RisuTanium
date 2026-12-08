@@ -1,0 +1,9 @@
+tokenize 20 KB input         strict | ok       used=0.2 peak=16.0MiB refH=0 refL=0 | 9 ms
+tokenize 20 KB input         pow2   | ok       used=0.2 peak=16.0MiB refH=0 refL=0 | 5 ms
+tokenize 20 KB input         q4     | ok       used=0.2 peak=16.0MiB refH=0 refL=0 | 5 ms
+tokenize 40 KB input         strict | ok       used=0.3 peak=16.0MiB refH=0 refL=0 | 12 ms
+tokenize 40 KB input         pow2   | ok       used=0.3 peak=16.0MiB refH=0 refL=0 | 12 ms
+tokenize 40 KB input         q4     | ok       used=0.3 peak=16.0MiB refH=0 refL=0 | 10 ms
+tokenize 60 KB input         strict | ok       used=0.8 peak=16.0MiB refH=0 refL=0 | 20 ms
+tokenize 60 KB input         pow2   | ok       used=0.8 peak=16.0MiB refH=0 refL=0 | 26 ms
+tokenize 60 KB input         q4     | ok       used=0.8 peak=16.0MiB refH=0 refL=0 | 24 ms

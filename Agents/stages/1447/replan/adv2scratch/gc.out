@@ -1,0 +1,6 @@
+staircase 4 KiB..4 MiB, 10 MiB per stage strict    |  :: status 4 maxUsed= 28.1 peak= 119.6MiB refH=   0 refL=4 |    488 ms
+staircase 4 KiB..4 MiB, 10 MiB per stage pow2      |  :: status 4 maxUsed= 28.1 peak= 119.6MiB refH=   0 refL=4 |    385 ms
+staircase pause100                       strict    |  :: status 4 maxUsed= 22.1 peak= 119.6MiB refH=   0 refL=4 |    582 ms
+staircase pause100                       pow2      |  :: status 4 maxUsed= 22.1 peak= 119.6MiB refH=   0 refL=4 |    569 ms
+staircase generational                   strict    |  :: status 4 maxUsed= 32.0 peak= 119.6MiB refH=   2 refL=4 |    358 ms
+staircase generational                   pow2      |  :: status 4 maxUsed= 32.0 peak= 119.6MiB refH=   2 refL=4 |    363 ms

@@ -1,0 +1,17 @@
+staircase 4 KiB..4 MiB, 10 MiB per stage strict    | status 4 maxUsed= 31.1 peak=  99.7MiB refH=   1 refL=0 |    295 ms
+staircase 4 KiB..4 MiB, 10 MiB per stage pow2      | status 4 maxUsed= 31.1 peak=  99.7MiB refH=   1 refL=0 |    298 ms
+staircase 4 KiB..4 MiB, 10 MiB per stage pow2none  | status 4 maxUsed= 31.1 peak=  99.7MiB refH=   1 refL=0 |    319 ms
+churn 8 MiB x60                          pow2L40   | status 4 maxUsed= 16.0 peak=  25.1MiB refH=   0 refL=2 |     52 ms
+churn 8 MiB x60                          pow2      | ok       maxUsed= 24.0 peak=  49.3MiB refH=  58 refL=0 |   1469 ms
+lines x5000 (105 KB)                     none      | ok       maxUsed=  1.0 peak= 143.6MiB refH=   0 refL=0 |     66 ms
+lines x5000 (105 KB)                     strict256 | ok       maxUsed=  1.0 peak= 143.6MiB refH=   0 refL=0 |     62 ms
+lines x7000                              none      | ok       maxUsed=  1.3 peak= 429.0MiB refH=   0 refL=0 |    169 ms
+lines x7000                              strict256 | status 4 maxUsed=  1.1 peak= 248.2MiB refH=   0 refL=2 |    133 ms
+lines x10000 (215 KB)                    none      | ok       maxUsed=  2.0 peak= 899.3MiB refH=   0 refL=0 |    394 ms
+lines x10000 (215 KB)                    strict256 | status 4 maxUsed=  1.1 peak= 248.2MiB refH=   0 refL=2 |    140 ms
+lines x20000 (450 KB)                    none      | status 4 maxUsed=  2.8 peak=2048.0MiB refH=   0 refL=0 |    918 ms
+lines x20000 (450 KB)                    strict256 | status 4 maxUsed=  1.1 peak= 248.2MiB refH=   0 refL=2 |    173 ms
+1 MiB text by 1 KiB with index           none      | ok       maxUsed=  5.0 peak= 514.8MiB refH=   0 refL=0 |    128 ms
+1 MiB text by 1 KiB with index           strict256 | status 4 maxUsed=  3.2 peak= 248.2MiB refH=   0 refL=2 |     53 ms
+4 MiB text by 4 KiB with index           none      | ok       maxUsed= 20.0 peak=1098.6MiB refH=   0 refL=0 |    270 ms
+4 MiB text by 4 KiB with index           strict256 | status 4 maxUsed= 11.9 peak= 248.2MiB refH=   0 refL=2 |    132 ms

@@ -1,0 +1,6 @@
+control 2+2                              v4   | ok s 4                             | maxUsed=0.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 1 ms
+uncaught 40 MiB                          v4   | status 4 not enough memory         | maxUsed=0.0 end=16.0MiB peak=16.0MiB refH=1 refL=0 preMax=1536 | 0 ms
+pcall 40 MiB then return                 v4   | ok s survived:false:not enough memory | maxUsed=0.0 end=16.0MiB peak=16.0MiB refH=1 refL=0 preMax=1536 | 0 ms
+rep 15 MiB                               v4   | ok s 15728640                      | maxUsed=30.0 end=33.1MiB peak=33.1MiB refH=0 refL=0 preMax=1536 | 58 ms
+rep 16 MiB                               v4   | status 4 not enough memory         | maxUsed=16.0 end=19.3MiB peak=19.3MiB refH=2 refL=0 preMax=1536 | 64 ms
+error 8 MiB text                         v4   | status 2 script:1: eeeeeeeeeeeeeeeeeeeeeeeeeeeeee | maxUsed=16.0 end=41.1MiB peak=41.1MiB refH=0 refL=0 preMax=1536 | 26 ms

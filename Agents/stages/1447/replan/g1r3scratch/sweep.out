@@ -1,0 +1,1 @@
+trials=60 ops=400 growthEvents=362 violations=0 maxRequestDrivenPad=63649 bytes maxEnd=208.8MiB eventsTheRuleWouldAllow=273 ofThoseEndingOver128MiB=0

@@ -1,0 +1,20 @@
+8 MiB text by 8 KiB with index               v4   | ok 8388608                               | used=32.0 end=46.5 refH=52 refL=0 grow=5 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 430 ms
+8 MiB text by 8 KiB with index               m64  | status 4 not enough memory               | used=20.3 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 285 ms
+12 MiB text by 12 KiB with index             v4   | ok 12582912                              | used=32.0 end=79.0 refH=192 refL=0 grow=7 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 978 ms
+12 MiB text by 12 KiB with index             m64  | status 4 not enough memory               | used=11.7 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 99 ms
+format accumulate with history x3000         v4   | ok 42308                                 | used=0.6 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 27 ms
+format accumulate with history x3000         m64  | ok 42308                                 | used=0.6 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 23 ms
+six 4 MiB+1 strings kept then 2 MiB churn    v4   | ok 6                                     | used=30.0 end=71.1 refH=18 refL=0 grow=7 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 449 ms
+six 4 MiB+1 strings kept then 2 MiB churn    m64  | ok 6                                     | used=30.0 end=40.0 refH=18 refL=0 grow=5 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 427 ms
+growing pieces s .. rep(i) with pins x2000   v4   | ok 2001000                               | used=9.6 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 162 ms
+growing pieces s .. rep(i) with pins x2000   m64  | ok 2001000                               | used=9.6 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 139 ms
+split 1 MiB into words then rebuild with ..  v4   | ok 223894                                | used=11.5 end=19.3 refH=0 refL=0 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 298 ms
+split 1 MiB into words then rebuild with ..  m64  | ok 223894                                | used=11.5 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 290 ms
+gsub per-line into table then concat 2 MiB   v4   | ok 1388893                               | used=13.0 end=19.3 refH=0 refL=0 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 147 ms
+gsub per-line into table then concat 2 MiB   m64  | ok 1388893                               | used=13.0 end=19.3 refH=0 refL=0 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 153 ms
+many small growing arrays                    v4   | ok 3000                                  | used=23.6 end=27.8 refH=0 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 42 ms
+many small growing arrays                    m64  | ok 3000                                  | used=23.6 end=27.8 refH=0 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 36 ms
+lines 200 B x5000                            v4   | ok 993893                                | used=5.0 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 151 ms
+lines 200 B x5000                            m64  | status 4 not enough memory               | used=2.4 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 64 ms
+report rows 300 B x8000 with keys            v4   | ok 2374893                               | used=11.8 end=40.3 refH=0 refL=0 grow=5 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 1137 ms
+report rows 300 B x8000 with keys            m64  | ok 2374893                               | used=11.8 end=33.3 refH=0 refL=0 grow=4 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 1004 ms

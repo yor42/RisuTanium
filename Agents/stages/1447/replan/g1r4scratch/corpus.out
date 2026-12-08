@@ -1,0 +1,60 @@
+lines x5000                                  v4   | ok 105191                                | used=1.0 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 38 ms
+lines x5000                                  m64  | ok 105191                                | used=1.0 end=27.8 refH=0 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 54 ms
+lines x7000                                  v4   | ok 149191                                | used=1.3 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 72 ms
+lines x7000                                  m64  | status 4 not enough memory               | used=1.3 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 102 ms
+lines x10000                                 v4   | ok 215192                                | used=2.0 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 129 ms
+lines x10000                                 m64  | status 4 not enough memory               | used=1.1 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 108 ms
+lines x20000                                 v4   | ok 445192                                | used=4.1 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 481 ms
+lines x20000                                 m64  | status 4 not enough memory               | used=1.1 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 116 ms
+rows 100 B x6000                             v4   | ok 628893                                | used=4.4 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 96 ms
+rows 100 B x6000                             m64  | ok 628893                                | used=4.4 end=33.3 refH=0 refL=0 grow=4 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 141 ms
+rows 600 B x2000                             v4   | ok 1208893                               | used=8.1 end=19.3 refH=0 refL=0 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 90 ms
+rows 600 B x2000                             m64  | ok 1208893                               | used=8.1 end=27.8 refH=0 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 93 ms
+rows 2 KiB x1000                             v4   | ok 2051893                               | used=13.7 end=19.3 refH=0 refL=0 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 80 ms
+rows 2 KiB x1000                             m64  | ok 2051893                               | used=13.7 end=27.8 refH=0 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 120 ms
+rows 5 KB x600                               v4   | ok 3002292                               | used=17.1 end=40.0 refH=0 refL=0 grow=5 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 142 ms
+rows 5 KB x600                               m64  | ok 3002292                               | used=17.1 end=27.8 refH=0 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 141 ms
+rows 20 KB x300                              v4   | ok 6001092                               | used=31.9 end=69.2 refH=5 refL=0 grow=8 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 181 ms
+rows 20 KB x300                              m64  | ok 6001092                               | used=31.9 end=83.1 refH=5 refL=0 grow=9 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 163 ms
+two growing texts x4000                      v4   | ok 97786                                 | used=0.4 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 22 ms
+two growing texts x4000                      m64  | ok 97786                                 | used=0.4 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 10 ms
+format with key table x6000                  v4   | ok 82893                                 | used=1.1 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 44 ms
+format with key table x6000                  m64  | status 4 not enough memory               | used=0.9 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 94 ms
+csv parse and rebuild x3000                  v4   | ok 65201                                 | used=2.3 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 40 ms
+csv parse and rebuild x3000                  m64  | ok 65201                                 | used=2.3 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 40 ms
+json-like serializer x3000                   v4   | ok 181573                                | used=2.6 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 85 ms
+json-like serializer x3000                   m64  | ok 181573                                | used=2.6 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 88 ms
+gsub loop on 63 KB with history              v4   | ok 63400                                 | used=0.4 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 93 ms
+gsub loop on 63 KB with history              m64  | ok 63400                                 | used=0.4 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 104 ms
+char by char 60k with marks                  v4   | ok 60000                                 | used=5.4 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 428 ms
+char by char 60k with marks                  m64  | ok 60000                                 | used=5.4 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 459 ms
+word count unique words x20000               v4   | ok 35557                                 | used=5.1 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 45 ms
+word count unique words x20000               m64  | ok 35557                                 | used=5.1 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 41 ms
+100k small objects then report               v4   | ok 27555                                 | used=25.9 end=48.0 refH=0 refL=0 grow=6 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 180 ms
+100k small objects then report               m64  | ok 27555                                 | used=25.9 end=33.3 refH=0 refL=0 grow=4 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 188 ms
+sliding window plus text x8000               v4   | ok 190893                                | used=0.9 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 44 ms
+sliding window plus text x8000               m64  | ok 190893                                | used=0.9 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 49 ms
+table.concat control x20000                  v4   | ok 445191                                | used=2.7 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 34 ms
+table.concat control x20000                  m64  | ok 445191                                | used=2.7 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 29 ms
+live 25 MiB in 5 strings + 3 MiB churn       v4   | status 4 not enough memory               | used=31.0 end=59.2 refH=2 refL=0 grow=6 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 201 ms
+live 25 MiB in 5 strings + 3 MiB churn       m64  | status 4 not enough memory               | used=31.0 end=40.0 refH=2 refL=0 grow=5 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 196 ms
+live 3 x 9 MiB                               v4   | status 4 not enough memory               | used=27.0 end=49.1 refH=2 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 173 ms
+live 3 x 9 MiB                               m64  | status 4 not enough memory               | used=27.0 end=28.1 refH=2 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 169 ms
+churn 8 MiB x60                              v4   | ok 8388608                               | used=24.0 end=41.1 refH=58 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 2779 ms
+churn 8 MiB x60                              m64  | ok 8388608                               | used=24.0 end=25.1 refH=58 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 2825 ms
+12 MiB by .. per-iteration piece             v4   | ok 12582912                              | used=24.0 end=54.4 refH=0 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 240 ms
+12 MiB by .. per-iteration piece             m64  | ok 12582912                              | used=24.0 end=46.9 refH=0 refL=0 grow=4 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 236 ms
+12 MiB by .. hoisted piece                   v4   | ok 12582912                              | used=32.0 end=60.3 refH=35 refL=0 grow=6 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 179 ms
+12 MiB by .. hoisted piece                   m64  | ok 12582912                              | used=32.0 end=57.6 refH=35 refL=0 grow=7 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 163 ms
+accumulator pinned rows x2000                v4   | ok 8192000                               | used=32.0 end=49.3 refH=92 refL=0 grow=6 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 1135 ms
+accumulator pinned rows x2000                m64  | ok 8192000                               | used=32.0 end=48.0 refH=92 refL=0 grow=6 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 1167 ms
+table 1e6 ints                               v4   | ok 1000000                               | used=16.0 end=33.1 refH=0 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 23 ms
+table 1e6 ints                               m64  | ok 1000000                               | used=16.0 end=33.1 refH=0 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 20 ms
+1 MiB text by 1 KiB with index               v4   | ok 1048576                               | used=5.1 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 39 ms
+1 MiB text by 1 KiB with index               m64  | status 4 not enough memory               | used=2.5 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 60 ms
+4 MiB text by 4 KiB with index               v4   | ok 4194304                               | used=20.0 end=40.3 refH=0 refL=0 grow=5 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 316 ms
+4 MiB text by 4 KiB with index               m64  | ok 4194304                               | used=20.0 end=48.0 refH=0 refL=0 grow=6 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 327 ms
+pin 400 B x1000 (gate1r3)                    v4   | ok 403893                                | used=2.0 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 15 ms
+pin 400 B x1000 (gate1r3)                    m64  | status 4 not enough memory               | used=1.4 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 58 ms
+pin 400 B x6000 (gate1r3)                    v4   | ok 2428893                               | used=11.9 end=48.0 refH=0 refL=0 grow=6 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 528 ms
+pin 400 B x6000 (gate1r3)                    m64  | status 4 not enough memory               | used=1.4 end=119.6 refH=0 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 56 ms

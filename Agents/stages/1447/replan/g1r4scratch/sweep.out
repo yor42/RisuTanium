@@ -1,0 +1,6 @@
+instances=40 ops=400 growths=202 overRule=0 over128=0 maxEnd=87.56MiB maxRequestPadding=0 refH=2823 refL=0 granted=7273 shrinkFail=0
+instances=40 ops=600 growths=217 overRule=0 over128=0 maxEnd=93.63MiB maxRequestPadding=0 refH=4868 refL=0 granted=10270 shrinkFail=0
+instances=30 ops=1000 growths=158 overRule=0 over128=0 maxEnd=88.56MiB maxRequestPadding=0 refH=7051 refL=0 granted=11878 shrinkFail=0
+instances=40 ops=400 growths=317 overRule=0 over128=0 maxEnd=127.31MiB maxRequestPadding=0 refH=0 refL=10574 granted=2405 shrinkFail=0
+instances=40 ops=600 growths=304 overRule=0 over128=0 maxEnd=127.25MiB maxRequestPadding=0 refH=0 refL=18557 granted=2399 shrinkFail=0
+instances=30 ops=800 growths=220 overRule=0 over128=0 maxEnd=125.56MiB maxRequestPadding=0 refH=0 refL=20024 granted=1740 shrinkFail=0

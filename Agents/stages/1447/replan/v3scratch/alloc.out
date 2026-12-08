@@ -1,0 +1,28 @@
+control                          strict | ok s 4 | seed=17854 usedEnd=0.0MiB peak=16.0MiB end=16.0MiB refHeap=0 refLinear=0 | 1 ms
+churn 8 MiB x60                  strict | ok s finished:8388608 | seed=17854 usedEnd=16.0MiB peak=25.1MiB end=25.1MiB refHeap=58 refLinear=0 | 2968 ms
+12 MiB by .. (192 x 64 KiB)      strict | ok s len:12582912 | seed=17854 usedEnd=24.0MiB peak=46.9MiB end=46.9MiB refHeap=0 refLinear=0 | 263 ms
+rep 15 MiB                       strict | ok s len:15728640 | seed=17854 usedEnd=15.0MiB peak=31.1MiB end=31.1MiB refHeap=0 refLinear=0 | 95 ms
+rep 16 MiB                       strict | status 4 not enough memory | seed=17854 usedEnd=0.0MiB peak=19.3MiB end=19.3MiB refHeap=2 refLinear=0 | 95 ms
+uncaught 40 MiB                  strict | status 4 not enough memory | seed=17854 usedEnd=0.0MiB peak=16.0MiB end=16.0MiB refHeap=1 refLinear=0 | 0 ms
+pcall 40 MiB then return         strict | ok s survived:false:not enough memory | seed=17854 usedEnd=0.0MiB peak=16.0MiB end=16.0MiB refHeap=1 refLinear=0 | 0 ms
+uncaught table growth            strict | status 4 not enough memory | seed=17854 usedEnd=16.0MiB peak=33.1MiB end=33.1MiB refHeap=2 refLinear=0 | 25 ms
+accumulator pinned rows          gate   | ok s len:12288000 | seed=17854 usedEnd=23.7MiB peak=57.6MiB end=57.6MiB refHeap=616 refLinear=0 | 2974 ms
+accumulator pinned rows          strict | ok s len:12288000 | seed=17854 usedEnd=23.7MiB peak=57.6MiB end=57.6MiB refHeap=616 refLinear=0 | 2973 ms
+frag 1 MiB +4 KiB x400           none   | ok s pins:400 | seed=0 usedEnd=0.0MiB peak=16.0MiB end=172.3MiB refHeap=0 refLinear=0 | 4335 ms
+frag 1 MiB +4 KiB x400           gate   | status 4 not enough memory | seed=17854 usedEnd=2.4MiB peak=143.6MiB end=143.6MiB refHeap=0 refLinear=2 | 3983 ms
+frag 1 MiB +4 KiB x400           strict | status 4 not enough memory | seed=17854 usedEnd=2.3MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=2 | 3200 ms
+frag 2 MiB +8 KiB x400           none   | ok s pins:400 | seed=0 usedEnd=0.0MiB peak=16.0MiB end=429.0MiB refHeap=0 refLinear=0 | 8886 ms
+frag 2 MiB +8 KiB x400           gate   | status 4 not enough memory | seed=17854 usedEnd=4.0MiB peak=143.6MiB end=143.6MiB refHeap=0 refLinear=2 | 4482 ms
+frag 2 MiB +8 KiB x400           strict | status 4 not enough memory | seed=17854 usedEnd=3.8MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=2 | 4023 ms
+frag 2 MiB +4 KiB x4000          gate   | status 4 not enough memory | seed=17854 usedEnd=2.6MiB peak=143.6MiB end=143.6MiB refHeap=0 refLinear=2 | 1880 ms
+frag 2 MiB +4 KiB x4000          strict | status 4 not enough memory | seed=17854 usedEnd=2.5MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=2 | 1620 ms
+frag 8 MiB +64 KiB x1000         gate   | status 4 not enough memory | seed=17854 usedEnd=10.1MiB peak=149.4MiB end=149.4MiB refHeap=0 refLinear=2 | 1845 ms
+frag 8 MiB +64 KiB x1000         strict | status 4 not enough memory | seed=17854 usedEnd=10.0MiB peak=124.5MiB end=124.5MiB refHeap=0 refLinear=2 | 1705 ms
+frag caught, return constant     strict | ok s kept | seed=17854 usedEnd=3.9MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=2 | 4336 ms
+frag caught, return new text     strict | status 4 not enough memory | seed=17854 usedEnd=0.0MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=4 | 4275 ms
+frag caught, return number       strict | status 4 not enough memory | seed=17854 usedEnd=0.0MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=4 | 1353 ms
+frag caught, re-raise level 0    strict | status 4 not enough memory | seed=17854 usedEnd=3.3MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=2 | 2854 ms
+frag caught, re-raise level 1    strict | status 4 not enough memory | seed=17854 usedEnd=0.0MiB peak=119.6MiB end=119.6MiB refHeap=0 refLinear=4 | 2612 ms
+error 8 MiB text                 strict | status 2 script:1: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee | seed=17854 usedEnd=16.0MiB peak=25.1MiB end=25.1MiB refHeap=0 refLinear=0 | 52 ms
+count check seeded   | status 0 luaCount=167645 allocCount=167645 equal=true seed=17854
+count check unseeded | status 0 luaCount=167645 allocCount=149791 equal=false seed=0

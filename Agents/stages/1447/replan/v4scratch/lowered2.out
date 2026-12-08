@@ -1,0 +1,20 @@
+== LOWER=32
+churn x60 at linear 40 MiB               v4   | status 4 not enough memory         | maxUsed=8.0 end=16.0MiB peak=16.0MiB refH=0 refL=2 preMax=1536 | 31 ms
+churn x60 at linear 40 MiB               m54  | ok s 8388608                       | maxUsed=24.0 end=41.1MiB peak=41.1MiB refH=58 refL=0 preMax=1536 | 1457 ms
+churn x60 at linear 40 MiB               m55  | status 4 not enough memory         | maxUsed=24.0 end=41.1MiB peak=41.1MiB refH=0 refL=2 preMax=1536 | 52 ms
+churn x60 at linear 40 MiB               m57  | status 4 not enough memory         | maxUsed=8.0 end=16.0MiB peak=16.0MiB refH=0 refL=2 preMax=1536 | 25 ms
+caught churn, return kept                v4   | ok s kept                          | maxUsed=8.0 end=16.0MiB peak=16.0MiB refH=0 refL=2 preMax=1536 | 31 ms
+caught churn, return 7                   v4   | ok s 7                             | maxUsed=8.0 end=16.0MiB peak=16.0MiB refH=0 refL=2 preMax=1536 | 36 ms
+caught churn, return new text            v4   | ok s after:false:not enough memory | maxUsed=8.0 end=16.0MiB peak=16.0MiB refH=0 refL=2 preMax=1536 | 33 ms
+caught churn, retry 8 MiB                v4   | status 4 not enough memory         | maxUsed=8.0 end=16.0MiB peak=16.0MiB refH=0 refL=4 preMax=1536 | 56 ms
+caught churn, return kept                v4   | ok s kept                          | maxUsed=8.0 end=16.0MiB peak=16.0MiB refH=0 refL=2 preMax=1536 | 42 ms
+== LOWER=36
+churn x60 at linear 40 MiB               v4   | status 4 not enough memory         | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 | 57 ms
+churn x60 at linear 40 MiB               m54  | ok s 8388608                       | maxUsed=24.0 end=41.1MiB peak=41.1MiB refH=58 refL=0 preMax=1536 | 1689 ms
+churn x60 at linear 40 MiB               m55  | status 4 not enough memory         | maxUsed=24.0 end=41.1MiB peak=41.1MiB refH=0 refL=2 preMax=1536 | 56 ms
+churn x60 at linear 40 MiB               m57  | ok s 8388608                       | maxUsed=24.0 end=41.1MiB peak=41.1MiB refH=58 refL=0 preMax=1536 | 1847 ms
+caught churn, return kept                v4   | ok s kept                          | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 | 90 ms
+caught churn, return 7                   v4   | ok s 7                             | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 | 76 ms
+caught churn, return new text            v4   | ok s after:false:not enough memory | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 | 64 ms
+caught churn, retry 8 MiB                v4   | status 4 not enough memory         | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=4 preMax=1536 | 103 ms
+caught churn, return kept                v4   | ok s kept                          | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 | 58 ms
