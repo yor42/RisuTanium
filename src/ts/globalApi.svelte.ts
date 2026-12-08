@@ -2380,10 +2380,10 @@ export function checkCharOrder(db: Database = DBState.db) {
  * 
  * @returns {string} The formatted request log.
  */
-export function getRequestLog() {
+function redactedLogEntries() {
     // Entries are redacted when captured; the pass here covers an entry that was not.
     const redact = fetchLogRedactor()
-    const entries = fetchLog.map((log) => ({
+    return fetchLog.map((log) => ({
         date: log.date,
         url: String(redact('url', log.url)),
         body: String(redact('body', log.body)),
@@ -2391,6 +2391,40 @@ export function getRequestLog() {
         response: String(redact('response', log.response)),
         success: String(log.success),
     }))
+}
+
+/**
+ * The request log as literal text for a viewer that shows it without a markdown pass: headings and labels
+ * only, every logged field verbatim after the redaction.
+ */
+export function getRequestLogText() {
+    let logString = ''
+    for (const entry of redactedLogEntries()) {
+        logString += `## ${entry.date}
+
+* Request URL
+${entry.url}
+
+* Request Body
+${entry.body}
+
+* Request Header
+${entry.header}
+
+`
+            + `* Response Body
+${entry.response}
+
+* Response Success
+${entry.success}
+
+`
+    }
+    return logString
+}
+
+export function getRequestLog() {
+    const entries = redactedLogEntries()
 
     // The fence is longer than the backtick total of every line of every field. The
     // passes that run before markdown only delete inside a line or join lines around

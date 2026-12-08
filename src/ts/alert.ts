@@ -79,6 +79,8 @@ export interface alertData{
     toolApproval?: ToolApprovalView,
     /** The rows of a `presetBundle` prompt and the preset names already in the list. Every string comes from a file and renders as text only. Its answer is `cancel` or the JSON of the ticked row indices. */
     presetBundle?: { rows: { name: string, folder: string | null, aiModel: string }[], existingNames: string[] },
+    /** Set on a `markdown` alert whose `msg` is shown as literal text: no markdown, no chat rewrites, no HTML. */
+    plain?: boolean
     stackTrace?: string;
     defaultValue?: string
     /** Set on a wait alert that can be cancelled: the action that ends the wait early. */
@@ -404,6 +406,15 @@ export function alertMd(msg:string){
     alertStoreImported.set({
         'type': 'markdown',
         'msg': msg
+    })
+}
+
+/** Shows `msg` exactly as written, in a monospace block; nothing in it is parsed. */
+export function alertPlain(msg:string){
+    alertStoreImported.set({
+        'type': 'markdown',
+        'msg': msg,
+        'plain': true
     })
 }
 

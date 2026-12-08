@@ -5,8 +5,8 @@
     import TextInput from "../UI/GUI/TextInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
-    import { getRequestLog } from "src/ts/globalApi.svelte";
-    import { alertMd } from "src/ts/alert";
+    import { getRequestLogText } from "src/ts/globalApi.svelte";
+    import { alertMd, alertPlain } from "src/ts/alert";
     import Accordion from "../UI/Accordion.svelte";
     import { getCharToken, getChatToken } from "src/ts/tokenizer";
     import { tokenizePreset } from "src/ts/process/prompt";
@@ -212,5 +212,5 @@
 }}>{language.devTool.previewModule}</Button>
 
 <Button className="mt-2" onclick={() => {
-    alertMd(getRequestLog())
+    alertPlain(getRequestLogText())
 }}>{language.devTool.requestLog}</Button>

@@ -30,11 +30,12 @@ vi.mock(import('src/ts/storage/database.svelte'), () => ({
 
 vi.mock(import('src/ts/globalApi.svelte'), () => ({
     downloadFile: downloadFileMock,
-    getRequestLog: vi.fn(() => ''),
+    getRequestLogText: vi.fn(() => ''),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
 
 vi.mock(import('src/ts/alert'), () => ({
     alertMd: vi.fn(),
+    alertPlain: vi.fn(),
     alertNormal: vi.fn(),
 }) as unknown as typeof import('src/ts/alert'))
 
