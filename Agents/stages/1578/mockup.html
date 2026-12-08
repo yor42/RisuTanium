@@ -1,0 +1,103 @@
+<!doctype html>
+<!-- #1578 design mockup, not application code. Colours are the default theme's values of the
+     src/styles.css tokens, named after them; the real pill uses the token classes only. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#1578 Home mode pill mockup</title>
+<style>
+  :root {
+    --bgcolor: #151836; --darkbg: #0f112a; --borderc: #6f7fc8; --selected: #2f3670;
+    --textcolor: #eef0ff; --textcolor2: #a6b0d4;
+    --home-mode-pad: 3px; --home-mode-gap: 2px; --home-touch: 44px;
+  }
+  body { margin: 0; background: var(--bgcolor); color: var(--textcolor); font: 14px/1.4 system-ui, sans-serif; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--textcolor2); margin: 20px 16px 6px; text-transform: uppercase; letter-spacing: .06em; }
+  .bar { display: grid; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid color-mix(in srgb, var(--borderc) 15%, transparent); }
+  .bar.phone { grid-template-columns: 1fr auto; }
+  .bar.wide { grid-template-columns: 1fr auto 1fr; }
+  .brand { font-weight: 700; letter-spacing: .02em; }
+  .chips { display: flex; gap: 8px; justify-self: end; }
+  .chip { height: 36px; min-width: 36px; padding: 0 10px; border-radius: 18px; background: var(--darkbg); display: grid; place-items: center; color: var(--textcolor2); font-size: 12px; }
+  .row { padding: 8px 16px 12px; }
+
+  /* before: separate tiles */
+  .tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tile { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--borderc) 10%, transparent); background: var(--darkbg); color: var(--textcolor2); box-sizing: border-box; }
+  .tile.on { border-color: var(--selected); background: color-mix(in srgb, var(--selected) 30%, transparent); color: var(--textcolor); }
+  .tile.held { opacity: .6; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
+  .tile.on .dot { background: radial-gradient(currentColor 35%, transparent 40%); }
+  .tag { font-size: 11px; }
+
+  /* after: the pill (data-part names as planned) */
+  [data-part="home-mode-switch"] { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--home-mode-gap); padding: var(--home-mode-pad); border-radius: 999px; background: var(--darkbg); border: 1px solid color-mix(in srgb, var(--borderc) 12%, transparent); box-sizing: border-box; }
+  .phone [data-part="home-mode-switch"], .row > [data-part="home-mode-switch"] { width: 100%; }
+  .wide [data-part="home-mode-switch"] { width: 300px; }
+  [data-part="home-mode-thumb"] { position: absolute; top: var(--home-mode-pad); bottom: var(--home-mode-pad); left: var(--home-mode-pad); width: calc((100% - 2 * var(--home-mode-pad) - 2 * var(--home-mode-gap)) / 3); border-radius: 999px; background: color-mix(in srgb, var(--selected) 85%, transparent); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--borderc) 70%, transparent); pointer-events: none; }
+  [data-part="home-mode-option"] { position: relative; min-height: var(--home-touch); display: grid; place-items: center; text-align: center; padding: 0 8px; border-radius: 999px; color: var(--textcolor2); }
+  [data-part="home-mode-option"][aria-checked="true"] { color: var(--textcolor); font-weight: 600; }
+  [data-part="home-mode-option"][aria-disabled="true"] { opacity: .5; }
+  .toast { margin: 10px 16px; padding: 10px 14px; border-radius: 10px; background: var(--darkbutton, #242a52); color: var(--textcolor); width: fit-content; font-size: 13px; }
+  .frame { border: 1px dashed color-mix(in srgb, var(--borderc) 30%, transparent); margin: 0 16px; }
+  .note { color: var(--textcolor2); font-size: 12px; margin: 4px 16px 0; }
+</style>
+</head>
+<body>
+  <h2>Before (S1: Utility available)</h2>
+  <div class="frame" id="before">
+    <div class="bar phone wide-swap"><span class="brand">RisuTanium</span><span class="chips"><span class="chip">P</span><span class="chip">Tasks</span></span></div>
+    <div class="row"><div class="tiles">
+      <span class="tile on"><span class="dot"></span>Roleplay</span>
+      <span class="tile">Hybrid</span>
+      <span class="tile">Utility</span>
+    </div></div>
+  </div>
+
+  <h2>After (S1: Utility available)</h2>
+  <div class="frame" id="after-s1">
+    <div class="bar phone wide-swap"><span class="brand">RisuTanium</span><span class="chips"><span class="chip">P</span><span class="chip">Tasks</span></span></div>
+    <div class="row">
+      <div data-part="home-mode-switch" role="radiogroup" aria-label="Home mode">
+        <span data-part="home-mode-thumb"></span>
+        <span data-part="home-mode-option" role="radio" aria-checked="true">Roleplay</span>
+        <span data-part="home-mode-option" role="radio" aria-checked="false">Hybrid</span>
+        <span data-part="home-mode-option" role="radio" aria-checked="false">Utility</span>
+      </div>
+    </div>
+  </div>
+
+  <h2>After (S2: Utility unavailable, tap on held Hybrid)</h2>
+  <div class="frame" id="after-s2">
+    <div class="row">
+      <div data-part="home-mode-switch" role="radiogroup" aria-label="Home mode">
+        <span data-part="home-mode-thumb"></span>
+        <span data-part="home-mode-option" role="radio" aria-checked="true">Roleplay</span>
+        <span data-part="home-mode-option" role="radio" aria-checked="false" aria-disabled="true">Hybrid</span>
+        <span data-part="home-mode-option" role="radio" aria-checked="false" aria-disabled="true">Utility</span>
+      </div>
+    </div>
+    <div class="toast" role="status">Hybrid is coming later</div>
+    <p class="note">Silent info toast (MC-9685), spoken politely; the thumb stays on Roleplay. Toast wording is a placeholder until the en.ts key is written under the ui-copy rules.</p>
+  </div>
+<script>
+  // ?w=<px> fixes the page width for screenshots; at 1024 px and wider the wide bar puts the pill in the centre track.
+  const W = Number(new URLSearchParams(location.search).get('w')) || innerWidth
+  document.body.style.width = W + 'px'
+  if (W >= 1024) {
+    for (const f of ['before', 'after-s1']) {
+      const frame = document.getElementById(f)
+      const bar = frame.querySelector('.bar'), row = frame.querySelector('.row')
+      bar.classList.replace('phone', 'wide')
+      const brand = bar.querySelector('.brand'), chips = bar.querySelector('.chips')
+      const mid = row.firstElementChild
+      bar.replaceChildren(brand, mid, chips)
+      row.remove()
+    }
+    const s2 = document.querySelector('#after-s2 [data-part="home-mode-switch"]')
+    s2.style.width = '300px'; s2.style.margin = '0 auto'
+  }
+</script>
+</body>
+</html>
