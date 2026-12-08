@@ -302,6 +302,19 @@ describe('workspace stdio approvals', () => {
         expect(h.prompts).toHaveLength(3)
     })
 
+    test('U16: workspaceStdioDeclined is true only for the declined workspace and entry, and false again after the reset', async () => {
+        const page = await newPage(createMemoryByteStore())
+        const pairA = { workspaceId: 'A', entryId: 'e1' }
+        expect(page.approval.workspaceStdioDeclined(pairA)).toBe(false)
+        h.answer = false
+        expect(await page.approval.admitWorkspaceStdio(input())).toBe('declined')
+        expect(page.approval.workspaceStdioDeclined(pairA)).toBe(true)
+        expect(page.approval.workspaceStdioDeclined({ workspaceId: 'B', entryId: 'e1' })).toBe(false)
+        expect(page.approval.workspaceStdioDeclined({ workspaceId: 'A', entryId: 'e2' })).toBe(false)
+        page.approval.resetWorkspaceStdioDecline(pairA)
+        expect(page.approval.workspaceStdioDeclined(pairA)).toBe(false)
+    })
+
     test('T14: a changed spawn hash (a changed secret) asks again', async () => {
         const page = await newPage(createMemoryByteStore())
         expect(await page.approval.admitWorkspaceStdio(input())).toBe('admitted')

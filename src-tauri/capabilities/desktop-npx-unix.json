@@ -1,0 +1,23 @@
+{
+  "identifier": "desktop-npx-unix",
+  "local": true,
+  "windows": [
+    "main"
+  ],
+  "platforms": [
+    "macOS",
+    "linux"
+  ],
+  "permissions": [
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "npx",
+          "cmd": "npx",
+          "args": true
+        }
+      ]
+    }
+  ]
+}

@@ -13,8 +13,8 @@ export interface McpStarter {
     stdio?: { command: string, args: string[], env: [string, string][] }
 }
 
-/** The exact pinned version of the filesystem server; null until it is fixed, so a placeholder is never copied. */
-export const FILESYSTEM_STARTER_VERSION: string | null = null
+/** The exact pinned version of the filesystem server; null would refuse the copy, so a placeholder is never copied. */
+export const FILESYSTEM_STARTER_VERSION: string | null = '2.4.2'
 
 export const MCP_STARTERS: readonly McpStarter[] = [
     {

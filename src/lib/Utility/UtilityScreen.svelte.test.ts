@@ -27,6 +27,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
     })
     return {
         DBState: state,
+        selIdState: { selId: -1 },
         OpenRealmStore: writable(false),
         RealmInitialOpenChar: writable(null),
         alertStore: writable({ type: 'none', msg: '' }),
@@ -36,7 +37,8 @@ vi.mock(import('src/ts/characterCards'), () => ({
     hubURL: 'https://hub.test',
     getRisuHub: vi.fn(async () => ({ ok: true, cards: [], additionalHTML: '' })),
 }) as unknown as typeof import('src/ts/characterCards'))
-vi.mock(import('src/ts/globalApi.svelte'), () => ({
+vi.mock(import('src/ts/globalApi.svelte'), async (importOriginal) => ({
+    ...(await importOriginal()),
     getVersionString: vi.fn(() => 'test-version'),
     openURL: vi.fn(),
     downloadFile: h.download,
