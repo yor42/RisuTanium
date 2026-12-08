@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 
 /**
- * `HomeModeSwitcher.svelte`: a labelled group of native radios. Roleplay is current and enabled;
- * held modes are disabled and tagged "coming later"; the component never writes the mode fields and
- * follows `DBState.db`.
+ * `HomeModeSwitcher.svelte`: a radiogroup of `button[role=radio]` options with a decorative thumb.
+ * Roleplay is current; Hybrid and Utility open the Utility screen while it is available (navigable) and
+ * answer with a silent toast while held. The component never writes the mode fields and follows `DBState.db`.
  *
- * MOCKED: `src/ts/stores.svelte` is reduced to a `$state` `DBState`.
+ * Classes (plan "Required tests"): S = specification of the new structure, G = compatibility guard that may pass
+ * on the base, R = regression reproducer of a base defect (the base has separate disabled radios and no settle).
+ * jsdom has no layout and no pointer capture, so nothing here proves geometry, motion or touch behaviour; the
+ * drag stage and the device rows own those.
+ *
+ * MOCKED: `src/ts/stores.svelte` is reduced to a `$state` `DBState`; `hybridEntry.openUtilityEntry` is a spy.
+ * REAL: the toast host (reset per test) and the visibility rule `utilityVisible`.
  */
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
-import { controlDescription, controlName, controls } from 'src/lib/a11yNames.test-helpers'
 
 type ModeFields = { visibleModes: string[]; hideUnusedModes: boolean }
 
@@ -24,7 +31,7 @@ vi.mock(import('src/ts/stores.svelte'), () => {
 
 const h = vi.hoisted(() => ({ desktop: true }))
 
-// The Hybrid button needs Utility to be available; the page mode stays unset in every other case, so the held tile shows.
+// Hybrid and Utility need Utility to be available; the page mode stays unset in every other case, so both stay held.
 vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
     ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
     isDesktopTransport: () => h.desktop,
@@ -40,6 +47,7 @@ vi.mock('src/lib/Utility/hybridEntry', async (importOriginal) => ({
 import { DBState } from 'src/ts/stores.svelte'
 import { openUtilityEntry } from 'src/lib/Utility/hybridEntry'
 import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
+import { resetToastHostForTests, setToastSoundSink, toastHost } from 'src/ts/toast/toastHost.svelte'
 import HomeModeSwitcher from './HomeModeSwitcher.svelte'
 
 const mountedInstances: unknown[] = []
@@ -52,196 +60,228 @@ function mountSwitcher(): HTMLElement {
     return target
 }
 
-function radio(root: HTMLElement, mode: string): HTMLInputElement {
-    const found = root.querySelector<HTMLInputElement>(`input[type="radio"][value="${mode}"]`)
+function option(root: ParentNode, mode: string): HTMLButtonElement {
+    const found = root.querySelector<HTMLButtonElement>(`[data-part="home-mode-option"][data-mode="${mode}"]`)
     if (!found) {
-        throw new Error(`radio ${mode} not found`)
+        throw new Error(`option ${mode} not found`)
     }
     return found
 }
+
+const optionsOf = (root: ParentNode) => Array.from(root.querySelectorAll<HTMLButtonElement>('[data-part="home-mode-option"]'))
+const trackOf = (root: ParentNode) => root.querySelector<HTMLElement>('[data-part="home-mode-switch"]')!
+const click = (el: HTMLElement) => { el.click(); flushSync() }
+const modeNames: Record<string, string> = {
+    rp: language.settingsShellModesNameRp,
+    hybrid: language.settingsShellModesNameHybrid,
+    utility: language.settingsShellModesNameUtility,
+}
+
+/** Makes Hybrid and Utility navigable: a store2 page on a desktop transport. */
+function makeUtilityAvailable(): void {
+    h.desktop = true
+    setPageStorageMode({ kind: 'store2' })
+}
+
+/** Lets the pending `openUtilityEntry` promise settle so the re-entry guard does not mask the settle window. */
+const settleMicrotasks = () => vi.advanceTimersByTimeAsync(0)
 
 const db = (): ModeFields => DBState.db as unknown as ModeFields
 
 beforeEach(() => {
     db().visibleModes = ['rp', 'hybrid', 'utility']
     db().hideUnusedModes = false
+    h.desktop = true
+    vi.mocked(openUtilityEntry).mockClear()
+    resetToastHostForTests()
 })
 
 afterEach(async () => {
+    vi.useRealTimers()
+    setToastSoundSink(null)
     for (const instance of mountedInstances.splice(0)) {
         await unmount(instance as never).catch(() => {})
     }
     document.body.replaceChildren()
+    resetPageStorageModeForTests()
+    resetToastHostForTests()
 })
 
-describe('HomeModeSwitcher', () => {
-    test('is a group labelled with the switcher label', () => {
+describe('HomeModeSwitcher structure', () => {
+    // A-1, class S.
+    test('A-1: a radiogroup labelled with the switcher label holds one radio button per entry', () => {
         const root = mountSwitcher()
-        const group = root.querySelector('fieldset')
+        const group = root.querySelector('[role="radiogroup"]')
         expect(group).not.toBeNull()
-        expect(group!.querySelector('legend')!.textContent).toBe(language.homeModeSwitcherLabel)
-        expect(root.querySelectorAll('input[type="radio"]').length).toBe(3)
+        expect(group!.getAttribute('aria-label')).toBe(language.homeModeSwitcherLabel)
+        expect(root.querySelector('fieldset')).toBeNull()
+        expect(root.querySelector('legend')).toBeNull()
+        const options = optionsOf(root)
+        expect(options).toHaveLength(3)
+        expect(options.map((o) => o.dataset.mode)).toEqual(['rp', 'hybrid', 'utility'])
+        for (const o of options) {
+            expect(o.tagName).toBe('BUTTON')
+            expect(o.getAttribute('type')).toBe('button')
+            expect(o.getAttribute('role')).toBe('radio')
+        }
+        expect(root.querySelectorAll('input[type="radio"]')).toHaveLength(0)
     })
 
-    test('Roleplay is checked and enabled; the held modes are disabled with the coming-later tag', () => {
+    // A-2, class S: held options carry the description as screen-reader text only.
+    test('A-2: only Roleplay is checked; held options are aria-disabled, described by sr-only "Coming later" and show no tag', () => {
         const root = mountSwitcher()
-        const rp = radio(root, 'rp')
-        expect(rp.checked).toBe(true)
+        const rp = option(root, 'rp')
+        expect(rp.getAttribute('aria-checked')).toBe('true')
+        expect(rp.hasAttribute('aria-disabled')).toBe(false)
+        expect(rp.hasAttribute('aria-describedby')).toBe(false)
         expect(rp.disabled).toBe(false)
-        expect(rp.getAttribute('aria-disabled')).toBeNull()
 
         for (const held of ['hybrid', 'utility']) {
-            const input = radio(root, held)
-            expect(input.disabled).toBe(true)
-            expect(input.checked).toBe(false)
-            expect(input.getAttribute('aria-disabled')).toBe('true')
-            expect(input.closest('label')!.textContent).toContain(language.homeModeComingLater)
+            const el = option(root, held)
+            expect(el.getAttribute('aria-checked')).toBe('false')
+            expect(el.getAttribute('aria-disabled')).toBe('true')
+            // Held options stay focusable and clickable (not natively disabled) so the toast can run.
+            expect(el.disabled).toBe(false)
+            const describedby = el.getAttribute('aria-describedby')
+            expect(describedby).toBeTruthy()
+            const description = root.querySelector<HTMLElement>(`[id="${describedby}"]`)
+            expect(description).not.toBeNull()
+            expect(description!.textContent).toBe(language.homeModeComingLater)
+            expect(description!.classList.contains('sr-only')).toBe(true)
+            expect(description!.className).not.toMatch(/max-\[|min-\[|md:|lg:/)
         }
-        expect(rp.closest('label')!.textContent).not.toContain(language.homeModeComingLater)
+        // No visible tag on any band: every element carrying the text is sr-only.
+        const carriers = Array.from(root.querySelectorAll<HTMLElement>('*')).filter((el) => el.children.length === 0 && el.textContent === language.homeModeComingLater)
+        expect(carriers).toHaveLength(2)
+        for (const carrier of carriers) {
+            expect(carrier.classList.contains('sr-only')).toBe(true)
+        }
     })
 
-    test('uses the existing mode names', () => {
+    test('A-2: navigable Hybrid and Utility are plain unchecked radios with no held markup', () => {
+        makeUtilityAvailable()
         const root = mountSwitcher()
-        expect(radio(root, 'rp').closest('label')!.textContent).toContain(language.settingsShellModesNameRp)
-        expect(radio(root, 'hybrid').closest('label')!.textContent).toContain(language.settingsShellModesNameHybrid)
-        expect(radio(root, 'utility').closest('label')!.textContent).toContain(language.settingsShellModesNameUtility)
+        for (const mode of ['hybrid', 'utility']) {
+            const el = option(root, mode)
+            expect(el.getAttribute('aria-checked')).toBe('false')
+            expect(el.hasAttribute('aria-disabled')).toBe(false)
+            expect(el.hasAttribute('aria-describedby')).toBe(false)
+        }
+        expect(root.textContent).not.toContain(language.homeModeComingLater)
     })
 
-    test('activating a held entry keeps Roleplay current and leaves the mode fields unchanged', () => {
+    // A-3, class G: #287 name level; a direct query because `controlName` special-cases only `input[type=radio]`.
+    test('A-3: every radio is named by an aria-label equal to its mode name and has no aria-labelledby', () => {
+        const root = mountSwitcher()
+        const radios = Array.from(root.querySelectorAll<HTMLElement>('[role="radio"]'))
+        expect(radios).toHaveLength(3)
+        for (const el of radios) {
+            const mode = el.dataset.mode!
+            expect(el.getAttribute('aria-label')).toBe(modeNames[mode])
+            expect(el.getAttribute('aria-label')).toBeTruthy()
+            expect(el.hasAttribute('aria-labelledby')).toBe(false)
+        }
+    })
+
+    // A-5, class G: two instances never share a description id.
+    test('A-5: two mounted switchers share no description id and each id resolves in its own switcher', () => {
+        const first = mountSwitcher()
+        const second = mountSwitcher()
+        const idsOf = (root: HTMLElement) => Array.from(root.querySelectorAll('[aria-describedby]'))
+            .flatMap((el) => (el.getAttribute('aria-describedby') ?? '').split(/\s+/))
+        const firstIds = idsOf(first)
+        const secondIds = idsOf(second)
+        expect(firstIds).toHaveLength(2)
+        expect(secondIds).toHaveLength(2)
+        expect(new Set([...firstIds, ...secondIds]).size).toBe(4)
+        for (const id of firstIds) expect(first.querySelector(`[id="${id}"]`)).not.toBeNull()
+        for (const id of secondIds) expect(second.querySelector(`[id="${id}"]`)).not.toBeNull()
+        expect(document.getElementById(secondIds[0])!.textContent).toBe(language.homeModeComingLater)
+    })
+
+    // A-12, class S.
+    test('A-12: the switch, one option per entry and an aria-hidden thumb carry the part names, with the thumb vars set', () => {
+        const root = mountSwitcher()
+        const track = trackOf(root)
+        expect(track.getAttribute('data-part')).toBe('home-mode-switch')
+        const thumb = track.querySelector<HTMLElement>('[data-part="home-mode-thumb"]')
+        expect(thumb).not.toBeNull()
+        expect(track.firstElementChild).toBe(thumb)
+        expect(thumb!.getAttribute('aria-hidden')).toBe('true')
+        expect(optionsOf(root)).toHaveLength(3)
+        expect(track.style.getPropertyValue('--pill-n')).toBe('3')
+        expect(track.style.getPropertyValue('--pill-i')).toBe('0')
+        expect(track.style.getPropertyValue('--pill-drag')).toBe('')
+        expect(thumb!.hasAttribute('data-dragging')).toBe(false)
+
         db().visibleModes = ['rp', 'utility']
         db().hideUnusedModes = true
-        const before = JSON.stringify(DBState.db)
-        const root = mountSwitcher()
-
-        radio(root, 'utility').click()
-        radio(root, 'utility').closest('label')!.click()
         flushSync()
-
-        expect(radio(root, 'rp').checked).toBe(true)
-        expect(radio(root, 'utility').checked).toBe(false)
-        expect(JSON.stringify(DBState.db)).toBe(before)
+        expect(track.style.getPropertyValue('--pill-n')).toBe('2')
+        expect(optionsOf(root)).toHaveLength(2)
     })
 
-    test('activating the enabled Roleplay entry leaves the mode fields unchanged', () => {
-        db().visibleModes = ['rp', 'utility']
-        db().hideUnusedModes = true
-        const before = JSON.stringify(DBState.db)
+    // Class guard: the 44 px floor and the phone-band padding live on the options; the names may wrap.
+    test('every option keeps the 44 px floor, the focus ring and no truncation', () => {
         const root = mountSwitcher()
-        const rp = radio(root, 'rp')
-
-        rp.click()
-        rp.closest('label')!.click()
-        rp.dispatchEvent(new Event('input', { bubbles: true }))
-        rp.dispatchEvent(new Event('change', { bubbles: true }))
-        flushSync()
-
-        expect(rp.checked).toBe(true)
-        expect(db().visibleModes).toEqual(['rp', 'utility'])
-        expect(db().hideUnusedModes).toBe(true)
-        expect(JSON.stringify(DBState.db)).toBe(before)
+        for (const o of optionsOf(root)) {
+            expect(o.classList.contains('min-h-11')).toBe(true)
+            expect(o.classList.contains('risu-focus-ring')).toBe(true)
+            expect(o.classList.contains('truncate')).toBe(false)
+            expect(o.classList.contains('max-[767.98px]:px-1')).toBe(true)
+        }
+        expect(trackOf(root).classList.contains('mt-2')).toBe(false)
     })
+})
 
+describe('HomeModeSwitcher mode rules (A-6)', () => {
     test('renders nothing when shownModes has one entry', () => {
         db().visibleModes = ['rp']
         db().hideUnusedModes = true
         const root = mountSwitcher()
-        expect(root.querySelector('fieldset')).toBeNull()
+        expect(root.querySelector('[data-part="home-mode-switch"]')).toBeNull()
+        expect(root.querySelector('[role="radiogroup"]')).toBeNull()
     })
 
     test('keeps Roleplay while it is the only built mode, even when hidden', () => {
         db().visibleModes = ['hybrid', 'utility']
         db().hideUnusedModes = true
         const root = mountSwitcher()
-        expect(radio(root, 'rp').checked).toBe(true)
-        expect(radio(root, 'rp').disabled).toBe(false)
+        expect(optionsOf(root).map((o) => o.dataset.mode)).toEqual(['rp', 'hybrid', 'utility'])
+        expect(option(root, 'rp').getAttribute('aria-checked')).toBe('true')
+        expect(option(root, 'rp').hasAttribute('aria-disabled')).toBe(false)
+    })
+
+    test('two shown modes give two options', () => {
+        db().visibleModes = ['rp', 'utility']
+        db().hideUnusedModes = true
+        const root = mountSwitcher()
+        expect(optionsOf(root).map((o) => o.dataset.mode)).toEqual(['rp', 'utility'])
     })
 
     test('follows a DBState.db swap', () => {
         const root = mountSwitcher()
-        expect(root.querySelectorAll('input[type="radio"]').length).toBe(3)
+        expect(optionsOf(root)).toHaveLength(3)
 
         DBState.db = { visibleModes: ['rp', 'utility'], hideUnusedModes: true } as unknown as typeof DBState.db
         flushSync()
-        expect(root.querySelectorAll('input[type="radio"]').length).toBe(2)
-        expect(root.querySelector('input[value="hybrid"]')).toBeNull()
+        expect(optionsOf(root)).toHaveLength(2)
+        expect(root.querySelector('[data-mode="hybrid"]')).toBeNull()
 
         DBState.db = { visibleModes: ['rp'], hideUnusedModes: true } as unknown as typeof DBState.db
         flushSync()
-        expect(root.querySelector('fieldset')).toBeNull()
+        expect(root.querySelector('[data-part="home-mode-switch"]')).toBeNull()
     })
 
-    // Class guard: on the phone band the switcher tightens gap and horizontal padding and hides the tag visually so three entries fit one row while keeping 44 px targets.
-    test('uses tighter phone-band spacing while keeping the 44 px target floor', () => {
+    test('the Hybrid and Utility options follow the page mode after mount and write no mode field', () => {
+        const before = JSON.stringify(DBState.db)
         const root = mountSwitcher()
-        const group = root.querySelector('fieldset')!
-        expect(group.classList.contains('max-[767.98px]:gap-1.5')).toBe(true)
-        const labels = Array.from(group.querySelectorAll('label'))
-        expect(labels).toHaveLength(3)
-        for (const label of labels) {
-            expect(label.classList.contains('min-h-11')).toBe(true)
-            expect(label.classList.contains('max-[767.98px]:px-2.5')).toBe(true)
-            expect(label.classList.contains('max-[767.98px]:gap-1.5')).toBe(true)
-        }
-        const tags = Array.from(group.querySelectorAll('span[id$="-held"]'))
-        expect(tags).toHaveLength(2)
-        for (const tag of tags) {
-            expect(tag.classList.contains('max-[767.98px]:sr-only')).toBe(true)
-        }
-    })
-})
+        expect(option(root, 'hybrid').getAttribute('aria-disabled')).toBe('true')
 
-/**
- * Name-level reproducers only: they read the attributes a screen reader computes from, not what
- * Android TalkBack speaks. The Note 9 rows N3 (radios) and the hand check on the final APK are the
- * acceptance. Radios are named by `aria-label` equal to the visible mode name, because TalkBack
- * speaks `aria-label` in the control's own stop and does not speak the wrapping label.
- */
-describe('HomeModeSwitcher accessible names', () => {
-    const modeNames: Record<string, string> = {
-        rp: language.settingsShellModesNameRp,
-        hybrid: language.settingsShellModesNameHybrid,
-        utility: language.settingsShellModesNameUtility,
-    }
-
-    test('regression reproducer: every radio, enabled or held, is named by its mode name', () => {
-        const root = mountSwitcher()
-        const radios = controls(root)
-        expect(radios).toHaveLength(3)
-        for (const mode of Object.keys(modeNames)) {
-            const input = radio(root, mode)
-            expect(controlName(input)).toBe(modeNames[mode])
-            expect(input.getAttribute('aria-label')).toBe(modeNames[mode])
-            expect(input.hasAttribute('aria-labelledby')).toBe(false)
-        }
-    })
-
-    test('regression reproducer: held radios are described as coming later and the enabled one is not', () => {
-        const root = mountSwitcher()
-        expect(controlDescription(radio(root, 'rp'))).toBe('')
-        expect(radio(root, 'rp').hasAttribute('aria-describedby')).toBe(false)
-        for (const held of ['hybrid', 'utility']) {
-            expect(controlDescription(radio(root, held))).toBe(language.homeModeComingLater)
-        }
-    })
-
-    test('regression reproducer: two mounted switchers share no description id', () => {
-        const first = mountSwitcher()
-        const second = mountSwitcher()
-        const idsOf = (root: HTMLElement) => Array.from(root.querySelectorAll('input[aria-describedby]'))
-            .flatMap((input) => (input.getAttribute('aria-describedby') ?? '').split(/\s+/))
-        const firstIds = idsOf(first)
-        const secondIds = idsOf(second)
-        expect(firstIds).toHaveLength(2)
-        expect(secondIds).toHaveLength(2)
-        expect(new Set([...firstIds, ...secondIds]).size).toBe(4)
-        expect(controlDescription(radio(second, 'hybrid'))).toBe(language.homeModeComingLater)
-    })
-})
-
-describe('HomeModeSwitcher Hybrid button (U10)', () => {
-    afterEach(() => {
-        resetPageStorageModeForTests()
-        h.desktop = true
+        setPageStorageMode({ kind: 'store2' })
+        flushSync()
+        expect(option(root, 'hybrid').hasAttribute('aria-disabled')).toBe(false)
+        expect(JSON.stringify(DBState.db)).toBe(before)
     })
 
     for (const [name, toggleOn, utilityAvailable] of [
@@ -250,49 +290,33 @@ describe('HomeModeSwitcher Hybrid button (U10)', () => {
         ['toggle on, Utility unavailable', true, false],
         ['toggle off, Utility unavailable', false, false],
     ] as const) {
-        test(`${name}: the Hybrid button is ${toggleOn && utilityAvailable ? 'shown' : 'not shown'}`, () => {
+        test(`${name}: Hybrid is ${toggleOn ? (utilityAvailable ? 'navigable' : 'held') : 'absent'}`, () => {
             db().visibleModes = toggleOn ? ['rp', 'hybrid', 'utility'] : ['rp', 'utility']
             db().hideUnusedModes = !toggleOn
             h.desktop = utilityAvailable
             setPageStorageMode({ kind: 'store2' })
             const root = mountSwitcher()
-            const button = root.querySelector<HTMLButtonElement>('[data-testid="home-mode-hybrid"]')
+            const hybrid = root.querySelector<HTMLButtonElement>('[data-testid="home-mode-hybrid"]')
 
-            if (toggleOn && utilityAvailable) {
-                expect(button).not.toBeNull()
-                expect(button!.textContent).toBe(language.settingsShellModesNameHybrid)
-                expect(button!.classList.contains('min-h-11')).toBe(true)
-                // Outside the radio group: not a radio, not inside a label, and no Hybrid radio is left beside it.
-                expect(button!.tagName).toBe('BUTTON')
-                expect(button!.closest('label')).toBeNull()
-                expect(root.querySelector('input[type="radio"][value="hybrid"]')).toBeNull()
-                expect(root.querySelectorAll('input[type="radio"]')).toHaveLength(1)
+            if (!toggleOn) {
+                expect(hybrid).toBeNull()
+                return
+            }
+            expect(hybrid).not.toBeNull()
+            expect(hybrid!.getAttribute('role')).toBe('radio')
+            expect(hybrid!.textContent).toContain(language.settingsShellModesNameHybrid)
+            expect(hybrid!.classList.contains('min-h-11')).toBe(true)
+            if (utilityAvailable) {
+                expect(hybrid!.hasAttribute('aria-disabled')).toBe(false)
+                expect(hybrid!.textContent).toBe(language.settingsShellModesNameHybrid)
             } else {
-                expect(button).toBeNull()
-                // CG: with the toggle on and Utility unavailable the Hybrid tile stays held.
-                if (toggleOn) {
-                    expect(radio(root, 'hybrid').disabled).toBe(true)
-                    expect(radio(root, 'hybrid').closest('label')!.textContent).toContain(language.homeModeComingLater)
-                }
+                expect(hybrid!.getAttribute('aria-disabled')).toBe('true')
+                expect(root.querySelector(`[id="${hybrid!.getAttribute('aria-describedby')}"]`)!.textContent).toBe(language.homeModeComingLater)
             }
         })
     }
 
-    test('RR: the Utility entry is a button beside the Hybrid one, and Roleplay stays the current radio', () => {
-        setPageStorageMode({ kind: 'store2' })
-        const root = mountSwitcher()
-
-        expect(radio(root, 'rp').checked).toBe(true)
-        expect(radio(root, 'rp').disabled).toBe(false)
-        const button = root.querySelector<HTMLButtonElement>('[data-testid="home-mode-utility"]')
-        expect(button).not.toBeNull()
-        expect(button!.textContent).toBe(language.settingsShellModesNameUtility)
-        expect(button!.closest('label')).toBeNull()
-        expect(root.querySelector('input[type="radio"][value="utility"]')).toBeNull()
-        expect(root.textContent).not.toContain(language.homeModeComingLater)
-    })
-
-    test('RR: the Utility button follows the Utility toggle and availability; unavailable it stays held', () => {
+    test('the Utility option follows the Utility toggle and availability; unavailable it stays held', () => {
         setPageStorageMode({ kind: 'store2' })
         db().visibleModes = ['rp', 'hybrid']
         db().hideUnusedModes = true
@@ -301,46 +325,271 @@ describe('HomeModeSwitcher Hybrid button (U10)', () => {
         db().visibleModes = ['rp', 'hybrid', 'utility']
         h.desktop = false
         const root = mountSwitcher()
-        expect(root.querySelector('[data-testid="home-mode-utility"]')).toBeNull()
-        expect(radio(root, 'utility').disabled).toBe(true)
-        expect(radio(root, 'utility').closest('label')!.textContent).toContain(language.homeModeComingLater)
+        expect(option(root, 'utility').getAttribute('aria-disabled')).toBe('true')
+        expect(root.textContent).toContain(language.homeModeComingLater)
+    })
+})
+
+describe('HomeModeSwitcher keyboard and tab stop (A-4)', () => {
+    const press = (el: HTMLElement, key: string) => {
+        const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+        el.dispatchEvent(event)
+        flushSync()
+        return event
+    }
+
+    // Class S: no roving or key handler exists on the base.
+    test('A-4: one tab stop on the current option; arrows and Home/End move focus over every option, held included, and activate nothing', () => {
+        makeUtilityAvailable()
+        db().visibleModes = ['rp', 'hybrid', 'utility']
+        const root = mountSwitcher()
+        const tabIndexes = () => optionsOf(root).map((o) => o.getAttribute('tabindex'))
+        expect(tabIndexes()).toEqual(['0', '-1', '-1'])
+
+        option(root, 'rp').focus()
+        flushSync()
+        const checkedBefore = optionsOf(root).map((o) => o.getAttribute('aria-checked'))
+        expect(press(option(root, 'rp'), 'ArrowRight').defaultPrevented).toBe(true)
+        expect(document.activeElement).toBe(option(root, 'hybrid'))
+        expect(tabIndexes()).toEqual(['-1', '0', '-1'])
+        press(option(root, 'hybrid'), 'ArrowRight')
+        expect(document.activeElement).toBe(option(root, 'utility'))
+        press(option(root, 'utility'), 'ArrowRight')
+        expect(document.activeElement).toBe(option(root, 'rp'))
+        press(option(root, 'rp'), 'ArrowLeft')
+        expect(document.activeElement).toBe(option(root, 'utility'))
+        press(option(root, 'utility'), 'Home')
+        expect(document.activeElement).toBe(option(root, 'rp'))
+        press(option(root, 'rp'), 'End')
+        expect(document.activeElement).toBe(option(root, 'utility'))
+        press(option(root, 'utility'), 'Escape')
+        expect(document.activeElement).toBe(option(root, 'utility'))
+
+        expect(optionsOf(root).map((o) => o.getAttribute('aria-checked'))).toEqual(checkedBefore)
+        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expect(toastHost.visible).toHaveLength(0)
     })
 
-    test('RR: tapping the Utility button opens the Utility entry in utility mode and writes no mode field', () => {
-        vi.mocked(openUtilityEntry).mockClear()
-        setPageStorageMode({ kind: 'store2' })
+    test('A-4: arrows reach held options too, and focus leaving the group resets the tab stop to the current option', () => {
+        const root = mountSwitcher()
+        option(root, 'rp').focus()
+        press(option(root, 'rp'), 'ArrowRight')
+        expect(document.activeElement).toBe(option(root, 'hybrid'))
+        expect(option(root, 'hybrid').getAttribute('aria-disabled')).toBe('true')
+        expect(optionsOf(root).map((o) => o.getAttribute('tabindex'))).toEqual(['-1', '0', '-1'])
+
+        ;(document.activeElement as HTMLElement).blur()
+        flushSync()
+        expect(optionsOf(root).map((o) => o.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
+    })
+
+    test('A-4: Enter-style activation is a native click on the focused option', () => {
+        makeUtilityAvailable()
+        const root = mountSwitcher()
+        option(root, 'hybrid').focus()
+        click(option(root, 'hybrid'))
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+    })
+})
+
+describe('HomeModeSwitcher activation', () => {
+    // A-7, class G.
+    test('A-7: clicking the current option calls nothing and writes no mode field', () => {
+        db().visibleModes = ['rp', 'utility']
+        db().hideUnusedModes = true
         const before = JSON.stringify(DBState.db)
         const root = mountSwitcher()
+        const rp = option(root, 'rp')
 
-        root.querySelector<HTMLButtonElement>('[data-testid="home-mode-utility"]')!.click()
+        click(rp)
+        rp.dispatchEvent(new Event('input', { bubbles: true }))
+        rp.dispatchEvent(new Event('change', { bubbles: true }))
         flushSync()
 
-        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('utility')
+        expect(rp.getAttribute('aria-checked')).toBe('true')
+        expect(openUtilityEntry).not.toHaveBeenCalled()
+        expect(toastHost.visible).toHaveLength(0)
         expect(JSON.stringify(DBState.db)).toBe(before)
     })
 
-    test('RR: tapping the Hybrid button opens the Utility entry in hybrid mode and writes no mode field', () => {
-        vi.mocked(openUtilityEntry).mockClear()
-        setPageStorageMode({ kind: 'store2' })
+    // A-8, class G: the U10 buttons keep working in the radio markup.
+    test('A-8: clicking Hybrid and Utility opens the Utility entry in that mode, Roleplay stays checked and no field is written', async () => {
+        vi.useFakeTimers()
+        makeUtilityAvailable()
         const before = JSON.stringify(DBState.db)
         const root = mountSwitcher()
 
-        root.querySelector<HTMLButtonElement>('[data-testid="home-mode-hybrid"]')!.click()
+        click(option(root, 'hybrid'))
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+        await settleMicrotasks()
+        vi.advanceTimersByTime(500)
+        click(option(root, 'utility'))
+        expect(openUtilityEntry).toHaveBeenCalledTimes(2)
+        expect(openUtilityEntry).toHaveBeenLastCalledWith('utility')
+
+        expect(option(root, 'rp').getAttribute('aria-checked')).toBe('true')
+        expect(option(root, 'hybrid').getAttribute('aria-checked')).toBe('false')
+        expect(option(root, 'utility').getAttribute('aria-checked')).toBe('false')
+        expect(JSON.stringify(DBState.db)).toBe(before)
+    })
+
+    // A-9, class S (the base had disabled radios and no toast, so it is not a reproducer of one defect).
+    test('A-9: clicking a held option opens nothing and posts one silent info toast naming the mode, announced politely', () => {
+        const sound = vi.fn()
+        setToastSoundSink(sound)
+        const before = JSON.stringify(DBState.db)
+        const root = mountSwitcher()
+
+        click(option(root, 'hybrid'))
+
+        expect(openUtilityEntry).not.toHaveBeenCalled()
+        const text = language.homeModeHeldToast(language.settingsShellModesNameHybrid)
+        expect(toastHost.visible).toHaveLength(1)
+        expect(toastHost.visible[0].text).toBe(text)
+        expect(toastHost.visible[0].kind).toBe('info')
+        expect(toastHost.polite.text).toBe(text)
+        expect(toastHost.assertive.text).toBe('')
+        expect(sound).not.toHaveBeenCalled()
+        expect(option(root, 'rp').getAttribute('aria-checked')).toBe('true')
+        expect(option(root, 'hybrid').getAttribute('aria-checked')).toBe('false')
+        expect(JSON.stringify(DBState.db)).toBe(before)
+    })
+
+    test('A-9: held Utility names Utility in its toast', () => {
+        const root = mountSwitcher()
+        click(option(root, 'utility'))
+        expect(toastHost.visible.map((t) => t.text)).toEqual([language.homeModeHeldToast(language.settingsShellModesNameUtility)])
+    })
+
+    // A-10, class R: the base opened on every click; the settle (400 ms) lets one activation through.
+    test('A-10: two navigable clicks inside 400 ms open once; one after 400 ms opens again; an ignored click does not extend the window', async () => {
+        vi.useFakeTimers()
+        makeUtilityAvailable()
+        const root = mountSwitcher()
+
+        click(option(root, 'hybrid'))
+        await settleMicrotasks()
+        vi.advanceTimersByTime(200)
+        click(option(root, 'utility'))
+        await settleMicrotasks()
+        expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
+
+        // 450 ms after the first activation, 250 ms after the ignored one: the window ran from the first.
+        vi.advanceTimersByTime(250)
+        click(option(root, 'utility'))
+        expect(openUtilityEntry).toHaveBeenCalledTimes(2)
+        expect(openUtilityEntry).toHaveBeenLastCalledWith('utility')
+    })
+
+    // A-11, class R: no toast on the base.
+    test('A-11: a second held tap after the settle replaces the first toast', () => {
+        vi.useFakeTimers()
+        const root = mountSwitcher()
+
+        click(option(root, 'hybrid'))
+        expect(toastHost.visible).toHaveLength(1)
+        vi.advanceTimersByTime(500)
+        click(option(root, 'utility'))
         flushSync()
+
+        expect(toastHost.visible).toHaveLength(1)
+        expect(toastHost.visible[0].text).toBe(language.homeModeHeldToast(language.settingsShellModesNameUtility))
+    })
+
+    // A-11b, class R (MC-9686): the settle also covers held activations.
+    test('A-11b: a second held tap inside 400 ms is ignored and shows no second toast', () => {
+        vi.useFakeTimers()
+        const root = mountSwitcher()
+
+        click(option(root, 'hybrid'))
+        vi.advanceTimersByTime(300)
+        click(option(root, 'utility'))
+
+        expect(toastHost.visible).toHaveLength(1)
+        expect(toastHost.visible[0].text).toBe(language.homeModeHeldToast(language.settingsShellModesNameHybrid))
+    })
+
+    // A-14, class G: the R3 rule that a tap on the current option never starts the settle.
+    test('A-14: tapping Roleplay and then Hybrid 100 ms later still opens Hybrid once', async () => {
+        vi.useFakeTimers()
+        makeUtilityAvailable()
+        const root = mountSwitcher()
+
+        click(option(root, 'rp'))
+        vi.advanceTimersByTime(100)
+        click(option(root, 'hybrid'))
+        await settleMicrotasks()
 
         expect(openUtilityEntry).toHaveBeenCalledExactlyOnceWith('hybrid')
-        expect(JSON.stringify(DBState.db)).toBe(before)
-        expect(radio(root, 'rp').checked).toBe(true)
     })
 
-    test('RR: the Hybrid button follows the page mode after mount and writes no mode field', () => {
-        const before = JSON.stringify(DBState.db)
+    test('A-14: a held tap then Roleplay then a held tap after the settle keeps working', () => {
+        vi.useFakeTimers()
         const root = mountSwitcher()
-        expect(root.querySelector('[data-testid="home-mode-hybrid"]')).toBeNull()
+        click(option(root, 'hybrid'))
+        vi.advanceTimersByTime(450)
+        click(option(root, 'rp'))
+        click(option(root, 'utility'))
+        expect(toastHost.visible.map((t) => t.text)).toEqual([language.homeModeHeldToast(language.settingsShellModesNameUtility)])
+    })
 
-        setPageStorageMode({ kind: 'store2' })
-        flushSync()
-        expect(root.querySelector('[data-testid="home-mode-hybrid"]')).not.toBeNull()
-        expect(JSON.stringify(DBState.db)).toBe(before)
+    // A-13: only the settle half is testable before the drag stage; the slop half belongs to the drag tests.
+    // Spec tests (class S): they prove the value is read from the track element, not that the base lacked it.
+    test('A-13: --home-mode-settle read from the track: 0ms lets two quick clicks through', async () => {
+        vi.useFakeTimers()
+        makeUtilityAvailable()
+        const root = mountSwitcher()
+        trackOf(root).style.setProperty('--home-mode-settle', '0ms')
+
+        click(option(root, 'hybrid'))
+        await settleMicrotasks()
+        click(option(root, 'utility'))
+
+        expect(openUtilityEntry).toHaveBeenCalledTimes(2)
+    })
+
+    test('A-13: --home-mode-settle read from the track: 2s ignores a click at 1000 ms', async () => {
+        vi.useFakeTimers()
+        makeUtilityAvailable()
+        const root = mountSwitcher()
+        trackOf(root).style.setProperty('--home-mode-settle', '2s')
+
+        click(option(root, 'hybrid'))
+        await settleMicrotasks()
+        vi.advanceTimersByTime(1000)
+        click(option(root, 'utility'))
+        expect(openUtilityEntry).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(1100)
+        click(option(root, 'utility'))
+        expect(openUtilityEntry).toHaveBeenCalledTimes(2)
+    })
+})
+
+// A-15, class G: a weak text scan of the component source, labelled so. It cannot prove CSS behaviour; the device
+// rows (reduced motion D-8) are the real check.
+describe('HomeModeSwitcher source guard (A-15)', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/lib/UI/Home/HomeModeSwitcher.svelte'), 'utf8')
+    const style = source.slice(source.indexOf('<style>'))
+
+    test('the style block holds the four reduced-motion selector forms for the thumb', () => {
+        expect(style).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*:global\(html:not\(\.rm-off\)\)[^{]*\[data-part="home-mode-thumb"\]\s*\{\s*transition: none;/)
+        expect(style).toMatch(/:global\(html\.rm\)\s+\[data-part="home-mode-thumb"\]/)
+        expect(style).toMatch(/:global\(html\[data-low-power\]\)\s+\[data-part="home-mode-thumb"\]/)
+        expect(style).toMatch(/:global\(html\.nexus-low-power\)\s+\[data-part="home-mode-thumb"\]/)
+    })
+
+    test('the track keeps touch-action: pan-y', () => {
+        expect(style).toMatch(/touch-action:\s*pan-y/)
+    })
+
+    test('no option is truncated', () => {
+        expect(source).not.toMatch(/\btruncate\b/)
+        expect(source).not.toMatch(/text-ellipsis/)
+    })
+
+    test('no style write goes through setProperty or cssText', () => {
+        expect(source).not.toMatch(/setProperty\(/)
+        expect(source).not.toMatch(/\.cssText/)
+        expect(source).toContain('style:--pill-drag')
     })
 })

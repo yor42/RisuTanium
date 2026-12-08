@@ -157,12 +157,12 @@ describe('HomeShell layout', () => {
         expect(bar).not.toBeNull()
         expect(bar!.querySelector('[data-part="home-brand"]')).not.toBeNull()
         expect(bar!.querySelector('[data-part="home-brand"]')!.textContent).toContain('RisuTanium')
-        expect(bar!.querySelector('fieldset')).not.toBeNull()
+        expect(bar!.querySelector('[data-part="home-mode-switch"]')).not.toBeNull()
         const chip = chipOf(root)
         expect(chip).not.toBeNull()
         expect(bar!.contains(chip)).toBe(true)
         expect(root.querySelectorAll('[data-part="home-persona-chip"]').length).toBe(1)
-        expect(root.querySelectorAll('fieldset').length).toBe(1)
+        expect(root.querySelectorAll('[data-part="home-mode-switch"]').length).toBe(1)
     })
 
     test('T-A1b: the decorative brand mark is hidden from assistive technology', () => {
@@ -201,7 +201,7 @@ describe('HomeShell layout', () => {
         const bar = topBarOf(root)
         expect(bar).not.toBeNull()
         expect(bar!.querySelector('[data-part="home-brand"]')).not.toBeNull()
-        expect(bar!.querySelector('fieldset')).not.toBeNull()
+        expect(bar!.querySelector('[data-part="home-mode-switch"]')).not.toBeNull()
         expect(bar!.contains(chipOf(root))).toBe(true)
 
         const characters = charactersButtonOf(root)
@@ -218,7 +218,7 @@ describe('HomeShell layout', () => {
         const bar = topBarOf(root)
         expect(bar).not.toBeNull()
         expect(bar!.querySelector('[data-part="home-brand"]')).not.toBeNull()
-        expect(bar!.querySelector('fieldset')).not.toBeNull()
+        expect(bar!.querySelector('[data-part="home-mode-switch"]')).not.toBeNull()
         expect(bar!.contains(chipOf(root))).toBe(true)
     })
 
@@ -250,14 +250,14 @@ describe('HomeShell layout', () => {
         const midBar = topBarOf(mid)!
         const midBrand = midBar.querySelector('[data-part="home-brand"]')!
         const midChip = chipOf(mid)!
-        const midSwitcher = midBar.querySelector('fieldset')!
+        const midSwitcher = midBar.querySelector('[data-part="home-mode-switch"]')!
         expect(midBrand.compareDocumentPosition(midChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(midChip.compareDocumentPosition(midSwitcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
         const wide = mountShellAt(1400)
         const wideBar = topBarOf(wide)!
         const wideBrand = wideBar.querySelector('[data-part="home-brand"]')!
-        const wideSwitcher = wideBar.querySelector('fieldset')!
+        const wideSwitcher = wideBar.querySelector('[data-part="home-mode-switch"]')!
         const wideChip = chipOf(wide)!
         expect(wideBrand.compareDocumentPosition(wideSwitcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(wideSwitcher.compareDocumentPosition(wideChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -320,7 +320,7 @@ describe('HomeShell top bar centring and wordmark', () => {
         expect(tokens.length).toBe(1)
         return tokens[0].slice('grid-cols-['.length, -1).split('_')
     }
-    const switcherWrapperOf = (root: HTMLElement): Element | null => topBarOf(root)!.querySelector('fieldset')!.parentElement
+    const switcherWrapperOf = (root: HTMLElement): Element | null => topBarOf(root)!.querySelector('[data-part="home-mode-switch"]')!.parentElement
     const chipWrapperOf = (root: HTMLElement): Element | null => chipOf(root)!.parentElement
 
     // Class guard: the wide bar carries equal insets so the content box shares the bar's centre.
@@ -425,17 +425,17 @@ describe('HomeShell top bar centring and wordmark', () => {
     })
 
     // Class guard, not a layout proof: each wrapped switcher line is centred in mid and wide
-    // (MC-1440); the wrapper centres the fieldset box itself.
+    // (MC-1440); the wrapper centres the switcher box itself.
     test.each([900, 1280])('T-G3: at %i the switcher wrapper centres every wrapped line', (width) => {
         const root = mountShellAt(width)
         expect(classesOf(switcherWrapperOf(root))).toContain('*:justify-center')
     })
 
     // Compatibility guard (passes before and after): the phone wrapper is not centred, and the
-    // fieldset never carries justify-center itself.
-    test.each([360, 900, 1280])('T-G3c: at %i the fieldset has no justify-center and the phone wrapper has none either', (width) => {
+    // switcher never carries justify-center itself.
+    test.each([360, 900, 1280])('T-G3c: at %i the switcher has no justify-center and the phone wrapper has none either', (width) => {
         const root = mountShellAt(width)
-        expect(classesOf(topBarOf(root)!.querySelector('fieldset'))).not.toContain('justify-center')
+        expect(classesOf(topBarOf(root)!.querySelector('[data-part="home-mode-switch"]'))).not.toContain('justify-center')
         if (width === 360) expect(classesOf(switcherWrapperOf(root))).not.toContain('*:justify-center')
     })
 
@@ -575,7 +575,7 @@ describe('HomeShell wide bar fallback', () => {
         expect(tokens.length).toBe(1)
         return tokens[0].slice('grid-cols-['.length, -1).split('_')
     }
-    const switcherWrapperOf = (root: HTMLElement): Element | null => topBarOf(root)!.querySelector('fieldset')!.parentElement
+    const switcherWrapperOf = (root: HTMLElement): Element | null => topBarOf(root)!.querySelector('[data-part="home-mode-switch"]')!.parentElement
     const chipWrapperOf = (root: HTMLElement): Element | null => chipOf(root)!.parentElement
     const layoutOf = (root: HTMLElement): string | null => topBarOf(root)!.getAttribute('data-layout')
     const stubObserver = (): void => {
@@ -644,7 +644,7 @@ describe('HomeShell wide bar fallback', () => {
         expectMidClasses(root)
         const tasksButton = topBarOf(root)!.querySelector('[data-part="home-tasks-button"]')!
         expect(tasksButton).not.toBeNull()
-        expect(chipOf(root)!.compareDocumentPosition(topBarOf(root)!.querySelector('fieldset')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(chipOf(root)!.compareDocumentPosition(topBarOf(root)!.querySelector('[data-part="home-mode-switch"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
         const watching = parentObservers(root)
         expect(watching.length).toBeGreaterThanOrEqual(1)
@@ -654,12 +654,12 @@ describe('HomeShell wide bar fallback', () => {
         expect(layoutOf(root)).toBe('wide')
         expectWideClasses(root)
         expect(topBarOf(root)!.querySelector('[data-part="home-tasks-button"]')).toBe(tasksButton)
-        expect(topBarOf(root)!.querySelector('fieldset')!.compareDocumentPosition(chipOf(root)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(topBarOf(root)!.querySelector('[data-part="home-mode-switch"]')!.compareDocumentPosition(chipOf(root)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         deliver(root, 811)
         expect(layoutOf(root)).toBe('mid')
         expectMidClasses(root)
         expect(topBarOf(root)!.querySelector('[data-part="home-tasks-button"]')).toBe(tasksButton)
-        expect(chipOf(root)!.compareDocumentPosition(topBarOf(root)!.querySelector('fieldset')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(chipOf(root)!.compareDocumentPosition(topBarOf(root)!.querySelector('[data-part="home-mode-switch"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
     // Reproducer: entering the wide band reads the bar width synchronously, so the switch is in the same flush as the
@@ -1004,7 +1004,7 @@ describe('HomeShell phone top bar', () => {
         expect(Array.from(row.children)).toEqual([menu, brandOf(root), tasksOf(root)!.parentElement, chip])
         expect(chip.parentElement).toBe(row)
 
-        const switcher = bar.querySelector('fieldset')!
+        const switcher = bar.querySelector('[data-part="home-mode-switch"]')!
         expect(follows(tasksOf(root)!, chip)).toBe(true)
         expect(follows(chip, switcher)).toBe(true)
 
@@ -1045,12 +1045,12 @@ describe('HomeShell phone top bar', () => {
         const root = mountShellAt(width)
         const bar = topBarOf(root)!
         expect(bar.children.length).toBe(1)
-        expect(bar.querySelector('fieldset')).toBeNull()
+        expect(bar.querySelector('[data-part="home-mode-switch"]')).toBeNull()
 
         setModes(['rp', 'utility'], true)
         const several = mountShellAt(width)
         expect(topBarOf(several)!.children.length).toBe(2)
-        expect(topBarOf(several)!.querySelector('fieldset')).not.toBeNull()
+        expect(topBarOf(several)!.querySelector('[data-part="home-mode-switch"]')).not.toBeNull()
     })
 
     // Reproducer: an empty mid switcher wrapper would still add a row gap, so mid omits it while wide keeps its centring track.
@@ -1058,17 +1058,17 @@ describe('HomeShell phone top bar', () => {
         setModes(['rp'], true)
         const mid = mountShellAt(900)
         expect(topBarOf(mid)!.children.length).toBe(2)
-        expect(topBarOf(mid)!.querySelector('fieldset')).toBeNull()
+        expect(topBarOf(mid)!.querySelector('[data-part="home-mode-switch"]')).toBeNull()
         resizeTo(1280)
         expect(topBarOf(mid)!.children.length).toBe(3)
         const wideWrapper = topBarOf(mid)!.children[1]
-        expect(wideWrapper.querySelector('fieldset')).toBeNull()
+        expect(wideWrapper.querySelector('[data-part="home-mode-switch"]')).toBeNull()
         expect(classesOf(wideWrapper)).toContain('justify-center')
     })
 
     test('T-S6-41d: with modes listed the mid switcher wrapper keeps its second row', () => {
         const root = mountShellAt(900)
-        const wrapper = topBarOf(root)!.querySelector('fieldset')!.parentElement
+        const wrapper = topBarOf(root)!.querySelector('[data-part="home-mode-switch"]')!.parentElement
         expect(classesOf(wrapper)).toContain('row-start-2')
     })
 
@@ -1124,7 +1124,7 @@ describe('HomeShell phone top bar', () => {
     test('T-S6-46: a hidden mode has no radio in the bar switcher and follows a live change', () => {
         setModes(['rp', 'utility'], true)
         const root = mountShellAt(360)
-        const modes = (): string[] => Array.from(root.querySelectorAll<HTMLInputElement>('input[name="home-mode"]')).map((i) => i.value)
+        const modes = (): string[] => Array.from(root.querySelectorAll<HTMLElement>('[data-part="home-mode-option"]')).map((option) => option.dataset.mode)
         expect(modes()).toEqual(['rp', 'utility'])
         DBState.db.visibleModes = ['rp', 'hybrid']
         flushSync()
