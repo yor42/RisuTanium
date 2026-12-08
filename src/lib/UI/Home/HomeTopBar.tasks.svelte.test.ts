@@ -20,6 +20,7 @@ import { language } from 'src/lang'
 import { dispatchBack, installBackGuard, resetBackHandlersForTests } from 'src/ts/backHandlers'
 import { registerWork, type WorkHandle } from 'src/ts/process/chatOrigin'
 import { studioOpen } from 'src/ts/studio/studioOpen'
+import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage/pageStorageMode'
 
 //#region module mocks
 
@@ -50,6 +51,14 @@ vi.mock(import('src/ts/globalApi.svelte'), () => ({
     getVersionString: vi.fn(() => 'test-version'),
     openURL: vi.fn(),
 }) as unknown as typeof import('src/ts/globalApi.svelte'))
+
+const transport = vi.hoisted(() => ({ desktop: false }))
+
+// Utility is offered only on a desktop or Android transport; the default keeps Hybrid and Utility held.
+vi.mock('src/ts/storage/tauriByteTransport', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('src/ts/storage/tauriByteTransport')>()),
+    isDesktopTransport: () => transport.desktop,
+}))
 
 vi.mock(import('./homeEmptyActions'), () => ({
     openPersonaSettings: vi.fn(),
@@ -158,6 +167,8 @@ afterEach(async () => {
     targets.splice(0).forEach((t) => t.remove())
     document.body.replaceChildren()
     resetBackHandlersForTests()
+    resetPageStorageModeForTests()
+    transport.desktop = false
 })
 
 describe('the Tasks button', () => {
@@ -218,10 +229,10 @@ describe('the Tasks button', () => {
         const menu = phone.querySelector('[data-part="home-menu-button"]')!
         const brand = phone.querySelector('[data-part="home-brand"]')!
         const tasks = buttonOf(phone)!
-        const fieldset = phone.querySelector('fieldset')!
+        const switcher = phone.querySelector('[data-part="home-mode-switch"]')!
         const chip = phone.querySelector('[data-part="home-persona-chip"]')!
         expect(menu.parentElement!.contains(tasks)).toBe(true)
-        expect([before(menu, brand), before(brand, tasks), before(tasks, chip), before(chip, fieldset)]).toEqual([true, true, true, true])
+        expect([before(menu, brand), before(brand, tasks), before(tasks, chip), before(chip, switcher)]).toEqual([true, true, true, true])
         expect(tasks.classList.contains('shrink-0')).toBe(true)
         expect(tasks.classList.contains('min-w-11')).toBe(true)
         expect(tasks.classList.contains('min-h-11')).toBe(true)
@@ -233,7 +244,7 @@ describe('the Tasks button', () => {
         expect([
             before(mid.querySelector('[data-part="home-brand"]')!, midTasks),
             before(midTasks, midChip),
-            before(midChip, mid.querySelector('fieldset')!),
+            before(midChip, mid.querySelector('[data-part="home-mode-switch"]')!),
         ], 'mid').toEqual([true, true, true])
 
         const wide = mountBar('wide')
@@ -241,8 +252,8 @@ describe('the Tasks button', () => {
         const wideChip = wide.querySelector('[data-part="home-persona-chip"]')!
         expect(wideChip.parentElement!.contains(wideTasks), 'wide').toBe(true)
         expect([
-            before(wide.querySelector('[data-part="home-brand"]')!, wide.querySelector('fieldset')!),
-            before(wide.querySelector('fieldset')!, wideTasks),
+            before(wide.querySelector('[data-part="home-brand"]')!, wide.querySelector('[data-part="home-mode-switch"]')!),
+            before(wide.querySelector('[data-part="home-mode-switch"]')!, wideTasks),
             before(wideTasks, wideChip),
         ], 'wide').toEqual([true, true, true])
     })
@@ -608,7 +619,7 @@ describe('the Tasks dialog', () => {
             }
             expect(bar.getAttribute('data-layout')).toBe('mid')
 
-            const roleplay = () => root.querySelector<HTMLInputElement>('input[name="home-mode"][value="rp"]')!
+            const roleplay = () => root.querySelector<HTMLButtonElement>('button[data-part="home-mode-option"][data-mode="rp"]')!
             roleplay().focus()
             expect(document.activeElement).toBe(roleplay())
             deliver(1275)
@@ -661,6 +672,65 @@ describe('the Tasks dialog', () => {
         }
     })
 
+    // Regression reproducers (F-1, F-2): the focus memory and restore accept every option of the switcher, not only a radio input.
+    // The option is focused with `.focus()`, never ArrowRight, so a fixed-up key path cannot mask the defect.
+    describe.each([
+        ['F-1: a navigable Hybrid option', 'hybrid', true],
+        ['F-2: a held Hybrid option', 'hybrid', false],
+        ['F-2b: a held Utility option', 'utility', false],
+    ] as const)('%s', (_label, mode, navigable) => {
+        test('keeps focus on the same option across a wide and mid layout switch', async () => {
+            if (navigable) {
+                transport.desktop = true
+                setPageStorageMode({ kind: 'store2' })
+            }
+            watches = []
+            let barWidth = 811
+            const original = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')
+            Object.defineProperty(Element.prototype, 'clientWidth', {
+                configurable: true,
+                get(this: Element): number {
+                    if (this.getAttribute('data-part') === 'home-topbar') return barWidth
+                    return (original?.get?.call(this) as number | undefined) ?? 0
+                },
+            })
+            vi.stubGlobal('ResizeObserver', RecordingObserver)
+            try {
+                const root = mountBar('wide')
+                const bar = root.querySelector('header')!
+                const deliver = (width: number): void => {
+                    barWidth = width
+                    for (const w of watches) {
+                        if (w.active && w.targets.includes(bar.parentElement!)) w.callback([], w.owner)
+                    }
+                    flushSync()
+                }
+                const option = () => root.querySelector<HTMLButtonElement>(`button[data-part="home-mode-option"][data-mode="${mode}"]`)!
+                expect(bar.getAttribute('data-layout')).toBe('mid')
+                expect(option().getAttribute('aria-disabled') === 'true').toBe(!navigable)
+
+                const before = option()
+                before.focus()
+                expect(document.activeElement).toBe(before)
+                deliver(1275)
+                await tick()
+                expect(bar.getAttribute('data-layout')).toBe('wide')
+                expect(before.isConnected, 'the switcher remounted').toBe(false)
+                expect(document.activeElement === option(), 'same option focused after widening').toBe(true)
+                deliver(811)
+                await tick()
+                expect(bar.getAttribute('data-layout')).toBe('mid')
+                expect(document.activeElement === option(), 'same option focused after narrowing').toBe(true)
+            } finally {
+                vi.unstubAllGlobals()
+                if (original) {
+                    Object.defineProperty(Element.prototype, 'clientWidth', original)
+                } else {
+                    Reflect.deleteProperty(Element.prototype, 'clientWidth')
+                }
+            }
+        })
+    })
     test('T-S6-19: a group turn, outer and recursion, is one row named after the group, and its Stop stops that turn only', () => {
         const sG = vi.fn()
         const sX = vi.fn()

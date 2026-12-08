@@ -255,18 +255,18 @@ describe('HomeShell', () => {
 
     test('the mode switcher sits in the landing header and is hidden while the Realm view is open', () => {
         const root = mountShell()
-        const group = root.querySelector('fieldset')
+        const group = root.querySelector('[data-part="home-mode-switch"]')
         expect(group).not.toBeNull()
-        expect(group!.querySelector('legend')!.textContent).toBe(language.homeModeSwitcherLabel)
-        expect(group!.querySelectorAll('input[type="radio"]').length).toBe(3)
+        expect(group!.getAttribute('aria-label')).toBe(language.homeModeSwitcherLabel)
+        expect(group!.querySelectorAll('[role="radio"]').length).toBe(3)
 
         OpenRealmStore.set(true)
         flushSync()
-        expect(root.querySelector('fieldset')).toBeNull()
+        expect(root.querySelector('[data-part="home-mode-switch"]')).toBeNull()
 
         OpenRealmStore.set(false)
         flushSync()
-        expect(root.querySelector('fieldset')).not.toBeNull()
+        expect(root.querySelector('[data-part="home-mode-switch"]')).not.toBeNull()
     })
 
     test('showHomeLanding changes nothing on screen: the landing is the only branch', () => {

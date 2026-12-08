@@ -2365,6 +2365,7 @@ export const languageChinese = {
     "homeLinkUtilityTitle": "工具",
     "homeModeSwitcherLabel": "模式",
     "homeModeComingLater": "即将推出",
+    "homeModeHeldToast": (mode: string) => `${mode}：即将推出`,
     "homePersonaChip": (name: string) => `人设：${name}`,
     "homePersonaChipUnnamed": "设置你的人设",
     "homePersonaChipHint": "用于没有指定人设的聊天",

@@ -2365,6 +2365,7 @@ export const languageVietnamese = {
     "homeLinkUtilityTitle": "Tiện ích",
     "homeModeSwitcherLabel": "Chế độ",
     "homeModeComingLater": "Sắp ra mắt",
+    "homeModeHeldToast": (mode: string) => `${mode}: sắp ra mắt`,
     "homePersonaChip": (name: string) => `Nhân cách: ${name}`,
     "homePersonaChipUnnamed": "Thiết lập nhân cách của bạn",
     "homePersonaChipHint": "Dùng cho các cuộc trò chuyện chưa chọn nhân cách",

@@ -60,13 +60,13 @@
     // The chip wrapper's layout: outside the phone band the layout is always mid or wide.
     const chipLayout: 'mid' | 'wide' = $derived(layout === 'mid' ? 'mid' : 'wide')
 
-    // The switcher remounts when its place in the DOM changes. Remember the focused radio
+    // The switcher remounts when its place in the DOM changes. Remember the focused option
     // until it blurs in place or the new row can restore focus to the same mode.
     let switcher: HTMLDivElement | undefined = $state()
-    let focusedRadio: HTMLInputElement | undefined
+    let focusedRadio: HTMLElement | undefined
     function rememberSwitcherFocus(event: FocusEvent) {
         const target = event.target
-        if (target instanceof HTMLInputElement && target.name === 'home-mode') {
+        if (target instanceof HTMLElement && target.matches('[data-part="home-mode-option"]')) {
             focusedRadio = target
         }
     }
@@ -93,8 +93,8 @@
         if (!row) return
         const doc = row.ownerDocument
         if (doc.activeElement === doc.body) {
-            Array.from(row.querySelectorAll<HTMLInputElement>('input[name="home-mode"]:enabled'))
-                .find((input) => input.value === radio.value)?.focus({ preventScroll: true })
+            Array.from(row.querySelectorAll<HTMLElement>('[data-part="home-mode-option"]'))
+                .find((option) => option.dataset.mode === radio.dataset.mode)?.focus({ preventScroll: true })
         }
     })
 
@@ -140,8 +140,8 @@
     // The chip cluster's children (Tasks and the chip) each keep at least 44 px in mid and wide, so the cluster
     // cannot shrink below that and spill over the wordmark or the switcher; the chip's label and hint still
     // truncate or wrap inside that width.
-    // When a language's switcher labels do not fit one row, the fieldset wraps to two rows and each
-    // row is centred (MC-1440); the wrapper centres the fieldset box itself.
+    // The switcher is one pill whose options share a single row and wrap their own text when a label is long
+    // (MC-9688), so the old two-row wrap (MC-1440) cannot occur; the wrapper centres the pill box itself.
     // The wordmark truncates rather than covering the switcher when its column is narrow (MC-1404).
     const insetClass: Record<HomeBand, string> = {
         phone: 'pl-4 pr-4',

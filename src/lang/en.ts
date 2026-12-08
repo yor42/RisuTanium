@@ -2496,6 +2496,7 @@ export const languageEnglish = {
     homeLinkUtilityTitle: "Utility",
     homeModeSwitcherLabel: "Mode",
     homeModeComingLater: "Coming later",
+    homeModeHeldToast: (mode: string) => `${mode} is coming later`,
     homePersonaChip: (name: string) => `Persona: ${name}`,
     homePersonaChipUnnamed: "Set up your persona",
     homePersonaChipHint: "Used for chats without one",

@@ -94,6 +94,21 @@ describe('home tokens file (S1-G1)', () => {
         expect(app.get(':root')?.get('--home-network-alpha-soft')).toBe('0.15')
     })
 
+    // Spec test (H-1): the mode switcher pill reads these nine names at :root; each carries the registry's first :root value.
+    test('the mode switcher pill names are declared at :root with the registry value', () => {
+        const names = [
+            '--home-radius-8', '--home-mode-option-min', '--home-mode-pad', '--home-mode-gap', '--home-mode-radius',
+            '--home-mode-option-radius', '--home-dur-mode-bar', '--home-mode-settle', '--home-tap-slop',
+        ]
+        const rootBlock = app.get(':root')!
+        const registryRoot = registry.get(':root')!
+        for (const name of names) {
+            expect(registryRoot.has(name), `${name} in the registry`).toBe(true)
+            expect(rootBlock.get(name), name).toBe(registryRoot.get(name))
+        }
+        expect(rootBlock.get('--home-mode-settle')).toBe('400ms')
+        expect(rootBlock.get('--home-tap-slop')).toBe('10px')
+    })
     test('each band block restates the registry html[data-layout] block and the ko block restates html[data-lang="ko"]', () => {
         const wrong: string[] = []
         const restate = (appSelector: string, registrySelector: string) => {

@@ -34,8 +34,19 @@
   --home-radius-5: 12px;
   --home-control-radius: var(--home-radius-3);
   --home-radius-7: 18px;
+  --home-radius-8: 24px;
   --home-card-radius: var(--home-radius-7);
   --home-hairline: 1px;
+
+  /* mode switcher pill */
+  --home-mode-option-min: 84px;
+  --home-mode-pad: 3px;
+  --home-mode-gap: 2px;
+  --home-mode-radius: var(--home-radius-8);
+  --home-mode-option-radius: var(--home-radius-7);
+  --home-dur-mode-bar: 180ms;
+  --home-mode-settle: 400ms;
+  --home-tap-slop: 10px;
 
   /* space */
   --home-space-2: 4px;

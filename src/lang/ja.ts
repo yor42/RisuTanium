@@ -2498,6 +2498,7 @@ export const languageJapanese = {
     homeLinkUtilityTitle: "ユーティリティ",
     homeModeSwitcherLabel: "モード",
     homeModeComingLater: "近日公開",
+    homeModeHeldToast: (mode: string) => `${mode}: 近日公開`,
     homePersonaChip: (name: string) => `ペルソナ: ${name}`,
     homePersonaChipUnnamed: "ペルソナを設定する",
     homePersonaChipHint: "ペルソナ未指定のチャットで使われます",

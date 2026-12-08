@@ -2369,6 +2369,7 @@ export const languageGerman = {
     "homeLinkUtilityTitle": "Dienstprogramm",
     "homeModeSwitcherLabel": "Modus",
     "homeModeComingLater": "Kommt später",
+    "homeModeHeldToast": (mode: string) => `${mode}: Kommt später`,
     "homePersonaChip": (name: string) => `Mein Profil: ${name}`,
     "homePersonaChipUnnamed": "Richte dein Profil ein",
     "homePersonaChipHint": "Gilt für Chats ohne eigene Auswahl",
