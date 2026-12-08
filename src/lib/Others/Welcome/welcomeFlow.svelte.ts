@@ -2,7 +2,7 @@
  * The reactive state of the Welcome step card. The rules (which steps show, what the answers resolve to, what a key
  * advisory says) live in `firstRunChoices`; this holds the answers, the step index and the finish lifecycle.
  */
-import { changeLanguage, language } from 'src/lang'
+import { language, switchLanguage } from 'src/lang'
 import { DBState } from 'src/ts/stores.svelte'
 import { restoreFromBinFileAtFirstRun } from 'src/ts/drive/settingsRestore'
 import {
@@ -62,6 +62,8 @@ export class WelcomeFlow {
     /** The language the person picked; null until they pick one. */
     picked: FirstRunLanguage | null = $state(null)
     appLanguage: FirstRunLanguage = $state('en')
+    /** Bumped when a language switch has applied its table, so `strings` re-reads after an asynchronous load. */
+    private tableApplied = $state(0)
 
     use: UseChoice | null = $state(null)
     /** Only meaningful while `hideOffered`; a change of use clears it. */
@@ -93,6 +95,7 @@ export class WelcomeFlow {
      */
     strings: typeof language = $derived.by(() => {
         void this.appLanguage
+        void this.tableApplied
         return language
     })
 
@@ -173,10 +176,14 @@ export class WelcomeFlow {
         }
     }
 
+    private applyTable(code: FirstRunLanguage): void {
+        void switchLanguage(code).then(() => { this.tableApplied++ })
+    }
+
     private writeLanguage(moment: LanguageWriteMoment): void {
         const code = languageToWrite(moment, this.detected, this.picked)
         if (code !== null) {
-            changeLanguage(code)
+            this.applyTable(code)
             DBState.db.language = code
         }
     }
@@ -185,7 +192,7 @@ export class WelcomeFlow {
         if (this.welcomeLocked) {
             return
         }
-        changeLanguage(code)
+        this.applyTable(code)
         DBState.db.language = code
         this.picked = code
         this.appLanguage = code

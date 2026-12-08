@@ -1,4 +1,4 @@
-import { changeLanguage } from 'src/lang'
+import { switchLanguage } from 'src/lang'
 import { markAppInitiatedReload } from 'src/ts/reloadGuard'
 import type { Store2BootUi } from '../bootDispatch'
 import { askBootScreen, showTerminalBootScreen } from './bootScreen.svelte'
@@ -42,13 +42,12 @@ function pageLanguage(): string | null {
 
 export function createProductionBootUi(options: ProductionBootUiOptions = {}): Store2BootUi {
     const reload = options.reload ?? pageReload
-    let languageSet = false
+    let languageSet: Promise<void> | null = null
 
-    function ensureLanguage(): void {
-        if (!languageSet) {
-            languageSet = true
-            changeLanguage(bootLanguage(options.browserLanguage === undefined ? pageLanguage() : options.browserLanguage))
-        }
+    /** Resolves once the browser language's table is applied; a failed chunk leaves English, so a screen is never held back. */
+    function ensureLanguage(): Promise<void> {
+        languageSet ??= switchLanguage(bootLanguage(options.browserLanguage === undefined ? pageLanguage() : options.browserLanguage))
+        return languageSet
     }
 
     function terminal(model: BootScreenModel): void {
@@ -64,7 +63,7 @@ export function createProductionBootUi(options: ProductionBootUiOptions = {}): S
     }
 
     async function ask<T>(build: () => BootQuestion<T>): Promise<T> {
-        ensureLanguage()
+        await ensureLanguage()
         const question = build()
         const key = await askBootScreen(question.model)
         if (!Object.prototype.hasOwnProperty.call(question.answers, key)) {
@@ -76,14 +75,12 @@ export function createProductionBootUi(options: ProductionBootUiOptions = {}): S
     return {
         notice: (notice) => {
             if (notice.name === 'too-new') {
-                ensureLanguage()
-                terminal(tooNewScreen())
+                void ensureLanguage().then(() => terminal(tooNewScreen()))
             }
         },
-        blocked: (blocked) => {
-            ensureLanguage()
+        blocked: async (blocked) => {
+            await ensureLanguage()
             terminal(blockedScreen(blocked))
-            return Promise.resolve()
         },
         offerRestoreOrImport: (backups) => ask(() => offerScreen(backups)),
         confirmConvert: () => ask(confirmConvertScreen),
@@ -105,8 +102,8 @@ export function createProductionBootUi(options: ProductionBootUiOptions = {}): S
             }
             return answer
         },
-        recovery: (request) => {
-            ensureLanguage()
+        recovery: async (request) => {
+            await ensureLanguage()
             return runRecovery(request, {
                 ask: askBootScreen,
                 show: (model) => showTerminalBootScreen(model, () => { }),

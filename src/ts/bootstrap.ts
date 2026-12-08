@@ -36,7 +36,7 @@ import { legacyPartialFact, legacyPartialNoticeText, setLegacyPartialSave, type 
 import { getPageStorageMode, pageMayGoLive, setPageStorageMode } from "./storage/pageStorageMode";
 import { updateAnimationSpeed } from "./gui/animation";
 import { bootThemePackStep } from "./themePack/packSafeMode.svelte";
-import { language } from "src/lang";
+import { language, loadLocale } from "src/lang";
 import { markBootWrite } from "./bootWindow";
 import { startObserveDom } from "./observer.svelte";
 import { updateGuisize } from "./gui/guisize";
@@ -182,6 +182,7 @@ export async function loadData() {
                         if (decodedTree !== null) {
                             try {
                                 await repairBootTree(decodedTree, bootRepairs)
+                                await loadLocale(decodedTree.language)
                                 setDatabase(decodedTree)
                                 installed = true
                                 legacyPartial = legacyPartialFact(null, decodedOmitted)
@@ -201,6 +202,7 @@ export async function loadData() {
                                     const backupData = await readBackupBytes(backup)
                                     const backupDecoded = await decodeRisuSaveReporting(backupData)
                                     await repairBootTree(backupDecoded.db, bootRepairs)
+                                    await loadLocale(backupDecoded.db.language)
                                     setDatabase(backupDecoded.db)
                                     backupLoaded = true
                                     legacyPartial = legacyPartialFact(backup, backupDecoded.omitted)
@@ -280,6 +282,7 @@ export async function loadData() {
                         if (decodedTree !== null) {
                             try {
                                 await repairBootTree(decodedTree, bootRepairs)
+                                await loadLocale(decodedTree.language)
                                 setDatabase(decodedTree)
                                 installed = true
                                 legacyPartial = legacyPartialFact(null, decodedOmitted)
@@ -300,6 +303,7 @@ export async function loadData() {
                                 const backupData = await readBackupBytes(backup)
                                 const backupDecoded = await decodeRisuSaveReporting(backupData)
                                 await repairBootTree(backupDecoded.db, bootRepairs)
+                                await loadLocale(backupDecoded.db.language)
                                 setDatabase(backupDecoded.db)
                                 backupLoaded = true
                                 legacyPartial = legacyPartialFact(backup, backupDecoded.omitted)
@@ -589,6 +593,8 @@ async function readColdUnitForConversion(key: string) {
 async function installStore2Profile(boot: Extract<Store2BootResult, { kind: 'store2' }>, repairs: BootRepairs) {
     LoadingStatusState.text = "Decoding Save File..."
     await repairBootTree(boot.database, repairs)
+    // The saved language's table loads before the install so the first Home paint is in it; a failed chunk shows English.
+    await loadLocale(boot.database.language)
     if (MEASURE) bootMark('setDatabase-start')
     setDatabase(boot.database)
     if (MEASURE) bootMark('setDatabase-end')

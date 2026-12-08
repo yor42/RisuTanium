@@ -7,7 +7,7 @@
 
 import type { SettingItem } from './types';
 import { isTauri } from '../platform';
-import { changeLanguage, language } from 'src/lang';
+import { language, switchLanguage } from 'src/lang';
 import { downloadNotice } from 'src/ts/exportNotice';
 import { languageEnglish } from 'src/lang/en';
 import { sleep } from '../util';
@@ -41,7 +41,7 @@ export async function downloadTranslationFile(): Promise<void> {
             return;
         }
         const lang = parseInt(langAnswer);
-        changeLanguage(langs[lang]);
+        await switchLanguage(langs[lang]);
         const saved = await downloadFile(
             'lang.json',
             new TextEncoder().encode(JSON.stringify(language, null, 4)),
@@ -95,7 +95,7 @@ export const languageSettingsItems: SettingItem[] = [
             }
 
             await sleep(10);
-            changeLanguage(ctx.db.language);
+            await switchLanguage(ctx.db.language);
             langState.changed = true;
         },
     },
