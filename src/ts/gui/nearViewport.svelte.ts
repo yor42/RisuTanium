@@ -105,16 +105,46 @@ function deleteRootMapIfEmpty(root: Element | null, map: Map<string, Entry>): vo
     }
 }
 
+/**
+ * Scroll roots resolved during the current synchronous batch, keyed by the ancestor the walk started from or
+ * passed through. Rows mounted in one flush share their ancestors, so the computed-style walk runs once per
+ * ancestor per batch (O(depth)) instead of once per row (O(rows x depth)). The cache is dropped on the next
+ * microtask, so a style change between batches is always re-read; a null value (the real viewport) is cached too.
+ */
+const scrollRootBatch = new Map<Element, Element | null>()
+let scrollRootBatchScheduled = false
+
+function dropScrollRootBatch(): void {
+    scrollRootBatch.clear()
+    scrollRootBatchScheduled = false
+}
+
 function findScrollRoot(node: Element): Element | null {
+    const visited: Element[] = []
+    let result: Element | null = null
     let ancestor = node.parentElement
     while (ancestor) {
+        if (scrollRootBatch.has(ancestor)) {
+            result = scrollRootBatch.get(ancestor) ?? null
+            break
+        }
+        visited.push(ancestor)
         const overflowY = getComputedStyle(ancestor).overflowY
         if (overflowY === 'auto' || overflowY === 'scroll') {
-            return ancestor
+            result = ancestor
+            break
         }
         ancestor = ancestor.parentElement
     }
-    return null
+    // Every ancestor passed on the way up resolves to the same root, so a later sibling stops at its parent.
+    for (const element of visited) {
+        scrollRootBatch.set(element, result)
+    }
+    if (visited.length > 0 && !scrollRootBatchScheduled) {
+        scrollRootBatchScheduled = true
+        queueMicrotask(dropScrollRootBatch)
+    }
+    return result
 }
 
 function getOrCreateEntry(root: Element | null, margin: string, IO: typeof IntersectionObserver): Entry {
