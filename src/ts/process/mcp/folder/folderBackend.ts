@@ -38,6 +38,16 @@ const FOLDER_CODES: readonly string[] = [
 export type FolderFailure = { ok: false, code: FolderCode }
 export type FolderResult<T> = ({ ok: true } & T) | FolderFailure
 
+/**
+ * A write-side call whose outcome the page cannot tell: the call rejected with something that is not a native code,
+ * or its reply was unreadable. The commit may or may not have happened; the caller resolves it by state.
+ */
+export type FolderUnknown = { ok: false, unknown: true }
+export type FolderWriteResult<T> = FolderResult<T> | FolderUnknown
+
+/** The header that carries the JSON arguments of `folder_write`, whose body is the raw bytes. */
+export const FOLDER_WRITE_ARGS_HEADER = 'x-risu-folder-args'
+
 export type FolderPick =
     | { cancelled: true, canon?: undefined }
     | { cancelled: false, canon: string, label: string, kept: boolean }
@@ -75,7 +85,25 @@ export interface FolderBackend {
     list(root: string, dir: string, cap: number): Promise<FolderResult<{ entries: FolderListEntry[], truncated: boolean }>>
     walk(root: string, prefix: string, caps: FolderWalkCaps): Promise<FolderResult<{ files: FolderWalkEntry[], truncated: boolean }>>
     readMany(root: string, rels: string[], options: FolderReadOptions): Promise<FolderResult<{ files: FolderReadFile[], truncated: boolean }>>
-    hash(root: string, rel: string): Promise<FolderResult<{ hash: string, size: number }>>
+    /** `mode` is the permission bits (`& 0o777`) on Unix and `null` where the file system has none. */
+    hash(root: string, rel: string): Promise<FolderResult<{ hash: string, size: number, mode: number | null }>>
+    /** Replaces the file when `expectPreHash` is a hash, creates it when it is `absent`; `mode` only with `absent`. */
+    write(root: string, rel: string, bytes: Uint8Array, expectPreHash: string, tmp: string, mode?: number): Promise<FolderWriteResult<{ flushed: boolean }>>
+    move(root: string, from: string, to: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
+    delete(root: string, rel: string, expectPreHash: string, token: string): Promise<FolderWriteResult<{ flushed: boolean }>>
+    removeTemp(root: string, dir: string, tmp: string, token: string): Promise<FolderWriteResult<{ removed: boolean, flushed: boolean }>>
+}
+
+/** 16 lower-case hex digits, fresh per call: the native record keys a write call by it. */
+export function mintWriteToken(): string {
+    const bytes = new Uint8Array(8)
+    crypto.getRandomValues(bytes)
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** A temp name in the grammar the native side accepts; its digits are this write's token. */
+export function mintWriteTemp(): string {
+    return `.rt-${mintWriteToken()}.tmp`
 }
 
 const IO: FolderFailure = { ok: false, code: 'io' }
@@ -223,6 +251,22 @@ export function createFolderBackend(): FolderBackend {
         return map(raw)
     }
 
+    /** A write-side call: a native code is the definite refusal, anything else leaves the outcome unknown. */
+    async function writeCall<T>(
+        cmd: string,
+        args: Record<string, unknown> | Uint8Array,
+        options: { headers: Record<string, string> } | undefined,
+        map: (raw: unknown) => ({ ok: true } & T) | FolderUnknown,
+    ): Promise<FolderWriteResult<T>> {
+        let raw: unknown
+        try {
+            raw = await invoke<unknown>(cmd, args, options)
+        } catch (error) {
+            return isCode(error) ? { ok: false, code: error } : UNKNOWN
+        }
+        return map(raw)
+    }
+
     return {
         pick: () => call('folder_pick', undefined, (raw) => {
             const reply = asFields(raw)
@@ -249,9 +293,40 @@ export function createFolderBackend(): FolderBackend {
             if (!reply || typeof reply.hash !== 'string' || !isCount(reply.size)) {
                 return IO
             }
-            return { ok: true, hash: reply.hash, size: reply.size }
+            const mode = reply.mode === null ? null : isCount(reply.mode) ? reply.mode : undefined
+            if (mode === undefined) {
+                return IO
+            }
+            return { ok: true, hash: reply.hash, size: reply.size, mode }
+        }),
+        write: (root, rel, bytes, expectPreHash, tmp, mode) => {
+            const args: Record<string, unknown> = { root, rel, expectPreHash, tmp, size: bytes.byteLength }
+            if (mode !== undefined) {
+                args.mode = mode
+            }
+            const headers = { [FOLDER_WRITE_ARGS_HEADER]: encodeURIComponent(JSON.stringify(args)) }
+            return writeCall('folder_write', bytes, { headers }, parseFlushed)
+        },
+        move: (root, from, to, expectPreHash, token) => writeCall('folder_move', { root, from, to, expectPreHash, token }, undefined, parseFlushed),
+        delete: (root, rel, expectPreHash, token) => writeCall('folder_delete', { root, rel, expectPreHash, token }, undefined, parseFlushed),
+        removeTemp: (root, dir, tmp, token) => writeCall('folder_remove_temp', { root, dir, tmp, token }, undefined, (raw) => {
+            const reply = asFields(raw)
+            if (!reply || typeof reply.removed !== 'boolean' || typeof reply.flushed !== 'boolean') {
+                return UNKNOWN
+            }
+            return { ok: true, removed: reply.removed, flushed: reply.flushed }
         }),
     }
+}
+
+const UNKNOWN: FolderUnknown = { ok: false, unknown: true }
+
+function parseFlushed(raw: unknown): { ok: true, flushed: boolean } | FolderUnknown {
+    const reply = asFields(raw)
+    if (!reply || typeof reply.flushed !== 'boolean') {
+        return UNKNOWN
+    }
+    return { ok: true, flushed: reply.flushed }
 }
 
 function parseRoots(raw: unknown): FolderResult<{ roots: number, kept: boolean }> {

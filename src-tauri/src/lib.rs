@@ -831,6 +831,10 @@ pub fn run() {
             folder_fs::commands::folder_walk,
             folder_fs::commands::folder_read_many,
             folder_fs::commands::folder_hash,
+            folder_fs::commands::folder_write,
+            folder_fs::commands::folder_move,
+            folder_fs::commands::folder_delete,
+            folder_fs::commands::folder_remove_temp,
             // Measurement builds only, and last: the handler-list source scans read up to the first `]`.
             #[cfg(feature = "measure")]
             native_measure::measure_put_status,

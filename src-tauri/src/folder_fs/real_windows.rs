@@ -6,20 +6,35 @@
 
 use std::ffi::{c_void, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read};
-use std::os::windows::ffi::OsStringExt;
+use std::io::{self, Read, Write};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
-use super::{FolderFs, Kind, Meta, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS};
+use super::{marked, FolderFs, FolderWriteFs, Kind, Meta, OsMark, WINDOWS_DIR_OPEN_FLAGS, WINDOWS_FILE_OPEN_FLAGS};
+use crate::durable_write::{FileOps, RealOps};
 
 // `FILE_NAME_NORMALIZED | VOLUME_NAME_DOS` are both zero.
 const FINAL_PATH_NORMALIZED_DOS: u32 = 0;
 
+// Access and share bits of the delete probe: the open asks for delete and
+// attribute access only, and lets other handles read and delete but not write.
+const DELETE: u32 = 0x0001_0000;
+const FILE_READ_ATTRIBUTES: u32 = 0x0080;
+const FILE_SHARE_READ: u32 = 0x1;
+const FILE_SHARE_DELETE: u32 = 0x4;
+
+// Win32 error numbers the write side names.
+const ERROR_ACCESS_DENIED: i32 = 5;
+const ERROR_SHARING_VIOLATION: i32 = 32;
+const ERROR_FILE_EXISTS: i32 = 80;
+const ERROR_ALREADY_EXISTS: i32 = 183;
+
 #[link(name = "kernel32")]
 extern "system" {
     fn GetFinalPathNameByHandleW(handle: *mut c_void, buffer: *mut u16, length: u32, flags: u32) -> u32;
+    fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
 }
 
 /// The normalized DOS final path of an open handle (`\\?\C:\...`,
@@ -55,7 +70,20 @@ fn meta_of(meta: &fs::Metadata) -> Meta {
     } else {
         Kind::Other
     };
-    Meta { kind, dev: 0, ino: 0, len: meta.file_size(), attrs: meta.file_attributes() }
+    Meta { kind, dev: 0, ino: 0, len: meta.file_size(), attrs: meta.file_attributes(), perm: None }
+}
+
+/// Raw 5 (access denied) and 32 (sharing violation) on a commit call mean another
+/// handle holds the file; every other error passes through.
+fn in_use(e: io::Error) -> io::Error {
+    match e.raw_os_error() {
+        Some(ERROR_ACCESS_DENIED) | Some(ERROR_SHARING_VIOLATION) => marked(OsMark::InUse),
+        _ => e,
+    }
+}
+
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
 }
 
 pub(crate) struct WinDir {
@@ -64,6 +92,10 @@ pub(crate) struct WinDir {
 }
 
 pub(crate) struct WinFile {
+    file: File,
+}
+
+pub(crate) struct WinTemp {
     file: File,
 }
 
@@ -134,6 +166,78 @@ impl FolderFs for RealFs {
 
     fn read_into(&self, file: &mut WinFile, buf: &mut [u8]) -> io::Result<usize> {
         file.file.read(buf)
+    }
+}
+
+impl FolderWriteFs for RealFs {
+    type Temp = WinTemp;
+
+    fn create_temp(&self, dir: &WinDir, name: &OsStr, _mode: u32) -> io::Result<WinTemp> {
+        let file = OpenOptions::new().write(true).create_new(true).open(dir.path.join(name))?;
+        Ok(WinTemp { file })
+    }
+
+    fn write_temp(&self, temp: &mut WinTemp, bytes: &[u8]) -> io::Result<()> {
+        temp.file.write_all(bytes)
+    }
+
+    fn sync_temp(&self, temp: &mut WinTemp) -> io::Result<()> {
+        temp.file.sync_all()
+    }
+
+    fn set_mode(&self, _temp: &mut WinTemp, _bits: u32) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn final_path_temp(&self, temp: &WinTemp) -> Option<io::Result<PathBuf>> {
+        Some(final_path(&temp.file))
+    }
+
+    fn open_for_delete(&self, dir: &WinDir, name: &OsStr) -> Option<io::Result<WinFile>> {
+        let opened = OpenOptions::new()
+            .access_mode(DELETE | FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+            .custom_flags(WINDOWS_FILE_OPEN_FLAGS)
+            .open(dir.path.join(name));
+        Some(opened.map(|file| WinFile { file }).map_err(|e| match e.raw_os_error() {
+            Some(ERROR_SHARING_VIOLATION) => marked(OsMark::InUse),
+            _ => e,
+        }))
+    }
+
+    fn rename_replace(&self, dir: &WinDir, from: &OsStr, to: &OsStr) -> io::Result<()> {
+        fs::rename(dir.path.join(from), dir.path.join(to)).map_err(in_use)
+    }
+
+    fn rename_noreplace(&self, from_dir: &WinDir, from: &OsStr, to_dir: &WinDir, to: &OsStr) -> io::Result<()> {
+        let existing = wide(&from_dir.path.join(from));
+        let new = wide(&to_dir.path.join(to));
+        // SAFETY: both buffers are NUL terminated and outlive the call; flags 0 never replaces.
+        let moved = unsafe { MoveFileExW(existing.as_ptr(), new.as_ptr(), 0) };
+        if moved != 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        Err(match error.raw_os_error() {
+            Some(ERROR_FILE_EXISTS) | Some(ERROR_ALREADY_EXISTS) => marked(OsMark::Exists),
+            _ => in_use(error),
+        })
+    }
+
+    fn link_at(&self, _dir: &WinDir, _from: &OsStr, _to: &OsStr) -> io::Result<()> {
+        Err(marked(OsMark::LinkUnsupported))
+    }
+
+    fn unlink_at(&self, dir: &WinDir, name: &OsStr) -> io::Result<()> {
+        fs::remove_file(dir.path.join(name)).map_err(in_use)
+    }
+
+    fn mkdir_at(&self, dir: &WinDir, name: &OsStr) -> io::Result<()> {
+        fs::create_dir(dir.path.join(name))
+    }
+
+    fn sync_dir(&self, dir: &WinDir) -> io::Result<()> {
+        RealOps.sync_dir(&dir.path)
     }
 }
 

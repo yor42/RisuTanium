@@ -64,7 +64,6 @@ pub(crate) fn read_floor(segments: &[&str]) -> bool {
 }
 
 /// Whether any segment is `.git`: no write, delete or move reaches into it.
-#[allow(dead_code)] // the write stage
 pub(crate) fn git_segment(segments: &[&str]) -> bool {
     segments.iter().any(|s| fold_key(s) == ".git")
 }
@@ -76,7 +75,6 @@ pub(crate) fn dir_listing_floor(segments: &[&str]) -> bool {
 }
 
 /// A write, delete or move source or destination.
-#[allow(dead_code)] // the write stage
 pub(crate) fn write_floor(segments: &[&str]) -> bool {
     git_segment(segments) || read_floor(segments)
 }
