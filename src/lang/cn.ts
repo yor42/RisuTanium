@@ -5741,6 +5741,21 @@ export const languageChinese = {
                 ? "一次回复最多容纳 128 个服务器工具；已排除 1 个。"
                 : `一次回复最多容纳 128 个服务器工具；已排除 ${count} 个。`,
             "lanWarning": (server: string, host: string) => `允许 ${server} 连接到您局域网内的 ${host} 吗？它的请求以及为它保存的所有密钥值都会发送到 ${host}。`,
+            "signIn": {
+                "otherHosts": (server: string, hosts: string) => `登录 ${server} 时也会连接 ${hosts}。要继续吗？`,
+                "clearText": (server: string) => `${server} 使用未加密的连接，因此登录令牌将以未加密方式发送。要继续吗？`,
+                "pastePrompt": "请在浏览器中登录。页面加载失败时，复制其完整地址并粘贴到此处。",
+                "wrongAddress": "这不是登录返回地址。请重新登录，并粘贴加载失败页面的完整地址。",
+                "stateMismatch": "该地址属于另一次登录尝试。请重新开始登录。",
+                "denied": (server: string) => `已拒绝登录 ${server}。`,
+                "noRegistration": (server: string) => `${server} 未提供此应用可用的注册方式，因此无法登录。`,
+                "endpointRefused": (server: string, host: string) => `${server} 指定了应用不会使用的地址（${host}）。登录已取消。`,
+                "notNeeded": (server: string) => `${server} 不需要登录。`,
+                "failed": (server: string) => `登录 ${server} 未完成。请重试。`,
+                "done": (server: string) => `已登录 ${server}。`,
+                "ownKey": (server: string) => `${server} 已自带密钥，因此不使用登录。`,
+                "appOnly": "登录仅在应用中可用，在浏览器中无法使用。",
+            },
         },
         "workspaces": {
             "pickerLabel": "工作区",
