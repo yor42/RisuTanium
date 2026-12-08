@@ -2343,7 +2343,7 @@ export function registerCBS(arg:CBSRegisterArg) {
         name: '//',
         callback: 'doc_only',
         alias: [],
-        description: 'Not a working comment. The engine does not register it, so {{// text}} stays in the output exactly as written, braces included. The Studio editor colours it as a comment and a lorebook key scan strips it before matching. For a note that is shown in chat but not sent to the model, use {{comment::text}}.\n\nUsage:: {{// this is a comment}}',
+        description: 'A comment. The engine removes {{// text}} from the output, in chat and in the text sent to the model, and a lorebook key scan strips it before matching. Inside a block that keeps its text unparsed, such as {{#escape}}, it stays as written. For a note that is shown in chat but not sent to the model, use {{comment::text}}.\n\nUsage:: {{// this is a comment}}',
     })
 
     registerFunction({

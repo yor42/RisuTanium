@@ -107,8 +107,13 @@ describe('functions and escapes', () => {
     expect(parse('{{call::g::X}}')).toBe('{{call::g::X}}')
   })
 
-  test('G W4 {{// n}}, {{:}} and a plain func tag stay literal; dec is the escaped colon', () => {
-    expect(parse('a{{// n}}b')).toBe('a{{// n}}b')
+  test('G W4 {{// n}} is a comment that renders nothing; {{:}} and a plain func tag stay literal; dec is the escaped colon', () => {
+    expect(parse('a{{// n}}b')).toBe('ab')
+    expect(parse('a{{//}}b')).toBe('ab')
+    expect(parse('a{{//n::x:y}}b')).toBe('ab')
+    expect(parse('a{{// line one\nline two}}b')).toBe('ab')
+    expect(parse('a{{// {{user}} says}}b')).toBe('ab')
+    expect(parse('{{#escape}}{{// n}}{{/escape}}')).toContain('// n')
     expect(parse('{{:}}')).toBe('{{:}}')
     expect(parse('{{func::x}}')).toBe('{{func::x}}')
     expect(parse('{{dec}}')).toBe('\uE9BE')
