@@ -1,8 +1,8 @@
 /**
  * The rig of the folder undo suites: the real consent, backend and undo code over an in-memory byte store (with held and
  * failing writes and an operation log) and the stateful write fake at the invoke wire, plus the one-shot interceptors the
- * rows need. Synthetic data only. The test-local answers of `folder_read_many`, `folder_list` and `folder_check_root` are
- * emulations of the native shapes and are not fixture-tied.
+ * rows need. Synthetic data only. The test-local answers of `folder_list` and `folder_check_root` are emulations of the
+ * native shapes and are not fixture-tied; `folder_read_many` is the write fake's byte-exact answer.
  */
 import { createHash } from 'node:crypto'
 import type { ByteStore } from 'src/ts/storage/store/contract'
@@ -13,7 +13,7 @@ import { bindFolder, resetFolderConsentForTests } from '../folderConsent'
 import { journaledWrite, precheckFolderUndo, resetFolderUndoForTests, type FolderUndoPrecheck, type FolderUndoResult } from '../folderUndo'
 import { decodeIndex, encodeIndex, FOLDER_UNDO_BLOB_PREFIX, FOLDER_UNDO_INDEX_KEY, type FolderUndoEntry, type FolderUndoIndex } from '../folderUndoPlan'
 import { FolderWriteFake, type WriteFakeOptions } from './folderWriteFake'
-import { installFolderWire, readManyFrame, RejectWith, type FolderWire } from './folderWire'
+import { installFolderWire, RejectWith, type FolderWire } from './folderWire'
 
 export type StoreHolder = { store: ByteStore | null }
 
@@ -172,17 +172,6 @@ export function createRig(h: StoreHolder, options: { os?: WireOs, fake?: WriteFa
                 }
                 const probe = fake.reply('folder_hash', { root: canon, rel: dir })
                 return new RejectWith(probe instanceof RejectWith && probe.value === 'link' ? 'link' : 'not-found')
-            }
-            case 'folder_read_many': {
-                const { rels } = args as { rels: string[] }
-                const dump = fake.dump()
-                return readManyFrame(rels.map((rel) => {
-                    const answered = fake.reply('folder_hash', { root: canon, rel })
-                    if (answered instanceof RejectWith) {
-                        return { rel, code: String(answered.value) }
-                    }
-                    return { rel, bytes: new TextEncoder().encode(dump.files[rel].text) }
-                }))
             }
             default:
                 return inner(cmd, args, wireOptions)

@@ -1,6 +1,9 @@
 import type { ToolLoopFolder } from '../../request/toolLoop'
 import { normalizeWorkspacePath } from '../../utility/workspace/paths'
 import { WORKSPACE_DENY_PATH_ARGS } from '../toolPathArgs'
+import type { FolderBackend, FolderCode } from './folderBackend'
+import { FOLDER_BINARY_TEXT, FOLDER_DESTINATION_EXISTS_TEXT, FOLDER_TOO_LARGE_TEXT, folderArgsJson, type FolderBinding, type FolderPreview } from './folderApproval'
+import type { PreText } from './folderDiff'
 import { floorRefuses, type FolderFloorOp } from './folderFloor'
 
 /**
@@ -64,6 +67,219 @@ export function folderFloorRefuses(name: string, args: unknown): boolean {
     } catch {
         return true
     }
+}
+
+/** The most a write or edit target, and the text written to it, may be. */
+const PREVIEW_TEXT_MAX = 1024 * 1024
+
+function jsonError(error: string, code?: string): string {
+    return JSON.stringify(code === undefined ? { error } : { error, code })
+}
+
+function codeStop(code: FolderCode): FolderPreview {
+    return { ok: false, stop: code === 'changed' ? { kind: 'changed' } : { kind: 'code', code } }
+}
+
+function errorStop(text: string): FolderPreview {
+    return { ok: false, stop: { kind: 'error', text } }
+}
+
+type ReadBytes = { ok: true, bytes: Uint8Array } | { ok: false, preview: FolderPreview }
+
+/**
+ * Reads one file's bytes, at most `limit`, and holds them to the hash the preview took: the bytes' own sha256 is computed
+ * here, so a header that vouches for other bytes cannot pass. A difference is the file changing under the read.
+ */
+async function readHashed(backend: FolderBackend, canon: string, rel: string, hash: string, limit: number): Promise<ReadBytes> {
+    const read = await backend.readMany(canon, [rel], { perFile: limit, total: limit })
+    if (read.ok === false) {
+        return { ok: false, preview: codeStop(read.code) }
+    }
+    const file = read.files[0]
+    if (file === undefined || file.rel !== rel) {
+        return { ok: false, preview: codeStop('unverifiable') }
+    }
+    if (file.ok === false) {
+        return { ok: false, preview: codeStop(file.code) }
+    }
+    const { sha256Hex } = await import('../../../assetHash')
+    if (await sha256Hex(file.bytes) !== hash) {
+        return { ok: false, preview: { ok: false, stop: { kind: 'changed' } } }
+    }
+    return { ok: true, bytes: file.bytes }
+}
+
+function argText(args: unknown, key: string): string | undefined {
+    const value = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined
+    return typeof value === 'string' ? value : undefined
+}
+
+/**
+ * Step 11 of the tool gate for a folder write (#1269, T6-4): reads the file, works out the bytes the write will carry, builds
+ * the card from them and the binding that holds the write to them. It runs on `snapshot`, the arguments as the gate
+ * classified them, parsed once; the live `args` are compared with the snapshot at the start and again right before it
+ * answers, so a call whose arguments moved is never previewed, carded or bound. `judgePaths` re-applies the floor and the
+ * deny-path rules to the parsed value. It reads the folder and the journal's status only: it takes no lock and writes nothing.
+ * A refusal comes back as a stop for the gate to turn into the call's decision. Never throws.
+ */
+export async function previewFolderWrite(
+    name: string,
+    snapshot: string,
+    args: unknown,
+    folder: ToolLoopFolder,
+    judgePaths: (parsed: unknown) => boolean,
+): Promise<FolderPreview> {
+    try {
+        return await previewWrite(name, snapshot, args, folder, judgePaths)
+    } catch (error) {
+        console.error('Folder: Failed to preview a folder write:', error)
+        return codeStop('io')
+    }
+}
+
+async function previewWrite(
+    name: string,
+    snapshot: string,
+    args: unknown,
+    folder: ToolLoopFolder,
+    judgePaths: (parsed: unknown) => boolean,
+): Promise<FolderPreview> {
+    const argsChanged: FolderPreview = { ok: false, stop: { kind: 'args-changed' } }
+    const unchanged = (): boolean => folderArgsJson(args) === snapshot
+    if (!unchanged()) {
+        return argsChanged
+    }
+    let parsed: unknown
+    try {
+        parsed = JSON.parse(snapshot)
+    } catch {
+        return argsChanged
+    }
+    const spec = Object.hasOwn(WORKSPACE_DENY_PATH_ARGS, name) ? WORKSPACE_DENY_PATH_ARGS[name] : undefined
+    const rels = spec === undefined ? [] : spec.keys.map((key) => floorPath(parsed, key, false))
+    if (spec === undefined || rels.some((rel) => rel === null) || judgePaths(parsed)) {
+        return codeStop('floor')
+    }
+    const [rel, to] = rels as string[]
+    const canon = folder.canon
+    const [{ createFolderBackend }, undoModule, { buildFolderCard, editBytes, readPreText, writeBytes }] = await Promise.all([
+        import('./folderBackend'),
+        import('./folderUndo'),
+        import('./folderDiff'),
+    ])
+    const backend = createFolderBackend()
+    const copyMax = undoModule.FOLDER_UNDO_BLOB_MAX
+    let op: FolderBinding['op']
+    let preHash = 'absent'
+    let preImage: Uint8Array | null = new Uint8Array(0)
+    let preSize: number | null = null
+    let afterBytes: Uint8Array | null = null
+    let replacements: number | null = null
+    let noCopy = false
+
+    if (name === 'folder_write' || name === 'folder_edit') {
+        const edit = name === 'folder_edit'
+        const text = argText(parsed, 'text')
+        const oldText = argText(parsed, 'old_text')
+        const newText = argText(parsed, 'new_text')
+        if (!edit && text === undefined) {
+            return errorStop(jsonError('"text" must be a string.'))
+        }
+        if (edit && (oldText === undefined || oldText === '' || newText === undefined)) {
+            return errorStop(jsonError('"old_text" must be a non-empty string and "new_text" a string.'))
+        }
+        const hashed = await backend.hash(canon, rel)
+        if (hashed.ok === false && (edit || hashed.code !== 'not-found')) {
+            return codeStop(hashed.code)
+        }
+        let pre: PreText | null = null
+        if (hashed.ok === true) {
+            if (hashed.size > PREVIEW_TEXT_MAX) {
+                return errorStop(FOLDER_TOO_LARGE_TEXT)
+            }
+            const read = await readHashed(backend, canon, rel, hashed.hash, PREVIEW_TEXT_MAX)
+            if (read.ok === false) {
+                return read.preview
+            }
+            pre = readPreText(read.bytes)
+            if (pre === null) {
+                return errorStop(FOLDER_BINARY_TEXT)
+            }
+            preHash = hashed.hash
+            preImage = read.bytes
+        }
+        if (edit) {
+            if (pre === null) {
+                return codeStop('not-found')
+            }
+            const replaceAll = (parsed as Record<string, unknown>).replace_all === true
+            const plan = editBytes(pre, oldText as string, newText as string, replaceAll)
+            if (plan.ok === false) {
+                return errorStop(plan.code === 'no-match'
+                    ? jsonError(`"old_text" was not found in "${rel}".`, 'no-match')
+                    : jsonError(`"old_text" matches ${plan.matches} times in "${rel}"; make it unique or set replace_all.`, 'ambiguous-match'))
+            }
+            afterBytes = plan.bytes
+            replacements = plan.replacements
+        } else {
+            afterBytes = writeBytes(pre, text as string)
+        }
+        if (afterBytes.length > PREVIEW_TEXT_MAX) {
+            return errorStop(FOLDER_TOO_LARGE_TEXT)
+        }
+        if (readPreText(afterBytes) === null) {
+            return errorStop(FOLDER_BINARY_TEXT)
+        }
+        op = hashed.ok === true ? 'replace' : 'create'
+        preSize = hashed.ok === true ? hashed.size : null
+    } else {
+        op = name === 'folder_delete' ? 'delete' : 'move'
+        const hashed = await backend.hash(canon, rel)
+        if (hashed.ok === false) {
+            return codeStop(hashed.code)
+        }
+        preHash = hashed.hash
+        preSize = hashed.size
+        if (hashed.size <= copyMax) {
+            const read = await readHashed(backend, canon, rel, hashed.hash, copyMax)
+            if (read.ok === false) {
+                return read.preview
+            }
+            preImage = read.bytes
+        } else {
+            preImage = null
+            noCopy = true
+        }
+        if (op === 'move') {
+            const target = await backend.hash(canon, to)
+            if (target.ok === true || (target.ok === false && target.code === 'not-exact')) {
+                return errorStop(FOLDER_DESTINATION_EXISTS_TEXT)
+            }
+            if (target.code !== 'not-found') {
+                return codeStop(target.code)
+            }
+        }
+    }
+
+    const status = await undoModule.folderJournalStatus()
+    const binding: FolderBinding = {
+        tool: name,
+        op,
+        rels: to === undefined ? [rel] : [rel, to],
+        rootKey: await undoModule.folderRootKey(canon),
+        argsJson: snapshot,
+        preHash,
+        preImage,
+        preSize,
+        afterBytes,
+        undo: status === 'disabled' ? 'off' : noCopy ? 'no-copy' : 'keep',
+        replacements,
+    }
+    const card = await buildFolderCard(binding)
+    if (!unchanged()) {
+        return argsChanged
+    }
+    return { ok: true, card, binding, parsed }
 }
 
 export type FolderRootCheck = 'ok' | 'no-folder' | 'folder-missing'

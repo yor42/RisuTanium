@@ -28,6 +28,29 @@ export interface ToolApprovalActionPart {
 /** The classes "allow for this reply" can cover, the two workspace file classes and the two workspace server classes; the dialog words the button for the class. */
 export type ToolApprovalRunClass = 'workspace-write' | 'workspace-delete' | 'network-mcp' | 'stdio-call'
 
+/** What a folder write does, with the paths it names (normalized, escaped and cut); the dialog words the line from it. */
+export type ToolApprovalFolderAction =
+    | { kind: 'create' | 'replace' | 'edit' | 'delete', path: string }
+    | { kind: 'move', from: string, to: string }
+
+/** One shown line of a folder write's diff: added, removed or an unchanged line next to a change. */
+export interface ToolApprovalFolderDiffLine {
+    kind: 'add' | 'del' | 'ctx'
+    text: string
+}
+
+/**
+ * The card of a folder write, built from the bytes that will be written: the diff of the file's text (null when the change has
+ * no text diff: a move, a binary delete, a delete with no copy), the file size of a delete, and whether Undo is promised.
+ * `added` and `removed` count the whole change; `hidden` counts the lines that were left out of `lines` to keep the card short.
+ */
+export interface ToolApprovalFolderCard {
+    action: ToolApprovalFolderAction
+    diff: { lines: ToolApprovalFolderDiffLine[], added: number, removed: number, hidden: number } | null
+    size: string | null
+    undo: 'available' | 'none'
+}
+
 /**
  * What a tool approval shows. Everything comes from a model's tool call and renders as text only. Its answer is
  * `once`, `always` (only when `offerAlways`), `run` (only when `offerRun`), `server` (only when `offerServer`) or `deny`.
@@ -49,6 +72,8 @@ export interface ToolApprovalView {
     runClass?: ToolApprovalRunClass
     /** The text an edit puts in place of the matched text; null for any other call. Empty is shown as empty. */
     replacement: string | null
+    /** Set for a write to a real folder: the card shows what changes, and only once or deny is offered. */
+    folder?: ToolApprovalFolderCard
 }
 
 /** What an update offer shows. Every field is untrusted remote text. */

@@ -56,6 +56,7 @@
             case "auto": return text.decision.auto;
             case "restore": return text.decision.restore;
             case "restore-stopped": return text.decision.restoreStopped;
+            case "undone": return text.decision.undone;
             default: return "";
         }
     }
@@ -84,6 +85,7 @@
             case "restore": return text.source.restore;
             case "settings": return text.source.settings;
             case "slot": return text.source.slot;
+            case "undo": return text.source.undo;
             default: return "";
         }
     }
@@ -91,7 +93,8 @@
     function words(entry: AuditEntry): string {
         // The source word is left out when it only repeats the decision.
         const repeatsDecision = (entry.dec === "expired" && entry.src === "grant")
-            || ((entry.dec === "restore" || entry.dec === "restore-stopped") && entry.src === "restore");
+            || ((entry.dec === "restore" || entry.dec === "restore-stopped") && entry.src === "restore")
+            || (entry.dec === "undone" && entry.src === "undo");
         const extra = [repeatsDecision ? "" : sourceText(entry.src), whyText(entry.why)].filter((word) => word !== "");
         return extra.length > 0 ? `${decisionText(entry.dec)} (${extra.join(", ")})` : decisionText(entry.dec);
     }

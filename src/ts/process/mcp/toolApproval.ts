@@ -1,4 +1,4 @@
-import { alertConfirm, alertToolApproval, type ToolApprovalActionPart, type ToolApprovalRunClass } from 'src/ts/alert'
+import { alertConfirm, alertToolApproval, type ToolApprovalActionPart, type ToolApprovalFolderCard, type ToolApprovalRunClass } from 'src/ts/alert'
 import { language } from 'src/lang'
 import { parseMcpUrl, quoteForConsent, stdioSpecHash } from './stdioSpec'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
@@ -26,6 +26,8 @@ export type ToolApprovalRequest = {
         /** "Allow this class for this reply" is offered, naming `runClass` (a bound workspace's file write or delete, or a workspace server's class). */
         offerRun?: boolean
         runClass?: ToolApprovalRunClass
+        /** Set for a write to a real folder: the card of what changes. */
+        folder?: ToolApprovalFolderCard
     }
 }
 

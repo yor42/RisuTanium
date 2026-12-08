@@ -245,6 +245,7 @@ describe('the states', () => {
         await until(root, () => expect(buttonWithText(root, text.folderRemove)).toBeNull())
 
         expect(h.confirm).toHaveBeenCalledWith(text.folderRemoveConfirm)
+        expect(text.folderRemoveConfirm).toContain('undo history stays on this device')
         expect(await getFolderConsent('w1')).toBeNull()
     })
 

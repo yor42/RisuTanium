@@ -12,7 +12,8 @@ import { addToolGrant, lookupToolGrant, toolGrantsOffered } from './toolGrants'
 import { isWorkspaceServerUrl, parseWorkspaceServerUrl } from './workspaceServerUrl'
 import { runWorkspaceOf, serverChangedInRun } from './runServerClients'
 import { denyPathArgs, WORKSPACE_DENY_PATH_ARGS } from './toolPathArgs'
-import { folderConsentHolds, folderFloorRefuses, folderRootCheck } from './folder/folderGate'
+import { folderConsentHolds, folderFloorRefuses, folderRootCheck, previewFolderWrite } from './folder/folderGate'
+import { FOLDER_PREVIEW_CHANGED_TEXT, FOLDER_WRITE_NAMES, folderArgsChangedText, folderArgsJson, folderCodeTag, folderWriteCodeContent, recordFolderApproval, type FolderPreviewStop } from './folder/folderApproval'
 import { appendAudit, appendAuditAwaited, appendAuditOnce, type AuditDecision, type AuditSource, type AuditWhy } from './toolAudit'
 import { addServerChatGrant, addServerConversationGrant, chatKeyOf, hasServerChatGrant, hasServerConversationGrant, isActiveConversation, isVisibleChat } from './serverChatGrants.svelte'
 import type { ToolApprovalActionPart, ToolApprovalRunClass } from 'src/ts/alert'
@@ -278,6 +279,39 @@ function refusal(content: RPCToolCallContent[], reason: Exclude<ToolRefusalReaso
 }
 
 /**
+ * The refusal of a folder write that is not run and gives the user no reason to read: its arguments moved while the gate
+ * judged it, or the file changed while the preview read it. The step list shows `refused` with no reason, the log shows
+ * `refused` with no cause, and the call never counts toward the run's error cap.
+ */
+function folderRefusal(content: RPCToolCallContent[], cap: string | null): ToolDecision {
+    return { content, outcome: 'refused', audit: { dec: 'refused', src: null, why: null, cap } }
+}
+
+/**
+ * What a preview that gave no card makes of the call: a refusal for the codes the gate refuses with a reason, a no-reason
+ * refusal for the arguments or the file having changed, and an `error` (no log entry, as for a planned risuai write that
+ * cannot run) for a call that cannot work as asked.
+ */
+function folderStopDecision(stop: FolderPreviewStop, name: string, cap: string | null): ToolDecision {
+    switch(stop.kind) {
+        case 'args-changed':
+            return folderRefusal(refused(folderArgsChangedText(name)), cap)
+        case 'changed':
+            return folderRefusal(refused(FOLDER_PREVIEW_CHANGED_TEXT), cap)
+        case 'error':
+            return { content: refused(stop.text), outcome: 'error' }
+        default: {
+            const tag = folderCodeTag(stop.code)
+            const content = folderWriteCodeContent(name, stop.code)
+            if(tag.outcome === 'refused' && tag.reason !== undefined && tag.reason !== 'server-changed') {
+                return refusal(content, tag.reason, cap)
+            }
+            return tag.outcome === 'refused' ? folderRefusal(content, cap) : { content, outcome: 'error' }
+        }
+    }
+}
+
+/**
  * The refusal of a workspace server call whose server was edited, removed, disabled or re-enabled, or whose workspace was
  * deleted, during the reply. The step list gets its own reason; the approval log keeps `unadvertised`, the value an older
  * build's log can show.
@@ -376,6 +410,9 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     const base = baseCapability(url, name)
     // The arguments the class and the refusals below are judged on, snapshotted synchronously before the first await, so a slot approval can be bound to them.
     const classifiedSnapshot = url === 'internal:workspace' && slotEligible(cap) && cap === base && activeApprovalSlot() !== NO_APPROVAL_SLOT ? snapshotArgs(args) : null
+    // A folder write is judged, previewed, carded and bound on this one value: the arguments as classified. It is taken here, before any await.
+    const isFolderWrite = url === 'internal:folder' && FOLDER_WRITE_NAMES.has(name)
+    const folderSnapshot = isFolderWrite && capabilityFlags(cap).prompt ? folderArgsJson(args) : null
     const advertised = info.toolLoop?.advertised
     if(advertised && !advertised.has(advertisedToolKey(name, url))) {
         return refusal(refusedToolContent(name), 'unadvertised', cap)
@@ -400,6 +437,11 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     }
     // The module that tells whether the server is still offered is loaded here, the last await before the view read below.
     const isOffered = wsmcp ? (await import('../utility/runServerTools')).isServerOffered : null
+    // Check A: the consent await above is the only one before the view read. A folder write whose arguments moved meanwhile, or
+    // that cannot be read as JSON, is not run: the deny rules, the floor and the hooks below all judge the snapshot's value.
+    if(isFolderWrite && (folderSnapshot === null || folderArgsJson(args) !== folderSnapshot)) {
+        return folderRefusal(refused(folderArgsChangedText(name)), cap)
+    }
     // One view read judges the deny list and the hook rules on the same snapshot; nothing awaits between it and `classifyTool` below.
     const policyWorkspaceId = hookWorkspaceIdOf(url, info.toolLoop)
     const view = policyWorkspaceId !== undefined ? getWorkspacePolicyView(policyWorkspaceId) : undefined
@@ -448,6 +490,24 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     const signal = info.toolLoop?.signal ?? null
     const stopped = () => signal?.aborted === true
     if(stopped()) {
+        return stoppedBefore(name, cap)
+    }
+    // A folder write is previewed before anything else: the file is read, the bytes the write will carry are worked out, and
+    // the card and the binding are built from them. A call that cannot be carded is decided here and asks nothing. The floor and
+    // the deny paths are judged again on the parsed snapshot, so the value that is carded and bound is the value that was judged.
+    const folderPlan = folderSnapshot !== null && info.toolLoop?.folder
+        ? await previewFolderWrite(name, folderSnapshot, args, info.toolLoop.folder, (parsed) => {
+            if(folderFloorRefuses(name, parsed)) {
+                return true
+            }
+            const folderView = policyWorkspaceId !== undefined ? getWorkspacePolicyView(policyWorkspaceId) : undefined
+            return folderView !== undefined && denyByPathRefuses(folderView, url, name, parsed)
+        })
+        : null
+    if(folderPlan !== null && folderPlan.ok === false) {
+        return folderStopDecision(folderPlan.stop, name, cap)
+    }
+    if(folderPlan && stopped()) {
         return stoppedBefore(name, cap)
     }
     // A mutating risuai tool is planned against the live data first: a call that cannot run is refused here with
@@ -551,7 +611,8 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
         // Every class that prompts is `mutating` or `third-party` for the dialog; read and free classes never reach it.
         kind: kind === 'third-party' ? 'third-party' : 'mutating',
         // describeToolCall is skipped for a planned risuai write: it would stringify arguments of up to millions of characters.
-        summary: risuPlan?.ok ? risuPlan.summary : describeToolCall(name, args, actionOf(name, args, url)),
+        // A previewed folder write is described from the parsed snapshot, never from the live arguments.
+        summary: risuPlan?.ok ? risuPlan.summary : folderPlan?.ok ? describeToolCall(name, folderPlan.parsed, actionOf(name, folderPlan.parsed, url)) : describeToolCall(name, args, actionOf(name, args, url)),
     }
     if(risuPlan?.ok) {
         request.view = {
@@ -571,7 +632,18 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
             offerServer: true,
         }
     }
-    if(wsmcp) {
+    // Nothing awaits between the preview's last comparison and the question below for a folder write: the class is not grantable,
+    // the server key is null, and the slot is skipped. An await added here must compare the arguments with the snapshot again.
+    if(folderPlan?.ok) {
+        // Once or deny only: the card shows one exact change, so no widening answer is offered.
+        request.view = {
+            action: [],
+            instructionTarget: cap === 'instruction-write',
+            replacement: null,
+            offerAlways: false,
+            folder: folderPlan.card,
+        }
+    } else if(wsmcp) {
         // A workspace server's dialog names no file and offers no server-wide grant: once, this reply, always for this exact
         // server definition, or deny. Only an answer the dialog offered is honoured, so a 'server' answer is a denial.
         const runClass = serverRunClass(cap)
@@ -640,6 +712,10 @@ async function decideToolCall(name: string, args: unknown, info: ToolCallInfo): 
     if(risuPlan?.ok) {
         // Only the user's yes for this very arguments object lets the risuai client write.
         recordApproval(args, risuPlan.binding)
+    }
+    if(folderPlan?.ok && decision === 'once') {
+        // Only the user's yes for this very arguments object lets the folder client write, and only the bytes the card showed.
+        recordFolderApproval(args, folderPlan.binding)
     }
     // The saving of an "always" awaited: a server changed meanwhile is refused, after the user's answer is logged as given.
     if(serverStale()) {

@@ -35,6 +35,7 @@ import { hasToolGrant as hasGrant, resetToolGrantsForTests } from '../toolGrants
 import { capabilityFlags } from '../toolCapability'
 import { bindFolder, resetFolderConsentForTests } from '../folder/folderConsent'
 import { installFolderWire, type FolderWire } from '../folder/tests/folderWire'
+import { FolderWriteFake } from '../folder/tests/folderWriteFake'
 
 const CANON = 'C:\\work\\canon-root'
 let store: MemoryByteStore
@@ -56,6 +57,8 @@ beforeEach(async () => {
     resetToolGrantsForTests()
     resetFolderConsentForTests()
     fw = installFolderWire('windows')
+    // The preview of a folder write reads the target, so each row reaches the dialog over a seeded folder.
+    new FolderWriteFake(CANON).file('a.txt', 'x\n').attach(fw)
     DBState.db = { utilityWorkspaces: [{ id: 'ws1' }] } as unknown as Database
     vi.spyOn(console, 'error').mockImplementation(() => { })
     await bindFolder('ws1', CANON)
@@ -74,12 +77,13 @@ describe('folder-write', () => {
     test('every call asks, and the dialog never offers always', async () => {
         const loop = folderLoop()
         for (let i = 0; i < 2; i++) {
-            expect(await authorizeToolCall('folder_write', { path: 'a.txt' }, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
+            expect(await authorizeToolCall('folder_write', { path: 'a.txt', text: 'x' }, { mcpURL: 'internal:folder', toolLoop: loop })).toBeNull()
         }
 
         expect(h.asked).toHaveLength(2)
         for (const request of h.asked) {
             expect(request.view?.offerAlways ?? false).toBe(false)
+            expect(request.view?.folder).toBeDefined()
         }
     })
 
@@ -105,7 +109,7 @@ describe('folder-write', () => {
     test('an always answer is a denial and writes no grant', async () => {
         h.answer = 'always'
 
-        const result = await authorizeToolCall('folder_write', { path: 'a.txt' }, { mcpURL: 'internal:folder', toolLoop: folderLoop() })
+        const result = await authorizeToolCall('folder_write', { path: 'a.txt', text: 'x' }, { mcpURL: 'internal:folder', toolLoop: folderLoop() })
 
         expect(result?.[0]).toMatchObject({ text: 'Denied by the user: folder_write' })
         expect(await hasGrant('ws1', 'internal:folder', 'folder_write', 'folder-write')).toBe(false)

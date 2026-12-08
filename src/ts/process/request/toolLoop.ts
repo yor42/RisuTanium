@@ -96,6 +96,35 @@ export type ToolStep = {
     readonly reason?: ToolRefusalReason
     /** Set on a `ran` step that needed an approval: how it was covered. A display label only; nothing reads it for policy. */
     readonly via?: ToolStepVia
+    /** Set on a `ran` folder write whose undo entry is settled: the entry the step list's Undo acts on. Live only; never stored. */
+    readonly undo?: ToolStepUndo
+}
+
+/** The settled folder-journal entry of a step: its id, the workspace it belongs to and the run id the reply's entries share. */
+export type ToolStepUndo = {
+    readonly id: string
+    readonly ws: string
+    readonly run: string
+}
+
+/** How a client says a result ended when its text alone would not: the outcome, the reason of a `refused` one and the undo of a `ran` one. */
+export type StepTag = {
+    readonly outcome: ToolStepOutcome
+    readonly reason?: ToolRefusalReason
+    readonly undo?: ToolStepUndo
+}
+
+const stepTags = new WeakMap<RPCToolCallContent[], StepTag>()
+
+/** Marks a result array with how its call ended; the dispatch reads the mark by the array's identity. Returns the same array. */
+export function tagStepResult(result: RPCToolCallContent[], tag: StepTag): RPCToolCallContent[] {
+    stepTags.set(result, tag)
+    return result
+}
+
+/** The mark a client put on a result array, if any. */
+export function stepResultTag(result: RPCToolCallContent[] | undefined): StepTag | undefined {
+    return result === undefined ? undefined : stepTags.get(result)
 }
 
 /** How an approved call was covered: the user's dialog answer, a saved grant, this reply's allowance or a server grant. */
@@ -160,7 +189,7 @@ export function redactedStepSummary(url: string | undefined, name: string, args:
  * only counts, and a hook that throws never reaches the loop. `url` is the server of the call; without it the step's
  * `redacted` text is empty.
  */
-export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, url?: string): void {
+export function reportToolStep(state: ToolLoopState | undefined, name: string, args: unknown, outcome: ToolStepOutcome, reason?: ToolRefusalReason, via?: ToolStepVia, url?: string, extra?: { undo?: ToolStepUndo }): void {
     if(state){
         if(outcome === 'error'){
             state.consecutiveErrors = (state.consecutiveErrors ?? 0) + 1
@@ -178,7 +207,7 @@ export function reportToolStep(state: ToolLoopState | undefined, name: string, a
         return
     }
     try{
-        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), redacted: redactedStepSummary(url, name, args), outcome, ...(reason === undefined ? {} : { reason }), ...(via === undefined || outcome !== 'ran' ? {} : { via }) })
+        hook({ name: escapeBidiControls(name), summary: summarizeToolArgs(args), redacted: redactedStepSummary(url, name, args), outcome, ...(reason === undefined ? {} : { reason }), ...(via === undefined || outcome !== 'ran' ? {} : { via }), ...(extra?.undo === undefined || outcome !== 'ran' ? {} : { undo: extra.undo }) })
     }
     catch{
         // A display hook must not change what the run does.
