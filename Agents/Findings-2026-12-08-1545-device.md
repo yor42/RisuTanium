@@ -6,7 +6,7 @@
 
 | Item | Value |
 |---|---|
-| Source | `origin/main` at `8ababbf11`, clean scratch worktree (`git status` showed only CRLF-only changes on `AndroidManifest.xml` and `gradlew`; `git diff --ignore-cr-at-eol --stat` empty), generated Android files copied in, no source copied |
+| Source | `origin/main` at `8ababbf11`, clean scratch worktree (the release build record says `dirty: true`; `git status` showed only CRLF-only changes on `AndroidManifest.xml` and `gradlew`; `git diff --ignore-cr-at-eol --stat` empty), generated Android files copied in, no source copied |
 | Build | `build-apk.ps1 -Kind release -Measure -MeasureFeature`, unsigned sha256 `9CF0B418BECCB96B6050561A0967DE751F4B3E72EE8655E0853839161BA3573C`, test-key signed by `sign-install.ps1` |
 | Phone | Samsung Note 9 SM-N960N, **phone 1** (`29f3cde9193f7ece`), Wi-Fi off (`net-status`), own ports 6270 and 6271 |
 | Fixture | `m2-mix18k.bin`, 1,331,537,701 B, 18,101 entries, synthetic (sha256 `98B1FE45...835367`) |
@@ -44,14 +44,14 @@ Batch split, ON arm (streamed build, 157 calls, 9,887 units, about 63 per call):
 | 4 | 1,028.2 | 86,508.0 | 76,071.4 | 73,275.1 |
 | 6 | 1,005.4 | 96,287.4 | 85,250.7 | 82,114.8 |
 
-Batch encode is about 1.0 s of 88 s (1.1 %). Invoke minus native `cmd` is about 10 s per run (about 1.1 ms per put). Native `cmd` is the larger part and is the fsync-dominated one: per put, `sync` 3.96, `dirSync` 2.55, the rest 1.1 ms (decode is 0.0 on this path; the batch decodes outside the stage timer). The #1489 expectation of 7.5 to 8.5 ms per put was met in runs 2 and 4 at 8.94 and not in run 6 at 9.93; per MC-7895 these are soft targets.
+Batch encode is about 1.0 s of 88 s (1.1 %). Invoke minus native `cmd` is about 10 s per run (about 1.1 ms per put). Native `cmd` is the larger part and is the fsync-dominated one: per put, `sync` 3.96, `dirSync` 2.55, the rest 0.9 to 1.4 ms (decode is 0.0 on this path; the batch decodes outside the stage timer). The #1489 expectation of 7.5 to 8.5 ms per put was not met in any run (8.94, 8.94 and 9.93 ms); per MC-7895 these are soft targets.
 
-Tail (346 units plus the manifest), runs where it was seen: ON 6,451 ms (run 2), 6,818 ms (run 4); OFF 14,548 ms (run 1b), 12,705 ms (run 3), 13,773 ms (run 5).
+Tail (346 units plus the manifest), runs where it was seen: ON 6,451 ms (run 2), 6,818 ms (run 4); OFF 14,546 ms (run 1b), 12,705 ms (run 3), 13,773 ms (run 5).
 
 ## Limits
 
 - Three runs per arm, one phone, one fixture, fixed alternate order. No run-order or thermal-order control beyond the gate. Absolute times are those of a measurement build on the hardware floor.
-- Thermal gate was met by reading at the start of every import; the start readings were battery 30.4 to 34.0 C, CPU 33.1 to 35.6 C, and the end readings (battery 32.4 to 34.9 C, CPU 36.1 to 38.2 C) went above the CPU cap during every run, as in #1489. Run 6 and run 4 began warmer (battery 33.7 to 34.0 C) than runs 1b and 2.
+- Thermal gate was met by reading at the start of every import; the start readings were battery 30.4 to 34.0 C, CPU 30.3 to 35.6 C, and the end readings (battery 32.4 to 34.9 C, CPU 36.1 to 39.0 C) went above the CPU cap during every run, as in #1489. Runs 4, 5 and 6 began warmer (battery 33.7 to 34.0 C) than runs 1b, 2 and 3.
 - The new first-run wizard is the entry path; the pre-commit stages therefore are not comparable with #1489's and are not reported.
 - The fsync check is by stage time, not by call count (see above).
 - `final write end` and `import committed` are not observed (reload destroys the ring); `tail units done` is missing in run 6 and `tail` figures for it are absent.
