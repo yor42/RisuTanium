@@ -539,10 +539,14 @@ describe('T-ST starters', () => {
         }])
     })
 
-    test('the filesystem starter is unpinned while its version is null, and an unknown starter is not found', () => {
-        expect(reason(copyStarter('filesystem', seams()))).toBe('unpinned')
+    test('the filesystem starter copies with the pinned version and the folder, and an unknown starter is not found', () => {
         expect(reason(copyStarter('nope', seams()))).toBe('not-found')
         expect(db().utilityMcpServers).toBeUndefined()
+        expect(reason(copyStarter('filesystem', { ...seams(), folder: '/srv/data' }))).toBe('ok')
+        const stdio = stored().stdio as { command: string, args: string[] }
+        expect(stdio.command).toBe('npx')
+        expect(stdio.args).toEqual(['-y', '@modelcontextprotocol/server-filesystem@2.4.2', '/srv/data'])
+        expect(stored().starter).toBe('filesystem')
     })
 })
 

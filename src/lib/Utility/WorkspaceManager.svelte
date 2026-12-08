@@ -52,7 +52,9 @@
     import SelectInput from '../UI/GUI/SelectInput.svelte'
     import TextInput from '../UI/GUI/TextInput.svelte'
     import LibrarySheet from './LibrarySheet.svelte'
+    import McpServerSheet from './McpServerSheet.svelte'
     import WorkspaceHooks from './WorkspaceHooks.svelte'
+    import WorkspaceServers from './WorkspaceServers.svelte'
     import { formatBytes, importPickedFiles, type PickedFile } from './workspaceFiles'
 
     const text = $derived(language.utility.workspaces)
@@ -73,7 +75,7 @@
     let notice = $state('')
     let refused = $state<ZipRefusedEntry[]>([])
     let busy = $state(false)
-    let libraryView = $state<'none' | 'sheet' | 'page'>('none')
+    let libraryView = $state<'none' | 'sheet' | 'page' | 'server-sheet' | 'server-page'>('none')
     let configNotice = $state('')
     let denyDraft = $state<Record<DenyListName, string>>({ tools: '', paths: '' })
 
@@ -762,6 +764,20 @@
             {:else if libraryView === 'page'}
                 <!-- The page pulls in the import and store modules, so it is loaded only when it is opened. -->
                 {#await import('./LibraryPage.svelte') then page}
+                    <page.default onclose={() => { libraryView = 'none' }} />
+                {/await}
+            {/if}
+
+            <WorkspaceServers workspaceId={selected.id} workspaceName={selected.name} />
+            <div class="flex flex-wrap gap-2">
+                <Button className="min-h-11" styled="outlined" disabled={!configRead.ok} ariaPressed={libraryView === 'server-sheet'} onclick={() => { libraryView = libraryView === 'server-sheet' ? 'none' : 'server-sheet' }}>{language.utility.servers.workspace.addFromLibrary}</Button>
+                <Button className="min-h-11" styled="outlined" ariaPressed={libraryView === 'server-page'} onclick={() => { libraryView = libraryView === 'server-page' ? 'none' : 'server-page' }}>{language.utility.servers.page.open}</Button>
+            </div>
+            {#if libraryView === 'server-sheet'}
+                <McpServerSheet workspaceId={selected.id} onclose={() => { libraryView = 'none' }} />
+            {:else if libraryView === 'server-page'}
+                <!-- The page pulls in the editor and the consent and sign-in modules, so it is loaded only when it is opened. -->
+                {#await import('./McpServerLibrary.svelte') then page}
                     <page.default onclose={() => { libraryView = 'none' }} />
                 {/await}
             {/if}

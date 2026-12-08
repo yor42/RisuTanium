@@ -26,11 +26,6 @@
           "args": true
         },
         {
-          "name": "npx",
-          "cmd": "npx",
-          "args": true
-        },
-        {
           "name": "docker",
           "cmd": "docker",
           "args": true

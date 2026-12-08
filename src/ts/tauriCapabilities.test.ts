@@ -70,6 +70,16 @@ function effectiveScopeEntries(platform: string): { identifier: string, allow?: 
         .filter((permission): permission is Exclude<Permission, string> => typeof permission !== 'string' && permission.identifier === 'fs:scope')
 }
 
+type SpawnEntry = { name: string, cmd: string, args?: unknown, sidecar?: unknown }
+
+/** Every shell:allow-spawn scope entry from the capability files that apply to the platform. */
+function effectiveSpawnEntries(platform: string): SpawnEntry[] {
+    return capabilities.filter(appliesTo(platform))
+        .flatMap((capability) => capability.permissions)
+        .filter((permission): permission is Exclude<Permission, string> => typeof permission !== 'string' && permission.identifier === 'shell:allow-spawn')
+        .flatMap((permission) => (permission.allow ?? []) as SpawnEntry[])
+}
+
 function effectiveFsScope(platform: string): { allow: string[], deny: string[] } {
     const entries = effectiveScopeEntries(platform) as { allow?: string[], deny?: string[] }[]
     return {
@@ -104,7 +114,7 @@ describe('capability files', () => {
         }
     })
 
-    test('the desktop capability grants all three with the same program list', () => {
+    test('the desktop capability grants all three process tools and spawns node, npm, docker and uvx', () => {
         const desktop = capabilities.find((capability) => capability.identifier === 'desktop-capability')!
         expect(desktop.platforms).not.toContain('android')
         const ids = desktop.permissions.map(idOf)
@@ -112,7 +122,24 @@ describe('capability files', () => {
             expect(ids).toContain(tool)
         }
         const spawn = desktop.permissions.find((permission) => idOf(permission) === 'shell:allow-spawn') as Exclude<Permission, string>
-        expect(spawn.allow!.map((entry) => (entry as { name?: unknown }).name)).toEqual(SPAWN_NAMES)
+        expect(spawn.allow!.map((entry) => (entry as { name?: unknown }).name)).toEqual(['node', 'npm', 'docker', 'uvx'])
+    })
+
+    test.each(['windows', 'linux', 'macOS'])('the %s spawn scope holds each program once with args true and no sidecar', (platform) => {
+        const entries = effectiveSpawnEntries(platform)
+        expect(entries.map((entry) => entry.name).sort()).toEqual([...SPAWN_NAMES].sort())
+        for (const entry of entries) {
+            expect(entry.args, entry.name).toBe(true)
+            expect('sidecar' in entry, entry.name).toBe(false)
+            if (platform !== 'windows') {
+                expect(entry.cmd, entry.name).toBe(entry.name)
+            }
+        }
+    })
+
+    test('the effective Windows spawn scope maps npx to npx.cmd and every other program to itself', () => {
+        const mapped = Object.fromEntries(effectiveSpawnEntries('windows').map((entry) => [entry.name, entry.cmd]))
+        expect(mapped).toEqual({ node: 'node', npm: 'npm', npx: 'npx.cmd', docker: 'docker', uvx: 'uvx' })
     })
 
     test('what applies to Android grants the opener open_url', () => {

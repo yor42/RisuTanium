@@ -275,6 +275,16 @@ export function resetWorkspaceStdioDecline(target: { workspaceId: string, entryI
     }
 }
 
+/** Whether the page holds a decline of this workspace server; read-only, so admission is unchanged. */
+export function workspaceStdioDeclined(target: { workspaceId: string, entryId: string }): boolean {
+    for (const value of declinedWs.values()) {
+        if (value.workspaceId === target.workspaceId && value.entryId === target.entryId) {
+            return true;
+        }
+    }
+    return false;
+}
+
 export function workspaceStdioSealed(): boolean {
     return workspaceSealed;
 }
