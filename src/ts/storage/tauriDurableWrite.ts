@@ -49,7 +49,7 @@ export function isDurableKey(key: string): boolean {
 }
 
 /** The key rules of the strictest platform; the same set the command applies. */
-function refusal(key: string): string | null {
+export function durableKeyRefusal(key: string): string | null {
     return tauriCreatableViolation(key) ?? tauriAddressableViolation(key, 'windows')
 }
 
@@ -60,7 +60,7 @@ function refusal(key: string): string | null {
  * no status (an older shape); never `true` without an answer.
  */
 export async function writeFileDurable(key: string, bytes: Uint8Array): Promise<boolean | undefined> {
-    const reason = refusal(key)
+    const reason = durableKeyRefusal(key)
     if (reason !== null) {
         throw new StoreInvalidKeyError(key, reason)
     }

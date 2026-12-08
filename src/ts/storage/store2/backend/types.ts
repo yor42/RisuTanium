@@ -1,4 +1,5 @@
 import { isStore2Key } from '../../store/keyRules'
+import type { Store2BackendError } from './errors'
 
 /**
  * The backend interface of the store2 protocol: atomic primitives only. A
@@ -58,6 +59,21 @@ export interface UnitWrite {
 
 /** The most keys one `removeBatch` deletes. */
 export const REMOVE_BATCH_MAX = 25
+
+/** The most units one `putUnits` call carries. */
+export const PUT_UNITS_MAX = 64
+
+/** The most unit bytes (the sum of the `bytes` lengths) one `putUnits` call carries. */
+export const PUT_UNITS_MAX_BYTES = 1024 * 1024
+
+/**
+ * What `putUnits` reports for one unit: written (`flushed` is true only when the store said so), failed with the
+ * backend error of that unit, or never started because an earlier unit did not finish written and flushed.
+ */
+export type UnitPutOutcome =
+    | { status: 'written', flushed: boolean }
+    | { status: 'failed', error: Store2BackendError }
+    | { status: 'skipped' }
 
 /**
  * More new units than this make a commit a bulk commit. The threshold belongs to
@@ -137,6 +153,21 @@ export interface Store2Backend {
     putUnit(key: string, bytes: Uint8Array): Promise<Store2WriteResult>
 
     /**
+     * Creates several units outside a commit in one step. Present only on a backend that batches, decided once when the
+     * backend is created; a caller without it uses `putUnit` for every unit.
+     *
+     * Keys are checked as `checkUnitKeys` checks them, duplicates included, and the caps are checked too: more than
+     * `PUT_UNITS_MAX` units, or more than `PUT_UNITS_MAX_BYTES` of summed bytes, is a `RangeError` before any write. The
+     * bytes are copied before the first await. Units are written in order and never overwrite. `flushed` is `true` only
+     * when the store said so. After the first outcome that is not `written` with `flushed === true`, every later outcome
+     * is `skipped`, so the written units are an in-order prefix.
+     *
+     * A rejection (always a `Store2BackendError`) means the outcome of every unit is unknown. The step is not atomic:
+     * written units stay, named by no commit.
+     */
+    putUnits?(units: readonly UnitWrite[]): Promise<UnitPutOutcome[]>
+
+    /**
      * Deletes at most `REMOVE_BATCH_MAX` unit keys in one atomic step that first
      * re-checks the commit key against `expectedCommit` and the fence against
      * `expectedFence` (absent, or the same bytes). Any mismatch, including a fence
@@ -202,6 +233,21 @@ export function checkUnitKeys(keys: readonly string[]): void {
             throw new RangeError(`${key} appears twice in one step.`)
         }
         seen.add(key)
+    }
+}
+
+/** The checks every `putUnits` makes before a write: the keys (duplicates included), then both caps. */
+export function checkPutUnits(units: readonly UnitWrite[]): void {
+    checkUnitKeys(units.map((unit) => unit.key))
+    if (units.length > PUT_UNITS_MAX) {
+        throw new RangeError(`A put batch holds at most ${PUT_UNITS_MAX} units.`)
+    }
+    let bytes = 0
+    for (const unit of units) {
+        bytes += unit.bytes.length
+    }
+    if (bytes > PUT_UNITS_MAX_BYTES) {
+        throw new RangeError(`A put batch holds at most ${PUT_UNITS_MAX_BYTES} bytes of units.`)
     }
 }
 

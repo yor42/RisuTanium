@@ -19,6 +19,7 @@ import { createMemoryBackend, type Store2Backend } from 'src/ts/storage/store2/b
 import { IMPORT_REPLACES_BASE, type CommitRequest, type CommitResult, type Committer } from 'src/ts/storage/store2/commit'
 import { meterCommitter, type CommitMeterHandle } from 'src/ts/storage/store2/commitMeter'
 import { Store2Session } from 'src/ts/storage/store2/session'
+import { batchingBackend } from './batchingBackend'
 import { createClock, seedStore, testEnv, treeRequest, type BuildRecord } from './commitFixtures'
 
 const ORDINARY_EXTRA = 5
@@ -114,6 +115,30 @@ describe('commit meter in a measurement build', () => {
         expect(last).toMatchObject({ kind: 'bulk', outcome: 'committed', unitBytes: sizes.units, manifestBytes: sizes.manifest })
         expect(last?.commitKeyBytes).toBeGreaterThan(result.bytes.length)
         expect(last?.totalBytes).toBe(sizes.units + sizes.manifest + (last?.commitKeyBytes ?? 0))
+    })
+
+    test('W3: the units of a batched put are counted one by one, and a backend without putUnits stays without it', async () => {
+        const env = testEnv(createClock(), 71)
+        const memory = createMemoryBackend()
+        await seedStore(memory, env)
+        const batching = batchingBackend(memory)
+        const open = (backend: Store2Backend) => Store2Session.open(createFakeStore({ versioned: false }), {
+            kind: 'tauri', backend, env, reflushAttempts: 1, upstreamMainFile: async () => false,
+        })
+        const session = await open(batching.backend)
+        expect(session.committer).not.toBeNull()
+        expect(session.backend !== null && 'putUnits' in session.backend).toBe(true)
+        meterOf()?.reset()
+        const record: BuildRecord[] = []
+        const committer = session.committer as Committer
+        const result = committed(await committer.commit(await committer.readCommit(), treeRequest(BULK_EXTRA, { record, label: 'import' })))
+        expect(result.mode).toBe('bulk')
+        expect(batching.batches.map(batch => batch.length)).toEqual([record[0].keys.length - 1])
+        const sizes = await sizesOf(memory, record[0].keys, result.manifestKey)
+        expect(meterOf()?.last()).toMatchObject({ units: record[0].keys.length, unitBytes: sizes.units, manifestBytes: sizes.manifest })
+
+        const plain = await open(createMemoryBackend())
+        expect(plain.backend !== null && 'putUnits' in plain.backend).toBe(false)
     })
 
     test('a forced commit and a restore carry their kind, and reset empties the record', async () => {

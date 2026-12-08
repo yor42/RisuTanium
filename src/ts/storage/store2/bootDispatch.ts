@@ -182,7 +182,15 @@ async function loadModuleOf(handle: string, signal?: AbortSignal): Promise<RisuM
  * `Store2Backend` must be added here.
  */
 export function recordingBackend(backend: Store2Backend, onWrite: () => void): Store2Backend {
+    // Forwarded only when the backend batches, so a recorded backend without it has no `putUnits` property at all.
+    const putUnits = backend.putUnits
     return {
+        ...(putUnits === undefined ? {} : {
+            putUnits: (units: readonly UnitWrite[]) => {
+                onWrite()
+                return putUnits.call(backend, units)
+            },
+        }),
         readCommit: () => backend.readCommit(),
         readFence: () => backend.readFence(),
         readUnits: (keys: readonly string[]) => backend.readUnits(keys),

@@ -7,6 +7,7 @@ import {
 import { measureNotesOn, noteMeasurePhase } from '../../drive/importPhaseRing'
 import { MEASURE } from '../../process/memory/measureFlag'
 import { putSplitNote, resetPutMeasure } from './putMeasure'
+import { createUnitUploader, type UploadStop } from './unitUploader'
 import { classifyCommitRead, nextCommitKey, RETAINED_MAX, withLine, withReplaced, type CommitKeyChange } from './commitKey'
 import {
     defaultKeyEnv, encodeUnit, newManifestKey, newShardKey, newStagedKey, newStagedManifestKey, newStagingId,
@@ -240,12 +241,19 @@ export interface CommitRequest {
 }
 
 /**
- * The context of a streamed build: the attempt's `BuildContext` plus `put`, which uploads one unit at once. A streamed
+ * The context of a streamed build: the attempt's `BuildContext` plus `put`, which uploads one unit. A streamed
  * build returns a `BuiltCommit` whose `units` are only the units it did not put; every put unit stays out of that list.
  * `put` rejects with a `TypeError` for a key the attempt's mint did not issue, a key put twice, or more puts than the
  * request leaves room for (`newUnits - 1`, the manifest being the last unit). A failed or unflushed upload stops the
  * whole commit with a signal that must reach the committer: a build must await `put` outside every `catch` that could
  * swallow or rewrap it.
+ *
+ * On a backend that batches, `put` may resolve before its unit is durable, and the failure of a queued unit surfaces at
+ * a later `put` or at the committer's barrier after the build returns. `put` takes ownership of `unit.bytes`: the build
+ * must not change them after `put`. Puts are awaited one at a time; a concurrent `put` is serialised behind the
+ * previous send and never sends after a stop. A build returns only after every `put` it started has settled: a `put`
+ * still pending when the build returns may never be written. A build must not read back a unit it put: it may not be
+ * written yet.
  */
 export type StreamContext = BuildContext & { put(unit: UnitWrite): Promise<void> }
 
@@ -536,22 +544,20 @@ export function guardStreamedPut(key: string, issued: ReadonlySet<string>, putKe
     }
 }
 
-/** The failure of one streamed unit write, or null when it landed flushed. */
-async function putStreamedUnit(backend: Store2Backend, unit: UnitWrite): Promise<StreamedPutStop | null> {
-    let flushed: boolean | undefined
-    try {
-        flushed = (await backend.putUnit(unit.key, unit.bytes)).flushed
-    } catch (error) {
-        if (error instanceof Store2BackendError) {
-            return new StreamedPutStop(error)
-        }
-        throw error
+/** The streamed commit's signal for an upload stop; an unflushed unit must not be named by the final write. */
+function streamedStopOf(stop: UploadStop): StreamedPutStop {
+    if (stop.kind === 'failed') {
+        return new StreamedPutStop(stop.cause)
     }
-    if (flushed === false) {
-        // The final write must not name a unit that may not survive power loss.
-        return new StreamedPutStop(new Store2BackendFailureError(`The unit ${unit.key} was written but its flush failed or was not reported as done, so the commit was abandoned.`))
+    return new StreamedPutStop(new Store2BackendFailureError(`The unit ${stop.key} was written but its flush failed or was not reported as done, so the commit was abandoned.`))
+}
+
+/** The cause an upload stop gives the abandoned result of a bulk commit. */
+function bulkCauseOf(stop: UploadStop): Store2BackendError {
+    if (stop.kind === 'failed') {
+        return stop.cause
     }
-    return null
+    return new Store2BackendFailureError(`The unit ${stop.key} was written but its flush failed or was not reported as done, so the bulk commit was abandoned.`)
 }
 
 /** Whether a streamed build is exactly the declared set of units: the put ones plus the tail, all under keys this attempt issued. */
@@ -795,6 +801,7 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
         const buildStart = meter ? performance.now() : 0
         const putKeys = new Set<string>()
         const upload: { stop: StreamedPutStop | null } = { stop: null }
+        const uploader = createUnitUploader(backend)
         const put = async (unit: UnitWrite): Promise<void> => {
             if (upload.stop !== null) {
                 throw upload.stop
@@ -802,34 +809,54 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
             guardStreamedPut(unit.key, issued, putKeys, request.newUnits)
             putKeys.add(unit.key)
             const putStart = meter ? performance.now() : 0
-            const failure = await putStreamedUnit(backend, unit)
+            const stop = await uploader.add(unit)
             if (meter) {
                 tally.puts++
                 tally.bytes += unit.bytes.byteLength
                 tally.ms += performance.now() - putStart
             }
-            if (failure !== null) {
-                upload.stop = failure
-                throw failure
+            if (stop !== null) {
+                upload.stop = streamedStopOf(stop)
+                throw upload.stop
             }
         }
         let built: BuiltCommit
         try {
             built = await request.build({ mint, seq: opened.markerKey.seq + 1, now: env.now(), put })
         } catch (error) {
+            // Nothing queued is written after the build failed, and the marker clear follows the last write in flight.
+            await uploader.discard()
             if (error instanceof StreamedPutStop) {
                 return { status: 'abandoned', reason: 'upload-failed', cleared: await clearOwnMarker(opened.prefix), cause: error.cause }
             }
             return abortBuild(opened.prefix, error)
         }
+        if (upload.stop === null) {
+            // The barrier: every queued unit is written and flushed before the declared set is checked or the commit key is touched.
+            const barrierStart = meter ? performance.now() : 0
+            let stop: UploadStop | null
+            try {
+                stop = await uploader.flush()
+            } catch (error) {
+                await uploader.discard()
+                throw new Store2BulkAbortError(error, await clearOwnMarker(opened.prefix))
+            }
+            if (meter) {
+                tally.ms += performance.now() - barrierStart
+            }
+            if (stop !== null) {
+                upload.stop = streamedStopOf(stop)
+            }
+        }
         if (meter) {
-            noteMeasurePhase(`commit: streamed build done, ${Math.round(performance.now() - buildStart)} ms total, ${tally.puts} puts, ${tally.bytes} B, ${Math.round(tally.ms)} ms inside putUnit`)
+            noteMeasurePhase(`commit: streamed build done, ${Math.round(performance.now() - buildStart)} ms total, ${tally.puts} puts, ${tally.bytes} B, ${Math.round(tally.ms)} ms inside the uploader`)
             if (MEASURE) {
                 noteMeasurePhase(await putSplitNote())
             }
         }
         if (upload.stop !== null) {
             // A build that swallowed the stop still never lands: the upload it needs failed.
+            await uploader.discard()
             return { status: 'abandoned', reason: 'upload-failed', cleared: await clearOwnMarker(opened.prefix), cause: upload.stop.cause }
         }
         const refused = checkStreamedUnits(built, issued, putKeys, request.newUnits)
@@ -855,16 +882,31 @@ export function createCommitter(backend: Store2Backend, options: CommitterOption
                 await resetPutMeasure()
             }
         }
+        const uploader = createUnitUploader(backend)
         try {
-            for (const unit of [...built.units, manifestUnit]) {
-                // A unit whose flush failed must not be named by the final write: it may not survive power loss.
-                const written = await backend.putUnit(unit.key, unit.bytes)
-                if (written.flushed === false) {
-                    const cause = new Store2BackendFailureError(`The unit ${unit.key} was written but its flush failed or was not reported as done, so the bulk commit was abandoned.`)
-                    return { status: 'abandoned', reason: 'upload-failed', cleared: await clearOwnMarker(prefix), cause }
+            let stop: UploadStop | null = null
+            for (const unit of built.units) {
+                stop = await uploader.add(unit)
+                if (stop !== null) {
+                    break
                 }
             }
+            if (stop === null) {
+                stop = await uploader.flush()
+            }
+            if (stop !== null) {
+                await uploader.discard()
+                return { status: 'abandoned', reason: 'upload-failed', cleared: await clearOwnMarker(prefix), cause: bulkCauseOf(stop) }
+            }
+            // The manifest goes alone and last, only after every unit batch resolved written and flushed: a batch outcome
+            // flushed === true, or a unit put's flushed !== false (a boolean on Tauri).
+            const written = await backend.putUnit(manifestUnit.key, manifestUnit.bytes)
+            if (written.flushed === false) {
+                const cause = new Store2BackendFailureError(`The unit ${manifestUnit.key} was written but its flush failed or was not reported as done, so the bulk commit was abandoned.`)
+                return { status: 'abandoned', reason: 'upload-failed', cleared: await clearOwnMarker(prefix), cause }
+            }
         } catch (error) {
+            await uploader.discard()
             if (error instanceof Store2BackendError) {
                 return { status: 'abandoned', reason: 'upload-failed', cleared: await clearOwnMarker(prefix), cause: error }
             }

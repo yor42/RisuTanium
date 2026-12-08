@@ -1,0 +1,81 @@
+{
+    "description": "Shared wire cases for put_store2_units_b64: body is the standard base64 of the put_assets_batch frames [u32 LE keyLen][key][u32 LE dataLen][data], as the TS encoder produces them. Each case runs on an empty store2 directory plus its existing files; a case with refused is a whole-call refusal that writes nothing, any other case answers its outcomes.",
+    "cases": [
+    {
+        "name": "two_units_ok",
+        "why": "two units, the second with no bytes",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGxvCAAAAHN0b3JlMi9iAAAAAA==",
+        "units": [{ "key": "store2/a", "dataHex": "68656c6c6f" }, { "key": "store2/b", "dataHex": "" }],
+        "outcomes": [{ "k": "ok", "flushed": true }, { "k": "ok", "flushed": true }]
+    },
+    {
+        "name": "all_byte_values",
+        "why": "a unit holding bytes outside ASCII",
+        "body": "CAAAAHN0b3JlMi9jBAAAAAD+Af8=",
+        "units": [{ "key": "store2/c", "dataHex": "00fe01ff" }],
+        "outcomes": [{ "k": "ok", "flushed": true }]
+    },
+    {
+        "name": "existing_stops_batch",
+        "why": "a file at the second key: exists, then skipped",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGxvCAAAAHN0b3JlMi9iAAAAAAgAAABzdG9yZTIvYwQAAAAA/gH/",
+        "units": [{ "key": "store2/a", "dataHex": "68656c6c6f" }, { "key": "store2/b", "dataHex": "" }, { "key": "store2/c", "dataHex": "00fe01ff" }],
+        "existing": [{ "key": "store2/b", "dataHex": "6f6c64" }],
+        "outcomes": [{ "k": "ok", "flushed": true }, { "k": "exists" }, { "k": "skipped" }]
+    },
+    {
+        "name": "empty_batch",
+        "why": "no frames answer an empty list",
+        "body": "",
+        "units": [],
+        "outcomes": []
+    },
+    {
+        "name": "refused_outside_store2",
+        "why": "a key outside store2/ refuses the whole call",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGxvCAAAAGFzc2V0cy94AQAAAHg=",
+        "units": [{ "key": "store2/a", "dataHex": "68656c6c6f" }, { "key": "assets/x", "dataHex": "78" }],
+        "refused": "key outside the store2 prefix"
+    },
+    {
+        "name": "refused_gated_key",
+        "why": "a top-level gated key refuses the whole call",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGxvDQAAAHN0b3JlMi1jb21taXQBAAAAeA==",
+        "units": [{ "key": "store2/a", "dataHex": "68656c6c6f" }, { "key": "store2-commit", "dataHex": "78" }],
+        "refused": "key outside the store2 prefix"
+    },
+    {
+        "name": "refused_duplicate_key",
+        "why": "a key repeated in the call refuses the whole call",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGxvCAAAAHN0b3JlMi9iAAAAAAgAAABzdG9yZTIvYQUAAABoZWxsbw==",
+        "units": [{ "key": "store2/a", "dataHex": "68656c6c6f" }, { "key": "store2/b", "dataHex": "" }, { "key": "store2/a", "dataHex": "68656c6c6f" }],
+        "refused": "repeated key"
+    },
+    {
+        "name": "refused_traversal",
+        "why": "a parent segment refuses the whole call",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGxvCwAAAHN0b3JlMi8uLi94AQAAAHg=",
+        "units": [{ "key": "store2/a", "dataHex": "68656c6c6f" }, { "key": "store2/../x", "dataHex": "78" }],
+        "refused": "traversal segment"
+    },
+    {
+        "name": "refused_temp_name",
+        "why": "a reserved temp file name refuses the whole call",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGxvJgAAAHN0b3JlMi9yaXN1LXdyaXRlLTAxMjM0NTY3ODlhYmNkZWYudG1wAQAAAHg=",
+        "units": [{ "key": "store2/a", "dataHex": "68656c6c6f" }, { "key": "store2/risu-write-0123456789abcdef.tmp", "dataHex": "78" }],
+        "refused": "reserved temp name"
+    },
+    {
+        "name": "refused_truncated_frame",
+        "why": "a frame cut short refuses the whole call",
+        "body": "CAAAAHN0b3JlMi9hBQAAAGhlbGw=",
+        "refused": "malformed frames"
+    },
+    {
+        "name": "refused_bad_base64",
+        "why": "text that is not base64 refuses the whole call",
+        "body": "***",
+        "refused": "bad base64"
+    }
+    ]
+}

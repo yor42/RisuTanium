@@ -11,8 +11,9 @@ import type { AppStoreKind } from 'src/ts/storage/store/appStore'
 import type { ByteStore, GuardedOperations } from 'src/ts/storage/store/contract'
 import { createFakeStore } from '../blockStoreHarness'
 import {
-    Store2BackendFailureError, Store2UnknownOutcomeError, createMemoryBackend, type Store2Backend, type Store2WriteResult,
+    Store2BackendFailureError, Store2UnknownOutcomeError, createMemoryBackend, type Store2Backend, type Store2WriteResult, type UnitPutOutcome, type UnitWrite,
 } from 'src/ts/storage/store2/backend'
+import { trackFlushes } from 'src/ts/storage/store2/flushTracker'
 import { discardFence, fenceExit } from 'src/ts/storage/store2/fence'
 import { encodeUnit, UNIT_TYPE } from 'src/ts/storage/store2/format'
 import { Store2Session } from 'src/ts/storage/store2/session'
@@ -348,5 +349,33 @@ describe('the live state', () => {
         script.commit = { flushed: true }
         await rewriteCommit(backendOf(session))
         expect((await session.openGate('sweep')).status).toBe('open')
+    })
+})
+
+describe('W1 the tracker and batched unit puts', () => {
+    const units = [{ key: 'store2/u-a', bytes: new Uint8Array([1]) }, { key: 'store2/u-b', bytes: new Uint8Array([2]) }]
+
+    test('putUnits is forwarded, with its units and its outcomes, when the inner backend has it, and does not touch the flags', async () => {
+        const calls: (readonly UnitWrite[])[] = []
+        const answered: UnitPutOutcome[] = [{ status: 'written', flushed: true }, { status: 'skipped' }]
+        const inner: Store2Backend = {
+            ...createMemoryBackend(),
+            putUnits: async (batch) => {
+                calls.push(batch)
+                return answered
+            },
+        }
+        const tracker = trackFlushes(inner, { commit: false, fence: false })
+
+        expect(await tracker.backend.putUnits?.(units)).toBe(answered)
+        expect(calls).toEqual([units])
+        expect(tracker.unflushed()).toBe(false)
+    })
+
+    test('putUnits is no property at all when the inner backend has none', () => {
+        const tracker = trackFlushes(createMemoryBackend(), { commit: false, fence: false })
+
+        expect('putUnits' in tracker.backend).toBe(false)
+        expect(tracker.backend.putUnits).toBeUndefined()
     })
 })

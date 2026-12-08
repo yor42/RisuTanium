@@ -34,6 +34,10 @@
  *   missing file with a message that ends in `(os error 2)`.
  * - `read_store2_units` (`store2_batch.rs`) answers the `get_assets_batch` frames for the store2 unit files of one call, with
  *   the Rust key guard, the 256-key cap and the 4 MiB budgets (`store2BatchStatuses`); it is on by default.
+ * - `put_store2_units_b64` (`store2_put_batch.rs`) writes the framed units of one call in order, with the whole-call refusals
+ *   (strict base64, strict frames, the 8 MiB and 256-unit caps, the `store2/` key rules, repeated keys) before any file is
+ *   touched, a present check that answers `exists`, and the stop rule: nothing after the first outcome that is not `ok`
+ *   with `flushed: true` is started. It is on by default.
  * - `read_range_text` is `read_range` clamped to 64 KiB of piece with the response as
  *   one base64 string.
  *
@@ -148,6 +152,18 @@ export function budgetStatuses(sizes: readonly (number | null)[], chunkMax: numb
 
 /** What a batch-only fault makes one key answer, whatever the file holds; the per-key `read_range` is not affected. */
 export type BatchFault = 'missing' | 'error' | 'invalid' | 'large'
+
+/** `STORE2_PUT_BATCH_MAX_UNITS` and the body cap of `store2_put_batch.rs` (`MAX_B64_BODY_BYTES` of `asset_batch.rs`). */
+export const STORE2_PUT_BATCH_MAX_UNITS = 256
+export const STORE2_PUT_BODY_MAX_BYTES = 8 * 1024 * 1024
+
+/** What `put_store2_units_b64` does for a key whatever the disk holds: `check` fails the present check, `write` fails the write, `unflushed` writes and reports `flushed: false`. */
+export type PutFault = 'check' | 'write' | 'unflushed'
+
+/** One entry of the `put_store2_units_b64` reply, as the Rust command serialises it. */
+export type PutReplyItem = { k: 'ok', flushed: boolean } | { k: 'exists' } | { k: 'error', message: string } | { k: 'skipped' }
+
+const PUT_TEMP_NAME = /^risu-write-[0-9a-f]{16}\.tmp$/
 const WRITE_ID = /^[0-9a-f]{16}$/
 
 export function createChunkedInvoke(fs: FakeTauriFs) {
@@ -178,6 +194,12 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
     const batchFaults = new Map<string, BatchFault>()
     let batchCallFault: string | undefined
     let batchReply: ((reply: ArrayBuffer, keys: readonly string[]) => unknown) | undefined
+    /** The decoded body size of every `put_store2_units_b64` call, in order. */
+    const putBodySizes: number[] = []
+    const putFaults = new Map<string, PutFault>()
+    let putCallFault: string | undefined
+    let putGate: Promise<void> | undefined
+    let putReply: ((reply: PutReplyItem[]) => unknown) | undefined
 
     function identityOf(file: Uint8Array): number {
         let id = ids.get(file)
@@ -624,6 +646,116 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
         }
     }
 
+    /** The frames `[u32 LE keyLen][key][u32 LE dataLen][data]` of a body, strictly: a cut or extra byte refuses the call. */
+    function parsePutFrames(raw: Uint8Array): { key: string, data: Uint8Array }[] {
+        const frames: { key: string, data: Uint8Array }[] = []
+        const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength)
+        const decoder = new TextDecoder('utf-8', { fatal: true })
+        let at = 0
+        const take = (length: number): Uint8Array => {
+            if (length > raw.length - at) {
+                throw 'malformed frames: a frame ends past the body'
+            }
+            const part = raw.subarray(at, at + length)
+            at += length
+            return part
+        }
+        const length = (): number => {
+            if (raw.length - at < 4) {
+                throw 'malformed frames: a length is cut short'
+            }
+            const value = view.getUint32(at, true)
+            at += 4
+            return value
+        }
+        while (at < raw.length) {
+            const key = decoder.decode(take(length()))
+            frames.push({ key, data: take(length()) })
+        }
+        return frames
+    }
+
+    /** The whole-call key refusals of `store2_put_batch.rs`: the `store2/` prefix, the resolver's segment and temp-name rules. */
+    function putKeyRefusal(key: string): string | null {
+        if (!key.startsWith('store2/') || key.length <= 'store2/'.length) {
+            return 'refused key: a batch writes store2 units only'
+        }
+        if (key.includes('\0') || key.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
+            return `refused key: ${JSON.stringify(key)} is not an addressable key`
+        }
+        if (PUT_TEMP_NAME.test(key.slice(key.lastIndexOf('/') + 1))) {
+            return 'refused key: a write temp name'
+        }
+        if (windowsKeys && /[:\\]/.test(key)) {
+            return `refused key: ${JSON.stringify(key)} is not an addressable key on Windows`
+        }
+        return null
+    }
+
+    /**
+     * `put_store2_units_b64` (`store2_put_batch.rs`): the body is the standard base64 of the frames; every refusal of the
+     * whole call (bad base64, body over the cap, malformed frames, more than 256 frames, a refused or repeated key) happens
+     * before a file is touched. Units are then written in order: a file at the key (a link to one included) answers
+     * `exists`, a directory there fails the write, and the loop stops at the first outcome that is not `ok` with
+     * `flushed: true`, answering `skipped` for the rest. A written unit creates `store2/` like a rename into it would.
+     */
+    async function putStore2Units(args: Record<string, unknown>): Promise<unknown> {
+        if (putCallFault !== undefined) {
+            throw putCallFault
+        }
+        const raw = decodeBase64(stringArg(args, 'body'))
+        putBodySizes.push(raw.length)
+        if (raw.length > STORE2_PUT_BODY_MAX_BYTES) {
+            throw `refused: a batch body of ${raw.length} bytes is above the ${STORE2_PUT_BODY_MAX_BYTES} the command accepts`
+        }
+        const frames = parsePutFrames(raw)
+        if (frames.length > STORE2_PUT_BATCH_MAX_UNITS) {
+            throw `refused: the batch holds more than ${STORE2_PUT_BATCH_MAX_UNITS} units`
+        }
+        const seen = new Set<string>()
+        for (const frame of frames) {
+            const refusal = putKeyRefusal(frame.key)
+            if (refusal !== null) {
+                throw refusal
+            }
+            if (seen.has(frame.key)) {
+                throw 'refused key: a key is repeated in the batch'
+            }
+            seen.add(frame.key)
+        }
+        if (putGate !== undefined) {
+            await putGate
+        }
+        const reply: PutReplyItem[] = []
+        let stopped = false
+        for (const frame of frames) {
+            if (stopped) {
+                reply.push({ k: 'skipped' })
+                continue
+            }
+            const fault = putFaults.get(frame.key)
+            let item: PutReplyItem
+            if (fault === 'check') {
+                item = { k: 'error', message: `failed to check ${frame.key}: injected fault` }
+            } else if (fs.files.has(frame.key) || fs.symlinks.get(frame.key)?.kind === 'file') {
+                item = { k: 'exists' }
+            } else if (fault === 'write') {
+                item = { k: 'error', message: `failed to write ${frame.key}: injected fault` }
+            } else if (fs.directories.has(frame.key)) {
+                item = { k: 'error', message: `failed to rename a temp to ${frame.key}: Is a directory (os error 21)` }
+            } else {
+                for (let directory = parentOf(frame.key); directory !== ''; directory = parentOf(directory)) {
+                    fs.directories.add(directory)
+                }
+                fs.files.set(frame.key, new Uint8Array(frame.data))
+                item = { k: 'ok', flushed: fault !== 'unflushed' && flushFault?.({ key: frame.key, offset: 0, last: true, durable: true }) !== true }
+            }
+            stopped = !(item.k === 'ok' && item.flushed)
+            reply.push(item)
+        }
+        return putReply === undefined ? reply : putReply(reply)
+    }
+
     const STALE_REFUSAL = 'stale-generation: this page\'s generation is not the current one; nothing was applied'
 
     /** The gate's rule: generation 0 (never registered) is always refused, and anything but the current one. */
@@ -739,6 +871,8 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
         switch (command) {
             case 'read_store2_units':
                 return readStore2Units(named, extra?.errorKeys ?? new Set<string>())
+            case 'put_store2_units_b64':
+                return await putStore2Units(named)
             case 'store2_register_page':
                 if (registrationFault !== undefined) {
                     throw registrationFault
@@ -829,6 +963,28 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
         rewriteBatchReply(rewrite: ((reply: ArrayBuffer, keys: readonly string[]) => unknown) | undefined): void {
             batchReply = rewrite
         },
+        /** The decoded body size of every `put_store2_units_b64` call, in order. */
+        putBodySizes,
+        /** `put_store2_units_b64` answers `fault` for `key` whatever the disk holds (a file at the key still answers `exists` first, except for `check`); `undefined` clears it. */
+        failPutKey(key: string, fault: PutFault | undefined): void {
+            if (fault === undefined) {
+                putFaults.delete(key)
+            } else {
+                putFaults.set(key, fault)
+            }
+        },
+        /** `put_store2_units_b64` rejects the whole call with `error` before touching a file, until cleared with `undefined`. */
+        failPutCalls(error: string | undefined): void {
+            putCallFault = error
+        },
+        /** Holds every `put_store2_units_b64` (after its refusals, before its first write) until `gate` settles; `undefined` clears it. */
+        holdPutCalls(gate: Promise<void> | undefined): void {
+            putGate = gate
+        },
+        /** `put_store2_units_b64` answers what `rewrite` returns for the reply; `undefined` restores it. */
+        rewritePutReply(rewrite: ((reply: PutReplyItem[]) => unknown) | undefined): void {
+            putReply = rewrite
+        },
         /** Whether a call carrying `gen` would pass the gate's generation check now. */
         isCurrent,
         /** The generation the gate holds now. */
@@ -854,6 +1010,11 @@ export function createChunkedInvoke(fs: FakeTauriFs) {
             batchFaults.clear()
             batchCallFault = undefined
             batchReply = undefined
+            putBodySizes.length = 0
+            putFaults.clear()
+            putCallFault = undefined
+            putGate = undefined
+            putReply = undefined
             nativeSources.clear()
             nativeFillBusy.clear()
             nativeFillCalls = 0

@@ -225,6 +225,29 @@ describe('commitStreamed', () => {
         }
     })
 
+    test('T-C4: a put that lands unflushed names its key in the streamed text and stops the puts after it (guard, holds before and after batching)', async () => {
+        const backend = createMemoryBackend()
+        const clock = createClock()
+        await seedStore(backend, testEnv(clock, 1))
+        const written: string[] = []
+        const failing: Store2Backend = {
+            ...backend,
+            async putUnit(key, bytes) {
+                written.push(key)
+                await backend.putUnit(key, bytes)
+                return { flushed: written.length === 3 ? false : undefined }
+            },
+        }
+        const committer = committerOf(failing, clock, 100)
+        const commitStreamed = committer.commitStreamed as NonNullable<typeof committer.commitStreamed>
+        const result = await commitStreamed(await committer.readCommit(), streamedRequest({ putCount: 5 }))
+        expect(result.status).toBe('abandoned')
+        if (result.status === 'abandoned') {
+            expect(result.cause?.message).toBe(`The unit ${written[2]} was written but its flush failed or was not reported as done, so the commit was abandoned.`)
+        }
+        expect(written).toHaveLength(3)
+    })
+
     test('T-C4: a build that swallows the stop of a failed put still ends abandoned/upload-failed', async () => {
         const backend = createMemoryBackend()
         const clock = createClock()

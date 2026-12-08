@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { MEASURE } from '../process/memory/measureFlag'
-import { bridgeReplyBytes, shouldBypassFrozenPagePaths, transportKind, type TransportKind } from './tauriByteTransport'
+import { bridgeReplyBytes, bytesToBase64, shouldBypassFrozenPagePaths, transportKind, type TransportKind } from './tauriByteTransport'
+import type { UnitBatchEntry, UnitBatchOutcome } from './store/contract'
+import { PUT_UNITS_MAX } from './store2/backend/types'
 
 /**
  * The page's side of `read_store2_units` (`src-tauri/src/store2_batch.rs`): the store2 unit files of one `readUnits`
@@ -185,4 +187,176 @@ export async function readStore2UnitBatch(keys: readonly string[], checkAddressa
         stats.fallbackKeys += sendable.length - out.size
     }
     return out
+}
+
+/**
+ * The write side: `put_store2_units_b64` (`src-tauri/src/store2_put_batch.rs`) writes the framed units of one call
+ * in order, each through the single-file durable routine, and stops at the first unit that is not written and flushed.
+ */
+
+/** The transports that write store2 units in batches. Beside the read switch, the only platform test for writes. */
+export const STORE2_PUT_BATCH_TRANSPORTS: readonly TransportKind[] = ['android', 'desktop']
+
+/** Measurement builds only: `off` at the time a backend is created keeps that backend on the per-unit write. */
+export const PUT_KNOB_KEY = 'risu-measure-store2-put-batch'
+
+const PUT_COMMAND = 'put_store2_units_b64'
+/** `MAX_B64_BODY_BYTES` of `asset_batch.rs`: the most decoded bytes of frames one call carries. */
+const PUT_BODY_MAX_BYTES = 8 * 1024 * 1024
+const MAX_U32 = 0xffffffff
+
+/** The put calls since the last take, as a measurement build counts them. */
+export interface Store2PutBatchStats {
+    /** `put_store2_units_b64` invokes made, whatever they came to. */
+    calls: number
+    /** Units those invokes carried. */
+    units: number
+    /** Milliseconds spent building the frames and the base64 text. */
+    encodeMs: number
+    /** Milliseconds the invokes took. */
+    invokeMs: number
+}
+
+function emptyPutStats(): Store2PutBatchStats {
+    return { calls: 0, units: 0, encodeMs: 0, invokeMs: 0 }
+}
+
+let putStats: Store2PutBatchStats = emptyPutStats()
+
+/** Measurement builds only: the put counts since the last take, which clears them; `null` otherwise. */
+export function takeStore2PutBatchStats(): Store2PutBatchStats | null {
+    if (!MEASURE) {
+        return null
+    }
+    const taken = putStats
+    putStats = emptyPutStats()
+    return taken
+}
+
+/** Measurement builds only: the put counts so far, left in place; `null` otherwise. */
+export function peekStore2PutBatchStats(): Store2PutBatchStats | null {
+    return MEASURE ? { ...putStats } : null
+}
+
+/** Whether the knob says off. Read where a backend is created, never per call. */
+function putKnobOff(): boolean {
+    try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem(PUT_KNOB_KEY) === 'off'
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Whether a store on this page writes units in batches: the transport is listed and, in a measurement build, the knob is
+ * not off. The backend asks once, when it is created; a later change of the knob does not reach a backend in use.
+ */
+export function store2PutBatchAvailable(): boolean {
+    return STORE2_PUT_BATCH_TRANSPORTS.includes(transportKind()) && !(MEASURE && putKnobOff())
+}
+
+/** The frames `[u32 LE keyLen][key][u32 LE dataLen][data]` of `put_assets_batch`, one per unit, as one buffer. */
+export function encodeStore2PutFrames(units: readonly UnitBatchEntry[]): Uint8Array {
+    const encoder = new TextEncoder()
+    const keys = units.map((unit) => encoder.encode(unit.key))
+    let total = 0
+    for (let i = 0; i < units.length; i++) {
+        if (keys[i].length > MAX_U32 || units[i].bytes.length > MAX_U32) {
+            throw new RangeError('a store2 frame is limited to 4 GiB')
+        }
+        total += 8 + keys[i].length + units[i].bytes.length
+    }
+    if (total > PUT_BODY_MAX_BYTES) {
+        throw new RangeError(`a store2 put batch of ${total} bytes is above the ${PUT_BODY_MAX_BYTES} the command accepts`)
+    }
+    const body = new Uint8Array(total)
+    const view = new DataView(body.buffer)
+    let offset = 0
+    for (let i = 0; i < units.length; i++) {
+        view.setUint32(offset, keys[i].length, true)
+        offset += 4
+        body.set(keys[i], offset)
+        offset += keys[i].length
+        view.setUint32(offset, units[i].bytes.length, true)
+        offset += 4
+        body.set(units[i].bytes, offset)
+        offset += units[i].bytes.length
+    }
+    return body
+}
+
+/**
+ * Reads a `put_store2_units_b64` reply for `count` units. Throws unless it is an array of exactly `count` entries of a
+ * known kind, with nothing but `skipped` after the first entry that is not `ok` with `flushed: true`, and no `skipped`
+ * before such an entry. An `ok` without a boolean `flushed` is not flushed.
+ */
+export function parseStore2PutReply(value: unknown, count: number): UnitBatchOutcome[] {
+    if (!Array.isArray(value) || value.length !== count) {
+        throw new Error('put_store2_units_b64 returned a result list of the wrong length')
+    }
+    const outcomes: UnitBatchOutcome[] = []
+    let stopped = false
+    for (const entry of value as unknown[]) {
+        const item = typeof entry === 'object' && entry !== null ? entry as { k?: unknown, flushed?: unknown, message?: unknown } : {}
+        let outcome: UnitBatchOutcome
+        switch (item.k) {
+            case 'ok':
+                outcome = { k: 'ok', flushed: item.flushed === true }
+                break
+            case 'exists':
+                outcome = { k: 'exists' }
+                break
+            case 'error':
+                outcome = { k: 'error', message: typeof item.message === 'string' ? item.message : 'the unit was not written' }
+                break
+            case 'skipped':
+                outcome = { k: 'skipped' }
+                break
+            default:
+                throw new Error('put_store2_units_b64 returned an unreadable result')
+        }
+        if (stopped !== (outcome.k === 'skipped')) {
+            throw new Error(stopped
+                ? 'put_store2_units_b64 answered a unit after a stop'
+                : 'put_store2_units_b64 skipped a unit before any stop')
+        }
+        if (!(outcome.k === 'ok' && outcome.flushed)) {
+            stopped = true
+        }
+        outcomes.push(outcome)
+    }
+    return outcomes
+}
+
+/**
+ * Writes `units` in one `put_store2_units_b64` call and answers one outcome per unit. `checkKey` throws for a key the
+ * store refuses (`StoreInvalidKeyError`), before anything is sent. A call over the caps (`PUT_UNITS_MAX` units or the
+ * command's body size) is a `RangeError`, also before anything is sent. It does not look at the transport or the knob:
+ * that was decided when the backend was created. Any rejection after the invoke started may follow written units.
+ */
+export async function writeStore2UnitBatch(units: readonly UnitBatchEntry[], checkKey: (key: string) => void): Promise<UnitBatchOutcome[]> {
+    for (const unit of units) {
+        checkKey(unit.key)
+    }
+    if (units.length > PUT_UNITS_MAX) {
+        throw new RangeError(`A put batch holds at most ${PUT_UNITS_MAX} units.`)
+    }
+    if (units.length === 0) {
+        return []
+    }
+    const encodeStart = MEASURE ? performance.now() : 0
+    const body = bytesToBase64(encodeStore2PutFrames(units))
+    const invokeStart = MEASURE ? performance.now() : 0
+    if (MEASURE) {
+        putStats.encodeMs += invokeStart - encodeStart
+    }
+    try {
+        return parseStore2PutReply(await invoke<unknown>(PUT_COMMAND, { body }), units.length)
+    } finally {
+        if (MEASURE) {
+            putStats.calls += 1
+            putStats.units += units.length
+            putStats.invokeMs += performance.now() - invokeStart
+        }
+    }
 }
