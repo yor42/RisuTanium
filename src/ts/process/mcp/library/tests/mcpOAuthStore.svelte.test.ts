@@ -259,6 +259,35 @@ describe('refresh through the egress', () => {
         expect(posts()).toHaveLength(2)
     })
 
+    test.each([2, 20])('a %i s token is reused by the three requests of one send: one refresh', async (lifetime) => {
+        signedIn()
+        const bearer = source()
+        const now = vi.spyOn(Date, 'now')
+        now.mockReturnValue(1_000_000)
+        as.handler = () => okToken({ expires_in: lifetime })
+        expect(await bearer.current(live())).toEqual({ token: 'AT-1' })
+        now.mockReturnValue(1_000_000 + 10)
+        expect(await bearer.current(live())).toEqual({ token: 'AT-1' })
+        expect(await bearer.current(live())).toEqual({ token: 'AT-1' })
+        expect(posts()).toHaveLength(1)
+        now.mockReturnValue(1_000_000 + lifetime * 1000 / 2 + 1)
+        expect(await bearer.current(live())).toEqual({ token: 'AT-2' })
+        expect(posts()).toHaveLength(2)
+    })
+
+    test('an hour token keeps the 30 s margin', async () => {
+        signedIn()
+        const bearer = source()
+        const now = vi.spyOn(Date, 'now')
+        now.mockReturnValue(1_000_000)
+        as.handler = () => okToken({ expires_in: 3600 })
+        expect(await bearer.current(live())).toEqual({ token: 'AT-1' })
+        now.mockReturnValue(1_000_000 + 3_569_000)
+        expect(await bearer.current(live())).toEqual({ token: 'AT-1' })
+        now.mockReturnValue(1_000_000 + 3_571_000)
+        expect(await bearer.current(live())).toEqual({ token: 'AT-2' })
+    })
+
     test('R6 two concurrent callers share one POST; a Stop-style abort of the first does not cancel the shared refresh', async () => {
         signedIn()
         const gate = deferred()
@@ -498,6 +527,17 @@ describe('completeSignIn rechecks everything the sign-in saw at its start', () =
     function addPlain(): void {
         expect(addServerRecord({ kind: 'http', name: 'Docs server', url: URL_CANARY }, { newId: () => ID, newRev: () => REV_A, now: () => NOW }).ok).toBe(true)
     }
+
+    test('a sign-in minted 2 s token is reused by the next requests of the send', async () => {
+        addPlain()
+        const now = vi.spyOn(Date, 'now')
+        now.mockReturnValue(1_000_000)
+        const start = { ...ownerStamp(ID), httpUrl: URL_CANARY, binding: null }
+        expect(completeSignIn(ID, start, { ...RESULT(), expiresIn: 2 })).toEqual({ ok: true })
+        now.mockReturnValue(1_000_000 + 10)
+        expect(await bearerFor(ID, URL_CANARY)!.current(live())).toEqual({ token: 'AT-SIGNIN' })
+        expect(posts()).toHaveLength(0)
+    })
 
     test('first sign-in: writes oauth and both values, caches the token (the next call sends no POST), mints no rev, does not invalidate', async () => {
         addPlain()
