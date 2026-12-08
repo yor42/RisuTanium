@@ -1676,7 +1676,7 @@ export function registerCBS(arg:CBSRegisterArg) {
             return dateTimeFormat(args[0], secondsArgToMillis(args[1]))
         },
         alias: ['datetimeformat'],
-        description: 'Formats the date with a format string. With no arguments it returns the local date as YYYY-M-D. The optional second argument is a unix timestamp in seconds, as {{unixtime}} returns; 0 or a value that is not a number means now. Tokens: YYYY YY MMMM MMM MM DDDD DD dddd ddd HH hh mm ss X (unix seconds) x (unix milliseconds) A.\n\nUsage:: {{date::YYYY-MM-DD}} or {{date::YYYY-MM-DD::1640995200}}',
+        description: 'Formats the date with a format string. With no arguments it returns the local date as YYYY-M-D. The optional second argument is a unix timestamp in seconds, as {{unixtime}} returns; 0 or a value that is not a number means now. Tokens: YYYY YY MMMM MMM MM DDDD DD dddd ddd HH hh mm ss X (unix seconds) x (unix milliseconds) A (AM or PM). Each token is read once, so the text a token produces, such as the A in April, is never read as another token.\n\nUsage:: {{date::YYYY-MM-DD}} or {{date::YYYY-MM-DD::1640995200}}',
     });
 
     registerFunction({
