@@ -67,7 +67,7 @@ vi.mock('@huggingface/transformers', () => ({
     },
 }))
 
-import { ChatTokenizer, encode } from './tokenizer'
+import { ChatTokenizer, encode, warmTokenCount } from './tokenizer'
 
 const sourceByAsset: Record<string, string> = {
     '/token/llama/llama.model': 'llama',
@@ -386,4 +386,26 @@ describe('G-bound-wired: the production cache is bounded', () => {
         await tok.tokenizeChat(chat('b50000'))
         expect(calls() - before).toBe(1)
     }, 120_000)
+})
+
+describe('warmTokenCount', () => {
+    test('a warmed text is a hit for the send path and the encode runs once', async () => {
+        setConfig(O200K)
+        const text = koreanText('warm-once')
+        const expected = oracleOf(o200kOracle, text)
+        const before = encodeSpy.mock.calls.length
+        expect(await warmTokenCount(text)).toBe('miss')
+        expect(await warmTokenCount(text)).toBe('hit')
+        const tokenizer = new ChatTokenizer(0, 'noName')
+        expect(await tokenizer.tokenizeChat(chat(text))).toBe(expected)
+        expect(encodeSpy.mock.calls.length - before).toBe(1)
+    })
+
+    test('a remote or plugin count is never triggered', async () => {
+        setConfig({ aiModel: 'model-x', customTokenizer: '', modelTokenizer: LLMTokenizer.GoogleCloud, flag: true })
+        const before = encodeSpy.mock.calls.length
+        expect(await warmTokenCount('warm-skipped')).toBe('skipped')
+        expect(state.googleStatuses.length).toBe(0)
+        expect(encodeSpy.mock.calls.length).toBe(before)
+    })
 })

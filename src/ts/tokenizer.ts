@@ -434,17 +434,15 @@ const countCache = createTokenCountCache()
 // tokenizer that produced the count. The bypass is a superset of encode's
 // routes that are not a pure function of (text, configuration): the Google
 // Cloud remote count and the plugin tokenizerFunc, including their fallbacks.
-async function countTokens(text:string):Promise<number>{
-    if(typeof text !== 'string'){
-        return (await encode(text)).length
-    }
+// Null for the routes that are not a pure function of (text, configuration).
+function lookupCount(text:string){
     const db = getDatabase()
     const modelInfo = getModelInfo(db.aiModel)
     const pluginTokenizer = pluginV2.providerOptions.get(db.currentPluginProvider)?.tokenizer ?? "none"
     if(pluginTokenizer === 'custom' || (modelInfo?.tokenizer === LLMTokenizer.GoogleCloud && db.googleClaudeTokenizing)){
-        return (await encode(text)).length
+        return null
     }
-    const lookup = countCache.lookup(tokenCountConfigKey([
+    return countCache.lookup(tokenCountConfigKey([
         db.aiModel,
         db.customTokenizer,
         db.currentPluginProvider,
@@ -452,12 +450,37 @@ async function countTokens(text:string):Promise<number>{
         modelInfo?.tokenizer,
         pluginTokenizer,
     ]), text)
+}
+
+async function countTokens(text:string):Promise<number>{
+    if(typeof text !== 'string'){
+        return (await encode(text)).length
+    }
+    const lookup = lookupCount(text)
+    if(lookup === null){
+        return (await encode(text)).length
+    }
     if(lookup.hit){
         return lookup.count
     }
     const count = (await encode(text)).length
     lookup.put(count)
     return count
+}
+
+// Fills the count cache for one text ahead of a send, through the same lookup and
+// encode a send uses. 'skipped' means the configuration counts through a remote
+// request or a plugin function, which a background warm-up must never trigger.
+export async function warmTokenCount(text:string):Promise<'hit'|'miss'|'skipped'>{
+    const lookup = typeof text === 'string' ? lookupCount(text) : null
+    if(lookup === null){
+        return 'skipped'
+    }
+    if(lookup.hit){
+        return 'hit'
+    }
+    lookup.put((await encode(text)).length)
+    return 'miss'
 }
 
 export class ChatTokenizer {
