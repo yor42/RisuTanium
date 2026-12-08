@@ -40,12 +40,15 @@ const NUMBERED_BACKUP_KEY = /^database\/dbbackup-\d+\.bin$/
  * cold-storage units, the A-lite unit, commit and fence keys (`store2/`,
  * `store2-commit`, `store2-fence`) and the pre-conversion copies of the main
  * file (the main file is deleted once such a copy holds its bytes, so the copy
- * must be on disk first). Assets, the main file, `store2-sweep` and every other
+ * must be on disk first) and the folder undo journal (`consent/folder-undo/`:
+ * its index and blobs must be on disk before the folder write they cover).
+ * `consent/folder-bindings.json` stays plain. Assets, the main file, `store2-sweep` and every other
  * key keep the plain atomic write.
  */
 export function isDurableKey(key: string): boolean {
     return key.startsWith('blocks/') || key.startsWith('coldstorage/') || NUMBERED_BACKUP_KEY.test(key) || isPreBlocksKey(key)
         || key.startsWith('store2/') || key === 'store2-commit' || key === 'store2-fence'
+        || key.startsWith('consent/folder-undo/')
 }
 
 /** The key rules of the strictest platform; the same set the command applies. */

@@ -7,6 +7,7 @@ import { setDatabase, defaultSdDataFunc, getDatabase, type Database } from "./st
 import { applyUsageRetention } from "./usage/usageRetention";
 import { reconcileChatDraftsAtBoot } from "./chatDraftStore";
 import { sweepVectorsAtBoot } from "./process/memory/chroMemory/vectorPersist";
+import { folderJournalAtBoot } from "./process/mcp/folder/folderUndo";
 import { repairBotPresetsId } from "./storage/botPresetRepair";
 import { takePresetIdsMinted } from "./storage/presetMeta";
 import { takeConnectionsMigrated } from "./connections/migrate";
@@ -462,6 +463,14 @@ export async function loadData() {
                 // deleted chat loses its folder; cold stubs and trashed characters keep theirs. Queued, never awaited.
                 try {
                     void sweepVectorsAtBoot(getDatabase().characters)
+                } catch (error) {
+                    console.error(error)
+                }
+                // The folder undo journal: the 30-day trim, the caps, the orphan-blob sweep and the resolution of entries a
+                // previous launch left pending. Desktop only, never awaited (no `await` may sit between it and the module
+                // update below), and a throw never reaches the outer catch.
+                try {
+                    void folderJournalAtBoot()
                 } catch (error) {
                     console.error(error)
                 }

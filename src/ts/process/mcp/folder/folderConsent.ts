@@ -174,6 +174,11 @@ function platformOs(): FolderOs {
     }
 }
 
+/** The fold of a canon on this platform: the identity bind equality and nesting compare, so a root key built from it agrees with them. */
+export function folderRootFold(canon: string): string[] {
+    return folderIdentityFold(canon, platformOs())
+}
+
 /** Whether two folds name the same folder or one lies inside the other. */
 function nested(a: readonly string[], b: readonly string[]): boolean {
     const shared = Math.min(a.length, b.length)
@@ -371,6 +376,27 @@ export async function getFolderConsent(workspaceId: string): Promise<string | nu
     } catch (error) {
         console.error(error)
         return null
+    }
+}
+
+/**
+ * Every honoured binding as `{workspaceId, canon}`: the set `getFolderConsent` answers from. Empty while sealed or when the
+ * stored bytes cannot be read. Never throws.
+ */
+export async function listFolderBindings(): Promise<{ workspaceId: string, canon: string }[]> {
+    try {
+        if (sealed) {
+            return []
+        }
+        const state = await loadState()
+        const bindings = await readFresh(state)
+        if (sealed || bindings === null) {
+            return []
+        }
+        return Object.entries(bindings).map(([workspaceId, binding]) => ({ workspaceId, canon: binding.canon }))
+    } catch (error) {
+        console.error(error)
+        return []
     }
 }
 

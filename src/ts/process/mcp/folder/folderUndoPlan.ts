@@ -1,0 +1,553 @@
+/**
+ * The pure side of the folder undo journal (#1269): the index codec, entry ids, liveness, the scope of an undo, the classifier,
+ * the action planner and the cap, trim and sweep selectors. Nothing here reads a store, calls the folder backend or keeps
+ * state, so the exhaustive check can drive it synchronously. The I/O side is `folderUndo.ts`.
+ *
+ * A file state is `'absent'` or the 64-hex SHA-256 of its content; an entry's effects, observed states and targets are all
+ * written in that one vocabulary.
+ */
+
+/** The most bytes of a file the journal keeps as an undo copy. */
+export const FOLDER_UNDO_BLOB_MAX = 5 * 1024 * 1024
+export const FOLDER_UNDO_CAPS = { entries: 50, bytes: 50 * 1024 * 1024, days: 30, sweepMs: 3_600_000 }
+export const FOLDER_UNDO_DIR = 'consent/folder-undo/'
+export const FOLDER_UNDO_INDEX_KEY = `${FOLDER_UNDO_DIR}index.json`
+export const FOLDER_UNDO_BLOB_PREFIX = `${FOLDER_UNDO_DIR}p-`
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// ---- index v1 ----
+
+export type FolderUndoOp = 'create' | 'replace' | 'delete' | 'move' | 'mark'
+
+export type FolderUndoEntry = {
+    id: string
+    at: number
+    state: 'pending' | 'done'
+    run: string | null
+    conv: string | null
+    ws: string
+    rootKey: string
+    op: FolderUndoOp
+    rel: string
+    /** A move's destination; present exactly for a move. */
+    to?: string
+    /** The undo copy of the file `rel` held before; `null` when none was kept. */
+    preKey: string | null
+    preHash: string
+    postHash: string
+    /** Permission bits of the file `rel` held before, from `folder_hash`; `null` when unknown. */
+    mode: number | null
+    /** The temp name this entry's own `folder_write` uses; `null` for an op that is not a write. */
+    tmp: string | null
+    /** Bytes of the undo copy; 0 without one. */
+    size: number
+    /** The ids of the steps whose live effect on `rel` this entry reverses. */
+    undoOf?: string[]
+}
+
+export type FolderUndoIndex = { v: 1, entries: FolderUndoEntry[] }
+
+export type DecodedIndex =
+    | { kind: 'ok', index: FolderUndoIndex }
+    | { kind: 'unreadable' }
+    | { kind: 'newer' }
+
+const OPS: readonly string[] = ['create', 'replace', 'delete', 'move', 'mark']
+const ENTRY_KEYS: readonly string[] = ['id', 'at', 'state', 'run', 'conv', 'ws', 'rootKey', 'op', 'rel', 'to', 'preKey', 'preHash', 'postHash', 'mode', 'tmp', 'size', 'undoOf']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function stringOrNull(value: unknown): value is string | null {
+    return value === null || typeof value === 'string'
+}
+
+function entryOf(raw: unknown): FolderUndoEntry | null {
+    if (!isRecord(raw) || Object.keys(raw).some((key) => !ENTRY_KEYS.includes(key))) {
+        return null
+    }
+    const { id, at, state, run, conv, ws, rootKey, op, rel, to, preKey, preHash, postHash, mode, tmp, size, undoOf } = raw
+    if (typeof id !== 'string' || id === '' || typeof at !== 'number' || !Number.isFinite(at)) {
+        return null
+    }
+    if (state !== 'pending' && state !== 'done') {
+        return null
+    }
+    if (!stringOrNull(run) || !stringOrNull(conv) || typeof ws !== 'string' || typeof rootKey !== 'string') {
+        return null
+    }
+    if (typeof op !== 'string' || !OPS.includes(op) || typeof rel !== 'string') {
+        return null
+    }
+    if ((op === 'move') !== (to !== undefined) || (to !== undefined && typeof to !== 'string')) {
+        return null
+    }
+    if (!stringOrNull(preKey) || typeof preHash !== 'string' || typeof postHash !== 'string' || !stringOrNull(tmp)) {
+        return null
+    }
+    if (mode !== null && (typeof mode !== 'number' || !Number.isInteger(mode) || mode < 0)) {
+        return null
+    }
+    if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) {
+        return null
+    }
+    if (undoOf !== undefined && !(Array.isArray(undoOf) && undoOf.every((item) => typeof item === 'string'))) {
+        return null
+    }
+    const entry: FolderUndoEntry = {
+        id, at, state, run, conv, ws, rootKey, op: op as FolderUndoOp, rel, preKey, preHash, postHash, mode: mode as number | null, tmp, size,
+    }
+    if (to !== undefined) {
+        entry.to = to as string
+    }
+    if (undoOf !== undefined) {
+        entry.undoOf = undoOf as string[]
+    }
+    return entry
+}
+
+/**
+ * Strict by design (MC-350): the whole index is `unreadable` when the top object or any entry fails the v1 shape, so a
+ * later rewrite never drops data this build cannot read. A `v` above 1 is `newer`: a later field addition bumps `v`.
+ */
+export function decodeIndex(bytes: Uint8Array): DecodedIndex {
+    let data: unknown
+    try {
+        data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    } catch {
+        return { kind: 'unreadable' }
+    }
+    if (!isRecord(data) || typeof data.v !== 'number' || !Number.isInteger(data.v)) {
+        return { kind: 'unreadable' }
+    }
+    if (data.v > 1) {
+        return { kind: 'newer' }
+    }
+    if (data.v !== 1 || !Array.isArray(data.entries) || Object.keys(data).length !== 2) {
+        return { kind: 'unreadable' }
+    }
+    const entries: FolderUndoEntry[] = []
+    const seen = new Set<string>()
+    for (const raw of data.entries) {
+        const entry = entryOf(raw)
+        if (entry === null || seen.has(entry.id)) {
+            return { kind: 'unreadable' }
+        }
+        seen.add(entry.id)
+        entries.push(entry)
+    }
+    return { kind: 'ok', index: { v: 1, entries } }
+}
+
+export function encodeIndex(index: FolderUndoIndex): Uint8Array {
+    return new TextEncoder().encode(JSON.stringify({ v: 1, entries: index.entries }))
+}
+
+// ---- ids ----
+
+/** `<creation ms base36>-<hex>`: sortable by creation time, and the time reads back for the sweep. */
+export function newEntryId(now: number, hex: string): string {
+    return `${Math.max(0, Math.floor(now)).toString(36)}-${hex}`
+}
+
+/** The creation time an id carries, or `null` when it does not parse. */
+export function idTime(id: string): number | null {
+    const head = id.split('-')[0]
+    if (!/^[0-9a-z]+$/.test(head)) {
+        return null
+    }
+    const time = parseInt(head, 36)
+    return Number.isFinite(time) ? time : null
+}
+
+/** The key of an entry's undo copy. */
+export function blobKeyOf(id: string): string {
+    return `${FOLDER_UNDO_BLOB_PREFIX}${id}`
+}
+
+// ---- effects and liveness ----
+
+/** One path's change by one step: the state it held before and after. */
+export type UndoEffect = {
+    id: string
+    path: string
+    before: string
+    after: string
+    /** The undo copy that restores `before`; `null` when `before` is absent or no copy was kept. */
+    blobKey: string | null
+    mode: number | null
+}
+
+export function effectsOf(entry: FolderUndoEntry): UndoEffect[] {
+    switch (entry.op) {
+        case 'create':
+            return [{ id: entry.id, path: entry.rel, before: 'absent', after: entry.postHash, blobKey: null, mode: entry.mode }]
+        case 'replace':
+            return [{ id: entry.id, path: entry.rel, before: entry.preHash, after: entry.postHash, blobKey: entry.preKey, mode: entry.mode }]
+        case 'delete':
+            return [{ id: entry.id, path: entry.rel, before: entry.preHash, after: 'absent', blobKey: entry.preKey, mode: entry.mode }]
+        case 'move':
+            return [
+                { id: entry.id, path: entry.rel, before: entry.preHash, after: 'absent', blobKey: entry.preKey, mode: entry.mode },
+                { id: entry.id, path: entry.to ?? '', before: 'absent', after: entry.postHash, blobKey: null, mode: null },
+            ]
+        default:
+            return []
+    }
+}
+
+/**
+ * The live effects of every entry, by entry id; an entry with none is absent from the map. An effect of entry E on path p is
+ * live unless a live entry U with `U.rel = p` lists E's id in `undoOf`. Newest to oldest, so an undo entry that a later live
+ * entry reverses stops reversing, and a pending undo entry reverses like a done one. A mark has no effect and is never
+ * reversed, so it always reverses.
+ */
+export function liveEffects(entries: readonly FolderUndoEntry[]): Map<string, UndoEffect[]> {
+    const reversed = new Set<string>()
+    const live = new Map<string, UndoEffect[]>()
+    for (let index = entries.length - 1; index >= 0; index--) {
+        const entry = entries[index]
+        const effects = effectsOf(entry).filter((effect) => !reversed.has(`${effect.path}\u0000${effect.id}`))
+        if (effects.length > 0) {
+            live.set(entry.id, effects)
+        }
+        const reverses = entry.undoOf !== undefined && (entry.op === 'mark' || effects.length > 0)
+        if (reverses) {
+            for (const id of entry.undoOf ?? []) {
+                reversed.add(`${entry.rel}\u0000${id}`)
+            }
+        }
+    }
+    return live
+}
+
+/** The steps of an undo, newest first, each with only the effects the undo covers. */
+export type PlanStep = { id: string, effects: UndoEffect[] }
+/** A step listed in an action's `undoOf` though it is not executed: a newer live step of the same run the action overwrites. */
+export type UndoExtra = { path: string, id: string }
+export type UndoScope = { steps: PlanStep[], extras: UndoExtra[] }
+
+/** "Undo this reply": the run's done entries of this workspace and folder that still have a live effect, limited to those effects. */
+export function replyScope(entries: readonly FolderUndoEntry[], ws: string, rootKey: string, run: string): UndoScope {
+    const live = liveEffects(entries)
+    const steps: PlanStep[] = []
+    for (let index = entries.length - 1; index >= 0; index--) {
+        const entry = entries[index]
+        const effects = live.get(entry.id)
+        if (entry.state === 'done' && entry.op !== 'mark' && entry.ws === ws && entry.rootKey === rootKey && entry.run === run && effects) {
+            steps.push({ id: entry.id, effects })
+        }
+    }
+    return { steps, extras: [] }
+}
+
+/**
+ * One step's live effects. Its undo also overwrites the content of newer live steps of the same run on the same path, so
+ * their ids are the extras its actions list in `undoOf`.
+ */
+export function stepScope(entries: readonly FolderUndoEntry[], id: string): UndoScope {
+    const live = liveEffects(entries)
+    const at = entries.findIndex((entry) => entry.id === id)
+    const effects = live.get(id)
+    if (at < 0 || !effects) {
+        return { steps: [], extras: [] }
+    }
+    const entry = entries[at]
+    const extras: UndoExtra[] = []
+    if (entry.run !== null) {
+        for (const effect of effects) {
+            for (let index = at + 1; index < entries.length; index++) {
+                const newer = entries[index]
+                if (newer.state === 'done' && newer.op !== 'mark' && newer.run === entry.run && live.get(newer.id)?.some((item) => item.path === effect.path)) {
+                    extras.push({ path: effect.path, id: newer.id })
+                }
+            }
+        }
+    }
+    return { steps: [{ id, effects }], extras }
+}
+
+// ---- classification ----
+
+export type Observed =
+    | { kind: 'file', hash: string, size: number, mode: number | null }
+    | { kind: 'absent' }
+    | { kind: 'blocked' }
+
+export type ObservedMap = ReadonlyMap<string, Observed>
+export type UndoDecision = 'all' | 'restore-anyway' | 'skip'
+export type StepStatus = 'ok' | 'conflict' | 'blocked' | 'unrestorable' | 'too-large' | 'chained'
+
+export type ClassifiedStep = {
+    step: PlanStep
+    status: StepStatus
+    /** Whether the step's effects are carried out under the decision. */
+    executes: boolean
+    /** The paths that make a step other than `ok` what it is; every path of a chained step. */
+    problems: string[]
+}
+
+function stateOf(observed: Observed | undefined): string {
+    if (observed === undefined || observed.kind === 'blocked') {
+        return 'blocked'
+    }
+    return observed.kind === 'absent' ? 'absent' : observed.hash
+}
+
+/**
+ * Newest to oldest, for each path of a step the expected state is the `before` of the newer executed step on that path if
+ * there is one, else the observed state. A step is `ok` when every path matches its `after`. A blocked path (never treated
+ * as absent), a missing undo copy for a `before` file, and an overwritten observed file over the copy limit make a step
+ * `blocked`, `unrestorable` or `too-large`: no choice carries those out. A step that is not carried out taints its paths,
+ * and every older step touching a tainted path is `chained`. Under `all` every step executes (the pre-check).
+ */
+export function classifyFolderUndo(
+    steps: readonly PlanStep[],
+    observed: ObservedMap,
+    blobOk: (key: string) => boolean,
+    decision: UndoDecision,
+): ClassifiedStep[] {
+    const expected = new Map<string, string>()
+    const tainted = new Set<string>()
+    const out: ClassifiedStep[] = []
+    for (const step of steps) {
+        let status: StepStatus
+        let problems: string[]
+        if (decision !== 'all' && step.effects.some((effect) => tainted.has(effect.path))) {
+            status = 'chained'
+            problems = step.effects.map((effect) => effect.path)
+        } else {
+            const blocked = step.effects.filter((effect) => stateOf(observed.get(effect.path)) === 'blocked')
+            const unrestorable = step.effects.filter((effect) => effect.before !== 'absent' && (effect.blobKey === null || !blobOk(effect.blobKey)))
+            const mismatch = step.effects.filter((effect) => (expected.get(effect.path) ?? stateOf(observed.get(effect.path))) !== effect.after)
+            const large = mismatch.some((effect) => {
+                const seen = observed.get(effect.path)
+                return seen?.kind === 'file' && seen.size > FOLDER_UNDO_BLOB_MAX
+            })
+            if (blocked.length > 0) {
+                status = 'blocked'
+                problems = blocked.map((effect) => effect.path)
+            } else if (unrestorable.length > 0) {
+                status = 'unrestorable'
+                problems = unrestorable.map((effect) => effect.path)
+            } else if (mismatch.length > 0) {
+                status = large ? 'too-large' : 'conflict'
+                problems = mismatch.map((effect) => effect.path)
+            } else {
+                status = 'ok'
+                problems = []
+            }
+        }
+        const executes = decision === 'all'
+            || status === 'ok'
+            || (decision === 'restore-anyway' && status === 'conflict')
+        if (executes) {
+            for (const effect of step.effects) {
+                expected.set(effect.path, effect.before)
+            }
+        } else {
+            for (const effect of step.effects) {
+                tainted.add(effect.path)
+            }
+        }
+        out.push({ step, status, executes, problems })
+    }
+    return out
+}
+
+// ---- planning ----
+
+/** UTF-8 byte order, not UTF-16 code unit order. */
+export function compareUtf8(a: string, b: string): number {
+    const left = new TextEncoder().encode(a)
+    const right = new TextEncoder().encode(b)
+    const shared = Math.min(left.length, right.length)
+    for (let index = 0; index < shared; index++) {
+        if (left[index] !== right[index]) {
+            return left[index] - right[index]
+        }
+    }
+    return left.length - right.length
+}
+
+export type PlannedAction = {
+    kind: 'create' | 'replace' | 'delete'
+    rel: string
+    /** What `folder_write` or `folder_delete` expects: the observed hash, or `'absent'` for a create. */
+    expect: string
+    /** The state the action leaves. */
+    target: string
+    /** The undo copy holding the target bytes; `null` for a delete. */
+    targetKey: string | null
+    /** The target step's `mode`, passed on a create only. */
+    mode: number | null
+    observed: Observed
+    /** The observed content is over the copy limit: the action proceeds without an undo copy. */
+    noCopy: boolean
+    undoOf: string[]
+}
+
+export type PlannedMark = { rel: string, hash: string, undoOf: string[] }
+export type PlannedSkip = { rel: string, reason: 'blocked' | 'unrestorable' | 'too-large' | 'chained' }
+export type FolderUndoPlan = { actions: PlannedAction[], marks: PlannedMark[], skipped: PlannedSkip[], total: number }
+
+/**
+ * One action per path an executed step touches: the target is the `before` of the oldest executed step on it, with bytes
+ * from that step's copy. A target equal to the observed state is a no-call `mark`. Actions run creates, then replaces, then
+ * deletes, each by `rel` in UTF-8 byte order.
+ */
+export function planFolderUndo(classified: readonly ClassifiedStep[], observed: ObservedMap, extras: readonly UndoExtra[] = []): FolderUndoPlan {
+    const byPath = new Map<string, { id: string, effect: UndoEffect }[]>()
+    for (const item of classified) {
+        if (!item.executes) {
+            continue
+        }
+        for (const effect of item.step.effects) {
+            const list = byPath.get(effect.path) ?? []
+            list.push({ id: item.step.id, effect })
+            byPath.set(effect.path, list)
+        }
+    }
+    const actions: PlannedAction[] = []
+    const marks: PlannedMark[] = []
+    const skipped: PlannedSkip[] = []
+    for (const [rel, list] of byPath) {
+        const seen = observed.get(rel)
+        const oldest = list[list.length - 1].effect
+        const undoOf = [...new Set([...list.map((item) => item.id).reverse(), ...extras.filter((extra) => extra.path === rel).map((extra) => extra.id)])]
+        if (seen === undefined || seen.kind === 'blocked') {
+            skipped.push({ rel, reason: 'blocked' })
+            continue
+        }
+        const current = seen.kind === 'absent' ? 'absent' : seen.hash
+        if (oldest.before === current) {
+            marks.push({ rel, hash: current, undoOf })
+            continue
+        }
+        if (oldest.before !== 'absent' && oldest.blobKey === null) {
+            skipped.push({ rel, reason: 'unrestorable' })
+            continue
+        }
+        actions.push({
+            kind: oldest.before === 'absent' ? 'delete' : seen.kind === 'absent' ? 'create' : 'replace',
+            rel,
+            expect: current,
+            target: oldest.before,
+            targetKey: oldest.before === 'absent' ? null : oldest.blobKey,
+            mode: oldest.mode,
+            observed: seen,
+            noCopy: seen.kind === 'file' && seen.size > FOLDER_UNDO_BLOB_MAX,
+            undoOf,
+        })
+    }
+    const group = { create: 0, replace: 1, delete: 2 }
+    actions.sort((a, b) => group[a.kind] - group[b.kind] || compareUtf8(a.rel, b.rel))
+    for (const item of classified) {
+        if (item.executes) {
+            continue
+        }
+        const reason = item.status === 'conflict' || item.status === 'ok' ? null : item.status
+        if (reason === null) {
+            continue
+        }
+        for (const effect of item.step.effects) {
+            if (!skipped.some((entry) => entry.rel === effect.path && entry.reason === reason)) {
+                skipped.push({ rel: effect.path, reason })
+            }
+        }
+    }
+    return { actions, marks, skipped, total: actions.length + marks.length }
+}
+
+// ---- caps, trim and sweep ----
+
+function remainingIds(entries: readonly FolderUndoEntry[], gone: ReadonlySet<string>): Set<string> {
+    return new Set(entries.filter((entry) => !gone.has(entry.id)).map((entry) => entry.id))
+}
+
+/** An undo entry or mark whose reversed steps are all gone no longer protects anything. */
+function reversesRemaining(entry: FolderUndoEntry, remaining: ReadonlySet<string>): boolean {
+    return (entry.undoOf ?? []).some((id) => remaining.has(id))
+}
+
+/** Marks whose `undoOf` ids are all gone, among the entries that stay. */
+function orphanMarks(entries: readonly FolderUndoEntry[], gone: Set<string>): void {
+    for (;;) {
+        const remaining = remainingIds(entries, gone)
+        const extra = entries.filter((entry) => entry.op === 'mark' && !gone.has(entry.id) && !reversesRemaining(entry, remaining))
+        if (extra.length === 0) {
+            return
+        }
+        for (const entry of extra) {
+            gone.add(entry.id)
+        }
+    }
+}
+
+/**
+ * The ids to evict so the index is within both caps (marks are not counted): oldest done entries first, then the oldest
+ * pending ones that are not protected. Never a protected id, and never an undo entry while a step it reverses remains.
+ * Marks whose steps are all gone go too. If only protected entries remain the caps stay exceeded.
+ */
+export function selectCaps(index: FolderUndoIndex, protectedIds: ReadonlySet<string>): string[] {
+    const { entries } = index
+    const gone = new Set<string>()
+    const counted = () => entries.filter((entry) => entry.op !== 'mark' && !gone.has(entry.id))
+    const over = () => {
+        const rest = counted()
+        return rest.length > FOLDER_UNDO_CAPS.entries || rest.reduce((sum, entry) => sum + entry.size, 0) > FOLDER_UNDO_CAPS.bytes
+    }
+    for (const tier of ['done', 'pending'] as const) {
+        for (;;) {
+            if (!over()) {
+                break
+            }
+            const remaining = remainingIds(entries, gone)
+            const victim = entries.find((entry) => entry.op !== 'mark' && entry.state === tier && !gone.has(entry.id)
+                && !protectedIds.has(entry.id) && !reversesRemaining(entry, remaining))
+            if (!victim) {
+                break
+            }
+            gone.add(victim.id)
+        }
+    }
+    orphanMarks(entries, gone)
+    return entries.filter((entry) => gone.has(entry.id)).map((entry) => entry.id)
+}
+
+/**
+ * The ids the 30-day trim drops: entries older than the limit, as a fixed point, skipping the protected set. An undo entry
+ * becomes eligible once its steps are gone; a mark goes with its age.
+ */
+export function selectTrim(index: FolderUndoIndex, now: number, protectedIds: ReadonlySet<string>): string[] {
+    const { entries } = index
+    const limit = now - FOLDER_UNDO_CAPS.days * DAY_MS
+    const gone = new Set<string>()
+    for (;;) {
+        const remaining = remainingIds(entries, gone)
+        const next = entries.filter((entry) => !gone.has(entry.id) && entry.at < limit && !protectedIds.has(entry.id)
+            && (entry.op === 'mark' || !reversesRemaining(entry, remaining)))
+        if (next.length === 0) {
+            break
+        }
+        for (const entry of next) {
+            gone.add(entry.id)
+        }
+    }
+    orphanMarks(entries, gone)
+    return entries.filter((entry) => gone.has(entry.id)).map((entry) => entry.id)
+}
+
+/** The blob keys to delete: unreferenced, with an id time over the sweep age. A key whose id time does not parse is kept. */
+export function selectSweep(blobKeys: readonly string[], index: FolderUndoIndex, now: number): string[] {
+    const referenced = new Set(index.entries.map((entry) => entry.preKey).filter((key): key is string => key !== null))
+    return blobKeys.filter((key) => {
+        if (!key.startsWith(FOLDER_UNDO_BLOB_PREFIX) || referenced.has(key)) {
+            return false
+        }
+        const time = idTime(key.slice(FOLDER_UNDO_BLOB_PREFIX.length))
+        return time !== null && now - time > FOLDER_UNDO_CAPS.sweepMs
+    })
+}

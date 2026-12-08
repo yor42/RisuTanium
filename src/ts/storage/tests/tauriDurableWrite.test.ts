@@ -121,11 +121,13 @@ describe('routing in the Tauri files store', () => {
         'blocks/head', 'blocks/gen/root', 'blocks/gen/c/6162', 'database/dbbackup-17909517188.bin', 'coldstorage/unit-1',
         'database/database.pre-blocks.bin', 'database/database.pre-blocks-2.bin',
         'store2/u/abc', 'store2-commit', 'store2-fence',
+        'consent/folder-undo/index.json', 'consent/folder-undo/p-x',
     ]
     const PLAIN = [
         'database/database.bin', 'assets/abc123', 'remotes/x', 'database/dbbackup-x.bin',
         'database/dbbackup-1.bin.old', 'database/database.pre-blocks.txt', 'blocksx/y', 'coldstorage_unit.json', 'other/file',
         'store2-sweep', 'store2', 'store2x/y', 'store2-commit/x', 'store2-fence.old',
+        'consent/folder-bindings.json', 'consent/folder-undox',
     ]
 
     test.each(DURABLE)('%s goes to the durable command and not to the plain file write', async (key) => {

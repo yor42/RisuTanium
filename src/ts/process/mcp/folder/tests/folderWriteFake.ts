@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import { FOLDER_WRITE_ARGS_HEADER, type FolderCode } from '../folderBackend'
-import { writeFloor } from '../folderFloor'
+import { readFloor, writeFloor } from '../folderFloor'
 import { RejectWith, defaultFolderReply, type FolderAnswer, type FolderWire } from './folderWire'
 
 const WRITE_MAX = 5 * 1024 * 1024
@@ -38,6 +38,8 @@ export type WriteFakeOptions = {
     noReplace?: boolean
     /** No hard link either. */
     noLink?: boolean
+    /** The volume has no permission bits (a Windows host): `folder_hash` answers `mode: null`, as the native side does. */
+    nullMode?: boolean
 }
 
 export type WriteFakeDump = { files: Record<string, { text: string, perm: number }>, dirs: string[] }
@@ -81,6 +83,7 @@ export class FolderWriteFake {
     private readonly probe: boolean
     private noReplace: boolean
     private noLink: boolean
+    private readonly nullMode: boolean
 
     constructor(readonly root: string, options: WriteFakeOptions = {}) {
         this.consented = new Set([root])
@@ -88,6 +91,7 @@ export class FolderWriteFake {
         this.probe = options.probe !== false
         this.noReplace = options.noReplace === true
         this.noLink = options.noLink === true
+        this.nullMode = options.nullMode === true
     }
 
     // Setup -----------------------------------------------------------------------------------------------------------
@@ -547,7 +551,19 @@ export class FolderWriteFake {
         }
         try {
             const segments = parts(fields.rel, false)
-            this.mustDirs(segments.slice(0, -1))
+            if (readFloor(segments)) {
+                return new RejectWith('floor')
+            }
+            // The native walk answers a missing or non-directory parent as a missing leaf, and a link anywhere as `link`.
+            for (let i = 1; i < segments.length; i++) {
+                const parent = this.at(segments.slice(0, i).join('/'))
+                if (!parent || parent.kind === 'file') {
+                    return new RejectWith('not-found')
+                }
+                if (parent.kind === 'link') {
+                    return new RejectWith('link')
+                }
+            }
             const node = this.at(fields.rel)
             if (!node || node.kind === 'dir') {
                 return new RejectWith('not-found')
@@ -555,7 +571,7 @@ export class FolderWriteFake {
             if (node.kind === 'link') {
                 return new RejectWith('link')
             }
-            return { hash: sha256(node.bytes), size: node.bytes.byteLength, mode: node.perm & 0o777 }
+            return { hash: sha256(node.bytes), size: node.bytes.byteLength, mode: this.nullMode ? null : node.perm & 0o777 }
         } catch (error) {
             if (error instanceof Refusal) {
                 return new RejectWith(error.code)

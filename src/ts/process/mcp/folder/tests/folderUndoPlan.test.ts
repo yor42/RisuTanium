@@ -1,0 +1,332 @@
+/**
+ * The pure planner of the folder undo journal: the index codec, ids, liveness, scope, classification, planning and the cap,
+ * trim and sweep selectors. No I/O. A file state is `'absent'` or a hash; hashes here are short labels, which the planner
+ * treats as opaque.
+ */
+import { describe, expect, test } from 'vitest'
+import {
+    classifyFolderUndo, compareUtf8, decodeIndex, effectsOf, encodeIndex, FOLDER_UNDO_BLOB_MAX, FOLDER_UNDO_CAPS, idTime, liveEffects,
+    newEntryId, planFolderUndo, replyScope, selectCaps, selectSweep, selectTrim, stepScope,
+    type FolderUndoEntry, type Observed, type PlanStep,
+} from '../folderUndoPlan'
+
+const DAY = 24 * 60 * 60 * 1000
+let serial = 0
+
+function entry(over: Partial<FolderUndoEntry> & Pick<FolderUndoEntry, 'id' | 'op' | 'rel'>): FolderUndoEntry {
+    serial++
+    return {
+        at: 1000 + serial, state: 'done', run: 'r1', conv: 'c1', ws: 'w', rootKey: 'k', preKey: null,
+        preHash: over.op === 'create' ? 'absent' : 'H0', postHash: over.op === 'delete' ? 'absent' : 'H1', mode: null, tmp: null, size: 0,
+        ...over,
+    }
+}
+
+function indexBytes(value: unknown): Uint8Array {
+    return new TextEncoder().encode(JSON.stringify(value))
+}
+
+const file = (hash: string, size = 1): Observed => ({ kind: 'file', hash, size, mode: null })
+
+describe('the index codec (MC-350)', () => {
+    const good = entry({ id: 'a-1', op: 'replace', rel: 'a.md', preKey: 'consent/folder-undo/p-a-1', undoOf: ['x'] })
+
+    test('a v1 index round trips', () => {
+        const decoded = decodeIndex(encodeIndex({ v: 1, entries: [good] }))
+        expect(decoded).toEqual({ kind: 'ok', index: { v: 1, entries: [good] } })
+    })
+
+    test.each([
+        ['bytes that are not JSON', new Uint8Array([0xff, 0xfe, 0x00])],
+        ['an array', indexBytes([])],
+        ['v 0', indexBytes({ v: 0, entries: [] })],
+        ['entries missing', indexBytes({ v: 1 })],
+        ['an extra top key', indexBytes({ v: 1, entries: [], more: 1 })],
+        ['an unknown op', indexBytes({ v: 1, entries: [{ ...good, op: 'copy' }] })],
+        ['an unknown state', indexBytes({ v: 1, entries: [{ ...good, state: 'half' }] })],
+        ['an unknown entry key', indexBytes({ v: 1, entries: [{ ...good, extra: 1 }] })],
+        ['a missing required field', indexBytes({ v: 1, entries: [{ ...good, ws: undefined }] })],
+        ['a wrong field type', indexBytes({ v: 1, entries: [{ ...good, size: '3' }] })],
+        ['a move without its destination', indexBytes({ v: 1, entries: [{ ...good, op: 'move' }] })],
+        ['a destination on a replace', indexBytes({ v: 1, entries: [{ ...good, to: 'b.md' }] })],
+        ['a duplicate id', indexBytes({ v: 1, entries: [good, good] })],
+        ['one bad entry among good ones (never dropped)', indexBytes({ v: 1, entries: [good, { ...good, id: 'a-2', mode: 'x' }] })],
+    ])('%s is unreadable as a whole', (_name, bytes) => {
+        expect(decodeIndex(bytes)).toEqual({ kind: 'unreadable' })
+    })
+
+    test('a newer version is `newer`, whatever it holds', () => {
+        expect(decodeIndex(indexBytes({ v: 2, entries: [{ strange: true }] }))).toEqual({ kind: 'newer' })
+    })
+})
+
+describe('ids', () => {
+    test('an id carries its creation time', () => {
+        const id = newEntryId(1_700_000_000_000, '0123456789abcdef')
+        expect(id).toBe(`${(1_700_000_000_000).toString(36)}-0123456789abcdef`)
+        expect(idTime(id)).toBe(1_700_000_000_000)
+    })
+
+    test('an id whose time does not parse reads as unknown', () => {
+        expect(idTime('--x')).toBeNull()
+        expect(idTime('zz zz-1')).toBeNull()
+    })
+})
+
+describe('effects and liveness', () => {
+    test('effectsOf: one effect for create, replace and delete, two for a move, none for a mark', () => {
+        expect(effectsOf(entry({ id: 'c', op: 'create', rel: 'n.md' })).map((e) => [e.path, e.before, e.after])).toEqual([['n.md', 'absent', 'H1']])
+        expect(effectsOf(entry({ id: 'r', op: 'replace', rel: 'a.md' })).map((e) => [e.path, e.before, e.after])).toEqual([['a.md', 'H0', 'H1']])
+        expect(effectsOf(entry({ id: 'd', op: 'delete', rel: 'a.md' })).map((e) => [e.path, e.before, e.after])).toEqual([['a.md', 'H0', 'absent']])
+        expect(effectsOf(entry({ id: 'm', op: 'move', rel: 'a.md', to: 'b.md', postHash: 'H0' })).map((e) => [e.path, e.before, e.after]))
+            .toEqual([['a.md', 'H0', 'absent'], ['b.md', 'absent', 'H0']])
+        expect(effectsOf(entry({ id: 'k', op: 'mark', rel: 'a.md', undoOf: ['r'] }))).toEqual([])
+    })
+
+    test('an undo entry reverses its steps; a pending one counts the same way (E5)', () => {
+        const step = entry({ id: 's1', op: 'replace', rel: 'a.md' })
+        const undo = entry({ id: 'u1', op: 'replace', rel: 'a.md', preHash: 'H1', postHash: 'H0', undoOf: ['s1'], run: 'u-1', state: 'pending' })
+        const live = liveEffects([step, undo])
+        expect(live.has('s1')).toBe(false)
+        expect(live.has('u1')).toBe(true)
+    })
+
+    test('undoing the undo makes the steps live again (redo)', () => {
+        const step = entry({ id: 's1', op: 'replace', rel: 'a.md' })
+        const undo = entry({ id: 'u1', op: 'replace', rel: 'a.md', preHash: 'H1', postHash: 'H0', undoOf: ['s1'], run: 'u-1' })
+        const redo = entry({ id: 'u2', op: 'replace', rel: 'a.md', preHash: 'H0', postHash: 'H1', undoOf: ['u1'], run: 'u-2' })
+        const live = liveEffects([step, undo, redo])
+        expect([...live.keys()].sort()).toEqual(['s1', 'u2'])
+    })
+
+    test('a mark reverses and is never reversed', () => {
+        const step = entry({ id: 's1', op: 'create', rel: 'c.md' })
+        const mark = entry({ id: 'k1', op: 'mark', rel: 'c.md', undoOf: ['s1'], run: 'u-1' })
+        expect([...liveEffects([step, mark]).keys()]).toEqual([])
+    })
+
+    test('a move is reversed per path: its other effect stays live', () => {
+        const move = entry({ id: 'm1', op: 'move', rel: 'a.md', to: 'b.md', postHash: 'H0' })
+        const undoA = entry({ id: 'u1', op: 'create', rel: 'a.md', preHash: 'absent', postHash: 'H0', undoOf: ['m1'], run: 'u-1' })
+        const live = liveEffects([move, undoA])
+        expect(live.get('m1')?.map((e) => e.path)).toEqual(['b.md'])
+    })
+})
+
+describe('scopes', () => {
+    test('a reply scope holds the run\'s visible done entries with a live effect, newest first, only live effects', () => {
+        const entries = [
+            entry({ id: 's1', op: 'replace', rel: 'a.md' }),
+            entry({ id: 's2', op: 'create', rel: 'b.md' }),
+            entry({ id: 'o1', op: 'create', rel: 'o.md', run: 'other' }),
+            entry({ id: 'p1', op: 'create', rel: 'p.md', state: 'pending' }),
+            entry({ id: 'x1', op: 'create', rel: 'x.md', ws: 'elsewhere' }),
+            entry({ id: 'k1', op: 'create', rel: 'k.md', rootKey: 'other' }),
+        ]
+        expect(replyScope(entries, 'w', 'k', 'r1').steps.map((s) => s.id)).toEqual(['s2', 's1'])
+    })
+
+    test('a step scope lists the newer live same-run steps on its paths as extras', () => {
+        const entries = [
+            entry({ id: 's1', op: 'replace', rel: 'a.md', preHash: 'H0', postHash: 'H1' }),
+            entry({ id: 's2', op: 'replace', rel: 'a.md', preHash: 'H1', postHash: 'H2' }),
+            entry({ id: 's3', op: 'replace', rel: 'a.md', preHash: 'H2', postHash: 'H3', run: 'other' }),
+            entry({ id: 's4', op: 'replace', rel: 'b.md', preHash: 'H0', postHash: 'H1' }),
+        ]
+        const scope = stepScope(entries, 's1')
+        expect(scope.steps.map((s) => s.id)).toEqual(['s1'])
+        expect(scope.extras).toEqual([{ path: 'a.md', id: 's2' }])
+    })
+
+    test('a step with no live effect has an empty scope', () => {
+        const entries = [
+            entry({ id: 's1', op: 'create', rel: 'a.md' }),
+            entry({ id: 'k1', op: 'mark', rel: 'a.md', undoOf: ['s1'] }),
+        ]
+        expect(stepScope(entries, 's1').steps).toEqual([])
+    })
+})
+
+describe('classification and planning', () => {
+    const blobs = new Set(['b1', 'b2', 'b3'])
+    const blobOk = (key: string) => blobs.has(key)
+    const edit = (id: string, before: string, after: string, blobKey: string | null, path = 'a.md'): PlanStep => ({
+        id, effects: [{ id, path, before, after, blobKey, mode: null }],
+    })
+
+    test('an edit chain: all ok, one replace to the oldest before, undoOf lists both steps oldest first', () => {
+        const steps = [edit('s2', 'H1', 'H2', 'b2'), edit('s1', 'H0', 'H1', 'b1')]
+        const observed = new Map([['a.md', file('H2')]])
+        const classified = classifyFolderUndo(steps, observed, blobOk, 'all')
+        expect(classified.map((c) => c.status)).toEqual(['ok', 'ok'])
+        const plan = planFolderUndo(classified, observed)
+        expect(plan.actions).toMatchObject([{ kind: 'replace', rel: 'a.md', expect: 'H2', target: 'H0', targetKey: 'b1', undoOf: ['s1', 's2'] }])
+        expect(plan.total).toBe(1)
+    })
+
+    test('an external edit makes the older step conflict; restore anyway replaces the observed content', () => {
+        const steps = [edit('s2', 'H1', 'H2', 'b2'), edit('s1', 'H0', 'H1', 'b1')]
+        const observed = new Map([['a.md', file('H3')]])
+        expect(classifyFolderUndo(steps, observed, blobOk, 'all').map((c) => c.status)).toEqual(['conflict', 'ok'])
+        const anyway = planFolderUndo(classifyFolderUndo(steps, observed, blobOk, 'restore-anyway'), observed)
+        expect(anyway.actions).toMatchObject([{ kind: 'replace', expect: 'H3', target: 'H0', targetKey: 'b1' }])
+    })
+
+    test('skip: the conflicting step and every older step on its paths are skipped and nothing is written', () => {
+        const steps = [edit('s2', 'H1', 'H2', 'b2'), edit('s1', 'H0', 'H1', 'b1')]
+        const observed = new Map([['a.md', file('H3')]])
+        const classified = classifyFolderUndo(steps, observed, blobOk, 'skip')
+        expect(classified.map((c) => [c.status, c.executes])).toEqual([['conflict', false], ['chained', false]])
+        const plan = planFolderUndo(classified, observed)
+        expect(plan.actions).toEqual([])
+        expect(plan.skipped).toEqual([{ rel: 'a.md', reason: 'chained' }])
+    })
+
+    test('a step that is ok stays executed under skip while the older one is skipped (interior break)', () => {
+        const steps = [edit('s2', 'H5', 'H6', 'b2'), edit('s1', 'H0', 'H1', 'b1')]
+        const observed = new Map([['a.md', file('H6')]])
+        const classified = classifyFolderUndo(steps, observed, blobOk, 'skip')
+        expect(classified.map((c) => [c.status, c.executes])).toEqual([['ok', true], ['conflict', false]])
+        expect(planFolderUndo(classified, observed).actions).toMatchObject([{ target: 'H5', targetKey: 'b2' }])
+    })
+
+    test('a blocked path is never absent and no choice executes it', () => {
+        const steps = [edit('s1', 'H0', 'H1', 'b1')]
+        const observed = new Map<string, Observed>([['a.md', { kind: 'blocked' }]])
+        for (const decision of ['all', 'restore-anyway', 'skip'] as const) {
+            const classified = classifyFolderUndo(steps, observed, blobOk, decision)
+            expect(classified[0].status).toBe('blocked')
+            if (decision !== 'all') {
+                expect(planFolderUndo(classified, observed).actions).toEqual([])
+            }
+        }
+    })
+
+    test('a missing undo copy makes a step unrestorable even when it matches', () => {
+        const observed = new Map([['a.md', file('H1')]])
+        expect(classifyFolderUndo([edit('s1', 'H0', 'H1', null)], observed, blobOk, 'all')[0].status).toBe('unrestorable')
+        expect(classifyFolderUndo([edit('s1', 'H0', 'H1', 'zz')], observed, blobOk, 'all')[0].status).toBe('unrestorable')
+    })
+
+    test('a conflicting step over the copy limit is skip-only; a matching step over it proceeds without a copy', () => {
+        const big = file('H3', FOLDER_UNDO_BLOB_MAX + 1)
+        const conflict = classifyFolderUndo([edit('s1', 'H0', 'H1', 'b1')], new Map([['a.md', big]]), blobOk, 'restore-anyway')
+        expect(conflict[0]).toMatchObject({ status: 'too-large', executes: false })
+        const matching = file('H1', FOLDER_UNDO_BLOB_MAX + 1)
+        const plan = planFolderUndo(classifyFolderUndo([edit('s1', 'H0', 'H1', 'b1')], new Map([['a.md', matching]]), blobOk, 'all'), new Map([['a.md', matching]]))
+        expect(plan.actions).toMatchObject([{ kind: 'replace', noCopy: true }])
+    })
+
+    test('a target equal to the observed state is a mark, not a call', () => {
+        const steps = [edit('s2', 'H1', 'absent', 'b2'), edit('s1', 'absent', 'H1', null)]
+        const observed = new Map([['a.md', { kind: 'absent' } as Observed]])
+        const plan = planFolderUndo(classifyFolderUndo(steps, observed, blobOk, 'all'), observed)
+        expect(plan.actions).toEqual([])
+        expect(plan.marks).toEqual([{ rel: 'a.md', hash: 'absent', undoOf: ['s1', 's2'] }])
+        expect(plan.total).toBe(1)
+    })
+
+    test('a create is a delete, a delete a create, and a create takes the target step\'s mode', () => {
+        const created: PlanStep = { id: 'c', effects: [{ id: 'c', path: 'n.md', before: 'absent', after: 'H1', blobKey: null, mode: null }] }
+        const deleted: PlanStep = { id: 'd', effects: [{ id: 'd', path: 'g.md', before: 'H0', after: 'absent', blobKey: 'b1', mode: 0o755 }] }
+        const observed = new Map<string, Observed>([['n.md', file('H1')], ['g.md', { kind: 'absent' }]])
+        const plan = planFolderUndo(classifyFolderUndo([deleted, created], observed, blobOk, 'all'), observed)
+        expect(plan.actions).toMatchObject([
+            { kind: 'create', rel: 'g.md', expect: 'absent', target: 'H0', mode: 0o755 },
+            { kind: 'delete', rel: 'n.md', expect: 'H1', targetKey: null },
+        ])
+    })
+
+    test('actions run creates, then replaces, then deletes, each in UTF-8 byte order (not UTF-16)', () => {
+        expect(compareUtf8('！.md', '\u{1F600}.md')).toBeLessThan(0)
+        expect(['\u{1F600}.md', '！.md'].sort()).toEqual(['\u{1F600}.md', '！.md'])
+        const steps: PlanStep[] = ['\u{1F600}.md', '！.md', 'b.md'].map((path, index) => ({
+            id: `s${index}`, effects: [{ id: `s${index}`, path, before: 'H0', after: 'absent', blobKey: 'b1', mode: null }],
+        }))
+        const observed = new Map<string, Observed>(steps.map((step) => [step.effects[0].path, { kind: 'absent' }]))
+        const plan = planFolderUndo(classifyFolderUndo(steps, observed, blobOk, 'all'), observed)
+        expect(plan.actions.map((action) => action.rel)).toEqual(['b.md', '！.md', '\u{1F600}.md'])
+    })
+
+    test('a move is two effects: a create of the source and a delete of the destination', () => {
+        const move: PlanStep = {
+            id: 'm', effects: [
+                { id: 'm', path: 'a.md', before: 'H0', after: 'absent', blobKey: 'b1', mode: null },
+                { id: 'm', path: 'b.md', before: 'absent', after: 'H0', blobKey: null, mode: null },
+            ],
+        }
+        const observed = new Map<string, Observed>([['a.md', { kind: 'absent' }], ['b.md', file('H0')]])
+        const plan = planFolderUndo(classifyFolderUndo([move], observed, blobOk, 'all'), observed)
+        expect(plan.actions.map((action) => [action.kind, action.rel])).toEqual([['create', 'a.md'], ['delete', 'b.md']])
+    })
+
+    test('extras are listed in the undoOf of the path they overwrote, and in a mark', () => {
+        const observed = new Map([['a.md', file('H2')]])
+        const plan = planFolderUndo(classifyFolderUndo([edit('s1', 'H0', 'H2', 'b1')], observed, blobOk, 'all'), observed, [{ path: 'a.md', id: 's2' }])
+        expect(plan.actions[0].undoOf).toEqual(['s1', 's2'])
+    })
+})
+
+describe('caps, trim and sweep', () => {
+    function many(count: number, over: Partial<FolderUndoEntry> = {}): FolderUndoEntry[] {
+        return Array.from({ length: count }, (_x, index) => entry({ id: `e${index}`, op: 'create', rel: `f${index}.md`, at: 10 + index, ...over }))
+    }
+
+    test('the 51st entry evicts the oldest done one', () => {
+        expect(selectCaps({ v: 1, entries: many(51) }, new Set())).toEqual(['e0'])
+    })
+
+    test('over 50 MiB evicts oldest first until under', () => {
+        const entries = many(3, { size: 30 * 1024 * 1024 })
+        expect(selectCaps({ v: 1, entries }, new Set())).toEqual(['e0', 'e1'])
+    })
+
+    test('marks are not counted and an orphaned mark goes', () => {
+        const entries = [...many(50), entry({ id: 'k1', op: 'mark', rel: 'zz.md', undoOf: ['gone'] })]
+        expect(selectCaps({ v: 1, entries }, new Set())).toEqual(['k1'])
+    })
+
+    test('a protected entry is never evicted; with only protected entries the caps stay exceeded', () => {
+        const entries = many(51)
+        expect(selectCaps({ v: 1, entries }, new Set(['e0']))).toEqual(['e1'])
+        expect(selectCaps({ v: 1, entries }, new Set(entries.map((e) => e.id)))).toEqual([])
+    })
+
+    test('done entries go before pending ones that are not protected (E1)', () => {
+        const entries = [entry({ id: 'p0', op: 'create', rel: 'p.md', state: 'pending', at: 1 }), ...many(50, { at: 100 })]
+        expect(selectCaps({ v: 1, entries }, new Set())).toEqual(['e0'])
+        const onlyPending = many(51, { state: 'pending' })
+        expect(selectCaps({ v: 1, entries: onlyPending }, new Set())).toEqual(['e0'])
+    })
+
+    test('an undo entry stays while a step it reverses remains, and goes once they are gone', () => {
+        const entries = [
+            entry({ id: 'u', op: 'replace', rel: 'a.md', undoOf: ['e5'], at: 1, run: 'u-1' }),
+            ...many(50, { at: 100 }),
+        ]
+        expect(selectCaps({ v: 1, entries }, new Set(['e0', 'e1']))).toEqual(['e2'])
+        expect(selectCaps({ v: 1, entries: [entries[0], ...many(50, { at: 100 }).slice(10)] }, new Set())).toEqual([])
+    })
+
+    test('the trim drops entries over 30 days as a fixed point and skips the protected set', () => {
+        const now = 1_900_000_000_000
+        const old = now - (FOLDER_UNDO_CAPS.days + 1) * DAY
+        const entries = [
+            entry({ id: 's', op: 'create', rel: 'a.md', at: old }),
+            entry({ id: 'u', op: 'delete', rel: 'a.md', undoOf: ['s'], at: old + 1, run: 'u-1' }),
+            entry({ id: 'f', op: 'create', rel: 'f.md', at: now }),
+            entry({ id: 'pin', op: 'create', rel: 'p.md', at: old }),
+        ]
+        expect(selectTrim({ v: 1, entries }, now, new Set(['pin']))).toEqual(['s', 'u'])
+    })
+
+    test('the sweep deletes an unreferenced blob over one hour old and keeps the rest', () => {
+        const now = 1_900_000_000_000
+        const oldId = newEntryId(now - 2 * 3_600_000, 'a'.repeat(16))
+        const freshId = newEntryId(now - 60_000, 'b'.repeat(16))
+        const usedId = newEntryId(now - 5 * 3_600_000, 'c'.repeat(16))
+        const keys = [`consent/folder-undo/p-${oldId}`, `consent/folder-undo/p-${freshId}`, `consent/folder-undo/p-${usedId}`, 'consent/folder-undo/p-zz zz']
+        const index = { v: 1 as const, entries: [entry({ id: usedId, op: 'replace', rel: 'a.md', preKey: keys[2] })] }
+        expect(selectSweep(keys, index, now)).toEqual([keys[0]])
+    })
+})

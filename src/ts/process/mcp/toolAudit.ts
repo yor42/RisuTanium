@@ -30,8 +30,8 @@ const SERVER_MAX_POINTS = 128
 const WRITE_ATTEMPTS = 3
 const DEBOUNCE_MS = 1000
 
-export type AuditDecision = 'once' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped'
-export type AuditSource = 'dialog' | 'grant' | 'run' | 'server' | 'restore' | 'settings' | 'slot'
+export type AuditDecision = 'once' | 'always' | 'run' | 'server' | 'deny' | 'refused' | 'stopped' | 'covered' | 'expired' | 'revoked' | 'auto' | 'restore' | 'restore-stopped' | 'undone'
+export type AuditSource = 'dialog' | 'grant' | 'run' | 'server' | 'restore' | 'settings' | 'slot' | 'undo'
 export type AuditWhy = 'no-server' | 'unadvertised' | 'no-workspace' | 'no-folder' | 'deny-list' | 'floor' | 'folder-missing' | 'audit-unwritable' | 'hook'
 export type AuditMode = 'utility' | 'hybrid' | 'rp'
 
@@ -98,6 +98,11 @@ let launchId = randomHex(4)
 let seqCounter = 0
 /** A short id per run, kept here so the run's state gets no new field. */
 const runIds = new WeakMap<ToolLoopState, string>()
+
+/** The audit run id of a run's state: the `run` of its audit entries and of its folder journal entries. */
+export function auditRunId(state: ToolLoopState | undefined): string | null {
+    return runIdOf(state)
+}
 
 function runIdOf(state: ToolLoopState | undefined): string | null {
     if (state === undefined) {
