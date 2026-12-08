@@ -3,7 +3,7 @@ import type { Database, character, groupChat } from '../database.svelte'
 import type { CommitRequest } from './commit'
 import {
     acknowledgedBytesOf, acknowledgedPlainSteps, builtCommitOf, characterContentMatches, characterMatchesAcknowledged, CodecInputError, entryLiveFieldsOf, IDENTITY, isColdStub,
-    movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, verdictBaseOf,
+    movable, overlayLeavesEntry, overlayStub, planScopedEncode, plainObject, previousEntriesOf, previousFrom, runSteps, runStepsYielding, sameJsonValue, sameVerdictBasis, verdictBaseOf,
     type AcknowledgedVerdict, type ChatDraftsMemo, type EncodedTree, type OverlaidFields, type EncodeScope, type ListDerivation, type PreviousEncoding, type ReusableUnit,
     type ScopedPlan, type SkippedCharacter, type Steps, type StepWaits, type VerdictBase,
 } from './codec'
@@ -171,8 +171,9 @@ export interface SaveEncoder {
      * encoding keeps its plain JSON tree (the value `toPlainJson` read) and its live `type`; the next visit that reads
      * a tree equal to it, with the same prologue result, answers the primitive's `clean` without re-deriving. The
      * verdict of the primitive is a function of that tree, the live `type`, the acknowledged encoding and the
-     * encoder's constants, so equal inputs give an equal verdict. Every replacement of the acknowledged encoding and
-     * every pending attempt drops all shadows.
+     * encoder's constants, so equal inputs give an equal verdict. An acknowledgement keeps the shadow of a character
+     * whose verdict basis (`sameVerdictBasis`) is unchanged and drops the others; every other replacement of the
+     * acknowledged encoding and every pending attempt drops all shadows.
      */
     verdictOf(slot: character | groupChat): AcknowledgedVerdict
     /**
@@ -302,8 +303,12 @@ function movedFieldsMatch(slot: character | groupChat, entry: ShardEntry, names:
     return true
 }
 
-/** The largest charge one character's shadow may have, and the most all shadows together may be charged. Engineering constants, not settings. */
-export const SHADOW_CHARACTER_CAP = 16 * 1024 * 1024
+/**
+ * The largest charge one character's shadow may have, and the most all shadows together may be charged. A character
+ * may use the whole budget, so the cap equals it: a character over the budget is derived on every visit. Engineering
+ * constants, not settings.
+ */
+export const SHADOW_CHARACTER_CAP = 64 * 1024 * 1024
 export const SHADOW_TOTAL_BUDGET = 64 * 1024 * 1024
 
 /**
@@ -487,7 +492,8 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
     manifestKeyOf(previous)
 
     // The value shadows (see `SaveEncoder.verdictOf`), by `chaId`. They belong to one acknowledged encoding: `shadowOf`
-    // is the one they were taken against, and `resetShadows` runs wherever `previous` is replaced or `pending` is set.
+    // is the one they were taken against. `resetShadows` runs wherever `previous` is replaced or `pending` is set, except
+    // an acknowledgement, which `rebaseShadows` moves to the new encoding keeping the shadows whose verdict basis is equal.
     const shadows = new Map<string, VerdictShadow>()
     let shadowOf: PreviousEncoding = previous
     let shadowsCharged = 0
@@ -523,6 +529,28 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
         shadows.clear()
         shadowsCharged = 0
         shadowOf = previous
+    }
+
+    /**
+     * Moves the shadows from the acknowledged encoding `from` to the current one, dropping the shadow of every character
+     * whose verdict basis differs. A kept shadow keeps its charge: an equal entry names equal units. Any fault falls
+     * back to dropping every shadow, so a landed commit is never turned into a thrown pass.
+     */
+    function rebaseShadows(from: PreviousEncoding): void {
+        try {
+            if (shadowOf !== from) {
+                resetShadows()
+                return
+            }
+            for (const chaId of [...shadows.keys()]) {
+                if (!sameVerdictBasis(from, previous, chaId)) {
+                    dropShadow(chaId)
+                }
+            }
+            shadowOf = previous
+        } catch {
+            resetShadows()
+        }
     }
 
     /** Keeps the clean character's tree when admission allows; a character's earlier shadow is gone either way. */
@@ -683,7 +711,7 @@ export function createSaveEncoder(options: SaveEncoderOptions): SaveEncoder {
                     adopt(previousFrom(built))
                     const acknowledgeMs = MEASURE && split !== null ? split.now() - acknowledgeStarted : 0
                     pending = null
-                    resetShadows()
+                    rebaseShadows(base)
                     if (MEASURE) {
                         noteSavePassCommit(request, built.units, split === null ? null : { split, acknowledgeMs, entities: built.index.entities })
                     }
