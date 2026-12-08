@@ -73,7 +73,7 @@ vi.mock('./HomeLibrary.svelte', () => ({ default: (_anchor: Comment) => {} }))
 import HomeShell from './HomeShell.svelte'
 import HomeShellKeyHarness from './HomeShellKeyHarness.svelte'
 import { openHomeLibrary, startHomeView } from './homeView.svelte'
-import { DBState, OpenRealmStore, sideBarStore } from 'src/ts/stores.svelte'
+import { DBState, OpenRealmStore, PlaygroundStore, selectedCharID, sideBarStore } from 'src/ts/stores.svelte'
 import { ColorSchemeTypeStore } from 'src/ts/gui/surfaceTone'
 import NexusBootScreen from 'src/lib/Nexus/boot/NexusBootScreen.svelte'
 
@@ -220,6 +220,29 @@ describe('HomeShell layout', () => {
         expect(bar!.querySelector('[data-part="home-brand"]')).not.toBeNull()
         expect(bar!.querySelector('fieldset')).not.toBeNull()
         expect(bar!.contains(chipOf(root))).toBe(true)
+    })
+
+    test('T-A2d: mid and wide offer a Playground button in the content, outside the top bar; it opens the Playground menu', () => {
+        const playgroundButtonOf = (root: HTMLElement) => Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === language.playground.playground) ?? null
+        for (const width of [900, 1400]) {
+            const root = mountShellAt(width)
+            const button = playgroundButtonOf(root)
+            expect(button).not.toBeNull()
+            expect(topBarOf(root)!.contains(button)).toBe(false)
+            expect(landingOf(root)!.contains(button)).toBe(true)
+            selectedCharID.set(5)
+            PlaygroundStore.set(0)
+            button!.click()
+            expect(get(PlaygroundStore)).toBe(1)
+            expect(get(selectedCharID)).toBe(-1)
+            PlaygroundStore.set(0)
+        }
+    })
+
+    test('T-A2e: the phone landing has no Playground button in the content; the drawer carries it', () => {
+        const root = mountShellAt(390)
+        const inContent = Array.from(root.querySelectorAll('button')).filter((b) => b.textContent?.trim() === language.playground.playground)
+        expect(inContent).toEqual([])
     })
 
     test('T-A2c: mid puts brand, chip, switcher and wide puts brand, switcher, chip, matching visual order; the phone order is in T-S6-40', () => {
