@@ -1,0 +1,5 @@
+fast frag, cap only                  | status 4 not enough memory | linearEnd=259MiB | 6671 ms | refusedByBound=0
+fast frag, bound 128 MiB             | status 4 not enough memory | linearEnd=150MiB | 1068 ms | refusedByBound=2
+accumulator 24 MiB, cap only         | status 4 not enough memory | linearEnd=66MiB | 233 ms | refusedByBound=0
+accumulator 24 MiB, bound 128 MiB    | status 4 not enough memory | linearEnd=66MiB | 233 ms | refusedByBound=0
+churn 8 MiB, bound 128 MiB           | status 0 finished:8388608 | linearEnd=33MiB | 1953 ms | refusedByBound=0

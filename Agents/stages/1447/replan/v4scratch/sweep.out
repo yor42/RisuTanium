@@ -1,0 +1,44 @@
+lines x5000                              v4   | ok s 105191                        | maxUsed=1.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 45 ms
+lines x7000                              v4   | ok s 149191                        | maxUsed=1.3 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 65 ms
+lines x10000                             v4   | ok s 215192                        | maxUsed=2.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 121 ms
+lines x20000                             v4   | ok s 445192                        | maxUsed=4.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 413 ms
+rows 100 B x6000                         v4   | ok s 628893                        | maxUsed=4.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 154 ms
+rows 600 B x2000                         v4   | ok s 1208893                       | maxUsed=8.1 end=19.3MiB peak=19.3MiB refH=0 refL=0 preMax=1536 growth=1 viol=0 maxPad=0 | 83 ms
+rows 2 KiB x1000                         v4   | ok s 2051893                       | maxUsed=13.7 end=19.3MiB peak=19.3MiB refH=0 refL=0 preMax=1536 growth=1 viol=0 maxPad=0 | 102 ms
+rows 5 KB x600                           v4   | ok s 3002292                       | maxUsed=17.1 end=40.0MiB peak=40.0MiB refH=0 refL=0 preMax=1536 growth=5 viol=0 maxPad=0 | 142 ms
+rows 20 KB x300                          v4   | ok s 6001092                       | maxUsed=31.9 end=69.2MiB peak=69.2MiB refH=5 refL=0 preMax=1536 growth=8 viol=0 maxPad=0 | 153 ms
+two growing texts x4000                  v4   | ok s 97786                         | maxUsed=0.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 10 ms
+format with key table x6000              v4   | ok s 82893                         | maxUsed=1.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 42 ms
+csv parse and rebuild x3000              v4   | ok s 65201                         | maxUsed=2.3 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 38 ms
+json-like serializer x3000               v4   | ok s 181573                        | maxUsed=2.6 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 89 ms
+gsub loop on 63 KB with history          v4   | ok s 63400                         | maxUsed=0.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 87 ms
+char by char 60k with marks              v4   | ok s 60000                         | maxUsed=5.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 421 ms
+word count unique words x20000           v4   | ok s 35557                         | maxUsed=5.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 46 ms
+100k small objects then report           v4   | ok s 27555                         | maxUsed=25.9 end=48.0MiB peak=48.0MiB refH=0 refL=0 preMax=1536 growth=6 viol=0 maxPad=0 | 197 ms
+sliding window plus text x8000           v4   | ok s 190893                        | maxUsed=0.9 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 34 ms
+table.concat control x20000              v4   | ok s 445191                        | maxUsed=2.7 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 28 ms
+live 25 MiB in 5 strings + 3 MiB churn   v4   | status 4 not enough memory         | maxUsed=31.0 end=59.2MiB peak=59.2MiB refH=2 refL=0 preMax=1536 growth=6 viol=0 maxPad=0 | 167 ms
+live 3 x 9 MiB                           v4   | status 4 not enough memory         | maxUsed=27.0 end=49.1MiB peak=49.1MiB refH=2 refL=0 preMax=1536 growth=3 viol=0 maxPad=0 | 113 ms
+churn 8 MiB x60                          v4   | ok s 8388608                       | maxUsed=24.0 end=41.1MiB peak=41.1MiB refH=58 refL=0 preMax=1536 growth=2 viol=0 maxPad=0 | 2633 ms
+12 MiB by .. per-iteration piece         v4   | ok s 12582912                      | maxUsed=24.0 end=54.4MiB peak=54.4MiB refH=0 refL=0 preMax=1536 growth=3 viol=0 maxPad=0 | 254 ms
+12 MiB by .. hoisted piece               v4   | ok s 12582912                      | maxUsed=32.0 end=60.3MiB peak=60.3MiB refH=35 refL=0 preMax=1536 growth=6 viol=0 maxPad=0 | 189 ms
+accumulator pinned rows x2000            v4   | ok s 8192000                       | maxUsed=32.0 end=49.3MiB peak=49.3MiB refH=92 refL=0 preMax=1536 growth=6 viol=0 maxPad=0 | 1135 ms
+table 1e6 ints                           v4   | ok s 1000000                       | maxUsed=16.0 end=33.1MiB peak=33.1MiB refH=0 refL=0 preMax=1536 growth=2 viol=0 maxPad=0 | 26 ms
+1 MiB text by 1 KiB with index           v4   | ok s 1048576                       | maxUsed=5.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 40 ms
+4 MiB text by 4 KiB with index           v4   | ok s 4194304                       | maxUsed=20.0 end=40.3MiB peak=40.3MiB refH=0 refL=0 preMax=1536 growth=5 viol=0 maxPad=0 | 262 ms
+pin 400 B x1000 (gate1r3)                v4   | ok s 403893                        | maxUsed=2.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 14 ms
+pin 400 B x6000 (gate1r3)                v4   | ok s 2428893                       | maxUsed=11.9 end=48.0MiB peak=48.0MiB refH=0 refL=0 preMax=1536 growth=6 viol=0 maxPad=0 | 737 ms
+staircase (adv2 stair.lua) under runner  v4   | status 4 not enough memory         | maxUsed=32.0 end=119.6MiB peak=119.6MiB refH=2 refL=2 preMax=1536 growth=11 viol=0 maxPad=0 | 501 ms
+churn x60 at linear 40 MiB               v4   | status 4 not enough memory         | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 growth=1 viol=0 maxPad=0 | 97 ms
+caught churn, return kept                v4   | ok s kept                          | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 growth=1 viol=0 maxPad=0 | 65 ms
+caught churn, return 7                   v4   | ok s 7                             | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 growth=1 viol=0 maxPad=0 | 68 ms
+caught churn, return new text            v4   | ok s after:false:not enough memory | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 growth=1 viol=0 maxPad=0 | 70 ms
+caught churn, retry 8 MiB                v4   | status 4 not enough memory         | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=4 preMax=1536 growth=1 viol=0 maxPad=0 | 132 ms
+caught churn, error(e, 0)                v4   | status 4 not enough memory         | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 growth=1 viol=0 maxPad=0 | 96 ms
+caught churn, error(e)                   v4   | status 2 script:1: not enough memory | maxUsed=16.0 end=25.1MiB peak=25.1MiB refH=0 refL=2 preMax=1536 growth=1 viol=0 maxPad=0 | 90 ms
+control 2+2                              v4   | ok s 4                             | maxUsed=0.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 1 ms
+uncaught 40 MiB                          v4   | status 4 not enough memory         | maxUsed=0.0 end=16.0MiB peak=16.0MiB refH=1 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 0 ms
+pcall 40 MiB then return                 v4   | ok s survived:false:not enough memory | maxUsed=0.0 end=16.0MiB peak=16.0MiB refH=1 refL=0 preMax=1536 growth=0 viol=0 maxPad=0 | 0 ms
+rep 15 MiB                               v4   | ok s 15728640                      | maxUsed=30.0 end=33.1MiB peak=33.1MiB refH=0 refL=0 preMax=1536 growth=2 viol=0 maxPad=0 | 78 ms
+rep 16 MiB                               v4   | status 4 not enough memory         | maxUsed=16.0 end=19.3MiB peak=19.3MiB refH=2 refL=0 preMax=1536 growth=1 viol=0 maxPad=0 | 78 ms
+error 8 MiB text                         v4   | status 2 script:1: eeeeeeeeeeeeeeeeeeeeeeeeeeeeee | maxUsed=16.0 end=41.1MiB peak=41.1MiB refH=0 refL=0 preMax=1536 growth=2 viol=0 maxPad=0 | 35 ms

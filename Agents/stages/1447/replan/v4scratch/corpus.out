@@ -1,0 +1,60 @@
+lines x5000                              v4   | ok s 105191                        | maxUsed=1.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 37 ms
+lines x5000                              m64  | ok s 105191                        | maxUsed=1.0 end=27.8MiB peak=27.8MiB refH=0 refL=0 preMax=1536 | 41 ms
+lines x7000                              v4   | ok s 149191                        | maxUsed=1.3 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 58 ms
+lines x7000                              m64  | status 4 not enough memory         | maxUsed=1.3 end=119.6MiB peak=119.6MiB refH=0 refL=2 preMax=1536 | 75 ms
+lines x10000                             v4   | ok s 215192                        | maxUsed=2.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 76 ms
+lines x10000                             m64  | status 4 not enough memory         | maxUsed=1.1 end=119.6MiB peak=119.6MiB refH=0 refL=2 preMax=1536 | 64 ms
+lines x20000                             v4   | ok s 445192                        | maxUsed=4.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 285 ms
+lines x20000                             m64  | status 4 not enough memory         | maxUsed=1.1 end=119.6MiB peak=119.6MiB refH=0 refL=2 preMax=1536 | 67 ms
+rows 100 B x6000                         v4   | ok s 628893                        | maxUsed=4.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 82 ms
+rows 100 B x6000                         m64  | ok s 628893                        | maxUsed=4.4 end=33.3MiB peak=33.3MiB refH=0 refL=0 preMax=1536 | 85 ms
+rows 600 B x2000                         v4   | ok s 1208893                       | maxUsed=8.1 end=19.3MiB peak=19.3MiB refH=0 refL=0 preMax=1536 | 55 ms
+rows 600 B x2000                         m64  | ok s 1208893                       | maxUsed=8.1 end=27.8MiB peak=27.8MiB refH=0 refL=0 preMax=1536 | 53 ms
+rows 2 KiB x1000                         v4   | ok s 2051893                       | maxUsed=13.7 end=19.3MiB peak=19.3MiB refH=0 refL=0 preMax=1536 | 70 ms
+rows 2 KiB x1000                         m64  | ok s 2051893                       | maxUsed=13.7 end=27.8MiB peak=27.8MiB refH=0 refL=0 preMax=1536 | 72 ms
+rows 5 KB x600                           v4   | ok s 3002292                       | maxUsed=17.1 end=40.0MiB peak=40.0MiB refH=0 refL=0 preMax=1536 | 81 ms
+rows 5 KB x600                           m64  | ok s 3002292                       | maxUsed=17.1 end=27.8MiB peak=27.8MiB refH=0 refL=0 preMax=1536 | 66 ms
+rows 20 KB x300                          v4   | ok s 6001092                       | maxUsed=31.9 end=69.2MiB peak=69.2MiB refH=5 refL=0 preMax=1536 | 86 ms
+rows 20 KB x300                          m64  | ok s 6001092                       | maxUsed=31.9 end=83.1MiB peak=83.1MiB refH=5 refL=0 preMax=1536 | 99 ms
+two growing texts x4000                  v4   | ok s 97786                         | maxUsed=0.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 11 ms
+two growing texts x4000                  m64  | ok s 97786                         | maxUsed=0.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 9 ms
+format with key table x6000              v4   | ok s 82893                         | maxUsed=1.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 28 ms
+format with key table x6000              m64  | status 4 not enough memory         | maxUsed=0.9 end=119.6MiB peak=119.6MiB refH=0 refL=2 preMax=1536 | 56 ms
+csv parse and rebuild x3000              v4   | ok s 65201                         | maxUsed=2.3 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 24 ms
+csv parse and rebuild x3000              m64  | ok s 65201                         | maxUsed=2.3 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 21 ms
+json-like serializer x3000               v4   | ok s 181573                        | maxUsed=2.6 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 52 ms
+json-like serializer x3000               m64  | ok s 181573                        | maxUsed=2.6 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 53 ms
+gsub loop on 63 KB with history          v4   | ok s 63400                         | maxUsed=0.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 58 ms
+gsub loop on 63 KB with history          m64  | ok s 63400                         | maxUsed=0.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 56 ms
+char by char 60k with marks              v4   | ok s 60000                         | maxUsed=5.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 282 ms
+char by char 60k with marks              m64  | ok s 60000                         | maxUsed=5.4 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 265 ms
+word count unique words x20000           v4   | ok s 35557                         | maxUsed=5.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 22 ms
+word count unique words x20000           m64  | ok s 35557                         | maxUsed=5.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 29 ms
+100k small objects then report           v4   | ok s 27555                         | maxUsed=25.9 end=48.0MiB peak=48.0MiB refH=0 refL=0 preMax=1536 | 146 ms
+100k small objects then report           m64  | ok s 27555                         | maxUsed=25.9 end=33.3MiB peak=33.3MiB refH=0 refL=0 preMax=1536 | 134 ms
+sliding window plus text x8000           v4   | ok s 190893                        | maxUsed=0.9 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 23 ms
+sliding window plus text x8000           m64  | ok s 190893                        | maxUsed=0.9 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 26 ms
+table.concat control x20000              v4   | ok s 445191                        | maxUsed=2.7 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 14 ms
+table.concat control x20000              m64  | ok s 445191                        | maxUsed=2.7 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 19 ms
+live 25 MiB in 5 strings + 3 MiB churn   v4   | status 4 not enough memory         | maxUsed=31.0 end=59.2MiB peak=59.2MiB refH=2 refL=0 preMax=1536 | 113 ms
+live 25 MiB in 5 strings + 3 MiB churn   m64  | status 4 not enough memory         | maxUsed=31.0 end=40.0MiB peak=40.0MiB refH=2 refL=0 preMax=1536 | 151 ms
+live 3 x 9 MiB                           v4   | status 4 not enough memory         | maxUsed=27.0 end=49.1MiB peak=49.1MiB refH=2 refL=0 preMax=1536 | 122 ms
+live 3 x 9 MiB                           m64  | status 4 not enough memory         | maxUsed=27.0 end=28.1MiB peak=28.1MiB refH=2 refL=0 preMax=1536 | 95 ms
+churn 8 MiB x60                          v4   | ok s 8388608                       | maxUsed=24.0 end=41.1MiB peak=41.1MiB refH=58 refL=0 preMax=1536 | 1650 ms
+churn 8 MiB x60                          m64  | ok s 8388608                       | maxUsed=24.0 end=25.1MiB peak=25.1MiB refH=58 refL=0 preMax=1536 | 2000 ms
+12 MiB by .. per-iteration piece         v4   | ok s 12582912                      | maxUsed=24.0 end=54.4MiB peak=54.4MiB refH=0 refL=0 preMax=1536 | 165 ms
+12 MiB by .. per-iteration piece         m64  | ok s 12582912                      | maxUsed=24.0 end=46.9MiB peak=46.9MiB refH=0 refL=0 preMax=1536 | 154 ms
+12 MiB by .. hoisted piece               v4   | ok s 12582912                      | maxUsed=32.0 end=60.3MiB peak=60.3MiB refH=35 refL=0 preMax=1536 | 99 ms
+12 MiB by .. hoisted piece               m64  | ok s 12582912                      | maxUsed=32.0 end=57.6MiB peak=57.6MiB refH=35 refL=0 preMax=1536 | 108 ms
+accumulator pinned rows x2000            v4   | ok s 8192000                       | maxUsed=32.0 end=49.3MiB peak=49.3MiB refH=92 refL=0 preMax=1536 | 570 ms
+accumulator pinned rows x2000            m64  | ok s 8192000                       | maxUsed=32.0 end=48.0MiB peak=48.0MiB refH=92 refL=0 preMax=1536 | 635 ms
+table 1e6 ints                           v4   | ok s 1000000                       | maxUsed=16.0 end=33.1MiB peak=33.1MiB refH=0 refL=0 preMax=1536 | 12 ms
+table 1e6 ints                           m64  | ok s 1000000                       | maxUsed=16.0 end=33.1MiB peak=33.1MiB refH=0 refL=0 preMax=1536 | 12 ms
+1 MiB text by 1 KiB with index           v4   | ok s 1048576                       | maxUsed=5.1 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 28 ms
+1 MiB text by 1 KiB with index           m64  | status 4 not enough memory         | maxUsed=2.5 end=119.6MiB peak=119.6MiB refH=0 refL=2 preMax=1536 | 31 ms
+4 MiB text by 4 KiB with index           v4   | ok s 4194304                       | maxUsed=20.0 end=40.3MiB peak=40.3MiB refH=0 refL=0 preMax=1536 | 173 ms
+4 MiB text by 4 KiB with index           m64  | ok s 4194304                       | maxUsed=20.0 end=48.0MiB peak=48.0MiB refH=0 refL=0 preMax=1536 | 171 ms
+pin 400 B x1000 (gate1r3)                v4   | ok s 403893                        | maxUsed=2.0 end=16.0MiB peak=16.0MiB refH=0 refL=0 preMax=1536 | 7 ms
+pin 400 B x1000 (gate1r3)                m64  | status 4 not enough memory         | maxUsed=1.4 end=119.6MiB peak=119.6MiB refH=0 refL=2 preMax=1536 | 28 ms
+pin 400 B x6000 (gate1r3)                v4   | ok s 2428893                       | maxUsed=11.9 end=48.0MiB peak=48.0MiB refH=0 refL=0 preMax=1536 | 534 ms
+pin 400 B x6000 (gate1r3)                m64  | status 4 not enough memory         | maxUsed=1.4 end=119.6MiB peak=119.6MiB refH=0 refL=2 preMax=1536 | 33 ms

@@ -1,0 +1,84 @@
+lines x5000 (105 KB)                     pow2s     | ok       maxUsed=  1.0 peak=  16.0MiB refH=   0 refL=0 |     28 ms
+lines x5000 (105 KB)                     pow2k     | ok       maxUsed=  1.0 peak=  16.0MiB refH=   0 refL=0 |     23 ms
+lines x5000 (105 KB)                     pow2x     | ok       maxUsed=  1.0 peak=  27.8MiB refH=   0 refL=0 |     28 ms
+lines x7000                              pow2s     | ok       maxUsed=  1.3 peak=  16.0MiB refH=   0 refL=0 |     41 ms
+lines x7000                              pow2k     | ok       maxUsed=  1.3 peak=  16.0MiB refH=   0 refL=0 |     36 ms
+lines x7000                              pow2x     | ok       maxUsed=  1.3 peak=  27.8MiB refH=   0 refL=0 |     53 ms
+lines x10000 (215 KB)                    pow2s     | ok       maxUsed=  2.0 peak=  16.0MiB refH=   0 refL=0 |     73 ms
+lines x10000 (215 KB)                    pow2k     | ok       maxUsed=  2.0 peak=  16.0MiB refH=   0 refL=0 |     66 ms
+lines x10000 (215 KB)                    pow2x     | ok       maxUsed=  2.0 peak=  27.8MiB refH=   0 refL=0 |     77 ms
+lines x20000 (450 KB)                    pow2s     | ok       maxUsed=  4.1 peak=  16.0MiB refH=   0 refL=0 |    276 ms
+lines x20000 (450 KB)                    pow2k     | ok       maxUsed=  4.1 peak=  16.0MiB refH=   0 refL=0 |    299 ms
+lines x20000 (450 KB)                    pow2x     | ok       maxUsed=  4.1 peak=  33.3MiB refH=   0 refL=0 |    321 ms
+rows 100 B x6000                         pow2s     | ok       maxUsed=  4.4 peak=  16.0MiB refH=   0 refL=0 |     81 ms
+rows 100 B x6000                         pow2k     | ok       maxUsed=  4.4 peak=  16.0MiB refH=   0 refL=0 |     73 ms
+rows 100 B x6000                         pow2x     | ok       maxUsed=  4.4 peak=  16.0MiB refH=   0 refL=0 |     78 ms
+rows 600 B x2000                         pow2s     | ok       maxUsed=  8.1 peak=  23.1MiB refH=   0 refL=0 |     57 ms
+rows 600 B x2000                         pow2k     | ok       maxUsed=  8.1 peak=  16.0MiB refH=   0 refL=0 |     62 ms
+rows 600 B x2000                         pow2x     | ok       maxUsed=  8.1 peak=  19.3MiB refH=   0 refL=0 |     57 ms
+rows 2 KiB x1000                         pow2s     | ok       maxUsed= 13.7 peak=  19.3MiB refH=   0 refL=0 |     62 ms
+rows 2 KiB x1000                         pow2k     | ok       maxUsed= 13.7 peak=  19.3MiB refH=   0 refL=0 |     61 ms
+rows 2 KiB x1000                         pow2x     | ok       maxUsed= 13.7 peak=  19.3MiB refH=   0 refL=0 |     58 ms
+rows 5 KB x600                           pow2s     | ok       maxUsed= 17.1 peak=  34.4MiB refH=   0 refL=0 |     73 ms
+rows 5 KB x600                           pow2k     | ok       maxUsed= 17.1 peak=  33.3MiB refH=   0 refL=0 |     70 ms
+rows 5 KB x600                           pow2x     | ok       maxUsed= 17.1 peak=  33.3MiB refH=   0 refL=0 |     67 ms
+rows 20 KB x300                          pow2s     | ok       maxUsed= 31.9 peak=  69.2MiB refH=   5 refL=0 |     81 ms
+rows 20 KB x300                          pow2k     | ok       maxUsed= 31.9 peak=  69.2MiB refH=   5 refL=0 |    115 ms
+rows 20 KB x300                          pow2x     | ok       maxUsed= 31.9 peak=  51.3MiB refH=   5 refL=0 |     85 ms
+two growing texts x4000                  pow2s     | ok       maxUsed=  0.4 peak=  16.0MiB refH=   0 refL=0 |      9 ms
+two growing texts x4000                  pow2k     | ok       maxUsed=  0.4 peak=  16.0MiB refH=   0 refL=0 |      8 ms
+two growing texts x4000                  pow2x     | ok       maxUsed=  0.4 peak=  16.0MiB refH=   0 refL=0 |      9 ms
+format with key table x6000              pow2s     | ok       maxUsed=  1.1 peak=  16.0MiB refH=   0 refL=0 |     32 ms
+format with key table x6000              pow2k     | ok       maxUsed=  1.1 peak=  16.0MiB refH=   0 refL=0 |     26 ms
+format with key table x6000              pow2x     | status 4 maxUsed=  0.7 peak= 119.6MiB refH=   0 refL=2 |     54 ms
+csv parse and rebuild x3000              pow2s     | ok       maxUsed=  2.3 peak=  16.0MiB refH=   0 refL=0 |     24 ms
+csv parse and rebuild x3000              pow2k     | ok       maxUsed=  2.3 peak=  16.0MiB refH=   0 refL=0 |     24 ms
+csv parse and rebuild x3000              pow2x     | ok       maxUsed=  2.3 peak=  16.0MiB refH=   0 refL=0 |     24 ms
+json-like serializer x3000               pow2s     | ok       maxUsed=  2.6 peak=  16.0MiB refH=   0 refL=0 |     50 ms
+json-like serializer x3000               pow2k     | ok       maxUsed=  2.6 peak=  16.0MiB refH=   0 refL=0 |     50 ms
+json-like serializer x3000               pow2x     | ok       maxUsed=  2.6 peak=  16.0MiB refH=   0 refL=0 |     49 ms
+gsub loop on 63 KB with history          pow2s     | ok       maxUsed=  0.4 peak=  16.0MiB refH=   0 refL=0 |     58 ms
+gsub loop on 63 KB with history          pow2k     | ok       maxUsed=  0.4 peak=  16.0MiB refH=   0 refL=0 |     64 ms
+gsub loop on 63 KB with history          pow2x     | ok       maxUsed=  0.4 peak=  16.0MiB refH=   0 refL=0 |     59 ms
+char by char 60k with marks              pow2s     | ok       maxUsed=  5.4 peak=  16.0MiB refH=   0 refL=0 |    244 ms
+char by char 60k with marks              pow2k     | ok       maxUsed=  5.4 peak=  16.0MiB refH=   0 refL=0 |    253 ms
+char by char 60k with marks              pow2x     | ok       maxUsed=  5.4 peak=  16.0MiB refH=   0 refL=0 |    260 ms
+word count unique words x20000           pow2s     | ok       maxUsed=  5.1 peak=  16.0MiB refH=   0 refL=0 |     30 ms
+word count unique words x20000           pow2k     | ok       maxUsed=  5.1 peak=  16.0MiB refH=   0 refL=0 |     24 ms
+word count unique words x20000           pow2x     | ok       maxUsed=  5.1 peak=  16.0MiB refH=   0 refL=0 |     22 ms
+100k small objects then report           pow2s     | ok       maxUsed= 25.9 peak=  48.0MiB refH=   0 refL=0 |     85 ms
+100k small objects then report           pow2k     | ok       maxUsed= 25.9 peak=  48.0MiB refH=   0 refL=0 |     81 ms
+100k small objects then report           pow2x     | ok       maxUsed= 25.9 peak=  33.3MiB refH=   0 refL=0 |     90 ms
+sliding window plus text x8000           pow2s     | ok       maxUsed=  0.9 peak=  16.0MiB refH=   0 refL=0 |     21 ms
+sliding window plus text x8000           pow2k     | ok       maxUsed=  0.9 peak=  16.0MiB refH=   0 refL=0 |     21 ms
+sliding window plus text x8000           pow2x     | ok       maxUsed=  0.9 peak=  16.0MiB refH=   0 refL=0 |     20 ms
+table.concat control x20000              pow2s     | ok       maxUsed=  2.7 peak=  16.0MiB refH=   0 refL=0 |     13 ms
+table.concat control x20000              pow2k     | ok       maxUsed=  2.7 peak=  16.0MiB refH=   0 refL=0 |     14 ms
+table.concat control x20000              pow2x     | ok       maxUsed=  2.7 peak=  16.0MiB refH=   0 refL=0 |     13 ms
+live 25 MiB in 5 strings + 3 MiB churn   pow2s     | status 4 maxUsed= 31.0 peak=  59.2MiB refH=   2 refL=0 |     98 ms
+live 25 MiB in 5 strings + 3 MiB churn   pow2k     | status 4 maxUsed= 31.0 peak=  59.2MiB refH=   2 refL=0 |     93 ms
+live 25 MiB in 5 strings + 3 MiB churn   pow2x     | status 4 maxUsed= 31.0 peak=  59.2MiB refH=   2 refL=0 |     98 ms
+live 3 x 9 MiB                           pow2s     | status 4 maxUsed= 27.0 peak=  49.1MiB refH=   2 refL=0 |     83 ms
+live 3 x 9 MiB                           pow2k     | status 4 maxUsed= 27.0 peak=  49.1MiB refH=   2 refL=0 |     83 ms
+live 3 x 9 MiB                           pow2x     | status 4 maxUsed= 27.0 peak=  49.1MiB refH=   2 refL=0 |     84 ms
+churn 8 MiB x60                          pow2s     | ok       maxUsed= 24.0 peak=  49.3MiB refH=  58 refL=0 |   1489 ms
+churn 8 MiB x60                          pow2k     | ok       maxUsed= 24.0 peak=  49.3MiB refH=  58 refL=0 |   1546 ms
+churn 8 MiB x60                          pow2x     | ok       maxUsed= 24.0 peak=  49.3MiB refH=  58 refL=0 |   1451 ms
+12 MiB by .. (64 KiB pieces)             pow2s     | ok       maxUsed= 24.0 peak=  54.4MiB refH=   0 refL=0 |    128 ms
+12 MiB by .. (64 KiB pieces)             pow2k     | ok       maxUsed= 24.0 peak=  54.4MiB refH=   0 refL=0 |    126 ms
+12 MiB by .. (64 KiB pieces)             pow2x     | ok       maxUsed= 24.0 peak=  54.4MiB refH=   0 refL=0 |    121 ms
+12 MiB by .. hoisted piece               pow2s     | ok       maxUsed= 32.0 peak=  60.3MiB refH=  35 refL=0 |     82 ms
+12 MiB by .. hoisted piece               pow2k     | ok       maxUsed= 32.0 peak=  60.3MiB refH=  35 refL=0 |     80 ms
+12 MiB by .. hoisted piece               pow2x     | ok       maxUsed= 32.0 peak=  60.3MiB refH=  35 refL=0 |     81 ms
+accumulator pinned rows x2000            pow2s     | ok       maxUsed= 32.0 peak=  48.7MiB refH=  92 refL=0 |    591 ms
+accumulator pinned rows x2000            pow2k     | ok       maxUsed= 32.0 peak=  58.4MiB refH=  92 refL=0 |    589 ms
+accumulator pinned rows x2000            pow2x     | ok       maxUsed= 32.0 peak=  49.3MiB refH=  92 refL=0 |    599 ms
+table 1e6 ints                           pow2s     | ok       maxUsed= 16.0 peak=  33.1MiB refH=   0 refL=0 |     16 ms
+table 1e6 ints                           pow2k     | ok       maxUsed= 16.0 peak=  33.1MiB refH=   0 refL=0 |     12 ms
+table 1e6 ints                           pow2x     | ok       maxUsed= 16.0 peak=  33.1MiB refH=   0 refL=0 |     11 ms
+1 MiB text by 1 KiB with index           pow2s     | ok       maxUsed=  5.0 peak=  16.0MiB refH=   0 refL=0 |     24 ms
+1 MiB text by 1 KiB with index           pow2k     | ok       maxUsed=  5.0 peak=  16.0MiB refH=   0 refL=0 |     23 ms
+1 MiB text by 1 KiB with index           pow2x     | ok       maxUsed=  5.0 peak=  16.0MiB refH=   0 refL=0 |     24 ms
+4 MiB text by 4 KiB with index           pow2s     | ok       maxUsed= 20.0 peak=  48.0MiB refH=   0 refL=0 |    150 ms
+4 MiB text by 4 KiB with index           pow2k     | ok       maxUsed= 20.0 peak=  48.0MiB refH=   0 refL=0 |    149 ms
+4 MiB text by 4 KiB with index           pow2x     | ok       maxUsed= 20.0 peak=  48.4MiB refH=   0 refL=0 |    150 ms

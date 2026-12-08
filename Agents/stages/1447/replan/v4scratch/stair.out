@@ -1,0 +1,2 @@
+staircase (adv2 stair.lua) under runner  v4   | status 4 not enough memory         | maxUsed=32.0 end=119.6MiB peak=119.6MiB refH=2 refL=2 preMax=1536 | 394 ms
+staircase (adv2 stair.lua) under runner  m64  | status 4 not enough memory         | maxUsed=32.0 end=119.6MiB peak=119.6MiB refH=2 refL=2 preMax=1536 | 373 ms

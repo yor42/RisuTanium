@@ -1,0 +1,3 @@
+count v4   | status 0 luaCount=187282 allocCount=187282 equal=true seed=17854 preMax=1536 preBig=0
+count m65  | status 0 luaCount=187282 allocCount=193631 equal=false seed=17854 preMax=1536 preBig=0
+count m64  | status 0 luaCount=187282 allocCount=187282 equal=true seed=17854 preMax=1536 preBig=0

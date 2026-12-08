@@ -1,0 +1,13 @@
+A4(d) staircase                              v4   | status 4 not enough memory               | used=32.0 end=119.6 refH=2 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 538 ms
+A4(d) staircase                              m64  | status 4 not enough memory               | used=32.0 end=119.6 refH=2 refL=2 grow=11 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 565 ms
+uncaught 40 MiB rep                          v4   | status 4 not enough memory               | used=0.0 end=16.0 refH=1 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 1 ms
+uncaught table growth                        v4   | status 4 not enough memory               | used=16.0 end=33.1 refH=2 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 33 ms
+uncaught .. doubling                         v4   | status 4 not enough memory               | used=28.0 end=65.1 refH=2 refL=0 grow=3 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 7 ms
+pcall 40 MiB then return                     v4   | ok survived:false:not enough memory      | used=0.0 end=16.0 refH=1 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 0 ms
+pcall table growth then return               v4   | ok after:false                           | used=16.0 end=33.1 refH=2 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 16 ms
+12 MiB rep                                   v4   | ok 12582912                              | used=24.0 end=33.1 refH=0 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 83 ms
+15 MiB rep                                   v4   | ok 15728640                              | used=30.0 end=33.1 refH=0 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 66 ms
+16 MiB rep                                   v4   | status 4 not enough memory               | used=16.0 end=19.3 refH=2 refL=0 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 86 ms
+error not enough memory, 0                   v4   | status 4 not enough memory               | used=0.0 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 0 ms
+error 8 MiB text                             v4   | status 2 script:1: eeeeeeeeeeeeeeeeeeee  | used=16.0 end=41.1 refH=0 refL=0 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 57 ms
+control 2+2                                  v4   | ok 4                                     | used=0.0 end=16.0 refH=0 refL=0 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 0 ms

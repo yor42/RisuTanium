@@ -1,0 +1,16 @@
+pin 400 B x300               strict | ok 121092 | used=0.5 peak=19.3MiB refH=0 refL=0 | 13 ms
+pin 400 B x500               strict | ok 201892 | used=0.6 peak=57.6MiB refH=0 refL=0 | 25 ms
+pin 400 B x700               strict | ok 282692 | used=0.6 peak=99.7MiB refH=0 refL=0 | 41 ms
+pin 400 B x700               none   | ok 282692 | used=0.6 peak=99.7MiB refH=0 refL=0 | 40 ms
+pin 400 B x1000              strict | status 4 | used=0.3 peak=119.6MiB refH=0 refL=2 | 45 ms
+pin 400 B x1000              none   | ok 403893 | used=0.8 peak=206.8MiB refH=0 refL=0 | 77 ms
+pin 400 B x1000              round  | ok 403893 | used=0.8 peak=16.0MiB refH=0 refL=0 | 14 ms
+pin 400 B x6000              strict | status 4 | used=0.3 peak=119.6MiB refH=0 refL=2 | 42 ms
+pin 400 B x6000              round  | ok 2428893 | used=9.6 peak=48.0MiB refH=0 refL=0 | 947 ms
+lines x2000 (about 45 KB)    strict | ok 40524 | used=0.3 peak=16.0MiB refH=0 refL=0 | 9 ms
+lines x5000 (about 120 KB)   strict | status 4 | used=0.4 peak=119.6MiB refH=0 refL=2 | 83 ms
+lines x5000 (about 120 KB)   none   | ok 105191 | used=0.7 peak=143.6MiB refH=0 refL=0 | 102 ms
+lines x5000 (about 120 KB)   round  | ok 105191 | used=0.7 peak=16.0MiB refH=0 refL=0 | 36 ms
+lines x10000 (about 250 KB)  strict | status 4 | used=0.4 peak=119.6MiB refH=0 refL=2 | 83 ms
+lines x10000 (about 250 KB)  none   | ok 215192 | used=1.6 peak=899.3MiB refH=0 refL=0 | 604 ms
+lines x10000 (about 250 KB)  round  | ok 215192 | used=1.6 peak=16.0MiB refH=0 refL=0 | 126 ms

@@ -1,0 +1,17 @@
+A4(b) churn at lowered bound                 v4   | status 4 not enough memory               | used=16.0 end=25.1 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 109 ms
+A4(b) churn at lowered bound                 m54  | ok 8388608                               | used=24.0 end=41.1 refH=58 refL=0 grow=2 overRule=0 over128=234 shrinkFail=0 preMax=1536 | 2842 ms
+A4(b) churn at lowered bound                 m55  | status 4 not enough memory               | used=24.0 end=41.1 refH=0 refL=2 grow=2 overRule=0 over128=2 shrinkFail=0 preMax=1536 | 101 ms
+A4(b) churn at lowered bound                 m57  | ok 8388608                               | used=24.0 end=41.1 refH=58 refL=0 grow=2 overRule=0 over128=234 shrinkFail=0 preMax=1536 | 2989 ms
+A4(b) churn at lowered bound                 m64  | status 4 not enough memory               | used=16.0 end=19.3 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 96 ms
+A4(b) churn at lowered bound                 m66  | status 4 not enough memory               | used=24.0 end=41.1 refH=0 refL=2 grow=2 overRule=0 over128=2 shrinkFail=0 preMax=1536 | 88 ms
+A4(b) churn at lowered bound                 v4   | status 4 not enough memory               | used=16.0 end=25.1 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 106 ms
+A4(c) caught, return kept                    v4   | ok kept                                  | used=16.0 end=25.1 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 81 ms
+A4(c) caught, retry same 8 MiB               v4   | status 4 not enough memory               | used=16.0 end=25.1 refH=0 refL=4 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 106 ms
+diag caught, return 7                        v4   | ok 7                                     | used=16.0 end=25.1 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 115 ms
+diag caught, error(e)                        v4   | status 2 script:1: not enough memory     | used=16.0 end=25.1 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 99 ms
+diag caught, error(e, 0)                     v4   | status 4 not enough memory               | used=16.0 end=25.1 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 100 ms
+diag caught, retry 4 MiB                     v4   | status 4 not enough memory               | used=16.0 end=33.1 refH=0 refL=4 grow=2 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 96 ms
+A4(b) churn at lowered bound                 v4   | status 4 not enough memory               | used=16.0 end=25.1 refH=0 refL=2 grow=1 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 107 ms
+A4(b) churn at lowered bound                 m55  | status 4 not enough memory               | used=24.0 end=41.1 refH=0 refL=2 grow=2 overRule=0 over128=2 shrinkFail=0 preMax=1536 | 105 ms
+A4(b) churn at lowered bound                 v4   | status 4 not enough memory               | used=8.0 end=16.0 refH=0 refL=2 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 50 ms
+A4(b) churn at lowered bound                 m57  | status 4 not enough memory               | used=8.0 end=16.0 refH=0 refL=2 grow=0 overRule=0 over128=0 shrinkFail=0 preMax=1536 | 47 ms

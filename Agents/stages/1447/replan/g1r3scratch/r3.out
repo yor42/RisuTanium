@@ -1,0 +1,21 @@
+control                    | ok s 4 | used=0.0 peak=16.0 over128=0 refH=0 refL=0 | 1 ms
+churn 8 MiB x60            | ok s finished:8388608 | used=16.0 peak=25.1 over128=0 refH=58 refL=0 | 2929 ms
+12 MiB by ..               | ok s len:12582912 | used=24.0 peak=46.9 over128=0 refH=0 refL=0 | 265 ms
+frag 1M+4K x400            | status 4 not enough memory | used=2.3 peak=119.6 over128=0 refH=0 refL=2 | 3288 ms
+frag 2M+8K x400            | status 4 not enough memory | used=3.8 peak=119.6 over128=0 refH=0 refL=2 | 3974 ms
+frag 2M+4K x4000           | status 4 not enough memory | used=2.5 peak=119.6 over128=0 refH=0 refL=2 | 1576 ms
+frag 8M+64K x1000          | status 4 not enough memory | used=10.0 peak=124.5 over128=0 refH=0 refL=2 | 1733 ms
+frag 16M+64K x200          | status 4 not enough memory | used=0.0 peak=19.3 over128=0 refH=2 refL=0 | 97 ms
+frag 30M+1 x50             | status 4 not enough memory | used=0.0 peak=31.1 over128=0 refH=2 refL=0 | 196 ms
+frag 64K+64 x20000         | status 4 not enough memory | used=2.1 peak=119.6 over128=0 refH=0 refL=2 | 29702 ms
+frag caught kept           | ok s kept | used=3.9 peak=119.6 over128=0 refH=0 refL=2 | 4267 ms
+frag caught return 7       | status 4 not enough memory | used=0.0 peak=119.6 over128=0 refH=0 refL=4 | 1361 ms
+x doubling to 16 MiB       | ok s len:16777216 | used=24.0 peak=33.1 over128=0 refH=0 refL=0 | 10 ms
+x table 1e6 ints           | ok s n:1000000 | used=16.0 peak=33.1 over128=0 refH=0 refL=0 | 31 ms
+x concat 200k pieces       | ok s len:1288895 | used=13.2 peak=23.1 over128=0 refH=0 refL=0 | 186 ms
+x gsub 4 MiB               | ok s n:1048576:5242880 | used=9.0 peak=19.6 over128=0 refH=0 refL=0 | 80 ms
+x 100k small tables        | ok s n:100000 | used=15.9 peak=23.1 over128=0 refH=0 refL=0 | 186 ms
+x phase small then big     | ok s len:12582912 | used=24.0 peak=57.6 over128=0 refH=1 refL=0 | 494 ms
+x naive append 20k         | ok s len:640000 | used=2.5 peak=16.0 over128=0 refH=0 refL=0 | 262 ms
+x append with pinned rows  | status 4 not enough memory | used=0.3 peak=119.6 over128=0 refH=0 refL=2 | 50 ms
+x rep sizes up and down    | ok s n:72 | used=12.0 peak=48.1 over128=0 refH=9 refL=0 | 2875 ms

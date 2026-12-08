@@ -1,0 +1,48 @@
+churn 8 MiB x60              strict | ok       used=16.0 peak=33.1MiB refH=58 refL=0 | 3105 ms
+churn 8 MiB x60              pow2   | ok       used=16.0 peak=49.3MiB refH=58 refL=0 | 3095 ms
+churn 8 MiB x60              q4     | ok       used=16.0 peak=37.1MiB refH=58 refL=0 | 2966 ms
+12 MiB by ..                 strict | ok       used=24.0 peak=46.0MiB refH=0 refL=0 | 254 ms
+12 MiB by ..                 pow2   | ok       used=24.0 peak=54.4MiB refH=0 refL=0 | 243 ms
+12 MiB by ..                 q4     | ok       used=24.0 peak=49.0MiB refH=0 refL=0 | 236 ms
+accumulator pinned rows      strict | status 4 used=32.0 peak=48.0MiB refH=102 refL=0 | 1246 ms
+accumulator pinned rows      pow2   | status 4 used=32.0 peak=58.4MiB refH=102 refL=0 | 1279 ms
+accumulator pinned rows      q4     | status 4 used=32.0 peak=83.1MiB refH=102 refL=0 | 1276 ms
+rep 15 MiB                   strict | ok       used=15.0 peak=31.1MiB refH=0 refL=0 | 96 ms
+rep 15 MiB                   pow2   | ok       used=15.0 peak=33.1MiB refH=0 refL=0 | 93 ms
+rep 15 MiB                   q4     | ok       used=15.0 peak=33.1MiB refH=0 refL=0 | 89 ms
+rep 16 MiB                   strict | status 4 used=0.0 peak=19.3MiB refH=2 refL=0 | 93 ms
+rep 16 MiB                   pow2   | status 4 used=0.0 peak=19.3MiB refH=2 refL=0 | 96 ms
+rep 16 MiB                   q4     | status 4 used=0.0 peak=19.3MiB refH=2 refL=0 | 93 ms
+table 1e6 ints               strict | ok       used=16.0 peak=33.1MiB refH=0 refL=0 | 20 ms
+table 1e6 ints               pow2   | ok       used=16.0 peak=33.1MiB refH=0 refL=0 | 20 ms
+table 1e6 ints               q4     | ok       used=16.0 peak=33.1MiB refH=0 refL=0 | 19 ms
+lines x3000                  strict | ok       used=0.4 peak=19.3MiB refH=0 refL=0 | 23 ms
+lines x3000                  pow2   | ok       used=0.4 peak=16.0MiB refH=0 refL=0 | 15 ms
+lines x3000                  q4     | ok       used=0.4 peak=16.0MiB refH=0 refL=0 | 16 ms
+lines x4000                  strict | ok       used=0.5 peak=69.2MiB refH=0 refL=0 | 54 ms
+lines x4000                  pow2   | ok       used=0.5 peak=16.0MiB refH=0 refL=0 | 24 ms
+lines x4000                  q4     | ok       used=0.5 peak=16.0MiB refH=0 refL=0 | 25 ms
+lines x5000                  strict | status 4 used=0.4 peak=119.6MiB refH=0 refL=2 | 83 ms
+lines x5000                  pow2   | ok       used=0.7 peak=16.0MiB refH=0 refL=0 | 36 ms
+lines x5000                  q4     | ok       used=0.7 peak=16.0MiB refH=0 refL=0 | 36 ms
+lines x20000                 strict | status 4 used=0.4 peak=119.6MiB refH=0 refL=2 | 87 ms
+lines x20000                 pow2   | ok       used=2.8 peak=16.0MiB refH=0 refL=0 | 451 ms
+lines x20000                 q4     | ok       used=2.8 peak=16.0MiB refH=0 refL=0 | 451 ms
+pin 400 B x6000              strict | status 4 used=0.3 peak=119.6MiB refH=0 refL=2 | 45 ms
+pin 400 B x6000              pow2   | ok       used=9.6 peak=48.0MiB refH=0 refL=0 | 897 ms
+pin 400 B x6000              q4     | ok       used=9.6 peak=83.1MiB refH=0 refL=0 | 926 ms
+frag 1M+4K x400              strict | status 4 used=1.6 peak=119.6MiB refH=0 refL=2 | 1162 ms
+frag 1M+4K x400              pow2   | ok       used=5.2 peak=27.8MiB refH=0 refL=0 | 4365 ms
+frag 1M+4K x400              q4     | ok       used=5.2 peak=57.6MiB refH=0 refL=0 | 4389 ms
+frag 2M+8K x400              strict | status 4 used=2.6 peak=119.6MiB refH=0 refL=2 | 1127 ms
+frag 2M+8K x400              pow2   | ok       used=10.3 peak=49.3MiB refH=0 refL=0 | 9022 ms
+frag 2M+8K x400              q4     | status 4 used=0.0 peak=119.6MiB refH=0 refL=2 | 3307 ms
+frag 2M+4K x4000             strict | status 4 used=2.4 peak=119.6MiB refH=0 refL=2 | 1121 ms
+frag 2M+4K x4000             pow2   | status 4 used=16.2 peak=81.1MiB refH=1677 refL=0 | 142465 ms
+frag 2M+4K x4000             q4     | status 4 used=2.4 peak=119.6MiB refH=0 refL=2 | 544 ms
+frag 8M+64K x1000            strict | status 4 used=9.5 peak=124.8MiB refH=0 refL=2 | 672 ms
+frag 8M+64K x1000            pow2   | status 4 used=0.0 peak=81.1MiB refH=87 refL=0 | 4893 ms
+frag 8M+64K x1000            q4     | status 4 used=0.0 peak=77.1MiB refH=87 refL=0 | 5740 ms
+frag pow2 hostile 1M*1.01^i  strict | status 4 used=3.5 peak=119.6MiB refH=0 refL=2 | 1021 ms
+frag pow2 hostile 1M*1.01^i  pow2   | status 4 used=15.9 peak=73.1MiB refH=41 refL=0 | 6121 ms
+frag pow2 hostile 1M*1.01^i  q4     | status 4 used=12.1 peak=120.5MiB refH=12 refL=2 | 4466 ms

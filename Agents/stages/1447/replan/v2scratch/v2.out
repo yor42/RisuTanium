@@ -1,0 +1,5 @@
+churn 8 MiB x60        | finished:8388608 | refused 58
+churn 6 MiB x60        | finished:6291456 | refused 14
+concat 12 MiB by ..    | len:12582912 | refused 35
+rep 12 MiB             | 12582912 | refused 0
+pcall rep 40 MiB       | survived:false | refused 1

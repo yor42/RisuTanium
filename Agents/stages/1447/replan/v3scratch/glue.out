@@ -1,0 +1,8 @@
+glue "": engine created, 2+2 = 4
+glue undefined: engine created, 2+2 = 4
+b=95 MiB nsize=33554432 -> allowed
+b=95 MiB nsize=33554433 -> refused
+b=106 MiB nsize=64 -> allowed
+b=107 MiB nsize=64 -> refused
+b=16 MiB nsize=33554432 -> allowed
+b=120 MiB nsize=1048576 -> refused

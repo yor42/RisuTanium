@@ -1,0 +1,10 @@
+control                              | ok s 4 | luaUsed=0.0MiB linear0=16MiB linearEnd=16MiB | 1 ms
+churn 8 MiB x60                      | ok s finished:8388608 | luaUsed=16.0MiB linear0=16MiB linearEnd=25MiB | 1788 ms
+frag grow 1 MiB step 4 KiB x400      | ok s pins:400 | luaUsed=5.2MiB linear0=16MiB linearEnd=172MiB | 2459 ms
+frag grow 2 MiB step 8 KiB x400      | ok s pins:400 | luaUsed=10.3MiB linear0=16MiB linearEnd=429MiB | 5114 ms
+frag table of growing strings        | ok s len:12288000 | luaUsed=23.7MiB linear0=16MiB linearEnd=58MiB | 1672 ms
+caught OOM then keep allocating      | ok s caught:20 | luaUsed=8.0MiB linear0=16MiB linearEnd=23MiB | 288 ms
+error re-raised level 0              | status 4 not enough memory | luaUsed=0.0MiB linear0=16MiB linearEnd=16MiB | 0 ms
+error re-raised level 1              | status 2 script:1: not enough memory | luaUsed=0.0MiB linear0=16MiB linearEnd=16MiB | 0 ms
+error long 15 MiB                    | status 2 script:1: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee | luaUsed=30.0MiB linear0=16MiB linearEnd=46MiB | 50 ms
+error long 8 MiB                     | status 2 script:1: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee | luaUsed=16.0MiB linear0=16MiB linearEnd=25MiB | 32 ms

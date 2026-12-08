@@ -1,0 +1,2 @@
+accumulator pinned rows          gate   | ok s len:12288000 | seed=17854 usedEnd=23.7MiB peak=57.6MiB end=57.6MiB refHeap=616 refLinear=0 | 1213 ms
+accumulator pinned rows          strict | ok s len:12288000 | seed=17854 usedEnd=23.7MiB peak=57.6MiB end=57.6MiB refHeap=616 refLinear=0 | 1527 ms

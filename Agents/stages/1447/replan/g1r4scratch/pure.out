@@ -1,0 +1,23 @@
+blockClass(1) = 1 >=n:true pow2orIdentity:true
+blockClass(4095) = 4095 >=n:true pow2orIdentity:true
+blockClass(4096) = 4096 >=n:true pow2orIdentity:true
+blockClass(4097) = 8192 >=n:true pow2orIdentity:true
+blockClass(5000) = 8192 >=n:true pow2orIdentity:true
+blockClass(8192) = 8192 >=n:true pow2orIdentity:true
+blockClass(8193) = 16384 >=n:true pow2orIdentity:true
+blockClass(16777216) = 16777216 >=n:true pow2orIdentity:true
+blockClass(16777217) = 33554432 >=n:true pow2orIdentity:true
+blockClass(33554431) = 33554432 >=n:true pow2orIdentity:true
+blockClass(33554432) = 33554432 >=n:true pow2orIdentity:true
+growthRefusal(0, 33554432, 33554432, 95 MiB) = null expected null MATCH
+growthRefusal(0, 33554432, 33554432, 95.0625 MiB) = linear expected linear MATCH
+growthRefusal(0, 16777217, 16777217, 96 MiB) = linear expected linear MATCH
+growthRefusal(0, 64, 64, 106 MiB) = null expected null MATCH
+growthRefusal(0, 64, 64, 107 MiB) = linear expected linear MATCH
+growthRefusal(0, 1048576, 1048576, 120 MiB) = linear expected linear MATCH
+growthRefusal(0, 33554432, 33554432, 16 MiB) = null expected null MATCH
+growthRefusal(33554430, 3, 3, 16 MiB) = heap expected heap MATCH
+growthRefusal(0, 33554433, 33554433, 16 MiB) = heap expected heap MATCH
+first refused for 16 MiB+1: class 95.0625 MiB, nsize 106.6875 MiB
+first linear size refusing a 1-byte request: 106.6875 MiB
+monotonicity fine grid: refused cells 5688, violations 0
