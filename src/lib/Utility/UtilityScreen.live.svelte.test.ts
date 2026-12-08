@@ -38,7 +38,8 @@ vi.mock('../UI/Realm/RealmMain.svelte', () => ({
 vi.mock('../UI/ModelList.svelte', () => ({
     default: (_anchor: unknown) => {},
 }))
-vi.mock(import('src/ts/globalApi.svelte'), () => ({
+vi.mock(import('src/ts/globalApi.svelte'), async (importOriginal) => ({
+    ...(await importOriginal()),
     getVersionString: vi.fn(() => 'test-version'),
     openURL: vi.fn(),
     downloadFile: vi.fn(),
