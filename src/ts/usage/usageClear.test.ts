@@ -76,7 +76,7 @@ describe('withoutClearedUsage, clear all (G)', () => {
 
         const plain = { messages: 1, imports: 0 }
         const same = withoutClearedUsage(plain, { kind: 'all' })
-        expect(same).toEqual({ statics: plain, removed: 0, months: 0 })
+        expect(same).toEqual({ statics: plain, removed: 0, months: 0, dailyRemoved: 0 })
         expect(same.statics).toBe(plain)
 
         for (const odd of [null, undefined, 5, 'x', [1]]) {
@@ -174,5 +174,143 @@ describe('retention cutoff and setting (G)', () => {
         for (const off of [undefined, 0, 5, '6', NaN, null, 3.5, -3]) {
             expect(retentionMonthsOf(off)).toBeNull()
         }
+    })
+})
+
+/**
+ * The daily keys a record writes (`u2|<day>|<purpose>|<counter>`), as literals: this file must run against a build that has
+ * no daily module, and `usageCaptureDaily.test.ts` pins these shapes to what the producer emits.
+ */
+const DAY_FIXTURE: Record<string, number> = {
+    'u2|2026-04-10|chat|n': 1,
+    'u2|2026-04-10|chat|i': 10,
+    'u2|2026-05-31|chat|n': 2,
+    'u2|2026-05-31|chat|i': 20,
+    'u2|2026-05-31|utility|n': 1,
+    'u2|2026-06-01|chat|n': 1,
+    'u2|2026-06-01|chat|i': 10,
+    'u2|2026-06-15|chat|n': 3,
+    'u2|2026-06-15|chat|i': 30,
+    'u2|2026-06-15|chat|o': 15,
+    'u2|2026-07-02|chat|n': 1,
+}
+/** Overflow of the daily family, including a longer key that only the prefix names. */
+const DAY_OVERFLOW_FIXTURE: Record<string, number> = { 'u2|ovf|chat|n': 4, 'u2|ovf|chat|n|dim=x': 5 }
+/** Keys no daily rule may touch: a month-shaped u2 key, other u2 shapes and a later version. */
+const FOREIGN_FIXTURE: Record<string, number> = { 'u2|2026-06|chat|n|x': 4, 'u2|x': 1, 'u3|2026-06-15|chat|n': 2, 'u3|ovf|chat|n': 3 }
+
+const isDailyKey = (key: string): boolean => /^u2\|\d{4}-\d{2}-\d{2}\|/.test(key) || key.startsWith('u2|ovf|')
+const dayKeysBefore = (month: string): string[] => Object.keys(DAY_FIXTURE).filter((key) => key.slice(3, 10) < month)
+
+function dailyLedger(...months: Date[]): Record<string, unknown> {
+    return { ...ledger(...months), ...DAY_FIXTURE, ...DAY_OVERFLOW_FIXTURE, ...FOREIGN_FIXTURE }
+}
+
+describe('withoutClearedUsage and the daily family', () => {
+    test('R2 reproducer: clear all removes every day key and every u2|ovf| key, keeps the other keys, and counts exactly', () => {
+        const statics = dailyLedger(JUNE, JULY)
+        const u1Keys = Object.keys(statics).filter((key) => key.startsWith('u1|'))
+        const result = withoutClearedUsage(statics, { kind: 'all' })
+        const after = result.statics as Record<string, unknown>
+
+        expect(Object.keys(after).filter(isDailyKey)).toEqual([])
+        expect(Object.keys(after).filter((key) => key.startsWith('u1|'))).toEqual([])
+        for (const [key, value] of Object.entries(FOREIGN_FIXTURE)) {
+            expect(after[key], key).toBe(value)
+        }
+        expect(after.messages).toBe(7)
+        expect(after.imports).toBe(2)
+        expect(after.s).toBe(1)
+        expect(result.removed).toBe(u1Keys.length)
+        expect(result.months).toBe(2)
+        expect(result.dailyRemoved).toBe(Object.keys(DAY_FIXTURE).length + Object.keys(DAY_OVERFLOW_FIXTURE).length)
+    })
+
+    test('R2 reproducer: a profile holding only daily overflow still changes on clear all and reports it', () => {
+        const statics = { messages: 1, 'u2|ovf|chat|n': 2, 'u2|ovf|chat|n|dim=x': 3 }
+        const result = withoutClearedUsage(statics, { kind: 'all' })
+        expect(result.statics).toEqual({ messages: 1 })
+        expect(result.removed).toBe(0)
+        expect(result.months).toBe(0)
+        expect(result.dailyRemoved).toBe(2)
+    })
+
+    test('R3 reproducer: clear before 2026-06 removes the earlier days, even those of a month u1 never held, and keeps overflow', () => {
+        const statics = dailyLedger(new Date(2026, 4, 3), JUNE, JULY)
+        const mayKeys = monthKeysOf(statics, '2026-05')
+        expect(mayKeys.length).toBeGreaterThan(0)
+        const result = withoutClearedUsage(statics, { kind: 'before', month: '2026-06' })
+        const after = result.statics as Record<string, unknown>
+
+        for (const gone of dayKeysBefore('2026-06')) {
+            expect(gone in after, gone).toBe(false)
+        }
+        for (const kept of Object.keys(DAY_FIXTURE).filter((key) => key.slice(3, 10) >= '2026-06')) {
+            expect(after[kept], kept).toBe(DAY_FIXTURE[kept])
+        }
+        for (const [key, value] of Object.entries({ ...DAY_OVERFLOW_FIXTURE, ...FOREIGN_FIXTURE })) {
+            expect(after[key], key).toBe(value)
+        }
+        expect(monthKeysOf(after, '2026-06').length).toBeGreaterThan(0)
+        expect(result.removed).toBe(mayKeys.length)
+        expect(result.months).toBe(1)
+        expect(result.dailyRemoved).toBe(dayKeysBefore('2026-06').length)
+    })
+
+    test('clear before counts only u1 months, so a month with daily keys alone adds no month and no removed key', () => {
+        const statics = dailyLedger(JUNE, JULY)
+        const result = withoutClearedUsage(statics, { kind: 'before', month: '2026-06' })
+        expect(result.removed).toBe(0)
+        expect(result.months).toBe(0)
+        expect(result.dailyRemoved).toBe(dayKeysBefore('2026-06').length)
+        expect(result.statics).not.toBe(statics)
+    })
+
+    test('nothing to remove returns the same reference with a zero daily count', () => {
+        const statics = dailyLedger(JUNE, JULY)
+        const result = withoutClearedUsage(statics, { kind: 'before', month: '2026-01' })
+        expect(result.statics).toBe(statics)
+        expect(result.removed).toBe(0)
+        expect(result.months).toBe(0)
+        expect(result.dailyRemoved).toBe(0)
+        const plain = { messages: 1, imports: 0 }
+        expect(withoutClearedUsage(plain, { kind: 'all' })).toEqual({ statics: plain, removed: 0, months: 0, dailyRemoved: 0 })
+        expect(withoutClearedUsage(plain, { kind: 'all' }).statics).toBe(plain)
+    })
+
+    test('an odd argument or a bad month removes nothing and reports no daily removal', () => {
+        for (const odd of [null, undefined, 5, 'x', [1]]) {
+            const result = withoutClearedUsage(odd as unknown as object, { kind: 'all' })
+            expect(result.dailyRemoved).toBe(0)
+            expect(result.statics).toBe(odd)
+        }
+        const statics = dailyLedger(JUNE)
+        const bad = withoutClearedUsage(statics, { kind: 'before', month: '2026-7' })
+        expect(bad.statics).toBe(statics)
+        expect(bad.dailyRemoved).toBe(0)
+    })
+
+    test('it never changes its argument', () => {
+        const statics = dailyLedger(JUNE, JULY)
+        const before = structuredClone(statics)
+        withoutClearedUsage(statics, { kind: 'all' })
+        withoutClearedUsage(statics, { kind: 'before', month: '2026-07' })
+        expect(statics).toEqual(before)
+    })
+
+    test('C-KEEP later versions and u2 shapes that are not day keys survive both scopes', () => {
+        for (const scope of [{ kind: 'all' }, { kind: 'before', month: '2027-01' }] as const) {
+            const after = withoutClearedUsage(dailyLedger(JUNE), scope).statics as Record<string, unknown>
+            for (const [key, value] of Object.entries(FOREIGN_FIXTURE)) {
+                expect(after[key], `${scope.kind} ${key}`).toBe(value)
+            }
+        }
+    })
+
+    test('clear before never removes a daily overflow key, and clear all removes a longer one by its prefix', () => {
+        const statics = { 'u2|ovf|chat|n': 1, 'u2|ovf|chat|i|dim=x': 2, 'u2|2026-01-01|chat|n': 1 }
+        const before = withoutClearedUsage(statics, { kind: 'before', month: '2027-01' }).statics as Record<string, unknown>
+        expect(Object.keys(before)).toEqual(['u2|ovf|chat|n', 'u2|ovf|chat|i|dim=x'])
+        expect(withoutClearedUsage(statics, { kind: 'all' }).statics).toEqual({})
     })
 })

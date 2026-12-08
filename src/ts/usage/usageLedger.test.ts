@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import type { JsonObject } from '../storage/blockFrame'
 import {
-    hasUsageData, isUsageKey, localMonth, MAX_MODEL_LABEL, parseUsageKey, readUsage, recordUsage, usageCarryOf, USAGE_KEY_CAP,
-    usageKey, withPageUsage, withoutUsageKeys,
+    DAILY_KEY_VERSION, dailyMemberDay, hasUsageData, isDailyMemberKey, isDailyOverflowKey, isUsageKey, localMonth, MAX_MODEL_LABEL,
+    parseUsageKey, readUsage, recordUsage, usageCarryOf, USAGE_KEY_CAP, usageKey, withPageUsage, withoutUsageKeys,
 } from './usageLedger'
 import type { UsageEntry } from './usageTypes'
 
@@ -242,5 +242,113 @@ describe('the import overlay helpers (T27)', () => {
         expect(withPageUsage(file, undefined)).toBe(file)
         expect(withPageUsage(undefined, undefined)).toBeUndefined()
         expect(withPageUsage('broken', undefined)).toBe('broken')
+    })
+})
+
+describe('later versions and the daily family beside the u1 ledger (compatibility guards)', () => {
+    test('u3 keys, day-shaped u2 keys and u2 overflow are ignored by readUsage and kept by recordUsage', () => {
+        const statics: JsonObject = {
+            messages: 1, imports: 0,
+            'u2|2026-06-15|chat|n': 5,
+            'u2|ovf|chat|n': 6,
+            'u3|2026-06|chat|n|m': 7,
+            'u3|ovf|n': 8,
+        }
+        recordUsage(statics, reportedEntry('m'), NOW)
+        const { rows, overflow } = readUsage(statics)
+        expect(rows.every((row) => row.model === 'm' && row.month === '2026-06')).toBe(true)
+        expect(rows.map((row) => row.counter).sort()).toEqual(['cr', 'i', 'n', 'o'])
+        expect(overflow).toEqual({})
+        expect(statics['u2|2026-06-15|chat|n']).toBe(5)
+        expect(statics['u2|ovf|chat|n']).toBe(6)
+        expect(statics['u3|2026-06|chat|n|m']).toBe(7)
+        expect(statics['u3|ovf|n']).toBe(8)
+    })
+
+    test('C-KEEP 1,000 u2 keys do not use up the u1 cap: a new u1 key is created and nothing overflows', () => {
+        const statics: JsonObject = { messages: 1, imports: 0 }
+        for (let i = 0; i < USAGE_KEY_CAP; i++) {
+            statics[`u2|2026-01-01|chat|n|m${i}`] = 1
+            statics[`u3|2026-01|chat|n|m${i}`] = 1
+        }
+        recordUsage(statics, reportedEntry('brand-new'), NOW)
+        expect(statics['u1|2026-06|chat|n|brand-new']).toBe(1)
+        expect(Object.keys(statics).some((key) => key.startsWith('u1|ovf|'))).toBe(false)
+    })
+
+    test('isUsageKey and the export and import carry treat u2 day keys, u2 overflow and u3 keys as usage', () => {
+        for (const key of ['u2|2026-06-15|chat|n', 'u2|ovf|chat|n', 'u2|ovf|chat|n|dim=x', 'u3|2026-06-15|chat|n']) {
+            expect(isUsageKey(key), key).toBe(true)
+        }
+        const statics: JsonObject = { messages: 1, imports: 0, 'u2|2026-06-15|chat|n': 5, 'u2|ovf|chat|n': 2, 'u3|x': 1 }
+        expect(hasUsageData({ statics })).toBe(true)
+        expect(hasUsageData({ statics: { messages: 1, imports: 0, 'u2|2026-06-15|chat|n': 5 } })).toBe(true)
+        expect(withoutUsageKeys(statics)).toEqual({ messages: 1, imports: 0 })
+        expect(usageCarryOf(statics, undefined).usageStatics).toEqual({ 'u2|2026-06-15|chat|n': 5, 'u2|ovf|chat|n': 2, 'u3|x': 1 })
+    })
+})
+
+describe('readUsage reads no value of a key that is not u1', () => {
+    test('R8 reproducer: through a Proxy whose get trap records the names, no u2, u3 or plain key is read', () => {
+        const target: JsonObject = { messages: 1, imports: 0, 'u3|2026-06|chat|n|m': 4, 'u2|2026-06-15|chat|n': 5, 'u2|ovf|chat|n': 6, 'u2|2026-06|chat|n|x': 7 }
+        recordUsage(target, reportedEntry('m'), NOW)
+        const read: string[] = []
+        const spied = new Proxy(target, {
+            get(object, key, receiver) {
+                if (typeof key === 'string') {
+                    read.push(key)
+                }
+                return Reflect.get(object, key, receiver)
+            },
+        })
+
+        const { rows } = readUsage(spied)
+
+        expect(read.filter((key) => !key.startsWith('u1|'))).toEqual([])
+        expect(rows).toHaveLength(4)
+        expect(read.length).toBeGreaterThan(0)
+    })
+
+    test('a u1 row and the u1 overflow are still read with their values', () => {
+        const target: JsonObject = { messages: 1, 'u2|2026-06-15|chat|n': 5, 'u1|ovf|n': 3 }
+        recordUsage(target, reportedEntry('m'), NOW)
+        const { rows, overflow } = readUsage(new Proxy(target, {}))
+        expect(rows.find((row) => row.counter === 'i')?.value).toBe(10)
+        expect(overflow).toEqual({ n: 3 })
+    })
+})
+
+describe('the daily key predicates', () => {
+    test('the version prefix is u2', () => {
+        expect(DAILY_KEY_VERSION).toBe('u2')
+    })
+
+    test('a day member is any u2 key with a valid day slot, whatever follows it', () => {
+        for (const key of ['u2|2026-06-15|chat|n', 'u2|2026-06-15|chat|i|dim=x', 'u2|2026-06-15|zz', 'u2|2026-06-15|', 'u2|2026-02-31|chat|n', 'u2|0001-01-01|x']) {
+            expect(isDailyMemberKey(key), key).toBe(true)
+            expect(isDailyOverflowKey(key), key).toBe(false)
+        }
+        expect(dailyMemberDay('u2|2026-06-15|chat|i|dim=x')).toBe('2026-06-15')
+        expect(dailyMemberDay('u2|2026-12-31|chat|n')).toBe('2026-12-31')
+    })
+
+    test('a month-shaped, malformed, other-version or non-u2 key is not a day member', () => {
+        for (const key of [
+            'u2|2026-06|chat|n|x', 'u2|2026-6-15|chat|n', 'u2|2026-13-01|chat|n', 'u2|2026-00-10|chat|n', 'u2|2026-06-00|chat|n',
+            'u2|2026-06-32|chat|n', 'u2|2026-06-15', 'u2|x', 'u2|ovf|chat|n', 'u3|2026-06-15|chat|n', 'u1|2026-06-15|chat|n',
+            'xu2|2026-06-15|chat|n', 'messages', '', ' u2|2026-06-15|chat|n',
+        ]) {
+            expect(isDailyMemberKey(key), key).toBe(false)
+            expect(dailyMemberDay(key), key).toBeNull()
+        }
+    })
+
+    test('an overflow member is any key with the u2|ovf| prefix and nothing else', () => {
+        for (const key of ['u2|ovf|chat|n', 'u2|ovf|chat|n|dim=x', 'u2|ovf|', 'u2|ovf|x|y|z']) {
+            expect(isDailyOverflowKey(key), key).toBe(true)
+        }
+        for (const key of ['u2|ovfx|chat|n', 'u2|ovf', 'u1|ovf|n', 'u3|ovf|chat|n', 'u2|2026-06-15|chat|n', 'ovf|u2|chat']) {
+            expect(isDailyOverflowKey(key), key).toBe(false)
+        }
     })
 })

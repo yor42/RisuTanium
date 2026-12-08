@@ -3,6 +3,7 @@ import { ChatTokenizer, tokenize } from '../tokenizer'
 import type { OpenAIChat } from '../process/index.svelte'
 import type { requestDataResponse, StreamResponseChunk } from '../process/request/request'
 import type { ReplyUsageContext } from '../nativeReply/blob'
+import { recordDailyUsage } from './usageDaily'
 import { recordUsage } from './usageLedger'
 import { createUsageMeter } from './usageMeter'
 import { usagePurposeOf } from './usagePurpose'
@@ -124,6 +125,8 @@ function record(attempt: Attempt, entry: Pick<UsageEntry, 'reported' | 'estimate
         // Pruning first frees room under the key cap; in an unchanged month this is one string compare.
         applyUsageRetention(DBState.db, now)
         recordUsage(DBState.db?.statics, { modelKey: attempt.modelKey, purpose: attempt.purpose, ...entry }, now)
+        // Last in the same `try`: a throw above writes no daily key, and nothing follows to need its own guard.
+        recordDailyUsage(DBState.db?.statics, { modelKey: attempt.modelKey, purpose: attempt.purpose, ...entry }, now)
     } catch (error) {}
     try {
         attempt.sink?.({ modelKey: attempt.modelKey, reported: entry.reported, estimated: entry.estimated })

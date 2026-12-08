@@ -21,12 +21,13 @@ afterAll(() => {
     setStateWriteHook(null)
 })
 
-async function hookedState(months: Date[], retention: number | undefined): Promise<{ state: { db: { statics: Record<string, unknown>, usageRetentionMonths?: number } }, marks: Marks }> {
+async function hookedState(months: Date[], retention: number | undefined, extra: Record<string, unknown> = {}): Promise<{ state: { db: { statics: Record<string, unknown>, usageRetentionMonths?: number } }, marks: Marks }> {
     const { proxy } = await import('svelte/internal/client')
     const statics: Record<string, unknown> = { messages: 1, imports: 0 }
     for (const when of months) {
         recordUsage(statics, entry, when)
     }
+    Object.assign(statics, extra)
     const state = proxy({ db: {} as { statics: Record<string, unknown>, usageRetentionMonths?: number } })
     const marks: Marks = []
     installDbWriteHook(state, {
@@ -66,5 +67,43 @@ describe('retention marks the statics setting dirty', () => {
         delete state.db.statics.messages
 
         expect(marks).toContainEqual({ kind: 'setting', key: 'statics' })
+    })
+})
+
+describe('the own prune of the daily family marks the statics setting dirty', () => {
+    const DEC = new Date(2026, 11, 1)
+    const staticsMarks = (marks: Marks): Marks => marks.filter((mark) => mark.kind === 'setting' && mark.key === 'statics')
+
+    test('R6 reproducer: with retention Off a prune of old day keys assigns statics through the proxy once and marks one setting:statics', async () => {
+        const { state, marks } = await hookedState([DEC], undefined, { 'u2|2025-10-31|chat|n': 2, 'u2|2025-11-01|chat|n': 1, 'u2|ovf|chat|n': 3 })
+
+        applyUsageRetention(state.db, DEC, { force: true })
+
+        expect(staticsMarks(marks)).toHaveLength(1)
+        expect('u2|2025-10-31|chat|n' in state.db.statics).toBe(false)
+        expect(state.db.statics['u2|2025-11-01|chat|n']).toBe(1)
+        expect(state.db.statics['u2|ovf|chat|n']).toBe(3)
+    })
+
+    test('R6 reproducer: a set period that removes u1 months and old days together assigns statics once', async () => {
+        const { state, marks } = await hookedState([new Date(2026, 0, 1), DEC], 3, { 'u2|2026-01-05|chat|n': 2, 'u2|2026-11-30|chat|n': 1 })
+
+        expect(applyUsageRetention(state.db, DEC, { force: true })).toBeGreaterThan(0)
+
+        expect(staticsMarks(marks)).toHaveLength(1)
+        expect('u2|2026-01-05|chat|n' in state.db.statics).toBe(false)
+        expect(Object.keys(state.db.statics).some((key) => key.startsWith('u1|2026-01|'))).toBe(false)
+    })
+
+    test('R6 guard (passes before and after): nothing old in the daily family writes nothing and marks nothing', async () => {
+        for (const retention of [undefined, 3] as const) {
+            const { state, marks } = await hookedState([DEC], retention, { 'u2|2026-11-30|chat|n': 1, 'u2|ovf|chat|n': 3, 'u2|2026-06|chat|n|x': 4, 'u3|2020-01-01|chat|n': 5 })
+            const statics = state.db.statics
+
+            applyUsageRetention(state.db, DEC, { force: true })
+
+            expect(staticsMarks(marks), String(retention)).toEqual([])
+            expect(state.db.statics).toBe(statics)
+        }
     })
 })

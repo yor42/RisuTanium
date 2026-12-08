@@ -321,6 +321,13 @@ const USAGE_KEYS: Record<string, number> = {
     'u1|2026-06|chat|o|gpt-test': 45,
     'u1|ovf|n': 1,
 }
+/** The daily family as the record path writes it, with the overflow of that family (literal; the capture test pins the shape). */
+const DAILY_KEYS: Record<string, number> = {
+    'u2|2026-06-15|chat|n': 3,
+    'u2|2026-06-15|chat|i': 120,
+    'u2|2026-06-14|utility|n': 1,
+    'u2|ovf|chat|n': 2,
+}
 const OVERRIDES = { 'gpt-test': { input: '2.5', output: '10' } }
 const USAGE_PROMPT = 'usage statistics'
 
@@ -433,6 +440,31 @@ describe.each([
         expect(JSON.stringify(written)).not.toContain('u1|')
         expect(db.statics).toEqual({ messages: 7, imports: 2, ...USAGE_KEYS })
         expect((db as unknown as { usagePriceOverrides: unknown }).usagePriceOverrides).toEqual(OVERRIDES)
+    }, 120_000)
+
+    test('C-BIN guard (passes before and after): the daily keys and the daily overflow are left out too, and the page keeps them', async () => {
+        const db = page({ statics: { messages: 7, imports: 2, ...USAGE_KEYS, ...DAILY_KEYS } })
+
+        const outcome = await run()
+
+        expect(outcome).toMatchObject({ status: 'saved' })
+        expect(usagePrompts()).toHaveLength(1)
+        const written = await decodedDatabase()
+        expect(written.statics).toEqual({ messages: 7, imports: 2 })
+        expect(JSON.stringify(written)).not.toContain('u2|')
+        expect(db.statics).toEqual({ messages: 7, imports: 2, ...USAGE_KEYS, ...DAILY_KEYS })
+    }, 120_000)
+
+    test('C-BIN guard (passes before and after): a profile holding only daily keys still gets the usage prompt, and declining writes nothing', async () => {
+        const db = page({ statics: { messages: 7, imports: 2, ...DAILY_KEYS } })
+        alertConfirmMock.mockImplementation(async (message: string) => !message.includes(USAGE_PROMPT))
+
+        const outcome = await run()
+
+        expect(usagePrompts()).toHaveLength(1)
+        expect(outcome).toMatchObject({ status: 'declined' })
+        expect(backupSink.writes).toHaveLength(0)
+        expect(db.statics).toEqual({ messages: 7, imports: 2, ...DAILY_KEYS })
     }, 120_000)
 
     test('#149 reproducer: the fork-only preset field locks are never written, and the upstream flag is', async () => {
