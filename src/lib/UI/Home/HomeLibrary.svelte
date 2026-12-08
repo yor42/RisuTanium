@@ -34,17 +34,20 @@
      class in each selector outranks the utilities, so no declaration needs !important. Sizes of tiles and rows
      are unchanged: the windowing engine measures them. -->
 <style>
-    :global(.home-library [data-part="library-views"] button) {
+    :global(.home-library [data-part="library-views"] button),
+    :global(.home-library .library-trash-entry button) {
         background: none;
         border-color: transparent;
         border-radius: var(--home-control-radius);
         box-shadow: none;
     }
-    :global(.home-library [data-part="library-views"] button:hover) {
+    :global(.home-library [data-part="library-views"] button:hover),
+    :global(.home-library .library-trash-entry button:hover) {
         background: var(--nexus-surface-raised);
         color: var(--nexus-text);
     }
-    :global(.home-library [data-part="library-views"] button[aria-pressed="true"]) {
+    :global(.home-library [data-part="library-views"] button[aria-pressed="true"]),
+    :global(.home-library .library-trash-entry button[aria-pressed="true"]) {
         background: var(--nexus-surface-raised);
         color: var(--nexus-text);
         font-weight: 600;

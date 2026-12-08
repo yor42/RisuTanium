@@ -108,6 +108,15 @@ afterEach(() => {
     document.body.innerHTML = ''
 })
 
+describe('page title (#1611)', () => {
+    test('the page opens with an h2 carrying the name of its menu entry', () => {
+        const root = render()
+        const heading = root.querySelector('h2')
+        expect(heading?.textContent).toBe(language.settingsShellViewSlashCommands)
+        expect(root.querySelector('[data-testid="slash-custom-page"]')?.firstElementChild).toBe(heading)
+    })
+})
+
 describe('adding a command', () => {
     test('a valid command is written through the add writer and the form closes', () => {
         const root = render()

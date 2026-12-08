@@ -624,6 +624,16 @@ describe('4d what the detail shows', () => {
         expect(part('studio-detail-text')).toBeNull()
     })
 
+    test('#1611: the detail body is a centred column capped at a readable measure', () => {
+        setDb()
+        openStudio({ owner: { type: 'character', id: 'cha-1' }, from: 'chat' }, null)
+        show()
+        const classes = part('studio-detail-body')!.classList
+        expect(classes.contains('max-w-3xl')).toBe(true)
+        expect(classes.contains('mx-auto')).toBe(true)
+        expect(classes.contains('w-full')).toBe(true)
+    })
+
     test('a private character shows only the not-allowed line', () => {
         setDb({ license: 'private' })
         openStudio({ owner: { type: 'character', id: 'cha-1' }, from: 'chat' }, null)

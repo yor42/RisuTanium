@@ -174,6 +174,15 @@ afterEach(async () => {
     vi.mocked(alertConfirm).mockClear()
 })
 
+describe('page title (#1611)', () => {
+    test('the page opens with an h2 carrying the name of its menu entry', () => {
+        const target = show()
+        const heading = target.querySelector('h2')
+        expect(heading?.textContent).toBe(language.hotkey)
+        expect(target.querySelector('[data-part="settings-hotkey-page"]')?.firstElementChild).toBe(heading)
+    })
+})
+
 describe('recording a chord (A1, A10)', () => {
     test('a valid chord is saved, undoable, stays away from global shortcuts and focus returns to the chord', async () => {
         const target = show()

@@ -416,6 +416,7 @@
 <svelte:window onkeydowncapture={onWindowKeydown} onresize={onWindowResize} onblur={onWindowBlur} />
 
 <div class="flex flex-col gap-4 w-full" bind:this={root} data-part="settings-hotkey-page">
+    <h2 class="text-2xl font-bold mt-2">{language.hotkey}</h2>
     <div role="status" class="sr-only" data-hotkey-status>{status}</div>
 
     {#if readOnly}

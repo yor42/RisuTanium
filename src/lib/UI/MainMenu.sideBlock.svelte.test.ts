@@ -11,7 +11,7 @@
  * and the desktop-transport probe (so the Utility row can be shown).
  */
 
-import { flushSync, mount, unmount } from 'svelte'
+import { createRawSnippet, flushSync, mount, unmount } from 'svelte'
 import { writable } from 'svelte/store'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { language } from 'src/lang'
@@ -62,11 +62,12 @@ import { resetPageStorageModeForTests, setPageStorageMode } from 'src/ts/storage
 const mountedTargets: HTMLElement[] = []
 const mountedInstances: unknown[] = []
 
-function mountMainMenu() {
+function mountMainMenu(withStage = false) {
+    const stage = createRawSnippet(() => ({ render: () => '<div data-testid="stage-probe"></div>' }))
     const target = document.createElement('div')
     document.body.appendChild(target)
     mountedTargets.push(target)
-    mountedInstances.push(mount(MainMenu, { target, props: {} }))
+    mountedInstances.push(mount(MainMenu, { target, props: withStage ? { stage } : {} }))
     flushSync()
     return target
 }
@@ -386,7 +387,7 @@ describe('the page grid, the Realm panel and the list container (S2b-2)', () => 
 
     test('(G) S2b2-G2: the two-up classes are on the grid and the aside only with Realm shown', () => {
         showUtility()
-        const shown = mountMainMenu()
+        const shown = mountMainMenu(true)
         const columns = partOf(shown, 'home-columns')!
         expect(has(columns, '@min-[1000px]:grid-cols-[minmax(0,1fr)_var(--home-side-width)]')).toBe(true)
         const aside = shown.querySelector('aside[data-part="home-side"]')!
@@ -406,6 +407,19 @@ describe('the page grid, the Realm panel and the list container (S2b-2)', () => 
         expect(hiddenColumns.lastElementChild).toBe(hiddenAside)
         const utility = hidden.querySelector('[data-testid="utility-card"]')!
         expect(follows(utility, titleSpan(hidden, language.homeLinkDiscordTitle))).toBe(true)
+    })
+
+    test('(R) #1611: with no stage the side block is the only column, two across from 768 up, with no blank first track', () => {
+        showUtility()
+        const alone = mountMainMenu()
+        const columns = partOf(alone, 'home-columns')!
+        const aside = alone.querySelector('aside[data-part="home-side"]')!
+        expect(columns.className).not.toMatch(/grid-cols-\[minmax|col-start-2/)
+        expect(aside.className).not.toMatch(/col-start-2|@max-\[/)
+        expect(has(aside, '@min-[768px]:grid', '@min-[768px]:grid-cols-2')).toBe(true)
+        alone.remove()
+        const staged = mountMainMenu(true)
+        expect(has(partOf(staged, 'home-columns')!, '@min-[1000px]:grid-cols-[minmax(0,1fr)_var(--home-side-width)]')).toBe(true)
     })
 
     test('(G) S2b2-G3: opening and closing the Realm view leaves the preview as it was, with no new request', async () => {
