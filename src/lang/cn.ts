@@ -5815,6 +5815,7 @@ export const languageChinese = {
                 "secretSaved": "已保存",
                 "secretNotSet": "未设置",
                 "secretReenter": "重新输入",
+                "secretChanged": "已更改",
                 "clearSecret": "清除",
                 "addSecret": "添加密钥",
                 "removeRow": "移除",

@@ -5968,6 +5968,7 @@ export const languageJapanese = {
                 secretSaved: "保存済み",
                 secretNotSet: "未設定",
                 secretReenter: "再入力",
+                secretChanged: "変更あり",
                 clearSecret: "クリア",
                 addSecret: "シークレットを追加",
                 removeRow: "削除",
