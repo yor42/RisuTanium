@@ -2375,11 +2375,6 @@ export function checkCharOrder(db: Database = DBState.db) {
     }
 }
 
-/**
- * Retrieves the request log as a formatted string.
- * 
- * @returns {string} The formatted request log.
- */
 function redactedLogEntries() {
     // Entries are redacted when captured; the pass here covers an entry that was not.
     const redact = fetchLogRedactor()
@@ -2423,6 +2418,11 @@ ${entry.success}
     return logString
 }
 
+/**
+ * Retrieves the request log as a formatted string.
+ * 
+ * @returns {string} The formatted request log.
+ */
 export function getRequestLog() {
     const entries = redactedLogEntries()
 

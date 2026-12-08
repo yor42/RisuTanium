@@ -219,7 +219,7 @@ vi.mock(import('src/ts/process/coldstorage.svelte'), () => ({
 
 import { invoke } from '@tauri-apps/api/core'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
-import { addFetchLog, fetchNative, getFetchLogs, getRequestLog, globalFetch } from 'src/ts/globalApi.svelte'
+import { addFetchLog, fetchNative, getFetchLogs, getRequestLog, getRequestLogText, globalFetch } from 'src/ts/globalApi.svelte'
 import { resetSecretRefState } from 'src/ts/secretRef'
 import { setConnectionKey } from 'src/ts/connections/keyAccess'
 import { installVaultHost, resetVaultStoreForTest, unwrapAllForBoot, type VaultHost } from 'src/ts/connections/keyVaultStore.svelte'
@@ -564,6 +564,20 @@ describe('request log credential redaction', () => {
         const exported = getRequestLog()
         expect(exported).not.toContain(K1)
         expect(exported).toContain('[redacted …abcd]')
+    })
+
+    test('R8b getRequestLogText holds no key either, even for an entry injected raw', () => {
+        getFetchLogs().unshift({
+            body: `{"api_key":"${K1}"}`,
+            header: `{"x-api-key":"${K1}"}`,
+            response: `{"access_token":"${K1}"}`,
+            success: true,
+            date: 'now',
+            url: `https://api.example.invalid/v1?key=${K1}`,
+        })
+        const text = getRequestLogText()
+        expect(text).not.toContain(K1)
+        expect(text).toContain('[redacted …abcd]')
     })
 
     test('R11 the fallback entry of the global fetch log, written when the response cannot be serialised, redacts the header', async () => {
