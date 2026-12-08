@@ -2573,6 +2573,34 @@ Usage:: {{#each A as V}} ... {{slot::V}} ... {{/each}}`,
     })
 
     registerFunction({
+        name: '#func',
+        callback: 'doc_only',
+        alias: [],
+        description: 'Stores its body under a name so {{call}} can run it later. The first word after #func is the function name; any further words are labels for the values a call passes. The body is trimmed and is not evaluated until a call runs it. A #func with no name is ignored. Define the function earlier in the text than the call that uses it.\n\nUsage:: {{#func greet who}}Hello, {{arg::1}}!{{/func}}{{call::greet::World}}',
+    })
+
+    registerFunction({
+        name: 'call',
+        callback: 'doc_only',
+        alias: [],
+        description: 'Runs a function stored with #func. The first value is the function name; the values after it become {{arg::1}}, {{arg::2}} and so on inside the body. A name that was never stored leaves the call in the output as written. Calls that nest too deeply stop with an error text.\n\nUsage:: {{call::name::value1::value2}}',
+    })
+
+    registerFunction({
+        name: 'arg',
+        callback: 'doc_only',
+        alias: [],
+        description: 'Inside a #func body, stands for a value of the running {{call}}: {{arg::0}} is the function name, {{arg::1}} the first value, {{arg::2}} the second. Each is replaced by plain text before the body is parsed. Outside a call it is not replaced.\n\nUsage:: {{arg::1}}',
+    })
+
+    registerFunction({
+        name: '#code',
+        callback: 'doc_only',
+        alias: [],
+        description: 'Removes newline characters and tabs from the block, then turns escape sequences into characters: \\uXXXX gives the character with that hex code; \\n, \\r, \\t, \\b, \\f and \\v give a line break, carriage return, tab, backspace, form feed and vertical tab; \\x gives a NUL character. Any other backslash pair gives just the second character. Use it to write one long line with line breaks only where you put \\n.\n\nUsage:: {{#code}}...{{/code}}',
+    })
+
+    registerFunction({
         name: 'slot',
         callback: 'doc_only',
         alias: [],

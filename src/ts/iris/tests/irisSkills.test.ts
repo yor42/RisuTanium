@@ -124,8 +124,7 @@ describe('the shipped skills', () => {
                 if (unpaired) {
                     continue
                 }
-                // `{{arg::N}}` is parser syntax of a `#func` body, not a registry function.
-                const problems = checkCbs(example.replace(/\{\{arg::\d+\}\}/g, ''), index, { mode: 'cbs', slotAllowed: true }).problems
+                const problems = checkCbs(example, index, { mode: 'cbs', slotAllowed: true }).problems
                     .filter((problem) => problem.severity !== 'info')
                 expect(problems, `${skill.name}: ${example}`).toEqual([])
             }
