@@ -1,7 +1,8 @@
 import { ASSET_REF_V, IL_REF_V, type AssetList, type InlayList } from '../format'
 import type { ConfigOwner, ListDerivation } from '../codec'
 import { deriveCharacterAssets, deriveConfigAssets, deriveModuleAssets } from './assetList'
-import { deriveInlayList } from './inlayList'
+import { deriveInlayList, inlayListOf } from './inlayList'
+import { InlayIdCollector } from './scan'
 import { DEFAULT_MAX_INLAY_BODY_BYTES, type ListParams } from './params'
 
 /**
@@ -28,12 +29,33 @@ import { DEFAULT_MAX_INLAY_BODY_BYTES, type ListParams } from './params'
  */
 export function createListDerivation(params?: Partial<ListParams>): ListDerivation {
     const defaultCap = (params?.maxInlayBodyBytes ?? DEFAULT_MAX_INLAY_BODY_BYTES) === DEFAULT_MAX_INLAY_BODY_BYTES
+    // The ids collected from a plain statics value, by the identity of that value. INVARIANT: a statics value is never
+    // mutated after it is read (the `StaticsMemo` rule), so an identity hit is the same strings, and the collected sets
+    // are a union, so collecting this part apart from the others gives the same list as collecting them together.
+    const staticsTerms = new WeakMap<object, InlayIdCollector>()
     return {
         ...(defaultCap ? { moduleListVersions: { asset: ASSET_REF_V, inlay: IL_REF_V } } : {}),
         configAssets: (owner: ConfigOwner): AssetList => deriveConfigAssets(owner.config, owner.characterOrder, owner.loadouts),
-        configInlays: (owner: ConfigOwner): InlayList => deriveInlayList([
-            owner.config, owner.presets, owner.plugins, owner.pluginStorage, owner.loadouts, owner.statics, owner.characterOrder,
-        ], params),
+        configInlays: (owner: ConfigOwner): InlayList => {
+            const collector = new InlayIdCollector()
+            for (const part of [owner.config, owner.presets, owner.plugins, owner.pluginStorage, owner.loadouts]) {
+                collector.addAll(part)
+            }
+            const statics: unknown = owner.statics
+            if (typeof statics === 'object' && statics !== null) {
+                let term = staticsTerms.get(statics)
+                if (term === undefined) {
+                    term = new InlayIdCollector()
+                    term.addAll(statics)
+                    staticsTerms.set(statics, term)
+                }
+                collector.addCollected(term)
+            } else {
+                collector.addAll(statics)
+            }
+            collector.addAll(owner.characterOrder)
+            return inlayListOf(collector, params)
+        },
         characterAssets: deriveCharacterAssets,
         characterInlays: character => deriveInlayList([character], params),
         moduleAssets: deriveModuleAssets,

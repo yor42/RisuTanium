@@ -9,7 +9,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushSync } from 'svelte'
 import { DBState, selectedCharID, selIdState } from '../../stores.svelte'
-import { describeDbWriteMark, installDbWriteHook, isDbWriteHookLive, ownersOf, uninstallDbWriteHook } from '../dbWriteHook'
+import { describeDbWriteMark, installDbWriteHook, isDbWriteHookLive, isStaticsNodeTracked, ownersOf, uninstallDbWriteHook } from '../dbWriteHook'
+import * as staticsSignalModule from '../staticsWriteSignal'
 import { installCharacterSaveMarks, markDbWrite, resetCharacterSaveMarksForTest } from '../characterSaveMarks'
 import type { DbWriteMark } from '../characterSaveMarks'
 import { makeDb, startMiniPage } from './dbWriteMarksMiniPage.svelte'
@@ -600,6 +601,129 @@ describe('view writes: a number into chatPage or lastInteraction of one characte
         } finally {
             vi.doUnmock('../svelteStatePatch')
             vi.resetModules()
+        }
+    })
+})
+
+// The statics write generation (#1589). Labels: N (new behaviour, red on the base by construction: the module is new, so
+// these are not regression reproducers), D (diagnostic: the unrelated-key rows measure a cost, they guard no write).
+// The module is imported statically so the rows share the instance the statically imported hook installs into.
+async function loadStaticsSignal(): Promise<typeof staticsSignalModule> {
+    return staticsSignalModule
+}
+
+describe('T-GEN (N): the statics write generation follows the hook', () => {
+    function page() {
+        const root = $state({ db: { characters: [{ chaId: 'cA', chats: [{ id: 'A0' }] as Record<string, unknown>[] }], statics: { messages: 1, o: { x: 0 } } as Record<string, unknown>, temperature: 1 } as Record<string, unknown> & { characters: Record<string, unknown>[], statics: Record<string, unknown> } })
+        return root
+    }
+
+    it('is null before an install and after an uninstall, a number while the hook is live, and each install and uninstall moves it', async () => {
+        const signal = await loadStaticsSignal()
+        uninstallDbWriteHook()
+        expect(signal.staticsWriteGeneration()).toBeNull()
+        const root = page()
+        wrap(root)
+        expect(isDbWriteHookLive()).toBe(true)
+        const first = signal.staticsWriteGeneration()
+        expect(first).not.toBeNull()
+        wrap(root)
+        const second = signal.staticsWriteGeneration()
+        expect(second).not.toBe(first)
+        uninstallDbWriteHook()
+        expect(signal.staticsWriteGeneration()).toBeNull()
+        wrap(root)
+        expect(signal.staticsWriteGeneration()).not.toBe(second)
+        uninstallDbWriteHook()
+    })
+
+    it('moves on every shape of statics write, a root replacement and a replaced statics', async () => {
+        const signal = await loadStaticsSignal()
+        const root = page()
+        wrap(root)
+        try {
+            void root.db.statics.o
+            const shapes: Array<[string, () => void]> = [
+                ['db-level set', () => { root.db.statics.messages = (root.db.statics.messages as number) + 1 }],
+                ['nested set', () => { (root.db.statics.o as Record<string, unknown>).x = 5 }],
+                ['add a key', () => { root.db.statics.added = 1 }],
+                ['defineProperty', () => { Object.defineProperty(root.db.statics, 'dp', { value: 1, enumerable: true, configurable: true, writable: true }) }],
+                ['delete a key', () => { delete root.db.statics.added }],
+                ['replacement', () => { root.db.statics = { messages: 100, o: { x: 0 } } }],
+                ['root replacement (root mark)', () => { root.db = { characters: [], statics: { messages: 3 }, temperature: 1 } }],
+            ]
+            for (const [label, run] of shapes) {
+                const before = signal.staticsWriteGeneration()
+                run()
+                expect(signal.staticsWriteGeneration(), label).not.toBe(before)
+            }
+            expect(hits.some((hit) => hit.startsWith('root:'))).toBe(true)
+        } finally {
+            uninstallDbWriteHook()
+        }
+    })
+
+    it('moves on a fallback mark: a write under a character with no usable id, and a sink that throws', async () => {
+        const signal = await loadStaticsSignal()
+        const noId = $state({ db: { characters: [{ chats: [{ id: 'x' }] }], statics: {} } })
+        installDbWriteHook(noId, { sink: () => { }, selectedChaId: () => 'selected' })
+        try {
+            const before = signal.staticsWriteGeneration()
+            noId.db.characters[0].chats[0].id = 'y'
+            expect(signal.staticsWriteGeneration()).not.toBe(before)
+        } finally {
+            uninstallDbWriteHook()
+        }
+        const failing = $state({ db: { characters: [{ chaId: 'cA', chats: [] }], statics: { messages: 1 } as Record<string, unknown> } })
+        installDbWriteHook(failing, { sink: () => { throw new Error('sink boom') }, onError: () => { }, selectedChaId: () => undefined })
+        try {
+            const before = signal.staticsWriteGeneration()
+            expect(() => { failing.db.statics.messages = 2 }).not.toThrow()
+            expect(signal.staticsWriteGeneration()).not.toBe(before)
+        } finally {
+            uninstallDbWriteHook()
+        }
+    })
+
+    it('D: an unrelated key, a character field and a same-value write leave it where it was (a cost diagnostic, not a guard)', async () => {
+        const signal = await loadStaticsSignal()
+        const root = page()
+        wrap(root)
+        try {
+            void root.db.characters[0]
+            const before = signal.staticsWriteGeneration()
+            root.db.temperature = 2
+            ;(root.db.characters[0] as Record<string, unknown>).name = 'z'
+            root.db.statics.messages = root.db.statics.messages
+            expect(signal.staticsWriteGeneration()).toBe(before)
+        } finally {
+            uninstallDbWriteHook()
+        }
+    })
+})
+
+describe('isStaticsNodeTracked (N): a pure read of what the hook links', () => {
+    it('answers for a node of the db, the top of statics, a foreign object and a second root, and allocates no mark', async () => {
+        const tracked = isStaticsNodeTracked
+        const root = $state({ db: { characters: [{ chaId: 'cA', chats: [] }], statics: { messages: 1, o: { x: 0 } } as Record<string, unknown> } })
+        wrap(root)
+        try {
+            const second = $state({ db: { statics: { messages: 1 } } })
+            const nested = root.db.statics.o as object
+            hits.length = 0
+            expect(tracked(nested, false)).toBe(true)
+            expect(tracked(root.db.statics, true)).toBe(true)
+            expect(tracked(root.db.statics, false)).toBe(true)
+            // A character sits under the list, not under `statics`: it is a state node but not a top.
+            expect(tracked(root.db.characters[0], false)).toBe(true)
+            expect(tracked(root.db.characters[0], true)).toBe(false)
+            expect(tracked({ x: 1 }, false)).toBe(false)
+            expect(tracked(new Date(0), false)).toBe(false)
+            // The second root was never installed, so its statics is no db role record.
+            expect(tracked(second.db.statics, true)).toBe(false)
+            expect(hits).toEqual([])
+        } finally {
+            uninstallDbWriteHook()
         }
     })
 })

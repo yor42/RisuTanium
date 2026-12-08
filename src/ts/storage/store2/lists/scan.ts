@@ -98,6 +98,19 @@ export class InlayIdCollector {
         forEachString(root, text => this.add(text))
     }
 
+    /** The union with what `other` collected; the same sets as adding every string `other` saw. */
+    addCollected(other: InlayIdCollector): void {
+        for (const id of other.uuids) {
+            this.uuids.add(id)
+        }
+        for (const hash of other.hashes) {
+            this.hashes.add(hash)
+        }
+        for (const id of other.others) {
+            this.others.add(id)
+        }
+    }
+
     /** The collected hashes as sorted 43-character stems. */
     stems(): string[] {
         return sortedUnique([...this.hashes].map(hexStemToBase64url))

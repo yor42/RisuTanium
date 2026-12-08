@@ -17,7 +17,7 @@ import { overflowInlayList } from '../lists/inlayList'
 import { buildManifest, carryManifest } from './manifest'
 import { carryModuleIndex, hasCurrentEntryFields, moduleBodyOf, moduleEntryFields, moduleHandles, taggedUnitRef, uniqueIdHandles } from './modules'
 import { MODULE_INDEX_PARAMS } from './moduleIndexParams'
-import { defineOwn, listOrEmpty, omitFields, pickFields, plainObject, sameJsonValue, toPlainJson } from './normalize'
+import { defineOwn, listOrEmpty, omitFields, pickFields, plainObject, sameJsonValue, toPlainJson, toPlainJsonVisiting } from './normalize'
 import { payloadPrint, type StoredPayloadPrint } from './payloadPrint'
 import { bucketOfKey, groupKeysIntoBuckets, PLUGIN_STORAGE_BUCKETS } from './pluginStorage'
 import { UnitSink, type UnitKeyKind } from './reuse'
@@ -27,6 +27,7 @@ import { assertChatNotPointer, assertNotStub } from './stub'
 import {
     CodecAssembleError, CodecInputError, ModuleSetUnsavableError, StubRefusedError, type ConfigOwner, type EncodedTree, type EncodedUnit,
     type EncodeOptions, type ListDerivation, type ModuleStubReason, type PreviousEncoding, type ReusableUnit, type SkippedItem, type SplitRecorder,
+    type StaticsOptions,
 } from './types'
 import { isModuleStub } from '../../moduleStub'
 import { isRecordedStub } from '../moduleStubMatch'
@@ -1641,8 +1642,118 @@ function mcpServersPresent(config: JsonObject): boolean {
 /** The loadouts list, the statics and the character order of the live database as plain JSON, each possibly kept at its last saved value. */
 interface FixedFields {
     loadouts: JsonValue[]
-    statics: JsonValue | undefined
+    statics: StaticsRead
     characterOrder: JsonValue | undefined
+}
+
+/**
+ * What the statics step of one pass decided before any read of statics content: the generation sampled first, then the
+ * object held under `db.statics` (a single `get` on the db), and whether the memo may stand in for the read. The memo
+ * stands in only when the generation is known and unchanged, the container is the same object, and the acknowledged
+ * statics unit is the one the memo's value was framed into.
+ */
+interface StaticsStep {
+    options: StaticsOptions
+    signal: number | null
+    container: unknown
+    /** The memo as it was before this pass; the verify compares the fresh digest with it. */
+    last: NonNullable<StaticsOptions['memo']['last']> | undefined
+    candidate: boolean
+}
+
+/** The statics value of one pass and how it was obtained. `reused` means no read happened and `value` is the memo's. */
+interface StaticsRead {
+    value: JsonValue | undefined
+    reused: boolean
+    /** The value came from a read of the live data (not the kept value of a fault fallback). */
+    live: boolean
+    /** Every object of the read, and the container, was tracked by the write hook. */
+    tracked: boolean
+    /** A read happened, so the verify clock restarts when the unit is put. */
+    read: boolean
+}
+
+function beginStatics(db: Database, encoder: Encoder): StaticsStep | null {
+    const options = encoder.options.statics
+    if (options === undefined) {
+        return null
+    }
+    const signal = options.signal()
+    const container: unknown = db.statics
+    const last = options.memo.last
+    const candidate = !options.memo.distrusted && encoder.previous !== null && encoder.previous !== undefined && signal !== null
+        && last !== undefined && last.signal === signal && last.container === container
+        && encoder.previous.units.get('statics')?.digest === last.digest
+    return { options, signal, container, last, candidate }
+}
+
+/** The statics of one pass: the memo's value when the step allows it, otherwise a read of the live data as before. */
+function readStaticsField(
+    db: Database, encoder: Encoder, step: StaticsStep | null, held: ContentBody | undefined, keepOnFault: boolean, forceRead: boolean,
+): StaticsRead {
+    if (step === null) {
+        const value = keepOnFault
+            ? readFieldKeeping(() => toPlainJson(db.statics), held, 'value', 'statics', encoder.skippedItems)
+            : toPlainJson(db.statics)
+        return { value, reused: false, live: true, tracked: false, read: true }
+    }
+    if (step.candidate && !step.options.verify && !forceRead && step.last !== undefined) {
+        return { value: step.last.value, reused: true, live: true, tracked: true, read: false }
+    }
+    const container = step.container
+    const tracked = step.options.tracked
+    let allTracked = true
+    const read = (): JsonValue | undefined => toPlainJsonVisiting(container, (node) => {
+        allTracked = allTracked && tracked(node, false)
+    })
+    let live = true
+    let value: JsonValue | undefined
+    if (keepOnFault) {
+        value = readFieldKeeping(() => {
+            live = false
+            const fresh = read()
+            live = true
+            return fresh
+        }, held, 'value', 'statics', encoder.skippedItems)
+    } else {
+        value = read()
+    }
+    const topTracked = typeof container !== 'object' || container === null || tracked(container, true)
+    return { value, reused: false, live, tracked: allTracked && topTracked, read: true }
+}
+
+/**
+ * Puts the statics unit and keeps the memo. A reused value takes the acknowledged unit; when the sink cannot hand it
+ * out the value is read after all. The memo is recorded only from a live, fully tracked read taken under a known
+ * generation, and a read that fell back to the kept value clears it. When the pass asked for a verify and the fresh
+ * digest differs from the memo it was compared with, the memo is distrusted and the disagreement reported.
+ * Called inside the synchronous stretch of `finishTree` after the sample, with no `await` between them.
+ */
+function putStatics(db: Database, encoder: Encoder, step: StaticsStep | null, held: ContentBody | undefined, keepOnFault: boolean, fields: StaticsRead): { unit: EncodedUnit, value: JsonValue | undefined } {
+    let read = fields
+    let unit: EncodedUnit | null = null
+    if (read.reused) {
+        unit = encoder.sink.reuseAt('statics', UNIT_TYPE.statics)
+        if (unit === null) {
+            read = readStaticsField(db, encoder, step, held, keepOnFault, true)
+        }
+    }
+    if (unit === null) {
+        const body: StaticsBody = read.value === undefined ? { v: 1 } : { v: 1, value: read.value }
+        unit = encoder.put('statics', UNIT_TYPE.statics, body)
+    }
+    if (step !== null && read.read) {
+        step.options.onFullRead?.()
+        const memo = step.options.memo
+        memo.last = step.signal !== null && read.live && read.tracked
+            ? { signal: step.signal, container: step.container, digest: unit.digest, value: read.value }
+            : undefined
+        if (step.candidate && step.options.verify && step.last !== undefined && unit.digest !== step.last.digest) {
+            memo.distrusted = true
+            step.options.onDisagree()
+        }
+    }
+    return { unit, value: read.value }
 }
 
 /**
@@ -1788,16 +1899,16 @@ function readFieldKeeping(
  * Reads the three fixed fields in the order they are put in. Without `skipItems`, or without an earlier encoding to fall
  * back on, the first fault fails the pass; otherwise each field keeps its last saved value on a fault of its data.
  */
-function readFixedFields(db: Database, encoder: Encoder): FixedFields {
+function readFixedFields(db: Database, encoder: Encoder, step: StaticsStep | null): FixedFields {
     const previous = encoder.previous
     if (!encoder.skipItems || previous === null) {
         const loadouts = listOrEmpty(db.loadouts, 'loadouts').map((item) => toPlainJson(item) ?? null)
-        const statics = toPlainJson(db.statics)
+        const statics = readStaticsField(db, encoder, step, undefined, false, false)
         const characterOrder = toPlainJson(db.characterOrder)
         return { loadouts, statics, characterOrder }
     }
     const loadouts = readLoadoutsKeeping(db, previous, encoder.skippedItems)
-    const statics = readFieldKeeping(() => toPlainJson(db.statics), previous.objects?.statics, 'value', 'statics', encoder.skippedItems)
+    const statics = readStaticsField(db, encoder, step, previous.objects?.statics, true, false)
     const characterOrder = readFieldKeeping(
         () => toPlainJson(db.characterOrder), previous.objects?.order, 'characterOrder', 'characterOrder', encoder.skippedItems,
     )
@@ -1834,11 +1945,15 @@ export function finishTree(
         split.addMs('splitFinishShardsMs', fixedStarted - shardsStarted)
     }
 
-    const { loadouts: loadoutItems, statics, characterOrder } = readFixedFields(db, encoder)
+    // Sample, read, put and record of the statics memo are one synchronous stretch: no `await` may enter it.
+    const staticsStep = beginStatics(db, encoder)
+    const { loadouts: loadoutItems, statics: staticsRead, characterOrder } = readFixedFields(db, encoder, staticsStep)
     const loadouts = encoder.put('loadouts', UNIT_TYPE.loadouts, { v: 1, items: loadoutItems } satisfies LoadoutsBody)
     const chatDrafts = putChatDrafts(db, encoder)
+    const keepStatics = encoder.skipItems && encoder.previous !== null
+    const staticsHeld = keepStatics ? encoder.previous?.objects?.statics : undefined
+    const { unit: staticsUnit, value: statics } = putStatics(db, encoder, staticsStep, staticsHeld, keepStatics, staticsRead)
     const staticsBody: StaticsBody = statics === undefined ? { v: 1 } : { v: 1, value: statics }
-    const staticsUnit = encoder.put('statics', UNIT_TYPE.statics, staticsBody)
     const orderBody: OrderBody = { v: 1, chars: entries.map(entry => entry.u) }
     if (characterOrder !== undefined) {
         orderBody.characterOrder = characterOrder
