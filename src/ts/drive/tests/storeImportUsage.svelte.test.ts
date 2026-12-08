@@ -246,6 +246,13 @@ const PAGE_USAGE: Entry = {
     'u1|ovf|n': 2,
     'u2|future|shape': 7,
 }
+/** The daily family as the record path writes it, and a daily overflow key (literal; the capture test pins the shape). */
+const PAGE_DAILY: Entry = {
+    'u2|2026-06-15|chat|n': 3,
+    'u2|2026-06-15|chat|i': 120,
+    'u2|ovf|chat|n': 2,
+}
+const FILE_DAILY: Entry = { 'u2|2026-01-01|chat|n': 9, 'u2|ovf|plugin|n': 1 }
 const PAGE_OVERRIDES: Entry = { 'gpt-test': { input: '2.5', output: '10' } }
 const FILE_USAGE: Entry = { 'u1|2026-01|chat|n|f': 9 }
 const FILE_OVERRIDES: Entry = { 'file-model': { input: '1' } }
@@ -344,6 +351,28 @@ for (const arm of ['whole', 'stream'] as const) describe(`usage statistics over 
 
         const stored = await storedDatabase(page)
         expect(stored.statics).toEqual({ messages: 0, imports: 0, ...PAGE_USAGE })
+    })
+
+    test('C-IMP guard (passes before and after): the page\'s daily keys and daily overflow are kept and the file\'s own daily keys are dropped', async () => {
+        const page = await openPage()
+        await pageHolds(page, { statics: { messages: 90, imports: 91, ...PAGE_USAGE, ...PAGE_DAILY } })
+
+        await loadBin(page, await binWith(page, { statics: { messages: 3, imports: 2, ...FILE_USAGE, ...FILE_DAILY } }))
+
+        const stored = await storedDatabase(page)
+        expect(stored.statics).toEqual({ messages: 3, imports: 2, ...PAGE_USAGE, ...PAGE_DAILY })
+        expect(JSON.stringify(stored)).not.toContain('2026-01-01')
+        expect(JSON.stringify(stored)).not.toContain('u2|ovf|plugin')
+    })
+
+    test('C-IMP guard (passes before and after): a page holding only daily keys keeps them over a file without statics', async () => {
+        const page = await openPage()
+        await pageHolds(page, { statics: { messages: 90, imports: 91, ...PAGE_DAILY } })
+
+        await loadBin(page, await binWith(page, {}))
+
+        const stored = await storedDatabase(page)
+        expect(stored.statics).toEqual({ messages: 0, imports: 0, ...PAGE_DAILY })
     })
 
     test('T28b guard: no usage on either side gives the file\'s statics and no overrides key', async () => {

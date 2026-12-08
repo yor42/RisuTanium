@@ -164,8 +164,8 @@
         if (!(await alertConfirm(message))) {
             return;
         }
-        const { statics, removed } = withoutClearedUsage(DBState.db.statics, scope);
-        if (removed > 0) {
+        const { statics, removed, dailyRemoved } = withoutClearedUsage(DBState.db.statics, scope);
+        if (removed > 0 || dailyRemoved > 0) {
             DBState.db.statics = statics;
         }
         clearPick = "all";

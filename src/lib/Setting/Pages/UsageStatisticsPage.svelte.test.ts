@@ -524,3 +524,173 @@ describe('clear and retention controls (G)', () => {
         expect(plain.querySelector('select')?.hasAttribute('aria-describedby')).toBe(false)
     })
 })
+
+/**
+ * The page and the daily family (`u2|<day>|...` keys, literals of what the record path writes). The page lists u1 months
+ * only; the daily keys travel with every clear and retention it performs.
+ */
+describe('clear and retention controls with daily keys', () => {
+    const settle = async (): Promise<void> => {
+        for (let i = 0; i < 4; i++) {
+            await Promise.resolve()
+            await tick()
+            flushSync()
+        }
+    }
+
+    const DAILY: Record<string, number> = {
+        'u2|2026-01-10|chat|n': 2,
+        'u2|2026-03-15|chat|n': 2,
+        'u2|2026-04-20|chat|n': 2,
+        'u2|2026-05-31|chat|n': 2,
+        'u2|2026-06-15|chat|n': 3,
+        'u2|2026-07-02|chat|n': 1,
+        'u2|ovf|chat|n': 4,
+        'u2|ovf|chat|n|dim=x': 5,
+    }
+    const FOREIGN: Record<string, number> = { 'u2|2026-06|chat|n|x': 4, 'u2|x': 1, 'u3|2026-06-15|chat|n': 2 }
+
+    const statics = (): Record<string, unknown> => DBState.db.statics as unknown as Record<string, unknown>
+    const hasKey = (key: string): boolean => Object.hasOwn(statics(), key)
+    const isDay = (key: string): boolean => /^u2\|\d{4}-\d{2}-\d{2}\|/.test(key)
+    const dayKeys = (): string[] => Object.keys(statics()).filter(isDay)
+    const clearSelect = (target: HTMLElement): HTMLSelectElement => rowOf(target, '[data-part="settings-usage-clear"] select') as HTMLSelectElement
+    const retentionSelect = (target: HTMLElement): HTMLSelectElement => rowOf(target, '[data-part="settings-usage-manage"] select') as HTMLSelectElement
+
+    async function choose(select: HTMLSelectElement, value: string): Promise<void> {
+        select.value = value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        flushSync()
+        await settle()
+    }
+
+    function oldMonths(): [UsageEntry, Date][] {
+        const records: [UsageEntry, Date][] = []
+        for (const when of [new Date(2026, 0, 5), new Date(2026, 1, 5)]) {
+            for (const model of ['m1', 'm2', 'm3']) {
+                records.push([entry(model, 'chat', 4, 2, 1), when])
+            }
+        }
+        return records
+    }
+
+    function withDaily(): void {
+        Object.assign(statics(), DAILY, FOREIGN)
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date(2026, 7, 20, 12, 0, 0))
+    })
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    test('R7 reproducer: clear all removes the daily keys and the daily overflow with the u1 keys, and keeps what is not usage of this family', async () => {
+        setLedger([entry('gpt-priced', 'chat', 1, 1), JUNE], [entry('gpt-priced', 'chat', 1, 1), JULY])
+        withDaily()
+        statics().messages = 7
+        confirmMock.mockResolvedValue(true)
+        const target = await render()
+
+        press(target, text.clearButton)
+        await settle()
+
+        expect(dayKeys()).toEqual([])
+        expect(Object.keys(statics()).filter((key) => key.startsWith('u2|ovf|'))).toEqual([])
+        expect(Object.keys(statics()).filter((key) => key.startsWith('u1|'))).toEqual([])
+        for (const [key, value] of Object.entries(FOREIGN)) {
+            expect(statics()[key], key).toBe(value)
+        }
+        expect(statics().messages).toBe(7)
+        expect(target.querySelector('[data-part="settings-usage-cleared"]')).not.toBeNull()
+    })
+
+    test('R7 reproducer: clear before July removes the earlier days and keeps July, the daily overflow and the foreign keys', async () => {
+        setLedger([entry('gpt-priced', 'chat', 1, 1), JUNE], [entry('gpt-priced', 'chat', 1, 1), JULY])
+        withDaily()
+        confirmMock.mockResolvedValue(true)
+        const target = await render()
+
+        await choose(clearSelect(target), 'before:2026-07')
+        press(target, text.clearButton)
+        await settle()
+
+        expect(dayKeys()).toEqual(['u2|2026-07-02|chat|n'])
+        expect(hasKey('u2|ovf|chat|n')).toBe(true)
+        expect(hasKey('u2|ovf|chat|n|dim=x')).toBe(true)
+        for (const key of Object.keys(FOREIGN)) {
+            expect(hasKey(key), key).toBe(true)
+        }
+    })
+
+    test('G-COUNT the retention preview counts u1 months only, even with daily keys in months u1 never held', async () => {
+        setLedger(...oldMonths(), [entry('m1', 'chat', 1, 1), JULY], [entry('m1', 'chat', 1, 1), new Date(2026, 7, 3)])
+        withDaily()
+        const keysBefore = Object.keys(statics()).length
+        const target = await render()
+
+        confirmMock.mockResolvedValueOnce(false)
+        await choose(retentionSelect(target), '3')
+
+        expect(confirmMock).toHaveBeenCalledTimes(1)
+        expect(confirmMock).toHaveBeenCalledWith(text.retentionConfirm(3, 2))
+        expect(Object.keys(statics())).toHaveLength(keysBefore)
+        expect('usageRetentionMonths' in DBState.db).toBe(false)
+    })
+
+    test('R7 reproducer: accepting a period also removes the daily keys before its cutoff and keeps the later ones', async () => {
+        setLedger(...oldMonths(), [entry('m1', 'chat', 1, 1), JULY], [entry('m1', 'chat', 1, 1), new Date(2026, 7, 3)])
+        withDaily()
+        confirmMock.mockResolvedValueOnce(true)
+        const target = await render()
+
+        await choose(retentionSelect(target), '3')
+
+        expect(hasKey('u2|2026-03-15|chat|n')).toBe(false)
+        expect(hasKey('u2|2026-05-31|chat|n')).toBe(false)
+        expect(hasKey('u2|2026-06-15|chat|n')).toBe(true)
+        expect(hasKey('u2|2026-07-02|chat|n')).toBe(true)
+        expect(hasKey('u2|ovf|chat|n')).toBe(true)
+        expect(DBState.db.usageRetentionMonths).toBe(3)
+    })
+
+    test('G-RACE clear all still removes the daily keys when the confirm removes the u1 keys before it resolves', async () => {
+        setLedger([entry('gpt-priced', 'chat', 1, 1), JUNE], [entry('gpt-priced', 'chat', 1, 1), JULY])
+        withDaily()
+        confirmMock.mockImplementation(async () => {
+            for (const key of Object.keys(statics()).filter((name) => name.startsWith('u1|'))) {
+                delete statics()[key]
+            }
+            return true
+        })
+        const target = await render()
+
+        press(target, text.clearButton)
+        await settle()
+
+        expect(dayKeys()).toEqual([])
+        expect(Object.keys(statics()).filter((key) => key.startsWith('u2|ovf|'))).toEqual([])
+        expect(target.querySelector('[data-part="settings-usage-cleared"]')).not.toBeNull()
+    })
+
+    test('G-RACE clear before July still removes the earlier days when the confirm removes the u1 months first', async () => {
+        setLedger([entry('gpt-priced', 'chat', 1, 1), JUNE], [entry('gpt-priced', 'chat', 1, 1), JULY])
+        withDaily()
+        confirmMock.mockImplementation(async () => {
+            for (const key of Object.keys(statics()).filter((name) => name.startsWith('u1|2026-06|'))) {
+                delete statics()[key]
+            }
+            return true
+        })
+        const target = await render()
+
+        await choose(clearSelect(target), 'before:2026-07')
+        press(target, text.clearButton)
+        await settle()
+
+        expect(dayKeys()).toEqual(['u2|2026-07-02|chat|n'])
+        expect(Object.keys(statics()).some((key) => key.startsWith('u1|2026-07|'))).toBe(true)
+    })
+})

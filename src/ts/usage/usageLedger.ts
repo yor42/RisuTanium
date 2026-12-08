@@ -8,9 +8,12 @@ import type { UsageEntry, UsageRetentionMonths } from './usageTypes'
  * Invariants:
  *  - Every value the ledger writes is a finite non-negative number, so the fast-forward merge never parks on it.
  *  - A key holding anything else is never overwritten (an increment for it goes to overflow; one for an overflow key is dropped).
- *  - Unknown versions (`u2|...`) and malformed keys are ignored by readers and never deleted or rewritten here.
+ *  - Other versions and malformed keys are ignored by the `u1` reader and never rewritten here. The daily family `u2`
+ *    (see `usageDaily.ts`) is removed alongside `u1` on a clear: its day members and its `u2|ovf|` keys, nothing else.
+ *    The membership predicates for it live here, so this module never imports `usageDaily.ts`.
  *  - `messages` and `imports` are never touched.
  *  - `u1` keys are deleted only by `withoutClearedUsage`, on the person's clear or the retention setting.
+ *  - `readUsage` parses a key before it reads its value, so a reader of the page never touches the value of a key that is not `u1`.
  *  - This module has only type imports from outside `src/ts/usage/`, so the store2 import files can use it
  *    without a runtime dependency.
  */
@@ -28,6 +31,10 @@ export const USAGE_COUNTERS: readonly UsageCounter[] = ['n', 'i', 'o', 'cr', 'cw
 const OVERFLOW_MONTH = 'ovf'
 const MONTH_PATTERN = /^\d{4}-\d{2}$/
 const ANY_USAGE_KEY = /^u\d+\|/
+
+export const DAILY_KEY_VERSION = 'u2'
+const DAILY_OVERFLOW_PREFIX = `${DAILY_KEY_VERSION}|ovf|`
+const DAILY_MEMBER_PATTERN = /^u2\|(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\|/
 
 export interface UsageRow {
     month: string
@@ -70,6 +77,20 @@ export function isUsageKey(key: string): boolean {
     return ANY_USAGE_KEY.test(key)
 }
 
+/** The local day of a `u2` day member (any `u2` key with a valid day slot, whatever follows it); null for any other key. */
+export function dailyMemberDay(key: string): string | null {
+    return DAILY_MEMBER_PATTERN.exec(key)?.[1] ?? null
+}
+
+export function isDailyMemberKey(key: string): boolean {
+    return DAILY_MEMBER_PATTERN.test(key)
+}
+
+/** True for every key under the `u2|ovf|` prefix, whatever follows it: clear-all takes them all. */
+export function isDailyOverflowKey(key: string): boolean {
+    return key.startsWith(DAILY_OVERFLOW_PREFIX)
+}
+
 export function usageKey(month: string, purpose: string, counter: UsageCounter, model: string): string {
     return `${USAGE_KEY_VERSION}|${month}|${purpose}|${counter}|${model.slice(0, MAX_MODEL_LABEL)}`
 }
@@ -94,7 +115,8 @@ export function parseUsageKey(key: string): ParsedUsageKey | null {
     return { overflow: false, month: parts[0], purpose: parts[1], counter: parts[2], model: parts.slice(3).join('|') }
 }
 
-function countersOf(entry: UsageEntry): [UsageCounter, number][] {
+/** The counters one settled attempt adds: whole positive amounts only, with `n` always 1. */
+export function countersOf(entry: UsageEntry): [UsageCounter, number][] {
     const all: [UsageCounter, number][] = [['n', 1]]
     if (entry.reported !== null) {
         all.push(['i', entry.reported.input], ['o', entry.reported.output], ['cr', entry.reported.cacheRead], ['cw', entry.reported.cacheWrite])
@@ -156,9 +178,12 @@ export function readUsage(statics: unknown): UsageReadout {
         return { rows, overflow }
     }
     for (const key of Object.keys(statics)) {
-        const value = statics[key]
         const parsed = parseUsageKey(key)
-        if (parsed === null || !isCount(value)) {
+        if (parsed === null) {
+            continue
+        }
+        const value = statics[key]
+        if (!isCount(value)) {
             continue
         }
         // `in` narrows the union even without strictNullChecks, where a boolean discriminant does not.
@@ -184,33 +209,45 @@ export type UsageClearScope = { kind: 'all' } | { kind: 'before', month: string 
  * is returned as the same reference. `all` takes every well-formed `u1` key including overflow; `before` takes the month
  * keys of the months before `scope.month` and never overflow. Values are not judged, so a key holding a non-number goes
  * too. `removed` counts the keys, `months` the distinct months among them (overflow is never a month).
+ * The daily family goes alongside and is not counted in `removed` or `months`: `dailyRemoved` counts it. `all` takes
+ * every day member and every key under `u2|ovf|`; `before` takes the day members whose month is before `scope.month`
+ * and never the `u2|ovf|` keys. The same reference is returned only when both counts are zero.
  */
-export function withoutClearedUsage<T extends object>(statics: T, scope: UsageClearScope): { statics: T, removed: number, months: number } {
+export function withoutClearedUsage<T extends object>(statics: T, scope: UsageClearScope): { statics: T, removed: number, months: number, dailyRemoved: number } {
     if (!isPlainObject(statics) || (scope.kind === 'before' && !MONTH_PATTERN.test(scope.month))) {
-        return { statics, removed: 0, months: 0 }
+        return { statics, removed: 0, months: 0, dailyRemoved: 0 }
     }
     const months = new Set<string>()
     const kept: [string, unknown][] = []
     let removed = 0
+    let dailyRemoved = 0
     for (const entry of Object.entries(statics)) {
         const parsed = parseUsageKey(entry[0])
         // `in` narrows the union even without strictNullChecks, where a boolean discriminant does not.
         const month = parsed !== null && 'month' in parsed ? parsed.month : null
         const taken = parsed !== null && (scope.kind === 'all' || (month !== null && month < scope.month))
-        if (!taken) {
-            kept.push(entry)
+        if (taken) {
+            removed++
+            if (month !== null) {
+                months.add(month)
+            }
             continue
         }
-        removed++
-        if (month !== null) {
-            months.add(month)
+        const day = dailyMemberDay(entry[0])
+        const dailyTaken = day !== null
+            ? scope.kind === 'all' || day.slice(0, 7) < scope.month
+            : scope.kind === 'all' && isDailyOverflowKey(entry[0])
+        if (dailyTaken) {
+            dailyRemoved++
+            continue
         }
+        kept.push(entry)
     }
-    if (removed === 0) {
-        return { statics, removed: 0, months: 0 }
+    if (removed + dailyRemoved === 0) {
+        return { statics, removed: 0, months: 0, dailyRemoved: 0 }
     }
     // The kept keys are a subset of T's own keys, so the copy has T's shape for every field the caller reads.
-    return { statics: Object.fromEntries(kept) as T, removed, months: months.size }
+    return { statics: Object.fromEntries(kept) as T, removed, months: months.size, dailyRemoved }
 }
 
 export const USAGE_RETENTION_CHOICES: readonly UsageRetentionMonths[] = [3, 6, 12, 24]
