@@ -11,6 +11,7 @@ import { isInlayRefusal, postInlayAsset } from './inlays';
 import type { InlayWriteProgress } from './inlays';
 import { alertError } from '../../alert';
 import { language } from 'src/lang';
+import { chatFileExts } from './attachFiles';
 
 type sendFileArg = {
     file:string
@@ -240,6 +241,13 @@ type postFileResultText = {
     type: 'text',
     name: string
 }
+export type PostChatFileOptions = {
+    /** The text `.txt` and `.po` files are matched against; a picked file uses the draft, so a dropped or pasted one is handed the same. */
+    queryText?: string
+    /** Hears an over-limit audio or video file instead of the error dialog, so a batch can report all its skipped files at once. */
+    onRefused?: (name: string, limitBytes: number) => void
+}
+
 /**
  * `key` is the composer record of the chat the caller was clicked in, and
  * `hint` the objects the caller read that chat through: a `.po` job sends into
@@ -250,36 +258,11 @@ type postFileResultText = {
  */
 export async function postChatFile(query:string|{
     name:string,
-    data:Uint8Array
-}, key?:ComposerDraftKey|null, hint?:OriginHint|null, onProgress?:((progress:InlayWriteProgress|null) => void)|null):Promise<postFileResult[]>{
+    data:Uint8Array|Blob
+}, key?:ComposerDraftKey|null, hint?:OriginHint|null, onProgress?:((progress:InlayWriteProgress|null) => void)|null, options?:PostChatFileOptions):Promise<postFileResult[]>{
     // A picked file stays a File, unread: an audio or video attachment goes to the store in slices, and a text
     // branch reads the file to text itself.
-    const files:{name:string, data:Uint8Array|Blob}[]|null = typeof(query) === 'string' ? (await selectMultipleFileObjects([
-        //image format
-        'jpg',
-        'jpeg',
-        'png',
-        'webp',
-        'gif',
-        'avif',
-
-        //audio format
-        'wav',
-        'mp3',
-        'ogg',
-        'flac',
-
-        //video format
-        'mp4',
-        'webm',
-        'mpeg',
-        'avi',
-
-        //other format
-        'po',
-        // 'pdf',
-        'txt'
-    ]))?.map((file) => ({name: file.name, data: file})) : [query]
+    const files:{name:string, data:Uint8Array|Blob}[]|null = typeof(query) === 'string' ? (await selectMultipleFileObjects(chatFileExts))?.map((file) => ({name: file.name, data: file})) : [query]
 
     if(!files){
         return null
@@ -287,12 +270,11 @@ export async function postChatFile(query:string|{
 
     const textOf = async (data:Uint8Array|Blob) => BufferToText(data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data)
 
-    const xquery = typeof(query) === 'string' ? query : ''
+    const xquery = typeof(query) === 'string' ? query : (options?.queryText ?? '')
     const results: postFileResult[] = []
 
     for(const file of files){
-        const extention = file.name.split('.').at(-1)
-        console.log(extention)
+        const extention = file.name.split('.').at(-1)?.toLowerCase() ?? ''
 
         switch(extention){
             case 'po':{
@@ -346,9 +328,7 @@ export async function postChatFile(query:string|{
 
             //video format
             case 'mp4':
-            case 'webm':
-            case 'mpeg':
-            case 'avi':{
+            case 'webm':{
                 let postData: Awaited<ReturnType<typeof postInlayAsset>>
                 try{
                     postData = await postInlayAsset(file, onProgress ?? undefined)
@@ -361,6 +341,10 @@ export async function postChatFile(query:string|{
                     catch{
                         // Ignored by design.
                     }
+                }
+                if(isInlayRefusal(postData) && options?.onRefused){
+                    options.onRefused(postData.name, postData.limit)
+                    continue
                 }
                 if(isInlayRefusal(postData)){
                     alertError(language.inlayFileTooLarge
