@@ -222,7 +222,7 @@ describe('HomeShell layout', () => {
         expect(bar!.contains(chipOf(root))).toBe(true)
     })
 
-    test('T-A2d: mid and wide offer a Playground button in the content, with or without library content; it opens the Playground menu', () => {
+    test('T-A2d: mid and wide offer a Playground button in the content, outside the top bar; it opens the Playground menu', () => {
         const playgroundButtonOf = (root: HTMLElement) => Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === language.playground.playground) ?? null
         for (const width of [900, 1400]) {
             const root = mountShellAt(width)
