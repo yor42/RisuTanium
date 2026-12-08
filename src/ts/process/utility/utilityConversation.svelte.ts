@@ -18,7 +18,6 @@ import type { CapabilityClass } from '../mcp/toolCapability'
 import { suppressInterceptorsFor } from '../request/interceptorSuppression'
 import { fillLang } from 'src/lang/fill'
 import { newToolLoop, TOOL_LOOP_MAX_CONSECUTIVE_ERRORS, type ToolLoopFolder, type ToolLoopState, type ToolStep } from '../request/toolLoop'
-import { alertToast } from '../../alert'
 import { assembleCompactionPrompt, assembleUtilityPrompt, type LabelledTurn, type UtilityPromptTurn } from './utilityPrompt'
 import { abortConversationRuns, abortUtilityRun, startUtilityRun, utilityRunLive, type UtilityRun } from './utilityRuns.svelte'
 import { readUtilityLimits, type UtilityLimits } from './conversations/conversationLimits'
@@ -1320,6 +1319,8 @@ async function runSend(presetId: string, text: string, again: { userTurnId: stri
                 if (resolved.kind === 'bound') {
                     runFolder = resolved.folder
                 } else if (resolved.kind === 'missing' && utilityConversation.runId === run.id) {
+                    // Loaded here so importing this module does not pull the browser-only alert graph into node-side importers.
+                    const { alertToast } = await import('../../alert')
                     alertToast(language.utility.folderNotFoundNotice)
                 }
             }
