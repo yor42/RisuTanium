@@ -77,9 +77,9 @@ describe('the overlay host in App.svelte', () => {
     })
 
     it('holds every popup, alert, task and toast host, and none of the screens or the boot escape', () => {
-        for (const tag of ['<AlertComp />', '<TaskHost', '<RealmPopUp', '<RealmFrame', '<Botpreset', '<ListedPersona', '<BookmarkList', '<MemoryModalHost', '<SavePopupIconComp', '<HypaV3Progress', '<PopupList', '<EasyPanel', '<PopupEditor', '<LoadoutModal', '<IrisModal', '<CustomSidebarConfig', '<ToastHost'])
+        for (const tag of ['<AlertComp />', '<TaskHost', 'loadRealmPopUp()', 'loadRealmFrame()', 'loadBotpreset()', 'loadListedPersona()', 'loadBookmarkList()', 'loadMemoryModalHost()', '<SavePopupIconComp', 'loadHypaV3Progress()', '<PopupList', 'loadEasyPanel()', 'loadPopupEditor()', 'loadLoadoutModal()', 'loadIrisModal()', 'loadCustomSidebarConfig()', '<ToastHost'])
             expect(inside, tag).toContain(tag)
-        for (const tag of ['<BootPackEscape', '<SettingsSurface', '<ChatScreen', '<GridChars', '<WelcomeRisu'])
+        for (const tag of ['<BootPackEscape', 'loadSettings()', '<ChatScreen', '<GridChars', '<WelcomeRisu'])
             expect(inside, tag).not.toContain(tag)
     })
 })

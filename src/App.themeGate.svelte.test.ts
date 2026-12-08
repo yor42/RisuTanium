@@ -199,8 +199,11 @@ async function setStudioOpen(open: boolean) {
     await settleLazyImports()
 }
 
-function setSettingsOpen(open: boolean) {
+async function setSettingsOpen(open: boolean): Promise<void> {
     flag<boolean>(settingsOpen).set(open)
+    flushSync()
+    await vi.dynamicImportSettled()
+    await tick()
     flushSync()
 }
 
@@ -208,6 +211,9 @@ describe('the chat sheet is off wherever no shell is shown', () => {
     test('row 1: legal not configured', async () => {
         vi.stubEnv('VITE_RISU_LEGAL_CONFIGURED', '')
         const root = await showApp()
+        await vi.dynamicImportSettled()
+        await tick()
+        flushSync()
         const element = sheet()
         expect(stubCount('legal').mounts).toBe(1)
         expect(root.querySelector('[data-stub="chat"]')).toBeNull()
@@ -227,6 +233,9 @@ describe('the chat sheet is off wherever no shell is shown', () => {
     test('row 5: custom GUI menu', async () => {
         flag<boolean>(CustomGUISettingMenuStore).set(true)
         await showApp()
+        await vi.dynamicImportSettled()
+        await tick()
+        flushSync()
         const element = sheet()
         expect(stubCount('custom-gui').mounts).toBe(1)
         expect(shownScreen()).toBeNull()
@@ -246,7 +255,7 @@ describe('the chat sheet is off wherever no shell is shown', () => {
         await showApp()
         const element = sheet()
         expect(media(element)).toBe('all')
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         expect(stubCount('settings').mounts).toBe(1)
         expect(shownScreen()).toBeNull()
         expect(media(element)).toBe('not all')
@@ -317,9 +326,9 @@ describe('the chat sheet is on only in rows 17 to 19', () => {
         const chat = root.querySelector('[data-stub="chat"]')
         const element = sheet()
         expect(media(element)).toBe('all')
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         expect(media(element)).toBe('not all')
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         expect(media(element)).toBe('all')
         expect(root.querySelector('[data-stub="chat"]')).toBe(chat)
     })
@@ -337,10 +346,10 @@ describe('the chat sheet is on only in rows 17 to 19', () => {
     test('Settings and Studio both set: the sheet is off until both are closed', async () => {
         await showApp()
         const element = sheet()
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         await setStudioOpen(true)
         expect(media(element)).toBe('not all')
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         expect(media(element)).toBe('not all')
         await setStudioOpen(false)
         expect(media(element)).toBe('all')
@@ -348,10 +357,10 @@ describe('the chat sheet is on only in rows 17 to 19', () => {
 
     test('a sheet registered while covered stays off until the cover lifts', async () => {
         await showApp()
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         const element = sheet()
         expect(media(element)).toBe('not all')
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         expect(media(element)).toBe('all')
     })
 })
@@ -376,11 +385,11 @@ describe('S4a the studio sheet is on exactly while Studio is open and declared',
         const chat = sheet()
         const studio = sheet('studio')
         await setStudioOpen(true)
-        setSettingsOpen(true)
+        await setSettingsOpen(true)
         await settleLazyImports()
         expect(media(studio)).toBe('not all')
         expect(media(chat)).toBe('not all')
-        setSettingsOpen(false)
+        await setSettingsOpen(false)
         await settleLazyImports()
         expect(media(studio)).toBe('all')
         expect(media(chat)).toBe('not all')
