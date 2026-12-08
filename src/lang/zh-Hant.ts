@@ -2410,6 +2410,7 @@ export const languageChineseTraditional = {
     "homeLinkUtilityTitle": "工具",
     "homeModeSwitcherLabel": "模式",
     "homeModeComingLater": "即將推出",
+    "homeModeHeldToast": (mode: string) => `${mode}:即將推出`,
     "homePersonaChip": (name: string) => `人設：${name}`,
     "homePersonaChipUnnamed": "設定你的人設",
     "homePersonaChipHint": "用於沒有指定人設的聊天",

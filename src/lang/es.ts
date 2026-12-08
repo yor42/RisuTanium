@@ -2369,6 +2369,7 @@ export const languageSpanish = {
     "homeLinkUtilityTitle": "Utilidad",
     "homeModeSwitcherLabel": "Modo",
     "homeModeComingLater": "Próximamente",
+    "homeModeHeldToast": (mode: string) => `${mode}: próximamente`,
     "homePersonaChip": (name: string) => `Persona: ${name}`,
     "homePersonaChipUnnamed": "Configura tu persona",
     "homePersonaChipHint": "Se usa en chats sin una asignada",

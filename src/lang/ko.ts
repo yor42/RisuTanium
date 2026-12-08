@@ -2365,6 +2365,7 @@ export const languageKorean = {
     "homeLinkUtilityTitle": "유틸리티",
     "homeModeSwitcherLabel": "모드",
     "homeModeComingLater": "출시 예정",
+    "homeModeHeldToast": (mode: string) => `${mode}: 출시 예정`,
     "homePersonaChip": (name: string) => `페르소나: ${name}`,
     "homePersonaChipUnnamed": "페르소나 설정하기",
     "homePersonaChipHint": "지정 없는 채팅에 써요",
