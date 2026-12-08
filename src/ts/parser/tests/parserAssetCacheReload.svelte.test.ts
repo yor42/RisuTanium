@@ -279,3 +279,79 @@ describe('the pointer subscriber and the hook registry, real stores', () => {
     }
   })
 })
+
+describe('the module part of the cache is rebuilt only when the module asset list changes', () => {
+  /** A tuple whose name read is counted: one read is one module asset iteration of a cache build. */
+  function countedTuples(count: number, counter: { reads: number }): string[][] {
+    const tuples: string[][] = []
+    for (let i = 0; i < count; i++) {
+      const tuple = ['', `assets/mod${i}.png`, 'png']
+      Object.defineProperty(tuple, 0, {
+        get() {
+          counter.reads += 1
+          return `mod${i}`
+        },
+        enumerable: true,
+        configurable: true,
+      })
+      tuples.push(tuple)
+    }
+    return tuples
+  }
+
+  test('R R1 pointer-bumps-with-the-same-module-asset-list-read-no-module-asset', async () => {
+    const counter = { reads: 0 }
+    moduleAssetList.assets = countedTuples(50, counter)
+    seedSelection([makeCharacter('own-r1', [['ownpic', 'assets/own-r1.png', 'png']])], 0)
+    bumpPointer()
+    expect(counter.reads).toBeGreaterThan(0)
+    counter.reads = 0
+
+    bumpPointer()
+    bumpPointer()
+    bumpPointer()
+
+    expect(counter.reads).toBe(0)
+    expect(await assetSrcOf(characterAt(0), 'mod7')).toBe('/served/assets/mod7.png')
+    expect(await assetSrcOf(characterAt(0), 'ownpic')).toBe('/served/assets/own-r1.png')
+  })
+
+  test('G R2 a-later-reset-with-an-empty-module-list-drops-the-module-names', async () => {
+    const char = makeCharacter('own-r2')
+    resetAssetsCache([], [], [['x', 'assets/x-r2.png', 'png']])
+    expect(await assetSrcOf(char, 'x')).toBe('/served/assets/x-r2.png')
+
+    resetAssetsCache([], [], [])
+
+    expect(await assetSrcOf(char, 'x')).toBeNull()
+  })
+
+  test('G R3 a-longer-module-list-on-the-same-array-is-rebuilt', async () => {
+    moduleAssetList.assets = [['first', 'assets/first-r3.png', 'png']]
+    seedSelection([makeCharacter('own-r3')], 0)
+    bumpPointer()
+    expect(await assetSrcOf(characterAt(0), 'first')).toBe('/served/assets/first-r3.png')
+
+    moduleAssetList.assets.push(['second', 'assets/second-r3.png', 'png'])
+    bumpPointer()
+
+    expect(await assetSrcOf(characterAt(0), 'second')).toBe('/served/assets/second-r3.png')
+    expect(await assetSrcOf(characterAt(0), 'first')).toBe('/served/assets/first-r3.png')
+  })
+
+  test('G R4 a-throwing-reset-leaves-both-layers-as-they-were', async () => {
+    const char = makeCharacter('own-r4')
+    resetAssetsCache([['own', 'assets/own-r4.png', 'png']], [], [['mx', 'assets/mx-r4.png', 'png']])
+
+    expect(() => resetAssetsCache([['other', 'assets/other-r4.png', 'png']], [], undefined as unknown as string[][])).toThrow()
+
+    expect(await assetSrcOf(char, 'own')).toBe('/served/assets/own-r4.png')
+    expect(await assetSrcOf(char, 'mx')).toBe('/served/assets/mx-r4.png')
+    expect(await assetSrcOf(char, 'other')).toBeNull()
+
+    resetAssetsCache([['own', 'assets/own-r4.png', 'png']], [], [])
+
+    expect(await assetSrcOf(char, 'mx')).toBeNull()
+    expect(await assetSrcOf(char, 'own')).toBe('/served/assets/own-r4.png')
+  })
+})
