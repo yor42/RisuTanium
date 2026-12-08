@@ -206,6 +206,7 @@
 </script>
 
 <div class="flex flex-col gap-4 w-full min-w-0" data-testid="slash-custom-page">
+    <h2 class="text-2xl font-bold mt-2">{language.settingsShellViewSlashCommands}</h2>
     <p class="text-textcolor2 text-sm">{language.slashCustomIntro}</p>
     <p class="text-textcolor2 text-sm">{language.slashCustomSlotsHint}</p>
 

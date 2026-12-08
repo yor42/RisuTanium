@@ -314,7 +314,7 @@
     }
 </script>
 
-<div data-part="studio-detail-body" class="flex flex-col gap-3 p-4">
+<div data-part="studio-detail-body" class="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4">
     {#if moduleListShown}
         <!-- Loaded on first use: the page reaches the import, export and MCP code, which no other Studio screen needs. -->
         {#await import('./StudioModuleList.svelte') then loaded}
