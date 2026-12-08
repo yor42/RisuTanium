@@ -1,6 +1,8 @@
 import { get } from 'svelte/store';
 import { checkNullish, decryptBuffer, encryptBuffer, selectSingleFile } from '../util';
 import { changeLanguage, language } from '../../lang';
+import { MEASURE } from '../process/memory/measureFlag';
+import { bootMark } from '../bootMarks';
 import { downloadNotice } from '../exportNotice';
 import type { RisuPlugin } from '../plugins/plugins.svelte';
 import type {triggerscript as triggerscriptMain} from '../process/triggers';
@@ -780,7 +782,9 @@ export function setDatabase(data:StoredDatabase){
             chat.activeStreamingDisplayOptimizationMode = undefined
         }
     }
+    if (MEASURE) bootMark('setDatabase-body-end')
     changeLanguage(data.language)
+    if (MEASURE) bootMark('changeLanguage-end')
     migrateConnectionsOnLoad(data)
     setDatabaseLite(data)
 }

@@ -1,4 +1,6 @@
 import { appFsMkdirAll } from "./storage/appFs"
+import { MEASURE } from "./process/memory/measureFlag"
+import { bootMark } from "./bootMarks"
 import { changeFullscreen, checkNullish, sleepForever } from "./util"
 import { markAppInitiatedReload } from "./reloadGuard"
 import localforage from "localforage"
@@ -92,6 +94,7 @@ const appWindow = isTauriDesktop ? getCurrentWebviewWindow() : null
  * Loads the application data.
  */
 export async function loadData() {
+    if (MEASURE) bootMark('loadData-start')
     const loaded = get(loadedStore)
     if (!loaded) {
         // What a read-only legacy page installed that is not the whole current save (a partly decoded main file, or a
@@ -400,7 +403,9 @@ export async function loadData() {
 
             }
             LoadingStatusState.text = "Checking For Format Update..."
+            if (MEASURE) bootMark('checkNewFormat-start')
             await checkNewFormat()
+            if (MEASURE) bootMark('checkNewFormat-end')
             // Starts the connection-key vault right after the last boot `setDatabase`; its budget bounds the wait before `loadedStore`.
             let vault: VaultBootHandle | undefined
             try {
@@ -434,7 +439,9 @@ export async function loadData() {
             if (db.botSettingAtStart) {
                 botMakerMode.set(true)
             }
+            if (MEASURE) bootMark('vault-wait-start')
             await whenVaultReady()
+            if (MEASURE) bootMark('loadedStore-set')
             loadedStore.set(true)
             void vault?.afterLoad()
             selectedCharID.set(-1)
@@ -552,6 +559,7 @@ async function runStore2Boot(): Promise<Store2BootResult> {
     const store = await getAppStore()
     // The save step marks the dispatch entry exactly. It is a text only: no await or yield follows it, so it adds no latency.
     LoadingStatusState.text = "Reading Save File..."
+    if (MEASURE) bootMark('store2-boot-start')
     let result: Store2BootResult
     try {
         result = await boot({ store, upstreamMainFile: () => store.has(LEGACY_MAIN_FILE_KEY), listBackupTimes, readColdStorageItem: readColdUnitForConversion })
@@ -560,6 +568,7 @@ async function runStore2Boot(): Promise<Store2BootResult> {
         clearBootScreen()
         throw error
     }
+    if (MEASURE) bootMark('store2-boot-end')
     if (result.kind !== 'stopped') {
         // The boot goes on: whatever screen it showed has done its work, and the page must not keep it over the app.
         clearBootScreen()
@@ -580,7 +589,9 @@ async function readColdUnitForConversion(key: string) {
 async function installStore2Profile(boot: Extract<Store2BootResult, { kind: 'store2' }>, repairs: BootRepairs) {
     LoadingStatusState.text = "Decoding Save File..."
     await repairBootTree(boot.database, repairs)
+    if (MEASURE) bootMark('setDatabase-start')
     setDatabase(boot.database)
+    if (MEASURE) bootMark('setDatabase-end')
 }
 
 /** The bytes of numbered backup `backup`; a backup that is not stored is an error, as an undecodable one is. */

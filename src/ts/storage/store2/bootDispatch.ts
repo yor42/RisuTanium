@@ -1,4 +1,6 @@
 import type { Database } from '../database.svelte'
+import { MEASURE } from '../../process/memory/measureFlag'
+import { bootMark } from '../../bootMarks'
 import { setPageStorageMode } from '../pageStorageMode'
 import type { AppStoreKind } from '../store/appStore'
 import type { CompareToken, Store2Backend, UnitWrite } from './backend/types'
@@ -277,6 +279,7 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
         // What the resident planner decided: the entities it left resident.
         const planned: { resident: ReadonlySet<string> | null, residentModules: ReadonlySet<string> | null } = { resident: null, residentModules: null }
         let read
+        if (MEASURE) bootMark('store2-treeRead-start')
         try {
             read = await readTreeBytes(backend, manifestKey, {
                 known: takeBootTreeUnits(session, manifestKey) ?? undefined,
@@ -310,6 +313,7 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
             case 'ok':
                 break
         }
+        if (MEASURE) bootMark('store2-treeRead-end')
         let database: Database
         let previous
         let fallback: LeafFallback | null = null
@@ -334,7 +338,9 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
                 // A missing or damaged conversation unit is neither read nor replaced: its conversation opens as a placeholder that names the stored units, and the boot asks nothing.
                 placeholderConversations: read.kept === undefined ? undefined : new Set(read.kept.map(unit => unit.key)),
             })
+            if (MEASURE) bootMark('store2-assemble-end')
             previous = previousOfTree(read.tree)
+            if (MEASURE) bootMark('store2-previousOfTree-end')
         } catch (error) {
             if (error instanceof CodecAssembleError) {
                 return stop('assemble-failed', error.message)
@@ -783,6 +789,7 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
         if (number > 1) {
             mayHaveWritten = true
         }
+        if (MEASURE) bootMark('store2-sessionOpen-start')
         const session = await Store2Session.open(env.store, {
             kind: deps.kind,
             backend: deps.backend === undefined ? undefined : await deps.backend(),
@@ -793,6 +800,7 @@ export async function dispatchStore2Boot(env: Store2BootEnv, deps: Store2Dispatc
             reflushAttempts: deps.reflushAttempts,
         })
         setStore2BootSession(session)
+        if (MEASURE) bootMark('store2-sessionOpen-end')
         const outcome = await round(session, number < rounds)
         if (outcome.kind !== 'reclassify') {
             return outcome
