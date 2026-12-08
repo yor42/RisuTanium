@@ -7,6 +7,7 @@
     import Button from "src/lib/UI/GUI/Button.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
+    import ActivityGrid from "src/lib/UI/Usage/ActivityGrid.svelte";
     import { retentionCutoff, retentionMonthsOf, USAGE_RETENTION_CHOICES, withoutClearedUsage, type UsageClearScope } from "src/ts/usage/usageLedger";
     import { applyUsageRetention } from "src/ts/usage/usageRetention";
     import type { CostResult, PriceOverride, UsageRetentionMonths } from "src/ts/usage/usageTypes";
@@ -193,6 +194,13 @@
 {/snippet}
 
 <h2 class="mb-2 text-2xl font-bold mt-2">{language.usageStats.title}</h2>
+
+{#if ready}
+    <section data-part="settings-usage-activity" aria-labelledby="usage-activity-title" class="mb-6">
+        <h3 id="usage-activity-title" class="text-lg font-semibold mb-2">{language.usageStats.activityTitle}</h3>
+        <ActivityGrid variant="full" />
+    </section>
+{/if}
 
 {#if !ready}
     <!-- Prices are not resolved yet; nothing is shown rather than a price from the wrong source. -->

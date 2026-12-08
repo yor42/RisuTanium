@@ -18,6 +18,7 @@
     import HomeDrawer from './HomeDrawer.svelte'
     import HomeStoryShelf from './HomeStoryShelf.svelte'
     import HomeTopBar from './HomeTopBar.svelte'
+    import ActivityGrid from '../Usage/ActivityGrid.svelte'
     import { holdHomeChrome } from './homeChrome.svelte'
     import { hasLibraryContent, liveCharacterCount } from './homeEmpties'
     import { homeBand } from './homeLayout'
@@ -61,6 +62,7 @@
     const uid = $props.id()
     const drawerId = `${uid}-home-drawer`
     const libraryHeadingId = `${uid}-home-library`
+    const activityHeadingId = `${uid}-home-activity`
 
     // Runs before the first render and on every change, so the sidebar arrow never shows for a
     // frame on the phone landing. The shell holds the flag only while the phone landing shows; leaving
@@ -285,6 +287,13 @@
                 {language.playground.playground}
             </button>
         </div>
+    {/if}
+    <!-- The compact token grid: shown with the library, since a Home with only the Create/Import hero has no usage yet. -->
+    {#if libraryShown}
+        <section data-part="home-activity" aria-labelledby={activityHeadingId} class="mt-4">
+            <h2 id={activityHeadingId} data-part="home-heading" class="mb-[var(--home-space-4)] text-[length:var(--home-text-sm)] font-bold text-[color:var(--home-ink-2)]">{language.usageStats.activityTitle}</h2>
+            <ActivityGrid variant="compact" />
+        </section>
     {/if}
     <HomeEmptyHero />
 {/snippet}
