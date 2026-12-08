@@ -1431,6 +1431,9 @@ function matcher (p1:string,matcherArg:matcherArg,vars:{[key:string]:string}|nul
     initMatcher()
 
     try {
+        if(p1.startsWith('//')){
+            return ''
+        }
         if(p1.startsWith('? ')){
             const substring = p1.substring(2)
             return calcString(substring, matcherArg.subject).toString()

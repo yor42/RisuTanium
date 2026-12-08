@@ -75,6 +75,6 @@ One counter per parse counts calls and is never lowered, it is not a depth. In o
 ## Mistakes that silently do nothing
 
 - A `setvar` outside message text (see When variable writes run).
-- `{{// note}}` is not a comment: it prints as written. `{{:}}` and a plain `func` tag do nothing; use `{{dec}}` and `{{#func}}`.
+- `{{// note}}` is a comment: it prints nothing. `{{:}}` and a plain `func` tag do nothing; use `{{dec}}` and `{{#func}}`.
 - `{{cbr::3}}` prints `cbr::3` three times; `{{cbr}}` is a backslash and n, `{{br}}` the line break.
 - The untaken `#when` branch still runs.

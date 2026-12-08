@@ -163,7 +163,7 @@ For the full explanation of chat, global, and temp variables, see the "Variables
 | `{{ruby::base::reading}}` (alias `furigana`) | `<ruby>` markup for furigana or ruby text |
 | `{{codeblock::code}}` / `{{codeblock::lang::code}}` | A `<pre><code>` block. When you give a language, a highlighted code block. |
 | `{{comment::text}}` | Shows `text` in a `.risu-comment` div **only while the app displays it**. It resolves to an empty string when the app parses the text for the model request. |
-| `{{// anything}}` | Not a working comment. The engine does not register it, so the tag stays in the output exactly as written, braces included. The Studio editor colours it as a comment and a lorebook key scan strips it before matching, but neither changes the output. For a note that is shown in chat but not sent to the model, use `{{comment::text}}`. |
+| `{{// anything}}` | A comment. The engine removes the tag from the output, in chat and in the text sent to the model, and a lorebook key scan strips it before matching. Inside a block that keeps its text unparsed, such as `{{#escape}}`, it stays as written. Upstream RisuAI prints the tag as written, so a card that contains it shows the text there and not here. For a note that is shown in chat but not sent to the model, use `{{comment::text}}`. |
 | `{{button::label::triggerId}}` | An HTML button (`risu-trigger="triggerId"`) that fires a manual trigger when you click it |
 | `{{risu}}` / `{{risu::sizePx}}` | The Risu logo image, default 45px |
 | `{{file::name::base64}}` | While the app displays the text: a `.risu-file` div that shows `name`. Otherwise: decodes `base64` as UTF-8 text. |
