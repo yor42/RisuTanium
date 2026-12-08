@@ -2257,6 +2257,7 @@ export const languageChineseTraditional = {
         "settingsUndoFailed": "無法還原先前的值。",
         "numberInvalid": "請輸入數字。",
         "starterFailed": "無法下載入門範本。",
+        "slowWarning": "外掛「{name}」執行緩慢或沒有回應，應用程式可能會卡頓。你可以在「外掛」中將其關閉。",
     },
     "createGroupImg": "生成群組圖示",
     "waifuWidth": "Waifu 對話寬度",

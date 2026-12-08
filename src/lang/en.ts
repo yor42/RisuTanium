@@ -2351,6 +2351,7 @@ export const languageEnglish = {
         settingsUndoFailed: "Couldn't restore the previous values.",
         numberInvalid: "Enter a number.",
         starterFailed: "Couldn't download the starter template.",
+        slowWarning: "The plugin \"{name}\" is slow or not responding, and the app may lag. You can switch it off under Plugins.",
     },
     createGroupImg: "Generate group icon",
     waifuWidth: "Waifu Chat Width",

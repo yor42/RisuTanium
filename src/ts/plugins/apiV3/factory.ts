@@ -4,6 +4,7 @@ import { startPluginRecord } from "../pluginCostMeter";
 import { isPlainResult } from "./pluginCopy.svelte";
 import type { CallGate } from "../pluginWriteTurns";
 import { v4 } from "uuid";
+import { createHeartbeat, estimatePayloadBytes, RPC_PAYLOAD_LIMIT, type Heartbeat, type HeartbeatEvent } from "./pluginWatchdog";
 
 type MsgType =
     | 'CALL_ROOT'
@@ -16,7 +17,10 @@ type MsgType =
     | 'CHUNK_BEGIN'
     | 'CHUNK_PIECE'
     | 'CHUNK_END'
-    | 'CHUNK_ABORT';
+    | 'CHUNK_ABORT'
+    | 'HEARTBEAT_READY'
+    | 'HEARTBEAT_PING'
+    | 'HEARTBEAT_PONG';
 
 interface RpcMessage {
     type: MsgType;
@@ -34,6 +38,7 @@ interface RpcMessage {
     seq?: unknown;
     slot?: unknown;
     items?: unknown;
+    stallMs?: unknown;
 }
 
 /** The plugin database writes the sandbox may send in pieces: the methods the write turn orders. */
@@ -111,11 +116,32 @@ await (async function() {
     const clone = structuredClone;
     const MC = MessageChannel;
     const doc = document;
+    const setIv = setInterval;
+    const perfNow = performance.now.bind(performance);
+
+    // Longest stretch the page's own timer ran late since the last heartbeat answer. A busy plugin delays this timer,
+    // and the host timer too where both share one thread, so the stall is still seen after the host ping missed it.
+    // Timing starts at the first ping, so a plugin nobody watches pays nothing.
+    let stallMs = 0;
+    let stallWatch = false;
+    function watchStall() {
+        if (stallWatch) return;
+        stallWatch = true;
+        let last = perfNow();
+        setIv(() => {
+            const t = perfNow();
+            if (doc.visibilityState === 'hidden') { last = t; return; }
+            const late = t - last - 1000;
+            if (late > stallMs) stallMs = late;
+            last = t;
+        }, 1000);
+    }
 
     const CHUNK_MIN_ESTIMATE = 2 * 1024 * 1024;
     const CHUNK_PIECE = 1024 * 1024;
     const CHUNK_MAX_PIECES = ${CHUNK_MAX_PIECES};
     const CHUNK_MAX_LAYOUT = ${CHUNK_MAX_LAYOUT};
+    const RPC_PAYLOAD_LIMIT = ${RPC_PAYLOAD_LIMIT};
 
     // Every window message goes through send(). While a chunked write is pumping, later messages are snapshotted into
     // the outbox and posted after it, so the host sees them in program order. The head entry stays in the outbox while
@@ -631,8 +657,49 @@ await (async function() {
         };
     }
 
+    // Same units and rules as the host's estimatePayloadBytes; the walk stops once the limit is passed.
+    function payloadSize(value, limit) {
+        const seen = new WeakSet();
+        const stack = [value];
+        let size = 0;
+        while (stack.length > 0 && size <= limit) {
+            const val = stack.pop();
+            switch (typeof val) {
+                case 'string': size += val.length; continue;
+                case 'number': case 'bigint': size += 8; continue;
+                case 'boolean': case 'undefined': size += 4; continue;
+                case 'object': break;
+                default: continue;
+            }
+            if (val === null) { size += 4; continue; }
+            if (seen.has(val)) continue;
+            seen.add(val);
+            if (val instanceof ArrayBuffer || ArrayBuffer.isView(val)) continue;
+            size += 16;
+            if (Array.isArray(val)) {
+                for (let i = 0; i < val.length; i++) stack.push(val[i]);
+            } else if (val instanceof Map) {
+                for (const [k, v] of val) { stack.push(k); stack.push(v); }
+            } else if (val instanceof Set) {
+                for (const v of val) stack.push(v);
+            } else {
+                const keys = Object.keys(val);
+                for (let i = 0; i < keys.length; i++) {
+                    size += keys[i].length;
+                    stack.push(val[keys[i]]);
+                }
+            }
+        }
+        return size;
+    }
+
     function sendRequest(type, payload) {
         return new Promise((resolve, reject) => {
+            if (payload.args && payload.method !== 'setDatabase' && payload.method !== 'setDatabaseLite'
+                && payloadSize(payload.args, RPC_PAYLOAD_LIMIT) > RPC_PAYLOAD_LIMIT) {
+                reject(new Error('The data passed to ' + payload.method + ' is larger than a plugin may send in one call (' + Math.floor(RPC_PAYLOAD_LIMIT / 1048576) + ' MiB).'));
+                return;
+            }
             const reqId = Math.random().toString(36).substring(7);
             pendingRequests.set(reqId, { resolve, reject });
 
@@ -695,6 +762,14 @@ await (async function() {
                 }
                 pendingRequests.delete(data.reqId);
             }
+        }
+
+        else if (data.type === 'HEARTBEAT_PING') {
+            // Answered at once and outside send(): the host times how long the page takes to reach this point.
+            watchStall();
+            const reported = stallMs;
+            stallMs = 0;
+            window.parent.postMessage({ type: 'HEARTBEAT_PONG', seq: data.seq, stallMs: reported }, '*');
         }
 
         else if (data.type === 'EXECUTE_CODE' && data.reqId) {
@@ -838,6 +913,8 @@ await (async function() {
         }
     }
 
+    window.parent.postMessage({ type: 'HEARTBEAT_READY' }, '*');
+
     Object.freeze(window.postMessage);
 })();
 `;
@@ -865,9 +942,14 @@ export class SandboxHost {
 
     private chunkTransfer: ChunkTransfer | null = null;
 
-    constructor(apiFactory: any, callGate?: CallGate) {
+    private onHealth: ((event: HeartbeatEvent) => void) | undefined;
+    private heartbeat: Heartbeat | null = null;
+
+    /** `onHealth` hears when the plugin page answers its heartbeat late or not at all; it never stops the plugin. */
+    constructor(apiFactory: any, callGate?: CallGate, onHealth?: (event: HeartbeatEvent) => void) {
         this.apiFactory = apiFactory;
         this.callGate = callGate;
+        this.onHealth = onHealth;
     }
 
     public executeInIframe(code: string): Promise<any> {
@@ -1197,6 +1279,13 @@ export class SandboxHost {
             streamCleanups = [];
         };
 
+        // The chunked database writes carry their own piece limits and reach this point already assembled.
+        if (data.args && !CHUNK_METHODS.has(String(data.method))
+            && estimatePayloadBytes(data.args, RPC_PAYLOAD_LIMIT) > RPC_PAYLOAD_LIMIT) {
+            this.postChunkError(data.reqId!, `The data passed to ${data.method} is larger than a plugin may send in one call (${RPC_PAYLOAD_LIMIT / 1048576} MiB).`);
+            return;
+        }
+
         const rec = MEASURE ? startPluginRecord('bridge') : null;
         rec?.set('method', String(data.method));
         const endInFlight = beginChokePoint('pluginBridge');
@@ -1438,6 +1527,14 @@ export class SandboxHost {
         const messageHandler = async (event: MessageEvent) => {
             if (event.source !== this.iframe.contentWindow) return;
             const data = event.data as RpcMessage;
+            if (data?.type === 'HEARTBEAT_READY') {
+                this.startHeartbeat();
+                return;
+            }
+            if (data?.type === 'HEARTBEAT_PONG') {
+                this.heartbeat?.pong(data.seq, data.stallMs);
+                return;
+            }
             if (this.chunkTransfer) this.chunkTransfer.activity += 1;
 
             if (data.type === 'CHUNK_BEGIN') {
@@ -1534,7 +1631,24 @@ export class SandboxHost {
         };
     }
 
+    /** Pings start once the guest bridge is listening, so page load time is never counted as a stall. */
+    private startHeartbeat() {
+        if (this.heartbeat || !this.onHealth) return;
+        this.heartbeat = createHeartbeat({
+            sendPing: (seq) => {
+                try {
+                    this.iframe.contentWindow?.postMessage({ type: 'HEARTBEAT_PING', seq } as RpcMessage, '*');
+                } catch (_) { /* iframe already removed */ }
+            },
+            onEvent: (event) => this.onHealth?.(event),
+            isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+        });
+        this.heartbeat.start();
+    }
+
     public terminate() {
+        this.heartbeat?.stop();
+        this.heartbeat = null;
         this.dropChunkTransfer();
         if (this.messageHandlerRef) {
             window.removeEventListener('message', this.messageHandlerRef);

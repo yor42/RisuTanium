@@ -60,6 +60,7 @@ import { getModuleLorebooks } from "src/ts/process/modules";
 import { markPluginPanelHidden, markPluginPanelShown } from "src/ts/process/memory/busyActions";
 import { clearSupaMemoryIfEmpty, clearSupaMemoryIfEmptyIn } from "src/ts/process/memory/supaResume";
 import { createInlayFromData } from "src/ts/process/files/inlays";
+import { pluginHealthNotifier } from "./pluginHealthNotice";
 import {
     registerTTSPreprocessor,
     unregisterTTSPreprocessor,
@@ -2135,7 +2136,7 @@ export async function executePluginV3(plugin:RisuPlugin){
     const iframe = document.createElement('iframe');
     iframe.style.display = "none";
     document.body.appendChild(iframe);
-    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin), pluginCallGate(plugin.name));
+    const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin), pluginCallGate(plugin.name), pluginHealthNotifier(plugin.name));
     v3PluginInstances.push({
         name: plugin.name,
         host

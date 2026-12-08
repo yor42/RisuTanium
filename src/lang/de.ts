@@ -2216,6 +2216,7 @@ export const languageGerman = {
         "settingsUndoFailed": "Die vorherigen Werte konnten nicht wiederhergestellt werden.",
         "numberInvalid": "Gib eine Zahl ein.",
         "starterFailed": "Die Starter-Vorlage konnte nicht heruntergeladen werden.",
+        "slowWarning": "Das Plugin \"{name}\" ist langsam oder reagiert nicht, und die App kann ruckeln. Du kannst es unter „Plugins“ ausschalten.",
     },
     "createGroupImg": "Gruppenicon generieren",
     "waifuWidth": "Breite des Waifu Chat-Bereichs",

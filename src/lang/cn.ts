@@ -2212,6 +2212,7 @@ export const languageChinese = {
         "settingsUndoFailed": "无法恢复之前的值。",
         "numberInvalid": "请输入数字。",
         "starterFailed": "无法下载入门模板。",
+        "slowWarning": "插件“{name}”运行缓慢或无响应，应用可能会卡顿。你可以在“插件”中将其关闭。",
     },
     "createGroupImg": "产生群组头像",
     "waifuWidth": "角色对话框宽度",

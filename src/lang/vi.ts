@@ -2212,6 +2212,7 @@ export const languageVietnamese = {
         "settingsUndoFailed": "Không thể khôi phục các giá trị trước đó.",
         "numberInvalid": "Hãy nhập một số.",
         "starterFailed": "Không thể tải xuống mẫu khởi đầu.",
+        "slowWarning": "Plugin \"{name}\" chạy chậm hoặc không phản hồi, ứng dụng có thể bị giật. Bạn có thể tắt nó trong Plugin.",
     },
     "createGroupImg": "Tạo biểu tượng nhóm",
     "waifuWidth": "Chiều rộng trò chuyện Waifu",

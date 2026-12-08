@@ -2345,6 +2345,7 @@ export const languageJapanese = {
         settingsUndoFailed: "以前の値を復元できませんでした。",
         numberInvalid: "数値を入力してください。",
         starterFailed: "スターターテンプレートをダウンロードできませんでした。",
+        slowWarning: "プラグイン「{name}」の動作が遅いか応答していないため、アプリが重くなる可能性があります。プラグイン画面でオフにできます。",
     },
     createGroupImg: "グループアイコンを生成",
     waifuWidth: "Waifuチャット幅",

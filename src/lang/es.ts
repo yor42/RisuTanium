@@ -2216,6 +2216,7 @@ export const languageSpanish = {
         "settingsUndoFailed": "No se pudieron restaurar los valores anteriores.",
         "numberInvalid": "Introduce un número.",
         "starterFailed": "No se pudo descargar la plantilla inicial.",
+        "slowWarning": "El plugin \"{name}\" va lento o no responde, y la app puede ir con retrasos. Puedes desactivarlo en Plugins.",
     },
     "createGroupImg": "Generar icono de grupo",
     "waifuWidth": "Ancho del Chat Waifu",
