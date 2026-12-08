@@ -537,7 +537,11 @@
                 {/if}
             </div>
             <div id={bodyId} data-part="pattern-alert-body">
-            {#if a.type === 'markdown'}
+            {#if a.type === 'markdown' && a.plain}
+                <div id={messageId} class="overflow-y-auto">
+                    <pre class="text-textcolor whitespace-pre-wrap break-words text-sm">{a.msg}</pre>
+                </div>
+            {:else if a.type === 'markdown'}
                 <div id={messageId} class="overflow-y-auto">
                     <span class="text-textcolor chattext prose chattext2" class:prose-invert={$ColorSchemeTypeStore === 'dark'}>
                         {#await ParseMarkdown(a.msg) then msg}
