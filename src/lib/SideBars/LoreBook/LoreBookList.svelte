@@ -12,7 +12,8 @@
     import { getLoreBookSubtree } from "src/ts/process/lorebookFolders";
     import WindowedSegment from "src/lib/UI/Windowed/WindowedSegment.svelte";
     import { createWindowHost } from "src/ts/windowing/windowHost.svelte";
-    import { domOrderOf, orderAfterDrop } from "src/ts/windowing/rowReorder";
+    import { domOrderOf, orderAfterDrop, remapHeights } from "src/ts/windowing/rowReorder";
+    import { pruneHeights } from "src/ts/windowing/listWindow";
 
     let reinitializeSortable = false;
 
@@ -35,6 +36,10 @@
     const LORE_ROW_FALLBACK_PX = 48
     // Below this many rows every row is mounted, as the list did before it was windowed.
     const WINDOW_FROM_ROWS = 60
+    // Measured row heights, keyed like the rows (data indexes). The map outlives the `{#key sorted}`
+    // rebuild, so a new segment lays out from what was measured instead of from the fallback; a drop
+    // that reorders carries each height with its entry before the data is written.
+    const rowHeights = new Map<string, number>()
 
     // SortableJS recreation function
     const recreateStb = async () => {
@@ -187,6 +192,10 @@
                 // Assign final sorted array to newArray
                 newArray.splice(0, newArray.length, ...sortedArray);
 
+                // Heights follow their entries before the write: an external array is changed in place,
+                // after which the old order is gone, and the rebuild below must find the new keys filled.
+                remapHeights(rowHeights, currentArray, newArray, (item) => item === updatedMovedItem ? movedItem : item);
+
                 // Apply final changed array to appropriate data store
                 if (externalLoreBooks) {
                     // Arrays passed as props must be modified internally to reflect in parent
@@ -264,6 +273,11 @@
     const lastVisibleItem = $derived(lore[Number(rowKeys[rowKeys.length - 1])])
     // An open row stays mounted, so its open state survives scrolling.
     const openRows = $derived(rowKeys.filter((key) => openedRefs.has(lore[Number(key)])))
+    // The segment prunes only a map it owns; this one is bounded by the shown rows here.
+    $effect(() => {
+        const live = rowKeys
+        untrack(() => pruneHeights(rowHeights, live))
+    })
 
     const removeFromOwner = (target: loreBook) => {
         if (externalLoreBooks) {
@@ -348,7 +362,7 @@
         {#if lore.length === 0}
             <span class="text-textcolor2">{language.sidebarUi.noLorebook}</span>
         {:else if listKind === 'window'}
-            <WindowedSegment host={windowHost} keys={rowKeys} height={{ fallback: LORE_ROW_FALLBACK_PX }} pinned={openRows} class="flex flex-col" data-window-list data-show-folder={showFolder || ''}>
+            <WindowedSegment host={windowHost} keys={rowKeys} height={{ fallback: LORE_ROW_FALLBACK_PX, heights: rowHeights }} pinned={openRows} class="flex flex-col" data-window-list data-show-folder={showFolder || ''}>
                 {#snippet item(key)}
                     {@render row(key)}
                 {/snippet}
